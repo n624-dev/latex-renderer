@@ -15,6 +15,7 @@ const updates = ["softwareUpdates", "/admin/updates/"] as const;
 const tex = ["texEnvironment", "/admin/tex-environment/"] as const;
 const backups = ["backups", "/admin/backups/"] as const;
 const destinations = {
+  sign_in_pending: ["users", "/admin/users/"],
   update_failed: updates,
   update_withheld: updates,
   image_failed: tex,
@@ -148,7 +149,7 @@ export function createNotifications(view: AdminView) {
           const current = items.find((entry) => entry.id === result.id);
           if (!current) return;
           current.seenAt = result.seenAt;
-          ok.textContent = t("notificationSeen") + " · " + t(item.cause);
+          ok.textContent = t("notificationSeen") + " (" + t(item.cause) + ")";
           display();
           if (focused && document.activeElement === document.body)
             document

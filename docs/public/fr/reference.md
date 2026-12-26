@@ -6,8 +6,8 @@ description: Consultez les détails du stockage et de la récupération côté c
 navOrder: 90
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "981f9ada7699"
-translatedFrom: "1734118f29ea"
+revision: "80db791f76b8"
+translatedFrom: "ffc21f201516"
 ---
 
 ## Enregistrement et récupération des sorties {#成果物の保存-復旧の仕様}
@@ -225,6 +225,14 @@ L’éditeur enregistre la **Langue d’affichage** dans le compte. Si elle n’
 
 L’éditeur prend en charge l’anglais, le japonais, le chinois simplifié, le coréen, l’espagnol, le portugais, le français, l’allemand, l’italien, le russe, le turc, le polonais, le tchèque, le néerlandais, le suédois, le norvégien bokmål, le danois et le finnois. Les journaux de TeX et des paquets externes gardent leur texte original pour faciliter le diagnostic.
 
+## Journal d’audit {#監査ログ}
+
+L’administration affiche l’auteur, la cible et le résultat par opération. Les détails indiquent les deux horaires. Une absence de résultat ne signifie pas un échec.
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+Réussite (`succeeded`), Échec (`failed`), En cours (`in_progress`), Aucun résultat enregistré (`no_result`)
+
 ## Récupérer les journaux d’audit {#監査ログの復旧}
 
 Après restauration de la base, la position d’exportation (`export_database_id`, numéro de séquence de ligne `export_sequence` et `export_token`) peut diverger de son état. L’exportation et le nettoyage s’arrêtent alors pour protéger les données.
@@ -235,3 +243,7 @@ Après restauration de la base, la position d’exportation (`export_database_id
 4. Exécutez une exportation manuelle avec les identifiants du service de production. Vérifiez que la sortie peut être déchiffrée et qu’un nouveau point de contrôle de format 3 a été produit avant de redémarrer les minuteurs.
 
 Seules les lignes présentes dans la base restaurée seront réexportées. Pour rapprocher des doublons, utilisez conjointement `export_database_id`, `export_sequence` et `export_token`. L’horodatage seul ne permet pas d’identifier une ligne.
+
+## Clés de signature des tickets {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Utilisez le dossier ticket-keys par défaut sans TICKET_SIGNING_KEY_FILE. Changez la clé dans la configuration du serveur. `sudo n624-latex server ticket-keys status --format text`

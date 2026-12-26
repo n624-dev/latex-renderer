@@ -28,6 +28,8 @@ function output(result) {
       warning:
         t("restoreWarning") +
         " " +
+        t("ticketRestore") +
+        " " +
         t(result.restoreFonts ? "replaceFonts" : "keepFonts"),
     };
   return {

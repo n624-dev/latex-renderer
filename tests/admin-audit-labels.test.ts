@@ -1,3 +1,6 @@
+import { rendererMcpToolPolicies } from "../packages/contracts/src/index.js";
+import { auditLabels } from "../packages/shared/src/audit-messages.js";
+import { displayLocales } from "../packages/shared/src/locale.js";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -77,4 +80,123 @@ it("labels every actor and target type written to the audit log", () => {
 it("leaves an unknown type to the raw value", () => {
   for (const type of ["future_type", "constructor", ""])
     expect(auditTypeLabel("target", type)).toBeUndefined();
+});
+
+it("names the actions and classifies the results found in production writers", () => {
+  const actions = new Set<string>();
+  const results = new Set<string>();
+  const tools = Object.keys(rendererMcpToolPolicies);
+  const strings = (s: string) => matches(s, /"([a-z][a-z_.-]+)"/g);
+  for (const source of ["apps", "packages", "deploy/scripts"].flatMap(
+    sources,
+  )) {
+    if (
+      !/\.audit\(|audit_logs|auditAction:|registerReadyRender\(|setupChangeAudit|function audit\(/.test(
+        source,
+      )
+    )
+      continue;
+    for (const expression of matches(
+      source,
+      /\b(?:action|auditAction):\s*([^,;]+)/g,
+    ))
+      for (const literal of strings(expression))
+        if (literal.includes(".")) actions.add(literal);
+    for (const action of matches(
+      source,
+      /\baudit(?:ConfigChange)?\(\s*(?:deps,\s*)?actor,\s*"([a-z_.]+)"/g,
+    ))
+      actions.add(action);
+    for (const name of matches(
+      source,
+      /this\.audit\(\s*actor,\s*[\w.]+,\s*"(\w+)"/g,
+    ))
+      actions.add("project." + name);
+    for (const action of matches(source, /VALUES\s*\(\?,'local',\?,'([^']+)'/g))
+      actions.add(action);
+    for (const block of matches(
+      source,
+      /\.audit\(\s*\{([\s\S]*?)\n\s*\},?\s*\)/g,
+    )) {
+      const value = /\bresult:\s*([^,}]+)/.exec(block)?.[1];
+      if (value) for (const literal of strings(value)) results.add(literal);
+    }
+    if (
+      source.includes("result: result.status") ||
+      source.includes("auditAction:")
+    )
+      for (const name of matches(source, /\bstatus:\s*"(\w+)"/g))
+        if (source.includes("auditAction:")) results.add(name);
+    if (source.includes("setupChangeAudit"))
+      for (const expression of matches(source, /result:\s*([^,\n]+)/g))
+        for (const literal of strings(expression)) results.add(literal);
+    if (source.includes("tex_environment.$" + "{action}"))
+      for (const group of matches(
+        source,
+        /for \(const action of \[([^\]]+)\]/g,
+      ))
+        for (const name of strings(group))
+          actions.add("tex_environment." + name + "_requested");
+    if (source.includes("font.$" + "{action}")) {
+      for (const name of matches(
+        source,
+        /this\.audit\([^,]+,\s*id,\s*(?:pack \? )?"(\w+)"/g,
+      ))
+        actions.add("font." + name);
+      for (const group of matches(source, /action: ("share"[^)]+)/g))
+        for (const name of strings(group)) actions.add("font." + name);
+      actions.add("font.upload");
+    }
+  }
+  for (const name of ["pause", "resume", "drain"])
+    actions.add("worker." + name + (name === "drain" ? "ed" : "d"));
+  for (const prefix of ["maintenance", "service_account"])
+    for (const name of ["enabled", "disabled"])
+      actions.add(prefix + "." + name);
+  for (const name of ["create", "verify"])
+    actions.add("backup." + name + "_requested");
+  for (const tool of [...tools, "read_source_resource", "read_render_resource"])
+    actions.add("remote_mcp.tool." + tool);
+  expect([...actions]).toEqual(
+    expect.arrayContaining([
+      "render.completed",
+      "render.lease_recovered",
+      "application_update.apply_requested",
+      "tex_environment.cleanup_requested",
+      "project.revision_adopted",
+      "font.share",
+    ]),
+  );
+  const classified = [
+    "failure",
+    "failed",
+    "rejected",
+    "timeout",
+    "canceled",
+    "success",
+    "succeeded",
+    "requested",
+  ];
+  expect([...results].filter((name) => !classified.includes(name))).toEqual([]);
+  expect([...results]).toEqual(
+    expect.arrayContaining([
+      "failed",
+      "failure",
+      "success",
+      "requested",
+      "rejected",
+      "timeout",
+      "succeeded",
+    ]),
+  );
+  for (const locale of displayLocales) {
+    const labels = auditLabels(locale, tools);
+    expect(
+      [...actions].filter(
+        (name) =>
+          !labels.actions[name]?.trim() || labels.actions[name] === name,
+      ),
+      locale,
+    ).toEqual([]);
+  }
 });

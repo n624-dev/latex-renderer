@@ -2910,10 +2910,10 @@ def launch_setup(pins, operation, expected, args):
         allowed = ["TERM"]
         image = r"sha256:[a-f0-9]{64}"
         match operation, args:
-            case "server", [verb, *_] if verb in ("setup", "ai", "chatgpt", "config", "auth", "restore"):
+            case "server", [verb, *_] if verb in ("setup", "ai", "chatgpt", "config", "auth", "ticket-keys", "restore"):
                 entry = scripts + "n624-latex-server.mjs"
                 allowed += ["SUDO_USER", "SUDO_UID"]
-                if verb in ("setup", "restore"):
+                if verb in ("setup", "ticket-keys", "restore"):
                     allowed.append("N624_SETUP_LOCALE")
                 args = caller_file_options(args)
             case "apply-published", []:

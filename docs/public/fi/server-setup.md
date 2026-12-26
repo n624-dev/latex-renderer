@@ -6,8 +6,8 @@ description: Määritä tunnistautuminen, HTTPS ja suoritusrajat valmistellulla 
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "38a029f24195"
-translatedFrom: "b0c1f8e77de4"
+revision: "3eb995da44fc"
+translatedFrom: "b310a88c9b6e"
 ---
 
 ## Menetelmän valitseminen {#どの手順を使うか}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Kirjaudu ja luo PDF.** [Tarkista asennus](/fi/docs/self-hosting/#導入完了の確認) toisessa selainikkunassa.
 
 Jos otat uudessa asennuksessa käyttöön salasanat ja OIDC:n, rekisteröi omistaja ensin salasanalla ja lisää samalle tilille OIDC-arvot `issuer` ja `subject`. Suoritusrajoissa käynnistyskynnys tarkoittaa ennen työn aloittamista vapaana vaadittua muistia. Ajonaikainen raja määrittää, paljonko muistia säilö voi käyttää.
+
+Oletuksena käytössä Accessissa ja pois käytöstä OIDC:ssä. `authentication.accessRequestsEnabled` (Cloudflare Access) · `authentication.oidc.requestsEnabled` (OIDC). Hyväksyntä liittää vain varmennetun henkilöllisyyden. Pyyntö edellyttää samaa alkuperää eikä luo istuntoa.
 
 Jos ohjattu toiminto varoittaa, että tarkastuslokiin kirjoittaminen epäonnistui, tarkista toiminnon tulos. Kirjoitusvirhe ei kumoa jo tehtyjä muutoksia.
 
@@ -185,3 +187,17 @@ Tarkista voimassa olevat asetukset ja esikatsele muutoksia [ylläpidon Asetukset
 >   ```
 
 Katso [ohjatun määrityksen syötteet ja palautus](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md).
+
+## Lippujen allekirjoitusavaimet {#ticket-keys}
+
+Vaihda avain palvelimen asetuksissa. `server setup --web` / `server setup --cui`. Varaa rajapintojen uudelleenkäynnistykseen muutama minuutti. Käynnissä olevat renderöinnit jatkuvat. Poista vanha avain normaalisti 35 minuutin kuluttua. Jos avain vuoti, omistajan pitää mitätöidä se heti kohdassa Hallinta → Järjestelmä. Sen avoimet liput lakkaavat toimimasta.
+
+```sh
+sudo n624-latex server ticket-keys status
+sudo n624-latex server ticket-keys rotate --reason TEXT
+sudo n624-latex server ticket-keys rotate --reason TEXT --approval ID
+sudo n624-latex server ticket-keys remove KID --reason TEXT
+sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
+```
+
+Palautus odottaa — `sudo n624-latex server config recover`

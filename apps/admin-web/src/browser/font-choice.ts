@@ -52,7 +52,7 @@ export function fontChoice(
 ) {
   const panel = document.createElement("div");
   panel.className = "stack";
-  panel.innerHTML = `<p class="muted small">${escape(t("fontRequirement"))}</p><div></div><p role="status"></p><button class="btn" type="button" hidden>${escape(t("fontMore"))}</button><a class="link" href="/app/fonts/" target="_blank" rel="noopener">${escape(t("extraFonts"))}</a>`;
+  panel.innerHTML = `<p class="muted small">${escape(t("fontRequirement"))}</p><div class="font-options"></div><p role="status"></p><button class="btn" type="button" hidden>${escape(t("fontMore"))}</button><a class="link" href="/app/fonts/" target="_blank" rel="noopener">${escape(t("extraFonts"))}</a>`;
   root.append(panel);
   const list = panel.querySelector("div") as HTMLDivElement,
     status = panel.querySelector("[role=status]") as HTMLElement,
@@ -90,11 +90,11 @@ export function fontChoice(
       if (unchanged) {
         const engines = item?.engines ?? inheritedEngines[id];
         if (engines && !engines.includes(engine.value))
-          return t("fontUnavailable") + " · " + t("fontRequirement");
+          return t("fontUnavailable") + ": " + t("fontRequirement");
         continue;
       }
       if (!item || !compatible(item))
-        return t("fontUnavailable") + " · " + t("fontRequirement");
+        return t("fontUnavailable") + ": " + t("fontRequirement");
       const filename = item.filename.toLowerCase();
       if (names.has(filename)) return t("fontConflict");
       names.add(filename);
@@ -130,19 +130,29 @@ export function fontChoice(
     input.checked = inputs.get(id)?.checked ?? original.includes(id);
     input.onchange = update;
     const span = document.createElement("span");
-    span.textContent = item ? faceNames(item) + " · " + item.version : id;
-    const note = document.createElement("small");
-    note.textContent = item
-      ? [
-          item.filename,
-          item.licenseName,
-          t(item.scope === "private" ? "fontPrivate" : "fontShared"),
-          formatBytes(item.size),
-          item.state === "ready" ? engineNames(item, t) : t("fontUnavailable"),
-        ].join(" · ")
-      : t("fontUnavailable");
-    span.append(note);
+    span.textContent = item ? faceNames(item) : id;
     label.append(input, span);
+    const note = (parent: HTMLElement, value: string) => {
+      const text = document.createElement("small");
+      text.textContent = value;
+      parent.append(text);
+    };
+    if (item) {
+      note(span, item.filename);
+      const version = document.createElement("span");
+      version.textContent = item.version;
+      note(version, item.licenseName);
+      const scope = document.createElement("span");
+      scope.textContent = t(
+        item.scope === "private" ? "fontPrivate" : "fontShared",
+      );
+      note(
+        scope,
+        item.state === "ready" ? engineNames(item, t) : t("fontUnavailable"),
+      );
+      label.append(version, scope);
+      note(label, formatBytes(item.size));
+    } else note(span, t("fontUnavailable"));
     const previous = inputs.get(id);
     if (previous) previous.parentElement?.replaceWith(label);
     else list.append(label);

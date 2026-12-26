@@ -6,8 +6,8 @@ description: Valitse lähetettävät tiedostot, tarkista rajoitukset ja määrit
 navOrder: 50
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "d75370996f01"
-translatedFrom: "d3f1ea8ca9cd"
+revision: "69a31fa0027e"
+translatedFrom: "b9ceacad0b81"
 ---
 
 ## Projektin rakenne {#構成}
@@ -148,5 +148,5 @@ Editori näyttää käännöksen tilan ja esikatselun muokkauksen aikana.
 - Polussa voi olla enintään 10 osaa tiedostonimi mukaan lukien. Kussakin nimessä saa olla enintään 200 merkkiä ja 255 UTF-8-tavua. Nimeä uudelleen polut, jotka eroavat vain kirjainkoon tai Unicode-normalisoinnin osalta.
 - **Oletuskoot.** ZIP-tiedosto 20 MiB, purettu sisältö yhteensä 100 MiB ja yksittäinen tiedosto 20 MiB.
 - **Aloitustiedosto.** Syötteen sisäinen suhteellinen polku `.tex`-tiedostoon. Oletuksena käytetään juuressa olevaa tiedostoa `main.tex`.
-- **Suojaus.** TeXin komentotulkkiyhteys (myös `\write18`), ulkoisten komentojen suorittaminen ja ulkoiset verkkoyhteydet on poistettu käytöstä.
+- **Suojaus.** TeXin komentotulkkiyhteys (myös `\write18`), ulkoisten komentojen suorittaminen ja ulkoiset verkkoyhteydet on poistettu käytöstä. Ulkoisia ohjelmia käynnistävät paketit, kuten `minted`, eivät toimi.
 - **Resurssit.** Ylläpitäjä määrittää aikarajat, käyttäjän tallennustilan ja tulosten säilytysajan.

@@ -20,6 +20,8 @@ interface PagedChoices<Item> {
   select: HTMLSelectElement;
   label: (item: Item) => string;
   emptyLabel: string;
+  include?: (item: Item) => boolean;
+  clearOnLoad?: boolean;
 }
 
 interface ManagerWatch<Operation> {
@@ -37,6 +39,7 @@ interface DialogOptions<Result> {
   title: string;
   description?: string | undefined;
   fields: string;
+  disclosure?: { intro: string; summary: string; fields: string };
   submitLabel?: string;
   danger?: boolean;
   successMessage?: string;
@@ -48,7 +51,7 @@ interface DialogOptions<Result> {
 
 interface ConfirmOptions<Result> extends Omit<
   DialogOptions<Result>,
-  "fields" | "wide"
+  "fields" | "wide" | "disclosure"
 > {
   summary?: string;
   reason?: boolean;
@@ -236,6 +239,8 @@ export function createControls({
       select,
       label,
       emptyLabel,
+      include,
+      clearOnLoad,
     }: PagedChoices<Item>,
   ) {
     const search = requireElement<HTMLButtonElement>(
@@ -268,6 +273,10 @@ export function createControls({
       search.disabled = true;
       next.disabled = true;
       status.textContent = "";
+      if (clearOnLoad) {
+        select.replaceChildren(new Option(adminMessage("selectAnOption"), ""));
+        select.dispatchEvent(new Event("change"));
+      }
       const selected = select.selectedOptions[0],
         value = select.value;
       const parameters = new URLSearchParams({ pageSize: "50" });
@@ -283,7 +292,9 @@ export function createControls({
           adminMessage("theServerReturnedAnInvalidResponse"),
         );
         if (!isOpen()) return;
-        const accounts = page.items.filter((item) => item.status === "active");
+        const accounts = page.items.filter(
+          (item) => item.status === "active" && (!include || include(item)),
+        );
         const selectedItem = page.items.find((item) => item.id === value);
         const options = accounts.map(
           (item) => new Option(label(item), item.id),
@@ -295,7 +306,7 @@ export function createControls({
           ...options,
         );
         select.value =
-          selectedItem && selectedItem.status !== "active" ? "" : value;
+          selectedItem && !accounts.includes(selectedItem) ? "" : value;
         cursor = page.nextCursor || null;
         currentQuery = requestedQuery;
         if (!accounts.length) status.textContent = emptyLabel;
@@ -417,9 +428,9 @@ export function createControls({
         heading +
         '">' +
         esc(title) +
-        ('</h2><button type="button" class="ghost dialog-close" aria-label="' +
+        ('</h2><button type="button" class="quiet icon dialog-close" data-icon="close" aria-label="' +
           esc(adminMessage("close")) +
-          '">×</button></div>') +
+          '"></button></div>') +
         (description
           ? '<p class="dialog-description">' + esc(description) + "</p>"
           : "") +
@@ -461,6 +472,7 @@ export function createControls({
     title,
     description = "",
     fields,
+    disclosure,
     submitLabel = adminMessage("save"),
     danger = false,
     successMessage = "",
@@ -469,24 +481,46 @@ export function createControls({
     wide = false,
     reload = true,
   }: DialogOptions<Result>) {
-    const { dialog, restore } = openAdminDialog(
-      title,
-      `<form class="dialog-form">
-    <div class="stack dialog-fields">${fields}</div>
+    const formHtml = (content: string) => `<form class="dialog-form">
+    <div class="stack dialog-fields">${content}</div>
     <p class="dialog-error" role="alert"></p>
     <div class="dialog-actions">
       <button type="button" class="secondary" data-dialog-cancel>${esc(adminMessage("cancel"))}</button>
       <button type="submit"${danger ? ' class="danger solid"' : ' class="primary"'}>${esc(submitLabel)}</button>
     </div>
-  </form>`,
+  </form>`;
+    const { dialog, restore } = openAdminDialog(
+      title,
+      (fields || !disclosure ? formHtml(fields) : "") +
+        (disclosure
+          ? `${disclosure.intro}<details data-alternative><summary class="btn">${esc(disclosure.summary)}</summary><fieldset disabled>${formHtml(disclosure.fields)}</fieldset></details>`
+          : ""),
       { description, wide },
     );
-    const form = requireElement<HTMLFormElement>(dialog, "form");
-    const localError = requireElement<HTMLElement>(dialog, ".dialog-error");
-    requireElement<HTMLButtonElement>(dialog, "[data-dialog-cancel]").onclick =
-      () => closeAdminDialog(dialog);
-    form.onsubmit = async (event) => {
+    const alternative =
+      dialog.querySelector<HTMLDetailsElement>("[data-alternative]");
+    if (alternative) {
+      const group = requireElement<HTMLFieldSetElement>(
+        alternative,
+        "fieldset",
+      );
+      alternative.ontoggle = () => {
+        group.disabled = !alternative.open;
+      };
+    }
+    for (const cancel of dialog.querySelectorAll<HTMLButtonElement>(
+      "[data-dialog-cancel]",
+    ))
+      cancel.onclick = () => closeAdminDialog(dialog);
+    dialog.onsubmit = async (event) => {
       event.preventDefault();
+      const form = event.target;
+      if (
+        !(form instanceof HTMLFormElement) ||
+        form.closest("details:not([open])")
+      )
+        return;
+      const localError = requireElement<HTMLElement>(form, ".dialog-error");
       if (
         dialog.hasAttribute("data-paused") ||
         dialog.dataset.busy === "true" ||
@@ -633,20 +667,26 @@ export function createControls({
       );
     if (typeof record.revoked_at === "string" && record.revoked_at)
       parts.push(adminMessage("revokedState"));
-    return esc(parts.join(" · ") || textValue(record.id) || "—");
+    return parts.length
+      ? parts.map((part) => `<span>${esc(part)}</span>`).join("")
+      : esc(textValue(record.id) || "—");
   }
   function detailValue(item: DetailValue) {
     if (!Array.isArray(item))
       return esc(displayLabel(item as string | number | boolean));
     return item.length
-      ? '<ul class="detail-list">' +
+      ? '<ul class="detail-list attributes">' +
           item
             .map((entry) => "<li>" + detailListItem(entry) + "</li>")
             .join("") +
           "</ul>"
       : esc(adminMessage("none"));
   }
-  function details(value: unknown, title = adminMessage("details")) {
+  function details(
+    value: unknown,
+    title = adminMessage("details"),
+    summaryHtml?: string,
+  ) {
     const labels: Readonly<Record<string, string>> = {
         id: adminMessage("identifier"),
         kind: adminMessage("keyType"),
@@ -717,7 +757,7 @@ export function createControls({
         : "<p>" + esc(adminMessage("openDetailedDataToSeeEvery")) + "</p>",
       { dialog: d } = openAdminDialog(
         title,
-        summary +
+        (summaryHtml ?? summary) +
           ("<details><summary>" +
             esc(adminMessage("detailedDataJson")) +
             '</summary><pre class="dialog-json" tabindex="0" role="region" aria-label="' +

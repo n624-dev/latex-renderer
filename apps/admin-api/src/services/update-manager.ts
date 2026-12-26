@@ -65,8 +65,25 @@ export class UpdateManagerClient {
     if (token.length < 32) throw new Error("Update Manager token is too short");
   }
 
-  state(): Promise<unknown> {
-    return this.request("GET", "/v1/state");
+  async state(): Promise<unknown> {
+    const value = await this.request("GET", "/v1/state");
+    // A predecessor manager may still be finishing the deployment that
+    // replaced this API. Read its journal instead of inferring from version.
+    if (
+      value &&
+      typeof value === "object" &&
+      !("auditOperations" in value) &&
+      "lastOperationId" in value &&
+      typeof value.lastOperationId === "string" &&
+      /^updop_[A-Za-z0-9_-]+$/.test(value.lastOperationId)
+    ) {
+      const op = await this.request(
+        "GET",
+        "/v1/operations/" + value.lastOperationId + "?includeLog=0",
+      ).catch(() => null);
+      if (op) return { ...value, auditOperations: [op] };
+    }
+    return value;
   }
   check(version?: string): Promise<unknown> {
     return this.request("POST", "/v1/check", version ? { version } : {});

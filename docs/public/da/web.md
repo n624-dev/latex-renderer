@@ -6,8 +6,8 @@ description: Opret en PDF fra en TeX-fil eller et ZIP-arkiv, og se resultater fr
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "5fc5384155e3"
-translatedFrom: "1fdb94c4ef7e"
+revision: "df7c31f5fd48"
+translatedFrom: "3f8a74ba9d41"
 ---
 
 ## Opret en PDF i browseren {#ブラウザでpdfへ変換}
@@ -59,7 +59,7 @@ Først oprettes kun en PNG-forhåndsvisning af den første side. Øvrige sider o
 
 - **[Historik](/app/history/)** viser status og resultatfiler. Du kan vende tilbage til samme resultatside efter at have lukket browseren.
 - **[Projekter](/app/projects/)** viser gemte dokumenter og revisioner. For at konvertere tidligere input åbner du revisionen og klikker på **Konverter igen**.
-- Åbn [Lagerplads](/app/storage/) i kontomenuen. Vælg store resultater til sletning. Gem først input uden projekt.
+- Åbn [Lagerplads](/app/storage/) i kontomenuen. De største resultater vises først. Du kan også vise de nyeste eller ældste først, når du vælger, hvad du vil slette. Gem først input uden projekt.
 - Under **[Renderingsmiljø](/app/environment/)** kan du søge efter LaTeX-pakker og skrifttyper på serveren.
 
 Historikken opdateres automatisk. PDF, forhåndsvisning og log kan udløbe hver for sig. Udløbne konverteringer vises, indtil posten udløber. Slettede konverteringer forsvinder. Læs den oprindelige meddelelse ved fejl. For gemte versioner åbner linket med fil og linje editoren.

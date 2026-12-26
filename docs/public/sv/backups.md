@@ -6,8 +6,8 @@ description: Jämför regelbundna säkerhetskopior och återställningspunkter v
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "a054579cf9b6"
-translatedFrom: "f1d099eddcad"
+revision: "1d70381700d4"
+translatedFrom: "530294b88cda"
 ---
 
 ## Vad ingår? {#何が保存されるか}
@@ -27,8 +27,9 @@ Schemalagda säkerhetskopior innehåller långtidslagrade PDF- och SVG-original.
 ## Skapa en säkerhetskopia manuellt {#手動で作成する}
 
 1. Logga in som ägare och öppna **[Administration → Säkerhetskopior](/admin/backups/)**.
-2. Välj **Skapa säkerhetskopia** och bekräfta. Resultatet visas automatiskt. Kontrollera arkivets namn och tidpunkt under **Senaste lokala säkerhetskopia**. **Ledigt utrymme för säkerhetskopior** visar ledigt utrymme på målplatsen.
-3. Klicka på **Verifiera senaste säkerhetskopian** och kontrollera filnamn och tidpunkt under **Senaste verifiering**. Dekrypteringsnyckeln måste finnas på servern.
+2. Välj **Skapa säkerhetskopia** och bekräfta. Kontrollera tid och storlek under **Senaste säkerhetskopia**.
+3. Välj **Verifiera senaste säkerhetskopian**. Servern behöver dekrypteringsnyckeln. Under **Senaste lyckade kontroll** ser du tidpunkten och om kontrollen gällde den senaste kopian.
+4. Under **Nästa rensning** ser du datumen för de kopior som ska tas bort. Öppna **Filnamn** på kopians rad och kopiera namnet för att återställa på värden.
 
 ### Skapa och verifiera från kommandoraden {#コマンドで作成-検証する}
 
@@ -139,3 +140,7 @@ sudo n624-latex server restore recover
 6. **Starta och kontrollera.** Testa inloggning, konvertering av ett sparat projekt, nedladdning av resultat och skapande av en ny kopia. Stoppar granskningsloggarnas export på grund av olika positioner, följ [Återställ granskningsloggar](/sv/docs/reference/#監査ログの復旧).
 
 Se [Format och kontroller för driftskopior](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) och [utformningen av återställningspunkter vid uppdatering](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).
+
+## Signeringsnycklar för biljetter {#ticket-keys}
+
+Återställningen behåller målserverns nycklar och den senaste sluttiden för återkallelse från de två databaserna.

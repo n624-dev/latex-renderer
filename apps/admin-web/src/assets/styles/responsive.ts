@@ -4,7 +4,7 @@ const narrowLists = `
   .list thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
   .list tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.625rem; position: relative; padding-block: 0.6875rem; }
   .list tbody tr + tr { border-block-start: var(--border); }
-  .list tbody tr:has(.main a):hover { background: none; box-shadow: none; }
+  .list tbody tr:where(:has(.main a):hover) { background: none; box-shadow: none; }
   .list td, .list td:first-child, .list td:last-child { display: block; block-size: auto; padding: 0; border: 0; }
   .list td:empty { display: none; }
   .list .main { flex: 1 1 100%; font-size: var(--font-md); }

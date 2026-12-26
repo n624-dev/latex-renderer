@@ -1,4 +1,10 @@
 {
+  "requestAccess": "Be om tilgang",
+  "requestIntro": "Du er logget inn, men har ikke tilgang ennå. Be om tilgang, så kan du begynne når en administrator har godkjent forespørselen.",
+  "requestWaiting": "Vi har mottatt forespørselen din. Vent til en administrator har godkjent den, og logg inn på nytt.",
+  "requestDeclined": "Forespørselen din ble ikke godkjent. Kontakt en administrator ved behov. Du kan be om tilgang igjen om 7 dager.",
+  "requestFull": "Vi kan ikke ta imot forespørsler akkurat nå. Prøv igjen senere.",
+  "requestOtherAccount": "Logg inn med en annen konto",
   "menu": "Meny",
   "appearance": "Utseende",
   "appearanceLanguage": "Utseende og språk",

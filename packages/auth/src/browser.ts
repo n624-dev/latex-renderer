@@ -4,6 +4,11 @@ import {
   randomBytes,
   timingSafeEqual,
 } from "node:crypto";
+import {
+  SignInRequests,
+  requireSignInWrites,
+  lockdownGeneration,
+} from "@latex-renderer/database";
 import type {
   BrowserAuthMode,
   ExternalIdentityProvider,
@@ -35,6 +40,9 @@ import {
 export const SESSION_COOKIE = "__Host-latex_renderer_session";
 export const CSRF_COOKIE = "__Host-latex_renderer_csrf";
 export const OIDC_STATE_COOKIE = "__Host-latex_renderer_oidc_state";
+// Like the OIDC authorization flow, the short-lived proof stays in this
+// process. A consumed proof permits status reads only until its deadline.
+const REQUEST_COOKIE = "__Host-latex_renderer_request";
 const OIDC_STATE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 export type DeploymentMode = "cloudflare" | "standalone";
 
@@ -70,6 +78,7 @@ interface SessionAuditContext {
 
 interface BrowserAuthenticationBaseOptions {
   database: RendererDatabase;
+  requestsEnabled?: boolean;
   publicOrigin: string;
   access?: AccessJwtVerifier | undefined;
   oidc?: OidcClient | undefined;
@@ -114,6 +123,17 @@ export class BrowserAuthenticationService {
   private readonly scryptLogN: number;
   private readonly now: () => Date;
   private readonly dummyPasswordHash?: string | undefined;
+  readonly requestsEnabled: boolean;
+  private readonly offers = new Map<
+    string,
+    {
+      identity: ExternalIdentity;
+      expires: number;
+      generation: string;
+      used: boolean;
+      unavailable?: "busy" | "full";
+    }
+  >();
   private passwordOperations = 0;
 
   constructor(options: BrowserAuthenticationOptions) {
@@ -136,6 +156,8 @@ export class BrowserAuthenticationService {
           : this.selection.passwordEnabled
             ? "password"
             : "oidc";
+    this.requestsEnabled =
+      options.requestsEnabled ?? this.mode === "cloudflare-access";
     this.publicOrigin = exactHttpsOrigin(options.publicOrigin);
     this.access = options.access;
     this.oidc = options.oidc;
@@ -241,6 +263,7 @@ export class BrowserAuthenticationService {
     backend: "cloudflare-access" | "native";
     methods: Array<{ id: "password" } | { id: "oidc"; displayName: string }>;
     loginPath: string;
+    requestsEnabled: boolean;
     passwordMinimumLength: number | null;
   } {
     return {
@@ -260,6 +283,7 @@ export class BrowserAuthenticationService {
           : []),
       ],
       loginPath: this.mode === "oidc" ? "/auth/oidc/start" : "/login/",
+      requestsEnabled: this.requestsEnabled,
       passwordMinimumLength: this.isMethodEnabled("password") ? 12 : null,
     };
   }
@@ -517,7 +541,10 @@ export class BrowserAuthenticationService {
   }
 
   idleBlockedUntil(): number {
-    return this.oidc?.idleBlockedUntil() ?? 0;
+    return Math.max(
+      this.oidc?.idleBlockedUntil() ?? 0,
+      ...Array.from(this.offers.values(), (offer) => offer.expires),
+    );
   }
 
   async beginOidc(returnTo?: string, clientAddress = "unavailable") {
@@ -535,6 +562,7 @@ export class BrowserAuthenticationService {
     state: string;
     stateCookie: string;
     request?: Request | undefined;
+    offerRequest?: (cookie: string) => void;
   }): Promise<CreatedBrowserSession & { returnTo: string }> {
     if (!this.isMethodEnabled("oidc") || this.oidc === undefined)
       throw new AppError(
@@ -542,8 +570,51 @@ export class BrowserAuthenticationService {
         "OIDC authentication is not enabled",
         404,
       );
+    const initialGeneration =
+      input.offerRequest && this.requestsEnabled
+        ? lockdownGeneration(this.database)
+        : undefined;
     const completed = await this.oidc.callback(input);
-    const principal = this.resolveExternal(completed.identity);
+    const identity = completed.identity;
+    if (
+      input.offerRequest &&
+      this.requestsEnabled &&
+      !this.database.browserAuth.findIdentity(
+        identity.provider,
+        identity.issuer,
+        identity.subject,
+      )
+    ) {
+      requireSignInWrites(this.database, true);
+      const now = this.now().getTime();
+      this.pruneOffers(now);
+      const expires = Math.min(
+        now + 300000,
+        Date.parse(identity.expiresAt ?? ""),
+      );
+      const generation = lockdownGeneration(this.database);
+      if (
+        generation !== undefined &&
+        generation === initialGeneration &&
+        expires > now &&
+        this.offers.size < 1000
+      ) {
+        const token = randomBytes(32).toString("base64url");
+        this.offers.set(hash(token), {
+          identity: { ...identity, payload: {} },
+          expires,
+          generation,
+          used: false,
+        });
+        input.offerRequest(
+          REQUEST_COOKIE +
+            "=" +
+            token +
+            "; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=300",
+        );
+      }
+    }
+    const principal = this.resolveExternal(identity);
     return {
       ...this.createSession(
         principal.user,
@@ -554,6 +625,110 @@ export class BrowserAuthenticationService {
       ),
       returnTo: completed.returnTo,
     };
+  }
+
+  private pruneOffers(now: number) {
+    for (const [key, value] of this.offers)
+      if (value.expires <= now) this.offers.delete(key);
+  }
+
+  async accessRequest(request: Request, writeEnabled: boolean) {
+    const submit = request.method === "POST";
+    if (submit) this.requireExactOrigin(request);
+    if (!this.requestsEnabled || !this.externalProvider)
+      throw new AppError("NOT_FOUND", "Access requests are disabled", 404);
+    requireSignInWrites(this.database, writeEnabled);
+    const generation = lockdownGeneration(this.database);
+    this.pruneOffers(this.now().getTime());
+    const token = uniqueCookie(request.headers.get("Cookie"), REQUEST_COOKIE);
+    const offer =
+      this.mode === "cloudflare-access" ||
+      !token ||
+      !OIDC_STATE_PATTERN.test(token)
+        ? undefined
+        : this.offers.get(hash(token));
+    const assertion = request.headers.get("Cf-Access-Jwt-Assertion");
+    const identity =
+      this.mode === "cloudflare-access" && assertion
+        ? await this.access?.verify(assertion)
+        : offer?.identity;
+    const db = this.database;
+    const act = () => {
+      requireSignInWrites(db, writeEnabled);
+      const now = this.now();
+      if (
+        !identity ||
+        identity.provider !== this.externalProvider ||
+        identity.issuer !== this.externalIssuer ||
+        !(Date.parse(identity.expiresAt ?? "") > now.getTime()) ||
+        generation === undefined ||
+        generation !== lockdownGeneration(db) ||
+        (offer &&
+          (offer.generation !== generation ||
+            offer.expires <= now.getTime() ||
+            (submit && offer.used)))
+      )
+        throw new AppError(
+          "LOGIN_REQUIRED",
+          "A browser login is required",
+          401,
+        );
+      if (submit && offer) offer.used = true;
+      const linked = db.browserAuth.findIdentity(
+        identity.provider,
+        identity.issuer,
+        identity.subject,
+      );
+      if (linked) {
+        if (db.users.get(linked.user_id)?.status !== "active")
+          throw new AppError("ACCOUNT_DISABLED", "Account is disabled", 403);
+        return { state: "linked" };
+      }
+      const queue = new SignInRequests(db);
+      if (!submit) {
+        const state = queue.status(identity, now);
+        return {
+          state:
+            state === "available" && offer?.unavailable
+              ? offer.unavailable
+              : state,
+        };
+      }
+      const label = (value: string | undefined, max: number) => {
+        const clean = value?.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "").trim();
+        return clean && clean !== identity.subject && clean.length <= max
+          ? clean
+          : null;
+      };
+      if (
+        identity.issuer.length > 2048 ||
+        identity.subject.length > 500 ||
+        /\p{Cs}/u.test(identity.subject) ||
+        !identity.subject ||
+        hasControlCharacters(identity.subject)
+      )
+        throw new AppError(
+          "IDENTITY_METADATA_INVALID",
+          "External identity metadata is invalid",
+          400,
+        );
+      const email = label(identity.email, 320);
+      const state = queue.submit(
+        {
+          ...identity,
+          displayName:
+            label(identity.name, 200) ??
+            label(identity.preferredUsername, 200) ??
+            identity.provider,
+          email: email && /^[^\s@]+@[^\s@]+$/u.test(email) ? email : null,
+        },
+        now,
+      );
+      if (offer && (state === "busy" || state === "full"))
+        offer.unavailable = state;
+      return { state };
+    };
+    return submit ? db.transaction(act) : db.readSnapshot(act);
   }
 
   requireMutationCsrf(request: Request, principal: BrowserPrincipal): void {

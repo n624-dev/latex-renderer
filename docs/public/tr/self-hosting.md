@@ -6,8 +6,8 @@ description: Desteklenen bir yapılandırma seçin, ana makineyi hazırlayın ve
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "ed15e9e807e4"
-translatedFrom: "905c947f481a"
+revision: "ee882c3246b7"
+translatedFrom: "601fe4aaed0c"
 ---
 
 ## Kurulum seçenekleri {#現在の提供状況}
@@ -79,6 +79,7 @@ Updater için 4 GiB boş alan ayırın. Yedekleri yüklüyorsanız `BACKUP_UPLOA
 
 `/admin/` üzerinde sahip olarak giriş yapabildiğinizde kullanıcıları kaydedin.
 
+- **Cloudflare Access / OIDC** — Önce uygulama adresini gönderin. Oturum açınca **Erişim iste** seçeneğini kullanın. **Yönetim → Kullanıcılar** bölümünde kimliği doğrulayın, rolü seçip onaylayın veya reddedin. Mevcut bir kullanıcıyı yalnızca sahip ad veya e-posta ile seçebilir. Bağlantı, hesabın tüm yetkilerini verir. Onaydan sonra tekrar oturum açın. İstek 14 gün geçerlidir. Ret sonrası 7 gün bekleyin. İstekler kapalıysa kullanıcı oluştururken **Tanımlayıcıyla ekle** seçeneğini kullanın.
 - **Web ve Remote MCP.** **Kullanıcılar** bölümünde kullanıcıyı oluşturun, seçilen giriş yöntemi için kimliğini kaydedin ve web uygulamasının URL’sini iletin.
 - **CLI, Local MCP ve HTTP API.** Kullanıcıyla ilişkili bir hizmet hesabı oluşturun. **API anahtarları → API anahtarı ver** bölümünde `render:create` ve `render:read:own` kapsamlarıyla bir işleme anahtarı (`lrk_...` önekiyle) verip güvenli bir kanaldan iletin.
 
@@ -252,7 +253,8 @@ Makineye özgü ayar ve sırlar uygulamanın ve Git çalışma ağacının dış
 | `/etc/latex-renderer/update-manager.env` | Root olmayan dağıtım hesabı | `0600` |
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | Üretim Worker’ının bağlamaları ve yolları | `0600` |
 | `/etc/cloudflared/config.yml` | Cloudflare Tunnel giriş kuralları | `0640` |
-| `/etc/latex-renderer/secrets/` | Pepper, bilet anahtarı ve yönetici hizmetlerinin kimlik bilgileri | Dosyaya göre |
+| `/etc/latex-renderer/secrets/` | Pepper ve yönetici hizmetlerinin kimlik bilgileri | Dosyaya göre |
+| `/etc/latex-renderer/ticket-keys/` | Bilet imzalama anahtarları (`TICKET_SIGNING_KEY_DIR`) | `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | OIDC profilinin istemci sırrı | `0440` |
 
 > [!WARNING]
@@ -260,13 +262,13 @@ Makineye özgü ayar ve sırlar uygulamanın ve Git çalışma ağacının dış
 
 ## Tar arşivinden elle kurulum ve eski sürümler {#手動配置-旧版向けの構築手順-tarball-導入}
 
-APT ve `sudo /usr/bin/n624-latex server setup` kullanıldığında sihirbaz arşiv çıkarma, ana makine hazırlığı ve sahip kaydını yürütür veya yönlendirir. `v1.9.0` dağıtımını elle yapıyorsanız ya da erişim sınırlarını veya kimlik doğrulama değişikliğini inceleyecekseniz aşağıdaki bölümü açın.
+APT ve `sudo /usr/bin/n624-latex server setup` kullanıldığında sihirbaz arşiv çıkarma, ana makine hazırlığı ve sahip kaydını yürütür veya yönlendirir. `v1.10.0` dağıtımını elle yapıyorsanız ya da erişim sınırlarını veya kimlik doğrulama değişikliğini inceleyecekseniz aşağıdaki bölümü açın.
 
-> [!DETAILS] v1.9.0 ile indirme, doğrulama, dağıtma ve sahip kaydı
+> [!DETAILS] v1.10.0 ile indirme, doğrulama, dağıtma ve sahip kaydı
 >
-> Yeni elle kurulumda kararlı [v1.9.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.9.0) sürümünün `latex-renderer-server-1.9.0-managed.tar.gz` arşivini kullanın. Yayımlanınca etiket ve dosyalar değişmez. Geliştirme dalı `main` üzerinden doğrudan dağıtım ve TeX’in yerel `docker build` işlemi desteklenen işletim kapsamında değildir.
+> Yeni elle kurulumda kararlı [v1.10.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.10.0) sürümünün `latex-renderer-server-1.10.0-managed.tar.gz` arşivini kullanın. Yayımlanınca etiket ve dosyalar değişmez. Geliştirme dalı `main` üzerinden doğrudan dağıtım ve TeX’in yerel `docker build` işlemi desteklenen işletim kapsamında değildir.
 >
-> ### v1.9.0 sürümünü indirip doğrulama {#v1-6-9をダウンロードして検証}
+> ### v1.10.0 sürümünü indirip doğrulama {#v1-6-9をダウンロードして検証}
 >
 > `asset=` değerini `version=` ile eşleştirin. v1.8 ve sonraki sürümlerde `latex-renderer-server-$version-managed.tar.gz` kullanın. Önceki sürümlerde dosya adından `-managed` kısmını çıkarın.
 >
@@ -275,7 +277,7 @@ APT ve `sudo /usr/bin/n624-latex server setup` kullanıldığında sihirbaz arş
 > Normal kullanıcı olarak aşağıdakileri aynı Bash oturumunda çalıştırın. GitHub Releases SHA-256 değeri ve GitHub Actions kaynak imzası doğrulanır. Kaynak doğrulama verileri GitHub hesabı veya belirteci gerekmeden genel API’den `gh` aracına iletilir. Bir adım başarısız olursa `bundle_root` tanımsız kalır. Nedeni düzeltip yeniden deneyin.
 >
 > ```bash
-> version=1.9.0
+> version=1.10.0
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root

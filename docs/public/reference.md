@@ -6,7 +6,7 @@ description: クライアントの保存・復旧、MCP認証、旧版移行の�
 navOrder: 90
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "1734118f29ea"
+revision: "ffc21f201516"
 ---
 
 ## 成果物の保存・復旧の仕様
@@ -224,6 +224,14 @@ v1.7.4～v1.7.8 から更新する場合は、先に事前確認と Updater の�
 
 エディターの対応言語は、英語、日本語、簡体字中国語、韓国語、スペイン語、ポルトガル語、フランス語、ドイツ語、イタリア語、ロシア語、トルコ語、ポーランド語、チェコ語、オランダ語、スウェーデン語、ノルウェー語（ブークモール）、デンマーク語、フィンランド語です。TeX 本体や第三者パッケージのログは、エラーを調べられるよう原文で表示します。
 
+## 監査ログ
+
+管理画面では操作ごとに実行者、対象、結果を表示します。詳細で受付時刻と完了時刻を確認できます。結果の記録がなくても失敗とは限りません。
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+成功 (`succeeded`), 失敗 (`failed`), 処理中 (`in_progress`), 結果の記録なし (`no_result`)
+
 ## 監査ログの復旧
 
 データベースの復元後などに、監査ログの出力位置記録（`export_database_id`・行連番 `export_sequence`・`export_token`）と DB の状態が一致しなくなると、安全のため監査ログのエクスポートとクリーンアップが停止します。
@@ -234,3 +242,7 @@ v1.7.4～v1.7.8 から更新する場合は、先に事前確認と Updater の�
 4. 本番サービスと同じ資格情報でエクスポートを 1 回手動実行し、暗号化出力が復号できることと新しいチェックポイント（形式 3）が生成されたことを確認してから、タイマーを再開します。
 
 ※ 再出力されるのは復旧した DB 内に残存していた行です。過去の出力と重複する場合は、タイムスタンプではなく `export_database_id`・`export_sequence`・`export_token` の 3 点セットで重複照合してください。
+
+## チケット署名鍵 {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). TICKET_SIGNING_KEY_FILE を指定せず、標準の ticket-keys ディレクトリを使ってください。 鍵の切り替えはサーバー設定で行います。 `sudo n624-latex server ticket-keys status --format text`

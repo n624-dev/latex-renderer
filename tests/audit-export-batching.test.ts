@@ -4,6 +4,7 @@ import {
   mkdtemp,
   mkdir,
   readdir,
+  readFile,
   rm,
   writeFile,
 } from "node:fs/promises";
@@ -78,6 +79,17 @@ copyFileSync(args.at(-1), args[args.indexOf("-o") + 1]);
     expect(
       (await readdir(destination)).filter((name) => name.endsWith(".age")),
     ).toHaveLength(3);
+    const [file] = (await readdir(destination)).filter((name) =>
+      name.endsWith(".age"),
+    );
+    if (!file) throw new Error("No audit export");
+    const first = (await readFile(join(destination, file), "utf8")).split(
+      "\n",
+    )[0];
+    expect(JSON.parse(first ?? "")).toMatchObject({
+      result: "success",
+      outcome: "succeeded",
+    });
     await expect(readAuditCheckpoint(checkpointPath)).resolves.toMatchObject({
       format: 3,
       sequence: "5",

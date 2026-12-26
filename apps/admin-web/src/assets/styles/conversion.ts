@@ -1,7 +1,7 @@
 export const conversion = `
 :where(body[data-app-page="render"], body[data-app-page="history"], body[data-app-page="source"], body[data-app-page="environment"]) {
 .drop { display: grid; justify-items: start; gap: 0.75rem; padding: 1.25rem; border: 1px dashed var(--line-control); border-radius: var(--radius-lg); background: var(--bg-subtle); }
-.drop.over { border-color: var(--accent); border-style: solid; background: var(--accent-soft); }
+.drop.over { border-color: var(--text); border-style: solid; background: var(--selected); }
 .drop .lead { font-size: var(--font-lg); font-weight: 600; }
 .pick { position: relative; }
 .pick input { position: absolute; inset: 0; inline-size: 100%; opacity: 0; cursor: pointer; font-size: 0; }
@@ -23,7 +23,7 @@ export const conversion = `
 .missing > .btn { margin-block-start: 0.75rem; }
 .missing li .btn { margin-inline-start: auto; }
 .choice { margin: 0; padding: 0; border: 0; }
-.choice legend { margin-block-end: 0.25rem; padding: 0; font-size: var(--font-sm); font-weight: 600; }
+.choice legend { margin-block-end: 0.25rem; padding: 0; font-size: var(--font-sm); font-weight: 500; }
 .go { display: grid; gap: 0.5rem; }
 .go .btn { min-block-size: 2.75rem; font-size: var(--font-md); }
 .chosen details > .stack { gap: 1rem; }

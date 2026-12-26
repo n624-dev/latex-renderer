@@ -25,10 +25,17 @@ const checks = {
 };
 
 export function outputStatusRows(status, text) {
+  return outputStatusFields(status, text).map(([label, ...values]) => [
+    label,
+    values.join(" · "),
+  ]);
+}
+
+export function outputStatusFields(status, text) {
   const limit = (enabled) =>
     text(enabled ? "outputEnforced" : "outputUnenforced");
   const shared = (value) =>
-    value ? `${value} · ${text("outputSharedStorage")}` : null;
+    value ? [String(value), text("outputSharedStorage")] : [];
   const { result, at } = status.lastVerification;
   return [
     [text("outputConfigured"), text(outputModeLabel(status.configuredMode))],
@@ -36,29 +43,16 @@ export function outputStatusRows(status, text) {
     [text("outputFilesystem"), status.filesystem ?? text("outputUnselected")],
     [
       text("outputBytes"),
-      [
-        limit(status.byteLimitEffective),
-        shared(status.storageByteLimit && `${status.storageByteLimit} B`),
-      ]
-        .filter(Boolean)
-        .join(" · "),
+      limit(status.byteLimitEffective),
+      ...shared(status.storageByteLimit && `${status.storageByteLimit} B`),
     ],
     [
       text("outputFiles"),
-      [
-        status.fileCountLimitEffective
-          ? text("outputInodeBudget")
-          : limit(false),
-        shared(status.storageObjectLimit),
-      ]
-        .filter(Boolean)
-        .join(" · "),
+      status.fileCountLimitEffective ? text("outputInodeBudget") : limit(false),
+      ...shared(status.storageObjectLimit),
     ],
     [text("outputProtection"), text(protection[status.protection])],
-    [
-      text("outputVerification"),
-      [text(checks[result]), at].filter(Boolean).join(" · "),
-    ],
+    [text("outputVerification"), text(checks[result]), ...(at ? [at] : [])],
     ...(status.fallbackReason
       ? [[text("outputReason"), status.fallbackReason]]
       : []),

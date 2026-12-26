@@ -6,8 +6,8 @@ description: Ukládání a obnova výstupů klienta, ověřování MCP a postupy
 navOrder: 90
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "5f5a9a182242"
-translatedFrom: "1734118f29ea"
+revision: "24ab290d0acc"
+translatedFrom: "ffc21f201516"
 ---
 
 ## Ukládání a obnova výsledků {#成果物の保存-復旧の仕様}
@@ -225,6 +225,14 @@ Editor na účtu ukládá **Jazyk rozhraní**. Není-li nastavena žádná hodno
 
 Editor podporuje angličtinu, japonštinu, zjednodušenou čínštinu, korejštinu, španělštinu, portugalštinu, francouzštinu, němčinu, italštinu, ruštinu, turečtinu, polštinu, češtinu, nizozemštinu, švédštinu, norštinu bokmål, dánštinu a finštinu. Protokoly TeXu a externích balíčků zachovávají původní znění kvůli diagnostice.
 
+## Protokol auditu {#監査ログ}
+
+Správa zobrazuje u každé operace původce, cíl a výsledek. Podrobnosti obsahují oba časy. Chybějící výsledek neznamená chybu.
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+Úspěch (`succeeded`), Chyba (`failed`), Probíhá (`in_progress`), Výsledek nezaznamenán (`no_result`)
+
 ## Obnova auditních protokolů {#監査ログの復旧}
 
 Po obnově databáze nemusí pozice exportu (`export_database_id`, posloupnost řádků `export_sequence` a `export_token`) odpovídat jejímu stavu. K ochraně dat se v takovém případě export a čištění zastaví.
@@ -235,3 +243,7 @@ Po obnově databáze nemusí pozice exportu (`export_database_id`, posloupnost �
 4. Proveďte ruční export s přihlašovacími údaji produkční služby. Než znovu spustíte časovače, ověřte dešifrování výstupu a vznik nového kontrolního bodu ve formátu 3.
 
 Znovu se exportují pouze řádky skutečně přítomné v obnovené databázi. Pro určení duplicit použijte společně `export_database_id`, `export_sequence` a `export_token`. Samotný čas ani datum řádek neidentifikuje.
+
+## Klíče pro podepisování tiketů {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Použijte výchozí složku ticket-keys bez TICKET_SIGNING_KEY_FILE. Klíč vyměňte v nastavení serveru. `sudo n624-latex server ticket-keys status --format text`

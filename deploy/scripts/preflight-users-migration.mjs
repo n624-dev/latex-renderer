@@ -46,6 +46,8 @@ try {
     migrated.migrate();
     const afterUsers = usersSnapshot(db);
     const afterCounts = tableCounts(db);
+    for (const table of ["sign_in_requests", "sign_in_limits"])
+      if (!afterCounts.has(table)) throw new Error("Missing table " + table);
     if (JSON.stringify(afterUsers) !== JSON.stringify(beforeUsers))
       throw new Error("Existing user identity, role, or status data changed");
     for (const [table, count] of beforeCounts) {

@@ -1,4 +1,10 @@
 {
+  "requestAccess": "Pyydä käyttöoikeutta",
+  "requestIntro": "Olet kirjautunut sisään, mutta sinulla ei vielä ole käyttöoikeutta. Pyydä sitä, niin pääset alkuun ylläpitäjän hyväksyttyä pyynnön.",
+  "requestWaiting": "Saimme pyyntösi. Odota ylläpitäjän hyväksyntää ja kirjaudu sitten uudelleen sisään.",
+  "requestDeclined": "Pyyntöäsi ei hyväksytty. Ota tarvittaessa yhteyttä ylläpitäjään. Voit pyytää käyttöoikeutta uudelleen 7 päivän kuluttua.",
+  "requestFull": "Emme voi ottaa pyyntöjä vastaan juuri nyt. Yritä myöhemmin uudelleen.",
+  "requestOtherAccount": "Kirjaudu toisella tilillä",
   "menu": "Valikko",
   "appearance": "Ulkoasu",
   "appearanceLanguage": "Ulkoasu ja kieli",

@@ -1,4 +1,10 @@
 {
+  "requestAccess": "Požádat o přístup",
+  "requestIntro": "Přihlášení proběhlo úspěšně. Ještě nemáte přístup. Požádejte o něj a po schválení správcem můžete začít.",
+  "requestWaiting": "Žádost jsme přijali. Počkejte prosím na schválení správcem a pak se znovu přihlaste.",
+  "requestDeclined": "Žádost nebyla schválena. V případě potřeby kontaktujte správce. Za 7 dní můžete požádat znovu.",
+  "requestFull": "Teď nemůžeme přijímat žádosti. Zkuste to prosím později.",
+  "requestOtherAccount": "Přihlásit se jiným účtem",
   "menu": "Nabídka",
   "appearance": "Vzhled",
   "appearanceLanguage": "Vzhled a jazyk",

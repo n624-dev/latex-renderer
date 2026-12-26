@@ -155,6 +155,103 @@ async function fixture(
   await page.goto(origin + path);
   return page;
 }
+
+function result(name: string) {
+  return {
+    id: "job_" + name,
+    entrypoint: name + ".tex",
+    createdAt: timestamp,
+    outputBytes: 1024,
+    isFinal: false,
+    projectId,
+    projectName: project.displayName,
+  };
+}
+
+it("keeps storage order in the URL across reload, pagination and Back without losing focus or checked rows", async () => {
+  const page = await fixture(
+    "/app/storage/?projects=project-page",
+    (_, url) => {
+      const sort = url.searchParams.get("sort") ?? "missing";
+      const cursor = url.searchParams.get("cursor");
+      return {
+        items: [result(cursor || sort)],
+        nextCursor: cursor ? null : sort + "-next",
+      };
+    },
+  );
+  const order = page.getByRole("combobox", { name: text.storageSort });
+  const params = () => new URL(page.url()).searchParams;
+  const rows = page.locator("#storage-rows");
+  const checked = rows.getByRole("checkbox", { name: "size.tex" });
+  await checked.check();
+  expect(await order.inputValue()).toBe("size");
+  expect(await order.locator("option").allTextContents()).toEqual([
+    text.storageLargest,
+    text.storageNewest,
+    text.storageOldest,
+  ]);
+  await order.focus();
+  await order.selectOption("newest");
+  await rows.getByText("newest.tex").waitFor();
+  expect(await order.evaluate((el) => el === document.activeElement)).toBe(
+    true,
+  );
+  expect(await checked.isChecked()).toBe(true);
+  expect(params().get("sort")).toBe("newest");
+  expect(params().get("projects")).toBe("project-page");
+  await checked.click();
+  expect(await rows.locator("label").allTextContents()).toEqual(["newest.tex"]);
+  await page.reload();
+  await rows.getByText("newest.tex").waitFor();
+  expect(await order.inputValue()).toBe("newest");
+  await page.locator("#storage-next").click();
+  await rows.getByText("newest-next.tex").waitFor();
+  expect(params().get("results")).toBe("newest-next");
+  expect(params().get("sort")).toBe("newest");
+  expect(await order.inputValue()).toBe("newest");
+  await order.selectOption("oldest");
+  await rows.getByText("oldest.tex").waitFor();
+  expect(params().has("results")).toBe(false);
+  expect(params().get("sort")).toBe("oldest");
+  expect(await order.evaluate((el) => el === document.activeElement)).toBe(
+    true,
+  );
+  await page.goBack();
+  await rows.getByText("newest-next.tex").waitFor();
+  expect(await order.inputValue()).toBe("newest");
+  expect(params().get("results")).toBe("newest-next");
+});
+
+it("inserts newly completed results in the selected order on refresh", async () => {
+  let names = ["first", "third"];
+  const page = await fixture("/app/storage/?sort=oldest", (_, url) => ({
+    items: (url.searchParams.get("sort") === "oldest"
+      ? names
+      : [...names].reverse()
+    ).map(result),
+    nextCursor: null,
+  }));
+  const labels = page.locator("#storage-rows label");
+  await labels.nth(1).waitFor();
+  names = ["first", "second", "third", "fourth"];
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await expect
+    .poll(() => labels.allTextContents())
+    .toEqual(names.map((name) => name + ".tex"));
+  const box = page.getByRole("checkbox", { name: "second.tex" });
+  await box.check();
+  await page
+    .getByRole("combobox", { name: text.storageSort })
+    .selectOption("newest");
+  await expect
+    .poll(() => labels.allTextContents())
+    .toEqual([...names].reverse().map((name) => name + ".tex"));
+  expect(await box.isChecked()).toBe(true);
+});
+
 it("reviews exact results and one-off inputs, excludes final and separately kept files and keeps failed rows", async () => {
   const deletes: string[] = [];
   const page = await fixture("/app/storage/", (request, url) => {
@@ -181,6 +278,27 @@ it("reviews exact results and one-off inputs, excludes final and separately kept
     };
   });
   await page.locator("progress.full").waitFor();
+  expect(await page.locator("#results-title").innerText()).toMatch(
+    new RegExp("^" + text.storageResults),
+  );
+  expect(
+    await page.locator("#results-title .muted").textContent(),
+  ).not.toContain("·");
+  // Size headings line up with the sizes when the page shows a full table.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const edges = await page
+    .locator("table:has(#storage-rows)")
+    .evaluate((table) =>
+      ["th.r", "td.r"].map((selector) => {
+        const cell = table.querySelector(selector);
+        if (!cell) throw new Error("Missing " + selector);
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        return Math.round(range.getBoundingClientRect().right);
+      }),
+    );
+  expect(edges[0]).toBe(edges[1]);
+  await page.setViewportSize({ width: 390, height: 800 });
   const boxes = page.locator("#storage-rows input");
   expect(await boxes.nth(2).isDisabled()).toBe(true);
   expect(await boxes.nth(3).isDisabled()).toBe(true);

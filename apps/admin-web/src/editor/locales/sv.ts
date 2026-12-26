@@ -24,7 +24,7 @@ export default {
     checking: "Kontrollerar",
     checkingErrors: "Söker efter fel",
     errorCount: "Fel {count}",
-    location: "{path} · rad {line}",
+    location: "{path}, rad {line}",
     notSaved: "Inte sparat",
     saveFailed: "Kunde inte spara utkastet.",
     conflict: "Konflikt",

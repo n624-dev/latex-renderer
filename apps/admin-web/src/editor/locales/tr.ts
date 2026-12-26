@@ -24,7 +24,7 @@ export default {
     checking: "Denetleniyor",
     checkingErrors: "Hatalar denetleniyor",
     errorCount: "Hatalar {count}",
-    location: "{path} · satır {line}",
+    location: "{path}, satır {line}",
     notSaved: "Kaydedilmedi",
     saveFailed: "Taslak kaydedilemedi.",
     conflict: "Çakışma",

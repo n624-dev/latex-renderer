@@ -1,6 +1,7 @@
 import {
   mkdir,
   mkdtemp,
+  rename,
   readFile,
   writeFile,
   rm,
@@ -9,6 +10,16 @@ import {
   link,
   stat,
 } from "node:fs/promises";
+import {
+  ticketOperation,
+  ticketUnits,
+  type TicketRequest,
+} from "../deploy/scripts/ticket-key-change.mjs";
+import {
+  ticketCommand,
+  ticketMenu,
+} from "../deploy/scripts/ticket-key-command.mjs";
+import { ServerSetupSecrets } from "../deploy/scripts/server-setup-secrets.mjs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1449,5 +1460,276 @@ describe("read-only cutover owner guard", () => {
       "utf8",
     );
     expect(sudoers).not.toContain("configure-authentication");
+  });
+});
+
+describe("host ticket keys", () => {
+  async function tickets() {
+    const f = await fixture();
+    const dir = join(f.directory, "ticket-keys");
+    await mkdir(dir, { mode: 0o700 });
+    const original = join(dir, "v1.key");
+    await writeFile(original, Buffer.alloc(32, 8));
+    await chmod(original, 0o440);
+    const contents =
+      before + "TICKET_SIGNING_KEY_DIR=/etc/latex-renderer/ticket-keys\n";
+    await f.store.replaceEnvironment(contents);
+    const events: string[] = [],
+      revocations = new Map<string, string>();
+    const host = {
+      ...f.host,
+      operational: () => true,
+      ticketRevocations: () => revocations,
+      restartTicket: vi.fn(async (unit: string) => {
+        const env = await f.store.environment();
+        events.push(unit + ":" + (env === contents ? "old" : "new"));
+      }),
+      probeTicket: vi.fn((_keys: unknown, kid: string) => {
+        events.push("check:" + kid);
+      }),
+      ticketAudit: vi.fn(() => "recorded"),
+    };
+    const run = (request: TicketRequest) =>
+      ticketOperation(f.store, host, request, "release");
+    const apply = async (request: TicketRequest) => {
+      const { approval } = await run(request);
+      if (!approval) throw new Error("missing preview");
+      return run({ ...request, approval });
+    };
+    return {
+      ...f,
+      original,
+      contents,
+      dir,
+      run,
+      apply,
+      events,
+      host,
+      revocations,
+    };
+  }
+  const rotate = { action: "rotate", reason: "routine" },
+    remove = { action: "remove", kid: "v1", reason: "expired" };
+  it("loads both keys before publishing the new ID and waits for the last ticket plus skew", async () => {
+    const f = await tickets();
+    const preview = await f.run(rotate);
+    expect(JSON.stringify(preview)).not.toContain("SECRET_MARKER");
+    expect(f.events).toEqual([]);
+    expect(await f.store.journal()).toBeNull();
+    const { activeKid } = await f.apply(rotate);
+    if (!activeKid) throw new Error("Missing active key");
+    expect(activeKid).toMatch(/^k[a-f0-9]{32}$/);
+    expect(activeKid).toBe(preview.kid);
+    expect(f.events).toEqual([
+      "check:v1",
+      ticketUnits[0] + ":old",
+      "check:v1",
+      "check:" + activeKid,
+      ticketUnits[1] + ":new",
+      ticketUnits[2] + ":new",
+      "check:" + activeKid,
+      "check:v1",
+    ]);
+    const path = join(f.dir, activeKid + ".key");
+    const info = await stat(f.original);
+    expect(await stat(path)).toMatchObject({
+      mode: info.mode,
+      gid: info.gid,
+      uid: info.uid,
+      nlink: 1,
+      size: 32,
+    });
+    expect(await readFile(path)).not.toEqual(await readFile(f.original));
+    expect(await readFile(f.original)).toEqual(Buffer.alloc(32, 8));
+    expect(f.host.ticketAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        metadata: expect.objectContaining({ reason: "routine" }) as unknown,
+      }),
+    );
+    await expect(f.run({ ...remove, kid: activeKid })).rejects.toMatchObject({
+      code: "ticketWait",
+    });
+    const result = await f.run({ action: "status" });
+    const deadline = Date.parse(result.verification?.[0]?.removeAfter ?? "");
+    expect(deadline - Date.now()).toBeGreaterThan(34 * 60000);
+    const now = vi.spyOn(Date, "now").mockReturnValue(deadline - 1);
+    await expect(f.run(remove)).rejects.toMatchObject({ code: "ticketWait" });
+    now.mockReturnValue(deadline);
+    await f.apply(remove);
+    await expect(stat(f.original)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+  it("leaves the original key untouched if journal preparation fails", async () => {
+    const f = await tickets();
+    vi.spyOn(f.store, "saveJournal").mockRejectedValueOnce(new Error("disk"));
+    await expect(f.apply(rotate)).rejects.toThrow("disk");
+    expect(f.host.restartTicket).not.toHaveBeenCalled();
+    expect(await f.store.environment()).toBe(f.contents);
+    expect(await readFile(f.original)).toEqual(Buffer.alloc(32, 8));
+  });
+  it("retains the journal if rollback fails and retries every unit", async () => {
+    const f = await tickets();
+    f.host.restartTicket.mockRejectedValue(new Error("service"));
+    await expect(f.apply(rotate)).rejects.toMatchObject({
+      code: "ticketRecover",
+    });
+    expect(await f.store.journal()).toMatchObject({ phase: "pending" });
+    f.host.restartTicket.mockResolvedValue(undefined);
+    await recoverAuthenticationChange(f.store, f.host);
+    expect(await f.store.journal()).toBeNull();
+    expect(await f.store.environment()).toBe(f.contents);
+  });
+  it.each([false, true])(
+    "recovers interrupted removal (committed=%s)",
+    async (committed) => {
+      const f = await tickets();
+      await f.apply(rotate);
+      const contents = await f.store.environment();
+      await f.store.saveJournal({
+        ...remove,
+        format: 4,
+        before: contents,
+        after: contents,
+        phase: committed ? "committed" : "pending",
+      });
+      const hidden = join(f.dir, ".remove-v1.pending");
+      await rename(f.original, hidden);
+      await recoverAuthenticationChange(f.store, f.host);
+      await expect(stat(hidden)).rejects.toMatchObject({ code: "ENOENT" });
+      if (committed)
+        await expect(stat(f.original)).rejects.toMatchObject({
+          code: "ENOENT",
+        });
+      else expect(await readFile(f.original)).toEqual(Buffer.alloc(32, 8));
+      expect(await f.store.environment()).toBe(contents);
+    },
+  );
+  it("permits early removal only while revocation is effective and undoes failed removal", async () => {
+    const f = await tickets();
+    await f.apply(rotate);
+    f.revocations.set("v1", new Date(Date.now() - 1).toISOString());
+    await expect(f.run(remove)).rejects.toMatchObject({ code: "ticketWait" });
+    f.revocations.set("v1", new Date(Date.now() + 3600000).toISOString());
+    f.host.restartTicket.mockRejectedValueOnce(new Error());
+    await expect(f.apply(remove)).rejects.toMatchObject({ code: "ticketUndo" });
+    expect(await readFile(f.original)).toEqual(Buffer.alloc(32, 8));
+    await f.apply(remove);
+    await expect(stat(f.original)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+  it.each([
+    "create",
+    "verifier",
+    "probe",
+    "publish",
+    "internal",
+    "admin",
+    "final",
+    "audit",
+    "commit",
+  ])("restores the original ID after failure at %s", async (stage) => {
+    const f = await tickets();
+    const error = new Error("private");
+    if (stage === "create")
+      vi.spyOn(ServerSetupSecrets.prototype, "ensure").mockRejectedValueOnce(
+        error,
+      );
+    if (stage === "publish")
+      vi.spyOn(f.store, "replaceEnvironment").mockRejectedValueOnce(error);
+    if (stage === "audit") f.host.ticketAudit.mockReturnValueOnce("failed");
+    if (stage === "commit") {
+      const save = f.store.saveJournal.bind(f.store);
+      vi.spyOn(f.store, "saveJournal").mockImplementation(async (j) => {
+        if (j.phase === "committed") throw error;
+        await save(j);
+      });
+    }
+    let n = 0;
+    if (stage === "probe" || stage === "final")
+      f.host.probeTicket.mockImplementation(() => {
+        if (++n === (stage === "probe" ? 3 : 5)) throw error;
+      });
+    const index = ["verifier", "internal", "admin"].indexOf(stage);
+    if (index >= 0)
+      f.host.restartTicket.mockImplementation(() =>
+        n++ === index ? Promise.reject(error) : Promise.resolve(),
+      );
+    await expect(f.apply(rotate)).rejects.toMatchObject({ code: "ticketUndo" });
+    expect(await f.store.environment()).toBe(f.contents);
+    expect(await f.store.journal()).toBeNull();
+    expect(
+      f.host.restartTicket.mock.calls.slice(-3).map(([unit]) => unit),
+    ).toEqual(ticketUnits);
+  });
+  it.each([false, true])(
+    "recovers a durable interrupted switch (committed=%s)",
+    async (committed) => {
+      const f = await tickets();
+      const kid = "k" + "a".repeat(32);
+      const after = f.contents + "TICKET_SIGNING_KID=" + kid + "\n";
+      const j = {
+        ...rotate,
+        before: f.contents,
+        after,
+        kid,
+        format: 4,
+        phase: committed ? "committed" : "pending",
+      } as const;
+      await f.store.initialize();
+      await f.store.saveJournal(j);
+      const file = join(f.dir, kid + ".key");
+      await writeFile(file, Buffer.alloc(32, 9));
+      await chmod(file, 0o440);
+      await f.store.replaceEnvironment(after);
+      await recoverAuthenticationChange(f.store, f.host, true);
+      expect(f.host.restartTicket).not.toHaveBeenCalled();
+      if (!committed) {
+        expect(f.host.queueRecoveryActivation).toHaveBeenCalled();
+        await recoverAuthenticationChange(f.store, f.host, false, true);
+      }
+      expect(await f.store.environment()).toBe(committed ? after : f.contents);
+      expect(await f.store.journal()).toBeNull();
+      expect(await stat(file)).toMatchObject({ size: 32 });
+    },
+  );
+  it("rejects single files, custom directories, unsafe permissions and stale approvals", async () => {
+    const f = await tickets();
+    const approval = String((await f.run(rotate)).approval);
+    await expect(
+      f.run({ ...rotate, reason: "changed", approval }),
+    ).rejects.toMatchObject({ code: "restoreChanged" });
+    for (const text of [
+      f.contents + "TICKET_SIGNING_KEY_FILE=/private/key\n",
+      f.contents.replace("/etc/latex-renderer/ticket-keys", "/custom"),
+    ]) {
+      await f.store.replaceEnvironment(text);
+      await expect(f.run(rotate)).rejects.toMatchObject({
+        code: "ticketUnsupported",
+      });
+    }
+    await f.store.replaceEnvironment(f.contents);
+    await chmod(f.original, 0o644);
+    await expect(f.run(rotate)).rejects.toThrow();
+    expect(f.events).toEqual([]);
+  });
+  it("shares preview and confirmation across text, JSON and the terminal menu", async () => {
+    const f = await tickets(),
+      print = vi.fn<(line: string) => void>();
+    await ticketCommand(["status"], print, f.run);
+    expect(JSON.parse(print.mock.calls[0]?.[0] ?? "")).toMatchObject({
+      activeKid: "v1",
+    });
+    await ticketCommand(
+      ["rotate", "--reason", "routine", "--format", "text"],
+      print,
+      f.run,
+    );
+    expect(print.mock.calls[1]?.[0]).toContain("approval:");
+    const answers = ["routine", String((await f.run(rotate)).approval)];
+    await ticketMenu(
+      { print, ask: () => Promise.resolve(answers.shift() ?? "") },
+      () => Promise.resolve(0),
+      f.run,
+    );
+    expect(f.host.ticketAudit).toHaveBeenCalledOnce();
+    expect(JSON.stringify(print.mock.calls)).not.toContain("SECRET_MARKER");
   });
 });

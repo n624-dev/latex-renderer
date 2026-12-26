@@ -1,4 +1,8 @@
-import { assertMinimumFreeStorage } from "@latex-renderer/database";
+import { observeStatus } from "./audit-operations.js";
+import {
+  assertMinimumFreeStorage,
+  SignInRequests,
+} from "@latex-renderer/database";
 import { AppError } from "@latex-renderer/shared";
 import { z } from "zod";
 import { compareReleaseVersions } from "../../../../deploy/scripts/release-version.mjs";
@@ -170,6 +174,10 @@ export function createNotificationMonitor(deps: AdminDependencies) {
     }
     const { updateManager, imageManager, backupControls } = deps;
     await Promise.all([
+      sample(() => ({
+        sign_in_pending:
+          new SignInRequests(deps.database).count(new Date().toISOString()) > 0,
+      })),
       sample(() => storageSignals(deps)),
       sample(async (): Promise<Observations> => {
         const health = await system.renderingHealth();
@@ -187,6 +195,7 @@ export function createNotificationMonitor(deps: AdminDependencies) {
           if (state && !stopped) {
             try {
               recordPolicyEvents(deps.database, state);
+              observeStatus(deps, "application_update", state);
             } catch {
               console.warn(
                 "Could not sync update policy audit events. Will retry.",
@@ -196,9 +205,17 @@ export function createNotificationMonitor(deps: AdminDependencies) {
           return updateSignals(state);
         }),
       imageManager &&
-        sample(async () => imageSignals(await imageManager.state())),
+        sample(async () => {
+          const value = await imageManager.state();
+          if (!stopped) observeStatus(deps, "tex_environment", value);
+          return imageSignals(value);
+        }),
       backupControls &&
-        sample(async () => backupSignals(await backupControls.status())),
+        sample(async () => {
+          const value = await backupControls.status();
+          if (!stopped) observeStatus(deps, "backup", value);
+          return backupSignals(value);
+        }),
       backupControls &&
         sample(async () => retentionSignals(await backupControls.retention())),
     ]);

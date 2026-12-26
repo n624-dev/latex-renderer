@@ -50,13 +50,14 @@ paths:
         "200":
           headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
           description: "Administrator identity"
-          content: { application/json: { schema: { type: object, required: [userId, displayName, role], properties: { userId: { type: string }, displayName: { type: string }, role: { $ref: "#/components/schemas/Role" }, displayLocale: { type: string } } } } }
+          content: { application/json: { schema: { type: object, required: [userId, displayName, role], properties: { requestCount: { type: integer, minimum: 1 }, userId: { type: string }, displayName: { type: string }, role: { $ref: "#/components/schemas/Role" }, displayLocale: { type: string } } } } }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /users:
     get:
       x-admin-cli: [users list]
+      x-admin-docs: { group: users, purpose: viewUsers, permission: admin:users:read }
       summary: List users
       description: Requires an administrator session or an admin API key with `admin:users:read`.
       parameters:
@@ -77,6 +78,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     post:
       x-admin-cli: [users create]
+      x-admin-docs: { group: users, purpose: createUser, permission: admin:users:write, owner: docsOwnerAccount }
       summary: Create a user with an explicit external identity or local credential
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:users:write`. Creating an owner requires the owner role.
       requestBody:
@@ -88,11 +90,82 @@ paths:
         "201": { description: "Created", content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string } } } } } }
         "409": { $ref: "#/components/responses/Error", description: "The identity or login name is already assigned" }
         default: { $ref: "#/components/responses/Error" }
+  /users/requests:
+    get:
+      x-admin-cli: [users requests list]
+      x-admin-docs: { group: users, purpose: docsRequests, permission: admin:users:read }
+      summary: List pending access requests without subjects
+      description: Requires an administrator session or an admin API key with `admin:users:read`. Email comes from the provider and is only a label.
+      responses:
+        "200":
+          description: Pending requests and count
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, count]
+                properties:
+                  count: { type: integer }
+                  items: { type: array, items: { $ref: "#/components/schemas/SignInRequest" } }
+        default: { $ref: "#/components/responses/Error" }
+  /users/requests/{id}:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    get:
+      x-admin-cli: { reason: Technical identity details for individual Web review }
+      summary: Inspect one pending identity
+      description: Requires an administrator session or an admin API key with `admin:users:read`.
+      responses:
+        "200":
+          description: Pending request and technical details
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SignInRequest"
+                  - type: object
+                    required: [issuer, subject]
+                    properties: { issuer: { type: string }, subject: { type: string } }
+        default: { $ref: "#/components/responses/Error" }
+  /users/requests/{id}/approve:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    post:
+      x-admin-cli: [users requests approve]
+      x-admin-docs: { group: users, purpose: docsApproveRequest, permission: admin:users:write, owner: docsOwnerAccount }
+      summary: Create a user or link an existing account
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:users:write`. Only owners may create owners or link existing accounts. Supplying userId grants the sign-in all rights of that active account. An email match never selects a user.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [role]
+                  additionalProperties: false
+                  properties: { role: { $ref: "#/components/schemas/Role" } }
+                - type: object
+                  required: [userId]
+                  additionalProperties: false
+                  properties: { userId: { type: string, minLength: 1, maxLength: 200 } }
+      responses:
+        "200": { description: User ID, content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /users/requests/{id}/decline:
+    parameters: [{ $ref: "#/components/parameters/Id" }]
+    post:
+      x-admin-cli: [users requests decline]
+      x-admin-docs: { group: users, purpose: docsDeclineRequest, permission: admin:users:write }
+      summary: Decline a request and start the seven-day cooldown
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:users:write`.
+      responses:
+        "200": { description: Request ID, content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string } } } } } }
+        default: { $ref: "#/components/responses/Error" }
   /users/{id}:
     parameters:
       - $ref: "#/components/parameters/Id"
     get:
       x-admin-cli: [users get]
+      x-admin-docs: { group: users, purpose: userDetails, permission: admin:users:read }
       summary: Get a user
       description: Requires an administrator session or an admin API key with `admin:users:read`.
       parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
@@ -102,6 +175,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     patch:
       x-admin-cli: [users update]
+      x-admin-docs: { group: users, purpose: editUser, permission: admin:users:write, owner: docsRoleChange }
       summary: Update optional email, display name, or role
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:users:write`. Changing a role requires the owner role.
       requestBody:
@@ -124,6 +198,7 @@ paths:
   /users/{id}/enable:
     post:
       x-admin-cli: [users enable]
+      x-admin-docs: { group: users, purpose: enable, permission: admin:users:write, owner: docsOwnerAccount }
       summary: Enable a user
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:users:write`.
       parameters: [{ $ref: "#/components/parameters/Id" }]
@@ -134,6 +209,7 @@ paths:
   /users/{id}/disable:
     post:
       x-admin-cli: [users disable]
+      x-admin-docs: { group: users, purpose: disable, permission: admin:users:write, owner: docsOwnerAccount }
       summary: Disable a user
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:users:write`.
       parameters: [{ $ref: "#/components/parameters/Id" }]
@@ -145,6 +221,7 @@ paths:
   /users/{id}/identities/{identityId}/unlink:
     post:
       x-admin-cli: [users unlink-identity]
+      x-admin-docs: { group: users, purpose: unlinkExternalSignIn, permission: admin:users:write, owner: docsOwners }
       summary: Unlink a provisioned external identity and revoke the user's sessions
       description: Requires an owner session with CSRF protection or an owner's admin API key with `admin:users:write`. Email attributes never cause automatic relinking.
       parameters:
@@ -171,6 +248,7 @@ paths:
   /users/{id}/password:
     post:
       x-admin-cli: [users set-password]
+      x-admin-docs: { group: users, purpose: changePassword, permission: admin:users:write, owner: docsOwners }
       summary: Replace a local login credential and revoke the user's sessions
       description: Requires an owner session with CSRF protection or an owner's admin API key with `admin:users:write`.
       parameters: [{ $ref: "#/components/parameters/Id" }]
@@ -194,6 +272,7 @@ paths:
   /service-accounts:
     get:
       x-admin-cli: [service-accounts list]
+      x-admin-docs: { group: accounts, purpose: viewServiceAccounts, permission: admin:service-accounts:read }
       summary: List service accounts
       description: Requires an administrator session or an admin API key with `admin:service-accounts:read`.
       parameters:
@@ -214,6 +293,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     post:
       x-admin-cli: [service-accounts create]
+      x-admin-docs: { group: accounts, purpose: createServiceAccount, permission: admin:service-accounts:write }
       summary: Create a service account
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:service-accounts:write`.
       requestBody:
@@ -229,6 +309,7 @@ paths:
       - $ref: "#/components/parameters/Id"
     get:
       x-admin-cli: [service-accounts get]
+      x-admin-docs: { group: accounts, purpose: serviceAccountDetails, permission: admin:service-accounts:read }
       summary: Get a service account
       description: Requires an administrator session or an admin API key with `admin:service-accounts:read`.
       parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
@@ -238,6 +319,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     patch:
       x-admin-cli: [service-accounts update]
+      x-admin-docs: { group: accounts, purpose: editServiceAccount, permission: admin:service-accounts:write }
       summary: Update a service account
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:service-accounts:write`.
       requestBody:
@@ -250,6 +332,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       x-admin-cli: [service-accounts delete]
+      x-admin-docs: { group: accounts, purpose: disableAccountAndRevokeAllKeys, permission: admin:service-accounts:write }
       summary: Disable a service account and revoke all related API keys
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:service-accounts:write`.
       responses:
@@ -258,6 +341,7 @@ paths:
   /service-accounts/{id}/enable:
     post:
       x-admin-cli: [service-accounts enable]
+      x-admin-docs: { group: accounts, purpose: enable, permission: admin:service-accounts:write }
       summary: Enable a service account
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:service-accounts:write`.
       parameters: [{ $ref: "#/components/parameters/Id" }]
@@ -267,6 +351,7 @@ paths:
   /service-accounts/{id}/disable:
     post:
       x-admin-cli: [service-accounts disable]
+      x-admin-docs: { group: accounts, purpose: disable, permission: admin:service-accounts:write }
       summary: Disable a service account
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:service-accounts:write`.
       parameters: [{ $ref: "#/components/parameters/Id" }]
@@ -276,6 +361,7 @@ paths:
   /service-accounts/{id}/api-keys:
     post:
       x-admin-cli: [api-keys create]
+      x-admin-docs: { group: keys, purpose: issueApiKey, permission: admin:api-keys:write, owner: docsAdminKeys }
       summary: Issue an API key for a service account
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:api-keys:write`. Issuing an admin key requires the owner role.
       parameters: [{ $ref: "#/components/parameters/Id" }]
@@ -291,6 +377,7 @@ paths:
   /api-keys:
     get:
       x-admin-cli: [api-keys list]
+      x-admin-docs: { group: keys, purpose: viewApiKeys, permission: admin:api-keys:read }
       summary: List API keys without secrets
       description: Requires an administrator session or an admin API key with `admin:api-keys:read`.
       parameters:
@@ -310,6 +397,7 @@ paths:
   /api-keys/{id}:
     get:
       x-admin-cli: [api-keys get]
+      x-admin-docs: { group: keys, purpose: apiKeyDetails, permission: admin:api-keys:read }
       summary: Get API key metadata
       description: Requires an administrator session or an admin API key with `admin:api-keys:read`.
       parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/Id" }]
@@ -320,6 +408,7 @@ paths:
   /api-keys/{id}/revoke:
     post:
       x-admin-cli: [api-keys revoke]
+      x-admin-docs: { group: keys, purpose: revokeApiKey, permission: admin:api-keys:write }
       summary: Revoke an API key
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:api-keys:write`.
       parameters: [{ $ref: "#/components/parameters/Id" }]
@@ -329,6 +418,7 @@ paths:
   /api-keys/{id}/rotate:
     post:
       x-admin-cli: [api-keys rotate]
+      x-admin-docs: { group: keys, purpose: rotateApiKey, permission: admin:api-keys:write, owner: docsAdminKeys }
       summary: Rotate an API key and revoke the previous key
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:api-keys:write`. Rotating an admin key requires the owner role.
       parameters: [{ $ref: "#/components/parameters/Id" }]
@@ -341,6 +431,7 @@ paths:
   /jobs:
     get:
       x-admin-cli: [jobs list]
+      x-admin-docs: { group: jobs, purpose: viewJobs, permission: admin:jobs:read }
       summary: List render jobs
       description: Requires an administrator session or an admin API key with `admin:jobs:read`.
       parameters:
@@ -360,6 +451,7 @@ paths:
   /jobs/render-targets:
     get:
       x-admin-cli: [jobs render-targets, sources create]
+      x-admin-docs: { group: jobs, purpose: docsTargets, permission: admin:jobs:write }
       summary: List active render identities available to administrators
       description: Requires an administrator session or an admin API key with `admin:jobs:write`. Returns identifiers and labels only. API key secrets and hashes are never returned.
       parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
@@ -383,6 +475,7 @@ paths:
   /jobs/render-capabilities:
     get:
       x-admin-cli: [jobs render-capabilities]
+      x-admin-docs: { group: jobs, purpose: docsEngines, permission: admin:jobs:write }
       summary: List supported TeX engines and verified outputs for the current Runtime
       description: Requires an administrator session or an admin API key with `admin:jobs:write`. If the Runtime inventory cannot be verified, the server reports LuaLaTeX with unknown verification and omits per-engine output support.
       parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
@@ -438,6 +531,7 @@ paths:
   /jobs/source-tickets:
     post:
       x-admin-cli: [sources create]
+      x-admin-docs: { group: sources, purpose: registerInputFiles, permission: admin:jobs:write }
       summary: Reserve or reuse a Source for administrator registration and rendering
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`. The selected render key identifies the Source owner and uploader. The ZIP size in bytes is bounded by the deployment's maxUploadBytes, which defaults to 20971520. A replay or reuse returns 200 and a new reservation returns 201.
       parameters:
@@ -486,6 +580,7 @@ paths:
   /jobs/bulk-delete:
     post:
       x-admin-cli: [jobs bulk-delete]
+      x-admin-docs: { group: jobs, purpose: bulkDeleteSelectedJobs, permission: admin:jobs:write }
       summary: Mark up to 100 terminal jobs for deletion
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`.
       parameters:
@@ -521,6 +616,7 @@ paths:
       - $ref: "#/components/parameters/Id"
     get:
       x-admin-cli: [jobs get]
+      x-admin-docs: { group: jobs, purpose: jobDetails, permission: admin:jobs:read }
       summary: Get a render job
       description: Requires an administrator session or an admin API key with `admin:jobs:read`.
       parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
@@ -546,6 +642,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       x-admin-cli: [jobs delete]
+      x-admin-docs: { group: jobs, purpose: deleteJob, permission: admin:jobs:write }
       summary: Mark a terminal render job for deletion
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`.
       parameters:
@@ -558,6 +655,7 @@ paths:
   /jobs/{id}/cancel:
     post:
       x-admin-cli: [jobs cancel]
+      x-admin-docs: { group: jobs, purpose: cancelJob, permission: admin:jobs:write }
       summary: Request cancellation
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`.
       parameters:
@@ -580,6 +678,7 @@ paths:
   /jobs/{id}/retry:
     post:
       x-admin-cli: [jobs retry]
+      x-admin-docs: { group: jobs, purpose: retryJob, permission: admin:jobs:write }
       summary: Retry a terminal job
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`. A new retry returns 202 and an idempotent replay returns 200. After automatic one-off output cleanup, whole-Job retry remains available while the original Source and Job history are retained. Explicitly deleted Jobs and ambiguous older deletion records are excluded.
       parameters:
@@ -615,6 +714,7 @@ paths:
   /jobs/{id}/retry-svg:
     post:
       x-admin-cli: [jobs retry-svg]
+      x-admin-docs: { group: jobs, purpose: retrySvgOnly, permission: admin:jobs:write }
       summary: Retry SVG generation using the PDF from an existing job
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`.
       parameters:
@@ -642,6 +742,7 @@ paths:
   /jobs/{id}/artifacts/{path}:
     get:
       x-admin-cli: [jobs download]
+      x-admin-docs: { group: jobs, purpose: docsArtifact, permission: admin:jobs:read }
       summary: Download a retained Job artifact with administrator authorization
       description: Requires an administrator session or an admin API key with `admin:jobs:read`.
       parameters:
@@ -676,6 +777,7 @@ paths:
   /jobs/{id}/archive:
     get:
       x-admin-cli: [jobs download]
+      x-admin-docs: { group: jobs, purpose: downloadAllAsZip, permission: admin:jobs:read }
       summary: Stream all retained Job artifacts as a ZIP archive
       description: Requires an administrator session or an admin API key with `admin:jobs:read`. The server checks each artifact while streaming the ZIP with bounded memory. Discard the incomplete ZIP if the transfer stops early.
       parameters:
@@ -692,6 +794,7 @@ paths:
   /jobs/{id}/previews/{name}:
     get:
       x-admin-cli: [jobs download]
+      x-admin-docs: { group: jobs, purpose: docsPagePreview, permission: admin:jobs:read }
       summary: View a retained page preview inline
       description: Requires an administrator session or an admin API key with `admin:jobs:read`.
       parameters:
@@ -721,6 +824,7 @@ paths:
   /sources:
     get:
       x-admin-cli: [sources list]
+      x-admin-docs: { group: sources, purpose: docsInputs, permission: admin:jobs:read }
       summary: List retained Sources with jobCount and latestJob for each Source
       description: Requires an administrator session or an admin API key with `admin:jobs:read`.
       parameters:
@@ -741,6 +845,7 @@ paths:
       - $ref: "#/components/parameters/Id"
     get:
       x-admin-cli: [sources get]
+      x-admin-docs: { group: sources, purpose: docsInputDetails, permission: admin:jobs:read }
       summary: Get Source paths, entrypoints, retention, and related Jobs
       description: Requires an administrator session or an admin API key with `admin:jobs:read`.
       parameters:
@@ -761,6 +866,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     delete:
       x-admin-cli: [sources delete]
+      x-admin-docs: { group: sources, purpose: deleteInputFiles, permission: admin:jobs:write }
       summary: Delete an unreferenced retained Source
       description: >-
         Requests cleanup before or after the effective Source deadline.
@@ -776,6 +882,7 @@ paths:
   /sources/{id}/render:
     post:
       x-admin-cli: [sources render, sources create]
+      x-admin-docs: { group: sources, purpose: convertInputFiles, permission: admin:jobs:write }
       summary: Create a Job from an existing Source and selected entrypoint
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`. A new Job returns 201 and an idempotent replay returns 200.
       parameters:
@@ -800,6 +907,7 @@ paths:
   /sources/{id}/source-ref:
     post:
       x-admin-cli: [sources reference]
+      x-admin-docs: { group: sources, purpose: createReferenceForRemoteMcp, permission: admin:jobs:write }
       summary: Issue a short-lived Remote MCP reference for a retained Source
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`.
       parameters:
@@ -819,6 +927,7 @@ paths:
   /tex-environment/state:
     get:
       x-admin-cli: [tex status]
+      x-admin-docs: { group: tex, purpose: viewTexEnvironmentStatus, permission: admin:tex-environment:read }
       summary: Read persisted desired, current, previous, and active TeX image state
       description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*).
       parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
@@ -863,6 +972,7 @@ paths:
   /tex-environment/images:
     get:
       x-admin-cli: [tex images]
+      x-admin-docs: { group: tex, purpose: docsTexVersions, permission: admin:tex-environment:read }
       summary: List Latest, Daily, Revision, Weekly and Monthly tags and recently used Base digests
       description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*).
       parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
@@ -893,6 +1003,7 @@ paths:
   /tex-environment/languages:
     get:
       x-admin-cli: [tex languages, tex apply]
+      x-admin-docs: { group: tex, purpose: docsLanguages, permission: admin:tex-environment:read }
       summary: List TeX Live language collections in the shared country-aware order
       description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*). The server uses its detected country or the persisted country override for ordering only; no language is automatically selected. If live catalog discovery fails, the response sets catalogUnavailable=true and returns persisted choices only.
       parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
@@ -910,6 +1021,7 @@ paths:
   /tex-environment/country:
     post:
       x-admin-cli: [tex country set, tex country clear]
+      x-admin-docs: { group: tex, purpose: docsCountry, permission: admin:tex-environment:write }
       summary: Set or clear the persisted country override used for language ordering
       description: Requires admin:tex-environment:write (or emergency compatibility scope admin:*). This changes ordering only, not the active runtime.
       requestBody:
@@ -931,6 +1043,7 @@ paths:
   /tex-environment/update-policy:
     post:
       x-admin-cli: [tex policy]
+      x-admin-docs: { group: tex, purpose: changeUpdatePolicy, permission: admin:tex-environment:write, owner: docsOwners }
       summary: Set the normal cadence, security update preference, or both
       description: Requires admin:tex-environment:write and an owner actor. Omitted settings keep their current values. The reason is recorded in the audit log.
       requestBody:
@@ -960,6 +1073,7 @@ paths:
   /tex-environment/apply:
     post:
       x-admin-cli: [tex apply]
+      x-admin-docs: { group: tex, purpose: changeTexEnvironment, permission: admin:tex-environment:write, owner: docsOwners }
       summary: Build, validate, and transactionally activate a TeX runtime from a clean selected base
       description: Requires admin:tex-environment:write and an owner actor. A fixed selector pauses normal updates (Manual). With latest, omitting autoUpdate preserves the effective normal mode. A non-empty reason is recorded in audit metadata.
       requestBody:
@@ -976,6 +1090,7 @@ paths:
   /tex-environment/operations:
     get:
       x-admin-cli: [tex history]
+      x-admin-docs: { group: tex, purpose: texHistory, permission: admin:tex-environment:read }
       summary: List the last 50 retained image operations, newest first
       description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*). The admin terminal history shows status and updateReason when present. Log output is available from the single operation route.
       parameters:
@@ -998,6 +1113,7 @@ paths:
   /tex-environment/operations/{id}:
     get:
       x-admin-cli: [tex operation, tex apply, tex rollback, tex revalidate, tex cleanup, tex refresh]
+      x-admin-docs: { group: tex, purpose: docsProgress, permission: admin:tex-environment:read }
       summary: Read image operation progress and retained log output
       description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*).
       parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/Id" }]
@@ -1009,6 +1125,7 @@ paths:
   /tex-environment/inventory/{kind}:
     get:
       x-admin-cli: [tex packages, tex fonts]
+      x-admin-docs: { group: tex, purpose: packagesAndFonts, permission: admin:tex-environment:read }
       summary: Search the current runtime package or font inventory
       description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*).
       parameters:
@@ -1028,6 +1145,7 @@ paths:
   /tex-environment/rollback:
     post:
       x-admin-cli: [tex rollback]
+      x-admin-docs: { group: tex, purpose: restoreThePreviousWorkingEnvironment, permission: admin:tex-environment:write, owner: docsOwners }
       summary: Validate and activate the previous known-good runtime
       description: Requires admin:tex-environment:write and an owner actor. A rollback that drops signed CVE coverage requires explicit authorization. The request reason and authorization are recorded in audit metadata.
       requestBody:
@@ -1041,6 +1159,7 @@ paths:
   /tex-environment/revalidate:
     post:
       x-admin-cli: [tex revalidate]
+      x-admin-docs: { group: tex, purpose: verifyTheCurrentEnvironmentAgain, permission: admin:tex-environment:write, owner: docsOwners }
       summary: Re-run production-equivalent validation for the current runtime
       description: Requires admin:tex-environment:write and an owner actor. admin:* satisfies the scope check only; a non-empty reason is recorded in audit metadata.
       requestBody:
@@ -1054,6 +1173,7 @@ paths:
   /tex-environment/cleanup:
     post:
       x-admin-cli: [tex cleanup]
+      x-admin-docs: { group: tex, purpose: docsCleanup, permission: admin:tex-environment:write, owner: docsOwners }
       summary: Remove safe unused locally derived images while preserving current and previous runtimes/bases
       description: Requires admin:tex-environment:write and an owner actor. admin:* satisfies the scope check only; a non-empty reason is recorded in audit metadata.
       requestBody:
@@ -1067,6 +1187,7 @@ paths:
   /tex-environment/refresh:
     post:
       x-admin-cli: [tex refresh]
+      x-admin-docs: { group: tex, purpose: docsAutoUpdate, permission: admin:tex-environment:write, owner: docsOwners }
       summary: Follow a newer validated latest image when automatic following is enabled
       description: Requires admin:tex-environment:write and an owner actor. admin:* satisfies the scope check only; a non-empty reason is recorded in audit metadata.
       requestBody:
@@ -1080,6 +1201,7 @@ paths:
   /updates/state:
     get:
       x-admin-cli: [update status]
+      x-admin-docs: { group: updates, purpose: viewApplicationUpdateStatus, permission: admin:update:read }
       summary: Read installed, available, previous, and active application update state
       description: >-
         Requires admin:update:read (or emergency compatibility scope admin:*).
@@ -1104,6 +1226,7 @@ paths:
   /updates/check:
     post:
       x-admin-cli: [update check]
+      x-admin-docs: { group: updates, purpose: checkForUpdates, permission: admin:update:read }
       summary: Check and verify an immutable stable GitHub Release
       description: Requires admin:update:read (or emergency compatibility scope admin:*).
       requestBody:
@@ -1119,6 +1242,7 @@ paths:
   /updates/policy:
     post:
       x-admin-cli: [update policy]
+      x-admin-docs: { group: updates, purpose: changeUpdatePolicy, permission: admin:update:write, owner: docsOwners }
       summary: Select notification-only or opt-in automatic stable application updates
       description: Requires admin:update:write and an owner actor. admin:* satisfies the scope check only; a non-empty reason is recorded in audit metadata.
       requestBody:
@@ -1141,6 +1265,7 @@ paths:
   /updates/refresh:
     post:
       x-admin-cli: [update refresh]
+      x-admin-docs: { group: updates, purpose: docsAutoUpdate, permission: admin:update:write, owner: docsOwners }
       summary: Check the stable channel and start an update only when automatic mode is enabled
       description: Requires admin:update:write and an owner actor. admin:* satisfies the scope check only; a non-empty reason is recorded in audit metadata.
       requestBody:
@@ -1156,6 +1281,7 @@ paths:
   /updates/apply:
     post:
       x-admin-cli: [update apply]
+      x-admin-docs: { group: updates, purpose: downloadVerifyAndUpdate, permission: admin:update:write, owner: docsOwners }
       summary: Download, verify, stage, and transactionally deploy an immutable application release
       description: Requires admin:update:write and an owner actor. admin:* satisfies the scope check only; a non-empty reason is recorded in audit metadata.
       requestBody:
@@ -1174,6 +1300,7 @@ paths:
   /updates/rollback:
     post:
       x-admin-cli: [update rollback]
+      x-admin-docs: { group: updates, purpose: restoreThePreviousApplicationVersion, permission: admin:update:write, owner: docsOwners }
       summary: Back up current state and redeploy the previous known-good application release
       description: Requires admin:update:write and an owner actor. admin:* satisfies the scope check only; a non-empty reason is recorded in audit metadata.
       requestBody:
@@ -1189,6 +1316,7 @@ paths:
   /updates/operations/{id}:
     get:
       x-admin-cli: [update operation, update apply, update rollback]
+      x-admin-docs: { group: updates, purpose: docsProgress, permission: admin:update:read }
       summary: Read application update progress and retained redacted log output
       description: >-
         Requires admin:update:read (or emergency compatibility scope admin:*).
@@ -1209,6 +1337,7 @@ paths:
   /system/status:
     get:
       x-admin-cli: [system status, worker status, maintenance status]
+      x-admin-docs: { group: system, purpose: systemStatus, permission: admin:system:read }
       summary: Read system status
       description: >-
         Requires an administrator session or an admin API key with `admin:system:read`.
@@ -1235,11 +1364,12 @@ paths:
              jobs, cleanupBacklog, httpServices, health, managementWork, reverseProxyWarning], properties: { writeEnabled: { type: boolean }, maintenance: { type: string },
              worker: { type: string }, rendering: { type: object, properties: { admission: { oneOf: [{ $ref: "#/components/schemas/ResourceAdmission" }, { type: "null" }] }, shortageLimit: { $ref: "#/components/schemas/ResourceShortageLimit" } } }, jobs: { type: array, items: { type: object, required: [status,
              count], properties: { status: { type: string }, count: { type: integer, minimum: 0 } } } }, cleanupBacklog: { type: object },
-             httpServices: { type: object }, health: { oneOf: [{ $ref: "#/components/schemas/HealthComponents" }, { type: "null" }] }, managementWork: { type: array, items: { $ref: "#/components/schemas/WaitingManagementWork" } }, reverseProxyWarning: { $ref: "#/components/schemas/ReverseProxyWarning" } } } } }
+             httpServices: { type: object }, health: { oneOf: [{ $ref: "#/components/schemas/HealthComponents" }, { type: "null" }] }, managementWork: { type: array, items: { $ref: "#/components/schemas/WaitingManagementWork" } }, revokedTicketKids: { type: array, description: "Recorded ticket key revocations. Owners only.", items: { type: string } }, reverseProxyWarning: { $ref: "#/components/schemas/ReverseProxyWarning" } } } } }
         default: { $ref: "#/components/responses/Error" }
   /system/config:
     get:
       x-admin-cli: [system config]
+      x-admin-docs: { group: settings, purpose: viewStatusAndSettings, permission: admin:system:read }
       summary: Read effective limits and their configuration sources
       description: Requires an administrator session or an admin API key with `admin:system:read`. SQLite overrides take precedence over host values. The response includes stored overrides in items and resolved limits in effective.
       parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
@@ -1253,6 +1383,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     patch:
       x-admin-cli: [system config set]
+      x-admin-docs: { group: settings, purpose: changeLimits, permission: admin:system:write, owner: docsRaise }
       summary: Update a mutable limit
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:system:write`. Only an owner can raise a limit, except that admins can change retention for newly admitted Jobs within the host policy. Retention overrides apply at Job admission. Use userId to limit a user within the server settings. Only an owner can lift a pinning ban. Successful changes require a reason and are audited.
       requestBody:
@@ -1268,6 +1399,7 @@ paths:
   /system/config/preview:
     get:
       x-admin-cli: [system config preview]
+      x-admin-docs: { group: settings, purpose: docsPreview, permission: admin:system:read }
       summary: Preview an override or reset of a new-Job retention setting
       description: >-
         Requires admin:system:read. Omit value to preview a reset.
@@ -1296,6 +1428,7 @@ paths:
   /system/config/reset:
     post:
       x-admin-cli: [system config reset]
+      x-admin-docs: { group: settings, purpose: returnToHostDefault, permission: admin:system:write, owner: docsRaise }
       summary: Clear a runtime setting override
       description: >-
         Requires admin:system:write. Only an owner can reset a limit to a
@@ -1326,6 +1459,7 @@ paths:
   /system/maintenance/enable:
     post:
       x-admin-cli: [maintenance enable]
+      x-admin-docs: { group: system, purpose: docsMaintenance, permission: admin:system:write }
       summary: Enable maintenance mode
       description: >-
         Requires an administrator session with CSRF protection or an admin API key with `admin:system:write`.
@@ -1346,6 +1480,7 @@ paths:
   /system/maintenance/disable:
     post:
       x-admin-cli: [maintenance disable]
+      x-admin-docs: { group: system, purpose: returnToNormalOperation2, permission: admin:system:write }
       summary: Disable maintenance mode and release interrupted renders for scheduling
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:system:write`.
       responses:
@@ -1354,6 +1489,7 @@ paths:
   /system/ticket-keys:
     get:
       x-admin-cli: [ticket-keys list]
+      x-admin-docs: { group: system, purpose: docsSigningKeys, permission: admin:system:read }
       summary: List active and verification-only ticket signing key identifiers
       description: Requires an administrator session or an admin API key with `admin:system:read`.
       parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
@@ -1367,6 +1503,7 @@ paths:
   /system/ticket-keys/{kid}/revoke:
     post:
       x-admin-cli: [ticket-keys revoke]
+      x-admin-docs: { group: system, purpose: revokeOldSigningKey, permission: admin:system:write, owner: docsOwners }
       summary: Revoke a ticket signing key identifier
       description: Requires an owner session with CSRF protection or an owner's admin API key with `admin:system:write`.
       parameters:
@@ -1396,6 +1533,7 @@ paths:
   /worker/{action}:
     post:
       x-admin-cli: [worker pause, worker resume, worker drain]
+      x-admin-docs: { group: system, purpose: docsWorker, permission: admin:system:write }
       summary: Pause, resume, or drain the worker
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:system:write`.
       parameters:
@@ -1419,6 +1557,7 @@ paths:
   /notifications:
     get:
       x-admin-cli: [notifications list]
+      x-admin-docs: { group: notifications, purpose: docsNotifications, permission: admin:system:read, owner: docsBackupNotice }
       summary: List open administrator notifications, including seen entries
       description: >-
         Requires an administrator session or an admin API key with admin:system:read.
@@ -1453,6 +1592,7 @@ paths:
   /notifications/{id}:
     get:
       x-admin-cli: [notifications get]
+      x-admin-docs: { group: notifications, purpose: docsNotification, permission: admin:system:read, owner: docsBackupNotice }
       summary: Read one notification without changing its seen state
       description: Requires an administrator session or admin:system:read. Entries hidden from the list are reported as missing.
       parameters:
@@ -1472,6 +1612,7 @@ paths:
   /notifications/{id}/seen:
     post:
       x-admin-cli: [notifications seen]
+      x-admin-docs: { group: notifications, purpose: notificationMark, permission: [admin:system:write, admin:system:read], owner: docsBackupNotice }
       summary: Mark a notification seen for all administrators
       description: Requires visibility in the list plus browser CSRF protection or admin:system:write. Repeated calls preserve the first seen time. This does not resolve the condition.
       parameters:
@@ -1488,6 +1629,7 @@ paths:
   /backups/status:
     get:
       x-admin-cli: [backup status]
+      x-admin-docs: { group: backups, purpose: docsBackupStatus, permission: admin:system:read, owner: docsOwners }
       summary: Get the encrypted backup and verification status
       description: Requires an owner session or an owner's admin API key with `admin:system:read`.
       parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
@@ -1505,6 +1647,7 @@ paths:
   /backups/create:
     post:
       x-admin-cli: [backup create]
+      x-admin-docs: { group: backups, purpose: createBackup, permission: admin:system:write, owner: docsOwners }
       summary: Request an encrypted backup
       description: Requires an owner session with CSRF protection or an owner's admin API key with `admin:system:write`. Poll backup status to confirm completion.
       parameters:
@@ -1521,6 +1664,7 @@ paths:
   /backups/verify:
     post:
       x-admin-cli: [backup verify]
+      x-admin-docs: { group: backups, purpose: verifyLatestBackup, permission: admin:system:write, owner: docsOwners }
       summary: Request verification of the latest completed backup
       description: Requires an owner session with CSRF protection or an owner's admin API key with `admin:system:write`. Poll backup status for the verification result.
       parameters:
@@ -1537,6 +1681,7 @@ paths:
   /backups/retention:
     get:
       x-admin-cli: [backup retention]
+      x-admin-docs: { group: backups, purpose: retentionCurrentPolicy, permission: admin:system:read, owner: docsOwners }
       summary: Get local backup retention status or preview proposed limits
       description: Requires an owner session or an owner's admin API key with `admin:system:read`. Supply all three query parameters together to preview a policy. This request leaves the saved policy and archives untouched.
       parameters:
@@ -1565,6 +1710,7 @@ paths:
         default: { $ref: "#/components/responses/Error" }
     post:
       x-admin-cli: [backup retention set]
+      x-admin-docs: { group: backups, purpose: retentionConfirm, permission: admin:system:write, owner: docsOwners }
       summary: Confirm local backup retention limits and run pruning
       description: Requires an owner session with CSRF protection or an owner's admin API key with `admin:system:write`. Use GET to review the proposed deletion list and warnings, then send its preview token. The token may be omitted when the deletion list is empty. The policy stays saved if immediate pruning fails.
       parameters:
@@ -1603,8 +1749,14 @@ paths:
   /audit-logs:
     get:
       x-admin-cli: [audit list]
+      x-admin-docs: { group: audit, purpose: viewAuditLogs, permission: admin:audit:read }
       summary: Search and page audit log entries
-      description: Requires an administrator session or an admin API key with `admin:audit:read`.
+      description: >-
+        Requires an administrator session or an admin API key with `admin:audit:read`.
+        Entries include the raw request and completion separately. With view=operations
+        each request counts once, at request time, with the completion nested under it.
+        Names reflect current records and may be null after deletion.
+        A canceled render has its own outcome and appears in the unfiltered list.
       parameters:
         - { $ref: "#/components/parameters/IfNoneMatch" }
         - { $ref: "#/components/parameters/BackgroundRefresh" }
@@ -1618,10 +1770,12 @@ paths:
             name: pageSize,
             schema: { type: integer, minimum: 1, maximum: 100, default: 50 },
           }
-        - { in: query, name: action, schema: { type: string, maxLength: 200 } }
+        - { in: query, name: view, schema: { type: string, enum: [entries, operations], default: entries } }
+        - { in: query, name: outcome, schema: { type: string, enum: [succeeded, failed, in_progress, no_result] }, description: "Resolved result. Failed includes failure, failed, rejected and timeout." }
+        - { in: query, name: action, schema: { type: string, maxLength: 200 }, description: "Exact action in operations, substring in entries." }
         - { in: query, name: actor, schema: { type: string, maxLength: 500 } }
         - { in: query, name: target, schema: { type: string, maxLength: 500 } }
-        - { in: query, name: result, schema: { type: string, maxLength: 100 } }
+        - { in: query, name: result, schema: { type: string, maxLength: 100 }, description: "Exact stored value, for example requested or failure." }
         - { in: query, name: from, schema: { type: string, format: date-time } }
         - { in: query, name: to, schema: { type: string, format: date-time } }
       responses:
@@ -1630,8 +1784,7 @@ paths:
           headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
           description: "Audit log page with items, page, pageSize, total, and totalPages"
           content: { application/json: { schema: { type: object, required: [items, page, pageSize, total, totalPages],
-             properties: { items: { type: array, items: { type: object, required: [action, result], properties: { action: { type: string },
-             result: { type: string } } } }, page: { type: integer, minimum: 1 }, pageSize: { type: integer, minimum: 1 },
+             properties: { items: { type: array, items: { $ref: "#/components/schemas/AuditEntry" } }, page: { type: integer, minimum: 1 }, pageSize: { type: integer, minimum: 1 },
              total: { type: integer, minimum: 0 }, totalPages: { type: integer, minimum: 0 } } } } }
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
@@ -1795,6 +1948,42 @@ components:
               id: { type: string }
               retryOfJobId: { type: string }
   schemas:
+    SignInRequest:
+      type: object
+      required: [id, provider, requestedAt, displayName, email, emailConflict]
+      properties:
+        id: { type: string }
+        provider: { enum: [cloudflare-access, oidc] }
+        requestedAt: { type: string, format: date-time }
+        displayName: { type: string }
+        email: { type: [string, "null"] }
+        emailConflict: { type: boolean }
+    AuditEntry:
+      type: object
+      required: [id, created_at, action, result, outcome, actor_id, actor_type, target_id, target_type]
+      properties:
+        id: { type: string }
+        created_at: { type: string }
+        action: { type: string }
+        result: { type: string }
+        outcome: { type: string, enum: [succeeded, failed, in_progress, no_result, canceled] }
+        actor_id: { type: string }
+        actor_type: { type: string }
+        actor_name: { type: [string, "null"] }
+        target_id: { type: string }
+        target_type: { type: string }
+        target_name: { type: [string, "null"] }
+        metadata_json: { type: string }
+        completion:
+          type: object
+          description: Linked raw completion entry. Its metadata includes the requestId.
+          required: [id, created_at, action, result, metadata_json]
+          properties:
+            id: { type: string }
+            created_at: { type: string }
+            action: { type: string }
+            result: { type: string }
+            metadata_json: { type: string }
     PreviewVariant:
       type: object
       required:
@@ -1965,7 +2154,7 @@ components:
         cause:
           type: string
           description: Output failures keep worker_unavailable open. An active storage_low alert suppresses a new worker alert for the same failure.
-          enum: [update_failed, update_withheld, image_failed, image_withheld, security_fix_missing, security_check_failed, backup_failed, backup_stale, storage_low, worker_unavailable, updater_unavailable]
+          enum: [update_failed, update_withheld, image_failed, image_withheld, security_fix_missing, security_check_failed, backup_failed, backup_stale, storage_low, worker_unavailable, updater_unavailable, sign_in_pending]
         severity: { type: string, enum: [warning, critical] }
         openedAt: { type: string, format: date-time }
         seenAt: { type: [string, "null"], format: date-time }

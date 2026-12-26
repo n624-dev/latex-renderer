@@ -42,6 +42,8 @@ const definitions = {
   "authentication.oidcEnabled": ["oidcAuthentication", "authenticationHelp"],
   "authentication.oidc.issuer": ["issuerUrl", "oidcIssuerHelp"],
   "authentication.oidc.clientId": ["oidcClientId", "oidcClientHelp"],
+  "authentication.accessRequestsEnabled": ["requestLabel", "requestHelp"],
+  "authentication.oidc.requestsEnabled": ["requestLabel", "requestHelp"],
   "authentication.oidc.displayName": ["displayName", "oidcLabelHelp"],
   "authentication.oidc.allowedAlgorithms": [
     "signingMode",
@@ -149,6 +151,7 @@ function conditions(name) {
     ];
   if (
     [
+      "authentication.accessRequestsEnabled",
       "authentication.issuer",
       "authentication.adminAudience",
       "authentication.remoteMcpAudience",

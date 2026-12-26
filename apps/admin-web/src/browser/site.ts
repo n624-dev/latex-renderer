@@ -195,6 +195,7 @@ function installCodeCopy(text: SiteCopy): void {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "code-copy";
+    button.setAttribute("aria-live", "polite");
     const copy = text("copy", "コピー");
     button.textContent = copy;
     let restore: number | undefined;
@@ -220,6 +221,61 @@ function installCodeCopy(text: SiteCopy): void {
   }
 }
 
+const normalize = (value: string) =>
+  value
+    .normalize("NFKC")
+    .trim()
+    .toLocaleLowerCase(document.documentElement.lang || "en");
+
+function installOperationSearch() {
+  const section = document.getElementById("api-operations");
+  const field = section?.querySelector<HTMLInputElement>("input");
+  const count = section?.querySelector("output");
+  if (!section || !field || !count) return;
+  const groups = Array.from(section.querySelectorAll("details"));
+  const index = groups.map((group) => {
+    const name = group.querySelector("summary")?.textContent ?? "";
+    const rows = Array.from(
+      group.querySelectorAll<HTMLTableRowElement>("tbody tr"),
+      (row) => ({
+        row,
+        content: normalize(
+          [name, ...Array.from(row.cells, (cell) => cell.textContent)].join(
+            " ",
+          ),
+        ),
+      }),
+    );
+    return { group, rows };
+  });
+  const filter = () => {
+    const query = normalize(field.value);
+    let total = 0;
+    for (const { group, rows } of index) {
+      let matches = 0;
+      for (const { row, content } of rows) {
+        row.hidden = !content.includes(query);
+        if (!row.hidden) matches++;
+      }
+      group.hidden = !matches;
+      group.open = !!query && !!matches;
+      total += matches;
+    }
+    count.value = query ? `${count.dataset.label ?? ""} ${total}` : "";
+  };
+  field.addEventListener("input", filter);
+  section.querySelector(".filter")?.removeAttribute("hidden");
+  if (field.value) filter();
+  let closed: HTMLDetailsElement[] = [];
+  window.addEventListener("beforeprint", () => {
+    closed = groups.filter((group) => !group.open);
+    for (const group of closed) group.open = true;
+  });
+  window.addEventListener("afterprint", () => {
+    for (const group of closed) group.open = false;
+  });
+}
+
 interface SearchArticle {
   title: string;
   description: string;
@@ -234,11 +290,6 @@ function installDocsSearch(text: SiteCopy): void {
   const results = document.querySelector("#docs-search-results");
   const status = document.querySelector("#docs-search-status");
   if (!search || !results || !status) return;
-  const normalize = (value: string) =>
-    value
-      .normalize("NFKC")
-      .trim()
-      .toLocaleLowerCase(document.documentElement.lang || "en");
   // Searches run while typing, so each article is normalized only once.
   const prepare = (item: SearchArticle) => {
     const title = normalize(item.title);
@@ -393,5 +444,6 @@ if (!navigateToPreferredLocale()) {
     installLogout(text);
     installCodeCopy(text);
     installDocsSearch(text);
+    installOperationSearch();
   });
 }

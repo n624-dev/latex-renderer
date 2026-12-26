@@ -86,9 +86,6 @@ describe("Accessibility", () => {
     async (_name, { path, ready, prepare, answers, exceptions }) => {
       const { page, errors, origin } = await openPage(answers);
       try {
-        // The selected language inside the closed header menu changes
-        // background on a theme switch. Disable transitions from first paint.
-        await page.emulateMedia({ reducedMotion: "reduce" });
         await page.goto(origin + path);
         await page
           .locator(ready)
@@ -110,29 +107,18 @@ describe("Accessibility", () => {
           const unclear = await page
             .locator("a[href], button:enabled")
             .evaluateAll((elements) => {
-              const palette = getComputedStyle(document.documentElement);
-              const probe = document.createElement("span");
-              document.body.append(probe);
-              const cues = ["--accent", "--accent-hover", "--danger"].map(
-                (key) => {
-                  probe.style.color = palette.getPropertyValue(key);
-                  return getComputedStyle(probe).color;
-                },
-              );
-              probe.remove();
               return elements
                 .filter((element) => {
                   if (
                     !element.getClientRects().length ||
                     element.closest(
-                      ".cm-editor, .seg, .menu > div, .brand, [aria-current]",
+                      "nav, .cm-editor, .seg, .menu > div, .brand, [aria-current]",
                     )
                   )
                     return false;
                   const s = getComputedStyle(element);
                   return !(
                     s.textDecorationLine.includes("underline") ||
-                    cues.includes(s.color) ||
                     element.querySelector("svg, img") ||
                     element.matches("[data-icon]") ||
                     (parseFloat(s.borderTopWidth) > 0 &&

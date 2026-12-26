@@ -49,6 +49,7 @@ import {
   reportAdminError,
 } from "./diagnostics.js";
 import { configureAdminHelp } from "./help.js";
+import { auditText } from "./audit.js";
 import { openAdminMenu } from "./menu.js";
 import {
   pollUpdateOperation,
@@ -281,6 +282,41 @@ users
         {
           reason: options.reason,
         },
+      ),
+    ),
+  );
+
+const requests = users.command("requests");
+requests
+  .command("list")
+  .action(async () => print(await request("GET", "/users/requests")));
+requests
+  .command("approve")
+  .argument("<id>")
+  .addOption(new Option("--role <role>").choices(["user", "admin", "owner"]))
+  .option("--user <id>", humanText("linkExisting"))
+  .requiredOption("--yes")
+  .action(async (id: string, o: { role?: string; user?: string }) => {
+    if (Boolean(o.role) === Boolean(o.user))
+      throw new AppError("INVALID_REQUEST", "--role | --user", 400);
+    print(
+      await request(
+        "POST",
+        "/users/requests/" + encodeURIComponent(id) + "/approve",
+        o.user ? { userId: o.user } : { role: o.role },
+      ),
+    );
+  });
+requests
+  .command("decline")
+  .argument("<id>")
+  .requiredOption("--yes")
+  .action(async (id: string) =>
+    print(
+      await request(
+        "POST",
+        "/users/requests/" + encodeURIComponent(id) + "/decline",
+        {},
       ),
     ),
   );
@@ -1022,11 +1058,30 @@ program
   .option("--actor <actor>")
   .option("--target <target>")
   .option("--result <result>")
+  .addOption(
+    new Option("--outcome <outcome>").choices([
+      "succeeded",
+      "failed",
+      "in_progress",
+      "no_result",
+    ]),
+  )
   .option("--from <timestamp>")
   .option("--to <timestamp>")
-  .action(async (filters: Record<string, string>) =>
-    print(await request("GET", withQuery("/audit-logs", filters))),
-  );
+  .action(async (filters: Record<string, string>) => {
+    const human =
+      inMenu || program.opts<{ format?: string }>().format === "text";
+    const value = await request(
+      "GET",
+      withQuery(
+        "/audit-logs",
+        human ? { ...filters, view: "operations" } : filters,
+      ),
+    );
+    if (human)
+      process.stdout.write(auditText(value as Parameters<typeof auditText>[0]));
+    else print(value);
+  });
 
 const tex = program
   .command("tex")
@@ -1412,6 +1467,7 @@ function printNotifications(value: unknown) {
     backup_stale: humanText("backup_stale"),
     storage_low: humanText("storage_low"),
     worker_unavailable: humanText("worker_unavailable"),
+    sign_in_pending: humanText("sign_in_pending"),
     updater_unavailable: humanText("updater_unavailable"),
   };
   const describe = (input: unknown) => {

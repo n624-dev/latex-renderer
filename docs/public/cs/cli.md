@@ -4,10 +4,10 @@ category: CLI
 title: Převod dokumentů a stažení výsledků v CLI
 description: Překládejte TeX v terminálu a stahujte PDF, protokoly a náhledy.
 navOrder: 30
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "4207d35b3caa"
-translatedFrom: "92ec591135c7"
+revision: "1f4af1412047"
+translatedFrom: "7f0c9f8b450e"
 ---
 
 Ve složce obsahující `main.tex` spusťte `n624-latex main.tex` a PDF se uloží do stejné složky. Při prvním použití [nainstalujte CLI](/cs/docs/client/) a nastavte připojení.
@@ -396,3 +396,7 @@ V jedné rodině lze použít samostatné soubory Regular a Bold. Názvy soubor�
 Ověřte, zda licence dovoluje použití na serveru, vložení a sdílení. Nahrávejte soubory jednotlivě bez archivu.
 
 Pro variabilní písma použijte LuaLaTeX. Barevná písma nejsou podporována. `fonts show <id>` → `engines`.
+
+## Protokol auditu {#監査ログ}
+
+`n624-latex admin audit list --format text --outcome failed` vypíše chyby včetně odmítnutí a překročení času. JSON zachová každou událost a přidá `outcome`.

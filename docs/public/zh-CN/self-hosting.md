@@ -6,8 +6,8 @@ description: 了解支持的部署架构，准备服务器，并完成初始设�
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "1e53e4a5ca78"
-translatedFrom: "905c947f481a"
+revision: "d65cff65e174"
+translatedFrom: "601fe4aaed0c"
 ---
 
 ## 安装方式 {#現在の提供状況}
@@ -79,6 +79,7 @@ APT 支持在运行 `systemd` 的单台 Debian 12、13 或 Ubuntu 24.04、26.04 
 
 成功以所有者身份登录 `/admin/` 后，即可注册用户。
 
+- **Cloudflare Access / OIDC** — 先发送应用网址。登录后选择**申请访问**。在**管理 → 用户**核实身份，选择角色并批准或拒绝。只有所有者可以按姓名或邮箱选择已有用户。关联后将获得该账号的全部权限。批准后重新登录。申请 14 天后过期，拒绝后须等 7 天。如果申请已关闭，创建用户时请选择**通过标识符添加**。
 - **Web 和 Remote MCP 用户。** 在管理界面的**用户**中创建账号，登记对应登录方式的身份信息，并向用户提供 Web 应用 URL。
 - **CLI、Local MCP 和 HTTP API 用户。** 在管理界面创建与用户关联的**服务账号**。在 **API 密钥 → 签发 API 密钥**中，签发具有 `render:create` 和 `render:read:own` 权限的渲染密钥（`lrk_...`），通过安全渠道交给用户。
 
@@ -252,7 +253,8 @@ MemoryMax=2G
 | `/etc/latex-renderer/update-manager.env` | 非 root 部署用户设置 | `0600` |
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | 生产 Worker 的绑定和路由 | `0600` |
 | `/etc/cloudflared/config.yml` | Cloudflare Tunnel 入口配置 | `0640` |
-| `/etc/latex-renderer/secrets/` | pepper、票据密钥和管理器凭据 | 分别指定 |
+| `/etc/latex-renderer/secrets/` | pepper、管理器凭据 | 分别指定 |
+| `/etc/latex-renderer/ticket-keys/` | 票据签名密钥 (`TICKET_SIGNING_KEY_DIR`) | `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | OIDC 模式专用客户端密钥 | `0440` |
 
 > [!WARNING]
@@ -260,13 +262,13 @@ MemoryMax=2G
 
 ## 手动及旧版部署（tarball 安装） {#手動配置-旧版向けの構築手順-tarball-導入}
 
-通过 APT 软件包和 `sudo /usr/bin/n624-latex server setup` 安装时，手动解压、准备主机及运行所有者注册脚本均由向导引导或执行。如需从 `v1.9.0` 发行包手动部署，或查看公开入口和更改认证方法的细节，请展开以下内容。
+通过 APT 软件包和 `sudo /usr/bin/n624-latex server setup` 安装时，手动解压、准备主机及运行所有者注册脚本均由向导引导或执行。如需从 `v1.10.0` 发行包手动部署，或查看公开入口和更改认证方法的细节，请展开以下内容。
 
-> [!DETAILS] 手动下载、验证和部署 v1.9.0 并注册所有者
+> [!DETAILS] 手动下载、验证和部署 v1.10.0 并注册所有者
 >
-> 新的手动安装使用正式版 [v1.9.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.9.0)（`latex-renderer-server-1.9.0-managed.tar.gz`）。发布后无法替换标签或发行文件。常规运维不支持直接从开发分支 `main` 部署或在本地通过 `docker build` 构建 TeX 镜像。
+> 新的手动安装使用正式版 [v1.10.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.10.0)（`latex-renderer-server-1.10.0-managed.tar.gz`）。发布后无法替换标签或发行文件。常规运维不支持直接从开发分支 `main` 部署或在本地通过 `docker build` 构建 TeX 镜像。
 >
-> ### 下载并验证 v1.9.0 {#v1-6-9をダウンロードして検証}
+> ### 下载并验证 v1.10.0 {#v1-6-9をダウンロードして検証}
 >
 > 请根据 `version=` 调整 `asset=`。 v1.8 及更高版本使用 `latex-renderer-server-$version-managed.tar.gz`，更早的版本请去掉文件名中的 `-managed`。
 >
@@ -275,7 +277,7 @@ MemoryMax=2G
 > 以普通用户在同一 Bash 会话中执行以下命令。它们会验证 GitHub Releases 的 SHA-256 和 GitHub Actions 的构建来源证明。通过公开 API 将证明数据传入 `gh`，无需 GitHub 登录或令牌。任一步骤失败时，`bundle_root` 不会被设置，请排除原因后重试。
 >
 > ```bash
-> version=1.9.0
+> version=1.10.0
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root

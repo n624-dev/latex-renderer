@@ -6,8 +6,8 @@ description: 查询客户端存储与恢复机制、MCP 认证及旧版迁移流
 navOrder: 90
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "9aaae164cb99"
-translatedFrom: "1734118f29ea"
+revision: "879744f9344f"
+translatedFrom: "ffc21f201516"
 ---
 
 ## 输出文件的保存与恢复 {#成果物の保存-復旧の仕様}
@@ -225,6 +225,14 @@ translatedFrom: "1734118f29ea"
 
 编辑器支持英语、日语、简体中文、韩语、西班牙语、葡萄牙语、法语、德语、意大利语、俄语、土耳其语、波兰语、捷克语、荷兰语、瑞典语、挪威语（书面语）、丹麦语和芬兰语。TeX 及第三方宏包的日志保留原文，便于排查错误。
 
+## 审计日志 {#監査ログ}
+
+管理页面按操作显示执行者、目标和结果。详情显示请求和完成时间。未记录结果不代表失败。
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+成功 (`succeeded`), 失败 (`failed`), 进行中 (`in_progress`), 未记录结果 (`no_result`)
+
 ## 恢复审计日志 {#監査ログの復旧}
 
 恢复数据库后，审计日志导出位置记录（`export_database_id`、行序号 `export_sequence`、`export_token`）可能与数据库不符。为保护数据，导出和清理会停止。
@@ -235,3 +243,7 @@ translatedFrom: "1734118f29ea"
 4. 使用与生产服务相同的凭据手动执行一次导出，验证加密输出可解密且已生成格式 3 的新检查点后，重新启动定时器。
 
 只会重新导出已恢复数据库中仍存的记录。与历史输出比对时，请使用 `export_database_id`、`export_sequence` 和 `export_token` 的组合去重，仅凭时间戳无法确认。
+
+## 票据签名密钥 {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). 请使用默认的 ticket-keys 目录，不要设置 TICKET_SIGNING_KEY_FILE。 在服务器设置中更换密钥。 `sudo n624-latex server ticket-keys status --format text`

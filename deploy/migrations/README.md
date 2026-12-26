@@ -230,3 +230,8 @@ Migration 55 adds empty version and reference tables for the font store.
 Existing Jobs and revisions keep their original inputs. Deploy the Worker,
 application, backup, restore and cleanup scripts together. Restore the
 matching pre-upgrade database and storage to roll back.
+
+Migration 56 adds empty sign-in requests and rate limits. Manual identity
+registration clears a pending request for that exact identity. Snapshots
+include requests and cooldowns. Upgrade APIs and cleanup together. Restore
+the matching pre-upgrade database and storage to downgrade.

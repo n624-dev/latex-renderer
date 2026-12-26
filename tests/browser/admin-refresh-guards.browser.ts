@@ -372,28 +372,179 @@ it("allows both backup reads to outlast the server's 100 second deadline", async
     .toEqual([120_000, 120_000]);
 });
 
-it("opens the retention plan when confirmation becomes necessary and keeps it open", async () => {
+const backupName = (day: number) =>
+  `latex-renderer-2026-01-${String(day).padStart(2, "0")}T03-04-05.000Z.tar.age`;
+
+function backupInventory(days: number) {
+  const policy = { maxAgeDays: 30, maxGenerations: 30, maxTotalBytes: 1048576 };
+  const archives = Array.from({ length: days }, (_, index) => ({
+    name: backupName(index + 1),
+    bytes: 2048,
+  }));
+  return {
+    schedule: "weekly",
+    freeBytes: 2048,
+    policy,
+    candidates: { ...policy, maxAgeDays: 15 },
+    archives,
+    latestBackup: {
+      archive: backupName(days),
+      modifiedAt: "2026-01-30T03:05:00.000Z",
+    },
+    plan: { delete: [], protected: [backupName(days)], warnings: [] },
+    lastRun: {
+      at: "2026-01-30T03:06:00.000Z",
+      status: "succeeded",
+      deleted: [],
+      warnings: [],
+    },
+  };
+}
+
+it("shows the current cleanup and keeps a focused file open as backups arrive", async () => {
+  let days = 23;
   let required = false;
   await open("backups/", (route, path) =>
     route.fulfill({
       json:
         path === "/backups/retention"
-          ? { ...(management[path] as object), confirmationRequired: required }
+          ? { ...backupInventory(days), confirmationRequired: required }
           : management[path],
     }),
   );
-  const plan = page.locator("#retention-summary details");
-  await plan.waitFor();
-  expect(await plan.getAttribute("open")).toBeNull();
+  const list = page.locator("#stored-backups");
+  const rows = list.locator("tbody tr");
+  const more = list.getByRole("button", { name: labels.backupShowMore });
+  await more.waitFor();
+  expect(await rows.count()).toBe(20);
+  expect(await rows.first().locator("code").textContent()).toBe(backupName(23));
+  expect(await rows.last().locator("code").textContent()).toBe(backupName(4));
+  expect(await list.innerText()).not.toContain(".tar.age");
+  const summary = page.locator("#retention-summary");
+  expect(await summary.innerText()).toContain(labels.retentionNoDeletions);
+  expect(await summary.innerText()).toContain(
+    labels.retentionNoDeletedArchives,
+  );
+  expect(await summary.innerText()).not.toContain(labels.backupSpaceRisk);
+  expect(
+    await summary.locator("tbody td:last-child").allTextContents(),
+  ).toEqual(["15", "", ""]);
+  await more.click();
+  expect(await rows.count()).toBe(23);
+  expect(await more.isVisible()).toBe(false);
+  expect(await rows.nth(20).locator("summary:focus").count()).toBe(1);
+  const row = rows.filter({ hasText: backupName(2) });
+  await row.locator("summary").click();
+  const copy = row.getByRole("button", { name: labels.copyCredential });
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: (text: string) => {
+          document.body.dataset.copied = text;
+          return Promise.resolve();
+        },
+      },
+    });
+  });
+  await copy.click();
+  expect(await page.locator("body").getAttribute("data-copied")).toBe(
+    backupName(2),
+  );
+  await copy.focus();
+  days++;
   required = true;
   await refresh();
-  await page.locator("#retention-summary details[open]").waitFor();
+  const warning = page.getByText(labels.retentionReview, { exact: true });
+  await warning.waitFor();
+  expect(await rows.count()).toBe(24);
+  expect(await list.locator("details[open] code").innerText()).toBe(
+    backupName(2),
+  );
+  expect(await copy.evaluate((el) => document.activeElement === el)).toBe(true);
   required = false;
   await refresh();
-  await page
-    .getByText(labels.retentionReview, { exact: true })
-    .waitFor({ state: "hidden" });
-  expect(await plan.getAttribute("open")).not.toBeNull();
+  await warning.waitFor({ state: "hidden" });
+  expect(await copy.isVisible()).toBe(true);
+  expect(await summary.innerText()).toContain(labels.backupCleanupWhen);
+  await page.setViewportSize({ width: 320, height: 780 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  expect(await row.locator("time").isVisible()).toBe(true);
+  expect(await row.innerText()).toContain("2 KiB");
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { value: undefined });
+  });
+  await copy.click();
+  await expect
+    .poll(() => page.evaluate(() => document.getSelection()?.toString()))
+    .toBe(backupName(2));
+  expect(await page.locator("#error").innerText()).not.toContain(".tar.age");
+});
+
+it("distinguishes idle, running and failed backups from a successful check", async () => {
+  const inventory = backupInventory(3);
+  const idle = { active: "inactive", result: "success" };
+  const state = {
+    backup: idle,
+    verification: idle,
+    latestVerification: {
+      archive: backupName(3),
+      verifiedAt: "2026-01-03T03:12:00.000Z",
+    },
+  };
+  await open("backups/", (route, path) =>
+    route.fulfill({
+      json: path === "/backups/status" ? state : inventory,
+    }),
+  );
+  const panel = page.locator("#backups-content");
+  const create = panel.locator("[data-backup=create]");
+  const verify = panel.locator("[data-backup=verify]");
+  await panel.getByText(labels.latestVerified, { exact: true }).waitFor();
+  expect(await panel.innerText()).not.toMatch(/Idle|Waiting|\.tar\.age/);
+  expect(await panel.locator(".head .state").count()).toBe(1);
+  const newest = panel.locator("#stored-backups tbody tr").first();
+  expect(await newest.innerText()).toContain(labels.retentionLatestLocalBackup);
+  expect(await newest.innerText()).toContain(labels.backupKeepVerified);
+  for (const button of [create, verify]) {
+    await button.click();
+    const dialog = page.locator("dialog[open]");
+    expect(await dialog.locator("time").getAttribute("datetime")).toBe(
+      "2026-01-03T03:04:05.000Z",
+    );
+    expect(await dialog.innerText()).toContain("2 KiB");
+    expect(await dialog.innerText()).not.toContain(".tar.age");
+    await dialog.locator("summary").click();
+    expect(await dialog.innerText()).toContain(backupName(3));
+    await dialog.locator("[data-dialog-cancel]").click();
+    await expect
+      .poll(() => button.evaluate((el) => document.activeElement === el))
+      .toBe(true);
+  }
+  state.backup = { active: "activating", result: "success" };
+  await refresh();
+  await panel.getByText(labels.backupCreating, { exact: true }).waitFor();
+  expect(await panel.innerText()).toContain(labels.progressContinues);
+  expect(await panel.innerText()).toContain("Status checked at");
+  for (const button of [create, verify, panel.locator("#retention-edit")])
+    expect(await button.isDisabled()).toBe(true);
+  state.backup = { active: "failed", result: "exit-code" };
+  inventory.lastRun.status = "failed";
+  inventory.freeBytes = 2047;
+  await refresh();
+  await panel.getByText(labels.backupSpaceRisk, { exact: true }).waitFor();
+  await panel.getByText(labels.backupCreateFailed, { exact: false }).waitFor();
+  expect(await panel.innerText()).toContain("Last cleanup failed at");
+  expect(await panel.innerText()).not.toContain(
+    labels.retentionSavedPruneFailed,
+  );
+  expect(await panel.innerText()).not.toContain(labels.progressContinues);
+  expect(await create.isEnabled()).toBe(true);
+  expect(await verify.isEnabled()).toBe(true);
 });
 
 it("requires review when the saved policy changed and keeps both fields", async () => {
@@ -615,5 +766,139 @@ it.each(["access-ticket", "session", "profile"])(
       .locator("#render-items")
       .getByText(labels.succeeded, { exact: true })
       .waitFor();
+  },
+);
+
+it("keeps input rows short when a document has many TeX files", async () => {
+  const chapters = Array.from(
+    { length: 30 },
+    (_, i) => `subjects/part-${i}.tex`,
+  );
+  const source = { status: "ready", size: 79_360, jobCount: 0 };
+  await open("sources/", (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            ...source,
+            id: "source_" + "a".repeat(32),
+            entrypoints: [...chapters, "main.tex"],
+          },
+          {
+            ...source,
+            id: "source_" + "b".repeat(32),
+            entrypoints: ["report.tex"],
+          },
+        ].map((item) => ({ ...item, expires_at: "2026-12-05T01:14:00.000Z" })),
+        nextCursor: null,
+      },
+    }),
+  );
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect
+    .poll(() => page.locator("[data-row] .main a").allTextContents())
+    .toEqual([
+      labels.dailyMoreFiles
+        .replace("{name}", "main.tex")
+        .replace("{count}", "30"),
+      "report.tex",
+    ]);
+  const heights = await page
+    .locator("[data-row]")
+    .evaluateAll((rows) =>
+      rows.map((row) => row.getBoundingClientRect().height),
+    );
+  expect(heights[0]).toBe(heights[1]);
+});
+
+it("closes dialogs from outside but keeps edited forms, saving requests and drags", async () => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await open("service-accounts/", async (route, path) => {
+    if (route.request().method() === "PATCH") {
+      await held;
+      return route.fulfill({ json: account });
+    }
+    return route.fulfill({
+      json: {
+        items:
+          path === "/users" ? [user] : path === "/api-keys" ? [key] : [account],
+      },
+    });
+  });
+  const dialog = page.locator("dialog[open]");
+  const menu = page.locator("[data-row] summary").first();
+  const outside = () => page.mouse.click(5, 5);
+
+  await menu.click();
+  await page.locator("[data-a-detail]").click();
+  await dialog.waitFor();
+  const box = await dialog.boundingBox();
+  if (!box) throw new Error("Dialog has no box");
+  // Selecting text can end outside. A press on the padding stays inside.
+  await page.mouse.move(box.x + 40, box.y + 80);
+  await page.mouse.down();
+  await page.mouse.move(5, 5);
+  await page.mouse.up();
+  await page.mouse.click(box.x + 4, box.y + 4);
+  expect(await dialog.count()).toBe(1);
+  await outside();
+  await expect.poll(() => dialog.count()).toBe(0);
+
+  const edit = async () => {
+    await menu.click();
+    await page.locator("[data-a-edit]").click();
+    await dialog.waitFor();
+  };
+  await edit();
+  await outside();
+  await expect.poll(() => dialog.count()).toBe(0);
+  await edit();
+  await dialog.locator('[name="name"]').fill("Second");
+  await outside();
+  expect(await dialog.locator('[name="name"]').inputValue()).toBe("Second");
+  await dialog.locator("[data-dialog-cancel]").click();
+  await expect.poll(() => dialog.count()).toBe(0);
+
+  await edit();
+  await dialog.locator("button[type=submit]").click();
+  await outside();
+  expect(await dialog.count()).toBe(1);
+  release();
+  await expect.poll(() => dialog.count()).toBe(0);
+});
+
+it.each([721, 1024, 1920])(
+  "keeps short table buttons and states on one line at %ipx",
+  async (width) => {
+    for (const [path, selector] of [
+      ["settings/", ".list.set .act button"],
+      ["service-accounts/", "[data-row] .state > span"],
+    ] as const) {
+      await open(path, (route, api) =>
+        route.fulfill({
+          json: management[api] ?? {
+            items: api === "/users" ? [user] : [account],
+          },
+        }),
+      );
+      await page.setViewportSize({ width, height: 900 });
+      const texts = page.locator(selector);
+      await texts.first().waitFor();
+      const lines = await texts.evaluateAll((items) =>
+        items.map((item) => {
+          // Japanese allows a break between any two characters.
+          item.textContent = "編集";
+          const range = document.createRange();
+          range.selectNodeContents(item);
+          return new Set(
+            [...range.getClientRects()].map((rect) => Math.round(rect.top)),
+          ).size;
+        }),
+      );
+      expect(new Set(lines)).toEqual(new Set([1]));
+      // afterEach closes the last page.
+      if (path === "settings/") await page.close();
+    }
   },
 );

@@ -6,8 +6,8 @@ description: Vyberte soubory k odeslání, zkontrolujte limity a nastavte šablo
 navOrder: 50
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "b21cb3f63a5f"
-translatedFrom: "d3f1ea8ca9cd"
+revision: "a3b881dc7b7e"
+translatedFrom: "b9ceacad0b81"
 ---
 
 ## Struktura projektu {#構成}
@@ -148,5 +148,5 @@ Editor při práci zobrazuje stav překladu a náhled.
 - Cesta může mít nejvýše 10 částí včetně názvu souboru. Každý název může mít až 200 znaků a 255 bajtů v UTF-8. Přejmenujte cesty, které se liší jen velikostí písmen nebo normalizací Unicode.
 - **Výchozí velikosti.** 20 MiB pro ZIP, 100 MiB celkem po rozbalení a 20 MiB na soubor.
 - **Hlavní soubor.** Relativní cesta k `.tex` ve vstupu. Výchozí je `main.tex` v kořeni.
-- **Zabezpečení.** Přístup TeXu k shellu (včetně `\write18`), spouštění externích příkazů a přístup k externí síti jsou vypnuté.
+- **Zabezpečení.** Přístup TeXu k shellu (včetně `\write18`), spouštění externích příkazů a přístup k externí síti jsou vypnuté. Balíčky, které spouštějí externí programy, například `minted`, nefungují.
 - **Prostředky.** Správce nastavuje časové limity, úložnou kvótu uživatele a dobu uchování výsledků.

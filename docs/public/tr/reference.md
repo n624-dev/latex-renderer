@@ -6,8 +6,8 @@ description: İstemcinin çıktıları saklama ve kurtarma davranışını, MCP 
 navOrder: 90
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "6e0c817f4153"
-translatedFrom: "1734118f29ea"
+revision: "e65b3613bc41"
+translatedFrom: "ffc21f201516"
 ---
 
 ## Çıktıları saklama ve kurtarma {#成果物の保存-復旧の仕様}
@@ -225,6 +225,14 @@ Düzenleyici **Arayüz dili** tercihini hesapta saklar. Tercih yoksa tarayıcı 
 
 Düzenleyici İngilizce, Japonca, Basitleştirilmiş Çince, Korece, İspanyolca, Portekizce, Fransızca, Almanca, İtalyanca, Rusça, Türkçe, Lehçe, Çekçe, Felemenkçe, İsveççe, Norveççe Bokmål, Danca ve Finceyi destekler. TeX ve dış paket günlükleri tanılama için özgün metni korur.
 
+## Denetim günlüğü {#監査ログ}
+
+Yönetim ekranı her işlem için aktörü, hedefi ve sonucu gösterir. Ayrıntılarda iki saat de bulunur. Kayıt eksikliği hata anlamına gelmez.
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+Başarılı (`succeeded`), Başarısız (`failed`), Devam ediyor (`in_progress`), Sonuç kaydı yok (`no_result`)
+
 ## Denetim günlüklerini kurtarma {#監査ログの復旧}
 
 Veritabanı geri yüklendikten sonra dışa aktarma konumu (`export_database_id`, satır sırası `export_sequence` ve `export_token`) veritabanı durumuyla eşleşmeyebilir. Bu durumda dışa aktarma ve temizlik verileri korumak için durur.
@@ -235,3 +243,7 @@ Veritabanı geri yüklendikten sonra dışa aktarma konumu (`export_database_id`
 4. Üretim hizmetinin kimlik bilgileriyle elle dışa aktarın. Zamanlayıcıları yeniden başlatmadan önce çıktının şifresinin çözülebildiğini ve biçim 3 ile yeni bir denetim noktası oluşturulduğunu doğrulayın.
 
 Yalnızca geri yüklenen veritabanındaki satırlar yeniden dışa aktarılır. Yinelenen kayıtları eşleştirmek için `export_database_id`, `export_sequence` ve `export_token` değerlerini birlikte kullanın. Tek başına tarih ve saat bir satırı tanımlamaz.
+
+## Bilet imzalama anahtarları {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). TICKET_SIGNING_KEY_FILE olmadan varsayılan ticket-keys dizinini kullanın. Anahtarı sunucu kurulumunda değiştirin. `sudo n624-latex server ticket-keys status --format text`

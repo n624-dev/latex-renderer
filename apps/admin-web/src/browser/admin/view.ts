@@ -28,6 +28,7 @@ export interface AdminRequestOptions extends RequestInit {
 
 export interface AdminIdentity {
   role: "admin" | "owner";
+  requestCount?: number;
   userId?: string;
   displayName?: string;
   displayLocale?: DisplayLocale | null;
@@ -85,7 +86,7 @@ export const shortId = (value: string) =>
   `<code title="${escape(value)}">${escape(value.length > 14 ? value.slice(0, 12) + "…" : value)}</code>`;
 
 export function rowMenu(t: Translate, name: string, actions: string) {
-  return `<details class="menu row-options"><summary class="btn quiet icon" data-icon="more" aria-label="${escape(t("actions") + " · " + name)}"></summary><div>${actions}</div></details>`;
+  return `<details class="menu row-options"><summary class="btn quiet icon" data-icon="more" aria-label="${escape(t("actions") + ": " + name)}"></summary><div>${actions}</div></details>`;
 }
 
 export function dailyHeader(out: HTMLElement, action = "", detail = false) {
@@ -112,14 +113,18 @@ export function searchForm(
 export function blockDialog(dialog: HTMLDialogElement, message: string) {
   if (dialog.dataset.blocked) return;
   dialog.dataset.blocked = "true";
-  const submit = dialog.querySelector<HTMLButtonElement>("button[type=submit]");
-  if (submit) submit.disabled = true;
+  for (const submit of dialog.querySelectorAll<HTMLButtonElement>(
+    "button[type=submit]",
+  ))
+    submit.disabled = true;
   const note = document.createElement("div");
   note.className = "notice warn";
   note.dataset.icon = "warning";
   note.setAttribute("role", "alert");
   note.textContent = message;
-  dialog.querySelector(".dialog-actions")?.before(note);
+  if (dialog.querySelector("[data-alternative]"))
+    dialog.querySelector(".dialog-heading")?.after(note);
+  else dialog.querySelector(".dialog-actions")?.before(note);
 }
 
 export function connectionNotice(
@@ -422,21 +427,43 @@ export function dailyList<T extends { id: string }>(
   return { html, update };
 }
 
-export function copyText(button: HTMLElement, value: string, t: Translate) {
+export function copyText(
+  button: HTMLElement,
+  value: string,
+  t: Translate,
+  {
+    feedback,
+    source,
+  }: {
+    feedback?: { status: HTMLElement; input: HTMLInputElement };
+    source?: HTMLElement;
+  } = {},
+) {
   const site = siteCopy();
   void (async () => {
     try {
       await navigator.clipboard.writeText(value);
-      requireElement<HTMLElement>(document, "#success").textContent = site(
-        "copied",
-        t("targetIdCopied"),
-      );
+      (
+        feedback?.status ?? requireElement<HTMLElement>(document, "#success")
+      ).textContent = site("copied", t("targetIdCopied"));
     } catch {
-      const result = document.createElement("code");
+      if (feedback) {
+        feedback.status.textContent = site(
+          "copyError",
+          t("copyFailedSelectTheTextIn"),
+        );
+        feedback.input.focus();
+        feedback.input.select();
+        return;
+      }
+      const result = source ?? document.createElement("code");
       result.tabIndex = -1;
-      result.textContent = value;
       const error = requireElement<HTMLElement>(document, "#error");
-      error.replaceChildren(t("copyFailedSelectTheTextIn"), " ", result);
+      error.textContent = t("copyFailedSelectTheTextIn");
+      if (!source) {
+        result.textContent = value;
+        error.append(" ", result);
+      }
       result.focus();
       document.getSelection()?.selectAllChildren(result);
     }
@@ -487,7 +514,11 @@ export function identityCheck(me: AdminIdentity) {
     url: "/admin/api/v1/me",
     change(value: unknown) {
       const next = value as Partial<AdminIdentity>;
-      if (next.userId !== userId || next.role !== role) {
+      if (
+        next.userId !== userId ||
+        next.role !== role ||
+        (next.requestCount ?? 0) !== (me.requestCount ?? 0)
+      ) {
         stopDaily();
         document.querySelector("[data-primary]")?.remove();
         requireElement<HTMLElement>(document, "#content").replaceChildren();

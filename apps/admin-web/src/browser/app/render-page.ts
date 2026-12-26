@@ -14,6 +14,7 @@ import { errorNodes, showError } from "./errors.js";
 import { retryRefused } from "./job-actions.js";
 import { loadJobs } from "./job-list.js";
 import { followJob } from "./job-result.js";
+import { escape, messageHtml as m } from "./html.js";
 import { appMessage } from "./messages.js";
 import { missingFileNotice } from "./missing-file-notice.js";
 import { loadSourceDownloads } from "./source-downloads.js";
@@ -142,24 +143,17 @@ export function installRender(
     const name = projectSelect.value
       ? (projectSelect.selectedOptions[0]?.text ?? "")
       : appMessage("newProject") + " " + projectName.value.trim();
-    summary.textContent =
-      appMessage("destination") +
-      " · " +
-      name +
-      "\n" +
-      formatEngine(engineSelect?.value ?? "lualatex") +
-      " · " +
-      (svgOutput.checked && !svgOutput.disabled ? "PDF + SVG" : "PDF");
+    summary.innerHTML = `<dt>${m("destination")}</dt><dd>${escape(name)}</dd>
+      <dt>${m("engine")}</dt><dd>${escape(formatEngine(engineSelect?.value ?? "lualatex"))}</dd>
+      <dt>${m("outputFormat")}</dt><dd>${svgOutput.checked && !svgOutput.disabled ? "PDF + SVG" : "PDF"}</dd>`;
   }
   projectName.oninput = svgOutput.onchange = describe;
   let addedBytes = 0;
   const describeSize = () => {
     if (size)
-      size.textContent =
-        " · " +
-        formatBytes(
-          selection.files.reduce((n, f) => n + f.file.size, addedBytes),
-        );
+      size.textContent = formatBytes(
+        selection.files.reduce((n, f) => n + f.file.size, addedBytes),
+      );
   };
   const showSelection = (active: boolean) => {
     if (drop) drop.hidden = active;
@@ -235,11 +229,18 @@ export function installRender(
   // Converting now would send the archive from before the addition.
   let adding: symbol | undefined;
   const additions = new Map<Task, HTMLDetailsElement>();
-  const filesSummary = (count: number) =>
-    appMessage("filesToSend", { count }) +
-    (tasks.length > 1
-      ? ` · ${upload.text("candidatesReady", { count: tasks.length })}`
-      : "");
+  const filesSummary = (count: number) => {
+    if (!selectionStatus) return;
+    selectionStatus.textContent = appMessage("filesToSend", { count });
+    if (tasks.length > 1) {
+      const note = document.createElement("span");
+      note.className = "small muted";
+      note.textContent = upload.text("candidatesReady", {
+        count: tasks.length,
+      });
+      selectionStatus.append(" ", note);
+    }
+  };
   const warnings = missingFileNotice(
     limits,
     upload,
@@ -277,8 +278,7 @@ export function installRender(
         if (selectionFiles?.firstElementChild)
           selectionFiles.firstElementChild.replaceWith(list);
         else selectionFiles?.append(list);
-        if (selectionStatus)
-          selectionStatus.textContent = filesSummary(names.length);
+        filesSummary(names.length);
       } else {
         looseBytes += selected.file.size;
         selectionFiles?.replaceChildren(...additions.values());
@@ -465,10 +465,10 @@ export function installRender(
       selectionFiles?.replaceChildren(...lists);
       describeSize();
       showSelection(tasks.length > 0);
-      if (selectionStatus)
-        selectionStatus.textContent = packedCount
-          ? filesSummary(packedCount)
-          : first && isZip(first.path)
+      if (packedCount) filesSummary(packedCount);
+      else if (selectionStatus)
+        selectionStatus.textContent =
+          first && isZip(first.path)
             ? first.path
             : appMessage("filesToSend", { count: files.length });
       updateStart();
@@ -665,8 +665,7 @@ export function installRender(
       card.className = "render-result-card";
       const message = document.createElement("p");
       message.setAttribute("role", "status");
-      message.textContent =
-        appMessage("uploading") + " · " + formatBytes(bytes.length);
+      message.innerHTML = `${m("uploading")} <span class="small muted">${formatBytes(bytes.length)}</span>`;
       card.append(message);
       items.replaceChildren(card);
       results.hidden = false;
@@ -757,8 +756,8 @@ export function installRender(
         '<p class="clock"><span class="state big" data-icon="processing"></span></p><p></p><p class="small muted"></p>';
       required(container.querySelector(".state"), ".state").textContent =
         appMessage("uploading");
-      required(container.children[1], "container.children[1]").textContent =
-        task.label + " · " + formatBytes(bytes.length);
+      required(container.children[1], "container.children[1]").innerHTML =
+        `${escape(task.label)} <span class="small muted">${formatBytes(bytes.length)}</span>`;
       required(container.children[2], "container.children[2]").textContent =
         appMessage("keepOpen");
 

@@ -1,3 +1,4 @@
+import { keyPermissions } from "../apps/admin-web/src/key-permissions.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { execFile } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -108,11 +109,11 @@ describe("admin API cleanup", () => {
     );
     for (const [scope, label] of Object.entries(projectScopes)) {
       expect(apiKeyScopeSchema.parse(scope)).toBe(scope);
-      expect(adminScript).toMatch(
-        new RegExp(
-          String.raw`\[\s*["']${scope}["'],\s*adminMessage\(["']${label}["']\),\s*false,?\s*\]`,
-        ),
-      );
+      expect(keyPermissions((key) => key).renderScopes).toContainEqual([
+        scope,
+        label,
+        false,
+      ]);
       expect(
         createApiKeySchema.parse({ name: "project", scopes: [scope] }).scopes,
       ).toEqual([scope]);
@@ -803,6 +804,18 @@ describe("admin API cleanup", () => {
       },
     );
     expect(old.status).toBe(200);
+    await expect(
+      (await app.request("/admin/api/v1/system/status", { headers })).json(),
+    ).resolves.toMatchObject({ revokedTicketKids: ["v1"] });
+    await expect(
+      (
+        await app.request("/admin/api/v1/system/ticket-keys", { headers })
+      ).json(),
+    ).resolves.toEqual({
+      activeKid: "v2",
+      verificationKids: ["v1"],
+      minRevocationSeconds: 2100,
+    });
   });
 });
 
@@ -1029,8 +1042,8 @@ describe("public and administrative Web", () => {
     expect(styles).toContain(':root[data-theme="dark"]');
     expect(styles).toContain("prefers-color-scheme: dark");
     expect(readBrowserAsset("site")).toContain("latex-renderer-theme");
-    expect(styles).toContain("--accent: #1f5f99");
-    expect(styles).toContain("--accent: #8dbbe8");
+    expect(styles).toContain("--action: #056dff");
+    expect(styles).toContain("--action: #045ede");
     const app = createWebApp(distribution);
     const admin = await (await app.request("/admin/users/")).text();
     expect(admin).toContain("data-theme-set");
@@ -1044,9 +1057,11 @@ describe("public and administrative Web", () => {
       })
     ).text();
     expect(adminDocs).toContain("管理API資料");
-    expect(adminDocs).toContain("外部IDをissuerとsubject");
-    expect(adminDocs).toContain("メールアドレスによる自動連携はありません");
-    expect(adminDocs).toContain("ブラウザー認証とは別の lra_ 管理APIキー");
+    expect(adminDocs).toContain("n624-latex admin system status");
+    expect(adminDocs).toContain('href="/ja/docs/security/"');
+    expect(adminDocs).not.toMatch(
+      /issuer|subject|CSRF|スコープ|ブラウザー認証/,
+    );
   });
 
   it("keeps the administrative module valid and exposes guarded operations", async () => {

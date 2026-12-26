@@ -6,8 +6,8 @@ description: Conheça as diferenças entre backups periódicos e pontos de recup
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "af5c0cd006a7"
-translatedFrom: "f1d099eddcad"
+revision: "b5c1b7dd99fa"
+translatedFrom: "530294b88cda"
 ---
 
 ## O que é salvo {#何が保存されるか}
@@ -27,8 +27,9 @@ Os backups agendados incluem os PDF e SVG originais mantidos a longo prazo. Apó
 ## Criar um backup manual {#手動で作成する}
 
 1. Entre como proprietário e abra **[Administração → Backups](/admin/backups/)**.
-2. Selecione **Criar backup** e confirme. O resultado aparece automaticamente. Em **Última cópia de segurança local**, confira o nome e a hora do arquivo. **Espaço livre para cópias de segurança** mostra o espaço disponível no destino.
-3. Clique em **Verificar backup mais recente** e, em **Última verificação**, confira o nome do arquivo e a hora. A chave de descriptografia precisa estar no servidor.
+2. Selecione **Criar backup** e confirme. Confira o horário e o tamanho em **Backup mais recente**.
+3. Selecione **Verificar backup mais recente**. O servidor precisa da chave de descriptografia. Em **Última verificação bem-sucedida**, confira o horário e se a verificação incluiu o backup mais recente.
+4. Em **Próxima limpeza**, confira as datas dos backups a excluir. Para restaurar no servidor, abra **Nome do arquivo** na linha do backup e copie o nome.
 
 ### Criar e verificar pela linha de comando {#コマンドで作成-検証する}
 
@@ -139,3 +140,7 @@ As alterações posteriores ao backup serão perdidas. Esta versão não permite
 6. **Inicie e verifique.** Teste o login, a conversão de um projeto salvo, o download dos resultados e a criação de outro backup. Se a exportação da auditoria parar por divergência de posição, siga a [recuperação dos registros de auditoria](/pt/docs/reference/#監査ログの復旧).
 
 Consulte o [formato dos backups operacionais e as verificações](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) e o [projeto dos pontos de recuperação de atualização](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).
+
+## Chaves de assinatura de tickets {#ticket-keys}
+
+A restauração mantém as chaves do servidor de destino e o prazo de revogação mais longo entre os dois bancos de dados.

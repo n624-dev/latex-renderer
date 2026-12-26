@@ -6,8 +6,8 @@ description: Valitse tuettu kokoonpano, valmistele palvelin ja ota käyttöön p
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "70420c72fa8d"
-translatedFrom: "905c947f481a"
+revision: "922ccaa3e695"
+translatedFrom: "601fe4aaed0c"
 ---
 
 ## Asennusvaihtoehdot {#現在の提供状況}
@@ -79,6 +79,7 @@ Varaa Updaterille 4 GiB vapaata tilaa. Jos lähetät varmuuskopioita, määritä
 
 Kun pystyt kirjautumaan omistajana kohteeseen `/admin/`, rekisteröi käyttäjät.
 
+- **Cloudflare Access / OIDC** — Lähetä ensin sovelluksen osoite. Valitse kirjautumisen jälkeen **Pyydä käyttöoikeutta**. Tarkista henkilöllisyys kohdassa **Hallinta → Käyttäjät**, valitse rooli ja hyväksy tai hylkää pyyntö. Vain omistaja voi valita tilin nimellä tai sähköpostilla. Liittäminen antaa kaikki tilin oikeudet. Kirjaudu hyväksynnän jälkeen uudelleen. Pyyntö vanhenee 14 päivässä. Odota hylkäyksen jälkeen 7 päivää. Jos pyynnöt ovat poissa käytöstä, valitse käyttäjää luodessasi **Lisää tunnisteella**.
 - **Verkko ja etä-MCP.** Luo käyttäjä kohdassa **Käyttäjät**, rekisteröi valitun kirjautumistavan tunniste ja anna käyttäjälle verkkosovelluksen osoite.
 - **Komentorivi, paikallinen MCP ja HTTP API.** Luo käyttäjään sidottu palvelutili. Myönnä kohdassa **API-avaimet → Myönnä API-avain** käännösavain, jolla on oikeudet `render:create` ja `render:read:own` (etuliite `lrk_...`). Toimita se suojatun kanavan kautta.
 
@@ -252,7 +253,8 @@ Isäntäkonekohtaiset asetukset ja salaisuudet säilytetään sovelluksen ja Git
 | `/etc/latex-renderer/update-manager.env` | Käyttöönoton käyttäjätili ilman root-oikeuksia | `0600` |
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | Tuotannon Workerin sidonnat ja reitit | `0600` |
 | `/etc/cloudflared/config.yml` | Cloudflare Tunnelin sisääntuloreitit | `0640` |
-| `/etc/latex-renderer/secrets/` | Pepper, lippujen avain ja hallintapalvelujen tunnistetiedot | Tiedostokohtainen |
+| `/etc/latex-renderer/secrets/` | Pepper ja hallintapalvelujen tunnistetiedot | Tiedostokohtainen |
+| `/etc/latex-renderer/ticket-keys/` | Lippujen allekirjoitusavaimet (`TICKET_SIGNING_KEY_DIR`) | `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | OIDC-profiilin asiakassalaisuus | `0440` |
 
 > [!WARNING]
@@ -260,13 +262,13 @@ Isäntäkonekohtaiset asetukset ja salaisuudet säilytetään sovelluksen ja Git
 
 ## Tar-arkiston käsinasennus ja aiemmat versiot {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Kun käytät APT:tä ja komentoa `sudo /usr/bin/n624-latex server setup`, ohjattu määritys hoitaa tai opastaa purkamisen, isäntäkoneen valmistelun ja omistajan rekisteröinnin. Avaa seuraavat ohjeet, jos otat `v1.9.0`-jakelun käyttöön käsin tai tarkistat käyttöoikeusrajat tai tunnistautumisen vaihdon.
+Kun käytät APT:tä ja komentoa `sudo /usr/bin/n624-latex server setup`, ohjattu määritys hoitaa tai opastaa purkamisen, isäntäkoneen valmistelun ja omistajan rekisteröinnin. Avaa seuraavat ohjeet, jos otat `v1.10.0`-jakelun käyttöön käsin tai tarkistat käyttöoikeusrajat tai tunnistautumisen vaihdon.
 
-> [!DETAILS] Version v1.9.0 lataaminen, tarkistaminen ja käyttöönotto sekä omistajan rekisteröinti
+> [!DETAILS] Version v1.10.0 lataaminen, tarkistaminen ja käyttöönotto sekä omistajan rekisteröinti
 >
-> Käytä uudessa käsinasennuksessa vakaan julkaisun [v1.9.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.9.0) arkistoa `latex-renderer-server-1.9.0-managed.tar.gz`. Julkaisun tunniste ja tiedostot ovat julkaisun jälkeen muuttumattomia. Suoraa käyttöönottoa kehityshaarasta `main` ja paikallista TeX-toimintoa `docker build` ei tueta normaalissa käytössä.
+> Käytä uudessa käsinasennuksessa vakaan julkaisun [v1.10.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.10.0) arkistoa `latex-renderer-server-1.10.0-managed.tar.gz`. Julkaisun tunniste ja tiedostot ovat julkaisun jälkeen muuttumattomia. Suoraa käyttöönottoa kehityshaarasta `main` ja paikallista TeX-toimintoa `docker build` ei tueta normaalissa käytössä.
 >
-> ### Version v1.9.0 lataaminen ja tarkistaminen {#v1-6-9をダウンロードして検証}
+> ### Version v1.10.0 lataaminen ja tarkistaminen {#v1-6-9をダウンロードして検証}
 >
 > Muuta `asset=` vastaamaan arvoa `version=`. Käytä versiosta v1.8 alkaen tiedostoa `latex-renderer-server-$version-managed.tar.gz`. Jätä aiemmissa versioissa `-managed` pois.
 >
@@ -275,7 +277,7 @@ Kun käytät APT:tä ja komentoa `sudo /usr/bin/n624-latex server setup`, ohjatt
 > Suorita seuraavat komennot tavallisella käyttäjätilillä samassa Bash-istunnossa. Ne tarkistavat sekä GitHub Releasesin SHA-256-tiivisteen että GitHub Actionsin alkuperätodistuksen allekirjoituksen. Alkuperätiedot välitetään julkisesta API:sta komennolle `gh` ilman GitHub-tiliä tai -tunnistetta. Jos jokin vaihe epäonnistuu, `bundle_root` jää määrittämättä. Korjaa syy ja yritä uudelleen.
 >
 > ```bash
-> version=1.9.0
+> version=1.10.0
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root

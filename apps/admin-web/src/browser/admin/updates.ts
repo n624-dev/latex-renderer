@@ -109,16 +109,17 @@ export function createUpdates(view: AdminView) {
       review.disabled = blocked;
       review.textContent =
         t("review") +
-        " · " +
+        " (" +
         t("currentValue") +
-        " " +
+        ": " +
         t(
           !state.policy
             ? "unknown"
             : automatic(state)
               ? "automaticallyUpdateToTheLatestVersion"
               : "checkAndNotifyOnlyDefault",
-        );
+        ) +
+        ")";
     }
   }
 
@@ -228,11 +229,12 @@ export function createUpdates(view: AdminView) {
   }
   function toolchainDetails(toolchain: UpdateToolchain | null | undefined) {
     if (!toolchain?.node) return "";
-    const running = `Node.js ${esc(toolchain.node.version || "—")} · Corepack ${esc(toolchain.corepack?.version || "—")}`;
     const apt = toolchain.apt;
+    const versions = (node?: string | null, corepack?: string | null) =>
+      `<dl class="kv"><dt>Node.js</dt><dd>${esc(node || "—")}</dd><dt>Corepack</dt><dd>${esc(corepack || "—")}</dd></dl>`;
     const candidate =
       apt && apt.status !== "current"
-        ? `<p>${esc(adminMessage("updateCandidate"))} (APT) <strong>Node.js ${esc(apt.nodeVersion)} · Corepack ${esc(apt.corepackVersion)}</strong></p>`
+        ? `<h3>${esc(adminMessage("updateCandidate"))} (APT)</h3>${versions(apt.nodeVersion, apt.corepackVersion)}`
         : "";
     const incompatible =
       apt?.status === "incompatible"
@@ -240,9 +242,9 @@ export function createUpdates(view: AdminView) {
         : "";
     const update = toolchain.update;
     const result = update
-      ? `<p>${esc(adminMessage(update.status === "applied" ? "completedSuccessfully" : "failed"))} · <time datetime="${esc(update.checkedAt)}">${esc(view.fmt(update.checkedAt))}</time></p>`
+      ? `<p>${esc(adminMessage(update.status === "applied" ? "completedSuccessfully" : "failed"))}</p><p class="small muted"><time datetime="${esc(update.checkedAt)}">${esc(view.fmt(update.checkedAt))}</time></p>`
       : "";
-    return `<details${incompatible || update?.status === "failed" ? " open" : ""}><summary>Node.js / Corepack</summary><p>${esc(adminMessage("currentVersion"))} <strong>${running}</strong></p>${candidate}${incompatible}${result}</details>`;
+    return `<details${incompatible || update?.status === "failed" ? " open" : ""}><summary>Node.js / Corepack</summary><h3>${esc(adminMessage("currentVersion"))}</h3>${versions(toolchain.node.version, toolchain.corepack?.version)}${candidate}${incompatible}${result}</details>`;
   }
   function updateOperationPending(operation: UpdateOperation) {
     return (
@@ -295,9 +297,9 @@ export function createUpdates(view: AdminView) {
     const canApply = newer && !blocked;
     const install = t("updateToVersion", { version });
     const lead = blocked
-      ? `<div class="lead-state" data-icon="warning"><div><strong>${esc(version)} · ${label("thisVersionCannotBeApplied")}</strong><p>${reason ? esc(reason) : `<code>${esc(blocked)}</code>`}</p></div></div>`
+      ? `<div class="lead-state" data-icon="warning"><div><strong>${label("thisVersionCannotBeApplied")} (${esc(version)})</strong><p>${reason ? esc(reason) : `<code>${esc(blocked)}</code>`}</p></div></div>`
       : canApply
-        ? `<div class="lead-state" data-icon="info"><div><strong>${esc(t("availableVersion", { version }))}</strong><p>${label("currentVersion")} ${esc(current)}. ${owner ? label("servicesRestartAfterBackupAndVerification") : ""}</p></div>${owner ? `<div class="actions">${button("candidate", install + "…", true)}</div>` : ""}</div>`
+        ? `<div class="lead-state" data-icon="info"><div><strong>${esc(t("availableVersion", { version }))}</strong><p>${label("currentVersion")} ${esc(current)}. ${owner ? label("servicesRestartAfterBackupAndVerification") : ""}</p></div>${owner ? `<div class="actions">${button("candidate", install, true)}</div>` : ""}</div>`
         : candidate &&
             candidate === state.installed?.version &&
             !candidate.includes("-rc.")
@@ -312,11 +314,11 @@ export function createUpdates(view: AdminView) {
     <dt>${label("updateCandidate")}</dt><dd>${candidate ? esc(version) : label("none")}</dd>
     <dt>${label("recoveryTarget")}</dt><dd><code>${esc(state.previousReleaseId || t("noPreviousWorkingVersion"))}</code>${state.previousReleaseId && !state.previousRollbackCompatible ? warning(t("thisVersionCannotBeApplied")) : ""}</dd>
     <dt>Updater</dt><dd>${statusBadge(ready ? "success" : switching ? "running" : "warning", t(ready ? "running" : switching ? "switchInProgressNotComplete" : "couldNotVerifyStatus"))}</dd></dl>
-    ${owner ? `<div class="actions after-block">${button("check", t("checkForUpdates"))}${button("refresh", t("updateFetchList") + "…")}${button("apply", t("specifyVersion") + "…")}${button("rollback", t("rollBackToPrevious") + "…")}</div><p class="small muted after-block">${label("updateCheckHelp")} ${label("updateListHelp")}</p>` : ""}</section>
+    ${owner ? `<div class="actions after-block">${button("check", t("checkForUpdates"))}${button("refresh", t("updateFetchList"))}${button("apply", t("specifyVersion"))}${button("rollback", t("rollBackToPrevious"))}</div><p class="small muted after-block">${label("updateCheckHelp")} ${label("updateListHelp")}</p>` : ""}</section>
     <section><h2>${label("updatePolicy")}</h2><dl class="kv"><dt>${label("stableUpdates")}</dt><dd>${label(!state.policy ? "unknown" : automatic(state) ? "automaticallyUpdateToTheLatestVersion" : "checkAndNotifyOnlyDefault")}</dd><dt>${label("updateChannel")}</dt><dd>${esc(state.policy?.channel ?? "stable")}</dd></dl>
     ${policyReason ? `<p class="notice">${label(policyReason)}</p>` : ""}
-    ${owner ? `<div class="actions after-block">${button("policy", t("changeUpdatePolicy") + "…")}</div>` : ""}</section></div>
-    <details id="update-version-details"><summary>${label("versionDetails")} · ${label("updaterDetails")}</summary>
+    ${owner ? `<div class="actions after-block">${button("policy", t("changeUpdatePolicy"))}</div>` : ""}</section></div>
+    <details id="update-version-details"><summary>${label("versionDetails")}</summary>
     <dl class="kv"><dt>${label("currentReleaseId")}</dt><dd><code>${esc(state.installed?.releaseId ?? "—")}</code></dd><dt>Updater</dt><dd>${esc(updateVersion(updater?.running?.version))}</dd></dl></details>
     ${toolchainDetails(state.toolchain)}`;
   }

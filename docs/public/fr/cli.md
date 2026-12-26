@@ -4,10 +4,10 @@ category: CLI
 title: Convertir des documents et télécharger les résultats avec la CLI
 description: Compilez du TeX dans un terminal et téléchargez le PDF, les journaux et les aperçus.
 navOrder: 30
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "31db0c90bc5b"
-translatedFrom: "92ec591135c7"
+revision: "e2133b50931e"
+translatedFrom: "7f0c9f8b450e"
 ---
 
 Dans le dossier contenant `main.tex`, exécutez `n624-latex main.tex` pour y enregistrer le PDF. Pour une première utilisation, [installez la CLI](/fr/docs/client/) et configurez la connexion.
@@ -396,3 +396,7 @@ Une famille peut avoir des fichiers Regular et Bold séparés. Utilisez des noms
 Vérifiez que la licence autorise l’utilisation sur le serveur, l’incorporation et le partage. Envoyez un fichier à la fois, sans archive.
 
 Utilisez LuaLaTeX pour les polices variables. Les polices couleur ne sont pas prises en charge. `fonts show <id>` → `engines`.
+
+## Journal d’audit {#監査ログ}
+
+`n624-latex admin audit list --format text --outcome failed` affiche les échecs, refus et délais dépassés compris. Le JSON conserve chaque événement et ajoute `outcome`.

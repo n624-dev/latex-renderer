@@ -6,8 +6,8 @@ description: Nastavte přihlášení, HTTPS a provozní limity připraveného se
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "cc1348760d25"
-translatedFrom: "b0c1f8e77de4"
+revision: "37656ca745de"
+translatedFrom: "b310a88c9b6e"
 ---
 
 ## Volba postupu {#どの手順を使うか}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Přihlaste se a vytvořte PDF.** V jiném okně prohlížeče [ověřte instalaci](/cs/docs/self-hosting/#導入完了の確認).
 
 Pokud v nové instalaci zapínáte hesla i OIDC, nejprve zaregistrujte vlastníka s heslem a k účtu přidejte `issuer` a `subject` pro OIDC. V provozních limitech označuje spouštěcí práh volnou RAM před spuštěním úlohy, zatímco limit za běhu určuje, kolik RAM může použít kontejner.
+
+Ve výchozím stavu zapnuto pro Access a vypnuto pro OIDC. `authentication.accessRequestsEnabled` (Cloudflare Access) · `authentication.oidc.requestsEnabled` (OIDC). Schválením se propojí jen ověřená identita. Žádost vyžaduje stejný původ a nevytváří relaci.
 
 Pokud průvodce upozorní na chybu zápisu do protokolu auditu, zkontrolujte výsledek operace. Chyba zápisu nevrátí již provedené změny.
 
@@ -185,3 +187,17 @@ Na stránce [Nastavení ve správě](/admin/settings/) zkontrolujte platná nast
 >   ```
 
 Viz [Specifikace vstupů průvodce a obnovy](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md).
+
+## Klíče pro podepisování tiketů {#ticket-keys}
+
+Klíč vyměňte v nastavení serveru. `server setup --web` / `server setup --cui`. Restart API zabere několik minut. Probíhající vykreslování pokračuje. Starý klíč běžně odstraňte po 35 minutách. Při úniku musí vlastník klíč ihned zneplatnit v části Správa → Systém. Otevřené tikety s tímto podpisem přestanou platit.
+
+```sh
+sudo n624-latex server ticket-keys status
+sudo n624-latex server ticket-keys rotate --reason TEXT
+sudo n624-latex server ticket-keys rotate --reason TEXT --approval ID
+sudo n624-latex server ticket-keys remove KID --reason TEXT
+sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
+```
+
+Čeká se na obnovu — `sudo n624-latex server config recover`

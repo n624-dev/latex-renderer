@@ -316,3 +316,13 @@ This cannot reconstruct rows absent from the restored DB; retain the older
 encrypted exports according to the existing backup policy. Checkpoint replay does
 not disable backup retention or create a permanent cache. Migration rollback is
 described in [018_audit_export_sequence.rollback.md](deploy/migrations/018_audit_export_sequence.rollback.md).
+
+## Ticket signing keys
+
+Allow a few minutes. API requests and downloads may be interrupted while the renderer API, internal API and admin API restart. The worker continues running renders. Wait for updates and restores to finish.
+
+1. Check `sudo n624-latex server ticket-keys status`. In [server setup](docs/server-settings-wizard.md#ticket-signing-keys), select **Ticket signing keys** or run `sudo n624-latex server ticket-keys rotate --reason routine`. Review the IDs and services, then repeat with `--approval ID`.
+2. For routine rotation, let tickets expire. After 30 minutes plus 5 minutes for clock skew, preview `sudo n624-latex server ticket-keys remove KID --reason expired` and confirm with `--approval ID`. A legacy key without a known retirement time requires revocation first.
+3. For a leak, immediately revoke the previous ID as owner under Administration → System. This invalidates its outstanding tickets. Remove it while revocation is in force. Never revoke the active ID.
+
+After interruption run `sudo n624-latex server config recover`. An uncommitted rotation restores the prior signer. A new key that could have signed tickets remains available for verification for the same grace period.

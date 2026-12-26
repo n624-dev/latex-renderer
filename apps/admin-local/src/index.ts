@@ -382,19 +382,19 @@ smokeKey
       deletion_attempts=0,deletion_error=NULL,deletion_next_attempt_at=NULL,updated_at=?
       WHERE service_account_id IN (SELECT id FROM service_accounts WHERE purpose='production-smoke')
       AND status IN ('succeeded','failed','timeout','canceled','rejected','expired')
-      AND NOT ${jobHasKeptOutputsSql}`,
+      AND NOT ${jobHasKeptOutputsSql} RETURNING id`,
         )
-        .run(timestamp);
-      database.audit({
-        actorType: "local",
-        actorId: String(process.geteuid?.() ?? -1),
-        action: "render.bulk_deleted",
-        targetType: "system",
-        targetId: "production-smoke",
-        result: "requested",
-        metadata: { count: Number(result.changes) },
-      });
-      return result.changes;
+        .all(timestamp);
+      for (const row of result)
+        database.audit({
+          actorType: "local",
+          actorId: String(process.geteuid?.() ?? -1),
+          action: "render.bulk_deleted",
+          targetType: "job",
+          targetId: String(row.id),
+          result: "requested",
+        });
+      return result.length;
     });
     process.stdout.write(
       `${String(count)} smoke-test jobs queued for deletion.\n`,

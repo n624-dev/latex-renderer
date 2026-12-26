@@ -141,58 +141,86 @@ export class UsersService {
         409,
       );
     }
-    const passwordHash =
-      input.authentication.type === "password"
-        ? await this.deps.browserAuth.hashPassword(
-            input.authentication.password,
-            input.authentication.loginName,
-          )
-        : undefined;
-    const id = newId("user");
-    const timestamp = nowIso();
+    const auth = input.authentication;
+    const authentication =
+      auth.type === "password"
+        ? {
+            type: "password" as const,
+            loginName: auth.loginName,
+            passwordHash: await this.deps.browserAuth.hashPassword(
+              auth.password,
+              auth.loginName,
+            ),
+          }
+        : auth;
     try {
-      this.deps.database.transaction(() => {
-        this.deps.database.users.insertInvitation({
-          id,
-          email: input.email ?? null,
-          displayName: input.displayName,
-          role: input.role,
-          createdBy: actor.id,
-          timestamp,
-        });
-        if (input.authentication.type === "password") {
-          this.deps.database.browserAuth.upsertCredential({
-            user_id: id,
-            login_name: input.authentication.loginName,
-            password_hash: passwordHash ?? "",
-            password_updated_at: timestamp,
-          });
-        } else {
-          this.deps.browserAuth.createExternalIdentity({
-            userId: id,
-            subject: input.authentication.subject,
-            preferredUsername: input.authentication.preferredUsername,
-            email: input.authentication.emailAtProvider,
-            createdAt: timestamp,
-          });
-        }
-        this.deps.database.webPrincipals.ensure(id);
-        this.deps.database.audit({
-          actorType: actor.type,
-          actorId: actor.id,
-          action: "user.created",
-          targetType: "user",
-          targetId: id,
-          result: "success",
-          metadata: {
-            role: input.role,
-            authenticationType: input.authentication.type,
-          },
-        });
-      });
+      return this.deps.database.transaction(() =>
+        this.insertWithCredential(actor, {
+          ...input,
+          authentication,
+        }),
+      );
     } catch (error) {
       throw mapLoginNameConflict(error);
     }
+  }
+
+  /** Caller holds the write lock and has validated the credential and role. */
+  insertWithCredential(
+    actor: AdminActor,
+    input: {
+      displayName: string;
+      email?: string | null | undefined;
+      role: "owner" | "admin" | "user";
+      authentication:
+        | { type: "password"; loginName: string; passwordHash: string }
+        | {
+            type: "external";
+            subject: string;
+            preferredUsername?: string | undefined;
+            emailAtProvider?: string | undefined;
+          };
+    },
+  ) {
+    const id = newId("user");
+    const timestamp = nowIso();
+    this.deps.database.users.insertInvitation({
+      id,
+      email: input.email ?? null,
+      displayName: input.displayName,
+      role: input.role,
+      createdBy: actor.id,
+      timestamp,
+    });
+    if (input.authentication.type === "password") {
+      this.deps.database.browserAuth.upsertCredential({
+        user_id: id,
+        login_name: input.authentication.loginName,
+        password_hash: input.authentication.passwordHash,
+        password_updated_at: timestamp,
+      });
+    } else {
+      this.deps.browserAuth.createExternalIdentity({
+        userId: id,
+        subject: input.authentication.subject,
+        preferredUsername: input.authentication.preferredUsername,
+        email: input.authentication.emailAtProvider,
+        createdAt: timestamp,
+      });
+    }
+    this.deps.database.webPrincipals.ensure(id);
+    this.deps.database.audit({
+      actorType: actor.type,
+      actorId: actor.id,
+      action: "user.created",
+      targetType: "user",
+      targetId: id,
+      result: "success",
+      metadata: {
+        role: input.role,
+        authenticationType: input.authentication.type,
+      },
+    });
     return id;
   }
 

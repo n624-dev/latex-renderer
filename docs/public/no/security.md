@@ -4,10 +4,10 @@ category: Feilsøking og sikkerhet
 title: Sikkerhet for kontoer og dokumenter
 description: Beskytt påloggingsopplysninger og innsendte filer, og bli kjent med tilgangsgrensene for rendereren og administrasjonen.
 navOrder: 71
-updated: "2026-12-22"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "152cfa87cf57"
-translatedFrom: "be2bd4b5e558"
+revision: "a25a188c3264"
+translatedFrom: "54f4a17de4dc"
 ---
 
 - Hvis en API-nøkkel lekker, be straks administratoren trekke den tilbake og utstede en ny.
@@ -28,7 +28,7 @@ Alle LaTeX-kilder og vedlegg behandles som ikke-klarerte inndata. Symbolske lenk
 Offentlig dokumentasjon og nedlastinger, innloggingsbeskyttede sider (`/app/` og `/admin/`) og renderings-API-et har separate stier under ett kanonisk HTTPS-opphav.
 
 - **Nettverksgrense.** I Cloudflare-profilen er Tunnel/Workers eneste inngang. I standalone-profilen er det en omvendt TLS-proxy. Alle applikasjonstjenester lytter på loopback-grensesnittet. Internt API, SQLite og administrasjonssokler er ikke offentlige. Innloggingsbeskyttede områder holdes utenfor søkeindeksene.
-- **Autentisering og nettleserøkter.** Innlogging via ekstern identitetsleverandør krever nøyaktig samsvar for `provider + issuer + subject`. E-post og visningsnavn knytter ikke kontoer sammen automatisk. Serveren kan avslutte en økt umiddelbart. Forespørsler som endrer tilstand, krever nøyaktig samsvar for `Origin` og et eget CSRF-token for økten. Passord beskyttes med `scrypt` og en ekstra hemmelighet (pepper) eid av root. Ved offentlig drift må du også begrense antall forbindelser og forespørsler på proxyen og bruke leverandørens DDoS-beskyttelse.
+- **Autentisering og nettleserøkter.** Innlogging via ekstern identitetsleverandør krever nøyaktig samsvar for `provider + issuer + subject`. E-post og visningsnavn knytter ikke kontoer sammen automatisk. Serveren kan avslutte en økt umiddelbart. Forespørsler som endrer tilstand, krever nøyaktig samsvar for `Origin` og et eget CSRF-token for økten. Passord beskyttes med `scrypt` og en ekstra hemmelighet (pepper) eid av root. Ved offentlig drift må du også begrense antall forbindelser og forespørsler på proxyen og bruke leverandørens DDoS-beskyttelse. Godkjenning kobler bare den bekreftede identiteten. Forespørselen krever samme opprinnelse og oppretter ingen økt.
 - **Remote MCP.** `/mcp`, OAuth-endepunktet for token og metadata for tjenesteoppdagelse er offentlig tilgjengelige. Verktøykall krever et kortlivet Bearer-token med begrenset målgruppe og tilgangsomfang. Autorisasjonen bruker nettleserøkten fra `/app/` og knytter tilgangen uttrykkelig til en eksisterende, aktiv bruker.
   - Standardsvaret (`content`) inneholder bare eieravgrensede ID-er, statuser, markører og begrenset diagnostikk som trengs for å fortsette. Stier og diagnostikk fra brukerinndata returneres som ikke-klarerte data uten kontrolltegn og med grenser for lengde og antall.
   - Standardinnholdet `content` og diagnostikkloggene utelater OAuth-token, API-nøkler, billetter, rå base64, fullstendige kilder og logger, stakkspor, Access-subjekt-ID-er og interne serverstier. Fullstendige PDF-er og logger er bare tilgjengelige ved ressurslesing med ny eierkontroll.
@@ -40,3 +40,7 @@ Offentlig dokumentasjon og nedlastinger, innloggingsbeskyttede sider (`/app/` og
 - Fragmentet (`#...`) i adressen som CLI åpner, inneholder et oppstartstoken til engangsbruk. Nettleseren fjerner det straks fra historikken og bytter det mot en kortlivet økt.
 - Alle API-operasjoner krever nøyaktig samsvar for `Origin`, en Bearer-økt og et separat CSRF-token. CORS er deaktivert, Host og klientens loopback-adresse kontrolleres, og det brukes streng CSP, `frame-ancestors 'none'` og `no-store`.
 - Den angitte nøkkelen sendes bare til lagringsoperasjonen og vises ikke i svar om status, diagnostikk eller testkonvertering. Grensesnittet lukkes etter 30 minutter uten aktivitet eller 2 timer fra oppstart.
+
+## Signeringsnøkler for billetter {#ticket-keys}
+
+Bytt nøkkel i serveroppsettet. Fjern vanligvis den gamle nøkkelen etter 35 minutter. Ved lekkasje må eieren straks tilbakekalle den under Administrasjon → System. Åpne billetter med nøkkelen blir ugyldige. `n624-latex admin ticket-keys revoke --help`

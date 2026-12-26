@@ -6,8 +6,8 @@ description: Porovnejte pravidelné zálohy s body obnovení při aktualizaci, o
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "fa529347dc34"
-translatedFrom: "f1d099eddcad"
+revision: "8d61e5840843"
+translatedFrom: "530294b88cda"
 ---
 
 ## Co se zálohuje {#何が保存されるか}
@@ -27,8 +27,9 @@ Plánované zálohy obsahují originály dlouhodobě uložených PDF a SVG. Po s
 ## Ruční vytvoření zálohy {#手動で作成する}
 
 1. Přihlaste se jako vlastník a otevřete **[Správa → Zálohy](/admin/backups/)**.
-2. Vyberte **Vytvořit zálohu** a potvrďte. Výsledek se zobrazí automaticky. V části **Poslední místní záloha** ověřte název a čas archivu. **Volné místo pro zálohy** ukazuje volné místo v cíli záloh.
-3. Klikněte na **Ověřit nejnovější zálohu** a v části **Poslední ověření** zkontrolujte název souboru a čas ověření. Na serveru je k tomu potřeba dešifrovací klíč.
+2. Vyberte **Vytvořit zálohu** a potvrďte. V části **Nejnovější záloha** zkontrolujte čas a velikost.
+3. Vyberte **Ověřit nejnovější zálohu**. Na serveru musí být dešifrovací klíč. V části **Poslední úspěšné ověření** zjistíte čas a to, zda se ověření týkalo nejnovější zálohy.
+4. V části **Příští úklid** zkontrolujte data záloh ke smazání. Pro obnovu na serveru rozbalte na řádku zálohy **Název souboru** a název zkopírujte.
 
 ### Vytvoření a ověření z příkazové řádky {#コマンドで作成-検証する}
 
@@ -139,3 +140,7 @@ Změny provedené po záloze budou ztraceny. Tato verze neumožňuje návrat sam
 6. **Spusťte a ověřte.** Zkontrolujte přihlášení, převod uloženého projektu, stažení výsledků a vytvoření nové zálohy. Pokud se kvůli neshodě pozice zastaví export auditu, pokračujte podle [obnovy auditních protokolů](/cs/docs/reference/#監査ログの復旧).
 
 Viz [Formát a ověření provozních záloh](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) a [návrh bodů obnovení aktualizace](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).
+
+## Klíče pro podepisování tiketů {#ticket-keys}
+
+Obnova zachová klíče cílového serveru a pozdější konec blokace z obou databází.

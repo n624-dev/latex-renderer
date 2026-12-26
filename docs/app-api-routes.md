@@ -30,9 +30,12 @@ an artifact path suffix. Update this inventory when a registered operation chang
 Project storage usage requires ownership and a browser session. It returns the
 same logical totals and owner-visible Source references as the render API's
 Project storage endpoint. Use `Prefer: storage-diagnostics-v2` for the enforced quota.
-Account storage, Jobs with `sort=size` and Project detail with `cleanup=true`
-accept up to 50 rows per page. Size cursors belong to their own lists.
-Size-sorted results expose `isFinal` and an optional `keptReason` (`latest`,
+Account storage, Jobs with `sort` and Project detail with `cleanup=true`
+accept up to 50 rows per page. Without `sort`, Jobs returns history.
+Use `sort=size` for largest first or `sort=newest` or `sort=oldest` for
+creation time. Each order has its own cursor. These lists ignore history
+filters and include only completed results with nonempty output.
+Storage results expose `isFinal` and an optional `keptReason` (`latest`,
 `all` or `individual`). Either a final selection or a separate hold blocks deletion.
 Account totals include reservations and metadata. An archive shared across
 projects counts once toward the account limit.

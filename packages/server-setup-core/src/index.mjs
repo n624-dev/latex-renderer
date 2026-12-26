@@ -56,6 +56,7 @@ export {
   serverSetupProfileEnvironment,
 } from "./profile-model.mjs";
 export {
+  accessRequestSetting,
   browserAuthenticationFromMode,
   parseBrowserAuthenticationSelection,
   validateBrowserAuthenticationSelection,

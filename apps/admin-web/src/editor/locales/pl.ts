@@ -24,7 +24,7 @@ export default {
     checking: "Kontrola",
     checkingErrors: "Sprawdzanie błędów",
     errorCount: "Błędy {count}",
-    location: "{path} · wiersz {line}",
+    location: "{path}, wiersz {line}",
     notSaved: "Nie zapisano",
     saveFailed: "Nie udało się zapisać szkicu.",
     conflict: "Konflikt",

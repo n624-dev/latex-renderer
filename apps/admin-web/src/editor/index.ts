@@ -341,7 +341,12 @@ export async function installEditor(
     field.disabled = !label;
     element("editor-question-field").hidden = !label;
     field.value = value;
-    setText(element("editor-accept"), action);
+    const accept = element("editor-accept");
+    accept.className =
+      action === "deleteFile" || action === "replace"
+        ? "danger solid"
+        : "primary";
+    setText(accept, action);
     dialog.returnValue = "";
     element("editor-dismiss").onclick = () => dialog.close();
     return new Promise<string | undefined>((resolve) => {
@@ -1031,10 +1036,13 @@ export async function installEditor(
     }
     if (event.state === "offline") {
       setText(connectionText, "reconnect");
-      if (event.lastSuccess)
-        connectionText.append(
-          " · " + formatDate(new Date(event.lastSuccess).toISOString(), locale),
-        );
+      if (event.lastSuccess) {
+        const time = document.createElement("time");
+        time.className = "muted small";
+        time.dateTime = new Date(event.lastSuccess).toISOString();
+        time.textContent = formatDate(time.dateTime, locale);
+        connectionText.append(document.createElement("br"), time);
+      }
     } else if (event.state === "recovered") {
       setText(connectionText, "recovered");
       connectionTimer = window.setTimeout(() => clear(connectionText), 3000);

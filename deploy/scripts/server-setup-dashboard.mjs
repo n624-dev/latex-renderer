@@ -26,6 +26,7 @@ import { readBackupRetentionPolicy } from "./backup-retention.mjs";
 import { withHostMutationLock } from "./mutation-lock.mjs";
 import { pendingUpdatePoint } from "./update-recovery-host.mjs";
 
+export { setupTickets } from "./ticket-key-command.mjs";
 const agentFile = "/etc/latex-renderer/chatgpt/agent.env";
 async function optional(read) {
   try {

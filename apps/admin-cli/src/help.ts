@@ -13,6 +13,10 @@ const commands: Readonly<Record<string, readonly [string, string]>> = {
   "auth login": ["Store an Admin API key from stdin", "auth login --api-key-stdin < ./private/admin-key"],
   "auth logout": ["Remove the stored Admin API key from this computer", "auth logout"],
   users: ["Manage renderer users", "users list"],
+  "users requests": [humanText("sign_in_pending"), "users requests list"],
+  "users requests list": [humanText("sign_in_pending"), "users requests list"],
+  "users requests approve": [humanText("approveRequest"), "users requests approve <id> --role user --yes"],
+  "users requests decline": [humanText("declineRequest"), "users requests decline <id> --yes"],
   "users list": ["List and search users", "users list --query example --page-size 20"],
   "users get": ["Read a user's account and identities", "users get <user-id>"],
   "users create": ["Create a user with Password or external authentication", "users create --display-name Example --role user --authentication external --subject <provider-subject>"],
@@ -137,6 +141,7 @@ const optionDescriptions: Readonly<Record<string, string>> = {
 };
 
 const conditions: Readonly<Record<string, string>> = {
+  "users requests approve": humanText("providerEmail"),
   "maintenance enable": humanText("emergencyStop"),
   "system status":
     "Use --json to inspect rendering.output for the configured and effective modes, limit enforcement, and the last output check.\nTmpfs is not recommended. Large documents can run out of memory because TeX and its output share host RAM.\nrendering.admission shows the last measurement for starting work: current values, limits, every unmet condition, waiting time, and findings about the settings. rendering.shortageLimit shows whether the automatic limit for new Jobs is set and active. fresh is false when the Worker is stopped or a render is running.\nhealth keeps the services, Docker, new Jobs and starting renders apart. idle is a normal stop, waiting ends when host resources recover, and unknown or unverified means there is no current evidence. health.metrics shows whether this host provides metrics.\nmanagementWork lists scheduled management tasks that wait, with the reasons and the end of the longest wait.",

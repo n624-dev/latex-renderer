@@ -1,4 +1,8 @@
 {
+  "Access requests are disabled": "Käyttöoikeuspyynnöt on poistettu käytöstä",
+  "Access request is no longer pending": "Pyyntö ei ole enää avoin",
+  "Only an owner can grant this access": "Vain omistaja voi antaa tämän oikeuden",
+  "The identity provider has changed": "Tunnistuspalvelu on vaihtunut",
   "Invalid font pack": "Virheellinen fonttipaketti",
   "Font repair plan changed": "Tarkistuksen tulos muuttui",
   "Release the retained Project outputs before deleting this Job": "Poista tulosten suojaus ennen työn poistamista.",

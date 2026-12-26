@@ -6,8 +6,8 @@ description: Distinguez sauvegardes périodiques et points de récupération ava
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "dad5e412e3c2"
-translatedFrom: "f1d099eddcad"
+revision: "d54f32921ede"
+translatedFrom: "530294b88cda"
 ---
 
 ## Contenu des sauvegardes {#何が保存されるか}
@@ -27,8 +27,9 @@ Les sauvegardes planifiées incluent les PDF et SVG originaux conservés à long
 ## Créer une sauvegarde manuellement {#手動で作成する}
 
 1. Connectez-vous en tant que propriétaire et ouvrez **[Administration → Sauvegardes](/admin/backups/)**.
-2. Choisissez **Créer une sauvegarde** et confirmez. Le résultat s’affiche automatiquement. Sous **Dernière sauvegarde locale**, vérifiez le nom et l’heure de l’archive. **Espace libre pour les sauvegardes** indique l’espace disponible à destination.
-3. Cliquez sur **Vérifier la dernière sauvegarde** et vérifiez le nom du fichier et l’heure sous **Dernière vérification**. La clé de déchiffrement doit être présente sur le serveur.
+2. Choisissez **Créer une sauvegarde** et confirmez. Consultez l’heure et la taille sous **Dernière sauvegarde**.
+3. Choisissez **Vérifier la dernière sauvegarde**. La clé de déchiffrement doit être sur le serveur. Sous **Dernière vérification réussie**, vérifiez l’heure et si le contrôle portait sur la dernière sauvegarde.
+4. Sous **Prochain nettoyage**, consultez les dates des sauvegardes à supprimer. Pour restaurer une sauvegarde sur l’hôte, ouvrez **Nom du fichier** sur sa ligne et copiez le nom.
 
 ### Créer et vérifier depuis la ligne de commande {#コマンドで作成-検証する}
 
@@ -139,3 +140,7 @@ Les modifications apportées depuis la sauvegarde seront perdues. Cette version 
 6. **Démarrez et vérifiez.** Testez la connexion, la conversion d’un projet enregistré, le téléchargement des résultats et la création d’une nouvelle sauvegarde. Si l’exportation d’audit s’arrête en raison d’une divergence de position, suivez la [récupération des journaux d’audit](/fr/docs/reference/#監査ログの復旧).
 
 Consultez le [format et les contrôles des sauvegardes d’exploitation](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) ainsi que la [conception des points de récupération avant mise à jour](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).
+
+## Clés de signature des tickets {#ticket-keys}
+
+La restauration conserve les clés du serveur cible et la date de fin de révocation la plus tardive des deux bases.

@@ -6,8 +6,8 @@ description: Konfigurer autentisering, HTTPS og kjøregrenser på en klargjort s
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "0498762c5d57"
-translatedFrom: "b0c1f8e77de4"
+revision: "a72711fa9e5c"
+translatedFrom: "b310a88c9b6e"
 ---
 
 ## Velg fremgangsmåte {#どの手順を使うか}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Logg inn og lag en PDF.** Bruk et annet nettleservindu til å [kontrollere installasjonen](/no/docs/self-hosting/#導入完了の確認).
 
 Aktiverer du både passord og OIDC i en ny installasjon, registrer først eieren med passord og legg deretter OIDC-verdiene `issuer` og `subject` til kontoen. I kjøregrensene angir oppstartsterskelen hvor mye RAM som må være ledig før jobben starter, mens kjøregrensen angir hvor mye RAM containeren kan bruke.
+
+På som standard for Access og av for OIDC. `authentication.accessRequestsEnabled` (Cloudflare Access) · `authentication.oidc.requestsEnabled` (OIDC). Godkjenning kobler bare den bekreftede identiteten. Forespørselen krever samme opprinnelse og oppretter ingen økt.
 
 Hvis veiviseren varsler om at den ikke kunne skrive til revisjonsloggen, må du sjekke resultatet av operasjonen. Skrivefeilen opphever ikke endringer som allerede er gjort.
 
@@ -185,3 +187,17 @@ n624-latex admin system config preview allow_project_artifact_pinning 0 --json
 >   ```
 
 Se [spesifikasjonen for inndata og gjenoppretting i veiviseren](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md).
+
+## Signeringsnøkler for billetter {#ticket-keys}
+
+Bytt nøkkel i serveroppsettet. `server setup --web` / `server setup --cui`. Sett av noen minutter til å starte API-ene på nytt. Pågående gjengivelser fortsetter. Fjern vanligvis den gamle nøkkelen etter 35 minutter. Ved lekkasje må eieren straks tilbakekalle den under Administrasjon → System. Åpne billetter med nøkkelen blir ugyldige.
+
+```sh
+sudo n624-latex server ticket-keys status
+sudo n624-latex server ticket-keys rotate --reason TEXT
+sudo n624-latex server ticket-keys rotate --reason TEXT --approval ID
+sudo n624-latex server ticket-keys remove KID --reason TEXT
+sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
+```
+
+Gjenoppretting venter — `sudo n624-latex server config recover`

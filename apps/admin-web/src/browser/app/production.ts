@@ -34,12 +34,11 @@ function field(label: string, value?: string | number | null) {
 }
 const date = (value?: string | null) =>
   value ? formatDate(value, appLanguage()) : null;
-function profile(value?: Manifest["reproducibility"]) {
-  if (!value) return null;
+function profile(label: AppMessage, value?: Manifest["reproducibility"]) {
+  if (!value) return field(appMessage(label));
   const time = new Date(value.epochSeconds * 1000);
-  return Number.isFinite(time.getTime())
-    ? `${appMessage(value.mode === "latest" ? "latestDate" : "fixedDate")} · ${time.toISOString()}`
-    : null;
+  if (!Number.isFinite(time.getTime())) return field(appMessage(label));
+  return `<dt>${m(label)}</dt><dd>${m(value.mode === "latest" ? "latestDate" : "fixedDate")}<p class="small muted"><time>${time.toISOString()}</time></p></dd>`;
 }
 
 function timings(stage: Stage) {
@@ -54,9 +53,9 @@ function timings(stage: Stage) {
     svg_capture: appMessage("svgCapture"),
     svg_export: appMessage("svgExport"),
   };
-  return `<section><h3>${escape(stage.stage.toUpperCase())} · #${escape(stage.generation)}</h3>
+  return `<section><h3>${escape(stage.stage.toUpperCase())} <span class="small muted">#${escape(stage.generation)}</span></h3>
     <dl class="details num">
-    ${field(appMessage("appliedDate"), profile(stage.appliedReproducibility))}
+    ${profile("appliedDate", stage.appliedReproducibility)}
     ${field("TeX", stage.evidence?.conditions?.runtimeDigest)}
     ${field("LC / TZ", [stage.evidence?.conditions?.locale, stage.evidence?.conditions?.timeZone].map((v) => v ?? appMessage("unknownValue")).join(" / "))}
     ${field(appMessage("queueTime"), measure(stage.queueWaitMs, "ms"))}
@@ -97,7 +96,7 @@ function overview(value: Manifest) {
   ${field(appMessage("queued"), date(timing.queuedAt))}
   ${field(appMessage("startedTime"), date(timing.startedAt))}
   ${field(appMessage("finishedTime"), date(timing.finishedAt))}
-  ${field(appMessage("requestedDate"), profile(value.reproducibility))}
+  ${profile("requestedDate", value.reproducibility)}
   </dl></section></div>
   <div class="grid">${value.workerObservations.map(timings).join("")}
   ${value.outputs
@@ -125,28 +124,28 @@ function collections(value: Manifest) {
       truncated: value.inputFiles?.truncated,
       rows: value.inputFiles?.files.map(
         (file) =>
-          `<bdi>${escape(file.path)}</bdi> · <code>${escape(file.sha256)}</code>`,
+          `<bdi>${escape(file.path)}</bdi><code>${escape(file.sha256)}</code>`,
       ),
     },
     ...value.workerObservations.map((stage) => ({
       title: "texResources" as const,
-      suffix: " · " + stage.stage.toUpperCase(),
+      suffix: stage.stage.toUpperCase(),
       supplied: true,
       truncated: stage.recorderResources?.truncated,
       rows: stage.recorderResources?.items.map((item) => {
         const inventory = item.inventory;
         const source =
           item.scope === "source"
-            ? m("inputs")
+            ? `<span>${m("inputs")}</span>`
             : inventory?.state === "installed"
-              ? `${escape(inventory.packageId)} · TeX Live r${escape(inventory.texLiveRevision)}`
-              : m("unknownValue");
-        return `<bdi>${escape(item.path)}</bdi> · ${source}`;
+              ? `<span>${escape(inventory.packageId)}</span><span>TeX Live r${escape(inventory.texLiveRevision)}</span>`
+              : `<span>${m("unknownValue")}</span>`;
+        return `<bdi>${escape(item.path)}</bdi>${source}`;
       }),
     })),
     {
       title: "fonts",
-      suffix: " · PDF",
+      suffix: "PDF",
       supplied: true,
       ...(value.pdfFontResources?.status === "observed" && {
         truncated: value.pdfFontResources.truncated,
@@ -161,7 +160,7 @@ function collections(value: Manifest) {
       supplied: false,
       rows: value.artifacts.map(
         (file) =>
-          `${escape(file.relativePath)} · ${formatBytes(file.size)} · <code>${escape(file.sha256)}</code>`,
+          `<bdi>${escape(file.relativePath)}</bdi><span class="num r">${formatBytes(file.size)}</span><code>${escape(file.sha256)}</code>`,
       ),
     },
   ];
@@ -207,10 +206,10 @@ export function productionDetails(fetcher: Fetcher, id: string) {
             .map(
               (
                 group,
-              ) => `<section><h3>${m(group.title)}${escape(group.suffix)}</h3>
+              ) => `<section><h3>${m(group.title)}${group.suffix ? ` <span class="small muted">${escape(group.suffix)}</span>` : ""}</h3>
         ${group.supplied ? `<p class="muted small">${m("documentSupplied")}</p>` : ""}
         ${group.truncated ? `<p class="muted small">${m("recordTruncated")}</p>` : ""}
-        <ul class="files"></ul></section>`,
+        <ul class="files${group.title === "fonts" ? "" : " attributes"}"></ul></section>`,
             )
             .join("");
       const lists = content.querySelectorAll("ul");

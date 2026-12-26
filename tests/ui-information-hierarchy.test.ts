@@ -49,6 +49,23 @@ async function texPage(current: object | null): Promise<string> {
                   description: "日本語",
                   recommended: true,
                 },
+                ...[
+                  "Chinese/Japanese/Korean (base)",
+                  "Cyrillic",
+                  "Czech/Slovak",
+                  "Other European languages",
+                  "Other languages",
+                ].map((description, i) => ({
+                  id:
+                    "collection-lang" +
+                    String(
+                      ["cjk", "cyrillic", "czechslovak", "european", "other"][
+                        i
+                      ],
+                    ),
+                  description,
+                  recommended: false,
+                })),
               ],
               effectiveCountry: "JP",
             },
@@ -78,12 +95,29 @@ describe("concise public UI", () => {
     ]) {
       expect(html).toContain(`id="${id}"`);
     }
-    expect(html).toContain("<summary>言語の識別子 · 言語の表示設定");
+    expect(html).toContain("<summary>言語の表示設定 (JP)</summary>");
+    expect(html).toContain("<h3>言語の識別子</h3>");
     expect(html).toContain(
       'name="tex-language" value="collection-langjapanese"',
     );
     expect(html).toContain('id="tex-rebuild-missing" type="checkbox" checked');
     expect(html.match(/CPU・ディスク容量/g)).toHaveLength(1);
+  });
+
+  it("names TeX language groups in the page language", async () => {
+    const html = await texPage(null);
+    const others = html.slice(html.indexOf('id="tex-other-languages"'));
+    expect(
+      [...others.matchAll(/data-language-row[\s\S]*?<span>([^<]+)</g)].map(
+        (match) => match[1],
+      ),
+    ).toEqual([
+      "中国語・日本語・韓国語（共通）",
+      "キリル文字の言語",
+      "チェコ語・スロバキア語",
+      "その他のヨーロッパの言語",
+      "その他の言語",
+    ]);
   });
 
   it("pairs selection with a guarded bulk action in the job list", async () => {
@@ -229,9 +263,9 @@ describe("concise public UI", () => {
   );
 
   it.each([
-    ["ja", "Asia/Tokyo", "2026/10/19 9:00:00 JST"],
-    ["en", "America/New_York", "10/18/2026, 8:00:00 PM EDT"],
-    ["de", "Europe/Berlin", "19.10.2026, 2:00:00 MESZ"],
+    ["ja", "Asia/Tokyo", "2026/10/19 9:00:00 JST (GMT+9)"],
+    ["en", "America/New_York", "10/18/2026, 8:00:00 PM EDT (GMT-4)"],
+    ["de", "Europe/Berlin", "19.10.2026, 2:00:00 MESZ (GMT+2)"],
   ] as const)(
     "formats a %s status time in the reader's zone %s with its label",
     (locale, zone, expected) => {
@@ -273,7 +307,7 @@ describe("concise public UI", () => {
     localizeStatusTimes(root, "en", "America/New_York");
     expect(selectors).toEqual(["time[data-local-time][datetime]"]);
     expect(plain(times[0]?.textContent ?? undefined)).toBe(
-      "10/18/2026, 8:00:00 PM EDT",
+      "10/18/2026, 8:00:00 PM EDT (GMT-4)",
     );
     expect(times[1]?.textContent).toBe("server text");
     // An unsupported zone keeps the server's UTC text as well.
@@ -283,7 +317,7 @@ describe("concise public UI", () => {
       "Not/AZone",
     );
     expect(plain(times[0]?.textContent ?? undefined)).toBe(
-      "10/18/2026, 8:00:00 PM EDT",
+      "10/18/2026, 8:00:00 PM EDT (GMT-4)",
     );
     // The public page script applies it to the document on load.
     expect(readFileSync("apps/admin-web/src/browser/site.ts", "utf8")).toMatch(

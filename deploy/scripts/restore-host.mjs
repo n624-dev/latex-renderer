@@ -233,6 +233,18 @@ async function prepare(database, storage) {
   );
 }
 
+export async function requireUpdateIdle() {
+  for (const path of pending)
+    requireRestore(!(await optional(path)), "RESTORE_BUSY");
+  const updater = "/opt/latex-renderer/updater/state.json";
+  if (await optional(updater))
+    requireRestore(
+      JSON.parse(await readFile(await controlled(updater), "utf8")).pending ===
+        null,
+      "RESTORE_BUSY",
+    );
+}
+
 export function restoreHost() {
   requireRestore(process.geteuid?.() === 0 && process.platform === "linux");
   const control = restoreServices();
@@ -247,15 +259,7 @@ export function restoreHost() {
       requireRestore(
         (await realpath("/opt/latex-renderer/current")) === release,
       );
-      for (const path of pending)
-        requireRestore(!(await optional(path)), "RESTORE_BUSY");
-      const updater = "/opt/latex-renderer/updater/state.json";
-      if (await optional(updater))
-        requireRestore(
-          JSON.parse(await readFile(await controlled(updater), "utf8"))
-            .pending === null,
-          "RESTORE_BUSY",
-        );
+      await requireUpdateIdle();
       control.available();
       await controlled(identity, true);
       const environment = async (name) =>

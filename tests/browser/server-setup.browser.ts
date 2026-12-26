@@ -1002,9 +1002,14 @@ it("shows the Admin override and keeps it outside the settings apply", async () 
   await queue.fill("42");
   const inventory = f.page.getByText("設定の実効値の一覧", { exact: true });
   await inventory.click();
-  expect(await inventory.locator("..").textContent()).toContain(
-    "MAX_QUEUE_LENGTH (renderer.env) · 35 · SQLite",
-  );
+  expect(
+    await inventory
+      .locator("..")
+      .getByRole("listitem")
+      .filter({ hasText: "MAX_QUEUE_LENGTH (renderer.env)" })
+      .locator(":scope > span")
+      .allTextContents(),
+  ).toEqual(["MAX_QUEUE_LENGTH (renderer.env)", "35", "SQLite"]);
   const history = f.page.locator(
     "[id='setting-operator.jobHistoryRetentionDays']",
   );
@@ -1046,12 +1051,20 @@ it("shows the fresh image policy in the Web and CUI settings inventories", async
   const inventory = page.getByText("設定の実効値の一覧", { exact: true });
   await inventory.click();
   const rows = inventory.locator("..").getByRole("listitem");
-  expect(
-    await rows.filter({ hasText: "normalAutoUpdateMode" }).textContent(),
-  ).toContain("image-manager/state.json) · weekly · initial setup");
-  expect(
-    await rows.filter({ hasText: "securityAutoUpdateEnabled" }).textContent(),
-  ).toContain(` · ${setupTexts("ja").enabled} · initial setup`);
+  for (const [key, value] of [
+    ["normalAutoUpdateMode", "weekly"],
+    ["securityAutoUpdateEnabled", setupTexts("ja").enabled],
+  ] as const) {
+    const row = rows.filter({ hasText: key });
+    expect(await row.locator(":scope > span").allTextContents()).toEqual([
+      `${key} (image-manager/state.json)`,
+      value,
+      "initial setup",
+    ]);
+    expect(await row.locator("dl dt").first().textContent()).toBe(
+      setupTexts("ja").defaultValue,
+    );
+  }
 
   const lines: string[] = [];
   await expect(
@@ -1910,6 +1923,57 @@ it.each(["stopped", "failed"])(
     await page.locator("#confirm").click();
     await expect.poll(() => setupAction.mock.calls.length).toBe(1);
     expect(setupAction).toHaveBeenCalledWith("retire", origin);
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each(["rotate", "remove"])(
+  "previews and confirms ticket key %s",
+  async (action) => {
+    const setupTickets = vi.fn((input: Record<string, string>) =>
+      Promise.resolve(
+        input.action === "status"
+          ? {
+              activeKid: "current",
+              verification: [{ kid: "old", removable: true }],
+            }
+          : {
+              activeKid: "current",
+              approval: input.approval ? "" : "approved",
+              units: ["signer.service"],
+            },
+      ),
+    );
+    const { page, errors } = await fixture(false, undefined, {
+      dashboard: {
+        setupTickets,
+        setupAction: vi.fn(),
+        setupTerms: () => Promise.resolve(""),
+        setupOwners: () => [],
+        setupOverview: () => Promise.resolve({ pending: false }),
+        setupPoints: () => Promise.resolve({}),
+      },
+    });
+    await page.locator("#home").click();
+    await page.locator("#open-ticketKeys").click();
+    await page.locator("#tools input").fill("routine");
+    await page
+      .locator("#tools button")
+      .nth(action === "rotate" ? 0 : 1)
+      .click();
+    await page.locator("#decision[open]").waitFor();
+    expect(await page.locator("#impact").textContent()).toContain(
+      "signer.service",
+    );
+    expect(setupTickets).toHaveBeenCalledTimes(2);
+    await page.locator("#confirm").click();
+    await expect.poll(() => setupTickets.mock.calls.length).toBe(4);
+    expect(setupTickets).toHaveBeenNthCalledWith(3, {
+      action,
+      reason: "routine",
+      kid: action === "rotate" ? "" : "old",
+      approval: "approved",
+    });
     expect(errors).toEqual([]);
   },
 );

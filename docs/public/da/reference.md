@@ -6,8 +6,8 @@ description: Find oplysninger om lagring og gendannelse af klientoutput, MCP-god
 navOrder: 90
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "0a97499e5d7e"
-translatedFrom: "1734118f29ea"
+revision: "68cd45789e48"
+translatedFrom: "ffc21f201516"
 ---
 
 ## Gem og gendan resultater {#成果物の保存-復旧の仕様}
@@ -225,6 +225,14 @@ Editoren gemmer **Visningssprog** på kontoen. Hvis der ikke er valgt et sprog, 
 
 Editoren understøtter engelsk, japansk, forenklet kinesisk, koreansk, spansk, portugisisk, fransk, tysk, italiensk, russisk, tyrkisk, polsk, tjekkisk, nederlandsk, svensk, norsk bokmål, dansk og finsk. Logfiler fra TeX og eksterne pakker bevarer originalteksten til fejlfinding.
 
+## Revisionslog {#監査ログ}
+
+Administration viser aktør, mål og resultat for hver handling. Detaljerne viser begge tidspunkter. Manglende resultat betyder ikke fejl.
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+Lykkedes (`succeeded`), Mislykkedes (`failed`), I gang (`in_progress`), Intet resultat registreret (`no_result`)
+
 ## Gendan revisionslogge {#監査ログの復旧}
 
 Efter gendannelse af databasen kan eksportpositionen (`export_database_id`, rækkefølgen af rækker `export_sequence` og `export_token`) afvige fra dens tilstand. I så fald standses eksport og oprydning for at beskytte data.
@@ -235,3 +243,7 @@ Efter gendannelse af databasen kan eksportpositionen (`export_database_id`, ræk
 4. Udfør en manuel eksport med produktionstjenestens loginoplysninger. Kontroller, at outputtet kan dekrypteres, og at et nyt kontrolpunkt i format 3 er oprettet, før du genstarter timerne.
 
 Kun rækker, som er til stede i den gendannede database, bliver eksporteret igen. Brug `export_database_id`, `export_sequence` og `export_token` sammen for at identificere dubletter. Dato og klokkeslæt identificerer ikke alene en række.
+
+## Signeringsnøgler til billetter {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Brug standardmappen ticket-keys uden TICKET_SIGNING_KEY_FILE. Skift nøgle i serveropsætningen. `sudo n624-latex server ticket-keys status --format text`

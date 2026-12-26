@@ -768,7 +768,7 @@ export function installRenderWorkflow(
       trigger.dataset.icon = "more";
       trigger.setAttribute(
         "aria-label",
-        message("actions") + " · " + task.label,
+        message("actions") + ": " + task.label,
       );
       const options = document.createElement("div");
       for (const item of Array.from(actions.children)) {
@@ -1657,13 +1657,9 @@ export function installRenderWorkflow(
     });
   const populate = ({ items, sourceLimits }: Awaited<typeof renderTargets>) => {
     if (targetsReady || running) return;
-    requireElement<HTMLElement>(main, "#batch-limits").textContent = message(
-      "dailyLimits",
-      {
-        count: sourceLimits.maxFileCount,
-        size: formatBytes(sourceLimits.maxUploadBytes),
-      },
-    );
+    requireElement<HTMLElement>(main, "#batch-limits").innerHTML =
+      `<dt>${escape(message("dailyFileLimit"))}</dt><dd>${escape(sourceLimits.maxFileCount)}</dd>
+    <dt>${escape(message("dailySizeLimit"))}</dt><dd>${formatBytes(sourceLimits.maxUploadBytes)}</dd>`;
     target.replaceChildren();
     const placeholder = new Option(
       message(items.length ? "selectSourceOwnerKey" : "noSourceOwnerKeys"),
@@ -1674,7 +1670,7 @@ export function installRenderWorkflow(
     for (const item of items)
       target.append(
         new Option(
-          `${item.apiKeyName} (${item.serviceAccountName} · ${item.userLabel})`,
+          `${item.apiKeyName} (${item.serviceAccountName}, ${item.userLabel})`,
           item.apiKeyId,
         ),
       );

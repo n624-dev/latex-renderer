@@ -6,8 +6,8 @@ description: Wählen Sie eine unterstützte Konfiguration, bereiten Sie den Host
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "9e4ba7350551"
-translatedFrom: "905c947f481a"
+revision: "37275e20c5dc"
+translatedFrom: "601fe4aaed0c"
 ---
 
 ## Installationsmöglichkeiten {#現在の提供状況}
@@ -79,6 +79,7 @@ Halten Sie 4 GiB für den Updater frei. Für Backup-Uploads muss `BACKUP_UPLOAD_
 
 Sobald Sie sich unter `/admin/` als Eigentümer anmelden können, registrieren Sie die Benutzer.
 
+- **Cloudflare Access / OIDC** — Zuerst die App-URL senden. Nach der Anmeldung **Zugriff anfordern** wählen. Unter **Verwaltung → Benutzer** die Identität prüfen, eine Rolle wählen und genehmigen oder ablehnen. Nur Eigentümer können ein bestehendes Konto nach Name oder E-Mail auswählen. Die Verknüpfung gewährt alle Rechte des Kontos. Nach Genehmigung erneut anmelden. Anfragen verfallen nach 14 Tagen. Nach Ablehnung 7 Tage warten. Sind Anfragen deaktiviert, wählen Sie beim Anlegen des Kontos **Mit Kennung hinzufügen**.
 - **Web und Remote MCP.** Legen Sie den Benutzer unter **Benutzer** an, hinterlegen Sie seine Identität für das gewählte Verfahren und teilen Sie ihm die URL der Webanwendung mit.
 - **CLI, Local MCP und HTTP-API.** Erstellen Sie ein mit dem Benutzer verknüpftes Dienstkonto. Stellen Sie unter **API-Schlüssel → API-Schlüssel ausstellen** einen Render-Schlüssel mit `render:create` und `render:read:own` (Präfix `lrk_...`) aus und übermitteln Sie ihn über einen sicheren Kanal.
 
@@ -252,7 +253,8 @@ Hostspezifische Einstellungen und Geheimnisse werden außerhalb der Anwendung un
 | `/etc/latex-renderer/update-manager.env` | Unprivilegiertes Bereitstellungskonto | `0600` |
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | Bindings und Routen des Produktions-Workers | `0600` |
 | `/etc/cloudflared/config.yml` | Eingangsregeln von Cloudflare Tunnel | `0640` |
-| `/etc/latex-renderer/secrets/` | Pepper, Ticketschlüssel und Zugangsdaten der Manager | Je nach Datei |
+| `/etc/latex-renderer/secrets/` | Pepper und Zugangsdaten der Manager | Je nach Datei |
+| `/etc/latex-renderer/ticket-keys/` | Signaturschlüssel für Tickets (`TICKET_SIGNING_KEY_DIR`) | `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | Clientgeheimnis des OIDC-Profils | `0440` |
 
 > [!WARNING]
@@ -260,13 +262,13 @@ Hostspezifische Einstellungen und Geheimnisse werden außerhalb der Anwendung un
 
 ## Manuelle Installation aus einem Tar-Archiv und ältere Versionen {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Bei APT und `sudo /usr/bin/n624-latex server setup` erledigt oder begleitet der Assistent das Entpacken, die Hostvorbereitung und die Eigentümerregistrierung. Öffnen Sie den folgenden Abschnitt bei manueller Bereitstellung von `v1.9.0` oder zur Prüfung von Zugriffsgrenzen und Authentifizierungswechsel.
+Bei APT und `sudo /usr/bin/n624-latex server setup` erledigt oder begleitet der Assistent das Entpacken, die Hostvorbereitung und die Eigentümerregistrierung. Öffnen Sie den folgenden Abschnitt bei manueller Bereitstellung von `v1.10.0` oder zur Prüfung von Zugriffsgrenzen und Authentifizierungswechsel.
 
-> [!DETAILS] Mit v1.9.0 herunterladen, prüfen, bereitstellen und Eigentümer registrieren
+> [!DETAILS] Mit v1.10.0 herunterladen, prüfen, bereitstellen und Eigentümer registrieren
 >
-> Verwenden Sie für eine neue manuelle Installation die stabile Version [v1.9.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.9.0) mit dem Archiv `latex-renderer-server-1.9.0-managed.tar.gz`. Tag und Dateien sind nach Veröffentlichung unveränderlich. Direktbereitstellungen aus dem Entwicklungszweig `main` und lokale `docker build` für TeX sind für den Betrieb nicht unterstützt.
+> Verwenden Sie für eine neue manuelle Installation die stabile Version [v1.10.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.10.0) mit dem Archiv `latex-renderer-server-1.10.0-managed.tar.gz`. Tag und Dateien sind nach Veröffentlichung unveränderlich. Direktbereitstellungen aus dem Entwicklungszweig `main` und lokale `docker build` für TeX sind für den Betrieb nicht unterstützt.
 >
-> ### v1.9.0 herunterladen und prüfen {#v1-6-9をダウンロードして検証}
+> ### v1.10.0 herunterladen und prüfen {#v1-6-9をダウンロードして検証}
 >
 > Passen Sie `asset=` an `version=` an. Verwenden Sie ab v1.8 `latex-renderer-server-$version-managed.tar.gz`. Lassen Sie bei älteren Versionen `-managed` weg.
 >
@@ -275,7 +277,7 @@ Bei APT und `sudo /usr/bin/n624-latex server setup` erledigt oder begleitet der 
 > Führen Sie Folgendes als normaler Benutzer in derselben Bash-Sitzung aus. Geprüft werden der SHA-256-Wert von GitHub Releases und die Herkunftssignatur von GitHub Actions. Die Herkunftsdaten gehen ohne GitHub-Konto oder Token von der öffentlichen API an `gh`. Scheitert ein Schritt, bleibt `bundle_root` ungesetzt. Beheben Sie die Ursache und versuchen Sie es erneut.
 >
 > ```bash
-> version=1.9.0
+> version=1.10.0
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root

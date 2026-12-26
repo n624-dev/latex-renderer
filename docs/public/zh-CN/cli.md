@@ -4,10 +4,10 @@ category: CLI
 title: 通过 CLI 转换文档并获取结果
 description: 在终端编译 TeX，下载 PDF、日志和页面预览。
 navOrder: 30
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "262b630a9b95"
-translatedFrom: "92ec591135c7"
+revision: "bc229d10a337"
+translatedFrom: "7f0c9f8b450e"
 ---
 
 在 `main.tex` 所在目录运行 `n624-latex main.tex`，即可将 PDF 保存到同一目录。首次使用请参见[安装 CLI](/zh-CN/docs/client/)配置连接。
@@ -396,3 +396,7 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 请确认许可允许在服务器上使用、嵌入和共享。每次上传一个文件，不要打包。
 
 可变字体请用 LuaLaTeX。不支持彩色字体。 `fonts show <id>` → `engines`.
+
+## 审计日志 {#監査ログ}
+
+`n624-latex admin audit list --format text --outcome failed` 列出失败，包括拒绝和超时。JSON 保留每条记录并添加 `outcome`。

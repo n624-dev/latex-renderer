@@ -1,3 +1,4 @@
+import { liveOperations } from "./audit-operations.js";
 import { AppError, newId, nowIso } from "@latex-renderer/shared";
 import type { MaintenanceMode } from "@latex-renderer/contracts";
 import {
@@ -169,8 +170,10 @@ export class AdminSystemService {
       ),
     };
   }
-  audit(query: AuditLogQuery) {
-    return this.deps.database.auditLogs.search(query);
+  async audit(query: AuditLogQuery) {
+    const ids = await liveOperations(this.deps);
+    const { database } = this.deps;
+    return database.readSnapshot(() => database.auditLogs.search(query, ids));
   }
   ticketKeys() {
     return {

@@ -1,4 +1,8 @@
 {
+  "Access requests are disabled": "Toegangsverzoeken zijn uitgeschakeld",
+  "Access request is no longer pending": "Het verzoek staat niet meer open",
+  "Only an owner can grant this access": "Alleen de eigenaar kan deze toegang verlenen",
+  "The identity provider has changed": "De identiteitsprovider is gewijzigd",
   "Invalid font pack": "Ongeldig lettertypepakket",
   "Font repair plan changed": "De diagnose is gewijzigd",
   "Release the retained Project outputs before deleting this Job": "Hef de bescherming van de resultaten op voordat u deze taak verwijdert.",

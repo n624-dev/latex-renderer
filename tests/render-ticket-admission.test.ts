@@ -21,6 +21,7 @@ import {
 } from "../packages/client-core/src/index.js";
 import { createMcpOperations } from "../packages/mcp-core/src/index.js";
 import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
+import { probeTicket } from "../deploy/scripts/ticket-key-change.mjs";
 import { TicketService } from "@latex-renderer/ticket";
 import { sha256Hex } from "@latex-renderer/shared";
 import {
@@ -940,6 +941,61 @@ it("inspects only the exact PDF of a job owned by an explicitly authorized key",
 });
 
 describe("render ticket admission", () => {
+  it("accepts both signatures after a switch until the old ID is revoked", async () => {
+    const f = fixture({ maxStorage: 100, maxQueue: 20 });
+    const {
+      value: { jobId, jobTicket },
+    } = await f.service.create(
+      f.actor,
+      { sourceId: readySource(f.database) },
+      "rotation-ticket-fixture",
+    );
+    const next = new TicketService(
+      f.database,
+      "latex-renderer",
+      "latex-render",
+      { kid: "next", secret: Buffer.alloc(32, 9) },
+      [{ kid: "v1", secret: Buffer.alloc(32, 8) }],
+    );
+    const renderer = createRendererApp({
+      database: f.database,
+      tickets: next,
+      storageRoot: process.cwd(),
+      maxUploadBytes: 1024,
+      minFreeStorageBytes: 0,
+      artifactRetentionHours: 24,
+    });
+    vi.stubGlobal("fetch", (input: string, init: RequestInit) =>
+      renderer.request(input, init),
+    );
+    const probe = (kid: string, value: number) =>
+      probeTicket(
+        { read: () => Promise.resolve(Buffer.alloc(32, value)) },
+        kid,
+        TicketService,
+      );
+    await probe("v1", 8);
+    await probe("next", 9);
+    await expect(probe("next", 8)).rejects.toThrow("hostFailure");
+    const fresh = await next.issueJob({ ...f.actor, jobId }, "render:create");
+    for (const token of [jobTicket, fresh])
+      await expect(next.verify(token, "status", jobId)).resolves.toMatchObject({
+        job_id: jobId,
+      });
+    f.database.security.revokeTicketKey(
+      "v1",
+      "leak",
+      new Date(Date.now() + 3600000).toISOString(),
+      new Date().toISOString(),
+    );
+    await expect(probe("v1", 8)).rejects.toThrow("hostFailure");
+    await expect(next.verify(jobTicket, "status", jobId)).rejects.toMatchObject(
+      { code: "TICKET_REVOKED" },
+    );
+    await expect(next.verify(fresh, "status", jobId)).resolves.toMatchObject({
+      job_id: jobId,
+    });
+  });
   it.each(["legacy", "source"] as const)(
     "binds the %s creation ticket to render:create for a create-only key",
     async (mode) => {

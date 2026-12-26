@@ -119,6 +119,14 @@ function checkSchema(db, schema, version) {
     .all();
 }
 
+function preserveTicketRevocations(db) {
+  db.exec(`INSERT INTO saved.revoked_tickets(selector_type,selector_value,reason,expires_at,created_at)
+    SELECT selector_type,selector_value,reason,expires_at,created_at FROM main.revoked_tickets WHERE selector_type='kid'
+    ON CONFLICT(selector_type,selector_value) DO UPDATE SET
+      reason=excluded.reason, expires_at=excluded.expires_at, created_at=excluded.created_at
+      WHERE excluded.expires_at > revoked_tickets.expires_at`);
+}
+
 function compare(current, backup, version, createdAt) {
   const db = new DatabaseSync(current);
   try {
@@ -134,6 +142,9 @@ function compare(current, backup, version, createdAt) {
     );
     // Normalize older archives only after verifying their schema and before
     // counting changes, so the approval describes the actual restored rows.
+    // Both preview and the post-stop comparison use a private copy of live data.
+    if (tables.some(({ name }) => name === "revoked_tickets"))
+      preserveTicketRevocations(db);
     const sources = inputs(backup, createdAt);
     const lostOrChanged = {},
       newer = {};

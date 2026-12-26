@@ -73,7 +73,7 @@ interface OwnerConsumerState {
   enabled: string;
 }
 export interface AuthenticationJournal {
-  format: 1 | 2 | 3;
+  format: 1 | 2 | 3 | 4;
   phase: "pending" | "committed" | "restoring-activation";
   consumerStates?: Record<string, OwnerConsumerState>;
   bootId?: string;

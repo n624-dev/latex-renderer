@@ -6,8 +6,8 @@ description: Compare scheduled backups with update recovery points, verify an ar
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "0e2867488fee"
-translatedFrom: "f1d099eddcad"
+revision: "d8d10eb78e1a"
+translatedFrom: "530294b88cda"
 ---
 
 ## What each backup contains {#何が保存されるか}
@@ -27,8 +27,9 @@ Scheduled backups include the original PDF and SVG files kept long term. Deletin
 ## Create a backup manually {#手動で作成する}
 
 1. Sign in as an owner and open **[Administration → Backups](/admin/backups/)**.
-2. Select **Create backup** and confirm. The result appears automatically. Under **Latest local backup**, check the archive name and time. **Free space on backup filesystem** shows the space available at the backup destination.
-3. Choose **Verify latest backup**. Under **Last verification**, check the file name and verification time. Verification requires the decryption key on the server.
+2. Select **Create backup** and confirm. Check the time and size under **Latest backup**.
+3. Select **Verify latest backup**. The server needs the decryption key. Under **Last successful check**, check the time and whether the check covered the latest backup.
+4. Review the dates under **Next cleanup**. To restore on the host, open **File name** in the backup’s row and copy the name.
 
 ### Create and verify a backup from the command line {#コマンドで作成-検証する}
 
@@ -139,3 +140,7 @@ Changes made since the backup will be lost. This release does not allow applicat
 6. **Start services and verify.** Test sign-in, recompilation of a saved project, artifact downloads, and a new backup. If audit export stops because the output position differs, follow [Recover audit logs](/en/docs/reference/#監査ログの復旧).
 
 See [Operational backup format and verification requirements](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) and the [update recovery point design](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).
+
+## Ticket signing keys {#ticket-keys}
+
+Restore keeps this host’s keys and the later revocation expiry from either database.

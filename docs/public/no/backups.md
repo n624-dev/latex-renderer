@@ -6,8 +6,8 @@ description: Sammenlign regelmessige sikkerhetskopier med gjenopprettingspunkter
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "f451a3a7f66e"
-translatedFrom: "f1d099eddcad"
+revision: "658757a30c2b"
+translatedFrom: "530294b88cda"
 ---
 
 ## Hva tas det kopi av? {#何が保存されるか}
@@ -27,8 +27,9 @@ Planlagte sikkerhetskopier inneholder langtidslagrede PDF- og SVG-originaler. Sl
 ## Opprett en sikkerhetskopi manuelt {#手動で作成する}
 
 1. Logg inn som eier og åpne **[Administrasjon → Sikkerhetskopier](/admin/backups/)**.
-2. Velg **Opprett sikkerhetskopi** og bekreft. Resultatet vises automatisk. Kontroller arkivets navn og tidspunkt under **Siste lokale sikkerhetskopi**. **Ledig plass til sikkerhetskopier** viser ledig plass på målet.
-3. Klikk på **Bekreft nyeste sikkerhetskopi**, og kontroller filnavn og tidspunkt under **Siste verifisering**. Dekrypteringsnøkkelen må finnes på serveren.
+2. Velg **Opprett sikkerhetskopi** og bekreft. Sjekk tidspunkt og størrelse under **Nyeste sikkerhetskopi**.
+3. Velg **Bekreft nyeste sikkerhetskopi**. Serveren må ha dekrypteringsnøkkelen. Under **Siste vellykkede kontroll** ser du tidspunktet og om kontrollen gjaldt den nyeste kopien.
+4. Se datoene for kopiene som skal slettes, under **Neste opprydding**. Åpne **Filnavn** på raden for kopien og kopier navnet for å gjenopprette på verten.
 
 ### Opprett og kontroller fra kommandolinjen {#コマンドで作成-検証する}
 
@@ -139,3 +140,7 @@ Endringer etter sikkerhetskopien går tapt. I denne versjonen kan du ikke rulle 
 6. **Start og kontroller.** Test innlogging, konvertering av et lagret prosjekt, nedlasting av resultater og oppretting av en ny kopi. Stopper eksporten av revisjonslogger på grunn av avvikende posisjon, se [Gjenopprett revisjonslogger](/no/docs/reference/#監査ログの復旧).
 
 Se [Format og kontroller for driftskopier](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) og [utformingen av gjenopprettingspunkter for oppdatering](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).
+
+## Signeringsnøkler for billetter {#ticket-keys}
+
+Gjenopprettingen beholder målserverens nøkler og den seneste utløpsdatoen for tilbakekallingen fra de to databasene.

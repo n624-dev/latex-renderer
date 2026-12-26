@@ -6,8 +6,8 @@ description: 준비된 서버에서 브라우저나 터미널로 인증, HTTPS �
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "5f144f66076a"
-translatedFrom: "b0c1f8e77de4"
+revision: "d56ec097c789"
+translatedFrom: "b310a88c9b6e"
 ---
 
 ## 설정 방식 선택 {#どの手順を使うか}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **로그인하고 PDF를 만듭니다.** 다른 브라우저 창에서 [설치 완료 확인](/ko/docs/self-hosting/#導入完了の確認)을 진행합니다.
 
 새 서버에 암호와 OIDC를 함께 설정할 때는 우선 암호로 소유자를 등록하고 그 소유자에게 OIDC `issuer`와 `subject`를 등록합니다. 실행 제한의 메모리 시작 조건은 작업 시작 전 필요한 여유 RAM이며 실행 중 메모리 상한은 컨테이너가 사용할 수 있는 RAM입니다.
+
+기본적으로 Access는 켜져 있고 OIDC는 꺼져 있습니다. `authentication.accessRequestsEnabled` (Cloudflare Access) · `authentication.oidc.requestsEnabled` (OIDC). 승인 시 검증된 신원만 연결됩니다. 신청은 동일 출처에서만 가능하며 세션이 생성되지 않습니다.
 
 감사 로그를 기록하지 못했다는 경고가 표시되면 작업 결과를 확인하세요. 기록에 실패해도 이미 적용된 변경 사항은 취소되지 않습니다.
 
@@ -185,3 +187,17 @@ n624-latex admin system config preview allow_project_artifact_pinning 0 --json
 >   ```
 
 구현 세부 사항은 [마법사의 입력 형식과 복구 규격](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md)을 참고하세요.
+
+## 티켓 서명 키 {#ticket-keys}
+
+서버 설정에서 키를 교체하세요. `server setup --web` / `server setup --cui`. API 재시작에 몇 분이 걸립니다. 실행 중인 렌더링은 계속됩니다. 일반적으로 35분 후에 이전 키를 삭제하세요. 유출되었다면 소유자가 관리 → 시스템에서 즉시 폐기하세요. 이전 키로 서명한 티켓은 사용할 수 없게 됩니다.
+
+```sh
+sudo n624-latex server ticket-keys status
+sudo n624-latex server ticket-keys rotate --reason TEXT
+sudo n624-latex server ticket-keys rotate --reason TEXT --approval ID
+sudo n624-latex server ticket-keys remove KID --reason TEXT
+sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
+```
+
+복구 대기 중 — `sudo n624-latex server config recover`

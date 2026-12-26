@@ -24,7 +24,7 @@ export default {
     checking: "Tarkistus",
     checkingErrors: "Etsitään virheitä",
     errorCount: "Virheet {count}",
-    location: "{path} · rivi {line}",
+    location: "{path}, rivi {line}",
     notSaved: "Ei tallennettu",
     saveFailed: "Luonnoksen tallennus epäonnistui.",
     conflict: "Ristiriita",

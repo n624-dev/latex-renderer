@@ -1,3 +1,37 @@
+// Browsers disagree on these names, or give only the offset.
+const zoneNames = new Map([
+  ["Asia/Tokyo", "JST"],
+  ["Asia/Seoul", "KST"],
+]);
+
+/** Names a time zone with its offset, such as `JST (GMT+9)`. Zones without a
+ * common short name show the offset alone. */
+export function timeZoneLabel(
+  locale: string,
+  date = new Date(),
+  timeZone?: string,
+): string {
+  const part = (language: string, timeZoneName: "short" | "shortOffset") =>
+    new Intl.DateTimeFormat(language, {
+      ...(timeZone === undefined ? {} : { timeZone }),
+      timeZoneName,
+    })
+      .formatToParts(date)
+      .find(({ type }) => type === "timeZoneName")?.value ?? "";
+  const zone = new Intl.DateTimeFormat(locale, {
+    ...(timeZone === undefined ? {} : { timeZone }),
+  }).resolvedOptions().timeZone;
+  // English regions name the zones that they use themselves.
+  const name =
+    zoneNames.get(zone) ??
+    [locale, "en-US", "en-GB", "en-AU", "en-IN"]
+      .map((language) => part(language, "short"))
+      .find((value) => value && !/\d/.test(value));
+  const offset = part("en", "shortOffset");
+  if (!name) return offset;
+  return /^(?:GMT|UTC)$/.test(name) ? name : `${name} (${offset})`;
+}
+
 /** Formats a check time with its time zone, so a reader never has to guess
  * which zone a status time is in. The server renders UTC; the browser shows
  * the same instant again in the reader's own zone. Returns undefined for an
@@ -10,10 +44,20 @@ export function formatStatusTime(
   const instant = new Date(value);
   if (Number.isNaN(instant.getTime())) return undefined;
   try {
-    return instant.toLocaleString(locale, {
+    const label = timeZoneLabel(locale, instant, timeZone);
+    return new Intl.DateTimeFormat(locale, {
       ...(timeZone === undefined ? {} : { timeZone }),
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      second: "numeric",
       timeZoneName: "short",
-    });
+    })
+      .formatToParts(instant)
+      .map(({ type, value }) => (type === "timeZoneName" ? label : value))
+      .join("");
   } catch {
     return undefined;
   }

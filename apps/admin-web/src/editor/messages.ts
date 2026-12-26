@@ -21,7 +21,7 @@ export const english = {
   checking: "Checking",
   checkingErrors: "Checking for errors",
   errorCount: "Errors {count}",
-  location: "{path} · line {line}",
+  location: "{path}, line {line}",
   notSaved: "Not saved",
   saveFailed: "Could not save the draft.",
   conflict: "Draft conflict",

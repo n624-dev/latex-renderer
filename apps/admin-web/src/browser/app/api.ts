@@ -99,8 +99,12 @@ export async function establishSession(fetcher: Fetcher) {
   }
   const session = (await response.json()) as {
     csrfToken?: string;
-    error?: { message?: string };
+    error?: { message?: string; code?: string };
   };
+  if (session.error?.code === "IDENTITY_NOT_PROVISIONED") {
+    location.replace(loginLink(403) + "&request=1");
+    return false;
+  }
   if (
     !response.ok ||
     typeof session.csrfToken !== "string" ||

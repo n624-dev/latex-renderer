@@ -1,3 +1,4 @@
+import { auditMenuOptions } from "../apps/admin-cli/src/audit.js";
 import { Readable } from "node:stream";
 import { createRequire } from "node:module";
 import { expect, it, vi } from "vitest";
@@ -8,6 +9,7 @@ import {
   runAdminCli,
 } from "../apps/admin-cli/src/index.js";
 import { chooseAdminInvocation } from "../apps/admin-cli/src/menu.js";
+import { defined } from "./helpers/assert-defined.js";
 
 type MenuCommand = Parameters<typeof chooseAdminInvocation>[0];
 const requireAdmin = createRequire(
@@ -757,4 +759,80 @@ it("lists open notifications, reads details and confirms a shared seen mark", as
   expect(await choose("seen", "fixture", "y")).toEqual({
     args: ["notifications", "seen", "--yes", "--", "fixture"],
   });
+});
+
+it("asks for exactly one role or existing ID before confirming approval", async () => {
+  const group = program.commands.findIndex(
+    (command) => command.name() === "users",
+  );
+  const requests = defined(program.commands[group]).commands.findIndex(
+    (command) => command.name() === "requests",
+  );
+  const approve = defined(
+    defined(program.commands[group]).commands[requests],
+  ).commands.findIndex((command) => command.name() === "approve");
+  const choose = (...answers: string[]) =>
+    chooseAdminInvocation(
+      program,
+      terminal([
+        String(group + 1),
+        String(requests + 1),
+        String(approve + 1),
+        "request_fixture",
+        ...answers,
+      ]),
+      false,
+    );
+  expect(await choose("n", "user", "y")).toEqual({
+    args: [
+      "users",
+      "requests",
+      "approve",
+      "--role=user",
+      "--yes",
+      "--",
+      "request_fixture",
+    ],
+  });
+  expect(await choose("y", "user_target", "y")).toEqual({
+    args: [
+      "users",
+      "requests",
+      "approve",
+      "--user=user_target",
+      "--yes",
+      "--",
+      "request_fixture",
+    ],
+  });
+  expect(await choose("n", "admin", "n")).toBeUndefined();
+});
+
+it("offers named audit actions and four outcome choices", async () => {
+  const index = program.commands.findIndex((c) => c.name() === "audit");
+  const actions = auditMenuOptions("--action");
+  const entry = actions.findIndex(([name]) => name === "render.completed");
+  const io = terminal([
+    String(index + 1),
+    "1",
+    "y",
+    "",
+    "",
+    String(entry + 1),
+    "",
+    "",
+    "2",
+    "",
+    "",
+    "y",
+  ]);
+  const invocation = await chooseAdminInvocation(program, io, false);
+  expect(auditMenuOptions("--outcome")).toHaveLength(4);
+  expect(io.write.mock.calls.flat().join("")).toContain(actions[entry]?.[1]);
+  expect(invocation?.args).toEqual([
+    "audit",
+    "list",
+    "--action=render.completed",
+    "--outcome=failed",
+  ]);
 });

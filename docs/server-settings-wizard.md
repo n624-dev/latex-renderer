@@ -71,6 +71,15 @@ on the Internal API; success requires Gateway service activation and `3105`
 health, not only working authentication endpoints. Cloudflare leaves unrelated
 Standalone services untouched.
 
+In Authentication, Setup Web, the terminal wizard and `server config` use
+`authentication.accessRequestsEnabled` for Cloudflare Access
+(`CLOUDFLARE_ACCESS_REQUESTS_ENABLED`, default true) and
+`authentication.oidc.requestsEnabled` for OIDC
+(`OIDC_REQUESTS_ENABLED`, default false). Both accept true or false.
+Enable OIDC requests only if administrators can review requests from anyone
+the provider authenticates. Disabling requests blocks submission and approval.
+Existing requests may still be declined and expire normally.
+
 Initial scope refuses existing configuration or an unattributable DB. It stages
 application-only directories, fixed units/helper policy, seccomp, tmpfiles and
 independent Updater from the verified release. Missing files are installed;
@@ -241,6 +250,20 @@ Initial peppers/ticket keys are random 32-byte keys; management bearer tokens
 are printable 64-digit hex. Valid existing keys are preserved, never rotated to
 repair restore failures. Backup age identity/recipient must match. Owner
 creation uses the actual atomic SQLite bootstrap, not a parallel implementation.
+
+## Ticket signing keys
+
+On an installed host, open **Ticket signing keys** in Setup Web or the terminal wizard. The equivalent commands start with `sudo n624-latex server ticket-keys`.
+
+| Command | Effect |
+| --- | --- |
+| `status` | Show the active ID, verification IDs, removal times and current revocations. |
+| `rotate --reason TEXT` | Preview a fresh key ID, affected units and approval ID. |
+| `remove KID --reason TEXT` | Preview removal of a retired or revoked key. |
+
+Repeat the preview command with `--approval ID` to apply it. Output defaults to JSON. Use `--format text` for a table. The reason is audited. Do not include credentials. After interruption run `sudo n624-latex server config recover`.
+
+The managed `TICKET_SIGNING_KEY_DIR` is `/etc/latex-renderer/ticket-keys`. Each file contains 32 bytes and belongs to `root:latex-renderer` with mode `0440`. The host sets `TICKET_SIGNING_KID` (initially `v1`) after checking the new signature on the renderer. Hosts using `TICKET_SIGNING_KEY_FILE` or custom directories must retain their own key management.
 
 ## Non-interactive server settings
 

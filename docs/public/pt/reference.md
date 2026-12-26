@@ -6,8 +6,8 @@ description: Consulte detalhes de armazenamento e recuperação do cliente, aute
 navOrder: 90
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "aa30df18a4b3"
-translatedFrom: "1734118f29ea"
+revision: "f61aa3c18439"
+translatedFrom: "ffc21f201516"
 ---
 
 ## Armazenar e recuperar resultados {#成果物の保存-復旧の仕様}
@@ -225,6 +225,14 @@ O editor salva **Idioma da interface** na conta. Se não estiver definido, perco
 
 O editor aceita inglês, japonês, chinês simplificado, coreano, espanhol, português, francês, alemão, italiano, russo, turco, polonês, tcheco, neerlandês, sueco, norueguês bokmål, dinamarquês e finlandês. Os registros do TeX e de pacotes externos preservam o texto original para facilitar o diagnóstico.
 
+## Registro de auditoria {#監査ログ}
+
+A administração mostra autor, destino e resultado por operação. Os detalhes incluem os dois horários. A falta de resultado não indica falha.
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+Sucesso (`succeeded`), Falha (`failed`), Em andamento (`in_progress`), Sem resultado registrado (`no_result`)
+
 ## Recuperar os registros de auditoria {#監査ログの復旧}
 
 Após restaurar o banco de dados, a posição de exportação (`export_database_id`, sequência da linha `export_sequence` e `export_token`) pode deixar de corresponder ao estado do banco. Nesse caso, a exportação e a limpeza são interrompidas para proteger os dados.
@@ -235,3 +243,7 @@ Após restaurar o banco de dados, a posição de exportação (`export_database_
 4. Execute uma exportação manual com as credenciais do serviço de produção. Confira se é possível descriptografar a saída e se foi gerado um novo ponto de controle de formato 3 antes de reiniciar os temporizadores.
 
 Somente as linhas presentes no banco restaurado serão reexportadas. Para comparar duplicatas, use em conjunto `export_database_id`, `export_sequence` e `export_token`. A data e a hora sozinhas não identificam uma linha.
+
+## Chaves de assinatura de tickets {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Use a pasta padrão ticket-keys sem TICKET_SIGNING_KEY_FILE. Troque a chave na configuração do servidor. `sudo n624-latex server ticket-keys status --format text`

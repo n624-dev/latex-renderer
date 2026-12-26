@@ -1,3 +1,4 @@
+import "./build-admin-docs.mjs";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { cp, mkdir, readdir, rm, writeFile } from "node:fs/promises";

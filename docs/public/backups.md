@@ -6,7 +6,7 @@ description: 定期バックアップと更新時の復旧点の違い、確認�
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "f1d099eddcad"
+revision: "530294b88cda"
 ---
 
 ## 何が保存されるか
@@ -26,8 +26,9 @@ revision: "f1d099eddcad"
 ## 手動で作成する
 
 1. 所有者（Owner）でログインし、**[管理 → バックアップ](/admin/backups/)** を開きます。
-2. **バックアップを作成** を押して確定します。実行結果は自動で表示されます。**最新のローカルバックアップ**にはアーカイブ名と時刻、**バックアップ先の空き容量**には保存先の空き容量が表示されます。
-3. **最新のバックアップを検証** を押し、**最終検証** に対象のファイル名と検証時刻が表示されることを確認します。検証にはサーバー上の復号鍵が必要です。
+2. **バックアップを作成** を押して確定します。**最新のバックアップ** で日時とサイズを確認します。
+3. **最新のバックアップを検証** を押します。検証にはサーバー上の復号鍵が必要です。**最後に成功した検証** で、日時と、最新のバックアップを検証できたかどうかを確認します。
+4. **次の整理で削除される予定** で、削除されるバックアップの日時を確認します。サーバーで復元するときは、一覧から該当する行の **ファイル名** を開いてコピーします。
 
 ### コマンドで作成・検証する
 
@@ -44,7 +45,7 @@ n624-latex admin backup status
 
 初回セットアップでは、ウィザードから最初のバックアップを作成できます。バックアップのサイズと空き容量から保持上限の候補を表示します。上限と削除予定を確認して確定すると、整理が有効になります。セットアップを終了してから設定することもできます。非対話で導入した場合は [`sudo n624-latex server config backup-retention`](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#confirming-first-install-backup-retention) を使います。
 
-`n624-latex admin backup retention` は、設定済みのスケジュール、推奨値、現在の保持計画を表示します。`--max-age-days`、`--max-generations`、`--max-total-bytes` をまとめて指定すると、削除候補と警告をプレビューできます。確認後、`backup retention set` に同じ上限値、プレビューの `previewToken` を指定する `--preview-token`、`--reason`、`--yes` を渡します。アップグレード後も、既存の保持設定による整理はこの確定を待ちます。確定時と、それ以降のバックアップ成功時に整理します。最新のバックアップと、復元検証に成功した最新のバックアップは保持します。アップロード済みのコピーには保管先の保持設定が適用されます。
+`n624-latex admin backup retention` は、自動バックアップの頻度、おすすめの上限、現在の上限で削除される予定のバックアップを表示します。`--max-age-days`、`--max-generations`、`--max-total-bytes` をまとめて指定すると、削除候補と警告をプレビューできます。確認後、`backup retention set` に同じ上限値、プレビューの `previewToken` を指定する `--preview-token`、`--reason`、`--yes` を渡します。アップグレード後も、既存の保持設定による整理はこの確定を待ちます。確定時と、それ以降のバックアップ成功時に整理します。最新のバックアップと、復元検証に成功した最新のバックアップは保持します。アップロード済みのコピーには保管先の保持設定が適用されます。
 
 ほかの処理に空き容量を残すには、サーバー設定の **容量と時間の制限** → **高度な設定** で、バックアップ作業領域と保存先に残す空き容量をバイト単位で指定します。どちらも既定値は `0` で、バックアップに必要な見積もり容量に加算されます。作業領域と保存先が同じファイルシステムの場合は、両方の見積もり容量に大きい方の設定値を加算します。変更は次回のバックアップから適用されます。`sudo n624-latex server config` での設定方法は [サーバー設定リファレンス](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings)を参照してください。
 
@@ -138,3 +139,7 @@ sudo n624-latex server restore recover
 6. **起動と確認**：サービスを起動し、ログイン、保存プロジェクトの再変換、成果物取得、バックアップの再実行を確認します。監査ログの出力位置不一致でエクスポートが止まった場合は[監査ログの復旧](/docs/reference/#監査ログの復旧)を実施します。
 
 詳細資料：[運用時のバックアップ形式と検査条件（OPERATIONS.md）](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) · [更新時の復旧点の設計](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md)
+
+## チケット署名鍵 {#ticket-keys}
+
+復元先の鍵を使い、失効記録は両方のデータベースのうち期限が遅い方を残します。

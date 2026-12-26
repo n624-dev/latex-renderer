@@ -4,10 +4,10 @@ category: Solución de problemas y seguridad
 title: Seguridad de cuentas y documentos
 description: Protege las credenciales y los archivos enviados y conoce los límites de acceso del renderizador y la administración.
 navOrder: 71
-updated: "2026-12-22"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "a1e0a55afdd3"
-translatedFrom: "be2bd4b5e558"
+revision: "1fca97dfcce9"
+translatedFrom: "54f4a17de4dc"
 ---
 
 - Si se filtra una clave de API, pide de inmediato al administrador que la revoque y emita otra.
@@ -28,7 +28,7 @@ El sistema trata todas las fuentes LaTeX y los adjuntos como entradas no fiables
 La documentación y las descargas públicas, las páginas autenticadas (`/app/` y `/admin/`) y la API de renderizado tienen rutas separadas en un único origen HTTPS canónico.
 
 - **Límite de red.** El único punto de entrada del perfil Cloudflare es Tunnel/Workers. En el perfil standalone es un proxy inverso TLS. Todos los servicios de la aplicación escuchan en la interfaz de bucle local. La API interna, SQLite y los sockets de administración se mantienen privados. Las áreas autenticadas se excluyen de los índices de buscadores.
-- **Autenticación y sesiones del navegador.** La identificación por IdP externo requiere que `provider + issuer + subject` coincida exactamente. El correo y el nombre visible no vinculan cuentas automáticamente. El servidor puede revocar una sesión de inmediato. Las solicitudes que cambian el estado exigen una coincidencia exacta de `Origin` y un token CSRF propio de la sesión. Las contraseñas se protegen con `scrypt` y un secreto adicional (pepper) propiedad de root. En instalaciones públicas, aplica además límites de conexiones y frecuencia en el proxy y protección DDoS del proveedor.
+- **Autenticación y sesiones del navegador.** La identificación por IdP externo requiere que `provider + issuer + subject` coincida exactamente. El correo y el nombre visible no vinculan cuentas automáticamente. El servidor puede revocar una sesión de inmediato. Las solicitudes que cambian el estado exigen una coincidencia exacta de `Origin` y un token CSRF propio de la sesión. Las contraseñas se protegen con `scrypt` y un secreto adicional (pepper) propiedad de root. En instalaciones públicas, aplica además límites de conexiones y frecuencia en el proxy y protección DDoS del proveedor. Solo se vincula la identidad verificada al aprobar. La solicitud exige el mismo origen y no crea una sesión.
 - **Remote MCP.** `/mcp`, el endpoint de tokens OAuth y los metadatos de descubrimiento son accesibles públicamente. La ejecución de herramientas requiere un token Bearer de corta duración con audiencia y alcance restringidos. La autorización usa la sesión del navegador de `/app/` y vincula el acceso explícitamente a un usuario existente y activo.
   - La respuesta estándar (`content`) incluye solo identificadores limitados al propietario, estados, cursores y diagnósticos acotados necesarios para continuar. Las rutas y diagnósticos de origen usuario se devuelven como datos no fiables, sin caracteres de control y con límites de longitud y cantidad.
   - El contenido estándar `content` y los registros de diagnóstico excluyen tokens OAuth, claves de API, tickets, base64 sin procesar, fuentes completas, registros íntegros, trazas de pila, identidades subject de Access y rutas internas del servidor. Los PDF y registros completos solo están disponibles mediante lecturas de recursos que vuelven a comprobar la propiedad.
@@ -40,3 +40,7 @@ La documentación y las descargas públicas, las páginas autenticadas (`/app/` 
 - El fragmento (`#...`) de la URL que abre la CLI contiene un token de inicio de un solo uso. El navegador lo borra inmediatamente del historial y lo cambia por una sesión de corta duración.
 - Todas las operaciones de la API requieren coincidencia exacta de `Origin`, una sesión Bearer y un token CSRF independiente. Se desactiva CORS, se verifican Host y la dirección de bucle local del cliente y se aplican una CSP estricta, `frame-ancestors 'none'` y `no-store`.
 - La clave introducida se entrega únicamente a la operación de guardado y se excluye de las respuestas de estado, diagnóstico y conversión de prueba. La interfaz se cierra tras 30 minutos de inactividad o 2 horas desde el inicio.
+
+## Claves de firma de tickets {#ticket-keys}
+
+Cambie la clave en la configuración del servidor. Normalmente, elimine la clave anterior después de 35 minutos. Si se filtró, el propietario debe revocarla ya en Administración → Sistema. Sus tickets abiertos dejarán de funcionar. `n624-latex admin ticket-keys revoke --help`

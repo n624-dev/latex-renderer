@@ -6,8 +6,8 @@ description: Czym różnią się kopie okresowe od punktów odzyskiwania aktuali
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "973d66295ad5"
-translatedFrom: "f1d099eddcad"
+revision: "29eb630c18ad"
+translatedFrom: "530294b88cda"
 ---
 
 ## Zawartość kopii {#何が保存されるか}
@@ -27,8 +27,9 @@ Zaplanowane kopie zapasowe zawierają oryginalne pliki PDF i SVG przechowywane d
 ## Ręczne tworzenie kopii {#手動で作成する}
 
 1. Zaloguj się jako właściciel i otwórz **[Administracja → Kopie zapasowe](/admin/backups/)**.
-2. Wybierz **Utwórz kopię zapasową** i potwierdź. Wynik pojawi się automatycznie. W sekcji **Najnowsza lokalna kopia zapasowa** sprawdź nazwę i czas archiwum. **Wolne miejsce na kopie zapasowe** pokazuje wolne miejsce w lokalizacji docelowej.
-3. Kliknij **Zweryfikuj najnowszą kopię** i w sekcji **Ostatnia weryfikacja** sprawdź nazwę pliku oraz czas. Na serwerze musi być dostępny klucz deszyfrujący.
+2. Wybierz **Utwórz kopię zapasową** i potwierdź. W sekcji **Najnowsza kopia** sprawdź godzinę i rozmiar.
+3. Wybierz **Zweryfikuj najnowszą kopię**. Na serwerze musi być klucz deszyfrujący. W sekcji **Ostatnia udana weryfikacja** sprawdź godzinę i to, czy zweryfikowano najnowszą kopię.
+4. W sekcji **Następne czyszczenie** sprawdź daty kopii do usunięcia. Aby przywrócić kopię na serwerze, rozwiń **Nazwa pliku** w jej wierszu i skopiuj nazwę.
 
 ### Tworzenie i sprawdzanie kopii z wiersza poleceń {#コマンドで作成-検証する}
 
@@ -139,3 +140,7 @@ Zmiany wprowadzone po wykonaniu kopii zostaną utracone. W tej wersji nie można
 6. **Uruchom i sprawdź.** Sprawdź logowanie, konwersję zapisanego projektu, pobieranie wyników i utworzenie kolejnej kopii. Jeśli eksport dziennika audytu zatrzyma się z powodu niezgodności pozycji, skorzystaj z [odzyskiwania dzienników audytu](/pl/docs/reference/#監査ログの復旧).
 
 Zobacz [Format i weryfikacja kopii operacyjnych](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) oraz [Projekt punktów odzyskiwania aktualizacji](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).
+
+## Klucze podpisywania biletów {#ticket-keys}
+
+Przywracanie zachowuje klucze serwera docelowego i późniejszy termin końca blokady z obu baz danych.

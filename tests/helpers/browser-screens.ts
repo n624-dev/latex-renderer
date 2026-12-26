@@ -5,6 +5,7 @@ import type { AccessibilityException } from "./accessibility.js";
 import { launchTestBrowser, newTestPage } from "./browser-engine.js";
 import {
   answers,
+  requestAnswers,
   editorJob,
   failedPreview,
   jobId,
@@ -49,6 +50,58 @@ export const screens: Record<string, Screen> = {
     ready: "#login-expired:not([hidden])",
   },
   login: { path: "/login/", ready: "#password-login" },
+  "login: request": {
+    path: "/login/?request=1",
+    ready: "#external-login",
+    answers: requestAnswers,
+  },
+  "login: waiting": {
+    path: "/login/?request=1",
+    ready: '[data-request-state="waiting"]',
+    answers: { "/auth/request": { state: "waiting" } },
+  },
+  "login: full": {
+    path: "/login/?request=1",
+    ready: '[data-request-state="full"]',
+    answers: { "/auth/request": { state: "full" } },
+  },
+  "login: declined": {
+    path: "/login/?request=1",
+    ready: '[data-request-state="cooldown"]',
+    answers: { "/auth/request": { state: "cooldown" } },
+  },
+  "admin: external registration": {
+    path: "/admin/users/",
+    ready: "#user-create",
+    answers: { "/auth/config": { backend: "cloudflare-access", methods: [] } },
+    prepare: async (page) => {
+      await page.locator("#user-create").click();
+      await page.locator("dialog[open] summary").click();
+      await page.locator('dialog [name="subject"]:enabled').waitFor();
+    },
+  },
+  "admin: link request": {
+    path: "/admin/users/",
+    ready: "[data-review]",
+    answers: requestAnswers,
+    prepare: async (page) => {
+      await page.locator("[data-review]").click();
+      await page.locator('dialog [name="existing"]').check();
+      await page
+        .locator('dialog select[name="userId"]')
+        .selectOption({ label: "Owner" });
+      await page.locator('dialog [name="confirmLink"]').waitFor();
+    },
+  },
+  "admin: approve": {
+    path: "/admin/users/",
+    ready: "[data-review]",
+    answers: requestAnswers,
+    prepare: async (page) => {
+      await page.locator("[data-review]").click();
+      await page.locator('dialog[open] [name="role"]').waitFor();
+    },
+  },
   "app: convert": { path: "/app/", ready: "#app-recent-jobs table" },
   "app: convert several files": {
     path: "/app/",

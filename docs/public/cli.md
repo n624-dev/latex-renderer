@@ -4,9 +4,9 @@ category: CLI
 title: CLI で変換と結果取得
 description: ターミナルでTeXを変換し、PDF、ログ、プレビューを取得する方法です。
 navOrder: 30
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "92ec591135c7"
+revision: "7f0c9f8b450e"
 ---
 
 `main.tex` のあるフォルダで `n624-latex main.tex` を実行すると、同じフォルダに PDF を保存できます。初めて使う場合は[CLI のインストール](/docs/client/)で接続を設定します。
@@ -395,3 +395,7 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 サーバー利用、埋め込み、共有の許諾を確認し、圧縮せずに1ファイルずつ登録します。
 
 可変フォントには LuaLaTeX を使います。カラーフォントは未対応です。 `fonts show <id>` → `engines`.
+
+## 監査ログ
+
+`n624-latex admin audit list --format text --outcome failed` で受付拒否や時間切れを含む失敗を検索できます。JSON では各記録の `outcome` に操作の結果が入ります。

@@ -24,7 +24,7 @@ export default {
     checking: "Revisando",
     checkingErrors: "Buscando errores",
     errorCount: "Errores {count}",
-    location: "{path} · línea {line}",
+    location: "{path}, línea {line}",
     notSaved: "Sin guardar",
     saveFailed: "No se pudo guardar el borrador.",
     conflict: "Conflicto",

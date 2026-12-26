@@ -78,7 +78,7 @@ it.each([false, true])(
     expect(root.innerHTML).toContain('data-backup="verify"');
     expect(root.innerHTML).toContain("Create backup");
     expect(root.innerHTML).toContain("Verify latest backup");
-    expect(root.innerHTML.match(/>Idle</g)).toHaveLength(2);
+    expect(root.innerHTML).not.toMatch(/Idle|Waiting|data-icon="waiting"/);
     expect(root.innerHTML).not.toContain("retention-form");
     expect(root.innerHTML).toContain(
       unavailable
@@ -88,6 +88,8 @@ it.each([false, true])(
     if (!unavailable) {
       expect(root.innerHTML).toContain("Custom");
       expect(root.innerHTML).toContain("0 B");
+      expect(root.innerHTML).toContain(adminCatalog("en").backupEmpty);
+      expect(root.innerHTML).not.toContain(adminCatalog("en").backupSpaceRisk);
     }
   },
 );

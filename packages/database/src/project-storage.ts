@@ -52,9 +52,22 @@ const projectSourceRefsSql = `WITH owned AS (SELECT id,display_name FROM project
 export class ProjectStorage {
   constructor(private readonly db: RendererDatabase) {}
 
-  /** Size-ordered pages have separate cursors from chronological history. */
-  results(actor: ProjectActor, cursor: string | undefined, limit: number) {
-    const after = decodePageCursor(cursor, ["size", "id"], "storage-results");
+  /** Preserve existing size cursors and keep each time order separate from history. */
+  results(
+    actor: ProjectActor,
+    cursor: string | undefined,
+    limit: number,
+    sort: "size" | "newest" | "oldest" = "size",
+  ) {
+    const scope =
+      sort === "size" ? "storage-results" : `storage-results-${sort}`;
+    const key = sort === "size" ? "size" : "createdAt";
+    const after = decodePageCursor(cursor, [key, "id"], scope);
+    const column = sort === "size" ? "j.output_size" : "j.created_at";
+    const direction = sort === "oldest" ? "ASC" : "DESC";
+    const seek = after
+      ? `AND (${column},j.id) ${sort === "oldest" ? ">" : "<"} (:value,:id)`
+      : "";
     const items = this.db.raw
       .prepare(
         `
@@ -69,13 +82,12 @@ export class ProjectStorage {
       WHERE j.user_id=:userId AND ${userJobSql("j")} AND j.deleted_at IS NULL
         AND j.status IN ('succeeded','failed','timeout','canceled','rejected') AND j.output_size>0
         AND NOT EXISTS (SELECT 1 FROM job_draft_inputs d WHERE d.job_id=j.id)
-        AND (:size IS NULL OR (j.output_size,j.id)<(:size,:id))
-      ORDER BY j.output_size DESC,j.id DESC LIMIT :limit`,
+        ${seek}
+      ORDER BY ${column} ${direction},j.id ${direction} LIMIT :limit`,
       )
       .all({
         userId: actor.userId,
-        size: after?.size ?? null,
-        id: after?.id ?? null,
+        ...(after && { value: after[key], id: after.id }),
         limit: limit + 1,
       }) as {
       id: string;
@@ -101,8 +113,12 @@ export class ProjectStorage {
       nextCursor:
         hasMore && last
           ? encodePageCursor(
-              { size: String(last.outputBytes), id: last.id },
-              "storage-results",
+              {
+                [key]:
+                  sort === "size" ? String(last.outputBytes) : last.createdAt,
+                id: last.id,
+              },
+              scope,
             )
           : null,
     };

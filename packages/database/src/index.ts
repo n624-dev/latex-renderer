@@ -1,3 +1,4 @@
+import { installAuditOutcomes } from "./audit-outcomes.js";
 export {
   assertDistinctFontFaces,
   pinnedFontIds,
@@ -34,6 +35,7 @@ export {
   jobTicketCredential,
 } from "./job-credentials.js";
 export * from "./runtime-settings.js";
+export * from "./sign-in-requests.js";
 export {
   lockdownGeneration,
   requestGeneration,
@@ -214,6 +216,7 @@ export class RendererDatabase {
     assertSupportedDatabaseVersion(this.raw);
     this.raw.exec(schemaSql);
     applyDatabaseMigrations(this.raw);
+    installAuditOutcomes(this.raw);
   }
   close(): void {
     this.raw.close();
@@ -276,6 +279,19 @@ export class RendererDatabase {
     },
     event?: { id: string; at: string },
   ): void {
+    // A status read can race the response that reports a new operation ID.
+    // Use the same key as journal replay for one request per invocation.
+    if (
+      !event &&
+      input.result === "requested" &&
+      ((input.targetType === "application_update" &&
+        /^updop_[a-z0-9_]+$/i.test(input.targetId)) ||
+        (input.targetType === "tex_environment" &&
+          /^imgop_[a-z0-9_]+$/i.test(input.targetId)) ||
+        (input.targetType === "system" &&
+          /^backup_(create|verify)_[0-9a-f]{32}$/.test(input.targetId)))
+    )
+      event = { id: "manager_" + input.targetId, at: nowIso() };
     this.raw
       .prepare(
         `INSERT INTO audit_logs
@@ -283,7 +299,14 @@ export class RendererDatabase {
       VALUES (?,?,?,?,?,?,?,?,?,?,?)${event ? " ON CONFLICT(id) DO NOTHING" : ""}`,
       )
       .run(
-        event ? `audit_${event.id}` : newId("audit"),
+        event
+          ? `audit_${event.id}`
+          : newId(
+              input.result === "requested" &&
+                ["job", "source"].includes(input.targetType)
+                ? "audit_work"
+                : "audit",
+            ),
         input.actorType,
         input.actorId,
         input.action,

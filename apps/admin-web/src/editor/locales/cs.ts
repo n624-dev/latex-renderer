@@ -24,7 +24,7 @@ export default {
     checking: "Kontrola",
     checkingErrors: "Kontrola chyb",
     errorCount: "Chyby {count}",
-    location: "{path} · řádek {line}",
+    location: "{path}, řádek {line}",
     notSaved: "Neuloženo",
     saveFailed: "Koncept nelze uložit.",
     conflict: "Konflikt",

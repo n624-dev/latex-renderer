@@ -1,4 +1,10 @@
 {
+  "requestAccess": "Demander l’accès",
+  "requestIntro": "La connexion a réussi. Il vous manque encore l’accès. Demandez-le pour commencer dès qu’un administrateur l’aura approuvé.",
+  "requestWaiting": "Nous avons reçu votre demande. Attendez qu’un administrateur l’approuve, puis reconnectez-vous.",
+  "requestDeclined": "Votre demande n’a pas été approuvée. Si besoin, contactez un administrateur. Vous pourrez refaire une demande dans 7 jours.",
+  "requestFull": "Nous ne pouvons pas accepter de demandes pour le moment. Veuillez réessayer plus tard.",
+  "requestOtherAccount": "Se connecter avec un autre compte",
   "menu": "Menu",
   "appearance": "Apparence",
   "appearanceLanguage": "Apparence et langue",

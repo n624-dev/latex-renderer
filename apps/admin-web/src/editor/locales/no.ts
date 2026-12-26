@@ -24,7 +24,7 @@ export default {
     checking: "Sjekker",
     checkingErrors: "Ser etter feil",
     errorCount: "Feil {count}",
-    location: "{path} · linje {line}",
+    location: "{path}, linje {line}",
     notSaved: "Ikke lagret",
     saveFailed: "Kunne ikke lagre utkastet.",
     conflict: "Konflikt",

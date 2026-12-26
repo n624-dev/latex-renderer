@@ -24,12 +24,12 @@ function report(value: Comparison) {
   const { comparedPages, changedPreviewPages, maxPageSidePixels } =
     value.visualCoverage;
   const link = (job: string, n: number, label: string) =>
-    `<a class="btn quiet" href="/app/jobs/${encodeURIComponent(job)}/?page=${n}#preview">${label} · ${m("previewPage")} ${n}</a>`;
+    `<a class="btn quiet" href="/app/jobs/${encodeURIComponent(job)}/?page=${n}#preview">${label} (${m("previewPage")} ${n})</a>`;
   return `<dl class="details">
     <dt>${m("pdfMetadata")}</dt><dd>${observed(value.pdfMetadata)}</dd>
     <dt>${m("pdfText")}</dt><dd>${observed(value.extractedText)}</dd>
     <dt>${m("pdfPageInfo")}</dt><dd>${observed(value.pageInfo)}</dd>
-    <dt>${m("pdfVisual")}</dt><dd>${observed(value.visual)} · ${m("pagesCount", { count: comparedPages })} (${escape(maxPageSidePixels)} px)</dd>
+    <dt>${m("pdfVisual")}</dt><dd>${observed(value.visual)}<br>${m("pagesCount", { count: comparedPages })} (${escape(maxPageSidePixels)} px)</dd>
     </dl>${
       changedPreviewPages.length
         ? `<h3>${m("changedPages")}</h3><ul class="files">${changedPreviewPages
@@ -98,7 +98,7 @@ export function installComparison(
         item.documentName ?? item.entrypoint,
         formatEngine(item.engine ?? ""),
         item.id.slice(-8),
-      ].join(" · ");
+      ].join(", ");
       if (!options.has(item.id)) {
         options.set(item.id, option);
         select.add(option);

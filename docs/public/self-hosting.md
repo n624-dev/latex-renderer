@@ -6,7 +6,7 @@ description: 対応するサーバー構成、導入前の準備、初期設定�
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "905c947f481a"
+revision: "601fe4aaed0c"
 ---
 
 ## 現在の提供状況
@@ -78,6 +78,7 @@ Updater 用に 4 GiB の空きを確保します。バックアップを送信�
 
 所有者として `/admin/` にログインできたら、利用者を登録します。
 
+- **Cloudflare Access / OIDC** — 先にアプリのURLを案内します。ログイン後に**利用を申請**を選びます。**管理 → ユーザー**で本人を確認し、ロールを選んで**承認**するか、**承認しない**を選びます。所有者だけが、名前やメールアドレスで既存ユーザーを選んで紐付けられます。選んだアカウントの全権限が付与されます。承認後に再度ログインします。申請は14日で失効し、承認されなかった場合は7日後に再申請できます。申請が無効な場合は「ユーザーを作成」の**識別子を指定して登録**を選びます。
 - **Web・Remote MCP の利用者**：管理画面の**ユーザー**から利用者を作成し、ログイン方式に対応する識別情報を登録して Web アプリの URL を案内します。
 - **CLI・Local MCP・HTTP API の利用者**：管理画面で利用者に紐づく**サービスアカウント**を作成し、**APIキー → APIキーを発行**から `render:create` と `render:read:own` を付けたレンダリングキー（`lrk_...`）を発行して安全な経路で渡します。
 
@@ -251,7 +252,8 @@ Admin Web の **システム → 状態** で、**設定された出力方式**�
 | `/etc/latex-renderer/update-manager.env` | 非 root のデプロイ用ユーザー設定 | `0600` |
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | 本番 Worker の binding と route | `0600` |
 | `/etc/cloudflared/config.yml` | Cloudflare Tunnel の ingress 設定 | `0640` |
-| `/etc/latex-renderer/secrets/` | pepper、ticket key、manager 資格情報 | 個別指定 |
+| `/etc/latex-renderer/secrets/` | pepper、manager 資格情報 | 個別指定 |
+| `/etc/latex-renderer/ticket-keys/` | チケット署名鍵 (`TICKET_SIGNING_KEY_DIR`) | `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | OIDC プロファイル専用の Client Secret | `0440` |
 
 > [!WARNING]
@@ -259,13 +261,13 @@ Admin Web の **システム → 状態** で、**設定された出力方式**�
 
 ## 手動配置・旧版向けの構築手順（tarball 導入）
 
-APT パッケージと `sudo /usr/bin/n624-latex server setup` を使う標準手順では、以下の手動展開・ホスト準備・所有者スクリプト実行はウィザードが案内・処理します。手動で `v1.9.0` 配布物から構築する場合や、内部の公開境界・認証変更手順を確認したい場合は以下を開いてください。
+APT パッケージと `sudo /usr/bin/n624-latex server setup` を使う標準手順では、以下の手動展開・ホスト準備・所有者スクリプト実行はウィザードが案内・処理します。手動で `v1.10.0` 配布物から構築する場合や、内部の公開境界・認証変更手順を確認したい場合は以下を開いてください。
 
-> [!DETAILS] v1.9.0 の手動ダウンロード・検証・配置・Owner 登録の詳細手順を表示
+> [!DETAILS] v1.10.0 の手動ダウンロード・検証・配置・Owner 登録の詳細手順を表示
 >
-> 新規の手動導入には、正式版リリース [v1.9.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.9.0)（`latex-renderer-server-1.9.0-managed.tar.gz`）を使用します。このリリースは公開後にタグや配布ファイルを差し替えできない設定です。開発中の `main` ブランチからの直接配置やローカルでの TeX 用 `docker build` は一般運用ではサポート対象外です。
+> 新規の手動導入には、正式版リリース [v1.10.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.10.0)（`latex-renderer-server-1.10.0-managed.tar.gz`）を使用します。このリリースは公開後にタグや配布ファイルを差し替えできない設定です。開発中の `main` ブランチからの直接配置やローカルでの TeX 用 `docker build` は一般運用ではサポート対象外です。
 >
-> ### v1.9.0をダウンロードして検証 {#v1-6-9をダウンロードして検証}
+> ### v1.10.0をダウンロードして検証 {#v1-6-9をダウンロードして検証}
 >
 > 版を変えたら `asset=` も合わせます。 v1.8 以降は `latex-renderer-server-$version-managed.tar.gz` を使い、それ以前の版では `-managed` を省きます。
 >
@@ -274,7 +276,7 @@ APT パッケージと `sudo /usr/bin/n624-latex server setup` を使う標準�
 > 通常のユーザーで、同じ Bash セッション内で次を実行します。GitHub Releases の SHA-256 と GitHub Actions のビルド来歴署名（Attestation）の両方を検証します（公開 API の来歴データを `gh` に渡すため、GitHub ログインやトークンは不要です）。途中で失敗した場合は `bundle_root` が設定されないため、原因を解決してからやり直してください。
 >
 > ```bash
-> version=1.9.0
+> version=1.10.0
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root

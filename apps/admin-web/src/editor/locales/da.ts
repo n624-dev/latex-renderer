@@ -24,7 +24,7 @@ export default {
     checking: "Tjekker",
     checkingErrors: "Søger efter fejl",
     errorCount: "Fejl {count}",
-    location: "{path} · linje {line}",
+    location: "{path}, linje {line}",
     notSaved: "Ikke gemt",
     saveFailed: "Kunne ikke gemme kladden.",
     conflict: "Konflikt",

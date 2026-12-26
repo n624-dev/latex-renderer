@@ -6,8 +6,8 @@ description: Stel authenticatie, HTTPS en uitvoeringslimieten in op een voorbere
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "b2ef3301b73b"
-translatedFrom: "b0c1f8e77de4"
+revision: "b9a0eb2b0325"
+translatedFrom: "b310a88c9b6e"
 ---
 
 ## Een werkwijze kiezen {#どの手順を使うか}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Meld je aan en maak een PDF.** [Controleer de installatie](/nl/docs/self-hosting/#導入完了の確認) in een ander browservenster.
 
 Schakel je bij een nieuwe installatie wachtwoorden en OIDC in, registreer de eigenaar dan eerst met een wachtwoord en voeg `issuer` en `subject` van OIDC toe aan dat account. Bij uitvoeringslimieten geeft de startdrempel aan hoeveel RAM vrij moet zijn voor de taak start. De limiet tijdens uitvoering bepaalt hoeveel RAM de container mag gebruiken.
+
+Standaard aan voor Access en uit voor OIDC. `authentication.accessRequestsEnabled` (Cloudflare Access) · `authentication.oidc.requestsEnabled` (OIDC). Goedkeuring koppelt alleen de gecontroleerde identiteit. Het verzoek vereist dezelfde oorsprong en maakt geen sessie aan.
 
 Als de wizard meldt dat schrijven naar het auditlogboek is mislukt, controleer dan het resultaat van de bewerking. Een schrijffout maakt een toegepaste wijziging niet ongedaan.
 
@@ -185,3 +187,17 @@ Via [Instellingen in het beheergedeelte](/admin/settings/) kun je de huidige ins
 >   ```
 
 Zie de [specificatie voor invoer en herstel van de wizard](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md).
+
+## Ondertekeningssleutels voor tickets {#ticket-keys}
+
+Vervang de sleutel in de serverconfiguratie. `server setup --web` / `server setup --cui`. Reken op enkele minuten voor de herstart van de API’s. Lopende rendertaken gaan door. Verwijder de oude sleutel normaal gesproken na 35 minuten. Bij een lek moet de eigenaar de sleutel direct intrekken via Beheer → Systeem. Openstaande tickets met die sleutel vervallen.
+
+```sh
+sudo n624-latex server ticket-keys status
+sudo n624-latex server ticket-keys rotate --reason TEXT
+sudo n624-latex server ticket-keys rotate --reason TEXT --approval ID
+sudo n624-latex server ticket-keys remove KID --reason TEXT
+sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
+```
+
+Herstel in afwachting — `sudo n624-latex server config recover`

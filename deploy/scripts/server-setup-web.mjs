@@ -193,6 +193,7 @@ export async function startServerSetupWeb(host, options = {}) {
     sessionToken = token(),
     csrf = token();
   const bootstrapUntil = performance.now() + Math.min(5 * 60_000, lifetimeMs);
+  let ticketApproval;
   let exchanged = false,
     failures = 0,
     origin,
@@ -328,6 +329,7 @@ export async function startServerSetupWeb(host, options = {}) {
           "/api/terms",
           "/api/points",
           "/api/action",
+          "/api/ticket-keys",
           "/api/backup-status",
           "/api/network",
           "/api/preview",
@@ -479,6 +481,26 @@ export async function startServerSetupWeb(host, options = {}) {
             ? await dashboard.setupOwners()
             : await dashboard.setupPoints(),
         );
+        return;
+      } else if (path === "/api/ticket-keys") {
+        record(body, ["action", "kid", "reason", "approval"]);
+        if (
+          !installed ||
+          !dashboard?.setupTickets ||
+          Object.values(body).some((value) => typeof value !== "string") ||
+          !["status", "rotate", "remove"].includes(body.action) ||
+          (body.approval && body.approval !== ticketApproval)
+        )
+          throw new ServerSetupSessionError("INVALID_REQUEST");
+        changing = true;
+        ticketApproval = undefined;
+        try {
+          const result = await dashboard.setupTickets(body);
+          ticketApproval = result.approval;
+          send(response, 200, result);
+        } finally {
+          changing = false;
+        }
         return;
       } else if (path === "/api/action") {
         record(body, ["action", "value"]);

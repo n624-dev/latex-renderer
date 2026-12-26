@@ -31,6 +31,7 @@ export class ServerSetupSecrets {
     uid = 0,
     rootGid = 0,
     allowServiceDirectory = false,
+    ticketDirectory = false,
   ) {
     if (
       typeof root !== "string" ||
@@ -46,9 +47,16 @@ export class ServerSetupSecrets {
     this.rendererGid = rendererGid;
     this.uid = uid;
     this.rootGid = rootGid;
+    this.ticketDirectory = ticketDirectory;
     this.allowServiceDirectory = allowServiceDirectory;
   }
   slot(name) {
+    if (this.ticketDirectory && /^[A-Za-z0-9._-]{1,100}\.key$/.test(name))
+      return {
+        ...slots["v1.key"],
+        gid: this.rendererGid,
+        path: `${this.root}/${name}`,
+      };
     if (!Object.hasOwn(slots, name))
       throw new Error("Unsupported generated secret slot");
     return {
@@ -140,7 +148,7 @@ export class ServerSetupSecrets {
    * only this store's bounded temporary names/inodes; no age/PID guess and no
    * recursive deletion. Never repairs an unrelated hardlinked secret.
    */
-  async recover() {
+  async recover(ticketName) {
     await this.directory();
     const names = (await readdir(this.root)).filter((name) =>
       /^\.setup-secret-[a-f0-9]{48}$/.test(name),
@@ -162,7 +170,10 @@ export class ServerSetupSecrets {
         throw new Error("Unexpected secret recovery entry");
       if (info.nlink === 2) {
         let matches = 0;
-        for (const slotName of Object.keys(slots)) {
+        for (const slotName of new Set([
+          ...Object.keys(slots),
+          ...(ticketName ? [ticketName] : []),
+        ])) {
           const slot = this.slot(slotName);
           const entry = await lstat(slot.path).catch((error) => {
             if (error.code === "ENOENT") return null;

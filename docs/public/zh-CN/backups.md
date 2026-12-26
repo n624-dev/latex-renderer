@@ -6,8 +6,8 @@ description: 了解定期备份与更新恢复点的区别，验证备份并恢�
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "99cdfe249be5"
-translatedFrom: "f1d099eddcad"
+revision: "a82f87f1618d"
+translatedFrom: "530294b88cda"
 ---
 
 ## 备份包含哪些内容 {#何が保存されるか}
@@ -27,8 +27,9 @@ translatedFrom: "f1d099eddcad"
 ## 手动创建备份 {#手動で作成する}
 
 1. 以所有者身份登录，打开**[管理 → 备份](/admin/backups/)**。
-2. 选择**创建备份**并确认。结果会自动显示。在**最新本地备份**中核对归档名称和时间。**备份磁盘可用空间**显示备份位置的可用空间。
-3. 点击**验证最新备份**，在**上次验证**中核对文件名和验证时间。服务器上需要有解密密钥。
+2. 选择**创建备份**并确认。在**最新备份**中查看时间和大小。
+3. 选择**验证最新备份**。服务器上需要有解密密钥。在**上次验证成功时间**中查看验证时间，并确认验证的是否为最新备份。
+4. 在**下次清理**中查看待删除备份的日期。在主机上恢复时，展开对应行的**文件名**并复制。
 
 ### 通过命令行创建并验证 {#コマンドで作成-検証する}
 
@@ -139,3 +140,7 @@ sudo n624-latex server restore recover
 6. **启动并验证。** 启动服务，验证登录、已保存项目的重新转换、输出下载和再次执行备份。如果审计日志因输出位置不一致停止导出，请参见[恢复审计日志](/zh-CN/docs/reference/#監査ログの復旧)。
 
 参见[运行环境的备份格式和验证条件](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries)及[更新恢复点设计](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md)。
+
+## 票据签名密钥 {#ticket-keys}
+
+恢复时保留目标服务器的密钥，并采用两个数据库中较晚的吊销截止时间。

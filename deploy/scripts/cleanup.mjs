@@ -4,6 +4,7 @@ import { rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
+import { installAuditOutcomes } from "../../packages/database/dist/audit-outcomes.js";
 import { SecurityRepository } from "../../packages/database/dist/repositories/security.js";
 import {
   ArtifactsRepository,
@@ -35,6 +36,7 @@ import {
 import { scrubDeletedProjectContent } from "../../packages/database/dist/project-document-state.js";
 import { reclaimZipIntake } from "../../packages/zip-validation/dist/intake.js";
 import { JobsRepository } from "../../packages/database/dist/repositories/jobs.js";
+import { expireSignInRequests } from "../../packages/database/dist/sign-in-requests.js";
 import { collectFonts } from "../../packages/database/dist/font-cleanup.js";
 import { collectSourceTrees } from "./source-tree-gc.mjs";
 import {
@@ -115,6 +117,7 @@ db.prepare(`SELECT jobs.outputs_expired,jobs.artifact_retention_hours,jobs.sourc
   jobs.was_project_final,sources.render_retained_until,sources.deletion_origin,project_final_versions.job_id,
   job_preview_variants.status,project_kept_jobs.job_id
   FROM jobs,sources,project_final_versions,job_preview_variants,project_kept_jobs LIMIT 0`);
+installAuditOutcomes(db);
 const deleteDraftCacheAccounting = db.prepare(
   "DELETE FROM draft_work_cache WHERE job_id=?",
 );
@@ -187,6 +190,14 @@ db.prepare(
   "DELETE FROM source_upload_nonces WHERE expires_at<? AND state!='claimed'",
 ).run(now);
 db.prepare("DELETE FROM revoked_tickets WHERE expires_at<?").run(now);
+db.exec("BEGIN IMMEDIATE");
+try {
+  expireSignInRequests(db, now);
+  db.exec("COMMIT");
+} catch (error) {
+  db.exec("ROLLBACK");
+  throw error;
+}
 const security = new SecurityRepository(db);
 for (;;) {
   if (performance.now() >= cleanupDeadline) {

@@ -650,7 +650,7 @@ async function main() {
     return;
   }
   const usage =
-    "Usage: n624-latex server setup [--web|--cui] [--ingress|--candidate vX.Y.Z-rc.N] [--plan] | server ai --help | server config --help | server auth --help | server restore --help | server recovery status | server recovery acknowledge POINT_ID";
+    "Usage: n624-latex server setup [--web|--cui] [--ingress|--candidate vX.Y.Z-rc.N] [--plan] | server ai --help | server config --help | server auth --help | server ticket-keys --help | server restore --help | server recovery status | server recovery acknowledge POINT_ID";
   const ai = args[0] === "ai" || args[0] === "chatgpt";
   const aiUsage =
     "Usage: n624-latex server ai --skip | --status | --stop | --retire-key | --connect GATEWAY_HTTPS_ORIGIN [--rotate-agent-key]";
@@ -677,11 +677,25 @@ async function main() {
     throw new Error(
       "Run server commands from the system installation with sudo on Debian or Ubuntu",
     );
-  if (args[0] === "restore") {
+  if (args[0] === "restore" || args[0] === "ticket-keys") {
     const release = await installedRelease();
     if (!release) {
       const { terminalSetupText } = await import("./setup-messages.mjs");
-      throw new Error(terminalSetupText("restoreSetupRequired"));
+      throw new Error(
+        terminalSetupText(
+          args[0] === "restore" ? "restoreSetupRequired" : "hostNotReady",
+        ),
+      );
+    }
+    if (args[0] === "ticket-keys") {
+      const { ticketCommand } = await installedModule(
+        release,
+        "ticket-key-command.mjs",
+      );
+      process.exitCode = await ticketCommand(args.slice(1), (message) =>
+        console.log(message),
+      );
+      return;
     }
     const { restoreCommand } = await installedModule(
       release,

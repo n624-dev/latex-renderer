@@ -204,6 +204,8 @@ const aliases = {
   AUTH_OIDC_ENABLED: "authentication.oidcEnabled",
   OIDC_ISSUER: "authentication.oidc.issuer",
   OIDC_CLIENT_ID: "authentication.oidc.clientId",
+  OIDC_REQUESTS_ENABLED: "authentication.oidc.requestsEnabled",
+  CLOUDFLARE_ACCESS_REQUESTS_ENABLED: "authentication.accessRequestsEnabled",
   OIDC_DISPLAY_NAME: "authentication.oidc.displayName",
   OIDC_ALLOWED_ALGORITHMS: "authentication.oidc.allowedAlgorithms",
   CLOUDFLARE_ACCESS_ISSUER: "authentication.issuer",

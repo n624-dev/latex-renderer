@@ -62,9 +62,20 @@ export function createSystemRouter(deps: AdminDependencies): Hono {
   const r = new Hono(),
     service = new AdminSystemService(deps);
   r.get("/status", async (c) => {
-    await requireActor(deps, c, "admin:system:read");
+    const actor = await requireActor(deps, c, "admin:system:read");
+    const revoked =
+      actor.role === "owner"
+        ? deps.database.raw
+            .prepare(
+              "SELECT selector_value AS kid FROM revoked_tickets WHERE selector_type='kid' ORDER BY selector_value",
+            )
+            .all()
+        : [];
     return c.json({
       ...(await service.status()),
+      ...(revoked.length
+        ? { revokedTicketKids: revoked.map((row) => row.kid) }
+        : {}),
       reverseProxyWarning: await service.reverseProxyStatus(),
     });
   });
@@ -151,6 +162,10 @@ export function createAuditRouter(deps: AdminDependencies): Hono {
     actor: z.string().trim().max(500).optional(),
     target: z.string().trim().max(500).optional(),
     result: z.string().trim().max(100).optional(),
+    view: z.enum(["entries", "operations"]).optional(),
+    outcome: z
+      .enum(["succeeded", "failed", "in_progress", "no_result"])
+      .optional(),
     from: z.iso.datetime().optional(),
     to: z.iso.datetime().optional(),
   });
@@ -165,10 +180,12 @@ export function createAuditRouter(deps: AdminDependencies): Hono {
       actor: c.req.query("actor"),
       target: c.req.query("target"),
       result: c.req.query("result"),
+      view: c.req.query("view"),
+      outcome: c.req.query("outcome"),
       from: c.req.query("from"),
       to: c.req.query("to"),
     });
-    return c.json(service.audit(query));
+    return c.json(await service.audit(query));
   });
   return r;
 }

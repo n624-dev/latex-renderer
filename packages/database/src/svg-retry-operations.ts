@@ -159,7 +159,7 @@ export class SvgRetryOperations {
         action: "render.svg.retried",
         targetType: "job",
         targetId: jobId,
-        result: "success",
+        result: "requested",
       });
       return { id: jobId, reused: false };
     });

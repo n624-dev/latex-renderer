@@ -50,7 +50,7 @@ export function retryRenderJob(
         actor.type === "oauth" ? "remote_mcp.render.retried" : "render.retried",
       targetType: "job",
       targetId: retryId,
-      result: "success",
+      result: "requested",
       metadata: { retryOf: previous.id, sourceId: previous.source_id },
     });
     recordOperationRequest(database, actor, request, retryId, timestamp);

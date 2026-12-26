@@ -394,6 +394,29 @@ describe.skipIf(!enabled)(
       run("cli", preview().approval);
       check(true, false);
     }, 30000);
+    it("keeps host key files and revocations made after the archive", () => {
+      const path = join(data(), database),
+        key = join(dir, "active.key");
+      writeFileSync(key, "destination");
+      const live = new DatabaseSync(path);
+      live
+        .prepare("INSERT INTO revoked_tickets VALUES ('kid','v1','leak',?,?)")
+        .run("2099-01-01T00:00:00.000Z", time);
+      live.close();
+      const plan = preview();
+      expect(plan.lostOrChanged.revoked_tickets).toBeUndefined();
+      run("apply", plan.approval);
+      const db = new DatabaseSync(path);
+      expect(
+        db
+          .prepare(
+            "SELECT reason FROM revoked_tickets WHERE selector_type='kid' AND selector_value='v1'",
+          )
+          .get(),
+      ).toEqual({ reason: "leak" });
+      db.close();
+      expect(readFileSync(key, "utf8")).toBe("destination");
+    });
     it("preserves original fonts alongside the previous database", () => {
       const { approval } = preview();
       run("apply", approval);

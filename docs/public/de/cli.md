@@ -4,10 +4,10 @@ category: CLI
 title: Dokumente mit der CLI umwandeln und Ergebnisse herunterladen
 description: Kompilieren Sie TeX im Terminal und laden Sie PDF, Protokolle und Vorschauen herunter.
 navOrder: 30
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "52f11330c3a8"
-translatedFrom: "92ec591135c7"
+revision: "1525a14b9e2c"
+translatedFrom: "7f0c9f8b450e"
 ---
 
 Führen Sie im Ordner mit `main.tex` den Befehl `n624-latex main.tex` aus, um das PDF dort zu speichern. Bei der ersten Verwendung [installieren Sie die CLI](/de/docs/client/) und richten die Verbindung ein.
@@ -396,3 +396,7 @@ Regular und Bold derselben Familie können in separaten Dateien liegen. Datei- u
 Prüfen Sie die Lizenz für Servernutzung, Einbettung und Freigabe. Laden Sie die Dateien einzeln ohne Archiv hoch.
 
 Verwenden Sie LuaLaTeX für variable Schriften. Farbschriften werden nicht unterstützt. `fonts show <id>` → `engines`.
+
+## Audit-Protokoll {#監査ログ}
+
+`n624-latex admin audit list --format text --outcome failed` zeigt Fehler einschließlich Ablehnungen und Zeitüberschreitungen. JSON behält jedes Ereignis und ergänzt `outcome`.

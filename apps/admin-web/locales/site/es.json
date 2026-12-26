@@ -1,4 +1,10 @@
 {
+  "requestAccess": "Solicitar acceso",
+  "requestIntro": "Has iniciado sesión, pero aún no tienes acceso. Solicítalo y podrás empezar cuando lo apruebe un administrador.",
+  "requestWaiting": "Hemos recibido tu solicitud. Espera a que un administrador la apruebe y vuelve a iniciar sesión.",
+  "requestDeclined": "Tu solicitud no se ha aprobado. Si necesitas ayuda, contacta con un administrador. Puedes volver a solicitar acceso en 7 días.",
+  "requestFull": "Ahora no podemos aceptar solicitudes. Vuelve a intentarlo más tarde.",
+  "requestOtherAccount": "Iniciar sesión con otra cuenta",
   "menu": "Menú",
   "appearance": "Apariencia",
   "appearanceLanguage": "Apariencia e idioma",

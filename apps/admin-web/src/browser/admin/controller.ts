@@ -1,3 +1,4 @@
+import type { AuditLabels } from "@latex-renderer/shared/audit";
 import { sessionMatches } from "../session-recovery.js";
 import { loginLink, recordSignIn, finishSignOut } from "../login-link.js";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
@@ -50,7 +51,9 @@ function messageFrom(value: unknown, fallback: string): string {
 }
 
 export function installAdmin(
-  catalog: Readonly<Partial<Record<AdminMessage, string>>>,
+  catalog: Readonly<Partial<Record<AdminMessage, string>>> & {
+    audit?: AuditLabels;
+  },
 ): void {
   const adminMessage = (
     key: AdminMessage,
@@ -254,7 +257,7 @@ export function installAdmin(
     __ADMIN_BROWSER_PAGE__ === "system" ||
     __ADMIN_BROWSER_PAGE__ === "audit"
   )
-    Object.assign(pages, createSystem(context));
+    Object.assign(pages, createSystem(context, catalog.audit));
 
   const load = async () => {
     const generation = ++loadGeneration;
@@ -275,6 +278,12 @@ export function installAdmin(
       }
       const session: unknown = await response.json();
       if (generation !== loadGeneration) return;
+      if (
+        asRecord(asRecord(session)?.error)?.code === "IDENTITY_NOT_PROVISIONED"
+      ) {
+        location.replace(loginLink(403) + "&request=1");
+        return;
+      }
       const token = asRecord(session)?.csrfToken;
       if (!response.ok || typeof token !== "string" || !token)
         throw new Error(messageFrom(session, adminMessage("couldNotSignIn")));
@@ -294,6 +303,14 @@ export function installAdmin(
       if (me.role === "owner" && person.role !== "owner") {
         controls.closeAdminDialog();
         out.textContent = "";
+      }
+      me.requestCount =
+        typeof person.requestCount === "number" ? person.requestCount : 0;
+      for (const badge of document.querySelectorAll<HTMLElement>(
+        "[data-request-count]",
+      )) {
+        badge.hidden = !me.requestCount;
+        badge.textContent = String(me.requestCount);
       }
       me.role = person.role;
       me.userId = person.userId;

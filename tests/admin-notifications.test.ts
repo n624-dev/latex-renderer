@@ -38,6 +38,21 @@ function fixture() {
   return { db, store: new Notifications(db) };
 }
 
+it("restricts pending access notifications to users readers", () => {
+  const { store } = fixture();
+  const key: AdminActor = {
+    ...owner,
+    type: "admin_key",
+    scopes: ["admin:system:read"],
+  };
+  store.observe(store.beginPoll(), { sign_in_pending: true });
+  expect(store.list(key)).toEqual([]);
+  expect(
+    store.list({ ...key, scopes: ["admin:system:read", "admin:users:read"] }),
+  ).toMatchObject([{ cause: "sign_in_pending" }]);
+  store.observe(store.beginPoll(), { sign_in_pending: false });
+  expect(store.list(owner)).toEqual([]);
+});
 it("merges repeated signals, preserves seen state, rejects stale replies and bounds only closed history", () => {
   const { store } = fixture();
   const old = store.beginPoll();

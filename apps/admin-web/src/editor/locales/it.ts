@@ -24,7 +24,7 @@ export default {
     checking: "Verifica",
     checkingErrors: "Ricerca errori",
     errorCount: "Errori {count}",
-    location: "{path} · riga {line}",
+    location: "{path}, riga {line}",
     notSaved: "Non salvato",
     saveFailed: "Impossibile salvare la bozza.",
     conflict: "Conflitto",

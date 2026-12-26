@@ -11,10 +11,11 @@ export class ServerSetupSecrets {
     uid?: number,
     rootGid?: number,
     allowServiceDirectory?: boolean,
+    ticketDirectory?: boolean,
   );
   read(name: GeneratedServerSecret): Promise<Buffer>;
   directory(): Promise<void>;
-  recover(): Promise<{ removed: number }>;
+  recover(ticketName?: string): Promise<{ removed: number }>;
   ensure(
     name: GeneratedServerSecret,
   ): Promise<{ slot: GeneratedServerSecret; status: "created" | "preserved" }>;

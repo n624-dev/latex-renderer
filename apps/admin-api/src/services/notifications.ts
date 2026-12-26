@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { AdminActor } from "../types.js";
 
 const causes = {
+  sign_in_pending: { severity: "warning", audience: "users" },
   update_failed: { severity: "critical", audience: "update" },
   update_withheld: { severity: "warning", audience: "update" },
   image_failed: { severity: "critical", audience: "tex-environment" },

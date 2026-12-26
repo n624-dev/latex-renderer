@@ -1,3 +1,5 @@
+import { rendererMcpToolPolicies } from "../packages/contracts/src/index.js";
+import { auditLabels } from "../packages/shared/src/audit-messages.js";
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
@@ -293,6 +295,38 @@ describe("unified web", () => {
     expect(response.status).toBe(308);
     expect(response.headers.get("location")).toBe("/app/storage/?inputs=true");
   });
+  it("uses the configured server for admin examples and keeps guide assets versioned", async () => {
+    const origin = "https://render.example:8443";
+    const app = createWebApp(dist, undefined, undefined, origin);
+    const response = await app.request(
+      "http://localhost:3101/admin/docs/?locale=en",
+    );
+    const html = await response.text();
+    expect(response.headers.get("cache-control")).toContain(
+      "private, no-store",
+    );
+    expect(response.headers.get("content-security-policy")).toContain(
+      "script-src 'self'",
+    );
+    expect(html).toContain("LATEX_RENDER_BASE_URL=&#39;" + origin + "&#39;");
+    expect(html).toContain(
+      "LATEX_RENDER_TRUSTED_ADMIN_ORIGINS=&#39;" + origin + "&#39;",
+    );
+    expect(html).toContain(origin + "/admin/api/v1/system/status");
+    expect(html).not.toMatch(/localhost:3101|<script[^>]*>(?!<\/script>)/);
+    const urls = Array.from(
+      html.matchAll(/(?:href|src)="(\/admin\/assets\/[^"]+\?v=[0-9a-f]{24})"/g),
+      (m) => m[1] ?? "",
+    );
+    expect(urls).toHaveLength(2);
+    for (const url of urls) {
+      const asset = await app.request(url);
+      expect(asset.headers.get("cache-control")).toContain("immutable");
+      expect((await asset.arrayBuffer()).byteLength).toBeLessThanOrEqual(
+        25 * 1024 * 1024,
+      );
+    }
+  });
   it("keeps administrator assets on the Access-protected namespace", async () => {
     const app = createWebApp(dist);
     const page = await app.request("/admin/");
@@ -363,6 +397,12 @@ describe("unified web", () => {
             : config;
         if (hasUpload) expect(config.upload).toEqual(uploadCatalog(locale));
         else expect(config).not.toHaveProperty("upload");
+        if (view === "audit") {
+          expect(labels.audit).toEqual(
+            auditLabels(locale, Object.keys(rendererMcpToolPolicies)),
+          );
+          delete labels.audit;
+        } else expect(labels).not.toHaveProperty("audit");
         const catalog: Readonly<Record<string, string>> = isApp
           ? appCatalog(locale)
           : adminCatalog(locale);

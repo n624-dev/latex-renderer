@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { expect, it, vi } from "vitest";
 import { handleBackupRequest } from "../deploy/scripts/backup-control.mjs";
@@ -56,3 +59,41 @@ it("starts a waiting scheduled backup when an administrator creates one", async 
   expect(log).toHaveBeenCalledOnce();
   expect(startWaiting).toHaveBeenCalledTimes(2);
 });
+it.each(["create", "verify"])(
+  "pairs %s receipts by systemd invocation, even after the service has exited",
+  async (type) => {
+    const root = await mkdtemp(join(tmpdir(), "backup-events-"));
+    const id = "a".repeat(32),
+      other = "b".repeat(32);
+    const status = () =>
+      handleBackupRequest("status\n", {
+        receiptPath: join(root, "latest.json"),
+      });
+    try {
+      const marker = (key: string, result: string) =>
+        writeFile(join(root, `audit-${type}-${key}-${result}`), "");
+      await marker(id, "start");
+      await marker(other, "success");
+      expect(await status()).toMatchObject({ auditOperations: [] });
+      await marker(id, "exit-code");
+      await marker(other, "start");
+      const value = await status();
+      expect(value).toMatchObject({
+        auditOperations: expect.arrayContaining([
+          expect.objectContaining({
+            type,
+            id: "backup_" + type + "_" + id,
+            status: "failed",
+          }),
+          expect.objectContaining({
+            type,
+            id: "backup_" + type + "_" + other,
+            status: "succeeded",
+          }),
+        ]) as unknown,
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);

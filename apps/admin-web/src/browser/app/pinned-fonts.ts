@@ -13,6 +13,7 @@ export function showPinnedFonts(
     list = document.createElement("ul");
   summary.textContent = `${appMessage("extraFonts")} (${ids.length})`;
   box.className = "pinned-fonts";
+  list.className = "attributes small";
   box.append(summary, list);
   before.before(box);
   box.addEventListener(
@@ -21,23 +22,24 @@ export function showPinnedFonts(
       for (const id of ids) {
         const entry = document.createElement("li"),
           name = document.createElement("span"),
+          file = document.createElement("span"),
+          version = document.createElement("span"),
           code = document.createElement("code");
         code.textContent = id;
-        entry.append(name, code);
+        entry.append(name, file, version, code);
         list.append(entry);
         void json(fetcher, fontsPath + "/" + encodeURIComponent(id))
           .then((raw) => {
             const item = raw as FontDetail;
-            name.textContent =
-              faceNames({ faces: item.faces, family: item.filename }) +
-              " · " +
-              item.filename +
-              " · " +
-              item.version +
-              " · ";
+            name.textContent = faceNames({
+              faces: item.faces,
+              family: item.filename,
+            });
+            file.textContent = item.filename;
+            version.textContent = item.version;
           })
           .catch(() => {
-            name.textContent = appMessage("fontUnavailable") + " · ";
+            name.textContent = appMessage("fontUnavailable");
           });
       }
     },

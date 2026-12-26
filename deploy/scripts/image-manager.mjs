@@ -5511,6 +5511,23 @@ const server = createServer(
             ? { unresolvedAdvisoryApplicability: { ...unresolved, retryAt } }
             : {}),
           updatePolicy: updatePolicyView(stored, enabled),
+          auditOperations: await listOperations()
+            .then(({ items }) =>
+              items.map(
+                ({ id, type, status, startedAt, finishedAt, progress }) => ({
+                  id,
+                  type,
+                  status,
+                  startedAt,
+                  finishedAt,
+                  progress: {
+                    fromVersion: progress?.fromVersion,
+                    toVersion: progress?.toVersion,
+                  },
+                }),
+              ),
+            )
+            .catch(() => []),
           activeOperationId,
           quiescing: quiescing || activationRecoveryPending,
         });

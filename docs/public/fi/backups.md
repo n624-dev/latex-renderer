@@ -6,8 +6,8 @@ description: Vertaile ajastettuja varmuuskopioita ja päivitysten palautuspistei
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "6ed1699b48ea"
-translatedFrom: "f1d099eddcad"
+revision: "0e0d248f4d32"
+translatedFrom: "530294b88cda"
 ---
 
 ## Varmuuskopion sisältö {#何が保存されるか}
@@ -27,8 +27,9 @@ Ajastetut varmuuskopiot sisältävät pitkäaikaissäilytyksessä olevat alkuper
 ## Varmuuskopion luominen käsin {#手動で作成する}
 
 1. Kirjaudu omistajana ja avaa **[Hallinta → Varmuuskopiot](/admin/backups/)**.
-2. Valitse **Luo varmuuskopio** ja vahvista. Tulos näkyy automaattisesti. Tarkista arkiston nimi ja ajankohta kohdasta **Uusin paikallinen varmuuskopio**. **Varmuuskopioiden vapaa tila** näyttää tallennuskohteen vapaan tilan.
-3. Valitse **Tarkista uusin varmuuskopio** ja tarkista tiedostonimi ja ajankohta kohdasta **Viimeisin tarkistus**. Palvelimella täytyy olla purkuavain.
+2. Valitse **Luo varmuuskopio** ja vahvista. Tarkista aika ja koko kohdasta **Uusin varmuuskopio**.
+3. Valitse **Tarkista uusin varmuuskopio**. Palvelimella on oltava salauksen purkuavain. Kohdasta **Viimeisin onnistunut tarkistus** näet ajan ja sen, tarkistettiinko uusin varmuuskopio.
+4. Tarkista poistettavien kopioiden päivämäärät kohdasta **Seuraava siivous**. Avaa kopion riviltä **Tiedostonimi** ja kopioi nimi palvelimella tehtävää palautusta varten.
 
 ### Luominen ja tarkistaminen komentoriviltä {#コマンドで作成-検証する}
 
@@ -139,3 +140,7 @@ Kopioinnin jälkeiset muutokset menetetään. Tässä versiossa pelkkää sovell
 6. **Käynnistä ja tarkista.** Testaa kirjautuminen, tallennetun projektin muunnos, tulosten lataus ja uuden varmuuskopion luonti. Jos tarkastuslokin vienti pysähtyy kohdistimen sijaintieroon, seuraa [tarkastuslokin palautusohjetta](/fi/docs/reference/#監査ログの復旧).
 
 Katso [käyttövarmuuskopioiden muoto ja tarkistukset](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) sekä [päivitysten palautuspisteiden rakenne](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).
+
+## Lippujen allekirjoitusavaimet {#ticket-keys}
+
+Palautus säilyttää kohdepalvelimen avaimet ja tietokantojen myöhäisemmän mitätöinnin päättymisajan.

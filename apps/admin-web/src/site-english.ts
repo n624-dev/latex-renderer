@@ -1,4 +1,10 @@
 export const english = {
+  requestAccess: "Request access",
+  requestIntro: "You’re signed in, but you don’t have access yet. Request access and you can start once an administrator approves your request.",
+  requestWaiting: "We received your request. Please wait for an administrator to approve it, then sign in again.",
+  requestDeclined: "Your request wasn’t approved. Contact an administrator if you need help. You can try again in 7 days.",
+  requestFull: "We can’t accept requests right now. Please try again later.",
+  requestOtherAccount: "Sign in with another account",
   menu: "Menu",
   appearance: "Appearance",
   appearanceLanguage: "Appearance and language",

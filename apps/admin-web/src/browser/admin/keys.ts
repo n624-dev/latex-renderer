@@ -1,3 +1,4 @@
+import { keyPermissions, type Scope } from "../../key-permissions.js";
 import { statusBadge } from "../status.js";
 import { patchReadout } from "@latex-renderer/client-core/browser-refresh";
 import {
@@ -23,8 +24,6 @@ import { formText, requireElement } from "./view.js";
 interface IssuedCredential {
   apiKey: string;
 }
-
-type Scope = readonly [value: string, label: string, selected?: boolean];
 
 export function createKeys({
   adminMessage,
@@ -110,6 +109,8 @@ export function createKeys({
     const keyApi = new URLSearchParams();
     const cursor = params.get("cursor");
     if (cursor) keyApi.set("cursor", cursor);
+    const filter = params.get("query");
+    if (filter) keyApi.set("query", filter);
     const [keyPage, accountPage] = await Promise.all([
       request("/api-keys" + (keyApi.size ? "?" + keyApi.toString() : "")),
       request("/service-accounts"),
@@ -125,56 +126,7 @@ export function createKeys({
       isServiceAccountRow,
       adminMessage("theServerReturnedAnInvalidResponse"),
     );
-    const renderScopes: Scope[] = [
-      ["render:create", adminMessage("createJob"), true],
-      ["render:read:own", adminMessage("renewAShortLivedTokenFor"), true],
-      ["render:project:read", adminMessage("readSavedRevisionFiles"), false],
-      ["render:draft:read", adminMessage("readSharedDrafts"), false],
-      ["render:draft:write", adminMessage("editSharedDrafts"), false],
-      ["render:fonts:read", adminMessage("readFonts"), false],
-      ["render:fonts:write", adminMessage("writeFonts"), false],
-      ["render:fonts:share", adminMessage("shareFonts"), false],
-      ["render:pdf:inspect", adminMessage("inspectOwnedPdfs"), false],
-      [
-        "render:project:state:read",
-        adminMessage("readProjectDocumentState"),
-        false,
-      ],
-      [
-        "render:project:state:write",
-        adminMessage("writeProjectDocumentState"),
-        false,
-      ],
-      [
-        "render:project:delete",
-        adminMessage("applyProjectRevisionCleanup"),
-        false,
-      ],
-    ];
-    const adminScopes: Scope[] = [
-      ["admin:users:read", adminMessage("viewUsers")],
-      ["admin:users:write", adminMessage("changeUsers")],
-      ["admin:service-accounts:read", adminMessage("viewServiceAccounts")],
-      ["admin:service-accounts:write", adminMessage("changeServiceAccounts")],
-      ["admin:api-keys:read", adminMessage("viewApiKeys")],
-      ["admin:api-keys:write", adminMessage("issueAndRevokeApiKeys")],
-      ["admin:jobs:read", adminMessage("viewJobs")],
-      ["admin:jobs:write", adminMessage("manageJobs")],
-      ["admin:system:read", adminMessage("viewSystemInformation")],
-      ["admin:system:write", adminMessage("changeSystemSettings")],
-      ["admin:update:read", adminMessage("viewApplicationUpdateStatus")],
-      [
-        "admin:update:write",
-        adminMessage("requestApplicationUpdatesOwnersOnly"),
-      ],
-      ["admin:tex-environment:read", adminMessage("viewTexEnvironmentStatus")],
-      [
-        "admin:tex-environment:write",
-        adminMessage("requestTexEnvironmentOperationsRuntimeChanges"),
-      ],
-      ["admin:audit:read", adminMessage("viewAuditLogs")],
-      ["admin:*", adminMessage("allAdministrativeOperationsEmergencyUse")],
-    ];
+    const { renderScopes, adminScopes } = keyPermissions(adminMessage);
     const scopeFields = (items: readonly Scope[], kind: "render" | "admin") =>
       `<fieldset data-key-kind="${kind}"><legend>${esc(adminMessage("scopes"))}</legend>${items.map(([value, label, selected]) => `<label class="check"><input type="checkbox" name="scope" value="${value}" ${selected ? "checked" : ""}><span>${esc(label)}<small><code>${value}</code></small></span></label>`).join("")}</fieldset>`;
     const requestedAccount = params.get("account");
@@ -252,15 +204,10 @@ export function createKeys({
               (x.revoked_at !== null
                 ? ""
                 : (me.role === "owner" || x.kind === "render"
-                    ? menuButton("k-rotate", x.id, adminMessage("rotate") + "…")
+                    ? menuButton("k-rotate", x.id, adminMessage("rotate"))
                     : "") +
                   "<hr>" +
-                  menuButton(
-                    "k-revoke",
-                    x.id,
-                    adminMessage("revoke") + "…",
-                    true,
-                  )),
+                  menuButton("k-revoke", x.id, adminMessage("revoke"), true)),
           ),
       ],
     ]);

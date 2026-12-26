@@ -616,8 +616,10 @@ export function followJob(
               node.remove();
             if (!meta.canRetry || meta.isFinal || meta.status === "expired")
               root.querySelector('[data-mutation="retry-svg"]')?.remove();
-            if (meta.status === "expired" && meta.canRetry)
+            if (meta.status === "expired" && meta.canRetry) {
+              primary.querySelector(".primary")?.classList.remove("primary");
               add(meta, primary, "retry", true);
+            }
             if (!active(meta.status)) terminalActions();
             else menu.hidden = true;
           },
@@ -775,7 +777,7 @@ export function followJob(
         previousRuntimeDigest === runtimeDigest;
       technicalText(
         get(".diagnostic"),
-        [job.errorCode, job.errorMessage].filter(Boolean).join(" · "),
+        [job.errorCode, job.errorMessage].filter(Boolean).join("\n"),
       );
       technical(root, {
         ...job,
@@ -794,13 +796,13 @@ export function followJob(
           ),
           "PDF",
         );
-        save.className = "btn primary";
+        save.className = detail ? "btn primary" : "btn";
         save.dataset.pdf = "";
         primary.prepend(save);
         const out = get(".outputs");
         out.hidden = false;
         required(out.querySelector("ul"), "ul").innerHTML =
-          `<li><a href="${path}/artifacts/result.pdf" download>${escape(title.replace(/\.tex$/i, ""))}.pdf</a><span>${job.previewPageCount ? m("pagesCount", { count: job.previewPageCount }) + " · " : ""}${formatBytes(pdf.size)}</span></li>`;
+          `<li><a href="${path}/artifacts/result.pdf" download>${escape(title.replace(/\.tex$/i, ""))}.pdf</a><span>${job.previewPageCount ? m("pagesCount", { count: job.previewPageCount }) : ""}</span><span class="num r">${formatBytes(pdf.size)}</span></li>`;
         // PDF access can outlive page previews. Keep the requested page reachable.
         const page = requestedPage();
         if (detail && page) {
@@ -813,7 +815,7 @@ export function followJob(
             "#page=" +
             String(page);
           link.textContent =
-            "PDF · " + appMessage("previewPage") + " " + String(page);
+            "PDF (" + appMessage("previewPage") + " " + String(page) + ")";
           if (
             location.hash === "#preview" &&
             (!job.previewPageCount ||
@@ -841,10 +843,11 @@ export function followJob(
       );
       const expired = job.status === "expired";
       const edit = editorUrl(meta);
+      const fixIsPrimary = !!detail && failed && !pdf;
       if (expired) {
         showExpired();
         if (meta.canRetry) {
-          add(meta, primary, "retry", true);
+          add(meta, primary, "retry", !!detail);
           get(".explanation").append(" " + appMessage("retryAvailable"));
         }
       } else {
@@ -853,12 +856,12 @@ export function followJob(
       if (edit)
         primary.insertAdjacentHTML(
           "beforeend",
-          `<a class="btn ${failed ? "primary" : ""}" data-edit href="${escape(edit)}">${m("editTex")}</a>`,
+          `<a class="btn ${fixIsPrimary ? "primary" : ""}" data-edit href="${escape(edit)}">${m("editTex")}</a>`,
         );
       if (failed) {
         primary.insertAdjacentHTML(
           "beforeend",
-          `<a class="btn ${edit ? "" : "primary"}" href="/app/">${m(edit ? "reselect" : "chooseFixed")}</a>${edit ? "" : `<a class="btn" data-input hidden>${m("saveInputs")}</a>`}`,
+          `<a class="btn ${fixIsPrimary && !edit ? "primary" : ""}" href="/app/">${m(edit ? "reselect" : "chooseFixed")}</a>${edit ? "" : `<a class="btn" data-input hidden>${m("saveInputs")}</a>`}`,
         );
         get(".oneoff").hidden = !!edit;
       }
@@ -893,7 +896,7 @@ export function followJob(
       const status = document.querySelector("#app-status");
       if (status && !detail)
         status.textContent =
-          title + " · " + jobStatusLabel(job.status, job.stages);
+          title + " (" + jobStatusLabel(job.status, job.stages) + ")";
     }
     const expiredJob: Job = {
       id,

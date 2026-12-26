@@ -95,6 +95,22 @@ const isSourceRow = (value: unknown): value is SourceRow =>
   hasText(value, "id", "status") &&
   Array.isArray((value as Partial<SourceRow>).entrypoints);
 
+/** Names an input by its usual main file, so a book with many TeX files keeps
+ * one short line. The detail page lists every file. */
+function sourceName(
+  adminMessage: AdminInput["adminMessage"],
+  { id, entrypoints }: SourceRow,
+) {
+  const name = entrypoints.includes("main.tex") ? "main.tex" : entrypoints[0];
+  if (name === undefined) return id;
+  return entrypoints.length === 1
+    ? name
+    : adminMessage("dailyMoreFiles", {
+        name,
+        count: entrypoints.length - 1,
+      });
+}
+
 interface SourceDetail extends SourceRow {
   owner_user_id: string;
   sha256: string;
@@ -117,16 +133,6 @@ interface RenderTarget {
   userLabel: string;
 }
 
-export function jobDocument(
-  job: Pick<JobRow, "entrypoint" | "engine">,
-  technical = false,
-): string {
-  const entrypoint = job.entrypoint || "—";
-  return job.engine
-    ? `${entrypoint} · ${technical ? job.engine : formatEngine(job.engine)}`
-    : entrypoint;
-}
-
 export function adminJobLabel(
   adminMessage: AdminInput["adminMessage"],
   status: string,
@@ -147,10 +153,13 @@ export function jobState(
     ["failed", "timeout", "canceled"].includes(job.stages.svg.status);
   const reason =
     job.status === "failed" && job.error_code
-      ? " · " +
-        (job.error_code === "LATEX_COMPILE_FAILED"
-          ? t("dailyTexError")
-          : job.error_code)
+      ? '<br><span class="small muted">' +
+        escape(
+          job.error_code === "LATEX_COMPILE_FAILED"
+            ? t("dailyTexError")
+            : job.error_code,
+        ) +
+        "</span>"
       : "";
   return partial
     ? badge(
@@ -162,10 +171,10 @@ export function jobState(
       )
     : badge(
         job.status,
-        (job.status === "running"
+        job.status === "running"
           ? t("dailyRunning")
-          : adminJobLabel(t, job.status)) + reason,
-      );
+          : adminJobLabel(t, job.status),
+      ) + reason;
 }
 
 export function jobTable(
@@ -667,7 +676,11 @@ export function createJobs({
       (job) =>
         rowMenu(
           adminMessage,
-          (job.entrypoint || job.id) + " · " + listDate(job.created_at),
+          (job.entrypoint || job.id) +
+            " (" +
+            listDate(job.created_at) +
+            (job.entrypoint ? ", " + job.id : "") +
+            ")",
           sourceLink(job) +
             `<button class="item" data-copy-job="${esc(job.id)}">${esc(adminMessage("copyId"))}</button><hr>` +
             jobActionButtons(job),
@@ -735,7 +748,7 @@ export function createJobs({
       const dialog = confirmDialog({
         title: adminMessage("bulkDeleteSelectedJobs"),
         description: adminMessage("markJobsForDeletion", { count: ids.length }),
-        summary: `<div class="notice warn" data-icon="warning">${esc(adminMessage("markTheInputAndArtifactsFor"))}</div><ul>${ids.map((id) => `<li>${esc(d.items.find((x) => x.id === id)?.entrypoint)} · ${esc(id)}</li>`).join("")}</ul>`,
+        summary: `<div class="notice warn" data-icon="warning">${esc(adminMessage("markTheInputAndArtifactsFor"))}</div><ul class="attributes">${ids.map((id) => `<li><span>${esc(d.items.find((x) => x.id === id)?.entrypoint)}</span><code>${esc(id)}</code></li>`).join("")}</ul>`,
         danger: true,
         reload: false,
         submitLabel: adminMessage("deleteSelectedJobs", { count: ids.length }),
@@ -752,16 +765,17 @@ export function createJobs({
             if (result.accepted.includes(String(box.dataset.select)))
               box.checked = false;
           sync();
-          err.textContent = ids
+          const failures = ids
             .filter((id) => !result.accepted.includes(id))
             .map(
               (id) =>
-                id +
-                " · " +
-                (result.rejected.find((x) => x.id === id)?.message ??
-                  adminMessage("couldNotVerifyStatus")),
+                `<dt>${esc(id)}</dt><dd>${esc(
+                  result.rejected.find((x) => x.id === id)?.message ??
+                    adminMessage("couldNotVerifyStatus"),
+                )}</dd>`,
             )
-            .join("\n");
+            .join("");
+          err.innerHTML = failures ? `<dl class="kv">${failures}</dl>` : "";
           if (result.accepted.length)
             requireElement<HTMLElement>(document, "#success").textContent =
               adminMessage("bulkDeletionRequested");
@@ -1081,7 +1095,7 @@ export function createJobs({
       <div class="stack"><h2>${esc(adminMessage("jobDetails"))}</h2><dl class="kv" id="job-info"></dl><div id="relation"></div></div></div>
       <div class="sec"><div id="job-log"></div><details id="job-technical"><summary>${esc(adminMessage("technicalInformation"))}</summary><dl class="kv"><dt>${esc(adminMessage("jobId2"))}</dt><dd>${shortId(id)} <button class="btn quiet icon" data-icon="copy" id="copy-job-id" aria-label="${esc(adminMessage("copyId"))}"></button></dd>
       <dt>${esc(adminMessage("inputFiles"))}</dt><dd>${job.source_id ? `<a href="/admin/sources/?source=${encodeURIComponent(job.source_id)}">${esc(job.source_id)}</a>` : "—"}</dd>
-      <dt>${esc(adminMessage("targetFile"))}</dt><dd><code>${esc(jobDocument(job, true))}</code></dd><dt>${esc(adminMessage("result"))}</dt><dd id="job-code"></dd></dl></details>
+      <dt>${esc(adminMessage("targetFile"))}</dt><dd><code>${esc(job.entrypoint || "—")}</code></dd><dt>${esc(adminMessage("dailyEngine"))}</dt><dd><code>${esc(job.engine || "—")}</code></dd><dt>${esc(adminMessage("result"))}</dt><dd id="job-code"></dd></dl></details>
       <details id="artifact-panel"><summary>${esc(adminMessage("allFilesAndVerificationDetails"))}</summary><div id="artifact-list"></div></details></div>`;
       slot("copy-job-id").onclick = () =>
         copyText(slot("copy-job-id"), id, adminMessage);
@@ -1099,7 +1113,7 @@ export function createJobs({
     update("job-state", jobState(adminMessage, job));
     const buttons =
       (job.source_id && job.status !== "expired"
-        ? `<button class="item" data-job-reference="${esc(job.source_id)}">${esc(adminMessage("issueAReferenceForAiIntegration"))}…</button>`
+        ? `<button class="item" data-job-reference="${esc(job.source_id)}">${esc(adminMessage("issueAReferenceForAiIntegration"))}</button>`
         : "") + jobActionButtons(job);
     update(
       "job-actions",
@@ -1351,7 +1365,7 @@ export function createJobs({
         view.innerHTML =
           issues
             .map((item) => {
-              const where = [item.file, item.line].filter(Boolean).join(" · ");
+              const where = [item.file, item.line].filter(Boolean).join(":");
               const help = hints.get(item.message);
               const reason =
                 item.message === "Undefined control sequence."
@@ -1361,7 +1375,7 @@ export function createJobs({
             })
             .join("") +
           (warnings.length
-            ? `<details><summary>${esc(adminMessage("errorsAndWarnings"))} · ${warnings.length}</summary>${warnings.map((item) => `<div class="warnrow"><span>${esc([item.file, item.line].filter(Boolean).join(" · ") || item.type)}</span><code>${esc(item.message)}</code></div>`).join("")}</details>`
+            ? `<details><summary>${esc(adminMessage("errorsAndWarnings"))} <span class="small muted">${warnings.length}</span></summary>${warnings.map((item) => `<div class="warnrow"><span>${esc([item.file, item.line].filter(Boolean).join(":") || item.type)}</span><code>${esc(item.message)}</code></div>`).join("")}</details>`
             : "");
         if (!issues.length && !warnings.length)
           view.textContent = adminMessage("noStructuredErrors");
@@ -1425,11 +1439,11 @@ export function createJobs({
           adminMessage("targetFile"),
           "main",
           (x) =>
-            `<a href="/admin/sources/?source=${encodeURIComponent(x.id)}">${esc(x.entrypoints.join(", ") || x.id)}</a>`,
+            `<a href="/admin/sources/?source=${encodeURIComponent(x.id)}">${esc(sourceName(adminMessage, x))}</a>`,
         ],
-        [adminMessage("status"), "", (x) => statusBadge(x.status)],
-        [adminMessage("sourceId"), "sub hide jid", (x) => shortId(x.id)],
-        [adminMessage("size"), "sub r r1", (x) => bytes(x.size)],
+        [adminMessage("status"), "nowrap", (x) => statusBadge(x.status)],
+        [adminMessage("sourceId"), "sub hide jid nowrap", (x) => shortId(x.id)],
+        [adminMessage("size"), "sub r r1 nowrap", (x) => bytes(x.size)],
         [
           adminMessage("convert"),
           "sub",
@@ -1437,7 +1451,7 @@ export function createJobs({
         ],
         [
           adminMessage("retentionDeadline2"),
-          "sub num",
+          "sub num nowrap",
           (x) => esc(listDate(x.expires_at)),
         ],
       ],
@@ -1582,19 +1596,19 @@ export function createJobs({
     );
     const meta = (x: SourceDetail) =>
       `${statusBadge(x.status)}<span>${bytes(x.size)}</span><span>${esc(adminMessage("retentionDeadline2"))} ${esc(fmt(x.expires_at))}</span>`;
-    out.innerHTML = `<div class="head"><div><a class="crumb" data-icon="back" href="/admin/sources/">${esc(adminMessage("inputFiles"))}</a><h1>${esc(source.entrypoints.join(", ") || source.id)}</h1><div class="meta" id="source-meta">${meta(source)}</div></div>
+    out.innerHTML = `<div class="head"><div><a class="crumb" data-icon="back" href="/admin/sources/">${esc(adminMessage("inputFiles"))}</a><h1>${esc(sourceName(adminMessage, source))}</h1><div class="meta" id="source-meta">${meta(source)}</div></div>
     <div class="actions"><button class="primary" id="source-render" ${!entryOptions || !targetOptions ? "disabled" : ""}>${esc(adminMessage("convertThisInput"))}</button>
-    <details class="menu"><summary class="btn" data-icon="expand">${esc(adminMessage("other"))}</summary><div><button class="item" id="source-ref" ${targetOptions ? "" : "disabled"}>${esc(adminMessage("issueAReferenceForAiIntegration"))}…</button><button class="item danger" id="source-delete">${esc(adminMessage("delete"))}…</button></div></details></div></div>
+    <details class="menu"><summary class="btn" data-icon="expand">${esc(adminMessage("other"))}</summary><div><button class="item" id="source-ref" ${targetOptions ? "" : "disabled"}>${esc(adminMessage("issueAReferenceForAiIntegration"))}</button><button class="item danger" id="source-delete">${esc(adminMessage("delete"))}</button></div></details></div></div>
     ${!targetOptions ? `<p class="notice warn" data-icon="warning">${esc(adminMessage("noSourceOwnerKeys"))}</p>` : ""}
     <section class="sec"><h2>${esc(adminMessage("relatedConversions"))}</h2>${list.html}${nextPage(source.jobsNextCursor)}<p id="source-used">${esc(adminMessage("dailyInUse"))}</p></section>
-    <section class="sec"><h2>${esc(adminMessage("file"))} · ${source.paths.length}</h2><ul class="source-tree">${source.paths.map((x) => `<li><code>${esc(x)}</code></li>`).join("")}</ul></section>
+    <section class="sec"><h2>${esc(adminMessage("file"))} <span class="small muted">${source.paths.length}</span></h2><ul class="source-tree">${source.paths.map((x) => `<li><code>${esc(x)}</code></li>`).join("")}</ul></section>
     <details class="sec"><summary>${esc(adminMessage("technicalInformation"))}</summary><dl class="kv">${[
       [adminMessage("sourceId"), source.id],
       ["SHA-256", source.sha256],
     ]
       .map(
         ([label, value]) =>
-          `<dt>${esc(label)}</dt><dd>${shortId(value ?? "")} <button class="btn quiet icon" data-icon="copy" aria-label="${esc(adminMessage("copyCredential") + " · " + String(label))}" data-copy-source="${esc(value)}"></button></dd>`,
+          `<dt>${esc(label)}</dt><dd>${shortId(value ?? "")} <button class="btn quiet icon" data-icon="copy" aria-label="${esc(adminMessage("copyCredential") + ": " + String(label))}" data-copy-source="${esc(value)}"></button></dd>`,
       )
       .join("")}
     <dt>${esc(adminMessage("created"))}</dt><dd>${esc(fmt(source.created_at))}</dd><dt>${esc(adminMessage("uploadedAt"))}</dt><dd id="source-uploaded">${esc(fmt(source.uploaded_at))}</dd></dl></details>`;
@@ -1662,13 +1676,9 @@ export function createJobs({
       del.onclick = () =>
         confirmDialog({
           title: adminMessage("deleteInputFiles"),
-          description:
-            source.entrypoints.join(", ") +
-            " · " +
-            bytes(source.size) +
-            " · " +
-            source.id,
+          description: sourceName(adminMessage, source),
           summary:
+            `<dl class="kv"><dt>${esc(adminMessage("inputSize"))}</dt><dd>${esc(bytes(source.size))}</dd><dt>ID</dt><dd>${esc(source.id)}</dd></dl>` +
             '<div class="notice warning">' +
             esc(adminMessage("markTheStoredInputFileFor")) +
             "</div>",

@@ -3,6 +3,10 @@ import {
   operatorSettingsEnvironment,
   operatorSettingValues,
 } from "../../packages/server-setup-core/src/operator-settings.mjs";
+import {
+  checkTicketJournal,
+  recoverTicketChange,
+} from "./ticket-key-change.mjs";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import {
@@ -154,6 +158,8 @@ const authKeys = new Set([
   "AUTH_PASSWORD_ENABLED",
   "AUTH_OIDC_ENABLED",
   "OIDC_DISPLAY_NAME",
+  "OIDC_REQUESTS_ENABLED",
+  "CLOUDFLARE_ACCESS_REQUESTS_ENABLED",
   "OIDC_ISSUER",
   "OIDC_CLIENT_ID",
   "OIDC_ALLOWED_ALGORITHMS",
@@ -411,6 +417,13 @@ function checkedOwnerConsumerStates(states, units) {
 }
 
 function checkedJournal(value) {
+  if (value?.format === 4) {
+    for (const contents of [value.before, value.after]) {
+      checkedEnvironment(contents);
+      productionAuthenticationPlan(parseEnvironmentFile(contents));
+    }
+    return checkTicketJournal(value);
+  }
   const hasBinding =
     value?.format === 3 &&
     (Object.hasOwn(value, "secretBindingBefore") ||
@@ -844,6 +857,8 @@ export async function recoverAuthenticationChange(
   const journal = await store.journal();
   if (!journal || (activationOnly && journal.phase !== activationPhase))
     return false;
+  if (journal.format === 4)
+    return recoverTicketChange(store, host, journal, beforeStart);
   const restoring = journal.phase === activationPhase;
   if (journal.format === 3) {
     const secret = await store.oidcSecret();

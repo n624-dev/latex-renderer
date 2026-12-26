@@ -30,6 +30,10 @@ export type OutputMessage =
   | "outputReason"
   | "outputSharedStorage";
 export function outputModeLabel(mode: string | null): string;
+export function outputStatusFields(
+  status: RendererOutputStatus,
+  text: (key: OutputMessage) => string,
+): [label: string, value: string, detail?: string, sharedLimitLabel?: string][];
 export function outputStatusRows(
   status: RendererOutputStatus,
   text: (key: OutputMessage) => string,

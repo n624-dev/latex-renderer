@@ -6,8 +6,8 @@ description: Zapis i odzyskiwanie wyników klienta, uwierzytelnianie MCP i proce
 navOrder: 90
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "417ff6077873"
-translatedFrom: "1734118f29ea"
+revision: "4d048cc4f523"
+translatedFrom: "ffc21f201516"
 ---
 
 ## Zapis i odzyskiwanie wyników {#成果物の保存-復旧の仕様}
@@ -225,6 +225,14 @@ Edytor zapisuje **Język interfejsu** na koncie. Gdy brak ustawienia, sprawdza j
 
 Edytor obsługuje angielski, japoński, chiński uproszczony, koreański, hiszpański, portugalski, francuski, niemiecki, włoski, rosyjski, turecki, polski, czeski, niderlandzki, szwedzki, norweski bokmål, duński i fiński. Dzienniki TeX i zewnętrznych pakietów zachowują oryginalną treść na potrzeby diagnostyki.
 
+## Dziennik audytu {#監査ログ}
+
+Panel administracyjny pokazuje wykonawcę, cel i wynik każdej operacji. Szczegóły zawierają obie godziny. Brak wyniku nie oznacza błędu.
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+Powodzenie (`succeeded`), Błąd (`failed`), W toku (`in_progress`), Brak zapisu wyniku (`no_result`)
+
 ## Odzyskiwanie dzienników audytu {#監査ログの復旧}
 
 Po odtworzeniu bazy pozycja eksportu (`export_database_id`, kolejność wierszy `export_sequence` i `export_token`) może przestać zgadzać się z jej stanem. Eksport i czyszczenie są wtedy wstrzymywane dla ochrony danych.
@@ -235,3 +243,7 @@ Po odtworzeniu bazy pozycja eksportu (`export_database_id`, kolejność wierszy 
 4. Uruchom ręczny eksport z danymi dostępowymi usługi produkcyjnej. Zanim włączysz czasomierze, sprawdź, czy wynik można odszyfrować i czy utworzono nowy punkt kontrolny w formacie 3.
 
 Ponownej operacji eksportu podlegają tylko wiersze obecne w odtworzonej bazie. Do identyfikacji powtórzeń używaj łącznie `export_database_id`, `export_sequence` i `export_token`. Sama data i godzina nie identyfikują wiersza.
+
+## Klucze podpisywania biletów {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Użyj domyślnego katalogu ticket-keys bez TICKET_SIGNING_KEY_FILE. Zmień klucz w konfiguracji serwera. `sudo n624-latex server ticket-keys status --format text`

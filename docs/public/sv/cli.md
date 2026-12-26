@@ -4,10 +4,10 @@ category: CLI
 title: Konvertera dokument och hämta resultat med CLI
 description: Kompilera TeX i terminalen och hämta PDF-filer, loggar och förhandsvisningar.
 navOrder: 30
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "49d649f11147"
-translatedFrom: "92ec591135c7"
+revision: "6e41f837efd4"
+translatedFrom: "7f0c9f8b450e"
 ---
 
 I mappen med `main.tex` kör du `n624-latex main.tex` för att spara PDF-filen i samma mapp. Om du är ny användare, [installera CLI](/sv/docs/client/) och ställ in anslutningen.
@@ -396,3 +396,7 @@ Regular och Bold i samma familj kan ha separata filer. Använd unika filnamn och
 Kontrollera att licensen tillåter serveranvändning, inbäddning och delning. Ladda upp en fil i taget utan arkiv.
 
 Använd LuaLaTeX för variabla teckensnitt. Färgteckensnitt stöds inte. `fonts show <id>` → `engines`.
+
+## Granskningslogg {#監査ログ}
+
+`n624-latex admin audit list --format text --outcome failed` visar fel, även avslag och överskridna tidsgränser. JSON behåller varje händelse och lägger till `outcome`.

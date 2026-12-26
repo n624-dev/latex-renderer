@@ -181,7 +181,7 @@ export function pngSizeControl({
       cancel = document.createElement("button");
     trigger.type = cancel.type = "button";
     trigger.className = "btn quiet";
-    trigger.textContent = message("pngSizeSave") + "…";
+    trigger.textContent = message("pngSizeSave");
     trigger.setAttribute("aria-haspopup", "dialog");
     heading.textContent = message("pngSizeTitle");
     heading.id = list.id + "-heading";

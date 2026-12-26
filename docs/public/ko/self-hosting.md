@@ -6,8 +6,8 @@ description: 지원되는 서버 구성과 준비 사항을 확인하고 초기 
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "fe253fcb3e8e"
-translatedFrom: "905c947f481a"
+revision: "e0243c719def"
+translatedFrom: "601fe4aaed0c"
 ---
 
 ## 설치 옵션 {#現在の提供状況}
@@ -79,6 +79,7 @@ Updater용 여유 공간을 4 GiB 확보하세요. 백업을 업로드한다면 
 
 소유자로 `/admin/`에 로그인할 수 있으면 사용자를 등록합니다.
 
+- **Cloudflare Access / OIDC** — 먼저 앱 주소를 안내합니다. 로그인 후 **이용 신청**을 선택하세요. **관리 → 사용자**에서 본인을 확인하고 역할을 선택해 승인하거나 거절하세요. 소유자만 이름이나 이메일로 기존 사용자를 선택할 수 있습니다. 연결하면 해당 계정의 모든 권한이 부여됩니다. 승인 후 다시 로그인하세요. 신청은 14일 후 만료되며 거절 후 7일간 다시 신청할 수 없습니다. 이용 신청이 꺼져 있으면 사용자를 만들 때 **식별자로 등록**을 선택하세요.
 - **웹 및 Remote MCP 사용자.** 관리 화면의 **사용자**에서 계정을 만들고 로그인 방식에 맞는 식별 정보를 등록한 뒤 웹 앱 URL을 안내합니다.
 - **CLI, Local MCP, HTTP API 사용자.** 사용자에게 연결된 **서비스 계정**을 만든 뒤 **API 키 → API 키 발급**에서 `render:create` 및 `render:read:own` 범위를 가진 렌더링 키(`lrk_...`)를 발급하여 안전한 경로로 전달합니다.
 
@@ -252,7 +253,8 @@ ZFS, Btrfs, 외부 스토리지를 사용할 때는 root가 소유하고 그룹�
 | `/etc/latex-renderer/update-manager.env` | 비 root 배포 사용자 설정 | `0600` |
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | 운영 Worker 바인딩 및 경로 | `0600` |
 | `/etc/cloudflared/config.yml` | Cloudflare Tunnel 인그레스 설정 | `0640` |
-| `/etc/latex-renderer/secrets/` | pepper, 티켓 키, 관리자 자격 증명 | 파일별 지정 |
+| `/etc/latex-renderer/secrets/` | pepper, 관리자 자격 증명 | 파일별 지정 |
+| `/etc/latex-renderer/ticket-keys/` | 티켓 서명 키 (`TICKET_SIGNING_KEY_DIR`) | `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | OIDC 프로필 전용 클라이언트 시크릿 | `0440` |
 
 > [!WARNING]
@@ -260,13 +262,13 @@ ZFS, Btrfs, 외부 스토리지를 사용할 때는 root가 소유하고 그룹�
 
 ## tarball 수동 설치와 이전 버전 배포 {#手動配置-旧版向けの構築手順-tarball-導入}
 
-APT 패키지와 `sudo /usr/bin/n624-latex server setup`를 쓰는 표준 설치에서는 마법사가 아래의 압축 해제, 호스트 준비, 소유자 등록을 안내하거나 처리합니다. `v1.9.0` 배포본을 수동 설치하거나 공개 경계 및 인증 변경을 검토하려면 아래 절차를 여세요.
+APT 패키지와 `sudo /usr/bin/n624-latex server setup`를 쓰는 표준 설치에서는 마법사가 아래의 압축 해제, 호스트 준비, 소유자 등록을 안내하거나 처리합니다. `v1.10.0` 배포본을 수동 설치하거나 공개 경계 및 인증 변경을 검토하려면 아래 절차를 여세요.
 
-> [!DETAILS] v1.9.0 수동 다운로드, 검증, 배포 및 소유자 등록
+> [!DETAILS] v1.10.0 수동 다운로드, 검증, 배포 및 소유자 등록
 >
-> 새 수동 설치에는 정식 릴리스 [v1.9.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.9.0) 배포 파일 `latex-renderer-server-1.9.0-managed.tar.gz`을 사용합니다. 이 릴리스는 공개 후 태그나 배포 파일을 교체할 수 없습니다. 개발 중인 `main` 브랜치에서 직접 배포하거나 TeX용 `docker build`를 로컬에서 실행하는 것은 일반 운영 지원 범위 밖입니다.
+> 새 수동 설치에는 정식 릴리스 [v1.10.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.10.0) 배포 파일 `latex-renderer-server-1.10.0-managed.tar.gz`을 사용합니다. 이 릴리스는 공개 후 태그나 배포 파일을 교체할 수 없습니다. 개발 중인 `main` 브랜치에서 직접 배포하거나 TeX용 `docker build`를 로컬에서 실행하는 것은 일반 운영 지원 범위 밖입니다.
 >
-> ### v1.9.0 다운로드 및 검증 {#v1-6-9をダウンロードして検証}
+> ### v1.10.0 다운로드 및 검증 {#v1-6-9をダウンロードして検証}
 >
 > `version=`에 맞게 `asset=`도 변경하세요. v1.8부터는 `latex-renderer-server-$version-managed.tar.gz` 파일을 사용하세요. 이전 버전에서는 파일 이름에서 `-managed` 부분을 빼세요.
 >
@@ -275,7 +277,7 @@ APT 패키지와 `sudo /usr/bin/n624-latex server setup`를 쓰는 표준 설치
 > 일반 사용자로 같은 Bash 세션에서 다음을 실행합니다. GitHub Releases의 SHA-256과 GitHub Actions의 빌드 출처 서명(Attestation)을 모두 검증합니다. 공개 API의 출처 데이터를 `gh`에 넘기므로 GitHub 로그인이나 토큰이 필요하지 않습니다. 중간에 실패하면 `bundle_root`가 설정되지 않으므로 원인을 해결하고 다시 실행하세요.
 >
 > ```bash
-> version=1.9.0
+> version=1.10.0
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root

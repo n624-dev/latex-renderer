@@ -31,6 +31,7 @@ export const hostChoices = () => [
   t("updateRecovery"),
   t("optionalChatGptConnection"),
   t("localRecovery"),
+  t("ticketKeys"),
 ];
 
 function ready(value) {
@@ -350,6 +351,11 @@ export async function runHostChoice(io, operations, index) {
           ],
         );
         break;
+      case 4: {
+        const { ticketMenu } = await import("./ticket-key-command.mjs");
+        await ticketMenu(io, choose);
+        break;
+      }
       case 3:
         await localAction(io, operations);
         break;

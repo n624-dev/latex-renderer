@@ -1,3 +1,4 @@
+import { observeStatus, publicStatus } from "../services/audit-operations.js";
 import { Hono } from "hono";
 import { z } from "zod";
 import {
@@ -46,15 +47,18 @@ export function createUpdatesRouter(deps: AdminDependencies): Hono {
     const state = await manager().state();
     try {
       recordPolicyEvents(deps.database, state);
+      observeStatus(deps, "application_update", state);
     } catch {
       // The status stays readable. The next sync records the same events.
       console.warn("Could not record update policy audit events. Will retry.");
     }
-    return context.json(state);
+    return context.json(publicStatus(state));
   });
   router.get("/operations/:id", async (context) => {
     await requireActor(deps, context, "admin:update:read");
-    return context.json(await manager().operation(context.req.param("id")));
+    const op = await manager().operation(context.req.param("id"));
+    observeStatus(deps, "application_update", op);
+    return context.json(op);
   });
   router.post("/check", async (context) => {
     const actor = await requireActor(deps, context, "admin:update:read");
@@ -89,13 +93,25 @@ export function createUpdatesRouter(deps: AdminDependencies): Hono {
       adminMutationReasonRequestSchema,
       await readJson(context),
     );
-    const result = await manager().refresh();
+    const result = await manager()
+      .refresh()
+      .catch((error: unknown) => {
+        audit(
+          deps,
+          actor,
+          "application_update.refresh_requested",
+          "stable",
+          "failed",
+          { reason: input.reason },
+        );
+        throw error;
+      });
     audit(
       deps,
       actor,
       "application_update.refresh_requested",
       "stable",
-      "requested",
+      "success",
       { reason: input.reason },
     );
     return context.json(result);
@@ -148,7 +164,7 @@ function audit(
   actor: AdminActor,
   action: string,
   targetId: string,
-  result: "success" | "requested",
+  result: "success" | "failed" | "requested",
   metadata: Record<string, unknown> = {},
 ): void {
   deps.database.audit({

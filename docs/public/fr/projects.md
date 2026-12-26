@@ -6,8 +6,8 @@ description: Choisissez les fichiers à envoyer, vérifiez les limites et config
 navOrder: 50
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "e48659ba2ad7"
-translatedFrom: "d3f1ea8ca9cd"
+revision: "799565a205c9"
+translatedFrom: "b9ceacad0b81"
 ---
 
 ## Structure du projet {#構成}
@@ -148,5 +148,5 @@ L’éditeur affiche l’état de la compilation et l’aperçu pendant votre tr
 - Un chemin compte au plus 10 éléments, fichier compris. Limitez chaque nom à 200 caractères et 255 octets UTF-8. Renommez les chemins qui ne diffèrent que par la casse ou la normalisation Unicode.
 - **Tailles par défaut.** 20 Mio pour le ZIP, 100 Mio après extraction au total et 20 Mio par fichier.
 - **Point d’entrée.** Chemin relatif d’un fichier `.tex` dans les sources. La valeur par défaut est `main.tex` à la racine.
-- **Sécurité.** L’accès au shell depuis TeX (y compris `\write18`), l’exécution de commandes externes et les connexions au réseau extérieur sont désactivés.
+- **Sécurité.** L’accès au shell depuis TeX (y compris `\write18`), l’exécution de commandes externes et les connexions au réseau extérieur sont désactivés. Les paquets qui lancent des programmes externes, comme `minted`, ne fonctionnent pas.
 - **Ressources.** L’administrateur fixe les limites de temps, de stockage par utilisateur et de conservation des résultats.

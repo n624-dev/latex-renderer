@@ -1,4 +1,10 @@
 {
+  "requestAccess": "Toegang aanvragen",
+  "requestIntro": "U bent aangemeld, maar hebt nog geen toegang. Vraag toegang aan om te beginnen zodra een beheerder uw aanvraag goedkeurt.",
+  "requestWaiting": "We hebben uw aanvraag ontvangen. Wacht op goedkeuring van een beheerder en meld u daarna opnieuw aan.",
+  "requestDeclined": "Uw aanvraag is niet goedgekeurd. Neem zo nodig contact op met een beheerder. Over 7 dagen kunt u opnieuw toegang aanvragen.",
+  "requestFull": "We kunnen nu geen aanvragen aannemen. Probeer het later opnieuw.",
+  "requestOtherAccount": "Aanmelden met een ander account",
   "menu": "Menu",
   "appearance": "Weergave",
   "appearanceLanguage": "Weergave en taal",

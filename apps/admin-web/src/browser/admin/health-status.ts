@@ -59,7 +59,7 @@ export function healthStatus(
   if (!health) return `<p class="muted">${esc(t("healthUnreadable"))}</p>`;
   const locale = document.documentElement.lang || "en";
   const describe = (
-    { state, reason, reasons = [], checkedAt }: HealthComponent,
+    { state, reason, reasons = [] }: HealthComponent,
     labels: Readonly<Record<string, AdminMessage>>,
     storageLow: AdminMessage = "resourceWaitStorageLow",
   ) =>
@@ -75,10 +75,7 @@ export function healthStatus(
             : (reasonMessages[code] ?? "unknown"),
         ),
       ),
-      checkedAt === undefined ? "" : formatDate(checkedAt, locale),
-    ]
-      .filter(Boolean)
-      .join(" · ");
+    ].filter(Boolean);
   const row = (
     label: string,
     component: HealthComponent,
@@ -94,35 +91,40 @@ export function healthStatus(
         : component.state === "failed"
           ? "failed"
           : "warning";
-    return `<tr role="row"><td class="main" role="cell">${esc(label)}</td><td role="cell">${statusBadge(icon, describe(component, labels, storageLow))}</td></tr>`;
+    const [state, ...notes] = describe(component, labels, storageLow);
+    return `<tr role="row"><td class="main" role="cell">${esc(label)}</td><td role="cell">${statusBadge(icon, state ?? t("unknown"))}${notes.map((note) => `<p class="muted small">${esc(note)}</p>`).join("")}</td><td role="cell" class="sub num">${component.checkedAt === undefined ? "" : esc(formatDate(component.checkedAt, locale))}</td></tr>`;
   };
   const services: [string, HealthComponent][] = [
     [t("rendererApi"), health.api],
     [t("adminApi"), health.authentication],
     [t("worker"), health.worker],
-    ["Docker", health.docker],
+    // Docker sleeps together with an idle Worker, which starts it again.
+    [
+      "Docker",
+      health.docker.state === "unverified" && health.worker.state === "idle"
+        ? { ...health.docker, state: "idle" }
+        : health.docker,
+    ],
   ];
   if (health.gateway) services.push(["Gateway", health.gateway]);
   const problem = services.some(
     ([, item]) => !["running", "ready", "idle"].includes(item.state),
   );
   const table = (body: string) =>
-    `<table class="list" role="table"><tbody role="rowgroup">${body}</tbody></table>`;
+    `<table class="list health" role="table"><tbody role="rowgroup">${body}</tbody></table>`;
   const metrics = health.metrics.enabled
-    ? `${t("enabled")} · ${t("healthMetricsHostOnly")}`
+    ? `${t("enabled")} (${t("healthMetricsHostOnly")})`
     : t("disabled");
   const entries = services.map(([name, item]) => row(name, item)).join("");
   const summary = [...new Set(services.map(([, item]) => item.state))]
     .map(
       (state) =>
-        t(stateMessages[state] ?? "unknown") +
-        " " +
-        String(services.filter(([, item]) => item.state === state).length),
+        `<span class="small muted">${esc(t(stateMessages[state] ?? "unknown"))} ${services.filter(([, item]) => item.state === state).length}</span>`,
     )
-    .join(" · ");
+    .join(" ");
   const states = table(
     entries +
-      `<tr role="row"><td class="main" role="cell">${esc(t("healthMetrics"))}</td><td role="cell">${esc(metrics)}</td></tr>`,
+      `<tr role="row"><td class="main" role="cell">${esc(t("healthMetrics"))}</td><td role="cell">${esc(metrics)}</td><td role="cell"></td></tr>`,
   );
   return (
     table(
@@ -133,6 +135,6 @@ export function healthStatus(
         "healthStorageLow",
       ) + row(t("healthRenderStart"), health.renderStart, startMessages),
     ) +
-    `<details data-service-list${problem ? " open" : ""}><summary>${esc(t("service"))} · ${esc(summary)}</summary>${states}</details>`
+    `<details data-service-list${problem ? " open" : ""}><summary>${esc(t("service"))} ${summary}</summary>${states}</details>`
   );
 }

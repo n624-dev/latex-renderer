@@ -6,8 +6,8 @@ description: Unterscheiden Sie regelmäßige Backups von Update-Wiederherstellun
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "11205b22b5c9"
-translatedFrom: "f1d099eddcad"
+revision: "04c004e75c76"
+translatedFrom: "530294b88cda"
 ---
 
 ## Gesicherte Inhalte {#何が保存されるか}
@@ -27,8 +27,9 @@ Geplante Sicherungen enthalten langfristig gespeicherte PDF- und SVG-Originale. 
 ## Backup manuell erstellen {#手動で作成する}
 
 1. Melden Sie sich als Eigentümer an und öffnen Sie **[Verwaltung → Backups](/admin/backups/)**.
-2. Wählen Sie **Backup erstellen** und bestätigen Sie. Das Ergebnis erscheint automatisch. Kontrollieren Sie unter **Neueste lokale Sicherung** Archivname und Zeitpunkt. **Freier Speicherplatz für Sicherungen** zeigt den freien Platz am Sicherungsziel.
-3. Klicken Sie auf **Neuestes Backup prüfen** und kontrollieren Sie unter **Letzte Prüfung** Dateiname und Prüfzeitpunkt. Der Entschlüsselungsschlüssel muss auf dem Server vorliegen.
+2. Wählen Sie **Backup erstellen** und bestätigen Sie. Prüfen Sie unter **Neuestes Backup** Zeitpunkt und Größe.
+3. Wählen Sie **Neuestes Backup prüfen**. Der Entschlüsselungsschlüssel muss auf dem Server liegen. Unter **Letzte erfolgreiche Prüfung** sehen Sie, wann die Prüfung stattfand und ob sie das neueste Backup betraf.
+4. Unter **Nächste Bereinigung** sehen Sie das Datum der zu löschenden Backups. Zur Wiederherstellung auf dem Host öffnen Sie **Dateiname** in der jeweiligen Zeile und kopieren den Namen.
 
 ### Über die Kommandozeile erstellen und prüfen {#コマンドで作成-検証する}
 
@@ -139,3 +140,7 @@ sudo n624-latex server restore recover
 6. **Starten und prüfen.** Testen Sie Anmeldung, Umwandlung eines gespeicherten Projekts, Download der Ergebnisse und Erstellung eines neuen Backups. Stoppt der Audit-Export wegen einer abweichenden Position, folgen Sie der [Wiederherstellung der Audit-Protokolle](/de/docs/reference/#監査ログの復旧).
 
 Siehe [Format und Prüfungen betrieblicher Backups](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) und [Konzept der Update-Wiederherstellungspunkte](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).
+
+## Signaturschlüssel für Tickets {#ticket-keys}
+
+Die Wiederherstellung behält die Schlüssel des Zielservers und die längere Sperrfrist aus beiden Datenbanken bei.

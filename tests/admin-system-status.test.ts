@@ -122,13 +122,26 @@ it("passes the separate states through and shows a fault apart from a normal sta
       ["Renderer API", "Standby (starts on request)"],
       ["Admin API", "Failed"],
       ["Docker", "Not checked"],
-      [
-        "New Jobs",
-        "Not accepted · Free storage is below the configured minimum.",
-      ],
+      ["New Jobs", "Not accepted"],
       ["Metrics output", "Disabled"],
     ])
       expect(html.split(/<[^>]*>/).join("")).toContain(`${name}${value}`);
+    // An idle Worker stops Docker too. Only a real failure is a warning.
+    const docker = (worker: string, state: string) =>
+      /Docker<\/td>(.*?)<\/tr>/s.exec(
+        healthStatus(view, {
+          ...health,
+          worker: { state: worker },
+          docker: { state },
+        }),
+      )?.[1] ?? "";
+    expect(docker("idle", "unverified")).toContain("Standby");
+    expect(docker("idle", "unverified")).toContain('data-icon="info"');
+    expect(docker("running", "unverified")).toContain('data-icon="warning"');
+    expect(docker("idle", "failed")).toContain("Failed");
+    expect(html).toContain(
+      '<p class="muted small">Free storage is below the configured minimum.</p>',
+    );
     expect(html).not.toContain("Gateway");
     const enabled = healthStatus(view, {
       ...health,

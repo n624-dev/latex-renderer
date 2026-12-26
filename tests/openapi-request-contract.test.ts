@@ -37,6 +37,7 @@ import {
   updatePolicyRequestSchema,
 } from "../apps/admin-api/src/routes/updates.js";
 import {
+  approveRequestSchema,
   resetPasswordRequestSchema,
   updateUserRequestSchema,
 } from "../apps/admin-api/src/routes/users.js";
@@ -810,6 +811,17 @@ const tex = {
 const update = { version: "v1.2.3-rc.1" };
 const account = { ownerUserId: "user_test", name: "CI", clientType: "ci" };
 const adminBodies: readonly ContractCase[] = [
+  [
+    "POST /users/requests/{id}/approve",
+    approveRequestSchema,
+    [{ role: "user" }, { userId: "user_existing" }],
+    [
+      {},
+      { role: "other" },
+      { role: "user", userId: "user_existing" },
+      { subject: "untrusted" },
+    ],
+  ],
   [
     "POST /users",
     createUserSchema,

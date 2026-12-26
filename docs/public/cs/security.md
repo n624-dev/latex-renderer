@@ -4,10 +4,10 @@ category: Řešení potíží a zabezpečení
 title: Zabezpečení účtů a dokumentů
 description: Ochrana přihlašovacích údajů a předávaných souborů a hranice přístupu k vykreslovací službě a správě.
 navOrder: 71
-updated: "2026-12-22"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "df8b6ab3aaee"
-translatedFrom: "be2bd4b5e558"
+revision: "dbae5a781c4c"
+translatedFrom: "54f4a17de4dc"
 ---
 
 - Pokud unikne klíč API, ihned požádejte správce, aby jej zneplatnil a vydal nový.
@@ -28,7 +28,7 @@ Všechny zdroje LaTeX a přílohy se považují za nedůvěryhodný vstup. Symbo
 Veřejná dokumentace a soubory ke stažení, stránky s přihlášením (`/app/` a `/admin/`) a vykreslovací API mají oddělené cesty pod jedním kanonickým počátkem HTTPS.
 
 - **Hranice sítě.** Jediným vstupem v profilu Cloudflare jsou Tunnel/Workers. V profilu standalone jde o reverzní proxy s TLS. Aplikační služby naslouchají na zpětné smyčce. Interní API, SQLite a sokety pro správu zůstávají neveřejné. Stránky s přihlášením jsou vyloučeny z indexů vyhledávačů.
-- **Přihlášení a relace v prohlížeči.** Ověření přes externího IdP vyžaduje přesnou shodu `provider + issuer + subject`. E-mail ani zobrazované jméno automaticky nepropojují účty. Server může relaci ihned odvolat. Požadavky měnící stav vyžadují přesnou shodu `Origin` a token CSRF příslušné relace. Hesla chrání `scrypt` a další tajná hodnota (pepper) vlastněná rootem. Při veřejném provozu použijte také omezení počtu spojení a četnosti požadavků na proxy a ochranu proti DDoS u poskytovatele.
+- **Přihlášení a relace v prohlížeči.** Ověření přes externího IdP vyžaduje přesnou shodu `provider + issuer + subject`. E-mail ani zobrazované jméno automaticky nepropojují účty. Server může relaci ihned odvolat. Požadavky měnící stav vyžadují přesnou shodu `Origin` a token CSRF příslušné relace. Hesla chrání `scrypt` a další tajná hodnota (pepper) vlastněná rootem. Při veřejném provozu použijte také omezení počtu spojení a četnosti požadavků na proxy a ochranu proti DDoS u poskytovatele. Schválením se propojí jen ověřená identita. Žádost vyžaduje stejný původ a nevytváří relaci.
 - **Remote MCP.** `/mcp`, koncový bod pro tokeny OAuth a metadata pro vyhledání služby jsou veřejné. Volání nástrojů vyžaduje krátkodobý token Bearer s omezeným příjemcem a rozsahem oprávnění. Autorizace využívá relaci prohlížeče `/app/` a výslovně váže přístup na existujícího aktivního uživatele.
   - Standardní odpověď (`content`) obsahuje jen identifikátory omezené na vlastníka, stavy, kurzory a omezenou diagnostiku nutnou k dalšímu kroku. Cesty a diagnostika pocházející od uživatele se vracejí jako nedůvěryhodná data bez řídicích znaků a s omezením délky a počtu položek.
   - Běžný obsah `content` a diagnostické protokoly neobsahují tokeny OAuth, klíče API, tikety, nezpracovaná data base64, úplné zdroje, celé protokoly, výpisy zásobníku, identifikátory subjektů Access ani interní cesty serveru. Celé PDF a protokoly jsou dostupné pouze čtením zdroje po opětovném ověření vlastníka.
@@ -40,3 +40,7 @@ Veřejná dokumentace a soubory ke stažení, stránky s přihlášením (`/app/
 - Fragment (`#...`) adresy URL otevřené CLI obsahuje jednorázový spouštěcí token. Prohlížeč jej okamžitě odstraní z historie a vymění za krátkodobou relaci.
 - Každá operace API vyžaduje přesnou shodu `Origin`, relaci Bearer a samostatný token CSRF. CORS je vypnuté, ověřuje se Host a adresa klienta na zpětné smyčce a platí přísná CSP, `frame-ancestors 'none'` a `no-store`.
 - Zadaný klíč se předává pouze operaci uložení. Odpovědi o stavu, diagnostice a zkušebním převodu jej neobsahují. Rozhraní se zavře po 30 minutách nečinnosti nebo 2 hodinách od spuštění.
+
+## Klíče pro podepisování tiketů {#ticket-keys}
+
+Klíč vyměňte v nastavení serveru. Starý klíč běžně odstraňte po 35 minutách. Při úniku musí vlastník klíč ihned zneplatnit v části Správa → Systém. Otevřené tikety s tímto podpisem přestanou platit. `n624-latex admin ticket-keys revoke --help`

@@ -314,6 +314,7 @@ describe("admin route contract", () => {
       Promise.resolve({ id: "updop_test", ...operation }),
     );
     const updatePolicy = vi.fn<(mode: string) => Promise<unknown>>();
+    const refresh = vi.fn<() => Promise<unknown>>();
     const imageApply = vi.fn(() =>
       Promise.resolve({ id: "imgop_test", ...operation }),
     );
@@ -374,6 +375,7 @@ describe("admin route contract", () => {
       verificationTicketKids: ["v1"],
       updateManager: {
         apply: updateApply,
+        refresh,
         policy: updatePolicy,
         state: vi.fn(() => Promise.resolve({})),
       } as never,
@@ -435,6 +437,23 @@ describe("admin route contract", () => {
       metadata: { reason: "planned maintenance" },
     });
 
+    refresh
+      .mockResolvedValueOnce({ status: "available" })
+      .mockRejectedValueOnce(
+        new AppError("UPDATE_CHECK_FAILED", "Failed to read releases", 503),
+      );
+    for (const [code, result] of [
+      [200, "success"],
+      [503, "failed"],
+    ] as const) {
+      expect(
+        (await post("/updates/refresh", { reason: "Check releases" })).status,
+      ).toBe(code);
+      expect(audits.at(-1)).toMatchObject({
+        action: "application_update.refresh_requested",
+        result,
+      });
+    }
     const policy = { mode: "automatic", reason: "  Confirm policy  " };
     const auditCount = audits.length;
     for (const [status, code, message] of [

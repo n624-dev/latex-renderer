@@ -1,4 +1,10 @@
 {
+  "requestAccess": "Erişim iste",
+  "requestIntro": "Oturum açtınız ancak henüz erişiminiz yok. Erişim isteyin. Bir yönetici onayladığında kullanmaya başlayabilirsiniz.",
+  "requestWaiting": "İsteğinizi aldık. Lütfen bir yöneticinin onayını bekleyin ve ardından tekrar oturum açın.",
+  "requestDeclined": "İsteğiniz onaylanmadı. Gerekirse bir yöneticiyle iletişime geçin. 7 gün sonra tekrar erişim isteyebilirsiniz.",
+  "requestFull": "Şu anda istek kabul edemiyoruz. Lütfen daha sonra tekrar deneyin.",
+  "requestOtherAccount": "Başka bir hesapla oturum aç",
   "menu": "Menü",
   "appearance": "Görünüm",
   "appearanceLanguage": "Görünüm ve dil",

@@ -6,8 +6,8 @@ description: Kies de bestanden die je verstuurt, controleer de limieten en stel 
 navOrder: 50
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "38d9f828361f"
-translatedFrom: "d3f1ea8ca9cd"
+revision: "74f12eb40f35"
+translatedFrom: "b9ceacad0b81"
 ---
 
 ## Projectstructuur {#構成}
@@ -148,5 +148,5 @@ Tijdens het bewerken toont de editor de compilatiestatus en het voorbeeld.
 - Gebruik maximaal 10 padonderdelen inclusief de bestandsnaam. Elke naam mag maximaal 200 tekens en 255 UTF-8-bytes bevatten. Hernoem paden die alleen verschillen in hoofdletters of Unicode-normalisatie.
 - **Standaardgrootten.** 20 MiB voor de ZIP, 100 MiB na uitpakken en 20 MiB per bestand.
 - **Invoerbestand.** Een relatief pad naar een `.tex` in de invoer. De standaardwaarde is `main.tex` in de hoofdmap.
-- **Beveiliging.** Shelltoegang vanuit TeX (inclusief `\write18`), externe opdrachten en externe netwerkverbindingen zijn uitgeschakeld.
+- **Beveiliging.** Shelltoegang vanuit TeX (inclusief `\write18`), externe opdrachten en externe netwerkverbindingen zijn uitgeschakeld. Pakketten die externe programma’s aanroepen, zoals `minted`, werken niet.
 - **Systeembronnen.** De beheerder bepaalt de tijdslimieten, opslag per gebruiker en bewaartermijn voor resultaten.

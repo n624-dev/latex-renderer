@@ -6,8 +6,8 @@ description: Sammenlign periodiske sikkerhedskopier og gendannelsespunkter ved o
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "5c539af85e74"
-translatedFrom: "f1d099eddcad"
+revision: "b1f5b1329fae"
+translatedFrom: "530294b88cda"
 ---
 
 ## Hvad gemmes? {#何が保存されるか}
@@ -27,8 +27,9 @@ Planlagte sikkerhedskopier indeholder langtidsopbevarede PDF- og SVG-originaler.
 ## Opret en sikkerhedskopi manuelt {#手動で作成する}
 
 1. Log ind som ejer, og åbn **[Administration → Sikkerhedskopier](/admin/backups/)**.
-2. Vælg **Opret sikkerhedskopi** og bekræft. Resultatet vises automatisk. Kontroller arkivets navn og tidspunkt under **Seneste lokale sikkerhedskopi**. **Ledig plads til sikkerhedskopier** viser den ledige plads på destinationen.
-3. Klik på **Bekræft seneste sikkerhedskopi**, og kontroller filnavn og tidspunkt under **Seneste kontrol**. Dekrypteringsnøglen skal findes på serveren.
+2. Vælg **Opret sikkerhedskopi**, og bekræft. Tjek tidspunkt og størrelse under **Seneste sikkerhedskopi**.
+3. Vælg **Bekræft seneste sikkerhedskopi**. Serveren skal have dekrypteringsnøglen. Under **Seneste vellykkede kontrol** kan du se tidspunktet, og om kontrollen gjaldt den seneste kopi.
+4. Se datoerne for de kopier, der skal slettes, under **Næste oprydning**. Åbn **Filnavn** på kopiens række, og kopiér navnet til gendannelse på værten.
 
 ### Opret og verificer fra kommandolinjen {#コマンドで作成-検証する}
 
@@ -139,3 +140,7 @@ sudo n624-latex server restore recover
 6. **Start og kontroller.** Kontroller login, konvertering af et gemt projekt, download af resultater og oprettelse af en ny kopi. Stopper eksporten af revisionsloggen på grund af en afvigende position, så følg [Gendan revisionslogge](/da/docs/reference/#監査ログの復旧).
 
 Se [Format og kontroller for driftskopier](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) og [udformningen af gendannelsespunkter ved opdatering](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).
+
+## Signeringsnøgler til billetter {#ticket-keys}
+
+Gendannelsen bevarer målserverens nøgler og den seneste udløbsdato for tilbagekaldelsen fra de to databaser.

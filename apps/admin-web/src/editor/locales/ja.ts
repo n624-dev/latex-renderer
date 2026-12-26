@@ -24,7 +24,7 @@ export default {
     checking: "確認中",
     checkingErrors: "エラーを確認中",
     errorCount: "エラー {count}件",
-    location: "{path}・{line}行目",
+    location: "{path}（{line}行目）",
     notSaved: "保存できていません",
     saveFailed: "下書きを保存できませんでした。",
     conflict: "競合しています",

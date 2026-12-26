@@ -16,6 +16,7 @@ const meanings = [
   "more",
   "copy",
   "add",
+  "close",
   "back",
   "next",
   "expand",

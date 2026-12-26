@@ -4,10 +4,10 @@ category: Komentorivityökalu
 title: Asiakirjojen muuntaminen ja tulosten lataaminen komentoriviltä
 description: Käännä TeX-tiedostoja päätteessä ja lataa PDF:t, lokit ja esikatselukuvat.
 navOrder: 30
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "3211c458a5a0"
-translatedFrom: "92ec591135c7"
+revision: "a833517beb92"
+translatedFrom: "7f0c9f8b450e"
 ---
 
 Aja tiedoston `main.tex` sisältävässä kansiossa `n624-latex main.tex`, niin PDF tallentuu samaan kansioon. [Asenna komentorivityökalu](/fi/docs/client/) ja määritä yhteys ennen ensimmäistä käyttökertaa.
@@ -396,3 +396,7 @@ Saman perheen Regular ja Bold voivat olla eri tiedostoissa. Käytä eri tiedosto
 Tarkista, että lisenssi sallii palvelinkäytön, upottamisen ja jakamisen. Lähetä yksi tiedosto kerrallaan ilman arkistoa.
 
 Käytä muuttuviin fontteihin LuaLaTeXia. Värifontteja ei tueta. `fonts show <id>` → `engines`.
+
+## Tarkastusloki {#監査ログ}
+
+`n624-latex admin audit list --format text --outcome failed` näyttää virheet, myös hylkäykset ja aikakatkaisut. JSON säilyttää jokaisen tapahtuman ja lisää kentän `outcome`.

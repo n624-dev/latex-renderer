@@ -2734,6 +2734,34 @@ describe("Remote MCP HTTP server", () => {
     );
   });
 
+  it("tracks cancellation and deletion for the user behind a remote call", async () => {
+    const f = await createFixture();
+    const { identity, projectId, revisionId } = await draftProject(f, "Audit");
+    const job = await f.renders.renderProjectRevision(
+      identity,
+      projectId,
+      revisionId,
+    );
+    f.renders.cancel({ ...identity, scopes: ["mcp:cancel"] }, job.id);
+    f.renders.delete({ ...identity, scopes: ["mcp:delete"] }, job.id);
+    const rows = f.database.auditLogs.search({
+      page: 1,
+      pageSize: 20,
+      target: job.id,
+      view: "operations",
+    }).items;
+    expect(rows.find((row) => row.action === "render.canceled")).toMatchObject({
+      actor_type: "oauth",
+      actor_id: identity.userId,
+      outcome: "succeeded",
+    });
+    expect(rows.find((row) => row.action === "render.deleted")).toMatchObject({
+      actor_type: "oauth",
+      actor_id: identity.userId,
+      outcome: "in_progress",
+    });
+  });
+
   it("traverses the Project revision Job list using only text content", async () => {
     const f = await createFixture();
     const { identity, projectId, revisionId, token } = await draftProject(

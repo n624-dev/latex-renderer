@@ -267,6 +267,10 @@ export type BrowserAuthenticationSelection =
       oidcDisplayName?: string;
     }>;
 
+export function accessRequestSetting(
+  selection: BrowserAuthenticationSelection,
+  read: (key: string) => string | undefined,
+): boolean | undefined;
 export function browserAuthenticationFromMode(
   mode: unknown,
 ): BrowserAuthenticationSelection;
@@ -345,6 +349,7 @@ export function serverSetupProfileEnvironment(
 export type ServerSetupAuthenticationReviewMethod =
   | Readonly<{
       backend: "cloudflare-access";
+      accessRequestsEnabled?: boolean;
       issuer: string;
       adminAudience: string;
       remoteMcpAudience: string;
@@ -362,6 +367,7 @@ export type ServerSetupAuthenticationReviewMethod =
         issuer: string;
         clientId: string;
         allowedAlgorithms: readonly string[];
+        requestsEnabled?: boolean;
         displayName?: string;
       }>;
     }>;

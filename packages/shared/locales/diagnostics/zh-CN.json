@@ -1,4 +1,8 @@
 {
+  "Access requests are disabled": "访问申请已关闭",
+  "Access request is no longer pending": "该申请已处理或过期",
+  "Only an owner can grant this access": "仅所有者可授予此权限",
+  "The identity provider has changed": "身份提供商已变更",
   "Invalid font pack": "字体包无效",
   "Font repair plan changed": "诊断结果已更改",
   "Release the retained Project outputs before deleting this Job": "请先解除结果保护，再删除此任务。",

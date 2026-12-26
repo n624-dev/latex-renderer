@@ -6,8 +6,8 @@ description: Choose files to upload, check limits, and set up templates and bibl
 navOrder: 50
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "5807ca332f85"
-translatedFrom: "d3f1ea8ca9cd"
+revision: "c29b495b0d26"
+translatedFrom: "b9ceacad0b81"
 ---
 
 ## Project layout {#構成}
@@ -148,5 +148,5 @@ The editor displays compilation progress and previews while you work.
 - Paths allow 10 components including the file, each up to 200 characters and 255 UTF-8 bytes. Rename paths that differ only by case or Unicode normalization.
 - **Default size limits.** 20 MiB for the uploaded ZIP, 100 MiB total after extraction, and 20 MiB per file.
 - **Entrypoint.** A relative `.tex` path within the source. The default is `main.tex` in the root.
-- **Security.** Shell escape (including `\write18`), external command execution, and external network access are disabled.
+- **Security.** Shell escape (including `\write18`), external command execution, and external network access are disabled. Packages that run external programs, such as `minted`, do not work.
 - **Resource limits.** Your administrator sets limits on processing time, storage per user, and artifact retention.

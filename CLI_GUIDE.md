@@ -75,6 +75,8 @@ include `jobId` in the result. See [administrator Source registration](ADMIN_GUI
 For owner commands that create, verify, and manage backup retention, see the
 [administrator guide](ADMIN_GUIDE.md#backups).
 
+Use `n624-latex admin audit list --format text --outcome failed` for failed operations, including rejected requests and timeouts. The terminal menu offers the same list. Other filters are `succeeded`, `in_progress` and `no_result`. Cancellations appear in the unfiltered list. JSON retains each event, its original `action` and `result`, and adds `outcome`. Use `--action render.completed` or `--result timeout` to search stored values.
+
 ## Server settings CLI
 
 On a managed Linux server, use the privileged `n624-latex server config`

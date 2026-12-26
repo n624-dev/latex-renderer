@@ -24,7 +24,7 @@ export default {
     checking: "Проверка",
     checkingErrors: "Поиск ошибок",
     errorCount: "Ошибки {count}",
-    location: "{path} · строка {line}",
+    location: "{path}, строка {line}",
     notSaved: "Не сохранено",
     saveFailed: "Не удалось сохранить черновик.",
     conflict: "Конфликт",

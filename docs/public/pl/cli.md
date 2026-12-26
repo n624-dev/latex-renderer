@@ -4,10 +4,10 @@ category: CLI
 title: Konwersja dokumentów i pobieranie wyników w CLI
 description: Kompiluj TeX w terminalu i pobieraj PDF, dzienniki i podglądy.
 navOrder: 30
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "bfafcbd61f18"
-translatedFrom: "92ec591135c7"
+revision: "cae9161e27ab"
+translatedFrom: "7f0c9f8b450e"
 ---
 
 W katalogu zawierającym `main.tex` wykonaj `n624-latex main.tex`, aby zapisać PDF w tym samym katalogu. Przy pierwszym użyciu [zainstaluj CLI](/pl/docs/client/) i skonfiguruj połączenie.
@@ -396,3 +396,7 @@ Można użyć osobnych plików Regular i Bold z jednej rodziny. Nazwy plików i 
 Sprawdź, czy licencja pozwala na użycie na serwerze, osadzanie i udostępnianie. Przesyłaj pliki pojedynczo, bez archiwum.
 
 Do fontów zmiennych użyj LuaLaTeX. Fonty kolorowe nie są obsługiwane. `fonts show <id>` → `engines`.
+
+## Dziennik audytu {#監査ログ}
+
+`n624-latex admin audit list --format text --outcome failed` wyświetla błędy, także odrzucenia i przekroczenia czasu. JSON zachowuje każde zdarzenie i dodaje `outcome`.

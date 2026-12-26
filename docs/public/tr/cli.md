@@ -4,10 +4,10 @@ category: CLI
 title: CLI ile belge dönüştürme ve sonuçları indirme
 description: Terminalde TeX derleyip PDF, günlük ve önizlemeleri indirin.
 navOrder: 30
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "9dccc7b3cfcb"
-translatedFrom: "92ec591135c7"
+revision: "ea77c2405667"
+translatedFrom: "7f0c9f8b450e"
 ---
 
 `main.tex` dosyasının bulunduğu klasörde `n624-latex main.tex` çalıştırarak PDF’yi aynı klasöre kaydedin. İlk kullanımda [CLI’yi kurun](/tr/docs/client/) ve bağlantıyı yapılandırın.
@@ -396,3 +396,7 @@ Aynı ailede Regular ve Bold için ayrı dosyalar kullanabilirsiniz. Dosya ve st
 Lisansın sunucuda kullanıma, gömmeye ve paylaşıma izin verdiğini doğrulayın. Dosyaları arşivlemeden tek tek yükleyin.
 
 Değişken yazı tipleri için LuaLaTeX kullanın. Renkli yazı tipleri desteklenmez. `fonts show <id>` → `engines`.
+
+## Denetim günlüğü {#監査ログ}
+
+`n624-latex admin audit list --format text --outcome failed` ret ve zaman aşımı dahil hataları listeler. JSON her kaydı korur ve `outcome` alanını ekler.

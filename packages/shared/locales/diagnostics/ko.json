@@ -1,4 +1,8 @@
 {
+  "Access requests are disabled": "이용 신청이 꺼져 있습니다",
+  "Access request is no longer pending": "이미 처리되었거나 만료된 신청입니다",
+  "Only an owner can grant this access": "소유자만 이 권한을 부여할 수 있습니다",
+  "The identity provider has changed": "인증 제공자가 변경되었습니다",
   "Invalid font pack": "잘못된 글꼴 팩입니다",
   "Font repair plan changed": "진단 결과가 변경되었습니다",
   "Release the retained Project outputs before deleting this Job": "작업을 삭제하기 전에 결과물 보호를 해제하세요.",

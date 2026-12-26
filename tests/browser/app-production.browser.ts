@@ -323,6 +323,10 @@ it("loads paged production evidence on demand and retries the same offset", asyn
   ]);
   expect(await panel.innerText()).toContain("second.tex");
   expect(await panel.innerText()).toContain("next.sty");
+  const input = panel.locator("li").filter({ hasText: "second.tex" }).first();
+  expect(await input.locator("bdi").textContent()).toBe("second.tex");
+  expect(await input.locator("code").count()).toBe(1);
+  await page.setViewportSize({ width: 320, height: 800 });
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -506,6 +510,18 @@ it("reviews the exact timed result and its immediate expiry", async () => {
     text.expireNow.replace("{count}", "1"),
   );
   expect(await dialog.innerText()).toContain(current);
+  expect(await dialog.locator("dl.kv dt").allTextContents()).toEqual([
+    text.retentionHours,
+    "ID",
+    text.storageSize,
+    text.originalDeadline,
+  ]);
+  expect(await dialog.locator("dl.kv dd").allTextContents()).toEqual([
+    "1",
+    current,
+    "2 KiB",
+    expect.any(String),
+  ]);
   await dialog.locator("[type=submit]").click();
   await panel.getByText(text.retentionSaved).waitFor();
   const input = {

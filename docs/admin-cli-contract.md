@@ -61,6 +61,11 @@ if pruning failed. Always check the exit code before using stdout.
   sends no request and succeeds when no key is stored. With `--json` it returns
   `removed` and `environmentKey`. A key in `LATEX_RENDER_ADMIN_API_KEY` stays in
   use until you unset it. Use `api-keys revoke` to make a key invalid.
+- `users requests list` returns `count` and `items` without subjects.
+  Check the identity independently even if `emailConflict` is false.
+  Approve with `users requests approve <id> --role user --yes` or, as an
+  owner, use `--user <user-id>` instead of `--role` to link an account.
+  `users requests decline <id> --yes` removes the request for review.
 - `users`, `service-accounts`, `api-keys`, `jobs` and `sources` lists
   accept `--page-size` and an opaque `--cursor` from the previous response’s
   `nextCursor`. Keep filters the same when paging. `audit list` uses `--page`

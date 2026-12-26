@@ -6,8 +6,8 @@ description: Elige los archivos que vas a enviar, comprueba los límites y confi
 navOrder: 50
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "fe2bda11cafe"
-translatedFrom: "d3f1ea8ca9cd"
+revision: "19fa1f772256"
+translatedFrom: "b9ceacad0b81"
 ---
 
 ## Estructura del proyecto {#構成}
@@ -148,5 +148,5 @@ El editor muestra el estado de compilación y la vista previa mientras trabajas.
 - Usa hasta 10 componentes por ruta, incluido el archivo. Cada nombre admite hasta 200 caracteres y 255 bytes UTF-8. Renombra las rutas que solo difieran en mayúsculas o normalización Unicode.
 - **Tamaños predeterminados.** 20 MiB para el ZIP, 100 MiB en total tras la extracción y 20 MiB por archivo.
 - **Punto de entrada.** Ruta relativa a un archivo `.tex` dentro de la entrada. Por defecto se usa `main.tex` en la raíz.
-- **Seguridad.** Se desactivan el acceso al intérprete de comandos desde TeX (incluido `\write18`), la ejecución de órdenes externas y las conexiones de red externas.
+- **Seguridad.** Se desactivan el acceso al intérprete de comandos desde TeX (incluido `\write18`), la ejecución de órdenes externas y las conexiones de red externas. Los paquetes que ejecutan programas externos, como `minted`, no funcionan.
 - **Recursos.** El administrador fija los límites de tiempo, espacio de almacenamiento por usuario y conservación de los resultados.

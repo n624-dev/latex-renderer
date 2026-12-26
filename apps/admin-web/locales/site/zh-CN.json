@@ -1,4 +1,10 @@
 {
+  "requestAccess": "申请访问",
+  "requestIntro": "登录成功，但你还没有使用权限。提交申请后，等管理员批准就可以使用了。",
+  "requestWaiting": "已收到你的申请，请等待管理员批准。批准后，重新登录即可使用。",
+  "requestDeclined": "你的申请未获批准。如有需要，请联系管理员。7 天后可以再次申请。",
+  "requestFull": "暂时无法接受申请，请稍后再试。",
+  "requestOtherAccount": "使用其他账号登录",
   "menu": "菜单",
   "appearance": "外观",
   "appearanceLanguage": "外观和语言",

@@ -1,4 +1,10 @@
 {
+  "requestAccess": "Zugriff anfordern",
+  "requestIntro": "Sie sind angemeldet, haben aber noch keinen Zugriff. Fordern Sie Zugriff an. Nach der Freigabe durch die Administration können Sie loslegen.",
+  "requestWaiting": "Ihre Anfrage ist eingegangen. Bitte warten Sie auf die Freigabe durch die Administration und melden Sie sich dann erneut an.",
+  "requestDeclined": "Ihre Anfrage wurde abgelehnt. Wenden Sie sich bei Bedarf an die Administration. In 7 Tagen können Sie erneut anfragen.",
+  "requestFull": "Wir können gerade keine Anfragen annehmen. Bitte versuchen Sie es später erneut.",
+  "requestOtherAccount": "Mit einem anderen Konto anmelden",
   "menu": "Menü",
   "appearance": "Darstellung",
   "appearanceLanguage": "Darstellung und Sprache",

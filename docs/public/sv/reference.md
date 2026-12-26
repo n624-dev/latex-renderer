@@ -6,8 +6,8 @@ description: Läs om lagring och återställning i klienten, MCP-autentisering o
 navOrder: 90
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "b5f3aa54ca4d"
-translatedFrom: "1734118f29ea"
+revision: "61902ee46d0b"
+translatedFrom: "ffc21f201516"
 ---
 
 ## Lagra och återställ resultat {#成果物の保存-復旧の仕様}
@@ -225,6 +225,14 @@ Redigeraren sparar **Visningsspråk** på kontot. Saknas inställningen prövas 
 
 Redigeraren stöder engelska, japanska, förenklad kinesiska, koreanska, spanska, portugisiska, franska, tyska, italienska, ryska, turkiska, polska, tjeckiska, nederländska, svenska, norskt bokmål, danska och finska. Loggar från TeX och externa paket behåller originaltexten för diagnostik.
 
+## Granskningslogg {#監査ログ}
+
+Administrationen visar aktör, mål och resultat för varje åtgärd. Detaljerna visar båda tiderna. Ett saknat resultat betyder inte att ett fel inträffat.
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+Lyckades (`succeeded`), Misslyckades (`failed`), Pågår (`in_progress`), Inget resultat sparat (`no_result`)
+
 ## Återställ granskningsloggar {#監査ログの復旧}
 
 Efter databasåterställning kan exportpositionen (`export_database_id`, radsekvensen `export_sequence` och `export_token`) avvika från databasens tillstånd. Då stoppas export och rensning för att skydda uppgifterna.
@@ -235,3 +243,7 @@ Efter databasåterställning kan exportpositionen (`export_database_id`, radsekv
 4. Kör manuell export med produktionstjänstens inloggningsuppgifter. Kontrollera att resultatet kan dekrypteras och att en ny kontrollpunkt i format 3 har skapats innan du startar om timrarna.
 
 Endast rader som finns i den återställda databasen exporteras på nytt. Identifiera dubbletter genom att kombinera `export_database_id`, `export_sequence` och `export_token`. Datum och tid räcker inte för att identifiera en rad.
+
+## Signeringsnycklar för biljetter {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Använd standardmappen ticket-keys utan TICKET_SIGNING_KEY_FILE. Byt nyckel i serverinställningarna. `sudo n624-latex server ticket-keys status --format text`

@@ -6,8 +6,8 @@ description: Configura autenticazione, HTTPS e limiti di esecuzione su un server
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "22e4e6d8dfd8"
-translatedFrom: "b0c1f8e77de4"
+revision: "bf67bbdd4b37"
+translatedFrom: "b310a88c9b6e"
 ---
 
 ## Scegliere una procedura {#どの手順を使うか}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Accedi e crea un PDF.** Usa un’altra finestra del browser per [verificare l’installazione](/it/docs/self-hosting/#導入完了の確認).
 
 Se abiliti password e OIDC in una nuova installazione, registra prima il proprietario con password e aggiungi a quell’account i valori OIDC `issuer` e `subject`. Nei limiti di esecuzione, la soglia di avvio indica la RAM libera prima di iniziare il processo, mentre il limite durante l’esecuzione indica la RAM utilizzabile dal contenitore.
+
+Attivo per impostazione predefinita su Access, disattivato su OIDC. `authentication.accessRequestsEnabled` (Cloudflare Access) · `authentication.oidc.requestsEnabled` (OIDC). Si collega solo l’identità verificata dopo l’approvazione. La richiesta esige la stessa origine e non crea sessioni.
 
 Se la procedura guidata segnala che non è stato possibile scrivere nel registro di controllo, verifica l’esito dell’operazione. L’errore di scrittura non annulla le modifiche già applicate.
 
@@ -185,3 +187,17 @@ In [Impostazioni nell’area di amministrazione](/admin/settings/) puoi esaminar
 >   ```
 
 Consulta la [specifica degli input e del recupero dell’assistente](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md).
+
+## Chiavi di firma dei ticket {#ticket-keys}
+
+Cambia la chiave nella configurazione del server. `server setup --web` / `server setup --cui`. Il riavvio delle API richiede alcuni minuti. I rendering in corso continuano. Di norma, elimina la vecchia chiave dopo 35 minuti. In caso di fuga, il proprietario deve revocarla subito in Amministrazione → Sistema. I suoi ticket aperti non saranno più validi.
+
+```sh
+sudo n624-latex server ticket-keys status
+sudo n624-latex server ticket-keys rotate --reason TEXT
+sudo n624-latex server ticket-keys rotate --reason TEXT --approval ID
+sudo n624-latex server ticket-keys remove KID --reason TEXT
+sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
+```
+
+Ripristino in sospeso — `sudo n624-latex server config recover`

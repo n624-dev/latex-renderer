@@ -1,5 +1,7 @@
 import { formatStatusTime } from "../status-time.js";
 
+export { timeZoneLabel } from "../status-time.js";
+
 export function formatDate(
   value: string | null | undefined,
   locale: string,
@@ -16,14 +18,6 @@ export function formatDate(
     hour: "2-digit",
     minute: "2-digit",
   });
-}
-
-export function timeZoneLabel(locale: string, date = new Date()) {
-  return (
-    new Intl.DateTimeFormat(locale, { timeZoneName: "short" })
-      .formatToParts(date)
-      .find((p) => p.type === "timeZoneName")?.value ?? ""
-  );
 }
 
 export function formatBytes(bytes: number | null | undefined): string {

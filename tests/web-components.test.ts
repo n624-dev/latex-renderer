@@ -27,6 +27,23 @@ it("shows local detail times with a zone and short list times", () => {
   expect(formatDate(iso, "ja", "list")).not.toContain(":11");
   expect(formatDate("invalid", "ja")).toBe("—");
 });
+it.each([
+  ["Asia/Tokyo", "JST (GMT+9)", "JST (GMT+9)"],
+  ["Asia/Seoul", "KST (GMT+9)", "KST (GMT+9)"],
+  ["America/New_York", "EST (GMT-5)", "EDT (GMT-4)"],
+  ["Europe/London", "GMT", "BST (GMT+1)"],
+  ["America/Sao_Paulo", "GMT-3", "GMT-3"],
+  ["UTC", "UTC", "UTC"],
+])("names %s with its offset in every language", (zone, winter, summer) => {
+  for (const locale of ["ja", "en", "ko", "zh-CN"]) {
+    expect(timeZoneLabel(locale, new Date("2026-12-26T00:00:00Z"), zone)).toBe(
+      winter,
+    );
+    expect(timeZoneLabel(locale, new Date("2026-07-01T00:00:00Z"), zone)).toBe(
+      summer,
+    );
+  }
+});
 it("keeps labels and unexpected statuses out of markup", () => {
   expect(statusBadge('"><svg>', "<b>")).toContain("&lt;b&gt;");
   expect(statusBadge('"><svg>', "<b>")).not.toContain("<svg>");

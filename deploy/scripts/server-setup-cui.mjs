@@ -45,7 +45,12 @@ function warnOverride(io, item) {
 async function editSetting(io, item, draft, edited) {
   const { name } = item;
   const current = draft[name];
-  io.print(t(item.description, { builder: item.activeBuilder ?? "unknown" }));
+  io.print(
+    t(item.description) +
+      (item.description === "managerBuilderHelp"
+        ? ` ${t("activeRuntime")} · ${item.activeBuilder ?? "unknown"}`
+        : ""),
+  );
   for (const [label, value] of [
     ["currentValue", item.host],
     ["defaultValue", item.default],
@@ -638,11 +643,11 @@ export async function runSetupBackupCui(retention, io) {
     let review = await retention({});
     while (review.status === "awaiting-backup" || review.status === "review") {
       io.print(
-        t("backupCapacity", {
-          schedule: t(review.schedule),
-          free: review.freeBytes,
-          size: review.firstBackup?.bytes ?? "—",
-        }),
+        [
+          t(review.schedule),
+          t("backupFreeBytes", { free: review.freeBytes }),
+          t("backupSizeBytes", { size: review.firstBackup?.bytes ?? "—" }),
+        ].join(" · "),
       );
       if (review.status === "review") break;
       io.print(

@@ -167,11 +167,36 @@ function installSetup(): void {
               ? "failure"
               : "warning";
         item.textContent =
-          ((typeof check.status === "string" && labels[check.status]) ||
-            setupMessage("unverified")) +
-          (check.status === "pass" && check.id !== "credential"
-            ? ""
-            : " — " + setupDiagnostic(String(check.message)));
+          (typeof check.status === "string" && labels[check.status]) ||
+          setupMessage("unverified");
+        const detail = setupDiagnostic(String(check.message));
+        // Older reports carry both fields in the terminal diagnostic.
+        const profile =
+          check.id === "credential" && check.status === "pass"
+            ? /^Renderer connection: (.+) · (https?:\/\/\S+)$/.exec(detail)
+            : null;
+        const cell = row.cells[1];
+        if (cell && profile) {
+          const list = document.createElement("dl");
+          for (const [label, value] of [
+            ["Renderer", profile[1]],
+            ["URL", profile[2]],
+          ] as const) {
+            const term = document.createElement("dt"),
+              description = document.createElement("dd");
+            term.textContent = label;
+            description.textContent = value ?? "";
+            list.append(term, description);
+          }
+          cell.append(list);
+        } else if (
+          cell &&
+          (check.status !== "pass" || check.id === "credential")
+        ) {
+          const note = document.createElement("p");
+          note.textContent = detail;
+          cell.append(note);
+        }
         decorate(item, item.dataset.icon);
       }
       summary.append(list);

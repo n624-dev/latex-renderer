@@ -4,10 +4,10 @@ category: CLI
 title: Преобразование документов и скачивание результатов с помощью CLI
 description: Компилируйте TeX в терминале и скачивайте PDF, журналы и изображения страниц.
 navOrder: 30
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "f1e252a47ca1"
-translatedFrom: "92ec591135c7"
+revision: "5fb4381b12f7"
+translatedFrom: "7f0c9f8b450e"
 ---
 
 В папке с файлом `main.tex` выполните `n624-latex main.tex`, чтобы сохранить там же PDF. При первом использовании [установите CLI](/ru/docs/client/) и настройте подключение.
@@ -396,3 +396,7 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 Проверьте, разрешает ли лицензия использование на сервере, встраивание и общий доступ. Загружайте файлы по одному без архива.
 
 Для вариативных шрифтов используйте LuaLaTeX. Цветные шрифты не поддерживаются. `fonts show <id>` → `engines`.
+
+## Журнал аудита {#監査ログ}
+
+`n624-latex admin audit list --format text --outcome failed` показывает ошибки, включая отказы и превышение времени. JSON сохраняет каждое событие и добавляет `outcome`.

@@ -640,6 +640,7 @@ it.each([true, false])(
     await page.goto(new URL("/app/jobs/" + id + "/", page.url()).href);
     const issue = page.locator(".issue.lead");
     await issue.waitFor();
+    expect(await page.locator(".primary-actions .primary").count()).toBe(1);
     expect(await issue.locator("mark").textContent()).toBe("\\typo");
     expect(await issue.locator(".orig code").textContent()).toBe(
       "Undefined control sequence.",
@@ -805,6 +806,11 @@ it("resumes a render after ticket renewal signs out and releases the batch for t
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await page.locator('#app-render-items [data-run="succeeded"]').waitFor();
   await finish(page);
+  expect(
+    await page
+      .locator("main .primary:visible")
+      .evaluateAll((nodes) => nodes.map((node) => node.id)),
+  ).toEqual(["app-render-start"]);
   expect(tokens).toEqual(["test-csrf", "renewed-csrf"]);
   expect(state.requests).toHaveLength(1);
   expect(errors).toEqual([]);
@@ -821,6 +827,7 @@ it.each([410, 404])(
     await page.goto(new URL("/app/jobs/" + id + "/", page.url()).href);
     const detail = page.locator("#app-job-detail");
     await detail.locator("[data-pdf]").waitFor();
+    expect(await detail.locator("[data-pdf].primary").count()).toBe(1);
     const timers = await holdLongTimers(page);
     await timers.setHidden(true);
     let renewals = 0;
@@ -1274,7 +1281,7 @@ describe("Owned Job detail actions in the selected browser", () => {
     const { page, database, jobId, jobApi, jobMutations, errors, url, detail } =
       await openJob("queued");
     const cancel = page.getByRole("button", {
-      name: "中止…",
+      name: "中止",
       exact: true,
     });
     expect(
@@ -1284,7 +1291,7 @@ describe("Owned Job detail actions in the selected browser", () => {
         .isVisible(),
     ).toBe(true);
     expect(
-      await page.getByRole("button", { name: "削除…", exact: true }).count(),
+      await page.getByRole("button", { name: "削除", exact: true }).count(),
     ).toBe(0);
     expect(
       await page
@@ -1303,7 +1310,7 @@ describe("Owned Job detail actions in the selected browser", () => {
       .filter({ hasText: "中止を要求しました。" })
       .waitFor();
     await detail.getByText("中止", { exact: true }).waitFor();
-    expect(await cancel.count()).toBe(0);
+    await expect.poll(() => cancel.count()).toBe(0);
     expect(jobMutations).toEqual([
       {
         path: `${jobApi}/cancel`,
@@ -1346,7 +1353,7 @@ describe("Owned Job detail actions in the selected browser", () => {
     const { page, database, jobId, jobApi, jobMutations, errors, url } =
       await openJob("succeeded");
     const remove = page.getByRole("button", {
-      name: "削除…",
+      name: "削除",
       exact: true,
     });
     await openActions(page);
@@ -1387,7 +1394,7 @@ describe("Owned Job detail actions in the selected browser", () => {
       )
       .run(projectId, jobId, new Date().toISOString());
     await openActions(page);
-    await page.getByRole("button", { name: "削除…", exact: true }).click();
+    await page.getByRole("button", { name: "削除", exact: true }).click();
     await accept(page);
     const error = page.locator("#app-error");
     const guide = error.getByRole("link", {
@@ -1433,7 +1440,7 @@ describe("Owned Job detail actions in the selected browser", () => {
     await openActions(page);
     await retry.waitFor();
     expect(
-      await page.getByRole("button", { name: "中止…", exact: true }).count(),
+      await page.getByRole("button", { name: "中止", exact: true }).count(),
     ).toBe(0);
 
     type AcceptedRetry = { jobId: string; key: string };
@@ -1475,7 +1482,7 @@ describe("Owned Job detail actions in the selected browser", () => {
       await retry.evaluate((button: HTMLButtonElement) => button.click());
       expect(
         await page
-          .getByRole("button", { name: "削除…", exact: true })
+          .getByRole("button", { name: "削除", exact: true })
           .isDisabled(),
       ).toBe(true);
       expect(jobMutations).toEqual([]);
@@ -1587,7 +1594,7 @@ describe("Owned Job detail actions in the selected browser", () => {
         .locator("code")
         .filter({ hasText: "JOB_NOT_FOUND:" })
         .waitFor();
-      for (const name of ["中止…", "削除…", "もう一度変換"])
+      for (const name of ["中止", "削除", "もう一度変換"])
         expect(
           await page.getByRole("button", { name, exact: true }).count(),
         ).toBe(0);
@@ -2029,7 +2036,7 @@ describe("Missing file warnings before upload", () => {
     await finish(page);
     expect(
       await page.locator(".job-technical code.diagnostic").textContent(),
-    ).toContain("COMPILE_ERROR · " + message);
+    ).toContain("COMPILE_ERROR\n" + message);
     expect(errors).toEqual([]);
   });
 
@@ -2441,7 +2448,7 @@ describe("App render in the selected browser", () => {
     await page.getByLabel("プレビューのページ").selectOption("2");
     await settings.locator(":scope > button").click();
     const status = settings.getByRole("status");
-    const save = settings.getByRole("button", {
+    const save = settings.getByRole("dialog").getByRole("button", {
       name: "PNGを保存",
       exact: true,
     });
@@ -2812,7 +2819,7 @@ describe("App render in the selected browser", () => {
     await page
       .getByRole("button", { name: "もう一度変換", exact: true })
       .waitFor();
-    await page.getByRole("button", { name: "削除…", exact: true }).waitFor();
+    await page.getByRole("button", { name: "削除", exact: true }).waitFor();
     expect(errors).toEqual([]);
   });
 
@@ -3134,8 +3141,12 @@ describe("App render in the selected browser", () => {
       await expect.poll(() => choices.getByRole("checkbox").count()).toBe(4);
       expect(await start(page).isDisabled()).toBe(true);
       expect(await page.locator("#app-selection-status").textContent()).toBe(
-        "Files to send: 6 · Documents ready to select (4)",
+        "Files to send: 6 Documents ready to select (4)",
       );
+      expect(
+        await page.locator("#app-selection-status .muted").textContent(),
+      ).toBe("Documents ready to select (4)");
+      expect(await page.locator("#app-output-summary.kv dt").count()).toBe(3);
       const root = basename(folder);
       // WebKit does not pass hidden files of a chosen folder to the page.
       const omitted =

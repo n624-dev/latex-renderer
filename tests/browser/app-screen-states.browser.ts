@@ -302,11 +302,12 @@ describe("Localized user Web states", () => {
       const messages = appCatalog(locale);
       const ready = holdResponse();
       try {
-        let fail = false;
+        let fail = false,
+          shellEscape = false;
         await page.route(`${origin}/app/api/v1/environment`, async (route) => {
           await ready.wait;
           if (fail) await route.fulfill({ status: 503 });
-          else await route.fulfill({ json: environment });
+          else await route.fulfill({ json: { ...environment, shellEscape } });
         });
         for (const { kind, names, status } of environmentSearches) {
           await page.route(
@@ -341,11 +342,22 @@ describe("Localized user Web states", () => {
           messages.unverified,
           messages.unverified,
         ]);
-        expect(await page.locator("#app-limits dd").allTextContents()).toEqual([
+        const limits = page.locator("#app-limits dd");
+        expect(await limits.allTextContents()).toEqual([
           "2026",
-          messages.disabled + " (\\write18)",
+          messages.shellEscapeDisabled + messages.shellEscapePackages,
           messages.enabled,
         ]);
+        if (locale === "ja")
+          expect(messages.shellEscapeDisabled).toBe("無効（安全のため）");
+        expect(
+          await limits.nth(1).locator(".small.muted").innerText(),
+        ).toContain("minted");
+        expect(await limits.nth(1).innerText()).not.toContain("\\write18");
+        shellEscape = true;
+        await page.reload();
+        await limits.nth(1).waitFor();
+        expect(await limits.nth(1).textContent()).toBe(messages.enabled);
 
         for (const { kind, names, status } of environmentSearches) {
           const form = page.locator("#app-environment-search");

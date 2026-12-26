@@ -6,8 +6,8 @@ description: Lees hoe de client resultaten opslaat en herstelt, hoe MCP-authenti
 navOrder: 90
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "0d1ca7ba9f6e"
-translatedFrom: "1734118f29ea"
+revision: "01c380fd9428"
+translatedFrom: "ffc21f201516"
 ---
 
 ## Resultaten opslaan en herstellen {#成果物の保存-復旧の仕様}
@@ -225,6 +225,14 @@ De editor slaat **Weergavetaal** op in het account. Ontbreekt een instelling, da
 
 De editor ondersteunt Engels, Japans, vereenvoudigd Chinees, Koreaans, Spaans, Portugees, Frans, Duits, Italiaans, Russisch, Turks, Pools, Tsjechisch, Nederlands, Zweeds, Noors Bokmål, Deens en Fins. Logboeken van TeX en externe pakketten behouden voor de diagnostiek de oorspronkelijke tekst.
 
+## Auditlogboek {#監査ログ}
+
+Beheer toont per bewerking de uitvoerder, het doel en het resultaat. Details tonen beide tijdstippen. Een ontbrekend resultaat betekent geen fout.
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+Geslaagd (`succeeded`), Mislukt (`failed`), Bezig (`in_progress`), Geen resultaat vastgelegd (`no_result`)
+
 ## Auditlogboeken herstellen {#監査ログの復旧}
 
 Na herstel van de database kan de exportpositie (`export_database_id`, rijvolgorde `export_sequence` en `export_token`) afwijken van de toestand van de database. De export en opschoning stoppen dan om de gegevens te beschermen.
@@ -235,3 +243,7 @@ Na herstel van de database kan de exportpositie (`export_database_id`, rijvolgor
 4. Voer een handmatige export uit met de toegangsgegevens van de productiedienst. Controleer of de uitvoer kan worden ontsleuteld en of een nieuw controlepunt in formaat 3 is gemaakt voordat je de timers opnieuw start.
 
 Alleen rijen die daadwerkelijk in de herstelde database staan, worden opnieuw geëxporteerd. Vergelijk voor het herkennen van duplicaten `export_database_id`, `export_sequence` en `export_token` samen. Alleen het tijdstip identificeert een rij niet.
+
+## Ondertekeningssleutels voor tickets {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Gebruik de standaardmap ticket-keys zonder TICKET_SIGNING_KEY_FILE. Vervang de sleutel in de serverconfiguratie. `sudo n624-latex server ticket-keys status --format text`

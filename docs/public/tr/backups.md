@@ -6,8 +6,8 @@ description: Düzenli yedeklerle güncelleme kurtarma noktalarını karşılaşt
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "158c6d6c8810"
-translatedFrom: "f1d099eddcad"
+revision: "679a9972968b"
+translatedFrom: "530294b88cda"
 ---
 
 ## Neler kaydedilir {#何が保存されるか}
@@ -27,8 +27,9 @@ Zamanlanmış yedekler uzun süre saklanan özgün PDF ve SVG dosyalarını içe
 ## Elle yedek oluşturma {#手動で作成する}
 
 1. Sahip olarak giriş yapıp **[Yönetim → Yedeklemeler](/admin/backups/)** bölümünü açın.
-2. **Yedekleme oluştur** seçeneğini kullanıp onaylayın. Sonuç otomatik olarak görünür. **En son yerel yedek** altında arşivin adını ve saatini denetleyin. **Yedekler için boş alan** hedefteki kullanılabilir alanı gösterir.
-3. **Son yedeklemeyi doğrula** düğmesine tıklayın ve **Son doğrulama** altında dosya adını ve saati denetleyin. Şifre çözme anahtarı sunucuda bulunmalıdır.
+2. **Yedekleme oluştur** seçeneğini kullanıp onaylayın. **Son yedek** satırında zamanı ve boyutu kontrol edin.
+3. **Son yedeklemeyi doğrula** seçeneğini kullanın. Şifre çözme anahtarı sunucuda bulunmalıdır. **Son başarılı doğrulama** satırında zamanı ve doğrulamanın son yedeği kapsayıp kapsamadığını kontrol edin.
+4. **Sonraki temizlik** bölümünde silinecek yedeklerin tarihlerini inceleyin. Sunucuda geri yüklemek için ilgili satırda **Dosya adı** bölümünü açıp adı kopyalayın.
 
 ### Komut satırından oluşturma ve doğrulama {#コマンドで作成-検証する}
 
@@ -139,3 +140,7 @@ Yedekten sonraki değişiklikler kaybolur. Bu sürümde yalnızca uygulamayı ge
 6. **Başlatıp doğrulayın.** Girişi, kayıtlı proje dönüştürmeyi, çıktı indirmeyi ve yeni yedek almayı deneyin. Denetim dışa aktarımı konum uyuşmazlığıyla durursa [denetim günlüklerini kurtarma](/tr/docs/reference/#監査ログの復旧) adımlarını izleyin.
 
 [İşletim yedeklerinin biçimi ve denetimleri](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) ile [güncelleme kurtarma noktalarının tasarımına](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md) bakın.
+
+## Bilet imzalama anahtarları {#ticket-keys}
+
+Geri yükleme, hedef sunucunun anahtarlarını ve iki veritabanındaki daha geç iptal bitiş tarihini korur.

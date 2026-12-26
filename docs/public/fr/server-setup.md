@@ -6,8 +6,8 @@ description: Configurez l’authentification, HTTPS et les limites d’exécutio
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "b72ceaa4c72e"
-translatedFrom: "b0c1f8e77de4"
+revision: "aac2e030c4a0"
+translatedFrom: "b310a88c9b6e"
 ---
 
 ## Choisir une procédure {#どの手順を使うか}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Connectez-vous et créez un PDF.** Utilisez une autre fenêtre du navigateur pour [vérifier l’installation](/fr/docs/self-hosting/#導入完了の確認).
 
 Si vous activez les mots de passe et OIDC lors d’une nouvelle installation, inscrivez d’abord le propriétaire par mot de passe et ajoutez les valeurs OIDC `issuer` et `subject` à ce compte. Dans les limites d’exécution, le seuil de démarrage correspond à la mémoire libre requise avant de lancer une tâche, et la limite d’exécution à la mémoire utilisable par le conteneur.
+
+Activé par défaut pour Access, désactivé pour OIDC. `authentication.accessRequestsEnabled` (Cloudflare Access) · `authentication.oidc.requestsEnabled` (OIDC). Seule l’identité vérifiée est liée après approbation. La demande exige la même origine et ne crée aucune session.
 
 Si l’assistant signale un échec d’écriture dans le journal d’audit, vérifiez le résultat de l’opération. Cet échec n’annule pas une modification déjà appliquée.
 
@@ -185,3 +187,17 @@ Dans [Paramètres, dans l’administration](/admin/settings/), vérifiez les ré
 >   ```
 
 Consultez la [spécification des entrées et de la récupération de l’assistant](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md).
+
+## Clés de signature des tickets {#ticket-keys}
+
+Changez la clé dans la configuration du serveur. `server setup --web` / `server setup --cui`. Prévoyez quelques minutes pour le redémarrage des API. Les rendus en cours continuent. En temps normal, supprimez l’ancienne clé après 35 minutes. En cas de fuite, le propriétaire doit la révoquer immédiatement dans Administration → Système. Ses tickets en cours deviennent invalides.
+
+```sh
+sudo n624-latex server ticket-keys status
+sudo n624-latex server ticket-keys rotate --reason TEXT
+sudo n624-latex server ticket-keys rotate --reason TEXT --approval ID
+sudo n624-latex server ticket-keys remove KID --reason TEXT
+sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
+```
+
+Récupération en attente — `sudo n624-latex server config recover`

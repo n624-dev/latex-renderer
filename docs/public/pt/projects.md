@@ -6,8 +6,8 @@ description: Selecione os arquivos para envio, confira os limites e configure mo
 navOrder: 50
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "f094dec09d52"
-translatedFrom: "d3f1ea8ca9cd"
+revision: "b3c123e40930"
+translatedFrom: "b9ceacad0b81"
 ---
 
 ## Estrutura do projeto {#構成}
@@ -148,5 +148,5 @@ Acompanhe a compilação e as prévias no próprio editor.
 - Use até 10 componentes por caminho, incluindo o arquivo. Cada nome aceita até 200 caracteres e 255 bytes UTF-8. Renomeie caminhos que só diferem em maiúsculas ou normalização Unicode.
 - **Tamanhos padrão.** 20 MiB por ZIP enviado, 100 MiB no total após a extração e 20 MiB por arquivo.
 - **Ponto de entrada.** Caminho relativo de um `.tex` na entrada. O padrão é `main.tex` na raiz.
-- **Segurança.** O acesso ao shell a partir do TeX (incluindo `\write18`), a execução de comandos externos e as conexões externas estão desativados.
+- **Segurança.** O acesso ao shell a partir do TeX (incluindo `\write18`), a execução de comandos externos e as conexões externas estão desativados. Pacotes que executam programas externos, como o `minted`, não funcionam.
 - **Recursos.** Aplicam-se os limites de tempo, armazenamento por usuário e retenção definidos pelo administrador.

@@ -6,8 +6,8 @@ description: Vergelijk periodieke back-ups en herstelpunten bij updates, verifie
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "f62d25346eb2"
-translatedFrom: "f1d099eddcad"
+revision: "71d905fa3a14"
+translatedFrom: "530294b88cda"
 ---
 
 ## Wat wordt bewaard? {#何が保存されるか}
@@ -27,8 +27,9 @@ Geplande back-ups bevatten de originele PDF- en SVG-bestanden die langdurig word
 ## Handmatig een back-up maken {#手動で作成する}
 
 1. Meld je aan als eigenaar en open **[Beheer → Back-ups](/admin/backups/)**.
-2. Kies **Back-up maken** en bevestig. Het resultaat verschijnt automatisch. Controleer onder **Meest recente lokale back-up** de naam en tijd van het archief. **Vrije ruimte voor back-ups** toont de vrije ruimte op de bestemming.
-3. Klik op **Nieuwste back-up verifiëren** en controleer onder **Laatste verificatie** de bestandsnaam en tijd. De decryptiesleutel moet op de server aanwezig zijn.
+2. Kies **Back-up maken** en bevestig. Controleer het tijdstip en de grootte onder **Nieuwste back-up**.
+3. Kies **Nieuwste back-up verifiëren**. De server heeft de ontsleutelingssleutel nodig. Onder **Laatste geslaagde controle** zie je wanneer de controle plaatsvond en of het om de nieuwste back-up ging.
+4. Bekijk onder **Volgende opruimbeurt** de datums van de te verwijderen back-ups. Open voor herstel op de host **Bestandsnaam** in de juiste rij en kopieer de naam.
 
 ### Back-ups maken en verifiëren via de opdrachtregel {#コマンドで作成-検証する}
 
@@ -139,3 +140,7 @@ Wijzigingen sinds de back-up gaan verloren. Bij deze release kun je de toepassin
 6. **Start de diensten en controleer de werking.** Test inloggen, een opgeslagen project converteren, resultaten downloaden en een nieuwe back-up maken. Stopt de auditexport wegens een afwijkende positie, volg dan [Auditlogboeken herstellen](/nl/docs/reference/#監査ログの復旧).
 
 Zie het [formaat en de controles voor operationele back-ups](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) en het [ontwerp van herstelpunten voor updates](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).
+
+## Ondertekeningssleutels voor tickets {#ticket-keys}
+
+Bij herstel blijven de sleutels van de doelserver en de langste intrekkingstermijn uit beide databases behouden.

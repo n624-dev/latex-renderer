@@ -1,4 +1,11 @@
 import {
+  auditActionOptions,
+  auditChoices,
+  describeAudit,
+  type AuditLabels,
+  type AuditEntry,
+} from "@latex-renderer/shared/audit";
+import {
   patchReadout,
   planRows,
 } from "@latex-renderer/client-core/browser-refresh";
@@ -31,11 +38,12 @@ import {
 import { reverseProxyWarning } from "./reverse-proxy-warning.js";
 import { formText, required, requireElement, type AdminView } from "./view.js";
 import { workerUnavailableLabel } from "./worker-status.js";
-import { outputStatusRows } from "../../../../../packages/server-setup-core/src/output-status-view.mjs";
+import { outputStatusFields } from "../../../../../packages/server-setup-core/src/output-status-view.mjs";
 
 type RuntimeLimit = EffectiveRuntimeSetting;
 
 interface SystemStatus {
+  revokedTicketKids?: string[];
   jobs?: { status: string; count: number }[];
   maintenance: MaintenanceMode;
   worker: string;
@@ -62,16 +70,7 @@ interface TicketKeys {
 }
 
 interface AuditPage {
-  items: {
-    id: string;
-    created_at: string;
-    actor_type: string;
-    actor_id?: string | null;
-    action: string;
-    target_type: string;
-    target_id: string;
-    result: string;
-  }[];
+  items: AuditEntry[];
   page: number;
   pageSize: number;
   total: number;
@@ -87,6 +86,7 @@ const auditActorLabels: Readonly<Record<string, AdminMessage>> = {
   service_account: "serviceAccounts",
   local: "auditLocal",
   system: "system",
+  external: "auditApplicant",
 };
 const auditTargetLabels: Readonly<Record<string, AdminMessage>> = {
   ...auditActorLabels,
@@ -103,6 +103,7 @@ const auditTargetLabels: Readonly<Record<string, AdminMessage>> = {
   system_setting: "settings",
   tex_environment: "texEnvironment",
   ticket_key: "auditSigningKey",
+  "sign-in-request": "sign_in_pending",
 };
 
 export function auditTypeLabel(kind: "actor" | "target", type: string) {
@@ -110,7 +111,7 @@ export function auditTypeLabel(kind: "actor" | "target", type: string) {
   return Object.hasOwn(labels, type) ? labels[type] : undefined;
 }
 
-export function createSystem(view: AdminView) {
+export function createSystem(view: AdminView, auditCatalog?: AuditLabels) {
   const {
     adminMessage: t,
     confirmDialog,
@@ -332,13 +333,13 @@ export function createSystem(view: AdminView) {
         confirmDialog({
           title,
           description: config.label,
-          summary: `<p>${esc(effectiveHours ? t("retentionConfigured") + " · " + configured : configured)}</p>
-          ${
+          summary: `${
             effectiveHours
-              ? `
-            <p>${esc(t("retentionOneOffEffective") + " · " + range(effectiveHours.oneOff.current, effectiveHours.oneOff.proposed))}</p>
-            <p>${esc(t("retentionProjectEffective") + " · " + range(effectiveHours.project.current, effectiveHours.project.proposed))}</p>`
-              : ""
+              ? `<dl class="kv">
+            <dt>${label("retentionConfigured")}</dt><dd>${esc(configured)}</dd>
+            <dt>${label("retentionOneOffEffective")}</dt><dd>${esc(range(effectiveHours.oneOff.current, effectiveHours.oneOff.proposed))}</dd>
+            <dt>${label("retentionProjectEffective")}</dt><dd>${esc(range(effectiveHours.project.current, effectiveHours.project.proposed))}</dd></dl>`
+              : `<p>${esc(configured)}</p>`
           }
           <p>${label("newJobsOnly")}</p>
           ${impact.sharedSourceDeadlineMayExtend ? `<p>${esc(t("retentionSharedSource"))}</p>` : ""}`,
@@ -364,7 +365,7 @@ export function createSystem(view: AdminView) {
           "runtime setting",
         );
         const range = config.appliesToNewJobs
-          ? `${config.maximum === Number.MAX_SAFE_INTEGER ? `≥ ${config.min} ${config.unit}` : `${config.min} – ${config.max}`}${config.minimum === 0 ? ` · 0 = ${t("disabled")}` : ""}`
+          ? `${config.maximum === Number.MAX_SAFE_INTEGER ? `≥ ${config.min} ${config.unit}` : `${config.min} – ${config.max}`}${config.minimum === 0 ? ` (0 = ${t("disabled")})` : ""}`
           : config.minimumEnabled !== undefined
             ? t("shortageLimitHelp")
             : t("ownerRequiredToIncreaseLimit", {
@@ -373,13 +374,13 @@ export function createSystem(view: AdminView) {
                 unit: config.unit,
               });
         const title = t("editSetting", { setting: config.label });
-        const field = `<dl class="kv wide"><dt>${label("currentValue")}</dt><dd>${esc(config.display)} · ${esc(sourceLabels[config.source])}</dd><dt>${label("hostDefault")}</dt><dd>${esc(config.fallbackDisplay)}</dd></dl>
+        const field = `<dl class="kv wide"><dt>${label("currentValue")}</dt><dd>${esc(config.display)}</dd><dt>${label("configurationSource")}</dt><dd>${esc(sourceLabels[config.source])}</dd><dt>${label("hostDefault")}</dt><dd>${esc(config.fallbackDisplay)}</dd></dl>
       <label class="wide">${label("newValue")} ${config.unit ? "(" + esc(config.unit) + ")" : ""}
       <input name="value" ${config.allowOff ? 'pattern="off|[0-9]{1,3}([.][0-9]{1,2})?" maxlength="6" autocomplete="off"' : `type="number" min="${config.min}" max="${config.max}"`} value="${esc(config.value)}" required autofocus>
       <small>${config.allowOff ? label("psiLimitHelp") + " " + esc(range) : esc(range)}</small></label>
       ${config.allowOff ? `<p class="wide warnline" data-icon="warning">${label("psiLimitRisk")}</p>` : ""}
       ${config.appliesToNewJobs ? "" : `<label class="wide">${label("reasonForThisActionSavedIn")}<input name="reason" required maxlength="500"><small>${label("doNotEnterSecretsOrApi")}</small></label>`}
-      ${config.source === "database" ? `<button class="quiet wide" data-config-reset="${esc(config.key)}" type="button">${label("returnToHostDefault")}…</button>` : ""}`;
+      ${config.source === "database" ? `<button class="quiet wide" data-config-reset="${esc(config.key)}" type="button">${label("returnToHostDefault")}</button>` : ""}`;
         const dialog = formDialog({
           title,
           fields: field,
@@ -465,6 +466,8 @@ export function createSystem(view: AdminView) {
           throw new Error(t("theServerReturnedAnInvalidResponse"));
         const next = value as SystemStatus;
         if (
+          JSON.stringify(status.revokedTicketKids) !==
+            JSON.stringify(next.revokedTicketKids) ||
           status.maintenance !== next.maintenance ||
           status.writeEnabled !== next.writeEnabled ||
           status.worker !== next.worker
@@ -532,11 +535,12 @@ export function createSystem(view: AdminView) {
         (renderingLabels[status.rendering?.state ?? ""] ||
           displayLabel(status.worker));
       const output = status.rendering?.output;
+      const recorded = status.revokedTicketKids ?? [];
       const keySummary = keys?.verificationKids.some(
-        (id) => id !== keys?.activeKid,
+        (id) => id !== keys?.activeKid && !recorded.includes(id),
       )
         ? `<button id="ticket-revoke" class="danger">${label("revokeOldSigningKey")}</button>`
-        : `<p class="muted">${label("noVerificationKeysAreAvailableTo")}</p>`;
+        : "";
       const admission = status.rendering?.admission;
       const health = status.health;
       const serviceProblem = status.httpServices?.services.some(
@@ -601,10 +605,10 @@ export function createSystem(view: AdminView) {
       const workerPaused = status.worker !== "running";
       const lead = (icon: string, title: string, body: string, action = "") =>
         `<div class="lead-state" data-icon="${icon}"><div><strong ${icon === "success" ? "data-healthy" : ""}>${title}</strong><p>${body}</p></div>${action ? `<div class="actions">${action}</div>` : ""}</div>`;
-      const normal = `<button data-maint="normal">${label("returnToNormalOperation2")}…</button>`;
-      const resume = `<button data-worker="resume">${label("resume")}…</button>`;
+      const normal = `<button data-maint="normal">${label("returnToNormalOperation2")}</button>`;
+      const resume = `<button data-worker="resume">${label("resume")}</button>`;
       const overview = `${maintenance !== "normal" ? lead("warning", esc(maintenanceLabel), esc(maintenanceText), normal) : ""}
-    ${workerPaused ? lead("warning", label("worker") + " · " + esc(workerLabel), label("pauseStopsTheWorkerFromTaking"), resume) : ""}
+    ${workerPaused ? lead("warning", label("worker") + " (" + esc(workerLabel) + ")", label("pauseStopsTheWorkerFromTaking"), resume) : ""}
     ${!workerPaused && maintenance === "normal" ? lead(problems ? "warning" : "success", label(problems ? "needsAttention" : "healthy"), count === undefined ? "" : esc(t("runningOrQueuedCount", { count }))) : ""}
     ${admission?.reasons.length ? warning(esc(admission.reasons.map((reason) => t(resourceReasonMessages[reason] ?? "unknown")).join(" "))) : ""}
     ${output?.effectiveMode === "monitoring" ? warning(label("outputMonitoringWarning")) : ""}${output?.configuredMode === "tmpfs" ? warning(label("outputTmpfsWarning")) : ""}${output?.warning ? warning(esc(output.warning)) : ""}
@@ -646,10 +650,10 @@ export function createSystem(view: AdminView) {
       output?.lastVerification
         ? panel(
             "outputProtection",
-            `<dl class="kv">${outputStatusRows(output, t)
+            `<dl class="kv">${outputStatusFields(output, t)
               .map(
-                ([name, value]) =>
-                  `<dt>${esc(name)}</dt><dd>${esc(value)}</dd>`,
+                ([name, value, detail, shared]) =>
+                  `<dt>${esc(name)}</dt><dd>${esc(value)}${detail && !shared ? `<p class="small muted">${esc(detail)}</p>` : ""}</dd>${shared ? `<dt>${esc(shared)}</dt><dd>${esc(detail)}</dd>` : ""}`,
               )
               .join("")}</dl>`,
           )
@@ -657,9 +661,9 @@ export function createSystem(view: AdminView) {
     }`;
       const actions = `<section class="sec"><h2>${label("actions")}</h2><ul class="ops">
       <li><div><strong>${label("maintenance")}</strong><p>${label("stopNewWorkAndAllowReads")} ${label("lockdownEffect")}</p></div>
-      <div class="actions">${maintenance !== "normal" ? normal : ""}${maintenance !== "read-only" ? `<button data-maint="read-only">${label("readOnly")}…</button>` : ""}${maintenance !== "lockdown" ? `<button data-maint="lockdown" class="danger">${label("emergencyLockdown")}…</button>` : ""}</div></li>
-      <li><div><strong>${label("worker")}</strong><p>${label("pauseStopsTheWorkerFromTaking")}</p></div><div class="actions">${workerPaused ? resume : `<button data-worker="pause">${label("pause")}…</button><button data-worker="drain">${label("drain")}…</button>`}</div></li>
-      ${keys && me.role === "owner" ? `<li><div><strong>${label("signingKeyRevocation")}</strong><p>${esc(t("cannotRevokeActiveKey", { keyId: keys.activeKid }))} ${label("switchToANewKeyAnd")}</p></div><div class="actions">${keySummary}</div></li>` : ""}
+      <div class="actions">${maintenance !== "normal" ? normal : ""}${maintenance !== "read-only" ? `<button data-maint="read-only">${label("readOnly")}</button>` : ""}${maintenance !== "lockdown" ? `<button data-maint="lockdown" class="danger">${label("emergencyLockdown")}</button>` : ""}</div></li>
+      <li><div><strong>${label("worker")}</strong><p>${label("pauseStopsTheWorkerFromTaking")}</p></div><div class="actions">${workerPaused ? resume : `<button data-worker="pause">${label("pause")}</button><button data-worker="drain">${label("drain")}</button>`}</div></li>
+      ${keys && me.role === "owner" && (keySummary || recorded.length) ? `<li><div><strong>${label("signingKeyRevocation")}</strong><p>${esc(t("cannotRevokeActiveKey", { keyId: keys.activeKid }))} ${label("switchToANewKeyAnd")} ${keySummary ? label("keepTheOldKeyFileFor") : ""}</p>${recorded.map((id) => `<p>${label("revokedState")} ${esc(id)}</p>`).join("")}</div><div class="actions">${keySummary}</div></li>` : ""}
     </ul></section>`;
       if (first)
         out.innerHTML = `<div id="overview">${overview}</div><div id="operate">${actions}</div><details class="sec"><summary>${label("detailedDataJson")}</summary><pre id="system-json" tabindex="0" role="region" aria-label="${label("detailedDataJson")}"></pre></details>`;
@@ -751,7 +755,11 @@ export function createSystem(view: AdminView) {
           .toISOString()
           .slice(0, 16);
         const options = keys.verificationKids
-          .filter((kid) => kid !== keys?.activeKid)
+          .filter(
+            (kid) =>
+              kid !== keys?.activeKid &&
+              !status.revokedTicketKids?.includes(kid),
+          )
           .map((kid) => `<option value="${esc(kid)}">${esc(kid)}</option>`)
           .join("");
         formDialog({
@@ -781,15 +789,21 @@ export function createSystem(view: AdminView) {
   }
 
   function audit() {
+    const catalog = required(auditCatalog, "audit labels");
+    const options = (entries: [string, string][]) =>
+      `<option value="">${label("all")}</option>` +
+      entries
+        .map(
+          ([value, name]) =>
+            `<option value="${esc(value)}">${esc(name)}</option>`,
+        )
+        .join("");
+
     out.innerHTML = `<form id="audit-filter" class="filter audit">
-      <label class="field">${label("actions")}<input name="action" placeholder="api_key.created"></label>
+      <label class="field">${label("actions")}<select name="action">${options(auditActionOptions(catalog, document.documentElement.lang))}</select></label>
       <label class="field">${label("actor")}<input name="actor" placeholder="${label("user")} / ID"></label>
       <label class="field">${label("target")}<input name="target" placeholder="${label("jobs")} / ID"></label>
-      <label class="field">${label("result")}<select name="result">
-        <option value="">${label("all")}</option><option value="success">${label("succeeded")}</option>
-        <option value="failure">${label("failed")}</option><option value="requested">${label("requested")}</option>
-        <option value="failed">${label("operationFailed")}</option><option value="rejected">${label("rejected")}</option>
-      </select></label>
+      <label class="field">${label("result")}<select name="outcome">${options(auditChoices.map((value) => [value, catalog.text[value] ?? value]))}</select></label>
       <label class="field">${label("startDateAndTime")}<input name="from" type="datetime-local"></label>
       <label class="field">${label("endDateAndTime")}<input name="to" type="datetime-local"></label>
       <div class="actions"><button>${label("filter")}</button><button type="reset" class="quiet">${label("clear2")}</button></div>
@@ -800,82 +814,84 @@ export function createSystem(view: AdminView) {
     const live = managementRefresh(view, signal);
     const results = requireElement<HTMLElement>(out, "#audit-table");
     const news = requireElement<HTMLElement>(out, "#audit-new");
-    const actions: Readonly<Record<string, AdminMessage>> = {
-      "application_update.policy_switched": "systemPolicySwitch",
-      "application_update.policy_updated": "updatePolicy",
-      "application_update.checked": "checkForUpdates",
-      "application_update.refresh_requested": "updateFetchList",
-      "application_update.apply_requested": "startUpdate",
-      "application_update.rollback_requested": "rollBack",
-      "api_key.created": "issueApiKey",
-      "api_key.rotated": "rotateApiKey",
-      "api_key.revoked": "revokeApiKey",
-      "auth.login": "auditLogin",
-      "auth.logout": "signOut",
-      "render.failed": "auditRenderFailed",
-      "render.deleted": "auditRenderDeleted",
-      "render.canceled": "cancel",
-      "render.queued": "queued",
-      "render.retried": "retryJob",
-      "system.config_updated": "changeSystemSettings",
-      "system.config.reset": "returnToHostDefault",
-      "backup.retention.confirmed": "retentionConfirm",
-      "backup.create_requested": "createBackup",
-      "backup.verify_requested": "verifyLatestBackup",
-      "user.created": "userCreated",
-      "user.enabled": "auditUserEnabled",
-      "user.disabled": "disable",
-      "user.updated": "userUpdated",
-      "user.identity_unlinked": "unlinkExternalSignIn",
-      "user.password_reset": "changePassword",
-      "ticket_key.revoked": "revokeOldSigningKey",
-      "maintenance.enabled": "maintenance",
-      "maintenance.disabled": "returnToNormalOperation2",
-      "worker.paused": "pause",
-      "worker.resumed": "resume",
-      "worker.drained": "drain",
-      "service_account.created": "serviceAccountCreated",
-      "service_account.updated": "serviceAccountUpdated",
-      "tex_environment.apply_requested": "changeTexEnvironment",
-      "tex_environment.rollback_requested":
-        "restoreThePreviousWorkingEnvironment",
-      "tex_environment.country_updated": "languageDisplaySettings",
-      "tex_environment.update_policy_updated": "changeUpdatePolicy",
-      "tex_environment.cleanup_requested": "cleanUpUnusedImages",
-      "tex_environment.revalidate_requested": "verifyAgain",
-      "tex_environment.refresh_requested": "checkForScheduledTexUpdates",
+    const link = (
+      type: string,
+      id: string | undefined | null,
+      name: string,
+      exists: boolean,
+    ) => {
+      const text = esc(name);
+      if (!exists || !id) return text;
+      const key = encodeURIComponent(id);
+      let href = "";
+      switch (type) {
+        case "job":
+        case "render":
+          href = "/admin/jobs/?job=" + key;
+          break;
+        case "source":
+          href = "/admin/sources/?source=" + key;
+          break;
+        case "oauth":
+          if (!id.startsWith("user_")) break;
+          href = "/admin/users/?query=" + key;
+          break;
+        case "user":
+          href = "/admin/users/?query=" + key;
+          break;
+        case "admin_key":
+        case "api_key":
+          href = "/admin/api-keys/?query=" + key;
+          break;
+        case "service_account":
+          href = "/admin/service-accounts/?query=" + key;
+          break;
+        case "application_update":
+          href = "/admin/updates/";
+          break;
+        case "tex_environment":
+          href = "/admin/tex-environment/";
+          break;
+        case "system_setting":
+          href = "/admin/settings/";
+          break;
+        case "backup":
+          href = "/admin/backups/";
+          break;
+      }
+      return href ? `<a href="${esc(href)}">${text}</a>` : text;
     };
-    const typeLabel = (kind: "actor" | "target", type: string) => {
-      const key = auditTypeLabel(kind, type);
-      return key ? t(key) : type;
-    };
-    type Entry = AuditPage["items"][number];
-    const name = (item: Entry) => {
-      const key = Object.hasOwn(actions, item.action)
-        ? actions[item.action]
-        : undefined;
-      return key ? t(key) : item.action;
-    };
+    type Entry = AuditEntry;
     const row = (item: Entry) => {
-      const title = name(item);
-      return `<tr role="row"><td role="cell" class="main">${esc(title)}${title === item.action ? "" : `<small class="mono">${esc(item.action)}</small>`}</td>
-      <td role="cell">${statusBadge(item.result === "failure" ? "failed" : item.result === "requested" ? "queued" : item.result, displayLabel(item.result))}</td>
-      <td class="sub" role="cell">${esc(typeLabel("actor", item.actor_type))}</td>
-      <td class="sub" role="cell">${esc(typeLabel("target", item.target_type))}</td>
+      const {
+        action: title,
+        outcome,
+        result,
+        actor,
+        target,
+      } = describeAudit(item, catalog);
+      const actorLabel = auditTypeLabel("actor", item.actor_type);
+      const targetLabel = auditTypeLabel("target", item.target_type);
+      return `<tr role="row"><td role="cell" class="main">${esc(title)}</td>
+      <td role="cell">${statusBadge(outcome === "in_progress" ? "running" : outcome, result)}</td>
+      <td class="sub" role="cell">${!item.actor_id && !item.actor_name ? esc(actorLabel ? t(actorLabel) : item.actor_type) : link(item.actor_type, item.actor_id, actor, Boolean(item.actor_name))}</td>
+      <td class="sub" role="cell">${item.target_name === undefined && target === item.target_id ? esc(targetLabel ? t(targetLabel) : item.target_type) : link(item.action.startsWith("backup.") ? "backup" : item.target_type, item.target_id, target, item.target_name !== null)}</td>
       <td class="when num" role="cell">${esc(formatDate(item.created_at, locale, "list"))}</td>
-      <td class="act" role="cell"><details class="menu"><summary class="btn quiet icon" data-icon="more" aria-label="${label("moreActions")} · ${esc(title)}"></summary><div><button class="item" data-log="${esc(item.id)}">${label("details")}</button><button class="item" data-copy-log="${esc(item.target_id)}">${label("copyId")}</button></div></details></td></tr>`;
+      <td class="act" role="cell"><details class="menu"><summary class="btn quiet icon" data-icon="more" aria-label="${label("moreActions")}: ${esc(title)}"></summary><div><button class="item" data-log="${esc(item.id)}">${label("details")}</button><button class="item" data-copy-log="${esc(item.target_id)}">${label("copyId")}</button></div></details></td></tr>`;
     };
     let page = 1;
     let filters = new URLSearchParams();
     let shown: Entry[] = [];
-    function show(data: AuditPage) {
+    function show(data: AuditPage, patch = false) {
       shown = data.items;
       const { items, total, pageSize, totalPages } = data;
       const first = total === 0 ? 0 : (data.page - 1) * pageSize + 1;
       const last = Math.min(data.page * pageSize, total);
       news.replaceChildren();
-      results.innerHTML = `${items.length ? `<p class="tz">${label("date")} · ${esc(timeZoneLabel(locale))}</p><table role="table" class="list stack auditlist"><thead role="rowgroup"><tr role="row">${(["actions", "result", "actor", "target", "date", "actions"] as const).map((key) => `<th role="columnheader">${label(key)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${items.map(row).join("")}</tbody></table>` : `<p>${label("auditEmpty")}</p>`}
+      const html = `${items.length ? `<p class="tz">${esc(t("dailyZone", { zone: timeZoneLabel(locale) }))}</p><table role="table" class="list stack auditlist"><thead role="rowgroup"><tr role="row">${(["actions", "result", "actor", "target", "date", "actions"] as const).map((key) => `<th role="columnheader">${label(key)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${items.map(row).join("")}</tbody></table>` : `<p>${label("auditEmpty")}</p>`}
       <div class="pager"><span>${esc(t("auditPageRange", { first, last, total }))}</span><div class="actions"><button id="audit-prev" ${page <= 1 ? "disabled" : ""}>${label("previousPageLink")}</button><button id="audit-next" ${page >= totalPages ? "disabled" : ""}>${label("nextPageLink")}</button></div></div>`;
+      if (patch) updatePanel(results, html);
+      else results.innerHTML = html;
     }
     results.onclick = (event) => {
       const button =
@@ -885,7 +901,7 @@ export function createSystem(view: AdminView) {
       if (button.id === "audit-next") return changePage(page + 1);
       if (button.dataset.log) {
         const item = shown.find((entry) => entry.id === button.dataset.log);
-        if (item) details(item, name(item));
+        if (item) details(item, describeAudit(item, catalog).action);
       }
       if (button.dataset.copyLog) {
         const id = button.dataset.copyLog;
@@ -902,7 +918,11 @@ export function createSystem(view: AdminView) {
     function changePage(number: number) {
       page = number;
       news.replaceChildren();
-      const query = new URLSearchParams({ page: String(page), pageSize: "50" });
+      const query = new URLSearchParams({
+        page: String(page),
+        pageSize: "50",
+        view: "operations",
+      });
       for (const [key, value] of filters) query.set(key, value);
       let first = true;
       live.watch("system", [
@@ -913,6 +933,13 @@ export function createSystem(view: AdminView) {
           if (first) {
             first = false;
             show(data);
+            return;
+          }
+          if (
+            shown.length === data.items.length &&
+            shown.every((entry, i) => entry.id === data.items[i]?.id)
+          ) {
+            show(data, true);
             return;
           }
           if (page !== 1) return;
@@ -939,7 +966,15 @@ export function createSystem(view: AdminView) {
               window.scrollTo(0, 0);
             };
             if (!button.isConnected) news.replaceChildren(button);
-          } else if (plan.prepend.length) show(data);
+          } else if (
+            plan.prepend.length ||
+            (!out.contains(document.activeElement) &&
+              !document.querySelector(
+                "dialog[open],#audit-table details[open]",
+              ) &&
+              document.getSelection()?.isCollapsed)
+          )
+            show(data);
         }),
       ]);
     }
@@ -947,7 +982,14 @@ export function createSystem(view: AdminView) {
       event.preventDefault();
       const values = new FormData(form);
       filters = new URLSearchParams();
-      for (const key of ["action", "actor", "target", "result", "from", "to"]) {
+      for (const key of [
+        "action",
+        "actor",
+        "target",
+        "outcome",
+        "from",
+        "to",
+      ]) {
         const value = formText(values, key, "").trim();
         if (value)
           filters.set(

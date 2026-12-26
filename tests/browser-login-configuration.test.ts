@@ -24,6 +24,23 @@ describe("browser login configuration", () => {
     expect(normalize(config)).toEqual(config);
   });
 
+  it.each([true, false])(
+    "preserves the request setting (%s) for external registration",
+    (requestsEnabled) => {
+      const input = { ...native([oidc]), requestsEnabled };
+      expect(normalize(input)).toEqual(input);
+    },
+  );
+
+  it("keeps only the public HTTPS origin for the site address", () => {
+    const config = native([oidc]);
+    expect(
+      normalize({ ...config, publicOrigin: "https://site.example.test/admin/" })
+        .publicOrigin,
+    ).toBe("https://site.example.test");
+    expect(normalize({ ...config, publicOrigin: "invalid" })).toEqual(config);
+  });
+
   it("uses capabilities rather than a compatibility mode or session provenance", () => {
     expect(normalize({ ...native([oidc]), mode: "password" })).toEqual(
       native([oidc]),

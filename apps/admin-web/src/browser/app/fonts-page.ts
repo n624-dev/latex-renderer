@@ -24,10 +24,10 @@ import {
   watchProjects,
 } from "./project-view.js";
 
-const formats = "TTF · OTF · TTC · OTC";
+const formats = "TTF, OTF, TTC, OTC";
 const limit = (bytes: string) => t("uploadLimit", { limit: bytes });
 const uploadForm = () => `
-<label class="field"><span>${t("file")}</span><input required type="file" accept=".ttf,.otf,.ttc,.otc" name="file"><small>${formats} · ${limit("32 MiB")}</small></label>
+<label class="field"><span>${t("file")}</span><input required type="file" accept=".ttf,.otf,.ttc,.otc" name="file"><small>${formats}</small><small>${limit("32 MiB")}</small></label>
 <label class="field"><span>${t("fontVersion")}</span><input required name="version"><small>UTF-8 ${limit("256 B")}</small></label>
 <label class="field"><span>${t("fontLicense")}</span><input required name="licenseName"><small>UTF-8 ${limit("256 B")}</small></label>
 <label class="field"><span>${t("fontText")}</span><textarea required name="licenseText"></textarea><small>UTF-8 ${limit("64 KiB")}</small></label><p role="status"></p>`;
@@ -39,8 +39,9 @@ function uploadBody(form: HTMLFormElement) {
   if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}\.(ttf|otf|ttc|otc)$/i.test(file.name))
     throw new Error(
       msg("filePathUnavailable", { name: file.name }) +
-        " · A–Z a–z 0–9 . _ - · " +
-        formats,
+        " (A–Z a–z 0–9 . _ -, " +
+        formats +
+        ")",
     );
   if (file.size > 32 * 1024 ** 2)
     throw new Error(msg("uploadLimit", { limit: "32 MiB" }));
@@ -52,7 +53,7 @@ function uploadBody(form: HTMLFormElement) {
       new TextEncoder().encode(value).length > max
     )
       throw new Error(
-        label + " · UTF-8 · " + msg("uploadLimit", { limit: formatBytes(max) }),
+        label + " (UTF-8): " + msg("uploadLimit", { limit: formatBytes(max) }),
       );
     return value;
   }
@@ -73,22 +74,25 @@ function rowHtml(item: FontItem, admin: boolean) {
   const ready = item.state === "ready",
     own = item.scope === "private";
   const button = (action: keyof typeof actions) =>
-    `<button class="item${action === "delete" ? " danger" : ""}" data-action="${action}">${t(actions[action])}…</button>`;
+    `<button class="item${action === "delete" ? " danger" : ""}" data-action="${action}">${t(actions[action])}</button>`;
   const controls =
     own || admin
       ? menu(
-          item.filename + " · " + item.version + " · " + msg("actions"),
+          msg("actions") + ": " + item.filename + " (" + item.version + ")",
           (admin && own && ready ? button("share") : "") +
             (ready ? button("disable") : "") +
             button("delete"),
         )
       : "";
-  return `<td class="main"><button class="btn quiet wide" data-action="detail" aria-label="${escape(faceNames(item))} · ${escape(item.filename)} · ${escape(item.version)}">${escape(faceNames(item))}</button><small>${escape(item.filename)} · ${t(own ? "fontPrivate" : "fontShared")}${ready ? "" : " · " + t("disabled")}</small></td><td>${escape(item.version)}</td><td>${escape(item.licenseName)}</td><td class="sub">${escape(engineNames(item, msg))}</td><td class="act">${controls}</td>`;
+  return `<td class="main"><button class="btn quiet wide" data-action="detail" aria-label="${escape(faceNames(item))} (${escape(item.filename)}, ${escape(item.version)})">${escape(faceNames(item))}</button><small>${escape(item.filename)}</small></td><td>${t(own ? "fontPrivate" : "fontShared")}${ready ? "" : "<br>" + t("disabled")}</td><td>${escape(item.version)}</td><td>${escape(item.licenseName)}</td><td class="sub">${escape(engineNames(item, msg))}</td><td class="act">${controls}</td>`;
 }
 function details(font: FontDetail) {
-  return `<p>${escape(font.filename)} · ${escape(font.version)} · ${formatBytes(font.size)} · ${escape(date(font.createdAt))}</p>
- <p>${escape(engineNames(font, msg))}</p>
- <dl class="kv">${font.faces.map((face) => `<dt>#${face.index}</dt><dd>${escape(face.family)} ${escape(face.style)}<br>${escape(face.postScriptName)} · ${escape(face.version)}</dd>`).join("")}</dl>
+  return `<dl class="kv"><dt>${t("file")}</dt><dd>${escape(font.filename)}</dd>
+  <dt>${t("fontVersion")}</dt><dd>${escape(font.version)}</dd>
+  <dt>${t("storageSize")}</dt><dd>${formatBytes(font.size)}</dd>
+  <dt>${t("createdTime")}</dt><dd>${escape(date(font.createdAt))}</dd>
+  <dt>${t("engine")}</dt><dd>${escape(engineNames(font, msg))}</dd></dl>
+ <ul class="attributes">${font.faces.map((face) => `<li><span>#${face.index}</span><span>${escape(face.family)} ${escape(face.style)}</span><span>${escape(face.postScriptName)}</span><span>${escape(face.version)}</span></li>`).join("")}</ul>
  <div><h3>${escape(font.licenseName)}</h3><pre tabindex="0">${escape(font.licenseText)}</pre></div>
  <details><summary>${t("technicalInfo")}</summary><pre tabindex="0">${escape(JSON.stringify({ ...font, licenseText: undefined }, null, 2))}</pre></details>`;
 }
@@ -138,11 +142,12 @@ export function installFonts(fetcher: Fetcher, admin: boolean) {
           document
             .querySelector("#app-status")
             ?.replaceChildren(
-              value.filename +
-                " · " +
+              msg("projectSaved") +
+                " (" +
+                value.filename +
+                ", " +
                 value.version +
-                " · " +
-                msg("projectSaved"),
+                ")",
             );
         } finally {
           progress.textContent = "";
@@ -160,6 +165,7 @@ export function installFonts(fetcher: Fetcher, admin: boolean) {
         "stack",
         [
           t("name"),
+          t("status"),
           t("fontVersion"),
           t("fontLicense"),
           t("engine"),
@@ -235,7 +241,7 @@ export function installFonts(fetcher: Fetcher, admin: boolean) {
       const label = msg(actions[action]);
       dialog = projectDialog(
         msg("projectQuestion", { action: label }),
-        `<p><strong>${escape(faceNames(item))}</strong> · ${escape(item.filename)} · ${escape(item.version)}</p>${action === "share" ? `<label class="check"><input required type="checkbox"><span>${t("fontRights")}</span></label>` : `<p>${t("fontPins")}</p>`}`,
+        `<p><strong>${escape(faceNames(item))}</strong></p><dl class="kv"><dt>${t("file")}</dt><dd>${escape(item.filename)}</dd><dt>${t("fontVersion")}</dt><dd>${escape(item.version)}</dd></dl>${action === "share" ? `<label class="check"><input required type="checkbox"><span>${t("fontRights")}</span></label>` : `<p>${t("fontPins")}</p>`}`,
         label,
         async () => {
           await json(fetcher, url + (action === "delete" ? "" : "/" + action), {

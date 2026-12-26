@@ -37,20 +37,23 @@ newest local archive and the latest restore-verified archive are always kept.
 The plan warns if the protected archives alone exceed a limit. Uploaded copies
 follow their own retention policy.
 
-Use **Administration → Backups** or run `n624-latex admin backup status` to see the latest service
-results and the last successful restore verification. The backup retention
-section and `n624-latex admin backup retention` show the configured schedule,
-free space on the backup filesystem, the policy and suggested limits, and the
-last pruning result. The latest local backup time comes from the encrypted
-archive's last write time. Check the backup service result separately for
-failures, including a failed off-host upload. The CLI also lists archive sizes.
+In **Administration → Backups**, check whether the latest backup passed
+verification. The overview shows its creation time and size, the last successful
+check, the schedule and free space. **Next cleanup** lists the dates of backups
+due for deletion. Open **File name** in a backup's row to copy its name for a
+restore on the host.
+
+Run `n624-latex admin backup status` to check the service results, including
+failed off-host uploads. Run `n624-latex admin backup retention` for the
+schedule, free space, archive sizes, limits and last cleanup result. Its
+`latestBackup.modifiedAt` is the encrypted archive's last write time.
 If there are no completed archives, run `n624-latex admin backup
 create` and wait for it to finish. The suggested byte limit is
 `floor((free bytes on the backup filesystem + existing archive bytes - MIN_FREE_STORAGE_BYTES) / 4)`,
 with a minimum of zero. Divide that budget by the size of the latest backup and
 round down to get the suggested days and generations, each between 1 and 30.
 
-In **Administration → Backups**, open the backup retention section, preview the limits, and
+In **Administration → Backups**, preview the limits and
 confirm the listed deletions. On the CLI, review `proposedPlan.delete` and
 `proposedPlan.warnings` before setting them. For example, to keep up to seven
 days, seven generations and 10 GiB, run these commands in order.
@@ -169,3 +172,7 @@ There is no remote restore endpoint. Use `recover` only after interruption.
    Check service health, sign-in, access revocations, a
    saved Project, final downloads, audit export and a fresh verified backup
    before reopening access.
+
+## Ticket keys
+
+Scheduled archives contain database revocations. The destination retains its signing ID, verification files and retirement times. Guided restore merges key revocations from both databases before switching, keeping the later expiry for each ID. A deleted key file stays deleted. On another host, check its key IDs and revocations before lifting lockdown. Never copy a compromised key.

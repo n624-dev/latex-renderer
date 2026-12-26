@@ -6,8 +6,8 @@ description: Lesen Sie nach, wie der Client Ergebnisse speichert und wiederherst
 navOrder: 90
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "aff14af57a0a"
-translatedFrom: "1734118f29ea"
+revision: "11e5fc83a4e9"
+translatedFrom: "ffc21f201516"
 ---
 
 ## Ausgaben speichern und wiederherstellen {#成果物の保存-復旧の仕様}
@@ -225,6 +225,14 @@ Der Editor speichert **Anzeigesprache** im Konto. Fehlt eine Einstellung, prüft
 
 Der Editor unterstützt Englisch, Japanisch, vereinfachtes Chinesisch, Koreanisch, Spanisch, Portugiesisch, Französisch, Deutsch, Italienisch, Russisch, Türkisch, Polnisch, Tschechisch, Niederländisch, Schwedisch, Norwegisch (Bokmål), Dänisch und Finnisch. Protokolle von TeX und externen Paketen behalten zur Diagnose den Originalwortlaut bei.
 
+## Audit-Protokoll {#監査ログ}
+
+Die Verwaltung zeigt pro Vorgang Akteur, Ziel und Ergebnis. Die Details enthalten beide Zeitpunkte. Ein fehlendes Ergebnis bedeutet keinen Fehler.
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+Erfolgreich (`succeeded`), Fehlgeschlagen (`failed`), In Arbeit (`in_progress`), Kein Ergebnis erfasst (`no_result`)
+
 ## Audit-Protokolle wiederherstellen {#監査ログの復旧}
 
 Nach einer Rücksicherung der Datenbank kann die Exportposition (`export_database_id`, Zeilensequenz `export_sequence` und `export_token`) vom Datenbankstand abweichen. Export und Bereinigung stoppen dann zum Schutz der Daten.
@@ -235,3 +243,7 @@ Nach einer Rücksicherung der Datenbank kann die Exportposition (`export_databas
 4. Führen Sie einen manuellen Export mit den Zugangsdaten des Produktionsdienstes aus. Prüfen Sie, dass sich die Ausgabe entschlüsseln lässt und ein neuer Kontrollpunkt im Format 3 entstanden ist, bevor Sie die Timer neu starten.
 
 Nur in der wiederhergestellten Datenbank vorhandene Zeilen werden erneut exportiert. Gleichen Sie Duplikate mithilfe der Kombination aus `export_database_id`, `export_sequence` und `export_token` ab. Der Zeitstempel allein identifiziert eine Zeile nicht.
+
+## Signaturschlüssel für Tickets {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Verwenden Sie das Standardverzeichnis ticket-keys ohne TICKET_SIGNING_KEY_FILE. Wechseln Sie den Schlüssel in der Servereinrichtung. `sudo n624-latex server ticket-keys status --format text`

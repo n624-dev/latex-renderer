@@ -7,6 +7,10 @@ export const sourceId = `source_${hex("c")}`;
 const accountId = `sa_${hex("d")}`;
 const userId = `user_${hex("e")}`;
 const date = "2026-01-02T03:04:05.000Z";
+const newestBackup = "latex-renderer-2026-01-02T03-04-05.000Z.tar.age";
+const checkedBackup = "latex-renderer-2026-01-01T03-04-05.000Z.tar.age";
+const expiringBackup = "latex-renderer-2025-11-01T03-04-05.000Z.tar.age";
+const lastCheck = { archive: checkedBackup, verifiedAt: date };
 const later = "2099-01-02T03:04:05.000Z";
 const list = (...items: unknown[]) => ({
   items,
@@ -385,26 +389,30 @@ const adminApi: Record<string, unknown> = {
   "/backups/status": {
     backup: { active: "inactive", result: "success" },
     verification: { active: "failed", result: "timeout" },
-    latestVerification: null,
+    latestVerification: lastCheck,
   },
   "/backups/retention": {
     policy: { maxAgeDays: 30, maxGenerations: 30, maxTotalBytes: 60000 },
     plan: {
       configured: true,
-      keep: ["backup.tar.age"],
-      delete: [],
-      protected: ["backup.tar.age"],
-      keptBytes: 2000,
-      deletedBytes: 0,
+      keep: [newestBackup, checkedBackup],
+      delete: [expiringBackup],
+      protected: [newestBackup, checkedBackup],
+      keptBytes: 4000,
+      deletedBytes: 1000,
       warnings: [],
     },
     lastRun: { at: date, status: "succeeded", deleted: [], warnings: [] },
-    archives: [{ name: "backup.tar.age", bytes: 2000 }],
+    archives: [
+      { name: newestBackup, bytes: 2000 },
+      { name: checkedBackup, bytes: 2000 },
+      { name: expiringBackup, bytes: 1000 },
+    ],
     freeBytes: 1000000,
-    latestBackup: { archive: "backup.tar.age", modifiedAt: date },
-    latestVerification: null,
+    latestBackup: { archive: newestBackup, modifiedAt: date },
+    latestVerification: lastCheck,
     schedule: "every-12-hours",
-    candidates: { maxAgeDays: 30, maxGenerations: 30, maxTotalBytes: 60000 },
+    candidates: { maxAgeDays: 15, maxGenerations: 30, maxTotalBytes: 120000 },
     proposedPlan: null,
     previewToken: null,
     confirmationRequired: false,
@@ -486,6 +494,28 @@ const rendererApi = {
 };
 
 /** Every answer by its path. A string is sent as it is, anything else as JSON. */
+export const requestAnswers = {
+  "/admin/api/v1/me": {
+    userId,
+    displayName: "Owner",
+    role: "owner",
+    requestCount: 1,
+  },
+  "/admin/api/v1/users/requests": {
+    count: 1,
+    items: [
+      {
+        id: "request_fixture",
+        email: "person@example.test",
+        displayName: "New applicant",
+        provider: "oidc",
+        emailConflict: true,
+        requestedAt: "2026-12-26T12:00:00.000Z",
+      },
+    ],
+  },
+  "/auth/request": { state: "available" },
+};
 export const answers: Record<string, unknown> = {
   "/auth/config": {
     backend: "native",

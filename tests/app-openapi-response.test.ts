@@ -496,6 +496,48 @@ it("validates a successful reply from every Browser App operation", async () => 
   expect(bySize.items.find((item) => item.id === rendered.jobId)).toMatchObject(
     { isFinal: true, outputBytes: pdf.length },
   );
+  const newest = await check<{ items: { id: string }[]; nextCursor: string }>(
+    "GET /jobs",
+    200,
+    {},
+    undefined,
+    "?sort=newest&pageSize=1",
+  );
+  const oldest = await check<{ items: { id: string }[] }>(
+    "GET /jobs",
+    200,
+    {},
+    undefined,
+    "?sort=oldest&pageSize=1",
+  );
+  expect(newest.items[0]).toHaveProperty("outputBytes");
+  expect(oldest.items[0]).toHaveProperty("outputBytes");
+  expect(
+    [...newest.items, ...oldest.items].map((item) => item.id).sort(),
+  ).toEqual([jobId, rendered.jobId].sort());
+  for (const query of ["?sort=", "?sort=unknown"])
+    await expect(
+      check("GET /jobs", 400, {}, undefined, query),
+    ).resolves.toMatchObject({
+      error: { code: "INVALID_REQUEST" },
+    });
+  await expect(
+    check("GET /jobs", 400, {}, undefined, "?sort=oldest&pageSize=51"),
+  ).resolves.toMatchObject({
+    error: { code: "INVALID_PAGE_SIZE" },
+  });
+  for (const prefix of ["?", "?sort=oldest&", "?sort=size&"])
+    await expect(
+      check(
+        "GET /jobs",
+        400,
+        {},
+        undefined,
+        prefix + "cursor=" + newest.nextCursor,
+      ),
+    ).resolves.toMatchObject({
+      error: { code: "INVALID_CURSOR" },
+    });
   const { selectionRevision } = await check<{ selectionRevision: string }>(
     "GET /projects/{id}/final-version",
     200,

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { RendererDatabase } from "@latex-renderer/database";
 import {
+  accessRequestSetting,
   browserAuthenticationRequirements,
   validateBrowserAuthenticationSelection,
   type BrowserAuthenticationSelection,
@@ -29,6 +30,10 @@ export function buildBrowserAuthentication(
   environment: NodeJS.ProcessEnv,
 ): BrowserAuthEnvironmentResult {
   const selection = validateBrowserAuthenticationSelection(input);
+  const requestsEnabled = accessRequestSetting(
+    selection,
+    (key) => environment[key],
+  );
   const requirements = browserAuthenticationRequirements(selection);
   const deploymentMode = parseDeploymentMode(environment.DEPLOYMENT_MODE);
   const publicOrigin = required(environment, "PUBLIC_ORIGIN");
@@ -71,6 +76,7 @@ export function buildBrowserAuthentication(
     : undefined;
   const browserAuth = new BrowserAuthenticationService({
     database,
+    ...(requestsEnabled === undefined ? {} : { requestsEnabled }),
     selection,
     publicOrigin,
     passwordPepper,

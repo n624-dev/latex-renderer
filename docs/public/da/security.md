@@ -4,10 +4,10 @@ category: Fejlfinding og sikkerhed
 title: Sikkerhed for konti og dokumenter
 description: Beskyt loginoplysninger og indsendte filer, og se, hvordan adgangen til rendereren og administrationen er afgrænset.
 navOrder: 71
-updated: "2026-12-22"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "1280dcdc9e59"
-translatedFrom: "be2bd4b5e558"
+revision: "bda51a40a5e5"
+translatedFrom: "54f4a17de4dc"
 ---
 
 - Hvis en API-nøgle lækker, skal du straks bede administratoren om at tilbagekalde den og udstede en ny.
@@ -28,7 +28,7 @@ Alle LaTeX-kilder og bilag behandles som ikke-betroet input. Symbolske links, sk
 Offentlig dokumentation og downloads, loginbeskyttede sider (`/app/` og `/admin/`) og renderings-API'et har separate stier under én kanonisk HTTPS-oprindelse.
 
 - **Netværksgrænse.** I Cloudflare-profilen er Tunnel/Workers den eneste indgang. I standalone-profilen er det en omvendt TLS-proxy. Applikationstjenesterne lytter på loopback-grænsefladen. Det interne API, SQLite og administrationssokler holdes private. Loginbeskyttede sider holdes ude af søgemaskinernes indeks.
-- **Godkendelse og browsersessioner.** Login med en ekstern identitetsudbyder kræver nøjagtigt match af `provider + issuer + subject`. Konti knyttes ikke automatisk sammen ud fra mailadresse eller vist navn. Serveren kan tilbagekalde en session med det samme. Tilstandsændrende forespørgsler kræver nøjagtigt match af `Origin` og et sessionsspecifikt CSRF-token. Adgangskoder beskyttes med `scrypt` og en ekstra hemmelig værdi (pepper), som ejes af root. Ved offentlig drift skal du også begrænse forbindelser og anmodningsfrekvens på proxyen og bruge udbyderens DDoS-beskyttelse.
+- **Godkendelse og browsersessioner.** Login med en ekstern identitetsudbyder kræver nøjagtigt match af `provider + issuer + subject`. Konti knyttes ikke automatisk sammen ud fra mailadresse eller vist navn. Serveren kan tilbagekalde en session med det samme. Tilstandsændrende forespørgsler kræver nøjagtigt match af `Origin` og et sessionsspecifikt CSRF-token. Adgangskoder beskyttes med `scrypt` og en ekstra hemmelig værdi (pepper), som ejes af root. Ved offentlig drift skal du også begrænse forbindelser og anmodningsfrekvens på proxyen og bruge udbyderens DDoS-beskyttelse. Godkendelse tilknytter kun den bekræftede identitet. Anmodningen kræver samme oprindelse og opretter ingen session.
 - **Remote MCP.** `/mcp`, OAuth-tokenendepunktet og metadata til tjenesteregistrering er offentligt tilgængelige. Værktøjskald kræver et kortlivet Bearer-token med begrænset målgruppe og adgangsomfang. Autorisationen bruger browsersessionen fra `/app/` og knytter adgangen udtrykkeligt til en eksisterende, aktiv bruger.
   - Standardsvaret (`content`) indeholder kun ejerafgrænsede ID'er, tilstande, markører og begrænset diagnostik til næste trin. Stier og diagnostik fra brugerinput returneres som ikke-betroede data uden kontroltegn og med grænser for længde og antal.
   - Standardindholdet `content` og diagnostikloggene udelader OAuth-tokens, API-nøgler, billetter, rå base64, fuldstændige kildefiler og logfiler, stakspor, Access-subjekt-ID'er og interne serverstier. Fuldstændige PDF'er og logfiler hentes kun ved ressourcelæsning med fornyet kontrol af ejerskab.
@@ -40,3 +40,7 @@ Offentlig dokumentation og downloads, loginbeskyttede sider (`/app/` og `/admin/
 - Fragmentet (`#...`) i den URL, som CLI åbner, indeholder et starttoken til engangsbrug. Browseren fjerner det straks fra historikken og bytter det til en kortlivet session.
 - Alle API-handlinger kræver nøjagtigt match af `Origin`, en Bearer-session og et separat CSRF-token. CORS er slået fra, Host og klientens loopback-adresse kontrolleres, og der håndhæves streng CSP, `frame-ancestors 'none'` og `no-store`.
 - Den indtastede nøgle sendes kun til gemmehandlingen og vises ikke i svar om status, diagnostik eller testkonvertering. Grænsefladen lukker efter 30 minutters inaktivitet eller 2 timer fra start.
+
+## Signeringsnøgler til billetter {#ticket-keys}
+
+Skift nøgle i serveropsætningen. Fjern normalt den gamle nøgle efter 35 minutter. Ved en lækage skal ejeren straks tilbagekalde den under Administration → System. Dens åbne billetter bliver ugyldige. `n624-latex admin ticket-keys revoke --help`

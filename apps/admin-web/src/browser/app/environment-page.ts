@@ -53,8 +53,11 @@ export function installEnvironment(fetcher: Fetcher) {
               })
               .join("");
             summary.innerHTML = `<table class="list engine-table" role="table" aria-label="${m("verificationByEngine")}"><thead role="rowgroup"><tr role="row">${[m("engine"), ...headers].map((h) => `<th scope="col" role="columnheader">${h}</th>`).join("")}</tr></thead><tbody role="rowgroup">${rows}</tbody></table><p class="under muted">${m("verifiedHere")}</p>`;
+            const shell = v.shellEscape
+              ? m("enabled")
+              : `${m("shellEscapeDisabled")}<div class="small muted">${m("shellEscapePackages")}</div>`;
             required(limits.querySelector("dl"), "dl").innerHTML =
-              `<dt>TeX Live</dt><dd>${escape(v.texliveVersion)}</dd><dt>${m("shellEscape")}</dt><dd>${m(v.shellEscape ? "enabled" : "disabled")}${v.shellEscape ? "" : " (\\write18)"}</dd><dt>${m("networkAccess")}</dt><dd>${m(v.networkAccess ? "enabled" : "disabled")}</dd>`;
+              `<dt>TeX Live</dt><dd>${escape(v.texliveVersion)}</dd><dt>${m("shellEscape")}</dt><dd>${shell}</dd><dt>${m("networkAccess")}</dt><dd>${m(v.networkAccess ? "enabled" : "disabled")}</dd>`;
             limits.hidden = false;
           },
         },
@@ -79,7 +82,7 @@ export function installEnvironment(fetcher: Fetcher) {
         if (search !== latest) return;
         const { matches } = raw as { matches: string[] };
         output.innerHTML = matches.length
-          ? `<p class="small muted">${escape(query)} · ${m(kind.value === "packages" ? "packages" : "fonts")} (${matches.length})</p><ul class="files mono">${matches.map((name) => `<li>${escape(name)}</li>`).join("")}</ul>`
+          ? `<p>${escape(query)} <span class="small muted">${m(kind.value === "packages" ? "packages" : "fonts")} (${matches.length})</span></p><ul class="files mono">${matches.map((name) => `<li>${escape(name)}</li>`).join("")}</ul>`
           : `<p><strong>${m("fileMissing", { file: query })}</strong></p><p class="muted small">${m("searchHint")}</p>`;
       })
       .catch((error: unknown) => {

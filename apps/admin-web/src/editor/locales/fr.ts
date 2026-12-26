@@ -24,7 +24,7 @@ export default {
     checking: "Vérification",
     checkingErrors: "Recherche d’erreurs",
     errorCount: "Erreurs {count}",
-    location: "{path} · ligne {line}",
+    location: "{path}, ligne {line}",
     notSaved: "Non enregistré",
     saveFailed: "Impossible d’enregistrer le brouillon.",
     conflict: "Conflit",

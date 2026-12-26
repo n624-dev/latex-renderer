@@ -6,8 +6,8 @@ description: Lagring og gjenoppretting av klientutdata, MCP-autentisering og mig
 navOrder: 90
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "5037d7937eed"
-translatedFrom: "1734118f29ea"
+revision: "00e41e983bcd"
+translatedFrom: "ffc21f201516"
 ---
 
 ## Lagre og gjenopprett resultater {#成果物の保存-復旧の仕様}
@@ -225,6 +225,14 @@ Redigeringsverktøyet lagrer **Visningsspråk** på kontoen. Mangler innstilling
 
 Redigeringsverktøyet støtter engelsk, japansk, forenklet kinesisk, koreansk, spansk, portugisisk, fransk, tysk, italiensk, russisk, tyrkisk, polsk, tsjekkisk, nederlandsk, svensk, norsk bokmål, dansk og finsk. Logger fra TeX og eksterne pakker beholder originalteksten av hensyn til feilsøkingen.
 
+## Revisjonslogg {#監査ログ}
+
+Administrasjonen viser aktør, mål og resultat per handling. Detaljene viser begge tidspunktene. Manglende resultat betyr ikke feil.
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+Vellykket (`succeeded`), Mislyktes (`failed`), Pågår (`in_progress`), Ingen resultatregistrering (`no_result`)
+
 ## Gjenopprett revisjonslogger {#監査ログの復旧}
 
 Etter gjenoppretting av databasen kan eksportposisjonen (`export_database_id`, radsekvensen `export_sequence` og `export_token`) avvike fra databasens tilstand. Da stoppes eksport og opprydding for å beskytte dataene.
@@ -235,3 +243,7 @@ Etter gjenoppretting av databasen kan eksportposisjonen (`export_database_id`, r
 4. Kjør en manuell eksport med påloggingsopplysningene for produksjonstjenesten. Kontroller at utdataene kan dekrypteres og at det er opprettet et nytt kontrollpunkt i format 3, før du starter tidsurene på nytt.
 
 Bare radene som faktisk finnes i den gjenopprettede databasen, eksporteres på nytt. Bruk `export_database_id`, `export_sequence` og `export_token` sammen for å finne duplikater. Dato og klokkeslett alene identifiserer ikke en rad.
+
+## Signeringsnøkler for billetter {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Bruk standardmappen ticket-keys uten TICKET_SIGNING_KEY_FILE. Bytt nøkkel i serveroppsettet. `sudo n624-latex server ticket-keys status --format text`

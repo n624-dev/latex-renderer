@@ -4,10 +4,10 @@ category: CLI
 title: Compile and download results with the CLI
 description: Compile TeX in a terminal and download PDFs, logs, and previews.
 navOrder: 30
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "8e64dbd242f6"
-translatedFrom: "92ec591135c7"
+revision: "5adc95d21c42"
+translatedFrom: "7f0c9f8b450e"
 ---
 
 Run `n624-latex main.tex` in the folder containing `main.tex` to save the PDF in that folder. If this is your first run, [install the CLI and configure the connection](/en/docs/client/).
@@ -396,3 +396,7 @@ One family can use separate Regular and Bold files. Use unique filenames and sty
 Check the licence for server use, embedding and sharing. Upload one file at a time without an archive.
 
 Use LuaLaTeX for variable fonts. Colour fonts are unsupported. `fonts show <id>` → `engines`.
+
+## Audit log {#監査ログ}
+
+`n624-latex admin audit list --format text --outcome failed` lists failures, including rejections and timeouts. JSON keeps each event and adds `outcome`.

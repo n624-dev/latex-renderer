@@ -6,8 +6,8 @@ description: Look up client storage and recovery behavior, MCP authentication, a
 navOrder: 90
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "5b30d5014a01"
-translatedFrom: "1734118f29ea"
+revision: "070d1eb11641"
+translatedFrom: "ffc21f201516"
 ---
 
 ## Artifact storage and recovery {#成果物の保存-復旧の仕様}
@@ -225,6 +225,14 @@ The editor saves **Display language** to your account. If unset, it checks your 
 
 The editor supports English, Japanese, Simplified Chinese, Korean, Spanish, Portuguese, French, German, Italian, Russian, Turkish, Polish, Czech, Dutch, Swedish, Norwegian Bokmål, Danish, and Finnish. Messages from TeX itself and third-party packages keep their original wording for troubleshooting.
 
+## Audit log {#監査ログ}
+
+Administration shows one row per operation with the actor, target and outcome. Details show both times. A missing result does not imply failure.
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+Succeeded (`succeeded`), Failed (`failed`), In progress (`in_progress`), No result recorded (`no_result`)
+
 ## Recover audit logs {#監査ログの復旧}
 
 After a database restore, the audit export position (`export_database_id`, row sequence `export_sequence`, and `export_token`) may no longer match the database. Audit log export and cleanup stop to protect the data.
@@ -235,3 +243,7 @@ After a database restore, the audit export position (`export_database_id`, row s
 4. Run one manual export using the production service credentials. Verify that the encrypted output can be decrypted and a new format 3 checkpoint exists, then restart the timers.
 
 Only rows still present in the restored database are exported again. To match duplicates with past output, use the combination of `export_database_id`, `export_sequence`, and `export_token`. Timestamps alone cannot identify duplicates.
+
+## Ticket signing keys {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Use the standard ticket-keys directory without TICKET_SIGNING_KEY_FILE. Rotate keys in server setup. `sudo n624-latex server ticket-keys status --format text`

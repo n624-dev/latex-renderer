@@ -332,12 +332,17 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   });
   router.get("/jobs", async (c) => {
     const actor = await requireAppActor(deps, c);
-    if (c.req.query("sort") === "size")
+    const sort = parse(
+      z.enum(["size", "newest", "oldest"]).optional(),
+      c.req.query("sort"),
+    );
+    if (sort !== undefined)
       return c.json(
         storage.results(
           actor,
           c.req.query("cursor"),
           pageSize(c.req.query("pageSize"), { maxSize: 50 }),
+          sort,
         ),
       );
     const limit = pageSize(c.req.query("pageSize")),
@@ -594,7 +599,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
           action: "render.deleted",
           targetType: "job",
           targetId: id,
-          result: "requested",
+          result: "success",
         });
       });
     } else jobs.delete(actor, id);

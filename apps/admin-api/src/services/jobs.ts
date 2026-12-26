@@ -881,7 +881,10 @@ export class AdminJobsService {
         action: "render.canceled",
         targetType: "job",
         targetId: id,
-        result: "requested",
+        result:
+          this.deps.database.jobs.get(id)?.status === "canceled"
+            ? "success"
+            : "requested",
       });
     });
     return { id, cancelRequestedAt: timestamp };
@@ -1107,7 +1110,7 @@ export class AdminJobsService {
           action: "render.retried",
           targetType: "job",
           targetId: id,
-          result: "success",
+          result: "requested",
           metadata: { retryOfJobId: sourceJobId },
         });
         return { id, reused: false, identity };

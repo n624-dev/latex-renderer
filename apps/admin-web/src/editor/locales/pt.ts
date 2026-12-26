@@ -24,7 +24,7 @@ export default {
     checking: "Verificando",
     checkingErrors: "Verificando erros",
     errorCount: "Erros {count}",
-    location: "{path} · linha {line}",
+    location: "{path}, linha {line}",
     notSaved: "Não salvo",
     saveFailed: "Não foi possível salvar o rascunho.",
     conflict: "Conflito",

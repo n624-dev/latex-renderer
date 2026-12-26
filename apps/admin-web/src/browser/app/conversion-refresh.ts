@@ -45,7 +45,7 @@ function connectionNotice() {
           ? "accessToThisConversionResultHas"
           : "offline";
     const inputs = !!document.querySelector(recoverableInputs);
-    bar.innerHTML = `<div class="notice" data-icon="${recovered ? "success" : "warning"}"><div><strong>${m(label)}</strong>${!recovered && date ? `<br>${m("lastRead", { date })}` : ""}${login ? `<div class="actions"><a class="btn primary" ${inputs ? 'target="_blank" rel="noopener"' : ""} href="${escape(loginLink())}">${m("login")}</a></div>` : ""}</div></div>`;
+    bar.innerHTML = `<div class="notice" data-icon="${recovered ? "success" : "warning"}"><div><strong>${m(label)}</strong>${!recovered && date ? `<br>${m("lastRead", { date })}` : ""}${login ? `<div class="actions"><a class="btn" ${inputs ? 'target="_blank" rel="noopener"' : ""} href="${escape(loginLink())}">${m("login")}</a></div>` : ""}</div></div>`;
     if (recovered)
       timer = setTimeout(() => {
         bar.hidden = true;

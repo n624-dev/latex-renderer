@@ -24,7 +24,7 @@ export default {
     checking: "확인 중",
     checkingErrors: "오류 확인 중",
     errorCount: "오류 {count}개",
-    location: "{path} · {line}행",
+    location: "{path}, {line}행",
     notSaved: "저장 안 됨",
     saveFailed: "초안을 저장할 수 없습니다.",
     conflict: "충돌 발생",

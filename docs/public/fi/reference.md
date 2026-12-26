@@ -6,8 +6,8 @@ description: Tarkista asiakkaan tallennus ja palautus, MCP-tunnistautuminen sek�
 navOrder: 90
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "d4c827da5d42"
-translatedFrom: "1734118f29ea"
+revision: "99f31684130a"
+translatedFrom: "ffc21f201516"
 ---
 
 ## Tulosten tallennus ja palautus {#成果物の保存-復旧の仕様}
@@ -225,6 +225,14 @@ Editori tallentaa asetuksen **Näyttökieli** käyttäjätilille. Jos asetusta e
 
 Editori tukee englantia, japania, yksinkertaistettua kiinaa, koreaa, espanjaa, portugalia, ranskaa, saksaa, italiaa, venäjää, turkkia, puolaa, tšekkiä, hollantia, ruotsia, norjan bokmålia, tanskaa ja suomea. TeXin ja ulkoisten pakettien lokit säilyvät alkuperäisinä vianmääritystä varten.
 
+## Tarkastusloki {#監査ログ}
+
+Hallinta näyttää kunkin toiminnon tekijän, kohteen ja tuloksen. Tiedoissa näkyvät molemmat ajat. Puuttuva tulos ei tarkoita virhettä.
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+Onnistui (`succeeded`), Epäonnistui (`failed`), Käynnissä (`in_progress`), Tulosta ei kirjattu (`no_result`)
+
 ## Tarkastuslokin palautus {#監査ログの復旧}
 
 Tietokannan palautuksen jälkeen viennin sijainti (`export_database_id`, rivin järjestysnumero `export_sequence` ja `export_token`) ei välttämättä enää vastaa tietokannan tilaa. Tällöin vienti ja siivous pysähtyvät tietojen suojaamiseksi.
@@ -235,3 +243,7 @@ Tietokannan palautuksen jälkeen viennin sijainti (`export_database_id`, rivin j
 4. Aja vienti käsin tuotantopalvelun tunnistetiedoilla. Varmista, että tuloksen salaus voidaan purkaa ja uusi muodon 3 tarkistuspiste on syntynyt ennen ajastimien käynnistämistä.
 
 Vain palautetussa tietokannassa olevat rivit viedään uudelleen. Vertaa päällekkäisiä rivejä yhdistämällä `export_database_id`, `export_sequence` ja `export_token`. Pelkkä päivämäärä ja kellonaika ei yksilöi riviä.
+
+## Lippujen allekirjoitusavaimet {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Käytä oletuskansiota ticket-keys ilman muuttujaa TICKET_SIGNING_KEY_FILE. Vaihda avain palvelimen asetuksissa. `sudo n624-latex server ticket-keys status --format text`

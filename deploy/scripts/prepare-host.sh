@@ -178,11 +178,16 @@ fi
 chown root:latex-renderer /etc/latex-renderer/secrets/auth-password-pepper
 chmod 0440 /etc/latex-renderer/secrets/auth-password-pepper
 
-if [ ! -f /etc/latex-renderer/ticket-keys/v1.key ]; then
-  (umask 027; dd if=/dev/urandom of=/etc/latex-renderer/ticket-keys/v1.key bs=32 count=1 status=none)
+# A rotated installation may already have retired the bootstrap key.
+if [ -f /etc/latex-renderer/ticket-keys/v1.key ] ||
+   ! grep -Eq '^TICKET_SIGNING_KID=.+$' /etc/latex-renderer/renderer.env 2>/dev/null ||
+   grep -qx 'TICKET_SIGNING_KID=v1' /etc/latex-renderer/renderer.env; then
+  if [ ! -f /etc/latex-renderer/ticket-keys/v1.key ]; then
+    (umask 027; set -C; dd if=/dev/urandom bs=32 count=1 status=none > /etc/latex-renderer/ticket-keys/v1.key)
+  fi
+  chown root:latex-renderer /etc/latex-renderer/ticket-keys/v1.key
+  chmod 0440 /etc/latex-renderer/ticket-keys/v1.key
 fi
-chown root:latex-renderer /etc/latex-renderer/ticket-keys/v1.key
-chmod 0440 /etc/latex-renderer/ticket-keys/v1.key
 
 if [ ! -f /etc/latex-renderer/secrets/backup-age-identity ]; then
   (umask 077; age-keygen -o /etc/latex-renderer/secrets/backup-age-identity)

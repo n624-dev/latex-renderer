@@ -1,4 +1,8 @@
 {
+  "Access requests are disabled": "Prośby o dostęp są wyłączone",
+  "Access request is no longer pending": "Prośba już nie oczekuje na decyzję",
+  "Only an owner can grant this access": "Tylko właściciel może przyznać ten dostęp",
+  "The identity provider has changed": "Dostawca tożsamości się zmienił",
   "Invalid font pack": "Nieprawidłowy pakiet czcionek",
   "Font repair plan changed": "Wynik diagnostyki uległ zmianie",
   "Release the retained Project outputs before deleting this Job": "Przed usunięciem zadania wyłącz ochronę wyników.",

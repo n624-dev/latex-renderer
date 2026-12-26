@@ -6,8 +6,8 @@ description: Compara copias periódicas y puntos de recuperación de actualizaci
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "84820bd44829"
-translatedFrom: "f1d099eddcad"
+revision: "8de18e031484"
+translatedFrom: "530294b88cda"
 ---
 
 ## Qué se guarda {#何が保存されるか}
@@ -27,8 +27,9 @@ Las copias programadas incluyen los PDF y SVG originales conservados a largo pla
 ## Crear una copia manualmente {#手動で作成する}
 
 1. Inicia sesión como propietario y abre **[Administración → Copias de seguridad](/admin/backups/)**.
-2. Selecciona **Crear copia de seguridad** y confirma. El resultado aparece automáticamente. En **Última copia de seguridad local**, comprueba el nombre y la hora del archivo. **Espacio libre para copias de seguridad** muestra el espacio disponible en el destino.
-3. Pulsa **Verificar última copia** y, en **Última verificación**, comprueba el nombre del archivo y la hora. Se necesita la clave de descifrado en el servidor.
+2. Selecciona **Crear copia de seguridad** y confirma. En **Última copia**, comprueba la hora y el tamaño.
+3. Selecciona **Verificar última copia**. El servidor necesita la clave de descifrado. En **Última verificación correcta**, comprueba la hora y si se verificó la última copia.
+4. En **Próxima limpieza**, revisa las fechas de las copias que se eliminarán. Para restaurar una copia en el servidor, abre **Nombre del archivo** en su fila y copia el nombre.
 
 ### Crear y verificar desde la línea de comandos {#コマンドで作成-検証する}
 
@@ -139,3 +140,7 @@ Se perderán los cambios posteriores a la copia. Esta versión no permite revert
 6. **Inicia y verifica.** Comprueba inicio de sesión, conversión de un proyecto guardado, descarga de resultados y creación de otra copia. Si la exportación de auditoría se detiene por una discrepancia de posición, sigue la [recuperación de registros de auditoría](/es/docs/reference/#監査ログの復旧).
 
 Consulta el [formato y las comprobaciones de las copias operativas](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) y el [diseño de los puntos de recuperación de actualización](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).
+
+## Claves de firma de tickets {#ticket-keys}
+
+La restauración conserva las claves del servidor de destino y la fecha de fin de revocación más tardía de ambas bases.

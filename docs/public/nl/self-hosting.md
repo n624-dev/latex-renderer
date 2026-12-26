@@ -6,8 +6,8 @@ description: Kies een ondersteunde configuratie, bereid de host voor en installe
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "a7ee1f1218f7"
-translatedFrom: "905c947f481a"
+revision: "8a938050591f"
+translatedFrom: "601fe4aaed0c"
 ---
 
 ## Installatiemethoden {#現在の提供状況}
@@ -79,6 +79,7 @@ Houd 4 GiB vrij voor de Updater. Upload je back-ups, laat `BACKUP_UPLOAD_EXECUTA
 
 Registreer de gebruikers zodra je als eigenaar kunt inloggen bij `/admin/`.
 
+- **Cloudflare Access / OIDC** — Stuur eerst de app-URL. Kies na aanmelding **Toegang aanvragen**. Controleer onder **Beheer → Gebruikers** de identiteit, kies een rol en keur het verzoek goed of wijs het af. Alleen eigenaren kunnen een bestaand account op naam of e-mail kiezen. De koppeling geeft alle rechten van dat account. Meld u na goedkeuring opnieuw aan. Verzoeken verlopen na 14 dagen. Wacht na afwijzing 7 dagen. Zijn aanvragen uitgeschakeld, kies dan bij het aanmaken van de gebruiker **Toevoegen met een identificatiecode**.
 - **Web en Remote MCP.** Maak een gebruiker aan onder **Gebruikers**, registreer de identiteit voor de gekozen aanmeldmethode en geef de gebruiker de URL van de webapp.
 - **CLI, Local MCP en HTTP-API.** Maak een serviceaccount dat aan de gebruiker is gekoppeld. Geef onder **API-sleutels → API-sleutel uitgeven** een rendersleutel uit met `render:create` en `render:read:own` (voorvoegsel `lrk_...`) en lever deze via een veilig kanaal.
 
@@ -252,7 +253,8 @@ Hostgebonden instellingen en geheimen staan buiten de applicatie en de Git-werkm
 | `/etc/latex-renderer/update-manager.env` | Implementatieaccount zonder rootrechten | `0600` |
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | Bindings en routes van de productie-Worker | `0600` |
 | `/etc/cloudflared/config.yml` | Inkomende routes voor Cloudflare Tunnel | `0640` |
-| `/etc/latex-renderer/secrets/` | Pepper, ticketsleutel en inloggegevens voor beheerdiensten | Afhankelijk van het bestand |
+| `/etc/latex-renderer/secrets/` | Pepper en inloggegevens voor beheerdiensten | Afhankelijk van het bestand |
+| `/etc/latex-renderer/ticket-keys/` | Ondertekeningssleutels voor tickets (`TICKET_SIGNING_KEY_DIR`) | `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | Clientgeheim voor het OIDC-profiel | `0440` |
 
 > [!WARNING]
@@ -260,13 +262,13 @@ Hostgebonden instellingen en geheimen staan buiten de applicatie en de Git-werkm
 
 ## Handmatige installatie uit een tar-archief en eerdere versies {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Met APT en `sudo /usr/bin/n624-latex server setup` verzorgt de wizard het uitpakken, het voorbereiden van de host en het registreren van de eigenaar of begeleidt hij je daarbij. Open de onderstaande onderdelen als je `v1.9.0` handmatig installeert of de toegangsgrenzen of wijziging van authenticatie wilt nagaan.
+Met APT en `sudo /usr/bin/n624-latex server setup` verzorgt de wizard het uitpakken, het voorbereiden van de host en het registreren van de eigenaar of begeleidt hij je daarbij. Open de onderstaande onderdelen als je `v1.10.0` handmatig installeert of de toegangsgrenzen of wijziging van authenticatie wilt nagaan.
 
-> [!DETAILS] v1.9.0 downloaden, verifiëren en installeren en de eigenaar registreren
+> [!DETAILS] v1.10.0 downloaden, verifiëren en installeren en de eigenaar registreren
 >
-> Gebruik voor een nieuwe handmatige installatie de stabiele release [v1.9.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.9.0), archief `latex-renderer-server-1.9.0-managed.tar.gz`. Tag en bestanden blijven na publicatie ongewijzigd. Rechtstreeks installeren vanaf de ontwikkeltak `main` en lokale `docker build` voor TeX vallen buiten de ondersteunde werkwijze.
+> Gebruik voor een nieuwe handmatige installatie de stabiele release [v1.10.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.10.0), archief `latex-renderer-server-1.10.0-managed.tar.gz`. Tag en bestanden blijven na publicatie ongewijzigd. Rechtstreeks installeren vanaf de ontwikkeltak `main` en lokale `docker build` voor TeX vallen buiten de ondersteunde werkwijze.
 >
-> ### v1.9.0 downloaden en verifiëren {#v1-6-9をダウンロードして検証}
+> ### v1.10.0 downloaden en verifiëren {#v1-6-9をダウンロードして検証}
 >
 > Stem `asset=` af op `version=`. Gebruik vanaf v1.8 `latex-renderer-server-$version-managed.tar.gz`. Laat bij eerdere versies `-managed` weg.
 >
@@ -275,7 +277,7 @@ Met APT en `sudo /usr/bin/n624-latex server setup` verzorgt de wizard het uitpak
 > Voer de volgende opdrachten als gewone gebruiker uit in dezelfde Bash-sessie. Zowel de SHA-256 van GitHub Releases als de herkomsthandtekening van GitHub Actions wordt gecontroleerd. Herkomstgegevens gaan vanuit de openbare API naar `gh`, zonder GitHub-account of -token. Mislukt een stap, dan blijft `bundle_root` ongedefinieerd. Los de oorzaak op en probeer het opnieuw.
 >
 > ```bash
-> version=1.9.0
+> version=1.10.0
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root

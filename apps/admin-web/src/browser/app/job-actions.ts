@@ -158,7 +158,7 @@ export function jobActions(
     );
     b.textContent =
       kind === "remove" || kind === "cancel"
-        ? appMessage(kind === "remove" ? "shortRemove" : "shortStop") + "…"
+        ? appMessage(kind === "remove" ? "shortRemove" : "shortStop")
         : label;
     b.type = "button";
     b.dataset.mutation = kind;

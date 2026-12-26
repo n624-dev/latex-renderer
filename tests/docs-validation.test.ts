@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { matchDisplayLocale } from "@latex-renderer/shared/locale";
 import { appCatalog } from "../apps/admin-web/src/app-messages.js";
+import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
 import { describe, expect, it } from "vitest";
 import {
   assertPublicDocsValid,
@@ -59,9 +60,16 @@ describe("public documentation CI validation", () => {
       }
       expect(guided).toContain("`storage/fonts/`");
       expect(guided).toContain("`restoreFonts: false`");
-      const labels = appCatalog(
-        matchDisplayLocale(root.split("/")[1] ?? "") ?? "ja",
-      );
+      const locale = matchDisplayLocale(root.split("/")[1] ?? "") ?? "ja";
+      const admin = adminCatalog(locale);
+      for (const label of [
+        admin.retentionLatestLocalBackup,
+        admin.backupLastCheck,
+        admin.backupNextCleanup,
+        admin.backupFileName,
+      ])
+        expect(backups).toContain(label);
+      const labels = appCatalog(locale);
       expect(page("web")).toContain(labels.retentionHours);
       expect(page("web")).toContain(labels.inheritRetention);
       expect(page("self-hosting")).toContain("`operator.managerBuilder=true`");

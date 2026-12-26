@@ -1,6 +1,6 @@
 import { escapeHtml } from "./templates-shared.js";
 import { appCatalog } from "./app-messages.js";
-import { assetHash } from "./asset-url.js";
+import { assetHash, publicAssetUrl } from "./asset-url.js";
 import { randomBytes } from "node:crypto";
 import {
   displayLocales,
@@ -177,7 +177,7 @@ export function createWebApp(
       const locale = pageLocale(c);
       const messages = appCatalog(locale);
       return c.html(
-        `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="10"><title>503 LOCKDOWN</title><main><p>${escapeHtml(messages.emergencyStop)}</p><a href="/admin/">${escapeHtml(messages.administration)}</a></main></html>`,
+        `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="10"><title>503 LOCKDOWN</title><link rel="stylesheet" href="${publicAssetUrl("/assets/styles.css", styles)}"><main class="page narrow stack"><p>${escapeHtml(messages.emergencyStop)}</p><a href="/admin/">${escapeHtml(messages.administration)}</a></main></html>`,
         503,
       );
     });
@@ -524,7 +524,9 @@ export function createWebApp(
       c.redirect(path + "/" + new URL(c.req.url).search, 308),
     );
   app.get("/admin/docs", (c) => c.redirect("/admin/docs/", 308));
-  app.get("/admin/docs/", (c) => c.html(adminDocsPage(pageLocale(c))));
+  app.get("/admin/docs/", (c) =>
+    c.html(adminDocsPage(pageLocale(c), origin ?? new URL(c.req.url).origin)),
+  );
   app.get("/admin/render", (c) =>
     c.redirect("/admin/render/" + new URL(c.req.url).search, 308),
   );

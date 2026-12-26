@@ -6,6 +6,22 @@ const SELECTION_KEYS = [
   "OIDC_DISPLAY_NAME",
 ];
 
+// Keep opt-in tied to the selected provider even when an old host retains
+// unrelated environment entries.
+export function accessRequestSetting(selection, read) {
+  if (selection.backend !== "cloudflare-access" && !selection.oidcEnabled)
+    return undefined;
+  const key =
+    selection.backend === "cloudflare-access"
+      ? "CLOUDFLARE_ACCESS_REQUESTS_ENABLED"
+      : "OIDC_REQUESTS_ENABLED";
+  const value = read(key);
+  if (value === undefined) return undefined;
+  if (value !== "true" && value !== "false")
+    throw new Error(key + " must be true or false");
+  return value === "true";
+}
+
 export function browserAuthenticationFromMode(mode) {
   if (mode === "cloudflare-access")
     return validateBrowserAuthenticationSelection({ backend: mode });

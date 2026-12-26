@@ -4,10 +4,10 @@ category: Rozwiązywanie problemów i bezpieczeństwo
 title: Bezpieczeństwo kont i dokumentów
 description: Jak chronić dane dostępowe i przesyłane pliki oraz jak ograniczony jest dostęp do renderera i panelu administracyjnego.
 navOrder: 71
-updated: "2026-12-22"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "c289197b4c19"
-translatedFrom: "be2bd4b5e558"
+revision: "f1ab7809f6fe"
+translatedFrom: "54f4a17de4dc"
 ---
 
 - Jeśli klucz API wycieknie, natychmiast poproś administratora o jego unieważnienie i wydanie nowego.
@@ -28,7 +28,7 @@ System traktuje źródła LaTeX i załączniki jako niezaufane dane wejściowe. 
 Publiczna dokumentacja i pliki do pobrania, strony wymagające uwierzytelnienia (`/app/` i `/admin/`) oraz API renderowania mają osobne ścieżki pod jednym kanonicznym adresem HTTPS.
 
 - **Granica sieci.** W profilu Cloudflare jedynym punktem wejścia jest Tunnel/Workers, a w profilu standalone odwrotny serwer proxy z TLS. Usługi aplikacji nasłuchują na interfejsie pętli zwrotnej. Wewnętrzne API, SQLite i gniazda administracyjne pozostają prywatne. Strony wymagające logowania są wykluczone z indeksów wyszukiwarek.
-- **Uwierzytelnianie i sesje w przeglądarce.** Zewnętrzny dostawca tożsamości wymaga dokładnej zgodności `provider + issuer + subject`. Adres e-mail i nazwa wyświetlana nie powodują automatycznego powiązania kont. Serwer może natychmiast unieważnić sesję. Żądania zmieniające stan wymagają dokładnej zgodności `Origin` i tokenu CSRF danej sesji. Hasła zabezpiecza `scrypt` i dodatkowy sekret (pepper) należący do roota. Przy dostępie publicznym zastosuj również limity połączeń i częstości żądań na serwerze proxy oraz ochronę DDoS dostawcy.
+- **Uwierzytelnianie i sesje w przeglądarce.** Zewnętrzny dostawca tożsamości wymaga dokładnej zgodności `provider + issuer + subject`. Adres e-mail i nazwa wyświetlana nie powodują automatycznego powiązania kont. Serwer może natychmiast unieważnić sesję. Żądania zmieniające stan wymagają dokładnej zgodności `Origin` i tokenu CSRF danej sesji. Hasła zabezpiecza `scrypt` i dodatkowy sekret (pepper) należący do roota. Przy dostępie publicznym zastosuj również limity połączeń i częstości żądań na serwerze proxy oraz ochronę DDoS dostawcy. Zatwierdzenie wiąże tylko zweryfikowaną tożsamość. Prośba wymaga tego samego pochodzenia i nie tworzy sesji.
 - **Remote MCP.** `/mcp`, punkt końcowy tokenów OAuth i metadane wykrywania usługi są publicznie dostępne. Wywołanie narzędzi wymaga krótkotrwałego tokenu Bearer z ograniczonym odbiorcą i zakresem. Autoryzacja korzysta z sesji przeglądarki `/app/` i jawnie przypisuje dostęp istniejącemu, aktywnemu użytkownikowi.
   - Standardowa odpowiedź (`content`) zawiera tylko identyfikatory w zakresie właściciela, stany, kursory i ograniczoną diagnostykę potrzebną do kontynuacji. Ścieżki i diagnostyka pochodzące od użytkownika są zwracane jako dane niezaufane, po usunięciu znaków sterujących i ograniczeniu długości i liczby elementów.
   - Standardowa treść `content` i dzienniki diagnostyczne pomijają tokeny OAuth, klucze API, bilety, surowe dane base64, pełny kod źródłowy, pełne dzienniki, ślady stosu, identyfikatory podmiotów Access i wewnętrzne ścieżki serwera. Pełne pliki PDF i dzienniki są dostępne wyłącznie przy odczycie zasobu po ponownym sprawdzeniu właściciela.
@@ -40,3 +40,7 @@ Publiczna dokumentacja i pliki do pobrania, strony wymagające uwierzytelnienia 
 - Fragment (`#...`) adresu URL otwieranego przez CLI zawiera jednorazowy token startowy. Przeglądarka od razu usuwa go z historii i wymienia na krótkotrwałą sesję.
 - Każda operacja API wymaga dokładnej zgodności `Origin`, sesji Bearer i osobnego tokenu CSRF. Interfejs wyłącza CORS, sprawdza Host i adres pętli zwrotnej klienta oraz stosuje ścisłe CSP, `frame-ancestors 'none'` i `no-store`.
 - Wprowadzony klucz trafia wyłącznie do operacji zapisu. Nie pojawia się w odpowiedziach o stanie, diagnostyce ani wyniku konwersji testowej. Interfejs zamyka się po 30 minutach bezczynności lub 2 godzinach od uruchomienia.
+
+## Klucze podpisywania biletów {#ticket-keys}
+
+Zmień klucz w konfiguracji serwera. Zwykle stary klucz można usunąć po 35 minutach. W razie wycieku właściciel musi natychmiast unieważnić klucz w sekcji Administracja → System. Otwarte bilety z tym podpisem stracą ważność. `n624-latex admin ticket-keys revoke --help`

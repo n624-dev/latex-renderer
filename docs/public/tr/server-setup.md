@@ -6,8 +6,8 @@ description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalı�
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "9ed7c3a2e158"
-translatedFrom: "b0c1f8e77de4"
+revision: "7f2d8215ddc2"
+translatedFrom: "b310a88c9b6e"
 ---
 
 ## Yöntem seçimi {#どの手順を使うか}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Giriş yapıp PDF oluşturun.** [Kurulumu doğrulamak](/tr/docs/self-hosting/#導入完了の確認) için başka bir tarayıcı penceresi kullanın.
 
 Yeni kurulumda hem parola hem OIDC etkinse önce sahibi parolayla kaydedin ve OIDC’nin `issuer` ile `subject` değerlerini o hesaba ekleyin. Çalıştırma sınırlarında başlatma eşiği iş başlamadan önce gereken boş RAM’i, çalışma sırasındaki sınır ise kapsayıcının kullanabileceği RAM’i gösterir.
+
+Varsayılan olarak Access için açık, OIDC için kapalıdır. `authentication.accessRequestsEnabled` (Cloudflare Access) · `authentication.oidc.requestsEnabled` (OIDC). Onay yalnızca doğrulanmış kimliği bağlar. İstek aynı kaynaktan gelmelidir ve oturum oluşturmaz.
 
 Sihirbaz denetim günlüğüne yazılamadığı uyarısını verirse işlemin sonucunu kontrol edin. Kayıt hatası uygulanmış değişiklikleri geri almaz.
 
@@ -185,3 +187,17 @@ Geçerli ayarları ve değişikliklerin etkisini [yönetimdeki Ayarlar sayfasın
 >   ```
 
 [Sihirbazın girdi ve kurtarma belirtimine](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md) bakın.
+
+## Bilet imzalama anahtarları {#ticket-keys}
+
+Anahtarı sunucu kurulumunda değiştirin. `server setup --web` / `server setup --cui`. API’lerin yeniden başlaması birkaç dakika sürebilir. Devam eden işleme görevleri sürer. Normalde eski anahtarı 35 dakika sonra silin. Sızıntı varsa sahip, Yönetim → Sistem bölümünden anahtarı hemen iptal etmelidir. Bu anahtarla imzalanmış açık biletler geçersiz olur.
+
+```sh
+sudo n624-latex server ticket-keys status
+sudo n624-latex server ticket-keys rotate --reason TEXT
+sudo n624-latex server ticket-keys rotate --reason TEXT --approval ID
+sudo n624-latex server ticket-keys remove KID --reason TEXT
+sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
+```
+
+Kurtarma bekliyor — `sudo n624-latex server config recover`

@@ -4,10 +4,10 @@ category: CLI
 title: Converteren en resultaten downloaden met de CLI
 description: Compileer TeX vanuit de terminal en download PDF's, logboeken en voorbeelden.
 navOrder: 30
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "61afef4b18f7"
-translatedFrom: "92ec591135c7"
+revision: "d8d473907ebc"
+translatedFrom: "7f0c9f8b450e"
 ---
 
 Voer in de map met `main.tex` de opdracht `n624-latex main.tex` uit om de PDF in diezelfde map op te slaan. [Installeer bij het eerste gebruik de CLI](/nl/docs/client/) en stel de verbinding in.
@@ -396,3 +396,7 @@ Gebruik gerust aparte bestanden voor Regular en Bold van één familie. Kies uni
 Controleer of de licentie servergebruik, insluiten en delen toestaat. Upload één bestand tegelijk, zonder archief.
 
 Gebruik LuaLaTeX voor variabele lettertypen. Kleurenlettertypen worden niet ondersteund. `fonts show <id>` → `engines`.
+
+## Auditlogboek {#監査ログ}
+
+`n624-latex admin audit list --format text --outcome failed` toont fouten, inclusief weigeringen en time-outs. JSON behoudt elke gebeurtenis en voegt het veld `outcome` toe.

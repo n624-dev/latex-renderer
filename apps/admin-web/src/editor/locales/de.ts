@@ -24,7 +24,7 @@ export default {
     checking: "Prüfung",
     checkingErrors: "Fehlersuche",
     errorCount: "Fehler {count}",
-    location: "{path} · Zeile {line}",
+    location: "{path}, Zeile {line}",
     notSaved: "Nicht gespeichert",
     saveFailed: "Entwurf konnte nicht gespeichert werden.",
     conflict: "Konflikt",

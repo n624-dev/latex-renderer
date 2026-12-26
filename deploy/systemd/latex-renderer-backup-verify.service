@@ -8,6 +8,9 @@ Group=latex-renderer-backup
 WorkingDirectory=/opt/latex-renderer/current
 EnvironmentFile=/etc/latex-renderer/backup.env
 LoadCredential=age-identity:/etc/latex-renderer/secrets/backup-age-identity
+# Record the unit invocation, including timer starts and process failures.
+ExecStartPre=-!/usr/bin/touch /var/lib/latex-renderer-backup-verification/audit-verify-${INVOCATION_ID}-start
+ExecStopPost=-!/usr/bin/touch /var/lib/latex-renderer-backup-verification/audit-verify-${INVOCATION_ID}-${SERVICE_RESULT}
 ExecStart=/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py backup verify-latest
 StateDirectory=latex-renderer-backup-verification
 StateDirectoryMode=0750

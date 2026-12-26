@@ -24,7 +24,7 @@ export default {
     checking: "Controleren",
     checkingErrors: "Fouten zoeken",
     errorCount: "Fouten {count}",
-    location: "{path} · regel {line}",
+    location: "{path}, regel {line}",
     notSaved: "Niet opgeslagen",
     saveFailed: "Concept opslaan mislukt.",
     conflict: "Conflict",

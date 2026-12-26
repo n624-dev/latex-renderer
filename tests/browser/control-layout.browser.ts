@@ -48,7 +48,7 @@ describe.each(["light", "dark"] as const)("control layout: %s", (theme) => {
         <label>使用できない入力<input id="disabled-input" disabled value="現在は編集できません"></label>
         <label>ファイル<input id="file" type="file"></label><dl class="details"><dt>環境</dt><dd id="environment-value">LuaLaTeX</dd></dl>
         <details class="job-technical"><summary>技術情報</summary><code>Job ID: test\nERROR: example</code></details>
-        <button id="open-dialog">設定を開く</button><dialog><div class="dialog-heading"><h2>設定</h2><button class="dialog-close" aria-label="閉じる">×</button></div><label hidden>非表示<input value="hidden"></label><div class="dialog-actions"><button>保存</button></div></dialog>
+        <button id="open-dialog">設定を開く</button><dialog><div class="dialog-heading"><h2>設定</h2><button class="quiet icon dialog-close" data-icon="close" aria-label="閉じる"></button></div><label hidden>非表示<input value="hidden"></label><div class="dialog-actions"><button>保存</button></div></dialog>
         </main></body></html>`,
           }),
         );
@@ -106,6 +106,12 @@ describe.each(["light", "dark"] as const)("control layout: %s", (theme) => {
             copyBeforeCode,
             dialog: { left: bounds.left, right: bounds.right },
             close: { width: close.width, height: close.height },
+            closeIcon: parseFloat(
+              getComputedStyle(
+                required(dialog.querySelector(".dialog-close")),
+                "::before",
+              ).width,
+            ),
             hidden,
             overflow: document.documentElement.scrollWidth > innerWidth,
             cellDisplay: getComputedStyle(cell).display,
@@ -146,6 +152,7 @@ describe.each(["light", "dark"] as const)("control layout: %s", (theme) => {
         expect(result.copyBeforeCode).toBe(true);
         expect(result.dialog.left).toBeGreaterThanOrEqual(7);
         expect(result.dialog.right).toBeLessThanOrEqual(width - 7);
+        expect(result.closeIcon).toBeGreaterThanOrEqual(20);
         expect(cssPixels(result.close.width)).toBeGreaterThanOrEqual(
           width <= 720 || browserSettings().hasTouch ? 44 : 36,
         );

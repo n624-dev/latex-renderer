@@ -1,3 +1,5 @@
+import { auditLabels } from "@latex-renderer/shared/audit-messages";
+import { rendererMcpToolPolicies } from "@latex-renderer/contracts";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { adminCatalog } from "../admin-messages.js";
 import { browserMessages, startBrowserAsset } from "../browser-assets.js";
@@ -14,7 +16,12 @@ export function localizedAdminScript(
   return startBrowserAsset(
     name,
     "rendererAdminController.installAdmin",
-    messages,
+    page === undefined || page === "audit"
+      ? {
+          ...messages,
+          audit: auditLabels(locale, Object.keys(rendererMcpToolPolicies)),
+        }
+      : messages,
   );
 }
 

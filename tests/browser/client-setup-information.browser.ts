@@ -39,6 +39,7 @@ it("translates the missing setup token notice when the language changes", async 
 });
 
 it.each([
+  { width: 320, packageManager: undefined },
   { width: 390, packageManager: undefined },
   { width: 768, packageManager: undefined },
   { width: 1200, packageManager: undefined },
@@ -134,8 +135,11 @@ it.each([
       expect(await page.locator("#status-summary").textContent()).toContain(
         "注意",
       );
-      expect(await page.locator("#status-summary").textContent()).toContain(
-        "Renderer connection: work · https://work.example",
+      expect(
+        await page.locator("#status-summary dl dd").allTextContents(),
+      ).toEqual(["work", "https://work.example"]);
+      expect(await page.locator("#status-summary").textContent()).not.toContain(
+        " · ",
       );
       expect(await page.locator(".eyebrow").count()).toBe(0);
       const row = page

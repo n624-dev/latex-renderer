@@ -1326,6 +1326,25 @@ describe("short-lived loopback Web adapter", () => {
   });
 });
 
+it("binds ticket approval to the foreground setup session", async () => {
+  const setupTickets = vi.fn(() => Promise.resolve({ approval: "plan" }));
+  const f = await webFixture({ dashboard: { setupTickets } });
+  const path = "/api/ticket-keys",
+    input = { action: "rotate", reason: "test", kid: "", approval: "" };
+  for (const headers of [
+    { ...f.headers, "X-CSRF-Token": "" },
+    { ...f.headers, "X-Background-Refresh": "1" },
+  ])
+    expect((await f.post(path, input, headers)).status).toBe(403);
+  expect(
+    (await f.post(path, { ...input, approval: "plan" }, f.headers)).ok,
+  ).toBe(false);
+  expect(setupTickets).not.toHaveBeenCalled();
+  expect((await f.post(path, input, f.headers)).ok).toBe(true);
+  expect(
+    (await f.post(path, { ...input, approval: "plan" }, f.headers)).ok,
+  ).toBe(true);
+});
 it("keeps owner identities out of refreshes and confines them to sign-in settings", async () => {
   const users = [{ id: "user_123", name: "Operator", login: "local-owner" }];
   const setupOwners = vi.fn(() => users);

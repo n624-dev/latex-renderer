@@ -41,7 +41,7 @@ function label(item: Conversion) {
   return (
     jobStatusLabel(item.status, item.stages) +
     (item.status === "expired" && item.canRetry
-      ? " · " + appMessage("retryAvailable")
+      ? " (" + appMessage("retryAvailable") + ")"
       : "")
   );
 }
@@ -113,7 +113,7 @@ export function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
   });
   function menu(item: Conversion, cell: HTMLElement) {
     const date = formatDate(item.createdAt, appLanguage(), "list");
-    cell.innerHTML = `<details class="menu"><summary class="btn quiet icon" data-icon="more" aria-label="${m("actions")} · ${escape(item.documentName ?? item.entrypoint)} · ${escape(date)}"></summary><div class="options"></div></details>`;
+    cell.innerHTML = `<details class="menu"><summary class="btn quiet icon" data-icon="more" aria-label="${m("actions")}: ${escape(item.documentName ?? item.entrypoint)} (${escape(date)}, ${escape(item.id.slice(-8))})"></summary><div class="options"></div></details>`;
     const options = required(
       cell.querySelector<HTMLElement>(".options"),
       ".options",

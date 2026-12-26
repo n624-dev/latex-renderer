@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import * as filesystem from "node:fs/promises";
-import { isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { openBackupFile } from "./backup-boundary.mjs";
 import { readFreeFilesystemBytes } from "./disk-space.mjs";
@@ -37,13 +37,74 @@ function systemctl(args) {
 }
 
 function state(unit) {
-  const text = systemctl(["show", "--property=ActiveState,Result", unit]);
+  let text;
+  try {
+    text = systemctl([
+      "show",
+      "--property=ActiveState,Result,InvocationID",
+      unit,
+    ]);
+  } catch {
+    // An older host accepts only the original status properties.
+    text = systemctl(["show", "--property=ActiveState,Result", unit]);
+  }
   const active =
     /^ActiveState=(active|activating|deactivating|failed|inactive)$/m.exec(
       text,
     )?.[1];
   const result = /^Result=([a-z-]{1,32})$/m.exec(text)?.[1];
-  return { active: active ?? "unknown", result: result ?? "unknown" };
+  const invocationId = /^InvocationID=([a-f0-9]{32})$/m.exec(text)?.[1];
+  return {
+    active: active ?? "unknown",
+    result: result ?? "unknown",
+    invocationId,
+  };
+}
+
+// systemd clears a successful oneshot's InvocationID when it becomes idle.
+// Only pair receipts bearing the same ID, never infer a result from idle.
+async function backupOperations(fs, directory, current) {
+  const entries = await fs.readdir(directory).catch(() => []);
+  const groups = new Map();
+  for (const name of entries) {
+    const match = /^audit-(create|verify)-([a-f0-9]{32})-([a-z-]+)$/.exec(name);
+    if (!match) continue;
+    const [, type, invocation, result] = match;
+    const id = `backup_${type}_${invocation}`;
+    const path = join(directory, name);
+    const info = await fs.lstat(path).catch(() => null);
+    if (!info?.isFile()) continue;
+    const group = groups.get(id) ?? { id, type, invocation, files: [] };
+    groups.set(id, group);
+    group.files.push(path);
+    if (result === "start") group.startedAt = info.mtime.toISOString();
+    else {
+      group.finishedAt = info.mtime.toISOString();
+      group.status = result === "success" ? "succeeded" : "failed";
+    }
+  }
+  const operations = [];
+  for (const group of [...groups.values()].sort((a, b) =>
+    (b.startedAt ?? "").localeCompare(a.startedAt ?? ""),
+  )) {
+    const { id, type, invocation, startedAt, finishedAt, status } = group;
+    if (!startedAt) continue;
+    const active = current[type];
+    const running =
+      active.invocationId === invocation &&
+      ["activating", "active", "deactivating"].includes(active.active);
+    if (!status && !running) continue;
+    if (operations.length < 16 || running)
+      operations.push({
+        id,
+        type,
+        startedAt,
+        finishedAt,
+        status: status ?? "running",
+      });
+    else for (const path of group.files) await fs.unlink(path).catch(() => {});
+  }
+  return operations;
 }
 
 const maxRequestBytes = 512;
@@ -189,9 +250,16 @@ export async function handleBackupRequest(
     startWaiting();
   }
   if (action === "verify") systemctl(["--no-block", "start", verify]);
+  const createState = state(backup),
+    verifyState = state(verify);
+  const auditOperations = await backupOperations(fs, dirname(receiptPath), {
+    create: createState,
+    verify: verifyState,
+  });
   return {
-    backup: state(backup),
-    verification: state(verify),
+    backup: createState,
+    verification: verifyState,
+    auditOperations,
     latestVerification: await readVerificationReceipt(receiptPath, { fs }),
   };
 }

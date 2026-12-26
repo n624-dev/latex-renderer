@@ -1,6 +1,9 @@
 import { URL } from "node:url";
 import { BACKUP_PREFLIGHT_KEYS } from "./backup-preflight.mjs";
-import { parseBrowserAuthenticationSelection } from "./browser-auth-selection.mjs";
+import {
+  accessRequestSetting,
+  parseBrowserAuthenticationSelection,
+} from "./browser-auth-selection.mjs";
 import {
   INGRESS_PROFILE_KEYS,
   serverIngressFromEnvironment,
@@ -18,6 +21,8 @@ const PROFILE_KEYS = new Set([
   "AUTH_PASSWORD_ENABLED",
   "AUTH_OIDC_ENABLED",
   "OIDC_DISPLAY_NAME",
+  "OIDC_REQUESTS_ENABLED",
+  "CLOUDFLARE_ACCESS_REQUESTS_ENABLED",
   "CLOUDFLARE_ACCESS_ISSUER",
   "CLOUDFLARE_ADMIN_AUDIENCE",
   "CLOUDFLARE_REMOTE_MCP_AUDIENCE",
@@ -68,6 +73,7 @@ export function validateProfileValues(values) {
   if (deploymentMode !== "cloudflare" && deploymentMode !== "standalone")
     throw new Error("DEPLOYMENT_MODE must be cloudflare or standalone");
   const selection = parseBrowserAuthenticationSelection(values);
+  accessRequestSetting(selection, (key) => values.get(key));
   if (values.has("AUTH_MODE")) required(values, "AUTH_MODE");
   const authMode =
     selection.backend === "cloudflare-access"

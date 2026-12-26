@@ -99,6 +99,8 @@
 | ダッシュボード・稼働状態                            |  ○   |    ○     |    ○    | `system status`。CLIは基礎データを表示。                                                                                                                            |
 | ユーザー一覧・検索・ページ送り                      |  ○   |    ○     |    ○    | `users list`。                                                                                                                                                      |
 | ユーザーの詳細・登録情報                            |  ○   |    ○     |    ○    | `users get`。Webは一覧に登録情報と操作を表示。                                                                                                                      |
+| 利用申請を確認・承認・却下 | ○ | ○ | ○ | `users requests list`、`users requests approve`、`users requests decline`。既存ユーザーへの紐付けはOwnerのみ。管理Webは名前・メールで選択し、CLIとAPIはIDを指定。紐付け先の全権限が付与されます。 |
+| 利用申請の技術情報 | × | × | ○ | 管理APIの `GET /users/requests/{id}` で個別に確認。端末の一覧には識別子を表示しません。 |
 | ユーザーを作成                                      |  ○   |    ○     |    ○    | `users create`。パスワードまたは外部認証。                                                                                                                          |
 | ユーザーの表示名・メールアドレスを編集              |  ○   |    ○     |    ○    | `users update`。メールを削除する場合は `--clear-email`。                                                                                                            |
 | ユーザーのロールを変更                              |  ○   |    ○     |    ○    | `users update --role`。Owner権限が必要。                                                                                                                            |
@@ -141,13 +143,13 @@
 | 上書きを解除してホスト既定値に戻す                  |  ○   |    ○     |    ○    | `system config reset <key> --reason <reason> --yes`、または管理Webの「ホスト既定値に戻す」。                                                                        |
 | 保守モードの確認・開始・終了                        |  ○   |    ○     |    ○    | `maintenance status`、`maintenance enable`、`maintenance disable`。緊急停止（`--mode lockdown`）中も管理者はログイン、監査ログの閲覧、停止の解除が可能。一般の閲覧・転送は停止し、短時間の停止でも実行中のジョブ、プレビュー生成、PDF 検査、文書の動作確認は後処理を確認してから再試行回数を消費せず待ち行列に戻る。                                                                                                 |
 | Workerの状態・pause・resume・drain                  |  ○   |    ○     |    ○    | `worker status`、`worker pause`、`worker resume`、`worker drain`。                                                                                                  |
-| チケット署名鍵の一覧・失効                          |  ○   |    ○     |    ○    | `ticket-keys list`、`ticket-keys revoke`。                                                                                                                          |
-| 監査ログの表示・検索                                |  ○   |    ○     |    ○    | `audit list`。両方で絞り込み・ページ送りが可能。                                                                                                                    |
+| チケット署名鍵の一覧・失効                          |  ○   |    ○     |    ○    | `ticket-keys list`、`ticket-keys revoke`。管理画面の「システム」では、対象の旧鍵または失効記録がある場合のみ所有者に表示。                                                                                                                          |
+| 監査ログの表示・検索                                |  ○   |    ○     |    ○    | `audit list --format text` は管理画面と同じ操作単位で表示。`--outcome` で結果を絞り込む。JSON と API は全記録を保持し、`result` は保存値に完全一致。                                                                                                                    |
 | 管理通知の一覧・詳細・既読                          |  ○   |    ○     |    ○    | `notifications list`、`notifications list --all`、`notifications get <id>`、`notifications seen <id> --yes`。管理Webの[通知](notifications.md)に未読数と履歴を表示。出力障害中はWorkerの通知を維持。空き容量の警告中は同じ障害の通知を追加しない。バックアップはOwnerのみ。既読は全員で共有。 |
 | 定期バックアップの状態・最終検証の表示              |  ○   |    ○     |    ○    | `backup status`。                                                                                                                                                   |
 | バックアップ作成・検証を要求                        |  ○   |    ○     |    ○    | `backup create`、`backup verify`。                                                                                                                                  |
-| バックアップの保持日数・世代数・容量上限の確定      |  ○   |    ○     |    ○    | `backup retention set`、Admin API `POST /backups/retention`、または管理Webの「バックアップ保持」。確定時にローカルのバックアップを整理。                            |
-| バックアップの削除候補・容量予算・保持超過の確認    |  ○   |    ○     |    ○    | `backup retention`、Admin API `GET /backups/retention`、または管理Webの「バックアップ保持」。実行頻度、空き容量、最新のローカルバックアップ、前回の整理結果も表示。 |
+| バックアップの保持日数・世代数・容量上限の確定      |  ○   |    ○     |    ○    | `backup retention set`、Admin API `POST /backups/retention`、または管理Webの「バックアップを残す期間と量」。確定時と以後のバックアップ成功時に整理。 |
+| バックアップの削除候補・容量予算・保持超過の確認    |  ○   |    ○     |    ○    | `backup retention`、Admin API `GET /backups/retention`、または管理Webの「バックアップを残す期間と量」。管理Webでは削除予定を日時で表示し、一覧に残す理由を表示。 |
 | バックアップから本番DBとストレージを復元 | × | × | × | サーバーの root 専用。[サーバーの設定](#サーバーの設定)を参照。 |
 | TeX環境の状態・イメージ・言語一覧                   |  ○   |    ○     |    ○    | `tex status`、`tex images`、`tex languages`。署名済み勧告の重要度と修正候補、Debian の固定値を確認できます。                                                                                                                       |
 | TeX環境の国設定・解除                               |  ○   |    ○     |    ○    | `tex country set`、`tex country clear`。                                                                                                                            |
@@ -158,7 +160,7 @@
 | TeX環境の操作結果を確認                             |  ○   |    ○     |    ○    | `tex operation`。                                                                                                                                                   |
 | TeX環境の操作履歴（理由・結果）を確認               |  ○   |    ○     |    ○    | `tex history`、`GET /tex-environment/operations`。直近50件まで表示します。管理Webの「操作履歴」でも確認できます。                                                   |
 | アプリとUpdaterの稼働版・更新候補を確認             |  ○   |    ○     |    ○    | `update status`、`update check`。更新画面と `update status` には、通知のみになった理由と自動適用に戻る条件も表示されます。                                          |
-| 更新候補の一覧を更新                                |  ○   |    ○     |    ○    | `update refresh`。所有者は管理Webの「候補の一覧を取り直す…」も利用できます。自動更新のときは適用も始まることがあります。「更新を確認」では適用しません。 |
+| 更新候補の一覧を更新                                |  ○   |    ○     |    ○    | `update refresh`。所有者は管理Webの「候補の一覧を取り直す」も利用できます。自動更新のときは適用も始まることがあります。「更新を確認」では適用しません。 |
 | アプリの更新ポリシーを設定                          |  ○   |    ○     |    ○    | `update policy`。保存すると事前確認後の自動適用への復帰を取り消します。                                                                                             |
 | アプリを更新・ロールバック                          |  ○   |    ○     |    ○    | `update apply`、`update rollback`。                                                                                                                                 |
 | アプリ更新の操作結果・ログを確認                    |  ○   |    ○     |    ○    | `update operation`。                                                                                                                                                |
@@ -166,6 +168,7 @@
 
 管理 CLI の各 HTTP 操作は [Admin OpenAPI](../openapi/admin.openapi.yaml) と
 [Renderer OpenAPI](../openapi/renderer.openapi.yaml) の `x-admin-cli` に対応します。CLI から使わない Admin API 操作には、その理由を記載しています。
+管理画面の「API資料」（`/admin/docs/`）は、ビルド時に管理 API の `x-admin-cli` と `x-admin-docs` からメニュー別の操作表を作ります。ブラウザー用の操作は除き、必要な権限と所有者に限る条件を示します。
 `auth login` と `auth logout` はローカルの資格情報だけを保存・削除するコマンドです。
 
 一括削除で保護されたJobを指定すると、最終版には `FINAL_VERSION_PROTECTED`、別途保存した成果物には `OUTPUTS_PROTECTED` が返ります。
@@ -252,6 +255,7 @@ PSI上限は0より大きく100以下の割合（小数第2位まで）または
 | 独自HTTPSの証明書・秘密鍵を渡す                        |  ○   |    ○     |       ○       | △ `secrets/https-cert.pem`、`secrets/https-key.pem`                                         | 対話ではPEMファイルを指定。WebはPEM内容を入力。                                                                                                       |
 | 初回の準備済みRuntimeイメージを指定                    |  ○   |    ○     |       ○       | △ `RENDERER_IMAGE`                                                                          | 準備済みのローカルイメージを指定。                                                                                                                    |
 | 既存Native認証のPassword／OIDC／併用を選ぶ             |  ○   |    ○     |       ○       | △ `AUTH_PASSWORD_ENABLED`、`AUTH_OIDC_ENABLED`                                              | 認証カテゴリで選択。                                                                                                                                  |
+| 利用申請を許可 | ○ | ○ | ○ | △ `CLOUDFLARE_ACCESS_REQUESTS_ENABLED`、`OIDC_REQUESTS_ENABLED` | Accessは既定で有効、OIDCは無効。 |
 | 既存Native OIDCのissuer・client ID・表示名を変更       |  ○   |    ○     |       ○       | △ `OIDC_ISSUER`、`OIDC_CLIENT_ID`、`OIDC_DISPLAY_NAME`                                      | OIDCを有効にした場合に入力。                                                                                                                          |
 | 既存認証をAccessとNativeの間で切り替える               |  ○   |    ○     |       ○       | △ `AUTH_BACKEND`                                                                            | Cloudflare 上で選択可能。必要に応じて既存Ownerを同じ流れで準備。                                                                                      |
 | 初回のOIDC署名アルゴリズムを指定                       |  ○   |    ○     |       ○       | △ `OIDC_ALLOWED_ALGORITHMS`                                                                 | OIDCを有効にした場合にアルゴリズムを選択。                                                                                                            |
@@ -273,6 +277,7 @@ PSI上限は0より大きく100以下の割合（小数第2位まで）または
 | セットアップの状態を確認・中断を復旧                   |  ○   |    ○     |       ○       | —                                                                                           | コマンドは `config status` と `config recover`。対話の復旧は初回・Ingressの `RECOVER`。                                                               |
 | サービス・資格情報・Ownerの準備状態をまとめて確認      |  ○   |    ○     |       ○       | —                                                                                           | `config status` の `diagnostics`。サービスは起動しない。                                                                                              |
 | 設定の適用・復旧を監査ログに記録                       |  ○   |    ○     |       ○       | —                                                                                           | 既存・Ingressが対象。コマンドは `config apply --reason` で理由を追加。                                                                                |
+| チケット署名鍵の確認・切り替え・削除 | ○ | ○ | ○ | △ `TICKET_SIGNING_KID` | 既存ホストの `server ticket-keys status`、`rotate`、`remove`。理由と承認 ID で確定。中断後は `server config recover`。 |
 | 定期バックアップの復元内容を確認・承認・中断後に復旧 | ○ | ○ | × | — | 既存ホストのみ。設定の対話メニューまたは `server restore preview` で登録フォントの置換有無と件数も確認。`restoreFonts: false` なら現在のフォントを残します。`apply --approval` で確定。中断後は `recover`。復元後は緊急停止。[復旧手順](public/backups.md)を参照。 |
 | アプリ更新による復旧状態を確認                         |  ○   |    ○     |       ○       | —                                                                                           | 別コマンドの `server recovery status`。                                                                                                               |
 
@@ -354,6 +359,7 @@ Ownerのログイン情報とバックアップの保持設定はデータベー
 | 保存版のSource ZIPを取得                              |  ○   |    ○     |    ○    | `projects source`。                                                                                                                                                    |
 | Projectの最終版を確認・指定・解除                     |  ○   |    ○     |    ○    | `projects final`、`mark-final`、`unmark-final`。変更前に現在の指定と有効期限への影響を確認。 |
 | Projectの保存量とSourceの保持元を確認                 |  ○   |    ○     |    ○    | `projects storage`。公開Webは「保存容量と改訂の整理」で内訳と削除できない理由を表示。参照IDの一覧はCLIまたはApp APIで確認。 |
+| 保存容量の変換結果を並べ替え | × | × | ○ | 大きい順（既定）、新しい順、古い順。App API の `GET /app/api/v1/jobs` に `sort=size`、`sort=newest`、`sort=oldest` を指定。省略時は変換履歴。 |
 | 保存版の明示的な保護と、選択した保存版の計画・整理    |  ○   |    ○     |    ○    | `projects protect`、`unprotect`、`plan-cleanup`、`cleanup`、`cleanup-status`。CLIでは `planHash` と `--yes` が必要。Webでは選択後に削除内容を確認。 |
 | 一時的なSourceの一覧・詳細・期限・ファイル一覧        |  ○   |    ○     |    ○    | `source list`、`source get`。公開Webは「保存容量」の入力ファイル一覧から各Sourceの詳細を開く。 |
 | 一時的なSourceの元のZIP・単独ファイルを取得           |  ○   |    ○     |    ○    | `source download`、`--file`。                                                                                                                                          |

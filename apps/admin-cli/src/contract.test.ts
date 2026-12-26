@@ -160,6 +160,16 @@ const cases: Record<string, Case | null> = {
     result: { removed: true, environmentKey: true },
   },
   users: null,
+  "users requests": null,
+  "users requests list": api("GET /users/requests", ""),
+  "users requests approve": api(
+    "POST /users/requests/request_fixture/approve",
+    "request_fixture --role user --yes",
+  ),
+  "users requests decline": api(
+    "POST /users/requests/request_fixture/decline",
+    "request_fixture --yes",
+  ),
   "users list": api(
     "GET /users?pageSize=20&cursor=opaque",
     "--page-size 20 --cursor opaque",
@@ -1200,5 +1210,55 @@ it("prints readable text only on request and keeps server text from controlling 
         ],
         nextCursor: null,
       }),
+  );
+});
+it("shows grouped audit text in the terminal locale and keeps raw JSON", async () => {
+  const data = {
+    page: 1,
+    pageSize: 50,
+    total: 1,
+    totalPages: 1,
+    items: [
+      {
+        id: "entry",
+        action: "render.queued",
+        actor_type: "user",
+        actor_name: "Pat",
+        target_type: "job",
+        target_name: "paper.tex",
+        created_at: "2026-01-01",
+        result: "requested",
+        outcome: "succeeded",
+      },
+    ],
+  };
+  await fixture(
+    async (env, _path, requests) => {
+      const options = { ...env, LC_ALL: "ja_JP.UTF-8", LANGUAGE: "ja" };
+      const human = await run(
+        ["audit", "list", "--format", "text", "--outcome", "succeeded"],
+        options,
+      );
+      expect(human.stdout).toContain("変換を受け付けました");
+      expect(human.stdout).toContain("成功");
+      expect(human.stdout).toContain("Pat");
+      expect(human.stdout).toContain("paper.tex");
+      expect(human.stdout).not.toContain("render.queued");
+      expect(
+        JSON.parse(
+          (
+            await run(
+              ["audit", "list", "--result", "requested", "--json"],
+              options,
+            )
+          ).stdout,
+        ),
+      ).toEqual(data);
+      expect(requests).toEqual([
+        "GET /audit-logs?outcome=succeeded&view=operations",
+        "GET /audit-logs?result=requested",
+      ]);
+    },
+    (_call, res) => send(res, data),
   );
 });

@@ -13,6 +13,10 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import {
+  auditResultJoin,
+  outcomeSql,
+} from "../../packages/database/dist/audit-outcomes.js";
 import { DatabaseSync } from "node:sqlite";
 import {
   readAuditCheckpoint,
@@ -73,10 +77,10 @@ try {
       : { format: 3, databaseId: state.databaseId, sequence: "0", token: "" };
   database.exec("COMMIT");
   const selectBatch = database.prepare(
-    `SELECT a.id,a.actor_type,a.actor_id,a.action,a.target_type,a.target_id,a.result,
+    `SELECT a.id,a.actor_type,a.actor_id,a.action,a.target_type,a.target_id,a.result, ${outcomeSql()} AS outcome,
             a.ip_address,a.user_agent,a.metadata_json,a.created_at,
             CAST(e.sequence AS TEXT) AS export_sequence,e.token AS export_token
-     FROM audit_export_sequence e JOIN audit_logs a ON a.id=e.audit_id
+     FROM audit_export_sequence e JOIN audit_logs a ON a.id=e.audit_id ${auditResultJoin}
      WHERE e.sequence>? ORDER BY e.sequence LIMIT ?`,
   );
   work = await mkdtemp(join(tmpdir(), "latex-audit-"));

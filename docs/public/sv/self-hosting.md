@@ -6,8 +6,8 @@ description: Välj en konfiguration som stöds, förbered värden och installera
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "ba80ad05bbda"
-translatedFrom: "905c947f481a"
+revision: "7ca3882e0df5"
+translatedFrom: "601fe4aaed0c"
 ---
 
 ## Installationsalternativ {#現在の提供状況}
@@ -79,6 +79,7 @@ Lämna 4 GiB ledigt för Updater. Om du laddar upp säkerhetskopior ska `BACKUP_
 
 När du kan logga in som ägare i `/admin/` kan du registrera användare.
 
+- **Cloudflare Access / OIDC** — Skicka först appens adress. Välj **Begär åtkomst** efter inloggning. Kontrollera identiteten under **Administration → Användare**, välj roll och godkänn eller avslå. Bara ägare kan välja ett befintligt konto efter namn eller e-post. Länkningen ger alla kontots rättigheter. Logga in igen efter godkännande. Begäran gäller i 14 dagar. Vänta 7 dagar efter avslag. Om begäran är avstängd väljer du följande när du skapar användaren **Lägg till med en identifierare**.
 - **Webb och Remote MCP.** Skapa användaren under **Användare**, registrera identiteten för vald metod och ge användaren webbappens adress.
 - **CLI, Local MCP och HTTP-API.** Skapa ett tjänstekonto kopplat till användaren. Utfärda under **API-nycklar → Utfärda API-nyckel** en renderingsnyckel med `render:create` och `render:read:own` (prefix `lrk_...`) och lämna den via en säker kanal.
 
@@ -252,7 +253,8 @@ Värdspecifika inställningar och hemligheter lagras utanför applikationen och 
 | `/etc/latex-renderer/update-manager.env` | Driftsättningskonto utan root-behörighet | `0600` |
 | `/etc/latex-renderer/gateway-worker.wrangler.jsonc` | Bindningar och vägar för produktions-Workern | `0600` |
 | `/etc/cloudflared/config.yml` | Inkommande trafik för Cloudflare Tunnel | `0640` |
-| `/etc/latex-renderer/secrets/` | Pepper, biljettnyckel och inloggningsuppgifter för hanteringstjänster | Beror på filen |
+| `/etc/latex-renderer/secrets/` | Pepper och inloggningsuppgifter för hanteringstjänster | Beror på filen |
+| `/etc/latex-renderer/ticket-keys/` | Signeringsnycklar för biljetter (`TICKET_SIGNING_KEY_DIR`) | `0440` |
 | `/etc/latex-renderer/secrets/oidc-client-secret` | Klienthemlighet för OIDC-profilen | `0440` |
 
 > [!WARNING]
@@ -260,13 +262,13 @@ Värdspecifika inställningar och hemligheter lagras utanför applikationen och 
 
 ## Manuell installation från tar-arkiv och tidigare versioner {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Med APT och `sudo /usr/bin/n624-latex server setup` utför eller beskriver guiden uppackning, värdförberedelser och registrering av ägaren. Öppna följande avsnitt om du driftsätter `v1.9.0` manuellt eller behöver kontrollera åtkomstgränser eller byte av autentisering.
+Med APT och `sudo /usr/bin/n624-latex server setup` utför eller beskriver guiden uppackning, värdförberedelser och registrering av ägaren. Öppna följande avsnitt om du driftsätter `v1.10.0` manuellt eller behöver kontrollera åtkomstgränser eller byte av autentisering.
 
-> [!DETAILS] Hämta, verifiera, driftsätt och registrera ägare med v1.9.0
+> [!DETAILS] Hämta, verifiera, driftsätt och registrera ägare med v1.10.0
 >
-> För ny manuell installation används den stabila versionen [v1.9.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.9.0), arkivet `latex-renderer-server-1.9.0-managed.tar.gz`. Taggen och filerna är oföränderliga efter publicering. Direkt driftsättning från utvecklingsgrenen `main` och lokal `docker build` för TeX ingår inte i stödd drift.
+> För ny manuell installation används den stabila versionen [v1.10.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.10.0), arkivet `latex-renderer-server-1.10.0-managed.tar.gz`. Taggen och filerna är oföränderliga efter publicering. Direkt driftsättning från utvecklingsgrenen `main` och lokal `docker build` för TeX ingår inte i stödd drift.
 >
-> ### Hämta och verifiera v1.9.0 {#v1-6-9をダウンロードして検証}
+> ### Hämta och verifiera v1.10.0 {#v1-6-9をダウンロードして検証}
 >
 > Anpassa `asset=` efter `version=`. Från och med v1.8 använder du `latex-renderer-server-$version-managed.tar.gz`. Utelämna `-managed` för äldre versioner.
 >
@@ -275,7 +277,7 @@ Med APT och `sudo /usr/bin/n624-latex server setup` utför eller beskriver guide
 > Kör följande som vanlig användare i samma Bash-session. Både SHA-256 från GitHub Releases och GitHub Actions härkomstsignatur verifieras. Härkomstdata förs från det publika API:t till `gh` utan GitHub-konto eller token. Om ett steg misslyckas förblir `bundle_root` osatt. Åtgärda orsaken och försök igen.
 >
 > ```bash
-> version=1.9.0
+> version=1.10.0
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root

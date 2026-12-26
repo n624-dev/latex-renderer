@@ -56,8 +56,6 @@ export function resourceStatus(
     return new Intl.NumberFormat(locale, { style: "unit", unit }).format(value);
   };
   const result = (value: string) => t(resultMessages[value] ?? "unknown");
-  const join = (...parts: (string | false | undefined)[]) =>
-    parts.filter(Boolean).join(" · ");
   function measurement(
     label: string,
     state: string,
@@ -66,7 +64,7 @@ export function resourceStatus(
     note = "",
   ) {
     const icon =
-      state === "met" && admission?.fresh
+      state === "met"
         ? "success"
         : state === "blocked" || state === "unavailable"
           ? "warning"
@@ -129,27 +127,28 @@ export function resourceStatus(
             t("shortageLimit"),
             shortageLimit.minutes === 0
               ? t("resourceOff")
-              : join(
-                  t(
-                    shortageLimit.active
-                      ? "shortageLimitActive"
-                      : "shortageLimitInactive",
-                  ),
-                  t("resourceLimit", {
-                    value: new Intl.NumberFormat(locale, {
-                      style: "unit",
-                      unit: "minute",
-                    }).format(shortageLimit.minutes),
-                  }),
+              : t(
+                  shortageLimit.active
+                    ? "shortageLimitActive"
+                    : "shortageLimitInactive",
                 ),
           ] satisfies [string, string],
+          ...(shortageLimit.minutes === 0
+            ? []
+            : [
+                [
+                  t("managementWorkLimit"),
+                  new Intl.NumberFormat(locale, {
+                    style: "unit",
+                    unit: "minute",
+                  }).format(shortageLimit.minutes),
+                ] satisfies [string, string],
+              ]),
         ]),
     [
       t("resourceMeasuredAt"),
-      join(
-        time(admission.checkedAt),
-        !admission.fresh && t("resourceNotCurrent"),
-      ),
+      time(admission.checkedAt) +
+        (admission.fresh ? "" : " (" + t("resourceNotCurrent") + ")"),
     ],
   ];
   return `<table class="list stack" role="table"><thead role="rowgroup"><tr role="row">${(["target", "result", "currentValue", "resourceCondition"] as const).map((key) => `<th role="columnheader">${esc(t(key))}</th>`).join("")}</tr></thead><tbody role="rowgroup">

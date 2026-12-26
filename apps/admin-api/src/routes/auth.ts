@@ -26,6 +26,23 @@ export function createAuthenticationRouter(deps: AdminDependencies): Hono {
     }),
   );
 
+  router.get("/request", async (c) =>
+    c.json(await deps.browserAuth.accessRequest(c.req.raw, deps.writeEnabled)),
+  );
+  router.post("/request", async (c) => {
+    deps.browserAuth.requireExactOrigin(c.req.raw);
+    if (contentType(c.req.header("Content-Type")) !== "application/json")
+      throw new AppError(
+        "INVALID_REQUEST",
+        "Request body is invalid JSON",
+        400,
+      );
+    parse(z.object({}).strict(), await readJson(c.req.raw, 256));
+    return c.json(
+      await deps.browserAuth.accessRequest(c.req.raw, deps.writeEnabled),
+    );
+  });
+
   router.get("/session", async (c) => {
     const session = await deps.browserAuth.establishSession(c.req.raw);
     appendSetCookies(c.res.headers, session.cookies);
@@ -66,6 +83,11 @@ export function createAuthenticationRouter(deps: AdminDependencies): Hono {
       `${OIDC_STATE_COOKIE}=${started.state}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=300`,
       { append: true },
     );
+    if (c.req.query("prompt") === "select_account") {
+      const authorization = new URL(started.authorizationUrl);
+      authorization.searchParams.set("prompt", "select_account");
+      return c.redirect(authorization.href, 302);
+    }
     return c.redirect(started.authorizationUrl, 302);
   });
 
@@ -89,18 +111,41 @@ export function createAuthenticationRouter(deps: AdminDependencies): Hono {
         "OIDC login state is invalid or expired",
         401,
       );
-    const completed = await deps.browserAuth.finishOidc({
-      code,
-      state,
-      stateCookie,
-      request: c.req.raw,
-    });
+    const clearState = [stateCookieName, OIDC_STATE_COOKIE].map(
+      (name) => name + "=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0",
+    );
+    let offer: string | undefined;
+    let completed;
+    try {
+      completed = await deps.browserAuth.finishOidc({
+        ...(deps.writeEnabled
+          ? {
+              offerRequest: (cookie: string) => {
+                offer = cookie;
+              },
+            }
+          : {}),
+        code,
+        state,
+        stateCookie,
+        request: c.req.raw,
+      });
+    } catch (error) {
+      if (
+        !offer ||
+        !(error instanceof AppError) ||
+        error.code !== "IDENTITY_NOT_PROVISIONED"
+      )
+        throw error;
+      appendSetCookies(c.res.headers, [
+        ...deps.browserAuth.logout(c.req.raw),
+        offer,
+        ...clearState,
+      ]);
+      return c.redirect("/login/?request=1", 303);
+    }
     deps.browserAuth.logout(c.req.raw);
-    appendSetCookies(c.res.headers, [
-      `${stateCookieName}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`,
-      `${OIDC_STATE_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`,
-      ...completed.cookies,
-    ]);
+    appendSetCookies(c.res.headers, [...clearState, ...completed.cookies]);
     return c.redirect(completed.returnTo, 303);
   });
 

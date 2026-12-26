@@ -688,6 +688,16 @@ it("keeps the app shell on missing or failed probes and shows the stop page only
   for (const status of [200, 200, 200, 503]) {
     const page = await web.request("/app/");
     expect(page.status).toBe(status);
+    if (status === 503) {
+      const html = await page.text();
+      const href = html.match(
+        /<link rel="stylesheet" href="(\/assets\/styles\.css\?v=[a-f0-9]+)"/,
+      )?.[1];
+      if (!href) throw new Error("Missing stop page stylesheet");
+      const stylesheet = await web.request(href);
+      expect(stylesheet.status).toBe(200);
+      expect(await stylesheet.text()).toContain("--action:");
+    }
     expect(page.headers.get("X-Renderer-Error")).toBe(
       status === 503 ? "LOCKDOWN" : null,
     );

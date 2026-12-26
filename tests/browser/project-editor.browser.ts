@@ -518,7 +518,11 @@ describe("Project editor", () => {
       await page.keyboard.press("Escape");
       await openOptions("file");
       await page.locator("#editor-search").click();
-      await page.locator(".cm-search input[name=search]").waitFor();
+      const searchField = page.locator(".cm-search input[name=search]");
+      await searchField.waitFor();
+      expect(
+        await searchField.evaluate((node) => getComputedStyle(node).fontSize),
+      ).toBe("16px");
       await page.keyboard.press("Escape");
       await page.locator("#editor-prev").click();
       await expect
@@ -586,7 +590,7 @@ describe("Project editor", () => {
         "\\badcommand",
       );
       expect(await page.locator("#editor-error-detail").isVisible()).toBe(true);
-      await page.getByRole("button", { name: "main.tex・2行目" }).click();
+      await page.getByRole("button", { name: "main.tex（2行目）" }).click();
       expect(
         await page.locator("#editor-layout").getAttribute("data-panel"),
       ).toBe("source");
@@ -688,7 +692,7 @@ describe("Project editor", () => {
       expect(replacements).toBe(0);
 
       await page.goto(savedRevision);
-      await page.locator("#editor-accept").click();
+      await page.locator("#editor-accept.danger.solid").click();
       await page.locator(".cm-content").waitFor();
       expect(replacements).toBe(1);
       expect(await page.locator(".cm-content").textContent()).toBe("");

@@ -91,6 +91,14 @@ const workspaceAliases = {
     repository,
     "packages/shared/src/source-zip-node.ts",
   ),
+  "@latex-renderer/shared/audit": join(
+    repository,
+    "packages/shared/src/audit.ts",
+  ),
+  "@latex-renderer/shared/audit-messages": join(
+    repository,
+    "packages/shared/src/audit-messages.ts",
+  ),
   "@latex-renderer/shared/locale": join(
     repository,
     "packages/shared/src/locale.ts",

@@ -6,8 +6,8 @@ description: Consulta i dettagli su salvataggio e recupero nel client, autentica
 navOrder: 90
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "22a923305c0d"
-translatedFrom: "1734118f29ea"
+revision: "70135cd0eb65"
+translatedFrom: "ffc21f201516"
 ---
 
 ## Salvare e recuperare gli output {#成果物の保存-復旧の仕様}
@@ -225,6 +225,14 @@ L’editor salva **Lingua dell’interfaccia** nell’account. Se non è imposta
 
 L’editor supporta inglese, giapponese, cinese semplificato, coreano, spagnolo, portoghese, francese, tedesco, italiano, russo, turco, polacco, ceco, neerlandese, svedese, norvegese bokmål, danese e finlandese. I log di TeX e dei pacchetti esterni mantengono il testo originale per agevolare la diagnosi.
 
+## Registro di controllo {#監査ログ}
+
+L’amministrazione mostra autore, destinazione ed esito di ogni operazione. I dettagli riportano entrambi gli orari. Un risultato assente non indica un errore.
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+Riuscito (`succeeded`), Non riuscito (`failed`), In corso (`in_progress`), Nessun esito registrato (`no_result`)
+
 ## Recuperare i log di audit {#監査ログの復旧}
 
 Dopo il ripristino del database, la posizione di esportazione (`export_database_id`, numero di sequenza della riga `export_sequence` e `export_token`) può non corrispondere più allo stato del database. In tal caso esportazione e pulizia vengono interrotte per proteggere i dati.
@@ -235,3 +243,7 @@ Dopo il ripristino del database, la posizione di esportazione (`export_database_
 4. Esegui un’esportazione manuale con le credenziali del servizio di produzione. Prima di riavviare i timer, verifica che l’output sia decifrabile e che sia stato generato un nuovo checkpoint in formato 3.
 
 Saranno esportate di nuovo solo le righe presenti nel database ripristinato. Per riconciliare i duplicati usa insieme `export_database_id`, `export_sequence` e `export_token`. Il solo timestamp non identifica una riga.
+
+## Chiavi di firma dei ticket {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Usa la cartella predefinita ticket-keys senza TICKET_SIGNING_KEY_FILE. Cambia la chiave nella configurazione del server. `sudo n624-latex server ticket-keys status --format text`

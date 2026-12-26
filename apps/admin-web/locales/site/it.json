@@ -1,4 +1,10 @@
 {
+  "requestAccess": "Richiedi accesso",
+  "requestIntro": "Hai effettuato l’accesso, ma non hai ancora l’autorizzazione. Richiedila per iniziare appena un amministratore approva la richiesta.",
+  "requestWaiting": "Abbiamo ricevuto la richiesta. Attendi l’approvazione di un amministratore, poi accedi di nuovo.",
+  "requestDeclined": "La richiesta non è stata approvata. Se serve, contatta un amministratore. Puoi riprovare tra 7 giorni.",
+  "requestFull": "Al momento non possiamo accettare richieste. Riprova più tardi.",
+  "requestOtherAccount": "Accedi con un altro account",
   "menu": "Menu",
   "appearance": "Aspetto",
   "appearanceLanguage": "Aspetto e lingua",

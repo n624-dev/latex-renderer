@@ -134,6 +134,17 @@ it("shows faces and licence text safely and limits changes to private fonts", as
     "<img src=x>",
   );
   expect(await dialog.locator("img").count()).toBe(0);
+  expect(await dialog.locator("dl.kv dt").allTextContents()).toEqual([
+    text.file,
+    text.fontVersion,
+    text.storageSize,
+    text.createdTime,
+    text.engine,
+  ]);
+  await page.setViewportSize({ width: 320, height: 780 });
+  expect(
+    await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth),
+  ).toBe(true);
   await page.keyboard.press("Escape");
   await row.locator("summary").click();
   await row.locator("[data-action=disable]").click();

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 export const iconNames = {
   expand: "chevron-down",
   disclose: "chevron-right",
+  close: "x",
   back: "arrow-left",
   next: "arrow-right",
   menu: "menu",
@@ -66,6 +67,6 @@ export const publicIcons = [
   {
     path: "assets/icons/chevron.svg",
     type: "image/svg+xml",
-    content: source("expand").replace("currentColor", "#858d97"),
+    content: source("expand").replace("currentColor", "#808080"),
   },
 ];

@@ -6,8 +6,8 @@ description: 클라이언트 저장과 복구, MCP 인증 및 이전 버전 마�
 navOrder: 90
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "bfc296228c54"
-translatedFrom: "1734118f29ea"
+revision: "4633788f31f8"
+translatedFrom: "ffc21f201516"
 ---
 
 ## 결과 파일 저장 및 복구 {#成果物の保存-復旧の仕様}
@@ -225,6 +225,14 @@ v1.7.4~v1.7.8에서 업그레이드할 때는 먼저 사전 점검을 실행하�
 
 편집기는 영어, 일본어, 중국어 간체, 한국어, 스페인어, 포르투갈어, 프랑스어, 독일어, 이탈리아어, 러시아어, 튀르키예어, 폴란드어, 체코어, 네덜란드어, 스웨덴어, 노르웨이어(부크몰), 덴마크어 및 핀란드어를 지원합니다. TeX 자체와 서드파티 패키지 로그는 오류 조사에 쓰도록 원문을 표시합니다.
 
+## 감사 로그 {#監査ログ}
+
+관리 화면에서 작업별 실행자, 대상, 결과를 표시합니다. 상세 정보에는 요청과 완료 시각이 나옵니다. 결과 기록이 없어도 실패를 뜻하지 않습니다.
+
+`GET /admin/api/v1/audit-logs?view=operations&outcome=failed`
+
+성공 (`succeeded`), 실패 (`failed`), 진행 중 (`in_progress`), 결과 기록 없음 (`no_result`)
+
 ## 감사 로그 복구 {#監査ログの復旧}
 
 DB 복원 등으로 감사 로그 내보내기 위치 기록(`export_database_id`, 행 순번 `export_sequence`, `export_token`)과 DB 상태가 어긋나면 보호를 위해 내보내기와 정리가 중단됩니다.
@@ -235,3 +243,7 @@ DB 복원 등으로 감사 로그 내보내기 위치 기록(`export_database_id
 4. 운영 서비스와 같은 자격 증명으로 내보내기를 한 번 수동 실행합니다. 암호화 파일이 복호화되고 형식 3인 새 체크포인트가 생성됐는지 확인한 뒤 타이머를 재개합니다.
 
 복원된 DB에 남아 있는 행만 다시 내보냅니다. 기존 출력과 중복을 판별하려면 시각이 아닌 `export_database_id`, `export_sequence`, `export_token`의 조합을 비교하세요.
+
+## 티켓 서명 키 {#ticket-keys}
+
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). TICKET_SIGNING_KEY_FILE 없이 기본 ticket-keys 디렉터리를 사용하세요. 서버 설정에서 키를 교체하세요. `sudo n624-latex server ticket-keys status --format text`

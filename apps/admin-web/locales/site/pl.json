@@ -1,4 +1,10 @@
 {
+  "requestAccess": "Poproś o dostęp",
+  "requestIntro": "Logowanie się powiodło, ale nie masz jeszcze dostępu. Poproś o dostęp, aby zacząć po zatwierdzeniu prośby przez administratora.",
+  "requestWaiting": "Otrzymaliśmy Twoją prośbę. Poczekaj na zatwierdzenie przez administratora, a potem zaloguj się ponownie.",
+  "requestDeclined": "Prośba nie została zatwierdzona. W razie potrzeby skontaktuj się z administratorem. Za 7 dni możesz poprosić ponownie.",
+  "requestFull": "Teraz nie możemy przyjmować próśb. Spróbuj ponownie później.",
+  "requestOtherAccount": "Zaloguj się na inne konto",
   "menu": "Menu",
   "appearance": "Wygląd",
   "appearanceLanguage": "Wygląd i język",

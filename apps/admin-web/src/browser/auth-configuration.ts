@@ -2,6 +2,8 @@ export type BrowserLoginMethod =
   Readonly<{ id: "password" }> | Readonly<{ id: "oidc"; displayName: string }>;
 
 export interface BrowserLoginConfiguration {
+  readonly requestsEnabled?: boolean;
+  readonly publicOrigin?: string;
   readonly backend: "native" | "cloudflare-access";
   readonly methods: readonly BrowserLoginMethod[];
 }
@@ -102,8 +104,17 @@ export function normalizeBrowserLoginConfiguration(
     (config.backend === "cloudflare-access" && methods.length !== 0)
   )
     throw invalid();
+  const origin = config.publicOrigin;
   return Object.freeze({
     backend: config.backend,
+    ...(typeof origin === "string" &&
+    origin.startsWith("https://") &&
+    URL.canParse(origin)
+      ? { publicOrigin: new URL(origin).origin }
+      : {}),
+    ...(typeof config.requestsEnabled === "boolean"
+      ? { requestsEnabled: config.requestsEnabled }
+      : {}),
     methods: Object.freeze(methods),
   });
 }

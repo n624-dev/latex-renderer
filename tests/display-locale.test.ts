@@ -194,8 +194,8 @@ describe("display locale", () => {
         app.countRevisionsDate,
         app.storageLoseTex,
         admin.retryJobsCreated,
-        admin.backupLimits,
-        admin.retentionLimitsSummary,
+        admin.retentionDeletionList,
+        admin.retentionDeletedArchives,
       ]) {
         expect(message).not.toMatch(
           /\{(?:count|days|generations|maxAgeDays|maxGenerations)\}\s+\p{L}/u,

@@ -74,7 +74,7 @@ export function appRenderPage(locale: DisplayLocale = "ja"): string {
     </div>
     <div id="app-missing-files" role="status" aria-live="polite"></div>
     <form id="app-render-form" class="chosen" hidden>
-      <div><div class="sec-head"><h2><span id="app-selection-status" role="status"></span><span class="small muted" id="app-selection-size"></span></h2>
+      <div><div class="sec-head"><h2><span id="app-selection-status" role="status"></span> <span class="small muted" id="app-selection-size"></span></h2>
         <button class="btn quiet" type="button" id="app-reselect">${escapeHtml(t("reselect"))}</button></div>
         <div id="app-selection-files"></div></div>
       <div class="set">
@@ -83,7 +83,7 @@ export function appRenderPage(locale: DisplayLocale = "ja"): string {
           <label class="check"><input type="radio" name="fileMode" value="separate"><span>${escapeHtml(t("texFilesSeparately"))}</span></label>
         </fieldset>
         <fieldset id="app-entrypoints" class="choice" hidden></fieldset>
-        <div class="go"><button class="btn primary" id="app-render-start" type="submit" disabled>${escapeHtml(t("convertToPdf"))}</button><p id="app-output-summary" class="small muted"></p></div>
+        <div class="go"><button class="btn primary" id="app-render-start" type="submit" disabled>${escapeHtml(t("convertToPdf"))}</button><dl id="app-output-summary" class="kv muted"></dl></div>
         <div class="actions"><button type="button" class="btn" id="app-upload-source" data-mutation hidden disabled>${escapeHtml(t("uploadOnly"))}</button></div>
         <details id="app-render-options"><summary>${escapeHtml(t("destinationAndOutputOptions"))}</summary>
         <div class="stack">

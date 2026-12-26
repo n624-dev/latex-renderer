@@ -12,6 +12,8 @@
       "@latex-renderer/shared/resource-limits": [
         "./packages/shared/src/resource-limits.ts"
       ],
+      "@latex-renderer/shared/audit": ["./packages/shared/src/audit.ts"],
+      "@latex-renderer/shared/audit-messages": ["./packages/shared/src/audit-messages.ts"],
       "@latex-renderer/shared/locale": ["./packages/shared/src/locale.ts"],
       "@latex-renderer/shared/ai-messages": ["./packages/shared/src/ai-messages.ts"],
       "@latex-renderer/shared/draft-reply-quota": [

@@ -144,6 +144,14 @@ export function assertBackupDatabase(database) {
     throw new Error("SQLite integrity_check failed");
   if (database.prepare("PRAGMA foreign_key_check").get())
     throw new Error("SQLite foreign_key_check failed");
+  // Older archives have none of the request objects.
+  const objects = database
+    .prepare(
+      "SELECT name FROM sqlite_schema WHERE name IN ('sign_in_requests','sign_in_limits','retire_sign_in_request')",
+    )
+    .all();
+  if (objects.length !== 0 && objects.length !== 3)
+    throw new Error("Incomplete access request schema");
 }
 
 export function readBackupApplicationIdentity(manifest) {

@@ -252,6 +252,7 @@ function systemctl(action, operation, args) {
     matches(
       ["--no-block", "start", target],
       ["show", "--property=ActiveState,Result", target],
+      ["show", "--property=ActiveState,Result,InvocationID", target],
     )
   )
     return;

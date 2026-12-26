@@ -99,7 +99,10 @@ export class RendererJobsService {
         action: "render.canceled",
         targetType: "job",
         targetId: id,
-        result: "requested",
+        result:
+          this.deps.database.jobs.get(id)?.status === "canceled"
+            ? "success"
+            : "requested",
       });
     });
     return { id, cancelRequestedAt: timestamp };

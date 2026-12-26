@@ -5,6 +5,7 @@ import {
   serverSetupProfileEnvironment,
 } from "./profile-model.mjs";
 import {
+  accessRequestSetting,
   parseBrowserAuthenticationSelection,
   validateBrowserAuthenticationSelection,
   browserAuthenticationRequirements,
@@ -20,6 +21,8 @@ const SELECTION_KEYS = [
   "AUTH_PASSWORD_ENABLED",
   "AUTH_OIDC_ENABLED",
   "OIDC_DISPLAY_NAME",
+  "OIDC_REQUESTS_ENABLED",
+  "CLOUDFLARE_ACCESS_REQUESTS_ENABLED",
 ];
 
 // Every enabled method must pass existing production-profile validation.
@@ -30,6 +33,7 @@ export function importServerSetupAuthenticationReview(contents) {
       "Authentication-only import cannot preserve ingress settings; use the deployment review API",
     );
   const selection = parseBrowserAuthenticationSelection(values);
+  const requests = accessRequestSetting(selection, (key) => values.get(key));
   const legacy = (mode) => {
     const projected = new Map(values);
     for (const key of SELECTION_KEYS) projected.delete(key);
@@ -38,11 +42,11 @@ export function importServerSetupAuthenticationReview(contents) {
   };
   if (selection.backend === "cloudflare-access") {
     const checked = legacy("cloudflare-access");
-    return reviewFromProfiles(selection, checked);
+    return reviewFromProfiles(selection, checked, undefined, requests);
   }
   const password = selection.passwordEnabled ? legacy("password") : undefined;
   const oidc = selection.oidcEnabled ? legacy("oidc") : undefined;
-  return reviewFromProfiles(selection, password ?? oidc, oidc);
+  return reviewFromProfiles(selection, password ?? oidc, oidc, requests);
 }
 
 // Existing format-1 callers stay unchanged; JSON migration is always explicit.
@@ -66,6 +70,7 @@ export function validateServerSetupAuthenticationReview(input) {
     "oidcEnabled",
     "oidc",
     "issuer",
+    "accessRequestsEnabled",
     "adminAudience",
     "remoteMcpAudience",
   ]);
@@ -79,6 +84,7 @@ export function validateServerSetupAuthenticationReview(input) {
     record(auth, "Cloudflare authentication", [
       "backend",
       "issuer",
+      "accessRequestsEnabled",
       "adminAudience",
       "remoteMcpAudience",
     ]);
@@ -88,7 +94,12 @@ export function validateServerSetupAuthenticationReview(input) {
       adminAudience: auth.adminAudience,
       remoteMcpAudience: auth.remoteMcpAudience,
     });
-    return reviewFromProfiles({ backend: "cloudflare-access" }, checked);
+    return reviewFromProfiles(
+      { backend: "cloudflare-access" },
+      checked,
+      undefined,
+      auth.accessRequestsEnabled,
+    );
   }
   record(auth, "native authentication", [
     "backend",
@@ -103,6 +114,7 @@ export function validateServerSetupAuthenticationReview(input) {
       "clientId",
       "allowedAlgorithms",
       "displayName",
+      "requestsEnabled",
     ]);
   const selection = validateBrowserAuthenticationSelection({
     backend: auth.backend,
@@ -133,6 +145,7 @@ export function validateServerSetupAuthenticationReview(input) {
     selection,
     passwordProfile ?? oidcProfile,
     oidcProfile,
+    oidc?.requestsEnabled,
   );
 }
 
@@ -179,6 +192,13 @@ export function serverSetupAuthenticationReviewEnvironment(input) {
     authentication,
   });
   values.delete("AUTH_MODE");
+  if (auth.accessRequestsEnabled !== undefined)
+    values.set(
+      "CLOUDFLARE_ACCESS_REQUESTS_ENABLED",
+      String(auth.accessRequestsEnabled),
+    );
+  if (auth.oidc?.requestsEnabled !== undefined)
+    values.set("OIDC_REQUESTS_ENABLED", String(auth.oidc.requestsEnabled));
   values.set("AUTH_BACKEND", auth.backend);
   if (auth.backend === "native") {
     // These are validated policy flags, not credentials. Emit fixed literals
@@ -246,12 +266,17 @@ export function productionAuthenticationPlan(values) {
   });
 }
 
-function reviewFromProfiles(selection, primary, oidc) {
+function reviewFromProfiles(selection, primary, oidc, requests) {
+  if (requests !== undefined && typeof requests !== "boolean")
+    throw new Error("Invalid access request setting");
   const source = primary.authentication;
   const authentication =
     selection.backend === "cloudflare-access"
       ? {
           backend: "cloudflare-access",
+          ...(requests === undefined
+            ? {}
+            : { accessRequestsEnabled: requests }),
           issuer: source.issuer,
           adminAudience: source.adminAudience,
           remoteMcpAudience: source.remoteMcpAudience,
@@ -263,6 +288,9 @@ function reviewFromProfiles(selection, primary, oidc) {
           ...(oidc
             ? {
                 oidc: Object.freeze({
+                  ...(requests === undefined
+                    ? {}
+                    : { requestsEnabled: requests }),
                   issuer: oidc.authentication.issuer,
                   clientId: oidc.authentication.clientId,
                   allowedAlgorithms: oidc.authentication.allowedAlgorithms,

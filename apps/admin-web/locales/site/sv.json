@@ -1,4 +1,10 @@
 {
+  "requestAccess": "Begär åtkomst",
+  "requestIntro": "Du är inloggad men har ännu inte åtkomst. Begär åtkomst så kan du börja när en administratör har godkänt din begäran.",
+  "requestWaiting": "Vi har tagit emot din begäran. Vänta tills en administratör har godkänt den och logga sedan in igen.",
+  "requestDeclined": "Din begäran godkändes inte. Kontakta en administratör vid behov. Du kan försöka igen om 7 dagar.",
+  "requestFull": "Vi kan inte ta emot förfrågningar just nu. Försök igen senare.",
+  "requestOtherAccount": "Logga in med ett annat konto",
   "menu": "Meny",
   "appearance": "Utseende",
   "appearanceLanguage": "Utseende och språk",

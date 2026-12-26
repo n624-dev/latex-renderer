@@ -10,6 +10,10 @@ Use **System → Emergency stop** or `n624-latex admin maintenance enable --mode
 
 Sign in to Administration and choose **Clear**, or run `n624-latex admin maintenance disable --yes`. The same system write permission applies to both actions. Health checks, administration and local host tools remain available. A paused Worker stays paused. Use `read-only` to keep reads available or `reject-new-jobs` to allow Source preparation as well. Both modes let queued work run.
 
+In **Administration → Audit log**, choose an action and an outcome. Open Details for the original event, request time and completion time. A missing result means the server has no confirmed result or current activity for that operation. Names come from current records. Automatic work appears under **This server**.
+
+Use `GET /admin/api/v1/audit-logs?view=operations&outcome=failed` for one row per operation. The default view and encrypted JSONL export keep separate events. Match the completion’s `metadata_json.requestId` to the original ID after parsing the metadata. Exported outcomes reflect evidence available at export time. Later results are appended separately.
+
 The Web UI covers dashboard/client registration, users, service accounts, API keys, jobs, worker control, maintenance, and audit logs. Admin CLI remains available for automation and advanced remote operations. Admin Local remains for break-glass recovery when network or Access authentication is unavailable.
 
 Run `n624-latex admin notifications list` to review server problems. Only owners see backup notices. Marking a [notification](docs/notifications.md) as seen updates the shared record. It does not resolve the problem.
@@ -212,3 +216,28 @@ free space, latest local archive, and retention status, or to preview proposed
 limits. `backup retention set` confirms the limits and prunes local
 archives immediately. See the preview and confirmation commands in the
 [backup and restore guide](BACKUP_RESTORE.md#local-retention).
+
+## External sign-in requests
+
+In **Administration → Users → Create user**, copy the site address. Ask the
+person to open it, sign in and choose **Request access**. If requests are off,
+use **Add with an identifier** and enter the verified subject. When password
+sign-in is enabled, the password form comes first.
+
+Verify the person through an independent channel. **Details** shows the
+issuer and subject. Approve with a role or decline. Only owners can grant
+owner access or link a sign-in to an existing active user. Search by name or
+email and confirm the account. A matching email never selects it. Linking
+grants all the rights of that account. After approval, sign in again.
+The CLI takes a user ID for linking.
+
+```sh
+n624-latex admin users requests list
+n624-latex admin users requests approve "$request_id" --role user --yes
+n624-latex admin users requests approve "$request_id" --user "$user_id" --yes
+n624-latex admin users requests decline "$request_id" --yes
+```
+
+The queue holds up to 500 requests. At most 60 new requests per hour and
+one per identity per hour are accepted. Requests expire after 14 days.
+Declining blocks resubmission for 7 days. Manual registration remains possible.

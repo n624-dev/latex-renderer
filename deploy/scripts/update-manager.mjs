@@ -771,6 +771,24 @@ async function readOperation(id) {
   }
 }
 
+// Bounded replay for the Admin API, including updates which replaced it.
+async function recentAuditOperations() {
+  const files = (await readdir(operationsRoot))
+    .filter(file => /^updop_\d{13}_[a-z0-9]+\.json$/.test(file))
+    .sort().reverse().slice(0, 50);
+  const items = [];
+  for (const file of files) {
+    const id = file.slice(0, -5);
+    const op = await readOperation(id).catch(() => null);
+    if (op?.id !== id) continue;
+    const { type, status, startedAt, finishedAt, requestedVersion } = op;
+    const { fromVersion, toVersion } = op.progress ?? {};
+    items.push({ id, type, status, startedAt, finishedAt, requestedVersion,
+      progress: { fromVersion, toVersion } });
+  }
+  return items;
+}
+
 async function operationWithLog(id, includeLog = true) {
   const operation = await readOperation(id);
   if (!operation) return null;
@@ -1630,6 +1648,7 @@ const server = createServer(
             state.previousRollbackCompatible === true &&
             (await rollbackTargetAvailable(state.previousReleaseId)),
           persistenceError: persistenceError()?.message ?? null,
+          auditOperations: await recentAuditOperations().catch(() => []),
           lastOperationOutcome: operation ? applicationOutcome(operation) : null,
           installed: await installedRelease(),
           updater: await updaterStatus(),
@@ -1669,8 +1688,21 @@ const server = createServer(
         return send(response, 200, await setPolicy(await readJson(request)));
       }
       if (request.method === "POST" && url.pathname === "/v1/refresh") {
-        await readJson(request);
-        return send(response, 200, await refreshPolicy());
+        const input = await readJson(request);
+        if (input?.scheduled !== true) return send(response, 200, await refreshPolicy());
+        // A list check finishes inline. Any automatic Apply has its own journal.
+        const id = randomUUID().replaceAll("-", "");
+        let result = "failure";
+        try {
+          const value = await refreshPolicy();
+          result = "success";
+          return send(response, 200, value);
+        } finally {
+          const event = { id, result, at: new Date().toISOString() };
+          await managerState.update(state => ({
+            refreshEvents: [...(state.refreshEvents ?? []), event].slice(-16),
+          })).catch(() => console.warn("Could not save the scheduled update check"));
+        }
       }
       if (request.method === "POST" && url.pathname === "/v1/apply") {
         const body = await readJson(request);

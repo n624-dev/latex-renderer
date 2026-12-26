@@ -6,7 +6,7 @@ description: 準備済みサーバーで端末またはブラウザから認証�
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "b0c1f8e77de4"
+revision: "b310a88c9b6e"
 ---
 
 ## どの手順を使うか
@@ -44,6 +44,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **ログインして PDF を作る。** 別のブラウザのウィンドウで [導入完了の確認](/docs/self-hosting/#導入完了の確認)を行います。
 
 パスワードと OIDC を併用して新規構築するときは、まずパスワードで所有者を登録し、続いてその所有者に OIDC の `issuer` と `subject` を登録します。実行制限も設定する場合、「メモリの開始条件」はジョブ開始前の空き RAM、「実行中のメモリ上限」はコンテナが使える RAM です。
+
+既定ではAccessで有効、OIDCで無効です。 `authentication.accessRequestsEnabled` (Cloudflare Access) · `authentication.oidc.requestsEnabled` (OIDC). 承認で紐付くのは検証済みの本人識別情報だけです。申請の送信には同一オリジンが必要で、セッションは発行されません。
 
 監査ログに記録できなかったという警告が出たら、操作の結果を確認してください。記録に失敗しても、適用済みの変更は取り消されません。
 
@@ -184,3 +186,17 @@ n624-latex admin system config preview allow_project_artifact_pinning 0 --json
 >   ```
 
 実装詳細：[ウィザードの入力形式と復旧の実装仕様](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md)
+
+## チケット署名鍵 {#ticket-keys}
+
+鍵の切り替えはサーバー設定で行います。 `server setup --web` / `server setup --cui`. API の再起動に数分かかります。実行中のレンダリングは続きます。 通常は35分後に旧鍵を削除します。 漏えい時は所有者が管理画面の「システム」で直ちに失効させます。旧鍵のチケットは使えなくなります。
+
+```sh
+sudo n624-latex server ticket-keys status
+sudo n624-latex server ticket-keys rotate --reason TEXT
+sudo n624-latex server ticket-keys rotate --reason TEXT --approval ID
+sudo n624-latex server ticket-keys remove KID --reason TEXT
+sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
+```
+
+復旧待ち — `sudo n624-latex server config recover`

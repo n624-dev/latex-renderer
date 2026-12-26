@@ -6,8 +6,8 @@ description: Configure authentication, HTTPS, and execution limits on a prepared
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "24a56b69534a"
-translatedFrom: "b0c1f8e77de4"
+revision: "161d1239628d"
+translatedFrom: "b310a88c9b6e"
 ---
 
 ## Choose a setup procedure {#どの手順を使うか}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Sign in and create a PDF.** Use a separate browser window to [verify the installation](/en/docs/self-hosting/#導入完了の確認).
 
 To enable both password and OIDC sign-in on a new installation, first register the owner with a password, then add the OIDC `issuer` and `subject` to that owner. In the execution limits, the memory startup threshold is the free RAM required before a job starts. The running memory limit is the RAM the container may use.
+
+On by default for Access, off for OIDC. `authentication.accessRequestsEnabled` (Cloudflare Access) · `authentication.oidc.requestsEnabled` (OIDC). Approval links only the verified identity. Sending a request requires the exact origin and creates no session.
 
 If the wizard warns that it could not write to the audit log, check the operation result. A missing log entry does not undo an applied change.
 
@@ -185,3 +187,17 @@ Open [Settings in Admin](/admin/settings/) to review the active settings and pre
 >   ```
 
 For implementation details, see the [wizard input and recovery specification](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md).
+
+## Ticket signing keys {#ticket-keys}
+
+Rotate keys in server setup. `server setup --web` / `server setup --cui`. Allow a few minutes for API restarts. Running renders continue. Normally, remove the old key after 35 minutes. If it leaked, an owner should revoke it now under Administration → System. This ends its open tickets.
+
+```sh
+sudo n624-latex server ticket-keys status
+sudo n624-latex server ticket-keys rotate --reason TEXT
+sudo n624-latex server ticket-keys rotate --reason TEXT --approval ID
+sudo n624-latex server ticket-keys remove KID --reason TEXT
+sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
+```
+
+Recovery pending — `sudo n624-latex server config recover`

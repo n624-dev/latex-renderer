@@ -4,10 +4,10 @@ category: CLI
 title: CLI로 변환하고 결과 받기
 description: 터미널에서 TeX를 컴파일하고 PDF, 로그 및 미리 보기를 받습니다.
 navOrder: 30
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "376941b3b035"
-translatedFrom: "92ec591135c7"
+revision: "e5a9262f0281"
+translatedFrom: "7f0c9f8b450e"
 ---
 
 `main.tex`가 있는 폴더에서 `n624-latex main.tex`을 실행하면 같은 폴더에 PDF가 저장됩니다. 처음이라면 [CLI 설치](/ko/docs/client/)에 따라 연결을 설정하세요.
@@ -396,3 +396,7 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 서버 사용, 임베딩, 공유가 허용되는지 확인하세요. 압축하지 않고 한 파일씩 올리세요.
 
 가변 글꼴에는 LuaLaTeX를 사용하세요. 컬러 글꼴은 지원하지 않습니다. `fonts show <id>` → `engines`.
+
+## 감사 로그 {#監査ログ}
+
+`n624-latex admin audit list --format text --outcome failed` 로 거부와 시간 초과를 포함한 실패를 조회합니다. JSON은 각 기록에 `outcome` 필드를 추가합니다.

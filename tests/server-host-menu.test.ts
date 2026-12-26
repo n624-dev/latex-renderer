@@ -13,6 +13,7 @@ import {
 } from "../deploy/scripts/server-setup.mjs";
 import { setupLocalRecovery } from "../deploy/scripts/server-setup-operations.mjs";
 import { terminalSetupText } from "../deploy/scripts/setup-messages.mjs";
+import { setupTickets } from "../deploy/scripts/ticket-key-command.mjs";
 import * as mutationLock from "../deploy/scripts/mutation-lock.mjs";
 
 const secret = "hidden-test-credential";
@@ -312,7 +313,7 @@ describe.skipIf(!process.geteuid)("host terminal", () => {
     await offerAgent(terminal(["2", origin, "APPLY"]), api);
     expect(run).not.toHaveBeenCalled();
   });
-  it("numbers the four host operations and restore consecutively after inventory", async () => {
+  it("numbers the host operations and restore consecutively after inventory", async () => {
     const { api, run } = fixture();
     const io = terminal([]);
     const host = {
@@ -352,7 +353,7 @@ describe.skipIf(!process.geteuid)("host terminal", () => {
     const start = io.lines.findIndex((line) => line.endsWith(". " + inventory));
     expect(start).toBeGreaterThanOrEqual(0);
     const number = Number(io.lines[start]?.split(".")[0]);
-    expect(io.lines.slice(start, start + 6)).toEqual(
+    expect(io.lines.slice(start, start + keys.length + 2)).toEqual(
       [inventory, ...keys, restore].map(
         (label, index) => `${number + index}. ${label}`,
       ),
@@ -371,7 +372,7 @@ describe.skipIf(!process.geteuid)("host terminal", () => {
   });
   it("keeps local recovery available on a failed review and exits without applying", async () => {
     const { api, run } = fixture();
-    const io = terminal(["4", "3", "5", ""]);
+    const io = terminal(["4", "3", "6", ""]);
     const host = {
       current: () => {
         throw new Error(secret);
@@ -381,7 +382,7 @@ describe.skipIf(!process.geteuid)("host terminal", () => {
     };
     expect(await runServerSetupCui(host, io, api)).toEqual({ applied: false });
     expect(run).toHaveBeenCalledExactlyOnceWith("listUsers", undefined);
-    expect(io.lines).toContain("5. " + terminalSetupText("restoreMenu"));
+    expect(io.lines).toContain("6. " + terminalSetupText("restoreMenu"));
     expect(io.ask).toHaveBeenLastCalledWith(
       terminalSetupText("restorePrompt") + " ",
     );
@@ -389,6 +390,17 @@ describe.skipIf(!process.geteuid)("host terminal", () => {
     expect(host.apply).not.toHaveBeenCalled();
     for (const choice of hostChoices())
       expect(io.lines.join("\n")).toContain(choice);
+  });
+  it("refuses ticket changes while updates, TeX operations or restore hold the lock", async () => {
+    const lock = vi
+      .spyOn(mutationLock, "withHostMutationLock")
+      .mockRejectedValue(
+        Object.assign(new Error(secret), { code: "MUTATION_LOCK_BUSY" }),
+      );
+    await expect(
+      setupTickets({ action: "rotate", reason: "routine" }),
+    ).resolves.toEqual({ error: "restoreBusy" });
+    expect(lock).toHaveBeenCalledOnce();
   });
   it("checks the restore lock before local account recovery", async () => {
     const busy = Object.assign(new Error("Restore pending"), {

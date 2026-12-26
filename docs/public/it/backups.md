@@ -6,8 +6,8 @@ description: Confronta backup periodici e punti di recupero degli aggiornamenti,
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "f93c03e051d5"
-translatedFrom: "f1d099eddcad"
+revision: "c8ff47e8f56a"
+translatedFrom: "530294b88cda"
 ---
 
 ## Che cosa viene salvato {#何が保存されるか}
@@ -27,8 +27,9 @@ I backup pianificati includono i PDF e gli SVG originali conservati a lungo term
 ## Creare manualmente un backup {#手動で作成する}
 
 1. Accedi come proprietario e apri **[Amministrazione → Backup](/admin/backups/)**.
-2. Scegli **Crea backup** e conferma. Il risultato appare automaticamente. In **Ultimo backup locale** controlla nome e ora dell’archivio. **Spazio libero per i backup** mostra lo spazio disponibile nella destinazione.
-3. Fai clic su **Verifica ultimo backup** e in **Ultima verifica** controlla nome del file e ora. La chiave di decifratura deve essere presente sul server.
+2. Scegli **Crea backup** e conferma. In **Ultimo backup** controlla l’ora e la dimensione.
+3. Scegli **Verifica ultimo backup**. Il server deve avere la chiave di decifratura. In **Ultima verifica riuscita** controlla l’ora e se la verifica riguarda l’ultimo backup.
+4. In **Prossima pulizia** controlla le date dei backup da eliminare. Per il ripristino sull’host, apri **Nome del file** nella riga del backup e copia il nome.
 
 ### Creare e verificare dalla riga di comando {#コマンドで作成-検証する}
 
@@ -139,3 +140,7 @@ Le modifiche successive al backup andranno perse. Questa versione non consente d
 6. **Avvia e verifica.** Prova l’accesso, la conversione di un progetto salvato, il download dei risultati e la creazione di un nuovo backup. Se l’esportazione di audit si arresta per una discordanza di posizione, segui il [recupero dei log di audit](/it/docs/reference/#監査ログの復旧).
 
 Consulta il [formato e le verifiche dei backup operativi](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) e la [struttura dei punti di recupero degli aggiornamenti](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).
+
+## Chiavi di firma dei ticket {#ticket-keys}
+
+Il ripristino mantiene le chiavi del server di destinazione e la scadenza di revoca più lontana tra i due database.

@@ -7,6 +7,16 @@ import {
 } from "../../packages/shared/src/locale.ts";
 
 const english = {
+  ticketKeys: "Ticket signing keys",
+  ticketRemove: "Remove key",
+  ticketHelp: "Allow a few minutes for API restarts. Running renders continue.",
+  ticketWait: "Normally, remove the old key after 35 minutes.",
+  ticketLeak: "If it leaked, an owner should revoke it now under Administration → System. This ends its open tickets.",
+  ticketUnsupported: "Use the standard ticket-keys directory without TICKET_SIGNING_KEY_FILE.",
+  ticketUndo: "Change failed. Previous key restored.",
+  ticketConfirm: "Enter the approval ID to apply.",
+  ticketRecover: "Recovery pending — sudo n624-latex server config recover",
+  ticketRestore: "Restore keeps this host’s keys and the later revocation expiry from either database.",
   restoreSetupRequired: "Set up the server before restoring a backup.",
   restoreMenu: "Restore a backup",
   restorePrompt: "Archive name or RECOVER after interruption",
@@ -236,8 +246,11 @@ const english = {
   initialBackupRetention: "Initial backup retention",
   initialBackupRetentionHelp:
     "Suggestions use the completed backup size and available disk space. Review the limits and the deletion plan before enabling cleanup. You can finish setup and configure retention later in Admin Web or with server config backup-retention.",
-  backupCapacity:
-    "{schedule} · Free space {free} bytes · Backup size {size} bytes",
+  "backupFreeSpace": "Free space",
+  "backupSize": "Backup size",
+  "backupFreeBytes": "Free space {free} bytes",
+  "backupSizeBytes": "Backup size {size} bytes",
+  "serviceChecks": "Service and credential checks",
   backupWaiting: "Waiting for a completed backup.",
   backupChoose: "Choose an action or press Enter to finish setup.",
   createFirstBackup: "Create first backup",
@@ -318,6 +331,8 @@ const english = {
     "HTTPS issuer from the provider’s OpenID Connect discovery document.",
   oidcClientHelp:
     "Client ID registered for this application at the identity provider.",
+  requestLabel: "Access requests",
+  requestHelp: "Let people request access after signing in. An administrator must approve.",
   oidcLabelHelp: "Label shown for the OIDC sign-in button.",
   oidcAlgorithmsHelp:
     "Signature algorithms accepted for ID tokens. Select the algorithms used by your provider.",
@@ -369,7 +384,8 @@ const english = {
   psiLimitRisk:
     "With a high limit or off, work can start while the host is short of memory or its storage is overloaded. Rendering can then slow down other services or run out of memory.",
   "managerBuilder": "Build with Image Manager",
-  "managerBuilderHelp": "Requires separate rootless Docker and a published Base. Active Runtime · {builder}",
+  "managerBuilderHelp": "Requires separate rootless Docker and a published Base.",
+  "activeRuntime": "Active Runtime",
   metricsOutput: "Metrics output",
   metricsOutputHelp:
     "Provides Prometheus metrics on the local status socket for administrators of this host. They are never available on a public route.",

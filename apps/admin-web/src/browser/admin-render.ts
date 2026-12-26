@@ -21,6 +21,16 @@ async function startRenderPage(config: RenderConfig): Promise<void> {
     location.replace(loginLink());
     return;
   }
+  if (response.status === 403) {
+    const reply = (await response
+      .clone()
+      .json()
+      .catch(() => null)) as { error?: { code?: string } } | null;
+    if (reply?.error?.code === "IDENTITY_NOT_PROVISIONED") {
+      location.replace(loginLink(403) + "&request=1");
+      return;
+    }
+  }
   if (!response.ok) throw await responseError(response);
   const session: unknown = await response.json();
   if (
