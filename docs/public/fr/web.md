@@ -6,8 +6,8 @@ description: Créez un PDF à partir d’un fichier TeX ou d’une archive ZIP e
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "5f98c5a6f6ab"
-translatedFrom: "a1626c875a84"
+revision: "7bd24645119c"
+translatedFrom: "558ed87fc42a"
 ---
 
 ## Créer un PDF dans le navigateur {#ブラウザでpdfへ変換}
@@ -21,6 +21,8 @@ translatedFrom: "a1626c875a84"
 3. Un `main.tex` au premier niveau est le document principal (le point d’entrée). S’il est absent et qu’il y a plusieurs fichiers `.tex`, choisissez le document principal.
    - Avant l’envoi, le navigateur recherche les fichiers manquants. Pour chacun, il indique le fichier et la ligne qui y font référence. Cliquez sur **Ajouter un fichier** pour le placer au chemin attendu ou lancez la conversion sans l’ajouter. La vérification peut ignorer les noms créés par des macros.
 4. Cliquez sur **Convertir en PDF**. Une fois l’opération terminée, la page des résultats affiche le PDF et les aperçus des pages.
+
+Les tâches dont l’état est inconnu comptent dans la limite de trois. Si des documents sont en attente, cliquez sur **Renvoyer** une fois la connexion rétablie. Le navigateur reprend le suivi des tâches acceptées.
 
 Pour utiliser un moteur autre que LuaLaTeX, sélectionnez-le dans **Destination et options de sortie → Moteur**. L’[environnement de rendu](/app/environment/) indique les moteurs disponibles et les vérifications réalisées pour le PDF, les SVG et leur position. pLaTeX et upLaTeX nécessitent la collection japonaise sur le serveur.
 

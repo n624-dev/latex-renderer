@@ -6,8 +6,8 @@ description: Ota vakaa versio käyttöön, tarkista päivityksen tulos ja valits
 navOrder: 68
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "ae4bfde4c325"
-translatedFrom: "f201c4271af2"
+revision: "6c2c1e010547"
+translatedFrom: "1295a972c17e"
 ---
 
 ## Ennen päivitystä {#更新する前に}
@@ -58,6 +58,7 @@ Sivulla näkyy **Epäonnistunut vaihe** tai **Viimeksi vahvistettu vaihe**, syy,
    - Jos sovellus on jo ajan tasalla mutta päivitysohjelma tarvitsee päivityksen, tarkista saman toiminnon tulos ja päivitysohjelman tiedot.
    - Toiminto jatkuu, vaikka suljet selaimen. Jos käynnistyksen aikana näkyy `502`, odota, että käyttöliittymä muodostaa yhteyden uudelleen. Siihen asti sivulla näkyy viimeksi vahvistettu eteneminen.
    - Jos toimintoa suorittava päivitysohjelma ei vielä tallenna vaiheita, näkyvissä ovat vain tila ja loki. TeX-ympäristön päivitysten ja palautusten eteneminen näkyy hallinnassa samalla tavalla.
+   - Jos vastaus katosi, toinen omistaja tai automaattinen päivitys on voinut käynnistää näkyvän toiminnon. Tarkista nykyinen versio ja loki ennen uutta yritystä.
 5. Kirjaudu toisella selaimella tai yksityisessä ikkunassa. Muunna tyypillinen asiakirja, tarkista PDF-lataus sekä sovelluksen ja päivitysohjelman versiot.
 
 Komento `n624-latex admin update status --json` näyttää kohdassa `toolchain.node` käynnissä olevan Updaterin käyttämän Node.js-version ja tuetut pääversiot. `toolchain.corepack` näyttää asennetun Corepack-version tai arvon `null`, jos versiota ei voi selvittää.

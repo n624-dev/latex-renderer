@@ -238,7 +238,7 @@ it.each([
   { action: "rollback", receipt: "usable ID" },
   { action: "rollback", receipt: "lost response" },
 ] as const)(
-  "recovers an unconfirmed $action receipt with $receipt",
+  "only confirms $action from an ID in the reply ($receipt)",
   async ({ action, receipt }) => {
     const catalog = adminCatalog("en");
     const id = "updop_1700000000000_recover";
@@ -254,7 +254,10 @@ it.each([
           stateReads++;
           return route.fulfill({
             json: {
-              activeOperationId: null,
+              activeOperationId:
+                receipt === "lost response" && submissions && !operationReads
+                  ? id
+                  : null,
               lastOperationId:
                 submissions && (!previous || stateReads > 2) ? id : previous,
               previousReleaseId: "prior-release",
@@ -307,19 +310,21 @@ it.each([
       await warning.waitFor();
       const apply = page.locator("#update-apply");
       const rollback = page.locator("#update-rollback");
-      expect(await apply.isDisabled()).toBe(true);
-      expect(await rollback.isDisabled()).toBe(true);
       expect(await page.locator("#success").textContent()).toBe("");
       if (previous) {
         await expect.poll(() => stateReads).toBe(2);
         await page.locator("#update-check:enabled").waitFor();
         expect(await warning.isVisible()).toBe(true);
-        expect(await apply.isDisabled()).toBe(true);
+        // No new operation may ever appear. A fresh idle state allows a retry.
+        expect(await apply.isEnabled()).toBe(true);
+        expect(await rollback.isEnabled()).toBe(true);
         await page.evaluate(() =>
           document.dispatchEvent(new Event("visibilitychange")),
         );
       }
       await expect.poll(() => operationReads, { timeout: 5_000 }).toBe(1);
+      expect(await apply.isDisabled()).toBe(true);
+      expect(await rollback.isDisabled()).toBe(true);
       expect(stateReads).toBe(hasId ? 1 : previous ? 3 : 2);
       readOperation.resolve();
 
@@ -327,14 +332,16 @@ it.each([
       await card
         .getByText(catalog.completedSuccessfully, { exact: true })
         .waitFor();
-      await page
-        .locator("#success")
-        .filter({ hasText: catalog.confirmedThatTheApplicationAndUpdater })
-        .waitFor();
       await page.locator("#update-rollback:enabled").waitFor();
       expect(await apply.isEnabled()).toBe(true);
-      expect(await warning.isVisible()).toBe(false);
+      // The automatic updater or a different owner can start the next operation.
+      expect(await page.locator("#success").textContent()).toBe(
+        hasId ? catalog.confirmedThatTheApplicationAndUpdater : "",
+      );
+      expect(await warning.isVisible()).toBe(!hasId);
       expect(submissions).toBe(1);
+      await apply.click();
+      await page.locator("dialog textarea").waitFor();
     } finally {
       readOperation.resolve();
       await page.close();

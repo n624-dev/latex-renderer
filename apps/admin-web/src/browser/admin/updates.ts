@@ -76,8 +76,9 @@ export function createUpdates(view: AdminView) {
   let refreshDialog: HTMLDialogElement | undefined;
   let currentState: UpdateState | undefined;
   let operationRequestPending = false;
-  let receiptRecovery:
-    { id: string | null; previousId: string | null } | undefined;
+  // Only an ID from the POST can identify our operation. A missing ID
+  // leaves the warning visible even after the server is idle again.
+  let unconfirmedReceipt: string | null | undefined;
 
   function syncUpdateActions() {
     const state = currentState;
@@ -90,10 +91,8 @@ export function createUpdates(view: AdminView) {
     for (const button of document.querySelectorAll<HTMLButtonElement>(
       "[data-update-action]",
     )) {
-      const startsOperation = button.id !== "update-check";
       button.disabled =
         blocked ||
-        (startsOperation && receiptRecovery !== undefined) ||
         (button.id === "update-refresh" && !state.policy) ||
         (button.id === "update-rollback" &&
           (!state.previousReleaseId || !state.previousRollbackCompatible));
@@ -101,13 +100,13 @@ export function createUpdates(view: AdminView) {
     const warning = document.querySelector<HTMLElement>(
       "#update-receipt-warning",
     );
-    if (warning) warning.hidden = receiptRecovery === undefined;
+    if (warning) warning.hidden = unconfirmedReceipt === undefined;
     const review = document.querySelector<HTMLButtonElement>(
       "#update-policy-form [data-review]",
     );
     if (review && state) {
       review.hidden = !review.closest("dialog[data-changed]");
-      review.disabled = blocked || receiptRecovery !== undefined;
+      review.disabled = blocked;
       review.textContent =
         t("review") +
         " · " +
@@ -158,8 +157,7 @@ export function createUpdates(view: AdminView) {
       stale ||
       pending ||
       operationTarget(state) !== operationTarget(currentState) ||
-      operationRequestPending ||
-      receiptRecovery
+      operationRequestPending
     )
       throw invalidResponse();
     operationRequestPending = true;
@@ -172,6 +170,7 @@ export function createUpdates(view: AdminView) {
       });
       const id = updateReceiptId(operation);
       if (id !== null && isUpdateOperation(operation)) {
+        unconfirmedReceipt = undefined;
         ok.textContent = adminMessage(
           path === "apply"
             ? "applicationUpdateOperationStarted"
@@ -181,10 +180,7 @@ export function createUpdates(view: AdminView) {
         watchOperation(id, true);
         return;
       }
-      receiptRecovery = {
-        id,
-        previousId: state.activeOperationId ?? state.lastOperationId ?? null,
-      };
+      unconfirmedReceipt = id;
       ok.textContent = "";
       if (id !== null) watchOperation(id, true);
       else watchState(true);
@@ -388,22 +384,12 @@ export function createUpdates(view: AdminView) {
           const id = value.activeOperationId || value.lastOperationId;
           if (
             id &&
-            receiptRecovery?.id === null &&
-            id !== receiptRecovery.previousId
-          )
-            receiptRecovery.id = id;
-          if (
-            id &&
-            id !== receiptRecovery?.previousId &&
             (last?.id !== id ||
               (!value.activeOperationId && last.status === "unconfirmed") ||
               (last.status === "succeeded" &&
                 updateCompletion(last.status, last.outcome) !== "complete"))
           )
-            watchOperation(
-              id,
-              Boolean(value.activeOperationId) || receiptRecovery?.id === id,
-            );
+            watchOperation(id, Boolean(value.activeOperationId));
           else if (last && id === last.id)
             renderUpdateOperation(last, false, value);
           return done;
@@ -443,11 +429,11 @@ export function createUpdates(view: AdminView) {
             const complete =
               updateCompletion(value.status, value.outcome) === "complete";
             if (
-              receiptRecovery?.id === id &&
+              unconfirmedReceipt === id &&
               (complete || value.status === "failed")
             )
-              receiptRecovery = undefined;
-            if (started && !receiptRecovery) {
+              unconfirmedReceipt = undefined;
+            if (started && unconfirmedReceipt === undefined) {
               if (complete)
                 ok.textContent = t("confirmedThatTheApplicationAndUpdater");
               else
@@ -461,7 +447,7 @@ export function createUpdates(view: AdminView) {
                         : "applicationUpdateOperationFailed",
                   );
             }
-            watchState(started && !receiptRecovery);
+            watchState(started);
           },
         ),
       ],
@@ -491,7 +477,6 @@ export function createUpdates(view: AdminView) {
       void checkLatest();
       return;
     }
-    if (receiptRecovery) return;
     const reason = `<label class="wide">${label("reasonForThisActionSavedIn")}<textarea name="reason" required maxlength="500"></textarea><small>${label("doNotEnterSecretsOrApi")}</small></label>`;
     if (id === "update-policy") {
       let reviewed = state;
@@ -507,7 +492,6 @@ export function createUpdates(view: AdminView) {
             pending ||
             stale ||
             operationRequestPending ||
-            receiptRecovery ||
             !currentState ||
             operationTarget(reviewed) !== operationTarget(currentState)
           )

@@ -6,8 +6,8 @@ description: 应用正式版本、验证更新，并在失败时选择恢复或�
 navOrder: 68
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "6fb600ee637b"
-translatedFrom: "f201c4271af2"
+revision: "e28b421772f0"
+translatedFrom: "1295a972c17e"
 ---
 
 ## 更新前的准备 {#更新する前に}
@@ -58,6 +58,7 @@ translatedFrom: "f201c4271af2"
    - 如果显示应用已更新、等待切换更新程序，请检查同一操作的结果及更新程序详情。
    - 关闭浏览器不会中断更新。重启时如出现 `502`，请等待自动重连。重连之前，页面会保留最后确认的进度。
    - 如果执行操作的更新程序尚不支持记录步骤，则只显示状态和日志。管理页面中 TeX 环境的更新和回滚也以相同方式显示进度。
+   - 如果未收到回复，所显示的操作可能由其他所有者或自动更新程序启动。重试前请检查当前版本和操作日志。
 5. 在其他浏览器或隐私窗口中登录并转换一份典型文档，确认 PDF 可以下载，并检查应用和更新程序各自的版本。
 
 运行 `n624-latex admin update status --json` 可在 `toolchain.node` 中查看当前 Updater 使用的 Node.js 版本和支持的主版本。`toolchain.corepack` 显示已安装的 Corepack 版本，无法确定时为 `null`。

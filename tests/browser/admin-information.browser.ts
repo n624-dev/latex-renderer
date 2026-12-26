@@ -2017,6 +2017,48 @@ it("submits a pending TeX operation once and restores the confirmation after a r
   expect(errors).toEqual([]);
 });
 
+it.each(["lost reply", "missing ID"])(
+  "keeps a TeX request unconfirmed after a %s even when another operation succeeds",
+  async (receipt) => {
+    const { page, errors } = await fixture("tex");
+    const id = "imgop_scheduled";
+    let submissions = 0,
+      finished = false;
+    await page.route(origin + texApplyPath, (route) => {
+      submissions++;
+      return receipt === "lost reply"
+        ? route.abort("connectionreset")
+        : route.fulfill({ status: 202, json: { status: "running" } });
+    });
+    await page.route(origin + texApi + "/state", (route) =>
+      route.fulfill({
+        json: {
+          activeOperationId: submissions && !finished ? id : null,
+          lastOperationId: submissions ? id : null,
+          previous: { snapshotDate: "2026-10-01" },
+        },
+      }),
+    );
+    await page.route(origin + texOperationsPath + id, (route) => {
+      finished = true;
+      return route.fulfill({ json: { id, status: "succeeded" } });
+    });
+    await page.locator("#tex-apply").click();
+    await page.locator("dialog textarea").fill("Review TeX update");
+    await page.locator('dialog button[type="submit"]').click();
+    await page
+      .locator(`#tex-operation [data-operation-id="${id}"]`)
+      .getByText(messages("completedSuccessfully"), { exact: true })
+      .waitFor();
+    await page.locator("#tex-rollback:enabled").waitFor();
+    expect(await page.locator("#tex-apply").isEnabled()).toBe(true);
+    expect(await page.locator("#tex-receipt-warning").isVisible()).toBe(true);
+    expect(await page.locator("#success").textContent()).toBe("");
+    expect(submissions).toBe(1);
+    expect(errors).toEqual([]);
+  },
+);
+
 it.each(["operation failed", "monitor unavailable"])(
   "shows an error and restores TeX operation controls when %s",
   async (failure) => {

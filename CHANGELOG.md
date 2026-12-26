@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Closing a dialog no longer takes focus away if you have already moved on to another field, such as the editor.
 - The editor can repair a mismatched CSRF cookie after a rejected save. Background checks leave the browser session unchanged, including during batch ticket renewal.
 - Job ZIP downloads stop if an output changes during transfer. The CLI saves a revision ZIP in one step after checking for cancellation. Late requests for a recently closed Source transfer no longer reopen it.
 - The file check follows commands in `alltt`, recognizes files written by `VerbatimOut` and uses less memory for large examples.
@@ -9,13 +10,14 @@
 - The editor retries a save after another tab renews the same account's session. The upload form identifies unsupported file paths before sending the files.
 - Chosen-size PNG downloads keep trying for up to 100 seconds when the preview queue is busy. They respect the server's requested wait.
 - Web and terminal setup warn when an audit entry could not be saved, including after a failed change. Applied settings stay in effect.
-- Conversion batches continue after a status check fails. Sending again resumes accepted Jobs and skips finished documents. Project creation accepts an optional `Idempotency-Key` in the API and `--idempotency-key` in the CLI for retries within 24 hours.
+- Conversion batches count Jobs with unknown status toward the three-Job limit. Send again resumes accepted Jobs, skips finished documents and starts waiting documents as slots open. Project creation accepts an optional `Idempotency-Key` in the API and `--idempotency-key` in the CLI for retries within 24 hours.
 - Hidden folders are listed as omitted even at the top level. Closing the PNG dialog cancels the save. The editor reports completed builds while you copy diagnostics. Storage points to the revision list when a deletion can no longer be confirmed.
 
 - After a successful retry or a refusal, choosing Convert again sends a new request even if you used Back. Project pages keep older revisions up to date as you load more. Administration refreshes user names on jobs after five minutes.
 - History offers retries for expired results only while the original input, Job and render permissions still allow them.
 - Administration can retry an interrupted batch request with the same key and resume monitoring after access returns. Canceling every document stops the shared upload. Canceled documents have a separate count.
-- Administration rechecks open confirmations after sign-in, waits longer for backup reads, opens retention plans for review and restores update actions after confirming a missing receipt. Job lists show user names as they arrive.
+- Administration reuses the uploaded Source when retrying a reference request. After a lost software or TeX update reply, the page shows the latest operation and keeps the request unconfirmed. Actions return when the server is idle.
+- Administration rechecks open confirmations after sign-in, waits longer for backup reads and opens retention plans for review. Job lists show user names as they arrive.
 - Server setup shows the saved settings after installation or recovery and lets you retry loading the certificate authority’s terms.
 - Changing the language in server setup updates the review, tools, messages and backup plan without clearing inputs. Setup also shows the key retirement action for stopped and failed agents.
 - Returning to a conversion after its files expire or it is deleted now shows its status. History marks records deleted elsewhere even when more pages are available. It keeps older records in date order when they move onto the first page.
@@ -51,6 +53,7 @@
 - The audit log records server settings that are changed or recovered with Setup Web, the terminal wizard or `server config apply`. Add a reason with `--reason` (#381).
 - In the CLI, `projects storage` shows what uses your storage, `projects protect` keeps a saved revision, and `projects plan-cleanup` and `projects cleanup` remove only the saved revisions that you select and confirm (#374).
 - A cleanup plan states how much storage stays because other revisions, Drafts or Jobs use the same Source. The cleanup result also names a Source download that is still running (#374).
+- Server setup commands no longer remove the database's empty write-ahead log while a service has it open. Changes saved afterwards could be lost if that service was killed or the server lost power.
 
 ## 1.9.0-rc.2 - 2026-12-26
 

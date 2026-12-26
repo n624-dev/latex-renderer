@@ -6,8 +6,8 @@ description: Skapa en PDF från en TeX- eller ZIP-fil och visa resultat från ti
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "2df067e9163a"
-translatedFrom: "a1626c875a84"
+revision: "3e573e8a7bd3"
+translatedFrom: "558ed87fc42a"
 ---
 
 ## Skapa en PDF i webbläsaren {#ブラウザでpdfへ変換}
@@ -21,6 +21,8 @@ translatedFrom: "a1626c875a84"
 3. En `main.tex` på översta nivån är huvuddokumentet (startfilen). Om den saknas och det finns flera `.tex`-filer väljer du huvuddokumentet.
    - Före uppladdningen kontrollerar webbläsaren om det saknas filer. Om en fil saknas ser du vilken fil och rad som hänvisar till den. Välj **Lägg till fil** för att lägga den på rätt sökväg eller konvertera ändå. Kontrollen kan missa namn som skapats med makron.
 4. Klicka på **Konvertera till PDF**. När konverteringen är klar visas PDF-filen och förhandsvisningar av sidorna på resultatsidan.
+
+Jobb med okänd status räknas in i gränsen på tre. Om dokument väntar väljer du **Skicka igen** när anslutningen är tillbaka. Webbläsaren fortsätter att kontrollera de godkända jobben.
 
 Välj en annan motor än LuaLaTeX under **Mål och utdataalternativ → Motor**. I [renderingsmiljön](/app/environment/) ser du vilka motorer som finns och om PDF, SVG och SVG-positioner har verifierats. pLaTeX och upLaTeX kräver den japanska språksamlingen på servern.
 

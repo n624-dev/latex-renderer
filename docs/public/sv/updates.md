@@ -6,8 +6,8 @@ description: Installera en stabil version, verifiera resultatet och välj en åt
 navOrder: 68
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "55743f863660"
-translatedFrom: "f201c4271af2"
+revision: "6d8e53188777"
+translatedFrom: "1295a972c17e"
 ---
 
 ## Före uppdateringen {#更新する前に}
@@ -58,6 +58,7 @@ Sidan visar **Misslyckat steg** eller **Senast bekräftade steg**, orsaken, den 
    - Är applikationen redan uppdaterad men uppdateraren behöver ändras, kontrollera resultatet för samma åtgärd och informationen om uppdateraren.
    - Åtgärden fortsätter om du stänger webbläsaren. Om `502` visas under en omstart, vänta tills gränssnittet återansluter. Till dess visar sidan det senast bekräftade förloppet.
    - Om uppdateraren som utför åtgärden ännu inte registrerar steg visas bara status och logg. Uppdateringar och återställningar av TeX-miljön i administrationen visar förloppet på samma sätt.
+   - Om svaret försvann kan en annan ägare eller den automatiska uppdateringen ha startat åtgärden som visas. Kontrollera aktuell version och loggen innan du försöker igen.
 5. Logga in i en annan webbläsare eller ett privat fönster. Konvertera ett representativt dokument, kontrollera PDF-nedladdningen och verifiera applikationens och uppdaterarens versioner.
 
 Kör `n624-latex admin update status --json` för att i `toolchain.node` se vilken Node.js-version den aktiva Updater använder och vilka huvudversioner som stöds. `toolchain.corepack` visar den installerade Corepack-versionen, eller `null` om den inte kan fastställas.

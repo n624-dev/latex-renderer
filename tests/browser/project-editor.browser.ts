@@ -1390,6 +1390,37 @@ describe("Project editor failure recovery", () => {
     },
   );
 
+  it("keeps focus that moved before the close event of a dialog", async () => {
+    const f = await editorRecoveryFixture();
+    try {
+      const summary = f.page.locator("#editor-more summary");
+      const close = (move: boolean) =>
+        f.page.evaluate(async (move) => {
+          const dialog = document.querySelector<HTMLDialogElement>(
+            "#editor-settings-dialog",
+          );
+          if (!dialog) throw new Error("Missing dialog");
+          const closed = new Promise((resolve) =>
+            dialog.addEventListener("close", resolve, { once: true }),
+          );
+          dialog.close();
+          // The close event is still queued here.
+          if (move) document.querySelector<HTMLElement>(".cm-content")?.focus();
+          await closed;
+          await new Promise((resolve) => setTimeout(resolve));
+          return document.activeElement?.className;
+        }, move);
+      await f.openOptions("settings");
+      expect(await close(true)).toContain("cm-content");
+      await f.openOptions("settings");
+      await close(false);
+      expect(
+        await summary.evaluate((node) => node === document.activeElement),
+      ).toBe(true);
+    } finally {
+      await f.page.close();
+    }
+  });
   it("keeps the buffer and selection when a return check finds a newer draft", async () => {
     const f = await editorRecoveryFixture();
     try {

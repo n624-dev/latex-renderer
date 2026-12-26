@@ -121,11 +121,9 @@ export async function saveRevisionSource(
       } catch (error) {
         // Some file systems, such as exFAT, have no hard links.
         if ((error as NodeJS.ErrnoException).code === "EEXIST") throw error;
+        // A cancellation from here on is too late. Deleting the finished copy
+        // could remove a file that someone else has put there since.
         await copyFile(staged, path, constants.COPYFILE_EXCL);
-        if (signal.aborted) {
-          await rm(path, { force: true });
-          signal.throwIfAborted();
-        }
       }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;

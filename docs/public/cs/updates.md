@@ -6,8 +6,8 @@ description: Použijte stabilní vydání, ověřte výsledek a zvolte postup ob
 navOrder: 68
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "38139bfaca3e"
-translatedFrom: "f201c4271af2"
+revision: "6bdf735bd33f"
+translatedFrom: "1295a972c17e"
 ---
 
 ## Před aktualizací {#更新する前に}
@@ -58,6 +58,7 @@ Stránka zobrazí **Neúspěšný krok** nebo **Poslední potvrzený krok**, př
    - Je-li aplikace již aktuální, ale zbývá změnit aktualizační nástroj, podívejte se na výsledek stejné operace a podrobnosti nástroje.
    - Operace pokračuje i po zavření prohlížeče. Pokud se při restartu objeví `502`, vyčkejte na opětovné připojení rozhraní. Do opětovného připojení stránka ukazuje poslední potvrzený průběh.
    - Pokud aktualizační nástroj, který operaci provádí, ještě kroky nezaznamenává, zobrazí se jen stav a protokol. Stejně se zobrazuje i průběh aktualizací a návratů prostředí TeXu ve správě.
+   - Pokud odpověď nedorazila, zobrazenou operaci mohl spustit jiný vlastník nebo automatická aktualizace. Před dalším pokusem zkontrolujte aktuální verzi a protokol.
 5. Přihlaste se v jiném prohlížeči nebo anonymním okně. Převeďte typický dokument, zkontrolujte stažení PDF a ověřte verze aplikace a aktualizačního nástroje.
 
 Příkaz `n624-latex admin update status --json` zobrazí v `toolchain.node` verzi Node.js, kterou používá běžící Updater, a podporované hlavní verze. `toolchain.corepack` obsahuje nainstalovanou verzi Corepack, nebo `null`, pokud ji nelze zjistit.

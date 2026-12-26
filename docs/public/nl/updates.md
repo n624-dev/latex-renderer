@@ -6,8 +6,8 @@ description: Installeer een stabiele versie, controleer het resultaat en kies ee
 navOrder: 68
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "88a8c344458f"
-translatedFrom: "f201c4271af2"
+revision: "8e9b846b6316"
+translatedFrom: "1295a972c17e"
 ---
 
 ## Voor het bijwerken {#更新する前に}
@@ -58,6 +58,7 @@ De pagina toont **Mislukte stap** of **Laatst bevestigde stap**, de oorzaak, de 
    - Is de applicatie al bijgewerkt maar de updater nog niet, controleer dan het resultaat van dezelfde bewerking en de details van de updater.
    - De bewerking gaat door als je de browser sluit. Verschijnt er tijdens een herstart een `502`, wacht dan tot de interface opnieuw verbinding maakt. Tot die tijd toont de pagina de laatst bevestigde voortgang.
    - Als de updater die de bewerking uitvoert nog geen stappen vastlegt, ziet u alleen de status en het logboek. Updates en terugzettingen van de TeX-omgeving in het beheer tonen de voortgang op dezelfde manier.
+   - Als het antwoord uitbleef, kan een andere eigenaar of de automatische updater de getoonde bewerking hebben gestart. Controleer de huidige versie en het logboek voordat je het opnieuw probeert.
 5. Meld je aan in een andere browser of een privévenster. Converteer een representatief document, controleer de PDF-download en verifieer de versies van de applicatie en de updater.
 
 Voer `n624-latex admin update status --json` uit om in `toolchain.node` te zien welke Node.js-versie de actieve Updater gebruikt en welke hoofdversies worden ondersteund. `toolchain.corepack` toont de geïnstalleerde Corepack-versie, of `null` als die niet kan worden bepaald.

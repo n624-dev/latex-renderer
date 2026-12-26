@@ -6,8 +6,8 @@ description: Installer en stabil versjon, kontroller resultatet og velg en gjeno
 navOrder: 68
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "2c772f2ffc95"
-translatedFrom: "f201c4271af2"
+revision: "99d11333ad8a"
+translatedFrom: "1295a972c17e"
 ---
 
 ## Før oppdatering {#更新する前に}
@@ -58,6 +58,7 @@ Siden viser **Mislykket trinn** eller **Sist bekreftede trinn**, årsaken, gjeld
    - Er applikasjonen allerede oppdatert, men oppdateringsverktøyet må endres, se resultatet av samme operasjon og detaljene om oppdateringsverktøyet.
    - Operasjonen fortsetter selv om du lukker nettleseren. Hvis `502` vises under omstart, vent til grensesnittet kobler til igjen. Inntil da viser siden den sist bekreftede fremdriften.
    - Hvis oppdateringsverktøyet som utfører operasjonen, ennå ikke registrerer trinn, vises bare status og logg. Oppdateringer og tilbakerullinger av TeX-miljøet i administrasjonen viser fremdriften på samme måte.
+   - Hvis svaret gikk tapt, kan en annen eier eller den automatiske oppdateringen ha startet operasjonen som vises. Sjekk gjeldende versjon og loggen før du prøver igjen.
 5. Logg inn i en annen nettleser eller et privat vindu. Konverter et representativt dokument, test PDF-nedlastingen og kontroller versjonene til applikasjonen og oppdateringsverktøyet.
 
 Kjør `n624-latex admin update status --json` for å se i `toolchain.node` hvilken Node.js-versjon den kjørende Updater bruker, og hvilke hovedversjoner som støttes. `toolchain.corepack` viser den installerte Corepack-versjonen, eller `null` hvis den ikke kan fastslås.

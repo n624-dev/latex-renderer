@@ -6,8 +6,8 @@ description: Vytvořte PDF ze souboru TeX nebo ZIP a prohlédněte si výsledky 
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "85dae4dd327c"
-translatedFrom: "a1626c875a84"
+revision: "4aa1582734c0"
+translatedFrom: "558ed87fc42a"
 ---
 
 ## Vytvoření PDF v prohlížeči {#ブラウザでpdfへ変換}
@@ -21,6 +21,8 @@ translatedFrom: "a1626c875a84"
 3. Hlavním dokumentem (vstupním souborem) je `main.tex` na nejvyšší úrovni. Pokud chybí a souborů `.tex` je více, vyberte hlavní dokument.
    - Před odesláním prohlížeč zkontroluje, zda nechybí soubory. U chybějícího souboru zobrazí soubor a řádek, kde je na něj odkaz. Volbou **Přidat soubor** ho přidáte na očekávanou cestu. Převod můžete spustit i bez něj. Kontrola nemusí zachytit názvy vytvořené pomocí maker.
 4. Klikněte na **Převést do PDF**. Po dokončení se na stránce výsledků zobrazí PDF a náhledy stran.
+
+Do limitu tří úloh se počítají i úlohy s neznámým stavem. Pokud dokumenty čekají, po obnovení připojení zvolte **Odeslat znovu**. Prohlížeč obnoví kontrolu přijatých úloh.
 
 Chcete-li použít jiný engine než LuaLaTeX, vyberte jej v části **Cíl a možnosti výstupu → Sázecí nástroj**. V [prostředí vykreslování](/app/environment/) najdete dostupné enginy i informaci, zda byly ověřeny výstupy PDF, SVG a souřadnice SVG. pLaTeX a upLaTeX vyžadují na serveru japonskou jazykovou kolekci.
 

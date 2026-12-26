@@ -63,7 +63,8 @@ export function maintenancePause(
   run,
   {
     root = "/run/systemd/system",
-    limitMs = 120_000,
+    // An image check that just started can download and verify the TeX image.
+    limitMs = 600_000,
     now = () => performance.now(),
     wait = (ms) => delay(ms),
   } = {},

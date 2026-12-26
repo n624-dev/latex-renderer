@@ -288,7 +288,7 @@ it.each(["source-tickets", "render-tickets"])(
 );
 
 it.each(["reserve", "upload"])(
-  "stops a shared Source at %s when all documents are canceled",
+  "stops a shared Source at %s when all selected documents are canceled",
   async (stage) => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -312,7 +312,8 @@ it.each(["reserve", "upload"])(
       return false;
     });
     try {
-      await prepare(page, ["a.tex", "b.tex"]);
+      await prepare(page, ["a.tex", "b.tex", "c.tex"]);
+      await page.locator("#render-selection input").last().uncheck();
       await page.locator("#start-render").click();
       await expect.poll(() => held).toBe(true);
       await page.locator("#cancel-all-render").click();
@@ -332,6 +333,22 @@ it.each(["reserve", "upload"])(
     }
   },
 );
+
+it("finishes a batch without counting unselected ZIP entrypoints as processing", async () => {
+  const { page, errors } = await fixture(() => Promise.resolve(false));
+  await prepare(page, ["main.tex", "other.tex"]);
+  expect(await page.locator("#render-selection input:checked").count()).toBe(1);
+  await page.locator("#start-render").click();
+  const t = adminLabels("ja");
+  await expect
+    .poll(() => page.locator("#render-status").textContent())
+    .toBe(t("allProcessingFinished"));
+  expect(await page.locator("#render-items tr").count()).toBe(1);
+  expect(await page.locator("#render-batch-summary").textContent()).toContain(
+    t("processing") + " 0",
+  );
+  expect(errors).toEqual([]);
+});
 
 it("shows the French ZIP limit in the admin alert and reports readiness after reselection", async () => {
   const { page, errors } = await fixture(
@@ -1070,6 +1087,50 @@ it("reuses the Source reservation key when issuing a reference after a lost resp
   expect(keys).toEqual([keys[0], keys[0]]);
   expect(errors).toEqual([]);
 });
+
+it.each(["lost reply", "rate limit"])(
+  "retries only the reference for the uploaded Source after a %s",
+  async (failure) => {
+    let reservations = 0,
+      uploads = 0;
+    const references: unknown[] = [];
+    const { page, errors } = await fixture(async (route) => {
+      const request = route.request();
+      if (request.url().endsWith("/source-tickets")) reservations++;
+      if (request.method() === "PUT") uploads++;
+      if (!request.url().endsWith("/source-refs")) return false;
+      references.push(request.postDataJSON());
+      if (references.length === 1) {
+        if (failure === "lost reply") await route.abort("connectionreset");
+        else await route.fulfill({ status: 429, json: {} });
+      } else
+        await route.fulfill({
+          json: {
+            sourceRef: "source_ref_" + "c".repeat(32),
+            expiresAt: "2099-01-01T00:00:00Z",
+          },
+        });
+      return true;
+    });
+    await prepare(page, ["main.tex", "other.tex"]);
+    await page.locator("#render-start details summary").click();
+    const issue = page.locator("#create-source-ref");
+    await issue.click();
+    await page.locator("#render-error:not(:empty)").waitFor();
+    if (failure === "rate limit") {
+      // Different entrypoints in this ZIP still refer to the same Source.
+      const choices = page.locator("#render-selection input");
+      await choices.first().uncheck();
+      await choices.last().check();
+    }
+    await issue.click();
+    await page.locator("dialog .key").waitFor();
+    expect([reservations, uploads]).toEqual([1, 1]);
+    const expected = { apiKeyId: "key_fixture", sourceId };
+    expect(references).toEqual([expected, expected]);
+    expect(errors).toEqual([]);
+  },
+);
 
 it("keeps reference creation disabled when the engine capabilities arrive during issuance", async () => {
   let releaseCapabilities!: () => void;

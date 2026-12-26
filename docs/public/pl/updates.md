@@ -6,8 +6,8 @@ description: Jak zastosować wydanie stabilne, sprawdzić wynik i wybrać metod�
 navOrder: 68
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "231643b78163"
-translatedFrom: "f201c4271af2"
+revision: "c5ec6b5a3e94"
+translatedFrom: "1295a972c17e"
 ---
 
 ## Przed aktualizacją {#更新する前に}
@@ -58,6 +58,7 @@ Strona pokazuje **Nieudany krok** lub **Ostatni potwierdzony krok**, przyczynę,
    - Jeśli aplikacja jest już aktualna, ale trzeba jeszcze zmienić aktualizator, sprawdź wynik tej samej operacji i szczegóły aktualizatora.
    - Operacja trwa także po zamknięciu przeglądarki. Jeśli podczas restartu pojawi się `502`, poczekaj na ponowne połączenie interfejsu. Do tego czasu strona pokazuje ostatni potwierdzony postęp.
    - Jeśli aktualizator wykonujący operację nie zapisuje jeszcze kroków, widoczne są tylko stan i dziennik. Aktualizacje i wycofania środowiska TeX w panelu administracyjnym pokazują postęp w ten sam sposób.
+   - Jeśli odpowiedź nie dotarła, widoczną operację mógł rozpocząć inny właściciel lub mechanizm automatycznej aktualizacji. Przed ponowną próbą sprawdź bieżącą wersję i dziennik.
 5. Zaloguj się w innej przeglądarce lub oknie prywatnym. Przekonwertuj typowy dokument, sprawdź pobieranie PDF oraz wersje aplikacji i aktualizatora.
 
 Polecenie `n624-latex admin update status --json` pokazuje w `toolchain.node` wersję Node.js używaną przez działający Updater oraz obsługiwane wersje główne. `toolchain.corepack` podaje zainstalowaną wersję Corepack albo `null`, jeśli nie można jej ustalić.

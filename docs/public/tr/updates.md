@@ -6,8 +6,8 @@ description: Kararlı sürümü uygulayın, sonucu doğrulayın ve hata durumund
 navOrder: 68
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "ddbf8fa40868"
-translatedFrom: "f201c4271af2"
+revision: "ec461503711a"
+translatedFrom: "1295a972c17e"
 ---
 
 ## Güncellemeden önce {#更新する前に}
@@ -58,6 +58,7 @@ Sayfada **Başarısız adım** veya **Son doğrulanan adım**, neden, geçerli s
    - Uygulama güncel olsa da güncelleyicinin değişmesi gerekiyorsa aynı işlemin sonucuna ve güncelleyici ayrıntılarına bakın.
    - Tarayıcıyı kapatsanız da işlem sürer. Yeniden başlatılırken `502` görürseniz arayüzün tekrar bağlanmasını bekleyin. O zamana kadar sayfa son doğrulanan ilerlemeyi gösterir.
    - İşlemi yürüten güncelleyici adımları henüz kaydetmiyorsa yalnızca durum ve günlük görünür. Yönetimdeki TeX ortamı güncellemeleri ve geri almaları da ilerlemeyi aynı şekilde gösterir.
+   - Yanıt kaybolduysa görünen işlemi başka bir sahip veya otomatik güncelleyici başlatmış olabilir. Yeniden denemeden önce geçerli sürümü ve işlem günlüğünü kontrol edin.
 5. Başka bir tarayıcıda veya gizli pencerede giriş yapın. Temsili bir belgeyi dönüştürün, PDF indirmesini ve uygulamayla güncelleyicinin sürümlerini kontrol edin.
 
 `n624-latex admin update status --json` komutu, `toolchain.node` alanında çalışan Updater’ın kullandığı Node.js sürümünü ve desteklenen ana sürümleri gösterir. `toolchain.corepack` yüklü Corepack sürümünü, belirlenemiyorsa `null` değerini gösterir.

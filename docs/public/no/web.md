@@ -6,8 +6,8 @@ description: Lag en PDF av en TeX-fil eller et ZIP-arkiv og se resultater fra ti
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "25b469ff099c"
-translatedFrom: "a1626c875a84"
+revision: "c291f9f027bf"
+translatedFrom: "558ed87fc42a"
 ---
 
 ## Lag en PDF i nettleseren {#ブラウザでpdfへ変換}
@@ -21,6 +21,8 @@ translatedFrom: "a1626c875a84"
 3. En `main.tex` på øverste nivå er hoveddokumentet (startfilen). Hvis den mangler og det finnes flere `.tex`-filer, velger du hoveddokumentet.
    - Før opplasting sjekker nettleseren om det mangler filer. Hvis en fil mangler, ser du hvilken fil og linje som viser til den. Velg **Legg til fil** for å legge den på forventet sti, eller konverter likevel. Kontrollen kan overse navn som er laget med makroer.
 4. Klikk på **Konverter til PDF**. Når konverteringen er ferdig, viser resultatsiden PDF-filen og forhåndsvisningene.
+
+Jobber med ukjent status teller med i grensen på tre. Hvis dokumenter venter, velger du **Send på nytt** når forbindelsen er tilbake. Nettleseren fortsetter å sjekke statusen til godkjente jobber.
 
 Hvis du vil bruke en annen motor enn LuaLaTeX, velger du den under **Mål og utdatavalg → Motor**. I [renderingsmiljøet](/app/environment/) ser du hvilke motorer som finnes, og om PDF, SVG og SVG-plassering er verifisert. pLaTeX og upLaTeX krever den japanske språksamlingen på serveren.
 

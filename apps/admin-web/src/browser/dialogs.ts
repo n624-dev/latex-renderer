@@ -92,10 +92,20 @@ export function openDialog(
     () => {
       listeners.abort();
       if (options.locked) dialog.removeAttribute("closedby");
-      restore();
+      // This event can arrive late. Keep focus that the user already moved.
+      const { activeElement: active } = document;
+      if (
+        active === null ||
+        active === document.body ||
+        active === previous ||
+        dialog.contains(active)
+      )
+        restore();
     },
     { once: true },
   );
+  // The browser itself returns focus here when the dialog closes.
+  const previous = document.activeElement;
   dialog.showModal();
   const initial = options.initial
     ? dialog.querySelector<HTMLElement>(options.initial)

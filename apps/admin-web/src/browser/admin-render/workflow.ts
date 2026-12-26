@@ -1364,7 +1364,8 @@ export function installRenderWorkflow(
   target.addEventListener("change", updateStart);
   renderNow.addEventListener("change", updateStart);
   engineSelect.addEventListener("change", updateStart);
-  const referenceKeys = new WeakMap<Prepared, Map<string, string>>();
+  type ReferenceRequest = { key: string; sourceId?: string };
+  const referenceRequests = new WeakMap<Blob, Map<string, ReferenceRequest>>();
   createRef.addEventListener("click", () => {
     const apiKeyId = target.value;
     if (createRef.disabled || apiKeyId === "") return;
@@ -1375,35 +1376,39 @@ export function installRenderWorkflow(
     updateStart();
     sourceRefOutput.textContent = message("preparingSource");
     error.textContent = "";
-    const keys = referenceKeys.get(source) ?? new Map<string, string>();
-    referenceKeys.set(source, keys);
-    const key =
-      keys.get(apiKeyId) ??
-      `remote-mcp-source-${globalThis.crypto.randomUUID()}`;
-    keys.set(apiKeyId, key);
+    const requests =
+      referenceRequests.get(source.blob) ?? new Map<string, ReferenceRequest>();
+    referenceRequests.set(source.blob, requests);
+    const request: ReferenceRequest = requests.get(apiKeyId) ?? {
+      key: `remote-mcp-source-${globalThis.crypto.randomUUID()}`,
+    };
+    requests.set(apiKeyId, request);
     void (async () => {
       try {
-        const ticket = await createAdminSourceTicket(
-          reserveFetch,
-          origin,
-          apiKeyId,
-          source.size,
-          source.sha256,
-          key,
-          csrfToken,
-        );
-        if (ticket.uploadRequired)
-          await uploadSourceZip(fetcher, ticket, source.blob);
-        keys.delete(apiKeyId);
+        if (!request.sourceId) {
+          const ticket = await createAdminSourceTicket(
+            reserveFetch,
+            origin,
+            apiKeyId,
+            source.size,
+            source.sha256,
+            request.key,
+            csrfToken,
+          );
+          if (ticket.uploadRequired)
+            await uploadSourceZip(fetcher, ticket, source.blob);
+          request.sourceId = ticket.sourceId;
+        }
         // Another selection has replaced this one.
         if (prepared !== issued) return;
         const reference = await createAdminSourceRef(
           fetcher,
           origin,
           apiKeyId,
-          ticket.sourceId,
+          request.sourceId,
           csrfToken,
         );
+        requests.delete(apiKeyId);
         if (prepared !== issued) return;
         sourceRefOutput.textContent = "";
         showReference(
@@ -1417,7 +1422,13 @@ export function installRenderWorkflow(
           createRef,
         );
       } catch (caught) {
-        if (!ambiguous(caught)) keys.delete(apiKeyId);
+        const code = (caught as { code?: unknown } | null)?.code;
+        if (
+          (!request.sourceId && !ambiguous(caught)) ||
+          code === "SOURCE_NOT_READY" ||
+          code === "SOURCE_NOT_FOUND"
+        )
+          requests.delete(apiKeyId);
         if (prepared !== issued) return;
         sourceRefOutput.textContent = "";
         error.textContent = errorText(caught);

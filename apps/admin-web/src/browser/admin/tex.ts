@@ -189,6 +189,7 @@ export function createTex(view: AdminView) {
     bytes,
     err,
   });
+  let unconfirmedReceipt: string | null | undefined;
   // `state` is passed only when it was read after the operation ended.
   function renderTexOperation(
     operation: TexOperation,
@@ -253,6 +254,8 @@ export function createTex(view: AdminView) {
     signal.addEventListener("abort", () => inventory?.abort(), { once: true });
 
     const setBusy = (busy: boolean) => {
+      requireElement<HTMLElement>(out, "#tex-receipt-warning").hidden =
+        unconfirmedReceipt === undefined;
       for (const button of document.querySelectorAll<HTMLButtonElement>(
         "[data-tex-action]",
       )) {
@@ -333,7 +336,8 @@ export function createTex(view: AdminView) {
                 started = true;
                 return;
               }
-              if (started) {
+              if (unconfirmedReceipt === id) unconfirmedReceipt = undefined;
+              if (started && unconfirmedReceipt === undefined) {
                 if (op.status === "succeeded")
                   ok.textContent = t("texEnvironmentOperationSucceeded");
                 else
@@ -354,16 +358,35 @@ export function createTex(view: AdminView) {
         },
       );
     }
-    function watchNewOperation(operation: TexOperation | null) {
+    function watchNewOperation(value: unknown, applying = false) {
       if (signal.aborted) return;
-      if (!operation?.id) {
-        live.refresh();
+      const operation = value as TexOperation | null;
+      const id =
+        typeof operation?.id === "string" &&
+        /^[A-Za-z0-9_-]+$/.test(operation.id)
+          ? operation.id
+          : null;
+      if (
+        !operation ||
+        !id ||
+        !["running", "succeeded", "failed"].includes(operation.status)
+      ) {
+        ok.textContent = "";
+        unconfirmedReceipt = id;
+        setBusy(true);
+        if (id) monitor(id, true);
+        else watchState(true);
         return;
       }
+      unconfirmedReceipt = undefined;
+      ok.textContent = t(
+        applying ? "texEnvironmentOperationStarted" : "operationStarted",
+      );
       last = operation;
       renderTexOperation(operation);
       if (texOperationPending(operation)) monitor(operation.id, true);
       else watchState(true);
+      return operation;
     }
     function render(first: boolean, desiredChanged = false) {
       const heavy = `<p class="warnline" data-icon="warning"><span>${label("buildingTheEnvironmentCanTakeTens")}</span></p>`;
@@ -499,6 +522,7 @@ export function createTex(view: AdminView) {
         );
       else
         out.innerHTML = `${owner ? "" : `<p class="meta">${label("ownerChanges")}</p>`}
+    <p id="tex-receipt-warning" class="notice warning" role="alert" hidden>${label("updateOperationReceiptUnconfirmed")}</p>
     <div id="tex-operation"></div><div id="tex-info">${info}</div>
     <p id="tex-changed" class="notice" data-icon="warning" role="alert" hidden>${label("managementChanged")} <a href="">${label("refresh")}</a></p>
     ${
@@ -854,19 +878,19 @@ export function createTex(view: AdminView) {
                   .join("")}</dl>${heavy}`,
                 reason: true,
                 submitLabel: adminMessage("applyChanges"),
-                successMessage: adminMessage("texEnvironmentOperationStarted"),
                 reload: false,
                 onSubmit: (form) =>
                   request("/tex-environment/apply", {
                     method: "POST",
+                    allowUnconfirmedOperationReceipt: true,
                     ...jsonBody({
                       ...input,
                       reason: formText(form, "reason").trim(),
                     }),
-                  }) as Promise<TexOperation>,
+                  }),
                 afterSuccess: (op) => {
-                  imageBaseline = imageValues();
-                  watchNewOperation(op);
+                  if (watchNewOperation(op, true))
+                    imageBaseline = imageValues();
                 },
               });
             } catch (error) {
@@ -888,18 +912,18 @@ export function createTex(view: AdminView) {
                   : ""),
               submitLabel: title,
               danger: true,
-              successMessage: adminMessage("operationStarted"),
               reload: false,
               onSubmit: (form) =>
                 request("/tex-environment/rollback", {
                   method: "POST",
+                  allowUnconfirmedOperationReceipt: true,
                   ...jsonBody({
                     reason: formText(form, "reason").trim(),
                     ...(form.has("overrideSecurityUpdate")
                       ? { overrideSecurityUpdate: true }
                       : {}),
                   }),
-                }) as Promise<TexOperation>,
+                }),
               afterSuccess: watchNewOperation,
             });
           };
@@ -933,13 +957,13 @@ export function createTex(view: AdminView) {
                 (path === "refresh" ? heavy : ""),
               submitLabel: title,
               danger,
-              successMessage: adminMessage("operationStarted"),
               reload: false,
               onSubmit: (f) =>
                 request("/tex-environment/" + path, {
                   method: "POST",
+                  allowUnconfirmedOperationReceipt: true,
                   ...jsonBody({ reason: formText(f, "reason").trim() }),
-                }) as Promise<TexOperation>,
+                }),
               afterSuccess: watchNewOperation,
             });
         }

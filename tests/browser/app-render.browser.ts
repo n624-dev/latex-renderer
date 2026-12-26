@@ -2722,7 +2722,7 @@ describe("App render in the selected browser", () => {
     expect(errors).toEqual([]);
   });
 
-  it("continues past lost tracking and only follows the accepted Jobs again", async () => {
+  it("holds three slots during a status outage and resumes the rest on retry", async () => {
     const { page, state, errors } = await fixture(undefined, "en");
     await fastTimers(page);
     for (const n of [1, 2, 3])
@@ -2733,17 +2733,34 @@ describe("App render in the selected browser", () => {
     await ready(page);
     await start(page).click();
     await ready(page);
-    expect(state.requests).toHaveLength(4);
+    // A 503 does not mean the Job ended. The server allows five by default
+    // per account and that limit can be raised, so keep the browser cap.
+    expect(state.requests).toHaveLength(3);
+    expect(state.sources).toHaveLength(3);
+    expect(state.projects).toHaveLength(3);
     expect(state.active).toEqual(state.statusErrors);
     const polls = state.polls;
     expect(await page.locator("#app-render-items").innerText()).toContain(
       "Status unknown",
     );
+    const resume = page.getByRole("button", {
+      name: "Send again",
+      exact: true,
+    });
+    const accepted = (await page.locator("#app-entrypoints input").all()).slice(
+      0,
+      3,
+    );
+    for (const checkbox of accepted) await checkbox.uncheck();
+    expect(await start(page).isDisabled()).toBe(true);
+    expect(await resume.isDisabled()).toBe(true);
+    for (const checkbox of accepted) await checkbox.check();
     state.statusErrors.clear();
-    await start(page).click();
+    await resume.click();
     await finish(page);
     expect(state.active.size).toBe(0);
-    expect(state.polls - polls).toBe(3);
+    expect(state.polls - polls).toBe(4);
+    expect(state.maxActive).toBe(3);
     expect(state.requests).toHaveLength(4);
     expect(state.sources).toHaveLength(4);
     expect(state.projects).toHaveLength(4);

@@ -6,8 +6,8 @@ description: Maak een PDF van een TeX-bestand of ZIP-archief en bekijk de result
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "edb3a358a6c6"
-translatedFrom: "a1626c875a84"
+revision: "5e4e48e1f65a"
+translatedFrom: "558ed87fc42a"
 ---
 
 ## Een PDF maken in de browser {#ブラウザでpdfへ変換}
@@ -21,6 +21,8 @@ translatedFrom: "a1626c875a84"
 3. Een `main.tex` op het hoogste niveau is het hoofddocument (het invoerbestand). Ontbreekt dit en zijn er meerdere `.tex`-bestanden, kies dan het hoofddocument.
    - Voor het uploaden controleert de browser of er bestanden ontbreken. Voor elk ontbrekend bestand ziet u welk bestand en welke regel ernaar verwijzen. Kies **Bestand toevoegen** om het op het verwachte pad te plaatsen of ga door met de conversie. De controle kan namen missen die met macro’s zijn gemaakt.
 4. Klik op **Omzetten naar PDF**. Na afloop verschijnen de PDF en de paginavoorbeelden op de resultatenpagina.
+
+Taken met een onbekende status tellen mee voor de limiet van drie. Staan er documenten in de wacht, kies dan **Opnieuw verzenden** zodra de verbinding is hersteld. De browser volgt de geaccepteerde taken weer.
 
 Wil je een andere engine dan LuaLaTeX gebruiken, kies die dan onder **Bestemming en uitvoeropties → Engine**. In de [renderomgeving](/app/environment/) zie je welke engines beschikbaar zijn en of de PDF, SVG en SVG-posities zijn gecontroleerd. Voor pLaTeX en upLaTeX moet de Japanse taalcollectie op de server aanwezig zijn.
 

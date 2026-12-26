@@ -538,6 +538,20 @@ describe("Web render ZIP preflight", () => {
     expect(maximum).toBe(3);
   });
 
+  it("keeps other slots working while interrupted Jobs hold theirs", async () => {
+    const started: number[] = [];
+    await runBoundedBatch(
+      [1, 2, 3, 4, 5, 6],
+      3,
+      (item) => {
+        started.push(item);
+        return Promise.resolve();
+      },
+      (item) => item === 2 || item === 4,
+    );
+    expect(started).toEqual([1, 2, 3, 4, 5]);
+  });
+
   it("ships a self-contained script without credential persistence", () => {
     const renderScript = readFileSync(
       new URL(

@@ -351,6 +351,7 @@ it("refreshes the latest conversion of a revision loaded on the second page", as
   await page.evaluate(() =>
     document.dispatchEvent(new Event("visibilitychange")),
   );
+  await result.waitFor();
   expect(await result.getAttribute("href")).toBe("/app/jobs/" + job.id + "/");
   expect(await page.locator("#revisions tr").count()).toBe(2);
   expect(errors).toEqual([]);

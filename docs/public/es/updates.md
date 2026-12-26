@@ -6,8 +6,8 @@ description: Aplica una versión estable, comprueba el resultado y elige una ví
 navOrder: 68
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "b7f7dcd031fa"
-translatedFrom: "f201c4271af2"
+revision: "caf7fd0c7b34"
+translatedFrom: "1295a972c17e"
 ---
 
 ## Antes de actualizar {#更新する前に}
@@ -58,6 +58,7 @@ La página muestra **Paso con error** o **Último paso confirmado**, la causa, l
    - Si la aplicación ya está actualizada pero falta cambiar el actualizador, consulta el resultado de la misma operación y los detalles del actualizador.
    - La operación continúa aunque cierres el navegador. Si aparece un `502` durante un reinicio, espera a que la interfaz se vuelva a conectar. Hasta entonces, la página conserva el último progreso confirmado.
    - Si el actualizador que ejecuta la operación aún no registra los pasos, solo aparecen el estado y el registro. Las actualizaciones y reversiones del entorno TeX en la administración muestran el progreso de la misma forma.
+   - Si se perdió la respuesta, puede que otro propietario o el actualizador automático haya iniciado la operación que aparece. Revisa la versión actual y el registro antes de volver a intentarlo.
 5. Inicia sesión con otro navegador o una ventana privada. Convierte un documento representativo, comprueba la descarga del PDF y verifica las versiones de la aplicación y del actualizador.
 
 Ejecuta `n624-latex admin update status --json` para ver en `toolchain.node` la versión de Node.js que usa el Updater en ejecución y las versiones principales admitidas. `toolchain.corepack` muestra la versión instalada de Corepack, o `null` si no se puede determinar.

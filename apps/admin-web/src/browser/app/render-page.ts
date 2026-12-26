@@ -188,12 +188,25 @@ export function installRender(
   const modes = [
     ...(fileMode?.querySelectorAll<HTMLInputElement>("input") ?? []),
   ];
+  // Losing a reply does not end a Job. Even deselected requests can still
+  // occupy slots, but only selected ones may be replayed.
+  const holdsSlot = (submission: Submission | undefined) =>
+    submission?.state.kind === "accepted" ||
+    submission?.state.kind === "unknown";
+  const availableSlots = () =>
+    3 -
+    tasks.filter((task) => !task.selected && holdsSlot(task.submission)).length;
   const updateStart = () => {
     start.disabled =
       !!form.closest("[data-readonly]") ||
       busy ||
       adding !== undefined ||
-      !tasks.some((task) => task.selected);
+      !tasks.some((task) => task.selected) ||
+      availableSlots() <= 0;
+    const resume = items.querySelector<HTMLButtonElement>(
+      "[data-resume-batch]",
+    );
+    if (resume) resume.disabled = start.disabled;
     // Another choice would discard the file being added.
     for (const control of [...modes, ...choices.querySelectorAll("input")])
       control.disabled = adding !== undefined;
@@ -626,7 +639,8 @@ export function installRender(
     event.preventDefault();
     if (busy || adding || form.closest("[data-readonly]")) return;
     const selected = tasks.filter((task) => task.selected);
-    if (selected.length === 0) return;
+    const slots = availableSlots();
+    if (selected.length === 0 || slots <= 0) return;
     const projectId = projectSelect.value,
       name = projectName.value.trim(),
       engine = engineSelect?.value ?? "lualatex",
@@ -757,7 +771,22 @@ export function installRender(
       return { jobId, ticket };
     }
 
-    void runBoundedBatch(cards, 3, async (card) => {
+    const sendAgain = () => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "btn";
+      button.textContent = appMessage("sendAgain");
+      button.onclick = () => form.requestSubmit();
+      return button;
+    };
+    // Resume existing Jobs before spending any slots on new documents.
+    cards.sort(
+      (a, b) =>
+        Number(holdsSlot(b.submission)) - Number(holdsSlot(a.submission)),
+    );
+    let started = 0;
+    async function run(card: Card) {
+      started++;
       const { task, submission, state, container } = card;
       try {
         const source =
@@ -818,26 +847,32 @@ export function installRender(
         );
         container.replaceChildren(failed);
         showError(error);
-        const action = document.createElement(
+        if (
           (error as { code?: string } | null)?.code === "USER_STORAGE_QUOTA"
-            ? "a"
-            : "button",
-        );
-        action.className = "btn";
-        if (action instanceof HTMLAnchorElement) {
+        ) {
+          const action = document.createElement("a");
+          action.className = "btn";
           action.href = "/app/storage/";
           action.textContent = appMessage("freeStorage");
-        } else {
-          action.textContent = appMessage("sendAgain");
-          action.onclick = () => form.requestSubmit();
-        }
-        if (action instanceof HTMLAnchorElement || selected.length === 1)
           container.append(action);
+        } else if (selected.length === 1) container.append(sendAgain());
       }
-    })
+    }
+    void runBoundedBatch(
+      cards,
+      slots,
+      run,
+      ({ submission }) => !holdsSlot(submission),
+    )
       .catch(showError)
       .finally(() => {
         busy = false;
+        const waiting = cards[started];
+        if (waiting) {
+          const resume = sendAgain();
+          resume.dataset.resumeBatch = "";
+          waiting.container.after(resume);
+        }
         updateStart();
         void loadJobs(fetcher, recent, 5).catch(showError);
       });
