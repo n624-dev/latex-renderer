@@ -66,6 +66,7 @@ export function installEnvironment(fetcher: Fetcher) {
     event.preventDefault();
     const search = ++latest,
       query = term.value;
+    document.querySelector("#app-error")?.replaceChildren();
     output.textContent = appMessage("loading");
     void json(
       fetcher,

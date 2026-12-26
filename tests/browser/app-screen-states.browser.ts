@@ -165,9 +165,12 @@ async function expectPageFits(page: Page, controls: Locator[]) {
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(width);
   for (const control of controls) {
+    // A menu moves into view on the toggle event, just after it opens.
+    await expect
+      .poll(async () => (await control.boundingBox())?.x)
+      .toBeGreaterThanOrEqual(0);
     const box = await control.boundingBox();
     if (!box) throw new Error("A control has no visible bounds");
-    expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
   }
 }

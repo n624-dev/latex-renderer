@@ -607,7 +607,7 @@ export function installRenderWorkflow(
       engine.textContent = task.job?.engine
         ? formatEngine(task.job.engine)
         : "—";
-      state.textContent =
+      let label =
         task.message ??
         (task.state === "registered"
           ? message("sourceRegistered")
@@ -617,12 +617,12 @@ export function installRenderWorkflow(
           partial =
             pdf.status === "succeeded" &&
             ["failed", "timeout", "canceled"].includes(svg.status);
-        state.textContent =
+        label =
           (partial ? `${message("partialSuccess")} ` : "") +
           `PDF: ${jobStatusLabel(pdf.status)} / SVG: ${jobStatusLabel(svg.status)}`;
       }
       if (task.job)
-        state.textContent += resourceWaitLabel(
+        label += resourceWaitLabel(
           task.job,
           message,
           document.documentElement.lang || "en",
@@ -643,7 +643,7 @@ export function installRenderWorkflow(
               : task.state === "canceled-local"
                 ? "canceled"
                 : task.state;
-      state.innerHTML = statusBadge(icon, state.textContent);
+      state.innerHTML = statusBadge(icon, label);
       const id = task.jobId ?? task.sourceId;
       job.innerHTML = id ? shortId(id) : "—";
       if (task.sourceId) {

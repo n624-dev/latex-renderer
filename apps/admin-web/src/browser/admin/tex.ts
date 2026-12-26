@@ -254,8 +254,10 @@ export function createTex(view: AdminView) {
     signal.addEventListener("abort", () => inventory?.abort(), { once: true });
 
     const setBusy = (busy: boolean) => {
-      requireElement<HTMLElement>(out, "#tex-receipt-warning").hidden =
-        unconfirmedReceipt === undefined;
+      const warning = document.querySelector<HTMLElement>(
+        "#tex-receipt-warning",
+      );
+      if (warning) warning.hidden = unconfirmedReceipt === undefined;
       for (const button of document.querySelectorAll<HTMLButtonElement>(
         "[data-tex-action]",
       )) {

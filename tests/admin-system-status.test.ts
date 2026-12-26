@@ -128,7 +128,7 @@ it("passes the separate states through and shows a fault apart from a normal sta
       ],
       ["Metrics output", "Disabled"],
     ])
-      expect(html.replace(/<[^>]*>/g, "")).toContain(`${name}${value}`);
+      expect(html.split(/<[^>]*>/).join("")).toContain(`${name}${value}`);
     expect(html).not.toContain("Gateway");
     const enabled = healthStatus(view, {
       ...health,

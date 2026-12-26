@@ -10,7 +10,7 @@ import {
   artifactStoragePath,
   bindArtifactDownloadLeases,
 } from "@latex-renderer/database";
-import { jobArchiveResponse } from "@latex-renderer/renderer-core";
+import { jobArchiveResponse } from "../packages/renderer-core/src/job-archive.js";
 import { sha256Hex } from "@latex-renderer/shared";
 import { readZipBytes } from "./fixtures/zip-text-files.mjs";
 import {
