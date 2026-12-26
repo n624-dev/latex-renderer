@@ -24,9 +24,7 @@ function sqliteFileIdentity(path) {
   }
 }
 
-// unix-none with exclusive locking mode uses an in-memory WAL index even if the
-// writers left no -shm file. It takes no SQLite locks, so discard any result if
-// the main DB or WAL changed during the read, and retry against fresh handles.
+// Discard a result if the main DB or WAL changed during the inspection.
 const setupDatabaseReadAttempts = 12;
 const pause = new Int32Array(new SharedArrayBuffer(4));
 
@@ -34,21 +32,25 @@ export function readSetupDatabase(path, read) {
   const identity = () =>
     [path, path + "-wal", path + "-journal"].map(sqliteFileIdentity).join(",");
   const url = pathToFileURL(path);
-  url.search = "?mode=ro&vfs=unix-none";
   for (let attempt = 0; attempt < setupDatabaseReadAttempts; attempt++) {
     // Services commit briefly while a setup change is applied. Back off so a
     // retry can observe a quiet database instead of the same burst.
     if (attempt > 0)
       Atomics.wait(pause, 0, 0, Math.min(200, 10 * 2 ** (attempt - 1)));
     const before = identity();
+    // Join a live WAL using normal SQLite locks. With unix-none an exclusive
+    // lock always succeeds, so closing even a reader can unlink an empty WAL
+    // still held by another connection. Only use a private index if there is
+    // no shared index to join, so inspection does not create a -shm file.
+    const shared = sqliteFileIdentity(path + "-shm") !== null;
+    url.search = shared ? "?mode=ro" : "?mode=ro&vfs=unix-none";
     let result;
     let failure;
     let db;
     try {
       db = new DatabaseSync(url.href, { readOnly: true });
-      db.exec(
-        "PRAGMA locking_mode=EXCLUSIVE; PRAGMA query_only=ON; PRAGMA trusted_schema=OFF;",
-      );
+      if (!shared) db.exec("PRAGMA locking_mode=EXCLUSIVE");
+      db.exec("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF;");
       result = read(db);
     } catch (error) {
       failure = error;
