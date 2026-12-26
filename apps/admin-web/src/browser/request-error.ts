@@ -1,7 +1,5 @@
-import {
-  matchDisplayLocale,
-  type DisplayLocale,
-} from "@latex-renderer/shared/locale";
+// Types only: the client build bundles this file without the built packages.
+import type { DisplayLocale } from "@latex-renderer/shared/locale";
 
 const connectionFailure: Record<DisplayLocale, string> = {
   en: "Could not reach the server. Check your connection and try again.",
@@ -25,11 +23,12 @@ const connectionFailure: Record<DisplayLocale, string> = {
 };
 
 export function connectionMessage() {
-  return connectionFailure[
-    matchDisplayLocale(
-      typeof document === "undefined" ? "en" : document.documentElement.lang,
-    ) ?? "en"
-  ];
+  // Pages always set one of the display locales as their language.
+  const { lang } =
+    typeof document === "undefined" ? { lang: "en" } : document.documentElement;
+  return Object.hasOwn(connectionFailure, lang)
+    ? connectionFailure[lang as DisplayLocale]
+    : connectionFailure.en;
 }
 
 export function requestError(error: unknown): never {

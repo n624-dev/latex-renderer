@@ -410,7 +410,9 @@ describe("starting a connection in the browser", () => {
     using f = fixture(false, 300_000);
     const { submit } = await openConsent(f, locale);
     const html = await (await submit("pair")).text();
-    expect(html.replace(/<[^>]+>/g, "")).toContain(expected);
+    expect(
+      [...html.matchAll(/>([^<]*)/g)].map(([, text]) => text).join(""),
+    ).toContain(expected);
     expect(html).not.toContain("UTC");
   });
 
