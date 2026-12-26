@@ -62,11 +62,14 @@ export function installEnvironment(fetcher: Fetcher) {
     },
     summary,
   );
+  let searchFailed = false;
   form.onsubmit = (event) => {
     event.preventDefault();
     const search = ++latest,
       query = term.value;
-    document.querySelector("#app-error")?.replaceChildren();
+    // Keep an error from loading the environment itself.
+    if (searchFailed) document.querySelector("#app-error")?.replaceChildren();
+    searchFailed = false;
     output.textContent = appMessage("loading");
     void json(
       fetcher,
@@ -83,6 +86,7 @@ export function installEnvironment(fetcher: Fetcher) {
         if (search === latest) {
           output.replaceChildren();
           showError(error);
+          searchFailed = true;
         }
       });
   };

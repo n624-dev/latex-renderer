@@ -380,6 +380,12 @@ describe("Localized user Web states", () => {
         await page.reload();
         await expectHttpError(page, locale);
         expect(await summary.innerText()).toBe("");
+        // A successful search must not hide that the environment is missing.
+        const form = page.locator("#app-environment-search");
+        await form.getByRole("searchbox").fill("matches");
+        await form.locator("button[type=submit]").click();
+        await page.locator("#app-environment-results li").first().waitFor();
+        expect(await page.locator("#app-error code").count()).toBe(1);
         expect(errors).toEqual([]);
       } finally {
         ready.release();
