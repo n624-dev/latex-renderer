@@ -50,17 +50,19 @@ it.each(["/app/", "/admin/"])(
   },
 );
 
-it("asks again for AI connections after the first check got no answer", async () => {
+it("asks again for AI connections after no answer or a server error", async () => {
   const { page, origin } = await open();
   try {
     let checks = 0;
     await page.route(origin + "/oauth/relay", (route) =>
       ++checks === 1
         ? route.abort()
-        : route.fulfill({
-            status: 204,
-            headers: { "X-Renderer-Connection-Codes": "available" },
-          }),
+        : checks === 2
+          ? route.fulfill({ status: 502 })
+          : route.fulfill({
+              status: 204,
+              headers: { "X-Renderer-Connection-Codes": "available" },
+            }),
     );
     await page.goto(origin + "/app/");
     await page
@@ -77,7 +79,7 @@ it("asks again for AI connections after the first check got no answer", async ()
         return link.count();
       })
       .toBe(1);
-    expect(checks).toBe(2);
+    expect(checks).toBe(3);
   } finally {
     await page.close();
   }

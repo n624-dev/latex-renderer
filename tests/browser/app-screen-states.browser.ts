@@ -147,7 +147,18 @@ async function submitSearch(
   const events = await button.evaluateHandle(
     async (node: HTMLButtonElement) => {
       await document.fonts.ready;
-      const seen = { clicked: false, submitted: false };
+      const seen = {
+        pressed: false,
+        released: false,
+        clicked: false,
+        submitted: false,
+      };
+      node.addEventListener("pointerdown", () => {
+        seen.pressed = true;
+      });
+      node.addEventListener("pointerup", () => {
+        seen.released = true;
+      });
       node.addEventListener(
         "click",
         () => {
@@ -173,10 +184,18 @@ async function submitSearch(
   page.on("request", record);
   try {
     await button.click();
+    await expect
+      .poll(async () => (await events.jsonValue()).released)
+      .toBe(true);
+    // Firefox automation sometimes delivers only the release of a click. Press
+    // again only then: a press that reached the button must submit the form.
+    if (!(await events.jsonValue()).pressed) await button.click();
     // Distinguish a missed click from a rejected submit or a wrong request.
     await expect
       .poll(async () => ({ ...(await events.jsonValue()), requests }))
       .toEqual({
+        pressed: true,
+        released: true,
         clicked: true,
         submitted: true,
         requests: [

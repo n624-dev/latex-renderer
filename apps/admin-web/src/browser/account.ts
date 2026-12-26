@@ -21,7 +21,8 @@ async function checkConnection(link: HTMLAnchorElement) {
       link.href = path;
       link.hidden = false;
     }
-    return true;
+    // A proxy answers with a server error while the service is unavailable.
+    return response.status < 500;
   } catch {
     // No route, offline, or an external sign-in challenge.
     return false;

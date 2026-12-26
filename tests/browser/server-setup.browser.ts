@@ -333,6 +333,42 @@ describe("real server-settings Web flow", () => {
     expect(summary).not.toContain(t("outputVerification"));
   });
 
+  it.each([
+    ["maximumMemoryBytes", String(1024 ** 2), true],
+    ["minimumAvailableMemoryBytes", String(1024 ** 2), true],
+    ["jobTimeoutSeconds", "300", false],
+  ])(
+    "reviews a changed %s with tmpfs output (low memory notice: %s)",
+    async (name, value, shown) => {
+      // One TiB for TeX does not fit on any test host.
+      const current = patchServerSetupReview(
+        model(),
+        {
+          "runtime.outputMode": "tmpfs",
+          ...(!shown && { "runtime.maximumMemoryBytes": 1024 ** 4 }),
+        },
+        "existing",
+      );
+      const { page, errors } = await fixture(false, {
+        current: () => current,
+        preview: (review) => ({ review }),
+        apply: vi.fn(),
+      });
+      const input = page.locator(`[id="setting-runtime.${name}"]`);
+      await input
+        .locator("xpath=ancestor::details")
+        .evaluate((d: HTMLDetailsElement) => {
+          d.open = true;
+        });
+      await input.fill(value);
+      await page.locator("#review").click();
+      await page.locator("#confirmation").waitFor();
+      const summary = await page.locator("#summary").innerText();
+      expect(summary.includes(setupText("ja")("outputLowMemory"))).toBe(shown);
+      expect(errors).toEqual([]);
+    },
+  );
+
   it("submits an explicit reset when the Source retention override is cleared", async () => {
     const current = patchServerSetupReview(
       model(),

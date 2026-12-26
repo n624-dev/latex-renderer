@@ -2375,7 +2375,16 @@ function installSetup() {
     }
     if (outputChanged && value.tmpfsOutputWarning)
       add(summary, "p", t("outputTmpfsWarning"));
-    if (outputChanged && value.outputMemoryWarning)
+    // These memory limits decide this as much as the output settings.
+    if (
+      value.outputMemoryWarning &&
+      (outputChanged ||
+        value.diff.some(
+          ({ name }) =>
+            name === "runtime.maximumMemoryBytes" ||
+            name === "runtime.minimumAvailableMemoryBytes",
+        ))
+    )
       add(summary, "p", t("outputLowMemory"));
     for (const finding of value.resourceFindings ?? [])
       add(summary, "p", resourceFindingText(finding, t));
