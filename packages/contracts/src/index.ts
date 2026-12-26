@@ -497,7 +497,10 @@ const probeFontName = z
   .string()
   .min(1)
   .max(100)
-  .refine((name) => probeFontNamePattern.test(name) && name.trim() === name);
+  .refine((name) => probeFontNamePattern.test(name) && name.trim() === name)
+  .describe(
+    "Font family name: letters, digits, spaces and . _ + - without a leading or trailing space.",
+  );
 // Bump when document check or probe semantics change. Wire and inventory
 // format versions are independent of this cache version.
 export const DOCUMENT_CHECKER_VERSION = 3;
