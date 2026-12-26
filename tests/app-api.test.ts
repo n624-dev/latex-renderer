@@ -1456,7 +1456,58 @@ describe("user Web application API", () => {
     ).toEqual(jobsBeforeDenial);
 
     const old = new Date(Date.now() - 31 * 86_400_000).toISOString();
+    const history = async (who = "user") =>
+      (await (
+        await fixture.app.request("/app/api/v1/jobs", {
+          headers: assertion(who),
+        })
+      ).json()) as { items: { id: string }[] };
+    const expiredDetail = (who = "user") =>
+      fixture.app.request(`/app/api/v1/jobs/${rerendered.jobId}`, {
+        headers: assertion(who),
+      });
+    const deadline = (hours: number) =>
+      new Date(Date.parse(old) + hours * 3600000).toISOString();
+    fixture.database.raw
+      .prepare(
+        "UPDATE jobs SET artifact_retention_hours=720,auxiliary_retention_hours=24,log_retention_hours=48 WHERE id=?",
+      )
+      .run(rerendered.jobId);
+    const recent = new Date(Date.now() - 72 * 3600000).toISOString();
+    setSucceeded.run(recent, recent, rerendered.jobId);
+    const recentDeadline = (hours: number) =>
+      new Date(Date.parse(recent) + hours * 3600000).toISOString();
+    expect(await (await expiredDetail()).json()).toMatchObject({
+      status: "succeeded",
+      expiredAt: null,
+      retentionExpiresAt: recentDeadline(720),
+      previewExpiresAt: recentDeadline(24),
+      logExpiresAt: recentDeadline(48),
+    });
     setSucceeded.run(old, old, rerendered.jobId);
+    const expected = {
+      id: rerendered.jobId,
+      status: "expired",
+      expiredAt: deadline(720),
+      canRetry: true,
+    };
+    expect(await history()).toHaveProperty(
+      "historyRetentionDays",
+      fixture.database.jobs.historyDays(),
+    );
+    expect((await history()).items).toContainEqual(
+      expect.objectContaining(expected),
+    );
+    expect(
+      await conform("GET /jobs/{id}", await expiredDetail(), 200),
+    ).toMatchObject({
+      ...expected,
+      previewExpiresAt: deadline(24),
+      logExpiresAt: deadline(48),
+      hasOutputs: false,
+    });
+    expect((await history("other")).items).toEqual([]);
+    expect((await expiredDetail("other")).status).toBe(404);
     const expired = await fixture.app.request(
       `/app/api/v1/jobs/${rerendered.jobId}/access-ticket`,
       { method: "POST", headers, body: "{}" },
@@ -1486,6 +1537,31 @@ describe("user Web application API", () => {
     expect(fixture.database.jobs.get(rerendered.jobId)?.status).toBe(
       "deleting",
     );
+
+    expect((await expiredDetail()).status).toBe(404);
+    const retired = fixture.database.raw.prepare(
+      "UPDATE jobs SET status='deleted',deletion_status='deleted',deleted_at=?,history_expired_at=? WHERE id=?",
+    );
+    retired.run(now, null, rerendered.jobId);
+    expect((await expiredDetail()).status).toBe(404);
+    expect((await history()).items.map((row) => row.id)).not.toContain(
+      rerendered.jobId,
+    );
+    retired.run(now, deadline(720), rerendered.jobId);
+    expect((await history()).items).toContainEqual(
+      expect.objectContaining(expected),
+    );
+    expect(await (await expiredDetail()).json()).toMatchObject(expected);
+    expect((await expiredDetail("other")).status).toBe(404);
+    expect(
+      (
+        await fixture.app.request(`/app/api/v1/jobs/${rerendered.jobId}`, {
+          method: "DELETE",
+          headers,
+        })
+      ).status,
+    ).toBe(204);
+    expect((await expiredDetail()).status).toBe(404);
 
     // Simulate a database affected by a legacy administrative operation.
     const revokePrincipal = fixture.database.raw.prepare(

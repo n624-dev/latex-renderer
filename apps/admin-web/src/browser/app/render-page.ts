@@ -1,3 +1,4 @@
+import { required } from "../admin/view.js";
 import type { ResourceLimits } from "@latex-renderer/shared/resource-limits";
 import {
   type Fetcher,
@@ -14,7 +15,8 @@ import { appMessage } from "./messages.js";
 import { missingFileNotice } from "./missing-file-notice.js";
 import { loadSourceDownloads } from "./source-downloads.js";
 import { runBoundedBatch } from "../render/batch.js";
-import { formatBytes } from "../render/bytes.js";
+import { formatBytes, formatEngine } from "../format.js";
+import { displayError } from "../errors.js";
 import { populateRenderEngines } from "../render/capabilities.js";
 import {
   addSourceFile,
@@ -29,7 +31,7 @@ import {
   isSupportedSourceFile,
   pickedSourceFiles,
 } from "../render/source-selection.js";
-import { inspectZipCandidates } from "../render/zip-inspection.js";
+import { inspectSourceZip } from "../render/zip-inspection.js";
 import { zipSingleTex } from "../render/zip-writer.js";
 import { UploadDiagnostic, type UploadMessages } from "../upload-messages.js";
 
@@ -101,6 +103,69 @@ export function installRender(
     /** Created for this document, whose conversion has not started yet. */
     project?: { id: string; displayName: string };
   };
+  const summary = document.querySelector("#app-output-summary"),
+    size = document.querySelector("#app-selection-size"),
+    limit = document.querySelector("#app-limit"),
+    reset = document.querySelector<HTMLButtonElement>("#app-reselect");
+  if (limit)
+    limit.textContent = appMessage("uploadLimit", {
+      limit: formatBytes(limits.maxUploadBytes),
+    });
+  function describe() {
+    if (!summary || !projectSelect || !projectName || !svgOutput) return;
+    const name = projectSelect.value
+      ? (projectSelect.selectedOptions[0]?.text ?? "")
+      : appMessage("newProject") + " " + projectName.value.trim();
+    summary.textContent =
+      appMessage("destination") +
+      " · " +
+      name +
+      "\n" +
+      formatEngine(engineSelect?.value ?? "lualatex") +
+      " · " +
+      (svgOutput.checked && !svgOutput.disabled ? "PDF + SVG" : "PDF");
+  }
+  projectName.oninput = svgOutput.onchange = describe;
+  let addedBytes = 0;
+  const describeSize = () => {
+    if (size)
+      size.textContent =
+        " · " +
+        formatBytes(
+          selection.files.reduce((n, f) => n + f.file.size, addedBytes),
+        );
+  };
+  const showSelection = (active: boolean) => {
+    if (drop) drop.hidden = active;
+    form.hidden = !active;
+    describe();
+  };
+  const listFiles = (names: string[]) => {
+    const list = document.createElement("ul");
+    list.className = "files";
+    for (const name of names) {
+      const li = document.createElement("li");
+      li.textContent = name;
+      list.append(li);
+    }
+    const group = document.createElement("div");
+    group.append(list);
+    if (names.length > 4) {
+      list.classList.add("long");
+      const more = document.createElement("button");
+      more.className = "btn quiet phone-only";
+      more.type = "button";
+      more.textContent = appMessage("moreMissingFiles", {
+        count: names.length - 4,
+      });
+      more.onclick = () => {
+        list.classList.add("all");
+        more.remove();
+      };
+      group.append(more);
+    }
+    return group;
+  };
   let fileNotices: ChildNode[] = [];
   let tasks: Task[] = [],
     generation = 0,
@@ -112,11 +177,15 @@ export function installRender(
   ];
   const updateStart = () => {
     start.disabled =
-      busy || adding !== undefined || !tasks.some((task) => task.selected);
+      !!form.closest("[data-readonly]") ||
+      busy ||
+      adding !== undefined ||
+      !tasks.some((task) => task.selected);
     // Another choice would discard the file being added.
     for (const control of [...modes, ...choices.querySelectorAll("input")])
       control.disabled = adding !== undefined;
   };
+  document.addEventListener("conversion-resume", updateStart);
   let looseBytes = 0;
   // Converting now would send the archive from before the addition.
   let adding: symbol | undefined;
@@ -159,7 +228,7 @@ export function installRender(
       // These are no longer loose TeX files. Keep the chosen grouping.
       if (fileMode) fileMode.hidden = true;
       if (shared) {
-        const list = sourceFileList(appMessage("showFileList"), names);
+        const list = listFiles(names);
         if (selectionFiles?.firstElementChild)
           selectionFiles.firstElementChild.replaceWith(list);
         else selectionFiles?.append(list);
@@ -169,6 +238,11 @@ export function installRender(
         looseBytes += selected.file.size;
         selectionFiles?.replaceChildren(...additions.values());
       }
+      addedBytes += selected.file.size;
+      describeSize();
+      const status = document.querySelector("#app-status");
+      if (status)
+        status.textContent = appMessage("fileAdded", { file: selected.path });
       start.focus();
       checkFiles();
     },
@@ -178,6 +252,10 @@ export function installRender(
   };
   const beginSelection = () => {
     warnings.clear();
+    const status = document.querySelector("#app-status");
+    if (status) status.textContent = "";
+    addedBytes = 0;
+    if (!selection.files.length) showSelection(false);
     additions.clear();
     adding = undefined;
     for (const notice of fileNotices) notice.remove();
@@ -191,6 +269,7 @@ export function installRender(
     return ++generation;
   };
   const showSelectionError = (error: unknown) => {
+    showSelection(false);
     tasks = [];
     start.disabled = true;
     if (selectionStatus) selectionStatus.textContent = "";
@@ -200,7 +279,10 @@ export function installRender(
       error instanceof UploadDiagnostic
         ? [document.createTextNode(upload.error(error))]
         : errorNodes(error);
-    output.replaceChildren(...fileNotices);
+    if (output instanceof HTMLElement) {
+      displayError(output, ...fileNotices);
+      fileNotices = [...output.childNodes];
+    }
   };
   const inspect = async () => {
     const current = beginSelection();
@@ -224,10 +306,13 @@ export function installRender(
         const { file } = first;
         assertUploadSize(file.size);
         const bytes = new Uint8Array(await file.arrayBuffer()),
-          inspected = inspectZipCandidates(bytes, limits),
+          inspected = inspectSourceZip(bytes, limits),
           entrypoints = inspected.hasMainTex
             ? ["main.tex"]
             : inspected.texFiles;
+        lists.push(
+          listFiles(inspected.members.map((member) => member.name).sort()),
+        );
         inspectedTasks = entrypoints.map((entrypoint) => ({
           label: entrypoint,
           original: file.name,
@@ -288,7 +373,7 @@ export function installRender(
           selected: entrypoints.length === 1,
         }));
         packedCount = names.length;
-        lists.push(sourceFileList(appMessage("showFileList"), names.sort()));
+        lists.push(listFiles(names.sort()));
         if (omitted.size > 0)
           lists.push(
             omittedFileList(
@@ -309,7 +394,7 @@ export function installRender(
       if (tasks.length > 1) {
         const shared = tasks[0]?.bytes === tasks[1]?.bytes;
         choices.hidden = false;
-        const heading = document.createElement("strong");
+        const heading = document.createElement("legend");
         heading.id = "app-entrypoints-title";
         heading.textContent = shared
           ? appMessage("whichDocumentDoYouWantTo")
@@ -318,6 +403,7 @@ export function installRender(
         tasks.forEach((task) => {
           const label = document.createElement("label"),
             checkbox = document.createElement("input");
+          label.className = "check";
           checkbox.type = "checkbox";
           checkbox.checked = task.selected;
           checkbox.onchange = () => {
@@ -329,11 +415,16 @@ export function installRender(
           choices.append(label);
         });
       }
+      if (!lists.length) lists.push(listFiles(files.map((f) => f.path)));
       selectionFiles?.replaceChildren(...lists);
+      describeSize();
+      showSelection(tasks.length > 0);
       if (selectionStatus)
         selectionStatus.textContent = packedCount
           ? filesSummary(packedCount)
-          : "";
+          : first && isZip(first.path)
+            ? first.path
+            : appMessage("filesToSend", { count: files.length });
       updateStart();
       checkFiles();
     } catch (error) {
@@ -352,6 +443,14 @@ export function installRender(
       mode.checked = mode.value === (together ? "together" : "separate");
     void inspect();
   };
+  if (reset)
+    reset.onclick = () => {
+      input.value = "";
+      if (directory) directory.value = "";
+      projectName.value = "";
+      select({ files: [], omitted: new Set() });
+      input.focus();
+    };
   for (const mode of modes) mode.onchange = () => void inspect();
   if (directory && directoryField && !Reflect.has(directory, "webkitdirectory"))
     directoryField.hidden = true;
@@ -374,6 +473,7 @@ export function installRender(
     engineSelect.onchange = () => {
       svgOutput.disabled = svgSupport.get(engineSelect.value) === false;
       if (engineNotice) engineNotice.hidden = !svgOutput.disabled;
+      describe();
     };
     options.ontoggle = () => {
       if (!options.open || loaded) return;
@@ -411,6 +511,7 @@ export function installRender(
   }
   projectSelect.onchange = () => {
     projectNameField.hidden = projectSelect.value !== "";
+    describe();
   };
   type Project = { id: string; displayName: string };
   const projects = new Set<string>();
@@ -452,11 +553,16 @@ export function installRender(
   };
   more.onclick = () => void loadProjects();
   void loadProjects();
-  for (const target of [drop, directoryField]) {
+  for (const target of [drop]) {
     if (!target) continue;
-    target.ondragover = (event) => event.preventDefault();
+    target.ondragover = (event) => {
+      event.preventDefault();
+      target.classList.add("over");
+    };
+    target.ondragleave = () => target.classList.remove("over");
     target.ondrop = (event) => {
       event.preventDefault();
+      target.classList.remove("over");
       const { dataTransfer } = event;
       if (!dataTransfer) return;
       // The entries are only available during the event.
@@ -485,7 +591,7 @@ export function installRender(
   }
   form.onsubmit = (event) => {
     event.preventDefault();
-    if (busy || adding) return;
+    if (busy || adding || form.closest("[data-readonly]")) return;
     const selected = tasks.filter((task) => task.selected);
     if (selected.length === 0) return;
     const projectId = projectSelect.value,
@@ -494,6 +600,8 @@ export function installRender(
       outputs =
         svgOutput.checked && !svgOutput.disabled ? ["pdf", "svg"] : ["pdf"];
     busy = true;
+
+    document.querySelector("#app-error")?.replaceChildren();
     updateStart();
     results.hidden = false;
     items.replaceChildren();
@@ -520,7 +628,15 @@ export function installRender(
         });
         return;
       }
-      container.textContent = appMessage("preparingTask", { task: task.label });
+      container.className = "wait";
+      container.innerHTML =
+        '<p class="clock"><span class="state big" data-icon="processing"></span></p><p></p><p class="small muted"></p>';
+      required(container.querySelector(".state"), ".state").textContent =
+        appMessage("uploading");
+      required(container.children[1], "container.children[1]").textContent =
+        task.label + " · " + formatBytes(bytes.length);
+      required(container.children[2], "container.children[2]").textContent =
+        appMessage("keepOpen");
       try {
         let sourcePromise = sources.get(bytes);
         if (!sourcePromise) {
@@ -529,6 +645,7 @@ export function installRender(
         }
         const source = await sourcePromise;
         const downloads = document.createElement("section");
+        downloads.dataset.source = "";
         container.after(downloads);
         const refreshDownloads = loadSourceDownloads(
           fetcher,
@@ -582,16 +699,18 @@ export function installRender(
           },
         );
         if (!projectId) delete task.project;
+        container.className = "";
         const detailPath = `/app/jobs/${encodeURIComponent(ticket.jobId)}/`;
         const actions = document.createElement("div");
         actions.className = "actions";
         const detail = document.createElement("a");
-        detail.className = "button secondary";
+        detail.className = "btn quiet";
         detail.href = detailPath;
-        detail.textContent = jobDetails;
+        detail.textContent = appMessage("resultLink");
+        detail.title = jobDetails;
         actions.append(detail);
         container.after(actions);
-        void refreshDownloads?.();
+        refreshDownloads?.();
         // A reload must not lose the other documents of a batch.
         if (selected.length === 1) history.replaceState(null, "", detailPath);
         if (
@@ -608,10 +727,27 @@ export function installRender(
       } catch (error) {
         if ((error as { code?: string } | null)?.code === "PROJECT_NOT_FOUND")
           delete task.project;
-        container.textContent = appMessage("taskCouldNotStartConversion", {
+        const failed = document.createElement("p");
+        failed.textContent = appMessage("taskCouldNotStartConversion", {
           task: task.label,
         });
+        container.replaceChildren(failed);
         showError(error);
+        const action = document.createElement(
+          (error as { code?: string } | null)?.code === "USER_STORAGE_QUOTA"
+            ? "a"
+            : "button",
+        );
+        action.className = "btn";
+        if (action instanceof HTMLAnchorElement) {
+          action.href = "/app/storage/";
+          action.textContent = appMessage("freeStorage");
+        } else {
+          action.textContent = appMessage("sendAgain");
+          action.onclick = () => form.requestSubmit();
+        }
+        if (action instanceof HTMLAnchorElement || selected.length === 1)
+          container.append(action);
       }
     })
       .catch(showError)

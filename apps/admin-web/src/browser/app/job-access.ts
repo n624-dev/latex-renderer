@@ -44,7 +44,7 @@ export function jobTracker(
   fetcher: Fetcher,
   id: string,
   initial?: { jobTicket: string; expiresAt: string },
-  mutationCsrf = csrfToken,
+  mutationCsrf?: string,
 ) {
   let credential = initial,
     refresh: Promise<{ jobTicket: string; expiresAt: string }> | undefined;
@@ -66,6 +66,17 @@ export function jobTracker(
     return (await refresh).jobTicket;
   };
   return {
+    async read(url: RequestInfo | URL, init?: RequestInit) {
+      const send = async (force = false) => {
+        const headers = new Headers(init?.headers);
+        headers.set("Authorization", "Bearer " + (await ticket(force)));
+        return fetcher(url, { ...init, headers });
+      };
+      const response = await send();
+      if (response.status !== 401) return response;
+      await response.body?.cancel();
+      return send(true);
+    },
     async get() {
       try {
         return await rendererJob(fetcher, id, await ticket());

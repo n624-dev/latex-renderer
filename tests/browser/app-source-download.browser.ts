@@ -414,6 +414,7 @@ it("downloads a Source with its results and the Source ZIP of a saved revision",
   const logBytes = Buffer.from("! Undefined control sequence.\n");
   await log(jobPath, logBytes);
   await page.goto(origin + jobPath);
+  await page.locator("#app-job-detail details.menu > summary").click();
   const both = page.getByRole("link", {
     name: "Download Source and results as ZIP",
   });
@@ -430,6 +431,7 @@ it("downloads a Source with its results and the Source ZIP of a saved revision",
   const id = /job_[a-f0-9]{32}/.exec(jobPath)?.[0] ?? "";
   database.raw.prepare("UPDATE jobs SET status='timeout' WHERE id=?").run(id);
   await page.reload();
+  await page.locator("#app-job-detail details.menu > summary").click();
   await both.waitFor();
   expect(
     (
@@ -441,6 +443,7 @@ it("downloads a Source with its results and the Source ZIP of a saved revision",
   await page.getByRole("link", { name: zipLabel }).waitFor();
   expect(await both.isVisible()).toBe(false);
   await page.goto(origin + jobPath);
+  await page.locator("#app-job-detail details.menu > summary").click();
   await both.waitFor();
 
   // Edited in a Project, so only the revision offers this Source.
@@ -484,14 +487,14 @@ it("shows a single file for a standalone Source and localizes its unavailable re
   const page = await openPage(userId, "ja");
   const input = await source([tex]);
   await page.goto(origin + input.path);
-  await page.getByRole("heading", { name: "ソースの詳細" }).waitFor();
-  await page.getByText(/^ソースファイルの有効期限は .+ です。$/).waitFor();
+  await page.getByRole("heading", { name: "入力ファイル" }).waitFor();
+  await page.getByText(/^.+まで保存$/).waitFor();
   await downloaded(
     page.getByRole("link", { name: "main.tex をダウンロード" }),
     "main.tex",
     tex.bytes,
   );
-  const zip = page.getByRole("link", { name: "Source ZIPをダウンロード" });
+  const zip = page.getByRole("link", { name: "ZIPで保存" });
   database.raw
     .prepare("UPDATE sources SET expires_at=? WHERE id=?")
     .run(oldDeadline, input.id);
@@ -499,7 +502,7 @@ it("shows a single file for a standalone Source and localizes its unavailable re
   await zip.click();
   await page.waitForURL(origin + input.path + "?download=expired");
   await page
-    .getByText("ソースファイルの有効期限が切れました。", { exact: true })
+    .getByText("入力ファイルの保存期限が切れました", { exact: true })
     .waitFor();
   expect(await zip.count()).toBe(0);
   database.sources.transition(
@@ -510,7 +513,7 @@ it("shows a single file for a standalone Source and localizes its unavailable re
   );
   await page.goto(origin + input.path);
   await page
-    .getByText("ソースファイルは削除済み、または削除中です。", { exact: true })
+    .getByText("入力ファイルは削除済み、または削除中です。", { exact: true })
     .waitFor();
   expect(await zip.count()).toBe(0);
   const ineligible = await source([tex]);

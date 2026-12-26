@@ -68,6 +68,8 @@ export interface JobRow {
   deletion_attempts: number;
   deletion_error: string | null;
   deletion_next_attempt_at: string | null;
+  history_expired_at?: string | null;
+  job_history_retention_days?: number | null;
   artifact_retention_hours?: number | null;
   auxiliary_retention_hours?: number | null;
   log_retention_hours?: number | null;
@@ -75,6 +77,11 @@ export interface JobRow {
 
 export interface OwnedJobListRow extends Pick<
   JobRow,
+  | "api_key_id"
+  | "completed_at"
+  | "artifact_retention_hours"
+  | "history_expired_at"
+  | "job_history_retention_days"
   | "id"
   | "user_id"
   | "service_account_id"
@@ -91,6 +98,8 @@ export interface OwnedJobListRow extends Pick<
   project_id: string | null;
   project_name: string | null;
   revision_display_name: string | null;
+  is_final: number;
+  source_ready: number;
 }
 
 export type RevisionJobSummary = Pick<
@@ -634,7 +643,7 @@ export class JobsRepository {
     return Number(
       this.db
         .prepare(
-          `UPDATE jobs AS j SET render_status=status,status='deleting',deletion_status='pending',
+          `UPDATE jobs AS j SET history_expired_at=NULL,render_status=status,status='deleting',deletion_status='pending',
            deletion_attempts=0,deletion_error=NULL,deletion_next_attempt_at=NULL,updated_at=?
            WHERE id=? AND status IN (${TERMINAL}) AND NOT ${jobIsFinalSql}`,
         )
@@ -1064,10 +1073,29 @@ export class JobsRepository {
       .all(userId, limit) as unknown as JobRow[];
   }
 
+  historyDays() {
+    return this.retentionValues()("job_history_retention_days");
+  }
+
+  // Hide the expired result without changing its physical deletion state,
+  // retry deadlines or references used by cleanup.
+  hideExpired(id: string, userId: string) {
+    return this.db
+      .prepare(
+        `UPDATE jobs SET history_expired_at=NULL
+      WHERE id=? AND user_id=? AND history_expired_at IS NOT NULL`,
+      )
+      .run(id, userId).changes;
+  }
+
   /** User-facing job history with the Project/Revision resolved in one query. */
   listOwnedPage(
     userId: string,
-    options: { cursor?: string | undefined; limit?: number | undefined } = {},
+    options: {
+      cursor?: string | undefined;
+      limit?: number | undefined;
+      history?: boolean;
+    } = {},
   ): Page<OwnedJobListRow> {
     const limit = options.limit ?? 50,
       cursor = decodePageCursor(options.cursor, ["createdAt", "id"]),
@@ -1081,16 +1109,27 @@ export class JobsRepository {
         .prepare(
           `SELECT j.id,j.user_id,j.service_account_id,j.status,j.source_size,j.created_at,j.updated_at,
              j.error_code,j.source_id,j.entrypoint,j.engine,j.project_revision_id,
+             j.api_key_id,j.completed_at,j.artifact_retention_hours,j.history_expired_at,j.job_history_retention_days,
+             ${jobIsFinalSql} AS is_final,
+             EXISTS(SELECT 1 FROM sources s WHERE s.id=j.source_id AND s.owner_user_id=j.user_id
+               AND s.purpose='user' AND ${readySourceSql("s")}) AS source_ready,
              p.id AS project_id,p.display_name AS project_name,
              r.display_name AS revision_display_name
            FROM jobs j
            LEFT JOIN project_revisions r ON r.id=j.project_revision_id
-           LEFT JOIN projects p ON p.id=r.project_id AND p.deleted_at IS NULL
-           WHERE j.user_id=? AND ${userJobSql("j")} AND j.deleted_at IS NULL
+           LEFT JOIN projects p ON p.id=r.project_id AND p.owner_user_id=j.user_id AND p.deleted_at IS NULL
+           WHERE j.user_id=? AND ${userJobSql("j")} AND ${
+             options.history
+               ? "((j.deletion_status='retained' AND j.status NOT IN ('deleted','deleting') AND j.deleted_at IS NULL) OR j.history_expired_at IS NOT NULL)"
+               : "j.deleted_at IS NULL"
+           }
              AND NOT EXISTS (SELECT 1 FROM job_draft_inputs d WHERE d.job_id=j.id)${condition}
            ORDER BY j.created_at DESC,j.id DESC LIMIT ?`,
         )
-        .all(...params) as unknown as OwnedJobListRow[];
+        .all(
+          new Date().toISOString(),
+          ...params,
+        ) as unknown as OwnedJobListRow[];
     const hasMore = rows.length > limit;
     if (hasMore) rows.pop();
     const last = rows.at(-1);

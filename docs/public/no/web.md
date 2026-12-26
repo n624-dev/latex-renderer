@@ -6,8 +6,8 @@ description: Lag en PDF av en TeX-fil eller et ZIP-arkiv og se resultater fra ti
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "f6e1ebc36077"
-translatedFrom: "3c6b3029fc56"
+revision: "827c24222f4c"
+translatedFrom: "228ac9fad2a3"
 ---
 
 ## Lag en PDF i nettleseren {#ブラウザでpdfへ変換}
@@ -53,6 +53,8 @@ Til å begynne med lages bare PNG-forhåndsvisningen av den første siden. Øvri
 - **[Prosjekter](/app/projects/)** viser lagrede dokumenter og revisjoner. For å bruke tidligere inndata åpner du revisjonen og klikker på **Konverter på nytt**.
 - Åpne [Lagringsplass](/app/storage/) i kontomenyen. Velg store resultater som skal slettes. Lagre inndata uten prosjekt først.
 - Under **[Renderingsmiljø](/app/environment/)** kan du søke etter LaTeX-pakker og skrifter som finnes på serveren.
+
+Historikken oppdateres automatisk. PDF, forhåndsvisning og logg kan utløpe hver for seg. Utløpte konverteringer vises til oppføringen utløper. Slettede konverteringer forsvinner. Les den opprinnelige meldingen ved feil. For lagrede versjoner åpner lenken med fil og linje redigeringsverktøyet.
 
 ## Last ned inndata {#source-downloads}
 

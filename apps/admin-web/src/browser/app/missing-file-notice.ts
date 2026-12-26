@@ -9,7 +9,7 @@ import { isSupportedSourceFile } from "../render/source-selection.js";
 import { UploadDiagnostic, type UploadMessages } from "../upload-messages.js";
 import { appMessage } from "./messages.js";
 
-const visible = 4;
+const visible = 5;
 
 function additionPath(item: MissingFile, file: File) {
   const extension = file.name.slice(file.name.lastIndexOf("."));
@@ -39,7 +39,9 @@ export function missingFileNotice(
     generation++;
     output?.replaceChildren();
   };
-  const check = async (documents: readonly DocumentSource[]) => {
+  const check = async (
+    documents: readonly (DocumentSource & { original: string })[],
+  ) => {
     clear();
     if (!output || !documents.length) return;
     const current = generation;
@@ -48,8 +50,14 @@ export function missingFileNotice(
     if (!isCurrent() || !results.length) return;
 
     const notice = document.createElement("div");
-    notice.className = "notice warning stack";
-    notice.textContent = appMessage("missingFilesNotice");
+    notice.className = "missing";
+    const heading = document.createElement("h2"),
+      list = document.createElement("ul"),
+      rest = document.createElement("ul");
+    heading.dataset.icon = "warning";
+    const single = results.length === 1;
+    heading.textContent = appMessage("missingCount", { count: results.length });
+    notice.append(heading, list);
     const error = document.createElement("span");
     const buttons: HTMLButtonElement[] = [];
     const more = document.createElement("details"),
@@ -57,25 +65,33 @@ export function missingFileNotice(
     summary.textContent = appMessage("moreMissingFiles", {
       count: results.length - visible,
     });
-    more.append(summary);
+    more.append(summary, rest);
     for (const [index, item] of results.entries()) {
-      const row = document.createElement("div"),
+      const row = document.createElement("li"),
         name = document.createElement("code"),
         button = document.createElement("button");
-      row.className = "actions-group";
-      name.textContent = item.existing
-        ? `${item.path} ≠ ${item.existing}`
-        : item.path;
-      const location = appMessage("missingFileLocation", {
+
+      name.textContent = item.path;
+      const location = appMessage(single ? "usedAt" : "missingFileLocation", {
         file: item.source,
         line: item.line,
       });
-      row.append(name, document.createTextNode(location));
-      (index < visible ? notice : more).append(row);
+      const where = document.createElement("span");
+      where.textContent = location;
+      if (single)
+        heading.textContent = appMessage("missingPath", { file: item.path });
+      else row.append(name);
+      row.append(where);
+      if (item.existing) {
+        const hint = document.createElement("small");
+        hint.textContent = appMessage("otherPath", { file: item.existing });
+        row.append(hint);
+      }
+      (index < visible ? list : rest).append(row);
       // The reference or the name must change first.
       if (item.existing || !item.canAdd) continue;
       button.type = "button";
-      button.className = "secondary";
+      button.className = "btn";
       button.textContent = appMessage("addFile");
       button.setAttribute(
         "aria-label",
@@ -114,9 +130,29 @@ export function missingFileNotice(
         };
         picker.click();
       };
-      row.append(button);
+      if (results.length === 1) notice.append(button);
+      else row.append(button);
     }
     if (results.length > visible) notice.append(more);
+    const note = document.createElement("p");
+    note.textContent = appMessage("continueAnyway");
+    const action = results.length === 1 ? buttons[0] : undefined;
+    if (action) action.before(note);
+    else notice.append(note);
+    if (documents.some((d) => d.original.toLowerCase().endsWith(".zip"))) {
+      const reset = document.createElement("button");
+      reset.type = "button";
+      reset.className = "btn quiet";
+      reset.textContent = appMessage("chooseZip");
+      reset.onclick = () => {
+        const picker = document.querySelector<HTMLInputElement>("#app-files");
+        if (picker) {
+          picker.value = "";
+          picker.click();
+        }
+      };
+      notice.append(reset);
+    }
     notice.append(error);
     output.append(notice);
   };

@@ -36,8 +36,9 @@ on Debian 12 can check the database.
 Migration 049 removes NUL characters from stored user, Project, revision, API
 key and service account names.
 Migration 050 adds a separate table for PNG pages requested in other sizes.
+[Migration 051](MIGRATIONS.md#migration-051-expired-conversion-history) records automatic expiry separately from user deletion.
 Run the backup, restore test and migration preflight before deploying all
-application services and scheduled cleanup together. Verify schema 50 after
+application services and scheduled cleanup together. Verify schema 51 after
 startup. See the migration notes for
 [034](MIGRATIONS.md#migration-034-deleted-project-document-scrub),
 [035](MIGRATIONS.md#migration-035-render-manifest-input-hashes),

@@ -18,6 +18,7 @@ import {
   createSourceReference,
   registerReservedSource,
   type JobRow,
+  type OwnedJobListRow,
   type RenderIdentityRow,
 } from "@latex-renderer/database";
 import {
@@ -958,17 +959,32 @@ export class AdminJobsService {
     return { ...retried, access };
   }
 
-  canRetryOwnedJob(row: JobRow): boolean {
+  canRetryOwnedJob(
+    row: JobRow | OwnedJobListRow,
+    identities?: Map<string, boolean>,
+  ): boolean {
     if (!this.deps.writeEnabled || !this.deps.renderTickets || !row.source_id)
       return false;
     const { jobs, sources } = this.deps.database;
     const timestamp = nowIso();
-    return (
-      jobs.findRetrySource(row.id) !== undefined &&
-      sources.getOwnedReady(row.source_id, row.user_id, timestamp) !==
-        undefined &&
-      this.activeJobIdentity(row, "render:create", timestamp) !== undefined
-    );
+    const ready =
+      "source_ready" in row
+        ? RETAINED.has(row.status) && Boolean(row.source_ready)
+        : jobs.findRetrySource(row.id) !== undefined &&
+          sources.getOwnedReady(row.source_id, row.user_id, timestamp) !==
+            undefined;
+    if (!ready) return false;
+    const key = JSON.stringify([
+      row.user_id,
+      row.service_account_id,
+      row.api_key_id,
+    ]);
+    const cached = identities?.get(key);
+    if (cached !== undefined) return cached;
+    const allowed =
+      this.activeJobIdentity(row, "render:create", timestamp) !== undefined;
+    identities?.set(key, allowed);
+    return allowed;
   }
 
   async retry(
@@ -1374,7 +1390,7 @@ export class AdminJobsService {
   }
 
   private activeJobIdentity(
-    row: JobRow,
+    row: JobRow | OwnedJobListRow,
     scope: "render:create" | "render:read:own",
     timestamp: string,
   ): (RenderIdentityRow & { authScope: JobTicketAuthScope }) | undefined {

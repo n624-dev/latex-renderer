@@ -6,8 +6,8 @@ description: Erstellen Sie aus einer TeX- oder ZIP-Datei ein PDF und rufen Sie f
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "3a5a12c5bcf4"
-translatedFrom: "3c6b3029fc56"
+revision: "10dfc4b6c99f"
+translatedFrom: "228ac9fad2a3"
 ---
 
 ## Ein PDF im Browser erstellen {#ブラウザでpdfへ変換}
@@ -53,6 +53,8 @@ Zunächst wird nur die PNG-Vorschau der ersten Seite erzeugt. Weitere Seiten ent
 - Unter **[Projekte](/app/projects/)** finden Sie gespeicherte Dokumente und Revisionen. Zum Umwandeln früherer Quellen öffnen Sie die Revision und klicken auf **Erneut umwandeln**.
 - Öffnen Sie [Speicherplatz](/app/storage/) im Kontomenü. Wählen Sie große Ergebnisse zum Löschen aus. Sichern Sie vorher Eingaben ohne Projekt.
 - In der **[Render-Umgebung](/app/environment/)** können Sie nach LaTeX-Paketen und Schriftarten auf dem Server suchen.
+
+Der Verlauf aktualisiert sich automatisch. PDF, Vorschau und Protokoll können getrennt ablaufen. Abgelaufene Konvertierungen bleiben bis zum Ende der Aufbewahrungsfrist im Verlauf. Gelöschte Einträge verschwinden sofort. Prüfen Sie bei Fehlern die Originalmeldung. Bei gespeicherten Versionen führt der Link mit Datei und Zeile zum Editor.
 
 ## Quelle herunterladen {#source-downloads}
 

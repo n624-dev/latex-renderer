@@ -311,3 +311,85 @@ describe("App pagination retry in a real browser", () => {
     },
   );
 });
+
+it("defers new conversions while focused and shows expired results without a PDF", async () => {
+  const { page, errors, releaseSecond } = await fixture("jobs");
+  try {
+    const link = page.getByRole("link", { name: "First job" });
+    await link.focus();
+    const previous = pageData("jobs", false) as { items: object[] };
+    await page.route("**/app/api/v1/jobs?*", async (route) => {
+      expect(route.request().headers()["x-background-refresh"]).toBe("1");
+      await route.fulfill({
+        json: {
+          items: [
+            {
+              id: "job_" + "3".repeat(32),
+              documentName: "Expired",
+              createdAt: "2026-09-29T00:00:00Z",
+              status: "expired",
+              canRetry: true,
+              projectId,
+              revisionId: "revision_1",
+            },
+            ...previous.items,
+          ],
+          historyRetentionDays: 17,
+          hasMore: false,
+          nextCursor: null,
+        },
+      });
+    });
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event("visibilitychange")),
+    );
+    const reveal = page.locator(".livebar button");
+    await reveal.waitFor();
+    expect(await link.evaluate((node) => node === document.activeElement)).toBe(
+      true,
+    );
+    expect(await page.locator("tbody tr").count()).toBe(1);
+    await reveal.click();
+    const expired = page.locator("tbody tr").first();
+    expect(await expired.textContent()).toContain("再変換できます");
+    expect(await expired.locator("a[download]").count()).toBe(0);
+    expect(await page.locator(".pager").textContent()).toContain("17");
+    expect(errors).toEqual([]);
+  } finally {
+    releaseSecond();
+  }
+});
+
+it("keeps the last history and open actions through disconnection and recovery", async () => {
+  const { page, releaseSecond, errors } = await fixture("jobs");
+  try {
+    const menu = page.locator("#app-history details.menu");
+    await menu.locator("summary").click();
+    let failed = true;
+    const path = "**/app/api/v1/jobs?*";
+    await page.route(path, (route) =>
+      route.fulfill(
+        failed ? { status: 503 } : { json: pageData("jobs", false) },
+      ),
+    );
+    const refresh = () =>
+      Promise.all([
+        page.waitForResponse(path),
+        page.evaluate(() =>
+          document.dispatchEvent(new Event("visibilitychange")),
+        ),
+      ]);
+    await refresh();
+    await refresh();
+    await page.locator(".livebar.stale").waitFor();
+    expect(await menu.evaluate((node) => node.hasAttribute("open"))).toBe(true);
+    expect(await page.getByText("First job", { exact: true }).count()).toBe(1);
+    failed = false;
+    await refresh();
+    await page.getByText("接続が戻りました").waitFor();
+    expect(await menu.evaluate((node) => node.hasAttribute("open"))).toBe(true);
+    expect(errors).toEqual([]);
+  } finally {
+    releaseSecond();
+  }
+});

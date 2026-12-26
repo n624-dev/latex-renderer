@@ -6,8 +6,8 @@ description: Utwórz PDF z pliku TeX lub archiwum ZIP i przeglądaj wyniki wcze�
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "fc6c3849e703"
-translatedFrom: "3c6b3029fc56"
+revision: "c088a0dc9df7"
+translatedFrom: "228ac9fad2a3"
 ---
 
 ## Tworzenie PDF w przeglądarce {#ブラウザでpdfへ変換}
@@ -53,6 +53,8 @@ Początkowo powstaje tylko podgląd PNG pierwszej strony. Kolejne są generowane
 - W sekcji **[Projekty](/app/projects/)** znajdziesz zapisane dokumenty i rewizje. Aby ponownie przetworzyć wcześniejsze źródła, otwórz rewizję i kliknij **Konwertuj ponownie**.
 - Otwórz [Miejsce](/app/storage/) w menu konta. Wybierz duże wyniki do usunięcia. Najpierw zapisz dane bez projektu.
 - W sekcji **[Środowisko renderowania](/app/environment/)** możesz wyszukiwać pakiety LaTeX i czcionki dostępne na serwerze.
+
+Historia odświeża się automatycznie. PDF, podgląd i dziennik mogą wygasać osobno. Wygasłe konwersje pozostają do wygaśnięcia wpisu. Usunięte znikają. W razie błędu sprawdź oryginalny komunikat. W zapisanych wersjach odnośnik z plikiem i numerem wiersza otwiera edytor.
 
 ## Pobieranie wejścia {#source-downloads}
 

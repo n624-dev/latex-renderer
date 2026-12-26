@@ -1,4 +1,3 @@
-import { rememberProjectUser } from "./app/project-view.js";
 import { installDialogTriggers } from "./dialogs.js";
 import { installStorage } from "./app/storage-page.js";
 import { synchronizeDisplayLocale } from "../browser-locale.js";
@@ -50,7 +49,6 @@ export function installApp(
       const page = document.body.dataset.appPage;
       if (page === "projects" || page === "storage") {
         installDialogTriggers();
-        rememberProjectUser(authenticated.userId);
       }
       if (
         (typeof __APP_BROWSER_PAGE__ === "undefined" ||

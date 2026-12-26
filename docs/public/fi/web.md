@@ -6,8 +6,8 @@ description: Tee PDF-tiedosto TeX-tiedostosta tai ZIP-arkistosta ja tarkastele a
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "e3d7a067eee7"
-translatedFrom: "3c6b3029fc56"
+revision: "44f90610d9ce"
+translatedFrom: "228ac9fad2a3"
 ---
 
 ## PDF-tiedoston luominen selaimessa {#ブラウザでpdfへ変換}
@@ -53,6 +53,8 @@ Aluksi vain ensimmäisestä sivusta luodaan PNG-esikatselu. Muiden sivujen kuvat
 - **[Projektit](/app/projects/)** näyttää tallennetut asiakirjat ja versiot. Kun haluat muuntaa aiemman lähdeaineiston uudelleen, avaa versio ja valitse **Muunna uudelleen**.
 - Avaa tilivalikosta [Tallennustila](/app/storage/). Valitse poistettavat suuret tulokset. Tallenna ensin syötteet, joilla ei ole projektia.
 - **[Renderöintiympäristö](/app/environment/)** näyttää palvelimen LaTeX-paketit ja fontit, ja voit tehdä niistä hakuja.
+
+Historia päivittyy automaattisesti. PDF, esikatselu ja loki voivat vanhentua erikseen. Vanhentuneet muunnokset näkyvät historiatiedon vanhenemiseen asti. Poistetut muunnokset katoavat heti. Tarkista virhetilanteessa alkuperäinen viesti. Tallennetun version tiedosto- ja rivilinkki avaa editorin.
 
 ## Lataa syöte {#source-downloads}
 

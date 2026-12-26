@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installApp } from "../apps/admin-web/src/browser/app.js";
-import { jobTracker } from "../apps/admin-web/src/browser/app/job-access.js";
-import { renderJobResult } from "../apps/admin-web/src/browser/app/job-result.js";
+import { resourceWaitLabel } from "../apps/admin-web/src/browser/render/job-status.js";
+import { issueHtml } from "../apps/admin-web/src/browser/app/job-diagnostics.js";
+import { jobStatusLabel } from "../apps/admin-web/src/browser/app/job-labels.js";
+vi.mock("../apps/admin-web/src/browser/app/job-list.js", () => ({
+  loadJobs: async () => {},
+}));
+import { previewForPage } from "../apps/admin-web/src/browser/app/job-result.js";
 import { appBrowserConfig } from "../apps/admin-web/src/assets/localized-app-script.js";
 
 const config = appBrowserConfig("ja");
@@ -9,6 +14,9 @@ afterEach(() => vi.unstubAllGlobals());
 
 class Element {
   id = "";
+  closest() {
+    return null;
+  }
   add(option: Element) {
     this.append(option);
   }
@@ -56,6 +64,7 @@ function fixture(elements: Map<string, Element>, pathname = "/app/render/") {
   );
   vi.stubGlobal("CSS", { escape: (value: string) => value });
   vi.stubGlobal("document", {
+    addEventListener: vi.fn(),
     documentElement: { lang: "ja" },
     body: { dataset: {} },
     querySelector: (selector: string) => elements.get(selector) ?? null,
@@ -160,58 +169,81 @@ describe("audit Web pagination and retained previews", () => {
     expect(requests).toBe(2);
   });
 
-  it("uses the actual padded preview path in the result button", async () => {
-    const container = new Element();
-    await fixture(new Map())("", resultOnly);
-    renderJobResult(
-      container as unknown as HTMLElement,
-      resultOnly,
-      jobTracker(resultOnly, "job_test"),
-      {
-        id: "job_test",
-        status: "succeeded",
-        retentionExpiresAt: null,
-        errorCode: null,
-        errorMessage: null,
-        artifacts: [],
-        previews: [
-          {
-            relativePath: "previews/page-01.png",
-            type: "preview",
-            size: 0,
-            sha256: "0".repeat(64),
-            createdAt: "2026-01-01",
-            downloadUrl: "/api/v1/jobs/job_test/artifacts/previews/page-01.png",
-          },
-        ],
-      },
-      "Result",
-    );
+  it("uses the actual padded preview path in the result button", () => {
     expect(
-      container.children[0]?.children[2]?.children.map(
-        (item) => item.textContent,
-      ),
-    ).toContain("プレビュー");
+      previewForPage(
+        {
+          previews: [
+            {
+              relativePath: "previews/page-01.png",
+              type: "preview",
+              size: 0,
+              sha256: "0".repeat(64),
+              createdAt: "2026-01-01",
+              downloadUrl:
+                "/api/v1/jobs/job_test/artifacts/previews/page-01.png",
+            },
+          ],
+        },
+        1,
+      )?.relativePath,
+    ).toBe("previews/page-01.png");
   });
 
   it("shows detailed queued resource waiting in the result", async () => {
-    const container = new Element();
     await fixture(new Map())("", resultOnly);
-    renderJobResult(
-      container as unknown as HTMLElement,
-      resultOnly,
-      jobTracker(resultOnly, "job_test"),
-      {
-        id: "job_test",
-        status: "queued",
-        retentionExpiresAt: null,
-        errorCode: "HOST_RESOURCE_WAIT",
-        errorMessage: "利用可能: 700MiB、開始条件: 704MiB",
-        artifacts: [],
-        previews: [],
-      },
-      "Result",
+    expect(
+      resourceWaitLabel(
+        {
+          status: "queued",
+          errorCode: "HOST_RESOURCE_WAIT",
+          errorMessage: "利用可能: 700MiB、開始条件: 704MiB",
+        },
+        (k) => config.messages[k],
+        "ja",
+      ),
+    ).toContain("704MiB");
+    expect(
+      jobStatusLabel("expired", {
+        pdf: { status: "succeeded" },
+        svg: { status: "failed" },
+      }),
+    ).toBe(config.messages.expired);
+  });
+
+  it.each([
+    "Undefined control sequence.",
+    "Missing $ inserted.",
+    "Missing } inserted.",
+    "Extra }, or forgotten $.",
+    "LaTeX Error: Missing \\begin{document}.",
+  ])("explains only exact matches for %s", async (message) => {
+    await fixture(new Map())("", resultOnly);
+    const row = {
+      id: "a",
+      documentName: "a",
+      entrypoint: "main.tex",
+      status: "failed",
+      createdAt: "",
+      updatedAt: "",
+      projectId: "p",
+      revisionId: "r",
+    };
+    const diagnostic = { file: "図/a&b.tex", line: 14, message };
+    const html = issueHtml(row, diagnostic, "", true);
+    expect(html).toContain('class="orig"');
+    expect(html).toContain(message);
+    expect(html).toContain(
+      "revision=r&amp;file=%E5%9B%B3%2Fa%26b.tex&amp;line=14",
     );
-    expect(container.children[0]?.children[1]?.textContent).toContain("704MiB");
+    const unknown = issueHtml(
+      { ...row, revisionId: null },
+      { ...diagnostic, message: message + "<img>" },
+      "",
+      true,
+    );
+    expect(unknown).toContain("&lt;img&gt;");
+    expect(unknown).not.toContain('class="orig"');
+    expect(unknown).not.toContain("href=");
   });
 });

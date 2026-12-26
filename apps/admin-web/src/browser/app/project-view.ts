@@ -15,11 +15,6 @@ import { errorNodes, showInitialLoadError } from "./errors.js";
 import { escape, messageHtml as t } from "./html.js";
 import { appLanguage, appMessage } from "./messages.js";
 
-let sessionUser: string | undefined;
-export function rememberProjectUser(id: string | undefined) {
-  sessionUser = id;
-}
-
 export interface Project {
   id: string;
   displayName: string;
@@ -153,10 +148,10 @@ export function watchProjects(
         dialog?.querySelector(".dialog-error")?.append(login.cloneNode(true));
         let checking = false;
         const resume = async () => {
-          if (!sessionUser || checking || document.hidden) return;
+          if (checking || document.hidden) return;
           checking = true;
           try {
-            if (!(await establishSession(fetcher, sessionUser))) return;
+            if (!(await establishSession(fetcher, true))) return;
             window.removeEventListener("focus", onFocus);
             document.removeEventListener("visibilitychange", onFocus);
             bar.replaceChildren();

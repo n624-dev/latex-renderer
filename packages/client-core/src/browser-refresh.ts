@@ -26,6 +26,8 @@ export interface RefreshSource {
   accept?(value: unknown): boolean;
 }
 export interface RefreshOptions {
+  /** Use the caller’s authenticated transport for ticketed reads. */
+  fetcher?: typeof fetch;
   sources: readonly RefreshSource[];
   mode: RefreshMode;
   event(event: RefreshEvent): void;
@@ -218,13 +220,16 @@ export function startRefresh(options: RefreshOptions) {
           options.timeoutMs ?? 30_000,
         );
         try {
-          const response = await (source.read ?? fetch)(source.url, {
-            headers,
-            signal: controller.signal,
-            cache: "no-store",
-            mode: "same-origin",
-            redirect: "error",
-          });
+          const response = await (source.read ?? options.fetcher ?? fetch)(
+            source.url,
+            {
+              headers,
+              signal: controller.signal,
+              cache: "no-store",
+              mode: "same-origin",
+              redirect: "error",
+            },
+          );
           if (generation !== version) return;
           controller.signal.throwIfAborted();
           if (response.status === 304 && previous?.tag) continue;

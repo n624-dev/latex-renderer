@@ -6,8 +6,8 @@ description: 将 TeX 文件或 ZIP 转换为 PDF，查看结果和以往的转�
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "432cd0ccfe99"
-translatedFrom: "3c6b3029fc56"
+revision: "36404dc071fc"
+translatedFrom: "228ac9fad2a3"
 ---
 
 ## 在浏览器中生成 PDF {#ブラウザでpdfへ変換}
@@ -53,6 +53,8 @@ translatedFrom: "3c6b3029fc56"
 - **[项目](/app/projects/)**列出已保存的文档和修订版本。要使用以前的输入重新转换，请打开对应版本，点击**重新转换**。
 - 从账户菜单打开[存储空间](/app/storage/)，选择要删除的大型转换结果。请先保存不属于项目的输入文件。
 - [**渲染环境**](/app/environment/)可用于搜索服务器上安装的 LaTeX 宏包和字体。
+
+转换历史会自动更新。PDF、预览和日志的保存期限可能不同。过期的转换会保留到记录到期，手动删除的转换会从历史中消失。转换失败时，请查看原始消息。如有已保存的修订版，可点击文件名和行号链接打开编辑器。
 
 ## 下载源文件 {#source-downloads}
 

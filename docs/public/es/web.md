@@ -6,8 +6,8 @@ description: Crea un PDF a partir de un archivo TeX o ZIP y consulta los resulta
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "4c91f489c8f3"
-translatedFrom: "3c6b3029fc56"
+revision: "1e593018f17f"
+translatedFrom: "228ac9fad2a3"
 ---
 
 ## Crear un PDF en el navegador {#ブラウザでpdfへ変換}
@@ -53,6 +53,8 @@ Al principio solo se genera la vista previa PNG de la primera página. Las demá
 - **[Proyectos](/app/projects/)** muestra los documentos y revisiones guardados. Para convertir una entrada anterior, abre la revisión y pulsa **Convertir de nuevo**.
 - Abra [Almacenamiento](/app/storage/) en el menú de cuenta. Elija los resultados grandes que desea eliminar. Guarde antes las entradas sin proyecto.
 - En **[Entorno de renderizado](/app/environment/)** puedes buscar los paquetes de LaTeX y las fuentes disponibles en el servidor.
+
+El historial se actualiza automáticamente. El PDF, la vista previa y el registro pueden caducar por separado. Las conversiones caducadas permanecen hasta que caduque la entrada. Las eliminadas desaparecen. Si falla la conversión, consulta el mensaje original. En las revisiones guardadas, el enlace del archivo y la línea abre el editor.
 
 ## Descargar una fuente {#source-downloads}
 

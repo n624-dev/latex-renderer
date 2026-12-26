@@ -6,8 +6,8 @@ description: Crea un PDF da un file TeX o ZIP e consulta i risultati delle conve
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "7f0700292520"
-translatedFrom: "3c6b3029fc56"
+revision: "fbfbd1e49576"
+translatedFrom: "228ac9fad2a3"
 ---
 
 ## Creare un PDF nel browser {#ブラウザでpdfへ変換}
@@ -53,6 +53,8 @@ All’inizio viene generata solo l’anteprima PNG della prima pagina. Le altre 
 - In **[Progetti](/app/projects/)** trovi documenti e revisioni salvati. Per convertire sorgenti precedenti, apri la revisione e fai clic su **Converti di nuovo**.
 - Apri [Spazio](/app/storage/) nel menu account. Seleziona i risultati più grandi da eliminare. Salva prima gli input senza progetto.
 - Nell’**[Ambiente di rendering](/app/environment/)** puoi cercare i pacchetti LaTeX e i caratteri disponibili sul server.
+
+La cronologia si aggiorna automaticamente. PDF, anteprima e registro possono scadere separatamente. Le conversioni scadute restano fino alla scadenza della voce. Quelle eliminate spariscono. In caso di errore leggi il messaggio originale. Per le revisioni salvate, il link al file e alla riga apre l’editor.
 
 ## Scaricare una sorgente {#source-downloads}
 

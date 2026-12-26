@@ -6,8 +6,8 @@ description: Créez un PDF à partir d’un fichier TeX ou d’une archive ZIP e
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "38e89cfea265"
-translatedFrom: "3c6b3029fc56"
+revision: "2d81b939c719"
+translatedFrom: "228ac9fad2a3"
 ---
 
 ## Créer un PDF dans le navigateur {#ブラウザでpdfへ変換}
@@ -53,6 +53,8 @@ Seul l’aperçu PNG de la première page est créé initialement. Les autres so
 - **[Projets](/app/projects/)** affiche les documents et les révisions enregistrés. Pour reconvertir un jeu de sources antérieur, ouvrez la révision et cliquez sur **Convertir à nouveau**.
 - Ouvrez [Stockage](/app/storage/) dans le menu du compte. Sélectionnez les résultats volumineux à supprimer. Sauvegardez d’abord les entrées sans projet.
 - L’**[environnement de rendu](/app/environment/)** permet de rechercher les paquets LaTeX et les polices disponibles sur le serveur.
+
+L’historique se met à jour automatiquement. Le PDF, l’aperçu et le journal peuvent expirer séparément. Les conversions expirées restent visibles jusqu’à la fin de conservation de leur fiche. Supprimer une conversion la retire de l’historique. En cas d’échec, consultez le message original. Pour une révision enregistrée, le lien du fichier et de la ligne ouvre l’éditeur.
 
 ## Télécharger une source {#source-downloads}
 

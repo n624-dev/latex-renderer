@@ -82,7 +82,7 @@ const screens: Record<string, Screen> = {
         .locator("#app-files")
         .setInputFiles([file("report.tex"), file("slides.tex")]);
       await page.locator('#app-file-mode input[value="together"]').check();
-      await page.locator("#app-selection-files details").waitFor();
+      await page.locator("#app-selection-files .files").waitFor();
       await page.locator("#app-entrypoints input").first().waitFor();
     },
   },
@@ -93,7 +93,7 @@ const screens: Record<string, Screen> = {
   },
   "app: source": {
     path: `/app/sources/${sourceId}/`,
-    ready: "#app-source-detail ul",
+    ready: "#app-source-detail table",
   },
   "app: projects": { path: "/app/projects/", ready: "#app-projects tbody tr" },
   "app: project": {

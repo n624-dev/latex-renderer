@@ -111,10 +111,11 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /jobs:
     get:
+      description: Owner history includes automatically expired conversions until record cleanup. Explicit deletions are omitted. historyRetentionDays is the current policy for new conversions.
       parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }, { in: query, name: sort, description: "size returns nonempty completed results largest first (up to 50)", schema: { enum: [size] } }]
       responses:
         "304": { $ref: "#/components/responses/NotModified" }
-        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { type: object, required: [items, nextCursor, hasMore], properties: { items: { type: array, items: { anyOf: [{ $ref: "#/components/schemas/Job" }, { $ref: "#/components/schemas/StorageResult" }] } }, nextCursor: { type: [string, "null"] }, hasMore: { type: boolean } } } } } }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { type: object, required: [items, nextCursor, hasMore], properties: { historyRetentionDays: { type: integer, minimum: 1 }, items: { type: array, items: { anyOf: [{ $ref: "#/components/schemas/Job" }, { $ref: "#/components/schemas/StorageResult" }] } }, nextCursor: { type: [string, "null"] }, hasMore: { type: boolean } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}:
     parameters: [{ $ref: "#/components/parameters/jobPathId" }]
@@ -1055,8 +1056,17 @@ components:
         updatedAt: { type: string, format: date-time }
         errorCode: { type: [string, "null"] }
         stages: { type: object }
+        canRetry: { type: boolean, description: For expired project results use the revision render operation. }
+        expiredAt: { type: [string, "null"], format: date-time, description: Output deadline once expired. }
+        retentionExpiresAt: { type: [string, "null"], format: date-time, description: Output deadline when applicable. Final outputs have no deadline. }
+        historyRetentionDays: { type: [integer, "null"], description: Retention after retirement. Null for a legacy record without a snapshot. }
     JobDetail:
       allOf:
+        - type: object
+          properties:
+            previewExpiresAt: { type: [string, "null"], format: date-time }
+            logExpiresAt: { type: [string, "null"], format: date-time }
+            isFinal: { type: boolean }
         - { $ref: "#/components/schemas/Job" }
         - { type: object, required: [canRetry, hasOutputs, retryOfJobId, pdfPageCount, sourceId], properties: { canRetry: { type: boolean }, hasOutputs: { type: boolean, description: Whether the archive route can return outputs of this Job. }, retryOfJobId: { type: [string, "null"] }, pdfPageCount: { type: [integer, "null"], minimum: 0 }, previewVariants: { type: array, items: { $ref: "#/components/schemas/PreviewVariant" } }, previewRecovery: { $ref: "#/components/schemas/PreviewRecovery" }, sourceId: { type: [string, "null"], description: Source ID when visible to the signed-in Job owner. } } }
     PreviewVariant:

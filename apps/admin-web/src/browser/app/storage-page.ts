@@ -730,12 +730,21 @@ function installCleanup(
     } catch (error) {
       const conflict = error as {
         status?: number;
+        code?: string;
         cleanupRetention?: { retainedRevisions: Entry[] };
       };
       if (conflict.status === 409) {
         selection.body.inert = false;
         selection.sending(false);
         changed(items, conflict.cleanupRetention?.retainedRevisions ?? []);
+        return;
+      }
+      // Maintenance answers before anything is deleted, so a retry is safe.
+      if (conflict.code === "MAINTENANCE") {
+        notice.hidden = true;
+        selection.body.inert = false;
+        selection.sending(false);
+        showError(error);
         return;
       }
       if (conflict.status && conflict.status < 500) {

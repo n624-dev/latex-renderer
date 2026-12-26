@@ -203,3 +203,7 @@ Migration 50 adds a queue for PNG pages requested with another DPI or pixel
 size. It does not change default 150 DPI pages or existing records. Deploy the
 application, Worker and cleanup together. Restore the matching pre-upgrade
 database and storage to roll back.
+
+Migration 51 adds `jobs.history_expired_at` for automatically expired results.
+Existing deleted rows stay hidden. Deploy cleanup together with the application
+and restore the matching backup for a downgrade.

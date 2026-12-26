@@ -6,8 +6,8 @@ description: Vytvořte PDF ze souboru TeX nebo ZIP a prohlédněte si výsledky 
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "1e677bbbf266"
-translatedFrom: "3c6b3029fc56"
+revision: "539549de4f1d"
+translatedFrom: "228ac9fad2a3"
 ---
 
 ## Vytvoření PDF v prohlížeči {#ブラウザでpdfへ変換}
@@ -53,6 +53,8 @@ Na začátku vznikne pouze náhled PNG první strany. Další se vytvoří při 
 - **[Projekty](/app/projects/)** obsahují uložené dokumenty a revize. Otevřete revizi a klikněte na **Převést znovu**, chcete-li použít dřívější vstup.
 - V nabídce účtu otevřete [Úložiště](/app/storage/). Vyberte velké výsledky ke smazání. Nejprve uložte vstupy bez projektu.
 - V části **[Prostředí vykreslování](/app/environment/)** můžete hledat balíčky LaTeX a písma dostupná na serveru.
+
+Historie se aktualizuje automaticky. PDF, náhled a protokol mohou vypršet zvlášť. Propadlé převody zůstanou do vypršení záznamu. Smazané převody zmizí. Při chybě zkontrolujte původní zprávu. U uložených verzí otevře odkaz na soubor a řádek editor.
 
 ## Stažení vstupu {#source-downloads}
 

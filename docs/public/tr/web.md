@@ -6,8 +6,8 @@ description: TeX dosyası veya ZIP arşivinden PDF oluşturun ve önceki dönü�
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "d1621bdf2352"
-translatedFrom: "3c6b3029fc56"
+revision: "3f175f450362"
+translatedFrom: "228ac9fad2a3"
 ---
 
 ## Tarayıcıda PDF oluşturma {#ブラウザでpdfへ変換}
@@ -53,6 +53,8 @@ Başlangıçta yalnızca ilk sayfanın PNG önizlemesi oluşturulur. Diğer sayf
 - **[Projeler](/app/projects/)** kayıtlı belgeleri ve revizyonları gösterir. Önceki kaynakları dönüştürmek için revizyonu açıp **Yeniden dönüştür** düğmesine basın.
 - Hesap menüsünden [Depolama](/app/storage/) bölümünü açın. Silinecek büyük sonuçları seçin. Önce projesiz girdileri kaydedin.
 - Sunucudaki LaTeX paketlerini ve yazı tiplerini **[İşleme ortamı](/app/environment/)** bölümünde arayabilirsiniz.
+
+Geçmiş otomatik güncellenir. PDF, önizleme ve günlük farklı zamanlarda sona erebilir. Süresi dolan dönüşümler kayıt süresi bitene kadar kalır. Silinenler kaybolur. Hata durumunda özgün mesajı kontrol edin. Kayıtlı sürümlerde dosya ve satır bağlantısı düzenleyiciyi açar.
 
 ## Kaynağı indirme {#source-downloads}
 

@@ -285,6 +285,13 @@ describe("unified web", () => {
       expect(html.match(/data-owner-only hidden/g)).toHaveLength(2);
     },
   );
+  it("keeps the query when a storage address gets its trailing slash", async () => {
+    const response = await createWebApp(dist).request(
+      "/app/storage?inputs=true",
+    );
+    expect(response.status).toBe(308);
+    expect(response.headers.get("location")).toBe("/app/storage/?inputs=true");
+  });
   it("keeps administrator assets on the Access-protected namespace", async () => {
     const app = createWebApp(dist);
     const page = await app.request("/admin/");

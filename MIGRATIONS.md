@@ -427,6 +427,18 @@ Deploy the application, Worker and scheduled cleanup together. Verify schema 50
 after startup. Keep `rollbackCompatible` set to `false`. Restore the
 pre-migration backup to downgrade.
 
+## Migration 051: Expired conversion history
+
+Adds the nullable column `jobs.history_expired_at`. Cleanup records the
+artifact deadline when retiring a conversion automatically. The owner's web
+history can then show the expired entry until normal history cleanup removes
+it. Explicit deletion clears the marker. Earlier deletions have no reliable
+origin and stay hidden. No artifacts or access rights are restored.
+
+Deploy the application and scheduled cleanup together. Verify schema 51
+after startup. Keep `rollbackCompatible` set to `false` and restore the
+pre-migration backup to downgrade.
+
 ## Migration 022: PDF-bound preview requests
 
 The same migration adds bounded `source_trees` and `source_tree_readers` for

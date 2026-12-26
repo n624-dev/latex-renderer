@@ -1,3 +1,4 @@
+import { openDialog } from "./dialogs.js";
 import {
   defaultPreviewDpi,
   maxPreviewResolutionValue,
@@ -100,7 +101,11 @@ export function pngSizeControl({
   jobUrl,
   page,
   pageSize = () => undefined,
+  cancelLabel,
+  signInLabel,
 }: {
+  signInLabel?: string;
+  cancelLabel?: string;
   message: (key: Message, values?: Record<string, string | number>) => string;
   fetcher: typeof fetch;
   /** Same-origin Job URL; the page URL is below it. */
@@ -151,7 +156,36 @@ export function pngSizeControl({
   fields.append(modeLabel, valueLabel, list, save);
   form.noValidate = true;
   form.append(fields, expected, status);
-  details.append(summary, form);
+  let element: HTMLElement = details;
+  if (cancelLabel) {
+    element = document.createElement("div");
+    element.className = "png-size";
+    const trigger = document.createElement("button"),
+      dialog = document.createElement("dialog"),
+      heading = document.createElement("h2"),
+      foot = document.createElement("div"),
+      cancel = document.createElement("button");
+    trigger.type = cancel.type = "button";
+    trigger.className = "btn quiet";
+    trigger.textContent = message("pngSizeSave") + "…";
+    trigger.setAttribute("aria-haspopup", "dialog");
+    heading.textContent = message("pngSizeTitle");
+    heading.id = list.id + "-heading";
+    dialog.setAttribute("aria-labelledby", heading.id);
+    cancel.textContent = cancelLabel;
+    cancel.onclick = () => dialog.close();
+    trigger.onclick = () => {
+      update();
+      openDialog(dialog, { trigger, initial: "select" });
+    };
+    foot.className = "foot";
+    save.className = "btn primary";
+    foot.append(cancel, save);
+    form.prepend(heading);
+    form.append(foot);
+    dialog.append(form);
+    element.append(trigger, dialog);
+  } else details.append(summary, form);
 
   const selectedMode = () => mode.value as PreviewResolutionMode;
   const selectedValue = () => {
@@ -196,7 +230,7 @@ export function pngSizeControl({
     const selected = page(),
       url = `${jobUrl}/previews/page-${selected}.png?${name}=${number}`;
     // One conversion can take over a minute, and others may be queued first.
-    for (let attempt = 0; attempt < 12 && details.isConnected; attempt++) {
+    for (let attempt = 0; attempt < 12 && element.isConnected; attempt++) {
       const response = await fetcher(url, {
         credentials: "same-origin",
         cache: "no-store",
@@ -209,6 +243,17 @@ export function pngSizeControl({
         continue;
       }
       if (response.status === 401) {
+        if (signInLabel) {
+          const login = document.createElement("a");
+          login.href =
+            "/login/?return_to=" +
+            encodeURIComponent(location.pathname + location.search);
+          login.className = "btn";
+          login.target = "_blank";
+          login.rel = "noopener";
+          login.textContent = signInLabel;
+          return login;
+        }
         location.replace(
           `/login/?return_to=${encodeURIComponent(location.pathname + location.search)}`,
         );
@@ -274,18 +319,18 @@ export function pngSizeControl({
       return;
     }
     // Settings stay fixed until this result is known.
-    fields.disabled = true;
+    fields.disabled = save.disabled = true;
     status.textContent = message("waitingForPreviewGeneration");
     void download(name, number)
       .catch((error: unknown) =>
         error instanceof Error ? error.message : String(error),
       )
       .then((result) => {
-        status.textContent = result;
-        fields.disabled = false;
-        save.focus();
+        status.replaceChildren(result);
+        fields.disabled = save.disabled = false;
+        if (!cancelLabel || element.querySelector("dialog[open]")) save.focus();
       });
   };
   update();
-  return { element: details, update };
+  return { element, update };
 }

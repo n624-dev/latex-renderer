@@ -19,6 +19,8 @@ import {
   sourceDownloadTarget,
 } from "@latex-renderer/renderer-core";
 import {
+  artifactHoursForJob,
+  artifactRetentionExpiresAt,
   ProjectDraftOperations,
   ProjectDocumentState,
   ProjectOperations,
@@ -248,24 +250,31 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       );
     const limit = pageSize(c.req.query("pageSize")),
       page = deps.database.jobs.listOwnedPage(actor.userId, {
+        history: true,
         cursor: c.req.query("cursor"),
         limit,
       });
     const stages = deps.database.outputStages.publicStates(
       page.items.map((job) => job.id),
     );
+    // Jobs on the same page commonly share a Web principal. Never reuse
+    // an authorization check across requests.
+    const retryIdentities = new Map<string, boolean>();
     return c.json({
       ...page,
-      items: page.items.map((row) => jobSummary(deps, row, stages)),
+      historyRetentionDays: deps.database.jobs.historyDays(),
+      items: page.items.map((row) =>
+        jobSummary(deps, jobs, row, stages, retryIdentities),
+      ),
     });
   });
   router.get("/jobs/:id", async (c) => {
     const actor = await requireAppActor(deps, c),
       id = parse(jobId, c.req.param("id"));
     const job = assertOwnedJob(deps, actor, id);
-    const { document, recovery } = deps.database.previews.resultMetadata(id, {
-      retentionHours: deps.artifactRetentionHours ?? 24,
-    });
+    if (!inHistory(job))
+      throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
+    const summary = jobSummary(deps, jobs, job);
     const original = job.retry_of_job_id
       ? deps.database.jobs.getVisible(job.retry_of_job_id)
       : undefined;
@@ -277,22 +286,32 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
           true,
         )
       : undefined;
+    const ownerSummary = {
+      ...summary,
+      sourceId: source?.id ?? null,
+      retryOfJobId:
+        original?.user_id === actor.userId && inHistory(original)
+          ? original.id
+          : null,
+    };
+    if (summary.status === "expired")
+      return c.json({ ...ownerSummary, hasOutputs: false, pdfPageCount: null });
+    const { document, recovery } = deps.database.previews.resultMetadata(id, {
+      retentionHours: deps.artifactRetentionHours ?? 24,
+    });
     const previewVariants = deps.database.previews.variantDetails(
       id,
       { retentionHours: deps.artifactRetentionHours ?? 24 },
       `/app/api/v1/jobs/${encodeURIComponent(id)}`,
     );
     return c.json({
-      ...jobSummary(deps, job),
+      ...ownerSummary,
       ...(previewVariants.length > 0 && { previewVariants }),
-      sourceId: source?.id ?? null,
       hasOutputs:
         previewVariants.length > 0 ||
         deps.database.artifacts.listDownloadable(id, {
           retentionHours: deps.artifactRetentionHours ?? 24,
         }).length > 0,
-      canRetry: jobs.canRetryOwnedJob(job),
-      retryOfJobId: original?.user_id === actor.userId ? original.id : null,
       pdfPageCount:
         document?.page_count ??
         deps.database.previews.document(id)?.page_count ??
@@ -415,8 +434,21 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   router.delete("/jobs/:id", async (c) => {
     const actor = await requireAppActor(deps, c),
       id = parse(jobId, c.req.param("id"));
-    assertOwnedJob(deps, actor, id);
-    jobs.delete(actor, id);
+    const row = assertOwnedJob(deps, actor, id);
+    if (row.history_expired_at) {
+      deps.database.transaction(() => {
+        if (!deps.database.jobs.hideExpired(id, actor.userId))
+          throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
+        deps.database.audit({
+          actorType: actor.type,
+          actorId: actor.id,
+          action: "render.deleted",
+          targetType: "job",
+          targetId: id,
+          result: "requested",
+        });
+      });
+    } else jobs.delete(actor, id);
     return c.body(null, 204);
   });
 
@@ -1040,10 +1072,22 @@ function assertOwnedJob(deps: AdminDependencies, actor: AppActor, id: string) {
   return row;
 }
 
+function inHistory(row: JobRow) {
+  return (
+    Boolean(row.history_expired_at) ||
+    (row.deleted_at === null &&
+      row.deletion_status === "retained" &&
+      row.status !== "deleted" &&
+      row.status !== "deleting")
+  );
+}
+
 function jobSummary(
   deps: AdminDependencies,
+  jobs: AdminJobsService,
   row: JobRow | OwnedJobListRow,
   states?: ReadonlyMap<string, import("@latex-renderer/contracts").JobStages>,
+  retryIdentities?: Map<string, boolean>,
 ) {
   const stages =
     states === undefined
@@ -1061,16 +1105,76 @@ function jobSummary(
       !joined && revision
         ? deps.database.projects.getOwned(revision.project_id, row.user_id)
         : undefined;
+  const terminal = [
+    "succeeded",
+    "failed",
+    "canceled",
+    "timeout",
+    "rejected",
+    "expired",
+  ].includes(row.status);
+  const start =
+    stages?.pdf.status === "succeeded"
+      ? (stages.pdf.completedAt ?? row.completed_at ?? row.updated_at)
+      : terminal
+        ? (row.completed_at ?? row.updated_at)
+        : null;
+  const deadline = (kind?: "preview" | "log") =>
+    start
+      ? artifactRetentionExpiresAt(
+          start,
+          artifactHoursForJob(row, deps.artifactRetentionHours, kind),
+        )
+      : null;
+  const isFinal = joined
+    ? Boolean(row.is_final)
+    : deps.database.artifacts.isFinalJob(row.id);
+  const retentionExpiresAt = isFinal
+    ? null
+    : (row.history_expired_at ?? deadline());
+  const expiredAt =
+    row.history_expired_at ??
+    (terminal &&
+    retentionExpiresAt &&
+    Date.parse(retentionExpiresAt) <= Date.now()
+      ? retentionExpiresAt
+      : null);
+  const status = expiredAt ? "expired" : row.status;
+  const projectId = joined ? row.project_id : (project?.id ?? null);
+  const canRetry =
+    status === "expired" && projectId
+      ? Boolean(
+          deps.writeEnabled &&
+          deps.renderTickets &&
+          (joined
+            ? row.source_ready
+            : revision &&
+              deps.database.sources.getOwnedReady(
+                revision.source_id,
+                row.user_id,
+                new Date().toISOString(),
+              )),
+        )
+      : jobs.canRetryOwnedJob(row, retryIdentities);
   return {
     id: row.id,
-    status: row.status,
+    status,
+    expiredAt,
+    retentionExpiresAt,
+    canRetry,
+    historyRetentionDays: row.job_history_retention_days ?? null,
+    ...(!joined && {
+      previewExpiresAt: deadline("preview"),
+      logExpiresAt: deadline("log"),
+      isFinal,
+    }),
     documentName: joined
       ? (row.revision_display_name ?? row.entrypoint)
       : (revision?.display_name ?? row.entrypoint),
     projectName: joined
       ? (row.project_name ?? null)
       : (project?.display_name ?? null),
-    projectId: joined ? (row.project_id ?? null) : (project?.id ?? null),
+    projectId,
     revisionId: joined
       ? (row.project_revision_id ?? null)
       : (revision?.id ?? null),

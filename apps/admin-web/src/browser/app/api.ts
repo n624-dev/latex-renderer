@@ -13,6 +13,7 @@ export type Fetcher = (
 
 // Importers read the current token. Only this module changes it.
 export let csrfToken = "";
+let sessionOwner: string | undefined;
 
 export function clearCsrfToken(): void {
   csrfToken = "";
@@ -81,13 +82,13 @@ export async function json(
   return response.status === 204 ? null : ((await response.json()) as unknown);
 }
 
-export async function establishSession(fetcher: Fetcher, resumeUser?: string) {
+export async function establishSession(fetcher: Fetcher, resume = false) {
   const response = await fetcher("/auth/session", {
     credentials: "same-origin",
     cache: "no-store",
   });
   if (response.status === 401) {
-    if (resumeUser) return false;
+    if (resume) return false;
     location.replace(
       `/login/?return_to=${encodeURIComponent(location.pathname + location.search)}`,
     );
@@ -108,10 +109,11 @@ export async function establishSession(fetcher: Fetcher, resumeUser?: string) {
     resolvedDisplayLocale?: string;
     sourceLimits?: unknown;
   };
-  if (resumeUser && me.userId !== resumeUser) {
+  if (resume && (!sessionOwner || sessionOwner !== me.userId)) {
     clearCsrfToken();
     return false;
   }
+  sessionOwner = me.userId;
   csrfToken = session.csrfToken;
   const admin = document.querySelector<HTMLElement>("#admin-link");
   if (admin) admin.hidden = !me.isAdmin;

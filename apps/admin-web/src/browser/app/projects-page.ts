@@ -4,6 +4,7 @@ import type {
   ProjectFinalVersionUpdate,
 } from "@latex-renderer/contracts";
 import { type Fetcher, json, parseRender, withRequestKey } from "./api.js";
+import type { RefreshSource } from "@latex-renderer/client-core/browser-refresh";
 import { formatDate, formatEngine } from "../format.js";
 import { statusBadge } from "../status.js";
 import { errorNodes, showError } from "./errors.js";
@@ -465,90 +466,93 @@ function installDetail(fetcher: Fetcher, detail: HTMLElement, id: string) {
         });
     }
   };
-  const controller = watchProjects(
-    detail,
-    [
-      {
-        url: first,
-        change(raw) {
-          const value = raw as Detail;
-          if (!Array.isArray(value.revisions)) throw new Error();
-          if (!project) entries = renderHead();
-          else if (
-            project.updatedAt !== value.updatedAt ||
-            project.displayName !== value.displayName
-          )
-            invalidate(dialog);
-          project = value;
-          value.revisions.forEach(remember);
-          const applied = entries.apply(
-            value.revisions,
-            !value.revisionsNextCursor && !appended,
+  const sources: RefreshSource[] = [
+    {
+      url: first,
+      change(raw) {
+        const value = raw as Detail;
+        if (!Array.isArray(value.revisions)) throw new Error();
+        if (!project) entries = renderHead();
+        else if (
+          project.updatedAt !== value.updatedAt ||
+          project.displayName !== value.displayName
+        )
+          invalidate(dialog);
+        project = value;
+        value.revisions.forEach(remember);
+        const applied = entries.apply(
+          value.revisions,
+          !value.revisionsNextCursor && !appended,
+        );
+        required(
+          detail.querySelector<HTMLElement>("#empty-revisions"),
+          "#empty-revisions",
+        ).hidden = !!entries.current.size;
+        required(
+          detail.querySelector<HTMLElement>("#revision-list"),
+          "#revision-list",
+        ).hidden = !entries.current.size;
+        if (!appended)
+          pager(
+            detail,
+            "app-revisions",
+            value.revisionsNextCursor,
+            async (cursor) => {
+              const next = first + "&cursor=" + encodeURIComponent(cursor);
+              const more = (await json(fetcher, next)) as Detail;
+              appended = true;
+              more.revisions.forEach(remember);
+              entries.insert(more.revisions, true);
+              // Conversions of older revisions change too.
+              sources.push({
+                url: next,
+                change(raw) {
+                  const known = (raw as Detail).revisions.filter((revision) =>
+                    entries.current.has(revision.id),
+                  );
+                  known.forEach(remember);
+                  return entries.apply(known, false);
+                },
+              });
+              return more.revisionsNextCursor;
+            },
           );
-          required(
-            detail.querySelector<HTMLElement>("#empty-revisions"),
-            "#empty-revisions",
-          ).hidden = !!entries.current.size;
-          required(
-            detail.querySelector<HTMLElement>("#revision-list"),
-            "#revision-list",
-          ).hidden = !entries.current.size;
-          if (!appended)
-            pager(
-              detail,
-              "app-revisions",
-              value.revisionsNextCursor,
-              async (cursor) => {
-                const more = (await json(
-                  fetcher,
-                  first + "&cursor=" + encodeURIComponent(cursor),
-                )) as Detail;
-                appended = true;
-                more.revisions.forEach(remember);
-                entries.insert(more.revisions, true);
-                return more.revisionsNextCursor;
-              },
-            );
-          return (
-            applied &&
-            readout(detail, "h1", value.displayName) &&
-            readout(
-              detail,
-              ".meta span",
-              String(
-                Number.isSafeInteger(value.revisionCount)
-                  ? value.revisionCount
-                  : value.revisions.length,
-              ) +
-                " " +
-                msg("projectRevisions"),
-            ) &&
-            readout(
-              detail,
-              ".meta time",
-              msg("projectUpdated") +
-                " " +
-                formatDate(value.updatedAt, appLanguage()),
-            )
-          );
-        },
-      },
-      {
-        url: finalPath,
-        change(raw) {
-          const next = raw as ProjectFinalVersion;
-          if (saving) return false;
-          if (
-            selection &&
-            selection.selectionRevision !== next.selectionRevision
+        return (
+          applied &&
+          readout(detail, "h1", value.displayName) &&
+          readout(
+            detail,
+            ".meta span",
+            String(
+              Number.isSafeInteger(value.revisionCount)
+                ? value.revisionCount
+                : value.revisions.length,
+            ) +
+              " " +
+              msg("projectRevisions"),
+          ) &&
+          readout(
+            detail,
+            ".meta time",
+            msg("projectUpdated") +
+              " " +
+              formatDate(value.updatedAt, appLanguage()),
           )
-            invalidate(dialog, msg("finalVersionChangedElsewhere"));
-          return finalSection(next);
-        },
+        );
       },
-    ],
-    fetcher,
-  );
+    },
+    {
+      url: finalPath,
+      change(raw) {
+        const next = raw as ProjectFinalVersion;
+        if (saving) return false;
+        if (selection && selection.selectionRevision !== next.selectionRevision)
+          invalidate(dialog, msg("finalVersionChangedElsewhere"));
+        return finalSection(next);
+      },
+    },
+  ];
+  const controller = watchProjects(detail, sources, fetcher);
 }
 
 export function installProjects(fetcher: Fetcher) {

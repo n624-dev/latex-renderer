@@ -57,6 +57,7 @@ export function artifactButton(
   path: string,
   label: string,
   recovery?: { url: string; update: (current: Job) => void },
+  inline?: (blob: Blob) => void,
 ) {
   const artifact = [...job.artifacts, ...job.previews].find(
     (item) => item.relativePath === path,
@@ -76,9 +77,10 @@ export function artifactButton(
   button.onclick = () => {
     button.disabled = true;
     const opensInWindow =
-        recovery !== undefined ||
-        label === "PDF" ||
-        label === appMessage("preview"),
+        !inline &&
+        (recovery !== undefined ||
+          label === "PDF" ||
+          label === appMessage("preview")),
       popup = opensInWindow ? window.open("about:blank", "_blank") : null;
     void (async () => {
       try {
@@ -165,6 +167,10 @@ export function artifactButton(
           if (digest !== published.sha256)
             throw new Error(appMessage("previewSha256ChecksumDoesNot"));
           recovery?.update(current);
+        }
+        if (inline) {
+          inline(blob);
+          return;
         }
         const objectUrl = URL.createObjectURL(blob);
         if (opensInWindow && popup) {

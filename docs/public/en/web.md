@@ -6,8 +6,8 @@ description: Compile a TeX file or ZIP, edit project drafts, and download PDF an
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "b9abee086a1e"
-translatedFrom: "3c6b3029fc56"
+revision: "a7f836b62efe"
+translatedFrom: "228ac9fad2a3"
 ---
 
 ## Convert files to a PDF {#ブラウザでpdfへ変換}
@@ -53,6 +53,8 @@ The server initially generates a PNG preview for the first page. Opening another
 - **[Projects](/app/projects/)** lists saved documents and revisions. To compile a previous version, open the revision and choose **Convert again**.
 - Open [Storage](/app/storage/) from the account menu. Select large results to delete. Download inputs outside projects first.
 - **[Rendering environment](/app/environment/)** lets you search for LaTeX packages and fonts installed on the server.
+
+History updates automatically. PDFs, previews and logs can expire separately. Expired conversions stay in history until the record expires. Deleting a conversion removes it from history. If conversion fails, check the original message. For saved revisions, follow the file and line link to the editor.
 
 ## Download a Source {#source-downloads}
 

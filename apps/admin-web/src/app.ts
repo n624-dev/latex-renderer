@@ -509,7 +509,9 @@ export function createWebApp(
   app.get("/app/history", (c) => c.redirect("/app/history/", 308));
   app.get("/app/history/", (c) => c.html(appHistoryPage(pageLocale(c))));
   for (const path of ["/app/storage", "/app/projects/:id/storage"]) {
-    app.get(path, (c) => c.redirect(c.req.path + "/", 308));
+    app.get(path, (c) =>
+      c.redirect(c.req.path + "/" + new URL(c.req.url).search, 308),
+    );
     app.get(path + "/", (c) => c.html(appStoragePage(pageLocale(c))));
   }
   app.get("/app/projects", (c) => c.redirect("/app/projects/", 308));

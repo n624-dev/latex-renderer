@@ -13,6 +13,7 @@ import { pruneServiceDiagnostics } from "./service-diagnostics.mjs";
 import {
   artifactAvailabilityParameters,
   artifactExpirySql,
+  jobArtifactExpirySql,
   jobIsFinalSql,
 } from "../../packages/database/dist/artifact-availability.js";
 import {
@@ -107,7 +108,7 @@ db.exec("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON");
 // application migration must not erase outputs while SQL still cannot retire them.
 db.prepare(`SELECT jobs.artifact_retention_hours,jobs.source_retention_hours,
   jobs.auxiliary_retention_hours,jobs.log_retention_hours,
-  jobs.job_history_retention_days,jobs.draft_preview_keep_generations,
+  jobs.history_expired_at,jobs.job_history_retention_days,jobs.draft_preview_keep_generations,
   jobs.draft_preview_max_retained_bytes_per_project,jobs.draft_retention_policy_revision,
   jobs.was_project_final,sources.render_retained_until,sources.deletion_origin,project_final_versions.job_id,
   job_preview_variants.status
@@ -350,6 +351,9 @@ const selectJobBatch = db.prepare(
 );
 const claimJob = db.prepare(
   `UPDATE jobs AS j SET
+     history_expired_at=CASE WHEN deletion_status='retained' AND status IN (${terminalStatuses})
+       THEN strftime('%Y-%m-%dT%H:%M:%fZ',${jobArtifactExpirySql},'unixepoch')
+       ELSE history_expired_at END,
      render_status=COALESCE(render_status,CASE WHEN status IN (${terminalStatuses}) THEN status END),
      status='deleting',deletion_status='deleting',deletion_attempts=deletion_attempts+1,
      deletion_error=NULL,deletion_next_attempt_at=NULL,updated_at=:now

@@ -6,8 +6,8 @@ description: Maak een PDF van een TeX-bestand of ZIP-archief en bekijk de result
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "20746475fcf8"
-translatedFrom: "3c6b3029fc56"
+revision: "e2a63ded399e"
+translatedFrom: "228ac9fad2a3"
 ---
 
 ## Een PDF maken in de browser {#ブラウザでpdfへ変換}
@@ -53,6 +53,8 @@ Aanvankelijk wordt alleen het PNG-voorbeeld van de eerste pagina gemaakt. Andere
 - **[Projecten](/app/projects/)** toont de opgeslagen documenten en revisies. Open een revisie en klik op **Opnieuw converteren** om eerdere invoer opnieuw te gebruiken.
 - Open [Opslag](/app/storage/) in het accountmenu. Kies grote resultaten om te verwijderen. Bewaar eerst invoer zonder project.
 - In de **[renderomgeving](/app/environment/)** kun je zoeken naar LaTeX-pakketten en lettertypen op de server.
+
+De geschiedenis wordt automatisch bijgewerkt. PDF, voorbeeld en logboek kunnen apart verlopen. Verlopen conversies blijven staan tot de vermelding vervalt. Verwijderde conversies verdwijnen. Controleer bij fouten de oorspronkelijke melding. Bij opgeslagen versies opent de link met bestand en regel de editor.
 
 ## Een bron downloaden {#source-downloads}
 
