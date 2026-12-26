@@ -1,6 +1,8 @@
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
 import { maxDraftReplyBytes } from "@latex-renderer/contracts/draft-replies";
 
+export { requestIdOptions } from "@latex-renderer/contracts/request-id";
+
 const MAX_JSON_BYTES = 1024;
 const MAX_REQUIREMENTS_JSON_BYTES = 64 * 1024;
 const MAX_PROJECT_JSON_BYTES = 4096;
@@ -56,7 +58,7 @@ export async function proxyGatewayJson(input: {
             : MAX_JSON_BYTES;
   const authorization = input.request.headers.get("Authorization");
   if (authorization === null || !API_KEY.test(authorization))
-    return errorResponse("UNAUTHORIZED", "Bearer API key is required", 401);
+    return errorResponse("UNAUTHORIZED", "Bearer API key is required", 401, input.requestId);
   if (
     bodyRequired &&
     mediaType(input.request.headers.get("Content-Type")) !== "application/json"
@@ -65,6 +67,7 @@ export async function proxyGatewayJson(input: {
       "UNSUPPORTED_MEDIA_TYPE",
       "Content-Type must be application/json",
       415,
+      input.requestId,
     );
   const lengthText = input.request.headers.get("Content-Length");
   let length = 0;
@@ -74,6 +77,7 @@ export async function proxyGatewayJson(input: {
         "REQUEST_TOO_LARGE",
         "JSON request is too large",
         413,
+        input.requestId,
       );
     length = Number(lengthText);
     if (!Number.isSafeInteger(length) || length > maxJsonBytes)
@@ -81,15 +85,17 @@ export async function proxyGatewayJson(input: {
         "REQUEST_TOO_LARGE",
         "JSON request is too large",
         413,
+        input.requestId,
       );
     if (bodyRequired && length < 2)
       return errorResponse(
         "REQUEST_TOO_LARGE",
         "JSON request is too small",
         413,
+        input.requestId,
       );
   } else if (bodyRequired) {
-    return errorResponse("LENGTH_REQUIRED", "Content-Length is required", 411);
+    return errorResponse("LENGTH_REQUIRED", "Content-Length is required", 411, input.requestId);
   }
 
   const idempotencyKey = input.request.headers.get("Idempotency-Key");
@@ -101,25 +107,28 @@ export async function proxyGatewayJson(input: {
       "IDEMPOTENCY_KEY_REQUIRED",
       "A valid Idempotency-Key is required",
       400,
+      input.requestId,
     );
 
   let body: Uint8Array<ArrayBuffer>;
   try {
     body = await readLimited(input.request.body, maxJsonBytes);
   } catch {
-    return errorResponse("REQUEST_TOO_LARGE", "JSON request is too large", 413);
+    return errorResponse("REQUEST_TOO_LARGE", "JSON request is too large", 413, input.requestId);
   }
   if (lengthText !== null && body.byteLength !== length)
     return errorResponse(
       "CONTENT_LENGTH_MISMATCH",
       "Content-Length does not match the JSON body",
       400,
+      input.requestId,
     );
   if (!bodyRequired && body.byteLength !== 0) {
     return errorResponse(
       "REQUEST_BODY_NOT_ALLOWED",
       "This endpoint does not accept a request body",
       400,
+      input.requestId,
     );
   }
   if (bodyRequired) {
@@ -134,6 +143,7 @@ export async function proxyGatewayJson(input: {
         "INVALID_JSON",
         "Request body must be a JSON object",
         400,
+        input.requestId,
       );
     }
   }
@@ -174,7 +184,7 @@ export async function proxyGatewayJson(input: {
         ? 8192
         : 2048;
     if (search.length > queryLimit)
-      return errorResponse("INVALID_QUERY", "Request query is too long", 400);
+      return errorResponse("INVALID_QUERY", "Request query is too long", 400, input.requestId);
     upstreamUrl.search = search;
   }
   const timeout = downloadType === undefined ? AbortSignal.timeout(10_000) : null;
@@ -189,7 +199,7 @@ export async function proxyGatewayJson(input: {
       redirect: "manual",
       signal,
     });
-    return await gatewayUpstreamResponse(response, {
+    return await gatewayUpstreamResponse(response, input.requestId, {
       downloadType,
       sourceZip,
       sourceDownload,
@@ -201,13 +211,14 @@ export async function proxyGatewayJson(input: {
     });
   } catch (error) {
     if (timeout?.aborted && signal.reason === timeout.reason)
-      return errorResponse("GATEWAY_TIMEOUT", "Gateway request timed out", 504);
+      return errorResponse("GATEWAY_TIMEOUT", "Gateway request timed out", 504, input.requestId);
     throw error;
   }
 }
 
 async function gatewayUpstreamResponse(
   response: Response,
+  requestId: string,
   { downloadType, sourceZip, sourceDownload, maxBytes, okMaxBytes }: {
     downloadType: string | undefined;
     sourceZip: boolean;
@@ -221,6 +232,7 @@ async function gatewayUpstreamResponse(
       "UPSTREAM_REDIRECT_REJECTED",
       "Private upstream returned a redirect",
       502,
+      requestId,
     );
   if (downloadType !== undefined && response.ok) {
     const headers = new Headers(GATEWAY_RESPONSE_HEADERS);
@@ -236,6 +248,7 @@ async function gatewayUpstreamResponse(
           ? "Private upstream returned an invalid Source archive response"
           : "Private upstream returned an invalid Source download response",
         502,
+        requestId,
       );
     }
     for (const name of [
@@ -262,8 +275,9 @@ async function gatewayUpstreamResponse(
       "UPSTREAM_RESPONSE_INVALID",
       "Private upstream returned an invalid response",
       502,
+      requestId,
     );
-  return new Response(responseBody, {
+  return new Response(response.ok ? responseBody : correlateError(responseBody, requestId), {
     status: response.status,
     headers: {
       ...GATEWAY_RESPONSE_HEADERS,
@@ -271,6 +285,27 @@ async function gatewayUpstreamResponse(
         response.headers.get("Content-Type") ?? "application/json",
     },
   });
+}
+
+/** Older internal APIs omit the ID from standard JSON errors. */
+function correlateError(body: Uint8Array<ArrayBuffer>, requestId: string) {
+  try {
+    const envelope = JSON.parse(new TextDecoder().decode(body)) as {
+      error?: { code?: unknown; message?: unknown; requestId?: string };
+    } | null;
+    const error = envelope?.error;
+    if (
+      typeof error?.code === "string" &&
+      typeof error.message === "string" &&
+      !Object.hasOwn(error, "requestId")
+    ) {
+      error.requestId = requestId;
+      return JSON.stringify(envelope);
+    }
+  } catch {
+    // Preserve the original bytes when the body cannot be re-encoded.
+  }
+  return body;
 }
 
 interface GatewayRouteDefinition {
@@ -453,9 +488,10 @@ export function errorResponse(
   code: string,
   message: string,
   status: number,
+  requestId?: string,
 ): Response {
   return Response.json(
-    { error: { code, message } },
+    { error: { code, message, requestId } },
     { status, headers: GATEWAY_RESPONSE_HEADERS },
   );
 }

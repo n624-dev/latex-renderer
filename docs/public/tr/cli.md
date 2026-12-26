@@ -4,8 +4,10 @@ category: CLI
 title: CLI ile belge dönüştürme ve sonuçları indirme
 description: Terminalde TeX derleyip PDF, günlük ve önizlemeleri indirin.
 navOrder: 30
-updated: "2026-12-23"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "785cd0cbe9b1"
+translatedFrom: "d54355b9417a"
 ---
 
 `main.tex` dosyasının bulunduğu klasörde `n624-latex main.tex` çalıştırarak PDF’yi aynı klasöre kaydedin. İlk kullanımda [CLI’yi kurun](/tr/docs/client/) ve bağlantıyı yapılandırın.
@@ -37,28 +39,29 @@ n624-latex auth logout
 
 `auth status` kullanılan sunucu adresini ve kimlik bilgisinin kaynağını gösterir: kayıtlı profil adı, `LATEX_RENDER_API_KEY` ortam değişkeni veya kimlik bilgisinin bulunmadığı. `--json` ile `origin` ve `credentialSource` alanlarını görebilirsiniz.
 
-- `LATEX_RENDER_API_KEY` ortam değişkeni ayarlanmışsa yerel anahtara göre önceliklidir.
+- Bir bağlantıyı açıkça seçmediyseniz `LATEX_RENDER_API_KEY`, kayıtlı anahtara göre önceliklidir.
 - `logout` seçili profili kaldırır ve eski kimlik bilgisi dosyası hâlâ varsa yolunu gösterir (JSON: `legacyCredentialPath`). İşlem başarılıysa `removed` her zaman true olur. `profileRemoved` ve `legacyRemoved` nelerin silindiğini gösterir.
 - `n624-latex auth logout --remove-legacy` profil olmasa bile bu dosyayı da siler. Diğer profillerdeki kopyalar korunur. Yerel MCP her çağrıda kimlik bilgilerini denetler. Devam eden işlemler tamamlanabilir. Gerekiyorsa ortam değişkenini ayrıca kaldırın veya sunucuda anahtarı iptal edin.
 
 ### Sunucuyu seçme {#接続先サーバー}
 
-CLI varsayılan olarak barındırılan hizmete (`https://latex-render.n624.jp`) bağlanır. Kendi sunucunuz için komutları çalıştıracağınız terminal oturumunda HTTPS URL’sini ayarlayın.
+Bağlantıları terminaldeki bir menüden yönetmek için **`n624-latex connection`** komutunu çalıştırın.
 
-- URL’ye `/app/` ve `/api/v1/` son eklerini koymayın.
-- O sunucunun verdiği bir API anahtarını kullanın.
+1. Bir ad, sunucunuzun HTTPS URL’sini ve o sunucunun verdiği API anahtarını girerek bağlantı ekleyin. Anahtar yazılırken gösterilmez.
+2. Birden fazla bağlantınız varsa en sık kullandığınızı varsayılan yapın.
 
-**Linux / macOS**
+`n624-latex main.tex` varsayılan bağlantıyı kullanır. `n624-latex --profile work main.tex` ile tek bir komut için başka bir bağlantı seçersiniz. Local MCP için başlatma ortamında `LATEX_RENDER_PROFILE=work` ayarlayın.
+
+Eski bir sürümün kaydettiği anahtarı kullanmak için **Import saved key** seçeneğini seçin ve anahtarın ait olduğu sunucuyu onaylayın. Otomasyon için `n624-latex connection migrate work https://latex.example.com --confirm-origin` komutunu çalıştırın. Kayıtlı anahtar yalnızca onaylanan sunucuyla kullanılır.
+
+Bir sunucuyu soru sorulmadan kaydetmek için anahtarı standart girdiden verin.
 
 ```sh
-export LATEX_RENDER_BASE_URL=https://latex.example.com
+n624-latex connection add work https://latex.example.com --api-key-stdin
+n624-latex connection use work
 ```
 
-**Windows PowerShell**
-
-```powershell
-$env:LATEX_RENDER_BASE_URL = 'https://latex.example.com'
-```
+CI ortamında `LATEX_RENDER_BASE_URL` ve `LATEX_RENDER_API_KEY` değişkenlerini birlikte ayarlayabilirsiniz. Bir bağlantıyı açıkça seçerseniz o bağlantının kayıtlı anahtarı kullanılır.
 
 ## Ayarlar ve tanılama {#セットアップと診断}
 
@@ -177,7 +180,7 @@ n624-latex projects delete <projectId> --yes
 ```
 
 - **`save`** klasörü veya ZIP’i girdi olarak hazırlar ve projeye değişmez bir revizyon kaydeder. `--svg` ile revizyonun ilk çıktı biçimleri PDF ve SVG olur.
-- **`render`** kayıtlı bir revizyondan iş oluşturur. Yalnızca `--svg` çıktı ayarlarını geçersiz kılar.
+- **`render`** kayıtlı bir revizyondan iş oluşturur. Yalnızca `--svg` çıktı ayarlarını geçersiz kılar. Gönderim yanıtı kaybolursa komutu 24 saat içinde aynı seçeneklerle ve hatada gösterilen `--idempotency-key` değeriyle yineleyin. Yeni bir iş istemek için yeni bir anahtar kullanın.
 - **`list`, `get` ve `jobs`** sonraki sayfayı almak için `--cursor` kabul eder.
 - **`delete`** projeyi listeden gizler. Mevcut işler hemen silinmez.
 
@@ -197,6 +200,7 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```sh
 n624-latex jobs get <jobId>
 n624-latex jobs cancel <jobId>
+n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
@@ -205,6 +209,8 @@ n624-latex jobs delete <jobId> --yes
 ```
 
 - **İndirme ve bekleme.** Bu komutlar kısa ömürlü bir belirteci API anahtarıyla yeniler. `jobs download` kaydedilmiş kümeyi değiştirmeden önce iş bitene kadar bekler. Bekleme hatayla biter veya kesilirse önceki küme korunur. `delete` yalnızca tamamlanmış işler için geçerlidir.
+- **İşin tamamını yeniden deneme.** `jobs retry`, biten işin girdisi, ana dosyası, motoru ve çıktılarıyla kuyruğa yeni bir iş ekler. Girdinin hâlâ saklanıyor olması ve işin etkin işleme anahtarının (yenileme sonrası yerine geçen anahtar dahil) `render:create` iznine sahip olması gerekir. Aynı iş kimliğini ve `--idempotency-key` değerini 24 saat içinde yinelerseniz aynı yeni işi geri alırsınız. Anahtarlar 16–200 ASCII harf, rakam, `.`, `_`, `:` veya `-` içerir ve harf ya da rakamla başlar. Anahtarı belirtmezseniz CLI bir tane üretir ve gönderimi doğrulayamadığında hatada gösterir. `--json` ile sonuçta `jobId`, `retryOfJobId` ve güncel `status` bulunur. Çıkış kodu `0` kabulü veya başarılı yinelemeyi, `1` bir CLI ya da API hatasını, `130` gönderim sırasında Ctrl+C kullanıldığını gösterir. İşin bittiğini yeni kimlikle `jobs get` kullanarak denetleyin.
+- **İşlem süresi sınırı.** Yükleme, işleme ve indirme için toplam 30 dakikalık bir sınır vardır. Sunucu kabul edilen bir işi bundan sonra da işlemeyi sürdürebilir. Aynı iş kimliğiyle `jobs get` veya `jobs download` kullanarak devam edin.
 - **Ek PNG önizlemeleri alma.** Başlangıçta yalnızca ilk sayfa üretilir. Normal indirme zaten üretilmiş PNG’leri alır. Örneğin `--preview-page 2 5` ile seçili sayfaları üretin, boyut ve SHA-256 değerlerini doğrulayın ve kaydedin. PDF yeniden derlenmez ve saklama süresi uzamaz.
 - **PDF’yi erken indirme ve SVG’yi yeniden deneme.** PDF ve SVG işlerinde SVG’yi beklemeden PDF’yi almak için `--pdf-only` kullanın. Yalnızca SVG başarısızsa PDF korunur ve sonuç kısmi başarıdır. `retry-svg` yalnızca çıkarmayı yineler. İlk deneme dahil 8 denemeye izin verilir, saklama süresi uzamaz. Çalışma ortamı değiştiyse yeni iş oluşturun. [PDF’nin erken kullanıma açılması ve SVG’yi yeniden deneme](/tr/docs/api/#pdfの先行公開とsvgの再試行) bölümüne bakın.
 - **Ağ sorunlarında yeniden deneme.** Durum sorgusunda geçici hatalar yeniden denenir. Kimlik doğrulama ve izin hataları hemen döner. CLI beklemeyi bırakırsa sunucu çalışmaya devam edebilir. Yeni iş oluşturmadan önce aynı `<jobId>` ile durumu sorgulayın. [CLI’de bekleme ve yeniden deneme](/tr/docs/reference/#cliの待機と再試行) bölümüne bakın.

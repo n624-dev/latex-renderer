@@ -4,8 +4,10 @@ category: Entwicklung und Beiträge
 title: Zur Dokumentation beitragen
 description: Bearbeiten Sie die Anleitungen in Markdown und prüfen Sie Ihre Änderungen lokal.
 navOrder: 80
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "3c4b5db1bda1"
+translatedFrom: "45f8ba5b11f9"
 ---
 
 ## Eine Anleitung bearbeiten {#本文を編集する}

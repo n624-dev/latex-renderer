@@ -4,8 +4,10 @@ category: Řešení potíží a zabezpečení
 title: Zabezpečení účtů a dokumentů
 description: Ochrana přihlašovacích údajů a předávaných souborů a hranice přístupu k vykreslovací službě a správě.
 navOrder: 71
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
+revision: "df8b6ab3aaee"
+translatedFrom: "be2bd4b5e558"
 ---
 
 - Pokud unikne klíč API, ihned požádejte správce, aby jej zneplatnil a vydal nový.
@@ -33,7 +35,7 @@ Veřejná dokumentace a soubory ke stažení, stránky s přihlášením (`/app/
 
 ## Místní webové nastavení {#local-setup-web-ui}
 
-`n624-latex setup --gui` (dříve `latex-render setup --gui`) naslouchá pouze na náhodném portu `127.0.0.1` místního počítače.
+`n624-latex setup --gui` naslouchá pouze na náhodném portu `127.0.0.1` místního počítače.
 
 - Fragment (`#...`) adresy URL otevřené CLI obsahuje jednorázový spouštěcí token. Prohlížeč jej okamžitě odstraní z historie a vymění za krátkodobou relaci.
 - Každá operace API vyžaduje přesnou shodu `Origin`, relaci Bearer a samostatný token CSRF. CORS je vypnuté, ověřuje se Host a adresa klienta na zpětné smyčce a platí přísná CSP, `frame-ancestors 'none'` a `no-store`.

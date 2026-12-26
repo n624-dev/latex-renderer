@@ -41,6 +41,7 @@ import { AppError, newId, nowIso, sha256Hex } from "@latex-renderer/shared";
 import {
   syncFile,
   syncPublishedAncestors,
+  syncRemovedAncestors,
 } from "../../../deploy/scripts/durable-storage.mjs";
 import { readArtifactSinglePass } from "./artifact-validator.js";
 import type { WorkerConfig } from "./config.js";
@@ -423,9 +424,12 @@ export async function recoverPdfInspections(
   const timestamp = nowIso();
   for (const upload of db.pdfInspections.expiredUploads(timestamp)) {
     try {
-      await removeInspectionDirectory(
-        pdfInspectionUploadDirectory(config.storageRoot, upload.id),
+      const directory = pdfInspectionUploadDirectory(
+        config.storageRoot,
+        upload.id,
       );
+      await removeInspectionDirectory(directory);
+      await syncRemovedAncestors(directory, config.storageRoot);
       db.pdfInspections.deleteExpiredUpload(upload.id, timestamp);
     } catch {
       config.diagnostic?.({

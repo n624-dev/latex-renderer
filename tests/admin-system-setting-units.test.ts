@@ -12,7 +12,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const mib = 1024 ** 2;
 
-async function renderSettings(database: RendererDatabase) {
+async function renderSettings(database: RendererDatabase, status: object = {}) {
   vi.stubGlobal("document", { documentElement: { lang: "en" } });
   const effective = new AdminSystemService({
     database,
@@ -36,7 +36,7 @@ async function renderSettings(database: RendererDatabase) {
     request: (path: string) =>
       Promise.resolve(
         path === "/system/status"
-          ? { maintenance: "normal", worker: "running", writeEnabled: true }
+          ? { maintenance: "normal", worker: "running", writeEnabled: true, ...status }
           : path === "/system/config"
             ? { effective }
             : { activeKid: "v1", verificationKids: [] },
@@ -63,6 +63,24 @@ async function renderSettings(database: RendererDatabase) {
   return { effective, html: out.innerHTML, edit };
 }
 
+it("shows why scheduled management work waits and when the wait ends", async () => {
+  const database = new RendererDatabase(":memory:");
+  try {
+    database.migrate();
+    const since = "2026-12-24T02:15:00.000Z", until = "2026-12-24T02:45:00.000Z";
+    const { html } = await renderSettings(database, { managementWork: [
+      { work: "backup", since, until, checkedAt: since, reasons: ["io_pressure", "management_work_active"] },
+    ] });
+    expect(html).toContain("Scheduled management work that is waiting");
+    expect(html).toContain("Scheduled backup");
+    expect(html).toContain("disk I/O pressure is high. Another management task is running.");
+    for (const time of [since, until]) expect(html).toContain(new Date(time).toLocaleString("en"));
+    expect((await renderSettings(database, { managementWork: [] })).html).not.toContain("management work");
+  } finally {
+    database.close();
+  }
+});
+
 describe("admin system setting units", () => {
   it("shows every byte-valued runtime setting in MiB with its defaults", async () => {
     const database = new RendererDatabase(":memory:");
@@ -77,11 +95,11 @@ describe("admin system setting units", () => {
         ]),
       );
       for (const entry of bytes) {
-        expect(html).toContain(`${entry.value / mib} MiB`);
+        expect(html).toContain(`${Number(entry.value) / mib} MiB`);
         expect(html).not.toContain(`${entry.value} B<`);
         const fields = edit(entry.key);
         expect(fields).toContain("(MiB)");
-        expect(fields).toContain(`value="${entry.value / mib}"`);
+        expect(fields).toContain(`value="${Number(entry.value) / mib}"`);
         expect(fields).toContain(`max="${Math.floor(entry.maximum / mib)}"`);
       }
       expect(html).toContain("32 MiB");
@@ -107,6 +125,52 @@ describe("admin system setting units", () => {
       );
       const { html } = await renderSettings(database);
       expect(html).toContain(`${mib + 1} B`);
+    } finally {
+      database.close();
+    }
+  });
+
+  it("edits a pressure limit as a percentage or off and explains the risk", async () => {
+    const database = new RendererDatabase(":memory:");
+    try {
+      database.migrate();
+      database.settings.upsert(
+        "renderer_memory_psi_limit_percent", "off", "test", new Date().toISOString(),
+      );
+      const { html, edit } = await renderSettings(database);
+      expect(html).toContain("Memory pressure limit (PSI)");
+      expect(html).toContain("50 %");
+      const memory = edit("renderer_memory_psi_limit_percent");
+      expect(memory).toContain('value="off"');
+      expect(memory).toContain("work can start while the host is short of memory");
+      const pattern = new RegExp(`^(?:${/pattern="([^"]+)"/.exec(memory)?.[1]})$`);
+      for (const value of ["off", "10", "12.5", "0.01"]) expect(value).toMatch(pattern);
+      for (const value of ["", "OFF", "1.234", "-1", "1e2"]) expect(value).not.toMatch(pattern);
+      expect(edit("renderer_io_psi_limit_percent")).toContain('value="50"');
+    } finally {
+      database.close();
+    }
+  });
+
+  it("shows the automatic limit for new Jobs as off until a time is set", async () => {
+    const database = new RendererDatabase(":memory:");
+    try {
+      database.migrate();
+      const key = "resource_shortage_limit_minutes";
+      const row = async () => {
+        const { html, edit } = await renderSettings(database);
+        const text = html.split("<tr").find((part) => part.includes("Automatic limit for new Jobs")) ?? "";
+        return { text, fields: edit(key) };
+      };
+      const off = await row();
+      expect(off.text).toContain(">off<");
+      expect(off.fields).toContain('min="0"');
+      expect(off.fields).toContain('value="0"');
+      expect(off.fields).toContain("Enter 5 to 1440, or 0 to turn this off.");
+      database.settings.upsert(key, 45, "test", new Date().toISOString());
+      const on = await row();
+      expect(on.text).toContain("45 min");
+      expect(on.fields).toContain('value="45"');
     } finally {
       database.close();
     }

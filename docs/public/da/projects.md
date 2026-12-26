@@ -2,10 +2,12 @@
 slug: projects
 category: Projekter
 title: Klargør TeX- og ZIP-filer
-description: Klargør input, kontroller grænserne, og prøv et minimalt projekt med LuaLaTeX.
+description: Vælg de filer, der skal sendes, kontroller grænserne, og konfigurer skabeloner og litteraturlister for hver motor.
 navOrder: 50
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "7991f6d81302"
+translatedFrom: "bbec825625fd"
 ---
 
 ## Projektstruktur {#構成}
@@ -40,6 +42,22 @@ Standardmotoren er **LuaLaTeX**. Vil du prøve et japansk dokument, kan du gemme
 
 Søg efter tilgængelige pakker og skrifttyper i [renderingsmiljøet](/app/environment/). Listen dannes ud fra serverens container ved udrulning og bruges også til søgning i Remote MCP. Hvis en pakke mangler, skal du sende administratoren den tilhørende besked fra `compile.log`.
 
+## Skabeloner og litteraturlister efter motor {#エンジン別のテンプレートと書誌}
+
+Begynd med `main.tex` i UTF-8. Til et tomt dokument tilbyder editoren skabelonerne `article` og `report`. Når du vælger pLaTeX eller upLaTeX, tilbyder den også den japanske skabelon `jsarticle`. LuaLaTeX-klassen `ltjsarticle` ovenfor kræver et miljø med den japanske samling.
+
+| Motor | Eksempel på dokumentklasse | Eksempel på skrifttypeopsætning | Traditionel BibTeX-litteraturliste | Biber-litteraturliste med `biblatex` |
+| --- | --- | --- | --- | --- |
+| LuaLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| pdfLaTeX | `\documentclass{article}` eller `\documentclass{report}` | `fontenc` (`T1`), `lmodern` | BibTeX, `plain` | Biber |
+| XeLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| upLaTeX | `\documentclass[uplatex,dvipdfmx]{jsarticle}` | Skrifttypekort i det japanske køretidsmiljø | upBibTeX, `jplain` | Biber |
+| pLaTeX | `\documentclass[dvipdfmx]{jsarticle}` | Skrifttypekort i det japanske køretidsmiljø | pBibTeX, `jplain` | Biber |
+
+pLaTeX og upLaTeX kræver den japanske samling. `fontspec` virker med LuaLaTeX og XeLaTeX. Eksemplerne i tabellen testes i UTF-8. Hvis du vil redigere filer i Shift_JIS eller EUC-JP i editoren, kan du læse om at [klargøre en UTF-8-kopi](/da/docs/web/#ブラウザーで文書を編集する).
+
+Dokumentet bestemmer, hvordan litteraturlisten behandles. En traditionel litteraturliste bruger `\bibliographystyle{plain}` (`jplain` i de japanske eksempler) og `\bibliography{references}`. Til Biber skal du sætte `\usepackage[backend=biber]{biblatex}` og `\addbibresource{references.bib}` i præamblen og `\printbibliography` i brødteksten. Begge dele kræver `\cite{sample}` og en `.bib`-fil med den tilsvarende post. Kombinationerne i tabellen er de repræsentative eksempler, hvor CI for renderer-imaget kontrollerer, at citater og litteraturliste er opløst.
+
 ## Gemte projekter og revisioner {#保存projectと改訂}
 
 Dokumenter, der konverteres i webappen (`/app/`), gemmes i projekter.
@@ -56,7 +74,7 @@ Læs `selectionRevision` med [`projects final`](/da/docs/cli/#project-final-vers
 
 Ejeren kan også bruge `GET` og `PATCH` på `/api/v1/projects/{projectId}/final-version` med en API-nøgle eller på `/app/api/v1/projects/{id}/final-version` med en browsersession. API-nøglen kræver `render:project:state:read` til læsning og `render:project:state:write` til ændringer. Ved PATCH via en browsersession kræver webappen en `Origin`-header med samme oprindelse og et CSRF-token i headeren `X-CSRF-Token`. Send den læste værdi som `expectedSelectionRevision` i PATCH (`null` hvis valget aldrig er blevet ændret) og et `target` med `revisionId` og `jobId`. Brug `target: null` for at fjerne valget. Læs valget igen efter `409 FINAL_VERSION_CHANGED`.
 
-### Adgang til job i delte projekter
+### Adgang til job i delte projekter {#共有-project-の-job-アクセス}
 
 Tabellen gælder almindelige job, der er knyttet til en gemt revision. Projektejeren kan se job oprettet på alle fire måder i historikken. I historikken for MCP og HTTP angiver `detailAccess: "different_connection"`, at jobbets detaljer ikke kan åbnes via den aktuelle forbindelse. Andre brugeres job og projekter er utilgængelige. En post markeret med `available` kræver stadig den relevante tilladelse, og jobbet skal være i en tilstand, der tillader handlingen.
 

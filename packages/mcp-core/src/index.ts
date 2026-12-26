@@ -54,8 +54,10 @@ import { clientConnections } from "@latex-renderer/setup-core";
 import type { RendererApiAuthoringTool } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import {
   AppError,
+  publicPreviewErrorDetails,
   safeError,
   reportedConnectionCause,
+  retryAfterOf,
 } from "@latex-renderer/shared";
 import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
 import { z } from "zod";
@@ -156,6 +158,9 @@ const errorSchema = z
     message: z.string(),
     status: z.number().int(),
     details: storageQuotaDiagnosticSchema.optional(),
+    previewErrorCode: z.string().optional(),
+    retryable: z.boolean().optional(),
+    retryAfterSeconds: z.number().int().positive().optional(),
     ...renderRecoverySchema.shape,
   })
   .strict();
@@ -573,7 +578,7 @@ export function createMcpOperations(
       requestSignal,
       idempotencyKey,
     ) =>
-      withClientOperationDeadline(async (signal) => {
+      withClientOperationDeadline(async (signal, remainingMs) => {
       const localDirectory = await resolveAllowedMcpPath(
         directory,
         allowedRoots(),
@@ -584,6 +589,7 @@ export function createMcpOperations(
         entrypoint,
         idempotencyKey,
         signal,
+        remainingMs,
         ...(outputs === undefined ? {} : { outputs }),
         engine,
         onEvent: (event) => {
@@ -628,7 +634,7 @@ export function createMcpOperations(
       result: { job: summarizeJob(await getJob(await client(), jobId, signal)) },
     }), { signal: requestSignal }),
     downloadRenderArtifacts: (jobId, outputDirectory, previewPages, requestSignal) =>
-      withClientOperationDeadline(async (signal) => {
+      withClientOperationDeadline(async (signal, remainingMs) => {
       const localOutput = await resolveAllowedMcpPath(
         outputDirectory,
         allowedRoots(),
@@ -641,6 +647,7 @@ export function createMcpOperations(
         {
           ...(previewPages === undefined ? {} : { previewPages }),
           signal,
+          remainingMs,
         },
       );
       return {
@@ -827,6 +834,7 @@ export function mcpFailure<T extends McpToolName | RendererApiAuthoringTool | "l
           : `${normalized.message} Cause: ${connectionCause}.`,
       ),
       ...renderFailureRecovery(error),
+      ...previewFailureRecovery(error),
       ...(quota && {
         details: {
           ...quota,
@@ -837,6 +845,19 @@ export function mcpFailure<T extends McpToolName | RendererApiAuthoringTool | "l
         },
       }),
     },
+  };
+}
+
+/** Preview state for the caller: why it failed and when a repeat can help. */
+function previewFailureRecovery(error: unknown) {
+  if (!(error instanceof AppError) || !error.code.startsWith("PREVIEW_"))
+    return undefined;
+  const seconds = Number(retryAfterOf(error));
+  return {
+    ...publicPreviewErrorDetails(error),
+    ...(Number.isSafeInteger(seconds) && seconds > 0
+      ? { retryAfterSeconds: seconds }
+      : {}),
   };
 }
 

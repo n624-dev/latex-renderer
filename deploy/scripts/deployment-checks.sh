@@ -1,4 +1,5 @@
 # Sourced by the sealed deployment script; labels are static code, never URLs.
+# shellcheck shell=sh disable=SC2154 # The caller sets the root directories.
 deployment_checkpoint() {
   deployment_step=$1
   printf 'Deployment check: %s\n' "$deployment_step" >&2

@@ -44,6 +44,17 @@ configuration by directory so `renderer.env` can be replaced. The DB, storage
 root, and Runtime config can live on separate conforming mounts because each
 publication waits for its barriers in order.
 
+### Filesystems without directory sync
+
+Some filesystems reject `fsync` on a directory with `EINVAL` or `ENOTSUP`. The
+shared storage helpers then continue, because the filesystem offers no stronger
+barrier, and each process logs one `storage.directory_sync_unsupported` warning
+with the first affected path. File contents are still synced. The service keeps
+working, but a power loss can undo a rename or removal that was already recorded
+as complete, so such a mount is outside the baseline above. Every other
+directory sync error, such as `EIO` or `ENOSPC`, and every file sync error fails
+the operation. [Shared helpers](../deploy/scripts/durable-storage.mjs)
+
 ## Publication boundaries
 
 `rename` makes the new name visible atomically on the same mount. File `fsync`
@@ -51,6 +62,18 @@ flushes file data and metadata. Directory `fsync` persists changes to entries
 such as rename and unlink. Newly created directory entries also need their
 parents synced up to the provisioned root. For moves between directories, sync
 each parent whose change needs to survive a crash. [Linux fsync](https://man7.org/linux/man-pages/man2/fsync.2.html), [Linux rename](https://man7.org/linux/man-pages/man2/rename.2.html)
+
+Every publication follows the same order:
+
+1. Write to a temporary name and sync the file contents.
+2. Rename to the final name.
+3. Sync each changed directory once, from the leaf through the storage root.
+4. Commit the database row as `ready` or published.
+
+For removal, the files are removed, the parent directories are synced, and only
+then is the row deleted or marked `deleted`. If a step fails, the row stays so
+that a later cleanup run can finish the removal. A recovery journal is durable
+before the change it protects and is removed only after that change is durable.
 
 - **Source uploads.** The Renderer API verifies the temporary archive, syncs
   it, renames it to `source.zip`, and syncs the destination directories from the
@@ -90,13 +113,31 @@ each parent whose change needs to survive a crash. [Linux fsync](https://man7.or
   before committing the inspection as `ready`. Recovery removes an unpublished
   report before making an interrupted request eligible for retry.
   [PDF inspection](../apps/renderer-worker/src/pdf-inspection.ts)
+- **Attached PDFs.** Remote MCP syncs a received PDF and its directories through
+  `STORAGE_ROOT` before recording its hash and queuing the inspection. A failed
+  upload is removed, and its reservation is dropped once the removal is durable.
+  Otherwise the reservation stays until it expires, and the Worker removes the
+  files again. [Attached PDFs](../packages/remote-mcp-core/src/attachments.ts)
+- **Discarded and expired files.** An unpublished Source, a retired Job, an
+  expired attached PDF, and a cached Source tree keep their row until the removal
+  of their files is durable. Files removed inside a Job directory that still has
+  a row, such as an unpublished output generation or an expired log, are not
+  synced separately. If they reappear after a power loss, no row selects them for
+  download, and they are removed together with the Job.
+  [Cleanup](../deploy/scripts/cleanup.mjs), [Source tree cache](../deploy/scripts/source-tree-gc.mjs)
+- **Caches.** The extracted Source tree and Draft working-state caches are not
+  synced. The Source tree cache checks the hash of every file and the Draft cache
+  checks its receipt before use. An incomplete entry is a cache miss.
 - **Runtime activation.** The Image Manager writes each replacement to a
   sibling temporary file, syncs it, renames it, and syncs its parent. It makes
   `activation-journal.json` durable before changing `renderer.env`. After any
   required consumer restart and verification, it persists `state.json`, unlinks
-  the journal, and syncs the journal's parent. On restart with a pending journal,
-  it checks the configured image, restores the previous image, verifies live
-  consumers, and durably records recovery before removing the journal. A mismatch
+  the journal, and syncs the journal's parent. A rollback also syncs the removal
+  of inventory files before clearing the journal. On restart with a pending
+  journal, it checks the configured image, syncs the parent of `renderer.env` in
+  case the previous process stopped after the rename, restores the previous
+  image, verifies live consumers, and durably records recovery before removing
+  the journal. A mismatch
   or failed verification keeps mutations blocked and reports
   `image_manager.activation_recovery_required`. An invalid journal can fail
   startup. Inspect the Image Manager service journal and preserve the activation
@@ -108,7 +149,9 @@ Application schema initialization and migration set `journal_mode=WAL`.
 `RendererDatabase` sets `synchronous=FULL` on each writable connection and a
 5,000 ms busy timeout. `FULL` syncs the WAL at each write commit. `NORMAL` can lose
 commits after a system crash or power loss. `synchronous` is connection-local,
-so check it on the writer being investigated. A standalone `sqlite3` session
+so check it on the writer being investigated. Cleanup and other maintenance
+scripts use the default of the SQLite bundled with Node.js, which is also
+`FULL`. A standalone `sqlite3` session
 reports its own value. `WAL` persists in the DB file. Keep the database and its
 sidecars together on local storage and use the documented backup procedure for
 a live database. [Application connection](../packages/database/src/index.ts), [Schema](../packages/database/src/schema.ts), [SQLite synchronous modes](https://www.sqlite.org/pragma.html#pragma_synchronous), [Backup and restore](../BACKUP_RESTORE.md)
@@ -141,7 +184,9 @@ node deploy/ci/storage-barrier-benchmark.mjs "$TMPDIR" 200
 Each workload runs serially with 20 warm-up and 200 measured samples per mode,
 alternating which mode runs first in each pair. The file workloads run the same
 mutations in both modes and add explicit sync calls only in the durable mode.
-Source and artifact cases use the production sync helpers. The Runtime case
+Source and artifact cases use the production sync helpers. The `pages` case
+publishes 200 files of 16 KiB, like a large SVG or preview set, with a tenth of
+the samples. The `removal` case removes a published Job tree. The Runtime case
 models three 4 KiB metadata writes and a journal unlink. The file timings
 exclude DB commits, fixture preparation and cleanup of the scratch tree, as well
 as ZIP/PDF validation, rendering, Docker, and service restarts. The separate
@@ -167,6 +212,24 @@ included in the benchmark.
 | Runtime journal, env, state, and journal removal |        0.894 / 2.595 |    5.777 / 14.485 |        4.883 |
 | SQLite WAL commit, `NORMAL` vs `FULL`            |        0.029 / 0.060 |     0.849 / 3.702 |        0.820 |
 
+2026-12-24 JST, Linux `7.0.14-36-pve` x86_64, Node.js `24.20.0`, SQLite
+`3.53.4`, on an NVMe-backed ext4 mount with reported options
+`rw,relatime,errors=remount-ro`, 100 samples. Other workloads kept the 4-core
+host at a load average of about 18, so compare the columns with each other and
+not with the table above.
+
+| Workload                                         | Comparison p50 / p95 | Durable p50 / p95 | p50 increase |
+| ------------------------------------------------ | -------------------: | ----------------: | -----------: |
+| Source publication, 1 MiB                        |       5.614 / 20.433 |   24.163 / 55.436 |       18.549 |
+| Worker artifact publication, 16 × 64 KiB         |      14.277 / 47.831 |  56.583 / 121.552 |       42.306 |
+| Worker artifact publication, 200 × 16 KiB        |     99.298 / 412.969 | 328.699 / 783.387 |      229.401 |
+| Job removal, 16 files                            |        2.860 / 8.991 |    5.486 / 12.829 |        2.626 |
+| Runtime journal, env, state, and journal removal |        2.316 / 8.456 |   12.317 / 29.353 |       10.001 |
+| SQLite WAL commit, `NORMAL` vs `FULL`            |        0.033 / 0.055 |     1.104 / 3.024 |        1.071 |
+
+File contents are synced four at a time, and each directory is synced once per
+publication regardless of the number of files.
+
 These host-specific latencies include filesystem and scheduler effects. For
 deployment estimates, repeat on the target mounts with representative file
 counts, sizes, and writer load.
@@ -188,10 +251,12 @@ previews, and attached-PDF inspection reports. They exercise recovery before
 commit and verify files referenced by committed rows after a stop. A job-backed
 Source also has a rename-stop case. Remote MCP chunk finalization tests exercise
 the same boundaries, including retry after a visible rename, chunk removal,
-and cleanup of abandoned staging. The Runtime tests model the loss of unsynced
+and cleanup of abandoned staging. The storage tests cover attached-PDF
+publication, removals that cannot be confirmed, unsupported directory sync, and
+the SQLite settings above. The Runtime tests model the loss of unsynced
 changes at journal, env, state, and unlink boundaries and exercise errors and
 ambiguous recovery.
-[Source tests](../tests/source-sharing.test.ts), [Chunked Source tests](../tests/remote-mcp.test.ts), [Worker tests](../tests/renderer-artifact-publication-faults.test.ts), [Runtime tests](../tests/runtime-activation-journal.test.ts)
+[Source tests](../tests/source-sharing.test.ts), [Chunked Source tests](../tests/remote-mcp.test.ts), [Worker tests](../tests/renderer-artifact-publication-faults.test.ts), [Storage tests](../tests/storage-durability.test.ts), [Runtime tests](../tests/runtime-activation-journal.test.ts)
 
 ### Physical power-loss validation (outstanding)
 

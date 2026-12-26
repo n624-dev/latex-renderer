@@ -2,11 +2,14 @@ import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
+import { maxTokenPairsPerFamily } from "../apps/public-mcp-gateway/src/sqlite-oauth-tokens.js";
 import {
   accessTokenLifetimeMs,
   authorizationLifetimeMs,
   GatewayOAuthTokens,
+  RefreshRateLimit,
   validateOAuthAuthorizationRequest,
 } from "../apps/public-mcp-gateway/src/oauth-tokens.js";
 import { SqliteConnectionStore } from "../apps/public-mcp-gateway/src/sqlite-connections.js";
@@ -145,6 +148,115 @@ describe("public OAuth grants and token rotation", () => {
       expires_in: 600,
     });
     expect(() => tokens.exchangeCode(client.id, form)).toThrow();
+  });
+
+  it("keeps the original callback query when returning a denial", () => {
+    using store = disposableStore();
+    const tokens = new GatewayOAuthTokens(
+      issuer,
+      store.value.oauth,
+      key,
+      300_000,
+      () => start,
+    );
+    const authorization = validateOAuthAuthorizationRequest(
+      request,
+      client,
+      resource,
+    );
+    authorization.redirectUri += "?a=%20~&a=%2f";
+    const consent = tokens.beginConsent(authorization, {
+      lifetimeMs: 500,
+      capacity: 1,
+    });
+    expect(tokens.denyConsent(consent, authorization).href).toContain(
+      "?a=%20~&a=%2f&error=access_denied&",
+    );
+  });
+
+  it("replaces existing response fields on a legacy denial", () => {
+    using store = disposableStore();
+    const { tokens } = setup(store.value, () => start);
+    const authorization = validateOAuthAuthorizationRequest(
+      request,
+      client,
+      resource,
+    );
+    authorization.redirectUri += "?error=old&%73tate=old&state=again&iss=old";
+    const consent = tokens.beginConsent(authorization, {
+      lifetimeMs: 500,
+      capacity: 1,
+    });
+    const { searchParams } = tokens.denyConsent(consent, authorization);
+    expect(searchParams.getAll("error")).toEqual(["access_denied"]);
+    expect(searchParams.getAll("state")).toEqual([authorization.state]);
+    expect(searchParams.getAll("iss")).toEqual([issuer]);
+  });
+
+  it("bounds a long rotation history and still detects reuse of retained tokens", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "gateway-history-"));
+    const path = join(dir, "gateway.sqlite");
+    try {
+      let now = start;
+      using store = disposableStore(path);
+      const { tokens, form, auth } = setup(store.value, () => now);
+      const first = tokens.exchangeCode(client.id, form);
+      const db = new DatabaseSync(path);
+      try {
+        // Populate the intervening sequences as an earlier release would.
+        db.prepare(
+          "UPDATE oauth_tokens SET sequence = ? WHERE authorization_id = ?",
+        ).run(maxTokenPairsPerFamily, auth.id);
+        db.prepare(
+          "UPDATE oauth_families SET current_sequence = ? WHERE authorization_id = ?",
+        ).run(maxTokenPairsPerFamily, auth.id);
+        db.prepare(
+          `
+          WITH RECURSIVE history(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM history WHERE n+1 < ?)
+          INSERT INTO oauth_tokens (refresh_hash, access_hash, authorization_id, sequence, scopes, access_expires_at, consumed_at)
+          SELECT 'old-'||n, 'access-'||n, ?, n, '["mcp:read"]', ?, ? FROM history
+        `,
+        ).run(maxTokenPairsPerFamily, auth.id, start, start);
+        const rotate = () =>
+          tokens.refresh(client.id, refreshForm(first.refresh_token));
+        now += 86_400_000 - 1;
+        expect(rotate).toThrow(RefreshRateLimit);
+        now++;
+        // Even an earlier release's longer access deadline is respected.
+        db.prepare(
+          "UPDATE oauth_tokens SET access_expires_at = ? WHERE sequence = 0",
+        ).run(now + 1000);
+        expect(rotate).toThrow(RefreshRateLimit);
+        now += 1000;
+        const next = rotate();
+        expect(
+          tokens.refresh(client.id, refreshForm(first.refresh_token)),
+        ).toEqual(next);
+        const current = tokens.refresh(
+          client.id,
+          refreshForm(next.refresh_token),
+        );
+        expect(
+          db
+            .prepare(
+              "SELECT count(*) AS total, min(sequence) AS oldest FROM oauth_tokens",
+            )
+            .get(),
+        ).toMatchObject({
+          total: maxTokenPairsPerFamily,
+          oldest: 3,
+        });
+        now += 31_000;
+        expect(() =>
+          tokens.refresh(client.id, refreshForm(first.refresh_token)),
+        ).toThrow();
+        expect(tokens.authenticate(current.access_token)).toBeUndefined();
+      } finally {
+        db.close();
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("keeps both refresh replies and scopes consistent across a restart, then revokes on old token reuse", async () => {

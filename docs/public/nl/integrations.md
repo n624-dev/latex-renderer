@@ -4,8 +4,10 @@ category: AI en MCP
 title: Codex of Claude Code gebruiken
 description: Gebruik je lokaal opgeslagen inloggegevens voor zowel de CLI als MCP.
 navOrder: 40
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "1d2c7e92c1e2"
+translatedFrom: "8628438c4d0c"
 ---
 
 ## De skill installeren {#skillの導入}

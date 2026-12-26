@@ -4,8 +4,10 @@ category: CLI
 title: Převod dokumentů a stažení výsledků v CLI
 description: Překládejte TeX v terminálu a stahujte PDF, protokoly a náhledy.
 navOrder: 30
-updated: "2026-12-23"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "6f77ac43e73d"
+translatedFrom: "d54355b9417a"
 ---
 
 Ve složce obsahující `main.tex` spusťte `n624-latex main.tex` a PDF se uloží do stejné složky. Při prvním použití [nainstalujte CLI](/cs/docs/client/) a nastavte připojení.
@@ -37,28 +39,29 @@ n624-latex auth logout
 
 `auth status` zobrazí skutečnou adresu připojení a zdroj přihlašovacích údajů: název uloženého profilu, proměnnou prostředí `LATEX_RENDER_API_KEY` nebo údaj, že nejsou nastavené. S `--json` se zobrazí pole `origin` a `credentialSource`.
 
-- Je-li nastavena proměnná prostředí `LATEX_RENDER_API_KEY`, má přednost před místním klíčem.
+- Pokud jste výslovně nezvolili připojení, má `LATEX_RENDER_API_KEY` přednost před uloženým klíčem.
 - `logout` odebere vybraný profil a zobrazí cestu ke starému souboru s přihlašovacími údaji, pokud stále existuje (JSON: `legacyCredentialPath`). Při úspěchu má `removed` vždy hodnotu true. Pole `profileRemoved` a `legacyRemoved` ukazují, co se odstranilo.
 - `n624-latex auth logout --remove-legacy` smaže i tento soubor, a to i bez profilu. Ostatním profilům zůstanou jejich kopie. Místní server MCP kontroluje přihlašovací údaje při každém volání. Probíhající operace se mohou dokončit. Proměnnou prostředí v případě potřeby zrušte nebo klíč odvolejte zvlášť na serveru.
 
 ### Výběr serveru {#接続先サーバー}
 
-Ve výchozím nastavení se CLI připojuje k hostované službě (`https://latex-render.n624.jp`). Pro vlastní server nastavte jeho adresu HTTPS ve stejné relaci terminálu, v níž budete příkazy spouštět.
+Příkazem **`n624-latex connection`** spravujete připojení z nabídky v terminálu.
 
-- Vynechte přípony `/app/` a `/api/v1/` v adrese URL.
-- Použijte klíč API vydaný tímto serverem.
+1. Přidejte připojení zadáním názvu, adresy HTTPS svého serveru a klíče API vydaného tímto serverem. Klíč se při zadávání nezobrazuje.
+2. Máte-li více připojení, nastavte nejčastěji používané jako výchozí.
 
-**Linux / macOS**
+`n624-latex main.tex` použije výchozí připojení. Příkazem `n624-latex --profile work main.tex` zvolíte pro jeden příkaz jiné. Pro Local MCP nastavte v jeho spouštěcím prostředí `LATEX_RENDER_PROFILE=work`.
+
+Chcete-li použít klíč uložený starší verzí, zvolte **Import saved key** a potvrďte server, ke kterému patří. Pro automatizaci spusťte `n624-latex connection migrate work https://latex.example.com --confirm-origin`. Uložený klíč se používá pouze s potvrzeným serverem.
+
+Chcete-li server zaregistrovat bez dotazů, předejte klíč na standardní vstup.
 
 ```sh
-export LATEX_RENDER_BASE_URL=https://latex.example.com
+n624-latex connection add work https://latex.example.com --api-key-stdin
+n624-latex connection use work
 ```
 
-**Windows PowerShell**
-
-```powershell
-$env:LATEX_RENDER_BASE_URL = 'https://latex.example.com'
-```
+V CI můžete společně nastavit `LATEX_RENDER_BASE_URL` a `LATEX_RENDER_API_KEY`. Pokud výslovně zvolíte připojení, použije se jeho uložený klíč.
 
 ## Nastavení a diagnostika {#セットアップと診断}
 
@@ -177,7 +180,7 @@ n624-latex projects delete <projectId> --yes
 ```
 
 - **`save`** připraví složku nebo ZIP jako vstup a uloží do projektu neměnnou revizi. S `--svg` jsou počátečními výstupy revize PDF a SVG.
-- **`render`** vytvoří úlohu z uložené revize. Nastavení výstupů přepisuje pouze `--svg`.
+- **`render`** vytvoří úlohu z uložené revize. Nastavení výstupů přepisuje pouze `--svg`. Pokud se odpověď na odeslání ztratí, do 24 hodin zopakujte příkaz se stejnými volbami a s `--idempotency-key` uvedeným v chybě. Pro novou úlohu použijte nový klíč.
 - **`list`, `get` a `jobs`** přijímají pro další stránku `--cursor`.
 - **`delete`** skryje projekt ze seznamu. Existující úlohy se neodstraní okamžitě.
 
@@ -197,6 +200,7 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```sh
 n624-latex jobs get <jobId>
 n624-latex jobs cancel <jobId>
+n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
@@ -205,6 +209,8 @@ n624-latex jobs delete <jobId> --yes
 ```
 
 - **Stažení a čekání.** Tyto příkazy používají klíč API pro obnovení krátkodobého tokenu. `jobs download` vyčká na konec úlohy, než nahradí uloženou sadu. Při selhání nebo přerušení čekání zůstane původní sada zachována. `delete` lze použít jen u dokončených úloh.
+- **Zopakování celé úlohy.** `jobs retry` zařadí do fronty novou úlohu se vstupem, hlavním souborem, enginem a výstupy dokončené úlohy. Vyžaduje dosud uložený vstup a aktivní klíč pro vykreslování dané úlohy (i jeho nástupce po rotaci) s oprávněním `render:create`. Když do 24 hodin zopakujete stejné ID úlohy a `--idempotency-key`, získáte tutéž novou úlohu. Klíč má 16–200 písmen ASCII, číslic a znaků `.`, `_`, `:` nebo `-` a začíná písmenem nebo číslicí. Pokud ho vynecháte, CLI ho vygeneruje a uvede v chybě, když nemůže potvrdit přijetí. S `--json` obsahuje výsledek `jobId`, `retryOfJobId` a aktuální `status`. Návratový kód `0` znamená přijetí nebo úspěšné zopakování požadavku, `1` chybu CLI nebo API a `130` stisk Ctrl+C během odesílání. Dokončení ověříte příkazem `jobs get` s novým ID.
+- **Časový limit operace.** Nahrání, vykreslení a stažení mají společný limit 30 minut. Server může přijatou úlohu zpracovávat i potom. Pokračujte se stejným ID úlohy pomocí `jobs get` nebo `jobs download`.
 - **Stažení dalších náhledů PNG.** Na začátku se generuje jen první strana. Běžné stažení získá již vytvořené PNG. Použijte například `--preview-page 2 5`, chcete-li tyto strany vygenerovat, zkontrolovat jejich velikost a SHA-256 a uložit je. PDF se nepřekládá znovu a doba uchování se neprodlužuje.
 - **Dřívější stažení PDF a zopakování SVG.** U úlohy s PDF a SVG použijte `--pdf-only` pro stažení PDF bez čekání na SVG. Selže-li jen SVG, PDF zůstane k dispozici a výsledek je částečný. `retry-svg` zopakuje pouze extrakci. Je povoleno 8 pokusů včetně prvního bez prodloužení doby uchování. Pokud se prostředí změnilo, vytvořte novou úlohu. Viz [Stažení hotového PDF a opakování SVG](/cs/docs/api/#pdfの先行公開とsvgの再試行).
 - **Opakování při síťových potížích.** Při přechodné chybě se kontrola stavu zopakuje. Chyby ověření a oprávnění se vracejí okamžitě. Server může pokračovat po ukončení čekání CLI. Než vytvoříte další úlohu, zkontrolujte stejný `<jobId>`. Viz [Čekání a opakování v CLI](/cs/docs/reference/#cliの待機と再試行).

@@ -19,8 +19,6 @@ afterEach(() => {
 
 const wait = (reason: HostResourceWait["reason"]): HostResourceWait => ({
   reason,
-  availableMiB: reason === "metrics_unavailable" ? null : 1536,
-  requiredMiB: 2048,
   longWait: reason === "io_pressure",
 });
 
@@ -37,22 +35,35 @@ describe("host resource wait status", () => {
   it.each([
     [
       "空きメモリ不足のため開始待機中です。利用可能メモリ: 700MiB、開始条件: 832MiB。長時間待機していますが、待機だけではJobを失敗にしません。不要になった場合はキャンセルできます。",
-      { reason: "memory_low", availableMiB: 700, requiredMiB: 832, longWait: true },
+      { reason: "memory_low", longWait: true },
     ],
     [
       "メモリ回収の負荷が高いのため開始待機中です。利用可能メモリ: 4096MiB、開始条件: 1MiB。条件が整うと自動的に開始します。不要になった場合はキャンセルできます。",
-      { reason: "memory_pressure", availableMiB: 4096, requiredMiB: 1, longWait: false },
+      { reason: "memory_pressure", longWait: false },
     ],
     [
       "ディスクI/Oの負荷が高いのため開始待機中です。利用可能メモリ: 0MiB、開始条件: 1MiB。条件が整うと自動的に開始します。不要になった場合はキャンセルできます。",
-      { reason: "io_pressure", availableMiB: 0, requiredMiB: 1, longWait: false },
+      { reason: "io_pressure", longWait: false },
     ],
     [
       "メモリ情報を取得できないのため開始待機中です。利用可能メモリ: 不明、開始条件: 512MiB。条件が整うと自動的に開始します。不要になった場合はキャンセルできます。",
-      { reason: "metrics_unavailable", availableMiB: null, requiredMiB: 512, longWait: false },
+      { reason: "metrics_unavailable", longWait: false },
     ],
   ])("reads a previously stored Japanese status: %s", (stored, expected) => {
     expect(parseHostResourceWait(stored)).toEqual(expected);
+  });
+
+  it("reads records with memory values from earlier Workers without showing the values", () => {
+    for (const available of ["700", "unknown"]) {
+      const stored = `Waiting for host resources (reason=memory_low; availableMiB=${available}; requiredMiB=832; longWait=true). The Job has waited a long time.`;
+      expect(parseHostResourceWait(stored)).toEqual({
+        reason: "memory_low",
+        longWait: true,
+      });
+      expect(
+        describeHostResourceWait(stored, (key) => hostResourceWaitEnglish[key], "en"),
+      ).not.toMatch(/\d/);
+    }
   });
 
   it("shows unrecognized or missing text without dropping it", () => {
@@ -83,15 +94,11 @@ describe("host resource wait status", () => {
             memory_pressure: "resourceWaitMemoryPressure",
             io_pressure: "resourceWaitIoPressure",
             metrics_unavailable: "resourceWaitMetricsUnavailable",
+            storage_low: "resourceWaitStorageLow",
+            storage_unavailable: "resourceWaitStorageUnavailable",
           }[reason] as keyof typeof hostResourceWaitEnglish;
           expect(text, locale).toContain(catalog[reasonKey]);
-          expect(text, locale).toContain(
-            new Intl.NumberFormat(locale).format(2048),
-          );
-          if (reason !== "metrics_unavailable")
-            expect(text, locale).toContain(
-              new Intl.NumberFormat(locale).format(1536),
-            );
+          expect(text, locale).not.toMatch(/\d/);
           expect(text, locale).not.toMatch(/[぀-ヿ]/);
           expect(text, locale).not.toContain("Waiting for");
           expect(text, locale).not.toMatch(/\{[a-z]+\}/i);
@@ -120,7 +127,7 @@ describe("host resource wait status", () => {
     const { humanResourceWait } = await import("../apps/cli/src/messages.js");
     const text = humanResourceWait(formatHostResourceWait(wait("memory_low")));
     expect(text).toBe(
-      "Esperando recursos del servidor porque hay poca memoria libre. Memoria disponible: 1536 MiB. Necesaria para empezar: 2048 MiB. El trabajo empezará automáticamente cuando haya recursos disponibles. Puedes cancelarlo si ya no lo necesitas.",
+      "Esperando recursos del servidor porque hay poca memoria libre. El trabajo empezará automáticamente cuando haya recursos disponibles. Puedes cancelarlo si ya no lo necesitas.",
     );
   });
 });

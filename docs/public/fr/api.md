@@ -4,8 +4,10 @@ category: API
 title: API publique
 description: Envoyez un ZIP par HTTP, suivez l’état de la conversion et téléchargez le PDF.
 navOrder: 70
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "54a0fa148cdb"
+translatedFrom: "070c91d5af01"
 ---
 
 ## Déroulement d’une conversion {#利用の流れ}
@@ -24,20 +26,32 @@ Les définitions OpenAPI couvrent les [réservations et la création des tâches
 Transmettez tous les identifiants dans l’en-tête HTTP `Authorization: Bearer <TOKEN>`.
 
 - **Clé d’API (`lrk_...`).** Sert à réserver des sources, créer des tâches, gérer des projets, réémettre des jetons de tâche (`job-tickets`) et relancer les SVG.
-  - `render:create` permet de créer des tâches, de créer, renommer et supprimer des projets et d’enregistrer des révisions.
+  - `render:create` permet de créer des tâches, de créer, renommer et supprimer des projets, d’enregistrer des révisions et de définir leur protection.
   - `render:read:own` permet de renouveler les jetons de courte durée pour ses propres tâches et de consulter les projets et l’historique.
+  - `render:project:read` — Lire les fichiers, différences et ZIP Source des révisions enregistrées, consulter le stockage du projet et planifier le nettoyage des révisions. Sélectionnez-le explicitement lors de l’émission de la clé.
+  - `render:project:state:read` — Lire les conditions du document, la révision adoptée et les relectures de PDF consignées.
+  - `render:project:state:write` — Modifier les conditions du document, adopter une révision et consigner une relecture de PDF.
+  - `render:project:delete` — Exécuter le nettoyage des révisions enregistrées.
+  - `render:draft:read` — Lire les métadonnées et les fichiers du brouillon partagé.
+  - `render:draft:write` — Ouvrir, modifier et enregistrer des brouillons partagés.
+  - `render:pdf:inspect` — Demander et lire les inspections de PDF des tâches appartenant à cette clé.
 - **Jetons de courte durée (`uploadTicket` et `jobTicket`).** Servent à envoyer le ZIP, à consulter l’état, à annuler, à télécharger les fichiers ou à supprimer une tâche.
+
+Sélectionnez explicitement, lors de l’émission de la clé, les autorisations de lecture ou de modification de l’état du document et de nettoyage des révisions.
 
 > [!WARNING]
 > Gardez la clé d’API, `uploadTicket` et `jobTicket` hors des journaux, des paramètres de requête des URL et des ZIP d’entrée.
 
-> [!NOTE]
-> **Une tâche appartient à la clé qui l’a créée.** Même si une autre clé appartient au même utilisateur ou compte de service, elle ne peut ni renouveler `job-tickets`, ni rejouer la réponse de création avec la même `Idempotency-Key`, ni relancer les SVG. Le serveur renvoie `404`. Révoquer la clé initiale ne transfère pas la propriété. Les sources et projets sont partagés entre les clés du même utilisateur. Une autre clé peut créer une **nouvelle tâche** à partir de sources partagées avec une nouvelle `Idempotency-Key`.
+Lorsqu’une clé API est renouvelée par rotation dans l’administration, la nouvelle clé peut, pour les tâches existantes, renouveler les jetons, récupérer la réponse de création avec la même `Idempotency-Key` et relancer l’extraction SVG. L’ancienne clé et ses jetons expirent immédiatement. Les tâches en attente peuvent continuer si la nouvelle clé dispose de l’autorisation de rendu. Cela concerne les rotations effectuées après la mise à niveau.
+
+Les clés émises séparément reçoivent `404` pour ces opérations, même si elles appartiennent au même compte de service. Révoquez une clé compromise. Un utilisateur partage ses sources et projets enregistrés entre toutes ses clés et peut créer une nouvelle tâche à partir de sources partagées. Si une entrée de l’historique indique `detailAccess: "different_connection"`, ouvrez les détails avec la connexion à laquelle appartient la tâche.
 
 ## Points de terminaison de l’API {#apiエンドポイント}
 
 | Méthode | Chemin | Usage |
 | --- | --- | --- |
+| `GET` / `HEAD` | `/api/v1/health` | Vérifier que la passerelle répond. Aucune authentification requise. HEAD ne renvoie aucun contenu. |
+| `GET` | `/api/v1/source-tickets` | Lire les limites ZIP actuelles avec une clé API de rendu |
 | `POST` | `/api/v1/source-tickets` | Réserver des sources ou réutiliser un ZIP du même utilisateur |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Envoyer et vérifier le ZIP d’entrée |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Télécharger le ZIP d’origine d’une source de rendu ponctuel |
@@ -52,12 +66,47 @@ Transmettez tous les identifiants dans l’en-tête HTTP `Authorization: Bearer 
 | `DELETE` | `/api/v1/jobs/{jobId}` | Marquer pour suppression une tâche terminée |
 | `GET` / `POST` | `/api/v1/projects` | Lister ou créer des projets enregistrés |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Consulter les détails et révisions, renommer ou supprimer le projet (masquer son enregistrement) |
+| `GET` | `/api/v1/projects/{projectId}/draft` | Obtenir les métadonnées et la liste des fichiers du brouillon partagé |
+| `GET` | `/api/v1/projects/{projectId}/draft/file` | Lire du texte dans la version indiquée du brouillon |
+| `POST` | `/api/v1/projects/{projectId}/draft/open` | Ouvrir un brouillon partagé |
+| `POST` | `/api/v1/projects/{projectId}/draft/changes` | Appliquer un lot de modifications à la version exacte du brouillon |
+| `POST` | `/api/v1/projects/{projectId}/draft/preview` | Générer ou réutiliser un aperçu PDF de la version indiquée |
+| `POST` | `/api/v1/projects/{projectId}/draft/save` | Enregistrer un brouillon comme révision immuable |
+| `GET` | `/api/v1/environment` | Lire l’environnement de rendu et les limites |
+| `GET` | `/api/v1/environment/profiles` | Lire les profils de rédaction et leur état de vérification |
+| `POST` | `/api/v1/environment/packages/check` | Vérifier si les paquets indiqués sont installés |
+| `GET` | `/api/v1/environment/packages/search` | Rechercher des noms de paquets |
+| `POST` | `/api/v1/environment/fonts/check` | Vérifier si les polices indiquées sont installées |
+| `GET` | `/api/v1/environment/fonts/search` | Rechercher des noms de polices |
+| `POST` | `/api/v1/environment/requirements/check` | Comparer les besoins du document à la Runtime |
+| `POST` | `/api/v1/environment/requirements/probe` | Mettre en file un petit document d’essai ou lire son résultat |
+| `POST` | `/api/v1/job-tickets/{jobId}/retry` | Mettre en file une nouvelle tâche avec les sources et réglages conservés d’une tâche terminée |
+| `GET` | `/api/v1/job-tickets/{jobId}/diagnostics` | Lire une partie des diagnostics |
+| `GET` | `/api/v1/job-tickets/{jobId}/log` | Lire le journal par position en octets ou numéro de ligne |
+| `GET` | `/api/v1/job-tickets/{jobId}/manifest` | Lire les identifiants des sources, de la Runtime et des sorties de la tâche |
+| `POST` | `/api/v1/pdf-inspections/compare` | Comparer les résultats d’inspection de deux PDF |
+| `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Lire ou demander l’inspection du PDF indiqué |
 | `POST` | `/api/v1/projects/{projectId}/revisions` | Enregistrer des sources prêtes comme révision immuable |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | Obtenir l’historique des tâches d’une révision |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/files` | Lister les fichiers d’une révision enregistrée ou lire du texte avec `path` |
+| `POST` | `/api/v1/projects/{projectId}/revision-diff` | Comparer un fichier entre deux révisions enregistrées du même projet. Poursuivre avec `nextOffset` |
 | `POST` | `/api/v1/projects/{projectId}/revisions/{revisionId}/render` | Reconvertir une révision |
+| `GET` | `/api/v1/projects/{projectId}/document-state` | Lire les conditions, l’adoption et, sur demande, l’historique des modifications de révisions |
+| `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Remplacer les conditions à la version attendue |
+| `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Définir ou retirer la révision adoptée |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | Lire la version finale de votre projet et les sorties conservées |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | Définir, remplacer ou retirer la tâche finale exacte. Le retrait rétablit son expiration d’origine. |
+| `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Lister ou consigner les relectures de PDF du projet |
+| `GET` | `/api/v1/projects/{projectId}/storage-usage` | Lire le stockage du projet, les références Source visibles par le propriétaire et le quota du compte |
+| `POST` | `/api/v1/projects/{projectId}/revision-protection` | Définir ou retirer la protection explicite d’une révision enregistrée |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/plan` | Planifier le nettoyage des révisions enregistrées sélectionnées |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/apply` | Exécuter le nettoyage avec le hachage du plan actuel. La même sélection et le même hachage renvoient le résultat d’origine pendant 24 heures. |
+| `GET` | `/api/v1/projects/{projectId}/revision-cleanup/status` | Passer `planHash` en paramètre de requête pour savoir, dans les 24 heures suivant le nettoyage, quelles révisions ont été supprimées. Un résultat absent ou expiré renvoie `{"cleanup":null}`. |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/source.zip` | Télécharger le ZIP Source exact enregistré |
 
 > [!DETAILS] Projets enregistrés et modes de maintenance
 >
+> - **Aperçu du brouillon partagé.** Avec une clé API disposant de `render:create` et `render:draft:write`, envoyez `version`. En obtenant le jeton du `jobId` renvoyé, le même utilisateur peut lire l’état et les sorties de l’aperçu. Les jetons des aperçus partagés ne permettent ni l’annulation ni la suppression.
 > - **Paramètres de projet.** Utilisez `cursor` et `pageSize` pour paginer les listes, les détails et l’historique des tâches. Pour enregistrer une révision (`POST .../revisions`), envoyez `sourceId`, `entrypoint` (chemin relatif d’un `.tex`), `displayName`, `originalFilename` et `outputs`. La révision est réutilisée si le projet, les sources et le point d’entrée correspondent. Le rendu d’une révision (`POST .../render`) exige une `Idempotency-Key` de 16 à 200 caractères. Si vous omettez `outputs`, les réglages initiaux sont utilisés.
 > - **Restrictions de maintenance**
 >   - `reject-new-jobs` permet de consulter, renommer et supprimer des projets, d’enregistrer des révisions et de préparer des sources. Les nouvelles tâches sont refusées.
@@ -97,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. Créez la tâche avec le `sourceId` prêt. La valeur par défaut de `entrypoint` est `main.tex` et celle de `outputs` est `["pdf"]`. Demander uniquement `["svg"]` est interdit.
+3. Créez la tâche avec le `sourceId` prêt. La valeur par défaut de `entrypoint` est `main.tex` et celle de `outputs` est `["pdf"]`. Demander uniquement `["svg"]` est interdit. Si l’espace libre passe sous le minimum configuré, les nouvelles demandes de tâche renvoient `503 STORAGE_PRESSURE`. C’est aussi le cas de la conversion de révisions enregistrées, des nouveaux aperçus de brouillon et des relances limitées au SVG. Les réservations de l’ancien flux à tâche unique vérifient l’espace lors de l’envoi. Si un administrateur a activé la limite automatique, les nouvelles demandes de tâches renvoient `503 RESOURCE_SHORTAGE` pendant un manque prolongé de ressources. Les tâches acceptées et les demandes répétées avec la même `Idempotency-Key` ne sont pas concernées.
 
 ```http
 POST /api/v1/render-tickets
@@ -211,8 +260,12 @@ Chaque nouvelle tâche enregistre ses paramètres de conservation à l’admissi
 
 ## Erreurs courantes {#共通エラー}
 
+Lorsque vous signalez une erreur, indiquez la valeur de l’en-tête de réponse `X-Request-Id`. Dans les erreurs JSON standard, `error.requestId` contient la même valeur. Pour MCP et OAuth, consultez l’en-tête.
+
+Les API HTTP renvoient cet en-tête en cas de succès comme en cas d’erreur. Elles acceptent un identifiant de 1 à 128 caractères ASCII (lettres, chiffres, `_`, `-`, `=`). Si l’identifiant est absent, invalide ou conforme à un format connu de données d’authentification, elles génèrent un UUID. Cet en-tête est consigné dans les journaux. N’y placez jamais de données d’authentification ni de contenu de document. La passerelle MCP publique attribue toujours un nouvel UUID et le transmet à Renderer lors des appels HTTPS authentifiés.
+
 ```json
-{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "Optional" } }
+{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "5d719926-0d5e-41f0-8454-79204c64ce34" } }
 ```
 
 | État HTTP | Signification | Quand réessayer |

@@ -38,6 +38,7 @@ import {
   AppError,
   CLIENT_VERSION,
   clientRendererBaseUrl,
+  publicPreviewErrorDetails,
   reportedConnectionCause,
 } from "@latex-renderer/shared";
 import {
@@ -64,8 +65,10 @@ const quietWriter = new Writable({
   },
 });
 
+// Both names accept the same commands. Only n624-latex opens the settings page
+// for a plain `setup` in a terminal; scripts rely on latex-render updating.
 const publicCommand = process.env.N624_LATEX_COMMAND === "1";
-const commandName = publicCommand ? "n624-latex" : "latex-render";
+const commandName = "n624-latex";
 const idempotencyKeyHelp =
   "after a lost reply, reuse the key and inputs within 24 hours of submission";
 const packageManager = (["apt", "winget", "homebrew"] as const).find(
@@ -92,64 +95,70 @@ const program = new Command()
   .option("--json", humanText("writeOneStructuredJsonResultTo"))
   .option("--profile <name>", "use a saved Renderer connection for this command");
 
-if (publicCommand) {
-  program.addHelpText("after", "\n" + humanText("compileADocumentN624LatexMain"));
-  const compile = (name: string, engine?: RenderEngine) => program
-    .command(name, { hidden: engine === undefined })
-    .description(humanText("compileATexDocumentWithThis"))
-    .argument("<file>")
-    .option("-o, --output <file>", humanText("writeThePdfToThisPath"))
-    .action(async (input: string, options: { output?: string }) => {
-      const result = await runLocalRenderOperation(async (signal) => {
-        let client: RendererClient;
-        try {
-          client = await configuredClient();
-        } catch (error) {
-          if (
-            (error as NodeJS.ErrnoException).code === "ENOENT" ||
-            (error as NodeJS.ErrnoException).code === "CREDENTIAL_NOT_FOUND"
-          )
-            throw new AppError(
-              "CREDENTIAL_REQUIRED",
-              "Run n624-latex setup to configure the renderer client",
-              401,
-            );
-          throw error;
-        }
-        return compileProjectPdf(client, input, { ...options, engine, signal });
-      });
-      if (result.pdf !== undefined) {
-        emitSuccess("compile", { jobId: result.job.id, pdf: result.pdf }, () =>
-          process.stdout.write(`${result.pdf}\n`),
-        );
-        return;
-      }
-      const error = {
-        code: result.job.errorCode ?? "RENDER_FAILED",
-        message:
-          result.job.errorMessage ?? `Render ended with ${result.job.status}`,
-      };
-      if (isJsonMode())
-        writeJson({ success: false, command: "compile", result, error });
-      else {
-        const terminalText = (value: string) =>
-          stripVTControlCharacters(value).replaceAll(/\s+/g, " ").slice(0, 500);
-        const message = humanDiagnostic(
-          result.job.errorMessage ?? humanText("renderEnded", {
-            status: humanJobStatus(result.job.status),
-          }),
-        );
-        process.stderr.write(`${terminalText(message)} (${result.job.id})\n`);
-        for (const item of result.diagnostics?.errors.slice(0, 10) ?? [])
-          process.stderr.write(
-            `${terminalText(item.file)}${item.line === null ? "" : `:${item.line}`}: ${terminalText(item.message)}\n`,
+program.addHelpText(
+  "after",
+  `\n${humanText("compileADocumentN624LatexMain")}\nLocal MCP (stdio)  n624-latex mcp\n  codex mcp add latex-renderer -- n624-latex mcp\n  claude mcp add --scope user latex-renderer -- n624-latex mcp`,
+);
+const compile = (name: string, engine?: RenderEngine) => program
+  .command(name, { hidden: engine === undefined })
+  .description(humanText("compileATexDocumentWithThis"))
+  .argument("<file>")
+  .option("-o, --output <file>", humanText("writeThePdfToThisPath"))
+  .action(async (input: string, options: { output?: string }) => {
+    const result = await runLocalRenderOperation(async (signal, remainingMs) => {
+      let client: RendererClient;
+      try {
+        client = await configuredClient();
+      } catch (error) {
+        if (
+          (error as NodeJS.ErrnoException).code === "ENOENT" ||
+          (error as NodeJS.ErrnoException).code === "CREDENTIAL_NOT_FOUND"
+        )
+          throw new AppError(
+            "CREDENTIAL_REQUIRED",
+            "Run n624-latex setup to configure the renderer client",
+            401,
           );
+        throw error;
       }
-      process.exitCode = 2;
+      return compileProjectPdf(client, input, {
+        ...options,
+        engine,
+        signal,
+        remainingMs,
+      });
     });
-  compile("compile");
-  for (const engine of renderEngineSchema.options) compile(engine, engine);
-}
+    if (result.pdf !== undefined) {
+      emitSuccess("compile", { jobId: result.job.id, pdf: result.pdf }, () =>
+        process.stdout.write(`${result.pdf}\n`),
+      );
+      return;
+    }
+    const error = {
+      code: result.job.errorCode ?? "RENDER_FAILED",
+      message:
+        result.job.errorMessage ?? `Render ended with ${result.job.status}`,
+    };
+    if (isJsonMode())
+      writeJson({ success: false, command: "compile", result, error });
+    else {
+      const terminalText = (value: string) =>
+        stripVTControlCharacters(value).replaceAll(/\s+/g, " ").slice(0, 500);
+      const message = humanDiagnostic(
+        result.job.errorMessage ?? humanText("renderEnded", {
+          status: humanJobStatus(result.job.status),
+        }),
+      );
+      process.stderr.write(`${terminalText(message)} (${result.job.id})\n`);
+      for (const item of result.diagnostics?.errors.slice(0, 10) ?? [])
+        process.stderr.write(
+          `${terminalText(item.file)}${item.line === null ? "" : `:${item.line}`}: ${terminalText(item.message)}\n`,
+        );
+    }
+    process.exitCode = 2;
+  });
+compile("compile");
+for (const engine of renderEngineSchema.options) compile(engine, engine);
 
 const auth = program.command("auth");
 const authLogin = auth.command("login").requiredOption("--api-key-stdin").option("--url <url>");
@@ -530,13 +539,18 @@ program
             : { outputDirectory: options.output }),
           ...(isJsonMode() ? {} : { onEvent: humanRenderEvent }),
         },
-        result = await runLocalRenderOperation(async (signal) => {
+        result = await runLocalRenderOperation(async (signal, remainingMs) => {
           const client = await configuredClient();
           return options.source === undefined
-            ? renderProject(client, path ?? ".", { ...renderOptions, signal })
+            ? renderProject(client, path ?? ".", {
+                ...renderOptions,
+                signal,
+                remainingMs,
+              })
             : renderSource(client, options.source, {
                 ...renderOptions,
                 signal,
+                remainingMs,
               });
         });
       const pdf = result.artifacts.pdf;
@@ -782,9 +796,10 @@ jobs
       id: string,
       options: { output: string; pdfOnly?: boolean; previewPage?: string[] },
     ) => {
-      const result = await runLocalRenderOperation(async (signal) =>
+      const result = await runLocalRenderOperation(async (signal, remainingMs) =>
         downloadJobArtifacts(await configuredClient(), id, options.output, {
           signal,
+          remainingMs,
           ...(isJsonMode() ? {} : { onEvent: humanRenderEvent }),
           ...(options.pdfOnly === true ? { pdfOnly: true } : {}),
           ...(options.previewPage === undefined
@@ -819,9 +834,10 @@ jobs
   .argument("<id>")
   .option("--output <directory>", humanText("outputDirectory"), ".render")
   .action(async (id: string, options: { output: string }) => {
-    const result = await runLocalRenderOperation(async (signal) =>
+    const result = await runLocalRenderOperation(async (signal, remainingMs) =>
       retrySvgJob(await configuredClient(), id, options.output, {
         signal,
+        remainingMs,
         ...(isJsonMode() ? {} : { onEvent: humanRenderEvent }),
       }),
     );
@@ -836,7 +852,7 @@ jobs
   });
 
 const userArgs = process.argv.slice(2);
-if (publicCommand && userArgs[0] === "admin") {
+if (userArgs[0] === "admin") {
   const entry = join(dirname(process.argv[1] ?? ""), "latex-render-admin.mjs");
   if (!existsSync(entry)) {
     process.stderr.write(humanText("thisInstallationDoesNotContainThe") + "\n");
@@ -859,7 +875,6 @@ if (publicCommand && userArgs[0] === "admin") {
   }
   const input = userArgs[first];
   if (
-    publicCommand &&
     input !== undefined &&
     !input.startsWith("-") &&
     /\.tex$/i.test(input)
@@ -908,7 +923,7 @@ if (publicCommand && userArgs[0] === "admin") {
 }
 
 async function runLocalRenderOperation<T>(
-  operation: (signal: AbortSignal) => Promise<T>,
+  operation: (signal: AbortSignal, remainingMs: () => number) => Promise<T>,
 ): Promise<T> {
   const controller = new AbortController();
   const interrupt = () => controller.abort(new AppError(
@@ -997,6 +1012,7 @@ function normalizeError(error: unknown) {
       message: error.message,
       status: error.status,
       ...renderFailureRecovery(error),
+      ...publicPreviewErrorDetails(error),
       details:
         quotaDiagnostic(error) ??
         (reportedConnectionCause(error) === undefined

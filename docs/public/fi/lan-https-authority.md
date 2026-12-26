@@ -4,8 +4,10 @@ category: Oma palvelin
 title: Akebi-varmennepalvelun ylläpito
 description: Määritä lähiverkon verkkotunnuksen DNS-delegointi, varmenteiden myöntäminen sekä avoin tai kutsuun perustuva rekisteröinti.
 navOrder: 67
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.6.0"
+revision: "874c85ff9995"
+translatedFrom: "3f08c136d0bf"
 ---
 
 Tämä ohje on tarkoitettu omaa varmennepalvelua ylläpitäville. Jos käytät LaTeX Rendererin kanssa jaettua palvelua, katso [HTTPS lähiverkossa Akebilla](/fi/docs/lan-https/).

@@ -5,7 +5,12 @@ import { rendererOutputProfile } from "../deploy/scripts/renderer-output-setting
 import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
 import { createControls } from "../apps/admin-web/src/browser/admin/controls.js";
 import { createDashboard } from "../apps/admin-web/src/browser/admin/dashboard.js";
+import { healthStatus } from "../apps/admin-web/src/browser/admin/health-status.js";
 import { createSystem } from "../apps/admin-web/src/browser/admin/system.js";
+import {
+  adminCatalog,
+  createAdminMessage,
+} from "../apps/admin-web/src/admin-messages.js";
 
 it("includes the tmpfs caution in the Admin output status", async () => {
   const database = new RendererDatabase(":memory:");
@@ -49,6 +54,55 @@ it("only shows full protection for a fresh verification from a running Worker", 
     }
   } finally {
     vi.unstubAllEnvs();
+    database.close();
+  }
+});
+
+it("passes the separate states through and shows a fault apart from a normal standby", async () => {
+  const database = new RendererDatabase(":memory:");
+  vi.stubGlobal("document", { documentElement: { lang: "en" } });
+  try {
+    database.migrate();
+    const health = {
+      checkedAt: "2026-11-27T00:00:00.000Z",
+      api: { state: "idle" },
+      authentication: { state: "failed" },
+      worker: { state: "running" },
+      docker: { state: "unverified" },
+      jobIntake: { state: "blocked", reasons: ["storage_low"] },
+      renderStart: { state: "waiting", reasons: ["memory_low"] },
+      metrics: { enabled: false, access: "host-administrator" },
+    };
+    const service = (healthComponents?: () => Promise<typeof health | null>) =>
+      new AdminSystemService({ database, writeEnabled: true, healthComponents } as never);
+    expect((await service(() => Promise.resolve(health)).status()).health).toEqual(health);
+    expect((await service().status()).health).toBeNull();
+
+    const view = {
+      adminMessage: createAdminMessage(adminCatalog("en")),
+      esc: (value: unknown) => String(value).replaceAll("<", "&lt;"),
+    } as never;
+    const html = healthStatus(view, health);
+    for (const [name, value] of [
+      ["Renderer API", "Standby (starts on request)"],
+      ["Admin API", "Failed"],
+      ["Docker", "Not checked"],
+      ["New Jobs", "Not accepted · Free storage is below the configured minimum."],
+      ["Metrics output", "Disabled"],
+    ])
+      expect(html).toContain(`<dt>${name}</dt><dd>${value}</dd>`);
+    expect(html).not.toContain("Gateway");
+    const enabled = healthStatus(view, {
+      ...health, gateway: { state: "running" }, metrics: { ...health.metrics, enabled: true },
+      // A newer responder can send a state that this page does not know.
+      worker: { state: "<new>", reason: "<new>" },
+    });
+    expect(enabled).toContain("<dt>Gateway</dt>");
+    expect(enabled).toContain("only for administrators of this host");
+    expect(enabled).not.toContain("new>");
+    expect(healthStatus(view, null)).toContain("could not be read");
+  } finally {
+    vi.unstubAllGlobals();
     database.close();
   }
 });

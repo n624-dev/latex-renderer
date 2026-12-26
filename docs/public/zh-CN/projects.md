@@ -2,10 +2,12 @@
 slug: projects
 category: 项目
 title: 准备 TeX 文件和 ZIP 压缩包
-description: 了解可上传的文件和大小限制，并试用一个最简 LuaLaTeX 项目。
+description: 了解可上传的文件和大小限制，并为各引擎设置模板和参考文献。
 navOrder: 50
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "bdfc4c600004"
+translatedFrom: "bbec825625fd"
 ---
 
 ## 项目目录结构 {#構成}
@@ -40,6 +42,22 @@ project/
 
 [渲染环境](/app/environment/)可以搜索可用宏包和字体。这份清单在部署时从实际的渲染器容器生成，与 Remote MCP 搜索使用同一数据源。如果缺少宏包，请将 `compile.log` 中的相关消息告知服务器管理员。
 
+## 各引擎的模板与参考文献 {#エンジン別のテンプレートと書誌}
+
+请从 UTF-8 编码的 `main.tex` 开始。文档为空时，编辑器提供 `article` 和 `report` 模板。选择 pLaTeX 或 upLaTeX 后，还可以使用日文模板 `jsarticle`。上文 LuaLaTeX 示例中的 `ltjsarticle` 需要包含日文集合的环境。
+
+| 引擎 | 文档类示例 | 字体设置示例 | 传统 BibTeX 参考文献 | 使用 `biblatex` 的 Biber 参考文献 |
+| --- | --- | --- | --- | --- |
+| LuaLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| pdfLaTeX | `\documentclass{article}` 或 `\documentclass{report}` | `fontenc` (`T1`), `lmodern` | BibTeX, `plain` | Biber |
+| XeLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| upLaTeX | `\documentclass[uplatex,dvipdfmx]{jsarticle}` | 日文运行环境的字体映射 | upBibTeX, `jplain` | Biber |
+| pLaTeX | `\documentclass[dvipdfmx]{jsarticle}` | 日文运行环境的字体映射 | pBibTeX, `jplain` | Biber |
+
+pLaTeX 和 upLaTeX 需要日文集合。`fontspec` 可用于 LuaLaTeX 和 XeLaTeX。表中的示例以 UTF-8 进行验证。如需在编辑器中编辑 Shift_JIS 或 EUC-JP 文件，请参阅[准备 UTF-8 副本](/zh-CN/docs/web/#ブラウザーで文書を編集する)。
+
+参考文献的处理方式由文档决定。传统方式使用 `\bibliographystyle{plain}`（日文示例使用 `jplain`）和 `\bibliography{references}`。使用 Biber 时，请在导言区加入 `\usepackage[backend=biber]{biblatex}` 和 `\addbibresource{references.bib}`，并在正文中加入 `\printbibliography`。两种方式都需要 `\cite{sample}` 以及包含相应条目的 `.bib` 文件。表中的组合是渲染器镜像 CI 用来检查引用和参考文献是否正确解析的代表性示例。
+
 ## 已保存的项目和修订版本 {#保存projectと改訂}
 
 在 Web 应用（`/app/`）中转换的文档会保存到项目中。
@@ -56,7 +74,7 @@ project/
 
 项目所有者也可以使用 API 密钥向 `/api/v1/projects/{projectId}/final-version`，或使用浏览器会话向 `/app/api/v1/projects/{id}/final-version` 发送 `GET` 和 `PATCH`。读取时，API 密钥必须有 `render:project:state:read` 权限。修改时必须有 `render:project:state:write` 权限。使用浏览器会话发送 PATCH 时，Web 应用要求 `Origin` 请求头与应用同源，并要求通过 `X-CSRF-Token` 请求头发送 CSRF 令牌。PATCH 请求中的 `expectedSelectionRevision` 使用读取到的值（如果从未更改选择，则为 `null`），`target` 包含 `revisionId` 和 `jobId`。取消选择时使用 `target: null`。收到 `409 FINAL_VERSION_CHANGED` 时，请重新读取当前选择。
 
-### 共享项目的作业访问权限
+### 共享项目的作业访问权限 {#共有-project-の-job-アクセス}
 
 此表适用于关联到已保存修订版本的普通作业。项目所有者可以在历史记录中看到通过这四种方式创建的作业。MCP 和 HTTP 历史记录中的 `detailAccess: "different_connection"` 表示当前连接无法打开该作业的详细信息。其他用户的作业和项目均不可访问。即使条目标为 `available`，仍需具备相应操作的权限范围，且作业必须处于允许该操作的状态。
 

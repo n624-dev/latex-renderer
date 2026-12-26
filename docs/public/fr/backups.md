@@ -4,8 +4,10 @@ category: Auto-hébergement
 title: Créer, vérifier et restaurer des sauvegardes
 description: Distinguez sauvegardes périodiques et points de récupération avant mise à jour, vérifiez une archive et restaurez les données.
 navOrder: 69
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.3.6"
+revision: "e007218048fd"
+translatedFrom: "5919926de283"
 ---
 
 ## Contenu des sauvegardes {#何が保存されるか}
@@ -22,20 +24,32 @@ since: "v1.3.6"
 ## Créer une sauvegarde manuellement {#手動で作成する}
 
 1. Connectez-vous en tant que propriétaire et ouvrez **Administration → Système → Sauvegardes**.
-2. Cliquez sur **Créer une sauvegarde** et attendez la fin de l’opération.
-3. Cliquez sur **Vérifier la dernière sauvegarde** et contrôlez le nom du fichier et l’heure de la dernière vérification. Le serveur doit disposer de la clé de déchiffrement.
+2. Cliquez sur **Créer une sauvegarde**, puis actualisez la page pour consulter le résultat du service. Sous **Dernière sauvegarde locale**, vérifiez le nom et l’heure de l’archive. **Espace libre pour les sauvegardes** indique l’espace disponible à destination.
+3. Cliquez sur **Vérifier la dernière sauvegarde** et vérifiez le nom du fichier et l’heure sous **Dernière vérification**. La clé de déchiffrement doit être présente sur le serveur.
 
 ### Créer et vérifier depuis la ligne de commande {#コマンドで作成-検証する}
 
-1. Créez immédiatement une sauvegarde chiffrée sur le serveur. Dans `/etc/latex-renderer/backup.env`, `BACKUP_DIRECTORY` définit la destination, dont la valeur par défaut est `/var/lib/latex-renderer/backups`. Le minuteur `latex-renderer-backup.timer` effectue les sauvegardes périodiques.
+Configurez la clé Admin API d’un propriétaire sur votre client, puis demandez la sauvegarde.
 
-```bash
-sudo systemctl start latex-renderer-backup.service
-sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
+```sh
+n624-latex admin backup create
+n624-latex admin backup status
 ```
 
-2. Copiez le fichier `.tar.age` sur un hôte Linux de vérification. Prévoyez GNU `tar`, `age`, une version prise en charge de Node.js (24 ou 26) avec `node:sqlite` et la clé de déchiffrement. Pour un stockage durable, conservez l’archive et la clé séparément.
-3. [Téléchargez, vérifiez et extrayez la distribution du serveur](/fr/docs/self-hosting/#v1-6-9をダウンロードして検証) correspondant à la version ayant créé la sauvegarde. Adaptez `asset=` à `version=`. Indiquez cette version dans le premier `version=`, affectez à `release_dir` le dossier extrait et exécutez le script de la distribution.
+Une fois la sauvegarde créée, exécutez `n624-latex admin backup verify`. Avec `n624-latex admin backup status`, vérifiez le nom du fichier et l’heure dans `latestVerification`. Le serveur enregistre la sauvegarde dans `BACKUP_DIRECTORY`, par défaut `/var/lib/latex-renderer/backups`. Avec un ancien client dépourvu de la commande `backup`, utilisez la page d’administration ci-dessus.
+
+Dans la section **Capacité et délais** de la configuration du serveur, choisissez chaque jour à 02:15 (par défaut), toutes les 12 heures à 02:15 et 14:15 ou chaque dimanche à 02:15. Les heures suivent le fuseau horaire du serveur.
+
+Lors de la première installation, l’assistant peut créer la première sauvegarde et proposer des limites de conservation selon sa taille et l’espace libre. Vérifiez et confirmez les limites et la liste de suppression pour activer le nettoyage. Vous pouvez aussi terminer la configuration et revenir à cette étape plus tard. Pour une installation non interactive, utilisez [`sudo n624-latex server config backup-retention`](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#confirming-first-install-backup-retention).
+
+`n624-latex admin backup retention` affiche la planification configurée, les limites proposées et le plan de conservation local actuel. Indiquez ensemble `--max-age-days`, `--max-generations` et `--max-total-bytes` pour prévisualiser la liste de suppression et les avertissements. Après vérification, utilisez `backup retention set` avec les mêmes limites, le `previewToken` renvoyé dans `--preview-token`, `--reason` et `--yes`. Après une mise à niveau, les règles existantes attendent aussi cette confirmation. Celle-ci lance un nettoyage immédiat, puis un nettoyage après chaque sauvegarde réussie. L’archive la plus récente et la dernière dont la restauration a été vérifiée sont protégées. Les copies envoyées ailleurs suivent leur propre politique de conservation.
+
+Pour laisser de l’espace libre à d’autres tâches, ouvrez **Capacité et délais** → **Paramètres avancés** dans la configuration du serveur et définissez en octets les réserves de l’espace de travail et de la destination des sauvegardes. Les deux valent `0` par défaut et s’ajoutent à l’espace estimé. Si les deux emplacements partagent un système de fichiers, la vérification additionne les deux estimations et utilise la plus grande réserve. Les réglages s’appliquent dès la prochaine sauvegarde. Les options correspondantes de `sudo n624-latex server config` figurent dans la [référence de configuration du serveur](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Vérifier sur un autre hôte {#別のホストで検証する}
+
+1. Copiez le fichier `.tar.age` sur un hôte Linux de vérification. Prévoyez GNU `tar`, `age`, une version prise en charge de Node.js (24 ou 26) avec `node:sqlite` et la clé de déchiffrement. Pour un stockage durable, conservez l’archive et la clé séparément.
+2. [Téléchargez, vérifiez et extrayez la distribution du serveur](/fr/docs/self-hosting/#v1-6-9をダウンロードして検証) correspondant à la version ayant créé la sauvegarde. Adaptez `asset=` à `version=`. Indiquez cette version dans le premier `version=`, affectez à `release_dir` le dossier extrait et exécutez le script de la distribution.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -43,7 +57,7 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
   node "$release_dir/deploy/scripts/restore-test.mjs" /path/to/backup.tar.age
 ```
 
-Le message `restore_test.completed` confirme la fin de la vérification. Le test vérifie la cohérence de SQLite et des ZIP d’entrée extraits dans un espace temporaire. Pour vérifier une sauvegarde externalisée, récupérez-la depuis son lieu de stockage.
+Le message `restore_test.completed` confirme la fin de la vérification. Le test vérifie la cohérence de SQLite et des ZIP d’entrée extraits dans un espace temporaire. Pour les sauvegardes récentes, `application.version` et `application.commit` identifient la version qui a créé la sauvegarde. Pour les anciennes sauvegardes avec `application: null`, recherchez dans vos notes la version utilisée à l’époque. Pour vérifier une sauvegarde externalisée, récupérez-la depuis son lieu de stockage.
 
 ## v1.7.2 · Garder une copie {#save-172}
 

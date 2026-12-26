@@ -3,6 +3,7 @@ import {
   rendererMcpToolPolicies,
   type RendererMcpTool,
 } from "@latex-renderer/contracts";
+import { RelayAttachmentReader } from "./relay-attachment.js";
 import { getAuthoringGuide } from "./authoring-guide.js";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { mcpText } from "./mcp-messages.js";
@@ -78,7 +79,9 @@ export function createRemoteMcpHandler(
       const protocolVersion = context.requestInfo?.headers.get("MCP-Protocol-Version") ??
         DEFAULT_NEGOTIATED_PROTOCOL_VERSION;
       const supportsResourceLinks = context.era === "modern" || protocolVersion >= "2025-06-18";
-      const attachmentImport = renders.hasAttachmentImport();
+      const attachments = context.authInfo?.extra?.attachments;
+      const relay = relayed && attachments instanceof RelayAttachmentReader ? attachments.read : undefined;
+      const attachmentImport = Boolean(relay) || renders.hasAttachmentImport();
       const verifyAttachmentOrigin =
         !relayed && renders.canVerifyAttachmentOrigin(identity);
       const definitions = rendererMcpToolDefinitions(
@@ -164,7 +167,7 @@ export function createRemoteMcpHandler(
                     idempotencyKey,
                     true,
                   )
-                : renders.importSourceAttachment(identity, input, idempotencyKey),
+                : renders.importSourceAttachment(identity, input, idempotencyKey, false, relay),
             ),
         );
       }
@@ -374,6 +377,7 @@ export function createRemoteMcpHandler(
                   "stagedFile" in input ? input.stagedFile : input.file,
                   input.idempotencyKey,
                   "stagedFile" in input,
+                  relay,
                 ),
             ),
         );

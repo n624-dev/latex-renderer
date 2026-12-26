@@ -4,8 +4,10 @@ category: Auto-hébergement
 title: Utiliser HTTPS sur le réseau local avec Akebi
 description: Accédez au serveur avec une URL HTTPS dérivée de son adresse IP locale.
 navOrder: 66
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.6.0"
+revision: "c13cbe066060"
+translatedFrom: "8f9933a1fbf3"
 ---
 
 ## Accéder au serveur via l’adresse IP du réseau local {#lan-の-ip-アドレスからアクセスする}

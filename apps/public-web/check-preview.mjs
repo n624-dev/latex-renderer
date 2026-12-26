@@ -108,6 +108,7 @@ async function assertPreview(baseUrl) {
   );
   await assertAsset("/docs/self-hosting/", 200, "text/html", "初回導入の順序");
   for (const [slug, heading] of [
+    ["ai-connections", "接続を管理する"],
     ["outputs", "ページ画像を取得する"],
     ["server-setup", "ブラウザで開く"],
     ["lan-https", "LAN 向けに設定する"],

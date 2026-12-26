@@ -166,7 +166,7 @@ function Assert-ClientPath {
 }
 
 function Assert-Mcp {
-    param([string]$Launcher)
+    param([string]$Launcher, [switch]$Subcommand)
     $info = [Diagnostics.ProcessStartInfo]::new()
     $info.UseShellExecute = $false
     $info.RedirectStandardInput = $true
@@ -178,6 +178,7 @@ function Assert-Mcp {
         $info.Arguments = '/d /s /c ""' + $Launcher + '""'
     } else {
         $info.FileName = $Launcher
+        if ($Subcommand) { $info.ArgumentList.Add('mcp') }
     }
     $process = [Diagnostics.Process]::Start($info)
     $stderr = $process.StandardError.ReadToEndAsync()
@@ -487,6 +488,7 @@ server.listen(0, "127.0.0.1", () => writeFileSync(ready, String(server.address()
         throw 'Explicit AI integration setup did not register Codex with the WinGet launcher.'
     }
     Assert-Registration $managedRegistration $managedMcp
+    Assert-Mcp $managedCli -Subcommand
     $managedRegistrationHash = (Get-FileHash -LiteralPath $managedRegistration -Algorithm SHA256).Hash
     $existingAppData = $env:APPDATA
     try {

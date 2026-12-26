@@ -61,6 +61,7 @@ describe("public web static build", () => {
       "assets/login.js",
       "assets/site.js",
       "assets/styles.css",
+      "docs/ai-connections/index.html",
       "docs/api/index.html",
       "docs/backups/index.html",
       "docs/cli/index.html",

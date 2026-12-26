@@ -4,8 +4,10 @@ category: Asennus
 title: Komentorivityökalun asentaminen Windowsiin
 description: Asenna komentorivityökalu PowerShellissä, tallenna API-avain ja luo PDF.
 navOrder: 20
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
+revision: "fb8f589d443d"
+translatedFrom: "0c13c21554ae"
 ---
 
 ## Asennus {#インストール}
@@ -40,7 +42,7 @@ Suorita PowerShellissä `n624-latex setup` ja päivitä asiakasohjelma asetussiv
 
 > [!DETAILS] 履歴資料　Siirtyminen versiosta v1.6.9 tai vanhemmasta
 >
-> Suorita sama asennusohjelma kuin [asennusohjeessa](#インストール) käyttäen valitsinta `-SkipCredential`. Tallennettu avain säilyy ja `n624-latex` lisätään. Jos muutit asennuskansiota, [anna sama sijainti](/fi/docs/reference/#windowsの配置と保護). Nykyiset komentosarjat voivat käyttää edelleen komentoa `latex-render`.
+> Suorita sama asennusohjelma kuin [asennusohjeessa](#インストール) käyttäen valitsinta `-SkipCredential`. Tallennettu avain säilyy ja `n624-latex` lisätään. Jos muutit asennuskansiota, [anna sama sijainti](/fi/docs/reference/#windowsの配置と保護).
 
 ## Pelkän API-avaimen poistaminen {#apiキーだけを削除}
 

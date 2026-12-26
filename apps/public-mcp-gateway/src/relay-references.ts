@@ -1,3 +1,4 @@
+import { minRelayReferenceBytes, relayReferencePrefix } from "@latex-renderer/contracts/request-id";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import {
   rendererRelayDownloadTargetSchema,
@@ -7,7 +8,7 @@ import type { ConnectionAuthorization } from "./connections.js";
 import { DispatchFailure } from "./renderer-dispatch.js";
 
 export const maxPublicReferenceLength = 4096;
-const encodedReference = /^lrref_[A-Za-z0-9_-]+$/;
+const encodedReference = new RegExp(`^${relayReferencePrefix}[A-Za-z0-9_-]+$`);
 // Records whose keys are names chosen by the Renderer and whose values are
 // all continuation cursors.
 const cursorMapProperty = /^nextCursors$/;
@@ -121,7 +122,7 @@ export class RelayReferences {
       cipher.update(value, "utf8"),
       cipher.final(),
     ]);
-    return `lrref_${Buffer.concat([nonce, cipher.getAuthTag(), ciphertext]).toString("base64url")}`;
+    return `${relayReferencePrefix}${Buffer.concat([nonce, cipher.getAuthTag(), ciphertext]).toString("base64url")}`;
   }
 
   open(
@@ -134,8 +135,8 @@ export class RelayReferences {
       !encodedReference.test(value)
     )
       throw new DispatchFailure("invalid_reference");
-    const bytes = Buffer.from(value.slice(6), "base64url");
-    if (bytes.length < 29 || `lrref_${bytes.toString("base64url")}` !== value)
+    const bytes = Buffer.from(value.slice(relayReferencePrefix.length), "base64url");
+    if (bytes.length < minRelayReferenceBytes || `${relayReferencePrefix}${bytes.toString("base64url")}` !== value)
       throw new DispatchFailure("invalid_reference");
     try {
       const decipher = createDecipheriv(

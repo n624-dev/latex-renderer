@@ -4,8 +4,10 @@ category: Веб-приложение
 title: Преобразование документов в браузере
 description: Создайте PDF из файла TeX или ZIP-архива и откройте результаты предыдущих преобразований.
 navOrder: 12
-updated: "2026-11-22"
+updated: "2026-12-05"
 since: "v1.0.0"
+revision: "769989700d0a"
+translatedFrom: "9e0ef43afa5c"
 ---
 
 ## Создание PDF в браузере {#ブラウザでpdfへ変換}

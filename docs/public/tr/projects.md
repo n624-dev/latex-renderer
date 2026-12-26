@@ -2,10 +2,12 @@
 slug: projects
 category: Projeler
 title: TeX ve ZIP dosyalarını hazırlama
-description: Kaynakları hazırlayın, sınırları denetleyin ve küçük bir LuaLaTeX projesi deneyin.
+description: Gönderilecek dosyaları seçin, sınırları denetleyin ve her motor için şablonları ve kaynakçayı ayarlayın.
 navOrder: 50
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "e02da72e98a7"
+translatedFrom: "bbec825625fd"
 ---
 
 ## Proje yapısı {#構成}
@@ -40,6 +42,22 @@ Varsayılan motor **LuaLaTeX**’tir. Japonca bir belgeyi denemek için aşağı
 
 Kullanılabilen paketleri ve yazı tiplerini [işleme ortamında](/app/environment/) arayın. Liste dağıtım sırasında sunucu kapsayıcısından oluşturulur ve Remote MCP aramalarında da kullanılır. Bir paket yoksa `compile.log` içindeki ilgili iletiyi yöneticiye gönderin.
 
+## Motora göre şablonlar ve kaynakçalar {#エンジン別のテンプレートと書誌}
+
+UTF-8 kodlamalı `main.tex` ile başlayın. Belge boşken düzenleyici `article` ve `report` şablonlarını sunar. pLaTeX veya upLaTeX seçtiğinizde Japonca `jsarticle` şablonu da kullanılabilir. Yukarıda gösterilen LuaLaTeX sınıfı `ltjsarticle`, Japonca koleksiyonunu içeren bir ortam gerektirir.
+
+| Motor | Örnek belge sınıfı | Örnek yazı tipi ayarı | Geleneksel BibTeX kaynakçası | `biblatex` ile Biber kaynakçası |
+| --- | --- | --- | --- | --- |
+| LuaLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| pdfLaTeX | `\documentclass{article}` veya `\documentclass{report}` | `fontenc` (`T1`), `lmodern` | BibTeX, `plain` | Biber |
+| XeLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| upLaTeX | `\documentclass[uplatex,dvipdfmx]{jsarticle}` | Japonca çalışma ortamındaki yazı tipi eşlemeleri | upBibTeX, `jplain` | Biber |
+| pLaTeX | `\documentclass[dvipdfmx]{jsarticle}` | Japonca çalışma ortamındaki yazı tipi eşlemeleri | pBibTeX, `jplain` | Biber |
+
+pLaTeX ve upLaTeX için Japonca koleksiyonu gerekir. `fontspec`, LuaLaTeX ve XeLaTeX ile çalışır. Tablodaki örnekler UTF-8 ile sınanır. Düzenleyicide Shift_JIS veya EUC-JP dosyalarını düzenlemek için [UTF-8 kopyası hazırlama](/tr/docs/web/#ブラウザーで文書を編集する) bölümüne bakın.
+
+Kaynakçanın nasıl işleneceğini belge belirler. Geleneksel kaynakça `\bibliographystyle{plain}` (Japonca örneklerde `jplain`) ve `\bibliography{references}` komutlarını kullanır. Biber için başlangıç bölümüne `\usepackage[backend=biber]{biblatex}` ve `\addbibresource{references.bib}`, metne ise `\printbibliography` ekleyin. İki yöntem de `\cite{sample}` ve ilgili kaydı içeren bir `.bib` dosyası gerektirir. Tablodaki birleşimler, işleyici imajının CI sürecinde atıfların ve kaynakçanın doğru oluşturulduğu denetlenen temsilî örneklerdir.
+
 ## Kayıtlı projeler ve revizyonlar {#保存projectと改訂}
 
 Web uygulamasında (`/app/`) dönüştürülen belgeler projelere kaydedilir.
@@ -56,7 +74,7 @@ Güncel `selectionRevision` değerini [`projects final`](/tr/docs/cli/#project-f
 
 Proje sahibi `GET` ve `PATCH` isteklerini API anahtarıyla `/api/v1/projects/{projectId}/final-version` adresine veya tarayıcı oturumuyla `/app/api/v1/projects/{id}/final-version` adresine gönderebilir. API anahtarı, okumak için `render:project:state:read`, değişiklik yapmak için `render:project:state:write` yetkisine sahip olmalıdır. Tarayıcı oturumuyla PATCH gönderildiğinde web uygulaması `Origin` başlığında kendi kökenini ve `X-CSRF-Token` başlığında CSRF belirtecini bekler. PATCH isteğinde okuduğunuz değeri `expectedSelectionRevision` olarak (seçim hiç değişmediyse `null`) ve `revisionId` ile `jobId` alanlarını içeren `target` değerini gönderin. Seçimi kaldırmak için `target: null` kullanın. `409 FINAL_VERSION_CHANGED` sonrasında seçimi yeniden okuyun.
 
-### Paylaşılan projelerde işlere erişim
+### Paylaşılan projelerde işlere erişim {#共有-project-の-job-アクセス}
 
 Bu tablo, kayıtlı bir revizyona bağlı normal işler için geçerlidir. Proje sahibi, dört erişim yolunun herhangi biriyle oluşturulan işleri geçmişte görebilir. MCP ve HTTP geçmişindeki `detailAccess: "different_connection"`, ilgili işin ayrıntılarının mevcut bağlantı üzerinden açılamadığını gösterir. Başka kullanıcıların işlerine ve projelerine erişilemez. `available` olarak işaretlenen bir kayıt için de işlemin gerektirdiği izin ve işin o işleme uygun bir durumda olması gerekir.
 

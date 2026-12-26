@@ -45,6 +45,7 @@ import { RemoteArtifacts, type RemoteArtifactContent } from "./artifacts.js";
 import {
   RemoteAttachments,
   type ReadStagedAttachment,
+  type ReadRelayedAttachment,
   type SourceAttachmentInput,
 } from "./attachments.js";
 import { RemoteJobs, type RenderInput } from "./jobs.js";
@@ -290,12 +291,13 @@ export class RemoteRenderService {
     input: SourceAttachmentInput,
     idempotencyKey: string,
     staged = false,
+    relay?: ReadRelayedAttachment,
   ) {
     return this.completeAttachments(
       identity,
       staged ? input.files : undefined,
       (readStaged) =>
-        this.attachments.importSourceAttachment(identity, input, idempotencyKey, readStaged),
+        this.attachments.importSourceAttachment(identity, input, idempotencyKey, readStaged, relay),
     );
   }
 
@@ -329,12 +331,13 @@ export class RemoteRenderService {
     attachment: { download_url?: string; file_id: string },
     idempotencyKey: string,
     staged = false,
+    relay?: ReadRelayedAttachment,
   ) {
     return this.completeAttachments(
       identity,
       staged ? [attachment] : undefined,
       (readStaged) =>
-        this.attachments.requestAttachedPdfInspection(identity, attachment, idempotencyKey, readStaged),
+        this.attachments.requestAttachedPdfInspection(identity, attachment, idempotencyKey, readStaged, relay),
     );
   }
 

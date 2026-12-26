@@ -15,7 +15,11 @@ export function handleBackupRequest(
     ) => Promise<Pick<BigIntStatsFs, "bavail" | "bsize">>;
     now?: Date;
     log?: (line: string) => void;
-    writeState?: (path: string, run: BackupRetentionRun) => Promise<void>;
+    writeState?(
+      path: string,
+      state: BackupRetentionRun | { requestedAt: string },
+    ): Promise<void>;
     backupSchedule?: () => Promise<string>;
+    startWaiting?: () => boolean;
   },
 ): Promise<unknown>;

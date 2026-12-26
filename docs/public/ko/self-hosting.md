@@ -4,8 +4,10 @@ category: 자체 호스팅
 title: 자체 서버에서 운영하기
 description: 지원되는 서버 구성과 준비 사항을 확인하고 초기 설정, 업데이트 및 백업을 수행합니다.
 navOrder: 63
-updated: "2026-12-23"
+updated: "2026-12-24"
 since: "v1.2.0"
+revision: "c9d0a8293a71"
+translatedFrom: "5593018946d8"
 ---
 
 ## 설치 옵션 {#現在の提供状況}
@@ -80,6 +82,22 @@ Updater용 여유 공간을 4 GiB 확보하세요. 백업을 업로드한다면 
 - **웹 및 Remote MCP 사용자.** 관리 화면의 **사용자**에서 계정을 만들고 로그인 방식에 맞는 식별 정보를 등록한 뒤 웹 앱 URL을 안내합니다.
 - **CLI, Local MCP, HTTP API 사용자.** 사용자에게 연결된 **서비스 계정**을 만든 뒤 **API 키 → API 키 발급**에서 `render:create` 및 `render:read:own` 범위를 가진 렌더링 키(`lrk_...`)를 발급하여 안전한 경로로 전달합니다.
 
+### 시크릿을 받지 못한 API 키 다시 발급 {#発行済み-api-キーのシークレットを受け取れなかった場合}
+
+키는 발급되었지만 한 번만 표시되는 시크릿이 받는 사람에게 전달되지 않았다면, 해당 키를 폐기하고 같은 서비스 계정에 필요한 권한으로 새 키를 만드세요.
+
+관리 CLI에서 발급된 키의 ID, 서비스 계정, 권한을 확인합니다. 예에서는 렌더링 키를 다시 발급합니다. ID, 이름, 권한은 실제 값으로 바꾸세요.
+
+```bash
+n624-latex admin api-keys list --query render-client
+n624-latex admin api-keys get KEY_ID
+n624-latex admin api-keys revoke KEY_ID --yes
+n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
+  --name render-client --scope render:create render:read:own
+```
+
+`/admin/`에서 **API 키**를 열고 이름과 접두사로 키를 찾습니다. **상세 정보**에서 키 ID, 서비스 계정, 권한을 확인합니다. 해당 행에서 **폐기**를 누르고 확인하세요. 그런 다음 **API 키 발급**을 선택해 서비스 계정, 키 종류, 필요한 권한을 고르고 이름을 입력한 뒤 **발급**을 누릅니다. **복사하고 닫기**로 시크릿을 받아 안전한 경로로 전달하세요.
+
 ## 업데이트와 롤백 {#更新とロールバック}
 
 ### 애플리케이션 업데이트 {#アプリケーションを更新する}
@@ -122,6 +140,59 @@ Updater용 여유 공간을 4 GiB 확보하세요. 백업을 업로드한다면 
 | 업데이트 직후 문제 발생 | 새 작업 접수를 중단하고 이전·새 릴리스 및 런타임을 확인한 뒤 롤백 여부 결정 |
 
 조사할 때는 작업 ID, 실패 단계, 공유해도 안전한 오류 코드를 기록하세요. [문제 해결](/ko/docs/troubleshooting/), [계정과 문서 보안](/ko/docs/security/), [배포 구성과 설정 파일 목록(DEPLOYMENT.md)](https://github.com/n624-dev/latex-renderer/blob/main/DEPLOYMENT.md)도 참고할 수 있습니다.
+
+## 서비스 메모리 상한 {#service-memory-limits}
+
+계속 실행되는 서비스에는 잠정적인 메모리와 태스크 상한이 적용됩니다. 값은 운영 호스트에서 측정한 뒤 조정할 예정입니다.
+
+| 서비스 | `MemoryHigh` | `MemoryMax` |
+| --- | --- | --- |
+| `latex-renderer-api`, `latex-renderer-admin-api`, `latex-renderer-internal-api`, `latex-renderer-remote-mcp` | 1 GiB | 1.5 GiB |
+| `latex-renderer-public-mcp-gateway` | 1.5 GiB | 2 GiB |
+| `latex-renderer-web`, `latex-renderer-standalone-gateway`, `latex-renderer-public-mcp-agent` | 768 MiB | 1 GiB |
+
+각 서비스에는 `TasksMax=256`, `MemorySwapMax=0`, `OOMPolicy=stop`도 설정됩니다. 커널이 메모리를 확보하려고 유닛의 프로세스를 종료하면 systemd가 서비스를 중지한 뒤 다시 시작합니다.
+
+이 상한은 하나의 서비스가 과도하게 메모리를 사용하는 것을 막습니다. 유닛별로 적용되며 RAM을 예약하거나 호스트 전체의 메모리 부족을 막지는 않습니다. 세 API, 원격 MCP, 웹의 `MemoryMax` 합계는 약 7 GiB이고 독립형 게이트웨이를 포함하면 8 GiB입니다. 이는 작은 호스트의 RAM을 이미 넘습니다. 공개 MCP 게이트웨이와 에이전트를 같은 호스트에 설치하면 각각 2 GiB와 1 GiB가 추가됩니다. 작은 호스트에서는 렌더링 Worker와 그 작업, 운영 체제에 충분한 RAM이 남도록 상한을 낮추세요.
+
+Node.js는 이 상한에 따라 JavaScript 힙 크기를 정합니다. 따라서 `MemoryHigh`는 실제로 힙을 그 값의 절반보다 조금 큰 크기로 제한합니다. 768 MiB에서는 약 432 MiB, 1 GiB에서는 560 MiB, 1.5 GiB에서는 864 MiB입니다. 이전 버전은 호스트의 RAM을 기준으로 했습니다.
+
+상한을 바꾸려면 실제 실행 중인 유닛 이름으로 `sudo systemctl edit UNIT`을 실행하고, 새 값을 추가한 뒤 서비스를 다시 시작하세요:
+
+```ini
+[Service]
+MemoryHigh=1536M
+MemoryMax=2G
+```
+
+통합 웹 서비스가 도입되기 전에 설치한 호스트에서는 웹 서비스 이름이 `latex-renderer-admin-web.service`입니다. 드롭인은 이 이름으로 만드세요. `systemctl status latex-renderer-web.service latex-renderer-admin-web.service`로 어느 유닛이 로드되었는지 확인할 수 있습니다. `/etc/systemd/system/UNIT.d/`의 드롭인은 애플리케이션을 업데이트해도 유지됩니다.
+
+공개 MCP 게이트웨이와 에이전트의 상한은 설정한 요청 상한을 감당할 수 있어야 합니다. `gateway.env`의 `GATEWAY_MAX_*` 또는 `agent-limits.env`의 `RENDERER_RELAY_MAX_*`를 높일 때는 같은 서비스의 `MemoryHigh`와 `MemoryMax`도 높이세요. 장애 유형을 구별하는 방법은 문제 해결의 [서비스 메모리 상한](/ko/docs/troubleshooting/#service-memory-limits)을 참고하세요.
+
+## 렌더링 출력 스토리지 {#output-storage}
+
+출력 스토리지에는 렌더링 단계가 실행되는 동안 임시 파일이 저장됩니다. Worker는 결과를 받아들이기 전에 출력의 논리적 크기, 파일 수, 디렉터리 수도 확인합니다. 저장된 문서와 결과물에는 별도의 용량 상한이 적용됩니다.
+
+| 모드 | 호스트 조건과 출력 보호 |
+| --- | --- |
+| `auto` — 자동(권장) | **ext4 볼륨**, **프로젝트 할당량** 순서로 시도합니다. 두 가지 파일 시스템 상한이 모두 확인되어야 합니다. 둘 다 사용할 수 없으면 **모니터링**을 사용하므로, loop 장치나 프로젝트 할당량을 쓸 수 없는 LXC 게스트 같은 호스트에서도 렌더링을 계속할 수 있습니다. |
+| `ext4-volume` — ext4 볼륨 | Worker가 확인하면 **전체**입니다. 사용할 수 있는 loop 장치, 디스크 공간, `e2fsprogs`와 `quota` 도구가 필요합니다. 호스트 서비스가 바이트와 inode 상한이 있는 전용 ext4 볼륨을 준비합니다. |
+| `project-quota` — 프로젝트 할당량 | 기존 ext4 또는 XFS 파일 시스템에서 바이트와 inode의 강제 상한이 적용되는 것을 Worker가 확인하면 **전체**입니다. 설정 도구가 전용 디렉터리에 상한을 지정합니다. 소프트 할당량이거나 Worker가 읽을 수 없는 할당량이면 해당 상한은 확인되지 않은 상태로 남습니다. XFS에서는 `prjquota`를 사용할 수 있습니다. ext4에는 `project`와 `quota` 기능 및 활성화된 프로젝트 할당량이 필요합니다. |
+| `zfs-quota` — ZFS 할당량 | 최대 **부분**입니다. OpenZFS 도구와 POSIX ACL 지원이 필요합니다. 확인된 데이터세트의 `quota` 또는 `refquota`로 공유 바이트 상한을 제공할 수 있습니다. ZFS 프로젝트의 바이트 및 객체 상한은 비동기로 적용되므로 따로 표시합니다. |
+| `btrfs-quota` — Btrfs 할당량 | 최대 **부분**입니다. `btrfs-progs`, 전용 서브볼륨, Worker가 읽을 수 있는 할당량 정보가 필요합니다. 확인된 qgroup 또는 단순 할당량으로 공유 바이트 상한을 제공할 수 있습니다. 여기서 Btrfs는 파일 수 상한을 제공하지 않습니다. 특히 공유 extent와 스냅샷을 사용할 때 할당량 집계로 부하가 늘 수 있습니다. |
+| `external-storage` — 외부 스토리지 | Worker가 확인할 수 있는 내용에 따라 **부분** 또는 **모니터링만**입니다. Proxmox LXC 마운트 지점, 전용 파티션, LVM 볼륨, 데이터세트, 서브볼륨, 할당량이 적용된 디렉터리 등 미리 준비한 마운트나 디렉터리를 사용하세요. 상한은 공유 영역에 적용됩니다. |
+| `tmpfs` — tmpfs(권장하지 않음) | Worker가 마운트를 확인하면 **전체**입니다. TeX와 출력이 호스트 RAM을 함께 쓰므로 큰 문서에서는 메모리가 부족할 수 있습니다. 설정 도구는 TeX 메모리 상한과 여유 메모리 기준에 출력 허용량을 더하고, 호스트 메모리 상한이 둘 다 감당하지 못하면 경고합니다. |
+| `monitoring` — 모니터링 | **모니터링만**입니다. Worker가 렌더링 중 출력을 확인하고 상한을 넘은 단계를 중지합니다. 확인 사이에는 사용량이 상한을 넘을 수 있습니다. |
+
+**전체**는 파일 시스템이 작업 영역에 바이트 상한과, 파일 및 디렉터리에 대한 inode 상한을 강제로 적용한다는 뜻입니다. **부분**은 공유 스토리지에서 해당하는 상한이 하나 이상 확인되었다는 뜻입니다. **모니터링만**은 설정한 출력 허용량에 대해 두 파일 시스템 상한 모두 확인되지 않았다는 뜻입니다. 자동 모드는 기존 파일 시스템을 변경하지 않고 두 상한을 설정할 수 있는 전용 볼륨을 우선합니다. 프로젝트 할당량 방식에서는 이미 프로젝트 할당량이 활성화된 파일 시스템을 사용할 수 있습니다. ZFS, Btrfs, 외부 스토리지 모드는 공유 영역을 사용하므로 직접 선택해야 합니다. 전체 렌더링에 `tmpfs`를 사용할 때도 직접 선택하세요. 디스크를 사용하는 Worker에서는 출력 허용량이 더 작은 단계에 자체 바이트 상한이 있고 메모리 사용량에 포함되는 전용 tmpfs를 사용할 수 있습니다.
+
+직접 선택한 모드를 사용할 수 없게 되면 상태에 이유가 표시되고, Worker는 그 모드가 복구될 때까지 새 렌더링을 시작하지 않습니다. 모드는 서버 설정에서 변경하세요.
+
+ZFS, Btrfs, 외부 스토리지를 사용할 때는 root가 소유하고 그룹과 다른 사용자에게 쓰기 권한이 없는 별도 경로를 `/var/lib/latex-renderer/output-storage`에 준비합니다. Worker와 rootless Docker 컨테이너에 매핑된 UID가 상위 디렉터리를 통과할 수 있어야 합니다. 설정 도구는 이곳에서 자체 작업 영역과 권한을 관리합니다. 호스트의 파티션, 파일 시스템, 마운트, 할당량은 변경하지 않습니다. 호스트가 LXC 게스트인 경우에도 Docker는 rootless로 유지됩니다.
+
+관리 웹에서 **시스템 → 상태**를 열고 **설정된 출력 모드**, **실제 출력 모드**, **출력 파일 시스템**, 두 가지 상한, **출력 보호**, **최근 출력 확인**을 확인하세요. 표시되어 있으면 **대체 모드 또는 실패 사유**도 확인합니다. 같은 정보는 `n624-latex admin system status --json`의 `rendering.output`에도 있습니다. 호스트에서는 `sudo n624-latex server config status`의 `output`에 표시되고, `sudo /usr/bin/n624-latex server setup --plan`에도 출력 상태와 경고가 포함됩니다.
+
+모드를 바꾸려면 `sudo /usr/bin/n624-latex server setup --web` 또는 `--cui`를 열고 **용량 및 시간 제한 → 출력 스토리지 모드**를 선택합니다. 변경 내용을 검토해 적용한 뒤 관리 웹에서 실제 모드와 상한을 확인하세요. 자동화할 때는 `server config preview`로 `--set runtime.outputMode=MODE`를 미리 확인한 다음, 같은 변경 내용과 반환된 `--approval` ID를 `server config apply`에 전달합니다.
 
 ## TeX 환경 변경 {#tex環境の初期設定}
 
@@ -266,6 +337,8 @@ APT 패키지와 `sudo /usr/bin/n624-latex server setup`를 쓰는 표준 설치
 > ```
 >
 > ### 호스트별 설정 만들기 {#ホスト固有設定を作成}
+>
+> 새로 수동 설치할 때는 `renderer.env`에 `RENDERER_OUTPUT_MODE`를 설정합니다. 기본값은 `auto`입니다. 모드별 조건과 설정 도구로 관리하는 서버의 변경 방법은 [렌더링 출력 스토리지](/ko/docs/self-hosting/#output-storage)를 참고하세요.
 >
 > 모든 프로필에서 `renderer.env`를 만들고 `PUBLIC_ORIGIN`, `DEPLOYMENT_MODE`, `AUTH_MODE`를 설정합니다. `ADMIN_ALLOWED_ORIGINS` 같은 다른 키는 없으며 브라우저 작업은 `PUBLIC_ORIGIN`과 정확히 일치하는 출처만 허용합니다.
 >

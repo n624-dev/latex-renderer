@@ -4,8 +4,9 @@ category: 問題解決・安全性
 title: アカウント・文書の安全な扱い
 description: 資格情報、アップロード、レンダラー、管理領域の安全な扱いです。
 navOrder: 71
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
+revision: "be2bd4b5e558"
 ---
 
 - API キーが漏えいした場合は、直ちにサーバー管理者へ失効と再発行を依頼してください。
@@ -33,7 +34,7 @@ since: "v1.0.0"
 
 ## Local Setup Web UI
 
-`n624-latex setup --gui`（旧版 `latex-render setup --gui`）は、ローカル端末上の `127.0.0.1` のランダムポートのみで待ち受け、外部インターフェースへは一切公開しません。
+`n624-latex setup --gui`は、ローカル端末上の `127.0.0.1` のランダムポートのみで待ち受け、外部インターフェースへは一切公開しません。
 
 - CLI が開く URL のフラグメント（`#...`）に一回限りの bootstrap トークンを含め、ブラウザ側で直ちに履歴から消去して短命セッションへ交換します。
 - 全操作 API に完全一致 `Origin`・Bearer セッション・別系統の CSRF トークンを要求し、CORS 無効・Host 検証・ループバック接続元検証・厳格な CSP・`frame-ancestors 'none'`・`no-store` を適用します。

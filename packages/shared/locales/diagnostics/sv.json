@@ -125,6 +125,7 @@
   "MCP request body is too large": "Storleksgränsen har överskridits: MCP-begärans innehåll",
   "Maintenance reason is required": "Krävs: underhållsorsak",
   "New jobs are temporarily unavailable": "Nya jobb kan för tillfället inte skapas.",
+  "New jobs are temporarily not accepted because the server has been short of resources for some time. Accepted jobs stay queued. Try again later.": "Servern har haft ont om resurser en tid och tar tillfälligt inte emot nya jobb. Mottagna jobb ligger kvar i kön. Försök igen senare.",
   "No downloadable artifacts exist": "Inga artefakter att ladda ned.",
   "OAuth client is unknown": "Okänd OAuth-klient",
   "OAuth client metadata is invalid": "Ogiltigt värde: OAuth-klientens metadata",

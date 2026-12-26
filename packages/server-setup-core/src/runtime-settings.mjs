@@ -1,6 +1,7 @@
 import process from "node:process";
 import { boundedIntegerEnvironment } from "../../../deploy/scripts/environment.mjs";
-import { OPERATOR_SETTINGS } from "./operator-settings.mjs";
+import { parsePsiLimit, PSI_LIMIT_KEYS, psiLimitEnvironment } from "./psi-limit.mjs";
+import { belowEnabledMinimum, OPERATOR_SETTINGS } from "./operator-settings.mjs";
 
 export const defaultMaxUserActiveJobs = 20;
 export const defaultMaxServiceAccountActiveJobs = 5;
@@ -52,8 +53,40 @@ export const runtimeSettingKeys = Object.freeze([
   "max_user_active_jobs",
   "max_service_account_active_jobs",
   "source_orphan_retention_minutes",
+  "renderer_memory_psi_limit_percent",
+  "renderer_io_psi_limit_percent",
+  "resource_shortage_limit_minutes",
   ...retentionSettingKeys,
 ]);
+
+// "off" disables one pressure check and is the least restrictive value.
+function psiLimitDefinition(environment, resource) {
+  return {
+    unit: "percent",
+    minimum: 0.01,
+    maximum: 100,
+    fallback: psiLimitEnvironment(environment, resource),
+    environment: PSI_LIMIT_KEYS[resource],
+    host: environment[PSI_LIMIT_KEYS[resource]] !== undefined,
+    allowOff: true,
+  };
+}
+
+// Zero turns the automatic limit off, which is the least restrictive value.
+function resourceShortageLimitDefinition(environment) {
+  const { environment: key, default: fallback, unit, minimum, maximum, minimumEnabled } =
+    OPERATOR_SETTINGS.resourceShortageLimitMinutes;
+  const value = boundedIntegerEnvironment(environment, key, fallback, minimum, maximum);
+  if (belowEnabledMinimum(value, { minimumEnabled }))
+    throw new Error(`${key} must be 0 or an integer from ${minimumEnabled} to ${maximum}`);
+  return {
+    unit, minimum, maximum, minimumEnabled, fallback: value,
+    environment: key, host: environment[key] !== undefined,
+  };
+}
+
+export const resourceShortageLimitMinutes = (environment) =>
+  resourceShortageLimitDefinition(environment).fallback;
 
 export function runtimeSettingDefinitions(limits, environment = process.env) {
   return {
@@ -93,6 +126,9 @@ export function runtimeSettingDefinitions(limits, environment = process.env) {
       fallback: defaultSourceOrphanRetentionMinutes,
       environment: null,
     },
+    renderer_memory_psi_limit_percent: psiLimitDefinition(environment, "memory"),
+    renderer_io_psi_limit_percent: psiLimitDefinition(environment, "io"),
+    resource_shortage_limit_minutes: resourceShortageLimitDefinition(environment),
   };
 }
 
@@ -104,7 +140,10 @@ export function resolveRuntimeSetting(key, limits, row) {
 export function resolveSettingDefinition(key, definition, row) {
   const { host = Boolean(definition.environment), ...publicDefinition } = definition;
   const value = row ? JSON.parse(row.value_json) : definition.fallback;
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < Math.min(1, definition.minimum))
+  const valid = definition.allowOff
+    ? parsePsiLimit(value) === value
+    : typeof value === "number" && Number.isSafeInteger(value) && value >= Math.min(1, definition.minimum);
+  if (!valid)
     throw new Error("Current resource limit is invalid");
   return {
     key,

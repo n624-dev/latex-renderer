@@ -1,20 +1,24 @@
 import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { expect } from "vitest";
-import { readOpenApi } from "./http-route-contract.js";
+import { openApiOperations, readOpenApi } from "./http-route-contract.js";
 
 type Surface = "admin" | "app" | "gateway" | "renderer";
+type Header = { required?: boolean; schema: { type?: string } };
 type ResponseDefinition = {
   $ref?: string;
   content?: Record<string, { schema?: { type?: string; format?: string } }>;
-  headers?: Record<string, { required?: boolean; schema: { type?: string } }>;
+  headers?: Record<string, Header | { $ref: string }>;
 };
 type OpenApiDocument = {
   paths: Record<
     string,
     Record<string, { responses: Record<string, ResponseDefinition> }>
   >;
-  components: { responses: Record<string, ResponseDefinition> };
+  components: {
+    responses: Record<string, ResponseDefinition>;
+    headers?: Record<string, Header>;
+  };
 };
 
 export function responseContract(surface: Surface) {
@@ -29,12 +33,18 @@ export function responseContract(surface: Surface) {
   const pointerSegment = (segment: string) =>
     segment.replaceAll("~", "~0").replaceAll("/", "~1");
 
-  return async (operation: string, response: Response, status: number) => {
+  const succeeded = new Set<string>();
+  const conform = async (
+    operation: string,
+    response: Response,
+    status: number,
+  ) => {
     const [method = "", path = ""] = operation.split(" ");
     const label = `${surface} ${operation} ${status}`;
     expect(response.status, label).toBe(status);
     const responses = doc.paths[path]?.[method.toLowerCase()]?.responses;
     const code = responses?.[status] ? String(status) : "default";
+    if (status < 400) succeeded.add(operation);
     const entry = status >= 400 ? responses?.[code] : responses?.[status];
     if (!entry) throw new Error(`Missing OpenAPI response for ${label}`);
     const pointer =
@@ -48,23 +58,28 @@ export function responseContract(surface: Surface) {
     if (!definition)
       throw new Error(`Unresolved response reference for ${label}: ${pointer}`);
 
-    function validate(location: string, value: unknown, detail: string) {
-      const uri = id(surface) + pointer + location;
+    function validate(location: string, value: unknown, detail: string, base = pointer) {
+      const uri = id(surface) + base + location;
       const check = ajv.getSchema(uri) ?? ajv.compile({ $ref: uri });
       expect(check(value), `${detail}: ${ajv.errorsText(check.errors)}`).toBe(
         true,
       );
     }
 
-    for (const [name, header] of Object.entries(definition.headers ?? {})) {
+    for (const [name, item] of Object.entries(definition.headers ?? {})) {
+      const header = "$ref" in item
+        ? doc.components.headers?.[item.$ref.replace(/^#\/components\/headers\//, "")]
+        : item;
+      if (!header) throw new Error(`Unresolved header ${name} for ${label}`);
       const value = response.headers.get(name);
       if (value === null && !header.required) continue;
       validate(
-        `/headers/${pointerSegment(name)}/schema`,
+        "/schema",
         header.schema.type === "integer" && value !== null
           ? Number(value)
           : value,
         `${label} header ${name}`,
+        "$ref" in item ? item.$ref : `${pointer}/headers/${pointerSegment(name)}`,
       );
     }
 
@@ -90,4 +105,15 @@ export function responseContract(surface: Surface) {
     validate(location, body, label);
     return body;
   };
+  return Object.assign(conform, {
+    /** Requires a checked successful reply from each documented operation. */
+    expectComplete(checkedElsewhere: readonly string[] = []) {
+      const documented = openApiOperations(
+        `openapi/${surface}.openapi.yaml`,
+        surface === "gateway",
+      ).map(({ method, path }) => `${method} ${path}`);
+      const checked = new Set([...succeeded, ...checkedElsewhere]);
+      expect([...checked].sort()).toEqual(documented.sort());
+    },
+  });
 }

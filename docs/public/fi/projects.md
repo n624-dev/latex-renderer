@@ -2,10 +2,12 @@
 slug: projects
 category: Projektit
 title: TeX- ja ZIP-tiedostojen valmisteleminen
-description: Valmistele lähdeaineisto, tarkista rajoitukset ja kokeile pientä LuaLaTeX-projektia.
+description: Valitse lähetettävät tiedostot, tarkista rajoitukset ja määritä mallipohjat ja lähdeluettelot kullekin moottorille.
 navOrder: 50
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "971f4fd85395"
+translatedFrom: "bbec825625fd"
 ---
 
 ## Projektin rakenne {#構成}
@@ -40,6 +42,22 @@ Oletusmoottori on **LuaLaTeX**. Kokeile japaninkielistä asiakirjaa tallentamall
 
 Hae saatavilla olevia paketteja ja fontteja [käännösympäristöstä](/app/environment/). Luettelo muodostetaan palvelimen säilöstä käyttöönoton yhteydessä. Myös etä-MCP käyttää sitä hauissa. Jos paketti puuttuu, lähetä ylläpitäjälle asiaa koskeva ilmoitus tiedostosta `compile.log`.
 
+## Mallipohjat ja lähdeluettelot moottoreittain {#エンジン別のテンプレートと書誌}
+
+Aloita UTF-8-muotoisesta `main.tex`-tiedostosta. Editori tarjoaa tyhjään asiakirjaan mallipohjat `article` ja `report`. Kun valitset moottoriksi pLaTeXin tai upLaTeXin, tarjolla on myös japaninkielinen mallipohja `jsarticle`. Yllä näkyvä LuaLaTeX-luokka `ltjsarticle` edellyttää ympäristöä, jossa on japanin kokoelma.
+
+| Moottori | Esimerkki asiakirjaluokasta | Esimerkki fonttiasetuksista | Perinteinen BibTeX-lähdeluettelo | Biber-lähdeluettelo ja `biblatex` |
+| --- | --- | --- | --- | --- |
+| LuaLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| pdfLaTeX | `\documentclass{article}` tai `\documentclass{report}` | `fontenc` (`T1`), `lmodern` | BibTeX, `plain` | Biber |
+| XeLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| upLaTeX | `\documentclass[uplatex,dvipdfmx]{jsarticle}` | Japanin ajoympäristön fonttikartat | upBibTeX, `jplain` | Biber |
+| pLaTeX | `\documentclass[dvipdfmx]{jsarticle}` | Japanin ajoympäristön fonttikartat | pBibTeX, `jplain` | Biber |
+
+pLaTeX ja upLaTeX edellyttävät japanin kokoelmaa. `fontspec` toimii LuaLaTeXin ja XeLaTeXin kanssa. Taulukon esimerkit testataan UTF-8-muodossa. Jos haluat muokata Shift_JIS- tai EUC-JP-tiedostoja editorissa, katso ohje [UTF-8-kopion valmistelusta](/fi/docs/web/#ブラウザーで文書を編集する).
+
+Lähdeluettelon käsittelytapa määritetään asiakirjassa. Perinteinen lähdeluettelo käyttää komentoja `\bibliographystyle{plain}` (japaninkielisissä esimerkeissä `jplain`) ja `\bibliography{references}`. Jos käytät Biberiä, lisää johdanto-osaan `\usepackage[backend=biber]{biblatex}` ja `\addbibresource{references.bib}` sekä tekstiin `\printbibliography`. Molemmissa tarvitaan `\cite{sample}` ja `.bib`-tiedosto, jossa on vastaava tietue. Taulukon yhdistelmät ovat edustavia esimerkkejä, joista renderöijän levykuvan CI tarkistaa viittausten ja lähdeluettelon ratkeamisen.
+
 ## Tallennetut projektit ja versiot {#保存projectと改訂}
 
 Verkkosovelluksessa (`/app/`) muunnetut asiakirjat tallennetaan projekteihin.
@@ -56,7 +74,7 @@ Lue `selectionRevision` komennolla [`projects final`](/fi/docs/cli/#project-fina
 
 Omistaja voi myös käyttää `GET`- ja `PATCH`-pyyntöjä osoitteessa `/api/v1/projects/{projectId}/final-version` API-avaimella tai osoitteessa `/app/api/v1/projects/{id}/final-version` selainistunnolla. API-avaimelta vaaditaan lukemiseen oikeus `render:project:state:read` ja muutoksiin oikeus `render:project:state:write`. Verkkosovellus vaatii selainistunnon PATCH-pyynnöissä oman alkuperänsä `Origin`-otsakkeessa ja CSRF-tunnisteen `X-CSRF-Token`-otsakkeessa. Anna PATCH-pyynnössä luettu arvo kentässä `expectedSelectionRevision` (`null`, jos valintaa ei ole muutettu) sekä `target`, joka sisältää kentät `revisionId` ja `jobId`. Poista valinta arvolla `target: null`. Lue valinta uudelleen, jos saat virheen `409 FINAL_VERSION_CHANGED`.
 
-### Jaettujen projektien töiden käyttöoikeudet
+### Jaettujen projektien töiden käyttöoikeudet {#共有-project-の-job-アクセス}
 
 Taulukko koskee tavallisia töitä, jotka liittyvät tallennettuun versioon. Projektin omistajan historiassa näkyvät kaikilla neljällä tavalla luodut työt. MCP- ja HTTP-historiassa `detailAccess: "different_connection"` tarkoittaa, ettei työn tietoja voi avata nykyisellä yhteydellä. Muiden käyttäjien töihin ja projekteihin ei ole pääsyä. Myös merkinnällä `available` varustetun työn käsittely edellyttää toiminnon käyttöoikeutta ja siihen soveltuvaa työn tilaa.
 

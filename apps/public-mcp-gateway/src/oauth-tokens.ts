@@ -1,20 +1,41 @@
+import { consentIdBytes, cookieSecretBytes } from "@latex-renderer/contracts/request-id";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import {
   parsePublicMcpRequestedScopes,
   type RendererMcpScope,
 } from "@latex-renderer/contracts";
 import type { ConnectionAuthorization } from "./connections.js";
+import {
+  hasResponseParameter,
+  redirectUriRegistered,
+} from "./oauth-redirects.js";
 
 export const accessTokenLifetimeMs = 10 * 60_000;
 export const authorizationLifetimeMs = 30 * 86_400_000;
 const tokenRefreshRetryWindowMs = 30_000;
 
+export class RefreshRateLimit extends Error {
+  constructor(readonly retryAfterSeconds: number) {
+    super("OAuth refresh is temporarily unavailable");
+  }
+}
+
 export interface OAuthAuthorizationRequest {
+  publicCimd?: boolean;
   clientId: string;
   redirectUri: string;
   resource: string;
   codeChallenge: string;
   state: string | null;
+  scopes: readonly RendererMcpScope[];
+}
+
+export interface SwitchPairingRequest {
+  authorizationId: string;
+  transportId: string;
+  clientId: string;
+  callbackHost?: string;
+  resource: string;
   scopes: readonly RendererMcpScope[];
 }
 
@@ -83,6 +104,7 @@ export function validateOAuthAuthorizationRequest(
   parameters: URLSearchParams,
   client: { id: string; redirectUris: readonly string[] },
   resource: string,
+  exact = false,
 ): OAuthAuthorizationRequest {
   const clientId = parameter(parameters, "client_id");
   const redirectUri = parameter(parameters, "redirect_uri");
@@ -92,7 +114,7 @@ export function validateOAuthAuthorizationRequest(
   if (
     clientId !== client.id ||
     !redirectUri ||
-    !client.redirectUris.includes(redirectUri) ||
+    !redirectUriRegistered(client.redirectUris, redirectUri, exact) ||
     parameter(parameters, "resource") !== resource ||
     parameter(parameters, "response_type") !== "code" ||
     parameter(parameters, "code_challenge_method") !== "S256" ||
@@ -134,7 +156,7 @@ export class GatewayOAuthTokens {
   }
 
   beginConsent(
-    request: OAuthAuthorizationRequest,
+    request: OAuthAuthorizationRequest | SwitchPairingRequest,
     limits: { lifetimeMs: number; capacity: number },
   ): ConsentSession {
     const now = this.clock();
@@ -147,8 +169,8 @@ export class GatewayOAuthTokens {
     )
       throw new Error("Invalid OAuth consent request or settings");
     const session = {
-      id: randomBytes(24).toString("base64url"),
-      browserSecret: randomBytes(32).toString("base64url"),
+      id: randomBytes(consentIdBytes).toString("base64url"),
+      browserSecret: randomBytes(cookieSecretBytes).toString("base64url"),
     };
     if (
       !this.storage.beginConsent(
@@ -210,7 +232,7 @@ export class GatewayOAuthTokens {
     const code = randomToken("code");
     const issued = this.storage.recordCode({
       consent: consentProof(session, request),
-      hash: hash(code),
+      hash: grantHash(code, request.publicCimd),
       authorizationId,
       request,
       approvedScopes,
@@ -218,12 +240,10 @@ export class GatewayOAuthTokens {
       now,
     });
     if (!issued) throw new Error("OAuth approval is unavailable");
-    const redirect = new URL(request.redirectUri);
-    redirect.searchParams.set("code", code);
-    redirect.searchParams.set("iss", this.issuer);
-    if (request.state !== null)
-      redirect.searchParams.set("state", request.state);
-    return { location: redirect, grant: issued };
+    return {
+      location: this.#responseLocation(request, { code }),
+      grant: issued,
+    };
   }
 
   denyConsent(
@@ -235,16 +255,29 @@ export class GatewayOAuthTokens {
       !this.storage.consumeConsent(consentProof(session, request), this.clock())
     )
       throw new Error("OAuth consent is unavailable");
-    const redirect = new URL(request.redirectUri);
-    redirect.searchParams.set("error", "access_denied");
-    redirect.searchParams.set("iss", this.issuer);
-    if (request.state !== null)
-      redirect.searchParams.set("state", request.state);
-    return redirect;
+    return this.#responseLocation(request, { error: "access_denied" });
+  }
+
+  #responseLocation(
+    request: OAuthAuthorizationRequest,
+    result: { code: string } | { error: string },
+  ): URL {
+    const { redirectUri, state } = request;
+    const params = new URLSearchParams({ ...result, iss: this.issuer });
+    if (state !== null) params.set("state", state);
+    // Only legacy pins can already contain response parameters.
+    if (hasResponseParameter(redirectUri)) {
+      const redirect = new URL(redirectUri);
+      for (const [name, value] of params)
+        redirect.searchParams.set(name, value);
+      return redirect;
+    }
+    const separator = redirectUri.includes("?") ? "&" : "?";
+    return new URL(redirectUri + separator + params.toString());
   }
 
   /** Client authentication (including CIMD signature verification) precedes exchange. */
-  exchangeCode(clientId: string, form: URLSearchParams) {
+  exchangeCode(clientId: string, form: URLSearchParams, publicCimd = false) {
     const code = parameter(form, "code"),
       codeVerifier = parameter(form, "code_verifier");
     const redirectUri = parameter(form, "redirect_uri");
@@ -261,7 +294,7 @@ export class GatewayOAuthTokens {
       access = randomToken("access"),
       refresh = randomToken("refresh");
     const granted = this.storage.exchangeCode({
-      codeHash: hash(code),
+      codeHash: grantHash(code, publicCimd),
       clientId,
       redirectUri,
       resource: this.resource,
@@ -269,14 +302,14 @@ export class GatewayOAuthTokens {
         .update(codeVerifier)
         .digest("base64url"),
       accessHash: hash(access),
-      refreshHash: hash(refresh),
+      refreshHash: grantHash(refresh, publicCimd),
       now,
     });
     if (!granted) throw invalidGrant();
     return tokenResponse(access, refresh, granted, now);
   }
 
-  refresh(clientId: string, form: URLSearchParams) {
+  refresh(clientId: string, form: URLSearchParams, publicCimd = false) {
     const oldRefresh = parameter(form, "refresh_token");
     const scope = parameter(form, "scope");
     const requestedScopes =
@@ -306,11 +339,11 @@ export class GatewayOAuthTokens {
       access = next("access"),
       refresh = next("refresh");
     const granted = this.storage.refresh({
-      oldHash: hash(oldRefresh),
+      oldHash: grantHash(oldRefresh, publicCimd),
       clientId,
       resource: this.resource,
       accessHash: hash(access),
-      refreshHash: hash(refresh),
+      refreshHash: grantHash(refresh, publicCimd),
       now,
       retryWindowMs: tokenRefreshRetryWindowMs,
       requestedScopes,
@@ -332,7 +365,7 @@ export class GatewayOAuthTokens {
 
 export function consentProof(
   session: ConsentSession,
-  request: OAuthAuthorizationRequest,
+  request: OAuthAuthorizationRequest | SwitchPairingRequest,
 ): ConsentProof {
   return {
     id: session.id,
@@ -341,13 +374,17 @@ export function consentProof(
     requestHash: createHmac("sha256", session.browserSecret)
       .update("latex-renderer-consent-v1\0")
       .update(
-        JSON.stringify([
+        JSON.stringify("authorizationId" in request ? [
+          "switch", request.authorizationId, request.transportId, request.clientId,
+          request.callbackHost, request.resource, request.scopes,
+        ] : [
           request.clientId,
           request.redirectUri,
           request.resource,
           request.codeChallenge,
           request.state,
           request.scopes,
+          ...(request.publicCimd ? ["public-cimd"] : []),
         ]),
       )
       .digest("hex"),
@@ -358,6 +395,12 @@ function parameter(parameters: URLSearchParams, key: string): string | null {
   const values = parameters.getAll(key);
   if (values.length > 1) throw new Error("Duplicate OAuth parameter");
   return values[0] ?? null;
+}
+
+// Public CIMD grants use a distinct lookup hash. An authentication method
+// change requires new consent. Existing signed and DCR grants keep their hashes.
+function grantHash(token: string, publicCimd = false): string {
+  return hash(publicCimd ? "public-cimd\0" + token : token);
 }
 
 function hash(token: string): string {

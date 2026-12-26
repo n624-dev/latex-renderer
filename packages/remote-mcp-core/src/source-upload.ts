@@ -189,20 +189,8 @@ export class RemoteSourceUploads {
       await Promise.allSettled(
         reservations.map(async ({ sourceId }, index) => {
           const path = paths[index];
-          try {
-            if (path === undefined) throw new Error("Missing Source staging path");
-            const directory = dirname(path);
-            await rm(directory, { recursive: true, force: true });
-            await syncRemovedAncestors(directory, this.storageRoot);
-          } catch {
-            // Leave a row for scheduled cleanup if removal was not durable.
-            const now = nowIso();
-            this.database.sources.transition(sourceId, ["reserved"], "expired", now, {
-              expires_at: now,
-            });
-            return;
-          }
-          this.database.sources.discardReservation(sourceId);
+          if (path === undefined) throw new Error("Missing Source staging path");
+          await this.sources.discardUnpublished(sourceId, path);
         }),
       );
       throw error;
@@ -266,10 +254,9 @@ export class RemoteSourceUploads {
     });
     if (!leased) return;
     try {
-      await rm(dirname(this.sources.sourcePath(leased)), {
-        recursive: true,
-        force: true,
-      });
+      const directory = dirname(this.sources.sourcePath(leased));
+      await rm(directory, { recursive: true, force: true });
+      await syncRemovedAncestors(directory, this.storageRoot);
       this.database.sources.discardReservation(uploadId);
     } finally {
       this.database.sources.releaseUploadLease(uploadId, owner);
@@ -695,10 +682,9 @@ export class RemoteSourceUploads {
       if (isZipLimitError(error)) {
         assertHeartbeat();
         renewLease();
-        await rm(dirname(this.sources.sourcePath(leased)), {
-          recursive: true,
-          force: true,
-        });
+        const directory = dirname(this.sources.sourcePath(leased));
+        await rm(directory, { recursive: true, force: true });
+        await syncRemovedAncestors(directory, this.storageRoot);
         this.database.transaction(() => {
           renewLease();
           this.database.sources.discardReservation(uploadId);

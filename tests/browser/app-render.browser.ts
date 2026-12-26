@@ -20,6 +20,7 @@ import {
   mutation,
 } from "../helpers/app-api.js";
 import { readFixtureBody } from "../helpers/fixture-http.js";
+import { holdLongTimers } from "../helpers/held-timers.js";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import yazl from "yazl";
 import {
@@ -372,7 +373,7 @@ async function fixture(
                 : "running",
         errorCode: state.resourceWait ? "HOST_RESOURCE_WAIT" : null,
         errorMessage: state.resourceWait
-          ? "Waiting for host resources (reason=memory_low; availableMiB=700; requiredMiB=704; longWait=false). The Job starts automatically when resources are available. Cancel it if it is no longer needed."
+          ? "Waiting for host resources (reason=memory_low; longWait=false). The Job starts automatically when resources are available. Cancel it if it is no longer needed."
           : null,
         retentionExpiresAt: state.staged ? expiresAt : null,
         artifacts: state.staged
@@ -759,6 +760,55 @@ describe("Owned Job detail actions in the selected browser", () => {
       },
     ]);
     expect(database.jobs.get(jobId)?.status).toBe("canceled");
+    expect(errors).toEqual([]);
+  });
+
+  it("checks a Job less often while it waits for resources, and at once when shown or canceled", async () => {
+    const { page, database, jobId, errors, detail } = await openJob("queued");
+    let reads = 0;
+    page.on("response", (response) => {
+      if (new URL(response.url()).pathname === `/api/v1/jobs/${jobId}`) reads++;
+    });
+    const setWaiting = (waiting: boolean) =>
+      database.worker.setAdmissionReason(
+        waiting,
+        new Date().toISOString(),
+        jobId,
+      );
+    const timers = await holdLongTimers(page);
+    // Showing the page ends the current wait, so each step below starts with a
+    // new status read and records the delay chosen for its answer.
+    const nextDelay = async (action: () => Promise<unknown>) => {
+      const before = (await timers.delays()).length,
+        previousReads = reads;
+      await action();
+      await expect.poll(async () => (await timers.delays()).length).toBe(before + 1);
+      expect(reads).toBe(previousReads + 1);
+      return (await timers.delays()).at(-1) ?? 0;
+    };
+    const show = () => timers.setHidden(false);
+
+    setWaiting(true);
+    const short = await nextDelay(show);
+    expect(short).toBeGreaterThanOrEqual(3_000);
+    expect(short).toBeLessThanOrEqual(5_000);
+    await timers.setHidden(true);
+    const hidden = await nextDelay(timers.endLast);
+    expect(hidden).toBeGreaterThanOrEqual(10_000);
+    expect(hidden).toBeLessThanOrEqual(15_000);
+    setWaiting(false);
+    expect(await nextDelay(show)).toBe(1_500);
+    setWaiting(true);
+    expect(await nextDelay(timers.endLast)).toBeGreaterThanOrEqual(3_000);
+
+    const waits = (await timers.delays()).length;
+    page.once("dialog", (dialog) => dialog.accept());
+    await page
+      .getByRole("button", { name: "ジョブを中止", exact: true })
+      .click();
+    await detail.getByText("中止", { exact: true }).waitFor();
+    // The final state requests no further status read.
+    expect(await timers.delays()).toHaveLength(waits);
     expect(errors).toEqual([]);
   });
 
@@ -1477,8 +1527,9 @@ describe("App render in the selected browser", () => {
         ),
       )
       .toBe(true);
-    expect(await page.locator("#app-render-items").textContent()).toContain(
-      "利用可能メモリ：700 MiB、開始条件：704 MiB。",
+    // The host's memory values are shown to administrators only.
+    expect(await page.locator("#app-render-items").textContent()).not.toContain(
+      "MiB",
     );
     expect(state.requests).toHaveLength(1);
     state.resourceWait = false;

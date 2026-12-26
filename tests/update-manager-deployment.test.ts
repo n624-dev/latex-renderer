@@ -1,5 +1,5 @@
 import { managedStable } from "./fixtures/managed-version.js";
-import { readExpectedUpdater, requireTargetUpdater, type UpdaterStatus } from "../deploy/scripts/updater-status.mjs";
+import { readExpectedUpdater, requireTargetUpdater, updateOutcome, type UpdaterStatus } from "../deploy/scripts/updater-status.mjs";
 import { managedRelease } from "../deploy/scripts/release-build-policy.mjs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -12,6 +12,7 @@ import { join, resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 import { expect, it, vi } from "vitest";
 import { applyPreparationExitCode } from "../deploy/scripts/privileged-process-output.mjs";
+import * as progressState from "../deploy/scripts/update-manager-state.mjs";
 import {
   compareReleaseVersions,
   validReleaseVersion,
@@ -53,6 +54,10 @@ const privilegedController = controller.slice(
   controller.indexOf("function operationView"),
 );
 const operationController = [
+  controller.slice(
+    controller.indexOf("async function restorePolicy("),
+    controller.indexOf("async function refreshPolicy("),
+  ),
   controller.slice(
     controller.indexOf("function operationView"),
     controller.indexOf("function persistenceError"),
@@ -98,7 +103,28 @@ function fixture({
   restricted = undefined as { mode: string; database: string; backup: () => void } | undefined,
   previousHasReceipt = true,
   rollbackCompatible = true,
+  recording = true,
+  reviewPending = false,
 } = {}) {
+  // The helper's step file, shared by both processes on a real host.
+  let stepFile: string | undefined;
+  const stepFiles = {
+    writeFileSync: (_path: string, contents: string) => {
+      if (!recording) throw new Error("Step file is unavailable");
+      stepFile = contents;
+    },
+    appendFileSync: (_path: string, contents: string) => {
+      stepFile = (stepFile ?? "") + contents;
+    },
+    rmSync: () => {
+      stepFile = undefined;
+    },
+  };
+  // Stands in for progress_step in the deployment driver.
+  const driverSteps = (...ids: string[]) => {
+    if (stepFile !== undefined)
+      for (const id of ids) stepFile += `${id} ${new Date().toISOString().replace(/\.\d+Z$/, "Z")}\n`;
+  };
   let remainingFailures = failTimes;
   const fails = (point: FailurePoint) =>
     failAt === point && remainingFailures-- > 0;
@@ -133,7 +159,7 @@ function fixture({
       Object.assign(
         managerState.current,
         typeof change === "function"
-          ? await change({ policy: { mode: "notify" } })
+          ? await change({ policy: { mode: "notify" }, ...managerState.current })
           : change,
       );
     }),
@@ -165,8 +191,10 @@ function fixture({
   let simulatedReader: EventEmitter | undefined;
   const deployFromAssembly = vi.fn(() => {
     installed = after;
+    driverSteps("preflight", "switch", "health");
     failIf("deployment", "Deployment check failed");
     if (failAt === "automatic-rollback") throw new Error("Deployment check failed");
+    driverSteps("finalize");
     return after.releaseId;
   });
   const runLogged = vi.fn((command: string, args: string[]) => {
@@ -188,10 +216,13 @@ function fixture({
   });
   const rollback = vi.fn((_request: unknown, onDeploymentStart: () => void) => {
     failIf("rollback-schema", "Application schema does not permit rollback. Recover from the verified pre-upgrade database and storage point (docs/update-recovery.md).");
+    driverSteps("backup");
     failIf("automatic-rollback", "Backup service did not restart");
     failIf("rollback-backup", "Backup service did not restart");
     onDeploymentStart();
+    driverSteps("preflight", "switch");
     failIf("rollback-deployment", "Rollback deployment failed");
+    driverSteps("health", "finalize");
     installed = before;
   });
   const processUid = process.getuid?.(), processGid = process.getgid?.();
@@ -208,11 +239,18 @@ function fixture({
     };
     try {
       await runInNewContext(
-        `(async () => { let helperMutationLock; ${applyHelper}\n${deploymentStages}\n${rollbackEntry}\n${helperEntry.replaceAll("import.meta.url", '"/helper"')} })()`,
+        `(async () => { let helperMutationLock, recordStep = () => {}; ${applyHelper}\n${deploymentStages}\n${rollbackEntry}\n${helperEntry.replaceAll("import.meta.url", '"/helper"')} })()`,
         {
+          ...progressState,
+          ...stepFiles,
           applyPreparationExitCode,
           process,
           readRequest,
+          lstat: (path: string) => {
+            expect(path).toBe("/var/lib/latex-renderer-update-recovery/operation.json");
+            if (reviewPending) return {};
+            throw Object.assign(new Error("No journal"), { code: "ENOENT" });
+          },
           rollbackPublishedRelease: rollback,
           withHostRecovery,
           withInheritedMutationLock: (_lock: unknown, action: () => void) => action(),
@@ -315,11 +353,21 @@ function fixture({
 ${privilegedController}\n${applyController}\n${operationController}
 ({ deployPrepared, rollbackRelease, startOperation })`,
     {
+      ...progressState,
+      randomUUID: () => "a".repeat(32),
+      progressFile: { save: () => Promise.resolve() },
+      readFile: () => stepFile === undefined
+        ? Promise.reject(new Error("Missing step file")) : Promise.resolve(stepFile),
       applyPreparationExitCode,
       waitPrivilegedProcess,
       releaseRoot,
       requireRollbackVerifier: verifier,
       updaterStatus: () => guarded?.status,
+      hasPendingUpdaterActivation: () => guarded?.status.pending,
+      persistenceError: () => null,
+      preflightPolicy: () => ({ id: "fixture" }),
+      readOperation: (id: string) => JSON.parse(journal.get(`/operations/${id}.json`) ?? "null") as unknown,
+      updateOutcome,
       managerState,
       operationsRoot: "/operations",
       requireWritableState: () => {},
@@ -378,6 +426,7 @@ ${privilegedController}\n${applyController}\n${operationController}
     ) => Promise<{ id: string }>;
   };
   return {
+    stepFile: () => stepFile,
     deploy: () => deployPrepared(operation, release, prepared),
     // Runs the update as a recorded operation and returns its journal entry.
     operate: async (type: "apply" | "rollback" = "apply") => {
@@ -389,7 +438,10 @@ ${privilegedController}\n${applyController}\n${operationController}
       await background;
       return JSON.parse(
         journal.get(join("/operations", `${id}.json`)) ?? "null",
-      ) as { id: string; status: string; error: string | null; finishedAt?: string };
+      ) as {
+        id: string; status: string; error: string | null; finishedAt?: string;
+        progress: progressState.OperationProgress;
+      };
     },
     installed: () => installed,
     rollbackRelease: () => rollbackRelease(operation),
@@ -418,6 +470,37 @@ it.each([
   expect(f.readRequest).toHaveReturnedWith(expect.objectContaining({
     requiresMcpbSigner: required,
   }));
+});
+
+it.each([
+  [undefined, "succeeded", "check+ build+ backup+ preflight+ switch+ health+ finalize+"],
+  ["build", "failed", "check+ build! backup- preflight- switch- health- finalize-"],
+  ["backup-restart", "failed", "check+ build+ backup! preflight- switch- health- finalize-"],
+  ["deployment", "failed", "check+ build+ backup+ preflight+ switch+ health! finalize- restore+"],
+  ["automatic-rollback", "failed", "check+ build+ backup+ preflight+ switch+ health! finalize- restore!"],
+] as const)("records the helper and deployment steps when %s fails", async (failAt, status, expected) => {
+  const f = fixture({ failAt });
+  const entry = await f.operate();
+  expect(entry.status).toBe(status);
+  const marks: Partial<Record<string, string>> = { succeeded: "+", failed: "!", "not-run": "-" };
+  // Download and verification run before the code covered here.
+  const steps = entry.progress.steps.filter(({ id }) => !["download", "verify"].includes(id));
+  expect(steps.map((step) => step.id + (marks[step.status] ?? `(${step.status})`)).join(" ")).toBe(expected);
+  for (const step of steps.filter(({ startedAt }) => startedAt))
+    expect(Date.parse(step.finishedAt ?? "")).toBeGreaterThanOrEqual(Date.parse(step.startedAt ?? ""));
+});
+
+it("reports only the last recorded step when the helper's steps cannot be written", async () => {
+  const failed = await fixture({ failAt: "deployment", recording: false }).operate();
+  expect(failed.status).toBe("failed");
+  expect(failed.progress.steps.map(({ id, status }) => `${id}:${status}`)).toEqual([
+    "check:unconfirmed",
+    ...["download", "verify", "build", "backup", "preflight", "switch", "health", "finalize"].map((id) => `${id}:not-run`),
+    "restore:succeeded",
+  ]);
+  const applied = await fixture({ recording: false }).operate();
+  expect(applied.status).toBe("succeeded");
+  expect(applied.progress.steps.map(({ id, status }) => `${id}:${status}`)).toEqual(["check:succeeded"]);
 });
 
 it("reports a build failure before deployment without requesting rollback", async () => {
@@ -753,8 +836,20 @@ it.each([
     status: "failed",
     error: expect.stringMatching(detail) as string,
     expectedUpdater: expected && running,
+    progress: { steps: expect.arrayContaining([
+      expect.objectContaining({ id: expected ? "switch" : "backup", status: "failed" }),
+      expect.objectContaining({ id: "health", status: "not-run" }),
+    ]) as unknown },
   });
-  await expect(f.operate("rollback")).resolves.toMatchObject({ status: "succeeded", expectedUpdater: running });
+  const steps = (marks: string[]) => ["check", "backup", "preflight", "switch", "health", "finalize"]
+    .map((id, index) => expect.objectContaining({ id, status: marks[index] }) as unknown);
+  await expect(f.operate("rollback")).resolves.toMatchObject({
+    status: "succeeded", expectedUpdater: running,
+    progress: {
+      fromVersion: f.before.version, toVersion: f.before.version,
+      steps: steps(Array.from({ length: 6 }, () => "succeeded")),
+    },
+  });
 });
 
 it("keeps the target and recovery guidance when an automatic rollback cannot begin", async () => {
@@ -789,7 +884,7 @@ it.each([
     verifyPublishedRelease: noop, requireRollbackVerifier: noop, createRootStage: () => "/stage",
     mkdir: noop, runLogged: noop, assertContainedSymlinks: noop, copyFile: noop,
     sealControlTree: noop, assembleBuildArtifacts: noop, recordTrustedBuild: noop,
-    prepareDeploymentTrees: noop, writeOutput: noop,
+    prepareDeploymentTrees: noop, writeOutput: noop, recordStep: noop,
     // A failed cleanup must not replace the original error.
     rm: (path: string) => path === "/stage" ? Promise.reject(new Error("cleanup")) : Promise.resolve(),
     restartBackup: step("backup"),
@@ -818,8 +913,28 @@ it("rechecks first Apply under the helper lock and keeps the guarded Updater acr
     expect(paused.deployFromAssembly).not.toHaveBeenCalled();
     expect(paused.installed()).toEqual(paused.before);
 
+    const review = fixture({ guarded: { source, status, pendingAtHelper: false }, reviewPending: true });
+    Object.assign(review.managerState.current, {
+      policy: { mode: "notify" }, policyReason: "preflight", policyPreflightId: "fixture",
+    });
+    const success = await review.operate();
+    expect(review.managerState.current).toMatchObject({
+      policy: { mode: "notify" }, policyReason: "preflight", policyRestoreOperationId: success.id,
+    });
+    await review.rollbackRelease();
+    expect(review.managerState.current).toMatchObject({
+      policy: { mode: "notify" }, policyReason: "rollback", policyRestoreOperationId: null,
+    });
+
     const f = fixture({ guarded: { source, status, pendingAtHelper: false } });
+    Object.assign(f.managerState.current, {
+      policy: { mode: "notify" }, policyReason: "preflight", policyPreflightId: "fixture",
+    });
     await expect(f.operate()).resolves.toMatchObject({ status: "succeeded", expectedUpdater: running });
+    expect(f.managerState.current).toMatchObject({
+      policy: { mode: "automatic" }, policyReason: null, policyRestoreOperationId: null,
+      policyEvents: [{ cause: "restore", oldMode: "notify", newMode: "automatic" }],
+    });
     expect(f.installed().version).toBe(managedStable);
     f.verifier.mockRejectedValueOnce(new Error("Restore the legacy verifier"));
     await expect(f.operate("rollback")).resolves.toMatchObject({
@@ -831,6 +946,10 @@ it("rechecks first Apply under the helper lock and keeps the guarded Updater acr
     expect(f.rollback).not.toHaveBeenCalled();
     expect(f.installed().version).toBe(managedStable);
     await f.rollbackRelease();
+    expect(f.managerState.current).toMatchObject({
+      policyReason: "rollback", policyRestoreOperationId: null,
+      policyEvents: [{ cause: "restore" }, { oldMode: "automatic", newMode: "notify", cause: "rollback" }],
+    });
     expect(f.installed()).toEqual(f.before);
     expect(f.managerState.current.policy).toMatchObject({ mode: "notify" });
     expect(f.readRequest).toHaveLastReturnedWith(expect.objectContaining({ verb: "rollback-locked", lockProtocol: 2 }));

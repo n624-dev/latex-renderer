@@ -3,9 +3,11 @@ slug: index
 category: Getting started
 title: LaTeX Renderer documentation
 description: Compile TeX in your browser, from the command line, or with an AI assistant.
-navOrder: 0
-updated: "2026-11-24"
+navOrder: 10
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "c5cb90e64cff"
+translatedFrom: "76ae4ece5608"
 ---
 
 ## Make your first PDF {#最短でpdfを作る}
@@ -27,9 +29,9 @@ Hello, LaTeX!
 - [Editing and conversion in the browser](/en/docs/web/)
 - [Download PDFs and PNGs or retry SVG extraction](/en/docs/outputs/)
 
-### Use the command line
-
 [Install the CLI for your operating system](/en/docs/client/) and run `n624-latex setup` to connect to your server. In the folder containing `main.tex`, run `n624-latex main.tex` to create `main.pdf`. To choose XeLaTeX explicitly, run `n624-latex xelatex main.tex`. Your server’s rendering environment lists the available engines.
+
+Open a project and choose **Edit TeX**. The editor saves changes as a draft and can compile a new PDF when you pause typing. See the [browser guide](/en/docs/web/) for file management, revisions, and error navigation.
 
 ## Choose how to use LaTeX Renderer {#利用方法を選ぶ}
 
@@ -57,7 +59,3 @@ The server compiles your files, so you can use any of these methods without inst
 > Keep API keys out of AI conversations, source code, Git repositories, and logs. If you suspect exposure, promptly ask your administrator to revoke the key and issue a replacement.
 
 For help signing in or converting a document, see [Troubleshooting](/en/docs/troubleshooting/).
-
-### Edit and compile in your browser
-
-Open a project and choose **Edit TeX**. The editor saves changes as a draft and can compile a new PDF when you pause typing. See the [browser guide](/en/docs/web/) for file management, revisions, and error navigation.

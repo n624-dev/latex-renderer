@@ -4,8 +4,10 @@ category: Erste Schritte
 title: Handbuch für LaTeX Renderer
 description: Wandeln Sie LaTeX-Dokumente im Browser, im Terminal oder mit einem KI-Assistenten in PDF um.
 navOrder: 10
-updated: "2026-11-22"
+updated: "2026-12-12"
 since: "v1.0.0"
+revision: "5097f722107a"
+translatedFrom: "76ae4ece5608"
 ---
 
 ## Das erste PDF erstellen {#最短でpdfを作る}

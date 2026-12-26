@@ -20,6 +20,8 @@ export interface RendererAuthorizationAttempt {
   connection: RendererHttpsConnection;
 }
 
+export class RendererScopeMismatch extends Error {}
+
 export class RendererHttpsOAuth {
   constructor(
     private readonly connection: RendererHttpsConnection,
@@ -99,6 +101,7 @@ export class RendererHttpsOAuth {
     attempt: RendererAuthorizationAttempt,
     callback: URL,
     signal: AbortSignal,
+    received?: (credentials: HttpsCredentials) => Promise<void>,
   ): Promise<HttpsCredentials> {
     const {
       clientId,
@@ -143,6 +146,7 @@ export class RendererHttpsOAuth {
         code,
       },
       signal,
+      received,
     );
   }
 
@@ -206,6 +210,7 @@ export class RendererHttpsOAuth {
     scopes: readonly RendererMcpScope[],
     form: Record<string, string>,
     signal: AbortSignal,
+    received?: (credentials: HttpsCredentials) => Promise<void>,
   ): Promise<HttpsCredentials> {
     const requestedAt = this.clock();
     const response = await this.#call(
@@ -239,18 +244,23 @@ export class RendererHttpsOAuth {
     if (
       !approved.every(
         (scope): scope is RendererMcpScope =>
-          isRendererMcpScope(scope) && scopes.includes(scope),
+          isRendererMcpScope(scope),
       ) ||
       !Number.isSafeInteger(expiresAt)
     )
       throw new Error("Renderer token has invalid permissions or expiry");
-    return {
+    const credentials = {
       accessToken: response.access_token,
       refreshToken: response.refresh_token ?? null,
       clientId,
       scopes: [...new Set(approved)],
       expiresAt,
     };
+    // A switch must also retire a token if subsequent verification fails.
+    await received?.(credentials);
+    if (approved.some((scope) => !scopes.includes(scope)))
+      throw new RendererScopeMismatch("Renderer token has invalid permissions or expiry");
+    return credentials;
   }
 
   #call(

@@ -578,7 +578,8 @@ export async function applyWithInstalledController({
       lockBusyRetryMs: 60_000,
     });
     assert.equal(committed.lastOperationId, operation.id);
-    if (firstManaged) assert.equal(committed.policy.mode, "notify");
+    if (firstManaged)
+      assert.equal(committed.policy.mode, ready.policyReason === "preflight" ? "automatic" : "notify");
     assert.equal(
       committed.available?.digest,
       fixture.digest,

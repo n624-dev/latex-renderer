@@ -4,8 +4,10 @@ category: API
 title: API pubblica
 description: Invia uno ZIP via HTTP, consulta lo stato della conversione e scarica il PDF.
 navOrder: 70
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "b84efc7b4e93"
+translatedFrom: "070c91d5af01"
 ---
 
 ## Flusso di lavoro {#利用の流れ}
@@ -24,20 +26,32 @@ Le definizioni OpenAPI coprono [prenotazioni e creazione dei processi (gateway.o
 Invia tutte le credenziali nell’intestazione HTTP `Authorization: Bearer <TOKEN>`.
 
 - **Chiave API (`lrk_...`).** Usata per prenotare input, creare processi, gestire progetti, riemettere token di processo (`job-tickets`) e riprovare l’estrazione SVG.
-  - `render:create` permette di creare processi, creare, rinominare ed eliminare progetti e salvare revisioni.
+  - `render:create` permette di creare processi, creare, rinominare ed eliminare progetti, salvare revisioni e impostarne la protezione.
   - `render:read:own` permette di rinnovare token di breve durata per i propri processi e di consultare progetti e cronologia.
+  - `render:project:read` — Leggere file, differenze e ZIP Source delle revisioni salvate, controllare lo spazio usato dal progetto e pianificare la pulizia delle revisioni. Selezionalo esplicitamente quando emetti la chiave.
+  - `render:project:state:read` — Leggere le condizioni del documento, la revisione adottata e i controlli del PDF registrati.
+  - `render:project:state:write` — Modificare le condizioni del documento, adottare una revisione e registrare un controllo del PDF.
+  - `render:project:delete` — Eseguire la pulizia delle revisioni salvate.
+  - `render:draft:read` — Leggere metadati e file della bozza condivisa.
+  - `render:draft:write` — Aprire, modificare e salvare bozze condivise.
+  - `render:pdf:inspect` — Richiedere e leggere le ispezioni dei PDF per i processi di quella chiave.
 - **Token di breve durata (`uploadTicket` e `jobTicket`).** Usati per caricare lo ZIP, consultare lo stato, annullare, scaricare file o eliminare un processo.
+
+Quando emetti la chiave, seleziona esplicitamente i permessi per leggere o modificare lo stato del documento e per eseguire la pulizia delle revisioni.
 
 > [!WARNING]
 > Tieni la chiave API, `uploadTicket` e `jobTicket` fuori da log, stringhe di query degli URL e ZIP di input.
 
-> [!NOTE]
-> **Il processo appartiene alla chiave che l’ha creato.** Un’altra chiave, anche dello stesso utente o account di servizio, non può rinnovare `job-tickets`, ripetere la risposta di creazione con la stessa `Idempotency-Key` o riprovare gli SVG. Il server restituisce `404`. Revocare la chiave originale non trasferisce la proprietà. Input e progetti sono condivisi fra le chiavi dello stesso utente. Un’altra chiave può creare un **nuovo processo** da un input condiviso con una nuova `Idempotency-Key`.
+Quando ruoti una chiave API nell’amministrazione, la nuova chiave può, per i processi esistenti, rinnovare i token, recuperare la risposta di creazione con la stessa `Idempotency-Key` e ripetere l’estrazione SVG. La vecchia chiave e i suoi token scadono subito. I processi in coda possono continuare se la nuova chiave ha il permesso di rendering. Questo vale per le rotazioni eseguite dopo l’upgrade.
+
+Le chiavi emesse separatamente ricevono `404` per queste operazioni, anche se appartengono allo stesso account di servizio. Revoca una chiave compromessa. Un utente condivide input e progetti salvati tra tutte le proprie chiavi e può creare un nuovo processo da un input condiviso. Se una voce della cronologia riporta `detailAccess: "different_connection"`, apri i dettagli con la connessione a cui appartiene il processo.
 
 ## Endpoint dell’API {#apiエンドポイント}
 
 | Metodo | Percorso | Scopo |
 | --- | --- | --- |
+| `GET` / `HEAD` | `/api/v1/health` | Verificare se il gateway risponde. Non richiede autenticazione. HEAD non restituisce contenuto. |
+| `GET` | `/api/v1/source-tickets` | Leggere i limiti ZIP attuali con una chiave API di rendering |
 | `POST` | `/api/v1/source-tickets` | Prenotare un input o riutilizzare uno ZIP dello stesso utente |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Caricare e verificare lo ZIP di input |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Scarica lo ZIP originale di una sorgente per un rendering singolo |
@@ -52,12 +66,47 @@ Invia tutte le credenziali nell’intestazione HTTP `Authorization: Bearer <TOKE
 | `DELETE` | `/api/v1/jobs/{jobId}` | Contrassegnare per l’eliminazione un processo terminato |
 | `GET` / `POST` | `/api/v1/projects` | Elencare o creare progetti salvati |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Consultare dettagli e revisioni, rinominare o eliminare il progetto (nascondere la registrazione) |
+| `GET` | `/api/v1/projects/{projectId}/draft` | Ottenere metadati ed elenco dei file della bozza condivisa |
+| `GET` | `/api/v1/projects/{projectId}/draft/file` | Leggere il testo dalla versione indicata della bozza |
+| `POST` | `/api/v1/projects/{projectId}/draft/open` | Aprire una bozza condivisa |
+| `POST` | `/api/v1/projects/{projectId}/draft/changes` | Applicare un gruppo di modifiche alla versione esatta della bozza |
+| `POST` | `/api/v1/projects/{projectId}/draft/preview` | Generare o riutilizzare un’anteprima PDF della versione indicata |
+| `POST` | `/api/v1/projects/{projectId}/draft/save` | Salvare una bozza come revisione immutabile |
+| `GET` | `/api/v1/environment` | Leggere l’ambiente di rendering e i limiti |
+| `GET` | `/api/v1/environment/profiles` | Leggere i profili di scrittura e il loro stato di verifica |
+| `POST` | `/api/v1/environment/packages/check` | Verificare se i pacchetti indicati sono installati |
+| `GET` | `/api/v1/environment/packages/search` | Cercare nomi di pacchetti |
+| `POST` | `/api/v1/environment/fonts/check` | Verificare se i font indicati sono installati |
+| `GET` | `/api/v1/environment/fonts/search` | Cercare nomi di font |
+| `POST` | `/api/v1/environment/requirements/check` | Confrontare i requisiti del documento con la Runtime |
+| `POST` | `/api/v1/environment/requirements/probe` | Mettere in coda un piccolo documento di prova o leggerne il risultato |
+| `POST` | `/api/v1/job-tickets/{jobId}/retry` | Mettere in coda un nuovo processo con input e impostazioni conservati di un processo terminato |
+| `GET` | `/api/v1/job-tickets/{jobId}/diagnostics` | Leggere una parte della diagnostica |
+| `GET` | `/api/v1/job-tickets/{jobId}/log` | Leggere il log per posizione in byte o numero di riga |
+| `GET` | `/api/v1/job-tickets/{jobId}/manifest` | Leggere gli identificatori di input, Runtime e output del processo |
+| `POST` | `/api/v1/pdf-inspections/compare` | Confrontare i risultati dell’ispezione di due PDF |
+| `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Leggere o richiedere l’ispezione del PDF indicato |
 | `POST` | `/api/v1/projects/{projectId}/revisions` | Salvare un input pronto come revisione immutabile |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | Ottenere la cronologia dei processi di una revisione |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/files` | Elencare i file di una revisione salvata o leggere testo indicando `path` |
+| `POST` | `/api/v1/projects/{projectId}/revision-diff` | Confrontare un file tra due revisioni salvate dello stesso progetto. Continuare con `nextOffset` |
 | `POST` | `/api/v1/projects/{projectId}/revisions/{revisionId}/render` | Convertire di nuovo una revisione |
+| `GET` | `/api/v1/projects/{projectId}/document-state` | Leggere condizioni, adozione e, se richiesta, la cronologia delle modifiche alle revisioni |
+| `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Sostituire le condizioni alla versione prevista |
+| `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Impostare o rimuovere la revisione adottata |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | Leggere la versione finale del proprio progetto e gli output conservati |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | Impostare, sostituire o rimuovere il processo finale esatto. La rimozione ripristina la scadenza originale. |
+| `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Elencare o registrare i controlli dei PDF del progetto |
+| `GET` | `/api/v1/projects/{projectId}/storage-usage` | Leggere lo spazio usato dal progetto, i riferimenti Source visibili al proprietario e la quota dell’account |
+| `POST` | `/api/v1/projects/{projectId}/revision-protection` | Impostare o rimuovere la protezione esplicita di una revisione salvata |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/plan` | Pianificare la pulizia delle revisioni salvate selezionate |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/apply` | Eseguire la pulizia con l’hash del piano corrente. La stessa selezione e lo stesso hash restituiscono il risultato originale entro 24 ore. |
+| `GET` | `/api/v1/projects/{projectId}/revision-cleanup/status` | Passare `planHash` come parametro di query per sapere, entro 24 ore dalla pulizia, quali revisioni sono state rimosse. Un risultato assente o scaduto restituisce `{"cleanup":null}`. |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/source.zip` | Scaricare l’esatto ZIP Source salvato |
 
 > [!DETAILS] Progetti salvati e modalità di manutenzione
 >
+> - **Anteprima della bozza condivisa.** Con una chiave API che ha `render:create` e `render:draft:write`, invia `version`. Ottenendo il token del `jobId` restituito, lo stesso utente può leggere stato e output dell’anteprima. I token delle anteprime condivise non consentono di annullare o eliminare.
 > - **Parametri dei progetti.** Usa `cursor` e `pageSize` per impaginare elenchi, dettagli e cronologia dei processi. Per salvare una revisione (`POST .../revisions`), invia `sourceId`, `entrypoint` (percorso relativo a un file `.tex`), `displayName`, `originalFilename` e `outputs`. Se coincidono progetto, input e punto di ingresso, la revisione viene riutilizzata. Il rendering di una revisione (`POST .../render`) richiede una `Idempotency-Key` da 16 a 200 caratteri. Se ometti `outputs`, vengono usate le impostazioni iniziali.
 > - **Restrizioni di manutenzione**
 >   - `reject-new-jobs` permette di consultare, rinominare ed eliminare progetti, salvare revisioni e preparare input. I nuovi processi vengono rifiutati.
@@ -97,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. Crea il processo con il `sourceId` pronto. Il valore predefinito di `entrypoint` è `main.tex` e quello di `outputs` è `["pdf"]`. Non è consentito richiedere solo `["svg"]`.
+3. Crea il processo con il `sourceId` pronto. Il valore predefinito di `entrypoint` è `main.tex` e quello di `outputs` è `["pdf"]`. Non è consentito richiedere solo `["svg"]`. Se lo spazio libero scende sotto il minimo configurato, le nuove richieste di processi restituiscono `503 STORAGE_PRESSURE`. Lo stesso vale per la conversione di revisioni salvate, le nuove anteprime delle bozze e i nuovi tentativi del solo SVG. Le prenotazioni del flusso precedente a processo singolo controllano lo spazio durante il caricamento. Se un amministratore ha attivato il limite automatico, durante una lunga carenza di risorse le nuove richieste di processi restituiscono `503 RESOURCE_SHORTAGE`. I processi accettati e le richieste ripetute con la stessa `Idempotency-Key` non sono interessati.
 
 ```http
 POST /api/v1/render-tickets
@@ -211,8 +260,12 @@ Ogni nuovo lavoro registra le impostazioni di conservazione all’ammissione. Le
 
 ## Errori comuni {#共通エラー}
 
+Quando segnali un errore, indica il valore dell’intestazione di risposta `X-Request-Id`. Negli errori JSON standard, `error.requestId` contiene lo stesso valore. Per MCP e OAuth, consulta l’intestazione.
+
+Le API HTTP restituiscono questa intestazione sia in caso di successo sia in caso di errore. Accettano un ID di 1–128 caratteri ASCII (lettere, cifre, `_`, `-`, `=`). Se l’ID manca, non è valido o corrisponde a un formato noto di credenziali, generano un UUID. L’intestazione viene registrata nei log, quindi non inserirvi mai credenziali o contenuti dei documenti. Il gateway MCP pubblico assegna sempre un nuovo UUID e lo trasmette a Renderer nelle chiamate HTTPS autenticate.
+
 ```json
-{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "Optional" } }
+{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "5d719926-0d5e-41f0-8454-79204c64ce34" } }
 ```
 
 | Stato HTTP | Significato | Quando riprovare |

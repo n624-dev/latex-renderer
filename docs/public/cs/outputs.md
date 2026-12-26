@@ -4,8 +4,10 @@ category: Web a CLI
 title: Získání PDF, PNG a SVG
 description: Uložte PDF, stáhněte obrázky jednotlivých stran a exportujte vzorce a obrázky TikZ jako SVG nebo jejich extrakci zopakujte.
 navOrder: 55
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.5.0"
+revision: "05ed36f8b245"
+translatedFrom: "e97403b09546"
 ---
 
 ## Otevření a uložení PDF {#pdf-を開く-保存する}

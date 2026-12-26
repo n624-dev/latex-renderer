@@ -9,6 +9,7 @@ import {
   type ConsentProof,
   type ConsentSession,
   type OAuthAuthorizationRequest,
+  type SwitchPairingRequest,
 } from "./oauth-tokens.js";
 
 export const pairingLifetimeMs = 5 * 60_000;
@@ -17,6 +18,7 @@ export interface ClaimedPairing {
   id: string;
   nonce: string;
   clientId: string;
+  callbackHost?: string;
   scopes: readonly RendererMcpScope[];
   expiresAt: number;
 }
@@ -33,7 +35,7 @@ export interface AgentPairingStore {
   start(
     proof: ConsentProof,
     codeHash: string,
-    request: OAuthAuthorizationRequest,
+    request: OAuthAuthorizationRequest | SwitchPairingRequest,
     now: number,
     expiresAt: number,
   ): "created" | "collision" | "unavailable";
@@ -50,7 +52,7 @@ export interface AgentPairingStore {
     approval: LocalPairingApproval,
     now: number,
   ): boolean;
-  approved(proof: ConsentProof, now: number): PairingPreview | undefined;
+  approvedGrant(proof: ConsentProof, now: number): ApprovedPairing | undefined;
 }
 
 export interface PairingAttemptLimits {
@@ -63,6 +65,11 @@ export interface PairingPreview {
   instanceId: string;
   localProfileId: string;
   scopes: readonly RendererMcpScope[];
+}
+
+export interface ApprovedPairing extends PairingPreview {
+  transportId: string;
+  localGrantId: string;
 }
 
 export class GatewayAgentPairing {
@@ -87,7 +94,7 @@ export class GatewayAgentPairing {
     this.#codeKey = Buffer.from(key);
   }
 
-  start(session: ConsentSession, request: OAuthAuthorizationRequest): string {
+  start(session: ConsentSession, request: OAuthAuthorizationRequest | SwitchPairingRequest): string {
     const proof = consentProof(session, request),
       now = this.clock();
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -138,9 +145,16 @@ export class GatewayAgentPairing {
 
   approved(
     session: ConsentSession,
-    request: OAuthAuthorizationRequest,
+    request: OAuthAuthorizationRequest | SwitchPairingRequest,
   ): PairingPreview | undefined {
-    return this.store.approved(consentProof(session, request), this.clock());
+    const approved = this.approvedGrant(consentProof(session, request));
+    if (!approved) return undefined;
+    const { instanceId, localProfileId, scopes } = approved;
+    return { instanceId, localProfileId, scopes };
+  }
+
+  approvedGrant(proof: ConsentProof) {
+    return this.store.approvedGrant(proof, this.clock());
   }
 
   #codeHash(code: string): string {

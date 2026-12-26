@@ -6,6 +6,7 @@ description: ターミナルでTeXを変換し、PDF、ログ、プレビュー�
 navOrder: 30
 updated: "2026-12-23"
 since: "v1.0.0"
+revision: "d54355b9417a"
 ---
 
 `main.tex` のあるフォルダで `n624-latex main.tex` を実行すると、同じフォルダに PDF を保存できます。初めて使う場合は[CLI のインストール](/docs/client/)で接続を設定します。

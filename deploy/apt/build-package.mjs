@@ -144,6 +144,8 @@ try {
     "server-install-store.mjs",
     "server-install-transaction.mjs",
     "server-setup-units.mjs",
+    "setup-resource-review.mjs",
+    "host-resources.mjs",
     "n624-setup-version.mjs",
     "renderer-output-settings.mjs",
     "scoped-renderer-storage.mjs",
@@ -177,8 +179,20 @@ try {
   }
   const units = {};
   await stageLegacyUnitPolicy((name, contents) => { units[name] = contents; });
+  // Keep the isolated guard independent of the installed application's catalogs.
+  const messages = {};
+  const catalogs = join(repository, "apps/admin-web/locales/admin");
+  for (const file of await readdir(catalogs)) {
+    if (!file.endsWith(".json")) continue;
+    const { policyPreflight, preflightNotifyOnly, completedSuccessfully, updatePolicy, applyAutomatically } =
+      JSON.parse(await readFile(join(catalogs, file), "utf8"));
+    if (!completedSuccessfully || !updatePolicy || !applyAutomatically)
+      throw new Error(`Missing automatic update policy labels in ${file}`);
+    const preflightAutomatic = `${completedSuccessfully} · ${updatePolicy} — ${applyAutomatically}`;
+    messages[file.slice(0, -5)] = { policyPreflight, preflightNotifyOnly, preflightAutomatic };
+  }
   await writeFile(join(server, "deploy/scripts/preflight.json"), JSON.stringify({
-    version, units, verifier: { x86_64: upstream.get("x64"), aarch64: upstream.get("arm64") },
+    version, units, messages, verifier: { x86_64: upstream.get("x64"), aarch64: upstream.get("arm64") },
   }));
   const setupCore = "packages/server-setup-core/src";
   await mkdir(join(server, setupCore), { recursive: true });
@@ -201,6 +215,9 @@ try {
     await cp(join(repository, "deploy/apt/launcher.sh"), path);
     await chmod(path, 0o755);
   }
+  const completions = join(packageRoot, "usr/share/bash-completion/completions");
+  await mkdir(completions, { recursive: true });
+  await cp(join(repository, "deploy/apt/n624-latex.bash"), join(completions, "n624-latex"));
   const installedSize = execFileSync(
     "du",
     ["--apparent-size", "-sk", library],

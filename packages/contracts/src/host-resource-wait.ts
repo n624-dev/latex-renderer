@@ -1,22 +1,21 @@
 // A queued Job that waits for host resources stores this language-neutral
-// record in its error message. The parenthesized part carries the reason code
-// and numbers. The rest is a neutral English fallback for clients that show
-// the message as text. Clients localize the record with their own catalogs.
+// record in its error message. The parenthesized part carries the reason code.
+// The rest is a neutral English fallback for clients that show the message as
+// text. Clients localize the record with their own catalogs. Measured host
+// values are only available to administrators, so the record has none.
 
 export const hostResourceWaitReasons = [
   "memory_low",
   "memory_pressure",
   "io_pressure",
   "metrics_unavailable",
+  "storage_low",
+  "storage_unavailable",
 ] as const;
 export type HostResourceWaitReason = (typeof hostResourceWaitReasons)[number];
 
 export interface HostResourceWait {
   reason: HostResourceWaitReason;
-  /** Available memory in MiB, or null when the host cannot report it. */
-  availableMiB: number | null;
-  /** Memory in MiB that must be available before the Job starts. */
-  requiredMiB: number;
   /** Whether the Job has waited longer than the configured wait threshold. */
   longWait: boolean;
 }
@@ -27,13 +26,13 @@ const waitedLong =
   "The Job has waited a long time; waiting alone does not fail it. Cancel it if it is no longer needed.";
 
 export function formatHostResourceWait(wait: HostResourceWait): string {
-  const available =
-    wait.availableMiB === null ? "unknown" : String(wait.availableMiB);
-  return `Waiting for host resources (reason=${wait.reason}; availableMiB=${available}; requiredMiB=${wait.requiredMiB}; longWait=${wait.longWait}). ${wait.longWait ? waitedLong : startsAutomatically}`;
+  return `Waiting for host resources (reason=${wait.reason}; longWait=${wait.longWait}). ${wait.longWait ? waitedLong : startsAutomatically}`;
 }
 
-const canonical =
-  /^Waiting for host resources \(reason=(memory_low|memory_pressure|io_pressure|metrics_unavailable); availableMiB=(0|[1-9][0-9]*|unknown); requiredMiB=(0|[1-9][0-9]*); longWait=(true|false)\)\./;
+// Workers before v1.10.0 also stored the available and required memory.
+const canonical = new RegExp(
+  `^Waiting for host resources \\(reason=(${hostResourceWaitReasons.join("|")}); (?:availableMiB=(?:[0-9]+|unknown); requiredMiB=[0-9]+; )?longWait=(true|false)\\)\\.`,
+);
 
 // Earlier Workers stored a Japanese sentence. Existing databases still contain
 // it, so it is read back into the same record.
@@ -44,7 +43,7 @@ const legacyReasons: Readonly<Record<string, HostResourceWaitReason>> = {
   メモリ情報を取得できない: "metrics_unavailable",
 };
 const legacy =
-  /^(空きメモリ不足|メモリ回収の負荷が高い|ディスクI\/Oの負荷が高い|メモリ情報を取得できない)のため開始待機中です。利用可能メモリ: (?:([0-9]+)MiB|不明)、開始条件: ([0-9]+)MiB。(長時間待機しています)?/;
+  /^(空きメモリ不足|メモリ回収の負荷が高い|ディスクI\/Oの負荷が高い|メモリ情報を取得できない)のため開始待機中です。利用可能メモリ: (?:[0-9]+MiB|不明)、開始条件: [0-9]+MiB。(長時間待機しています)?/;
 
 export function parseHostResourceWait(
   message: string | null | undefined,
@@ -52,32 +51,14 @@ export function parseHostResourceWait(
   if (!message) return undefined;
   const current = canonical.exec(message);
   if (current)
-    return waitRecord(
-      current[1] as HostResourceWaitReason,
-      current[2] === "unknown" ? undefined : current[2],
-      current[3],
-      current[4] === "true",
-    );
+    return {
+      reason: current[1] as HostResourceWaitReason,
+      longWait: current[2] === "true",
+    };
   const previous = legacy.exec(message);
   const reason = previous?.[1] === undefined ? undefined : legacyReasons[previous[1]];
   if (!previous || !reason) return undefined;
-  return waitRecord(reason, previous[2], previous[3], previous[4] !== undefined);
-}
-
-function waitRecord(
-  reason: HostResourceWaitReason,
-  available: string | undefined,
-  required: string | undefined,
-  longWait: boolean,
-): HostResourceWait | undefined {
-  const availableMiB = available === undefined ? null : Number(available);
-  const requiredMiB = Number(required);
-  if (
-    !Number.isSafeInteger(requiredMiB) ||
-    (availableMiB !== null && !Number.isSafeInteger(availableMiB))
-  )
-    return undefined;
-  return { reason, availableMiB, requiredMiB, longWait };
+  return { reason, longWait: previous[2] !== undefined };
 }
 
 export const hostResourceWaitMessageKeys = [
@@ -87,8 +68,8 @@ export const hostResourceWaitMessageKeys = [
   "resourceWaitMemoryPressure",
   "resourceWaitIoPressure",
   "resourceWaitMetricsUnavailable",
-  "resourceWaitMemory",
-  "resourceWaitMemoryUnknown",
+  "resourceWaitStorageLow",
+  "resourceWaitStorageUnavailable",
   "resourceWaitStartsAutomatically",
   "resourceWaitLong",
 ] as const;
@@ -102,6 +83,8 @@ const reasonMessages: Readonly<
   memory_pressure: "resourceWaitMemoryPressure",
   io_pressure: "resourceWaitIoPressure",
   metrics_unavailable: "resourceWaitMetricsUnavailable",
+  storage_low: "resourceWaitStorageLow",
+  storage_unavailable: "resourceWaitStorageUnavailable",
 };
 
 /**
@@ -114,31 +97,14 @@ export function describeHostResourceWait(
   template: (key: HostResourceWaitMessage) => string,
   locale: string,
 ): string {
-  const numbers = new Intl.NumberFormat(locale);
-  const fill = (
-    key: HostResourceWaitMessage,
-    values: Readonly<Record<string, string>> = {},
-  ) =>
-    template(key).replaceAll(
-      /\{([a-zA-Z][a-zA-Z0-9]*)\}/g,
-      (match, name: string) =>
-        Object.hasOwn(values, name) ? (values[name] ?? match) : match,
-    );
   const wait = parseHostResourceWait(message);
   if (!wait)
     return message
-      ? fill("resourceWaitUnrecognized", { details: message })
-      : fill("resourceWaitGeneric");
-  const required = numbers.format(wait.requiredMiB);
+      ? template("resourceWaitUnrecognized").replace("{details}", () => message)
+      : template("resourceWaitGeneric");
   const sentences = [
-    fill(reasonMessages[wait.reason]),
-    wait.availableMiB === null
-      ? fill("resourceWaitMemoryUnknown", { required })
-      : fill("resourceWaitMemory", {
-          available: numbers.format(wait.availableMiB),
-          required,
-        }),
-    fill(wait.longWait ? "resourceWaitLong" : "resourceWaitStartsAutomatically"),
+    template(reasonMessages[wait.reason]),
+    template(wait.longWait ? "resourceWaitLong" : "resourceWaitStartsAutomatically"),
   ];
   // Chinese and Japanese sentences end with a full-width stop and are not
   // separated by spaces.
@@ -156,11 +122,11 @@ export const hostResourceWaitEnglish: Readonly<
   resourceWaitIoPressure:
     "Waiting for server resources because disk I/O pressure is high.",
   resourceWaitMetricsUnavailable:
-    "Waiting for server resources because memory information is unavailable.",
-  resourceWaitMemory:
-    "Available memory: {available} MiB. Required to start: {required} MiB.",
-  resourceWaitMemoryUnknown:
-    "Available memory: unknown. Required to start: {required} MiB.",
+    "Waiting for server resources because resource information is unavailable.",
+  resourceWaitStorageLow:
+    "Waiting for server resources because free storage is low.",
+  resourceWaitStorageUnavailable:
+    "Waiting for server resources because storage is not writable.",
   resourceWaitStartsAutomatically:
     "The Job starts automatically when resources are available. You can cancel it if it is no longer needed.",
   resourceWaitLong:

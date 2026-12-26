@@ -33,6 +33,7 @@
     "@codemirror/search": "6.7.3",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.3",
+    "@latex-renderer/client-core": "workspace:*",
     "pdfjs-dist": "6.5.438"
   }
 }

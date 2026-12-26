@@ -2,6 +2,7 @@ import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { artifactStoragePath, waitForPreview } from "@latex-renderer/database";
+import type { AppError } from "@latex-renderer/shared";
 import {
   sourcePipelineFixture,
   pipelineDocument,
@@ -98,7 +99,27 @@ describe("lazy preview durable state (conversion boundary is deterministic, not 
           details: { previewErrorCode, retryable: true },
         };
         await expect(pending).rejects.toMatchObject(failure);
-        await expect(pending).rejects.toHaveProperty("details", failure.details);
+        const { details } = (await pending.catch((error: unknown) => error)) as AppError;
+        // The page can be requested again only after its delay has passed.
+        const { retryAfterSeconds, ...publicDetails } = details ?? {};
+        expect(publicDetails).toEqual(failure.details);
+        expect(retryAfterSeconds).toBeGreaterThan(0);
+        expect(retryAfterSeconds).toBeLessThanOrEqual(60);
+        for (const [attempt, elapsed, expected] of [
+          [1, 45_000, { retryable: true, retryAfterSeconds: 15 }],
+          [3, 45_000, { retryable: false }],
+        ] as const) {
+          f.database.raw
+            .prepare("UPDATE job_preview_requests SET attempt=?, updated_at=? WHERE job_id=?")
+            .run(attempt, now, f.job.id);
+          const at = new Date(Date.parse(now) + elapsed).toISOString();
+          expect(() => f.database.previews.request(f.job.id, 2, at)).toThrow(
+            expect.objectContaining({ details: { previewErrorCode, ...expected } }),
+          );
+        }
+        f.database.raw
+          .prepare("UPDATE job_preview_requests SET attempt=1 WHERE job_id=?")
+          .run(f.job.id);
         await expect(
           waitForPreview(f.database, f.job.id, 2),
         ).rejects.toMatchObject(failure);
@@ -149,6 +170,24 @@ describe("lazy preview durable state (conversion boundary is deterministic, not 
       const now = new Date().toISOString();
       expect(f.database.previews.claim("worker", now)?.page).toBe(2);
       expect(f.database.previews.claim("worker", now)).toBeUndefined();
+    } finally {
+      await f.close();
+    }
+  });
+  it("reports a full queue with a short delay and queues nothing", async () => {
+    const f = await fixture();
+    try {
+      const now = new Date().toISOString();
+      const insert = f.database.raw.prepare(
+        "INSERT INTO job_preview_requests(job_id,page,status,created_at,updated_at) VALUES (?,?,'queued',?,?)",
+      );
+      for (let page = 11; page < 19; page++) insert.run(f.job.id, page, now, now);
+      await expect(waitForPreview(f.database, f.job.id, 2)).rejects.toMatchObject({
+        code: "PREVIEW_QUEUE_FULL",
+        status: 503,
+        details: { retryAfterSeconds: 2 },
+      });
+      expect(f.database.previews.get(f.job.id, 2)).toBeUndefined();
     } finally {
       await f.close();
     }

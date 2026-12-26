@@ -4,8 +4,10 @@ category: Начало работы
 title: Руководство по LaTeX Renderer
 description: Преобразуйте документы LaTeX в PDF из браузера, терминала или с помощью ИИ-ассистента.
 navOrder: 10
-updated: "2026-11-22"
+updated: "2026-12-12"
 since: "v1.0.0"
+revision: "5e321dbbe36e"
+translatedFrom: "76ae4ece5608"
 ---
 
 ## Создайте свой первый PDF {#最短でpdfを作る}

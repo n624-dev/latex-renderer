@@ -125,6 +125,7 @@
   "MCP request body is too large": "Groottelimiet overschreden: inhoud van het MCP-verzoek",
   "Maintenance reason is required": "Vereist: reden voor onderhoud",
   "New jobs are temporarily unavailable": "Nieuwe taken zijn tijdelijk niet beschikbaar.",
+  "New jobs are temporarily not accepted because the server has been short of resources for some time. Accepted jobs stay queued. Try again later.": "De server heeft al enige tijd te weinig bronnen en neemt tijdelijk geen nieuwe taken aan. Aangenomen taken blijven in de wachtrij. Probeer het later opnieuw.",
   "No downloadable artifacts exist": "Er zijn geen artefacten om te downloaden.",
   "OAuth client is unknown": "Onbekende OAuth-client",
   "OAuth client metadata is invalid": "Ongeldige waarde: metadata van de OAuth-client",

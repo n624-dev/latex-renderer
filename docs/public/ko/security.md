@@ -4,8 +4,10 @@ category: 문제 해결 및 보안
 title: 계정과 문서 보안
 description: 자격 증명과 업로드 파일을 보호하고 렌더러 및 관리 영역의 보안 경계를 확인합니다.
 navOrder: 71
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
+revision: "cec81ac5f778"
+translatedFrom: "be2bd4b5e558"
 ---
 
 - API 키가 유출되면 즉시 서버 관리자에게 폐기와 재발급을 요청하세요.
@@ -33,7 +35,7 @@ since: "v1.0.0"
 
 ## 로컬 설정 웹 화면 {#local-setup-web-ui}
 
-`n624-latex setup --gui`(이전 버전은 `latex-render setup --gui`)는 로컬 기기의 `127.0.0.1`에 있는 임의 포트에서만 수신합니다.
+`n624-latex setup --gui`는 로컬 기기의 `127.0.0.1`에 있는 임의 포트에서만 수신합니다.
 
 - CLI가 여는 URL 조각(`#...`)에 일회용 부트스트랩 토큰이 포함됩니다. 브라우저는 이를 즉시 기록에서 지우고 단기 세션으로 교환합니다.
 - 모든 작업 API는 정확히 일치하는 `Origin`, Bearer 세션, 별도의 CSRF 토큰을 요구합니다. CORS를 비활성화하고 Host 및 루프백 연결 출처를 검증하며 엄격한 CSP, `frame-ancestors 'none'`, `no-store`를 적용합니다.

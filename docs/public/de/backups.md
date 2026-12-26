@@ -4,8 +4,10 @@ category: Selbsthosting
 title: Backups erstellen, prüfen und wiederherstellen
 description: Unterscheiden Sie regelmäßige Backups von Update-Wiederherstellungspunkten, prüfen Sie ein Archiv und stellen Sie Daten wieder her.
 navOrder: 69
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.3.6"
+revision: "3978ba0ca6cc"
+translatedFrom: "5919926de283"
 ---
 
 ## Gesicherte Inhalte {#何が保存されるか}
@@ -22,20 +24,32 @@ since: "v1.3.6"
 ## Backup manuell erstellen {#手動で作成する}
 
 1. Melden Sie sich als Eigentümer an und öffnen Sie **Verwaltung → System → Backups**.
-2. Klicken Sie auf **Backup erstellen** und warten Sie bis zum Abschluss.
-3. Klicken Sie auf **Neuestes Backup prüfen** und kontrollieren Sie Archivname und Zeitpunkt der letzten Prüfung. Der Entschlüsselungsschlüssel muss auf dem Server vorliegen.
+2. Klicken Sie auf **Backup erstellen** und laden Sie die Seite neu, um das Ergebnis des Dienstes zu prüfen. Kontrollieren Sie unter **Neueste lokale Sicherung** Archivname und Zeitpunkt. **Freier Speicherplatz für Sicherungen** zeigt den freien Platz am Sicherungsziel.
+3. Klicken Sie auf **Neuestes Backup prüfen** und kontrollieren Sie unter **Letzte Prüfung** Dateiname und Prüfzeitpunkt. Der Entschlüsselungsschlüssel muss auf dem Server vorliegen.
 
 ### Über die Kommandozeile erstellen und prüfen {#コマンドで作成-検証する}
 
-1. Erstellen Sie auf dem Server sofort ein verschlüsseltes Backup. In `/etc/latex-renderer/backup.env` bestimmt `BACKUP_DIRECTORY` das Ziel, standardmäßig `/var/lib/latex-renderer/backups`. Der Timer `latex-renderer-backup.timer` führt die regelmäßigen Sicherungen aus.
+Richten Sie auf Ihrem Client den Admin-API-Schlüssel eines Eigentümers ein und fordern Sie dann das Backup an.
 
-```bash
-sudo systemctl start latex-renderer-backup.service
-sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
+```sh
+n624-latex admin backup create
+n624-latex admin backup status
 ```
 
-2. Kopieren Sie die Datei `.tar.age` auf einen Linux-Prüfhost. Sie benötigen GNU `tar`, `age`, eine unterstützte Node.js-Version (24 oder 26) mit `node:sqlite` und den Entschlüsselungsschlüssel. Bewahren Sie das Archiv und den Schlüssel langfristig getrennt auf.
-3. [Laden Sie die Serverdistribution in der Version herunter, mit der das Backup erstellt wurde, prüfen Sie sie und entpacken Sie sie](/de/docs/self-hosting/#v1-6-9をダウンロードして検証). Passen Sie `asset=` an `version=` an. Tragen Sie die Version in die erste `version=` ein, setzen Sie `release_dir` auf den entpackten Ordner und führen Sie das Skript der Distribution aus.
+Führen Sie nach der Erstellung `n624-latex admin backup verify` aus. Prüfen Sie mit `n624-latex admin backup status` Dateiname und Zeitpunkt in `latestVerification`. Der Server speichert das Backup in `BACKUP_DIRECTORY`, standardmäßig `/var/lib/latex-renderer/backups`. Bei älteren Clients ohne den Befehl `backup` verwenden Sie die oben genannte Verwaltungsseite.
+
+Im Abschnitt **Kapazität und Fristen** der Servereinrichtung wählen Sie täglich um 02:15 (Standard), alle 12 Stunden um 02:15 und 14:15 oder wöchentlich sonntags um 02:15. Alle Zeiten gelten in der Zeitzone des Servers.
+
+Bei der Erstinstallation kann der Assistent das erste Backup erstellen und aus dessen Größe und dem freien Speicherplatz Aufbewahrungsgrenzen vorschlagen. Prüfen und bestätigen Sie die Grenzen und die Löschliste, um die Bereinigung zu aktivieren. Sie können die Einrichtung auch abschließen und den Schritt später nachholen. Bei nicht interaktiver Installation verwenden Sie [`sudo n624-latex server config backup-retention`](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#confirming-first-install-backup-retention).
+
+`n624-latex admin backup retention` zeigt den eingestellten Zeitplan, vorgeschlagene Grenzen und den aktuellen lokalen Aufbewahrungsplan. Geben Sie `--max-age-days`, `--max-generations` und `--max-total-bytes` zusammen an, um Löschliste und Warnungen vorab zu sehen. Führen Sie nach der Prüfung `backup retention set` mit denselben Grenzen, dem zurückgegebenen `previewToken` als `--preview-token`, `--reason` und `--yes` aus. Nach einem Upgrade warten auch bestehende Richtlinien vor dem Löschen auf diese Bestätigung. Mit der Bestätigung wird sofort und danach nach jedem erfolgreichen Backup bereinigt. Das neueste Archiv und das neueste Archiv mit erfolgreicher Wiederherstellungsprüfung bleiben geschützt. Hochgeladene Kopien folgen ihrer eigenen Aufbewahrungsrichtlinie.
+
+Um Speicherplatz für andere Aufgaben freizuhalten, öffnen Sie in der Servereinrichtung **Kapazität und Fristen** → **Fortgeschrittene Einstellungen** und legen die Reserven für Arbeitsbereich und Ziel der Backups in Byte fest. Beide sind standardmäßig `0` und werden zum geschätzten Platzbedarf addiert. Liegen beide Orte auf demselben Dateisystem, addiert die Prüfung beide Schätzungen und verwendet die größere Reserve. Die Einstellungen gelten ab dem nächsten Backup. Die passenden Einstellungen für `sudo n624-latex server config` finden Sie in der [Referenz zur Serverkonfiguration](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Auf einem anderen Host prüfen {#別のホストで検証する}
+
+1. Kopieren Sie die Datei `.tar.age` auf einen Linux-Prüfhost. Sie benötigen GNU `tar`, `age`, eine unterstützte Node.js-Version (24 oder 26) mit `node:sqlite` und den Entschlüsselungsschlüssel. Bewahren Sie das Archiv und den Schlüssel langfristig getrennt auf.
+2. [Laden Sie die Serverdistribution in der Version herunter, mit der das Backup erstellt wurde, prüfen Sie sie und entpacken Sie sie](/de/docs/self-hosting/#v1-6-9をダウンロードして検証). Passen Sie `asset=` an `version=` an. Tragen Sie die Version in die erste `version=` ein, setzen Sie `release_dir` auf den entpackten Ordner und führen Sie das Skript der Distribution aus.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -43,7 +57,7 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
   node "$release_dir/deploy/scripts/restore-test.mjs" /path/to/backup.tar.age
 ```
 
-Die Meldung `restore_test.completed` bestätigt die erfolgreiche Prüfung. Der Test prüft die Konsistenz von SQLite und der in einem temporären Bereich entpackten Eingabe-ZIPs. Eine externe Sicherung können Sie prüfen, indem Sie das Archiv vom Sicherungsort abrufen.
+Die Meldung `restore_test.completed` bestätigt die erfolgreiche Prüfung. Der Test prüft die Konsistenz von SQLite und der in einem temporären Bereich entpackten Eingabe-ZIPs. Bei neueren Backups nennen `application.version` und `application.commit` die Version, mit der das Backup erstellt wurde. Bei älteren Backups mit `application: null` entnehmen Sie die damals verwendete Version Ihren Aufzeichnungen. Eine externe Sicherung können Sie prüfen, indem Sie das Archiv vom Sicherungsort abrufen.
 
 ## v1.7.2 · Kopie sichern {#save-172}
 

@@ -479,7 +479,7 @@ Anonymous pull access is required for the managed-image feature. The Image
 Manager keeps desired configuration separate from the active image and commits
 a change only after build, validation, and activation succeed.
 
-Both Web UI and `latex-render-admin tex ...` use the same Admin API and the same
+Both Web UI and `n624-latex admin tex ...` use the same Admin API and the same
 loopback-only Image Manager. Desired image selector, optional language
 collections, country override, and `latest` auto-follow state are stored outside
 Docker images. New installations start with **no optional language selected in
@@ -580,7 +580,7 @@ minutes by default. Set `IMAGE_MANAGER_BASE_EXPORT_TIMEOUT_MS` in
 ### Updating the TeX environment
 
 Use either the administrator Web page at `/admin/tex-environment/` or
-`latex-render-admin`; both call the same transactional operation and persist the
+`n624-latex admin`; both call the same transactional operation and persist the
 same desired state. In Web, choose the image selector, language collections,
 and automatic-update setting, then select **Apply**. Keep the operation page
 open until it reports success; closing the page does not cancel the server-side
@@ -589,15 +589,15 @@ operation.
 For CLI administration, inspect the available images and languages first:
 
 ```bash
-latex-render-admin tex status
-latex-render-admin tex images
-latex-render-admin tex languages --search japanese
+n624-latex admin tex status
+n624-latex admin tex images
+n624-latex admin tex languages --search japanese
 ```
 
 Follow the newest published Base and install English and Japanese support:
 
 ```bash
-latex-render-admin tex apply \
+n624-latex admin tex apply \
   --image latest \
   --language collection-langenglish collection-langjapanese \
   --auto-update on \
@@ -609,7 +609,7 @@ latex-render-admin tex apply \
 Pin an archive date instead:
 
 ```bash
-latex-render-admin tex apply \
+n624-latex admin tex apply \
   --image 2026-08-26 \
   --language collection-langenglish collection-langjapanese \
   --auto-update off \
@@ -629,7 +629,7 @@ from or uploaded to GHCR. Use the operation ID returned by `apply` to
 inspect a long-running change:
 
 ```bash
-latex-render-admin tex operation <operation-id>
+n624-latex admin tex operation <operation-id>
 ```
 
 Application releases preserve this desired selector, language list, and
@@ -689,16 +689,16 @@ The default application policy is stable **notification only**. Check, apply,
 and rollback from `/admin/updates/` or the equivalent CLI commands:
 
 ```bash
-latex-render-admin update status
-latex-render-admin update check
-latex-render-admin update policy --mode notify --reason "Keep updates manual" --yes
-latex-render-admin update apply v1.3.2 --reason "Apply verified stable release" --yes
-latex-render-admin update rollback --reason "Recover previous known-good release" --yes
+n624-latex admin update status
+n624-latex admin update check
+n624-latex admin update policy --mode notify --reason "Keep updates manual" --yes
+n624-latex admin update apply v1.3.2 --reason "Apply verified stable release" --yes
+n624-latex admin update rollback --reason "Recover previous known-good release" --yes
 ```
 
 `latex-renderer-update-refresh.timer` performs the same stable check daily with
 jitter. To opt in to unattended verified updates, use the Web policy control or
-`latex-render-admin update policy --mode automatic --reason "Approve automatic verified updates" --yes`. Return to the safer
+`n624-latex admin update policy --mode automatic --reason "Approve automatic verified updates" --yes`. Return to the safer
 default with `--mode notify`. Automatic mode still refuses mutable releases,
 missing/mismatched assets, invalid upgrade paths, or an already active update.
 
@@ -854,7 +854,7 @@ Use this release order:
    Apply the exact RC explicitly. A
    legacy v1.2.x host uses the one-time
    transition command, while a split-manager host uses
-   `latex-render-admin update apply X.Y.Z-rc.N --reason "Validate release candidate" --yes`.
+   `n624-latex admin update apply X.Y.Z-rc.N --reason "Validate release candidate" --yes`.
 4. On that host, verify the active release and non-root Update Manager identity,
    all services and timers, and database migrations. If migration 041 ran,
    compare the backfill on existing Jobs with the
@@ -1223,7 +1223,7 @@ Upgrade to v1.8 or later to restore protection. After an upgrade to
 v1.7.3–v1.7.8, the pause can persist until a signed advisory catalog is
 published. When the check runs, the Image Manager compares the active Runtime with the
 current signed checkpoint, clears the pause, and records the recheck result in
-**TeX environment**, `latex-render-admin tex status`, and the operation log. If an
+**TeX environment**, `n624-latex admin tex status`, and the operation log. If an
 affected Runtime cannot be safely replaced, it keeps rendering with a warning
 and automatic security updates retry if enabled.
 

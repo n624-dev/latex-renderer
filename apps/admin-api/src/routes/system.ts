@@ -17,9 +17,13 @@ export const resetSystemConfigRequestSchema = z.strictObject({
   reason: adminMutationReasonSchema,
 });
 export const updateSystemConfigRequestSchema = resetSystemConfigRequestSchema.extend({
-  value: z.number().int().nonnegative(),
-}).refine(({ value, key }) => value > 0 || key === "draft_preview_keep_generations" ||
-  key === "draft_preview_max_retained_bytes_per_project");
+  value: z.union([z.number().nonnegative(), z.literal("off")]),
+}).refine(({ value, key }) =>
+  key === "renderer_memory_psi_limit_percent" || key === "renderer_io_psi_limit_percent"
+    ? value !== 0
+    : Number.isInteger(value) && (value !== 0 || key === "draft_preview_keep_generations" ||
+      key === "resource_shortage_limit_minutes" ||
+      key === "draft_preview_max_retained_bytes_per_project"));
 const previewRetentionQuery = z.strictObject({
   key: z.enum(retentionSettingKeys),
   value: z.string().regex(/^[0-9]+$/).transform(Number).pipe(z.number().int()).optional(),

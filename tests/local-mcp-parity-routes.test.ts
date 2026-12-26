@@ -45,6 +45,7 @@ import {
   expectLegacyStorageOutput,
   seedJobStorageMetadata,
 } from "./helpers/storage-diagnostics.js";
+import { withoutRequestId } from "./helpers/request-id.js";
 
 const jobId = `job_${"1".repeat(32)}`;
 const secondJob = `job_${"2".repeat(32)}`;
@@ -241,15 +242,18 @@ describe("Local MCP parity Internal API routes", () => {
     const storageOperation = "GET /api/v1/projects/{projectId}/storage-usage";
     const editOperation = "POST /api/v1/projects/{projectId}/draft/changes";
 
-    const gateway = (request: Request) => {
+    const gateway = async (request: Request) => {
       const route = gatewayRoute(new URL(request.url).pathname, request.method);
       if (typeof route !== "object") throw new Error("Missing gateway route");
-      return proxyGatewayJson({
+      const response = await proxyGatewayJson({
         ...route,
         request,
         requestId: "storage-tests",
         fetchUpstream: (url, init) => Promise.resolve(f.app.request(url, init)),
       });
+      // The gateway application adds this header around the shared core.
+      response.headers.set("X-Request-Id", "storage-tests");
+      return response;
     };
     const fetchSpy = vi.spyOn(globalThis, "fetch")
       .mockImplementation((input, init) => {
@@ -384,7 +388,7 @@ describe("Local MCP parity Internal API routes", () => {
         expect(result).toHaveProperty("error.details.storageQuota", expectedQuota);
         const direct = await internal("/draft/changes", extended, blockedEdit);
         expect(direct.status).toBe(429);
-        expect(await direct.json()).toEqual(result);
+        expect(withoutRequestId(await direct.json())).toEqual(withoutRequestId(result));
 
         const failure = await call(editTool, { ...blockedEdit, ...(extended && { storageDiagnostics: "v2" }) });
         expect(failure).toMatchObject({ isError: true, structuredContent: { error: { code: "USER_STORAGE_QUOTA", status: 429 } } });
@@ -435,7 +439,7 @@ describe("Local MCP parity Internal API routes", () => {
         const result = await gatewayResponse(editOperation, httpReplay, 200);
         const direct = await internal("/draft/changes", extended, edit);
         expect(direct.status).toBe(200);
-        expect(await direct.json()).toEqual(result);
+        expect(withoutRequestId(await direct.json())).toEqual(withoutRequestId(result));
         expect(accepted.structuredContent).toEqual({ success: true, operation: editTool, result });
       }
 
@@ -473,7 +477,7 @@ describe("Local MCP parity Internal API routes", () => {
           const result = await gatewayResponse(editOperation, await http("/draft/changes", versioned, next), status);
           const direct = await internal("/draft/changes", versioned, next);
           expect(direct.status).toBe(status);
-          expect(await direct.json()).toEqual(result);
+          expect(withoutRequestId(await direct.json())).toEqual(withoutRequestId(result));
           expect(result).toHaveProperty("error.code", code);
           if (versioned) {
             expect(result).toHaveProperty("error.details.draftReplyQuota", { usedBytes: 4_096, quotaBytes, reason });

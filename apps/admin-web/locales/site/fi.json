@@ -77,6 +77,7 @@
   "statusGuide": "ongelmanratkaisuohjeet",
   "website": "Verkkosivusto",
   "renderingService": "Renderöintipalvelu",
+  "docsTranslationBehind": "Tämä käännös voi olla vanhentunut. Ajantasainen versio on saatavilla tällä kielellä: {language}.",
   "notFound": "Sivua ei löytynyt",
   "returnHome": "palaa etusivulle",
   "notFoundInstruction": "Tarkista verkko-osoite tai {homeLink}.",

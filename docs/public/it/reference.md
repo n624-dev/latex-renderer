@@ -4,8 +4,10 @@ category: Gestione e sviluppo
 title: Riferimento per la gestione e lo sviluppo
 description: Consulta i dettagli su salvataggio e recupero nel client, autenticazione MCP e procedure di migrazione.
 navOrder: 90
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "deffa2c22687"
+translatedFrom: "e55c8399e38c"
 ---
 
 ## Salvare e recuperare gli output {#成果物の保存-復旧の仕様}
@@ -54,6 +56,8 @@ since: "v1.0.0"
 > [!DETAILS] Specifiche e procedure
 >
 > Se la richiesta di stato riceve un HTTP transitorio `502`, `503`, `504` o un JSON non valido, la CLI ripete soltanto la richiesta di stato dello stesso processo **fino a 5 volte**, con attese di 1, 2, 4, 8 e 8 secondi senza prolungare il tempo totale. La creazione di processi, il caricamento, il rinnovo di token e la verifica dei file non vengono ripetuti automaticamente. Gli errori di autenticazione e autorizzazione sono restituiti subito. Se la CLI smette di attendere, il server può continuare il processo.
+>
+> Mentre un processo attende risorse del server, lo stato viene richiesto meno spesso. Normalmente la CLI e Local MCP lo richiedono ogni secondo e le pagine web ogni 1–4 secondi. Durante l’attesa di risorse lo richiedono ogni 3–5 secondi e, quando l’attesa supera i 2 minuti, ogni 10–15 secondi. L’intervallo varia entro ciascuna fascia. Una pagina web nascosta usa la fascia successiva, più lunga, e un editor nascosto sospende le richieste. L’inizio o la fine dell’elaborazione può quindi comparire con un ritardo fino a 5 secondi, o fino a 15 secondi dopo 2 minuti di attesa o in una pagina nascosta che attende risorse. Quando viene rilevato un cambiamento di stato, si torna all’intervallo normale. Se mostri di nuovo la pagina, la aggiorni o annulli il processo, lo stato viene richiesto subito. Le scadenze non cambiano. Remote MCP non attende e restituisce lo stato attuale a ogni chiamata.
 
 ## Formato JSON della CLI {#cliのjson形式}
 
@@ -81,6 +85,7 @@ since: "v1.0.0"
 >     }
 >   }
 >   ```
+>   Quando non è certo che il processo sia stato accettato, gli errori di rendering contengono `admissionUncertain` e `idempotencyKey`, oltre all’identificatore dell’input, della revisione salvata o del processo da ripetere. Se è disponibile un ID, `jobId` e `lastStatus` consentono di continuare a seguirlo. Se `lastStatus` è null, il client non ha ancora letto lo stato.
 > - **Processo terminato con errore, per esempio per un errore LaTeX (codice di uscita `2`).** `result` contiene i dati del processo e i percorsi salvati. La risposta include `success: false`.
 
 ## Migrazione e recupero da versioni precedenti {#旧版からの移行と特殊復旧}

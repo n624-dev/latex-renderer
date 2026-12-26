@@ -77,6 +77,7 @@
   "statusGuide": "probleemoplossingsgids",
   "website": "Website",
   "renderingService": "Renderservice",
+  "docsTranslationBehind": "Deze vertaling is mogelijk niet actueel. De actuele versie is beschikbaar in deze taal: {language}.",
   "notFound": "Pagina niet gevonden",
   "returnHome": "ga terug naar de startpagina",
   "notFoundInstruction": "Controleer de URL of {homeLink}.",

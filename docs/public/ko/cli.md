@@ -4,8 +4,10 @@ category: CLI
 title: CLI로 변환하고 결과 받기
 description: 터미널에서 TeX를 컴파일하고 PDF, 로그 및 미리 보기를 받습니다.
 navOrder: 30
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.0.0"
+revision: "3d81f4f884b8"
+translatedFrom: "d54355b9417a"
 ---
 
 `main.tex`가 있는 폴더에서 `n624-latex main.tex`을 실행하면 같은 폴더에 PDF가 저장됩니다. 처음이라면 [CLI 설치](/ko/docs/client/)에 따라 연결을 설정하세요.
@@ -37,28 +39,29 @@ n624-latex auth logout
 
 `auth status`는 실제 연결 오리진과 자격 증명의 출처를 표시합니다. 출처는 저장된 프로필 이름, 환경 변수 `LATEX_RENDER_API_KEY` 또는 없음입니다. `--json`에서는 `origin`과 `credentialSource` 필드를 확인하세요.
 
-- 환경 변수 `LATEX_RENDER_API_KEY`가 설정되어 있으면 로컬에 저장한 키보다 우선합니다.
+- 연결을 직접 선택하지 않은 경우 `LATEX_RENDER_API_KEY`가 저장된 키보다 우선합니다.
 - `logout`은 선택한 프로필을 삭제하고 이전 인증 정보 파일이 남아 있으면 경로를 표시합니다 (JSON: `legacyCredentialPath`). 성공하면 `removed`는 항상 true입니다. 실제 삭제 여부는 `profileRemoved`와 `legacyRemoved`로 확인하세요.
 - `n624-latex auth logout --remove-legacy`는 프로필이 없어도 해당 파일을 삭제합니다. 다른 프로필의 사본은 유지됩니다. 로컬 MCP는 호출할 때마다 인증 정보를 확인합니다. 진행 중인 작업은 완료될 수 있습니다. 환경 변수를 해제하거나 서버의 키를 폐기하는 작업은 별도로 수행합니다.
 
 ### 대상 서버 {#接続先サーバー}
 
-기본적으로 호스팅 서비스(`https://latex-render.n624.jp`)에 연결합니다. 자체 호스팅 환경은 명령을 실행할 셸에서 서버의 HTTPS URL을 설정하세요.
+**`n624-latex connection`** 명령으로 터미널 메뉴에서 연결을 관리합니다.
 
-- URL 끝에 `/app/` 또는 `/api/v1/`를 붙이지 마세요.
-- 해당 서버가 발급한 API 키를 사용하세요.
+1. 이름, 서버의 HTTPS URL, 해당 서버에서 발급한 API 키를 입력해 연결을 추가합니다. 입력하는 키는 화면에 표시되지 않습니다.
+2. 연결이 여러 개라면 가장 자주 쓰는 연결을 기본값으로 설정합니다.
 
-**Linux 및 macOS**
+`n624-latex main.tex`는 기본 연결을 사용합니다. `n624-latex --profile work main.tex`를 실행하면 해당 명령에서만 다른 연결을 사용합니다. Local MCP에서는 실행 환경에 `LATEX_RENDER_PROFILE=work`를 설정하세요.
+
+이전 버전에서 저장한 키를 계속 사용하려면 **Import saved key**를 선택하고 키가 속한 서버를 확인합니다. 자동화할 때는 `n624-latex connection migrate work https://latex.example.com --confirm-origin`을 실행합니다. 저장된 키는 확인한 서버에만 사용됩니다.
+
+대화형 입력 없이 서버를 등록하려면 키를 표준 입력으로 전달합니다.
 
 ```sh
-export LATEX_RENDER_BASE_URL=https://latex.example.com
+n624-latex connection add work https://latex.example.com --api-key-stdin
+n624-latex connection use work
 ```
 
-**Windows PowerShell**
-
-```powershell
-$env:LATEX_RENDER_BASE_URL = 'https://latex.example.com'
-```
+CI에서는 `LATEX_RENDER_BASE_URL`과 `LATEX_RENDER_API_KEY`를 함께 설정할 수 있습니다. 연결을 직접 선택하면 그 연결에 저장된 키를 사용합니다.
 
 ## 설정 및 진단 {#セットアップと診断}
 
@@ -176,10 +179,10 @@ n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
 ```
 
-- **`save`**는 로컬 폴더나 ZIP을 소스로 준비해 지정한 프로젝트에 변경 불가능한 버전으로 저장합니다. `--svg`를 추가하면 처음 출력이 PDF와 SVG로 설정됩니다.
-- **`render`**는 저장된 버전에서 작업을 생성합니다. `--svg`를 지정한 경우에만 저장된 출력 설정을 재정의합니다.
-- **`list`, `get`, `jobs`**는 `--cursor`로 다음 페이지를 가져올 수 있습니다.
-- **`delete`**는 목록에서 프로젝트를 숨깁니다. 기존 작업이 즉시 완전히 삭제되지는 않습니다.
+- `save`는 로컬 폴더나 ZIP을 소스로 준비해 지정한 프로젝트에 변경 불가능한 버전으로 저장합니다. `--svg`를 추가하면 처음 출력이 PDF와 SVG로 설정됩니다.
+- `render`는 저장된 버전에서 작업을 생성합니다. `--svg`를 지정한 경우에만 저장된 출력 설정을 재정의합니다. 제출 응답을 받지 못했다면 24시간 안에 같은 옵션과 오류에 표시된 `--idempotency-key`로 명령을 반복하세요. 새 작업을 요청할 때는 새 키를 사용합니다.
+- `list`, `get`, `jobs`는 `--cursor`로 다음 페이지를 가져올 수 있습니다.
+- `delete`는 목록에서 프로젝트를 숨깁니다. 기존 작업이 즉시 완전히 삭제되지는 않습니다.
 
 ### 프로젝트 최종 버전 {#project-final-version}
 
@@ -197,6 +200,7 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 ```sh
 n624-latex jobs get <jobId>
 n624-latex jobs cancel <jobId>
+n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
@@ -205,6 +209,8 @@ n624-latex jobs delete <jobId> --yes
 ```
 
 - **다운로드와 대기.** 작업 명령은 API 키로 단기 토큰을 갱신합니다. `jobs download`는 완료까지 기다렸다가 결과 파일을 교체합니다. 대기 중 중단되거나 실패하면 기존 파일을 보존합니다. `delete`는 종료된 작업에만 적용됩니다.
+- **전체 작업 재시도.** `jobs retry`는 종료된 작업의 소스, 기본 파일, 엔진, 출력 형식으로 새 작업을 대기열에 추가합니다. 소스가 남아 있어야 하며, 해당 작업의 유효한 렌더링 키(교체 후 이어진 키 포함)에 `render:create` 권한이 있어야 합니다. 24시간 안에 같은 작업 ID와 `--idempotency-key`를 반복하면 같은 새 작업을 다시 받습니다. 키는 ASCII 문자, 숫자, `.`, `_`, `:`, `-`로 된 16~200자이며 문자나 숫자로 시작합니다. 키를 생략하면 CLI가 생성하고, 제출을 확인할 수 없을 때 오류에 표시합니다. `--json` 결과에는 `jobId`, `retryOfJobId`와 현재 `status`가 포함됩니다. 종료 코드 `0`은 접수 또는 재전송 성공, `1`은 CLI 또는 API 오류, `130`은 제출 중 Ctrl+C를 뜻합니다. 완료 여부는 새 ID로 `jobs get`을 실행해 확인합니다.
+- **작업 제한 시간.** 업로드, 렌더링, 다운로드를 합쳐 30분의 제한 시간이 적용됩니다. 서버는 접수한 작업을 그 이후에도 계속 처리할 수 있습니다. 같은 작업 ID로 `jobs get` 또는 `jobs download`를 실행해 이어서 진행하세요.
 - **PNG 추가 다운로드.** 처음에는 1페이지만 생성합니다. 일반 다운로드는 이미 생성된 PNG만 받습니다. `--preview-page 2 5`처럼 지정하면 해당 페이지를 생성하고 크기와 SHA-256을 검증한 뒤 저장합니다. PDF를 다시 컴파일하거나 보관 기한을 늘리지 않습니다.
 - **PDF 먼저 받기 및 SVG 재시도.** PDF와 SVG를 요청한 경우 `--pdf-only`로 SVG 완료 전 PDF를 받습니다. SVG만 실패하면 PDF가 유지되고 부분 성공으로 표시됩니다. `retry-svg`는 확정된 PDF를 유지하고 SVG만 다시 시도합니다. 최초 시도를 포함해 최대 8회이며 보관 기한은 늘어나지 않습니다. 런타임이 변경됐다면 새 작업을 만드세요. [PDF 조기 제공과 SVG 재시도](/ko/docs/api/#pdfの先行公開とsvgの再試行)를 참고하세요.
 - **통신 오류 재시도.** 상태 확인 중 일시적 통신 장애는 자동 재시도합니다. 인증·권한 오류는 즉시 반환합니다. CLI가 대기를 중단해도 서버에서 처리가 계속될 수 있으므로 새로 만들기 전에 같은 `<jobId>`를 조회하세요. [CLI 대기 및 재시도](/ko/docs/reference/#cliの待機と再試行)를 참고하세요.

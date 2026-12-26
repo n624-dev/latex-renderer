@@ -4,8 +4,10 @@ category: Self-hosting
 title: Update or roll back the server
 description: Apply a stable release, verify the update, and choose a recovery or rollback procedure if it fails.
 navOrder: 68
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.3.6"
+revision: "b502908b4996"
+translatedFrom: "4fcaff18fd29"
 ---
 
 ## Before updating {#更新する前に}
@@ -25,11 +27,11 @@ since: "v1.3.6"
 
 1. Install the [`n624-latex`](/en/docs/client/#debian-ubuntu-の-apt-パッケージ) package from the signed APT repository. Installing the package alone leaves your server unchanged. [Prepare the server](/en/docs/self-hosting/#準備するもの)
 2. Run `sudo /usr/bin/n624-latex server update-preflight`. Then run `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION` with the published target version in place of `VERSION`.
-3. Once the Updater is active, [update the application](#正式版を適用する) to the same `VERSION`. Updates stay in **Check and notify only** until you choose to restore automatic apply.
+3. Once the Updater is active, [update the application](#正式版を適用する) to the same `VERSION`. If automatic updates were on, preflight pauses them until the application and Updater both succeed. Saving a policy or rolling back manually cancels the automatic return.
 
 Preflight automatically registers separately installed tools when the Node.js executable and the entire Corepack package match the specified official archives. For other supported versions or offline hosts, [register verified tools manually](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) and rerun preflight. If preflight cannot reuse the required GitHub CLI, it needs access to GitHub Releases to download it.
 
-## Older versions
+## Older versions {#旧版からの更新}
 
 Check the active Updater version after each step.
 
@@ -39,7 +41,7 @@ Check the active Updater version after each step.
 
 ## If an update stops {#更新が失敗した場合}
 
-Open the detailed log and check the operation ID and failed stage.
+The page shows **Failed step** or **Last confirmed step**, the cause, the current version, and what you can do next. Open **Detailed log** to view and copy the operation ID, technical error, and log.
 
 - If the old update page shows `Release vX has no latex-renderer-server-X.tar.gz asset`, your host needs preflight. If you tried to apply the release, run a successful update check before continuing.
 - `Update preflight paused.` Finish any pending work or required recovery and rerun the same command. Repair or reinstall any listed tool from a trusted package before retrying.
@@ -52,14 +54,15 @@ Open the detailed log and check the operation ID and failed stage.
 1. Sign in as an owner and open **Administration → Updates** (`/admin/updates/`).
 2. For each update, enter the exact target and select **Check for updates**. Re-enter that version immediately before applying and verify it in the dialog.
 3. Choose **Download, verify, and update**, enter the reason for the change, and choose **Start update**.
-4. Record the **Operation ID** and check that the operation completes successfully.
+4. Follow the steps and elapsed time until the status is **Completed successfully**. The **Operation ID** is under **Detailed log**.
    - If the app has updated and the updater switchover is pending, check the results for the same operation and open the updater details.
-   - Closing the browser does not stop the update. If a service restart briefly returns `502`, wait for the interface to reconnect automatically.
+   - Closing the browser does not stop the update. If a service restart briefly returns `502`, wait for the interface to reconnect automatically. Until it reconnects, the page keeps the last confirmed progress.
+   - If the updater running the operation does not record steps yet, only the status and log appear. Updates and rollbacks under **Administration → TeX environment** show their progress in the same way.
 5. Sign in from another browser or a private window. Compile a representative document, download the PDF, and check both the application and updater versions.
 
-Run `n624-latex admin update status --json` to inspect `toolchain.node`, which reports the Node.js version used by the running updater and the supported major versions. `toolchain.corepack` reports the installed Corepack version when available.
+Run `n624-latex admin update status --json` to inspect `toolchain.node`, which reports the Node.js version used by the running updater and the supported major versions. `toolchain.corepack` reports the installed Corepack version, or `null` when it cannot be determined.
 
-### Standalone reverse proxies when upgrading from v1.7.2
+### Standalone reverse proxies when upgrading from v1.7.2 {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
 
 The application updater leaves installed proxy rules in place. The upgraded Renderer API on port 3100 forwards the environment, PDF comparison, and one-off Source download requests that v1.7.2 proxies still send there to the Standalone Gateway. The forwarding path allows 120 requests per minute with a burst of 20 per client address, then returns HTTP `429`.
 
@@ -72,6 +75,7 @@ If you manage Nginx, Caddy, or Apache yourself, merge the matching rules from th
 Under **Update policy**, choose between checking and notifying only (the default) and automatically applying verified updates.
 
 - Automatic updates apply only to stable releases.
+- When an automatic update starts, its systemd service waits for that update to finish. It succeeds once both the application and the updater have switched over, and it records a failure if the update stops or fails.
 - To test a release candidate in a dedicated test environment, enter its published tag explicitly in the form `vX.Y.Z-rc.N`.
 
 ## Roll back to the previous version {#前の版へ戻す}

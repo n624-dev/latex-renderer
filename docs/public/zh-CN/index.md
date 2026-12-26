@@ -4,8 +4,10 @@ category: 入门
 title: LaTeX Renderer 使用指南
 description: 在浏览器、终端或 AI 工具中将 LaTeX 文档转换为 PDF。
 navOrder: 10
-updated: "2026-11-22"
+updated: "2026-12-12"
 since: "v1.0.0"
+revision: "d5bd2c5a8913"
+translatedFrom: "76ae4ece5608"
 ---
 
 ## 快速生成 PDF {#最短でpdfを作る}

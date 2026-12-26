@@ -21,6 +21,7 @@ import {
 } from "../../packages/server-setup-core/src/index.mjs";
 import { networkInterfaces } from "node:os";
 import { installationSetupUnits } from "./server-setup-units.mjs";
+import { setupResourceFindings } from "./setup-resource-review.mjs";
 import {
   rendererOutputModeHelp,
   rendererOutputRuntimeState,
@@ -545,9 +546,17 @@ function previewResult(
     ...(scope === "ingress"
       ? { generatedConfigChanges: reviewed.generatedConfigChanges }
       : {}),
-    warnings: (reviewed.unchanged ? [] : diff)
-      .filter(({ shadowed }) => shadowed)
-      .map(({ name }) => ({ code: "HOST_VALUE_SHADOWED", setting: name })),
+    warnings: reviewed.unchanged
+      ? []
+      : [
+          ...diff
+            .filter(({ shadowed }) => shadowed)
+            .map(({ name }) => ({ code: "HOST_VALUE_SHADOWED", setting: name })),
+          ...setupResourceFindings(candidate, reviewed.overrides).map(({ code, ...finding }) => ({
+            code: code.toUpperCase(),
+            ...finding,
+          })),
+        ],
     impact: {
       changes: !reviewed.unchanged,
       services: reviewed.units,

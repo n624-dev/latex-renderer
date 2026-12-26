@@ -79,6 +79,9 @@ const renderAdmissionUnits = [
   "latex-renderer-standalone-gateway.service",
 ];
 const operatorConsumers = {
+  memoryPsiLimitPercent: [workerUnit, "latex-renderer-admin-api.service"],
+  ioPsiLimitPercent: [workerUnit, "latex-renderer-admin-api.service"],
+  resourceShortageLimitMinutes: renderAdmissionUnits,
   sourceTreeMaxBytes: [workerUnit],
   sourceTreeUserMaxBytes: [workerUnit],
   sourceTreeTtlSeconds: [workerUnit],
@@ -102,6 +105,8 @@ const operatorConsumers = {
   jobHistoryRetentionDays: renderAdmissionUnits,
   relayClockSkewMs: ["latex-renderer-remote-mcp.service"],
   adminApiWriteEnabled: ["latex-renderer-admin-api.service"],
+  // The status responder reads the setting again for each request.
+  metricsEnabled: [workerUnit],
   trustLoopbackProxy: ["latex-renderer-api.service"],
 };
 

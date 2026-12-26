@@ -4,8 +4,10 @@ category: Feilsøking og sikkerhet
 title: Feilsøking
 description: Finn årsaken til problemer med innlogging, installasjon, konvertering og nedlasting.
 navOrder: 60
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "175a86dd4aa7"
+translatedFrom: "e5ae8bbeddd2"
 ---
 
 ## Begynn her {#確認する順序}
@@ -18,7 +20,7 @@ since: "v1.0.0"
 
 ### Installasjon og innlogging {#インストール-ログイン}
 
-- **Finner ikke `n624-latex` eller `latex-render`.**
+- **Finner ikke `n624-latex`.**
   Åpne en ny terminal eller et nytt PowerShell-vindu. Vedvarer problemet, kontroller [PATH i Linux eller macOS](/no/docs/client/#linux-macos) eller [installasjonsveiledningen for Windows](/no/docs/windows/#インストール).
 - **Kan ikke logge inn i nettappen.**
   Bruk den registrerte kontoen og metoden administratoren har angitt (passord, OIDC eller Cloudflare Access). Hvis en tilkobling fra ChatGPT eller Claude stopper opp, se [Kontroller Remote MCP-tilkoblingen](/no/docs/mcp/#chatgptなどの接続を確認する).
@@ -47,7 +49,61 @@ since: "v1.0.0"
 - **Resultatet er utløpt eller lagringsplassen er full.**
   Hvis resultatet er utløpt, konverter den lagrede revisjonen eller de lokale filene på nytt. Har du nådd kvoten, slett ferdige jobber du ikke lenger trenger. Kontakt administratoren hvis disken på serveren er full.
 
+## Lagring av renderingsutdata på egen server {#output-storage}
+
+Åpne **System → Status** i webadministrasjonen, eller kjør `n624-latex admin system status --json`. Sammenlign **Konfigurert utdatamodus** med **Aktiv utdatamodus**, og kontroller deretter **Utdatabeskyttelse**, de to grensene og **Siste kontroll av utdata**. Hvis årsaken er kjent, står den under **Årsak til reservemodus eller feil**. De samme opplysningene vises i oppsummeringen av oppsettet, i `sudo n624-latex server config status` og i `sudo /usr/bin/n624-latex server setup --plan`.
+
+- **Automatisk modus viser Overvåking.** Renderingen kan fortsette. Worker stopper en jobb når den oppdager utdata over grensen, men bruken kan overskride grensen før det. Kontroller om verten har brukbare loop-enheter, eller et eksisterende ext4- eller XFS-filsystem med håndhevede prosjektkvoter. Noen LXC-gjester har ingen av delene. Behold Docker som rootless, og bruk modusen verten kan kontrollere.
+- **En valgt modus viser Utilgjengelig, eller den siste kontrollen mislyktes.** Les årsaken og loggene for utdata- og workertjenesten. For klargjort lagring kontrollerer du at den er montert og skrivbar, og at worker og den tilordnede container-UID-en når arbeidsområdet. Reparer den valgte modusen, eller velg en annen i serveroppsettet. Worker bytter ikke selv bort fra en uttrykkelig valgt modus.
+- **ZFS, Btrfs eller ekstern lagring viser Delvis eller Kun overvåking.** Kontroller de delte grensene som vises, og om de håndheves for den innstilte mengden utdata. For stor tildeling, asynkron prosjektregnskapsføring i ZFS eller kvoteinformasjon som containerverten skjuler, kan gjøre overvåking til den eneste kontrollen under skriving.
+- **tmpfs advarer om minne, eller et stort dokument mislykkes.** Forhåndskontrollen legger tmpfs-kvoten for utdata til både minnegrensen for TeX og startterskelen, og sammenligner dem med vertens minnegrense. Med **Automatisk (anbefalt)** legges utdata ikke i tmpfs.
+
+Når verten oppfyller kravene, kjører du disse kommandoene som root. Hjelpeskriptet stopper aktiveringssocketen før worker og starter deretter worker eller socketen etter den innstilte modusen.
+
+```sh
+/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/http-services.mjs stop latex-renderer-worker.service
+systemctl restart latex-renderer-output.service
+/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/http-services.mjs start latex-renderer-worker.service
+```
+
+Kontroller aktiv modus og resultatet på nytt. Bytte av modus og kravene er beskrevet i [Lagring av renderingsutdata](/no/docs/self-hosting/#output-storage).
+
+## En tjeneste starter på nytt ved minnegrensen {#service-memory-limits}
+
+Kjør `systemctl show -p Result,NRestarts,MemoryCurrent UNIT`, og les tjenestens journal med `journalctl -u UNIT`. Den offentlige MCP-gatewayen logger til sitt eget journalnavnerom. Legg til `--namespace=latex-renderer-mcp-gateway` for den.
+
+- **`Result=oom-kill`.** Kjernen stoppet en prosess i enheten. Minnemangel på hele verten kan føre til dette selv om enheten ligger under `MemoryMax`.
+- **Journalen viser `Reached heap limit` eller `JavaScript heap out of memory`.** Node.js gikk tom for JavaScript-heap, som begrenses av `MemoryHigh`. Prosessen stopper selv, så `Result` viser `core-dump` eller `signal` i stedet for `oom-kill`.
+- **Tjenesten blir tregere uten å starte på nytt.** Minnebruken holder seg over `MemoryHigh`, og kjernen tar minne tilbake.
+
+Ved stopp på grunn av minnemangel sammenligner du endringene i `/sys/fs/cgroup/system.slice/<unit>/memory.events` med kjerneloggen (`journalctl -k`) fra tidspunktet for omstarten. Telleren `oom_kill` teller ofre for begge typer minnemangel. En økning i `max` viser press mot enhetens harde grense. Tellerne kan nullstilles når cgroup opprettes på nytt.
+
+- Hvis loggen viser `Memory cgroup out of memory`, kontrollerer du at den begrensede cgroup er selve enheten. Øk `MemoryHigh` og `MemoryMax` med en drop-in bare hvis enheten overskred sin egen grense og verten har ledig RAM.
+- Hvis loggen viser global `Out of memory`, reduserer du belastningen eller legger til RAM. Det hjelper ikke å øke grensen for enheten.
+
+For den offentlige MCP-gatewayen og agenten kontrollerer du også om `GATEWAY_MAX_*` eller `RENDERER_RELAY_MAX_*` er økt. Se [Minnegrenser for tjenester](/no/docs/self-hosting/#service-memory-limits).
+
+## Jobber venter på serverressurser {#resource-wait}
+
+En jobb som venter på serverressurser, blir stående i køen og starter automatisk når vilkårene er oppfylt. Ventingen alene får den ikke til å mislykkes. Du kan avbryte den hvis du ikke lenger trenger den.
+
+Administratorer kan se vilkårene som ikke er oppfylt, de målte og påkrevde verdiene og måletidspunktet under **Startbetingelse** på [siden System](/admin/system/) eller i `rendering.admission` fra `n624-latex admin system status --json`. Undersøk verten med disse kommandoene.
+
+```sh
+free -m
+cat /proc/pressure/memory /proc/pressure/io
+df -h
+df -i
+```
+
+- **Det er lite ledig RAM.** Stopp tjenester du ikke trenger, eller legg til RAM. Hvis påkrevd ledig RAM er større enn vertens RAM, kan ingen jobb starte. Da vises en advarsel, og innstillingen bør gjennomgås.
+- **Presset er høyt.** Se etter sikkerhetskopiering, store kopieringer og bruk av swap med `vmstat 5`. Finn årsaken før du hever en grense.
+- **En måling mislykkes.** Hvis PSI ikke kan leses, venter jobbene i opptil 30 sekunder og starter deretter uten den kontrollen. Siden viser **ikke kontrollert**.
+
 ## Be om hjelp {#問い合わせ}
 
 - **Serveradministratoren.** Oppgi tidspunkt, operasjonen som stoppet, feilkode og eventuelt jobb-ID (`job_...`).
-- **Offentlig GitHub-sak.** Oppgi færrest mulig trinn for å gjenskape problemet uten hemmeligheter eller private dokumenter. **Publiser aldri API-nøkler, informasjonskapsler, originaldokumentet, PDF-filen eller fullstendige uredigerte logger.**
+- **Meld feil eller foreslå forbedringer** i den [offentlige saksoversikten](https://github.com/n624-dev/latex-renderer/issues). Beskriv hva du gjorde, trinnene og forholdene som gjenskaper problemet, og en eventuell feilkode. Fjern sensitive opplysninger.
+- **Privat hjelp med den offisielle ChatGPT-utvidelsen** får du på [contact@n624.jp](mailto:contact@n624.jp). Bruk også adressen til spørsmål om personvern og forespørsler om å slette tilkoblingsdata. Beskriv handlingen og oppgi en eventuell feilkode i den første meldingen.
+
+API-nøkler, informasjonskapsler, originaldokumenter, PDF-er og fullstendige uredigerte logger skal ikke tas med i offentlige meldinger eller den første e-posten.

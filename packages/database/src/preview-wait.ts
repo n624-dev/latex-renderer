@@ -69,7 +69,7 @@ export async function waitForPreview(
           new AppError("ARTIFACT_NOT_FOUND", "Artifact does not exist", 404)
         );
       const request = db.previews.get(jobId, page);
-      if (request?.status === "failed") throw previewFailure(request);
+      if (request?.status === "failed") throw previewFailure(request, nowIso());
     }
     throw new AppError(
       "PREVIEW_PENDING",

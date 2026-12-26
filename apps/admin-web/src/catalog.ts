@@ -3,6 +3,7 @@ import {
   displayLocales,
   type DisplayLocale,
 } from "@latex-renderer/shared/locale";
+import { LruCache } from "@latex-renderer/shared/lru-cache";
 
 export function createCatalogReader<Key extends string>(
   namespace: "site" | "app" | "admin" | "upload",
@@ -10,13 +11,16 @@ export function createCatalogReader<Key extends string>(
 ) {
   type Catalog = Readonly<Record<Key, string>>;
   const keys = Object.keys(english) as Key[];
-  let cached: { locale: DisplayLocale; catalog: Catalog } | undefined;
+  const catalogs = new LruCache<DisplayLocale, Catalog>(displayLocales.length);
   const source = (locale: DisplayLocale) =>
     new URL(`../locales/${namespace}/${locale}.json`, import.meta.url);
 
   function read(locale: DisplayLocale): Catalog {
     if (locale === "en") return english;
-    if (cached?.locale === locale) return cached.catalog;
+    return catalogs.getOrCreate(locale, () => load(locale));
+  }
+
+  function load(locale: DisplayLocale): Catalog {
     const parsed = JSON.parse(
       readFileSync(source(locale), "utf8"),
     ) as Partial<Catalog>;
@@ -25,7 +29,6 @@ export function createCatalogReader<Key extends string>(
       const value = parsed[key];
       if (typeof value === "string" && value.length > 0) catalog[key] = value;
     }
-    cached = { locale, catalog };
     return catalog;
   }
 

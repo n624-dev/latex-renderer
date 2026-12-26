@@ -77,6 +77,7 @@
   "statusGuide": "руководство по устранению неполадок",
   "website": "Веб-сайт",
   "renderingService": "Служба рендеринга",
+  "docsTranslationBehind": "Этот перевод может быть неактуальным. Актуальная версия доступна на этом языке: {language}.",
   "notFound": "Страница не найдена",
   "returnHome": "вернитесь на главную",
   "notFoundInstruction": "Проверьте URL-адрес или {homeLink}.",

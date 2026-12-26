@@ -4,6 +4,7 @@ import { rendererStageOutputConfig } from "./renderer-output.js";
 import type { ContainerObservation } from "./container-memory.js";
 import type { WorkerConfig } from "./config.js";
 import { observeRendererTelemetry } from "./metadata.js";
+import { containerOomKills } from "./metrics.js";
 import { inspectLiveScopedOutput, inspectOutputTree } from "./artifact-validator.js";
 import { resolveRenderDate } from "./render-date.js";
 import {
@@ -138,6 +139,8 @@ export async function runRendererStage(
     clearTimeout(timer);
     await monitoring;
   }
+  const oomKills = containerOomKills(renderer.observation?.(), readTelemetry?.());
+  if (oomKills !== undefined) config.observeContainerOomKills?.(oomKills);
   failure ??= monitorFailure;
   const stopRequested = state.stopping !== undefined;
   let cleanupFailure: RendererCleanupDeferred | undefined;

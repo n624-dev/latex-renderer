@@ -4,8 +4,10 @@ category: Solución de problemas y seguridad
 title: Seguridad de cuentas y documentos
 description: Protege las credenciales y los archivos enviados y conoce los límites de acceso del renderizador y la administración.
 navOrder: 71
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
+revision: "a1e0a55afdd3"
+translatedFrom: "be2bd4b5e558"
 ---
 
 - Si se filtra una clave de API, pide de inmediato al administrador que la revoque y emita otra.
@@ -33,7 +35,7 @@ La documentación y las descargas públicas, las páginas autenticadas (`/app/` 
 
 ## Interfaz web de configuración local {#local-setup-web-ui}
 
-`n624-latex setup --gui` (antes `latex-render setup --gui`) escucha solo en un puerto aleatorio de `127.0.0.1` en el equipo local.
+`n624-latex setup --gui` escucha solo en un puerto aleatorio de `127.0.0.1` en el equipo local.
 
 - El fragmento (`#...`) de la URL que abre la CLI contiene un token de inicio de un solo uso. El navegador lo borra inmediatamente del historial y lo cambia por una sesión de corta duración.
 - Todas las operaciones de la API requieren coincidencia exacta de `Origin`, una sesión Bearer y un token CSRF independiente. Se desactiva CORS, se verifican Host y la dirección de bucle local del cliente y se aplican una CSP estricta, `frame-ancestors 'none'` y `no-store`.

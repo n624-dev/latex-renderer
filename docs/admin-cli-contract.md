@@ -1,6 +1,6 @@
 # Admin CLI contract
 
-Run commands as `n624-latex admin …` or `latex-render-admin …`. The CLI uses the
+Run commands as `n624-latex admin …`. The CLI uses the
 existing Admin API roles and scopes. Every command’s `--help` lists its arguments,
 required options, and an example. Use `--help` or `--version` for text output.
 The interactive menu opens when the command has no arguments and both stdin and

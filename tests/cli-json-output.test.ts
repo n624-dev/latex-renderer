@@ -525,6 +525,67 @@ describe("CLI structured output", () => {
       },
     });
   });
+  it("reports why a requested preview page failed and whether a retry can help", () => {
+    const jobId = `job_${"a".repeat(32)}`;
+    const output = mkdtempSync(join(tmpdir(), "latex-cli-output-"));
+    const timestamp = new Date().toISOString();
+    const job = {
+      id: jobId,
+      status: "succeeded",
+      sourceSize: 1,
+      sourceSha256: "a".repeat(64),
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      errorCode: null,
+      errorMessage: null,
+      artifacts: [
+        {
+          type: "pdf",
+          relativePath: "result.pdf",
+          size: 1,
+          sha256: "a".repeat(64),
+          createdAt: timestamp,
+          downloadUrl: `/api/v1/jobs/${jobId}/artifacts/result.pdf`,
+        },
+      ],
+      previews: [],
+      previewPageCount: 1,
+    };
+    const failure = {
+      error: {
+        code: "PREVIEW_FAILED",
+        message: "Preview could not be generated.",
+        previewErrorCode: "PREVIEW_CONVERSION_FAILED",
+        retryable: true,
+      },
+    };
+    const stub = `globalThis.fetch = (url, init) => {
+      const { pathname } = new URL(url);
+      if (init?.method === "POST")
+        return Promise.resolve(Response.json(${JSON.stringify({ jobTicket: "fixture", expiresAt: new Date(Date.now() + 600_000).toISOString() })}));
+      return Promise.resolve(pathname.endsWith("page-1.png")
+        ? Response.json(${JSON.stringify(failure)}, { status: 409 })
+        : Response.json(${JSON.stringify(job)}));
+    };`;
+    const result = run(
+      ["jobs", "download", jobId, "--preview-page", "1", "--output", join(output, "out"), "--json"],
+      undefined,
+      {
+        NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=data:text/javascript;base64,${Buffer.from(stub).toString("base64")}`,
+      },
+    );
+    rmSync(output, { recursive: true, force: true });
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      success: false,
+      command: "jobs.download",
+      error: {
+        code: "PREVIEW_FAILED",
+        previewErrorCode: "PREVIEW_CONVERSION_FAILED",
+        retryable: true,
+      },
+    });
+  });
   it("returns one JSON success envelope without human text", () => {
     const result = run(["auth", "status", "--json"]);
 

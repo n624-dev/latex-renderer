@@ -464,6 +464,104 @@ describe("effective setup environment inventory", () => {
     ).toThrow(/Invalid/);
   });
 
+  it("keeps, changes and resets the PSI limits without touching other settings", () => {
+    const current = importServerSetupReview(before);
+    expect(current.operator).not.toHaveProperty("memoryPsiLimitPercent");
+    const candidate = patchServerSetupReview(current, {
+      "operator.memoryPsiLimitPercent": "12.5",
+      "operator.ioPsiLimitPercent": "off",
+    }, "existing");
+    expect(setupSettingsDiff(current, candidate)).toEqual([
+      expect.objectContaining({ name: "operator.memoryPsiLimitPercent", before: 10, after: 12.5 }),
+      expect.objectContaining({ name: "operator.ioPsiLimitPercent", before: 50, after: "off" }),
+    ]);
+    const { after } = serverSetupChangeReview(before, candidate);
+    const kept = Object.fromEntries(
+      Object.entries(parseEnv(before)).filter(([key]) => key !== "AUTH_MODE"),
+    );
+    expect(parseEnv(after)).toMatchObject({
+      ...kept,
+      RENDERER_MEMORY_PSI_LIMIT_PERCENT: "12.5",
+      RENDERER_IO_PSI_LIMIT_PERCENT: "off",
+    });
+    for (const name of ["operator.memoryPsiLimitPercent", "operator.ioPsiLimitPercent"]) {
+      const single = patchServerSetupReview(current, { [name]: 20 }, "existing");
+      expect(serverSetupChangeUnits(before, serverSetupChangeReview(before, single).after), name)
+        .toEqual(expect.arrayContaining([
+          "latex-renderer-worker.service", "latex-renderer-admin-api.service",
+        ]));
+    }
+    // An unrelated change keeps explicit values.
+    const unrelated = patchServerSetupReview(importServerSetupReview(after), {
+      "operator.sourceTreeTtlSeconds": 600,
+    }, "existing");
+    expect(parseEnv(serverSetupChangeReview(after, unrelated).after)).toMatchObject({
+      RENDERER_MEMORY_PSI_LIMIT_PERCENT: "12.5", RENDERER_IO_PSI_LIMIT_PERCENT: "off",
+    });
+    const reset = patchServerSetupReview(importServerSetupReview(after), {
+      "operator.memoryPsiLimitPercent": null, "operator.ioPsiLimitPercent": 50,
+    }, "existing");
+    expect(reset.operator).toMatchObject({ memoryPsiLimitPercent: 10, ioPsiLimitPercent: 50 });
+    for (const value of [0, 100.1, "1.234", "none", "", true])
+      expect(() => patchServerSetupReview(current, {
+        "operator.memoryPsiLimitPercent": value,
+      }, "existing"), String(value)).toThrow();
+    expect(() => importServerSetupReview(before + "RENDERER_IO_PSI_LIMIT_PERCENT=200\n"))
+      .toThrow("RENDERER_IO_PSI_LIMIT_PERCENT");
+    expect(setupEnvironmentInventory(importServerSetupReview(after), {
+      overrides: { RENDERER_IO_PSI_LIMIT_PERCENT: 60 },
+      configuredEnvironment: Object.keys(parseEnv(after)),
+    })).toContainEqual(expect.objectContaining({
+      environment: "RENDERER_IO_PSI_LIMIT_PERCENT", default: 50, effective: 60,
+    }));
+  });
+
+  it("keeps the metrics output off until it is chosen", () => {
+    const current = importServerSetupReview(before);
+    expect(current.operator).not.toHaveProperty("metricsEnabled");
+    const candidate = patchServerSetupReview(
+      current, { "operator.metricsEnabled": true }, "existing",
+    );
+    expect(setupSettingsDiff(current, candidate)).toEqual([
+      expect.objectContaining({ name: "operator.metricsEnabled", before: false, after: true }),
+    ]);
+    const { after } = serverSetupChangeReview(before, candidate);
+    expect(parseEnv(after)).toMatchObject({ RENDERER_METRICS_ENABLED: "true" });
+    const reset = patchServerSetupReview(
+      importServerSetupReview(after), { "operator.metricsEnabled": false }, "existing",
+    );
+    expect(parseEnv(serverSetupChangeReview(after, reset).after).RENDERER_METRICS_ENABLED)
+      .not.toBe("true");
+    // Like the services, only "true" turns it on.
+    expect(importServerSetupReview(before + "RENDERER_METRICS_ENABLED=yes\n").operator)
+      .toMatchObject({ metricsEnabled: false });
+  });
+
+  it("keeps, changes and resets the automatic limit for new Jobs", () => {
+    const name = "operator.resourceShortageLimitMinutes";
+    const current = importServerSetupReview(before);
+    expect(current.operator).not.toHaveProperty("resourceShortageLimitMinutes");
+    const candidate = patchServerSetupReview(current, { [name]: 30 }, "existing");
+    expect(setupSettingsDiff(current, candidate)).toEqual([
+      expect.objectContaining({ name, before: 0, after: 30 }),
+    ]);
+    const { after } = serverSetupChangeReview(before, candidate);
+    expect(parseEnv(after)).toMatchObject({ RESOURCE_SHORTAGE_LIMIT_MINUTES: "30" });
+    // Every process that adds Jobs reads the host value. The Worker only measures.
+    const units = serverSetupChangeUnits(before, after);
+    expect(units).toEqual(expect.arrayContaining([
+      "latex-renderer-api.service", "latex-renderer-internal-api.service",
+      "latex-renderer-admin-api.service", "latex-renderer-remote-mcp.service",
+    ]));
+    expect(units).not.toContain("latex-renderer-worker.service");
+    const reset = patchServerSetupReview(importServerSetupReview(after), { [name]: null }, "existing");
+    expect(reset.operator).toMatchObject({ resourceShortageLimitMinutes: 0 });
+    for (const value of [-1, 4, 7.5, 1441, "off", true])
+      expect(() => patchServerSetupReview(current, { [name]: value }, "existing"), String(value)).toThrow();
+    expect(() => importServerSetupReview(before + "RESOURCE_SHORTAGE_LIMIT_MINUTES=4\n"))
+      .toThrow("RESOURCE_SHORTAGE_LIMIT_MINUTES");
+  });
+
   it("shows inherited render retention and supports independent reset", () => {
     const current = importServerSetupReview(before);
     const candidate = patchServerSetupReview(current, {
@@ -523,6 +621,7 @@ describe("effective setup environment inventory", () => {
 
   it.each([
     ["operator.adminApiWriteEnabled", true, ["admin-api"]],
+    ["operator.metricsEnabled", true, ["worker"]],
     ["operator.relayClockSkewMs", 3500, ["remote-mcp"]],
     ["operator.artifactRetentionHours", 48, [
       "api", "admin-api", "remote-mcp", "standalone-gateway", "internal-api", "worker",

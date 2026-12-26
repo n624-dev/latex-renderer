@@ -1,10 +1,19 @@
 {
-  "dcr": ["https://client.example.com/oauth/callback"],
+  "mode": "open",
+  "blockedHosts": [],
+  "dcr": [
+    "https://chatgpt.com/connector_platform_oauth_redirect",
+    "https://claude.ai/api/mcp/auth_callback"
+  ],
   "cimd": [
     {
-      "id": "https://client.example.com/oauth/client.json",
-      "jwksUri": "https://client.example.com/oauth/jwks.json",
-      "redirectUris": ["https://client.example.com/oauth/callback"]
+      "id": "https://chatgpt.com/oauth/client.json",
+      "jwksUri": "https://chatgpt.com/oauth/jwks.json",
+      "redirectUris": ["https://chatgpt.com/connector_platform_oauth_redirect"]
+    },
+    {
+      "id": "https://claude.ai/oauth/mcp-oauth-client-metadata",
+      "redirectUris": ["https://claude.ai/api/mcp/auth_callback"]
     }
   ]
 }

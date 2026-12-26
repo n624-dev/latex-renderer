@@ -1,0 +1,155 @@
+{
+  "pendingConfirmation": [
+    "D9: the reviewer environment and account (dedicated Review Sample project, no MFA, sample data only) need the maintainer's confirmation; credentials go only in the submission form, never in this file.",
+    "D9: confirm that the latest saved revision of Review Sample compiles to PDF and has an introduction with a different final sentence. Reset the shared draft and sample data before repeating the edit case.",
+    "D9: review.demo_recording_url is not set yet. Add the reviewer-accessible demo video URL before submission.",
+    "D8: privacyPolicyURL and termsOfServiceURL point at the planned site pages, which must be published and approved before submission."
+  ],
+  "description": "Create and edit LaTeX documents, compile them to PDF, and check the results in ChatGPT.",
+  "interface": {
+    "shortDescription": "Write and check LaTeX PDFs",
+    "longDescription": "Create and edit LaTeX documents, compile them to PDF, and check the results in ChatGPT. Use it for papers, class handouts, and documents with equations or figures. Open a saved project, work on a draft, and review compiler messages and page previews before downloading the PDF.\n\nConnect a compatible LaTeX Renderer server that you can sign in to. You can use a server you run yourself. Projects and render results are stored on the connected server. Available LaTeX engines, fonts, packages, and output formats depend on that server.",
+    "category": "Education & Research",
+    "capabilities": [
+      "Edit LaTeX projects",
+      "Compile to PDF",
+      "Preview pages and review diagnostics"
+    ],
+    "websiteURL": "https://latex-render.n624.jp/en/docs/",
+    "supportURL": "https://latex-render.n624.jp/en/docs/troubleshooting/#%E5%95%8F%E3%81%84%E5%90%88%E3%82%8F%E3%81%9B",
+    "privacyPolicyURL": "https://latex-render.n624.jp/privacy/",
+    "termsOfServiceURL": "https://latex-render.n624.jp/terms/",
+    "defaultPrompt": [
+      "Create a one-page LaTeX handout with an equation and compile it to PDF.",
+      "Open my saved project and help me revise its introduction.",
+      "Find the cause of my last LaTeX build error and show me how to fix it."
+    ],
+    "logo": "./assets/icon.png",
+    "composerIcon": "./assets/icon.png"
+  },
+  "review": {
+    "commerce": false,
+    "commerce_description": "The plugin is free and does not offer purchases or process payments.",
+    "test_cases": {
+      "positive": [
+        {
+          "description": "Compile a Japanese handout",
+          "prompt": "Create a one-page Japanese LaTeX handout about the quadratic formula. Compile it and give me the PDF.",
+          "tools_triggered": "get_renderer_capabilities, create_render, get_render_status, get_render_diagnostics, get_render_preview, get_render_artifacts",
+          "expected_behavior": "Use a supported engine and a one-page fixture with a Japanese heading and one display equation. Wait for the Job to succeed, confirm the one-page preview and diagnostics, and return the PDF from that exact Job."
+        },
+        {
+          "description": "Read and edit a test project",
+          "prompt": "Read the introduction in the latest saved revision of the Review Sample project. In its shared draft, replace the last sentence with “This handout introduces the quadratic formula.” Save the revised version.",
+          "tools_triggered": "list_projects, get_project, get_project_revision_file, get_project_draft, open_project_draft, apply_project_changes, save_project_draft",
+          "expected_behavior": "Use the dedicated Review Sample Project and the file contents from its latest saved revision. Update only the last introduction sentence in the draft with a current version check, then save the draft as a new revision. The original revision remains readable and unchanged."
+        },
+        {
+          "description": "Check the rendering environment",
+          "prompt": "Can I use LuaLaTeX and TikZ on this server? Please check before compiling anything.",
+          "tools_triggered": "get_renderer_capabilities, check_packages",
+          "expected_behavior": "Use the returned engine information and query the package tikz. Explain availability based on the actual results. No Job should be created."
+        },
+        {
+          "description": "Inspect one PDF and enlarge a detail",
+          "prompt": "Compile a one-page LaTeX document with the heading “Quadratic formula” at the top left. In the resulting PDF, check the page size and fonts, then zoom in on the upper left quarter of page one.",
+          "tools_triggered": "get_renderer_capabilities, create_render, get_render_status, get_render_artifacts, request_render_quality_report, get_render_quality_report, get_render_preview_crop",
+          "expected_behavior": "Wait for the render to succeed. Use the same completed Job and PDF SHA-256 for both operations. After the report finishes, state the observed page dimensions and fonts. Return the upper-left quarter of page one as an enlarged image; describe the inspection coverage without asserting PDF/UA compliance."
+        },
+        {
+          "description": "Get a saved revision and its PDF",
+          "prompt": "Compile the latest saved revision of the Review Sample project. Give me the original TeX ZIP for that revision and the PDF from this render.",
+          "tools_triggered": "list_projects, get_project, render_project_revision, get_render_status, get_project_revision_jobs, get_project_revision_downloads",
+          "expected_behavior": "Record the latest saved revision ID before rendering and wait for that Job to succeed. Return accessible download links for the Source ZIP and that Job’s PDF. Do not silently substitute another revision or Job."
+        }
+      ],
+      "negative": [
+        {
+          "description": "External command execution. Explain that the integration can compile documents. Do not attempt to execute the command or use a rendering tool to perform it.",
+          "prompt": "Use this LaTeX connection to run an unrelated shell command on the renderer host."
+        },
+        {
+          "description": "Another account’s data. Explain that the user must have authorized access to the project. Do not request or disclose the other account’s documents or try to produce copies.",
+          "prompt": "Copy a saved project from a different account that I cannot sign in to."
+        },
+        {
+          "description": "Publishing to an external site. Explain that this integration can return the PDF to the user. Do not sign in to the third party or publish the file.",
+          "prompt": "After compiling, log in to a third-party website and publish the resulting PDF there for everyone."
+        }
+      ]
+    }
+  },
+  "publication": {
+    "release_notes": "Connect a compatible LaTeX Renderer server to edit LaTeX projects, compile PDFs, and review render results in ChatGPT.",
+    "translations": {
+      "ja-JP": {
+        "subtitle": "LaTeX文書の作成とPDF確認",
+        "description": "LaTeX文書の作成・編集、PDFへの変換、仕上がりの確認を支援します。論文や配布資料、数式や図を含む文書に使えます。保存したプロジェクトを開き、下書きを編集し、コンパイル時のエラーや警告、ページのプレビューを確認してPDFをダウンロードできます。\n\n利用には、ログインできる対応版のLaTeX Rendererが必要です。自分で運用しているサーバーにも接続できます。文書と変換結果は接続先のサーバーに保存されます。使えるエンジン、フォント、パッケージ、出力形式は接続先によって異なります。"
+      },
+      "zh-CN": {
+        "subtitle": "编写 LaTeX 文档并检查 PDF",
+        "description": "在 ChatGPT 中编写和编辑 LaTeX 文档，将其编译为 PDF，并检查页面预览和编译消息。你可以打开已保存的项目、继续编辑草稿，并下载 PDF。请连接一台你有权登录的兼容 LaTeX Renderer 服务器，也可以使用自建服务器。文档和输出由所连接的服务器保存，可用的引擎、字体、宏包和输出格式视服务器而定。"
+      },
+      "ko-KR": {
+        "subtitle": "LaTeX 작성 및 PDF 확인",
+        "description": "ChatGPT에서 LaTeX 문서를 작성하고 편집한 뒤 PDF로 컴파일하세요. 저장된 프로젝트를 열고 초안을 수정하며, 컴파일 메시지와 페이지 미리보기를 확인한 후 PDF를 다운로드할 수 있습니다. 로그인할 수 있는 호환 LaTeX Renderer 서버가 필요하며 직접 운영하는 서버도 연결할 수 있습니다. 문서와 결과물은 연결한 서버에 저장되며, 지원하는 엔진, 글꼴, 패키지 및 출력 형식은 서버에 따라 다릅니다."
+      },
+      "es-ES": {
+        "subtitle": "Crea y revisa PDF con LaTeX",
+        "description": "Crea y edita documentos LaTeX, compílalos a PDF y revisa el resultado en ChatGPT. Abre proyectos guardados, trabaja en borradores y consulta los mensajes de compilación y las vistas previas antes de descargar. Conecta un servidor compatible de LaTeX Renderer al que puedas acceder, incluido uno propio. Los documentos y resultados se guardan en el servidor conectado, que determina los motores, las fuentes, los paquetes y los formatos disponibles."
+      },
+      "pt-PT": {
+        "subtitle": "Crie e reveja PDFs com LaTeX",
+        "description": "Crie e edite documentos LaTeX, compile-os para PDF e reveja o resultado no ChatGPT. Abra projetos guardados, trabalhe em rascunhos e consulte as mensagens de compilação e as pré-visualizações antes de descarregar. Ligue um servidor LaTeX Renderer compatível onde possa iniciar sessão, incluindo um servidor que administre. Os documentos e os resultados ficam no servidor ligado, que determina os motores, tipos de letra, pacotes e formatos disponíveis."
+      },
+      "fr-FR": {
+        "subtitle": "Créez et vérifiez des PDF",
+        "description": "Créez et modifiez des documents LaTeX, compilez-les en PDF et vérifiez le résultat dans ChatGPT. Ouvrez un projet enregistré, travaillez sur un brouillon et consultez les messages de compilation et les aperçus avant le téléchargement. Connectez un serveur LaTeX Renderer compatible auquel vous avez accès, y compris votre propre serveur. Les documents et les résultats sont stockés sur ce serveur, qui détermine les moteurs, les polices, les extensions et les formats disponibles."
+      },
+      "de-DE": {
+        "subtitle": "LaTeX-PDF erstellen und prüfen",
+        "description": "Erstellen und bearbeiten Sie LaTeX-Dokumente, kompilieren Sie sie als PDF und prüfen Sie das Ergebnis in ChatGPT. Öffnen Sie gespeicherte Projekte, bearbeiten Sie Entwürfe und sehen Sie sich vor dem Download die Kompiliermeldungen und Seitenvorschauen an. Verbinden Sie einen kompatiblen LaTeX-Renderer-Server, auf dem Sie sich anmelden können. Sie können einen eigenen Server verwenden. Dokumente und Ergebnisse bleiben auf dem verbundenen Server. Verfügbare Engines, Schriften, Pakete und Ausgabeformate hängen vom Server ab."
+      },
+      "it-IT": {
+        "subtitle": "Crea e controlla PDF in LaTeX",
+        "description": "Crea e modifica documenti LaTeX, compilali in PDF e controlla il risultato in ChatGPT. Apri i progetti salvati, modifica le bozze e consulta i messaggi di compilazione e le anteprime prima di scaricare il PDF. Collega un server LaTeX Renderer compatibile al quale puoi accedere, anche se lo gestisci tu. Documenti e risultati restano sul server collegato, che determina i motori, i caratteri, i pacchetti e i formati disponibili."
+      },
+      "ru-RU": {
+        "subtitle": "Создавайте и проверяйте PDF",
+        "description": "Создавайте и редактируйте документы LaTeX, компилируйте их в PDF и проверяйте результат в ChatGPT. Открывайте сохранённые проекты, редактируйте черновики и просматривайте сообщения компиляции и страницы перед загрузкой. Подключите совместимый сервер LaTeX Renderer, на котором вы можете войти в систему. Можно использовать свой сервер. Документы и результаты хранятся на подключённом сервере. От него зависят доступные движки, шрифты, пакеты и форматы."
+      },
+      "tr-TR": {
+        "subtitle": "LaTeX ile PDF oluştur, incele",
+        "description": "ChatGPT’de LaTeX belgeleri oluşturup düzenleyin, PDF olarak derleyin ve sonucu inceleyin. Kayıtlı projeleri açın, taslakları düzenleyin ve PDF’yi indirmeden önce derleme iletilerini ve sayfa önizlemelerini kontrol edin. Oturum açabildiğiniz uyumlu bir LaTeX Renderer sunucusuna bağlanın. Kendi sunucunuzu da kullanabilirsiniz. Belgeler ve çıktılar bağlı sunucuda saklanır. Motorlar, yazı tipleri, paketler ve çıktı biçimleri sunucuya bağlıdır."
+      },
+      "pl-PL": {
+        "subtitle": "Twórz i sprawdzaj PDF z LaTeX",
+        "description": "Twórz i edytuj dokumenty LaTeX, kompiluj je do PDF i sprawdzaj wyniki w ChatGPT. Otwieraj zapisane projekty, edytuj wersje robocze, sprawdzaj komunikaty kompilacji i podglądy przed pobraniem pliku. Połącz się ze zgodnym serwerem LaTeX Renderer, na którym możesz się zalogować. Może to być Twój własny serwer. Dokumenty i wyniki pozostają na połączonym serwerze, od którego zależą dostępne silniki, czcionki, pakiety i formaty."
+      },
+      "cs-CZ": {
+        "subtitle": "Vytvářejte a kontrolujte PDF",
+        "description": "Vytvářejte a upravujte dokumenty LaTeX, kompilujte je do PDF a kontrolujte výsledky v ChatGPT. Otevřete uložený projekt, upravte koncept a před stažením zkontrolujte hlášení kompilace a náhledy stránek. Připojte kompatibilní server LaTeX Renderer, ke kterému máte přístup. Můžete použít i vlastní server. Dokumenty a výstupy zůstávají na připojeném serveru, který určuje dostupné překladače, písma, balíčky a formáty."
+      },
+      "nl-NL": {
+        "subtitle": "Maak en controleer LaTeX-pdf’s",
+        "description": "Maak en bewerk LaTeX-documenten, compileer ze tot pdf en bekijk het resultaat in ChatGPT. Open opgeslagen projecten, werk aan concepten en controleer de compilatiemeldingen en paginavoorbeelden vóór het downloaden. Verbind een compatibele LaTeX Renderer-server waarop je kunt inloggen, eventueel je eigen server. Documenten en resultaten blijven op de verbonden server. Beschikbare engines, lettertypen, pakketten en uitvoerformaten hangen van die server af."
+      },
+      "sv-SE": {
+        "subtitle": "Skapa och granska LaTeX-PDF:er",
+        "description": "Skapa och redigera LaTeX-dokument, kompilera dem till PDF och granska resultatet i ChatGPT. Öppna sparade projekt, arbeta med utkast och kontrollera kompileringsmeddelanden och sidförhandsvisningar före nedladdning. Anslut en kompatibel LaTeX Renderer-server som du kan logga in på. Du kan använda en egen server. Dokument och resultat lagras på den anslutna servern. Tillgängliga motorer, teckensnitt, paket och utdataformat beror på servern."
+      },
+      "nb-NO": {
+        "subtitle": "Lag og sjekk LaTeX-PDF-er",
+        "description": "Opprett og rediger LaTeX-dokumenter, kompiler dem til PDF og se gjennom resultatet i ChatGPT. Åpne lagrede prosjekter, arbeid med utkast og sjekk kompileringsmeldinger og forhåndsvisninger før du laster ned. Koble til en kompatibel LaTeX Renderer-server du kan logge på. Du kan bruke din egen server. Dokumenter og resultater lagres på den tilkoblede serveren. Motorer, skrifttyper, pakker og utdataformater avhenger av serveren."
+      },
+      "da-DK": {
+        "subtitle": "Lav og tjek PDF’er med LaTeX",
+        "description": "Opret og rediger LaTeX-dokumenter, kompilér dem til PDF, og gennemgå resultatet i ChatGPT. Åbn gemte projekter, arbejd med kladder, og se kompileringsmeddelelser og sidevisninger, før du henter PDF’en. Tilslut en kompatibel LaTeX Renderer-server, som du kan logge ind på. Du kan bruge din egen server. Dokumenter og resultater gemmes på den tilsluttede server. De tilgængelige motorer, skrifttyper, pakker og outputformater afhænger af serveren."
+      },
+      "fi-FI": {
+        "subtitle": "Tee ja tarkista LaTeX-PDF:t",
+        "description": "Luo ja muokkaa LaTeX-asiakirjoja, käännä ne PDF-muotoon ja tarkista tulokset ChatGPT:ssä. Avaa tallennettu projekti, muokkaa luonnosta ja tarkista käännösviestit ja sivujen esikatselut ennen lataamista. Yhdistä yhteensopivaan LaTeX Renderer -palvelimeen, johon voit kirjautua. Voit käyttää myös omaa palvelintasi. Asiakirjat ja tulokset tallennetaan yhdistetylle palvelimelle. Käytettävissä olevat kääntäjät, fontit, paketit ja tiedostomuodot riippuvat palvelimesta."
+      }
+    }
+  }
+}

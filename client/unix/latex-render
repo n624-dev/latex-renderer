@@ -2,9 +2,6 @@
 set -eu
 
 launcher=$0
-case "${launcher##*/}" in
-  n624-latex) export N624_LATEX_COMMAND=1 ;;
-esac
 launcher_dir=$(CDPATH= cd "$(dirname "$launcher")" && pwd)
 script=$launcher
 while [ -L "$script" ]; do
@@ -21,4 +18,15 @@ if [ "$launcher_dir" != "$bin_dir" ]; then
   LATEX_RENDER_BIN_DIRECTORY=$launcher_dir
   export LATEX_RENDER_BIN_DIRECTORY
 fi
+case "${launcher##*/}" in
+  n624-latex)
+    if [ "${1-}" = mcp ]; then
+      shift
+      export LATEX_RENDER_CLI_PATH="$bin_dir/latex-render"
+      exec node "$bin_dir/../app/latex-renderer-mcp.cjs" "$@"
+    fi
+    export N624_LATEX_COMMAND=1
+    ;;
+  latex-render-admin) exec node "$bin_dir/../app/latex-render-admin.mjs" "$@" ;;
+esac
 exec node "$bin_dir/../app/latex-render.cjs" "$@"

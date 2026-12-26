@@ -4,8 +4,10 @@ category: Başlarken
 title: LaTeX Renderer kılavuzu
 description: LaTeX belgelerini tarayıcıdan, terminalden veya bir yapay zekâ asistanından PDF’ye dönüştürün.
 navOrder: 10
-updated: "2026-11-22"
+updated: "2026-12-12"
 since: "v1.0.0"
+revision: "ce37eacfef9f"
+translatedFrom: "76ae4ece5608"
 ---
 
 ## İlk PDF’nizi oluşturun {#最短でpdfを作る}

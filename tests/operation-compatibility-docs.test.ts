@@ -1,12 +1,16 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { expect, it } from "vitest";
+import { localOperationScopes } from "../apps/internal-api/src/local-operation-availability.js";
 import { asRendererTool } from "../apps/public-mcp-gateway/src/renderer-dispatch.js";
 import {
   rendererApiAuthoringRoutes,
   savedRevisionFileTools,
 } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { rendererMcpToolPolicies } from "../packages/contracts/src/renderer-mcp.js";
-import { runtimeSettingKeys } from "../packages/database/src/runtime-settings.js";
+import {
+  runtimeSettingDefinitions,
+  runtimeSettingKeys,
+} from "../packages/database/src/runtime-settings.js";
 import { SERVER_RUNTIME_LIMITS } from "../packages/server-setup-core/src/index.mjs";
 
 function read(path: string): string {
@@ -102,14 +106,31 @@ it("documents each MCP tool and its connection support", () => {
       .map(({ name }) => `docs/public/${name}/mcp.md`),
   ];
   for (const guide of guides) {
-    const localTools = read(guide)
-      .split(/\| `upload_source` +\|/)[1]
-      ?.split("\n\n")[0];
-    for (const [name, scope] of localScopes)
-      expect(
-        localTools?.split("\n").find((row) => row.includes(`\`${name}\``)),
-        `${guide} ${name}`,
-      ).toContain(`\`${scope}\``);
+    const table = read(guide)
+      .split("\n\n")
+      .find((block) => block.includes("| `upload_source`"));
+    const inventory = new Map<string, string>();
+    for (const row of table?.split("\n") ?? []) {
+      const column = row.split("|")[1] ?? "";
+      for (const [, name] of column.matchAll(/`([a-z_]+)`/g))
+        if (name) inventory.set(name, row);
+    }
+    expect([...inventory.keys()].sort(), guide).toEqual([...local].sort());
+    for (const [name, scope] of [...localScopes, ...localProjectScopes])
+      expect(inventory.get(name), `${guide} ${name}`).toContain(`\`${scope}\``);
+    for (const name of [
+      "render_project_draft",
+      "get_render_preview_pages",
+      "download_render_artifacts",
+    ] as const) {
+      const scope = localOperationScopes[name];
+      expect(inventory.get(name)?.match(/render:[a-z:]+/g), `${guide} ${name}`)
+        .toEqual(typeof scope === "string" ? [scope] : scope);
+    }
+    const downloads = inventory.get("get_project_revision_downloads");
+    expect(downloads, guide).toMatch(
+      /`render:project:read`.*`download_render_artifacts`.*`render:read:own`/,
+    );
   }
   const policies = new Map<string, { scope: string | null }>(
     Object.entries(rendererMcpToolPolicies),
@@ -139,18 +160,34 @@ it("documents each MCP tool and its connection support", () => {
   }
 });
 
-it("documents all system setting keys and server wizard resource limits", () => {
+it("documents every setting with its host configuration key", () => {
   const docs = read("docs/admin-operation-compatibility.md");
-  const keys = Array.from(
-    docs.matchAll(/^\| +`([a-z_]+)` +\| +[○×] +\| +[○×] +\| +[○×] +\|$/gm),
-    ([, key]) => key,
-  );
-  const limits = Array.from(
+  const rows = Array.from(
     docs.matchAll(
-      /^\| +`([a-zA-Z]+)` +[^|]+ \| +[○×] +\| +[○×] +\| +[○×] +\|$/gm,
+      /^\| +`([a-zA-Z_]+)`([^|]*)\| +[○×] +\| +[○×] +\| +[○×] +\| (×|○ `([A-Z_]+)`) +\|$/gm,
     ),
-    ([, limit]) => limit,
   );
-  expect(keys.sort()).toEqual([...runtimeSettingKeys].sort());
-  expect(limits.sort()).toEqual(Object.keys(SERVER_RUNTIME_LIMITS).sort());
+  const documented = (limits: boolean) =>
+    Object.fromEntries(
+      rows
+        .filter(([, , label = ""]) => (label.trim() !== "") === limits)
+        .map(([, key = "", , , environment = null]) => [key, environment] as const),
+    );
+  const definitions = runtimeSettingDefinitions(
+    { maxQueueLength: 100, maxUserStorageBytes: 1024 ** 3 },
+    {},
+  );
+  expect(documented(false)).toEqual(
+    Object.fromEntries(
+      runtimeSettingKeys.map((key) => [key, definitions[key].environment]),
+    ),
+  );
+  expect(documented(true)).toEqual(
+    Object.fromEntries(
+      Object.entries(SERVER_RUNTIME_LIMITS).map(([key, [environment]]) => [
+        key,
+        environment,
+      ]),
+    ),
+  );
 });

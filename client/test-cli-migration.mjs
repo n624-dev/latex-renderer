@@ -8,7 +8,7 @@ import { basename, delimiter, dirname, join } from "node:path";
 import process from "node:process";
 import { createInterface } from "node:readline";
 import { buffer } from "node:stream/consumers";
-import { URL } from "node:url";
+import { pathToFileURL, URL } from "node:url";
 import { promisify } from "node:util";
 import yauzl from "yauzl";
 
@@ -27,11 +27,9 @@ const environment = {
   USERPROFILE: temporary,
   XDG_CONFIG_HOME: config,
   XDG_DATA_HOME: join(temporary, "data"),
-  XDG_BIN_HOME: bin,
   APPDATA: config,
   LOCALAPPDATA: join(temporary, "data"),
   PATH: [bin, dirname(process.execPath), process.env.PATH].join(delimiter),
-  LATEX_RENDER_BIN_DIRECTORY: bin,
   TMPDIR: temporary,
   TMP: temporary,
   TEMP: temporary,
@@ -64,7 +62,7 @@ const profileCredential = join(
   "connections",
   "profile-default.json",
 );
-const setupArguments = [
+const setupArguments = (mcpTarget = "none") => [
   "--install-directory",
   install,
   "--bin-directory",
@@ -72,7 +70,7 @@ const setupArguments = [
   "--skill-target",
   "none",
   "--mcp-target",
-  "none",
+  mcpTarget,
   "--json",
 ];
 
@@ -88,7 +86,7 @@ try {
   const fixtureCredential = `lrk_${"a".repeat(32)}_${"A".repeat(43)}`;
   const command = execute(
     process.execPath,
-    [installer, "--base-uri", baseUri, ...setupArguments, "--api-key-stdin"],
+    [installer, "--base-uri", baseUri, ...setupArguments(), "--api-key-stdin"],
     options,
   );
   command.child.stdin.end(fixtureCredential + "\n");
@@ -114,34 +112,100 @@ try {
   await checkMcp(existingMcp);
 
   distribution = next;
-  const updateArguments = ["--base-uri", baseUri, ...setupArguments];
-  let updateOutput;
-  if (windows) {
-    // The previous Stable external CMD shim runs the bundled CLI using Node's
-    // eval mode. Its Commander parser treats the injected script path as an
-    // argument, so migration from that version uses the current installer.
-    const currentInstaller = join(temporary, "current-install.mjs");
-    await writeFile(currentInstaller, next.installer, { flag: "wx" });
-    updateOutput = (
-      await execute(
-        process.execPath,
-        [currentInstaller, ...updateArguments],
-        options,
-      )
-    ).stdout;
-  } else {
-    updateOutput = await run("latex-render", ["setup", ...updateArguments]);
-    // The old installer knows only the old launcher names. Repair runs the
-    // installed version and registers the new launcher.
-    assert.equal(
-      JSON.parse(await run("latex-render", ["setup", "repair", "--json"]))
-        .success,
-      true,
+  const probeClaude = !windows && previous.manifest.version === "1.7.8";
+  const registration = join(temporary, "registered-command");
+  if (probeClaude) {
+    await writeFile(join(bin, "codex"), "#!/bin/sh\nexit 1\n", {
+      flag: "wx",
+      mode: 0o755,
+    });
+    // The client becomes available only after the update.
+    await writeFile(
+      join(bin, "claude"),
+      `#!/bin/sh
+set -eu
+[ -f "$HOME/registered-command" ] || exit 1
+if [ "$1" = --version ]; then
+  [ "$LATEX_RENDER_SKIP_LAUNCHER_UPDATE" = 1 ]
+  exit 0
+fi
+[ "$*" = "mcp get latex-renderer" ] || exit 1
+command=$(cat "$HOME/registered-command")
+"$command" </dev/null
+printf 'Type: stdio\\nCommand: %s\\nArgs: \\n' "$command"
+echo checked >> "$HOME/probes"
+`,
+      { flag: "wx", mode: 0o755 },
     );
   }
-  const updated = JSON.parse(updateOutput);
+  // On Windows run the payload wrapper that the updater replaces. The first
+  // MCP connection on Unix uses the registered payload command.
+  const updater = launcherCommand(
+    windows
+      ? join(install, "bin", "latex-render.cmd")
+      : launcherPath("latex-render"),
+    [
+      "setup",
+      "--base-uri",
+      baseUri,
+      ...setupArguments(probeClaude ? "claude" : "none"),
+    ],
+  );
+  const update = await execute(
+    updater.executable,
+    updater.args,
+    updater.options,
+  );
+  assert.equal(update.stderr, "");
+  const updated = JSON.parse(update.stdout);
   assert.equal(updated.success, true);
   assert.equal(updated.result.action, "updated");
+  const admin = launcherPath("latex-render-admin");
+  const pending = join(install, "app", "launchers.pending");
+  const publicLauncher = launcherPath("n624-latex");
+  if (previous.manifest.version === "1.7.8") {
+    if (probeClaude)
+      await writeFile(registration, join(install, "bin", "latex-renderer-mcp"));
+    for (const args of [["doctor"], ["setup", "status"]]) {
+      await run("n624-latex", [...args, "--json"]).catch((error) => {
+        // An older credential may still need confirmation.
+        assert.equal(error.code, 2);
+        assert.equal(JSON.parse(error.stdout).success, true);
+      });
+    }
+    if (probeClaude) {
+      assert.equal(
+        await readFile(join(temporary, "probes"), "utf8"),
+        "checked\nchecked\n",
+      );
+      await rm(registration);
+    }
+    assert((await lstat(pending)).isFile());
+    await assert.rejects(lstat(admin), { code: "ENOENT" });
+    if (windows)
+      assert.match(
+        await readFile(publicLauncher, "utf8"),
+        /managed external launcher v2/,
+      );
+    else
+      assert.equal(
+        (await lstat(join(install, "bin", "latex-render-admin"))).mode & 0o111,
+        0,
+      );
+  }
+  if (windows) await checkMcp(publicLauncher, ["mcp"]);
+  else await checkMcp(join(install, "bin", "latex-renderer-mcp"));
+  await assert.rejects(lstat(pending), { code: "ENOENT" });
+  if (windows)
+    assert.match(
+      await readFile(publicLauncher, "utf8"),
+      /managed external launcher v2/,
+    );
+  else assert((await lstat(admin)).isSymbolicLink());
+  assert.match(
+    await run("latex-render-admin", ["--help"]),
+    /Usage: n624-latex admin/,
+  );
   if (needsConfirmation) {
     await assert.rejects(
       run("n624-latex", ["auth", "status", "--json"]),
@@ -174,6 +238,12 @@ try {
   }
   assert(before.equals(await readFile(credential)));
   await checkMcp(existingMcp);
+  await checkMcp(publicLauncher, ["mcp"]);
+  await checkMcp(launcherPath("latex-render"), ["mcp"]);
+  if (previous.manifest.version === "1.7.8") {
+    await uninstall();
+    await checkRollback(installer, baseUri);
+  }
   process.stdout.write(
     `Packaged CLI migration passed on ${process.platform}.\n`,
   );
@@ -185,16 +255,82 @@ try {
       // Remove the fixture's user PATH entry even when an assertion failed.
       const uninstaller = join(install, "uninstall.mjs");
       if (await lstat(uninstaller).catch(() => undefined)) {
-        await execute(
-          process.execPath,
-          [uninstaller, "--install-directory", install, "--bin-directory", bin],
-          options,
-        );
+        await uninstall();
       }
     }
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
+}
+
+async function uninstall() {
+  await execute(
+    process.execPath,
+    [
+      join(install, "uninstall.mjs"),
+      "--install-directory",
+      install,
+      "--bin-directory",
+      bin,
+    ],
+    options,
+  );
+}
+
+async function checkRollback(installer, baseUri) {
+  const args = [installer, "--base-uri", baseUri, ...setupArguments()];
+  distribution = previous;
+  await execute(process.execPath, args, options);
+  const admin = launcherPath("latex-render-admin");
+  await assert.rejects(lstat(admin), { code: "ENOENT" });
+
+  // Start the registered server during the released installer's final
+  // inspection, then report a connection read failure to that installer.
+  const hook = join(temporary, "inspection.mjs");
+  const server = launcherCommand(launcherPath("latex-renderer-mcp"), []);
+  await writeFile(
+    hook,
+    `import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+import { execFileSync } from "node:child_process";
+const open = fs.open;
+fs.open = async (path, ...args) => {
+  if (path !== ${JSON.stringify(join(dirname(profileCredential), "default"))})
+    return open(path, ...args);
+  execFileSync(${JSON.stringify(server.executable)}, ${JSON.stringify(server.args)}, {
+    windowsVerbatimArguments: ${windows}, stdio: "ignore"
+  });
+  throw new Error("Connection read failed");
+};
+syncBuiltinESMExports();
+`,
+  );
+  distribution = next;
+  await assert.rejects(
+    execute(
+      process.execPath,
+      ["--import", pathToFileURL(hook).href, ...args],
+      options,
+    ),
+    (error) =>
+      JSON.parse(error.stdout).error.message === "Connection read failed",
+  );
+  const leftover = await lstat(admin);
+  assert(windows ? leftover.isFile() : leftover.isSymbolicLink());
+  for (const name of ["latex-render", "n624-latex"])
+    assert.equal(await run(name, ["--version"]), previous.manifest.version);
+  await checkMcp(launcherPath("latex-renderer-mcp"));
+
+  const update = await execute(process.execPath, args, options);
+  assert.equal(JSON.parse(update.stdout).result.action, "updated");
+  await checkMcp(launcherPath("latex-renderer-mcp"));
+  assert.equal((await lstat(admin)).ino, leftover.ino);
+  assert.match(
+    await run("latex-render-admin", ["--help"]),
+    /Usage: n624-latex admin/,
+  );
+  await uninstall();
+  await assert.rejects(lstat(admin), { code: "ENOENT" });
 }
 
 async function readDistribution(path) {
@@ -257,8 +393,8 @@ async function run(name, args) {
   ).stdout.trim();
 }
 
-async function checkMcp(path) {
-  const command = launcherCommand(path, []);
+async function checkMcp(path, args = []) {
+  const command = launcherCommand(path, args);
   const child = spawn(command.executable, command.args, {
     ...command.options,
     stdio: ["pipe", "pipe", "ignore"],

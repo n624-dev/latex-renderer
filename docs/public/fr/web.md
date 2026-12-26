@@ -4,8 +4,10 @@ category: Application web
 title: Convertir des documents dans le navigateur
 description: Créez un PDF à partir d’un fichier TeX ou d’une archive ZIP et retrouvez vos conversions précédentes.
 navOrder: 12
-updated: "2026-11-22"
+updated: "2026-12-05"
 since: "v1.0.0"
+revision: "820ab45df015"
+translatedFrom: "9e0ef43afa5c"
 ---
 
 ## Créer un PDF dans le navigateur {#ブラウザでpdfへ変換}

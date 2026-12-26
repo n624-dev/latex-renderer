@@ -4,8 +4,10 @@ category: Kehitys ja osallistuminen
 title: Ohjeiden kehittäminen
 description: Muokkaa Markdown-ohjeita ja tarkista muutokset paikallisesti.
 navOrder: 80
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "2b66092779d1"
+translatedFrom: "45f8ba5b11f9"
 ---
 
 ## Ohjeen muokkaaminen {#本文を編集する}

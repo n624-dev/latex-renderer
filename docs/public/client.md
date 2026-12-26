@@ -4,11 +4,14 @@ category: インストール
 title: CLI のインストール
 description: Windows、macOS、LinuxにCLIを導入し、ターミナルから最初のPDFを作ります。
 navOrder: 15
-updated: "2026-12-22"
+updated: "2026-12-25"
 since: "v1.0.0"
+revision: "9aa702b4b152"
 ---
 
 ## 対応環境
+
+別名 — `latex-render` → `n624-latex`, `latex-render-admin` → `n624-latex admin`
 
 OSに合う方法でインストールし、サーバー管理者から受け取った API キー（`lrk_...`）を登録します。LaTeX の変換処理はサーバーで行います。
 
@@ -57,12 +60,16 @@ API キーを登録したら、[最初の PDF を作る](#最初の-pdf-を作�
 
 通常の `n624-latex` も Homebrew 版に切り替えるには、シェルの `PATH` で Homebrew の `bin` を以前のインストール先より前に置きます。
 
-Local MCP も切り替える場合は、AI ツールの既存設定で `latex-renderer` のコマンドを Homebrew の `bin/latex-renderer-mcp` の絶対パスに変更します。`brew --prefix` で Homebrew の場所を確認できます。
+Local MCP も切り替える場合は、AI ツールの既存設定で `latex-renderer` のコマンドを Homebrew の `bin/n624-latex` の絶対パスに変更します。`brew --prefix` で Homebrew の場所を確認できます。`args` は `["mcp"]` に設定します。
 
 以前の版を削除する場合は、AI ツールを再起動して Homebrew 版の Local MCP に接続できることを先に確認します。旧ランチャーの絶対パスを指定し、API キーと Skill を残して削除してください。標準の場所に導入した旧版なら、次のコマンドを使います。
 
 ```sh
-"$HOME/.local/bin/latex-render" setup remove --yes --keep-credential --keep-skills
+launcher="$HOME/.local/bin/n624-latex"
+if [ ! -x "$launcher" ]; then
+  launcher="$HOME/.local/bin/latex-render"
+fi
+"$launcher" setup remove --yes --keep-credential --keep-skills
 ```
 
 ## 配布インストーラーの準備
@@ -124,7 +131,7 @@ brew upgrade n624-dev/tap/n624-latex
 
 1. Node.js 24 以降を用意し、[配布インストーラー](#linux-macos)でクライアントをインストールします。
 2. `type -a n624-latex` で、シェルが最初に見つけるランチャーを確認します。Homebrew 版が先に見つかる場合は、配布インストーラー版のランチャーのディレクトリ（標準では `$HOME/.local/bin`）を `PATH` の先頭に置きます。新しいターミナルで順序を確認し、`n624-latex --version` で配布インストーラー版の CLI が動くことを確かめます。
-3. Local MCP を使っている場合は、`codex mcp get latex-renderer --json` または `claude mcp get latex-renderer` で既存の登録を確認します。`latex-renderer` の `command` に配布インストーラー版のランチャーの絶対パスを指定します。標準の場所は `~/Library/Application Support/LaTeXRenderer/bin/latex-renderer-mcp` です。`~` はホームディレクトリの絶対パスに置き換えます。他の設定はそのままにして AI ツールを再起動し、Local MCP に接続できることを確認します。
+3. Local MCP を使っている場合は、`codex mcp get latex-renderer --json` または `claude mcp get latex-renderer` で既存の登録を確認します。`args` は `["mcp"]` に設定します。`latex-renderer` の `command` に配布インストーラー版のランチャーの絶対パスを指定します。標準の場所は `~/Library/Application Support/LaTeXRenderer/bin/n624-latex` です。`~` はホームディレクトリの絶対パスに置き換えます。他の設定はそのままにして AI ツールを再起動し、Local MCP に接続できることを確認します。
 4. `brew uninstall n624-dev/tap/n624-latex` で Homebrew 版をアンインストールします。保存済みの API キーは引き継がれます。
 
 ### 配布インストーラー版の更新
@@ -135,9 +142,11 @@ brew upgrade n624-dev/tap/n624-latex
 n624-latex setup
 ```
 
+`latex-render setup` は、設定画面を開かずに更新します。
+
 > [!DETAILS] 履歴資料　v1.6.9 以前のクライアントを更新する
 >
-> `latex-render` だけが入っている環境では、インストール手順を再実行します。[Windows では保存済みの API キーを再入力せずに更新できます](/docs/windows/#更新)。macOS と Linux では、`latex-render setup` で更新してから `latex-render setup repair` で新しいコマンドを追加する方法も使えます。既存のスクリプトでは引き続き `latex-render` が使えます。
+> インストール手順をもう一度実行して、`n624-latex` を追加します。[Windows では保存済みの API キーを再入力せずに更新できます](/docs/windows/#更新)。
 
 > [!DETAILS] セットアップ・更新時の内部動作を表示
 >
@@ -172,5 +181,9 @@ Homebrew 版は `brew uninstall n624-dev/tap/n624-latex` で削除します。�
 ```sh
 n624-latex setup remove --yes
 ```
+
+手動で登録した `n624-latex mcp` の設定は削除されません。不要な場合は AI ツールで削除してください。
+
+Linux または macOS で v1.8.1 以前に戻した場合は、残ったリンク `~/.local/bin/latex-render-admin` を削除してください。
 
 配布インストーラー版で資格情報や Skill を残す場合は、`--keep-credential` または `--keep-skills` を指定します。Windows 用スクリプトで削除する場合は[Windows の手順](/docs/windows/#アンインストール)を参照してください。

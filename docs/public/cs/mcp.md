@@ -4,11 +4,15 @@ category: AI a MCP
 title: Připojení ChatGPT nebo Claude
 description: Připojte Remote MCP přes OAuth nebo pomocí Local MCP pracujte přímo s místními soubory.
 navOrder: 45
-updated: "2026-11-22"
+updated: "2026-12-25"
 since: "v1.0.0"
+revision: "2521a582fc77"
+translatedFrom: "796241a3a226"
 ---
 
 ## Připojení přes Remote MCP {#通常はremote-mcpを使う}
+
+Připojení vlastního serveru přes veřejnou bránu popisuje návod [Připojení k AI](/cs/docs/ai-connections/).
 
 **Remote MCP** připojí ChatGPT nebo Claude (webovou i desktopovou aplikaci) k serveru. Potřebujete účet s přístupem do webové aplikace, klíč API není nutný. Pro čtení a zápis v místní složce viz [Práce s místními soubory](#ローカルファイルを直接扱う).
 
@@ -22,6 +26,30 @@ since: "v1.0.0"
 3. Pokud se zobrazí volba ověření, vyberte **OAuth**. Pro registraci vyberte **dynamickou registraci klientů (DCR)**. Klient vyhledá adresy pro autorizaci, tokeny a registraci.
 4. Jakmile prohlížeč otevře přihlášení LaTeX Renderer, přihlaste se podle pokynů správce, zkontrolujte oprávnění a spojení schvalte.
 5. Vraťte se do klienta AI, vyberte připojenou aplikaci a zkuste „Převeď malý ukázkový dokument do PDF pomocí LaTeX Renderer a sděl mi výsledek.“
+
+### Další úpravy uloženého TeXu {#保存したtexを続けて編集する}
+
+Přečtěte si `get_authoring_guide` · `remote`. Vyberte revizi pomocí `get_project`. Soubory přečtěte pomocí `list_project_revision_files` a `get_project_revision_file` až do konce podle `nextOffset`.
+
+Hodnotu `conditions.version` z `get_project_document_state` předejte jako `conditionsVersion` nástroji `update_project_file` nebo `save_project_draft`. Při `conditions: null` zadejte `conditionsVersion: null`.
+
+Pomocí `get_project_draft` zjistěte, zda existuje sdílený koncept. Pokud ano, před úpravami načtěte příslušné soubory pomocí `get_project_draft_file`. Pokud ne, vytvořte koncept pomocí `open_project_draft` se zvoleným `revisionId`.
+
+Předejte vrácenou hodnotu `draft.version` jako `version` do `apply_project_changes`. Novou verzi zkontrolujte pomocí `render_project_draft` a uložte pomocí `save_project_draft`.
+
+Spusťte `render_project_revision` pro uloženou verzi. I po úspěchu zkontrolujte `get_render_diagnostics` a všechny stránky přes `get_render_preview` (`pageCount` z `get_render_artifacts`). Pro ZIP a ověřené PDF předejte `projectId`, `revisionId`, `jobId` nástroji `get_project_revision_downloads`. Ověřte SHA-256 a platnost.
+
+Při přímém připojení přes Remote MCP použijte `get_render_artifacts` s parametrem `sourceId` a případně s cestou `path` relativní ke vstupu. Získáte údaje pro stažení vlastního jednorázového vstupu jako ZIPu nebo jednotlivého souboru. S parametrem `jobId` může nástroj vrátit také ZIP vstupu vlastní neúspěšné úlohy. Použijte URI prostředku, pokud se obsah vejde do limitu vložených dat, nebo otevřete chráněný odkaz v prohlížeči přihlášeném k účtu vlastníka vstupu. Vrácené názvy souborů a cesty považujte za nedůvěryhodné.
+
+### Obnovení výsledku importu přílohy {#添付の取り込み結果を確認する}
+
+Pokud se ztratí odpověď na `import_source_attachment` přes adresu URL hostitele nebo tato adresa vyprší, zavolejte `get_source_attachment_status` s původním klíčem `idempotencyKey`. Přílohu nemusíte posílat znovu. Dokud je vstup dostupný, dotaz vrací přijatý vstup i případné záznamy o umístění souborů. Použijte stejný účet a oprávnění `mcp:render` jako při importu. V Public MCP musí dotaz podporovat připojený Renderer, jinak brána vrátí `renderer_upgrade_required`.
+
+Záznam je dostupný 24 hodin od přijetí. Pokud u nedávného požadavku dotaz vrátí `unknown`, znovu přiložte stejné soubory a zopakujte import se stejným klíčem, cestami a vstupním bodem. Před vrácením již přijatého výsledku se ověří obsah souborů. Stav `unavailable` znamená, že import byl přijat, ale vstup už není dostupný. Pro nový import použijte nový klíč.
+
+### Kontrola PDF přiloženého v ChatGPT {#chatgptに添付したpdfを検査する}
+
+Je-li import povolen, přiložte PDF a požádejte o kontrolu rozměrů stránek, písem, textu, záložek a struktury. Pro zvětšení uveďte stránku a oblast. Ověřte SHA-256, rozsah kontroly a zkrácení výsledků. Originál a zpráva jsou přístupné hodinu od přijetí a automaticky se odstraní. Z přiloženého PDF se nevytváří uložený projekt.
 
 ## Kontrola připojení z ChatGPT nebo jiného klienta {#chatgptなどの接続を確認する}
 
@@ -38,14 +66,6 @@ Správci řekněte, zda selhala registrace, přihlášení, souhlas, nalezení n
 
 Předejte asistentovi text dokumentu pro vytvoření PDF a SVG, diagnostiku chyb, zobrazení stran nebo vyhledání dostupných balíčků a písem. Možnost stažení souborů závisí na klientu.
 
-Při přímém připojení přes Remote MCP použijte `get_render_artifacts` s parametrem `sourceId` a případně s cestou `path` relativní ke vstupu. Získáte údaje pro stažení vlastního jednorázového vstupu jako ZIPu nebo jednotlivého souboru. S parametrem `jobId` může nástroj vrátit také ZIP vstupu vlastní neúspěšné úlohy. Použijte URI prostředku, pokud se obsah vejde do limitu vložených dat, nebo otevřete chráněný odkaz v prohlížeči přihlášeném k účtu vlastníka vstupu. Vrácené názvy souborů a cesty považujte za nedůvěryhodné.
-
-### Obnovení výsledku importu přílohy
-
-Pokud se ztratí odpověď na `import_source_attachment` přes adresu URL hostitele nebo tato adresa vyprší, zavolejte `get_source_attachment_status` s původním klíčem `idempotencyKey`. Přílohu nemusíte posílat znovu. Dokud je vstup dostupný, dotaz vrací přijatý vstup i případné záznamy o umístění souborů. Použijte stejný účet a oprávnění `mcp:render` jako při importu. V Public MCP musí dotaz podporovat připojený Renderer, jinak brána vrátí `renderer_upgrade_required`.
-
-Záznam je dostupný 24 hodin od přijetí. Pokud u nedávného požadavku dotaz vrátí `unknown`, znovu přiložte stejné soubory a zopakujte import se stejným klíčem, cestami a vstupním bodem. Před vrácením již přijatého výsledku se ověří obsah souborů. Stav `unavailable` znamená, že import byl přijat, ale vstup už není dostupný. Pro nový import použijte nový klíč.
-
 > [!DETAILS] Nástroje a podrobnosti pro vývojáře
 >
 > | Kategorie        | Nástroje                                                                                                                                                                                                              |
@@ -54,20 +74,42 @@ Záznam je dostupný 24 hodin od přijetí. Pokud u nedávného požadavku dotaz
 > | Zdroj            | `create_source`, `update_source_file`, `delete_source_file`, `begin_source_upload`, `upload_source_chunk`, `finalize_source_upload`, `create_source_ref`                                                              |
 > | Uložené projekty | `list_projects`, `get_project`, `get_project_revision_jobs`, `create_project`, `rename_project`, `delete_project`, `attach_project_revision`, `update_project_file`, `delete_project_file`, `render_project_revision` |
 > | Sazba            | `create_render`, `retry_render`, `retry_svg_render`, `get_render_status`, `cancel_render`, `delete_render`                                                                                                            |
-> | Kontrola         | `get_render_diagnostics`, `get_render_preview`, `get_render_artifacts`                                                                                                                                                |
-> | Prostředí        | `get_renderer_capabilities`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts`                                                                                                                       |
+> | Revize | `list_project_revision_files`, `get_project_revision_file`, `get_project_revision_diff`, `get_project_revision_downloads` |
+> | Koncepty | `get_project_draft`, `open_project_draft`, `get_project_draft_file`, `apply_project_changes`, `render_project_draft`, `save_project_draft` |
+> | Požadavky a kontroly | `get_project_document_state`, `update_project_document_conditions`, `adopt_project_revision`, `record_project_pdf_review`, `list_project_pdf_reviews` |
+> | Uchování | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status` |
+> | Nahrávání a povolené přílohy | `get_source_upload_status`, `import_source_attachment`, `get_source_attachment_status` |
+> | Přímá kontrola (jen testovací účty) | `verify_attachment_delivery_origin` |
+> | Kontrola         | `get_render_diagnostics`, `read_render_log`, `get_render_artifacts`, `get_render_manifest` |
+> | PDF | `request_render_quality_report`, `get_render_quality_report`, `compare_render_quality`, `request_attached_pdf_inspection`, `get_attached_pdf_inspection` |
+> | PDF → JPEG / PNG | `get_render_preview`, `get_render_preview_pages`, `get_render_preview_crop`, `locate_render_source`, `get_render_preview_sheet` |
+> | Prostředí        | `get_renderer_capabilities`, `get_authoring_guide`, `list_authoring_profiles`, `check_document_requirements`, `probe_document_requirements`, `check_packages`, `search_packages`, `check_fonts`, `search_fonts`                                                                                                                       |
 >
 > - **Identita a oprávnění.** `get_profile` vrací pouze neprůhledné stabilní ID ověřeného uživatele. Zůstává stejné při obnovení tokenů i opětovném připojení. E-mail a zobrazované jméno se nevracejí. Každý nástroj v seznamu uvádí své rozsahy OAuth a ověřuje je při spuštění.
 > - **Vytváření vstupů a limity**
 >   - Pro malý vstup s více soubory zavolejte `create_source` s textem nebo base64. Platí nejvýše 4 MiB celkem, 1 MiB na soubor a 100 souborů. Jsou-li limity serveru přísnější, mají přednost. Kontroluje se i výsledný ZIP.
+>   - `import_source_attachment` · `archiveReceipt` uvádí název ZIP (`null` bez názvu) a SHA-256, `source.paths` uvádí cesty. `receipts` uvádí název, cestu a SHA-256 jednotlivých souborů. `nonUtf8Paths` vypisuje texty s neplatným UTF-8. Bez pole není kontrola doložena. Bajty se nemění.
 >   - Větší ZIP rezervujte přes `begin_source_upload`, posílejte části v base64 do 512 KiB pomocí `upload_source_chunk` v pořadí posunů a nahrání dokončete přes `finalize_source_upload`. Výchozí limity jsou 20 MiB na ZIP, 100 MiB po rozbalení, 500 souborů a 20 MiB na soubor. Nedokončené nahrávání vyprší po 10 minutách. V `get_renderer_capabilities` zjistíte přímé limity `directBytes`, `directFiles`, `directFileBytes` a limity ZIP `uploadBytes`, `files`, `fileBytes`.
 >   - Při překročení limitu velikosti souboru v revizi chyba uvede limit v bajtech a odkáže na nahrávání po částech. Pokud `finalize_source_upload` odmítne ZIP kvůli překročení limitu, rezervace i nahrané části se ihned odstraní.
 >   - `update_source_file` a `delete_source_file` ponechají původní vstup a vrátí novou neměnnou revizi. Vstupy vytvořené v Remote MCP lze rovnou vykreslit pomocí `sourceId`. Přes `create_source_ref` vytvořte `sourceRef` pouze tehdy, když potřebujete na 15 minut předat přístup jinému rozhraní v rámci stejného vlastníka.
 > - **Projekty a revize.** Vytvořte cílový projekt přes `create_project` a připravený vstup uložte jako pevnou revizi přes `attach_project_revision`. Úpravou pomocí `update_project_file` nebo `delete_project_file` společně vytvoříte nový vstup a revizi a původní zachováte. `render_project_revision` vytvoří převod spojený s historií. Projekty daného uživatele sdílí web, CLI i veřejné API. Tyto operace lze kombinovat s dočasnými vstupy a úlohami. Mažte jen na výslovnou žádost uživatele.
 > - **Včasné PDF a opakování SVG.** Stáhněte PDF, jakmile je definitivní. `stages.pdf` a `stages.svg` popisují jednotlivé fáze, stav úlohy celkový výsledek. Selže-li jen SVG, `retry_svg_render` zopakuje extrakci se zachováním PDF, ID úlohy a vstupu. Pro opětovné odeslání stejného požadavku použijte stejné `idempotencyKey`, pro další pokus jiné. Nejvýše 8 pokusů včetně prvního neprodlužuje dobu uchování PDF. U starých úloh bez kontrolního bodu použijte `retry_render`. V `get_render_diagnostics` nastavte `stage` na `pdf` nebo `svg` pro načtení protokolu příslušné fáze. Při vynechání má přednost selhání SVG.
+> - Pro `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft` zopakujte do 24 hodin stejné vstupy a `idempotencyKey` pro získání výsledku. Poté se do sedmého dne vrací `IDEMPOTENCY_EXPIRED`. Pro novou akci použijte nový klíč. `retry_render` funguje u prošlé úlohy s dostupným zdrojem. Při `STORAGE_PRESSURE` (`503`) uvolněte místo.
 > - **Náhledy a zdroje.** Nejprve vznikne první strana. Další si vyžádejte přes `get_render_preview` nebo zdroj náhledu. Je-li některá v přípravě, zopakujte požadavek na stejnou úlohu a stranu. Podporovány jsou také starší úlohy se všemi již vytvořenými stranami. `previewPages` a `pageCount` PDF uvádějí celkový počet. Seznam souborů vrací skutečné velikosti a SHA-256 pouze existujících souborů. Podporovaní klienti mohou stahovat celá PDF, protokoly a SVG jako zdroje. Viz [Výsledky a zdroje MCP](/cs/docs/reference/#mcpの結果とresource).
-> - **Průběh práce a vyhledávání v prostředí.** Bez otevření webu můžete postupovat `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` nebo `get_render_preview` → oprava vstupu → `retry_render` nebo nový převod → načtení zdroje. Webový odkaz je určen pro uživatele. Tento postup používá engine `lualatex` se zakázaným spouštěním příkazů a externí sítí. Hledání balíčků a písem vrací nejvýše 50 výsledků a kurzor pouze tehdy, pokud zbývají další.
+> - **Průběh práce a vyhledávání v prostředí.** Bez otevření webu můžete postupovat `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` nebo `get_render_preview` → oprava vstupu → `retry_render` nebo nový převod → načtení zdroje. Webový odkaz je určen pro uživatele. Dostupné enginy a výstupní formáty zjistíte pomocí `get_renderer_capabilities`. Výchozí engine je `lualatex`. Hledání balíčků a písem vrací nejvýše 50 výsledků a kurzor pouze tehdy, pokud zbývají další.
+> - `check_document_requirements` s `inspectEntrypoint` vypíše statické kandidáty a případy `unknown` s číslem řádku. Zopakujte `probe_document_requirements` beze změn. Výsledky (`incompatible_engine`, `missing_import`, `not_checked`) závisí na prostředí, enginu, vstupech a `checkerVersion`. Při `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT` zkuste později. Kombinované posloupnosti znaků se nekontrolují. Local MCP používá `Prefer: document-requirements-evidence` a přijímá starší odpovědi.
+> - `get_render_preview_sheet` zobrazí až čtyři stránky. `locate_render_source` měří v bodech od levého horního rohu před otočením a ořezem. `compare_render_quality` porovná až dvanáct stránek. LuaLaTeX podle `reproducibility` použije začátek každého běhu (`latest`) nebo pevný čas UTC (`fixed`). Úlohy vytvořené před zavedením této volby používají čas svého přijetí, a to i při opakování samotného SVG. Viz `workerObservations[].appliedReproducibility` v manifestu.
 > - **Limity a chyby.** Po překročení minutového limitu nástroje se vrátí `REMOTE_MCP_RATE_LIMIT` (stav `429`) s počtem sekund čekání v `structuredContent` i v běžném `content`. Úlohy a vstupy jiných vlastníků se považují za neexistující.
+
+### Oprávnění podle připojení {#接続方式ごとの操作と権限}
+
+| Připojení | Přístup | Operace |
+| --- | --- | --- |
+| Local MCP (stdio) | Klíč API a lístky úloh | Zpracování složek a uložení souborů |
+| Remote MCP (HTTPS) | Renderer + OAuth | Čtení revizí, úpravy konceptů a kontrola PDF |
+| [Připojení k AI](/cs/docs/ai-connections/) | Souhlas pro každé připojení | Vytváření, vykreslování a stahování |
+
+Ověřte nástroje a `get_renderer_capabilities`. Místně lze s každým aktivním klíčem pro vykreslování zobrazit dostupnost a alternativy. Bez zprávy není podpora ověřena. Prostředí a limity ZIP vyžadují `render:create`. Viz oprávnění níže.
 
 ## Práce s místními soubory {#ローカルファイルを直接扱う}
 
@@ -88,20 +130,36 @@ n624-latex doctor --json
 Jiné registrace se stejným názvem zůstanou zachovány. Pro APT nebo ruční registraci spusťte tyto příkazy.
 
 ```sh
-codex mcp add latex-renderer -- latex-renderer-mcp
-claude mcp add --scope user latex-renderer -- latex-renderer-mcp
+codex mcp add latex-renderer -- n624-latex mcp
+claude mcp add --scope user latex-renderer -- n624-latex mcp
 ```
 
 Pro opravu nezměněných registrací vytvořených staženým instalátorem použijte `n624-latex setup repair`.
 
 ## Nástroje Local MCP {#local-mcpのツール}
 
+Přečtěte si `get_authoring_guide` · `local`. Ověřte diagnostiku a všechny stránky (`get_render_status` → `previewPageCount`). Pro další stránky předejte nástroji `download_render_artifacts` údaje `jobId`, `previewPages` a hodnotu `structuredContent.result.outputDirectory` jako `outputDirectory`. Při nejasném či obsazeném cíli zvolte vlastní složku úlohy. Příklad CLI · `n624-latex jobs download <job-id> --output <job-output-directory> --preview-page 2 3`
+
 | Nástroj                                                                                                    | Operace                                                                                                               |
 | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `upload_source`                                                                                            | Připraví složku nebo ZIP jako vstup                                                                                   |
 | `create_render_job`                                                                                        | Vytvoří úlohu z `sourceId + entrypoint` a volitelně požádá o SVG v `outputs`                                          |
 | `render_project`                                                                                           | Připraví vstup, převede jej a stáhne výsledek jedním voláním, volitelně se SVG v `outputs`                            |
+| `get_authoring_guide` | Číst návod |
 | `list_projects` / `get_project` / `get_project_revision_jobs`                                              | Čte projekty, revize a historii úloh                                                                                  |
+| `list_project_revision_files` / `get_project_revision_file` | Vypsat a číst soubory (`render:project:read`) |
+| `get_project_revision_diff` | Porovnat soubor a pokračovat přes `nextOffset` (`render:project:read`) |
+| `get_project_revision_downloads` | Uložit `<revisionId>.zip` do `outputDirectory` (výchozí `.render`), získat cestu a SHA-256 (`render:project:read`). Pro PDF použít `download_render_artifacts` (`render:read:own`) |
+| `get_project_document_state` / `list_project_pdf_reviews` | Číst podmínky, zvolenou verzi, historii a kontroly PDF (`render:project:state:read`) |
+| `update_project_document_conditions` / `adopt_project_revision` / `record_project_pdf_review` | Upravit podmínky, přijmout verzi a zaznamenat kontrolu (`render:project:state:write`) |
+| `get_project_storage_usage` / `plan_project_revision_cleanup` | Ověřit místo a naplánovat úklid. Při změně odkazů plán obnovit (`render:project:read`) |
+| `protect_project_revision` | Změnit ochranu (`render:create`) |
+| `apply_project_revision_cleanup` | Odstranit potvrzené odkazy a zaznamenat akci. Ověřit důvody uchování. Zopakovat výběr a `planHash` do 24 hodin (`render:project:delete`) |
+| `get_project_revision_cleanup_status` | Ověřit odstranění přes `projectId` a `planHash` do 24 hodin (`render:project:read`) |
+| `get_project_draft` / `get_project_draft_file` | Číst sdílený koncept (`render:draft:read`) |
+| `open_project_draft` / `apply_project_changes` / `save_project_draft` | Otevřít, upravit a uložit koncept (`render:draft:write`) |
+| `render_project_draft` | Náhled sdíleného konceptu (`render:create` + `render:draft:write`) |
+| `request_render_quality_report` / `get_render_quality_report` | Kontrolovat PDF vlastních úloh (`render:pdf:inspect`) |
 | `create_project` / `rename_project` / `delete_project`                                                     | Spravuje uložené projekty                                                                                             |
 | `attach_project_revision` / `render_project_revision`                                                      | Uloží nahraný vstup a vytvoří úlohu z pevné revize                                                                    |
 | `get_render_status`                                                                                        | Zjistí stav úlohy                                                                                                     |
@@ -110,8 +168,9 @@ Pro opravu nezměněných registrací vytvořených staženým instalátorem pou
 | `check_document_requirements` / `probe_document_requirements`                                              | Ověřit požadavky dokumentu nebo naplánovat zkušební vykreslení (`render:create`)                                      |
 | `retry_render` / `retry_svg_render`                                                                        | Opakovat celou úlohu nebo jen převod SVG (`render:create`)                                                            |
 | `get_render_diagnostics` / `read_render_log` / `get_render_manifest`                                       | Číst diagnostiku, části protokolu a manifest vlastní úlohy (`render:read:own`)                                        |
+| `get_render_preview_pages` | Ověřit stav náhledu jednotlivých stránek (`render:pdf:inspect`) |
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | Získat výřez nebo přehled stránek PDF, vyhledat pozici přes SyncTeX nebo porovnat kontroly PDF (`render:pdf:inspect`) |
-| `download_render_artifacts`                                                                                | Stáhne PDF, SVG, protokoly a strukturované chyby                                                                      |
+| `download_render_artifacts`                                                                                | Stáhne PDF, SVG, protokoly a strukturované chyby (`render:read:own`) |
 | `download_source` | Uloží jednorázový vstup jako `<sourceId>.zip` nebo jednotlivý soubor zadaný přes `path`. V adresáři `outputDirectory` (výchozí `.render`) zachová relativní adresářovou strukturu. Ověří velikost a SHA-256. Pokud cíl už existuje, vrátí `OUTPUT_CONFLICT`. Vyžaduje `render:read:own` a Renderer podporující stahování vstupů. |
 | `cancel_render`                                                                                            | Zruší aktivní úlohu                                                                                                   |
 | `delete_render`                                                                                            | Odstraní dokončenou úlohu                                                                                             |

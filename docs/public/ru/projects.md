@@ -2,10 +2,12 @@
 slug: projects
 category: Проекты
 title: Подготовка файлов TeX и ZIP
-description: Подготовьте исходники, проверьте ограничения и опробуйте минимальный проект LuaLaTeX.
+description: Выберите файлы для отправки, проверьте ограничения и настройте шаблоны и библиографию для каждого движка.
 navOrder: 50
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "47c585f30e8a"
+translatedFrom: "bbec825625fd"
 ---
 
 ## Структура проекта {#構成}
@@ -40,6 +42,22 @@ project/
 
 Ищите доступные пакеты и шрифты в [среде рендеринга](/app/environment/). Список формируется из серверного контейнера при развёртывании и используется также для поиска через Remote MCP. Если пакета не хватает, передайте администратору соответствующее сообщение из `compile.log`.
 
+## Шаблоны и библиография для разных движков {#エンジン別のテンプレートと書誌}
+
+Начните с файла `main.tex` в UTF-8. Для пустого документа редактор предлагает шаблоны `article` и `report`. Если выбран pLaTeX или upLaTeX, доступен и японский шаблон `jsarticle`. Показанный выше класс `ltjsarticle` для LuaLaTeX требует среды с японской коллекцией.
+
+| Движок | Пример класса документа | Пример настройки шрифтов | Традиционная библиография BibTeX | Библиография Biber с `biblatex` |
+| --- | --- | --- | --- | --- |
+| LuaLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| pdfLaTeX | `\documentclass{article}` или `\documentclass{report}` | `fontenc` (`T1`), `lmodern` | BibTeX, `plain` | Biber |
+| XeLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| upLaTeX | `\documentclass[uplatex,dvipdfmx]{jsarticle}` | Карты шрифтов японской среды выполнения | upBibTeX, `jplain` | Biber |
+| pLaTeX | `\documentclass[dvipdfmx]{jsarticle}` | Карты шрифтов японской среды выполнения | pBibTeX, `jplain` | Biber |
+
+Для pLaTeX и upLaTeX нужна японская коллекция. `fontspec` работает с LuaLaTeX и XeLaTeX. Примеры из таблицы проверяются в UTF-8. Если нужно редактировать в редакторе файлы Shift_JIS или EUC-JP, см. [подготовку копии в UTF-8](/ru/docs/web/#ブラウザーで文書を編集する).
+
+Способ обработки библиографии задаётся в документе. Для традиционной библиографии используются `\bibliographystyle{plain}` (в японских примерах `jplain`) и `\bibliography{references}`. Для Biber добавьте в преамбулу `\usepackage[backend=biber]{biblatex}` и `\addbibresource{references.bib}`, а в текст — `\printbibliography`. В обоих случаях нужны `\cite{sample}` и файл `.bib` с соответствующей записью. Сочетания в таблице — это типовые примеры, для которых CI образа рендерера проверяет, что ссылки и библиография сформированы.
+
 ## Сохранённые проекты и ревизии {#保存projectと改訂}
 
 Документы, преобразованные в веб-приложении (`/app/`), сохраняются в проектах.
@@ -56,7 +74,7 @@ project/
 
 Владелец также может отправить `GET` и `PATCH` на `/api/v1/projects/{projectId}/final-version` с ключом API или на `/app/api/v1/projects/{id}/final-version` в сеансе браузера. Для чтения ключу API нужно разрешение `render:project:state:read`, для изменений — `render:project:state:write`. При запросе PATCH через сеанс браузера веб-приложение требует указать его собственный источник в заголовке `Origin` и передать токен CSRF в заголовке `X-CSRF-Token`. В PATCH передайте полученное значение в `expectedSelectionRevision` (`null`, если выбор никогда не менялся) и `target` с полями `revisionId` и `jobId`. Для снятия отметки укажите `target: null`. При `409 FINAL_VERSION_CHANGED` прочитайте текущий выбор повторно.
 
-### Доступ к заданиям в общих проектах
+### Доступ к заданиям в общих проектах {#共有-project-の-job-アクセス}
 
 Таблица относится к обычным заданиям, привязанным к сохранённой ревизии. Владелец проекта видит в истории задания, созданные любым из четырёх способов. В истории MCP и HTTP значение `detailAccess: "different_connection"` указывает, что сведения о задании недоступны через текущее подключение. Задания и проекты других пользователей недоступны. Отметка `available` по-прежнему требует разрешения на операцию и подходящего состояния задания.
 

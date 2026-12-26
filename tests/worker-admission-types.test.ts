@@ -9,28 +9,14 @@ const worker = readFileSync(
   "utf8",
 );
 const start = worker.indexOf("      const planned = candidates.map(");
-const end = worker.indexOf("      if (admission !== previousAdmission)", start);
+const end = worker.indexOf("      const renderReady =", start);
 if (start < 0 || end <= start) throw new Error("Admission planning not found");
 const planning = worker.slice(start, end);
-const admissionSource = ts.createSourceFile(
-  "admission.ts",
-  readFileSync(
-    new URL("../apps/renderer-worker/src/admission.ts", import.meta.url),
-    "utf8",
-  ),
-  ts.ScriptTarget.ES2023,
-  true,
-);
-const declarations = admissionSource.statements
-  .filter(
-    (statement) =>
-      (ts.isInterfaceDeclaration(statement) &&
-        statement.name.text === "HostResources") ||
-      (ts.isFunctionDeclaration(statement) &&
-        statement.name?.text === "assessHostResources"),
-  )
-  .map((statement) => statement.getText(admissionSource))
-  .join("\n");
+const states = readFileSync(
+  new URL("../deploy/scripts/host-resources.d.mts", import.meta.url),
+  "utf8",
+).match(/export type ResourceWaitReason =[^;]+;/)?.[0];
+if (states === undefined) throw new Error("Admission states not found");
 
 function diagnostics(expression: string) {
   const sources = new Map([
@@ -42,21 +28,23 @@ function diagnostics(expression: string) {
          find(predicate:(value:T)=>unknown): T|undefined;
          at(index:number): T|undefined;
        }
-       type ReturnType<T extends (...args:any[])=>any> = T extends (...args:any[])=>infer R ? R : never;
        declare const Date: {now():number;parse(value:string):number};`,
     ],
     [
       "planning.ts",
-      `${declarations}
+      `${states}
+       type AdmissionState = "ready" | ResourceWaitReason;
        interface Candidate {id:string;queued_at:string}
        declare const candidates: Candidate[];
-       declare const resources: HostResources;
+       declare const hostState: AdmissionState;
+       declare const storageNeed: {render:object};
+       declare function assessWork(memoryBytes:number|undefined,storage:object): {state:AdmissionState}|undefined;
        declare const config: {image:string;admissionWaitTimeoutMs?:number;maximumMemoryBytes?:number};
        declare const minimumMemory: number|undefined;
        declare const database: {worker:{setAdmissionReason(blocked:boolean,time:string,id:string,message:string):void}};
        declare function planRenderMemory(db:unknown,candidate:Candidate|undefined,image:string,minimum:number|undefined,now?:number,maximum?:number): {limit:number;minimum?:number};
        declare function nowIso():string;
-       declare function resourceWaitMessage(state:ReturnType<typeof assessHostResources>,resources:HostResources,minimum:number,longWait:boolean):string;
+       declare function resourceWaitMessage(state:AdmissionState,longWait:boolean):string;
        let admissionAfter: Candidate|undefined;
        ${expression}`,
     ],
@@ -91,12 +79,19 @@ describe("Worker admission planning types", () => {
     expect(diagnostics(planning)).toEqual([]);
   });
 
-  it("detects the CI regression even when the local state variable is annotated", () => {
-    const widened = planning.replace(
+  it("detects the CI regression when the state is an inferred literal", () => {
+    // An inferred literal type makes the map result sensitive to widening.
+    const literal = planning.replace(
+      /const state: AdmissionState =\s+assessWork\(plan\.minimum, storageNeed\.render\)\?\.state \?\? "ready";/,
+      'const state = plan.minimum === undefined ? "ready" : "memory_low";',
+    );
+    expect(literal).not.toBe(planning);
+    expect(diagnostics(literal)).toEqual([]);
+    const widened = literal.replace(
       "return { candidate, plan, state } as const;",
       "return { candidate, plan, state };",
     );
-    expect(widened).not.toBe(planning);
+    expect(widened).not.toBe(literal);
     const errors = diagnostics(widened);
     expect(errors.map((error) => error.code)).toEqual([2322]);
     expect(errors[0]?.message).toContain("Type 'string' is not assignable");

@@ -4,8 +4,10 @@ category: 자체 호스팅
 title: LAN에서 HTTPS 사용하기(Akebi)
 description: 서버의 LAN IP 주소에서 생성한 HTTPS URL로 연결합니다.
 navOrder: 66
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.6.0"
+revision: "9368d639d602"
+translatedFrom: "8f9933a1fbf3"
 ---
 
 ## LAN 주소로 연결 {#lan-の-ip-アドレスからアクセスする}

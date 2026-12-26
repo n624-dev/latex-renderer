@@ -4,8 +4,10 @@ category: Oma palvelin
 title: LaTeX Rendererin ylläpito omalla palvelimella
 description: Valitse tuettu kokoonpano, valmistele palvelin ja ota käyttöön palvelu päivityksineen ja varmuuskopioineen.
 navOrder: 63
-updated: "2026-12-23"
+updated: "2026-12-24"
 since: "v1.2.0"
+revision: "de343471501a"
+translatedFrom: "5593018946d8"
 ---
 
 ## Asennusvaihtoehdot {#現在の提供状況}
@@ -80,6 +82,22 @@ Kun pystyt kirjautumaan omistajana kohteeseen `/admin/`, rekisteröi käyttäjä
 - **Verkko ja etä-MCP.** Luo käyttäjä kohdassa **Käyttäjät**, rekisteröi valitun kirjautumistavan tunniste ja anna käyttäjälle verkkosovelluksen osoite.
 - **Komentorivi, paikallinen MCP ja HTTP API.** Luo käyttäjään sidottu palvelutili. Myönnä kohdassa **API-avaimet → Myönnä API-avain** käännösavain, jolla on oikeudet `render:create` ja `render:read:own` (etuliite `lrk_...`). Toimita se suojatun kanavan kautta.
 
+### Korvaa API-avain, jonka salaisuutta ei koskaan saatu {#発行済み-api-キーのシークレットを受け取れなかった場合}
+
+Jos avain myönnettiin, mutta vain kerran näytettävä salaisuus ei päätynyt vastaanottajalle, mitätöi avain ja luo samalle palvelutilille uusi, jolla on tarkoitetut oikeudet.
+
+Hae hallinnan komentorivityökalulla myönnetyn avaimen tunnus, palvelutili ja oikeudet. Esimerkki myöntää renderöintiavaimen uudelleen. Korvaa tunnukset, nimi ja oikeudet omillasi.
+
+```bash
+n624-latex admin api-keys list --query render-client
+n624-latex admin api-keys get KEY_ID
+n624-latex admin api-keys revoke KEY_ID --yes
+n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
+  --name render-client --scope render:create render:read:own
+```
+
+Avaa osoitteessa `/admin/` kohta **API-avaimet** ja etsi avain nimen ja etuliitteen perusteella. Tarkista kohdasta **Tiedot** avaimen tunnus, palvelutili ja oikeudet. Valitse kyseisellä rivillä **Mitätöi** ja vahvista. Valitse sitten **Myönnä API-avain**, palvelutili, avaimen tyyppi ja tarkoitetut oikeudet, anna nimi ja valitse **Myönnä**. Ota salaisuus talteen valinnalla **Kopioi ja sulje** ja toimita se turvallista kanavaa pitkin.
+
 ## Päivitykset ja palauttaminen {#更新とロールバック}
 
 ### Sovelluksen päivittäminen {#アプリケーションを更新する}
@@ -122,6 +140,59 @@ Katso ajastetut kopiot, päivityksiä edeltävät pisteet, palautuksen testaus j
 | Ongelma alkaa heti päivityksen jälkeen | Keskeytä uusien töiden vastaanotto ja tarkista sovelluksen ja suoritusympäristön vanhat ja uudet versiot ennen palautuspäätöstä |
 
 Kirjaa muistiin toiminnon tunnus, epäonnistunut vaihe ja jaettavaksi sopiva virhekoodi. Katso [vianmääritys](/fi/docs/troubleshooting/), [tilien ja asiakirjojen suojaaminen](/fi/docs/security/) ja [käyttöönoton asetukset ja asetustiedostot (DEPLOYMENT.md)](https://github.com/n624-dev/latex-renderer/blob/main/DEPLOYMENT.md).
+
+## Palvelujen muistirajat {#service-memory-limits}
+
+Pitkään käynnissä olevilla palveluilla on alustavat muisti- ja tehtävärajat. Arvoja tarkistetaan tuotantokoneilla tehtyjen mittausten jälkeen.
+
+| Palvelut | `MemoryHigh` | `MemoryMax` |
+| --- | --- | --- |
+| `latex-renderer-api`, `latex-renderer-admin-api`, `latex-renderer-internal-api`, `latex-renderer-remote-mcp` | 1 GiB | 1,5 GiB |
+| `latex-renderer-public-mcp-gateway` | 1,5 GiB | 2 GiB |
+| `latex-renderer-web`, `latex-renderer-standalone-gateway`, `latex-renderer-public-mcp-agent` | 768 MiB | 1 GiB |
+
+Jokainen palvelu asettaa myös arvot `TasksMax=256`, `MemorySwapMax=0` ja `OOMPolicy=stop`. Jos ydin lopettaa yksikön prosessin vapauttaakseen muistia, systemd pysäyttää palvelun ja käynnistää sen uudelleen.
+
+Rajat pysäyttävät yksittäisen hallinnasta karanneen palvelun. Ne koskevat kutakin yksikköä erikseen, eivät varaa muistia eivätkä estä koko isännän muistin loppumista. Kolmen API:n, etä-MCP:n ja verkkopalvelun yhteinen `MemoryMax` on noin 7 GiB, erillisen yhdyskäytävän kanssa 8 GiB. Se ylittää jo pienten isäntien muistin. Julkinen MCP-yhdyskäytävä ja agentti lisäävät samalla isännällä 2 GiB ja 1 GiB. Pienennä rajoja pienillä isännillä niin, että muistia jää renderöinnin workerille, sen töille ja käyttöjärjestelmälle.
+
+Node.js mitoittaa JavaScript-kekonsa näiden rajojen mukaan. Käytännössä `MemoryHigh` rajoittaa keon hieman yli puoleen arvostaan: noin 432 MiB arvolla 768 MiB, 560 MiB arvolla 1 GiB ja 864 MiB arvolla 1,5 GiB. Aiemmat versiot käyttivät perusteena isännän muistia.
+
+Muuta rajoja komennolla `sudo systemctl edit UNIT` käyttäen todella käynnissä olevan yksikön nimeä. Lisää uudet arvot ja käynnistä palvelu uudelleen:
+
+```ini
+[Service]
+MemoryHigh=1536M
+MemoryMax=2G
+```
+
+Ennen yhtenäistä verkkopalvelua asennetuilla isännillä palvelun nimi on `latex-renderer-admin-web.service`. Tee drop-in-tiedosto tälle nimelle. `systemctl status latex-renderer-web.service latex-renderer-admin-web.service` näyttää, kumpi on ladattu. Hakemiston `/etc/systemd/system/UNIT.d/` drop-in-tiedostot säilyvät sovelluksen päivityksissä.
+
+Julkisen MCP-yhdyskäytävän ja agentin rajojen on riitettävä niiden asetetuille pyyntörajoille. Kun nostat arvoa `GATEWAY_MAX_*` tiedostossa `gateway.env` tai arvoa `RENDERER_RELAY_MAX_*` tiedostossa `agent-limits.env`, nosta myös saman palvelun arvoja `MemoryHigh` ja `MemoryMax`. Vikatyyppien erottaminen kuvataan vianmäärityksen kohdassa [Palvelujen muistirajat](/fi/docs/troubleshooting/#service-memory-limits).
+
+## Renderöintitulosten tallennustila {#output-storage}
+
+Tulosten tallennustilassa on väliaikaisia tiedostoja renderöintivaiheen ajan. Ennen tulosten hyväksymistä worker tarkistaa myös niiden loogisen koon sekä tiedostojen ja hakemistojen määrän. Tallennetuilla asiakirjoilla ja tuloksilla on omat tallennusrajansa.
+
+| Tila | Isännän vaatimukset ja tulosten suojaus |
+| --- | --- |
+| `auto` — Automaattinen (suositus) | Kokeilee ensin vaihtoehtoa **ext4-taltio** ja sitten vaihtoehtoa **Projektikiintiö**. Molempien tiedostojärjestelmän rajojen on oltava tarkistettuja. Jos kumpikaan ei toimi, käytössä on **Valvonta**, jotta renderöinti jatkuu myös isännillä, joissa ei ole käytettäviä loop-laitteita tai projektikiintiöitä, kuten LXC-vieraissa. |
+| `ext4-volume` — ext4-taltio | **Täysi** workerin tarkistuksen jälkeen. Vaatii käytettäviä loop-laitteita, levytilaa sekä työkalut `e2fsprogs` ja `quota`. Isännän palvelu valmistelee oman ext4-taltion, jolla on tavu- ja inode-raja. |
+| `project-quota` — Projektikiintiö | **Täysi**, kun worker on tarkistanut voimassa olevat ehdottomat tavu- ja inode-rajat nykyisessä ext4- tai XFS-tiedostojärjestelmässä. Määritys asettaa ne erilliselle hakemistolle. Jos kiintiö on joustava tai worker ei voi lukea sitä, kyseinen raja jää tarkistamatta. XFS voi käyttää asetusta `prjquota`. ext4 tarvitsee ominaisuudet `project` ja `quota` sekä käytössä olevat projektikiintiöt. |
+| `zfs-quota` — ZFS-kiintiö | Enintään **Osittainen**. Vaatii OpenZFS-työkalut ja POSIX ACL -tuen. Datasetin tarkistettu `quota` tai `refquota` voi antaa yhteisen tavurajan. ZFS-projektien tavu- ja objektirajat ilmoitetaan erikseen, koska ne tulevat voimaan viiveellä. |
+| `btrfs-quota` — Btrfs-kiintiö | Enintään **Osittainen**. Vaatii paketin `btrfs-progs`, oman alitaltion ja kiintiötiedot, jotka worker voi lukea. Tarkistettu qgroup tai yksinkertainen kiintiö voi antaa yhteisen tavurajan. Btrfs ei anna tässä rajaa tiedostojen määrälle. Kiintiöiden laskenta voi hidastaa toimintaa, etenkin kun extentejä jaetaan tai käytetään tilannevedoksia. |
+| `external-storage` — Ulkoinen tallennustila | **Osittainen** tai **Vain valvonta** sen mukaan, mitä worker voi tarkistaa. Käytä valmisteltua liitospistettä tai hakemistoa, kuten Proxmox LXC -liitospistettä, omaa osiota, LVM-taltiota, datasetiä, alitaltiota tai kiintiöhakemistoa. Rajat koskevat yhteistä tallennusaluetta. |
+| `tmpfs` — tmpfs (ei suositella) | **Täysi**, kun worker on tarkistanut liitoksen. TeX ja sen tulokset käyttävät samaa isännän muistia, joten suuret asiakirjat voivat kuluttaa sen loppuun. Määritys lisää tulosvarauksen TeXin muistirajaan ja vapaan muistin kynnykseen ja varoittaa, jos isännän muistiraja ei riitä kumpaankin. |
+| `monitoring` — Valvonta | **Vain valvonta**. Worker tarkistaa tulokset renderöinnin aikana ja pysäyttää rajan ylittävät vaiheet. Tarkistusten välillä käyttö voi ylittää rajan. |
+
+**Täysi** tarkoittaa, että tiedostojärjestelmä valvoo työalueen tavurajaa sekä tiedostojen ja hakemistojen inode-rajaa. **Osittainen** tarkoittaa, että yhteisellä tallennusalueella on tarkistettu vähintään yksi soveltuva raja. **Vain valvonta** tarkoittaa, ettei kumpaakaan rajaa ole tarkistettu asetetulle tulosmäärälle. Automaattinen tila suosii omaa taltiota, koska siinä molemmat rajat voi asettaa muuttamatta nykyistä tiedostojärjestelmää. Projektikiintiöllä se voi käyttää tiedostojärjestelmää, jossa projektikiintiöt ovat jo käytössä. ZFS-, Btrfs- ja ulkoinen tila käyttävät yhteistä aluetta, ja ne on valittava erikseen. Myös `tmpfs` on valittava erikseen kokonaisiin renderöinteihin. Kun workerin tallennustila on levyllä, pienemmän varauksen vaihe voi käyttää yksityistä tmpfs:ää, jolla on oma tavuraja ja jonka muisti lasketaan mukaan.
+
+Jos erikseen valittu tila lakkaa toimimasta, tilatiedoissa näkyy syy ja worker odottaa tilan palautumista ennen uusia renderöintejä. Vaihda tila palvelimen määrityksessä.
+
+Valmistele ZFS:lle, Btrfs:lle ja ulkoiselle tallennustilalle erillinen rootin omistama polku kohtaan `/var/lib/latex-renderer/output-storage` ilman ryhmän ja muiden kirjoitusoikeutta. Workerin ja rootless Docker -säilöä vastaavan UID:n on päästävä ylähakemistojen läpi. Määritys hallitsee siellä omaa työaluettaan ja sen oikeuksia. Se ei muuta isännän osioita, tiedostojärjestelmiä, liitoksia eikä kiintiöitä. Docker pysyy rootless-tilassa myös silloin, kun isäntä on LXC-vieras.
+
+Avaa verkkohallinnassa **Järjestelmä → Tila** ja tarkista **Määritetty tulostila**, **Käytössä oleva tulostila**, **Tuloksen tiedostojärjestelmä**, molemmat rajat, **Tuloksen suojaus** ja **Viimeisin tuloksen tarkistus** sekä **Varatilan tai virheen syy**, jos se näkyy. Samat tiedot ovat komennon `n624-latex admin system status --json` kohdassa `rendering.output`. Isännällä `sudo n624-latex server config status` näyttää ne kohdassa `output`, ja `sudo /usr/bin/n624-latex server setup --plan` sisältää tulosten tilan ja varoitukset.
+
+Vaihda tila avaamalla `sudo /usr/bin/n624-latex server setup --web` tai `--cui` ja valitsemalla **Kapasiteetti ja määräajat → Tulosten tallennustila**. Tarkista muutos, ota se käyttöön ja varmista sitten hallinnasta käytössä oleva tila ja rajat. Automatisoinnissa esikatsele muutosta `--set runtime.outputMode=MODE` komennolla `server config preview` ja anna sitten sama muutos ja palautettu `--approval`-tunnus komennolle `server config apply`.
 
 ## TeX-ympäristön vaihtaminen {#tex環境の初期設定}
 
@@ -266,6 +337,8 @@ Kun käytät APT:tä ja komentoa `sudo /usr/bin/n624-latex server setup`, ohjatt
 > ```
 >
 > ### Isäntäkonekohtaisten asetusten luominen {#ホスト固有設定を作成}
+>
+> Aseta uudessa käsin tehtävässä asennuksessa `RENDERER_OUTPUT_MODE` tiedostoon `renderer.env`. Oletus on `auto`. Tilojen vaatimukset ja hallitun asennuksen muuttaminen kuvataan kohdassa [Renderöintitulosten tallennustila](/fi/docs/self-hosting/#output-storage).
 >
 > Luo kaikissa profiileissa `renderer.env` ja määritä `PUBLIC_ORIGIN`, `DEPLOYMENT_MODE` ja `AUTH_MODE`. Esimerkiksi `ADMIN_ALLOWED_ORIGINS` ei ole tuettu alias. Selainoperaatioiden sallitun alkuperän on vastattava tarkasti arvoa `PUBLIC_ORIGIN`.
 >

@@ -1,3 +1,4 @@
+import { cookieSecretBytes, oauthLoginCookiePrefix as cookiePrefix } from "@latex-renderer/contracts/request-id";
 import { randomBytes } from "node:crypto";
 import type { RendererDatabase } from "@latex-renderer/database";
 import { AppError, sha256Hex } from "@latex-renderer/shared";
@@ -5,7 +6,6 @@ import { AppError, sha256Hex } from "@latex-renderer/shared";
 export const OAUTH_LOGIN_TTL_MS = 10 * 60_000;
 export const OAUTH_LOGIN_MAX_PENDING = 1_000;
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
-const cookiePrefix = "__Host-latex_renderer_oauth_login_";
 
 export function oauthLoginCookieName(handle: string): string {
   if (!tokenPattern.test(handle)) throw invalidContinuation();
@@ -54,8 +54,8 @@ export class RemoteMcpLoginContinuations {
     // These independent 256-bit server-generated secrets are not passwords.
     // SHA-256 is an exact lookup identifier here, not a password KDF. Preserve
     // hashing of the encoded text so live persisted flows remain compatible.
-    const handle = randomBytes(32).toString("base64url"),
-      binding = randomBytes(32).toString("base64url");
+    const handle = randomBytes(cookieSecretBytes).toString("base64url"),
+      binding = randomBytes(cookieSecretBytes).toString("base64url");
     const now = this.clock();
     this.database.transaction(() => {
       this.database.remoteMcp.cleanupLoginContinuations(

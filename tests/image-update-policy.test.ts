@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
 import { runInNewContext } from "node:vm";
+import { settleProgress, storedProgress } from "../deploy/scripts/update-manager-state.mjs";
 import { describe, expect, it } from "vitest";
 import { baseDigestIdentities, baseRepository, registryClient } from "../deploy/scripts/ghcr-base-publication.mjs";
 import { currentPeriodTags } from "../deploy/scripts/ghcr-period-tags.mjs";
@@ -382,6 +383,9 @@ async function managerFixture(initial?: State, rendererEnvironment = "", operati
       verifyFixBase() {},
       activationJournalRecord, restoreActivationJournalRecord, hasTrustedRuntimeBuildProof,
       serializeManagerRecord: JSON.stringify,
+      // tests/image-manager-entrypoints.test.ts covers the wait for host load.
+      clearNormalUpdateWait() {}, postponeNormalUpdate: () => Promise.resolve(false),
+      beginStep() {}, settleProgress, storedProgress, progressFile: { load: () => undefined },
       emptyRuntimeImage: `sha256:${"0".repeat(64)}`,
       effectiveAdvisories: (catalog: Parameters<typeof effectiveAdvisories>[0]) =>
         effectiveAdvisories(catalog, Clock.now()),

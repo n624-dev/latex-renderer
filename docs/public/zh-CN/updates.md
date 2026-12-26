@@ -4,8 +4,10 @@ category: 自托管
 title: 更新服务器或回滚到上一版本
 description: 应用正式版本、验证更新，并在失败时选择恢复或回滚步骤。
 navOrder: 68
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.3.6"
+revision: "13131ff05a4a"
+translatedFrom: "4fcaff18fd29"
 ---
 
 ## 更新前的准备 {#更新する前に}
@@ -25,11 +27,11 @@ since: "v1.3.6"
 
 1. 从签名 APT 仓库安装 [`n624-latex`](/zh-CN/docs/client/#debian-ubuntu-の-apt-パッケージ)。仅安装软件包不会更改服务器。 [准备服务器](/zh-CN/docs/self-hosting/#準備するもの)
 2. 运行 `sudo /usr/bin/n624-latex server update-preflight`，成功后运行 `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION`。`VERSION` 为已发布的目标版本。
-3. Updater 激活后，将应用更新到同一 [`VERSION`](#正式版を適用する)。重新启用自动应用前保持**仅检查并通知**。
+3. Updater 激活后，将应用更新到同一 [`VERSION`](#正式版を適用する)。如果之前已启用自动更新，预检会暂时改为仅通知。应用和 Updater 均更新成功后将恢复自动更新。保存策略或手动回滚会取消自动恢复。
 
 如果单独安装的 Node.js 可执行文件和整个 Corepack 软件包与指定的官方归档文件内容一致，预检时会自动注册这两个工具。如果使用其他受支持的版本，或服务器无法联网，请[手动注册已验证的工具](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools)，然后重新运行预检。如果预检时无法复用所需版本的 GitHub CLI，服务器还需要访问 GitHub Releases 才能下载该版本。
 
-## 更早的版本
+## 更早的版本 {#旧版からの更新}
 
 每步确认 Updater 版本。
 
@@ -39,7 +41,7 @@ since: "v1.3.6"
 
 ## 更新中断时 {#更新が失敗した場合}
 
-查看日志中的操作 ID 和失败阶段。
+页面会显示**失败的步骤**或**最后确认的步骤**、原因、当前版本以及接下来可执行的操作。可在**详细日志**中查看并复制操作 ID、技术错误和日志。
 
 - 旧版提示 `Release vX has no latex-renderer-server-X.tar.gz asset` 时需预检。若已尝试应用，请先成功检查一次更新。
 - `Update preflight paused.` 完成待办操作或恢复，用可信软件包修复或重装所列工具，再次运行预检命令。
@@ -52,16 +54,28 @@ since: "v1.3.6"
 1. 以所有者账号登录，打开**管理 → 更新**（`/admin/updates/`）。
 2. 每次输入准确的目标版本并选择**检查更新**。应用前重填并在对话框核对。
 3. 选择**下载、验证并更新**，输入变更原因，然后点击**开始更新**。
-4. 记下**操作 ID**，确认状态显示成功完成。
+4. 根据步骤和已用时间查看进度，直到状态变为**已成功完成**。**操作 ID** 位于**详细日志**中。
    - 如果显示应用已更新、等待切换更新程序，请检查同一操作的结果及更新程序详情。
-   - 关闭浏览器不会中断更新。重启时如出现 `502`，请等待自动重连。
+   - 关闭浏览器不会中断更新。重启时如出现 `502`，请等待自动重连。重连之前，页面会保留最后确认的进度。
+   - 如果执行操作的更新程序尚不支持记录步骤，则只显示状态和日志。管理页面中 TeX 环境的更新和回滚也以相同方式显示进度。
 5. 在其他浏览器或隐私窗口中登录并转换一份典型文档，确认 PDF 可以下载，并检查应用和更新程序各自的版本。
+
+运行 `n624-latex admin update status --json` 可在 `toolchain.node` 中查看当前 Updater 使用的 Node.js 版本和支持的主版本。`toolchain.corepack` 显示已安装的 Corepack 版本，无法确定时为 `null`。
+
+### 从 v1.7.2 更新时的独立反向代理 {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
+
+应用的 Updater 不会更改已安装的代理规则。更新后的 Renderer API 会把 v1.7.2 代理仍发送到 3100 端口的环境信息、PDF 比较和一次性 Source 下载请求转发到独立 Gateway。该转发路径对每个客户端地址允许每分钟 120 个请求、突发 20 个，超出后返回 HTTP `429`。
+
+如果管理网页的仪表板或系统页面、`n624-latex admin system status` 或 Admin API 的系统状态提示 **反向代理配置已过时**，请更新规则。如果由设置向导管理入口（包括 Akebi LAN HTTPS），请重新运行 `sudo /usr/bin/n624-latex server setup --web --ingress`，并应用核对后的设置。
+
+如果自行管理 Nginx、Caddy 或 Apache，请从新版本的 `deploy/reverse-proxy/` 示例中合并相应规则，验证配置后重新加载代理。新规则会把 `/api/v1/environment`、`/api/v1/environment/*`、`/api/v1/pdf-inspections/compare` 和 `/api/v1/sources/downloads/*` 直接发送到 `127.0.0.1:3105`。请保留主机名、TLS 设置和访问控制。
 
 ## 通知和自动更新 {#通知と自動更新}
 
 在**更新策略**中，可选择默认的**仅检查并通知**或**验证后自动应用**。
 
 - 自动应用仅适用于正式版（Stable）。
+- 自动更新开始后，其 systemd 服务会等待更新结束。应用和 Updater 都完成切换后，服务以成功结束；更新停止或失败时会记录错误。
 - 要在专用验证环境试用候选版本（RC），请在版本栏明确指定形如 `vX.Y.Z-rc.N` 的已发布标签。
 
 ## 回滚到上一版本 {#前の版へ戻す}
@@ -73,5 +87,11 @@ since: "v1.3.6"
 **[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** 这些版本支持已签名的 TeX 安全公告。如有为 v1.7.2 设置的 Runtime 覆盖配置，请将其移除。如果保护已暂停，Image Manager 会在重新检查后解除暂停。在公告目录发布之前，暂停可能会持续。这种情况下，目录发布后或更新到 v1.8 及更高版本后即会解除。
 
 仅在恢复到 **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)** 时，才需要通过覆盖配置保留 Runtime，并将 `--record-recovery-pause` 的输出保存到恢复日志中。
+
+v1.7.2 运行期间，签名 TeX 安全公告检查、启用时的保护、自动修复与重试以及镜像自动检查都会暂停。请避免使用**检查最新版本**、**应用更改** 和回滚 TeX 环境。这些手动操作可能会在未核对签名公告的情况下更换 Runtime。
+
+要恢复保护，请更新到 v1.8 或更高版本。在 v1.7.3–v1.7.8 中，暂停状态可能会持续到公告目录发布为止。请在 **管理 → TeX 环境** 中查看重新检查的结果。Image Manager 会根据当前的签名检查点核对正在使用的 Runtime。如果无法安全更换受影响的 Runtime，转换会继续并显示警告。启用自动安全更新时，系统会重试。
+
+构建和运行 TeX Runtime 时，系统信任工作进程账号及其 rootless Docker 守护进程。转换也使用同一守护进程，因此一旦该账号或守护进程遭到入侵，Image Manager 从中记录的签名修复证据也不再可信。由 Image Manager 拥有的构建器计划在 [issue #553](https://github.com/n624-dev/latex-renderer/issues/553) 中实现。
 
 参见[旧版迁移与特殊恢复](/zh-CN/docs/reference/#旧版からの移行と特殊復旧)和[更新程序实现规范及保留策略](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md)。

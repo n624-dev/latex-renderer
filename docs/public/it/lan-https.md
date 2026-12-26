@@ -4,8 +4,10 @@ category: Hosting in proprio
 title: Usare HTTPS nella LAN con Akebi
 description: Accedi al server con un URL HTTPS derivato dall’indirizzo IP locale.
 navOrder: 66
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.6.0"
+revision: "31ce9cb2523e"
+translatedFrom: "8f9933a1fbf3"
 ---
 
 ## Accedere tramite l’indirizzo IP della LAN {#lan-の-ip-アドレスからアクセスする}

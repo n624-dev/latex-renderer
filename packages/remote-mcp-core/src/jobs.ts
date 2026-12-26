@@ -2,7 +2,7 @@ import {
   ProjectDraftOperations,
   ProjectOperations,
   SvgRetryOperations,
-  assertRenderAvailable,
+  assertNewJobsAccepted,
   assertRenderEntrypoint,
   registerReadyRender,
   type JobRow,
@@ -138,7 +138,7 @@ export class RemoteJobs {
   ): Promise<RemoteJobSummary> {
     const replay = this.findRenderRequest(identity.userId, request, nowIso());
     if (replay) return this.summarize(replay);
-    assertRenderAvailable(this.database);
+    assertNewJobsAccepted(this.database);
     const entrypoint = validateEntrypointPath(input.entrypoint ?? "main.tex"),
       outputs = normalizeRenderOutputs(input.outputs),
       engine = input.engine ?? defaultRenderEngine,

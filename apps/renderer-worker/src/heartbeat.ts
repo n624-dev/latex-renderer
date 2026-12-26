@@ -1,4 +1,8 @@
-import { writeWorkerHealth } from "../../../deploy/scripts/worker-health.mjs";
+import {
+  writeWorkerHealth,
+  writeWorkerMetrics,
+  type ContainerEngineState,
+} from "../../../deploy/scripts/worker-health.mjs";
 import type { RendererDatabase } from "@latex-renderer/database";
 import { nowIso } from "@latex-renderer/shared";
 import type { RendererOutputState } from "../../../deploy/scripts/renderer-output-settings.mjs";
@@ -8,8 +12,11 @@ export function startWorkerHeartbeat(
   workerId: string,
   healthFile?: string,
   readOutput?: () => RendererOutputState | undefined,
+  readEngine?: () => ContainerEngineState | undefined,
+  readMetrics?: () => Readonly<Record<string, unknown>>,
 ): (() => void) & { refresh?: () => void } {
   let healthWriteFailed = false;
+  let metricsWriteFailed = false;
   const heartbeat = (stopping = false) => {
     const at = nowIso();
     const output = readOutput?.();
@@ -27,6 +34,7 @@ export function startWorkerHeartbeat(
           mode: database.settings.value<string>("worker_mode", "running"),
           queues: database.worker.queueStatus(at),
           ...(output && { output }),
+          engine: readEngine?.(),
         });
         healthWriteFailed = false;
       } catch {
@@ -38,6 +46,19 @@ export function startWorkerHeartbeat(
             JSON.stringify({ event: "renderer_worker.passive_health_failed" }),
           );
         healthWriteFailed = true;
+      }
+      if (readMetrics) {
+        try {
+          writeWorkerMetrics(healthFile, { at, stopping, ...readMetrics() });
+          metricsWriteFailed = false;
+        } catch {
+          // Outdated counters disappear from the output. Rendering continues.
+          if (!metricsWriteFailed)
+            console.error(
+              JSON.stringify({ event: "renderer_worker.metrics_failed" }),
+            );
+          metricsWriteFailed = true;
+        }
       }
     }
   };

@@ -2,10 +2,12 @@
 slug: projects
 category: Projetos
 title: Preparar arquivos TeX e ZIP
-description: Selecione os arquivos de entrada, confira os limites e teste um projeto mínimo de LuaLaTeX.
+description: Selecione os arquivos para envio, confira os limites e configure modelos e bibliografias para cada motor.
 navOrder: 50
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "4d57ada578bd"
+translatedFrom: "bbec825625fd"
 ---
 
 ## Estrutura do projeto {#構成}
@@ -40,6 +42,22 @@ O mecanismo padrão é **LuaLaTeX**. Para testar um documento com japonês, salv
 
 Pesquise os pacotes e fontes disponíveis no [ambiente de renderização](/app/environment/). A lista é obtida do contêiner real durante o deploy e também é usada pelas pesquisas do Remote MCP. Se faltar algum pacote, envie ao administrador a mensagem correspondente de `compile.log`.
 
+## Modelos e bibliografias por motor {#エンジン別のテンプレートと書誌}
+
+Comece com `main.tex` em UTF-8. Para um documento vazio, o editor oferece os modelos `article` e `report`. Ao selecionar pLaTeX ou upLaTeX, ele também oferece o modelo japonês `jsarticle`. A classe `ltjsarticle` do LuaLaTeX mostrada acima precisa de um ambiente com a coleção japonesa.
+
+| Motor | Exemplo de classe de documento | Exemplo de configuração de fontes | Bibliografia BibTeX tradicional | Bibliografia Biber com `biblatex` |
+| --- | --- | --- | --- | --- |
+| LuaLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| pdfLaTeX | `\documentclass{article}` ou `\documentclass{report}` | `fontenc` (`T1`), `lmodern` | BibTeX, `plain` | Biber |
+| XeLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| upLaTeX | `\documentclass[uplatex,dvipdfmx]{jsarticle}` | Mapas de fontes do ambiente de execução japonês | upBibTeX, `jplain` | Biber |
+| pLaTeX | `\documentclass[dvipdfmx]{jsarticle}` | Mapas de fontes do ambiente de execução japonês | pBibTeX, `jplain` | Biber |
+
+pLaTeX e upLaTeX precisam da coleção japonesa. `fontspec` funciona com LuaLaTeX e XeLaTeX. Os exemplos da tabela são testados em UTF-8. Para editar arquivos em Shift_JIS ou EUC-JP no editor, veja [como preparar uma cópia em UTF-8](/pt/docs/web/#ブラウザーで文書を編集する).
+
+O documento define como a bibliografia é processada. Uma bibliografia tradicional usa `\bibliographystyle{plain}` (`jplain` nos exemplos japoneses) e `\bibliography{references}`. Para o Biber, coloque `\usepackage[backend=biber]{biblatex}` e `\addbibresource{references.bib}` no preâmbulo e `\printbibliography` no corpo do texto. Nos dois casos são necessários `\cite{sample}` e um arquivo `.bib` com a entrada correspondente. As combinações da tabela são os exemplos representativos em que a CI da imagem do renderizador verifica se as citações e a bibliografia foram resolvidas.
+
 ## Projetos e revisões salvos {#保存projectと改訂}
 
 Os documentos convertidos na aplicação web (`/app/`) são salvos em projetos.
@@ -56,7 +74,7 @@ Use [`projects final`](/pt/docs/cli/#project-final-version) para consultar `sele
 
 O proprietário também pode usar `GET` e `PATCH` em `/api/v1/projects/{projectId}/final-version` com uma chave de API ou em `/app/api/v1/projects/{id}/final-version` com uma sessão no navegador. A chave de API precisa de `render:project:state:read` para leitura e de `render:project:state:write` para alterações. Ao enviar PATCH com uma sessão de navegador, o aplicativo web exige a sua própria origem no cabeçalho `Origin` e o token CSRF no cabeçalho `X-CSRF-Token`. No PATCH, envie o valor lido como `expectedSelectionRevision` (`null` se a seleção nunca mudou) e um `target` com `revisionId` e `jobId`. Para limpar a seleção, use `target: null`. Se receber `409 FINAL_VERSION_CHANGED`, consulte a seleção novamente.
 
-### Acesso a trabalhos em projetos compartilhados
+### Acesso a trabalhos em projetos compartilhados {#共有-project-の-job-アクセス}
 
 A tabela se aplica aos trabalhos comuns associados a uma revisão salva. O proprietário do projeto vê no histórico os trabalhos criados por qualquer uma das quatro vias. No histórico do MCP e do HTTP, `detailAccess: "different_connection"` indica que os detalhes de um trabalho não podem ser abertos pela conexão atual. Trabalhos e projetos de outros usuários ficam indisponíveis. Uma entrada marcada como `available` ainda exige a permissão da operação e um trabalho em estado compatível.
 

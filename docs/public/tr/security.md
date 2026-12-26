@@ -4,8 +4,10 @@ category: Sorun giderme ve güvenlik
 title: Hesap ve belge güvenliği
 description: Kimlik bilgilerini ve yüklenen dosyaları koruyun, işleyici ile yönetim arayüzünün erişim sınırlarını öğrenin.
 navOrder: 71
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
+revision: "a64778f3ffd5"
+translatedFrom: "be2bd4b5e558"
 ---
 
 - API anahtarı açığa çıkarsa yöneticiden anahtarı derhal iptal etmesini ve yenisini vermesini isteyin.
@@ -33,7 +35,7 @@ Herkese açık belgeler ve indirmeler, kimlik doğrulamalı sayfalar (`/app/` ve
 
 ## Yerel web yapılandırma arayüzü {#local-setup-web-ui}
 
-`n624-latex setup --gui` (eski adı `latex-render setup --gui`) yerel bilgisayarda yalnızca `127.0.0.1` üzerindeki rastgele bir bağlantı noktasını dinler.
+`n624-latex setup --gui` yerel bilgisayarda yalnızca `127.0.0.1` üzerindeki rastgele bir bağlantı noktasını dinler.
 
 - CLI’nin açtığı URL’nin parçası (`#...`), tek kullanımlık başlangıç belirteci içerir. Tarayıcı bunu hemen geçmişten siler ve kısa ömürlü bir oturumla değiştirir.
 - Tüm API işlemleri için `Origin` tam eşleşmesi, Bearer oturumu ve ayrı bir CSRF belirteci gerekir. CORS kapalıdır, Host ve istemcinin geri döngü adresi doğrulanır, katı bir CSP ile `frame-ancestors 'none'` ve `no-store` uygulanır.

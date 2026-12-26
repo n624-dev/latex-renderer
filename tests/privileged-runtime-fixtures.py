@@ -4170,7 +4170,7 @@ y("destructured"); fork(modulePath, argv); tools.sync(other, flags);
             "DOCKER_CONFIG", "NOTIFY_SOCKET", "GITHUB_OUTPUT", "TEXLIVE_CI_MIRROR_HOST",
             "RENDERER_RUNTIME_SOURCE", "RUNTIME_EXPECTED_BASE_ID", "RUNTIME_BUILD_METADATA_FILE",
             "RUNTIME_BUILDX_BUILDER", "RUNTIME_NO_CACHE", "BASE_IMAGE", "TEXLIVE_LANGUAGES", "TEXLIVE_REPOSITORY",
-            "CI_RENDERER_IO_BENCHMARK", "RENDERER_SMOKE_GEOMETRY",
+            "CI_RENDERER_IO_BENCHMARK", "RENDERER_SMOKE_GEOMETRY", "BACKUP_SOURCE_COORDINATION_DIR",
         }
         loader = environment.split("for (const key of [")[1].split("]")[0]
         self.assertEqual(set(re.findall(r'"([A-Z_0-9]+)"', loader)), settings - fixed)
@@ -5130,12 +5130,14 @@ class PreflightFixture(RuntimeFixture):
                     raise pf.Busy("controller")
                 if ready:
                     test.hit("readiness")
-                    test.assertEqual(test.mode, "notify")
+                    test.assertEqual(test.mode, self.ready_mode)
                     if test.problem == "timeout":
                         raise TimeoutError()
                 return self.state()
 
-            def state(self, action="read"):
+            def state(self, action="read", observed=None):
+                if action == "pending":
+                    return test.mode == "notify"
                 if action == "notify":
                     test.mode = "notify"
                     test.hit("state")
@@ -5189,7 +5191,7 @@ class PreflightFixture(RuntimeFixture):
         self.mode = "automatic"
         self.crash = self.problem = None
         pf.RECORD.unlink(missing_ok=True)
-        for name in ("host-policy-pending.json", "host-policy-verified.json"):
+        for name in ("host-policy-pending.json", "host-policy-verified.json", "preflight-policy.json"):
             (pf.POLICY.parent / name).unlink(missing_ok=True)
 
     def hit(self, point):
@@ -5199,6 +5201,8 @@ class PreflightFixture(RuntimeFixture):
 
     def publish(self, path, data, mode):
         self.atomic(path, data, mode)
+        if path.name == "intent.json":
+            self.hit("intent")
         if path == self.pf.RECORD:
             self.hit(json.loads(data)["phase"])
         if path.name == "90-update-preflight.conf":
@@ -5882,6 +5886,7 @@ class Preflight(PreflightFixture):
                 override = self.units / "test.service.d/policy.conf"
                 override.unlink(missing_ok=True)
                 self.interrupt(self.host_class, point)
+                receipt = (pf.POLICY.parent / "preflight-policy.json").read_bytes()
                 if point in ("publish", "installed"):
                     override.write_text("incomplete")
                 with patch.object(self.host_class, "host_tools_current", return_value=True):
@@ -5894,6 +5899,8 @@ class Preflight(PreflightFixture):
                 self.assertEqual(self.mode, "notify")
                 self.assertFalse(list(self.units.glob("*/90-update-preflight.conf")))
                 self.assertEqual(override.read_text(), str(self.root / "local"))
+                self.assertEqual(receipt, pf.encode(record["policySwitch"]))
+                self.assertEqual(receipt, (pf.POLICY.parent / "preflight-policy.json").read_bytes())
 
     def test_waits_briefly_for_queued_jobs_with_released_locks(self):
         pf = self.pf
@@ -6002,9 +6009,35 @@ class Preflight(PreflightFixture):
             with self.assertRaises(self.pf.Busy):
                 self.host_class().lock(stack, path)
 
+    def test_policy_receipt_precedes_first_switch_and_is_not_inferred(self):
+        pf = self.pf
+        receipt = pf.POLICY.parent / "preflight-policy.json"
+        host = self.host_class()
+        with patch.object(host, "close_admission", side_effect=SystemExit), self.assertRaises(SystemExit):
+            host.execute()
+        self.assertEqual(self.mode, "automatic")
+        value = json.loads(receipt.read_bytes())
+        self.assertEqual(value["mode"], "automatic")
+        self.assertRegex(value["id"], "^[a-f0-9]{32}$")
+        self.assertRegex(value["at"], "Z$")
+        self.assertEqual(receipt.stat().st_mode & 0o777, 0o644)
+        self.host_class().execute()
+        self.assertEqual(json.loads(receipt.read_bytes()), value)
+        self.reset()
+        self.mode = "notify"
+        self.host_class().execute()
+        self.assertFalse(receipt.exists())
+        self.assertIn("Automatic updates resume", pf.completion_message({}, True))
+        self.assertNotIn("resume", pf.completion_message({}, False))
+        self.assertNotIn("notify", pf.completion_message({}, None))
+        with patch.dict(os.environ, PREFLIGHT_LOCALE="ja_JP.UTF-8", PREFLIGHT_LANGUAGES=""):
+            package = {"messages": {"ja": {"preflightAutomatic": "自動適用"}}}
+            self.assertEqual(pf.completion_message(package, None), "自動適用")
+
     def test_new_package_republishes_completed_guard(self):
         pf = self.pf
         self.host_class().execute()
+        receipt = (pf.POLICY.parent / "preflight-policy.json").read_bytes()
         host = self.host_class()
         host.package["version"] = MANAGED
         guard = pf.LIB / "privileged-runtime.py"
@@ -6014,7 +6047,99 @@ class Preflight(PreflightFixture):
                 patch.object(host, "read", side_effect=lambda path: updated if path == pf.SOURCE / guard.name else read(path)):
             host.execute()
         self.assertEqual(guard.read_bytes(), updated)
+        self.assertEqual(receipt, (pf.POLICY.parent / "preflight-policy.json").read_bytes())
         self.assertEqual(json.loads(pf.RECORD.read_text())["package"], MANAGED)
+
+    def managed_refresh(self):
+        pf = self.pf
+        self.host_class().execute()
+        self.receipt = pf.POLICY.parent / "preflight-policy.json"
+        self.original_receipt = self.receipt.read_bytes()
+        self.receipt_inode = self.receipt.stat().st_ino
+        program = pf.STATE_PROGRAM.replace("/var/lib/latex-renderer/update-manager", str(self.root / "manager"))
+        self.write("releases/managed/.latex-renderer-release.json", json.dumps({"version": CANDIDATE}))
+        (self.root / "current").unlink()
+        (self.root / "current").symlink_to("releases/managed")
+        test = self
+
+        class Refresh(self.host_class):
+            def host_tools_current(self):
+                return False
+
+            def state(self, action="read", observed=None):
+                test.assertNotIn(action, ("notify", "confirm"))
+                if action == "pending":
+                    test.write("manager/state.json", json.dumps({
+                        "version": 1, "policy": super().state(), "policyPreflightId": json.loads(test.original_receipt)["id"],
+                    }))
+                    return json.loads(subprocess.check_output(
+                        ["/usr/bin/python3", "-I", "-B", "-S", "-c", program, action], input=pf.encode(observed)))
+                return super().state(action, observed)
+
+            def publish(self):
+                for name in (pf.WORK[0], pf.MANAGER, pf.LISTENER, test.timer):
+                    test.assertFalse(test.live[name]["active"])
+                    test.assertTrue((test.units / (name + ".d/90-update-preflight.conf")).exists())
+                super().publish()
+
+        return Refresh
+
+    def check_managed_refresh(self, host, mode):
+        pf = self.pf
+        host.execute()
+        self.assertEqual(self.mode, mode)
+        self.assertEqual(host.record["phase"], "complete")
+        self.assertNotIn("policySwitch", host.record)
+        self.assertEqual(self.receipt.stat().st_ino, self.receipt_inode)
+        self.assertEqual(self.receipt.read_bytes(), self.original_receipt)
+        self.assertFalse((pf.POLICY / "intent.json").exists())
+        self.assertFalse((pf.POLICY / "completing").exists())
+        self.assertFalse(list(self.units.glob("*/90-update-preflight.conf")))
+        message = pf.completion_message(host.package, host.pending_restore())
+        self.assertIn("Automatic updates are enabled" if mode == "automatic" else "notify only", message)
+        self.assertNotIn("resume", message)
+
+    def test_managed_tool_and_package_refresh_preserve_owner_policy(self):
+        refresh = self.managed_refresh()
+        self.write("releases/managed/.latex-renderer-release.json", json.dumps({"version": MANAGED}))
+        for mode in ("automatic", "notify"):
+            with self.subTest(mode=mode):
+                self.mode = mode
+                host = refresh()
+                if mode == "notify":
+                    host.package["version"] = MANAGED
+                self.check_managed_refresh(host, mode)
+
+    def test_managed_refresh_retries_after_each_interruption(self):
+        pf = self.pf
+        refresh = self.managed_refresh()
+        expected = refresh().units()
+        self.mode = "automatic"
+        for point in ("intent", *pf.PHASES, "fence", "partial-stop", "publish", "readiness", "start-" + self.timer):
+            with self.subTest(point=point):
+                self.interrupt(refresh, point)
+                self.assertEqual(self.mode, "automatic")
+                self.assertTrue((pf.POLICY / "completing").exists()
+                                or json.loads(pf.RECORD.read_text())["phase"] != "complete")
+                for unit in self.live.values():
+                    unit["active"] = False
+                self.check_managed_refresh(refresh(), "automatic")
+                self.assertEqual(self.live, expected)
+
+    def test_managed_refresh_keeps_owner_change_on_newer_package_retry(self):
+        refresh = self.managed_refresh()
+        self.mode = "automatic"
+        self.interrupt(refresh, "start-" + self.timer)
+        self.mode = "notify"
+        newer = refresh()
+        newer.package["version"] = MANAGED
+        self.check_managed_refresh(newer, "notify")
+        self.assertEqual(newer.record["package"], MANAGED)
+        self.interrupt(lambda: newer, "complete")
+        self.mode = "automatic"
+        retry = refresh()
+        retry.package["version"] = MANAGED
+        self.check_managed_refresh(retry, "automatic")
 
     def test_output_is_fenced_and_drained_before_publication(self):
         pf = self.pf
@@ -6334,8 +6459,12 @@ class PreflightRestore(PreflightFixture):
             self.assertEqual(read("notify").returncode, 0)
             self.assertEqual(json.loads(state.read_text())["lastOperationId"], op)
             self.assertEqual(json.loads(journal.read_text()), entry)
-        journal.write_text(json.dumps({**entry, "type": "automatic-apply", "error": "Release bundle download failed"}))
-        self.assertEqual(read().returncode, 0)
+        # An earlier controller can start an Apply during an interrupted refresh. The helper refuses it.
+        paused = ("Privileged Update Manager helper exited with code 75: Update preflight paused. "
+                  "Retry sudo /usr/bin/n624-latex server update-preflight.")
+        for error in ("Release bundle download failed", paused):
+            journal.write_text(json.dumps({**entry, "type": "automatic-apply", "error": error}))
+            self.assertEqual(read().returncode, 0)
         verifier = "Rollback to v1.7.4 requires a supported, root-owned /usr/local/bin/gh regular executable."
         rollback = dict(entry, type="rollback", expectedUpdater={"slotId": "candidate"}, error=verifier)
         journal.write_text(json.dumps(rollback))

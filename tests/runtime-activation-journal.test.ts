@@ -2,6 +2,7 @@ import { constants, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { runInNewContext } from "node:vm";
+import { settleProgress, storedProgress } from "../deploy/scripts/update-manager-state.mjs";
 import { expect, it } from "vitest";
 import { parseEnv } from "node:util";
 import * as policy from "../deploy/scripts/image-update-policy.mjs";
@@ -58,12 +59,15 @@ const nextState = {
   desired: { languages: ["collection-langjapanese"] },
 };
 const inventoryPath = join(environmentRoot, "packages.txt");
+const enginesPath = join(environmentRoot, "engines.json");
+const placeholder = `sha256:${"0".repeat(64)}`;
 const env = (image: string, setting = "original") => `RENDERER_IMAGE=${image}\nKEEP_SETTING=${setting}\n`;
 const inventory = (image: string) => ({ packages: image, fonts: image });
 const restored = "Image activation was interrupted; the previous Runtime was restored";
 const restarted = "Image manager restarted while this operation was running";
 
 type State = Omit<typeof previousState, "lastApplyError"> & { lastApplyError: string | null };
+type InitialState = Omit<typeof previousState, "current"> & { current: State["current"] | null };
 type Manager = {
   activate(confirm?: () => void): Promise<void>;
   recover(): Promise<void>;
@@ -74,7 +78,7 @@ type Manager = {
 };
 type Fault = { at: string; mode: "cut" | "error" };
 
-function fixture() {
+function fixture(initialState: InitialState = previousState, initialImage = previous) {
   // File sync makes bytes durable. Directory sync commits the names in that
   // directory. A process restart sees pending changes, while power loss can
   // discard them. Keep renderer.env and the journal in different directories.
@@ -87,11 +91,11 @@ function fixture() {
     visible.set(path, { contents, synced: contents });
     durable.set(path, contents);
   }
-  seed(statePath, JSON.stringify(previousState));
+  seed(statePath, JSON.stringify(initialState));
   seed(operationPath, JSON.stringify(op));
-  seed(rendererEnv, env(previous));
-  seed(inventoryPath, previous);
-  let live = previous;
+  seed(rendererEnv, env(initialImage));
+  seed(inventoryPath, initialImage);
+  let live = initialImage;
   let restartBlocked = false;
   const contents = (path: string) => visible.get(path)?.contents;
   function read(path: string) {
@@ -145,11 +149,12 @@ function fixture() {
       bootstrapInitialRuntime: false,
       imageRepository: baseRepository,
       baseRepository, decideReplacement, affectedImageWarning, createHash, hasTrustedRuntimeBuildProof,
-      emptyRuntimeImage: `sha256:${"0".repeat(64)}`,
+      emptyRuntimeImage: placeholder,
       activationJournalRecord, restoreActivationJournalRecord, serializeManagerRecord,
+      beginStep() {}, settleProgress, storedProgress, progressFile: { load: () => undefined },
       readManagerRecord: (path: string) => JSON.parse(read(path)) as unknown,
       activationJournalPath, rendererEnv, statePath, operationsRoot, environmentRoot,
-      previousState, nextState, op, candidate, inventory, dirname, join, Error,
+      previousState: initialState, nextState, op, candidate, inventory, dirname, join, Error,
       ...policy, parseEnv, constants,
       process: { pid: 123, env: {} },
       console: { log() {} },
@@ -372,4 +377,42 @@ it("keeps the journal and blocks changes when recovery cannot identify the confi
   expect(disk.contents(activationJournalPath)).toBeDefined();
   expect(disk.trace).not.toContain("restart consumers");
   await expect(manager.setCountryOverride("JP")).rejects.toMatchObject({ code: "IMAGE_MANAGER_QUIESCING" });
+});
+
+it("makes the first activation durable when recovery finds its env rename", async () => {
+  const disk = fixture({ ...previousState, current: null }, placeholder);
+  await expect((await disk.manager({ at: `${rendererEnv}:rename`, mode: "cut" })).activate())
+    .rejects.toThrow("Power cut");
+  // Only the process stopped, so the unsynced rename is still visible.
+  expect(disk.contents(rendererEnv)).toBe(env(candidate));
+  await (await disk.manager()).recover();
+  disk.powerLoss();
+  disk.expectConsistent(candidate);
+});
+
+it("makes a restored placeholder durable before clearing the journal", async () => {
+  const disk = fixture({ ...previousState, current: null }, placeholder);
+  await expect((await disk.manager(
+    { at: `${statePath}:rename`, mode: "error" },
+    { at: `${rendererEnv}:rename`, mode: "cut" },
+  )).activate()).rejects.toThrow();
+  expect(disk.contents(rendererEnv)).toBe(env(placeholder));
+  const manager = await disk.manager();
+  await manager.recover();
+  expect(manager.quiescing).toBe(false);
+  disk.powerLoss();
+  expect(disk.contents(rendererEnv)).toBe(env(placeholder));
+  expect(disk.contents(activationJournalPath)).toBeUndefined();
+  expect(JSON.parse(disk.contents(statePath) ?? "")).toMatchObject({ current: null });
+});
+
+it("makes inventory removals durable before a rollback clears the journal", async () => {
+  const disk = fixture();
+  const manager = await disk.manager({ at: `${statePath}:rename`, mode: "error" });
+  await expect(manager.activate()).rejects.toThrow("previous Runtime was restored");
+  expect(disk.trace).toContain(`${enginesPath}:unlink`);
+  expect(manager.quiescing).toBe(false);
+  disk.powerLoss();
+  expect(disk.contents(enginesPath)).toBeUndefined();
+  disk.expectConsistent(previous);
 });

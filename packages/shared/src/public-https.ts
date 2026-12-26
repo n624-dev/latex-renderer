@@ -14,7 +14,11 @@ for (const [network, prefix] of [
   ["172.16.0.0", 12],
   ["192.0.0.0", 24],
   ["192.0.2.0", 24],
+  ["192.31.196.0", 24],
+  ["192.52.193.0", 24],
+  ["192.88.99.0", 24],
   ["192.168.0.0", 16],
+  ["192.175.48.0", 24],
   ["198.18.0.0", 15],
   ["198.51.100.0", 24],
   ["203.0.113.0", 24],
@@ -28,6 +32,7 @@ globalUnicastV6.addSubnet("2000::", 3, "ipv6");
 specialUse.addSubnet("2001::", 23, "ipv6");
 specialUse.addSubnet("2001:db8::", 32, "ipv6");
 specialUse.addSubnet("2002::", 16, "ipv6");
+specialUse.addSubnet("2620:4f:8000::", 48, "ipv6");
 specialUse.addSubnet("3fff::", 20, "ipv6");
 
 type PinnedDestination = Pick<
@@ -47,6 +52,11 @@ export async function pinPublicHttps(
   url: URL,
   trustedOrigin: string,
   signal: AbortSignal,
+  onPendingLookup?: (pending: Promise<LookupAddress[]>) => void,
+  resolve: (
+    hostname: string,
+    signal: AbortSignal,
+  ) => Promise<LookupAddress[]> = (name) => lookup(name, { all: true }),
 ): Promise<PinnedDestination | null> {
   if (
     url.origin !== trustedOrigin ||
@@ -59,13 +69,17 @@ export async function pinPublicHttps(
     return null;
 
   const { hostname, port, pathname, search } = url;
-  const addresses = await new Promise<LookupAddress[]>((resolve, reject) => {
+  const addresses = await new Promise<LookupAddress[]>((done, reject) => {
     signal.throwIfAborted();
-    const stop = () =>
+    const pending = resolve(hostname, signal);
+    const stop = () => {
+      // The operating system's resolver continues after the caller stops.
+      onPendingLookup?.(pending);
       reject(new Error("HTTPS DNS lookup aborted", { cause: signal.reason }));
+    };
     signal.addEventListener("abort", stop, { once: true });
-    void lookup(hostname, { all: true })
-      .then(resolve, reject)
+    void pending
+      .then(done, reject)
       .finally(() => signal.removeEventListener("abort", stop));
   });
   signal.throwIfAborted();

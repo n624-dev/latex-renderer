@@ -7,6 +7,7 @@ if [ "$(id -u)" -ne 0 ]; then
   exit 77
 fi
 driver_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
+# shellcheck disable=SC2093 # The runtime executes the guarded body below.
 exec /usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py \
   deployment-driver deploy-production-release "$driver_root" "$@"
 
@@ -102,6 +103,16 @@ deployment_quiesced=false
 deployment_finished=false
 direct_mutation_lock=false
 . "$source_root/deploy/scripts/deployment-checks.sh"
+# Display-only steps for the admin page. The privileged update helper creates
+# this file for its own operation. Rollback can source older checks above, so
+# keep this here. A failed write must not affect the deployment.
+progress_step() {
+  [ "$parent_mutation_lock" = application-update ] || return 0
+  progress_record=/run/latex-renderer-update-progress
+  [ -f "$progress_record" ] || return 0
+  { printf '%s %s\n' "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$progress_record"; } 2>/dev/null || :
+}
+progress_step preflight
 deployment_checkpoint preflight
 
 acquire_direct_mutation_lock() {
@@ -236,6 +247,7 @@ restore_services_after_failure() {
   fi
 }
 
+agent_guard=
 cleanup() {
   status=$?
   trap - EXIT INT TERM HUP
@@ -255,6 +267,12 @@ cleanup() {
   if [ "$deployment_quiesced" != false ] && [ "$deployment_finished" != true ]; then
     [ "$direct_mutation_lock" != true ] || record_phase recovering
     restore_services_after_failure
+  fi
+  if [ -n "${agent_guard:-}" ]; then
+    if ! rm -f -- "$agent_guard" || ! systemctl daemon-reload; then
+      echo "Failed to remove the temporary MCP agent start condition." >&2
+      [ "$status" -ne 0 ] || status=1
+    fi
   fi
   if [ "$direct_mutation_lock" = true ]; then
     if [ -e /proc/self/fd/8 ]; then
@@ -327,6 +345,7 @@ if [ "$deployment_mode" = cloudflare ]; then
   fi
   set -a
   # This is trusted root-owned shell syntax so values can be quoted safely.
+  # shellcheck source=/dev/null
   . "$deployment_environment_file"
   set +a
   export PATH=/usr/bin:/usr/sbin:/bin:/sbin
@@ -416,7 +435,22 @@ fi
 # release symlink, renderer.env, inventory, or persisted Image Manager state.
 # The quiesce helper is backward-compatible with the release immediately before
 # /v1/quiesce by stopping normal mutation callers before checking active state.
+progress_step switch
 deployment_checkpoint quiesce-and-prepare-host
+# The remote MCP socket Wants the enabled agent. Keep a manually stopped
+# agent down even when deployment or failure recovery reopens that socket.
+# An agent that failed, waits for its restart or stopped together with the
+# socket was not stopped by hand and starts again with the socket.
+agent_unit=latex-renderer-public-mcp-agent.service
+if systemctl is-enabled --quiet "$agent_unit" &&
+   [ "$(systemctl show --property=ActiveState --value "$agent_unit")" = inactive ] &&
+   systemctl is-active --quiet latex-renderer-remote-mcp.socket; then
+  agent_guard_dir="/run/systemd/system/$agent_unit.d"
+  mkdir -p "$agent_guard_dir"
+  agent_guard="$agent_guard_dir/90-deploy-$$.conf"
+  printf '[Unit]\nConditionPathExists=!/proc/%s\n' "$$" > "$agent_guard"
+  systemctl daemon-reload
+fi
 quiesce_units=
 for unit in latex-renderer-image-manager.service latex-renderer-internal-api.service \
   latex-renderer-standalone-gateway.service latex-renderer-admin-api.service latex-renderer-remote-mcp.service \
@@ -629,9 +663,13 @@ if [ -f "$source_root/deploy/systemd/journald@latex-renderer-mcp-gateway.conf" ]
   systemctl try-restart systemd-journald@latex-renderer-mcp-gateway.service
   systemctl try-restart latex-renderer-public-mcp-gateway.service
 fi
+# A daemon-reload alone leaves running processes under the old cgroup limits.
+if [ -z "$agent_guard" ] && systemctl is-enabled --quiet "$agent_unit"; then
+  systemctl try-restart "$agent_unit"
+fi
 if [ "$deployment_mode" = standalone ]; then
   http_control enable latex-renderer-standalone-gateway.service
-  http_control start latex-renderer-standalone-gateway.service
+  http_control restart latex-renderer-standalone-gateway.service
 else
   http_control stop latex-renderer-standalone-gateway.service
   systemctl disable latex-renderer-standalone-gateway.service latex-renderer-standalone-gateway.socket >/dev/null 2>&1 || true
@@ -658,6 +696,7 @@ else
   systemctl disable --now latex-renderer-engine-idle.timer
 fi
 
+progress_step health
 deployment_checkpoint local-service-readiness
 http_control ready latex-renderer-api.service latex-renderer-internal-api.service \
   latex-renderer-admin-api.service "$web_service" latex-renderer-remote-mcp.service latex-renderer-worker.service
@@ -818,6 +857,7 @@ if [ "$deployment_mode" = cloudflare ]; then
     "$source_root/deploy/scripts/smoke-test-public-worker-boundary.sh"
 fi
 
+progress_step finalize
 deployment_checkpoint artifact-pruning
 sh "$tools_root/deploy/scripts/prune-production-artifacts.sh" "$release_id" 8<&- 9<&-
 

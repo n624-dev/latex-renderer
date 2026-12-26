@@ -1,6 +1,7 @@
 import { inventoryLine, setupEnvironmentInventory } from "./server-settings-inventory.mjs";
 import { networkInterfaces } from "node:os";
 import { outputStatusRows } from "../../packages/server-setup-core/src/output-status-view.mjs";
+import { resourceFindingText } from "../../packages/server-setup-core/src/resource-finding-view.mjs";
 import { terminalSetupText as t } from "./setup-messages.mjs";
 import {
   createServerSetupSession,
@@ -305,6 +306,7 @@ function showConfirmation(io, fields, value, initial, ingress) {
   else if (value.outputStorage.configuredMode !== "tmpfs" && value.outputStorage.warning) io.print(value.outputStorage.warning);
   io.print(t("outputTmpfsWarning"));
   if (value.outputMemoryWarning) io.print(value.outputMemoryWarning);
+  for (const finding of value.resourceFindings) io.print(resourceFindingText(finding, t));
   if (value.services.length) {
     io.print(t(initial ? "servicesStart" : "servicesRestart"));
     for (const service of value.services) io.print(`  ${service}`);

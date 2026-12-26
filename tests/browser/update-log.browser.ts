@@ -1,24 +1,8 @@
 import type { Browser, Route } from "playwright";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
+import { openAdminPage, origin } from "../helpers/admin-page.js";
+import { launchTestBrowser } from "../helpers/browser-engine.js";
 import { adminCatalog } from "../../apps/admin-web/src/admin-messages.js";
-import { createWebApp } from "../../apps/admin-web/src/app.js";
-
-const origin = "https://renderer.invalid";
-const empty = new Uint8Array();
-const web = createWebApp({
-  version: "1.0.0",
-  archiveName: "fixture.zip",
-  manifest: empty,
-  installer: empty,
-  uninstaller: empty,
-  commonInstaller: empty,
-  commonUninstaller: empty,
-  archive: empty,
-  gatewayOpenApi: empty,
-  rendererOpenApi: empty,
-  adminOpenApi: empty,
-});
 
 let browser: Browser | undefined;
 beforeAll(async () => {
@@ -36,38 +20,10 @@ function defer() {
   return { promise, resolve };
 }
 
-async function updatesPage(
+const updatesPage = (
   locale: "en" | "ja",
   api: (route: Route, path: string) => Promise<void> | undefined,
-) {
-  if (!browser) throw new Error("Browser not started");
-  const page = await newTestPage(browser, {
-    viewport: { width: 390, height: 844 },
-  });
-  await page.route(origin + "/**", async (route) => {
-    const request = route.request();
-    const path = new URL(request.url()).pathname;
-    if (path === "/auth/session")
-      return route.fulfill({ json: { csrfToken: "fixture-csrf" } });
-    if (path === "/admin/api/v1/me")
-      return route.fulfill({ json: { role: "owner", userId: "user_owner", displayLocale: locale } });
-    if (path.startsWith("/admin/api/v1/")) {
-      if (request.method() === "POST")
-        expect(request.headers()["x-csrf-token"]).toBe("fixture-csrf");
-      const handled = api(route, path);
-      if (handled) return handled;
-    }
-    const response = await web.request(request.url(), {
-      headers: request.headers(),
-    });
-    return route.fulfill({
-      status: response.status,
-      headers: Object.fromEntries(response.headers),
-      body: Buffer.from(await response.arrayBuffer()),
-    });
-  });
-  return page;
-}
+) => openAdminPage(browser, locale, api);
 
 it("shows rejected policy writes and reloads the confirmed policy and accepted operation ID", async () => {
   const id = "updop_1700000000000_fixture";

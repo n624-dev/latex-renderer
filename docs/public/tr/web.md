@@ -4,8 +4,10 @@ category: Web uygulaması
 title: Belgeleri tarayıcıda dönüştürme
 description: TeX dosyası veya ZIP arşivinden PDF oluşturun ve önceki dönüşümlerin sonuçlarını görüntüleyin.
 navOrder: 12
-updated: "2026-11-22"
+updated: "2026-12-05"
 since: "v1.0.0"
+revision: "3dce45cf459a"
+translatedFrom: "9e0ef43afa5c"
 ---
 
 ## Tarayıcıda PDF oluşturma {#ブラウザでpdfへ変換}

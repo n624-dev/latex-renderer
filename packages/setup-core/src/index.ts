@@ -1,15 +1,18 @@
 import { Buffer } from "node:buffer";
 import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
+import { constants } from "node:fs";
 import {
   chmod,
   cp,
   lstat,
   mkdir,
   mkdtemp,
+  open,
   readFile,
   readlink,
   readdir,
+  realpath,
   rename,
   rm,
   rmdir,
@@ -83,6 +86,8 @@ export interface ManagedSetupState {
   readonly managedMcpClients: readonly ("codex" | "claude")[];
   readonly windowsUserPathAdded: boolean;
   readonly windowsLauncherLayout?: 1;
+  /** Skill of the replaced client, until an update has refreshed the Skills. */
+  readonly previousSkillSource?: string;
   readonly installedAt: string;
   readonly updatedAt: string;
 }
@@ -134,6 +139,7 @@ export interface CommandResult {
 export type CommandRunner = (
   command: string,
   args: readonly string[],
+  env?: NodeJS.ProcessEnv,
 ) => CommandResult;
 
 interface SkillInstallerModule {
@@ -452,6 +458,7 @@ export async function installDistribution({
   }
 
   const temporaryRoot = await mkdtemp(join(tmpdir(), "latex-renderer-client-"));
+  const undoLaunchers: (() => Promise<void>)[] = [];
   let backup: string | undefined;
   try {
     await extractClientArchive(bytes, temporaryRoot);
@@ -462,9 +469,45 @@ export async function installDistribution({
     await mkdir(dirname(paths.installDirectory), { recursive: true });
     await rm(staging, { recursive: true, force: true });
     await cp(payload, staging, { recursive: true, errorOnExist: true });
+    const now = new Date().toISOString();
+    const previous =
+      existingState.kind === "managed" ? existingState.state : undefined;
+    const backupDirectory = `${paths.installDirectory}.backup-${timestamp()}`;
+    const recorded = previous ? launcherPaths(paths, previous) : paths;
+    const baseState: ManagedSetupState = {
+      format: 2,
+      product: "latex-renderer-client",
+      version: checkedManifest.version,
+      archiveSha256: checkedManifest.sha256,
+      platform: paths.platform,
+      installDirectory: recorded.installDirectory,
+      binDirectory: recorded.binDirectory,
+      skillTarget,
+      mcpTarget,
+      managedMcpClients: previous?.managedMcpClients ?? [],
+      windowsUserPathAdded:
+        previous !== undefined &&
+        normalizePath(previous.binDirectory, paths.platform) ===
+          normalizePath(paths.binDirectory, paths.platform)
+          ? previous.windowsUserPathAdded
+          : false,
+      ...(previous
+        ? {
+            previousSkillSource:
+              previous.previousSkillSource ?? join(backupDirectory, "skill"),
+          }
+        : {}),
+      installedAt: previous?.installedAt ?? now,
+      updatedAt: now,
+    };
+    // The state moves with the payload, so an interrupted update can be repeated.
+    await writeManagedState(
+      { ...paths, statePath: join(staging, STATE_FILE) },
+      baseState,
+    );
     if (installExists) {
-      backup = `${paths.installDirectory}.backup-${timestamp()}`;
-      await rename(paths.installDirectory, backup);
+      await rename(paths.installDirectory, backupDirectory);
+      backup = backupDirectory;
     }
     try {
       await rename(staging, paths.installDirectory);
@@ -475,35 +518,11 @@ export async function installDistribution({
       throw error;
     }
 
-    const now = new Date().toISOString();
-    const previous =
-      existingState.kind === "managed" ? existingState.state : undefined;
-    const baseState: ManagedSetupState = {
-      format: 2,
-      product: "latex-renderer-client",
-      version: checkedManifest.version,
-      archiveSha256: checkedManifest.sha256,
-      platform: paths.platform,
-      installDirectory: paths.installDirectory,
-      binDirectory: paths.binDirectory,
-      skillTarget,
-      mcpTarget,
-      managedMcpClients: previous?.managedMcpClients ?? [],
-      windowsUserPathAdded:
-        previous !== undefined &&
-        normalizePath(previous.binDirectory, paths.platform) ===
-          normalizePath(paths.binDirectory, paths.platform)
-          ? previous.windowsUserPathAdded
-          : false,
-      installedAt: previous?.installedAt ?? now,
-      updatedAt: now,
-    };
-    await writeManagedState(paths, baseState);
     const repair = await repairSetup({
       ...options,
       skillTarget,
       mcpTarget,
-      ...(backup ? { previousSkillSource: join(backup, "skill") } : {}),
+      undoLaunchers,
     });
     output.write(
       `LaTeX Renderer client ${checkedManifest.version} ${
@@ -527,6 +546,10 @@ export async function installDistribution({
     if (backup && (await exists(backup))) {
       await rm(paths.installDirectory, { recursive: true, force: true });
       await rename(backup, paths.installDirectory);
+      for (const undo of undoLaunchers.reverse())
+        await undo().catch(() =>
+          warning.write("Could not restore a command launcher.\n"),
+        );
       warning.write("Installation failed; the previous client was restored.\n");
     }
     throw error;
@@ -540,7 +563,11 @@ export async function inspectSetup(
 ): Promise<SetupStatus> {
   const paths = resolveSetupPaths(options);
   const { profile } = options;
-  const env = options.env ?? process.env;
+  const runner = options.runner ?? defaultCommandRunner;
+  const env = {
+    ...(options.env ?? process.env),
+    LATEX_RENDER_SKIP_LAUNCHER_UPDATE: "1",
+  };
   const inspectConnection = () => inspectCredential(paths, env, profile);
   if (options.systemPackage !== undefined) {
     const { directory, version, manager } = options.systemPackage;
@@ -628,7 +655,10 @@ export async function inspectSetup(
     ],
   ] as const) {
     checks.push(
-      (await isFile(file))
+      (await isFile(file)) &&
+      (id !== "client.cli" ||
+        paths.platform !== "win32" ||
+        (await windowsPayloadLauncherIsComplete(paths.installDirectory)))
         ? {
             id,
             status: "pass",
@@ -643,16 +673,17 @@ export async function inspectSetup(
           },
     );
   }
-  checks.push(await inspectLauncher(paths, "cli"));
-  checks.push(await inspectLauncher(paths, "mcp"));
+  const recorded = launcherPaths(paths, state);
+  checks.push(await inspectLauncher(recorded, "cli"));
+  checks.push(await inspectLauncher(recorded, "mcp"));
   checks.push(await inspectConnection());
   checks.push(...(await inspectSkillTargets(paths, state.skillTarget)));
   checks.push(
     ...inspectMcpTargets(
-      paths,
+      recorded,
       state.mcpTarget,
       state.managedMcpClients,
-      options.runner ?? defaultCommandRunner,
+      (command, args) => runner(command, args, env),
     ),
   );
   return {
@@ -781,12 +812,12 @@ export async function doctorSetup(
 export async function repairSetup({
   skillTarget,
   mcpTarget,
-  previousSkillSource,
+  undoLaunchers,
   ...options
 }: CoreOptions & {
   skillTarget?: SkillTarget;
   mcpTarget?: McpTarget;
-  previousSkillSource?: string;
+  undoLaunchers?: (() => Promise<void>)[];
 } = {}): Promise<RepairResult> {
   const paths = resolveSetupPaths(options);
   const stateResult = await readManagedState(paths);
@@ -806,8 +837,10 @@ export async function repairSetup({
     );
   const output = options.output ?? process.stdout;
   const warning = options.warning ?? process.stderr;
+  const { previousSkillSource, ...currentState } = stateResult.state;
   const selectedSkill = skillTarget ?? stateResult.state.skillTarget;
   const selectedMcp = mcpTarget ?? stateResult.state.mcpTarget;
+  const recorded = launcherPaths(paths, stateResult.state);
   validateTarget(selectedSkill, "skillTarget");
   validateTarget(selectedMcp, "mcpTarget");
   const repaired: string[] = [];
@@ -815,19 +848,26 @@ export async function repairSetup({
 
   if (paths.platform === "win32") {
     const launchers = await manageWindowsLaunchers(
-      paths.installDirectory,
-      paths.binDirectory,
+      recorded.installDirectory,
+      recorded.binDirectory,
+      false,
+      undoLaunchers,
     );
     repaired.push(...launchers.repaired);
     preserved.push(...launchers.preserved);
     const pathResult = ensureWindowsUserPath(
-      paths.binDirectory,
+      recorded.binDirectory,
       options.runner ?? defaultCommandRunner,
     );
     if (pathResult === "added") repaired.push("path.windows_user");
     else if (pathResult === "failed") preserved.push("path.windows_user");
   } else {
-    const launchers = await installUnixLaunchers(paths, output, warning);
+    const launchers = await installUnixLaunchers(
+      paths,
+      output,
+      warning,
+      undoLaunchers,
+    );
     repaired.push(...launchers.repaired);
     preserved.push(...launchers.preserved);
   }
@@ -848,9 +888,10 @@ export async function repairSetup({
       else repaired.push(`skill:${result.destination}`);
     }
   }
+  if (previousSkillSource) await writeManagedState(paths, currentState);
 
   const mcp = repairMcpTargets(
-    paths,
+    recorded,
     selectedMcp,
     stateResult.state.managedMcpClients,
     options.runner ?? defaultCommandRunner,
@@ -863,8 +904,8 @@ export async function repairSetup({
       stateResult.state.windowsUserPathAdded) ||
     repaired.includes("path.windows_user");
   const nextState: ManagedSetupState = {
-    ...stateResult.state,
-    binDirectory: paths.binDirectory,
+    ...currentState,
+    binDirectory: recorded.binDirectory,
     ...(paths.platform === "win32"
       ? { windowsLauncherLayout: 1 as const }
       : {}),
@@ -875,6 +916,9 @@ export async function repairSetup({
     updatedAt: new Date().toISOString(),
   };
   await writeManagedState(paths, nextState);
+  await rm(join(paths.installDirectory, "app", "launchers.pending"), {
+    force: true,
+  });
   return { repaired, preserved, status: await inspectSetup(options) };
 }
 
@@ -897,6 +941,7 @@ export async function removeSetup({
   if (stateResult.kind === "invalid")
     throw new AppError("MANAGED_STATE_REQUIRED", stateResult.message, 409);
   const state = stateResult.state;
+  const recorded = launcherPaths(paths, state);
   const output = options.output ?? process.stdout;
   const warning = options.warning ?? process.stderr;
   const preserved: string[] = [];
@@ -916,19 +961,26 @@ export async function removeSetup({
   }
   preserved.push(
     ...removeMcpTargets(
-      paths,
+      recorded,
       state.managedMcpClients,
       options.runner ?? defaultCommandRunner,
     ),
   );
+  for (const item of preserved) {
+    if (!item.startsWith("mcp:")) continue;
+    const [, client, reason] = item.split(":");
+    output.write(
+      `Left the latex-renderer MCP registration in ${client} (${reason}).\n`,
+    );
+  }
   if (paths.platform !== "win32")
     preserved.push(...(await removeUnixLaunchers(paths, output, warning)));
   else {
     preserved.push(
       ...(
         await manageWindowsLaunchers(
-          paths.installDirectory,
-          paths.binDirectory,
+          recorded.installDirectory,
+          recorded.binDirectory,
           true,
         )
       ).preserved,
@@ -1088,8 +1140,9 @@ export async function extractClientArchive(
     throw new Error("Client archive central directory size is invalid");
 }
 
-export const defaultCommandRunner: CommandRunner = (command, args) => {
+export const defaultCommandRunner: CommandRunner = (command, args, env) => {
   const result = spawnSync(command, [...args], {
+    env,
     encoding: "utf8",
     windowsHide: true,
     timeout: 15_000,
@@ -1105,6 +1158,7 @@ export const defaultCommandRunner: CommandRunner = (command, args) => {
 
 async function readManagedState(
   paths: SetupPaths,
+  useRecordedBin = false,
 ): Promise<
   | { kind: "absent" }
   | { kind: "invalid"; message: string }
@@ -1146,6 +1200,14 @@ async function readManagedState(
       message: "Managed installation state is not valid JSON",
     };
   }
+  // Unix MCP registrations invoke the payload directly, without a bin override.
+  if (
+    useRecordedBin &&
+    isRecord(value) &&
+    typeof value.binDirectory === "string" &&
+    posix.isAbsolute(value.binDirectory)
+  )
+    paths = { ...paths, binDirectory: value.binDirectory };
   const normalized = normalizeState(value, paths);
   return normalized
     ? { kind: "managed", state: normalized }
@@ -1153,6 +1215,21 @@ async function readManagedState(
         kind: "invalid",
         message: "Managed installation state has an unsupported format",
       };
+}
+
+// Windows wrappers encode the original path strings. A pre-layout state may
+// name a different bin directory, in which case keep the requested location.
+function launcherPaths(paths: SetupPaths, state: ManagedSetupState): SetupPaths {
+  if (paths.platform !== "win32") return paths;
+  return resolveSetupPaths({
+    ...paths,
+    installDirectory: state.installDirectory,
+    binDirectory:
+      normalizePath(state.binDirectory, paths.platform) ===
+      normalizePath(paths.binDirectory, paths.platform)
+        ? state.binDirectory
+        : paths.binDirectory,
+  });
 }
 
 function normalizeState(
@@ -1183,6 +1260,8 @@ function normalizeState(
         !/[\r\n\0";]/.test(value.binDirectory))) &&
     (value.windowsLauncherLayout === undefined ||
       value.windowsLauncherLayout === 1) &&
+    (value.previousSkillSource === undefined ||
+      typeof value.previousSkillSource === "string") &&
     isTarget(value.skillTarget) &&
     isTarget(value.mcpTarget) &&
     Array.isArray(value.managedMcpClients) &&
@@ -1243,27 +1322,122 @@ async function writeManagedState(
   }
 }
 
+// Previous installers extract the pending marker and register only the names
+// they know. Complete just the launchers on the first managed CLI or MCP start.
+export async function completeLauncherUpdate(app: string): Promise<void> {
+  const marker = join(app, "launchers.pending");
+  if (
+    process.env.LATEX_RENDER_SKIP_LAUNCHER_UPDATE === "1" ||
+    process.env.N624_LATEX_PACKAGE ||
+    !process.env.LATEX_RENDER_INSTALL_DIRECTORY ||
+    !(await isFile(marker))
+  )
+    return;
+  try {
+    const paths = resolveSetupPaths();
+    if (
+      (await realpath(paths.installDirectory)) !==
+      (await realpath(dirname(app)))
+    )
+      return;
+    const result = await readManagedState(
+      paths,
+      paths.platform !== "win32" && !process.env.LATEX_RENDER_BIN_DIRECTORY,
+    );
+    if (result.kind !== "managed") return;
+    const { installDirectory, binDirectory, windowsLauncherLayout } =
+      result.state;
+    if (paths.platform === "win32") {
+      // Released installers publish the layout only after skill setup succeeds.
+      if (windowsLauncherLayout !== 1) return;
+      const { preserved } = await manageWindowsLaunchers(
+        installDirectory,
+        binDirectory,
+      );
+      for (const item of preserved)
+        process.stderr.write(
+          `Preserved existing command launcher: ${join(binDirectory, item.slice("launcher:".length) + ".cmd")}\n`,
+        );
+    } else {
+      await installUnixLaunchers(
+        { ...paths, binDirectory },
+        undefined,
+        process.stderr,
+      );
+    }
+    await rm(marker, { force: true });
+  } catch {
+    process.stderr.write(
+      "Could not complete the launcher update. Run n624-latex setup repair.\n",
+    );
+  }
+}
+
+const unixLaunchers = [
+  "latex-render",
+  "latex-renderer-mcp",
+  "n624-latex",
+  "latex-render-admin",
+];
+
 async function installUnixLaunchers(
   paths: SetupPaths,
-  output: NodeJS.WritableStream,
+  output: NodeJS.WritableStream | undefined,
   warning: NodeJS.WritableStream,
+  undoLaunchers?: (() => Promise<void>)[],
 ): Promise<{ repaired: string[]; preserved: string[] }> {
   await mkdir(paths.binDirectory, { recursive: true, mode: 0o755 });
   const repaired: string[] = [];
   const preserved: string[] = [];
-  for (const name of ["latex-render", "latex-renderer-mcp", "n624-latex"]) {
+  for (const name of unixLaunchers) {
     const destination = join(paths.binDirectory, name);
     const target = join(paths.installDirectory, "bin", name);
-    if (name === "n624-latex" && !(await exists(target))) continue;
-    await chmod(target, 0o755);
-    const info = await lstat(destination).catch(() => undefined);
-    if (info === undefined) {
-      await symlink(target, destination);
-      output.write(`Installed command launcher: ${destination}\n`);
-      repaired.push(`launcher:${name}`);
+    const payload = await lstat(target).catch((error: unknown) => {
+      if (
+        isErrnoException(error) &&
+        error.code === "ENOENT" &&
+        (name === "n624-latex" || name === "latex-render-admin")
+      )
+        return undefined;
+      throw error;
+    });
+    if (!payload) continue;
+    if (!payload.isFile() || payload.nlink !== 1) {
+      warning.write(`Preserved existing command launcher: ${target}\n`);
+      preserved.push(`launcher:${name}`);
       continue;
     }
-    if (info.isSymbolicLink()) {
+    if ((payload.mode & 0o777) !== 0o755) {
+      const file = await open(
+        target,
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      );
+      try {
+        const current = await file.stat();
+        if (
+          current.dev !== payload.dev ||
+          current.ino !== payload.ino ||
+          current.nlink !== 1
+        )
+          throw new Error("Command launcher changed during setup");
+        await file.chmod(0o755);
+      } finally {
+        await file.close();
+      }
+    }
+    try {
+      await symlink(target, destination);
+      undoLaunchers?.push(async () => {
+        if ((await readlink(destination).catch(() => undefined)) === target)
+          await rm(destination);
+      });
+      output?.write(`Installed command launcher: ${destination}\n`);
+      repaired.push(`launcher:${name}`);
+      continue;
+    } catch (error) {
+      if (!isErrnoException(error) || error.code !== "EEXIST") throw error;
+    }
+    if ((await lstat(destination)).isSymbolicLink()) {
       const current = resolve(
         dirname(destination),
         await readlink(destination),
@@ -1282,7 +1456,7 @@ async function removeUnixLaunchers(
   warning: NodeJS.WritableStream,
 ): Promise<string[]> {
   const preserved: string[] = [];
-  for (const name of ["latex-render", "latex-renderer-mcp", "n624-latex"]) {
+  for (const name of unixLaunchers) {
     const destination = join(paths.binDirectory, name);
     const info = await lstat(destination).catch(() => undefined);
     if (!info) continue;
@@ -1491,7 +1665,10 @@ function inspectMcpTargets(
 ): DiagnosticCheck[] {
   return selectedTargets(target).map((client) => {
     const inspection = inspectMcpTarget(paths, client, runner);
-    const ownership = managed.includes(client) ? "managed" : "existing";
+    const ownership =
+      inspection === "current" && managed.includes(client)
+        ? "managed"
+        : "existing";
     if (inspection === "unavailable")
       return {
         id: `mcp.${client}`,
@@ -1548,7 +1725,7 @@ function repairMcpTargets(
       preserved.push(`mcp:${client}:${inspection}`);
       continue;
     }
-    if (inspection === "current") continue;
+    if (inspection === "current" || inspection === "equivalent") continue;
     if (!addMcpTarget(client, command, runner)) {
       preserved.push(`mcp:${client}:failed`);
       continue;
@@ -1583,12 +1760,17 @@ function removeMcpTargets(
   runner: CommandRunner,
 ): string[] {
   const preserved: string[] = [];
-  for (const client of managed) {
+  for (const client of selectedTargets("both")) {
     const inspection = inspectMcpTarget(paths, client, runner);
+    if (!managed.includes(client)) {
+      if (["equivalent", "current", "conflict"].includes(inspection))
+        preserved.push(`mcp:${client}:existing`);
+      continue;
+    }
     if (inspection === "missing") continue;
     if (inspection !== "current") {
       preserved.push(
-        `mcp:${client}:${inspection === "conflict" ? "modified" : inspection}`,
+        `mcp:${client}:${inspection === "conflict" || inspection === "equivalent" ? "modified" : inspection}`,
       );
       continue;
     }
@@ -1603,7 +1785,30 @@ function inspectMcpTarget(
   client: "codex" | "claude",
   runner: CommandRunner,
   expected = mcpCommand(paths),
-): "unavailable" | "missing" | "current" | "conflict" | "error" {
+): "unavailable" | "missing" | "current" | "equivalent" | "conflict" | "error" {
+  // Only the exact automatic registration can qualify for managed removal.
+  function classify(matches: (command: string, args: string[]) => boolean) {
+    if (matches(expected.command, expected.args)) return "current";
+    const windows = paths.platform === "win32";
+    const path = windows ? win32 : posix;
+    for (const name of windows
+      ? ["n624-latex", "n624-latex.cmd", "n624-latex.exe"]
+      : ["n624-latex"]) {
+      for (const launcher of [
+        name,
+        path.join(paths.installDirectory, "bin", name),
+        path.join(paths.binDirectory, name),
+      ]) {
+        if (
+          matches(launcher, ["mcp"]) ||
+          (windows && matches("cmd", ["/c", launcher, "mcp"]))
+        )
+          return "equivalent";
+      }
+    }
+    return "conflict";
+  }
+
   const version = runner(client, ["--version"]);
   if (version.status !== 0) return "unavailable";
   const result = runner(client, [
@@ -1629,10 +1834,6 @@ function inspectMcpTarget(
       return entry.enabled === true &&
         (entry.name === undefined || entry.name === MCP_SERVER_NAME) &&
         transport.type === "stdio" &&
-        transport.command === expected.command &&
-        Array.isArray(transport.args) &&
-        transport.args.length === expected.args.length &&
-        transport.args.every((arg, index) => arg === expected.args[index]) &&
         (transport.cwd === undefined || transport.cwd === null) &&
         (transport.env === undefined ||
           transport.env === null ||
@@ -1643,7 +1844,13 @@ function inspectMcpTarget(
           transport.env_vars === null ||
           (Array.isArray(transport.env_vars) &&
             transport.env_vars.length === 0))
-        ? "current"
+        ? classify(
+            (command, args) =>
+              transport.command === command &&
+              Array.isArray(transport.args) &&
+              transport.args.length === args.length &&
+              transport.args.every((arg, index) => arg === args[index]),
+          )
         : "conflict";
     } catch {
       return "error";
@@ -1662,15 +1869,17 @@ function inspectMcpTarget(
     if (fields.has(name)) return "error";
     fields.set(name, value);
   }
-  // Text cannot represent quoted/space-containing argument boundaries safely.
-  // In that case retain the registration rather than guess ownership.
-  return fields.get("Type") === "stdio" &&
-    fields.get("Command") === expected.command &&
-    !expected.args.some((arg) => /\s/.test(arg)) &&
-    // Claude omits the Args line for a command without arguments.
-    (fields.get("Args") ?? "") === expected.args.join(" ")
-    ? "current"
-    : "conflict";
+  if (fields.get("Type") !== "stdio") return "conflict";
+  const match = classify(
+    (command, args) =>
+      fields.get("Command") === command &&
+      // Claude omits the Args line for a command without arguments.
+      (fields.get("Args") ?? "") === args.join(" "),
+  );
+  // Joined text can confirm the displayed command but loses argument boundaries.
+  return match === "current" && expected.args.some((arg) => /\s/.test(arg))
+    ? "equivalent"
+    : match;
 }
 
 function mcpCommand(paths: SetupPaths): { command: string; args: string[] } {
@@ -1844,13 +2053,20 @@ async function payloadIsComplete(
     (await isFile(join(root, "app", "latex-render.cjs"))) &&
     (await isFile(join(root, "app", "latex-renderer-mcp.cjs"))) &&
     (await isFile(join(root, "skill", "scripts", "install-skill.mjs"))) &&
-    (await isFile(
-      join(
-        root,
-        "bin",
-        platform === "win32" ? "latex-render.cmd" : "latex-render",
-      ),
-    ))
+    (platform === "win32"
+      ? await windowsPayloadLauncherIsComplete(root)
+      : await isFile(join(root, "bin", "latex-render")))
+  );
+}
+
+async function windowsPayloadLauncherIsComplete(
+  root: string,
+): Promise<boolean> {
+  const launcher = join(root, "bin", "latex-render.cmd");
+  return (
+    (await isFile(launcher)) &&
+    ((await isFile(join(root, "app", "win.cjs"))) ||
+      !(await readFile(launcher, "utf8")).includes("win.cjs"))
   );
 }
 

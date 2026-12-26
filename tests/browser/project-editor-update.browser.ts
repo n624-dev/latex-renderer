@@ -217,3 +217,93 @@ it.each(["pdf.mjs", "pdf.worker.mjs"])(
     }
   },
 );
+
+it.each([
+  ["a rebuilt document", "cmap", "cmaps/UniJIS-UTF16-H.bcmap"],
+  ["a later page", "cmap", "cmaps/UniJIS-UTF16-H.bcmap"],
+  ["a later page", "image", "wasm/jbig2_nowasm_fallback.js"],
+] as const)(
+  "shows PNG when %s first needs the retired PDF %s data",
+  async (first, kind, asset) => {
+    if (!browser) throw new Error("Test browser did not start");
+    const later = first === "a later page";
+    const requests: EditorBrowserRequest[] = [];
+    const fixture = await startEditorBrowserFixture({
+      nextEditorAssetsDirectory,
+      onRequest(request) {
+        requests.push(request);
+      },
+    });
+    fixture.state.pages = later ? ["plain", kind] : ["plain"];
+    try {
+      const page = await newTestPage(browser, {
+        locale: "en-US",
+        viewport: { width: 1100, height: 800 },
+      });
+      try {
+        await page.goto(fixture.origin + fixture.editorPath);
+        const source = page.locator(".cm-content");
+        const canvas = page.locator("#editor-canvas");
+        await source.waitFor();
+        await page
+          .locator('[data-editor-dialog="editor-settings-dialog"]')
+          .click();
+        await page.locator("#editor-auto").uncheck();
+        await page.keyboard.press("Escape");
+        await page.locator("#editor-build").click();
+        await expect
+          .poll(() => canvas.getAttribute("aria-label"))
+          .toBe(later ? "PDF 1 / 2" : "PDF 1 / 1");
+        const assetRequests = () =>
+          requests.filter(({ path }) => path.endsWith("/pdf/" + asset));
+        expect(assetRequests()).toEqual([]);
+
+        fixture.activateUpdate();
+        const notice = page.locator("#editor-preview-notice");
+        if (later) {
+          await source.focus();
+          await page.keyboard.insertText("% Unsaved during update\n");
+          await page.locator("#editor-next").click();
+        } else {
+          fixture.state.pages = [kind];
+          await page.locator("#editor-build").click();
+        }
+        await expect.poll(assetRequests).toContainEqual(
+          expect.objectContaining({
+            path: oldAssetRoot + "pdf/" + asset,
+            status: 404,
+          }),
+        );
+        const label = later ? "PNG 2 / 2" : "PNG 1 / 1";
+        await expect.poll(() => canvas.getAttribute("aria-label")).toBe(label);
+        expect(await notice.isVisible()).toBe(true);
+        expect(await page.locator("#editor-preview-mode").inputValue()).toBe(
+          "png",
+        );
+        expect(await page.locator("#editor-pdf-error").isHidden()).toBe(true);
+        if (!later) {
+          await page.reload();
+          await expect
+            .poll(() => canvas.getAttribute("aria-label"))
+            .toBe("PDF 1 / 1");
+          expect(assetRequests()).toContainEqual(
+            expect.objectContaining({
+              path: newAssetRoot + "pdf/" + asset,
+              status: 200,
+            }),
+          );
+          return;
+        }
+        expect(await source.textContent()).toContain("% Unsaved during update");
+        await page.locator("#editor-prev").click();
+        await expect
+          .poll(() => canvas.getAttribute("aria-label"))
+          .toBe("PNG 1 / 2");
+      } finally {
+        await page.close();
+      }
+    } finally {
+      await fixture.close();
+    }
+  },
+);

@@ -4,8 +4,10 @@ category: 자체 호스팅
 title: 서버 설정 마법사
 description: 준비된 서버에서 브라우저나 터미널로 인증, HTTPS 및 실행 제한을 설정합니다.
 navOrder: 64
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.4.0"
+revision: "598ed04a782c"
+translatedFrom: "ff7dac802cb8"
 ---
 
 ## 설정 방식 선택 {#どの手順を使うか}
@@ -47,7 +49,7 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 ## 중단된 변경 확인 {#中断した変更を確認する}
 
 - 적용 시작 후 브라우저 등의 연결이 끊기면 먼저 같은 작업의 결과를 확인합니다.
-- 마법사 프로세스가 종료됐다면 같은 대상을 지정해 다시 시작하고 웹에서 **Recover** 또는 터미널에서 **`RECOVER`**를 선택합니다. 이미 등록된 소유자가 있다면 기존 등록을 사용하여 확인 단계까지 재개합니다. 설정 복구가 DB를 이전 백업으로 되돌리지는 않습니다.
+- 마법사 프로세스가 종료됐다면 같은 대상을 지정해 다시 시작하고 웹에서 **Recover** 또는 터미널에서 `RECOVER`를 선택합니다. 이미 등록된 소유자가 있다면 기존 등록을 사용하여 확인 단계까지 재개합니다. 설정 복구가 DB를 이전 백업으로 되돌리지는 않습니다.
 - 복구 파일에는 TLS나 OIDC 비밀 설정이 들어 있을 수 있습니다. 수동으로 편집하지 말고 문의할 때는 화면의 오류 코드와 발생 단계만 전달하세요.
 
 ## 터미널에서 열기 {#端末で開く}
@@ -69,6 +71,69 @@ sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueu
 ```
 
 출력은 JSON입니다. 종료 코드는 성공 0, 잘못된 입력 또는 승인 2, 인증 또는 권한 문제 3, 작업 실패 4, 복구 필요 5입니다. 중단된 경우 `server config status`를 확인하고 필요하면 `server config recover`를 실행하세요. 인증 방식을 바꾸기 전에 `server auth prepare-owner`로 소유자를 준비합니다. 비밀 값은 표준 입력 또는 비공개 파일로 전달하세요. [초기 설치, 비공개 입력 및 JSON 명세](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### 실행 중인 서버의 대기열 상한 변경 {#稼働中のキュー上限を変更する}
+
+`system config`는 각 설정의 실제 값, 출처, 호스트 기본값, 단위, 허용 범위를 표시합니다. 예를 들어 대기 중인 작업과 실행 중인 작업을 포함해 끝나지 않은 모든 작업을 50개로 제한하려면 다음 명령을 실행하세요.
+
+```sh
+n624-latex admin system config
+n624-latex admin system config set max_queue_length 50 --reason "Queue capacity review" --yes
+```
+
+다음 명령은 변경한 값을 해제하고 호스트 기본값으로 되돌립니다.
+
+```sh
+n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
+```
+
+관리 웹의 시스템 페이지에서도 실제 값, 출처, 호스트 기본값을 볼 수 있습니다. 변경을 해제하려면 **호스트 기본값으로 되돌리기**을 선택하고 이유를 입력한 뒤 확인하세요. 값을 설정하거나 해제하려면 Admin API 쓰기 권한이 필요합니다. 상한은 소유자만 높일 수 있습니다.
+
+### 렌더링 시작 조건 {#start-conditions}
+
+Worker는 시작하기 전에 여유 RAM, 메모리 압박, 디스크 I/O 압박, 저장소 여유 공간을 확인합니다. 하나라도 조건을 충족하지 못하면 새 작업은 대기열에 남고, 모든 조건을 충족하면 자동으로 시작됩니다. 실행 중인 작업은 계속됩니다. 이 확인은 메모리를 예약하지 않으며 실행 중인 렌더링의 메모리 한도도 바꾸지 않습니다.
+
+압박(Linux PSI)은 최근 10초 가운데 활성 작업이 모두 메모리나 디스크 I/O를 기다리며 멈춰 있던 시간의 비율입니다. 기본 한도는 메모리 10%, 디스크 I/O 50%입니다. 0보다 크고 100 이하인 비율을 입력하거나, 해당 확인을 생략하려면 `off`를 입력합니다. 여유 RAM 확인은 그대로 적용됩니다.
+
+```sh
+n624-latex admin system config set renderer_io_psi_limit_percent 60 --reason "Storage review" --yes
+n624-latex admin system config reset renderer_io_psi_limit_percent --reason "Restore host default" --yes
+```
+
+메모리 압박의 키는 `renderer_memory_psi_limit_percent`입니다. 한도를 높이거나 `off`로 설정하면 호스트의 메모리가 부족하거나 저장소가 과부하인 동안에도 작업이 시작될 수 있습니다. 이때 렌더링으로 다른 서비스가 느려지거나 메모리가 부족해질 수 있습니다. 한도를 높이거나 확인을 끄려면 Owner 권한이 필요합니다. PSI를 지원하지 않는 호스트에서는 이 확인을 생략합니다.
+
+예약 백업, 예약 TeX 업데이트, 이미지 자동 정리, 만료된 파일의 추가 정리도 시작하기 전에 이 부하를 확인합니다. 백업과 이미지 작업이 동시에 시작되는 것도 피합니다. 예약 백업은 최대 30분, TeX 업데이트와 이미지 정리는 최대 24시간 기다립니다. 그 뒤에는 부하가 높아도 시작합니다. 다만 저장 공간이 여전히 부족하면 TeX 업데이트는 시작하지 않고 오류를 표시합니다. 파일의 추가 정리는 항상 실행되는 매시간 정리에 맡깁니다. 보안 업데이트, 복구, 애플리케이션 업데이트, 직접 시작한 작업은 기다리지 않습니다. 대기 중인 작업과 이유는 [시스템 페이지](/admin/system/)에서 확인할 수 있습니다.
+
+### 가동 상태와 메트릭 {#operating-states}
+
+관리 웹 시스템 페이지의 **가동 상태** 패널과 `n624-latex admin system status --json`의 `health`에서 서비스, Worker, Docker, 새 작업 접수, 렌더링 시작을 각각 확인할 수 있습니다.
+
+- 대기 중은 정상적인 정지 상태입니다. 다음 요청이나 작업이 들어오면 서비스가 시작됩니다.
+- 호스트 자원이 부족한 동안 렌더링은 대기하고, 자원이 회복되면 자동으로 시작됩니다. 장애가 아니므로 서비스를 다시 시작할 필요가 없습니다.
+- **확인되지 않음**은 현재 정보가 없다는 뜻입니다. Docker는 Worker가 사용할 때만 확인합니다.
+
+모니터링 시스템을 위해 Prometheus 메트릭도 제공할 수 있습니다. 기본값은 꺼짐입니다. 켜더라도 이 호스트의 관리자만 로컬 소켓으로 읽을 수 있습니다. 웹사이트나 API에서는 제공하지 않습니다. 서버는 기록을 저장하지 않으며 외부로 아무것도 보내지 않습니다. 설정을 적용하면 Worker가 다시 시작됩니다.
+
+```sh
+sudo n624-latex server config preview --set operator.metricsEnabled=true
+sudo n624-latex server config apply --approval "$approval" --set operator.metricsEnabled=true
+sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/metrics
+```
+
+각 값의 의미, Prometheus node exporter 연결 예시, 제한은 [가동 상태와 메트릭(영어)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md)을 참조하세요.
+
+### 자원 부족이 오래 계속될 때 새 작업 제한 {#shortage-limit}
+
+기본적으로 서버는 자원이 부족해도 작업을 받아 대기시킵니다. 지정한 시간(분) 동안 계속 어떤 작업도 시작하지 못하면 새 작업을 받지 않도록 설정할 수도 있습니다. 5~1440분을 입력합니다. 기본값 `0`은 이 기능을 끕니다.
+
+```sh
+n624-latex admin system config set resource_shortage_limit_minutes 30 --reason "Long shortages" --yes
+n624-latex admin system config reset resource_shortage_limit_minutes --reason "Restore host default" --yes
+```
+
+제한 중에는 새 작업, 새 초안 미리보기, 재시도가 `503 RESOURCE_SHORTAGE`를 반환합니다. 접수된 작업은 계속 대기하며, 작업 확인과 취소, 결과 다운로드도 할 수 있습니다. 작업을 시작할 수 있다고 측정되거나, 자원을 읽을 수 없거나, 2분 동안 측정이 없으면 제한이 끝납니다. 지정한 시간이 다시 모두 지난 뒤에만 다시 제한합니다. 유지 관리 모드는 별개이며 이 제한이 바꾸지 않습니다.
+
+제한 중인지는 [시스템 페이지](/admin/system/)에서 확인할 수 있습니다. 소유자만 시간을 늘리거나 제한을 끌 수 있습니다. 위의 30분은 예시이며 측정에 근거한 권장값이 아닙니다. 같은 페이지의 **대기 시간**을 관찰하고, 호스트에서 평소 발생하는 자원 부족보다 긴 시간을 선택하세요.
 
 ### 결과물과 소스 보관 {#render-retention-controls}
 

@@ -2,10 +2,12 @@
 slug: projects
 category: Projekt
 title: Förbered TeX- och ZIP-filer
-description: Förbered underlaget, kontrollera gränserna och prova ett minimalt LuaLaTeX-projekt.
+description: Välj vilka filer som ska skickas, kontrollera gränserna och ställ in mallar och litteraturförteckningar för varje motor.
 navOrder: 50
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "8ce1133b24c1"
+translatedFrom: "bbec825625fd"
 ---
 
 ## Projektets struktur {#構成}
@@ -40,6 +42,22 @@ Standardmotorn är **LuaLaTeX**. För att prova ett japanskt dokument, spara fö
 
 Sök efter paket och typsnitt i [renderingsmiljön](/app/environment/). Listan skapas utifrån serverns container vid driftsättningen och används även av sökfunktionen i Remote MCP. Saknas ett paket, skicka motsvarande meddelande från `compile.log` till administratören.
 
+## Mallar och litteraturförteckningar per motor {#エンジン別のテンプレートと書誌}
+
+Börja med `main.tex` i UTF-8. För ett tomt dokument erbjuder redigeraren mallarna `article` och `report`. När du väljer pLaTeX eller upLaTeX finns även den japanska mallen `jsarticle`. LuaLaTeX-klassen `ltjsarticle` ovan kräver en miljö med den japanska samlingen.
+
+| Motor | Exempel på dokumentklass | Exempel på typsnittsinställning | Traditionell BibTeX-litteraturförteckning | Biber-litteraturförteckning med `biblatex` |
+| --- | --- | --- | --- | --- |
+| LuaLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| pdfLaTeX | `\documentclass{article}` eller `\documentclass{report}` | `fontenc` (`T1`), `lmodern` | BibTeX, `plain` | Biber |
+| XeLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| upLaTeX | `\documentclass[uplatex,dvipdfmx]{jsarticle}` | Typsnittskartor i den japanska körmiljön | upBibTeX, `jplain` | Biber |
+| pLaTeX | `\documentclass[dvipdfmx]{jsarticle}` | Typsnittskartor i den japanska körmiljön | pBibTeX, `jplain` | Biber |
+
+pLaTeX och upLaTeX kräver den japanska samlingen. `fontspec` fungerar med LuaLaTeX och XeLaTeX. Exemplen i tabellen testas i UTF-8. Om du vill redigera filer i Shift_JIS eller EUC-JP i redigeraren kan du läsa om att [förbereda en UTF-8-kopia](/sv/docs/web/#ブラウザーで文書を編集する).
+
+Dokumentet avgör hur litteraturförteckningen behandlas. En traditionell litteraturförteckning använder `\bibliographystyle{plain}` (`jplain` i de japanska exemplen) och `\bibliography{references}`. För Biber lägger du `\usepackage[backend=biber]{biblatex}` och `\addbibresource{references.bib}` i ingressen och `\printbibliography` i brödtexten. Båda kräver `\cite{sample}` och en `.bib`-fil med motsvarande post. Kombinationerna i tabellen är de representativa exempel där CI för renderaravbildningen kontrollerar att citeringar och litteraturförteckning har lösts.
+
 ## Sparade projekt och revisioner {#保存projectと改訂}
 
 Dokument som konverteras i webbappen (`/app/`) sparas i projekt.
@@ -56,7 +74,7 @@ Läs `selectionRevision` med [`projects final`](/sv/docs/cli/#project-final-vers
 
 Ägaren kan också använda `GET` och `PATCH` på `/api/v1/projects/{projectId}/final-version` med en API-nyckel eller på `/app/api/v1/projects/{id}/final-version` med en webbläsarsession. API-nyckeln behöver behörigheten `render:project:state:read` för läsning och `render:project:state:write` för ändringar. Vid PATCH via en webbläsarsession kräver webbappen sitt eget ursprung i huvudet `Origin` och CSRF-token i huvudet `X-CSRF-Token`. Skicka det lästa värdet som `expectedSelectionRevision` i PATCH (`null` om valet aldrig har ändrats) och ett `target` med `revisionId` och `jobId`. Skicka `target: null` för att ta bort valet. Läs valet igen efter `409 FINAL_VERSION_CHANGED`.
 
-### Åtkomst till jobb i delade projekt
+### Åtkomst till jobb i delade projekt {#共有-project-の-job-アクセス}
 
 Tabellen gäller vanliga jobb som är knutna till en sparad revision. Projektägaren ser jobb som skapats på alla fyra sätten i historiken. I MCP- och HTTP-historiken anger `detailAccess: "different_connection"` att jobbets detaljer inte kan öppnas via den aktuella anslutningen. Andra användares jobb och projekt är inte tillgängliga. Även en post märkt `available` kräver rätt behörighet och att jobbet har en status som tillåter åtgärden.
 

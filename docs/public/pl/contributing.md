@@ -4,8 +4,10 @@ category: Rozwój i współpraca
 title: Współtworzenie dokumentacji
 description: Edytuj poradniki w Markdown i sprawdzaj zmiany lokalnie.
 navOrder: 80
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "90fdc60fed27"
+translatedFrom: "45f8ba5b11f9"
 ---
 
 ## Edycja poradnika {#本文を編集する}

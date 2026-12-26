@@ -33,6 +33,7 @@ import {
   writeAuditCheckpoint,
 } from "../deploy/scripts/audit-checkpoint.mjs";
 import { protectBackupSources } from "../deploy/scripts/backup-source-protection.mjs";
+import { cleanupRecords, readWorkRecords, saveWorkRecord } from "../deploy/scripts/management-work.mjs";
 import { acquireMutationLockForPath } from "../deploy/scripts/mutation-lock.mjs";
 import { applyMigrationsThrough } from "./fixtures/database-migrations.js";
 import { sourceLimitZip } from "./helpers/source-limit-files.js";
@@ -1562,6 +1563,61 @@ describe("scheduled cleanup", () => {
       }
     },
   );
+
+  it.each([
+    { storage: "sufficient", code: 0, reasons: ["io_pressure"] },
+    { storage: "low", code: 75, reasons: [] },
+  ])("leaves the backlog to the hourly pass under load while storage is $storage", async ({ storage, code, reasons }) => {
+    const f = await cleanupBacklogFixture(201);
+    try {
+      const readings = join(f.coordination, "..", "readings");
+      await mkdir(readings);
+      await writeFile(join(readings, "io"), "some avg10=95.00\nfull avg10=90.00 avg60=90.00\n");
+      const environment = {
+        HOST_READINGS_DIRECTORY: readings,
+        MIN_FREE_STORAGE_BYTES: storage === "low" ? String(Number.MAX_SAFE_INTEGER) : "1",
+      };
+      const loaded = await f.runProcess({ args: scheduledCleanupArgs, environment });
+      expect(loaded.code).toBe(code);
+      expect(JSON.parse(loaded.stdout)).toMatchObject({
+        jobsProcessed: 200, jobCleanupFollowUp: true, followUpWaitReasons: reasons,
+      });
+      const record = () => readWorkRecords(cleanupRecords(f.coordination));
+      expect(record()).toEqual(reasons.length === 0 ? {} : {
+        cleanup_follow_up: expect.objectContaining({ state: "waiting", reasons }) as unknown,
+      });
+      // The next pass runs under the same load and removes the finished wait.
+      const next = await f.runProcess({ args: scheduledCleanupArgs, environment });
+      expect(next.code).toBe(0);
+      expect(JSON.parse(next.stdout)).toMatchObject({ jobsProcessed: 1, followUpWaitReasons: [] });
+      expect(record()).toEqual({});
+    } finally {
+      f.db.close();
+    }
+  });
+
+  it("runs an extra pass under load once the wait reaches its limit", async () => {
+    const f = await cleanupBacklogFixture(401);
+    try {
+      const readings = join(f.coordination, "..", "readings");
+      await mkdir(readings);
+      await writeFile(join(readings, "io"), "some avg10=95.00\nfull avg10=90.00 avg60=90.00\n");
+      const environment = { HOST_READINGS_DIRECTORY: readings, MIN_FREE_STORAGE_BYTES: "1" };
+      const path = cleanupRecords(f.coordination);
+      expect((await f.runProcess({ args: scheduledCleanupArgs, environment })).code).toBe(0);
+      const waiting = readWorkRecords(path).cleanup_follow_up;
+      if (!waiting) throw new Error("The wait was not recorded");
+      // The timer's random delay can shorten the hour between two passes.
+      const since = new Date(Date.now() - 55 * 60_000).toISOString();
+      saveWorkRecord(path, "cleanup_follow_up", { ...waiting, since });
+      const next = await f.runProcess({ args: scheduledCleanupArgs, environment });
+      expect(next.code).toBe(75);
+      expect(JSON.parse(next.stdout)).toMatchObject({ jobCleanupFollowUp: true, followUpWaitReasons: [] });
+      expect(readWorkRecords(path)).toEqual({});
+    } finally {
+      f.db.close();
+    }
+  });
 
   it("uses the hourly fallback when the failed Job stays eligible", async () => {
     const f = await cleanupBacklogFixture(1);
@@ -3288,6 +3344,7 @@ async function cleanupBacklogFixture(size = 105, schemaVersion?: number) {
     draftRetentionHours,
     jobRemovalFailures = 0,
     sourceVerificationFailure,
+    environment,
   }: {
     expireDuring?: "jobs" | "sources";
     clock?: number;
@@ -3296,6 +3353,7 @@ async function cleanupBacklogFixture(size = 105, schemaVersion?: number) {
     draftRetentionHours?: string;
     jobRemovalFailures?: number;
     sourceVerificationFailure?: { id: string; code: string | null };
+    environment?: NodeJS.ProcessEnv;
   } = {}) {
     // Inject filesystem failures, stops or budget expiry without depending on disk speed.
     const preload = `
@@ -3344,6 +3402,8 @@ async function cleanupBacklogFixture(size = 105, schemaVersion?: number) {
       const { stdout, stderr } = await execFileAsync(
         process.execPath,
         [
+          "--import",
+          new URL("./fixtures/host-readings.mjs", import.meta.url).href,
           ...nodeArgs,
           join(process.cwd(), "deploy/scripts/cleanup.mjs"),
           ...args,
@@ -3358,6 +3418,7 @@ async function cleanupBacklogFixture(size = 105, schemaVersion?: number) {
             ARTIFACT_RETENTION_HOURS: "24",
             DRAFT_PREVIEW_RETENTION_HOURS: draftRetentionHours,
             CLEANUP_MAX_RUN_SECONDS: expireDuring ? "1" : undefined,
+            ...environment,
           },
         },
       );

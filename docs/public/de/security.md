@@ -4,8 +4,10 @@ category: Fehlerbehebung und Sicherheit
 title: Sicherheit von Konten und Dokumenten
 description: Schützen Sie Zugangsdaten und hochgeladene Dateien und lernen Sie die Zugriffsgrenzen für Renderer und Verwaltung kennen.
 navOrder: 71
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
+revision: "98657a8b8642"
+translatedFrom: "be2bd4b5e558"
 ---
 
 - Wurde ein API-Schlüssel offengelegt, lassen Sie ihn unverzüglich von der Administration widerrufen und ersetzen.
@@ -33,7 +35,7 @@ Alle LaTeX-Quellen und Anhänge gelten als nicht vertrauenswürdige Eingaben. Sy
 
 ## Lokale Weboberfläche zur Konfiguration {#local-setup-web-ui}
 
-`n624-latex setup --gui` (früher `latex-render setup --gui`) lauscht ausschließlich auf einem zufälligen Port von `127.0.0.1` auf dem lokalen Rechner.
+`n624-latex setup --gui` lauscht ausschließlich auf einem zufälligen Port von `127.0.0.1` auf dem lokalen Rechner.
 
 - Im Fragment (`#...`) der von der CLI geöffneten URL steht ein einmaliges Starttoken. Der Browser entfernt es sofort aus dem Verlauf und tauscht es gegen eine kurzlebige Sitzung.
 - Alle API-Operationen erfordern eine exakte Übereinstimmung von `Origin`, eine Bearer-Sitzung und ein separates CSRF-Token. CORS ist deaktiviert. Host und Loopback-Adresse des Clients werden geprüft. Eine strikte CSP sowie `frame-ancestors 'none'` und `no-store` gelten ebenfalls.

@@ -23,6 +23,7 @@ import { reclaimZipIntake } from "../../packages/zip-validation/dist/intake.js";
 import { JobsRepository } from "../../packages/database/dist/repositories/jobs.js";
 import { collectSourceTrees } from "./source-tree-gc.mjs";
 import { claimUnprotectedSources, withBackupJobProtection } from "./backup-source-protection.mjs";
+import { cleanupRecords, createStartCheck, decideStart, readWorkRecords, saveWorkRecord } from "./management-work.mjs";
 import { syncDirectory, syncRemovedAncestors } from "./durable-storage.mjs";
 import { acquireInheritedMutationLockForPath } from "./inherited-mutation-lock.mjs";
 import {
@@ -348,6 +349,7 @@ for await (const record of cleanupCandidates(selectJobs)) {
     recordFailure("job-claim", id, error);
     continue;
   }
+  const jobRoot = join(storageRoot, "jobs", id);
   try {
     const jobSource = db
       .prepare(
@@ -363,12 +365,17 @@ for await (const record of cleanupCandidates(selectJobs)) {
         "attempts",
         "preview-attempts",
       ])
-        await rm(join(storageRoot, "jobs", id, child), {
+        await rm(join(jobRoot, child), {
           recursive: true,
           force: true,
         });
     } else
-      await rm(join(storageRoot, "jobs", id), { recursive: true, force: true });
+      await rm(jobRoot, { recursive: true, force: true });
+    // A retired row no longer leads back to files that reappear after a crash.
+    await syncRemovedAncestors(
+      jobSource ? join(jobRoot, "outputs") : jobRoot,
+      storageRoot,
+    );
     db.exec("BEGIN IMMEDIATE");
     db.prepare("DELETE FROM artifacts WHERE job_id=?").run(id);
     deleteDraftCacheAccounting.run(id);
@@ -551,7 +558,11 @@ for await (const source of cleanupCandidates(claimSourceBatch)) {
         force: true,
       });
       await syncRemovedAncestors(directory, storageRoot);
-    } else await rm(join(storageRoot, storageKey), { force: true });
+    } else {
+      const archive = join(storageRoot, storageKey);
+      await rm(archive, { force: true });
+      await syncRemovedAncestors(archive, storageRoot);
+    }
     db.exec("COMMIT");
     sourcesDeleted += 1;
     sourceCleanupMadeProgress = true;
@@ -758,6 +769,12 @@ if (sourceCleanupMadeProgress || sourceRecoveryMadeProgress) {
     recordFailure("source-follow-up", "source-backlog", error);
   }
 }
+const followUpRequested =
+  ((jobCleanupFollowUp || auxiliaryCleanupFollowUp || sourceCleanupFollowUp) &&
+    process.argv.includes("--schedule-cleanup-follow-up")) ||
+  (sourceCleanupFollowUp &&
+    process.argv.includes("--schedule-source-follow-up"));
+const followUpWaitReasons = postponeFollowUp(followUpRequested);
 console.log(
   JSON.stringify({
     event: "cleanup.completed",
@@ -769,6 +786,7 @@ console.log(
     jobCleanupFollowUp,
     auxiliaryCleanupFollowUp,
     sourceCleanupFollowUp,
+    followUpWaitReasons,
     artifactsDeleted,
     auxiliaryArtifactsDeleted,
     deletedProjectsScrubbed,
@@ -791,13 +809,32 @@ console.log(
   }),
 );
 db.close();
-if (
-  ((jobCleanupFollowUp || auxiliaryCleanupFollowUp || sourceCleanupFollowUp) &&
-    process.argv.includes("--schedule-cleanup-follow-up")) ||
-  (sourceCleanupFollowUp &&
-    process.argv.includes("--schedule-source-follow-up"))
-)
+if (followUpRequested && followUpWaitReasons.length === 0)
   process.exitCode = cleanupFollowUpExitStatus;
+
+// Under load the remaining backlog waits for the next hourly pass, which always
+// runs. That pass ends the wait, so one extra pass follows it under any load.
+// Low storage never delays cleanup. Returns the reasons to wait.
+function postponeFollowUp(followUp) {
+  if (!coordination) return [];
+  const path = cleanupRecords(coordination);
+  const work = "cleanup_follow_up";
+  if (followUp) {
+    const previous = readWorkRecords(path)[work];
+    const result = createStartCheck({
+      environment: process.env,
+      databasePath,
+      storagePath: storageRoot,
+      previous,
+    })(work);
+    const { outcome, since, until } = decideStart(work, result, previous?.since);
+    if (outcome === "wait" &&
+        saveWorkRecord(path, work, { ...result, state: "waiting", since, until, checkedAt: new Date().toISOString() }))
+      return result.reasons;
+  }
+  saveWorkRecord(path, work, null);
+  return [];
+}
 
 function required(name) {
   const value = process.env[name];

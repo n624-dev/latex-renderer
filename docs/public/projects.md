@@ -4,8 +4,9 @@ category: プロジェクト
 title: TeX ファイルと ZIP の準備
 description: 送信対象、制限、エンジン別のテンプレートと書誌設定を説明します。
 navOrder: 50
-updated: "2026-11-22"
+updated: "2026-12-05"
 since: "v1.0.0"
+revision: "bbec825625fd"
 ---
 
 ## 構成

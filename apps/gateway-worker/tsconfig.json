@@ -4,6 +4,9 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "paths": {
+      "@latex-renderer/contracts/request-id": [
+        "../../packages/contracts/src/request-id.ts"
+      ],
       "@latex-renderer/contracts/draft-replies": [
         "../../packages/contracts/src/draft-replies.ts"
       ],

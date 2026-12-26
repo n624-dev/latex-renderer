@@ -5,9 +5,12 @@ import {
   lstat,
   mkdtemp,
   readFile,
+  open,
   readdir,
+  readlink,
   rm,
   writeFile,
+  type FileHandle,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -231,6 +234,63 @@ describe("immutable shared Sources", () => {
     },
   );
 
+  it("keeps an over-limit Source upload until its removal is durable", async () => {
+    const { database, actor, tickets, sourceService, storageRoot } =
+      await fixture();
+    const bytes = await zip([
+      ["main.tex", "Fixture"],
+      ["other.tex", "Fixture"],
+    ]);
+    const { value } = await sourceService.create(
+      actor,
+      {
+        size: bytes.length,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+      },
+      "over-limit-source-upload",
+    );
+    const probe = await open(storageRoot);
+    const prototype = Object.getPrototypeOf(probe) as Pick<FileHandle, "sync">;
+    await probe.close();
+    const sync = vi.spyOn(prototype, "sync").mockImplementation(async function (
+      this: FileHandle,
+    ) {
+      expect(await readlink(`/proc/self/fd/${this.fd}`)).toBe(
+        join(storageRoot, "sources"),
+      );
+      throw Object.assign(new Error("Injected EIO"), { code: "EIO" });
+    });
+    try {
+      const response = await createRendererApp({
+        database,
+        tickets,
+        storageRoot,
+        maxUploadBytes: 20 * 1024 * 1024,
+        maxFileCount: 1,
+        minFreeStorageBytes: 1,
+        artifactRetentionHours: 24,
+      }).request(`/api/v1/sources/${value.sourceId}/content`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${value.uploadTicket}`,
+          "Content-Type": "application/zip",
+          "Content-Length": String(bytes.length),
+        },
+        body: new Uint8Array(bytes),
+      });
+      // The client learns the limit even though the files are still there.
+      expect(response.status).toBe(422);
+      expect(sync).toHaveBeenCalledOnce();
+      // The reservation expires, then scheduled cleanup removes the files again.
+      expect(database.sources.get(value.sourceId)?.status).toBe("reserved");
+      expect(
+        database.raw.prepare("SELECT state FROM source_upload_nonces").get(),
+      ).toMatchObject({ state: "released" });
+    } finally {
+      sync.mockRestore();
+    }
+  });
+
   it.each([
     ...uploadCases,
     ["source", "mkdir"],
@@ -262,7 +322,7 @@ describe("immutable shared Sources", () => {
       expect(response.headers.get("Retry-After")).toBe("2");
       const invalid = Response.json(body, {
         status: 503,
-        headers: { "Retry-After": "0" },
+        headers: { "Retry-After": "0", "X-Request-Id": "invalid-retry" },
       });
       await expect(assertResponse(operation, invalid, 503)).rejects.toThrow(
         /header Retry-After/,

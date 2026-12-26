@@ -4,8 +4,10 @@ category: Premiers pas
 title: Guide de LaTeX Renderer
 description: Convertissez vos documents LaTeX en PDF depuis un navigateur, un terminal ou un assistant IA.
 navOrder: 10
-updated: "2026-11-22"
+updated: "2026-12-12"
 since: "v1.0.0"
+revision: "d8f0d7fc35a0"
+translatedFrom: "76ae4ece5608"
 ---
 
 ## Créer son premier PDF {#最短でpdfを作る}

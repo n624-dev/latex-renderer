@@ -4,8 +4,10 @@ category: Web
 title: 在浏览器中转换文档
 description: 将 TeX 文件或 ZIP 转换为 PDF，查看结果和以往的转换记录。
 navOrder: 12
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "e7da4c251859"
+translatedFrom: "9e0ef43afa5c"
 ---
 
 ## 在浏览器中生成 PDF {#ブラウザでpdfへ変換}
@@ -45,9 +47,9 @@ since: "v1.0.0"
 
 ## 打开以往的文档和结果 {#以前の文書や結果を開く}
 
-- **[历史记录](/app/history/)**显示转换进度和输出文件。关闭浏览器后仍可重新打开同一结果页面。
+- [**历史记录**](/app/history/)显示转换进度和输出文件。关闭浏览器后仍可重新打开同一结果页面。
 - **[项目](/app/projects/)**列出已保存的文档和修订版本。要使用以前的输入重新转换，请打开对应版本，点击**重新转换**。
-- **[渲染环境](/app/environment/)**可用于搜索服务器上安装的 LaTeX 宏包和字体。
+- [**渲染环境**](/app/environment/)可用于搜索服务器上安装的 LaTeX 宏包和字体。
 
 ## 下载源文件 {#source-downloads}
 

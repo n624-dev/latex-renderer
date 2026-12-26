@@ -4,8 +4,10 @@ category: Betrieb und Entwicklung
 title: Referenz für Betrieb und Entwicklung
 description: Lesen Sie nach, wie der Client Ergebnisse speichert und wiederherstellt, wie MCP authentifiziert und wie ältere Installationen migriert werden.
 navOrder: 90
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "b77cc39bf751"
+translatedFrom: "e55c8399e38c"
 ---
 
 ## Ausgaben speichern und wiederherstellen {#成果物の保存-復旧の仕様}
@@ -54,6 +56,8 @@ since: "v1.0.0"
 > [!DETAILS] Spezifikationen und Verfahren
 >
 > Liefert die Statusabfrage einen vorübergehenden HTTP-Fehler `502`, `503`, `504` oder ungültiges JSON, wiederholt die CLI ausschließlich die Abfrage desselben Auftrags **bis zu 5-mal** nach 1, 2, 4, 8 und 8 Sekunden, ohne die Gesamtwartezeit zu verlängern. Auftragserstellung, Upload, Tokenerneuerung und Dateiprüfung werden nicht automatisch wiederholt. Fehler bei Authentifizierung und Berechtigungen werden sofort zurückgegeben. Beendet die CLI das Warten, kann der Server den Auftrag fortsetzen.
+>
+> Solange ein Auftrag auf Serverressourcen wartet, wird der Status seltener abgefragt. Normalerweise fragen die CLI und Local MCP jede Sekunde ab, Webseiten alle 1–4 Sekunden. Beim Warten auf Ressourcen erfolgt die Abfrage alle 3–5 Sekunden und nach mehr als 2 Minuten Wartezeit alle 10–15 Sekunden. Der Abstand variiert innerhalb des jeweiligen Bereichs. Eine ausgeblendete Webseite verwendet den nächstlängeren Bereich, ein ausgeblendeter Editor pausiert die Abfragen. Beginn oder Ende der Verarbeitung können daher bis zu 5 Sekunden verzögert erscheinen, nach 2 Minuten Wartezeit oder auf einer ausgeblendeten Seite, die auf Ressourcen wartet, bis zu 15 Sekunden. Sobald eine Statusänderung erkannt wird, gilt wieder der normale Abstand. Wenn Sie die Seite wieder einblenden, aktualisieren oder den Auftrag abbrechen, wird der Status sofort abgefragt. Fristen ändern sich nicht. Remote MCP wartet nicht und gibt bei jedem Aufruf den aktuellen Status zurück.
 
 ## JSON-Format der CLI {#cliのjson形式}
 
@@ -81,6 +85,7 @@ since: "v1.0.0"
 >     }
 >   }
 >   ```
+>   Ist unklar, ob ein Auftrag angenommen wurde, enthalten Renderfehler `admissionUncertain` und `idempotencyKey` sowie die Kennung der betroffenen Quelle, gespeicherten Revision oder des wiederholten Auftrags. Ist eine Auftrags-ID bekannt, können Sie den Auftrag mit `jobId` und `lastStatus` weiter verfolgen. Ist `lastStatus` null, hat der Client den Status noch nicht gelesen.
 > - **Auftrag mit Fehler beendet, etwa bei einem LaTeX-Fehler (Exitcode `2`).** `result` enthält Auftragsdaten und gespeicherte Pfade. Die Antwort enthält `success: false`.
 
 ## Migration und Wiederherstellung älterer Versionen {#旧版からの移行と特殊復旧}

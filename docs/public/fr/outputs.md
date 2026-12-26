@@ -4,8 +4,10 @@ category: Web et CLI
 title: Obtenir les PDF, PNG et SVG
 description: Enregistrez le PDF, téléchargez des images des pages et exportez ou réextrayez les équations et schémas TikZ au format SVG.
 navOrder: 55
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.5.0"
+revision: "1abda56f83b8"
+translatedFrom: "e97403b09546"
 ---
 
 ## Ouvrir et enregistrer un PDF {#pdf-を開く-保存する}

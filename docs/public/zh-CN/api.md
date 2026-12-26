@@ -4,8 +4,10 @@ category: API
 title: 公开 API
 description: 通过 HTTP 上传 ZIP、查询转换状态并获取 PDF。
 navOrder: 70
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "5b619cf1ce3a"
+translatedFrom: "070c91d5af01"
 ---
 
 ## 使用流程 {#利用の流れ}
@@ -24,20 +26,32 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 所有认证信息均通过 HTTP 请求头 `Authorization: Bearer <TOKEN>` 发送。
 
 - **使用 API 密钥（`lrk_...`）的操作**包括预约输入、创建作业、操作已保存项目、重新签发作业令牌（`job-tickets`）及重试 SVG。
-  - `render:create`：创建作业，创建、重命名和删除项目，以及保存修订版本。
+  - `render:create`：创建作业，创建、重命名和删除项目，保存修订版本，以及设置修订版本保护。
   - `render:read:own`：刷新自有作业的短期令牌，查看项目及历史记录。
+  - `render:project:read` — 读取已保存修订版本的文件、差异和 Source ZIP，查看项目存储用量，并规划修订版本清理。签发密钥时请明确选择。
+  - `render:project:state:read` — 读取文档条件、已采用的修订版本和 PDF 审阅记录。
+  - `render:project:state:write` — 更改文档条件、采用修订版本并记录 PDF 审阅。
+  - `render:project:delete` — 执行已保存修订版本的清理。
+  - `render:draft:read` — 读取共享草稿的元数据和文件。
+  - `render:draft:write` — 打开、编辑和保存共享草稿。
+  - `render:pdf:inspect` — 为该密钥拥有的作业请求并读取 PDF 检查结果。
 - **使用短期令牌（`uploadTicket` 和 `jobTicket`）的操作**包括上传 ZIP、查询作业状态、取消作业、获取输出和删除作业。
+
+读取或更改文档状态以及执行修订版本清理的权限，需要在签发密钥时明确选择。
 
 > [!WARNING]
 > 请勿将 API 密钥、`uploadTicket` 或 `jobTicket` 放入日志、URL 查询参数或待上传的源 ZIP。
 
-> [!NOTE]
-> **作业绑定创建时使用的 API 密钥。** 即使属于同一用户或同一服务账号，其他密钥也不能为已有作业刷新 `job-tickets`、用相同 `Idempotency-Key` 重取创建响应或重试 SVG，这些请求会返回 `404`。原密钥失效后也不能转移作业。输入和已保存的项目由同一用户共享，因此其他密钥可使用共享输入和新的 `Idempotency-Key` **创建新作业**。
+在管理界面轮换 API 密钥后，新密钥可以为现有作业刷新令牌、使用相同的 `Idempotency-Key` 重新获取创建响应，并重试 SVG 提取。旧密钥及其令牌立即失效。如果新密钥具有渲染权限，排队中的作业可以继续。这适用于升级后进行的轮换。
+
+单独签发的密钥执行这些操作时会收到 `404`，即使它们属于同一服务账号。密钥泄露时请将其撤销。同一用户的各个密钥共享输入和已保存的项目，并可使用共享输入创建新作业。如果历史记录条目显示 `detailAccess: "different_connection"`，请使用拥有该作业的连接打开详情。
 
 ## API 端点 {#apiエンドポイント}
 
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
+| `GET` / `HEAD` | `/api/v1/health` | 检查网关是否响应。无需身份验证。HEAD 不返回正文 |
+| `GET` | `/api/v1/source-tickets` | 使用渲染 API 密钥读取当前 ZIP 限制 |
 | `POST` | `/api/v1/source-tickets` | 预约输入包或复用同一用户的已有 ZIP |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | 上传并验证输入 ZIP |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | 下载为单次渲染创建的源文件的原始 ZIP |
@@ -52,12 +66,47 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 | `DELETE` | `/api/v1/jobs/{jobId}` | 将已结束的作业标记为待删除 |
 | `GET` / `POST` | `/api/v1/projects` | 列出或创建已保存的项目 |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | 查看项目详情与版本历史、重命名或删除项目（隐藏记录） |
+| `GET` | `/api/v1/projects/{projectId}/draft` | 获取共享草稿的元数据和文件列表 |
+| `GET` | `/api/v1/projects/{projectId}/draft/file` | 读取指定草稿版本中的文本 |
+| `POST` | `/api/v1/projects/{projectId}/draft/open` | 打开共享草稿 |
+| `POST` | `/api/v1/projects/{projectId}/draft/changes` | 对指定的确切草稿版本批量应用更改 |
+| `POST` | `/api/v1/projects/{projectId}/draft/preview` | 生成或复用指定版本的 PDF 预览 |
+| `POST` | `/api/v1/projects/{projectId}/draft/save` | 将草稿保存为不可变的修订版本 |
+| `GET` | `/api/v1/environment` | 读取渲染环境和限制 |
+| `GET` | `/api/v1/environment/profiles` | 读取写作配置及其验证状态 |
+| `POST` | `/api/v1/environment/packages/check` | 检查指定宏包是否已安装 |
+| `GET` | `/api/v1/environment/packages/search` | 搜索宏包名称 |
+| `POST` | `/api/v1/environment/fonts/check` | 检查指定字体是否已安装 |
+| `GET` | `/api/v1/environment/fonts/search` | 搜索字体名称 |
+| `POST` | `/api/v1/environment/requirements/check` | 将文档要求与 Runtime 进行比较 |
+| `POST` | `/api/v1/environment/requirements/probe` | 将小型测试文档加入队列，或读取其结果 |
+| `POST` | `/api/v1/job-tickets/{jobId}/retry` | 使用已结束作业保留的输入和设置，将新作业加入队列 |
+| `GET` | `/api/v1/job-tickets/{jobId}/diagnostics` | 读取部分诊断信息 |
+| `GET` | `/api/v1/job-tickets/{jobId}/log` | 按字节偏移或行号读取日志 |
+| `GET` | `/api/v1/job-tickets/{jobId}/manifest` | 读取作业输入、Runtime 和输出文件的标识符 |
+| `POST` | `/api/v1/pdf-inspections/compare` | 比较两个 PDF 的检查结果 |
+| `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | 读取或请求指定 PDF 的检查 |
 | `POST` | `/api/v1/projects/{projectId}/revisions` | 将就绪输入保存为不可变的修订版本 |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | 查看指定版本的作业历史 |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/files` | 列出已保存修订版本的文件，或通过 `path` 读取文本 |
+| `POST` | `/api/v1/projects/{projectId}/revision-diff` | 比较同一项目的两个已保存修订版本中的一个文件。使用 `nextOffset` 继续读取 |
 | `POST` | `/api/v1/projects/{projectId}/revisions/{revisionId}/render` | 重新渲染指定版本 |
+| `GET` | `/api/v1/projects/{projectId}/document-state` | 读取条件、采用状态以及可选的修订版本更改历史 |
+| `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | 在预期版本上替换条件 |
+| `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | 设置或清除已采用的修订版本 |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | 读取自有项目的最终版本和保留的输出文件 |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | 设置、替换或清除确切的最终作业。清除后恢复其原有的过期时间 |
+| `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | 列出或记录项目的 PDF 审阅 |
+| `GET` | `/api/v1/projects/{projectId}/storage-usage` | 读取项目存储用量、所有者可见的 Source 引用和账号配额 |
+| `POST` | `/api/v1/projects/{projectId}/revision-protection` | 设置或清除已保存修订版本的显式保护 |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/plan` | 规划清理所选的已保存修订版本 |
+| `POST` | `/api/v1/projects/{projectId}/revision-cleanup/apply` | 使用当前计划的哈希执行清理。24 小时内以相同的选择和哈希重新提交，会返回原有结果 |
+| `GET` | `/api/v1/projects/{projectId}/revision-cleanup/status` | 通过查询参数 `planHash`，可在清理后 24 小时内查看哪些修订版本已删除。结果不存在或已过期时返回 `{"cleanup":null}` |
+| `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/source.zip` | 下载已保存的原始 Source ZIP |
 
 > [!DETAILS] 已保存项目的 API 及维护模式下的行为
 >
+> - **共享草稿预览。** 使用具有 `render:create` 和 `render:draft:write` 权限的 API 密钥发送 `version`。获取所返回 `jobId` 的令牌后，同一用户可以读取预览的状态和输出文件。共享预览的令牌没有取消或删除权限。
 > - **项目参数。** 列表、详情和作业历史使用 `cursor` 和 `pageSize` 分页。保存版本（`POST .../revisions`）时，发送 `sourceId`、`entrypoint`（相对 `.tex` 路径）、`displayName`、`originalFilename` 和 `outputs`。若项目、输入和入口相同，会复用已有版本。渲染版本（`POST .../render`）必须提供长度为 16 至 200 个字符的 `Idempotency-Key`。省略 `outputs` 时沿用该版本的初始设置。
 > - **维护模式限制**
 >   - `reject-new-jobs`：可查看、重命名和删除项目，保存版本并准备输入。不能创建新作业。
@@ -97,7 +146,7 @@ Content-Type: application/zip
 Content-Length: <ZIP size in bytes>
 ```
 
-3. 使用就绪的 `sourceId` 创建作业。`entrypoint` 默认为 `main.tex`，`outputs` 默认为 `["pdf"]`，不允许单独请求 `["svg"]`。
+3. 使用就绪的 `sourceId` 创建作业。`entrypoint` 默认为 `main.tex`，`outputs` 默认为 `["pdf"]`，不允许单独请求 `["svg"]`。可用空间低于设定下限时，新的作业请求会返回 `503 STORAGE_PRESSURE`。渲染已保存的修订版本、新的草稿预览以及仅重试 SVG 时也是如此。旧版单作业流程中的预约会在上传时检查空间。如果管理员启用了自动限制，在资源长时间不足期间，新的作业请求会返回 `503 RESOURCE_SHORTAGE`。已接受的作业以及使用相同 `Idempotency-Key` 重发的请求不受影响。
 
 ```http
 POST /api/v1/render-tickets
@@ -143,7 +192,7 @@ Idempotency-Key: <16–200 characters>
 
 > [!DETAILS] 输入保留期与 Idempotency-Key
 >
-> - **孤立输入与引用保护。**以原始过期时间（默认 1 小时，可通过 `source_orphan_retention_minutes` 设为 5 分钟到 24 小时）和渲染保留期限中的较晚者为准。受理单次渲染作业时会记录输入的保留时长（默认 7 天）。后续使用同一输入的单次渲染作业可以延长保留期限。已保存的项目版本、草稿输入和未记录输入保留策略的旧版作业可以让输入在期限过后仍可复用。最后一个此类引用消失时，如果已过期，输入就无法使用，并会进入清理范围。引用不会让上传中或删除中的输入重新变为就绪。
+> - **孤立输入与引用保护**。以原始过期时间（默认 1 小时，可通过 `source_orphan_retention_minutes` 设为 5 分钟到 24 小时）和渲染保留期限中的较晚者为准。受理单次渲染作业时会记录输入的保留时长（默认 7 天）。后续使用同一输入的单次渲染作业可以延长保留期限。已保存的项目版本、草稿输入和未记录输入保留策略的旧版作业可以让输入在期限过后仍可复用。最后一个此类引用消失时，如果已过期，输入就无法使用，并会进入清理范围。引用不会让上传中或删除中的输入重新变为就绪。
 > - **`expiresAt` 的含义。**`uploadRequired` 为 `true` 时，输入票据返回上传预约的过期时间（10 分钟）。输入就绪后，票据返回上文所述的有效期限。[Web 应用的输入页面](/zh-CN/docs/web/#source-downloads)在下载元数据中使用相同的期限。如果引用使输入仍可复用，或输入无法下载，则下载元数据中的 `expiresAt` 为 `null`。MCP 的 `sourceRef` 最长有效 15 分钟，不会延长输入的保留期。
 > - 源文件是否可下载取决于其创建方式。如果能确认旧源文件是为单次渲染创建的，也可以下载。来源不明的旧源文件仍可能用于渲染。项目修订的输入文件通过项目下载接口获取。
 > - **`Idempotency-Key` 的处理。** 复用相同 ZIP 时，该键自受理起保留 24 小时，重发不会续期。有效期内用同一键提交不同内容返回 `409`；原输入过期返回 `410`，已删除返回 `404`，仍在上传返回 `409`。24 小时后可复用该键，无需等待定期清理，也不会恢复原输入。
@@ -211,8 +260,12 @@ Content-Length: <ZIP size in bytes>
 
 ## 常见错误 {#共通エラー}
 
+报告错误时，请提供响应头 `X-Request-Id` 的值。标准 JSON 错误中的 `error.requestId` 也包含相同的值。对于 MCP 和 OAuth，请查看响应头。
+
+无论请求成功还是失败，HTTP API 都会返回此响应头。传入的 ID 可包含 1 至 128 个 ASCII 字符（字母、数字、`_`、`-`、`=`）。如果 ID 缺失、无效或符合已知的凭据格式，API 会生成一个 UUID。此头字段的值会记录在日志中，因此切勿在其中填写凭据或文档内容。公共 MCP 网关始终分配新的 UUID，并在经过身份验证的 HTTPS 调用中将其传给 Renderer。
+
 ```json
-{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "Optional" } }
+{ "error": { "code": "ERROR_CODE", "message": "Description", "requestId": "5d719926-0d5e-41f0-8454-79204c64ce34" } }
 ```
 
 | HTTP 状态 | 含义 | 何时重试 |

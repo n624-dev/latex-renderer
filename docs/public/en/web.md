@@ -4,8 +4,10 @@ category: Web app
 title: Edit and compile in the browser
 description: Compile a TeX file or ZIP, edit project drafts, and download PDF and SVG output.
 navOrder: 12
-updated: "2026-11-24"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "360d236bad7a"
+translatedFrom: "9e0ef43afa5c"
 ---
 
 ## Convert files to a PDF {#ブラウザでpdfへ変換}
@@ -28,8 +30,6 @@ To use an engine other than LuaLaTeX, open **Destination and output options** an
 4. Choose **Save a revision** to keep the input in the project history. Choose **Edit from this revision** to start editing a saved version. If you have a working draft, the editor asks before replacing it.
 
 Use **Manage files** to add or attach files. Open **Settings** to change the engine, auto compile, or display language, or to save a revision. The **⋯** button in the PDF pane opens the zoom and PNG options.
-
-### Find and fix an error
 
 If compilation fails, the editor keeps your draft and the last successful PDF. The preview identifies the draft that produced it. Select an error with a file name and line number to jump to that location. On a phone, switch between **Code**, **PDF**, and **Errors**. If the PDF is slow to display, choose **PNG (lightweight preview)**.
 

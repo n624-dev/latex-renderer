@@ -7,9 +7,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   containerMemoryDirectory,
+  containerObservationProbe,
   readContainerObservation,
 } from "../apps/renderer-worker/src/container-memory.js";
 const roots: string[] = [];
@@ -100,4 +101,18 @@ describe("host-side renderer cgroup identity", () => {
       expect(containerMemoryDirectory(`${id} 42`, roots)).toBeUndefined();
     },
   );
+  it("reports the directory of a verified container once", async () => {
+    const group = `/engine/${id}`,
+      roots = fixture(group),
+      located = vi.fn(),
+      inspect = vi.fn().mockResolvedValue("");
+    mkdirSync(roots.cgroup + group, { recursive: true });
+    const probe = containerObservationProbe("name", inspect, located, roots);
+    await probe();
+    expect(located).not.toHaveBeenCalled();
+    inspect.mockResolvedValue(`${id} 42`);
+    await probe();
+    await probe();
+    expect(located.mock.calls).toEqual([[join(roots.cgroup, group)]]);
+  });
 });

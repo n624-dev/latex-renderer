@@ -106,7 +106,7 @@ await mkdir(join(payloadRoot, "app"), { recursive: true });
 await mkdir(join(payloadRoot, "bin"), { recursive: true });
 await Promise.all([
   bundle(
-    "apps/cli/src/index.ts",
+    "client/cli.ts",
     join(payloadRoot, "app", "latex-render.cjs"),
     bundleDefine,
   ),
@@ -117,7 +117,7 @@ await Promise.all([
     "esm",
   ),
   bundle(
-    "apps/mcp-server/src/index.ts",
+    "client/mcp.ts",
     join(payloadRoot, "app", "latex-renderer-mcp.cjs"),
     bundleDefine,
   ),
@@ -135,6 +135,11 @@ await Promise.all([
   ),
 ]);
 await Promise.all([
+  writeFile(join(payloadRoot, "app", "launchers.pending"), ""),
+  cp(
+    join(repository, "client/windows/win.cjs"),
+    join(payloadRoot, "app", "win.cjs"),
+  ),
   cp(
     join(repository, "client/windows/latex-render.cmd"),
     join(payloadRoot, "bin", "latex-render.cmd"),
@@ -158,6 +163,14 @@ await Promise.all([
   cp(
     join(repository, "client/unix/latex-renderer-mcp"),
     join(payloadRoot, "bin", "latex-renderer-mcp"),
+  ),
+  cp(
+    join(repository, "client/unix/latex-render"),
+    join(payloadRoot, "bin", "latex-render-admin"),
+  ),
+  cp(
+    join(repository, "client/windows/latex-render.cmd"),
+    join(payloadRoot, "bin", "latex-render-admin.cmd"),
   ),
   cp(join(outputRoot, "install.mjs"), join(payloadRoot, "install.mjs")),
   cp(join(outputRoot, "uninstall.mjs"), join(payloadRoot, "uninstall.mjs")),

@@ -4,8 +4,10 @@ category: Vlastní server
 title: Provoz vlastní certifikační služby Akebi
 description: Nastavte delegaci DNS pro doménu LAN, vydávání certifikátů a otevřenou registraci nebo registraci na pozvánku.
 navOrder: 67
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.6.0"
+revision: "e9bc0d5a96f1"
+translatedFrom: "3f08c136d0bf"
 ---
 
 Tento návod je určen správcům vlastní certifikační služby. Použití sdílené služby pro LaTeX Renderer popisuje [HTTPS v místní síti pomocí Akebi](/cs/docs/lan-https/).

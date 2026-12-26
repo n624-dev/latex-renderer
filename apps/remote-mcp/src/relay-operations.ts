@@ -11,9 +11,11 @@ import {
 } from "@modelcontextprotocol/server";
 import { AppError } from "@latex-renderer/shared";
 import { readBoundedBody } from "@latex-renderer/shared/bounded-body";
+import type { RelayAttachmentReader } from "./relay-attachment.js";
 
 export async function dispatchRelayOperation(options: {
   handler: McpHttpHandler;
+  attachments?: RelayAttachmentReader;
   publicOrigin: string;
   userId: string;
   clientId: string;
@@ -76,7 +78,7 @@ export async function dispatchRelayOperation(options: {
         clientId: options.clientId,
         scopes: [...scopes],
         resource,
-        extra: { userId: options.userId, relay: true },
+        extra: { userId: options.userId, relay: true, attachments: options.attachments },
       },
     },
   );

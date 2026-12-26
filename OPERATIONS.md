@@ -12,6 +12,7 @@ Check `systemctl status` and JSON journal events for every application service e
 - `latex-renderer-update-manager.service`
 
 Health endpoints are loopback `/health`; Renderer API also has `/ready`, which checks storage availability.
+For monitoring, use the status socket. It keeps idle, waiting and failed parts apart and starts no service. See [operating states and metrics](docs/health-and-metrics.md).
 
 - For a normal application Update Manager release, keep maintenance mode
   `normal`, let active jobs drain, and verify an encrypted backup before applying
@@ -22,13 +23,14 @@ Health endpoints are loopback `/health`; Renderer API also has `/ready`, which c
   [MIGRATIONS.md](MIGRATIONS.md): pause new work with `reject-new-jobs`, drain
   jobs, stop writers, back up, migrate, check health, and restore normal mode.
 - Alert on queue depth, free space, stale leases, render failure/timeout rate, audit export lag, backup failure, and Tunnel health.
+- When Jobs wait with `HOST_RESOURCE_WAIT`, read `rendering.admission` from `n624-latex admin system status --json`. It lists every unmet start condition, the measured values and their age. See [start conditions](docs/runtime-resource-and-oauth-recovery.md#ホストの資源が不足した場合).
 - Cleanup runs hourly and must skip active artifact download leases. Backups and audit exports run daily; perform the documented restore test quarterly.
 - A scheduled TeX image refresh deferred by an application/Image Manager
   mutation is normal; the next timer run retries. Other refresh failures still
   require investigation.
 - Do not print credential files, request authorization headers, source ZIPs, PDFs, or raw unescaped logs during diagnosis.
-- Application update state and redacted logs are available from `latex-render-admin update status` and `latex-render-admin update operation <id>`. The helper accepts only immutable public project releases; do not bypass that check with a mutable source archive.
-- `latex-renderer-update-refresh.timer` checks stable releases daily with jitter. While another host operation holds the mutation lock, an automatic update retries every five minutes for up to one hour. Its default `notify` policy never applies code; `automatic` must be explicitly selected in Web or with `latex-render-admin update policy --mode automatic --reason "Approve automatic verified updates" --yes`.
+- Application update state and redacted logs are available from `n624-latex admin update status` and `n624-latex admin update operation <id>`. The helper accepts only immutable public project releases; do not bypass that check with a mutable source archive.
+- `latex-renderer-update-refresh.timer` checks stable releases daily with jitter. While another host operation holds the mutation lock, an automatic update retries every five minutes for up to one hour. Its default `notify` policy never applies code; `automatic` must be explicitly selected in Web or with `n624-latex admin update policy --mode automatic --reason "Approve automatic verified updates" --yes`.
   An interrupted automatic update records `application_update.interrupted` in the journal and exits with status 10. Ordinary update failures exit with status 1.
 - A daily image run that fails at **Verify GHCR package write access** must not be retried until the package's **Manage Actions access** list grants the workflow repository the **Write** role. Repository linking and ordinary package **Manage access** are separate settings.
 - After changing that setting, run `gh workflow run ghcr-publish-access.yml --ref main` and require success before starting the long daily image workflow. This check mounts an already-linked config blob back into the same package; it creates no tag, layer, image, or package version.
@@ -74,7 +76,7 @@ queued until a later refresh or the boot unit
 
 Open **Application update → Status → Node.js / Corepack** in `/admin/updates/`
 for the current versions, an APT candidate when applicable and the last recorded
-result. Use `latex-render-admin update status --json` for details.
+result. Use `n624-latex admin update status --json` for details.
 
 - `toolchain.node` and `toolchain.corepack` show the versions and their sources.
   `toolchain.node.supportedMajors` lists the supported Node.js majors.

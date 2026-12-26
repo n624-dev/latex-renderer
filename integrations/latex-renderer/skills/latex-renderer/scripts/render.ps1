@@ -5,9 +5,10 @@ param(
   [string] $Entrypoint
 )
 $ErrorActionPreference = 'Stop'
+$cli = if (Get-Command n624-latex -ErrorAction SilentlyContinue) { 'n624-latex' } else { 'latex-render' }
 if ($Entrypoint) {
-  & latex-render render $Project --entrypoint $Entrypoint
+  & $cli render $Project --entrypoint $Entrypoint
 } else {
-  & latex-render render $Project
+  & $cli render $Project
 }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

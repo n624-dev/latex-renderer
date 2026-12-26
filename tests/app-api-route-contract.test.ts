@@ -98,6 +98,17 @@ describe("App API route contract", () => {
     database?.close();
   });
 
+  it("replaces issued session and CSRF cookies in the request ID header", async () => {
+    expect(session.cookies).toHaveLength(2);
+    for (const cookie of session.cookies) {
+      const pair = cookie.slice(0, cookie.indexOf(";"));
+      const reply = await app.request("/health", {
+        headers: { "X-Request-Id": pair },
+      });
+      expect(reply.headers.get("X-Request-Id")).toMatch(/^[a-f0-9-]{36}$/);
+    }
+  });
+
   it("matches the documented method and path inventory in both directions", () => {
     const document = readFileSync(
       new URL("../docs/app-api-routes.md", import.meta.url),

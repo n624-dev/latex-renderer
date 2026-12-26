@@ -20,6 +20,7 @@ export interface UpdateState {
   installed?: { version?: string; releaseId?: string } | null;
   available?: { version?: string; unavailableReason?: string | null } | null;
   policy?: UpdatePolicy | null;
+  policyReason?: string | null;
   updater?: { status?: string; running?: { version?: string } | null } | null;
   toolchain?: UpdateToolchain | null;
   previousReleaseId?: string | null;
@@ -39,6 +40,11 @@ export interface UpdateOperation {
     complete?: boolean;
     updater?: string;
   } | null;
+  type?: string;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  // Display data only. The progress view reads what it understands of it.
+  progress?: unknown;
   log?: string;
   error?: string | null;
 }
@@ -109,6 +115,7 @@ export function isUpdateState(value: unknown): value is UpdateState {
         nullable(available.unavailableReason, isString),
     ) &&
     nullable(value.policy, isUpdatePolicy) &&
+    nullable(value.policyReason, isString) &&
     nullable(
       value.updater,
       (updater) =>
@@ -156,6 +163,9 @@ export function isUpdateOperation(value: unknown): value is UpdateOperation {
         optional(outcome.complete, isBoolean) &&
         optional(outcome.updater, isString),
     ) &&
+    optional(value.type, isString) &&
+    nullable(value.startedAt, isString) &&
+    nullable(value.finishedAt, isString) &&
     optional(value.log, isString) &&
     nullable(value.error, isString)
   );

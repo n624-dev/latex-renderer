@@ -51,7 +51,8 @@ Linux prerequisites, supported HTTPS and sign-in options, release verification,
 first-time setup, updates, and backups.
 
 Rendering runs on the server in a resource-limited, non-root Docker container
-with a read-only filesystem and no network access. See the
+with a read-only filesystem and no network access. New renders wait while the
+host is short of memory or storage, or its disks are overloaded. See the
 [security guide](https://latex-render.n624.jp/docs/security/) for deployment
 and credential guidance.
 

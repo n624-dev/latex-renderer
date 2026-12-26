@@ -900,7 +900,11 @@ describe("render ticket admission", () => {
         ]) {
           expect(response.status).toBe(404);
           expect(await response.json()).toEqual({
-            error: { code: "JOB_NOT_FOUND", message: "Job does not exist" },
+            error: {
+              code: "JOB_NOT_FOUND",
+              message: "Job does not exist",
+              requestId: expect.any(String) as unknown,
+            },
           });
         }
       }

@@ -10,13 +10,31 @@ const { createAdaptorServer } = require("@hono/node-server");
 const projectId = `project_${"a".repeat(32)}`;
 const draftPath = `/app/api/v1/projects/${projectId}/draft`;
 
-function makePdf() {
-  const stream = "0 0 0 rg\n10 10 50 50 re f\n";
+/**
+ * Build one page for each entry. A "cmap" page selects a font with a predefined
+ * CMap and an "image" page draws a CCITT image, so PDF.js requests another
+ * asset when it draws the page.
+ */
+function makePdf(pages = ["plain"]) {
+  const plain = "0 0 0 rg\n10 10 50 50 re f\n";
+  const cmap = "BT /F1 24 Tf 20 100 Td <3042> Tj ET\n";
+  const image = "q 50 0 0 50 20 100 cm /I1 Do Q\n";
+  const pageIds = pages.map((_, index) => 7 + index * 2);
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 250] /Contents 4 0 R >>",
-    `<< /Length ${stream.length} >>\nstream\n${stream}endstream`,
+    `<< /Type /Pages /Count ${pages.length} /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] >>`,
+    "<< /Type /Font /Subtype /Type0 /BaseFont /Fixture /Encoding /UniJIS-UTF16-H /DescendantFonts [4 0 R] >>",
+    "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Fixture /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> /FontDescriptor 5 0 R >>",
+    "<< /Type /FontDescriptor /FontName /Fixture /Flags 4 /FontBBox [0 0 1000 1000] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >>",
+    // One V0 code for each white row, then the end of the block.
+    "<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter [/ASCIIHexDecode /CCITTFaxDecode] /DecodeParms [null << /K -1 /Columns 8 /Rows 8 >>] /Length 9 >>\nstream\nFF001001>\nendstream",
+    ...pages.flatMap((page, index) => {
+      const stream = { plain, cmap, image }[page];
+      return [
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 250] /Resources << /Font << /F1 3 0 R >> /XObject << /I1 6 0 R >> >> /Contents ${8 + index * 2} 0 R >>`,
+        `<< /Length ${stream.length} >>\nstream\n${stream}endstream`,
+      ];
+    }),
   ];
   let pdf = "%PDF-1.4\n";
   const offsets = objects.map((object, index) => {
@@ -25,11 +43,12 @@ function makePdf() {
     return offset;
   });
   const xref = pdf.length;
-  pdf += `xref\n0 5\n0000000000 65535 f \n`;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
   for (const offset of offsets)
     pdf += `${String(offset).padStart(10, "0")} 00000 n \n`;
   return Buffer.from(
-    pdf + `trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`,
+    pdf +
+      `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`,
   );
 }
 
@@ -53,7 +72,6 @@ export async function startEditorBrowserFixture({
       undefined,
       createEditorAssets(nextEditorAssetsDirectory),
     );
-  const pdf = makePdf();
   const png = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC",
     "base64",
@@ -61,6 +79,7 @@ export async function startEditorBrowserFixture({
   const state = {
     text: "\\documentclass{article}\n\\begin{document}\nOriginal\n\\end{document}",
     version: 1,
+    pages: ["plain"],
     job: null,
   };
   const draft = () => ({
@@ -101,7 +120,7 @@ export async function startEditorBrowserFixture({
         return json({
           latest: state.job,
           successful:
-            !renderFailure && state.job ? { ...state.job, pageCount: 1 } : null,
+            !renderFailure && state.job ? { ...state.job, pageCount: state.pages.length } : null,
         });
       if (method === "POST") {
         const { version } = await request.json();
@@ -118,7 +137,7 @@ export async function startEditorBrowserFixture({
     if (path.startsWith("/app/api/v1/jobs/") && state.job) {
       const jobPath = `/app/api/v1/jobs/${state.job.jobId}`;
       if (path === jobPath)
-        return json({ status: state.job.status, pdfPageCount: 1 });
+        return json({ status: state.job.status, pdfPageCount: state.pages.length });
       if (path === jobPath + "/artifacts/errors.json")
         return json({
           errors: [
@@ -130,10 +149,14 @@ export async function startEditorBrowserFixture({
           ],
         });
       if (path === jobPath + "/artifacts/result.pdf")
-        return new globalThis.Response(pdf, {
+        return new globalThis.Response(makePdf(state.pages), {
           headers: { "Content-Type": "application/pdf" },
         });
-      if (path === jobPath + "/previews/page-1.png")
+      if (
+        state.pages.some(
+          (_, index) => path === `${jobPath}/previews/page-${index + 1}.png`,
+        )
+      )
         return new globalThis.Response(png, {
           headers: { "Content-Type": "image/png" },
         });

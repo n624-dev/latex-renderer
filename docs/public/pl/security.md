@@ -4,8 +4,10 @@ category: Rozwiązywanie problemów i bezpieczeństwo
 title: Bezpieczeństwo kont i dokumentów
 description: Jak chronić dane dostępowe i przesyłane pliki oraz jak ograniczony jest dostęp do renderera i panelu administracyjnego.
 navOrder: 71
-updated: "2026-11-22"
+updated: "2026-12-22"
 since: "v1.0.0"
+revision: "c289197b4c19"
+translatedFrom: "be2bd4b5e558"
 ---
 
 - Jeśli klucz API wycieknie, natychmiast poproś administratora o jego unieważnienie i wydanie nowego.
@@ -33,7 +35,7 @@ Publiczna dokumentacja i pliki do pobrania, strony wymagające uwierzytelnienia 
 
 ## Lokalny interfejs konfiguracji {#local-setup-web-ui}
 
-`n624-latex setup --gui` (dawniej `latex-render setup --gui`) nasłuchuje wyłącznie na losowym porcie `127.0.0.1` na lokalnym komputerze.
+`n624-latex setup --gui` nasłuchuje wyłącznie na losowym porcie `127.0.0.1` na lokalnym komputerze.
 
 - Fragment (`#...`) adresu URL otwieranego przez CLI zawiera jednorazowy token startowy. Przeglądarka od razu usuwa go z historii i wymienia na krótkotrwałą sesję.
 - Każda operacja API wymaga dokładnej zgodności `Origin`, sesji Bearer i osobnego tokenu CSRF. Interfejs wyłącza CORS, sprawdza Host i adres pętli zwrotnej klienta oraz stosuje ścisłe CSP, `frame-ancestors 'none'` i `no-store`.

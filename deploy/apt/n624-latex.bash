@@ -1,0 +1,21 @@
+_n624_latex_server_completion() {
+  local words
+  case "$COMP_CWORD:${COMP_WORDS[1]}:${COMP_WORDS[2]}" in
+    1:*) words="server" ;;
+    2:server:*) words="setup ai config auth recovery update-preflight updater-bootstrap" ;;
+    3:server:ai|3:server:chatgpt) words="--help --connect --skip --status --stop --retire-key" ;;
+    *:server:ai|*:server:chatgpt)
+      # Bash splits an HTTPS origin at each colon by default.
+      [[ ${COMP_WORDS[3]} == --connect ]] || return
+      case "$COMP_CWORD" in
+        5) [[ ${COMP_WORDS[4]} =~ ^[\'\"]?https:// ]] || return ;;
+        7|9) [[ ${COMP_WORDS[4]} == https && ${COMP_WORDS[5]} == : && ${COMP_WORDS[6]} == //* ]] || return
+             [[ $COMP_CWORD == 7 || ${COMP_WORDS[7]} == : ]] || return ;;
+        *) return ;;
+      esac
+      words="--rotate-agent-key" ;;
+    *) return ;;
+  esac
+  mapfile -t COMPREPLY < <(compgen -W "$words" -- "${COMP_WORDS[COMP_CWORD]}")
+}
+complete -o default -F _n624_latex_server_completion n624-latex

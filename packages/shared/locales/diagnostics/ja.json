@@ -125,6 +125,7 @@
   "MCP request body is too large": "サイズ上限超過：MCPリクエスト本文",
   "Maintenance reason is required": "必須：保守の理由",
   "New jobs are temporarily unavailable": "現在、新しいジョブを受け付けられません。",
+  "New jobs are temporarily not accepted because the server has been short of resources for some time. Accepted jobs stay queued. Try again later.": "サーバー資源の不足が続いているため、現在は新しいジョブを受け付けていません。受付済みのジョブは待機を続けます。時間をおいてもう一度お試しください。",
   "No downloadable artifacts exist": "ダウンロードできる成果物がありません。",
   "OAuth client is unknown": "不明なOAuthクライアントです",
   "OAuth client metadata is invalid": "不正な値：OAuthクライアントのメタデータ",

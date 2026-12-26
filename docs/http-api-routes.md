@@ -11,6 +11,12 @@ The Renderer `/v1` prefix is a compatibility alias for its transfer routes.
 The Admin `/admin/v1` prefix is a deprecated Standalone compatibility alias.
 The Gateway OpenAPI lists its own compatibility aliases as path references.
 
+The [App OpenAPI](../openapi/app.openapi.yaml) describes the requests and
+responses of the App inventory. Contract tests compare each document with the
+registered routes, request schemas, successful replies, and the scopes and
+owner role enforced for each operation. An operation added to only one side
+fails these tests.
+
 Service operations outside those contracts are listed below. Internal API
 upstream paths under `/internal/v1` are private. Their client-facing operations
 use the Gateway paths and the existing render-key authorization.

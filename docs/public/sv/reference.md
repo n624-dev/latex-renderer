@@ -4,8 +4,10 @@ category: Drift och utveckling
 title: Referens för drift och utveckling
 description: Läs om lagring och återställning i klienten, MCP-autentisering och migreringsprocedurer.
 navOrder: 90
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "26a2c944fc66"
+translatedFrom: "e55c8399e38c"
 ---
 
 ## Lagra och återställ resultat {#成果物の保存-復旧の仕様}
@@ -54,6 +56,8 @@ since: "v1.0.0"
 > [!DETAILS] Specifikationer och procedurer
 >
 > Om en statusfråga får ett tillfälligt HTTP-fel `502`, `503`, `504` eller ogiltig JSON, upprepar CLI endast frågan om samma jobb **högst 5 gånger** med väntetiderna 1, 2, 4, 8 och 8 sekunder utan att förlänga den totala väntetiden. Skapande av jobb, uppladdning, tokenförnyelse och filverifiering upprepas inte automatiskt. Autentiserings- och behörighetsfel returneras omedelbart. Att CLI slutar vänta betyder inte att jobbet har stoppats på servern.
+>
+> När ett jobb väntar på serverresurser kontrolleras statusen mer sällan. Normalt kontrollerar CLI och Local MCP varje sekund och webbsidor var 1–4 sekund. Under väntan på resurser sker kontrollen var 3–5 sekund, och när väntan överstiger 2 minuter var 10–15 sekund. Intervallet varierar inom respektive område. En dold webbsida använder nästa längre område och en dold redigerare pausar kontrollerna. Därför kan det ta upp till 5 sekunder innan bearbetningens början eller slut visas, eller upp till 15 sekunder efter 2 minuters väntan eller på en dold sida som väntar på resurser. När en statusändring har upptäckts återgår kontrollen till normalt intervall. När du visar sidan igen, uppdaterar den eller avbryter jobbet kontrolleras statusen direkt. Tidsgränserna ändras inte. Remote MCP väntar inte utan returnerar aktuell status vid varje anrop.
 
 ## CLI:s JSON-format {#cliのjson形式}
 
@@ -81,6 +85,7 @@ since: "v1.0.0"
 >     }
 >   }
 >   ```
+>   När det är oklart om jobbet togs emot innehåller renderingsfel `admissionUncertain` och `idempotencyKey` samt id för det aktuella underlaget, den sparade revisionen eller jobbet som körs om. När ett jobb-id finns kan du fortsätta följa jobbet med `jobId` och `lastStatus`. Om `lastStatus` är null har klienten ännu inte läst statusen.
 > - **Jobbet slutfört med fel, till exempel ett LaTeX-fel (slutkod `2`).** `result` innehåller jobbdata och sparade sökvägar. Svaret innehåller `success: false`.
 
 ## Migrering och återställning av tidigare versioner {#旧版からの移行と特殊復旧}

@@ -441,7 +441,7 @@ async function fixture(
     const path = req.url?.replace(/^\/admin\/api\/v1/, "") ?? "";
     const call = `${req.method ?? ""} ${path}`;
     requests.push(call);
-    if (["POST /tex-environment/update-policy", "POST /tex-environment/apply", "POST /tex-environment/rollback"].includes(call)) {
+    if (["POST /tex-environment/update-policy", "POST /tex-environment/apply", "POST /tex-environment/rollback", "PATCH /system/config"].includes(call)) {
       let body = "";
       req.setEncoding("utf8");
       req.on("data", (chunk: string) => { body += chunk; });
@@ -586,6 +586,8 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
           : test.result,
       );
       expect(requests.splice(0), path).toEqual(test.requests);
+      if (path === "system config set")
+        expect(texBodies.splice(0)).toEqual([{ key: "max_queue_length", value: 40, reason: "Maintenance" }]);
       if (path === "tex policy")
         expect(texBodies.splice(0)).toEqual([{
           normalAutoUpdateMode: "monthly", securityAutoUpdateEnabled: false, reason: "Maintenance",
@@ -655,6 +657,26 @@ it("shows localized configured and capped retention durations", async () => {
       key: "log_retention_hours", currentValue: 24, proposedValue: 48, unit: "hours", existingItemsChanged: 0,
       effectiveHours: { oneOff: { current: 12, proposed: 12 }, project: { current: 24, proposed: 36 } },
     });
+  });
+});
+
+it("accepts a percentage or off only for pressure limits", async () => {
+  await fixture(async (env, _path, requests, bodies) => {
+    const set = (key: string, value: string) =>
+      run(["system", "config", "set", key, value, "--reason", "review", "--yes"], env);
+    const key = "renderer_memory_psi_limit_percent";
+    expect((await set(key, "12.5")).code).toBe(0);
+    expect((await set(key, "off")).code).toBe(0);
+    expect(bodies).toEqual([
+      { key, value: 12.5, reason: "review" },
+      { key, value: "off", reason: "review" },
+    ]);
+    const invalid = await set(key, "1.234");
+    expect(invalid.code).not.toBe(0);
+    expect(invalid.stderr).toContain("Enter a percentage above 0");
+    for (const value of ["off", "12.5"])
+      expect((await set("max_queue_length", value)).code).not.toBe(0);
+    expect(requests).toHaveLength(2);
   });
 });
 

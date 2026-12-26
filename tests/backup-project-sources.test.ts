@@ -46,6 +46,7 @@ import {
   claimUnprotectedSources,
   protectBackupSources,
 } from "../deploy/scripts/backup-source-protection.mjs";
+import { backupRecords, readWorkRecords } from "../deploy/scripts/management-work.mjs";
 import { gatewayRoute } from "../packages/gateway-core/src/index.js";
 import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
 import { applyMigrationsThrough } from "./fixtures/database-migrations.js";
@@ -211,7 +212,7 @@ describe("backup capacity preflight", () => {
     expect(readdirSync(fixture.backupDirectory)).toEqual([existing]);
     expect(readFileSync(previousBackup, "utf8")).toBe("existing backup");
     expect(readdirSync(join(fixture.root, "tmp"))).toEqual([]);
-    expect(readdirSync(join(fixture.root, "coordination"))).toEqual([]);
+    expect(leaseFiles(join(fixture.root, "coordination"))).toEqual([]);
   });
 
   it("includes committed SQLite pages that have not left the WAL", () => {
@@ -314,7 +315,7 @@ describe("backup capacity preflight", () => {
       if (reusedMiB === 4) expect(staged).toBeGreaterThan(4 * 1024 ** 2);
       expect(readdirSync(join(fixture.root, "tmp"))).toEqual([]);
       expect(
-        readdirSync(join(fixture.root, "coordination")),
+        leaseFiles(join(fixture.root, "coordination")),
       ).not.toContainEqual(expect.stringMatching(/^lease-/));
       expect(readdirSync(fixture.backupDirectory)).toEqual([
         "existing.tar.age",
@@ -504,7 +505,7 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
       );
       runCleanup(fixture, coordination);
       expect(existsSync(fixture.sourcePath)).toBe(false);
-      expect(readdirSync(coordination)).toEqual(["snapshot.lock"]);
+      expect(leaseFiles(coordination)).toEqual(["snapshot.lock"]);
     }, 30_000);
 
     it("collects only the Sources released by a stopped backup while another backup copies", async () => {
@@ -550,7 +551,7 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
         );
         second = startPausedBackup(fixture, coordination);
         await second.waitUntilCopying();
-        expect(readdirSync(coordination)).toHaveLength(3);
+        expect(leaseFiles(coordination)).toHaveLength(3);
         updateDatabase(
           fixture,
           `UPDATE projects SET deleted_at='2025-01-01';
@@ -565,7 +566,7 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
           () => {
             runCleanup(fixture, coordination);
             expect(existsSync(firstOnlyPath)).toBe(false);
-            expect(readdirSync(coordination)).toHaveLength(2);
+            expect(leaseFiles(coordination)).toHaveLength(2);
           },
           { timeout: 5_000 },
         );
@@ -574,7 +575,7 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
         await second.finish();
         runCleanup(fixture, coordination);
         expect(existsSync(fixture.sourcePath)).toBe(false);
-        expect(readdirSync(coordination)).toEqual(["snapshot.lock"]);
+        expect(leaseFiles(coordination)).toEqual(["snapshot.lock"]);
         expect(readdirSync(fixture.backupDirectory)).toHaveLength(1);
         const restored = runRestore(fixture, backupArchive(fixture));
         expect(restored.status, restored.stderr).toBe(0);
@@ -595,13 +596,96 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
         BACKUP_SOURCE_COORDINATION_DIR: coordination,
       });
       expect(created.status, created.stderr).toBe(0);
-      expect(readdirSync(coordination)).toEqual(["snapshot.lock"]);
+      expect(leaseFiles(coordination)).toEqual(["snapshot.lock"]);
       const restored = runRestore(fixture, backupArchive(fixture));
       expect(restored.status, restored.stderr).toBe(0);
       expect(JSON.parse(restored.stdout)).toMatchObject({
         projectSourceCount: 1,
       });
     }, 20_000);
+
+    describe("under host load", () => {
+      const loadedBackup = (scheduled: boolean) => {
+        const fixture = backupFixture();
+        const coordination = join(fixture.root, "coordination");
+        const readings = join(fixture.root, "readings");
+        mkdirSync(coordination);
+        mkdirSync(readings);
+        writeFileSync(join(readings, "io"), "some avg10=95.00\nfull avg10=90.00 avg60=90.00\n");
+        if (scheduled) writeFileSync(join(readings, "timer-stamp"), "");
+        const environment = {
+          BACKUP_SOURCE_COORDINATION_DIR: coordination,
+          IMAGE_MANAGER_STATE_ROOT: join(fixture.root, "images"),
+          HOST_READINGS_DIRECTORY: readings,
+          NODE_OPTIONS: `--import=${new URL("./fixtures/host-readings.mjs", import.meta.url).href}`,
+        };
+        const record = () => readWorkRecords(backupRecords(coordination)).backup;
+        const wait = async () => {
+          const child = spawn(process.execPath, ["deploy/scripts/backup.mjs"], {
+            env: backupEnvironment(fixture, environment), stdio: ["ignore", "pipe", "inherit"],
+            timeout: 20_000, killSignal: "SIGKILL",
+          });
+          const closed = once(child, "close");
+          let output = "";
+          child.stdout.setEncoding("utf8").on("data", (chunk: string) => { output += chunk; });
+          await vi.waitFor(() => {
+            expect(record()).toMatchObject({ state: "waiting", reasons: ["io_pressure"] });
+          }, { timeout: 10_000 });
+          // It waits before it takes the snapshot lock or creates a file.
+          expect(readdirSync(coordination)).toEqual(["management-backup.json"]);
+          expect(readdirSync(fixture.backupDirectory)).toEqual([]);
+          return { child, closed, output: () => output };
+        };
+        return { fixture, environment, record, wait };
+      };
+
+      it("holds a scheduled backup until an administrator requests one", async () => {
+        const { fixture, record, wait } = loadedBackup(true);
+        const { child, closed, output } = await wait();
+        child.kill("SIGCONT");
+        expect((await closed)[0]).toBe(0);
+        expect(output()).toContain('"event":"backup.wait_ended","outcome":"requested"');
+        expect(record()?.state).toBe("finished");
+        expect(readdirSync(fixture.backupDirectory)).toHaveLength(1);
+      }, 30_000);
+
+      it("starts at once when an update restarts a waiting backup", async () => {
+        const { fixture, environment, wait } = loadedBackup(true);
+        const { child, closed } = await wait();
+        child.kill("SIGTERM");
+        await closed;
+        const restarted = runBackup(fixture, environment);
+        expect(restarted.status, restarted.stderr).toBe(0);
+        expect(restarted.stdout).not.toContain("backup.waiting");
+        expect(readdirSync(fixture.backupDirectory)).toHaveLength(1);
+      }, 30_000);
+
+      it("starts a manual backup at once after a trigger joined a running one", async () => {
+        const { fixture, environment, record } = loadedBackup(false);
+        const readings = environment.HOST_READINGS_DIRECTORY;
+        const child = spawn(process.execPath, ["deploy/scripts/backup.mjs"], {
+          env: backupEnvironment(fixture, environment), stdio: "ignore",
+          timeout: 20_000, killSignal: "SIGKILL",
+        });
+        const closed = once(child, "close");
+        await vi.waitFor(() => {
+          expect(record()?.state).toBe("running");
+        }, { timeout: 10_000, interval: 5 });
+        writeFileSync(join(readings, "timer-stamp"), "");
+        expect((await closed)[0]).toBe(0);
+        expect(record()?.state).toBe("finished");
+        const manual = runBackup(fixture, environment);
+        expect(manual.status, manual.stderr).toBe(0);
+        expect(manual.stdout).not.toContain("backup.waiting");
+      }, 30_000);
+
+      it("starts a manual backup at once", () => {
+        const { fixture, environment } = loadedBackup(false);
+        const created = runBackup(fixture, environment);
+        expect(created.status, created.stderr).toBe(0);
+        expect(created.stdout).not.toContain("backup.waiting");
+      }, 20_000);
+    });
 
     it("copies exact final output generations and protects them from cleanup after a live unmark", async () => {
       const fixture = backupFixture();
@@ -2706,6 +2790,11 @@ function addBackupJob(
     );
   }
   return jobId;
+}
+
+/** The files that protect Sources, without the record of the backup state. */
+function leaseFiles(coordination: string) {
+  return readdirSync(coordination).filter((name) => name !== basename(backupRecords(coordination)));
 }
 
 function runBackup(

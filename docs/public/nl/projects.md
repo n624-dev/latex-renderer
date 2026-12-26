@@ -2,10 +2,12 @@
 slug: projects
 category: Projecten
 title: TeX- en ZIP-bestanden voorbereiden
-description: Bereid de invoer voor, controleer de limieten en probeer een minimaal project met LuaLaTeX uit.
+description: Kies de bestanden die je verstuurt, controleer de limieten en stel sjablonen en bibliografieën per engine in.
 navOrder: 50
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "a3c95c4ad31c"
+translatedFrom: "bbec825625fd"
 ---
 
 ## Projectstructuur {#構成}
@@ -40,6 +42,22 @@ De standaardengine is **LuaLaTeX**. Sla de volgende tekst op als `main.tex` in U
 
 Zoek beschikbare pakketten en lettertypen in de [renderomgeving](/app/environment/). De lijst wordt tijdens de implementatie uit de servercontainer samengesteld en wordt ook door Remote MCP gebruikt om te zoeken. Ontbreekt een pakket, stuur de beheerder dan de bijbehorende melding uit `compile.log`.
 
+## Sjablonen en bibliografieën per engine {#エンジン別のテンプレートと書誌}
+
+Begin met `main.tex` in UTF-8. Voor een leeg document biedt de editor de sjablonen `article` en `report`. Kies je pLaTeX of upLaTeX, dan is ook het Japanse sjabloon `jsarticle` beschikbaar. De hierboven getoonde LuaLaTeX-klasse `ltjsarticle` vereist een omgeving met de Japanse collectie.
+
+| Engine | Voorbeeld van een documentklasse | Voorbeeld van lettertype-instellingen | Traditionele BibTeX-bibliografie | Biber-bibliografie met `biblatex` |
+| --- | --- | --- | --- | --- |
+| LuaLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| pdfLaTeX | `\documentclass{article}` of `\documentclass{report}` | `fontenc` (`T1`), `lmodern` | BibTeX, `plain` | Biber |
+| XeLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| upLaTeX | `\documentclass[uplatex,dvipdfmx]{jsarticle}` | Lettertypetabellen in de Japanse runtime | upBibTeX, `jplain` | Biber |
+| pLaTeX | `\documentclass[dvipdfmx]{jsarticle}` | Lettertypetabellen in de Japanse runtime | pBibTeX, `jplain` | Biber |
+
+pLaTeX en upLaTeX vereisen de Japanse collectie. `fontspec` werkt met LuaLaTeX en XeLaTeX. De voorbeelden in de tabel worden in UTF-8 getest. Wil je bestanden in Shift_JIS of EUC-JP in de editor bewerken, lees dan hoe je [een UTF-8-kopie voorbereidt](/nl/docs/web/#ブラウザーで文書を編集する).
+
+Het document bepaalt hoe de bibliografie wordt verwerkt. Een traditionele bibliografie gebruikt `\bibliographystyle{plain}` (`jplain` in de Japanse voorbeelden) en `\bibliography{references}`. Zet voor Biber `\usepackage[backend=biber]{biblatex}` en `\addbibresource{references.bib}` in de preambule en `\printbibliography` in de tekst. In beide gevallen heb je `\cite{sample}` nodig en een `.bib`-bestand met de bijbehorende vermelding. De combinaties in de tabel zijn de representatieve voorbeelden waarvoor de CI van de renderer-image controleert of verwijzingen en bibliografie kloppen.
+
 ## Opgeslagen projecten en revisies {#保存projectと改訂}
 
 Documenten die in de webapp (`/app/`) worden geconverteerd, worden in projecten opgeslagen.
@@ -56,7 +74,7 @@ Lees `selectionRevision` met [`projects final`](/nl/docs/cli/#project-final-vers
 
 De eigenaar kan ook `GET` en `PATCH` gebruiken op `/api/v1/projects/{projectId}/final-version` met een API-sleutel of op `/app/api/v1/projects/{id}/final-version` met een browsersessie. De API-sleutel vereist `render:project:state:read` om te lezen en `render:project:state:write` om wijzigingen aan te brengen. Bij een PATCH via de browsersessie vereist de webapp haar eigen origin in de `Origin`-header en het CSRF-token in de `X-CSRF-Token`-header. Stuur in PATCH de gelezen waarde als `expectedSelectionRevision` (`null` als de selectie nooit is gewijzigd) en een `target` met `revisionId` en `jobId`. Gebruik `target: null` om de selectie te wissen. Lees de selectie opnieuw na `409 FINAL_VERSION_CHANGED`.
 
-### Toegang tot taken in gedeelde projecten
+### Toegang tot taken in gedeelde projecten {#共有-project-の-job-アクセス}
 
 Deze tabel geldt voor gewone taken die aan een opgeslagen revisie zijn gekoppeld. De projecteigenaar ziet in de geschiedenis taken die via alle vier de toegangsmethoden zijn gemaakt. In de geschiedenis van MCP en HTTP geeft `detailAccess: "different_connection"` aan dat de details van een taak via de huidige verbinding niet beschikbaar zijn. Taken en projecten van andere gebruikers zijn niet toegankelijk. Ook bij `available` zijn de juiste machtiging en een taakstatus die de handeling toelaat vereist.
 

@@ -115,7 +115,7 @@ export function createNativeUploads(options: {
     title: definition.title,
     description: definition.description,
     inputSchema: z.toJSONSchema(definition.schema) as Tool["inputSchema"],
-    annotations: { title: definition.title, readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    annotations: { title: definition.title, readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   } satisfies Tool));
 
   function definition(name: string) {
@@ -132,16 +132,22 @@ export function createNativeUploads(options: {
       if (upload.expiresAt <= now()) forget(state, upload);
   }
 
-  function isCurrent(authorization: ConnectionAuthorization) {
+  function currentAuthorization(authorization: ConnectionAuthorization) {
     const current = options.store.authorization(authorization.id);
-    return !!current &&
-      current.transportId === authorization.transportId &&
-      current.localGrantId === authorization.localGrantId &&
+    return current &&
+      current.id === authorization.id &&
       current.profileId === authorization.profileId &&
       current.instanceId === authorization.instanceId &&
       isActiveAuthorization(current, now()) &&
       current.scopes.includes("mcp:render") &&
-      options.store.transport(current.transportId)?.disabledAt === null;
+      options.store.transport(current.transportId)?.disabledAt === null
+      ? current : undefined;
+  }
+
+  function isCurrent(authorization: ConnectionAuthorization) {
+    const current = currentAuthorization(authorization);
+    return current?.transportId === authorization.transportId &&
+      current.localGrantId === authorization.localGrantId;
   }
 
   async function call(
@@ -184,7 +190,9 @@ export function createNativeUploads(options: {
       const upload = states.get(state);
       if (!upload || upload.expiresAt <= now() || upload.rejected ||
         upload.authorization.id !== authorization.id || upload.argumentsHash !== argumentsHash ||
-        !isCurrent(upload.authorization))
+        upload.authorization.instanceId !== authorization.instanceId ||
+        upload.authorization.profileId !== authorization.profileId ||
+        !isCurrent(authorization))
         invalidState();
       if (upload.finalizing) throw new DispatchFailure("gateway_busy");
       if (upload.completion) return upload.completion;
@@ -293,7 +301,7 @@ export function createNativeUploads(options: {
     if (!path.startsWith(prefix)) return undefined;
     const match = targets.get(path.slice(prefix.length));
     if (request.method !== "PUT") return new Response(null, { status: 405 });
-    if (!match || match.upload.targetUntil <= now() || !isCurrent(match.upload.authorization))
+    if (!match || match.upload.targetUntil <= now() || !currentAuthorization(match.upload.authorization))
       return new Response(null, { status: 404 });
     const { upload: { authorization }, target } = match;
     if (target.stage === "receiving") return new Response(null, { status: 409 });
@@ -318,7 +326,8 @@ export function createNativeUploads(options: {
 
     async function append() {
       signal.throwIfAborted();
-      if (!isCurrent(authorization)) throw new DispatchFailure("connection_revoked");
+      if (!currentAuthorization(authorization)) throw new DispatchFailure("connection_revoked");
+      // Dispatch resolves the current route and intersects its scopes with the original token.
       const progress = uploadProgress(await options.dispatch.call(authorization, {
         method: "tools/call",
         name: "upload_source_chunk",
@@ -356,7 +365,7 @@ export function createNativeUploads(options: {
       // Never commit the final offset before the full body matches its digest.
       if (!received) await append();
       target.stage = "received";
-      if (!isCurrent(authorization)) return new Response(null, { status: 404 });
+      if (!currentAuthorization(authorization)) return new Response(null, { status: 404 });
       return new Response(null, { status: 204 });
     } catch {
       return new Response(null, { status: 503 });

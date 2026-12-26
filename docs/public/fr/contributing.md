@@ -4,8 +4,10 @@ category: Développement et contributions
 title: Contribuer à la documentation
 description: Modifiez les guides au format Markdown et vérifiez les changements en local.
 navOrder: 80
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "44656757ba03"
+translatedFrom: "45f8ba5b11f9"
 ---
 
 ## Modifier un guide {#本文を編集する}

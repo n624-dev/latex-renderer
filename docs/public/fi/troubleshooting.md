@@ -4,8 +4,10 @@ category: Vianmääritys ja tietoturva
 title: Vianmääritys
 description: Selvitä kirjautumisessa, asennuksessa, muunnoksessa ja latauksessa ilmenevien ongelmien syy.
 navOrder: 60
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "ea8463bcfb74"
+translatedFrom: "e5ae8bbeddd2"
 ---
 
 ## Ensimmäiset tarkistukset {#確認する順序}
@@ -18,7 +20,7 @@ since: "v1.0.0"
 
 ### Asennus ja kirjautuminen {#インストール-ログイン}
 
-- **Komentoa `n624-latex` tai `latex-render` ei löydy.**
+- **Komentoa `n624-latex` ei löydy.**
   Avaa uusi pääte- tai PowerShell-ikkuna. Jos ongelma jatkuu, katso [PATH-muuttuja Linuxissa ja macOS:ssä](/fi/docs/client/#linux-macos) tai [Windowsin asennusohje](/fi/docs/windows/#インストール).
 - **Verkkosovellukseen kirjautuminen epäonnistuu.**
   Käytä rekisteröityä tiliä ja ylläpitäjän ilmoittamaa menetelmää (salasana, OIDC tai Cloudflare Access). Jos yhteys ChatGPT:stä tai Claudesta pysähtyy, katso [etä-MCP-yhteyden tarkistaminen](/fi/docs/mcp/#chatgptなどの接続を確認する).
@@ -47,7 +49,61 @@ since: "v1.0.0"
 - **Tulos on vanhentunut tai tallennustila on lopussa.**
   Muunna vanhentunut tulos uudelleen tallennetusta versiosta tai paikallisista tiedostoista. Jos kiintiösi on täynnä, poista tarpeettomia valmiita töitä. Jos palvelimen levy on täynnä, ota yhteys ylläpitäjään.
 
+## Renderöintitulosten tallennustila omalla palvelimella {#output-storage}
+
+Avaa hallinnassa **Järjestelmä → Tila** tai suorita `n624-latex admin system status --json`. Vertaa kohtia **Määritetty tulostila** ja **Käytössä oleva tulostila** ja tarkista sitten **Tuloksen suojaus**, molemmat rajat ja **Viimeisin tuloksen tarkistus**. Jos syy tiedetään, se näkyy kohdassa **Varatilan tai virheen syy**. Samat tiedot näkyvät määrityksen yhteenvedossa sekä komennoilla `sudo n624-latex server config status` ja `sudo /usr/bin/n624-latex server setup --plan`.
+
+- **Automaattinen tila näyttää arvon Valvonta.** Renderöinti voi jatkua. Worker pysäyttää työn havaittuaan rajan ylityksen, mutta käyttö voi ehtiä ylittää rajan ennen sitä. Tarkista, onko isännässä käytettäviä loop-laitteita tai ext4- tai XFS-tiedostojärjestelmä, jossa projektikiintiöt ovat voimassa. Joissakin LXC-vieraissa ei ole kumpaakaan. Pidä Docker rootless-tilassa ja käytä tilaa, jonka isäntä pystyy tarkistamaan.
+- **Erikseen valittu tila näyttää arvon Ei käytettävissä tai viimeisin tarkistus epäonnistui.** Lue syy sekä tulostepalvelun ja workerin lokit. Tarkista valmiiksi tehdystä tallennustilasta, että se on liitetty ja kirjoitettavissa ja että worker ja säilön vastaava UID pääsevät työalueelle. Korjaa valittu tila tai valitse toinen palvelimen määrityksessä. Worker ei itse vaihda erikseen valittua tilaa.
+- **ZFS, Btrfs tai ulkoinen tallennustila näyttää arvon Osittainen tai Vain valvonta.** Tarkista ilmoitetut yhteiset rajat ja se, ovatko ne voimassa asetetulle tulosmäärälle. Liian suuri varaus, ZFS:n viiveellä tapahtuva projektilaskenta tai säilöisännän piilottamat kiintiötiedot voivat jättää valvonnan ainoaksi tarkistukseksi kirjoituksen aikana.
+- **tmpfs varoittaa muistista tai suuri asiakirja epäonnistuu.** Ennakkotarkistus lisää tmpfs-tulosvarauksen TeXin muistirajaan ja käynnistyskynnykseen ja vertaa kumpaakin isännän muistirajaan. Kun valitset **Automaattinen (suositus)**, tuloksia ei tallenneta tmpfs:ään.
+
+Kun isännän edellytykset ovat kunnossa, suorita nämä komennot root-käyttäjänä. Apuohjelma pysäyttää käynnistyssocketin ennen workeria ja käynnistää sitten asetetun tilan mukaan workerin tai sen socketin.
+
+```sh
+/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/http-services.mjs stop latex-renderer-worker.service
+systemctl restart latex-renderer-output.service
+/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/http-services.mjs start latex-renderer-worker.service
+```
+
+Tarkista käytössä oleva tila ja tulos uudelleen. Tilan vaihto ja edellytykset kuvataan kohdassa [Renderöintitulosten tallennustila](/fi/docs/self-hosting/#output-storage).
+
+## Palvelu käynnistyy uudelleen muistirajan vuoksi {#service-memory-limits}
+
+Suorita `systemctl show -p Result,NRestarts,MemoryCurrent UNIT` ja lue palvelun loki komennolla `journalctl -u UNIT`. Julkinen MCP-yhdyskäytävä kirjoittaa omaan lokin nimiavaruuteensa, joten lisää sille `--namespace=latex-renderer-mcp-gateway`.
+
+- **`Result=oom-kill`.** Ydin lopetti yksikön prosessin. Koko isännän muistin loppuminen voi aiheuttaa tämän, vaikka yksikkö olisi rajan `MemoryMax` alapuolella.
+- **Lokissa on `Reached heap limit` tai `JavaScript heap out of memory`.** Node.js:n JavaScript-keko loppui. Sen kokoa rajoittaa `MemoryHigh`. Prosessi pysähtyy itse, joten `Result` näyttää arvon `core-dump` tai `signal` eikä arvoa `oom-kill`.
+- **Palvelu hidastuu mutta ei käynnisty uudelleen.** Sen muistinkäyttö pysyy rajan `MemoryHigh` yläpuolella, ja ydin vapauttaa siltä muistia.
+
+Jos prosessi lopetettiin muistin loppumisen vuoksi, vertaa tiedoston `/sys/fs/cgroup/system.slice/<unit>/memory.events` muutoksia ytimen lokiin (`journalctl -k`) uudelleenkäynnistyksen ajalta. Laskuri `oom_kill` sisältää kummankin tyyppiset tapaukset. Arvon `max` kasvu kertoo yksikön ehdottoman rajan paineesta. Laskurit voivat nollautua, kun cgroup luodaan uudelleen.
+
+- Jos lokissa on `Memory cgroup out of memory`, tarkista, että rajoitettu cgroup on yksikkö itse. Nosta arvoja `MemoryHigh` ja `MemoryMax` drop-in-tiedostolla vain, jos yksikkö ylitti oman rajansa ja isännässä on vapaata muistia.
+- Jos lokissa on koko isäntää koskeva `Out of memory`, vähennä kuormaa tai lisää muistia. Yksikön rajan nostaminen ei auta.
+
+Tarkista julkisesta MCP-yhdyskäytävästä ja agentista myös, onko arvoja `GATEWAY_MAX_*` tai `RENDERER_RELAY_MAX_*` nostettu. Katso [Palvelujen muistirajat](/fi/docs/self-hosting/#service-memory-limits).
+
+## Työt odottavat palvelimen resursseja {#resource-wait}
+
+Palvelimen resursseja odottava työ pysyy jonossa ja alkaa automaattisesti, kun ehdot täyttyvät. Pelkkä odottaminen ei saa sitä epäonnistumaan. Voit peruuttaa sen, jos et enää tarvitse sitä.
+
+Ylläpitäjät näkevät täyttymättömät ehdot, mitatut ja vaaditut arvot sekä mittausajan [Järjestelmä-sivun](/admin/system/) kohdasta **Aloitusehto** tai komennon `n624-latex admin system status --json` kentästä `rendering.admission`. Tutki palvelinta näillä komennoilla.
+
+```sh
+free -m
+cat /proc/pressure/memory /proc/pressure/io
+df -h
+df -i
+```
+
+- **Vapaata RAM-muistia on vähän.** Pysäytä tarpeettomat palvelut tai lisää RAM-muistia. Jos vaadittu vapaa RAM ylittää palvelimen RAM-muistin, mikään työ ei voi alkaa. Tällöin näkyy varoitus, ja asetus kannattaa tarkistaa.
+- **Paine on korkea.** Etsi varmuuskopiointeja, suuria kopiointeja ja swapin käyttöä komennolla `vmstat 5`. Selvitä syy ennen rajan nostamista.
+- **Mittaus epäonnistuu.** Jos PSI:tä ei voi lukea, työt odottavat enintään 30 sekuntia ja alkavat sitten ilman kyseistä tarkistusta. Sivulla näkyy **ei tarkistettu**.
+
 ## Avun pyytäminen {#問い合わせ}
 
 - **Palvelimen ylläpitäjä.** Kerro ongelman ajankohta, keskeytynyt toiminto, virhekoodi ja työn tunnus (`job_...`), jos se on tiedossa.
-- **Julkinen ilmoitus GitHubissa.** Anna lyhyet toisto-ohjeet ilman salaisuuksia tai henkilökohtaisia asiakirjoja. **Älä koskaan julkaise API-avaimia, evästeitä, alkuperäistä asiakirjaa, PDF:ää tai kokonaisia siistimättömiä lokeja.**
+- **Ilmoita virheestä tai ehdota parannusta** [julkisessa ongelmaluettelossa](https://github.com/n624-dev/latex-renderer/issues). Kerro, mitä olit tekemässä, miten ja millä edellytyksillä ongelma toistuu ja mikä virhekoodi mahdollisesti näkyi. Poista arkaluonteiset tiedot.
+- **Yksityistä apua viralliseen ChatGPT-liitännäiseen** saat osoitteesta [contact@n624.jp](mailto:contact@n624.jp). Käytä samaa osoitetta tietosuojakysymyksiin ja yhteystietojen poistopyyntöihin. Kerro ensimmäisessä viestissä toiminto ja mahdollinen virhekoodi.
+
+Älä liitä julkisiin ilmoituksiin tai ensimmäiseen sähköpostiin API-avaimia, evästeitä, alkuperäisiä asiakirjoja, PDF-tiedostoja tai kokonaisia muokkaamattomia lokeja.

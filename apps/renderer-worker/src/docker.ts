@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessByStdio } from "node:child_process";
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmdirSync, rmSync, statfsSync } from "node:fs";
+import { dirname, isAbsolute, join } from "node:path";
 import type { Readable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import { rendererOutputMemory, type WorkerConfig } from "./config.js";
@@ -16,6 +16,8 @@ import { rendererOutputPool, type OutputEffectiveness } from "../../../deploy/sc
 import { projectIdentity, rendererScopedProfile } from "../../../deploy/scripts/scoped-renderer-storage.mjs";
 import {
   assertRendererOutputDisk,
+  outputLimitDelayMs,
+  readOutputLimits,
   receiveRendererOutput,
   RendererOutputMountError,
   rendererOutputCommand,
@@ -111,6 +113,7 @@ export function spawnRenderer(
   if (stage?.mode !== "preview" && stage?.mode !== "inspection") {
     const probe = containerObservationProbe(containerName, (name) =>
       runDocker(["inspect", "--format", "{{.Id}} {{.State.Pid}}", name], 2000),
+      (directory) => config.observeContainerCgroup?.(dirname(directory)),
     );
     let busy = false,
       closed = false;
@@ -147,21 +150,8 @@ export function spawnRenderer(
     ? {} : { output, telemetry: process.stderr };
   return {
     process, containerName, ...metrics, ...transfer,
-    ...(directory && workspace && {
-      verifyOutput: () => {
-        try {
-          const current = assertRendererOutputDisk(disk, config);
-          const identity = verifyOutputWorkspace(disk, directory, workspace.protection);
-          if (
-            identity.dev !== workspace.identity.dev || identity.ino !== workspace.identity.ino ||
-            (workspace.protection.byteLimitEffective && !current.byteLimitEffective) ||
-            (workspace.protection.fileCountLimitEffective && !current.fileCountLimitEffective)
-          )
-            throw new Error("Renderer stage output identity or enforcement changed");
-        } catch (error) {
-          throw outputUnavailable(config, error);
-        }
-      },
+    ...(disk && directory && workspace && {
+      verifyOutput: outputVerifier(config, disk, directory, workspace),
       releaseOutput: async () => {
         if (!removeEmptyOutputDirectory(directory))
           await clearRendererOutputAttempt(config, containerName, directory, disk.scoped?.filesystem === "btrfs");
@@ -169,6 +159,51 @@ export function spawnRenderer(
     }),
     ...(config.outputDisk?.scoped && directory && { monitoredDirectory: directory }),
   };
+}
+
+/** Checks a running stage's output storage. The caller stops the stage when it throws. */
+export function outputVerifier(
+  config: WorkerConfig,
+  disk: NonNullable<WorkerConfig["outputDisk"]>,
+  directory: string,
+  workspace: ReturnType<typeof createOutputWorkspace>,
+) {
+  const { protection, totals: prepared } = workspace;
+  let limitsVerifiedAt = performance.now();
+  return () => {
+    try {
+      const current = readOutputLimits(disk, config);
+      const identity = verifyOutputWorkspace(disk, directory, protection);
+      if (
+        identity.dev !== workspace.identity.dev || identity.ino !== workspace.identity.ino ||
+        (current && protection.byteLimitEffective && !current.byteLimitEffective) ||
+        (current && protection.fileCountLimitEffective && !current.fileCountLimitEffective)
+      )
+        throw new Error("Renderer stage output identity or enforcement changed");
+      if (current) {
+        limitsVerifiedAt = performance.now();
+        return;
+      }
+      const { blocks, files } = outputTotals(disk);
+      if (
+        (protection.byteLimitEffective && blocks !== prepared.blocks) ||
+        (protection.fileCountLimitEffective && files !== prepared.files)
+      )
+        throw new Error("Renderer stage output identity or enforcement changed");
+      if (performance.now() - limitsVerifiedAt >= outputLimitDelayMs)
+        throw new Error("The renderer output project hard limits could not be read");
+    } catch (error) {
+      throw outputUnavailable(config, error);
+    }
+  };
+}
+
+// The filesystem reports a project's limits as its totals. Unlike the quota
+// reader this needs no other process, so it still shows a removed or raised
+// limit while that reader is delayed.
+function outputTotals(disk: NonNullable<WorkerConfig["outputDisk"]>) {
+  const { blocks, files } = statfsSync(disk.pool ?? rendererOutputPool, { bigint: true });
+  return { blocks, files };
 }
 
 function outputUnavailable(config: WorkerConfig, cause: unknown) {
@@ -197,13 +232,20 @@ function verifyOutputWorkspace(
   return identity;
 }
 
-function createOutputWorkspace(config: WorkerConfig, directory: string) {
+export function createOutputWorkspace(config: WorkerConfig, directory: string) {
   const disk = config.outputDisk;
   if (!disk) throw new Error("Missing renderer output allocation");
   try {
-    const protection = assertRendererOutputDisk(disk, config);
+    // A busy host can delay the read. Try again before giving up the Job's attempt.
+    const protection = readOutputLimits(disk, config) ?? readOutputLimits(disk, config) ??
+      assertRendererOutputDisk(disk, config);
     mkdirSync(directory, { mode: 0o770 });
-    return { protection, identity: verifyOutputWorkspace(disk, directory, protection) };
+    // Everything that can fail is read here, before the container starts.
+    return {
+      protection,
+      identity: verifyOutputWorkspace(disk, directory, protection),
+      totals: outputTotals(disk),
+    };
   } catch (error) {
     throw outputUnavailable(config, new Error(
       `Could not prepare renderer output workspace: ${error instanceof Error ? error.message : "verification failed"}`,
@@ -530,6 +572,11 @@ export async function assertDockerIsolation(config: WorkerConfig): Promise<void>
     "{{.MemoryLimit}} {{.SwapLimit}}",
   ]).catch(() => "");
   validateDockerMemoryLimits(limits);
+  if (config.dockerStorageRoot === undefined) {
+    // Only used to check free space. Rendering does not depend on it.
+    const root = await runDocker(["info", "--format", "{{.DockerRootDir}}"]).catch(() => "");
+    if (isAbsolute(root.trim())) config.dockerStorageRoot = root.trim();
+  }
 }
 
 export function diskOutputNeedsReset(config: WorkerConfig): boolean {

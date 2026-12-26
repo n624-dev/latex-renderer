@@ -17,7 +17,31 @@ export const publicRoutingCases = [
   },
   {
     method: "GET",
+    path: "/robots.txt",
+    cloudflare: "web",
+    standalone: "web",
+  },
+  {
+    method: "GET",
+    path: "/sitemap.xml",
+    cloudflare: "web",
+    standalone: "web",
+  },
+  {
+    method: "GET",
     path: "/health/status/",
+    cloudflare: "web",
+    standalone: "web",
+  },
+  {
+    method: "GET",
+    path: "/health/components",
+    cloudflare: "web",
+    standalone: "web",
+  },
+  {
+    method: "GET",
+    path: "/metrics",
     cloudflare: "web",
     standalone: "web",
   },

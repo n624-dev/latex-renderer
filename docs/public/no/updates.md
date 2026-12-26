@@ -4,8 +4,10 @@ category: Egen server
 title: Oppdater serveren eller rull tilbake til forrige versjon
 description: Installer en stabil versjon, kontroller resultatet og velg en gjenopprettingsmetode ved feil.
 navOrder: 68
-updated: "2026-12-23"
+updated: "2026-12-25"
 since: "v1.3.6"
+revision: "aad3113d072c"
+translatedFrom: "4fcaff18fd29"
 ---
 
 ## Før oppdatering {#更新する前に}
@@ -25,11 +27,11 @@ since: "v1.3.6"
 
 1. Installer [`n624-latex`](/no/docs/client/#debian-ubuntu-の-apt-パッケージ) fra det signerte APT-arkivet. Selve pakkeinstallasjonen endrer ingenting på serveren. [Klargjør serveren](/no/docs/self-hosting/#準備するもの)
 2. Kjør `sudo /usr/bin/n624-latex server update-preflight` og deretter `sudo /usr/bin/n624-latex server updater-bootstrap upgrade VERSION`. Bytt ut `VERSION` med den publiserte versjonen du vil installere.
-3. Når Updater er aktiv, installerer du samme [`VERSION`](#正式版を適用する) av programmet. **Bare sjekk og varsle** forblir valgt til du slår på automatisk oppdatering igjen.
+3. Når Updater er aktiv, installerer du samme [`VERSION`](#正式版を適用する) av programmet. Forhåndskontrollen setter aktive automatiske oppdateringer på pause til både programmet og Updater er oppdatert. Hvis du lagrer reglene eller ruller tilbake manuelt, avbrytes den automatiske gjenopptakelsen.
 
 Forhåndskontrollen registrerer automatisk separat installerte verktøy hvis den kjørbare Node.js-filen og hele Corepack-pakken samsvarer med de angitte offisielle arkivene. Hvis du bruker andre støttede versjoner eller serveren er frakoblet, må du [registrere de verifiserte verktøyene manuelt](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-updater.md#register-independent-tools) og kjøre kontrollen på nytt. Hvis forhåndskontrollen ikke kan bruke den nødvendige versjonen av GitHub CLI på nytt, må serveren ha tilgang til GitHub Releases for å laste den ned.
 
-## Eldre versjoner
+## Eldre versjoner {#旧版からの更新}
 
 Sjekk aktiv Updater-versjon etter hvert trinn.
 
@@ -39,7 +41,7 @@ Sjekk aktiv Updater-versjon etter hvert trinn.
 
 ## Hvis oppdateringen stopper {#更新が失敗した場合}
 
-Kontroller operasjons-ID og fasen der feilen oppstod, i den detaljerte loggen.
+Siden viser **Mislykket trinn** eller **Sist bekreftede trinn**, årsaken, gjeldende versjon og hva du kan gjøre videre. Under **Detaljert logg** kan du se og kopiere operasjons-ID, teknisk feil og logg.
 
 - Viser den gamle siden `Release vX has no latex-renderer-server-X.tar.gz asset`, må du kjøre forhåndskontrollen. Har du prøvd å installere versjonen, må du først sjekke at søket etter oppdateringer lykkes.
 - `Update preflight paused.` Hvis kontrollen stopper, fullfører du pågående arbeid eller nødvendig gjenoppretting og gjentar kontrollen. Reparer eller installer det oppgitte verktøyet på nytt fra en pålitelig pakke før du prøver igjen.
@@ -52,16 +54,28 @@ Kontroller operasjons-ID og fasen der feilen oppstod, i den detaljerte loggen.
 1. Logg inn som eier og åpne **Administrasjon → Oppdateringer** (`/admin/updates/`).
 2. Angi nøyaktig målversjon ved hver oppdatering og velg **Se etter oppdateringer**. Skriv inn versjonen på nytt rett før installasjonen og kontroller den i dialogboksen.
 3. Velg **Last ned, bekreft og oppdater**, oppgi årsaken til endringen og velg **Start oppdatering**.
-4. Noter **operasjons-ID-en** og kontroller at statusen viser at operasjonen ble fullført.
+4. Følg trinnene og medgått tid til statusen er **Fullført**. **Operasjons-ID-en** står under **Detaljert logg**.
    - Er applikasjonen allerede oppdatert, men oppdateringsverktøyet må endres, se resultatet av samme operasjon og detaljene om oppdateringsverktøyet.
-   - Operasjonen fortsetter selv om du lukker nettleseren. Hvis `502` vises under omstart, vent til grensesnittet kobler til igjen.
+   - Operasjonen fortsetter selv om du lukker nettleseren. Hvis `502` vises under omstart, vent til grensesnittet kobler til igjen. Inntil da viser siden den sist bekreftede fremdriften.
+   - Hvis oppdateringsverktøyet som utfører operasjonen, ennå ikke registrerer trinn, vises bare status og logg. Oppdateringer og tilbakerullinger av TeX-miljøet i administrasjonen viser fremdriften på samme måte.
 5. Logg inn i en annen nettleser eller et privat vindu. Konverter et representativt dokument, test PDF-nedlastingen og kontroller versjonene til applikasjonen og oppdateringsverktøyet.
+
+Kjør `n624-latex admin update status --json` for å se i `toolchain.node` hvilken Node.js-versjon den kjørende Updater bruker, og hvilke hovedversjoner som støttes. `toolchain.corepack` viser den installerte Corepack-versjonen, eller `null` hvis den ikke kan fastslås.
+
+### Frittstående omvendte proxyer ved oppdatering fra v1.7.2 {#v1-7-2-から更新する場合の-standalone-リバースプロキシ}
+
+Applikasjonens Updater lar installerte proxyregler være uendret. Den oppdaterte Renderer API videresender forespørsler om miljø, PDF-sammenligning og enkeltnedlasting av Source, som proxyer fra v1.7.2 fortsatt sender til port 3100, til den frittstående gatewayen. Denne veien tillater 120 forespørsler per minutt med et støt på 20 per klientadresse, og svarer deretter med HTTP `429`.
+
+Hvis oversikten eller systemsiden i administrasjonen, `n624-latex admin system status` eller systemstatusen i Admin API melder at **konfigurasjonen for den omvendte proxyen er utdatert**, må reglene oppdateres. Hvis oppsettet styrer tilgangen, også med Akebi LAN HTTPS, kjører du `sudo /usr/bin/n624-latex server setup --web --ingress` på nytt og tar i bruk de kontrollerte innstillingene.
+
+Hvis du selv administrerer Nginx, Caddy eller Apache, henter du de aktuelle reglene fra eksempelet i `deploy/reverse-proxy/` i den nye versjonen, validerer konfigurasjonen og laster proxyen på nytt. De nye reglene sender `/api/v1/environment`, `/api/v1/environment/*`, `/api/v1/pdf-inspections/compare` og `/api/v1/sources/downloads/*` direkte til `127.0.0.1:3105`. Behold vertsnavn, TLS-innstillinger og tilgangskontroll.
 
 ## Varsler og automatiske oppdateringer {#通知と自動更新}
 
 I oppdateringspolicyen kan du velge mellom å sjekke og varsle (standard) eller å installere automatisk etter verifisering.
 
 - Bare stabile versjoner installeres automatisk.
+- Når en automatisk oppdatering starter, venter systemd-tjenesten til oppdateringen er ferdig. Den fullfører når både applikasjonen og Updater er byttet, og registrerer en feil hvis oppdateringen stopper eller mislykkes.
 - Hvis du vil prøve en utgivelseskandidat i et separat testmiljø, oppgir du den publiserte taggen på formen `vX.Y.Z-rc.N`.
 
 ## Gå tilbake til forrige versjon {#前の版へ戻す}
@@ -73,5 +87,11 @@ Den høyeste verdien av `schema_migrations.version` må samsvare med nummeret p�
 **[v1.7.3–v1.7.8](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v173-through-v178)** Disse versjonene støtter signerte sikkerhetsvarsler for TeX. Fjern eventuelle gjenværende Runtime-overstyringer for v1.7.2 og la Image Manager avslutte en eventuell pause etter en ny kontroll. Pausen kan fortsette til katalogen med sikkerhetsvarsler er publisert. I så fall avsluttes den etter publiseringen, eller når du oppdaterer til v1.8 eller nyere.
 
 Bare når du går tilbake til **[v1.7.2](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md#recovering-v172)**, skal du beholde Runtime med overstyringer og lagre utdataene fra `--record-recovery-pause` i gjenopprettingsloggen.
+
+Mens v1.7.2 er aktiv, er kontroll av signerte TeX-sikkerhetsvarsler, vern ved aktivering, automatiske rettelser og nye forsøk samt automatisk kontroll av imager satt på pause. Unngå **Se etter nyeste versjon**, **Bruk endringer** og tilbakerulling av TeX-miljøet. Disse manuelle handlingene kan bytte ut Runtime uten en signert kontroll.
+
+Vernet gjenopptas når du oppdaterer til v1.8 eller nyere. På v1.7.3–v1.7.8 kan pausen vare til en varselkatalog er publisert. Resultatet av den nye kontrollen vises under **Administrasjon → TeX-miljø**. Image Manager kontrollerer den aktive Runtime mot det gjeldende signerte kontrollpunktet. Hvis en berørt Runtime ikke kan byttes ut på en trygg måte, fortsetter konverteringen, og en advarsel vises. Automatiske sikkerhetsoppdateringer prøver på nytt hvis de er slått på.
+
+Når TeX Runtimes bygges og kjøres, stoler systemet på workerkontoen og dens rootless Docker-daemon. Konverteringen bruker den samme daemonen. Hvis kontoen eller daemonen kompromitteres, er heller ikke bevisene for signerte rettelser som Image Manager har hentet fra den, til å stole på. En builder som eies av Image Manager, er planlagt i [issue #553](https://github.com/n624-dev/latex-renderer/issues/553).
 
 Se [Migrering og gjenoppretting av eldre versjoner](/no/docs/reference/#旧版からの移行と特殊復旧) og [spesifikasjon og lagringsregler for oppdateringsverktøyet](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

@@ -3,6 +3,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { retryAfterOf } from "@latex-renderer/shared";
 import { RendererClient } from "./index.js";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -29,6 +30,34 @@ describe("RendererClient Job admission", () => {
       details: undefined,
     });
   });
+});
+
+describe("RendererClient preview requests", () => {
+  it.each(["PREVIEW_PENDING", "PREVIEW_BUSY", "PREVIEW_QUEUE_FULL"])(
+    "keeps %s distinct when its time limit ends",
+    async (code) => {
+      let now = Date.now();
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+      try {
+        vi.stubGlobal("fetch", () => {
+          now += 60_000;
+          return Promise.resolve(
+            Response.json(
+              { error: { code, message: `State ${code}` } },
+              { status: 503, headers: { "Retry-After": "2" } },
+            ),
+          );
+        });
+        const error: unknown = await new RendererClient("https://renderer.example.test", "fixture")
+          .preparePreview("job_fixture", 1, "ticket-fixture")
+          .catch((cause: unknown) => cause);
+        expect(error).toMatchObject({ code, message: `State ${code}`, status: 503 });
+        expect(retryAfterOf(error)).toBe("2");
+      } finally {
+        clock.mockRestore();
+      }
+    },
+  );
 });
 
 describe("RendererClient Source cancellation", () => {

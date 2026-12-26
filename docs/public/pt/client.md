@@ -4,11 +4,15 @@ category: Instalação
 title: Instalar a CLI
 description: Instale a CLI no Windows, macOS ou Linux e crie o primeiro PDF no terminal.
 navOrder: 15
-updated: "2026-12-22"
+updated: "2026-12-25"
 since: "v1.0.0"
+revision: "55c395c05beb"
+translatedFrom: "9aa702b4b152"
 ---
 
 ## Plataformas compatíveis {#対応環境}
+
+Aliases — `latex-render` → `n624-latex`, `latex-render-admin` → `n624-latex admin`
 
 Instale pelo método adequado ao sistema e registre a chave de API (`lrk_...`) fornecida pelo administrador. Os documentos LaTeX são compilados no servidor.
 
@@ -57,12 +61,16 @@ A chave de API salva e as configurações MCP continuam disponíveis. Use `type 
 
 Para usar a versão Homebrew no comando `n624-latex` habitual, ajuste o `PATH` do shell para que o `bin` do Homebrew venha antes da instalação antiga.
 
-Para migrar também o Local MCP, altere o comando da entrada `latex-renderer` existente na ferramenta de IA para o caminho absoluto de `bin/latex-renderer-mcp` no Homebrew. Use `brew --prefix` para localizar o Homebrew.
+Para migrar também o Local MCP, altere o comando da entrada `latex-renderer` existente na ferramenta de IA para o caminho absoluto de `bin/n624-latex` no Homebrew. Use `brew --prefix` para localizar o Homebrew. Defina `args` como `["mcp"]`.
 
 Antes de remover a versão anterior, reinicie a ferramenta de IA e confirme a conexão ao Local MCP do Homebrew. Use o caminho absoluto do lançador antigo para remover a versão preservando a chave e as skills. Para uma instalação anterior no local padrão, execute o seguinte.
 
 ```sh
-"$HOME/.local/bin/latex-render" setup remove --yes --keep-credential --keep-skills
+launcher="$HOME/.local/bin/n624-latex"
+if [ ! -x "$launcher" ]; then
+  launcher="$HOME/.local/bin/latex-render"
+fi
+"$launcher" setup remove --yes --keep-credential --keep-skills
 ```
 
 ## Preparar o instalador para download {#配布インストーラーの準備}
@@ -124,7 +132,7 @@ brew upgrade n624-dev/tap/n624-latex
 
 1. Verifique se o Node.js 24 ou posterior está disponível e instale o cliente com o [instalador para download](#linux-macos).
 2. Use `type -a n624-latex` para ver qual executável o shell encontra primeiro. Se o Homebrew aparecer primeiro, coloque o diretório do executável da versão instalada por download (por padrão, `$HOME/.local/bin`) no início do `PATH`. Confira a ordem em um novo terminal e teste a CLI com `n624-latex --version`.
-3. Se você usa o Local MCP, confira o registro existente com `codex mcp get latex-renderer --json` ou `claude mcp get latex-renderer`. No campo `command` da entrada `latex-renderer`, informe o caminho completo do executável MCP da versão instalada por download. O padrão é `~/Library/Application Support/LaTeXRenderer/bin/latex-renderer-mcp`. Substitua `~` pelo caminho absoluto do seu diretório pessoal. Mantenha as demais configurações, reinicie a ferramenta de IA e verifique a conexão com o Local MCP.
+3. Se você usa o Local MCP, confira o registro existente com `codex mcp get latex-renderer --json` ou `claude mcp get latex-renderer`. Defina `args` como `["mcp"]`. No campo `command` da entrada `latex-renderer`, informe o caminho completo do executável MCP da versão instalada por download. O padrão é `~/Library/Application Support/LaTeXRenderer/bin/n624-latex`. Substitua `~` pelo caminho absoluto do seu diretório pessoal. Mantenha as demais configurações, reinicie a ferramenta de IA e verifique a conexão com o Local MCP.
 4. Desinstale o pacote do Homebrew com `brew uninstall n624-dev/tap/n624-latex`. A chave de API salva é preservada.
 
 ### Atualizar uma instalação por download {#配布インストーラー版の更新}
@@ -135,9 +143,11 @@ Execute o seguinte comando ou repita o comando de instalação inicial.
 n624-latex setup
 ```
 
+`latex-render setup` atualiza o cliente sem abrir a página de configurações.
+
 > [!DETAILS] 履歴資料　Atualizar clientes v1.6.9 ou anteriores
 >
-> Em sistemas que só tenham `latex-render`, repita a instalação. [No Windows não é necessário redigitar a chave salva](/pt/docs/windows/#更新). No macOS e no Linux, você também pode atualizar com `latex-render setup` e adicionar o novo comando com `latex-render setup repair`. Scripts existentes podem continuar usando `latex-render`.
+> Execute o instalador novamente para adicionar `n624-latex`. [No Windows não é necessário redigitar a chave salva](/pt/docs/windows/#更新).
 
 > [!DETAILS] Como funcionam a instalação e as atualizações
 >
@@ -172,5 +182,9 @@ Para desinstalar a versão do instalador para download, execute este comando.
 ```sh
 n624-latex setup remove --yes
 ```
+
+Os registros manuais de `n624-latex mcp` são mantidos na ferramenta de IA. Se não precisar mais deles, remova-os na própria ferramenta.
+
+Se voltar à versão v1.8.1 ou anterior no Linux ou macOS, exclua o link restante `~/.local/bin/latex-render-admin`.
 
 Para preservar credenciais ou skills, use `--keep-credential` ou `--keep-skills`, respectivamente. Para remover com o script do Windows, consulte as [instruções para Windows](/pt/docs/windows/#アンインストール).

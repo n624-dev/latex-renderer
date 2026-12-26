@@ -6,7 +6,12 @@ import {
   defaultMaxUserActiveJobs,
 } from "./runtime-settings.js";
 
-type AdmissionDatabase = Pick<RendererDatabase, "jobs" | "settings" | "readSnapshot">;
+type ShortageDatabase = Pick<RendererDatabase, "settings" | "shortageLimitMinutes">;
+type AdmissionDatabase = ShortageDatabase & Pick<RendererDatabase, "jobs" | "readSnapshot">;
+
+/** Without a Worker measurement for this long, an earlier wait or shortage is
+ * neither continued nor assumed to last. */
+export const resourceMeasurementGapMs = 120_000;
 
 export interface RenderStorageLimits {
   storageRoot?: string | undefined;
@@ -47,6 +52,46 @@ export function assertRenderAvailable(
     );
 }
 
+/** The optional automatic limit. It is derived from the stored setting and the
+ * last Worker measurement, so it needs no state of its own and never changes
+ * the maintenance mode. It starts after an unbroken measured shortage and ends
+ * with the first reading that does not confirm the shortage, or when readings
+ * stop. It can only start again after the whole period. */
+export function resourceShortageLimit(db: ShortageDatabase, now = Date.now()) {
+  const configured = db.settings.value<unknown>(
+    "resource_shortage_limit_minutes",
+    db.shortageLimitMinutes,
+  );
+  const minutes = typeof configured === "number" ? configured : 0;
+  if (!(minutes > 0)) return { minutes: 0, active: false, shortageSince: null };
+  const measurement = db.settings.value<{
+    checkedAt?: string;
+    shortageSince?: string | null;
+  } | null>("worker_admission", null);
+  const measuredAt = Date.parse(measurement?.checkedAt ?? "");
+  const shortageSince = measurement?.shortageSince ?? null;
+  const age = now - measuredAt;
+  if (shortageSince === null || !(age >= 0 && age <= resourceMeasurementGapMs))
+    return { minutes, active: false, shortageSince: null };
+  return {
+    minutes,
+    active: measuredAt - Date.parse(shortageSince) >= minutes * 60_000,
+    shortageSince,
+  };
+}
+
+/** Only for requests that add a Job. Replays and existing results return
+ * before this check. */
+export function assertNewJobsAccepted(db: ShortageDatabase): void {
+  assertRenderAvailable(db);
+  if (resourceShortageLimit(db).active)
+    throw new AppError(
+      "RESOURCE_SHORTAGE",
+      "New jobs are temporarily not accepted because the server has been short of resources for some time. Accepted jobs stay queued. Try again later.",
+      503,
+    );
+}
+
 export function assertUserStorageQuota(
   db: AdmissionDatabase,
   userId: string,
@@ -81,7 +126,7 @@ export function assertRenderAdmission(
     limits.minFreeStorageBytes,
     limits.readFreeStorageBytes,
   );
-  assertRenderAvailable(db);
+  assertNewJobsAccepted(db);
   if (
     db.jobs.countActive() >=
     db.settings.value("max_queue_length", limits.maxQueueLength)

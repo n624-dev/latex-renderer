@@ -4,6 +4,8 @@ import {
 } from "@latex-renderer/shared/locale";
 
 const english = {
+  policyPreflight: "Preflight switched updates to notify only. Automatic updates resume after the application and Updater both succeed.",
+  policyRollback: "Rollback switched updates to notify only. Enable automatic updates again when ready.",
   retentionImpact: "Existing items changed: {count}. Applies to newly admitted jobs.",
   retentionConfigured: "Configured",
   retentionOneOffEffective: "Effective for one-off Jobs",
@@ -12,6 +14,8 @@ const english = {
   previewRetentionChange: "Preview a retention change",
   previewRetentionReset: "Omit the value to preview a reset",
   configIntegerRequired: "Enter a non-negative integer.",
+  configPercentageRequired:
+    "Enter a percentage above 0 and up to 100 with at most two decimals, or off.",
   sourceOwnerKey: "ID of the render key whose user will own the Source",
   renderSourceAfterRegistration: "Queue a Job after registration",
   registerAndOptionallyRenderSource:
@@ -78,6 +82,8 @@ type Catalog = Readonly<Record<Message, string>>;
 const locale = terminalDisplayLocale(process.env);
 const select: Partial<Record<DisplayLocale, () => Catalog>> = {
   ja: () => ({
+    policyPreflight: "事前確認で更新を通知のみに変更しました。アプリと Updater の更新が両方成功すると自動適用に戻ります。",
+    policyRollback: "ロールバックで更新を通知のみに変更しました。必要に応じて自動適用を再設定してください。",
     retentionConfigured: "設定値",
     retentionOneOffEffective: "単発ジョブの実効保持期間",
     retentionProjectEffective: "プロジェクトジョブの実効保持期間",
@@ -86,6 +92,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "保持設定の変更をプレビュー",
     previewRetentionReset: "値を省略すると既定値への変更をプレビュー",
     configIntegerRequired: "0以上の整数を入力してください。",
+    configPercentageRequired: "0より大きく100以下の割合（小数第2位まで）、またはoffを入力してください。",
     sourceOwnerKey: "Sourceの所有者を指定する描画キーID",
     renderSourceAfterRegistration: "登録後にJobをキューに追加する",
     registerAndOptionallyRenderSource:
@@ -150,6 +157,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Cloudflare Accessのサービストークンは両方の項目を設定してください。Standaloneでは両方とも未設定にします",
   }),
   "zh-CN": () => ({
+    policyPreflight: "预检已将更新改为仅通知。应用和 Updater 均更新成功后将恢复自动更新。",
+    policyRollback: "回滚已将更新改为仅通知。准备好后可重新启用自动更新。",
     retentionConfigured: "配置值",
     retentionOneOffEffective: "单次任务的实际保留时长",
     retentionProjectEffective: "项目任务的实际保留时长",
@@ -158,6 +167,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "预览保留设置变更",
     previewRetentionReset: "省略该值可预览重置",
     configIntegerRequired: "请输入非负整数。",
+    configPercentageRequired: "请输入大于 0 且不超过 100 的百分比（最多两位小数），或输入 off。",
     sourceOwnerKey: "用于指定源文件所有者的渲染密钥 ID",
     renderSourceAfterRegistration: "登记后将任务加入队列",
     registerAndOptionallyRenderSource: "登记文件夹或 ZIP，并可选择渲染",
@@ -213,6 +223,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Cloudflare Access 的服务令牌字段必须两个都填写；Standalone 模式下应都不填",
   }),
   ko: () => ({
+    policyPreflight: "사전 점검으로 업데이트가 알림 전용으로 바뀌었습니다. 앱과 Updater 업데이트가 모두 성공하면 자동 업데이트가 재개됩니다.",
+    policyRollback: "롤백으로 업데이트가 알림 전용으로 바뀌었습니다. 준비되면 자동 업데이트를 다시 켜세요.",
     retentionConfigured: "설정값",
     retentionOneOffEffective: "일회성 작업의 실제 보존 기간",
     retentionProjectEffective: "프로젝트 작업의 실제 보존 기간",
@@ -221,6 +233,7 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "보존 설정 변경 미리보기",
     previewRetentionReset: "값을 생략하면 기본값 복원을 미리 볼 수 있습니다",
     configIntegerRequired: "0 이상의 정수를 입력하세요.",
+    configPercentageRequired: "0보다 크고 100 이하인 비율(소수점 둘째 자리까지) 또는 off를 입력하세요.",
     sourceOwnerKey: "소스를 소유할 사용자의 렌더 키 ID",
     renderSourceAfterRegistration: "등록 후 작업을 대기열에 추가",
     registerAndOptionallyRenderSource:
@@ -284,6 +297,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Cloudflare Access 서비스 토큰 필드는 둘 다 설정하고 Standalone에서는 둘 다 비워 두세요",
   }),
   es: () => ({
+    policyPreflight: "La comprobación previa activó solo los avisos. Las actualizaciones automáticas se reanudarán cuando la aplicación y el Updater se actualicen correctamente.",
+    policyRollback: "La reversión activó solo los avisos. Vuelve a activar las actualizaciones automáticas cuando quieras.",
     retentionConfigured: "Configurado",
     retentionOneOffEffective: "Efectivo para tareas puntuales",
     retentionProjectEffective: "Efectivo para tareas de proyecto",
@@ -292,6 +307,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Previsualizar un cambio de retención",
     previewRetentionReset: "Omite el valor para previsualizar el restablecimiento",
     configIntegerRequired: "Introduce un número entero no negativo.",
+    configPercentageRequired:
+      "Introduce un porcentaje mayor que 0 y de hasta 100, con dos decimales como máximo, u off.",
     sourceOwnerKey:
       "ID de la clave de renderizado del usuario que será propietario de la fuente",
     renderSourceAfterRegistration:
@@ -363,6 +380,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Configure los dos campos del token de servicio Cloudflare Access, o ninguno en Standalone",
   }),
   pt: () => ({
+    policyPreflight: "A verificação prévia ativou apenas notificações. As atualizações automáticas serão retomadas quando a aplicação e o Updater forem atualizados com sucesso.",
+    policyRollback: "A reversão ativou apenas notificações. Reative as atualizações automáticas quando quiser.",
     retentionConfigured: "Configurado",
     retentionOneOffEffective: "Efetivo para tarefas avulsas",
     retentionProjectEffective: "Efetivo para tarefas de projeto",
@@ -371,6 +390,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Pré-visualizar uma alteração de retenção",
     previewRetentionReset: "Omita o valor para pré-visualizar a reposição",
     configIntegerRequired: "Introduza um número inteiro não negativo.",
+    configPercentageRequired:
+      "Introduza uma percentagem superior a 0 e até 100, com duas casas decimais no máximo, ou off.",
     sourceOwnerKey:
       "ID da chave de renderização do usuário que será dono da fonte",
     renderSourceAfterRegistration: "Colocar uma tarefa na fila após o registro",
@@ -439,6 +460,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Configure ambos os campos do token de serviço Cloudflare Access, ou nenhum no modo Standalone",
   }),
   fr: () => ({
+    policyPreflight: "La vérification préalable a activé les notifications seules. Les mises à jour automatiques reprendront après la mise à jour réussie de l’application et de l’Updater.",
+    policyRollback: "Le retour en arrière a activé les notifications seules. Réactivez les mises à jour automatiques quand vous le souhaitez.",
     retentionConfigured: "Configuré",
     retentionOneOffEffective: "Durée effective des tâches ponctuelles",
     retentionProjectEffective: "Durée effective des tâches de projet",
@@ -447,6 +470,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Prévisualiser un changement de conservation",
     previewRetentionReset: "Omettre la valeur pour prévisualiser la réinitialisation",
     configIntegerRequired: "Saisissez un entier positif ou nul.",
+    configPercentageRequired:
+      "Saisissez un pourcentage supérieur à 0 et d’au plus 100, avec deux décimales au maximum, ou off.",
     sourceOwnerKey:
       "ID de la clé de rendu de la personne qui sera propriétaire de la source",
     renderSourceAfterRegistration:
@@ -520,6 +545,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Renseignez les deux champs du jeton de service Cloudflare Access, ou aucun en mode Standalone",
   }),
   de: () => ({
+    policyPreflight: "Die Vorprüfung hat auf reine Benachrichtigungen umgestellt. Automatische Updates starten wieder, sobald Anwendung und Updater erfolgreich aktualisiert sind.",
+    policyRollback: "Nach dem Rollback sind nur Benachrichtigungen aktiv. Aktivieren Sie automatische Updates bei Bedarf erneut.",
     retentionConfigured: "Konfiguriert",
     retentionOneOffEffective: "Gültig für Einzelaufträge",
     retentionProjectEffective: "Gültig für Projektaufträge",
@@ -528,6 +555,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Aufbewahrungsänderung prüfen",
     previewRetentionReset: "Wert weglassen, um das Zurücksetzen zu prüfen",
     configIntegerRequired: "Eine nichtnegative Ganzzahl eingeben.",
+    configPercentageRequired:
+      "Einen Prozentwert über 0 bis höchstens 100 mit maximal zwei Nachkommastellen oder off eingeben.",
     sourceOwnerKey:
       "ID des Render-Schlüssels, dessen Benutzer die Quelle besitzen soll",
     renderSourceAfterRegistration: "Nach der Registrierung einen Job einreihen",
@@ -596,6 +625,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Beide Felder des Cloudflare-Access-Diensttokens ausfüllen, bei Standalone beide leer lassen",
   }),
   it: () => ({
+    policyPreflight: "Il controllo preliminare ha attivato solo le notifiche. Gli aggiornamenti automatici riprenderanno dopo l’aggiornamento riuscito dell’applicazione e dell’Updater.",
+    policyRollback: "Il ripristino ha attivato solo le notifiche. Riattiva gli aggiornamenti automatici quando vuoi.",
     retentionConfigured: "Configurato",
     retentionOneOffEffective: "Effettivo per i processi singoli",
     retentionProjectEffective: "Effettivo per i processi di progetto",
@@ -604,6 +635,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Mostra l’anteprima della modifica alla conservazione",
     previewRetentionReset: "Ometti il valore per vedere l’anteprima del ripristino",
     configIntegerRequired: "Inserisci un intero non negativo.",
+    configPercentageRequired:
+      "Inserisci una percentuale maggiore di 0 e fino a 100, con al massimo due decimali, oppure off.",
     sourceOwnerKey:
       "ID della chiave di rendering dell’utente che possiederà il sorgente",
     renderSourceAfterRegistration: "Accoda un job dopo la registrazione",
@@ -673,6 +706,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Configurare entrambi i campi del token di servizio Cloudflare Access, o nessuno per Standalone",
   }),
   ru: () => ({
+    policyPreflight: "Предварительная проверка включила только уведомления. Автообновления возобновятся после успешного обновления приложения и Updater.",
+    policyRollback: "После отката включены только уведомления. При необходимости снова включите автообновления.",
     retentionConfigured: "Настроено",
     retentionOneOffEffective: "Действует для разовых заданий",
     retentionProjectEffective: "Действует для заданий проекта",
@@ -681,6 +716,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Просмотр изменения срока хранения",
     previewRetentionReset: "Опустите значение для предварительного просмотра сброса",
     configIntegerRequired: "Введите целое неотрицательное число.",
+    configPercentageRequired:
+      "Введите процент больше 0 и не больше 100, не более двух знаков после запятой, или off.",
     sourceOwnerKey:
       "ID ключа рендеринга пользователя, которому будет принадлежать источник",
     renderSourceAfterRegistration:
@@ -751,6 +788,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Настройте оба поля служебного токена Cloudflare Access или оставьте оба пустыми для Standalone",
   }),
   tr: () => ({
+    policyPreflight: "Ön kontrol yalnızca bildirimleri etkinleştirdi. Uygulama ve Updater başarıyla güncellenince otomatik güncellemeler devam eder.",
+    policyRollback: "Geri alma işlemi yalnızca bildirimleri etkinleştirdi. Hazır olduğunuzda otomatik güncellemeleri yeniden açın.",
     retentionConfigured: "Yapılandırılan",
     retentionOneOffEffective: "Tek seferlik işler için geçerli",
     retentionProjectEffective: "Proje işleri için geçerli",
@@ -759,6 +798,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Saklama değişikliğini önizle",
     previewRetentionReset: "Sıfırlamayı önizlemek için değeri boş bırakın",
     configIntegerRequired: "Negatif olmayan bir tam sayı girin.",
+    configPercentageRequired:
+      "0’dan büyük ve en fazla 100 olan, en çok iki ondalık basamaklı bir yüzde veya off girin.",
     sourceOwnerKey:
       "Kaynağın sahibi olacak kullanıcının işleme anahtarı kimliği",
     renderSourceAfterRegistration: "Kayıttan sonra bir işi kuyruğa ekle",
@@ -826,6 +867,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Cloudflare Access hizmet belirteci alanlarının ikisini de yapılandırın; Standalone için ikisini de boş bırakın",
   }),
   pl: () => ({
+    policyPreflight: "Kontrola wstępna włączyła tylko powiadomienia. Aktualizacje automatyczne zostaną wznowione po udanej aktualizacji aplikacji i programu Updater.",
+    policyRollback: "Po wycofaniu wersji aktywne są tylko powiadomienia. W razie potrzeby włącz ponownie aktualizacje automatyczne.",
     retentionConfigured: "Ustawiono",
     retentionOneOffEffective: "Obowiązuje dla zadań jednorazowych",
     retentionProjectEffective: "Obowiązuje dla zadań projektu",
@@ -834,6 +877,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Podejrzyj zmianę retencji",
     previewRetentionReset: "Pomiń wartość, aby podejrzeć przywrócenie ustawienia domyślnego",
     configIntegerRequired: "Wprowadź nieujemną liczbę całkowitą.",
+    configPercentageRequired:
+      "Wprowadź wartość procentową większą od 0 i nie większą niż 100, z najwyżej dwoma miejscami po przecinku, albo off.",
     sourceOwnerKey:
       "Identyfikator klucza renderowania użytkownika, który będzie właścicielem źródła",
     renderSourceAfterRegistration: "Dodaj zadanie do kolejki po rejestracji",
@@ -905,6 +950,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Ustaw oba pola tokenu usługi Cloudflare Access lub pozostaw oba puste dla Standalone",
   }),
   cs: () => ({
+    policyPreflight: "Předběžná kontrola zapnula pouze upozornění. Automatické aktualizace se obnoví po úspěšné aktualizaci aplikace i nástroje Updater.",
+    policyRollback: "Návrat k předchozí verzi zapnul pouze upozornění. Až budete připraveni, znovu zapněte automatické aktualizace.",
     retentionConfigured: "Nastavená hodnota",
     retentionOneOffEffective: "Platí pro jednorázové úlohy",
     retentionProjectEffective: "Platí pro úlohy projektu",
@@ -913,6 +960,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Zobrazit dopad změny doby uchování",
     previewRetentionReset: "Vynecháním hodnoty zobrazíte dopad obnovení výchozího nastavení",
     configIntegerRequired: "Zadejte nezáporné celé číslo.",
+    configPercentageRequired:
+      "Zadejte procento větší než 0 a nejvýše 100, nejvýše se dvěma desetinnými místy, nebo off.",
     sourceOwnerKey:
       "ID klíče pro vykreslování uživatele, který bude vlastníkem zdroje",
     renderSourceAfterRegistration: "Po registraci zařadit úlohu do fronty",
@@ -981,6 +1030,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Vyplňte obě pole servisního tokenu Cloudflare Access, pro Standalone nechte obě prázdná",
   }),
   nl: () => ({
+    policyPreflight: "De voorafgaande controle heeft alleen meldingen ingeschakeld. Automatische updates worden hervat zodra de toepassing en de Updater zijn bijgewerkt.",
+    policyRollback: "Na het terugzetten zijn alleen meldingen actief. Schakel automatische updates weer in wanneer je wilt.",
     retentionConfigured: "Ingesteld",
     retentionOneOffEffective: "Geldt voor eenmalige taken",
     retentionProjectEffective: "Geldt voor projecttaken",
@@ -989,6 +1040,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Een wijziging in bewaartermijn vooraf bekijken",
     previewRetentionReset: "Laat de waarde weg om herstel van de standaardwaarde vooraf te bekijken",
     configIntegerRequired: "Voer een niet-negatief geheel getal in.",
+    configPercentageRequired:
+      "Voer een percentage boven 0 en tot en met 100 in, met maximaal twee decimalen, of off.",
     sourceOwnerKey:
       "ID van de rendersleutel van de gebruiker die eigenaar van de bron wordt",
     renderSourceAfterRegistration: "Zet na registratie een taak in de wachtrij",
@@ -1058,6 +1111,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Stel beide velden van het Cloudflare Access-servicetoken in, of geen van beide voor Standalone",
   }),
   sv: () => ({
+    policyPreflight: "Förkontrollen aktiverade endast aviseringar. Automatiska uppdateringar återupptas när både programmet och Updater har uppdaterats.",
+    policyRollback: "Återställningen aktiverade endast aviseringar. Slå på automatiska uppdateringar igen när du är redo.",
     retentionConfigured: "Konfigurerat",
     retentionOneOffEffective: "Gäller för fristående jobb",
     retentionProjectEffective: "Gäller för projektjobb",
@@ -1066,6 +1121,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Förhandsvisa en ändring av lagringstiden",
     previewRetentionReset: "Utelämna värdet för att förhandsvisa en återställning",
     configIntegerRequired: "Ange ett icke-negativt heltal.",
+    configPercentageRequired:
+      "Ange en procentsats över 0 och högst 100, med högst två decimaler, eller off.",
     sourceOwnerKey:
       "ID för renderingsnyckeln för användaren som ska äga källan",
     renderSourceAfterRegistration: "Köa ett jobb efter registrering",
@@ -1135,6 +1192,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Ange båda fälten för Cloudflare Access-tjänsttoken eller inget av dem för Standalone",
   }),
   no: () => ({
+    policyPreflight: "Forhåndskontrollen slo på bare varsler. Automatiske oppdateringer fortsetter når både programmet og Updater er oppdatert.",
+    policyRollback: "Tilbakerullingen slo på bare varsler. Slå på automatiske oppdateringer igjen når du er klar.",
     retentionConfigured: "Konfigurert",
     retentionOneOffEffective: "Gjelder for enkeltstående jobber",
     retentionProjectEffective: "Gjelder for prosjektjobber",
@@ -1143,6 +1202,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Forhåndsvis en endring i oppbevaringstiden",
     previewRetentionReset: "Utelat verdien for å forhåndsvise en tilbakestilling",
     configIntegerRequired: "Angi et ikke-negativt heltall.",
+    configPercentageRequired:
+      "Angi en prosent over 0 og høyst 100, med maksimalt to desimaler, eller off.",
     sourceOwnerKey:
       "ID-en til gjengivelsesnøkkelen til brukeren som skal eie kilden",
     renderSourceAfterRegistration: "Legg en jobb i kø etter registrering",
@@ -1213,6 +1274,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Angi begge feltene for Cloudflare Access-tjenestokenet, eller ingen for Standalone",
   }),
   da: () => ({
+    policyPreflight: "Forhåndskontrollen aktiverede kun beskeder. Automatiske opdateringer genoptages, når både programmet og Updater er opdateret.",
+    policyRollback: "Tilbagerulningen aktiverede kun beskeder. Slå automatiske opdateringer til igen, når du er klar.",
     retentionConfigured: "Konfigureret",
     retentionOneOffEffective: "Gældende for enkeltstående job",
     retentionProjectEffective: "Gældende for projektjob",
@@ -1221,6 +1284,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Se konsekvensen af en ændring af opbevaringstiden",
     previewRetentionReset: "Udelad værdien for at se konsekvensen af en nulstilling",
     configIntegerRequired: "Angiv et ikke-negativt heltal.",
+    configPercentageRequired:
+      "Angiv en procent over 0 og højst 100, med højst to decimaler, eller off.",
     sourceOwnerKey:
       "ID for gengivelsesnøglen til den bruger, der skal eje kilden",
     renderSourceAfterRegistration: "Sæt et job i kø efter registrering",
@@ -1290,6 +1355,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
       "Angiv begge felter til Cloudflare Access-tjenestokenet, eller ingen for Standalone",
   }),
   fi: () => ({
+    policyPreflight: "Esitarkistus otti käyttöön pelkät ilmoitukset. Automaattiset päivitykset jatkuvat, kun sekä sovellus että Updater on päivitetty onnistuneesti.",
+    policyRollback: "Palautus otti käyttöön pelkät ilmoitukset. Ota automaattiset päivitykset uudelleen käyttöön, kun olet valmis.",
     retentionConfigured: "Määritetty",
     retentionOneOffEffective: "Voimassa kertatöille",
     retentionProjectEffective: "Voimassa projektitöille",
@@ -1298,6 +1365,8 @@ const select: Partial<Record<DisplayLocale, () => Catalog>> = {
     previewRetentionChange: "Esikatsele säilytysasetuksen muutosta",
     previewRetentionReset: "Jätä arvo pois, jos haluat esikatsella oletusarvon palautusta",
     configIntegerRequired: "Anna ei-negatiivinen kokonaisluku.",
+    configPercentageRequired:
+      "Anna prosenttiluku, joka on yli 0 ja enintään 100, enintään kahdella desimaalilla, tai off.",
     sourceOwnerKey:
       "Lähteen omistajaksi tulevan käyttäjän renderöintiavaimen tunnus",
     renderSourceAfterRegistration: "Lisää työ jonoon rekisteröinnin jälkeen",

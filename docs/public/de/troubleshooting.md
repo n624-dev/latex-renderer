@@ -4,8 +4,10 @@ category: Fehlerbehebung und Sicherheit
 title: Fehlerbehebung
 description: Finden Sie die Ursache von Problemen bei Anmeldung, Installation, Umwandlung und Download.
 navOrder: 60
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "130cb2d1b924"
+translatedFrom: "e5ae8bbeddd2"
 ---
 
 ## Erste Prüfungen {#確認する順序}
@@ -18,7 +20,7 @@ since: "v1.0.0"
 
 ### Installation und Anmeldung {#インストール-ログイン}
 
-- **`n624-latex` oder `latex-render` wird nicht gefunden.**
+- **`n624-latex` wird nicht gefunden.**
   Öffnen Sie ein neues Terminal oder PowerShell-Fenster. Besteht das Problem fort, prüfen Sie den [PATH unter Linux oder macOS](/de/docs/client/#linux-macos) oder die [Installationsanleitung für Windows](/de/docs/windows/#インストール).
 - **Anmeldung bei der Webanwendung nicht möglich.**
   Verwenden Sie das registrierte Konto und das vorgegebene Verfahren (Passwort, OIDC oder Cloudflare Access). Bleibt die Verbindung aus ChatGPT oder Claude hängen, siehe [Remote-MCP-Verbindung prüfen](/de/docs/mcp/#chatgptなどの接続を確認する).
@@ -47,7 +49,61 @@ since: "v1.0.0"
 - **Ergebnis abgelaufen oder Speicherplatz erschöpft.**
   Wandeln Sie bei abgelaufenem Ergebnis die gespeicherte Revision oder lokale Dateien erneut um. Bei erschöpftem Kontingent löschen Sie nicht mehr benötigte abgeschlossene Aufträge. Ist der Datenträger des Servers voll, informieren Sie die Administration.
 
+## Speicher für Render-Ausgaben auf selbst betriebenen Servern {#output-storage}
+
+Öffnen Sie in der Weboberfläche der Verwaltung **System → Status** oder führen Sie `n624-latex admin system status --json` aus. Vergleichen Sie **Konfigurierter Ausgabemodus** mit **Aktiver Ausgabemodus** und prüfen Sie dann **Ausgabeschutz**, die beiden Grenzwerte und **Letzte Ausgabeprüfung**. Falls bekannt, steht der Grund unter **Grund für Wechsel oder Fehler**. Dieselben Angaben erscheinen in der Übersicht der Einrichtung, bei `sudo n624-latex server config status` und bei `sudo /usr/bin/n624-latex server setup --plan`.
+
+- **Im automatischen Modus wird Überwachung angezeigt.** Das Rendern kann weiterlaufen. Der Worker stoppt Aufträge, sobald er zu große Ausgaben erkennt. Bis dahin kann der Verbrauch die Grenze überschreiten. Prüfen Sie, ob der Host nutzbare Loop-Geräte oder ein vorhandenes ext4- oder XFS-Dateisystem mit durchgesetzten Projektquotas hat. Manche LXC-Gäste bieten beides nicht. Belassen Sie Docker im rootless-Betrieb und verwenden Sie den Modus, den der Host prüfen kann.
+- **Ein fest gewählter Modus zeigt Nicht verfügbar oder die letzte Prüfung schlug fehl.** Lesen Sie den Fehlergrund und die Protokolle des Ausgabe- und des Worker-Dienstes. Prüfen Sie bei vorbereitetem Speicher, ob er eingehängt und beschreibbar ist und ob der Worker und die zugeordnete Container-UID den Arbeitsbereich erreichen. Reparieren Sie den gewählten Modus oder wählen Sie in der Servereinrichtung einen anderen. Der Worker wechselt nicht selbstständig von einem fest gewählten Modus.
+- **ZFS, Btrfs oder externer Speicher zeigt Teilweise oder Nur Überwachung.** Prüfen Sie die gemeldeten gemeinsamen Grenzen und ob sie für die eingestellte Ausgabemenge durchgesetzt werden. Bei zu großer Zuteilung, asynchroner Projektabrechnung in ZFS oder verborgenen Quota-Daten des Container-Hosts bleibt während des Schreibens oft nur die laufende Überwachung.
+- **tmpfs warnt vor Speichermangel oder ein großes Dokument schlägt fehl.** Die Vorabprüfung addiert die tmpfs-Ausgabemenge jeweils zur Speichergrenze von TeX und zur Startschwelle und vergleicht beides mit der Speichergrenze des Hosts. Mit **Automatisch (empfohlen)** werden Render-Ausgaben nicht in tmpfs abgelegt.
+
+Führen Sie nach dem Beheben der Host-Voraussetzungen diese Befehle als root aus. Das Hilfsprogramm stoppt vor dem Worker zunächst dessen Aktivierungs-Socket und startet danach je nach eingestelltem Modus den Worker oder den Socket.
+
+```sh
+/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/http-services.mjs stop latex-renderer-worker.service
+systemctl restart latex-renderer-output.service
+/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/http-services.mjs start latex-renderer-worker.service
+```
+
+Prüfen Sie danach erneut den aktiven Modus und das Prüfergebnis. Moduswechsel und Voraussetzungen beschreibt [Speicher für Render-Ausgaben](/de/docs/self-hosting/#output-storage).
+
+## Ein Dienst startet wegen seiner Speichergrenze neu {#service-memory-limits}
+
+Führen Sie `systemctl show -p Result,NRestarts,MemoryCurrent UNIT` aus und lesen Sie das Journal des Dienstes mit `journalctl -u UNIT`. Das öffentliche MCP-Gateway schreibt in einen eigenen Journal-Namensraum. Ergänzen Sie dafür `--namespace=latex-renderer-mcp-gateway`.
+
+- **`Result=oom-kill`.** Der Kernel hat einen Prozess der Unit beendet. Speichermangel auf dem gesamten Host kann dies auch auslösen, wenn die Unit unter `MemoryMax` liegt.
+- **Das Journal zeigt `Reached heap limit` oder `JavaScript heap out of memory`.** Node.js hatte keinen freien JavaScript-Heap mehr. Dessen Größe ist durch `MemoryHigh` begrenzt. Der Prozess beendet sich selbst, daher zeigt `Result` `core-dump` oder `signal` statt `oom-kill`.
+- **Der Dienst wird langsamer, ohne neu zu starten.** Sein Speicherverbrauch bleibt über `MemoryHigh` und der Kernel fordert Speicher zurück.
+
+Vergleichen Sie bei einem OOM-Abbruch die Änderungen in `/sys/fs/cgroup/system.slice/<unit>/memory.events` mit dem Kernelprotokoll (`journalctl -k`) zum Zeitpunkt des Neustarts. Der Zähler `oom_kill` zählt Opfer beider Arten von Speichermangel. Steigt `max`, stößt die Unit an ihre harte Grenze. Wird die Cgroup neu angelegt, können die Zähler zurückgesetzt werden.
+
+- Steht im Protokoll `Memory cgroup out of memory`, prüfen Sie, ob die Unit selbst die begrenzte Cgroup ist. Erhöhen Sie `MemoryHigh` und `MemoryMax` nur dann per Drop-in, wenn sie ihre eigene Grenze überschritten hat und der Host genügend RAM frei hat.
+- Steht dort ein globales `Out of memory`, verringern Sie die Last oder erweitern Sie den RAM. Eine höhere Grenze der Unit hilft nicht.
+
+Prüfen Sie beim öffentlichen MCP-Gateway und beim Agenten auch, ob `GATEWAY_MAX_*` oder `RENDERER_RELAY_MAX_*` erhöht wurde. Siehe [Speichergrenzen der Dienste](/de/docs/self-hosting/#service-memory-limits).
+
+## Aufträge warten auf Serverressourcen {#resource-wait}
+
+Ein Auftrag, der auf Serverressourcen wartet, bleibt in der Warteschlange und startet automatisch, sobald die Bedingungen erfüllt sind. Durch das Warten allein schlägt er nicht fehl. Wenn Sie ihn nicht mehr benötigen, können Sie ihn abbrechen.
+
+Administratoren sehen die nicht erfüllten Bedingungen, die gemessenen und erforderlichen Werte sowie den Messzeitpunkt unter **Startbedingung** auf der [Seite „System“](/admin/system/) oder in `rendering.admission` aus `n624-latex admin system status --json`. Mit diesen Befehlen untersuchen Sie den Host.
+
+```sh
+free -m
+cat /proc/pressure/memory /proc/pressure/io
+df -h
+df -i
+```
+
+- **Es ist wenig RAM frei.** Beenden Sie nicht benötigte Dienste oder erweitern Sie den RAM. Übersteigt der erforderliche freie RAM den RAM des Hosts, kann kein Auftrag starten. Dann erscheint eine Warnung, und Sie sollten die Einstellung überprüfen.
+- **Der Druck ist hoch.** Achten Sie mit `vmstat 5` auf Sicherungen, große Kopiervorgänge und Swap-Nutzung. Klären Sie die Ursache, bevor Sie einen Grenzwert erhöhen.
+- **Eine Messung schlägt fehl.** Kann PSI nicht gelesen werden, warten Aufträge bis zu 30 Sekunden und starten dann ohne diese Prüfung. Die Seite zeigt **nicht geprüft** an.
+
 ## Hilfe anfordern {#問い合わせ}
 
 - **Serveradministration.** Geben Sie Zeitpunkt, betroffenen Vorgang, Fehlercode und falls vorhanden die Auftrags-ID (`job_...`) an.
-- **Öffentliche Meldung auf GitHub.** Geben Sie die nötigen Schritte zum Nachvollziehen des Problems ohne Geheimnisse und persönliche Dokumente an. **Veröffentlichen Sie niemals API-Schlüssel, Cookies, das Originaldokument, das PDF oder vollständige unbereinigte Protokolle.**
+- **Fehler melden oder Verbesserungen vorschlagen** können Sie im [öffentlichen Issue-Tracker](https://github.com/n624-dev/latex-renderer/issues). Beschreiben Sie, was Sie getan haben, die Schritte und Bedingungen zum Nachvollziehen und gegebenenfalls den Fehlercode. Entfernen Sie vertrauliche Angaben.
+- **Vertrauliche Hilfe zum offiziellen ChatGPT-Plugin** erhalten Sie per E-Mail an [contact@n624.jp](mailto:contact@n624.jp). Diese Adresse gilt auch für Datenschutzfragen und Anträge auf Löschung von Verbindungsdaten. Nennen Sie in der ersten Nachricht den Vorgang und, falls vorhanden, den Fehlercode.
+
+API-Schlüssel, Cookies, Originaldokumente, PDFs und vollständige unbearbeitete Protokolle gehören weder in öffentliche Meldungen noch in die erste E-Mail.

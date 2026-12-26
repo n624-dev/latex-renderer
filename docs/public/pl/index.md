@@ -4,8 +4,10 @@ category: Pierwsze kroki
 title: Podręcznik LaTeX Renderer
 description: Konwertuj dokumenty LaTeX na PDF w przeglądarce, w terminalu lub za pomocą asystenta AI.
 navOrder: 10
-updated: "2026-11-22"
+updated: "2026-12-12"
 since: "v1.0.0"
+revision: "1928d759a9b4"
+translatedFrom: "76ae4ece5608"
 ---
 
 ## Utwórz pierwszy PDF {#最短でpdfを作る}

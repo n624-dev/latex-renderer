@@ -196,3 +196,42 @@ it("includes the shared entrypoint dependency in the sealed Updater envelope", a
     );
   }
 });
+
+it.skipIf(process.platform !== "linux")("preserves the legacy help status while sharing AI connection commands", async () => {
+  const { root } = await fixture();
+  const hook = join(root, "uid-fixture.mjs");
+  await writeFile(hook, "process.geteuid=()=>0;\n");
+  const entry = "deploy/scripts/n624-latex-server.mjs";
+  for (const [option, status] of [["--help", 0], ["--skip", 0], ["--connect", 1]] as const) {
+    const run = (verb: string) => invoke(entry, [verb, option], ["--import", hook]);
+    const current = run("ai");
+    expect(current.status, current.stderr).toBe(status);
+    expect(run("chatgpt")).toMatchObject({
+      status: option === "--help" ? 1 : status,
+      stdout: current.stdout,
+      stderr: current.stderr,
+    });
+    expect(current.stdout + current.stderr).toContain(option === "--skip" ? "AI connections" : "server ai");
+  }
+});
+
+it.skipIf(process.platform !== "linux")("completes the agent key option after an HTTPS origin in Bash", () => {
+  const result = spawnSync("bash", ["--noprofile", "--norc", "-i"], {
+    encoding: "utf8",
+    timeout: 10_000,
+    env: { PATH: process.env.PATH, HISTFILE: "/dev/null", INPUTRC: "/dev/null" },
+    input: [
+      "source deploy/apt/n624-latex.bash",
+      'n624-latex() { echo "$2 $5"; }',
+      "n624-latex server ai --connect https://gateway.example.com --rot\t",
+      "n624-latex server chatgpt --connect https://gateway.example.com:8443 --rot\t",
+      "exit",
+      "",
+    ].join("\n"),
+  });
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout.trim().split("\n")).toEqual([
+    "ai --rotate-agent-key",
+    "chatgpt --rotate-agent-key",
+  ]);
+});

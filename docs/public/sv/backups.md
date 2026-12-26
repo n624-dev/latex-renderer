@@ -4,8 +4,10 @@ category: Egen server
 title: Skapa, verifiera och återställ säkerhetskopior
 description: Jämför regelbundna säkerhetskopior och återställningspunkter vid uppdatering, verifiera ett arkiv och återställ data.
 navOrder: 69
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.3.6"
+revision: "594b20ff4bc1"
+translatedFrom: "5919926de283"
 ---
 
 ## Vad ingår? {#何が保存されるか}
@@ -22,20 +24,32 @@ since: "v1.3.6"
 ## Skapa en säkerhetskopia manuellt {#手動で作成する}
 
 1. Logga in som ägare och öppna **Administration → System → Säkerhetskopior**.
-2. Klicka på **Skapa säkerhetskopia** och vänta tills åtgärden är klar.
-3. Klicka på **Verifiera senaste säkerhetskopian** och kontrollera arkivets namn och tidpunkten för senaste verifieringen. Dekrypteringsnyckeln måste finnas på servern.
+2. Klicka på **Skapa säkerhetskopia** och läs in sidan på nytt för att se tjänstens resultat. Kontrollera arkivets namn och tidpunkt under **Senaste lokala säkerhetskopia**. **Ledigt utrymme för säkerhetskopior** visar ledigt utrymme på målplatsen.
+3. Klicka på **Verifiera senaste säkerhetskopian** och kontrollera filnamn och tidpunkt under **Senaste verifiering**. Dekrypteringsnyckeln måste finnas på servern.
 
 ### Skapa och verifiera från kommandoraden {#コマンドで作成-検証する}
 
-1. Skapa en krypterad säkerhetskopia direkt på servern. I `/etc/latex-renderer/backup.env` anger `BACKUP_DIRECTORY` målet, som normalt är `/var/lib/latex-renderer/backups`. Timern `latex-renderer-backup.timer` sköter de regelbundna kopiorna.
+Ställ in en ägares Admin API-nyckel i klienten och begär sedan säkerhetskopian.
 
-```bash
-sudo systemctl start latex-renderer-backup.service
-sudo journalctl -u latex-renderer-backup.service -n 20 --no-pager
+```sh
+n624-latex admin backup create
+n624-latex admin backup status
 ```
 
-2. Kopiera arkivet `.tar.age` till en Linuxvärd för verifiering. Förbered GNU `tar`, `age`, en version av Node.js som stöds (24 eller 26) med `node:sqlite` samt dekrypteringsnyckeln. Förvara arkiv och nyckel separat vid långtidslagring.
-3. [Hämta, verifiera och packa upp serverdistributionen](/sv/docs/self-hosting/#v1-6-9をダウンロードして検証) som motsvarar versionen som skapade kopian. Anpassa `asset=` efter `version=`. Ange versionen i det första `version=`, sätt `release_dir` till den uppackade mappen och kör distributionens skript.
+Kör `n624-latex admin backup verify` när kopian har skapats. Kontrollera med `n624-latex admin backup status` filnamn och tidpunkt i `latestVerification`. Servern sparar kopian i `BACKUP_DIRECTORY`, som standard `/var/lib/latex-renderer/backups`. I äldre klienter utan kommandot `backup` använder du administrationssidan ovan.
+
+Under **Kapacitets- och tidsbegränsningar** i serverkonfigurationen väljer du dagligen kl. 02:15 (standard), var tolfte timme kl. 02:15 och 14:15 eller varje söndag kl. 02:15. Alla tider följer serverns tidszon.
+
+Vid första installationen kan guiden skapa den första säkerhetskopian och föreslå gränser för lagring utifrån dess storlek och ledigt utrymme. Granska och bekräfta gränserna och listan över det som tas bort för att aktivera rensningen. Du kan också slutföra konfigurationen och återkomma till steget senare. Vid icke-interaktiv installation använder du [`sudo n624-latex server config backup-retention`](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#confirming-first-install-backup-retention).
+
+`n624-latex admin backup retention` visar inställt schema, föreslagna gränser och den aktuella lokala lagringsplanen. Ange `--max-age-days`, `--max-generations` och `--max-total-bytes` tillsammans för att förhandsgranska borttagningslistan och varningar. Använd sedan `backup retention set` med samma gränser, det returnerade `previewToken` i `--preview-token`, `--reason` och `--yes`. Efter en uppgradering väntar även befintliga regler på denna bekräftelse. Bekräftelsen rensar direkt och därefter efter varje lyckad säkerhetskopiering. Det senaste arkivet och det senaste arkivet med verifierad återställning är skyddade. Uppladdade kopior följer sina egna lagringsregler.
+
+Om du vill lämna plats åt andra uppgifter öppnar du **Kapacitets- och tidsbegränsningar** → **Avancerade inställningar** i serverkonfigurationen och anger reserverna för säkerhetskopieringens arbetsyta och målplats i byte. Båda är `0` som standard och läggs till det uppskattade utrymmet. Om båda platserna ligger på samma filsystem summerar kontrollen de två uppskattningarna och använder den större reserven. Inställningarna gäller från nästa säkerhetskopia. Motsvarande inställningar för `sudo n624-latex server config` finns i [referensen för serverkonfiguration](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+
+### Verifiera på en annan värd {#別のホストで検証する}
+
+1. Kopiera arkivet `.tar.age` till en Linuxvärd för verifiering. Förbered GNU `tar`, `age`, en version av Node.js som stöds (24 eller 26) med `node:sqlite` samt dekrypteringsnyckeln. Förvara arkiv och nyckel separat vid långtidslagring.
+2. [Hämta, verifiera och packa upp serverdistributionen](/sv/docs/self-hosting/#v1-6-9をダウンロードして検証) som motsvarar versionen som skapade kopian. Anpassa `asset=` efter `version=`. Ange versionen i det första `version=`, sätt `release_dir` till den uppackade mappen och kör distributionens skript.
 
 ```bash
 release_dir=/path/to/verified-release
@@ -43,7 +57,7 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
   node "$release_dir/deploy/scripts/restore-test.mjs" /path/to/backup.tar.age
 ```
 
-Meddelandet `restore_test.completed` anger att verifieringen är klar. Testet kontrollerar SQLite-databasens konsistens och ZIP-indata som packats upp i tillfälligt utrymme. Du kan även verifiera en extern kopia genom att hämta den från lagringsplatsen.
+Meddelandet `restore_test.completed` anger att verifieringen är klar. Testet kontrollerar SQLite-databasens konsistens och ZIP-indata som packats upp i tillfälligt utrymme. I nyare säkerhetskopior anger `application.version` och `application.commit` vilken version som skapade kopian. För äldre kopior med `application: null` får du leta upp den dåvarande versionen i dina egna anteckningar. Du kan även verifiera en extern kopia genom att hämta den från lagringsplatsen.
 
 ## v1.7.2 · Spara en kopia {#save-172}
 

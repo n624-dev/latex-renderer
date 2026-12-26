@@ -1,5 +1,6 @@
 import { lstat, opendir, readFile, realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { syncRemovedAncestors } from "./durable-storage.mjs";
 import { boundedIntegerEnvironment } from "./environment.mjs";
 
 /** The timer and Worker use the same collector. Recursive deletion never holds
@@ -107,6 +108,7 @@ export async function collectSourceTrees(
       }
       await rm(target, { recursive: true, force: true });
     }
+    await syncRemovedAncestors(target, root);
     db.prepare(
       "DELETE FROM source_trees WHERE id=? AND status='deleting' AND NOT EXISTS (SELECT 1 FROM source_tree_readers WHERE tree_id=?)",
     ).run(row.id, row.id);

@@ -15,7 +15,10 @@ import {
   validateOAuthAuthorizationRequest,
 } from "../apps/public-mcp-gateway/src/oauth-tokens.js";
 import { SqliteConnectionStore } from "../apps/public-mcp-gateway/src/sqlite-connections.js";
-import { dcrClientRetentionMs } from "../apps/public-mcp-gateway/src/oauth-clients.js";
+import {
+  dcrClientRetentionMs,
+  dcrUnusedClientRetentionMs,
+} from "../apps/public-mcp-gateway/src/oauth-clients.js";
 
 const issuer = "https://gateway.example.com";
 const resource = `${issuer}/mcp`;
@@ -234,6 +237,8 @@ describe("central OAuth HTTP protocol", () => {
     );
     expect(await metadata?.json()).toMatchObject({
       issuer,
+      authorization_endpoint: `${issuer}/oauth/authorize`,
+      token_endpoint: `${issuer}/oauth/token`,
       client_id_metadata_document_supported: true,
       token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
     });
@@ -299,9 +304,9 @@ describe("central OAuth HTTP protocol", () => {
     expect(await reused?.json()).toEqual({ error: "invalid_grant" });
   });
 
-  it("reclaims unused DCR registration capacity at the seven-day boundary", () => {
+  it("reclaims a registration that never reached consent after one day", () => {
     using fixture = createFixture();
-    expect(dcrClientRetentionMs).toBe(7 * 86_400_000);
+    expect(dcrUnusedClientRetentionMs).toBe(86_400_000);
     const registration = {
       clientName: "Review Client",
       redirectUris: [redirect],
@@ -316,16 +321,90 @@ describe("central OAuth HTTP protocol", () => {
       fixture.store.registerDcrClient(
         registration,
         1,
-        fixture.now + dcrClientRetentionMs - 1,
+        fixture.now + dcrUnusedClientRetentionMs - 1,
       ),
     ).toBeUndefined();
+    expect(
+      fixture.store.pruneExpiredCredentials(
+        fixture.now + dcrUnusedClientRetentionMs - 1,
+      ),
+    ).toMatchObject({ dcrRegistrationsReclaimed: 0, dcrRegistrationsUsed: 1 });
     const replacement = fixture.store.registerDcrClient(
       registration,
       1,
-      fixture.now + dcrClientRetentionMs,
+      fixture.now + dcrUnusedClientRetentionMs,
     );
     expect(replacement?.id).toBeDefined();
     expect(replacement?.id).not.toBe(issued?.id);
+    expect(fixture.store.dcrClient(issued?.id ?? "")).toBeUndefined();
+  });
+
+  it("keeps a registration that reached consent for the seven-day period", () => {
+    using fixture = createFixture();
+    expect(dcrClientRetentionMs).toBe(7 * 86_400_000);
+    const registration = {
+      clientName: "Review Client",
+      redirectUris: [redirect],
+    };
+    const { store, tokens } = fixture;
+    const client = store.registerDcrClient(registration, 1, fixture.now);
+    if (!client) throw new Error("Missing test registration");
+    const lifetimeMs = 1000;
+    tokens.beginConsent(
+      validateOAuthAuthorizationRequest(
+        authorizationQuery(client.id),
+        client,
+        resource,
+      ),
+      { lifetimeMs, capacity: 1 },
+    );
+    store.pruneExpiredCredentials(fixture.now + dcrClientRetentionMs - 1);
+    expect(store.dcrClient(client.id)).toEqual(client);
+    expect(
+      store.registerDcrClient(
+        registration,
+        1,
+        fixture.now + dcrClientRetentionMs - 1,
+      ),
+    ).toBeUndefined();
+    expect(
+      store.registerDcrClient(
+        registration,
+        1,
+        fixture.now + dcrClientRetentionMs,
+      )?.id,
+    ).not.toBe(client.id);
+    expect(store.dcrClient(client.id)).toBeUndefined();
+  });
+
+  it("keeps registrations stored by an earlier release on the seven-day period", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "public-mcp-dcr-earlier-"));
+    const path = join(dir, "gateway.sqlite");
+    const store = new SqliteConnectionStore(path);
+    const writer = new DatabaseSync(path);
+    try {
+      const now = 1_800_000_000_000;
+      const registration = {
+        clientName: "Review Client",
+        redirectUris: [redirect],
+      };
+      const earlier = store.registerDcrClient(registration, 2, now);
+      if (!earlier) throw new Error("Missing test registration");
+      // Earlier releases stored 0 for a registration without an ended grant.
+      writer
+        .prepare(
+          "UPDATE oauth_dcr_clients SET last_authorization_end = 0 WHERE id = ?",
+        )
+        .run(earlier.id);
+      store.pruneExpiredCredentials(now + dcrClientRetentionMs - 1);
+      expect(store.dcrClient(earlier.id)).toEqual(earlier);
+      store.pruneExpiredCredentials(now + dcrClientRetentionMs);
+      expect(store.dcrClient(earlier.id)).toBeUndefined();
+    } finally {
+      writer.close();
+      store.close();
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it.each(["expiry", "revocation"] as const)(
@@ -647,9 +726,8 @@ function createFixture() {
         },
       ],
     ]),
+    clientMode: "restricted",
     maxBodyBytes: 4096,
-    maxMetadataBytes: 8192,
-    networkTimeoutMs: 1000,
     assertionLifetimeSeconds: 120,
     allowRegistration: () => true,
     claimAssertion: (hash, expiresAt, time) =>

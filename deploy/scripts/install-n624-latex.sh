@@ -7,14 +7,14 @@ if [ -L "$command" ] || { [ -e "$command" ] &&
   exit 0
 fi
 
-# Export only the two self-contained client programs. The application slot
+# Export only the self-contained client programs. The application slot
 # retains its service-group permissions and contains the privileged scripts.
 library=/usr/local/lib/n624-latex
 install -d -o root -g root -m 0755 "$library"
 test ! -L "$library"
 stage=$(mktemp -d "$library/.install.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
-for entry in latex-render.cjs latex-render-admin.mjs; do
+for entry in latex-render.cjs latex-render-admin.mjs latex-renderer-mcp.cjs; do
   install -o root -g root -m 0644 \
     "$source_root/client-dist/latex-renderer-client/app/$entry" "$stage/$entry"
   mv -fT "$stage/$entry" "$library/$entry"

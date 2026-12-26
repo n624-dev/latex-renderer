@@ -4,11 +4,15 @@ category: Installasjon
 title: Installer CLI
 description: Installer kommandolinjeverktøyet i Windows, macOS eller Linux og lag din første PDF fra terminalen.
 navOrder: 15
-updated: "2026-12-22"
+updated: "2026-12-25"
 since: "v1.0.0"
+revision: "2f6d931c6115"
+translatedFrom: "9aa702b4b152"
 ---
 
 ## Støttede plattformer {#対応環境}
+
+Aliaser — `latex-render` → `n624-latex`, `latex-render-admin` → `n624-latex admin`
 
 Installer CLI med metoden for operativsystemet ditt og lagre API-nøkkelen (`lrk_...`) fra administratoren. LaTeX-dokumentene kompileres på serveren.
 
@@ -57,12 +61,16 @@ Du kan beholde API-nøkkelen og MCP-oppsettet. Kjør `type -a n624-latex` for å
 
 Hvis `n624-latex` skal bruke Homebrew-versjonen, plasserer du Homebrew-katalogen i søkestien slik: I skallets `PATH` skal Homebrews `bin` stå foran den gamle installasjonen.
 
-Vil du også bytte Local MCP, endrer du kommandoen i oppføringen `latex-renderer` i KI-verktøyet til den absolutte stien til Homebrews `bin/latex-renderer-mcp`. Finn plasseringen med `brew --prefix`.
+Vil du også bytte Local MCP, endrer du kommandoen i oppføringen `latex-renderer` i KI-verktøyet til den absolutte stien til Homebrews `bin/n624-latex`. Finn plasseringen med `brew --prefix`. Sett `args` til `["mcp"]`.
 
 Før du fjerner den gamle versjonen, start KI-verktøyet på nytt og kontroller at det kobler seg til Local MCP fra Homebrew. Bruk absolutt sti til den gamle startfilen ved avinstallasjon og behold nøkkelen og ferdighetene. Kjør følgende kommando for en installasjon på standardplasseringen.
 
 ```sh
-"$HOME/.local/bin/latex-render" setup remove --yes --keep-credential --keep-skills
+launcher="$HOME/.local/bin/n624-latex"
+if [ ! -x "$launcher" ]; then
+  launcher="$HOME/.local/bin/latex-render"
+fi
+"$launcher" setup remove --yes --keep-credential --keep-skills
 ```
 
 ## Klargjør det nedlastbare installasjonsprogrammet {#配布インストーラーの準備}
@@ -124,7 +132,7 @@ brew upgrade n624-dev/tap/n624-latex
 
 1. Sørg for at Node.js 24 eller nyere er tilgjengelig, og installer klienten med det [nedlastbare installasjonsprogrammet](#linux-macos).
 2. Kjør `type -a n624-latex` for å se hvilket program skallet finner først. Hvis Homebrew kommer først, legg mappen med startfilen for den nedlastede versjonen (som standard `$HOME/.local/bin`) først i `PATH`. Sjekk rekkefølgen i en ny terminal, og test CLI-en med `n624-latex --version`.
-3. Hvis du bruker Local MCP, sjekk den eksisterende registreringen med `codex mcp get latex-renderer --json` eller `claude mcp get latex-renderer`. Sett `command` i oppføringen `latex-renderer` til den fullstendige stien til startfilen for den nedlastede versjonen. Standardstien er `~/Library/Application Support/LaTeXRenderer/bin/latex-renderer-mcp`. Bytt ut `~` med den absolutte stien til hjemmemappen din. Behold de andre innstillingene, start KI-verktøyet på nytt og sjekk tilkoblingen til Local MCP.
+3. Hvis du bruker Local MCP, sjekk den eksisterende registreringen med `codex mcp get latex-renderer --json` eller `claude mcp get latex-renderer`. Sett `args` til `["mcp"]`. Sett `command` i oppføringen `latex-renderer` til den fullstendige stien til startfilen for den nedlastede versjonen. Standardstien er `~/Library/Application Support/LaTeXRenderer/bin/n624-latex`. Bytt ut `~` med den absolutte stien til hjemmemappen din. Behold de andre innstillingene, start KI-verktøyet på nytt og sjekk tilkoblingen til Local MCP.
 4. Avinstaller Homebrew-pakken med `brew uninstall n624-dev/tap/n624-latex`. Den lagrede API-nøkkelen beholdes.
 
 ### Oppdater klienten fra det nedlastbare installasjonsprogrammet {#配布インストーラー版の更新}
@@ -135,9 +143,11 @@ Kjør følgende kommando eller kjør den opprinnelige installasjonskommandoen p�
 n624-latex setup
 ```
 
+`latex-render setup` oppdaterer klienten uten å åpne innstillingssiden.
+
 > [!DETAILS] 履歴資料　Oppdater klienter fra v1.6.9 eller eldre
 >
-> Hvis bare `latex-render` er installert, gjenta installasjonen. [I Windows kan du oppdatere uten å oppgi den lagrede nøkkelen på nytt](/no/docs/windows/#更新). I macOS og Linux kan du også oppdatere med `latex-render setup` og legge til den nye kommandoen med `latex-render setup repair`. Eksisterende skript kan fortsatt bruke `latex-render`.
+> Kjør installasjonsprogrammet på nytt for å legge til `n624-latex`. [I Windows kan du oppdatere uten å oppgi den lagrede nøkkelen på nytt](/no/docs/windows/#更新).
 
 > [!DETAILS] Slik fungerer installasjon og oppdatering
 >
@@ -172,5 +182,9 @@ For det nedlastbare installasjonsprogrammet kjører du følgende.
 ```sh
 n624-latex setup remove --yes
 ```
+
+Manuelle registreringer av `n624-latex mcp` blir værende i KI-verktøyet. Fjern dem der hvis du ikke lenger trenger dem.
+
+Hvis du går tilbake til v1.8.1 eller eldre på Linux eller macOS, sletter du den gjenværende lenken `~/.local/bin/latex-render-admin`.
 
 Legg til `--keep-credential` for å beholde påloggingsopplysninger eller `--keep-skills` for å beholde ferdigheter. For avinstallasjon med Windows-skriptet, se [veiledningen for Windows](/no/docs/windows/#アンインストール).

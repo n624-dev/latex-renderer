@@ -4,8 +4,10 @@ category: AI and MCP
 title: Use LaTeX Renderer with Codex or Claude Code
 description: Use the same locally stored credentials with the CLI and MCP.
 navOrder: 40
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "708c630355a8"
+translatedFrom: "8628438c4d0c"
 ---
 
 ## Install the skill {#skillの導入}

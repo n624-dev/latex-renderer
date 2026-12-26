@@ -4,8 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: LaTeX Renderer’ı kendi sunucunuzda işletme
 description: Desteklenen bir yapılandırma seçin, ana makineyi hazırlayın ve hizmeti güncelleme ve yedeklemeleriyle birlikte kurun.
 navOrder: 63
-updated: "2026-12-23"
+updated: "2026-12-24"
 since: "v1.2.0"
+revision: "33086cefbc4a"
+translatedFrom: "5593018946d8"
 ---
 
 ## Kurulum seçenekleri {#現在の提供状況}
@@ -80,6 +82,22 @@ Updater için 4 GiB boş alan ayırın. Yedekleri yüklüyorsanız `BACKUP_UPLOA
 - **Web ve Remote MCP.** **Kullanıcılar** bölümünde kullanıcıyı oluşturun, seçilen giriş yöntemi için kimliğini kaydedin ve web uygulamasının URL’sini iletin.
 - **CLI, Local MCP ve HTTP API.** Kullanıcıyla ilişkili bir hizmet hesabı oluşturun. **API anahtarları → API anahtarı ver** bölümünde `render:create` ve `render:read:own` kapsamlarıyla bir işleme anahtarı (`lrk_...` önekiyle) verip güvenli bir kanaldan iletin.
 
+### Gizli değeri alınamayan bir API anahtarını yenileme {#発行済み-api-キーのシークレットを受け取れなかった場合}
+
+Anahtar oluşturulduysa ancak yalnızca bir kez gösterilen gizli değer alıcıya ulaşmadıysa anahtarı iptal edin ve aynı hizmet hesabı için gereken izinlerle yenisini oluşturun.
+
+Yönetim CLI’sinde oluşturulan anahtarın kimliğini, hizmet hesabını ve izinlerini bulun. Örnek, bir işleme anahtarını yeniden oluşturur. Kimlikleri, adı ve izinleri kendi değerlerinizle değiştirin.
+
+```bash
+n624-latex admin api-keys list --query render-client
+n624-latex admin api-keys get KEY_ID
+n624-latex admin api-keys revoke KEY_ID --yes
+n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
+  --name render-client --scope render:create render:read:own
+```
+
+`/admin/` içinde **API anahtarları** bölümünü açın ve anahtarı adına ve önekine göre bulun. **Ayrıntılar** altında anahtar kimliğini, hizmet hesabını ve izinleri doğrulayın. O satırda **İptal et** düğmesine tıklayıp onaylayın. Ardından **API anahtarını ver** seçeneğini açın, hizmet hesabını, anahtar türünü ve gereken izinleri seçin, bir ad girin ve **Ver** düğmesine tıklayın. Gizli değeri **Kopyala ve kapat** ile alın ve güvenli bir kanaldan iletin.
+
 ## Güncelleme ve geri alma {#更新とロールバック}
 
 ### Uygulamayı güncelleme {#アプリケーションを更新する}
@@ -122,6 +140,59 @@ Düzenli yedekler, güncelleme öncesi noktalar, geri yükleme denemeleri ve kur
 | Güncellemenin hemen ardından sorun çıkıyor | Geri almaya karar vermeden önce yeni iş alımını durdurup önceki ve yeni uygulama/ortam sürümlerini denetleyin |
 
 İşlem kimliğini, hatanın oluştuğu aşamayı ve paylaşılabilir hata kodunu kaydedin. [Sorun giderme](/tr/docs/troubleshooting/), [Hesap ve belge güvenliği](/tr/docs/security/) ve [Dağıtım ayarları ve yapılandırma dosyaları (DEPLOYMENT.md)](https://github.com/n624-dev/latex-renderer/blob/main/DEPLOYMENT.md) bölümlerine bakın.
+
+## Hizmet bellek sınırları {#service-memory-limits}
+
+Sürekli çalışan hizmetler geçici bellek ve görev sınırlarıyla başlar. Değerler üretim ana makinelerindeki ölçümlerden sonra gözden geçirilecektir.
+
+| Hizmetler | `MemoryHigh` | `MemoryMax` |
+| --- | --- | --- |
+| `latex-renderer-api`, `latex-renderer-admin-api`, `latex-renderer-internal-api`, `latex-renderer-remote-mcp` | 1 GiB | 1,5 GiB |
+| `latex-renderer-public-mcp-gateway` | 1,5 GiB | 2 GiB |
+| `latex-renderer-web`, `latex-renderer-standalone-gateway`, `latex-renderer-public-mcp-agent` | 768 MiB | 1 GiB |
+
+Her hizmet ayrıca `TasksMax=256`, `MemorySwapMax=0` ve `OOMPolicy=stop` ayarlar. Çekirdek bellek boşaltmak için birimin bir işlemini sonlandırırsa systemd hizmeti durdurur ve yeniden başlatır.
+
+Bu sınırlar denetimden çıkan tek bir hizmeti sınırlar. Her birim için ayrı geçerlidir, RAM ayırmaz ve ana makinenin tamamında bellek tükenmesini önlemez. Üç API, uzak MCP ve web hizmetinin toplam `MemoryMax` değeri yaklaşık 7 GiB, bağımsız ağ geçidiyle 8 GiB’dir. Bu, küçük ana makinelerin RAM’ini şimdiden aşar. Herkese açık MCP ağ geçidi ve aracı aynı ana makinede 2 GiB ve 1 GiB ekler. Küçük ana makinelerde işleme worker’ına, işlerine ve işletim sistemine yeterli RAM kalacak şekilde sınırları düşürün.
+
+Node.js, JavaScript yığınının boyutunu bu sınırlara göre belirler. Uygulamada `MemoryHigh`, yığını kendi değerinin yarısından biraz fazlasıyla sınırlar: 768 MiB için yaklaşık 432 MiB, 1 GiB için 560 MiB ve 1,5 GiB için 864 MiB. Önceki sürümler ana makinenin RAM’ini temel alıyordu.
+
+Sınırları değiştirmek için gerçekten çalışan birimin adıyla `sudo systemctl edit UNIT` komutunu çalıştırın, yeni değerleri ekleyin ve hizmeti yeniden başlatın:
+
+```ini
+[Service]
+MemoryHigh=1536M
+MemoryMax=2G
+```
+
+Birleşik web hizmetinden önce kurulan ana makinelerde hizmetin adı `latex-renderer-admin-web.service` olur. Drop-in dosyasını bu adla oluşturun. `systemctl status latex-renderer-web.service latex-renderer-admin-web.service` hangisinin yüklü olduğunu gösterir. `/etc/systemd/system/UNIT.d/` altındaki drop-in dosyaları uygulama güncellendiğinde korunur.
+
+Herkese açık MCP ağ geçidi ve aracının sınırları, ayarlanan istek sınırlarını karşılamalıdır. `gateway.env` içinde `GATEWAY_MAX_*` veya `agent-limits.env` içinde `RENDERER_RELAY_MAX_*` değerini artırırsanız aynı hizmetin `MemoryHigh` ve `MemoryMax` değerlerini de artırın. Hata türlerini ayırt etmek için sorun gidermedeki [Hizmet bellek sınırları](/tr/docs/troubleshooting/#service-memory-limits) bölümüne bakın.
+
+## İşleme çıktısı depolaması {#output-storage}
+
+Çıktı depolaması, bir işleme aşaması çalışırken geçici dosyaları tutar. Worker sonuçları kabul etmeden önce mantıksal boyutu ve dosya ile dizin sayısını da denetler. Kayıtlı belgelerin ve çıktıların kendi depolama sınırları vardır.
+
+| Mod | Ana makine gereksinimleri ve çıktı koruması |
+| --- | --- |
+| `auto` — Otomatik (önerilen) | Sırasıyla **ext4 birimi** ve **Proje kotası** seçeneklerini dener. Dosya sisteminin iki sınırı da doğrulanmış olmalıdır. İkisi de çalışmazsa **İzleme** kullanılır. Böylece kullanılabilir loop aygıtı veya proje kotası olmayan LXC konukları gibi ana makinelerde işleme sürebilir. |
+| `ext4-volume` — ext4 birimi | Worker doğruladıktan sonra **Tam**. Kullanılabilir loop aygıtları, disk alanı ve `e2fsprogs` ile `quota` araçları gerekir. Ana makine hizmeti bayt ve inode sınırı olan ayrı bir ext4 birimi hazırlar. |
+| `project-quota` — Proje kotası | Worker mevcut ext4 veya XFS dosya sisteminde uygulanan kesin bayt ve inode sınırlarını doğruladığında **Tam**. Kurulum bunları ayrı bir dizine atar. Kota esnekse veya worker onu okuyamıyorsa ilgili sınır doğrulanmamış kalır. XFS `prjquota` kullanabilir. ext4 için `project` ve `quota` özellikleri ile etkin proje kotaları gerekir. |
+| `zfs-quota` — ZFS kotası | En fazla **Kısmi**. OpenZFS araçları ve POSIX ACL desteği gerekir. Veri kümesinin doğrulanmış `quota` veya `refquota` değeri ortak bir bayt sınırı sağlayabilir. ZFS projelerinin bayt ve nesne sınırları eşzamansız uygulandığından ayrı bildirilir. |
+| `btrfs-quota` — Btrfs kotası | En fazla **Kısmi**. `btrfs-progs`, ayrı bir alt birim ve worker’ın okuyabildiği kota bilgileri gerekir. Doğrulanmış bir qgroup veya basit kota ortak bir bayt sınırı sağlayabilir. Btrfs burada dosya sayısı sınırı sağlamaz. Kota hesabı, özellikle paylaşılan extent’ler ve anlık görüntülerle ek yük getirebilir. |
+| `external-storage` — Harici depolama | Worker’ın doğrulayabildiklerine göre **Kısmi** veya **Yalnızca izleme**. Proxmox LXC bağlama noktası, ayrı bölüm, LVM birimi, veri kümesi, alt birim veya kotalı dizin gibi hazırlanmış bir bağlama noktası ya da dizin kullanın. Sınırlar ortak alan için geçerlidir. |
+| `tmpfs` — tmpfs (önerilmez) | Worker bağlama noktasını doğruladıktan sonra **Tam**. TeX ve çıktısı ana makinenin RAM’ini paylaştığından büyük belgelerde bellek tükenebilir. Kurulum, çıktı payını TeX bellek sınırına ve boş bellek eşiğine ekler, ana makinenin bellek sınırı ikisini karşılamıyorsa uyarır. |
+| `monitoring` — İzleme | **Yalnızca izleme**. Worker işleme sırasında çıktıyı denetler ve sınırı aşan aşamaları durdurur. Denetimler arasında kullanım sınırı aşabilir. |
+
+**Tam**, dosya sisteminin çalışma alanı için bir bayt sınırı ve dosyalarla dizinler için bir inode sınırı uyguladığı anlamına gelir. **Kısmi**, ortak depolamada geçerli en az bir sınırın doğrulandığını belirtir. **Yalnızca izleme**, ayarlanan çıktı miktarı için iki sınırın da doğrulanmadığını belirtir. Otomatik mod, mevcut dosya sistemini değiştirmeden iki sınırı da koyabildiği için kendine ait bir birimi yeğler. Proje kotasıyla, bu kotaların zaten etkin olduğu bir dosya sistemini kullanabilir. ZFS, Btrfs ve harici depolama modları ortak alan kullanır ve açıkça seçilmelidir. Tam işlemelerde kullanmak için `tmpfs` seçeneğini de açıkça seçin. Disk kullanan bir worker’da daha küçük çıktı payı olan bir aşama, kendi bayt sınırı bulunan ve belleği hesaba katılan özel bir tmpfs kullanabilir.
+
+Açıkça seçilen bir mod kullanılamaz duruma gelirse durum bölümü nedenini gösterir ve worker mod düzelene kadar yeni işleme başlatmaz. Modu sunucu kurulumundan değiştirin.
+
+ZFS, Btrfs ve harici depolama için `/var/lib/latex-renderer/output-storage` konumunda root’a ait, grup ve diğer kullanıcılara yazma izni vermeyen ayrı bir yol hazırlayın. Worker ve rootless Docker kapsayıcısının eşlenen UID’si üst dizinlerden geçebilmelidir. Kurulum orada kendi çalışma alanını ve izinlerini yönetir. Ana makinenin bölümlerini, dosya sistemlerini, bağlama noktalarını veya kotalarını değiştirmez. Ana makine bir LXC konuğu olsa bile Docker rootless kalır.
+
+Web yönetiminde **Sistem → Durum** bölümünü açın ve **Yapılandırılmış çıktı modu**, **Etkin çıktı modu**, **Çıktı dosya sistemi**, iki sınır, **Çıktı koruması** ve **Son çıktı denetimi** alanlarını, görünüyorsa **Alternatif modun veya hatanın nedeni** alanını denetleyin. Aynı veriler `n624-latex admin system status --json` çıktısındaki `rendering.output` alanında bulunur. Ana makinede `sudo n624-latex server config status` bunları `output` olarak gösterir, `sudo /usr/bin/n624-latex server setup --plan` da çıktı durumunu ve uyarıları içerir.
+
+Modu değiştirmek için `sudo /usr/bin/n624-latex server setup --web` veya `--cui` açın ve **Kapasite ve zaman limitleri → Çıktı depolama modu** seçeneğini seçin. Değişikliği gözden geçirip uygulayın, ardından web yönetiminde etkin modu ve sınırları denetleyin. Otomasyonda `--set runtime.outputMode=MODE` değişikliğini `server config preview` ile önizleyin, sonra aynı değişikliği ve dönen `--approval` kimliğini `server config apply` komutuna verin.
 
 ## TeX ortamını değiştirme {#tex環境の初期設定}
 
@@ -266,6 +337,8 @@ APT ve `sudo /usr/bin/n624-latex server setup` kullanıldığında sihirbaz arş
 > ```
 >
 > ### Ana makineye özgü yapılandırmayı oluşturma {#ホスト固有設定を作成}
+>
+> Yeni bir elle kurulumda `renderer.env` içinde `RENDERER_OUTPUT_MODE` değerini ayarlayın. Varsayılan `auto` değeridir. Modların gereksinimleri ve yönetilen kurulumu değiştirme adımları [İşleme çıktısı depolaması](/tr/docs/self-hosting/#output-storage) bölümündedir.
 >
 > Tüm profillerde `renderer.env` oluşturup `PUBLIC_ORIGIN`, `DEPLOYMENT_MODE` ve `AUTH_MODE` ayarlayın. `ADMIN_ALLOWED_ORIGINS` gibi bir takma ad yoktur. Tarayıcı işlemlerinde izin verilen kaynak `PUBLIC_ORIGIN` ile tam eşleşmelidir.
 >

@@ -4,8 +4,10 @@ category: Vývoj a příspěvky
 title: Přispívání do dokumentace
 description: Upravte návody v Markdownu a ověřte změny místně.
 navOrder: 80
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.0.0"
+revision: "6f6bc8c98fe8"
+translatedFrom: "45f8ba5b11f9"
 ---
 
 ## Úprava návodu {#本文を編集する}

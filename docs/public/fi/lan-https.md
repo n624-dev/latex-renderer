@@ -4,8 +4,10 @@ category: Oma palvelin
 title: HTTPS lähiverkossa Akebilla
 description: Käytä palvelinta sen paikallisesta IP-osoitteesta muodostetulla HTTPS-osoitteella.
 navOrder: 66
-updated: "2026-12-22"
+updated: "2026-12-23"
 since: "v1.6.0"
+revision: "8df4767dcb28"
+translatedFrom: "8f9933a1fbf3"
 ---
 
 ## Yhteys lähiverkon IP-osoitteen perusteella {#lan-の-ip-アドレスからアクセスする}

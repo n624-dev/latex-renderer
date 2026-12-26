@@ -2,10 +2,12 @@
 slug: projects
 category: 프로젝트
 title: TeX 파일과 ZIP 준비하기
-description: 업로드할 파일과 제한을 확인하고 최소 LuaLaTeX 문서를 시험합니다.
+description: 업로드할 파일과 제한을 확인하고 엔진별 템플릿과 참고문헌을 설정합니다.
 navOrder: 50
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "6d0122219398"
+translatedFrom: "bbec825625fd"
 ---
 
 ## 프로젝트 구성 {#構成}
@@ -40,6 +42,22 @@ project/
 
 [렌더링 환경](/app/environment/)에서 제공되는 패키지와 글꼴을 검색할 수 있습니다. 배포 시 실제 렌더러 컨테이너에서 생성한 목록이며 Remote MCP도 같은 목록을 검색합니다. 필요한 패키지가 없다면 `compile.log`의 관련 메시지를 서버 관리자에게 전달하세요.
 
+## 엔진별 템플릿과 참고문헌 {#エンジン別のテンプレートと書誌}
+
+UTF-8로 저장한 `main.tex`로 시작하세요. 문서가 비어 있으면 편집기에서 `article`과 `report` 템플릿을 사용할 수 있습니다. pLaTeX 또는 upLaTeX를 선택하면 일본어 `jsarticle` 템플릿도 사용할 수 있습니다. 위에 나온 LuaLaTeX용 `ltjsarticle` 클래스에는 일본어 컬렉션이 있는 환경이 필요합니다.
+
+| 엔진 | 문서 클래스 예 | 글꼴 설정 예 | 기존 BibTeX 참고문헌 | `biblatex`을 사용하는 Biber 참고문헌 |
+| --- | --- | --- | --- | --- |
+| LuaLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| pdfLaTeX | `\documentclass{article}` 또는 `\documentclass{report}` | `fontenc` (`T1`), `lmodern` | BibTeX, `plain` | Biber |
+| XeLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| upLaTeX | `\documentclass[uplatex,dvipdfmx]{jsarticle}` | 일본어 런타임의 글꼴 맵 | upBibTeX, `jplain` | Biber |
+| pLaTeX | `\documentclass[dvipdfmx]{jsarticle}` | 일본어 런타임의 글꼴 맵 | pBibTeX, `jplain` | Biber |
+
+pLaTeX와 upLaTeX에는 일본어 컬렉션이 필요합니다. `fontspec`은 LuaLaTeX와 XeLaTeX에서 사용할 수 있습니다. 표의 예는 UTF-8로 검증합니다. Shift_JIS나 EUC-JP 파일을 편집기에서 편집하려면 [UTF-8 사본 준비](/ko/docs/web/#ブラウザーで文書を編集する)를 참고하세요.
+
+참고문헌 처리 방식은 문서에서 지정합니다. 기존 방식에서는 `\bibliographystyle{plain}`(일본어 예에서는 `jplain`)과 `\bibliography{references}`를 사용합니다. Biber를 사용할 때는 프리앰블에 `\usepackage[backend=biber]{biblatex}`과 `\addbibresource{references.bib}`를 넣고 본문에 `\printbibliography`를 넣습니다. 두 방식 모두 `\cite{sample}`과 해당 항목이 들어 있는 `.bib` 파일이 필요합니다. 표의 조합은 Renderer 이미지 CI에서 인용과 참고문헌이 올바르게 처리되는지 확인하는 대표적인 예입니다.
+
 ## 저장된 프로젝트와 버전 {#保存projectと改訂}
 
 웹 앱(`/app/`)에서 변환한 문서는 프로젝트에 저장됩니다.
@@ -56,7 +74,7 @@ project/
 
 소유자는 API 키로 `/api/v1/projects/{projectId}/final-version`에, 또는 브라우저 세션으로 `/app/api/v1/projects/{id}/final-version`에 `GET` 및 `PATCH` 요청을 보낼 수도 있습니다. API 키로 읽으려면 `render:project:state:read` 권한이, 변경하려면 `render:project:state:write` 권한이 필요합니다. 브라우저 세션으로 PATCH를 보내면 웹 앱은 같은 출처를 나타내는 `Origin` 헤더와 CSRF 토큰이 담긴 `X-CSRF-Token` 헤더를 요구합니다. PATCH에는 읽은 값을 `expectedSelectionRevision`으로 보내고(선택이 바뀐 적이 없으면 `null`), `revisionId`와 `jobId`가 포함된 `target`을 지정합니다. 해제하려면 `target: null`을 사용합니다. `409 FINAL_VERSION_CHANGED`가 반환되면 현재 선택을 다시 읽습니다.
 
-### 공유 프로젝트의 작업 접근 권한
+### 공유 프로젝트의 작업 접근 권한 {#共有-project-の-job-アクセス}
 
 이 표는 저장된 버전에 연결된 일반 작업에 적용됩니다. 프로젝트 소유자는 네 가지 방식으로 생성한 작업을 모두 기록에서 볼 수 있습니다. MCP 및 HTTP 기록의 `detailAccess: "different_connection"`은 현재 연결에서 세부 정보를 열 수 없는 작업을 나타냅니다. 다른 사용자가 소유한 작업과 프로젝트에는 접근할 수 없습니다. `available`로 표시되어도 해당 조작에 필요한 권한 범위가 있어야 하며 작업이 조작 가능한 상태여야 합니다.
 

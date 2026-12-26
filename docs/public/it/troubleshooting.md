@@ -4,8 +4,10 @@ category: Risoluzione dei problemi e sicurezza
 title: Risoluzione dei problemi
 description: Individua le cause dei problemi di accesso, installazione, conversione e download.
 navOrder: 60
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "a7621c7e767d"
+translatedFrom: "e5ae8bbeddd2"
 ---
 
 ## Da dove iniziare {#確認する順序}
@@ -18,7 +20,7 @@ since: "v1.0.0"
 
 ### Installazione e accesso {#インストール-ログイン}
 
-- **Impossibile trovare `n624-latex` o `latex-render`.**
+- **Impossibile trovare `n624-latex`.**
   Apri un nuovo terminale o una nuova finestra di PowerShell. Se il problema persiste, controlla il [PATH su Linux o macOS](/it/docs/client/#linux-macos) o le [istruzioni di installazione su Windows](/it/docs/windows/#インストール).
 - **Non riesci ad accedere all’applicazione web.**
   Usa l’account registrato e il metodo indicato dall’amministratore (password, OIDC o Cloudflare Access). Se si blocca una connessione da ChatGPT o Claude, consulta [Verificare la connessione Remote MCP](/it/docs/mcp/#chatgptなどの接続を確認する).
@@ -47,7 +49,61 @@ since: "v1.0.0"
 - **Risultato scaduto o spazio insufficiente.**
   Per un risultato scaduto, converti nuovamente la revisione salvata o i file locali. Se hai raggiunto la quota, elimina i processi completati che non servono più. Se il disco del server è pieno, informa l’amministratore.
 
+## Archiviazione dell’output di rendering su un server self-hosted {#output-storage}
+
+Apri **Sistema → Stato** nell’amministrazione web oppure esegui `n624-latex admin system status --json`. Confronta **Modalità di output configurata** con **Modalità di output effettiva**, poi controlla **Protezione dell’output**, i due limiti e **Ultimo controllo dell’output**. Se la causa è nota, compare in **Motivo dell’alternativa o dell’errore**. Gli stessi dati compaiono nel riepilogo della configurazione, con `sudo n624-latex server config status` e con `sudo /usr/bin/n624-latex server setup --plan`.
+
+- **La modalità automatica mostra Monitoraggio.** Il rendering può continuare. Il worker interrompe un processo quando rileva un output oltre il limite, ma l’uso può superarlo prima del rilevamento. Verifica se l’host dispone di dispositivi loop utilizzabili o di un file system ext4 o XFS con quote di progetto applicate. Alcuni guest LXC non offrono nessuno dei due. Mantieni Docker in modalità rootless e usa la modalità che l’host può verificare.
+- **Una modalità scelta esplicitamente mostra Non disponibile oppure l’ultimo controllo non è riuscito.** Leggi la causa e i log dei servizi di output e del worker. Per uno spazio preparato in anticipo verifica che sia montato e scrivibile e che il worker e l’UID corrispondente del container raggiungano l’area di lavoro. Ripara la modalità o scegline un’altra nella configurazione del server. Il worker non abbandona da solo una modalità scelta esplicitamente.
+- **ZFS, Btrfs o l’archiviazione esterna mostra Parziale o Solo monitoraggio.** Controlla i limiti condivisi indicati e se vengono applicati alla quantità di output configurata. Un’assegnazione troppo grande, il conteggio asincrono dei progetti ZFS o i dati delle quote nascosti dall’host del container possono lasciare il monitoraggio come unico controllo durante la scrittura.
+- **tmpfs segnala poca memoria o un documento grande non riesce.** Il controllo preliminare somma la quota di output tmpfs al limite di memoria di TeX e alla soglia di avvio, poi confronta entrambi con il limite di memoria dell’host. Con **Automatico (consigliato)** l’output non viene messo in tmpfs.
+
+Dopo aver sistemato i prerequisiti dell’host, esegui questi comandi come root. Lo script ausiliario ferma il socket di attivazione prima del worker, poi avvia il worker o il suo socket secondo la modalità configurata.
+
+```sh
+/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/http-services.mjs stop latex-renderer-worker.service
+systemctl restart latex-renderer-output.service
+/usr/local/bin/node /opt/latex-renderer/current/deploy/scripts/http-services.mjs start latex-renderer-worker.service
+```
+
+Controlla di nuovo la modalità effettiva e il risultato. Cambio di modalità e prerequisiti sono descritti in [Archiviazione dell’output di rendering](/it/docs/self-hosting/#output-storage).
+
+## Un servizio si riavvia per il limite di memoria {#service-memory-limits}
+
+Esegui `systemctl show -p Result,NRestarts,MemoryCurrent UNIT` e leggi il journal del servizio con `journalctl -u UNIT`. Il gateway MCP pubblico scrive in un proprio spazio dei nomi del journal. Per consultarlo aggiungi `--namespace=latex-renderer-mcp-gateway`.
+
+- **`Result=oom-kill`.** Il kernel ha terminato un processo dell’unità. L’esaurimento della memoria dell’intero host può causarlo anche se l’unità è sotto `MemoryMax`.
+- **Il journal mostra `Reached heap limit` o `JavaScript heap out of memory`.** Node.js ha esaurito l’heap JavaScript, limitato da `MemoryHigh`. Il processo si arresta da solo, quindi `Result` mostra `core-dump` o `signal` invece di `oom-kill`.
+- **Il servizio rallenta senza riavviarsi.** L’uso di memoria resta sopra `MemoryHigh` e il kernel ne sta recuperando una parte.
+
+Dopo una chiusura per memoria esaurita, confronta le variazioni di `/sys/fs/cgroup/system.slice/<unit>/memory.events` con il log del kernel (`journalctl -k`) al momento del riavvio. Il contatore `oom_kill` conta le vittime di entrambi i tipi di esaurimento. Un aumento di `max` indica pressione sul limite rigido dell’unità. I contatori possono azzerarsi quando il cgroup viene ricreato.
+
+- Se il log mostra `Memory cgroup out of memory`, verifica che il cgroup limitato sia l’unità stessa. Aumenta `MemoryHigh` e `MemoryMax` con un drop-in solo se ha superato il proprio limite e l’host ha RAM disponibile.
+- Se mostra un `Out of memory` globale, riduci il carico o aggiungi RAM. Alzare il limite dell’unità non serve.
+
+Per il gateway MCP pubblico e l’agente verifica anche se `GATEWAY_MAX_*` o `RENDERER_RELAY_MAX_*` è stato aumentato. Vedi [Limiti di memoria dei servizi](/it/docs/self-hosting/#service-memory-limits).
+
+## I processi attendono risorse del server {#resource-wait}
+
+Un processo che attende risorse del server resta in coda e parte automaticamente quando le condizioni sono soddisfatte. La sola attesa non lo fa fallire. Puoi annullarlo se non ti serve più.
+
+Gli amministratori possono vedere le condizioni non soddisfatte, i valori misurati e richiesti e l’ora della misura in **Condizione di avvio** nella [pagina Sistema](/admin/system/) o in `rendering.admission` di `n624-latex admin system status --json`. Per esaminare l’host, esegui questi comandi.
+
+```sh
+free -m
+cat /proc/pressure/memory /proc/pressure/io
+df -h
+df -i
+```
+
+- **La RAM libera è poca.** Arresta i servizi che non servono o aggiungi RAM. Se la RAM libera richiesta supera la RAM dell’host, nessun processo può partire. In questo caso compare un avviso e conviene rivedere l’impostazione.
+- **La pressione è alta.** Cerca backup, copie di grandi dimensioni e uso dello swap con `vmstat 5`. Trova la causa prima di alzare un limite.
+- **Una misura non riesce.** Se PSI non è leggibile, i processi attendono fino a 30 secondi e poi partono senza quel controllo. La pagina mostra **non verificata**.
+
 ## Richiedere assistenza {#問い合わせ}
 
 - **Amministratore del server.** Indica l’ora del problema, l’operazione interrotta, il codice di errore e, se disponibile, l’ID processo (`job_...`).
-- **Segnalazione pubblica su GitHub.** Fornisci i passaggi minimi per riprodurre il problema senza segreti o documenti personali. **Non pubblicare mai chiavi API, cookie, il documento originale, il PDF o log completi non oscurati.**
+- **Segnala un errore o proponi un miglioramento** nell’[elenco pubblico delle segnalazioni](https://github.com/n624-dev/latex-renderer/issues). Descrivi che cosa stavi facendo, i passaggi e le condizioni per riprodurre il problema e l’eventuale codice di errore. Rimuovi le informazioni sensibili.
+- **Per assistenza privata sul plugin ufficiale di ChatGPT** scrivi a [contact@n624.jp](mailto:contact@n624.jp). Usa lo stesso indirizzo per domande sulla privacy o per chiedere l’eliminazione dei dati di connessione. Nel primo messaggio descrivi l’operazione e indica il codice di errore, se disponibile.
+
+Non inserire chiavi API, cookie, documenti originali, PDF o log completi non modificati nelle segnalazioni pubbliche o nella prima e-mail.

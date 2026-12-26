@@ -4,8 +4,10 @@ category: 웹 및 CLI
 title: PDF, PNG, SVG 받기
 description: PDF와 페이지 이미지를 저장하고 수식 및 TikZ 그림을 SVG로 추출하거나 다시 시도합니다.
 navOrder: 55
-updated: "2026-11-22"
+updated: "2026-11-25"
 since: "v1.5.0"
+revision: "55d7ba37dafa"
+translatedFrom: "e97403b09546"
 ---
 
 ## PDF 열기와 저장 {#pdf-を開く-保存する}

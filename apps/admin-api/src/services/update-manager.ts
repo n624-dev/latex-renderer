@@ -1,4 +1,6 @@
 import { request as httpRequest } from "node:http";
+import type { RendererDatabase } from "@latex-renderer/database";
+import { z } from "zod";
 import { AppError } from "@latex-renderer/shared";
 
 export function updateManagerTransportError(error: unknown): AppError {
@@ -88,5 +90,35 @@ export class UpdateManagerClient {
       if (serialized !== undefined) request.write(serialized);
       request.end();
     });
+  }
+}
+
+const policyEvent = z.object({
+  id: z.string().regex(/^[a-f0-9]{32}$/),
+  at: z.iso.datetime(),
+  cause: z.enum(["preflight", "restore", "rollback"]),
+  oldMode: z.enum(["automatic", "notify"]),
+  newMode: z.enum(["automatic", "notify"]),
+});
+
+// Replaying the bounded history is safe across readers and process restarts.
+// SQLite arbitrates simultaneous inserts using the audit primary key.
+export function recordPolicyEvents(database: RendererDatabase, state: unknown) {
+  const events = (state as { policyEvents?: unknown } | null)?.policyEvents;
+  if (!Array.isArray(events) || events.length > 16) return;
+  for (const entry of events) {
+    const parsed = policyEvent.safeParse(entry);
+    if (!parsed.success) continue;
+    const { id, at, cause, oldMode, newMode } = parsed.data;
+    if (oldMode === newMode || (cause === "restore") !== (newMode === "automatic")) continue;
+    database.audit({
+      actorType: "system",
+      actorId: "update-manager",
+      action: "application_update.policy_switched",
+      targetType: "application_update",
+      targetId: `stable:${newMode}`,
+      result: "success",
+      metadata: { cause, oldMode, newMode },
+    }, { id, at });
   }
 }

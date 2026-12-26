@@ -886,8 +886,9 @@ no admission lock.
 The durable record is
 `/opt/latex-renderer/updater/host-mutation-v1/preflight.json`. Its phases are
 `started`, `fenced`, `quiesced`, `installed`, `notify` and `complete`.
-Preflight first records the original snapshot in `intent.json` and switches
-the controller to **Check and notify only** before recording `started`.
+Preflight first records the original snapshot in `intent.json`. On v1.7.4
+through v1.7.8 it switches the controller to **Check and notify only**
+before recording `started`.
 A running controller commits the change through its authenticated policy
 endpoint. Preflight starts a sleeping controller for this exchange when
 its listener or refresh timer is active. With both triggers and the
@@ -906,17 +907,52 @@ remaining `completing` marker requires a retry even if the record says
 `complete`. Retry uses the original snapshot, checks the published files
 and repeats the readiness check. The original transport, affected services
 including workers and ingress, sockets and active timers return after readiness.
-Socket requests and persistent timers may wake idle services immediately
-in **Check and notify only** mode. An inactive timer stays
-inactive even if enabled. Preflight leaves the application and slot selected.
+Socket requests and persistent timers may wake idle services immediately.
+An inactive timer stays inactive even if enabled. Preflight leaves the
+application and slot selected.
 Upgrade the independent Updater before the first application apply and keep
 automatic apply off until cutover.
+
+When preparing v1.7.4 through v1.7.8 with automatic updates enabled, preflight
+records the time and a unique ID in the intent and publishes a root-owned receipt at
+`/opt/latex-renderer/updater/preflight-policy.json` before the switch.
+The controller can read this file. A later preflight seeing notify leaves it
+intact. Keep it with the controller state across reboot and recovery.
+It sits alongside the slot journal, outside the installed tool inventory
+and the application database and storage backups.
+
+The controller records the receipt ID, the reason for notify and up to 16
+system policy changes in its existing state. Only a managed Apply started
+with that receipt can restore automatic updates. The application and expected
+Updater must both be confirmed, with no pending activation or recovery
+review. An owner saving either mode or a manual rollback cancels the return.
+Until the new Updater runs, the earlier controller cannot record that choice.
+Save **Check and notify only** again after the Updater switch to keep it.
+The next scheduled check decides whether to update. The Admin API imports
+the events by ID on startup, hourly while running and on update status requests.
+A sleeping API catches up on its next activation.
+
+Check `n624-latex admin update status` or **Administration → Updates** for
+the reason. Hosts upgraded using v1.8.x have no receipt. Check the policy
+once and choose the desired mode explicitly.
 
 The versioned host policy includes the private read-only `/usr/local/bin`
 view for retained services. The unit names a specific checked directory under
 `/opt/latex-renderer/legacy-tools` for all its commands. After changing host
 tools, rerun preflight to verify and publish the replacement. After completion
 a newer CLI supporting the installed policy version can perform this refresh.
+
+Once the application is a managed release, a refresh leaves the saved update
+mode and any earlier cutover receipt intact. The `notify` phase still marks
+controller readiness checks in either mode. A retry honors any policy change
+the owner made during the interruption. The mutation lock and persistent
+service fences protect publication. The controller also checks `intent.json`
+and `completing` before starting an automatic update, so a timer that wakes
+during an interrupted refresh cannot start one. Controllers through v1.8.2 lack
+this check. The privileged helper then refuses the update before it changes the
+application, and the failed attempt does not block a retry. The normal schedule resumes
+without a separate application update.
+
 Backup creation and update refresh validate and pin that directory before
 running as their service accounts. Existing tool generations remain on disk.
 Preflight, Updater installation and application rollback share the verified

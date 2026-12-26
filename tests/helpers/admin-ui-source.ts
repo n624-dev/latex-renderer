@@ -41,11 +41,14 @@ export const jobViewSource =
   `const adminJobLabel = ${adminJobLabel.toString().replace(/__vite_ssr_import_\d+__\.adminJobStatusMessages/g, "adminJobStatusMessages")};\nconst jobDocument = ${jobDocument.toString()};`;
 export const keyViewSource = feature("keys");
 export const texViewSource =
-  `${feature("tex")}\nconst cadenceLabels = ${JSON.stringify(cadenceLabels)};`;
+  `${feature("tex")}\nconst cadenceLabels = ${JSON.stringify(cadenceLabels)};` +
+  // These fixtures show no operation; the browser suites cover its progress.
+  `\nfunction createOperationProgress() { return { remember() {}, render() {}, restore() {} }; }`;
 export const adminSource = [
   JSON.stringify(adminCatalog("ja")),
   source("controller.ts"),
   source("dashboard.ts"),
   ...features.map((name) => source(name + ".ts")),
   source("system.ts"),
+  source("operation-progress.ts"),
 ].join("\n");

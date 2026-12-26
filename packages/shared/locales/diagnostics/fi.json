@@ -125,6 +125,7 @@
   "MCP request body is too large": "Kokoraja ylittyi: MCP-pyynnön runko",
   "Maintenance reason is required": "Vaaditaan: huollon syy",
   "New jobs are temporarily unavailable": "Uusia töitä ei tilapäisesti voi luoda.",
+  "New jobs are temporarily not accepted because the server has been short of resources for some time. Accepted jobs stay queued. Try again later.": "Palvelimella on ollut jonkin aikaa resurssipula, joten uusia töitä ei tilapäisesti oteta vastaan. Vastaanotetut työt pysyvät jonossa. Yritä myöhemmin uudelleen.",
   "No downloadable artifacts exist": "Ei ladattavia tulostiedostoja.",
   "OAuth client is unknown": "Tuntematon OAuth-asiakas",
   "OAuth client metadata is invalid": "Virheellinen arvo: OAuth-asiakkaan metatiedot",

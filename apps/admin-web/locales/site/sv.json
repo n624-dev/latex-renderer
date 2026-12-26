@@ -77,6 +77,7 @@
   "statusGuide": "felsökningsguiden",
   "website": "Webbplats",
   "renderingService": "Renderingstjänst",
+  "docsTranslationBehind": "Den här översättningen kan vara inaktuell. Den aktuella versionen finns på detta språk: {language}.",
   "notFound": "Sidan hittades inte",
   "returnHome": "gå tillbaka till startsidan",
   "notFoundInstruction": "Kontrollera webbadressen eller {homeLink}.",

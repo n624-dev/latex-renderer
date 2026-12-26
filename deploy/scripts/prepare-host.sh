@@ -7,10 +7,12 @@ if [ "$(id -u)" -ne 0 ]; then
   exit 77
 fi
 driver_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
+# shellcheck disable=SC2093 # The runtime executes the guarded body below.
 exec /usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py \
   deployment-driver prepare-host "$driver_root" "$@"
 
 # Guarded driver body
+# shellcheck disable=SC2034 # Provided by the runtime.
 readonly LATEX_RENDERER_DEPLOY_NODE LATEX_RENDERER_USER_NODE
 
 if [ "$#" -ne 1 ]; then

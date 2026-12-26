@@ -19,7 +19,7 @@ export function installRequestPolicy(app: Hono, deps: AdminDependencies): void {
       return new Response(null, { status: 204, headers: {
         "Access-Control-Allow-Origin": origin,
         "Access-Control-Allow-Credentials": "true",
-        "Access-Control-Allow-Headers": "Content-Type,X-CSRF-Token,Authorization,Idempotency-Key,Prefer",
+        "Access-Control-Allow-Headers": "Content-Type,X-CSRF-Token,Authorization,Idempotency-Key,Prefer,X-Request-Id",
         "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE,OPTIONS",
         "Vary": "Origin",
       } });
@@ -35,6 +35,7 @@ export function installRequestPolicy(app: Hono, deps: AdminDependencies): void {
     if (origin !== undefined) {
       c.header("Access-Control-Allow-Origin", origin);
       c.header("Access-Control-Allow-Credentials", "true");
+      c.header("Access-Control-Expose-Headers", "X-Request-Id");
       c.header("Vary", "Origin");
     }
   });

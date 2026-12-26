@@ -2,10 +2,12 @@
 slug: projects
 category: Prosjekter
 title: Klargjør TeX- og ZIP-filer
-description: Klargjør inndata, kontroller grensene og prøv et minimalt prosjekt med LuaLaTeX.
+description: Velg filene som skal sendes, kontroller grensene og sett opp maler og litteraturlister for hver motor.
 navOrder: 50
-updated: "2026-11-22"
+updated: "2026-12-24"
 since: "v1.0.0"
+revision: "e3710e850379"
+translatedFrom: "bbec825625fd"
 ---
 
 ## Prosjektstruktur {#構成}
@@ -40,6 +42,22 @@ Standardmotoren er **LuaLaTeX**. Vil du prøve et japansk dokument, lagrer du f�
 
 Søk etter tilgjengelige pakker og skrifter i [renderingsmiljøet](/app/environment/). Listen genereres fra serverens container ved utrulling og brukes også til søk i Remote MCP. Mangler det en pakke, send administratoren den aktuelle meldingen fra `compile.log`.
 
+## Maler og litteraturlister per motor {#エンジン別のテンプレートと書誌}
+
+Begynn med `main.tex` i UTF-8. For et tomt dokument tilbyr redigeringsprogrammet malene `article` og `report`. Når du velger pLaTeX eller upLaTeX, tilbyr det også den japanske malen `jsarticle`. LuaLaTeX-klassen `ltjsarticle` ovenfor krever et miljø med den japanske samlingen.
+
+| Motor | Eksempel på dokumentklasse | Eksempel på skriftoppsett | Tradisjonell BibTeX-litteraturliste | Biber-litteraturliste med `biblatex` |
+| --- | --- | --- | --- | --- |
+| LuaLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| pdfLaTeX | `\documentclass{article}` eller `\documentclass{report}` | `fontenc` (`T1`), `lmodern` | BibTeX, `plain` | Biber |
+| XeLaTeX | `\documentclass{article}` | `fontspec`, `texgyrepagella-regular.otf` | BibTeX, `plain` | Biber |
+| upLaTeX | `\documentclass[uplatex,dvipdfmx]{jsarticle}` | Skriftkart i det japanske kjøremiljøet | upBibTeX, `jplain` | Biber |
+| pLaTeX | `\documentclass[dvipdfmx]{jsarticle}` | Skriftkart i det japanske kjøremiljøet | pBibTeX, `jplain` | Biber |
+
+pLaTeX og upLaTeX krever den japanske samlingen. `fontspec` fungerer med LuaLaTeX og XeLaTeX. Eksemplene i tabellen testes i UTF-8. Hvis du vil redigere filer i Shift_JIS eller EUC-JP i nettleseren, kan du lese om å [klargjøre en UTF-8-kopi](/no/docs/web/#ブラウザーで文書を編集する).
+
+Dokumentet bestemmer hvordan litteraturlisten behandles. En tradisjonell litteraturliste bruker `\bibliographystyle{plain}` (`jplain` i de japanske eksemplene) og `\bibliography{references}`. For Biber setter du `\usepackage[backend=biber]{biblatex}` og `\addbibresource{references.bib}` i preambelen og `\printbibliography` i teksten. Begge krever `\cite{sample}` og en `.bib`-fil med den tilhørende oppføringen. Kombinasjonene i tabellen er de representative eksemplene der CI for renderer-imaget kontrollerer at siteringer og litteraturliste er løst.
+
 ## Lagrede prosjekter og revisjoner {#保存projectと改訂}
 
 Dokumenter som konverteres i nettappen (`/app/`), lagres i prosjekter.
@@ -56,7 +74,7 @@ Les `selectionRevision` med [`projects final`](/no/docs/cli/#project-final-versi
 
 Eieren kan også bruke `GET` og `PATCH` på `/api/v1/projects/{projectId}/final-version` med en API-nøkkel eller på `/app/api/v1/projects/{id}/final-version` med en nettleserøkt. API-nøkkelen må ha `render:project:state:read` for lesing og `render:project:state:write` for endringer. Når du sender PATCH via en nettleserøkt, krever nettappen at `Origin`-headeren samsvarer med nettappens opphav, og at CSRF-tokenet følger med i headeren `X-CSRF-Token`. Send den leste verdien som `expectedSelectionRevision` i PATCH (`null` hvis valget aldri er endret) og et `target` med `revisionId` og `jobId`. Bruk `target: null` for å fjerne valget. Les valget på nytt etter `409 FINAL_VERSION_CHANGED`.
 
-### Tilgang til jobber i delte prosjekter
+### Tilgang til jobber i delte prosjekter {#共有-project-の-job-アクセス}
 
 Tabellen gjelder vanlige jobber som er knyttet til en lagret revisjon. Prosjekteieren ser jobber som er opprettet på alle fire måter, i historikken. I historikken for MCP og HTTP angir `detailAccess: "different_connection"` at detaljene for en jobb ikke kan åpnes via den gjeldende tilkoblingen. Andre brukeres jobber og prosjekter er utilgjengelige. En oppføring merket `available` krever fortsatt riktig tillatelse og at jobben er i en tilstand som tillater handlingen.
 

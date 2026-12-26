@@ -4,8 +4,9 @@ category: セルフホスト
 title: サーバー設定ウィザード
 description: 準備済みサーバーで端末またはブラウザから認証、HTTPS、実行制限を設定します。
 navOrder: 64
-updated: "2026-12-22"
+updated: "2026-12-24"
 since: "v1.4.0"
+revision: "ff7dac802cb8"
 ---
 
 ## どの手順を使うか
@@ -86,6 +87,52 @@ n624-latex admin system config reset max_queue_length --reason "Restore host que
 ```
 
 管理Webのシステム設定でも実効値、設定元、ホスト既定値を確認できます。上書きを解除するときは「ホスト既定値に戻す」を選び、理由を入力して確定します。上書きと解除には管理APIの書き込み権限が必要です。上限が現在より高くなる操作にはOwner権限が必要です。
+
+### レンダリングの開始条件 {#start-conditions}
+
+Worker は開始前に、空き RAM、メモリ圧迫、ディスク I/O 圧迫、ストレージの空きを確認します。1 つでも条件を満たさない間、新しいジョブは待機し、条件を満たすと自動で始まります。実行中のジョブは継続します。この確認はメモリを予約せず、実行中のメモリ上限も変えません。
+
+圧迫の値（Linux の PSI）は、直近 10 秒間に、動作中のすべての処理がメモリまたはディスク I/O を待って止まっていた時間の割合です。既定の上限はメモリが 10%、ディスク I/O が 50% です。0 より大きく 100 以下の割合か、その確認を行わない `off` を指定します。`off` にしても空き RAM の確認は続きます。
+
+```sh
+n624-latex admin system config set renderer_io_psi_limit_percent 60 --reason "Storage review" --yes
+n624-latex admin system config reset renderer_io_psi_limit_percent --reason "Restore host default" --yes
+```
+
+メモリ圧迫の上限は `renderer_memory_psi_limit_percent` です。上限を高くするか`off`にすると、ホストのメモリ不足やストレージの過負荷の最中でも処理が始まることがあります。変換により他のサービスが遅くなったり、メモリが不足したりする場合があります。上限の引き上げと `off` には Owner 権限が必要です。PSI に対応していないホストでは、この確認を省きます。
+
+定期バックアップ、TeX の定期更新、イメージの自動整理、期限切れファイルの追加の整理も、開始前にこの負荷を確認します。バックアップとイメージの処理が同時に始まることも避けます。定期バックアップは最大 30 分、TeX の更新とイメージの整理は最大 24 時間待ち、その後は負荷が高くても開始します。ただし、ストレージの空きが不足したままの場合、TeX の更新は開始せずにエラーを表示します。ファイルの追加の整理は、必ず実行される 1 時間ごとの整理に引き継ぎます。セキュリティ更新、復旧、アプリの更新、手動で開始した処理は待ちません。待機中の処理と理由は[システム画面](/admin/system/)で確認できます。
+
+### 稼働状態とメトリクス {#operating-states}
+
+管理Webのシステム画面の「稼働状態」と、`n624-latex admin system status --json` の `health` で、各サービス、Worker、Docker、新しいジョブの受付、レンダリングの開始を別々に確認できます。
+
+- 待機中は正常な停止です。次のリクエストやジョブが届くと起動します。
+- ホストの資源が足りない間、レンダリングは待機し、回復すると自動で始まります。障害ではないため、サービスの再起動は不要です。
+- 「未確認」は、現在の情報がないことを示します。Docker は Worker が使ったときにだけ確認します。
+
+監視システム向けに、Prometheus 形式のメトリクスも出力できます。初期設定では無効です。有効にしても、読み取れるのはこのホストの管理者だけで、ローカルのソケットを使います。Web サイトや API からは取得できません。履歴の保存や外部への送信は行いません。設定を適用すると Worker が再起動します。
+
+```sh
+sudo n624-latex server config preview --set operator.metricsEnabled=true
+sudo n624-latex server config apply --approval "$approval" --set operator.metricsEnabled=true
+sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/metrics
+```
+
+各値の意味、Prometheus の node exporter への接続例、制限は[稼働状態とメトリクスの説明（英語）](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md)を参照してください。
+
+### 長い資源不足の間だけ新しいジョブを制限する {#shortage-limit}
+
+既定では、資源が不足している間もジョブを受け付け、待機させます。どのジョブも開始できない状態が指定した分数だけ続いたときに、新しいジョブの受付を止めることもできます。5〜1440 分を指定します。既定値の `0` は無効です。
+
+```sh
+n624-latex admin system config set resource_shortage_limit_minutes 30 --reason "Long shortages" --yes
+n624-latex admin system config reset resource_shortage_limit_minutes --reason "Restore host default" --yes
+```
+
+制限中は、新しいジョブ、新しい下書きプレビュー、再試行が `503 RESOURCE_SHORTAGE` を返します。受付済みのジョブは待機を続け、状態の確認、キャンセル、成果物の取得もできます。処理を開始できると測定されたとき、資源を読み取れないとき、または 2 分間測定がないときに制限は終わります。再び制限するのは、指定した時間がもう一度経過した後です。保守モードとは独立しており、この制限が保守モードを変えることはありません。
+
+制限中かどうかは[システム画面](/admin/system/)で確認できます。時間の延長と無効化には Owner 権限が必要です。上の 30 分は例であり、測定に基づく推奨値ではありません。同じ画面の「待機時間」を観察し、そのホストで普段起こる資源不足より長い時間を選んでください。
 
 ### レンダリングと Source の保持 {#render-retention-controls}
 
