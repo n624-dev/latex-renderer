@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_RESOURCE_LIMITS as limits } from "@latex-renderer/shared/resource-limits";
+import { texTokens } from "@latex-renderer/shared/tex-tokens";
 import { missingFiles } from "../apps/admin-web/src/browser/render/missing-files.js";
 import { addSourceFile } from "../apps/admin-web/src/browser/render/source-files.js";
 import {
@@ -595,5 +596,31 @@ describe("local file references", () => {
     expect(await scan(second.archive)).toEqual([]);
     expect(await scan(first.archive)).toMatchObject([{ path: "end.tex" }]);
     expect(await scan(original)).toHaveLength(2);
+  });
+
+  it.each([
+    ["listing options", "\\mintinline[", "]"],
+    ["verbatim options", "\\Verb[ ", ""],
+    ["file options", "\\begin{filecontents}[\\end{filecontents}", ""],
+  ])("reads many unfinished %s once", (_name, command, end) => {
+    const started = performance.now();
+    texTokens(command.repeat(60_000) + end, {
+      maxTokens: 1_000_000,
+      onFileContents: () => undefined,
+    });
+    // A search repeated from every command takes from 20 to 100 seconds.
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
+  it("keeps the rules for delimiters and options", () => {
+    const words = (source: string) =>
+      texTokens(source, { maxTokens: 100, onFileContents: () => undefined })
+        .map((token) => token.value)
+        .join(" ");
+    expect(words(tex`\verb*!a! b`)).toBe("b");
+    expect(words(tex`\verb*!a* b`)).toBe("b");
+    expect(words(tex`\Verb[x=1]|a| b`)).toBe("b");
+    expect(words(tex`\mintinline[x]{tex}|a| b`)).toBe("b");
+    expect(words("\\verb!a\nb!")).toBe("\\verb !a b!");
   });
 });
