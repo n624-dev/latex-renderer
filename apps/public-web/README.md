@@ -25,16 +25,16 @@ Set `PUBLIC_ORIGIN` while building a public site to add canonical links and the
 links between its languages. The production deployment scripts already do so.
 Release builds leave it unset.
 
-Only the project origin defined in `packages/shared/src/version.ts` publishes
-the Markdown in `policies/`. Its Worker also serves the localized home pages,
-`/sitemap.xml`, and `/privacy/` and `/terms/` with and without the `/ja` and
-`/en` prefixes. The unprefixed policies are Japanese. Run `routes:apply`
-before the first public Web deployment with these routes.
+The server publishes the privacy policy and terms in `policies/` at
+`/privacy/` and `/terms/`, also below `/ja/` and `/en/`, only when its origin is
+the project origin in `packages/shared/src/version.ts`. The pages without a
+prefix are Japanese.
 
 ## Intentionally left on the VPS
 
-- `/robots.txt` and, on other hosts, `/sitemap.xml`
-- other pages below a language prefix such as `/en/docs/`
+- `/robots.txt` and `/sitemap.xml`, which use the origin configured on the host
+- pages below a language prefix such as `/en/`
+- `/privacy/` and `/terms/` on the project's own site
 - `/status/*`, because it performs live health probes
 - `/admin/*` and `/admin/api/*`
 - Renderer API, upload, job, and artifact routes
@@ -68,7 +68,7 @@ checks the uploaded Worker preview, and verifies the public routes and asset
 hashes after activation. Cloudflare credentials, Worker version previews, and
 the public routes configured by `routes:apply` must be available.
 
-`routes:apply` adds the official routes above where applicable, plus `/`, `/docs`, `/downloads`,
+`routes:apply` adds only `/`, `/docs`, `/downloads`,
 `/assets`, `/openapi`, and legacy `/client` patterns. `routes:disable` removes
 only routes assigned to this public Worker, returning those requests to the
 existing Tunnel/VPS origin without deleting the Worker.

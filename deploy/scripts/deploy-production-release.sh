@@ -430,7 +430,7 @@ if [ "$deployment_mode" = cloudflare ]; then
   run_deployment_pnpm verify:mcpb
   run_deployment_pnpm exec node "$build_root/apps/public-web/build.mjs"
   # The sealed release was built without an origin. Only the deployment
-  # build includes the official site's policies and localized links.
+  # build includes the official site's policy links and canonical addresses.
   official_origin=$("$LATEX_RENDERER_DEPLOY_NODE" -p 'require("./packages/shared/src/version.ts").PUBLIC_ORIGIN')
   if [ "${public_origin%/}" = "$official_origin" ]; then
     public_asset_root=$build_root

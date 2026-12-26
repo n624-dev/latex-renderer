@@ -1,6 +1,4 @@
 import { readFileSync } from "node:fs";
-import { PUBLIC_ORIGIN } from "@latex-renderer/shared";
-import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { readBrowserAsset } from "./browser-assets.js";
 import { styles } from "./assets/styles.js";
 import { publicWebFontFiles } from "./assets/font-assets.js";
@@ -12,8 +10,6 @@ import {
 } from "./docs-pages.js";
 import { publicDocsSearchJson } from "./markdown-docs.js";
 import { favicon } from "./favicon.js";
-import { policies, policyFooter, policyPages } from "./policy-pages.js";
-import { sitemapXml } from "./search-metadata.js";
 import { downloadsPage, homePage, publicPage404 } from "./templates.js";
 
 export { siteOrigin } from "./search-metadata.js";
@@ -95,14 +91,10 @@ ${
 `;
 }
 
-function redirects(
-  archiveName: string,
-  extraPages: readonly { url: string }[],
-): string {
+function redirects(archiveName: string): string {
   const docRedirects = [
     ...publicDocumentationPages,
     ...localizedDocumentation.flatMap(({ pages }) => pages),
-    ...extraPages,
   ]
     .map(({ url }) => `${url.slice(0, -1)} ${url} 308`)
     .join("\n");
@@ -123,10 +115,6 @@ export function createPublicStaticAssets(
   distribution: ClientDistribution,
   origin?: string,
 ): readonly StaticAsset[] {
-  const official = origin === PUBLIC_ORIGIN;
-  const pages = official ? policyPages(origin) : [];
-  const home = (locale: DisplayLocale) =>
-    homePage(locale, origin, official ? policyFooter(locale) : "");
   const assets = [
     { path: "assets/styles.css", content: styles },
     { path: "assets/site.js", content: readBrowserAsset("site") },
@@ -149,27 +137,12 @@ export function createPublicStaticAssets(
   return [
     {
       path: "index.html",
-      content: localizedEntry(home("en"), "/"),
+      content: localizedEntry(homePage("en", origin), "/"),
     },
-    ...pages.map(({ url, content }) => ({
-      path: `${url.slice(1)}index.html`,
-      content,
-    })),
-    ...(official
-      ? [
-          {
-            path: "sitemap.xml",
-            content: sitemapXml(
-              origin,
-              policies.map(({ urls }) => urls),
-            ),
-          },
-        ]
-      : []),
     ...publicDocumentationPages.map(docAsset),
     ...localizedDocumentation.flatMap(({ locale, pages }) => [
       ...pages.map(docAsset),
-      { path: `${locale}/index.html`, content: home(locale) },
+      { path: `${locale}/index.html`, content: homePage(locale, origin) },
       {
         path: `${locale}/downloads/index.html`,
         content: downloadsPage(
@@ -271,7 +244,7 @@ export function createPublicStaticAssets(
       path: "_headers",
       content: headers(distribution.archiveName, distribution.mcpbName),
     },
-    { path: "_redirects", content: redirects(distribution.archiveName, pages) },
+    { path: "_redirects", content: redirects(distribution.archiveName) },
   ];
 }
 

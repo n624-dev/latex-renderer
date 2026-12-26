@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { PUBLIC_ORIGIN } from "@latex-renderer/shared";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { renderMarkdown } from "./markdown-docs.js";
 import { escapeHtml, shell } from "./templates-shared.js";
@@ -10,13 +11,15 @@ const titles = {
   terms: { ja: "利用規約", en: "Terms of service" },
 };
 
-export const policies = (["privacy", "terms"] as const).map((slug) => ({
+const policies = (["privacy", "terms"] as const).map((slug) => ({
   slug,
   title: titles[slug],
   urls: { ja: `/ja/${slug}/`, en: `/en/${slug}/` },
 }));
 
-export function policyFooter(locale: DisplayLocale): string {
+/** Other operators need policies of their own. */
+export function policyFooter(locale: DisplayLocale, origin?: string): string {
+  if (origin !== PUBLIC_ORIGIN) return "";
   const language = locale === "ja" ? "ja" : "en";
   const links = policies.map(
     ({ title, urls }) =>
@@ -25,7 +28,12 @@ export function policyFooter(locale: DisplayLocale): string {
   return `<footer class="docs-meta">${links.join("")}</footer>`;
 }
 
-export function policyPages(origin: string) {
+export function policyTranslations(origin: string) {
+  return origin === PUBLIC_ORIGIN ? policies.map(({ urls }) => urls) : [];
+}
+
+export function policyPages(origin?: string) {
+  if (origin !== PUBLIC_ORIGIN) return [];
   return policies.flatMap(({ slug, title, urls }) =>
     languages.flatMap((language) => {
       const markdown = readFileSync(
