@@ -26,6 +26,7 @@ import { isVersionedWebFont, webFontAsset } from "./assets/font-assets.js";
 import { sharedContentSecurityPolicy } from "./content-security-policy.js";
 import { createEditorAssets } from "./editor-assets.js";
 import { favicon } from "./favicon.js";
+import { policyPages, policyTranslations } from "./policy-pages.js";
 import { robotsTxt, sitemapXml } from "./search-metadata.js";
 import type { StatusProbe } from "./status-probe.js";
 import {
@@ -164,7 +165,7 @@ export function createWebApp(
   if (origin !== undefined)
     app.get("/sitemap.xml", (c) => {
       c.header("Content-Type", "application/xml; charset=utf-8");
-      return c.body(sitemapXml(origin));
+      return c.body(sitemapXml(origin, policyTranslations(origin)));
     });
 
   app.get("/favicon.svg", (c) => {
@@ -286,6 +287,10 @@ export function createWebApp(
   ]) {
     app.get(url.slice(0, -1), (c) => c.redirect(url, 308));
     app.get(url, (c) => c.html(render(origin)));
+  }
+  for (const { url, content } of policyPages(origin)) {
+    app.get(url.slice(0, -1), (c) => c.redirect(url, 308));
+    app.get(url, (c) => c.html(content));
   }
   for (const locale of displayLocales) {
     app.get(`/${locale}/`, (c) =>

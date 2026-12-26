@@ -4,6 +4,7 @@ import { siteText } from "./site-messages.js";
 import { escapeHtml, shell } from "./templates-shared.js";
 import { formatStatusTime } from "./status-time.js";
 import type { StatusSnapshot } from "./status-probe.js";
+import { policyFooter } from "./policy-pages.js";
 
 export function homePage(
   locale: DisplayLocale = "ja",
@@ -19,7 +20,7 @@ export function homePage(
   });
   return shell(
     t("home"),
-    `<div class="hero" data-public-page="home"><h1>${escapeHtml(t("convert"))}</h1><p>${escapeHtml(t("homeDescription"))}</p><div class="actions"><a class="button" href="/app/">${escapeHtml(t("convertInBrowser"))}</a><a class="button secondary" href="/${locale}/downloads/">${escapeHtml(t("downloadClient"))}</a><a class="button ghost" href="${doc("index")}">${escapeHtml(t("readGuides"))}</a></div></div><section><h2>${escapeHtml(t("getStarted"))}</h2><p>${escapeHtml(t("homeSignIn"))} ${methods}</p><p>${escapeHtml(t("homeFailure"))}</p></section>`,
+    `<div class="hero" data-public-page="home"><h1>${escapeHtml(t("convert"))}</h1><p>${escapeHtml(t("homeDescription"))}</p><div class="actions"><a class="button" href="/app/">${escapeHtml(t("convertInBrowser"))}</a><a class="button secondary" href="/${locale}/downloads/">${escapeHtml(t("downloadClient"))}</a><a class="button ghost" href="${doc("index")}">${escapeHtml(t("readGuides"))}</a></div></div><section><h2>${escapeHtml(t("getStarted"))}</h2><p>${escapeHtml(t("homeSignIn"))} ${methods}</p><p>${escapeHtml(t("homeFailure"))}</p></section>${policyFooter(locale, origin)}`,
     locale,
     {
       languageUrl: (choice) => `/${choice}/`,

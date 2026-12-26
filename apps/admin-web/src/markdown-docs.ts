@@ -341,8 +341,11 @@ function validateMetadata(
   };
 }
 
-export function renderMarkdown(markdown: string): string {
-  return renderMarkdownDocument(markdown).html;
+export function renderMarkdown(
+  markdown: string,
+  locale: DisplayLocale = "ja",
+): string {
+  return renderMarkdownDocument(markdown, locale).html;
 }
 
 function renderMarkdownDocument(
