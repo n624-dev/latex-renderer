@@ -53,6 +53,11 @@
 - The audit log records server settings that are changed or recovered with Setup Web, the terminal wizard or `server config apply`. Add a reason with `--reason` (#381).
 - In the CLI, `projects storage` shows what uses your storage, `projects protect` keeps a saved revision, and `projects plan-cleanup` and `projects cleanup` remove only the saved revisions that you select and confirm (#374).
 - A cleanup plan states how much storage stays because other revisions, Drafts or Jobs use the same Source. The cleanup result also names a Source download that is still running (#374).
+
+## 1.9.0-rc.3 - 2026-12-26
+
+Includes all changes of 1.9.0-rc.2.
+
 - Server setup commands no longer remove the database's empty write-ahead log while a service has it open. Changes saved afterwards could be lost if that service was killed or the server lost power.
 
 ## 1.9.0-rc.2 - 2026-12-26
