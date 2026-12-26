@@ -133,7 +133,7 @@ if (phase === "cleanup") {
   const commands = [];
   for (let attempt = 0; attempt < 2; attempt++)
     await runBootstrap(slots, ["bootstrap-resume"], {
-      systemctl: verb => commands.push(verb),
+      systemctl: (verb) => commands.push(verb),
     });
   assert.deepEqual(commands, ["daemon-reload"]);
   await assert.rejects(readFile(retained), { code: "ENOENT" });
@@ -178,10 +178,14 @@ if (pid) {
   ).replace("/var/lib/latex-renderer/update-manager", join(root, "manager"));
   transport.readPolicy = () => {
     assert.deepEqual(units, { socket: false, service: false });
-    const result = spawnSync(
-      "/usr/bin/python3",
-      ["-I", "-B", "-S", "-c", reader + "\nexec(STATE_PROGRAM)", "read"],
-    );
+    const result = spawnSync("/usr/bin/python3", [
+      "-I",
+      "-B",
+      "-S",
+      "-c",
+      reader + "\nexec(STATE_PROGRAM)",
+      "read",
+    ]);
     assert.equal(result.status, 0, result.stderr.toString());
     return JSON.parse(result.stdout);
   };
@@ -201,9 +205,14 @@ const activation = () =>
       if (verb === "stop" && phase === "policy" && units.service) {
         assert.ok(readFileSync(join(root, "host-policy-bootstrap.json")));
         const result = spawnSync("curl", [
-          "-fsS", "--unix-socket", `/proc/${pid}/cwd/manager.sock`,
-          "-H", "Authorization: Bearer " + readFileSync(join(root, "token")),
-          "--json", '{"mode":"automatic"}', "http://localhost/v1/policy",
+          "-fsS",
+          "--unix-socket",
+          `/proc/${pid}/cwd/manager.sock`,
+          "-H",
+          "Authorization: Bearer " + readFileSync(join(root, "token")),
+          "--json",
+          '{"mode":"automatic"}',
+          "http://localhost/v1/policy",
         ]);
         assert.equal(result.status, 0, result.stderr.toString());
         assert.equal(JSON.parse(result.stdout).mode, "automatic");
@@ -239,14 +248,22 @@ const activation = () =>
       if (retry && selected === version) {
         // A previously committed target may have inherited automatic mode.
         await controller(
-          id, candidate, reconciling,
+          id,
+          candidate,
+          reconciling,
           async () => ({
             installed: { version: "1.7.4" },
             policy: { mode: "automatic" },
-            activeOperationId: null, persistenceError: null, lastError: null,
+            activeOperationId: null,
+            persistenceError: null,
+            lastError: null,
             updater: {
-              running: { slotId: id }, selectedSlotId: id, pending: false,
-              candidateSlotId: null, status: "activating", bootstrap: true,
+              running: { slotId: id },
+              selectedSlotId: id,
+              pending: false,
+              candidateSlotId: null,
+              status: "activating",
+              bootstrap: true,
             },
           }),
           () => "42",

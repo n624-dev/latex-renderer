@@ -264,7 +264,11 @@ describe.skipIf(process.platform === "win32")(
       expect(readdirSync(join(f.root, "tmp"))).toEqual([]);
     });
     it("terminates and reaps worker process groups on interruption", async () => {
-      const f = fixture({ TEST_HANG: "luatex", TEST_DELAY: "1000", TEST_SLOW_LIST: "1" });
+      const f = fixture({
+        TEST_HANG: "luatex",
+        TEST_DELAY: "1000",
+        TEST_SLOW_LIST: "1",
+      });
       const child = spawn("sh", f.args, {
         env: f.env,
         stdio: ["ignore", "pipe", "pipe"],
@@ -277,8 +281,14 @@ describe.skipIf(process.platform === "win32")(
         while (
           records(f.root).filter((row) => row.event === "start").length < 2
         ) {
-          if (child.exitCode !== null || child.signalCode || performance.now() >= deadline)
-            throw new Error(`Fixture workers not ready, exit=${child.exitCode}, signal=${child.signalCode}, trace=${JSON.stringify(records(f.root))}`);
+          if (
+            child.exitCode !== null ||
+            child.signalCode ||
+            performance.now() >= deadline
+          )
+            throw new Error(
+              `Fixture workers not ready, exit=${child.exitCode}, signal=${child.signalCode}, trace=${JSON.stringify(records(f.root))}`,
+            );
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
         child.kill("SIGTERM");
@@ -289,7 +299,12 @@ describe.skipIf(process.platform === "win32")(
               closed,
               new Promise<never>((_, reject) => {
                 watchdog = setTimeout(
-                  () => reject(new Error(`Format supervisor ${child.pid} still running after SIGTERM`)),
+                  () =>
+                    reject(
+                      new Error(
+                        `Format supervisor ${child.pid} still running after SIGTERM`,
+                      ),
+                    ),
                   10_000,
                 );
               }),

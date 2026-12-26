@@ -5,16 +5,31 @@ import { boundedIntegerEnvironment } from "./environment.mjs";
 
 const baseUrl = process.env.IMAGE_MANAGER_URL ?? "http://127.0.0.1:3110";
 const credentialsDirectory = process.env.CREDENTIALS_DIRECTORY;
-const tokenFile = process.env.IMAGE_MANAGER_TOKEN_FILE ??
-  (credentialsDirectory ? join(credentialsDirectory, "image-manager-token") : null);
+const tokenFile =
+  process.env.IMAGE_MANAGER_TOKEN_FILE ??
+  (credentialsDirectory
+    ? join(credentialsDirectory, "image-manager-token")
+    : null);
 // The watchdog declares operations stale after four hours. Wait beyond that
 // boundary so a watchdog restart can settle the operation to failed/succeeded
 // instead of reporting a timeout while the mutation is still running.
-const maxWaitMs = boundedIntegerEnvironment(process.env, "IMAGE_REFRESH_MAX_WAIT_MS", 4.5 * 60 * 60 * 1000, 60_000, 12 * 60 * 60 * 1000);
+const maxWaitMs = boundedIntegerEnvironment(
+  process.env,
+  "IMAGE_REFRESH_MAX_WAIT_MS",
+  4.5 * 60 * 60 * 1000,
+  60_000,
+  12 * 60 * 60 * 1000,
+);
 // The first request can start the socket-activated Image Manager. A timed-out
 // request may already be accepted, so wait once instead of sending it again.
 const startTimeoutMs = 5 * 60_000;
-const pollMs = boundedIntegerEnvironment(process.env, "IMAGE_REFRESH_POLL_MS", 5_000, 1_000, 60_000);
+const pollMs = boundedIntegerEnvironment(
+  process.env,
+  "IMAGE_REFRESH_POLL_MS",
+  5_000,
+  1_000,
+  60_000,
+);
 
 const endpoint = new globalThis.URL(baseUrl);
 if (
@@ -22,7 +37,10 @@ if (
   !["127.0.0.1", "[::1]", "localhost"].includes(endpoint.hostname) ||
   endpoint.username !== "" ||
   endpoint.password !== ""
-) throw new Error("IMAGE_MANAGER_URL must be an unauthenticated loopback HTTP URL");
+)
+  throw new Error(
+    "IMAGE_MANAGER_URL must be an unauthenticated loopback HTTP URL",
+  );
 if (!tokenFile) throw new Error("Image manager credential path is unavailable");
 
 const token = (await readFile(tokenFile, "utf8")).trim();
@@ -41,7 +59,8 @@ async function request(method, path, body, timeoutMs = 30_000) {
   });
   const value = await response.json().catch(() => null);
   if (!response.ok) {
-    const message = value?.error?.message ?? `Image manager returned HTTP ${response.status}`;
+    const message =
+      value?.error?.message ?? `Image manager returned HTTP ${response.status}`;
     throw Object.assign(new Error(message), {
       status: response.status,
       code: value?.error?.code,
@@ -53,12 +72,19 @@ async function request(method, path, body, timeoutMs = 30_000) {
 let operation;
 
 try {
-  operation = await request("POST", "/v1/refresh", { scheduled: true }, startTimeoutMs);
+  operation = await request(
+    "POST",
+    "/v1/refresh",
+    { scheduled: true },
+    startTimeoutMs,
+  );
 } catch (error) {
   // The timer will retry. A concurrent application/Image Manager mutation is
   // expected during deployment; do not leave a failed systemd unit for it.
   if (!deferredByMutation(error)) throw error;
-  console.log(JSON.stringify({ event: "image_refresh.deferred", code: error.code }));
+  console.log(
+    JSON.stringify({ event: "image_refresh.deferred", code: error.code }),
+  );
   process.exit(0);
 }
 
@@ -79,28 +105,45 @@ let requestFailures = 0;
 while (Date.now() < deadline) {
   let currentOperation;
   try {
-    currentOperation = await request("GET", `/v1/operations/${encodeURIComponent(operation.id)}`);
+    currentOperation = await request(
+      "GET",
+      `/v1/operations/${encodeURIComponent(operation.id)}`,
+    );
     requestFailures = 0;
   } catch (error) {
     requestFailures += 1;
     if (requestFailures === 1 || requestFailures % 12 === 0) {
-      console.warn(JSON.stringify({
-        event: "image_refresh.reconnecting",
-        operationId: operation.id,
-        failures: requestFailures,
-        message: error instanceof Error ? error.message : String(error),
-      }));
+      console.warn(
+        JSON.stringify({
+          event: "image_refresh.reconnecting",
+          operationId: operation.id,
+          failures: requestFailures,
+          message: error instanceof Error ? error.message : String(error),
+        }),
+      );
     }
     await new Promise((resolve) => globalThis.setTimeout(resolve, pollMs));
     continue;
   }
-  const status = typeof currentOperation?.status === "string" ? currentOperation.status : "unknown";
+  const status =
+    typeof currentOperation?.status === "string"
+      ? currentOperation.status
+      : "unknown";
   if (status !== lastStatus) {
-    console.log(JSON.stringify({ event: "image_refresh.status", operationId: operation.id, status }));
+    console.log(
+      JSON.stringify({
+        event: "image_refresh.status",
+        operationId: operation.id,
+        status,
+      }),
+    );
     lastStatus = status;
   }
   if (status === "succeeded") process.exit(0);
-  if (status === "failed") throw new Error(currentOperation?.error ?? "Automatic TeX image refresh failed");
+  if (status === "failed")
+    throw new Error(
+      currentOperation?.error ?? "Automatic TeX image refresh failed",
+    );
   await new Promise((resolve) => globalThis.setTimeout(resolve, pollMs));
 }
 throw new Error(`Automatic TeX image refresh timed out after ${maxWaitMs} ms`);

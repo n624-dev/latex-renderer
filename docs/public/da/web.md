@@ -6,8 +6,8 @@ description: Opret en PDF fra en TeX-fil eller et ZIP-arkiv, og se resultater fr
 navOrder: 12
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "d4271ee2abf6"
-translatedFrom: "b0d09a2dc271"
+revision: "c39069766d32"
+translatedFrom: "0949fa7f816b"
 ---
 
 ## Opret en PDF i browseren {#ブラウザでpdfへ変換}
@@ -19,6 +19,7 @@ translatedFrom: "b0d09a2dc271"
    - Vælger du kun `.tex`-filer, kan du bestemme, om hver fil konverteres som et selvstændigt dokument eller alle samlet som ét dokument. Samlet konvertering er forvalgt, når `main.tex` er iblandt.
    - Skjulte filer og filtyper, der ikke understøttes, sendes ikke fra en mappe. Siden viser dem før konverteringen.
 3. En `main.tex` på øverste niveau er hoveddokumentet (startfilen). Hvis den mangler, og der er flere `.tex`-filer, skal du vælge hoveddokumentet.
+   - Før upload tjekker browseren, om der mangler filer. Hvis der mangler en fil, vises den fil og linje, der henviser til den. Vælg **Tilføj fil** for at placere den på den forventede sti, eller konvertér alligevel. Kontrollen kan overse filnavne dannet med makroer.
 4. Klik på **Konvertér til PDF**. Efter konverteringen vises PDF-filen og sidevisningerne på resultatsiden.
 
 Vil du bruge en anden motor end LuaLaTeX, skal du vælge den under **Destination og outputindstillinger → Motor**. I [renderingsmiljøet](/app/environment/) kan du se de tilgængelige motorer, og om PDF, SVG og SVG-placering er verificeret. pLaTeX og upLaTeX kræver den japanske sprogsamling på serveren.

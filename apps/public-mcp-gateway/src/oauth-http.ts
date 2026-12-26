@@ -119,7 +119,9 @@ export function createGatewayOAuthHandler(options: OAuthHttpOptions) {
         ...shared,
         maxBytes: clientMetadataLimits.jwksBytes,
         maxEntries: clientMetadataLimits.jwksEntries,
-        maxEntriesPerHost: listed ? undefined : clientMetadataLimits.jwksPerHost,
+        maxEntriesPerHost: listed
+          ? undefined
+          : clientMetadataLimits.jwksPerHost,
       }),
     };
   };

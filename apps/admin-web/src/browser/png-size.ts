@@ -41,7 +41,11 @@ const tooLarge = new Set([
 ]);
 
 /** Pixels of the page at a setting. `base` is its size at 150 DPI. */
-function estimate(mode: PreviewResolutionMode, value: number, base: Size): Size {
+function estimate(
+  mode: PreviewResolutionMode,
+  value: number,
+  base: Size,
+): Size {
   const scale =
     mode === "dpi"
       ? value / defaultPreviewDpi
@@ -59,15 +63,20 @@ function estimate(mode: PreviewResolutionMode, value: number, base: Size): Size 
 
 function withinLimits({ width, height }: Size) {
   const { maxEdgePixels, maxPixels } = previewResolutionLimits;
-  return Math.max(width, height) <= maxEdgePixels && width * height <= maxPixels;
+  return (
+    Math.max(width, height) <= maxEdgePixels && width * height <= maxPixels
+  );
 }
 
 function presets(mode: PreviewResolutionMode, base: Size | undefined) {
-  const values = mode === "dpi" ? [72, 150, 300, 600] : [1024, 2048, 3072, 4096];
+  const values =
+    mode === "dpi" ? [72, 150, 300, 600] : [1024, 2048, 3072, 4096];
   return base
     ? values.filter((value) => withinLimits(estimate(mode, value, base)))
     : // Many pages exceed the pixel limit at these values.
-      values.filter((value) => value !== 600 && (value !== 4096 || mode === "longEdgePx"));
+      values.filter(
+        (value) => value !== 600 && (value !== 4096 || mode === "longEdgePx"),
+      );
 }
 
 async function pngSize(blob: Blob): Promise<Size | undefined> {
@@ -241,7 +250,10 @@ export function pngSizeControl({
       const objectUrl = URL.createObjectURL(blob),
         anchor = document.createElement("a");
       anchor.href = objectUrl;
-      anchor.download = previewFileName(selected, { mode: name, value: number });
+      anchor.download = previewFileName(selected, {
+        mode: name,
+        value: number,
+      });
       document.body.append(anchor);
       anchor.click();
       anchor.remove();

@@ -14,7 +14,12 @@ import { createSystem } from "./system.js";
 import { createTex } from "./tex.js";
 import { createUpdates } from "./updates.js";
 import { createUsers } from "./users.js";
-import type { AdminIdentity, AdminInput, AdminRequestOptions, AdminView } from "./view.js";
+import type {
+  AdminIdentity,
+  AdminInput,
+  AdminRequestOptions,
+  AdminView,
+} from "./view.js";
 
 // esbuild substitutes the requested view so it can drop the other factories.
 declare const __ADMIN_BROWSER_PAGE__: AdminBrowserPage | undefined;

@@ -113,14 +113,20 @@ export interface ConnectionStore {
     sealHttpsCredentials?: (authorizationId: string) => string,
   ): ConnectionAuthorization;
   authorization(id: string): ConnectionAuthorization | undefined;
-  authorizationClient(id: string): { id: string; callbackHost?: string } | undefined;
+  authorizationClient(
+    id: string,
+  ): { id: string; callbackHost?: string } | undefined;
   hasBaseAccess(
     instanceId: string,
     localProfileId: string,
     now: number,
   ): boolean;
   requireAgentReauthentication(grant: ConnectionAuthorization): boolean;
-  requireReauthentication(id: string, expectedHttpsGeneration?: number, expectedEnvelope?: string): boolean;
+  requireReauthentication(
+    id: string,
+    expectedHttpsGeneration?: number,
+    expectedEnvelope?: string,
+  ): boolean;
   reauthenticateHttps(
     input: {
       id: string;
@@ -139,7 +145,11 @@ export interface ConnectionStore {
   dueHttpsRevocations(now: number, id?: string): HttpsRevocation[];
   refreshHttpsRevocation(item: HttpsRevocation, envelope: string): void;
   acknowledgeHttpsRevocation(id: string): void;
-  switchTransport(current: ConnectionAuthorization, target: SwitchTarget, now: number): boolean;
+  switchTransport(
+    current: ConnectionAuthorization,
+    target: SwitchTarget,
+    now: number,
+  ): boolean;
   revokeAuthorization(id: string, now: number): boolean;
   disconnect(id: string, now: number, forget: boolean): boolean;
   pendingAgentRevocations(transportId: string, now: number): string[];

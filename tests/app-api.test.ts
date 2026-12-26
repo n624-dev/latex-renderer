@@ -83,7 +83,11 @@ describe("user Web application API", () => {
       };
       const before = projectCount();
       await expect(
-        conform("POST /projects", await send("POST", "/projects", { displayName }), 400),
+        conform(
+          "POST /projects",
+          await send("POST", "/projects", { displayName }),
+          400,
+        ),
       ).resolves.toMatchObject({ error: { code: "INVALID_REQUEST" } });
       expect(projectCount()).toBe(before);
       await expect(
@@ -167,8 +171,10 @@ describe("user Web application API", () => {
     const content = Buffer.from("%PDF-test");
     const now = new Date().toISOString();
     database.raw
-      .prepare(`UPDATE jobs SET status='succeeded',completed_at=?,artifact_retention_hours=72,
-        auxiliary_retention_hours=72 WHERE id=?`)
+      .prepare(
+        `UPDATE jobs SET status='succeeded',completed_at=?,artifact_retention_hours=72,
+        auxiliary_retention_hours=72 WHERE id=?`,
+      )
       .run(new Date(Date.now() - 48 * 3_600_000).toISOString(), jobId);
     const row = {
       id: "artifact_range",
@@ -654,7 +660,9 @@ describe("user Web application API", () => {
     expect(source.status).toBe(201);
     const { sourceId } = (await source.json()) as { sourceId: string };
     database.raw
-      .prepare(`UPDATE sources SET status='ready',paths_json='["main.tex"]' WHERE id=?`)
+      .prepare(
+        `UPDATE sources SET status='ready',paths_json='["main.tex"]' WHERE id=?`,
+      )
       .run(sourceId);
     const render = await app.request("/app/api/v1/render-tickets", {
       method: "POST",
@@ -698,7 +706,8 @@ describe("user Web application API", () => {
     await expect(response.json()).resolves.toMatchObject({
       error: {
         code: "FINAL_VERSION_PROTECTED",
-        message: "Heben Sie die Auswahl der Endfassung des Projekts auf, bevor Sie diesen Auftrag löschen.",
+        message:
+          "Heben Sie die Auswahl der Endfassung des Projekts auf, bevor Sie diesen Auftrag löschen.",
       },
     });
     expect(database.jobs.get(jobId)?.status).toBe("succeeded");
@@ -1497,7 +1506,9 @@ describe("user Web application API", () => {
     setSucceeded.run(now, now, rendered.jobId);
     const transfer = await requestBundle();
     expect(transfer.status).toBe(200);
-    expect(database.artifacts.hasActiveTransfers(rendered.jobId, now)).toBe(true);
+    expect(database.artifacts.hasActiveTransfers(rendered.jobId, now)).toBe(
+      true,
+    );
     const pendingBeforeDeletion = database.cleanupBacklog().count;
     const removedJob = await app.request(`/app/api/v1/jobs/${rendered.jobId}`, {
       method: "DELETE",
@@ -1506,10 +1517,13 @@ describe("user Web application API", () => {
     expect(removedJob.status).toBe(204);
     expect(database.cleanupBacklog().count).toBe(pendingBeforeDeletion);
     expect((await requestBundle()).status).toBe(410);
-    const removedProject = await app.request(`/app/api/v1/projects/${project.id}`, {
-      method: "DELETE",
-      headers,
-    });
+    const removedProject = await app.request(
+      `/app/api/v1/projects/${project.id}`,
+      {
+        method: "DELETE",
+        headers,
+      },
+    );
     expect(removedProject.status).toBe(204);
     expect((await requestBundle()).status).toBe(404);
     const completed = await bundleEntries(transfer);
@@ -1518,7 +1532,9 @@ describe("user Web application API", () => {
     await vi.waitFor(() =>
       expect(database.cleanupBacklog().count).toBe(pendingBeforeDeletion + 1),
     );
-    expect((await app.request(downloadPath, { headers: assertion("user") })).status).toBe(404);
+    expect(
+      (await app.request(downloadPath, { headers: assertion("user") })).status,
+    ).toBe(404);
     const siblingDownload = await app.request(
       `/app/api/v1/projects/${secondProject.id}/revisions/${otherRevision.id}/source.zip`,
       { headers: assertion("user") },

@@ -118,7 +118,12 @@ function build(root: string, requiresSigner = false) {
     privilegedStagingRoot: join(root, "stage"),
     acquireInheritedMutationLockForPath: () => {
       lockHeld = true;
-      return { fd: 3, release: () => { lockHeld = false; } };
+      return {
+        fd: 3,
+        release: () => {
+          lockHeld = false;
+        },
+      };
     },
     collectBuildWorkspaces: () => expect(lockHeld).toBe(true),
     writeBuildCredentials: () => [],
@@ -136,7 +141,11 @@ function build(root: string, requiresSigner = false) {
       if (command === "/usr/bin/python3") {
         expect(lockHeld).toBe(true);
         expect(args.slice(0, 5)).toEqual([
-          "-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py", "isolated-build",
+          "-I",
+          "-B",
+          "-S",
+          "/usr/local/libexec/privileged-runtime.py",
+          "isolated-build",
         ]);
         expect(args[5]).toMatch(/^lr-build-[a-f0-9]{22}$/);
         expect(args[6]).toMatch(/\/build-input$/);

@@ -63,15 +63,21 @@ export class ArtifactsRepository {
   constructor(private readonly db: DatabaseSync) {}
 
   isFinalJob(jobId: string): boolean {
-    return this.db.prepare("SELECT 1 FROM project_final_versions WHERE job_id=?").get(jobId) !== undefined;
+    return (
+      this.db
+        .prepare("SELECT 1 FROM project_final_versions WHERE job_id=?")
+        .get(jobId) !== undefined
+    );
   }
 
   finalVersionArtifactPaths(jobId: string): string[] {
-    const rows = this.db.prepare(
-      `SELECT a.relative_path FROM project_final_versions f
+    const rows = this.db
+      .prepare(
+        `SELECT a.relative_path FROM project_final_versions f
        JOIN project_final_version_artifacts a ON a.project_id=f.project_id
        WHERE f.job_id=?`,
-    ).all(jobId) as { relative_path: string }[];
+      )
+      .all(jobId) as { relative_path: string }[];
     return rows.map(({ relative_path }) => relative_path);
   }
 
@@ -141,14 +147,14 @@ export class ArtifactsRepository {
          FROM pdf_source_maps WHERE artifact_id=?`,
       )
       .get(maxPdfSourceMapPathsBytes, artifact.id) as
-      | { sha256: string; size: number; paths_json: string | null }
-      | undefined;
+      { sha256: string; size: number; paths_json: string | null } | undefined;
     if (row !== undefined) {
       const paths: unknown = JSON.parse(row.paths_json ?? "null");
       return {
         sha256: row.sha256,
         size: row.size,
-        ...(Array.isArray(paths) && paths.every((path): path is string => typeof path === "string")
+        ...(Array.isArray(paths) &&
+        paths.every((path): path is string => typeof path === "string")
           ? { paths }
           : {}),
       };
@@ -207,11 +213,13 @@ export class ArtifactsRepository {
   }
 
   listRecorded(jobId: string): ArtifactRow[] {
-    return (this.db
-      .prepare("SELECT * FROM artifacts WHERE job_id=? ORDER BY relative_path")
-      .all(jobId) as unknown as ArtifactRow[]).filter(
-      (row) => !isPreviewVariant(row),
-    );
+    return (
+      this.db
+        .prepare(
+          "SELECT * FROM artifacts WHERE job_id=? ORDER BY relative_path",
+        )
+        .all(jobId) as unknown as ArtifactRow[]
+    ).filter((row) => !isPreviewVariant(row));
   }
 
   /** Pages with another size than 150 DPI are left out: clients read

@@ -6,8 +6,12 @@ import {
   defaultMaxUserActiveJobs,
 } from "./runtime-settings.js";
 
-type ShortageDatabase = Pick<RendererDatabase, "settings" | "shortageLimitMinutes">;
-type AdmissionDatabase = ShortageDatabase & Pick<RendererDatabase, "jobs" | "readSnapshot">;
+type ShortageDatabase = Pick<
+  RendererDatabase,
+  "settings" | "shortageLimitMinutes"
+>;
+type AdmissionDatabase = ShortageDatabase &
+  Pick<RendererDatabase, "jobs" | "readSnapshot">;
 
 /** Without a Worker measurement for this long, an earlier wait or shortage is
  * neither continued nor assumed to last. */
@@ -99,11 +103,17 @@ export function assertUserStorageQuota(
   requestedBytes: number,
 ): void {
   db.readSnapshot(() => {
-    const maximum = db.settings.value("max_user_storage_bytes", maxUserStorageBytes);
+    const maximum = db.settings.value(
+      "max_user_storage_bytes",
+      maxUserStorageBytes,
+    );
     const enforced = db.jobs.storageBreakdownForUser(userId);
     const used = enforced.totalBytes;
     if (requestedBytes <= maximum - used) return;
-    const { visible, quotaOnly } = db.jobs.describeStorageQuota(userId, enforced);
+    const { visible, quotaOnly } = db.jobs.describeStorageQuota(
+      userId,
+      enforced,
+    );
     throw new AppError(
       "USER_STORAGE_QUOTA",
       "User storage quota is exhausted",

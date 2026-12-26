@@ -782,7 +782,9 @@ const systemConfig = system.command("config").action(async () => {
       entry.key +
         "\n  " +
         humanText("runtimeSettingSummary", { ...entry, source }) +
-        (appliesToNewJobs ? "\n  " + humanText("retentionImpact", { count: 0 }) : "") +
+        (appliesToNewJobs
+          ? "\n  " + humanText("retentionImpact", { count: 0 })
+          : "") +
         "\n",
     );
   }
@@ -790,14 +792,22 @@ const systemConfig = system.command("config").action(async () => {
 function configInteger(raw: string): number {
   const value = Number(raw);
   if (!/^[0-9]+$/.test(raw) || !Number.isSafeInteger(value))
-    throw new AppError("INVALID_OPTION", humanText("configIntegerRequired"), 400);
+    throw new AppError(
+      "INVALID_OPTION",
+      humanText("configIntegerRequired"),
+      400,
+    );
   return value;
 }
 function configValue(key: string, raw: string): number | "off" {
   if (!key.endsWith("_psi_limit_percent")) return configInteger(raw);
   if (raw === "off") return raw;
   if (!/^[0-9]{1,3}(?:\.[0-9]{1,2})?$/.test(raw))
-    throw new AppError("INVALID_OPTION", humanText("configPercentageRequired"), 400);
+    throw new AppError(
+      "INVALID_OPTION",
+      humanText("configPercentageRequired"),
+      400,
+    );
   return Number(raw);
 }
 
@@ -807,16 +817,24 @@ systemConfig
   .argument("<key>")
   .argument("[value]", humanText("previewRetentionReset"))
   .action(async (key: string, raw?: string) => {
-    const result = await request("GET", withQuery("/system/config/preview", {
-      key, ...(raw === undefined ? {} : { value: String(configInteger(raw)) }),
-    }));
+    const result = await request(
+      "GET",
+      withQuery("/system/config/preview", {
+        key,
+        ...(raw === undefined ? {} : { value: String(configInteger(raw)) }),
+      }),
+    );
     if (jsonOutput()) {
       print(result);
       return;
     }
     const {
-      currentValue, proposedValue, existingItemsChanged, unit,
-      effectiveHours, sharedSourceDeadlineMayExtend,
+      currentValue,
+      proposedValue,
+      existingItemsChanged,
+      unit,
+      effectiveHours,
+      sharedSourceDeadlineMayExtend,
     } = asRecord(result);
     const oneOff = asRecord(asRecord(effectiveHours).oneOff);
     const project = asRecord(asRecord(effectiveHours).project);
@@ -826,8 +844,12 @@ systemConfig
       typeof existingItemsChanged !== "number" ||
       typeof unit !== "string" ||
       (effectiveHours !== undefined &&
-        [oneOff.current, oneOff.proposed, project.current, project.proposed]
-          .some((hours) => typeof hours !== "number"))
+        [
+          oneOff.current,
+          oneOff.proposed,
+          project.current,
+          project.proposed,
+        ].some((hours) => typeof hours !== "number"))
     )
       throw new AppError(
         "INVALID_ADMIN_RESPONSE",
@@ -835,10 +857,23 @@ systemConfig
         502,
       );
     const displayUnit =
-      unit === "hours" ? "hour" : unit === "days" ? "day" : unit === "bytes" ? "byte" : undefined;
-    const number = new Intl.NumberFormat(terminalDisplayLocale(process.env), displayUnit === undefined ? undefined : {
-      style: "unit", unit: displayUnit, unitDisplay: "long",
-    });
+      unit === "hours"
+        ? "hour"
+        : unit === "days"
+          ? "day"
+          : unit === "bytes"
+            ? "byte"
+            : undefined;
+    const number = new Intl.NumberFormat(
+      terminalDisplayLocale(process.env),
+      displayUnit === undefined
+        ? undefined
+        : {
+            style: "unit",
+            unit: displayUnit,
+            unitDisplay: "long",
+          },
+    );
     const range = (current: number, proposed: number) =>
       `${number.format(current)} → ${number.format(proposed)}`;
     const lines = [
@@ -851,7 +886,8 @@ systemConfig
       );
     }
     lines.push(humanText("retentionImpact", { count: existingItemsChanged }));
-    if (sharedSourceDeadlineMayExtend === true) lines.push(humanText("retentionSharedSource"));
+    if (sharedSourceDeadlineMayExtend === true)
+      lines.push(humanText("retentionSharedSource"));
     process.stdout.write(lines.join("\n") + "\n");
   });
 systemConfig
@@ -886,7 +922,13 @@ systemConfig
   );
 
 function requestBackup(method: string, path: string, body?: unknown) {
-  return request(method, path, body, {}, AbortSignal.timeout(BACKUP_TIMEOUT_MS));
+  return request(
+    method,
+    path,
+    body,
+    {},
+    AbortSignal.timeout(BACKUP_TIMEOUT_MS),
+  );
 }
 
 const backup = program.command("backup");
@@ -896,7 +938,9 @@ backup
 for (const action of ["create", "verify"] as const)
   backup
     .command(action)
-    .action(async () => print(await requestBackup("POST", `/backups/${action}`)));
+    .action(async () =>
+      print(await requestBackup("POST", `/backups/${action}`)),
+    );
 
 const retention = backup
   .command("retention")
@@ -912,7 +956,10 @@ const retention = backup
     const preview = Object.keys(options).length > 0;
     if (preview) parseBackupRetentionLimits(options);
     print(
-      await requestBackup("GET", preview ? withQuery(path, { ...options }) : path),
+      await requestBackup(
+        "GET",
+        preview ? withQuery(path, { ...options }) : path,
+      ),
     );
   });
 retention
@@ -926,15 +973,11 @@ retention
     const options = command.optsWithGlobals<
       BackupRetentionOptions & { reason: string; previewToken?: string }
     >();
-    const result = await requestBackup(
-      "POST",
-      "/backups/retention",
-      {
-        ...parseBackupRetentionLimits(options),
-        reason: options.reason,
-        previewToken: options.previewToken,
-      },
-    );
+    const result = await requestBackup("POST", "/backups/retention", {
+      ...parseBackupRetentionLimits(options),
+      reason: options.reason,
+      previewToken: options.previewToken,
+    });
     print(result);
     if (asRecord(asRecord(result).prune).status === "failed")
       throw new AppError(
@@ -962,18 +1005,21 @@ program
 const tex = program
   .command("tex")
   .description(humanText("manageTheTexLiveBaseImage"));
-tex
-  .command("status")
-  .action(async () => {
-    const state = await request("GET", "/tex-environment/state");
-    const warning = asRecord(asRecord(state).runningAffectedImage);
-    const advisoryIdentifiers = [warning.advisoryIds, warning.cves].flatMap((values) =>
-      Array.isArray(values) ? values.filter((id): id is string => typeof id === "string") : [],
+tex.command("status").action(async () => {
+  const state = await request("GET", "/tex-environment/state");
+  const warning = asRecord(asRecord(state).runningAffectedImage);
+  const advisoryIdentifiers = [warning.advisoryIds, warning.cves].flatMap(
+    (values) =>
+      Array.isArray(values)
+        ? values.filter((id): id is string => typeof id === "string")
+        : [],
+  );
+  if (!jsonOutput() && advisoryIdentifiers.length)
+    process.stderr.write(
+      `WARNING: Running an affected image (${advisoryIdentifiers.join(", ")}).\n`,
     );
-    if (!jsonOutput() && advisoryIdentifiers.length)
-      process.stderr.write(`WARNING: Running an affected image (${advisoryIdentifiers.join(", ")}).\n`);
-    print(state);
-  });
+  print(state);
+});
 tex
   .command("images")
   .action(async () => print(await request("GET", "/tex-environment/images")));
@@ -1015,21 +1061,35 @@ texCountry
   );
 tex
   .command("policy")
-  .addOption(new Option("--normal <mode>", "normal automatic update cadence")
-    .choices(["daily", "weekly", "monthly", "manual"]))
+  .addOption(
+    new Option("--normal <mode>", "normal automatic update cadence").choices([
+      "daily",
+      "weekly",
+      "monthly",
+      "manual",
+    ]),
+  )
   .option("--security <on|off>", "enable or disable security automatic updates")
   .requiredOption("--reason <reason>", "reason recorded in the audit log")
   .requiredOption("--yes")
   .action(async (o: { normal?: string; security?: string; reason: string }) => {
     if (o.normal === undefined && o.security === undefined)
-      throw new AppError("INVALID_OPTION", "Specify --normal, --security, or both", 400);
-    print(await request("POST", "/tex-environment/update-policy", {
-      ...(o.normal === undefined ? {} : { normalAutoUpdateMode: o.normal }),
-      ...(o.security === undefined ? {} : {
-        securityAutoUpdateEnabled: parseOnOff(o.security, "security"),
+      throw new AppError(
+        "INVALID_OPTION",
+        "Specify --normal, --security, or both",
+        400,
+      );
+    print(
+      await request("POST", "/tex-environment/update-policy", {
+        ...(o.normal === undefined ? {} : { normalAutoUpdateMode: o.normal }),
+        ...(o.security === undefined
+          ? {}
+          : {
+              securityAutoUpdateEnabled: parseOnOff(o.security, "security"),
+            }),
+        reason: o.reason,
       }),
-      reason: o.reason,
-    }));
+    );
   });
 tex
   .command("apply")
@@ -1046,8 +1106,14 @@ tex
     "--clear-languages",
     humanText("selectZeroOptionalLanguageCollections"),
   )
-  .option("--auto-update <on|off>", "use on with latest for Daily, or off for Manual")
-  .option("--override-security-update", "allow an affected image or removal of an active signed fix")
+  .option(
+    "--auto-update <on|off>",
+    "use on with latest for Daily, or off for Manual",
+  )
+  .option(
+    "--override-security-update",
+    "allow an affected image or removal of an active signed fix",
+  )
   .option(
     "--rebuild-if-missing <on|off>",
     humanText("rebuildAnUnavailableDatedImageLocally"),
@@ -1097,9 +1163,11 @@ tex
       await runTexMutation("/tex-environment/apply", {
         selector: parseImageSelector(o.image),
         languages,
-        ...(o.autoUpdate === undefined ? {} : {
-          autoUpdate: parseOnOff(o.autoUpdate, "auto-update"),
-        }),
+        ...(o.autoUpdate === undefined
+          ? {}
+          : {
+              autoUpdate: parseOnOff(o.autoUpdate, "auto-update"),
+            }),
         ...(o.overrideSecurityUpdate ? { overrideSecurityUpdate: true } : {}),
         rebuildIfMissing: parseOnOff(o.rebuildIfMissing, "rebuild-if-missing"),
         reason: o.reason,
@@ -1119,7 +1187,10 @@ tex
   );
 tex
   .command("rollback")
-  .option("--override-security-update", "allow an affected image or removal of an active signed fix")
+  .option(
+    "--override-security-update",
+    "allow an affected image or removal of an active signed fix",
+  )
   .requiredOption("--reason <reason>", "reason recorded in the audit log")
   .requiredOption("--yes")
   .action(async (o: { reason: string; overrideSecurityUpdate?: boolean }) =>
@@ -1166,17 +1237,19 @@ tex
 const update = program
   .command("update")
   .description(humanText("updateTheSelfHostedLatexRenderer"));
-update
-  .command("status")
-  .action(async () => {
-    const state = await request("GET", "/updates/state");
-    if (!jsonOutput() && asRecord(asRecord(state).policy).mode === "notify") {
-      const reason = asRecord(state).policyReason;
-      if (reason === "preflight" || reason === "rollback")
-        process.stderr.write(humanText(reason === "preflight" ? "policyPreflight" : "policyRollback") + "\n");
-    }
-    print(state);
-  });
+update.command("status").action(async () => {
+  const state = await request("GET", "/updates/state");
+  if (!jsonOutput() && asRecord(asRecord(state).policy).mode === "notify") {
+    const reason = asRecord(state).policyReason;
+    if (reason === "preflight" || reason === "rollback")
+      process.stderr.write(
+        humanText(
+          reason === "preflight" ? "policyPreflight" : "policyRollback",
+        ) + "\n",
+      );
+  }
+  print(state);
+});
 update
   .command("check")
   .argument("[version]")
@@ -1288,11 +1361,7 @@ function jsonOutput(): boolean {
 }
 
 async function run(argv: string[], stdin: AdminStdin): Promise<void> {
-  if (
-    argv.length !== 2 ||
-    !stdin.isTTY ||
-    !process.stdout.isTTY
-  ) {
+  if (argv.length !== 2 || !stdin.isTTY || !process.stdout.isTTY) {
     await program.parseAsync(argv);
     return;
   }

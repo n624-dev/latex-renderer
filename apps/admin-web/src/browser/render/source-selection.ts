@@ -13,7 +13,9 @@ export interface SourceSelection {
 
 export function isSupportedSourceFile(name: string): boolean {
   const dot = name.lastIndexOf(".");
-  return dot > 0 && SOURCE_FILE_EXTENSIONS.includes(name.slice(dot).toLowerCase());
+  return (
+    dot > 0 && SOURCE_FILE_EXTENSIONS.includes(name.slice(dot).toLowerCase())
+  );
 }
 
 const isHidden = (name: string) =>
@@ -76,7 +78,9 @@ export async function droppedSourceFiles(
       if (!isCurrent()) return;
       selection.add({ path, file });
       if (selection.files.length > limits.maxFileCount)
-        throw UploadDiagnostic.create("fileCount", { limit: limits.maxFileCount });
+        throw UploadDiagnostic.create("fileCount", {
+          limit: limits.maxFileCount,
+        });
       continue;
     }
     if (path.includes("/") && isHidden(entry.name)) {

@@ -476,7 +476,11 @@ describe.skipIf(realPipelineImage !== undefined)(
           });
         await expect(retry()).rejects.toMatchObject({
           code: "RENDER_ADMISSION_UNCERTAIN",
-          details: { admissionUncertain: true, idempotencyKey: key, retryOfJobId: ticket.jobId },
+          details: {
+            admissionUncertain: true,
+            idempotencyKey: key,
+            retryOfJobId: ticket.jobId,
+          },
         });
         const { job: completed } = await retry();
         expect(completed.id).toBe(ticket.jobId);

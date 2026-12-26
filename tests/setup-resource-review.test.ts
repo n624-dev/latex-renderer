@@ -32,9 +32,14 @@ const environment = [
   "",
 ].join("\n");
 const codes: ResourceFinding["code"][] = [
-  "start_memory_exceeds_host", "start_memory_exceeds_cgroup", "render_memory_exceeds_host",
-  "start_memory_below_render_limit", "swap_missing", "free_storage_exceeds_capacity",
-  "memory_psi_relaxed", "io_psi_relaxed",
+  "start_memory_exceeds_host",
+  "start_memory_exceeds_cgroup",
+  "render_memory_exceeds_host",
+  "start_memory_below_render_limit",
+  "swap_missing",
+  "free_storage_exceeds_capacity",
+  "memory_psi_relaxed",
+  "io_psi_relaxed",
 ];
 
 afterEach(() => vi.unstubAllGlobals());
@@ -45,10 +50,16 @@ describe("settings review against this host", () => {
     reading.memory.totalBytes = totalBytes;
     return vi.fn(() => ({
       ...reading,
-      storage: [{
-        roles: ["data" as const], status: "ok" as const, totalBytes: storageBytes,
-        availableBytes: 0, availableInodes: null, writable: null,
-      }],
+      storage: [
+        {
+          roles: ["data" as const],
+          status: "ok" as const,
+          totalBytes: storageBytes,
+          availableBytes: 0,
+          availableInodes: null,
+          writable: null,
+        },
+      ],
     }));
   };
 
@@ -56,15 +67,29 @@ describe("settings review against this host", () => {
     const review = importServerSetupReview(environment);
     const large = host(16 * GIB, 100 * GIB);
     expect(setupResourceFindings(review, {}, large)).toEqual([]);
-    expect(large).toHaveBeenCalledWith({ storage: [{ role: "data", path: "/" }] });
-    expect(setupResourceFindings(review, {}, host(GIB, GIB)).map(({ code, severity }) => [code, severity])).toEqual([
+    expect(large).toHaveBeenCalledWith({
+      storage: [{ role: "data", path: "/" }],
+    });
+    expect(
+      setupResourceFindings(review, {}, host(GIB, GIB)).map(
+        ({ code, severity }) => [code, severity],
+      ),
+    ).toEqual([
       ["start_memory_exceeds_host", "blocking"],
       ["free_storage_exceeds_capacity", "blocking"],
     ]);
-    const off = patchServerSetupReview(review, { "operator.ioPsiLimitPercent": "off" }, "existing");
-    expect(setupResourceFindings(off, {}, large).map(({ code }) => code)).toEqual(["io_psi_relaxed"]);
+    const off = patchServerSetupReview(
+      review,
+      { "operator.ioPsiLimitPercent": "off" },
+      "existing",
+    );
+    expect(
+      setupResourceFindings(off, {}, large).map(({ code }) => code),
+    ).toEqual(["io_psi_relaxed"]);
     // A stored administrator override is the effective value.
-    expect(setupResourceFindings(off, { RENDERER_IO_PSI_LIMIT_PERCENT: 50 }, large)).toEqual([]);
+    expect(
+      setupResourceFindings(off, { RENDERER_IO_PSI_LIMIT_PERCENT: 50 }, large),
+    ).toEqual([]);
   });
 
   it("has text for every finding in every language", () => {
@@ -86,41 +111,66 @@ describe("administrator diagnostics", () => {
     const catalog = adminCatalog(locale);
     return {
       esc: (value: unknown) => String(value).replaceAll("<", "&lt;"),
-      adminMessage: (key: AdminMessage, values: Readonly<Record<string, string | number>> = {}) =>
-        catalog[key].replace(/\{(\w+)\}/g, (_, name: string) => String(values[name])),
+      adminMessage: (
+        key: AdminMessage,
+        values: Readonly<Record<string, string | number>> = {},
+      ) =>
+        catalog[key].replace(/\{(\w+)\}/g, (_, name: string) =>
+          String(values[name]),
+        ),
     } as unknown as Parameters<typeof resourceStatus>[0];
   };
 
   it("distinguishes a missing measurement, unknown values and a normal zero", () => {
-    expect(resourceStatus(view("en"), null)).toContain("has not reported a measurement");
+    expect(resourceStatus(view("en"), null)).toContain(
+      "has not reported a measurement",
+    );
     let time = Date.parse("2026-01-02T00:00:00Z");
     const monitor = createResourceMonitor({
       now: () => time,
-      read: () => hostResources(null, { memoryPsi: { status: "failed" }, io: 0 }),
+      read: () =>
+        hostResources(null, { memoryPsi: { status: "failed" }, io: 0 }),
       limits: () => ({ memory: 10, io: 50 }),
     });
     const assessment = monitor.assess({ memoryBytes: GIB });
     time += 125_000;
-    const admission = admissionStatus({
-      ...assessment, blockedSince: assessment.checkedAt, containerMemoryBytes: GIB,
-      findings: [{ code: "swap_missing", severity: "warning" }],
-    }, time);
+    const admission = admissionStatus(
+      {
+        ...assessment,
+        blockedSince: assessment.checkedAt,
+        containerMemoryBytes: GIB,
+        findings: [{ code: "swap_missing", severity: "warning" }],
+      },
+      time,
+    );
     const html = resourceStatus(view("en"), admission);
     expect(html).toContain("resource information is unavailable");
     expect(html).toContain("not current");
-    expect(html).toContain("Unknown · required: 1024 MiB · unknown, work waits");
-    expect(html).toContain("limit: 10% · unknown, work waits · not readable since");
+    expect(html).toContain(
+      "Unknown · required: 1024 MiB · unknown, work waits",
+    );
+    expect(html).toContain(
+      "limit: 10% · unknown, work waits · not readable since",
+    );
     expect(html).toContain("0% · limit: 50% · met");
     expect(html).toContain("not supported by this host");
     expect(html).toContain("this host has no swap");
-    expect(resourceStatus(view("ja"), admission)).toContain("最新ではありません");
+    expect(resourceStatus(view("ja"), admission)).toContain(
+      "最新ではありません",
+    );
     const label = "Automatic limit for new Jobs";
     expect(html).not.toContain(label);
     for (const [minutes, active, expected] of [
-      [0, false, "off"], [30, false, "not active · limit: 30 min"],
+      [0, false, "off"],
+      [30, false, "not active · limit: 30 min"],
       [30, true, "active, new Jobs are not accepted · limit: 30 min"],
     ] as const)
-      expect(resourceStatus(view("en"), admission, { minutes, active, shortageSince: null }))
-        .toContain(`<dt>${label}</dt><dd>${expected}</dd>`);
+      expect(
+        resourceStatus(view("en"), admission, {
+          minutes,
+          active,
+          shortageSince: null,
+        }),
+      ).toContain(`<dt>${label}</dt><dd>${expected}</dd>`);
   });
 });

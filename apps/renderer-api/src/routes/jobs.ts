@@ -1,6 +1,9 @@
 import { Hono } from "hono";
 import { AppError } from "@latex-renderer/shared";
-import { requestedPreviewResolution, waitForPreview } from "@latex-renderer/database";
+import {
+  requestedPreviewResolution,
+  waitForPreview,
+} from "@latex-renderer/database";
 import { validatedJobId, verifyTicket } from "../security/tickets.js";
 import { artifactResponse } from "../services/artifacts.js";
 import { RendererJobsService } from "../services/jobs.js";

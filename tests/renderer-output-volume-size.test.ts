@@ -50,9 +50,19 @@ function create(bytes: number, inodes: number) {
   writeFileSync(image, "");
   truncateSync(image, bytes);
   run("/usr/sbin/mkfs.ext4", [
-    "-q", "-F", "-b", "4096", "-m", "0",
-    "-N", String(Math.max(4096, 2 * inodes)),
-    "-O", "project,quota", "-E", "quotatype=prjquota,nodiscard", image,
+    "-q",
+    "-F",
+    "-b",
+    "4096",
+    "-m",
+    "0",
+    "-N",
+    String(Math.max(4096, 2 * inodes)),
+    "-O",
+    "project,quota",
+    "-E",
+    "quotatype=prjquota,nodiscard",
+    image,
   ]);
   return geometry();
 }
@@ -83,11 +93,18 @@ describe.skipIf(!tools.every((path) => existsSync(path)))(
     it.each([
       ["more bytes", 2202, limits(20 * GiB, 2202)],
       ["more files", 2202, limits(200 * 1024 ** 2, 20_002)],
-      ["more bytes on a volume with many inodes", 100_002, limits(4 * GiB, 2202)],
+      [
+        "more bytes on a volume with many inodes",
+        100_002,
+        limits(4 * GiB, 2202),
+      ],
     ])("grows an existing volume for %s", (_name, inodes, requested) => {
       const size = 264 * 1024 ** 2;
       const current = create(size, inodes);
-      truncateSync(image, rendererLoopMinimumBytes(requested, { ...current, size }));
+      truncateSync(
+        image,
+        rendererLoopMinimumBytes(requested, { ...current, size }),
+      );
       run("/usr/sbin/e2fsck", ["-f", "-y", image]);
       run("/usr/sbin/resize2fs", [image]);
       const volume = geometry();

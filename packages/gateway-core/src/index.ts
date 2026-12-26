@@ -40,13 +40,24 @@ export async function proxyGatewayJson(input: {
   const pdfReviews = input.upstreamPath.endsWith("/pdf-reviews");
   const draftEdit = input.upstreamPath.endsWith("/draft/changes");
   const sourceZip = !bodyRequired && input.upstreamPath.endsWith("/source.zip");
-  const sourceMetadata = /^\/internal\/v1\/sources\/downloads\/[^/]+$/.test(input.upstreamPath);
-  const sourceDownload = !bodyRequired && !sourceMetadata && input.upstreamPath.startsWith("/internal/v1/sources/downloads/");
+  const sourceMetadata = /^\/internal\/v1\/sources\/downloads\/[^/]+$/.test(
+    input.upstreamPath,
+  );
+  const sourceDownload =
+    !bodyRequired &&
+    !sourceMetadata &&
+    input.upstreamPath.startsWith("/internal/v1/sources/downloads/");
   const sourceFile = sourceDownload && input.upstreamPath.endsWith("/file");
-  const jobArchive = !bodyRequired && /^\/internal\/v1\/jobs\/job_[a-f0-9]{32}\/archive$/.test(input.upstreamPath);
+  const jobArchive =
+    !bodyRequired &&
+    /^\/internal\/v1\/jobs\/job_[a-f0-9]{32}\/archive$/.test(
+      input.upstreamPath,
+    );
   const downloadType = sourceFile
     ? "application/octet-stream"
-    : sourceZip || sourceDownload || jobArchive ? "application/zip" : undefined;
+    : sourceZip || sourceDownload || jobArchive
+      ? "application/zip"
+      : undefined;
   const maxJsonBytes = draftEdit
     ? MAX_DRAFT_EDIT_JSON_BYTES
     : pdfReviews || input.upstreamPath.endsWith("/document-state/conditions")
@@ -60,7 +71,12 @@ export async function proxyGatewayJson(input: {
             : MAX_JSON_BYTES;
   const authorization = input.request.headers.get("Authorization");
   if (authorization === null || !API_KEY.test(authorization))
-    return errorResponse("UNAUTHORIZED", "Bearer API key is required", 401, input.requestId);
+    return errorResponse(
+      "UNAUTHORIZED",
+      "Bearer API key is required",
+      401,
+      input.requestId,
+    );
   if (
     bodyRequired &&
     mediaType(input.request.headers.get("Content-Type")) !== "application/json"
@@ -97,7 +113,12 @@ export async function proxyGatewayJson(input: {
         input.requestId,
       );
   } else if (bodyRequired) {
-    return errorResponse("LENGTH_REQUIRED", "Content-Length is required", 411, input.requestId);
+    return errorResponse(
+      "LENGTH_REQUIRED",
+      "Content-Length is required",
+      411,
+      input.requestId,
+    );
   }
 
   const idempotencyKey = input.request.headers.get("Idempotency-Key");
@@ -116,7 +137,12 @@ export async function proxyGatewayJson(input: {
   try {
     body = await readLimited(input.request.body, maxJsonBytes);
   } catch {
-    return errorResponse("REQUEST_TOO_LARGE", "JSON request is too large", 413, input.requestId);
+    return errorResponse(
+      "REQUEST_TOO_LARGE",
+      "JSON request is too large",
+      413,
+      input.requestId,
+    );
   }
   if (lengthText !== null && body.byteLength !== length)
     return errorResponse(
@@ -166,14 +192,20 @@ export async function proxyGatewayJson(input: {
     upstreamUrl.pathname === "/internal/v1/environment/requirements/check" ||
     upstreamUrl.pathname === "/internal/v1/environment/requirements/probe" ||
     upstreamUrl.pathname === "/internal/v1/pdf-inspections/compare" ||
-    /^\/internal\/v1\/projects\/project_[a-f0-9]{32}\/revision-cleanup\/(apply|status)$/.test(upstreamUrl.pathname) ||
-    /^\/internal\/v1\/jobs\/job_[a-f0-9]{32}\/(diagnostics|manifest)$/.test(upstreamUrl.pathname)
+    /^\/internal\/v1\/projects\/project_[a-f0-9]{32}\/revision-cleanup\/(apply|status)$/.test(
+      upstreamUrl.pathname,
+    ) ||
+    /^\/internal\/v1\/jobs\/job_[a-f0-9]{32}\/(diagnostics|manifest)$/.test(
+      upstreamUrl.pathname,
+    )
   ) {
     if (prefer !== null) headers.set("Prefer", prefer);
   }
   if (
     input.request.method === "GET" &&
-    (sourceFile || sourceMetadata || upstreamUrl.pathname.startsWith("/internal/v1/projects") ||
+    (sourceFile ||
+      sourceMetadata ||
+      upstreamUrl.pathname.startsWith("/internal/v1/projects") ||
       upstreamUrl.pathname.startsWith("/internal/v1/environment") ||
       /^\/internal\/v1\/jobs\/job_[a-f0-9]{32}\/(archive|pdf-inspection|diagnostics|log|manifest)$/.test(
         upstreamUrl.pathname,
@@ -181,18 +213,26 @@ export async function proxyGatewayJson(input: {
   ) {
     const search = new URL(input.request.url).search;
     const queryLimit =
-      sourceFile || upstreamUrl.pathname.endsWith("/files") ||
+      sourceFile ||
+      upstreamUrl.pathname.endsWith("/files") ||
       upstreamUrl.pathname.endsWith("/draft/file")
         ? 8192
         : 2048;
     if (search.length > queryLimit)
-      return errorResponse("INVALID_QUERY", "Request query is too long", 400, input.requestId);
+      return errorResponse(
+        "INVALID_QUERY",
+        "Request query is too long",
+        400,
+        input.requestId,
+      );
     upstreamUrl.search = search;
   }
-  const timeout = downloadType === undefined ? AbortSignal.timeout(10_000) : null;
-  const signal = timeout === null
-    ? input.request.signal
-    : AbortSignal.any([input.request.signal, timeout]);
+  const timeout =
+    downloadType === undefined ? AbortSignal.timeout(10_000) : null;
+  const signal =
+    timeout === null
+      ? input.request.signal
+      : AbortSignal.any([input.request.signal, timeout]);
   try {
     const response = await input.fetchUpstream(upstreamUrl, {
       method: input.request.method,
@@ -205,15 +245,21 @@ export async function proxyGatewayJson(input: {
       downloadType,
       sourceZip,
       sourceDownload,
-      maxBytes: pdfReviews && input.request.method === "GET"
-        ? MAX_PDF_REVIEWS_RESPONSE_BYTES
-        : MAX_RESPONSE_BYTES,
+      maxBytes:
+        pdfReviews && input.request.method === "GET"
+          ? MAX_PDF_REVIEWS_RESPONSE_BYTES
+          : MAX_RESPONSE_BYTES,
       // A successful Draft edit returns the reply within its own size limit.
       ...(draftEdit ? { okMaxBytes: maxDraftReplyBytes } : {}),
     });
   } catch (error) {
     if (timeout?.aborted && signal.reason === timeout.reason)
-      return errorResponse("GATEWAY_TIMEOUT", "Gateway request timed out", 504, input.requestId);
+      return errorResponse(
+        "GATEWAY_TIMEOUT",
+        "Gateway request timed out",
+        504,
+        input.requestId,
+      );
     throw error;
   }
 }
@@ -221,7 +267,13 @@ export async function proxyGatewayJson(input: {
 async function gatewayUpstreamResponse(
   response: Response,
   requestId: string,
-  { downloadType, sourceZip, sourceDownload, maxBytes, okMaxBytes }: {
+  {
+    downloadType,
+    sourceZip,
+    sourceDownload,
+    maxBytes,
+    okMaxBytes,
+  }: {
     downloadType: string | undefined;
     sourceZip: boolean;
     sourceDownload: boolean;
@@ -248,8 +300,9 @@ async function gatewayUpstreamResponse(
         "UPSTREAM_RESPONSE_INVALID",
         sourceZip
           ? "Private upstream returned an invalid Source archive response"
-          : !sourceDownload ? "Private upstream returned an invalid Job archive response"
-          : "Private upstream returned an invalid Source download response",
+          : !sourceDownload
+            ? "Private upstream returned an invalid Job archive response"
+            : "Private upstream returned an invalid Source download response",
         502,
         requestId,
       );
@@ -280,14 +333,17 @@ async function gatewayUpstreamResponse(
       502,
       requestId,
     );
-  return new Response(response.ok ? responseBody : correlateError(responseBody, requestId), {
-    status: response.status,
-    headers: {
-      ...GATEWAY_RESPONSE_HEADERS,
-      "Content-Type":
-        response.headers.get("Content-Type") ?? "application/json",
+  return new Response(
+    response.ok ? responseBody : correlateError(responseBody, requestId),
+    {
+      status: response.status,
+      headers: {
+        ...GATEWAY_RESPONSE_HEADERS,
+        "Content-Type":
+          response.headers.get("Content-Type") ?? "application/json",
+      },
     },
-  });
+  );
 }
 
 /** Older internal APIs omit the ID from standard JSON errors. */

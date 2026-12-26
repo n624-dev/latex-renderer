@@ -11,26 +11,18 @@ import {
   parseRenderTicket,
   uploadRenderZip,
 } from "../apps/admin-web/src/browser/admin-render/api.js";
-import {
-  withAdminJobTicket,
-} from "../apps/admin-web/src/browser/admin-render/job-ticket.js";
+import { withAdminJobTicket } from "../apps/admin-web/src/browser/admin-render/job-ticket.js";
 import { runBoundedBatch } from "../apps/admin-web/src/browser/render/batch.js";
 import { sha256Hex } from "../apps/admin-web/src/browser/render/bytes.js";
-import {
-  readSourceLimits,
-} from "../apps/admin-web/src/browser/render/capabilities.js";
-import {
-  RenderDiagnostic,
-} from "../apps/admin-web/src/browser/render/diagnostics.js";
+import { readSourceLimits } from "../apps/admin-web/src/browser/render/capabilities.js";
+import { RenderDiagnostic } from "../apps/admin-web/src/browser/render/diagnostics.js";
 import {
   type BrowserJobStatus,
   finishedPdf,
   parseJobArtifact,
   parseJobStatus,
 } from "../apps/admin-web/src/browser/render/job-status.js";
-import type {
-  RenderFetch,
-} from "../apps/admin-web/src/browser/render/responses.js";
+import type { RenderFetch } from "../apps/admin-web/src/browser/render/responses.js";
 import {
   inspectZip,
   inspectZipCandidates,
@@ -229,15 +221,20 @@ it.each([
   ["failed", "succeeded", true],
   ["failed", "failed", false],
   ["running", "succeeded", false],
-] as const)("offers the PDF of a %s Job with PDF stage %s: %s", (status, pdf, offered) => {
-  const artifact = { relativePath: "result.pdf" };
-  const job = {
-    status,
-    artifacts: [artifact],
-    ...(pdf && { stages: { pdf: { status: pdf }, svg: { status: "failed" } } }),
-  } as unknown as BrowserJobStatus;
-  expect(finishedPdf(job)).toBe(offered ? artifact : undefined);
-});
+] as const)(
+  "offers the PDF of a %s Job with PDF stage %s: %s",
+  (status, pdf, offered) => {
+    const artifact = { relativePath: "result.pdf" };
+    const job = {
+      status,
+      artifacts: [artifact],
+      ...(pdf && {
+        stages: { pdf: { status: pdf }, svg: { status: "failed" } },
+      }),
+    } as unknown as BrowserJobStatus;
+    expect(finishedPdf(job)).toBe(offered ? artifact : undefined);
+  },
+);
 
 describe("Web render ZIP preflight", () => {
   it.each([
@@ -400,16 +397,27 @@ describe("Web render ZIP preflight", () => {
     });
     expect(() =>
       inspectZipCandidates(archive, { ...limits, maxUploadBytes: size - 1 }),
-    ).toThrow(expect.objectContaining({ code: "zipSize", values: { limit: size - 1 } }));
+    ).toThrow(
+      expect.objectContaining({ code: "zipSize", values: { limit: size - 1 } }),
+    );
     expect(() =>
       inspectZipCandidates(archive, { ...limits, maxFileCount: 501 }),
-    ).toThrow(expect.objectContaining({ code: "fileCount", values: { limit: 501 } }));
+    ).toThrow(
+      expect.objectContaining({ code: "fileCount", values: { limit: 501 } }),
+    );
     expect(() =>
       inspectZipCandidates(archive, { ...limits, maxZipEntries: 501 }),
-    ).toThrow(expect.objectContaining({ code: "zipEntries", values: { limit: 501 } }));
+    ).toThrow(
+      expect.objectContaining({ code: "zipEntries", values: { limit: 501 } }),
+    );
     expect(() =>
       inspectZipCandidates(archive, { ...limits, maxExtractedBytes: 5 }),
-    ).toThrow(expect.objectContaining({ code: "zipExpandedSize", values: { limit: 5 } }));
+    ).toThrow(
+      expect.objectContaining({
+        code: "zipExpandedSize",
+        values: { limit: 5 },
+      }),
+    );
     expect(readSourceLimits(undefined).maxFileCount).toBe(500);
   });
 

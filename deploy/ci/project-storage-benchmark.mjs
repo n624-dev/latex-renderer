@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { arch, cpus, platform } from "node:os";
 import { join, sep } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -10,7 +18,12 @@ import { promisify } from "node:util";
 import { fileURLToPath, URL } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { RendererDatabase } from "@latex-renderer/database";
-import { DEFAULT_RESOURCE_LIMITS, newId, nowIso, sha256Hex } from "@latex-renderer/shared";
+import {
+  DEFAULT_RESOURCE_LIMITS,
+  newId,
+  nowIso,
+  sha256Hex,
+} from "@latex-renderer/shared";
 import {
   identifyDraftWorkCache,
   storeDraftWorkCache,
@@ -22,7 +35,10 @@ import { isMainModule } from "../scripts/is-main-module.mjs";
 const editCount = 6;
 const entrypoint = "main.tex";
 const imagePath = "figures/sample.png";
-const parts = Array.from({ length: 48 }, (_, i) => `parts/section-${i + 1}.tex`);
+const parts = Array.from(
+  { length: 48 },
+  (_, i) => `parts/section-${i + 1}.tex`,
+);
 const imageSide = 512;
 const limits = DEFAULT_RESOURCE_LIMITS;
 const userId = "benchmark-user";
@@ -37,19 +53,26 @@ const workerId = "benchmark-worker";
 const fixturePdf = makePdf();
 // The render writes this one-byte receipt; only it is kept as Draft working state.
 const fixtureReceipt = Buffer.from("1");
-const cleanupScript = fileURLToPath(new URL("../scripts/cleanup.mjs", import.meta.url));
+const cleanupScript = fileURLToPath(
+  new URL("../scripts/cleanup.mjs", import.meta.url),
+);
 const execFileAsync = promisify(execFile);
 
 if (isMainModule(import.meta.url)) await runBenchmark();
 
 async function runBenchmark() {
   assert(process.env.TMPDIR, "Set TMPDIR to a writable scratch directory");
-  const root = await mkdtemp(join(process.env.TMPDIR, "project-storage-benchmark-"));
+  const root = await mkdtemp(
+    join(process.env.TMPDIR, "project-storage-benchmark-"),
+  );
   try {
     process.env.RENDERER_IMAGE = image;
     const initial = [
       { path: entrypoint, text: mainTex(0) },
-      ...parts.map((path, i) => ({ path, text: `Fixture section ${i + 1}.\n` })),
+      ...parts.map((path, i) => ({
+        path,
+        text: `Fixture section ${i + 1}.\n`,
+      })),
       { path: imagePath, base64: fixturePng(0).toString("base64") },
     ];
     const scenarios = [];
@@ -59,8 +82,20 @@ async function runBenchmark() {
           ? { path: entrypoint, text: mainTex(i + 1) }
           : { path: imagePath, base64: fixturePng(i + 1).toString("base64") },
       );
-      const saved = await runScenario(root, kind, "save-each-edit", initial, edits);
-      const draft = await runScenario(root, kind, "draft-preview-and-save", initial, edits);
+      const saved = await runScenario(
+        root,
+        kind,
+        "save-each-edit",
+        initial,
+        edits,
+      );
+      const draft = await runScenario(
+        root,
+        kind,
+        "draft-preview-and-save",
+        initial,
+        edits,
+      );
       assert.equal(draft.finalArchiveSha256, saved.finalArchiveSha256);
       scenarios.push(saved, draft);
     }
@@ -74,7 +109,10 @@ async function runBenchmark() {
       fixture: {
         edits: editCount,
         files: initial.length,
-        inputBytes: initial.reduce((sum, file) => sum + fileBytes(file).length, 0),
+        inputBytes: initial.reduce(
+          (sum, file) => sum + fileBytes(file).length,
+          0,
+        ),
         pngBytes: fileBytes(initial.at(-1)).length,
         imageSide,
         sampleIntervalMs,
@@ -101,8 +139,18 @@ async function runScenario(root, kind, workflow, initial, edits) {
     db.migrate();
     const timestamp = nowIso();
     // Draft Jobs record the retention settings in effect at admission.
-    db.settings.upsert("draft_preview_retention_hours", previewRetentionHours, "benchmark", timestamp);
-    db.settings.upsert("draft_preview_keep_generations", previewGenerations, "benchmark", timestamp);
+    db.settings.upsert(
+      "draft_preview_retention_hours",
+      previewRetentionHours,
+      "benchmark",
+      timestamp,
+    );
+    db.settings.upsert(
+      "draft_preview_keep_generations",
+      previewGenerations,
+      "benchmark",
+      timestamp,
+    );
     db.users.insertInvitation({
       id: userId,
       displayName: "Storage benchmark",
@@ -185,9 +233,16 @@ async function runScenario(root, kind, workflow, initial, edits) {
           service.queueSharedDraftPreview(identity, project, version),
         );
         assert.equal(queued.reused, false);
-        const reservationBytes = db.jobs.storageBreakdownForUser(userId).reservedOutputBytes;
+        const reservationBytes =
+          db.jobs.storageBreakdownForUser(userId).reservedOutputBytes;
         assert.equal(reservationBytes, maxOutputBytes);
-        const preview = await preparePreview(db, worker, queued.jobId, file, measure);
+        const preview = await preparePreview(
+          db,
+          worker,
+          queued.jobId,
+          file,
+          measure,
+        );
         previews.push({ reservationBytes, ...preview });
       } else {
         selected.push(latest.id);
@@ -201,7 +256,9 @@ async function runScenario(root, kind, workflow, initial, edits) {
       // The Worker keeps working state for at most four previews per Project.
       assert.equal(previews.filter(({ cacheStored }) => cacheStored).length, 4);
       const saved = await sampleScratch(storageRoot, () =>
-        measure("saveDraft", () => service.persistSharedDraft(identity, project, version, "Final")),
+        measure("saveDraft", () =>
+          service.persistSharedDraft(identity, project, version, "Final"),
+        ),
       );
       latest = saved.result;
       saveScratch = saved.scratch;
@@ -213,7 +270,9 @@ async function runScenario(root, kind, workflow, initial, edits) {
     const plan = await measure("planRevisionCleanup", () =>
       service.planRevisionCleanup(identity, project, selected),
     );
-    const shared = plan.entries.find(({ revisionId }) => revisionId === first.id);
+    const shared = plan.entries.find(
+      ({ revisionId }) => revisionId === first.id,
+    );
     assert(shared.references > 1, "Base ZIP must be shared");
     assert(plan.entries.every(({ reasons }) => reasons.length === 0));
     const result = await measure("applyRevisionCleanup", () =>
@@ -246,16 +305,25 @@ async function runScenario(root, kind, workflow, initial, edits) {
     );
     const after = await record();
     stages.afterPreviewExpiry = after;
-    assert.equal(previewCleanup.artifactsDeleted, draftWorkflow ? previewGenerations : 0);
+    assert.equal(
+      previewCleanup.artifactsDeleted,
+      draftWorkflow ? previewGenerations : 0,
+    );
     assert.equal(after.sourceZips.files, draftWorkflow ? 3 : 2);
     assert.equal(after.artifacts.files, 0);
     assert.equal(after.draftCache.files, 0);
     const reclaimedSourceZips = difference(before.sourceZips, after.sourceZips);
-    assert.equal(plan.estimatedSourceBytes, draftWorkflow ? 0 : reclaimedSourceZips.bytes);
+    assert.equal(
+      plan.estimatedSourceBytes,
+      draftWorkflow ? 0 : reclaimedSourceZips.bytes,
+    );
     for (const sourceId of [base.id, latest.sourceId]) {
       const source = db.sources.getOwnedReady(sourceId, userId, nowIso());
       assert(source, "An expired but referenced Source must remain readable");
-      assert.equal(sha256Hex(await readFile(join(storageRoot, source.storage_key))), source.sha256);
+      assert.equal(
+        sha256Hex(await readFile(join(storageRoot, source.storage_key))),
+        source.sha256,
+      );
     }
     assert.deepEqual(db.raw.prepare("PRAGMA foreign_key_check").all(), []);
 
@@ -288,7 +356,11 @@ async function runScenario(root, kind, workflow, initial, edits) {
 }
 
 async function preparePreview(db, worker, jobId, editedFile, measure) {
-  const job = db.worker.claimNext(workerId, nowIso(), new Date(Date.now() + 60_000).toISOString());
+  const job = db.worker.claimNext(
+    workerId,
+    nowIso(),
+    new Date(Date.now() + 60_000).toISOString(),
+  );
   assert.equal(job?.id, jobId);
   assert.equal(db.jobs.get(jobId).project_revision_id, null);
   const generation = job.lease_generation;
@@ -310,11 +382,20 @@ async function preparePreview(db, worker, jobId, editedFile, measure) {
   await mkdir(attempt, { recursive: true });
   try {
     const prepared = await measure("preparePreviewInput", () =>
-      prepareSourceInput(db, worker, job, join(directory, "input", "source.zip"), input),
+      prepareSourceInput(
+        db,
+        worker,
+        job,
+        join(directory, "input", "source.zip"),
+        input,
+      ),
     );
     try {
       assert.equal(prepared.input, input);
-      assert.deepEqual(await readFile(join(input, editedFile.path)), fileBytes(editedFile));
+      assert.deepEqual(
+        await readFile(join(input, editedFile.path)),
+        fileBytes(editedFile),
+      );
       const materializedInput = summarize(await storedFiles(input));
       const cache = await identifyDraftWorkCache(db, worker, job, input);
       assert(cache, "Fixture must be eligible for Draft work caching");
@@ -325,7 +406,14 @@ async function preparePreview(db, worker, jobId, editedFile, measure) {
       await mkdir(staging);
       await mkdir(output, { recursive: true });
       await writeFile(join(staging, ".input-checks"), fixtureReceipt);
-      const cacheStored = await storeDraftWorkCache(db, worker, cache, job, staging, output);
+      const cacheStored = await storeDraftWorkCache(
+        db,
+        worker,
+        cache,
+        job,
+        staging,
+        output,
+      );
       const pdfPath = "result.pdf";
       await writeFile(join(output, pdfPath), fixturePdf);
       const timestamp = nowIso();
@@ -386,7 +474,9 @@ async function snapshot(db, root, projectId) {
   assert.equal(draftCache.bytes, quota.draftCacheBytes);
   assert.equal(quota.reservedOutputBytes, 0);
   const { count: revisions } = db.raw
-    .prepare("SELECT COUNT(*) AS count FROM project_revisions WHERE project_id=?")
+    .prepare(
+      "SELECT COUNT(*) AS count FROM project_revisions WHERE project_id=?",
+    )
     .get(projectId);
   return { revisions, sourceZips, artifacts, draftCache, quota };
 }
@@ -397,7 +487,9 @@ function ignoreMissing(error) {
 
 async function storedFiles(root) {
   const files = [];
-  const entries = await readdir(root, { withFileTypes: true }).catch(ignoreMissing);
+  const entries = await readdir(root, { withFileTypes: true }).catch(
+    ignoreMissing,
+  );
   for (const entry of entries ?? []) {
     const path = join(root, entry.name);
     if (entry.isDirectory()) files.push(...(await storedFiles(path)));
@@ -436,7 +528,9 @@ function difference(before, after) {
 
 export async function measureZipIntakeScratch(storageRoot) {
   const intake = join(storageRoot, ".zip-intake");
-  const slots = await readdir(intake, { withFileTypes: true }).catch(ignoreMissing);
+  const slots = await readdir(intake, { withFileTypes: true }).catch(
+    ignoreMissing,
+  );
   const files = [];
   for (const slot of slots ?? []) {
     if (slot.isDirectory() && /^\d+$/.test(slot.name))
@@ -450,7 +544,8 @@ async function sampleScratch(storageRoot, operation) {
   let pending, error;
   const sample = async () => {
     const current = await measureZipIntakeScratch(storageRoot);
-    for (const key of Object.keys(scratch)) scratch[key] = Math.max(scratch[key], current[key]);
+    for (const key of Object.keys(scratch))
+      scratch[key] = Math.max(scratch[key], current[key]);
   };
   const timer = setInterval(() => {
     pending ??= sample()
@@ -498,7 +593,12 @@ function fixturePng(version) {
     .digest();
   const scanlines = Buffer.alloc(imageSide * (rowBytes + 1));
   for (let row = 0; row < imageSide; row++)
-    pixels.copy(scanlines, row * (rowBytes + 1) + 1, row * rowBytes, (row + 1) * rowBytes);
+    pixels.copy(
+      scanlines,
+      row * (rowBytes + 1) + 1,
+      row * rowBytes,
+      (row + 1) * rowBytes,
+    );
   const header = Buffer.alloc(13);
   header.writeUInt32BE(imageSide, 0);
   header.writeUInt32BE(imageSide, 4);
@@ -533,6 +633,9 @@ function makePdf() {
   });
   const xref = pdf.length;
   pdf += "xref\n0 4\n0000000000 65535 f \n";
-  for (const offset of offsets) pdf += `${String(offset).padStart(10, "0")} 00000 n \n`;
-  return Buffer.from(pdf + `trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  for (const offset of offsets)
+    pdf += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  return Buffer.from(
+    pdf + `trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`,
+  );
 }

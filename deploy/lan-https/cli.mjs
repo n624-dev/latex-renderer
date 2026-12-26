@@ -264,7 +264,10 @@ export async function runLanHttpsCli(argv = process.argv.slice(2)) {
       const guarded = globalThis[Symbol.for("latex-renderer.runRecovery")];
       const args = [binary, action, "--config", values.config];
       if (!guarded) return process.execve(binary, args, environment);
-      const fd = openSync(binary, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      const fd = openSync(
+        binary,
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      );
       try {
         guarded.source(binary, fd);
         const file = `/proc/self/fd/${fd}`;

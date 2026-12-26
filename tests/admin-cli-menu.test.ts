@@ -27,7 +27,9 @@ it("offers only the verified Runtime engines and rejects unlisted menu choices",
     (command) => command.name() === "sources",
   );
   if (!sources) throw new Error("Missing sources command");
-  const render = sources.commands.find((command) => command.name() === "render");
+  const render = sources.commands.find(
+    (command) => command.name() === "render",
+  );
   if (!render) throw new Error("Missing render command");
   const io = terminal([
     String(program.commands.indexOf(sources) + 1),
@@ -289,7 +291,9 @@ it.each(["=value", "-value", "--", "--json"])(
 );
 
 it("runs backup retention status, preview and confirmed limits from the menu", async () => {
-  const backup = program.commands.find((command) => command.name() === "backup");
+  const backup = program.commands.find(
+    (command) => command.name() === "backup",
+  );
   const retention = backup?.commands.find(
     (command) => command.name() === "retention",
   );
@@ -339,7 +343,13 @@ it("runs backup retention status, preview and confirmed limits from the menu", a
     };
   };
   try {
-    const status = await runMenu([openBackup, openRetention, runRetention, "n", "y"]);
+    const status = await runMenu([
+      openBackup,
+      openRetention,
+      runRetention,
+      "n",
+      "y",
+    ]);
     expect(status.io.write).toHaveBeenCalledWith(
       `  ${runRetention}. Run this command  ${retention.description()}\n`,
     );
@@ -455,13 +465,19 @@ it("places parent options after their command and keeps leaf-only menus unchange
     .description("Show the group")
     .option("--limit <count>")
     .action(groupRun);
-  group.command("leaf").argument("<name>").requiredOption("--yes").action(leafRun);
+  group
+    .command("leaf")
+    .argument("<name>")
+    .requiredOption("--yes")
+    .action(leafRun);
   const plain = new Command();
   plain.command("group").command("leaf").action(leafRun);
 
   const io = terminal(["1", "1", "--name", "", "5", "y"]);
   const invocation = await chooseAdminInvocation(program, io, false);
-  expect(io.write).toHaveBeenCalledWith("  2. Run this command  Show the group\n");
+  expect(io.write).toHaveBeenCalledWith(
+    "  2. Run this command  Show the group\n",
+  );
   expect(io.write).toHaveBeenCalledWith("Enter a value.\n");
   expect(invocation?.args).toEqual([
     "group",
@@ -474,7 +490,11 @@ it("places parent options after their command and keeps leaf-only menus unchange
   if (invocation === undefined)
     throw new Error("Expected a selected operation");
   await program.parseAsync(invocation.args, { from: "user" });
-  expect(leafRun).toHaveBeenCalledWith("--name", { yes: true }, expect.anything());
+  expect(leafRun).toHaveBeenCalledWith(
+    "--name",
+    { yes: true },
+    expect.anything(),
+  );
   expect(groupRun).not.toHaveBeenCalled();
   expect(group.opts()).toEqual({ limit: "5" });
 
@@ -490,7 +510,10 @@ it("places parent options after their command and keeps leaf-only menus unchange
 it("passes a parent's list option once per value so the subcommand name stays intact", async () => {
   const program = new Command();
   const leafRun = vi.fn();
-  const group = program.command("group").option("--tag <tags...>").action(vi.fn());
+  const group = program
+    .command("group")
+    .option("--tag <tags...>")
+    .action(vi.fn());
   group.command("leaf").action(leafRun);
   const io = terminal(["1", "1", 'a "b c"', "y"]);
 
@@ -506,10 +529,7 @@ it("passes a parent's list option once per value so the subcommand name stays in
 it("offers a parent with positional arguments only through its subcommands", async () => {
   const program = new Command();
   const leafRun = vi.fn();
-  const group = program
-    .command("group")
-    .argument("[name]")
-    .action(vi.fn());
+  const group = program.command("group").argument("[name]").action(vi.fn());
   group.command("leaf").action(leafRun);
   const io = terminal(["1", "2", "1", "y"]);
 
@@ -522,8 +542,12 @@ it("offers a parent with positional arguments only through its subcommands", asy
 });
 
 it("runs the system configuration overview from the menu", async () => {
-  const system = program.commands.find((command) => command.name() === "system");
-  const config = system?.commands.find((command) => command.name() === "config");
+  const system = program.commands.find(
+    (command) => command.name() === "system",
+  );
+  const config = system?.commands.find(
+    (command) => command.name() === "config",
+  );
   if (!system || !config) throw new Error("Missing system config command");
   const origin = "https://menu.example.test";
   const fetch = vi.fn<typeof globalThis.fetch>(() =>

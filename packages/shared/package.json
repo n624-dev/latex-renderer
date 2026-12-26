@@ -67,6 +67,10 @@
       "types": "./dist/relay-rpc.d.ts",
       "import": "./dist/relay-rpc.js"
     },
+    "./tex-tokens": {
+      "types": "./dist/tex-tokens.d.ts",
+      "import": "./dist/tex-tokens.js"
+    },
     "./source-zip": {
       "types": "./dist/source-zip.d.ts",
       "import": "./dist/source-zip.js"

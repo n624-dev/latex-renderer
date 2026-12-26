@@ -52,11 +52,18 @@ const settings = {
 
 // The disposable host must retain the baseline through receipt, policy and
 // managed application upgrades. Every published helper reads this private file.
-export async function configurePredecessorRecovery(directory = "/etc/latex-renderer") {
+export async function configurePredecessorRecovery(
+  directory = "/etc/latex-renderer",
+) {
   const policy = { retainCount: 3 };
-  await writeFile(join(directory, "update-recovery.json"), JSON.stringify(policy), {
-    mode: 0o600, flag: "wx",
-  });
+  await writeFile(
+    join(directory, "update-recovery.json"),
+    JSON.stringify(policy),
+    {
+      mode: 0o600,
+      flag: "wx",
+    },
+  );
   return policy;
 }
 
@@ -379,7 +386,9 @@ export function restorePredecessorUnits(host, run, maintenance) {
   if (!stopped.length) return;
   // systemd refuses a socket whose service is already running.
   const sockets = stopped.filter((unit) => unit.endsWith(".socket"));
-  const others = stopped.filter((unit) => !unit.endsWith(".socket") && !maintenance?.paused(unit));
+  const others = stopped.filter(
+    (unit) => !unit.endsWith(".socket") && !maintenance?.paused(unit),
+  );
   for (const units of [sockets, others])
     if (units.length) run("/usr/bin/systemctl", ["start", ...units]);
   maintenance?.resume();
@@ -398,9 +407,16 @@ export async function capturePredecessorHost({
   systemdPath = systemdRoot,
 }) {
   if (!managerRoot) {
-    const policy = await readFile(join(baselineSource, "deploy/tmpfiles.d/latex-renderer-image-manager.conf"), "utf8");
+    const policy = await readFile(
+      join(
+        baselineSource,
+        "deploy/tmpfiles.d/latex-renderer-image-manager.conf",
+      ),
+      "utf8",
+    );
     managerRoot = policy.includes("d /var/lib/latex-renderer-image-manager ")
-      ? "/var/lib/latex-renderer-image-manager" : imageManagerRoot;
+      ? "/var/lib/latex-renderer-image-manager"
+      : imageManagerRoot;
   }
   const proxy = await readStandaloneProxy(baselineSource);
   assert.equal(
@@ -459,12 +475,23 @@ export async function capturePredecessorHost({
 // A data restore reinstalls the predecessor units but retains the independent
 // host policy. Verify every retained file before merging it into the expected
 // systemd tree. The normal checksum and mode comparison still covers all files.
-export async function retainUnitPolicy(snapshot, tools, system = "/etc/systemd/system", uid = 0) {
+export async function retainUnitPolicy(
+  snapshot,
+  tools,
+  system = "/etc/systemd/system",
+  uid = 0,
+) {
   assert.match(tools, /^\/opt\/latex-renderer\/legacy-tools\/[a-f0-9]{64}$/);
   await stageLegacyUnitPolicy(async (name, template) => {
     const installed = join(system, name);
     const info = await lstat(installed);
-    assert(info.isFile() && info.uid === uid && info.nlink === 1 && (info.mode & 0o7777) === 0o644, name);
+    assert(
+      info.isFile() &&
+        info.uid === uid &&
+        info.nlink === 1 &&
+        (info.mode & 0o7777) === 0o644,
+      name,
+    );
     const expected = template.replaceAll("@TOOLS@", tools);
     assert.equal(await readFile(installed, "utf8"), expected, name);
     const target = join(snapshot, "system", name);
@@ -509,7 +536,12 @@ export async function verifyPredecessorHost({
     "--itemize-changes",
   ])
     .split("\n")
-    .filter((line) => !/^cannot delete non-empty directory: system\/[^/]+\.(?:wants|requires|upholds)$/.test(line))
+    .filter(
+      (line) =>
+        !/^cannot delete non-empty directory: system\/[^/]+\.(?:wants|requires|upholds)$/.test(
+          line,
+        ),
+    )
     .join("\n")
     .trim();
   assert.equal(
@@ -722,9 +754,17 @@ export async function startPredecessorRecovery(
       systemctlOutput,
     );
     assert.deepEqual(
-      Array.from(command.matchAll(/path=(\S+) ; argv\[\]=(.*?) ; ignore_errors=(\w+)/g),
-        ([, path, args, ignore]) => [path, args, ignore]),
-      [["/usr/bin/python3", `/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py ${action}`, "no"]],
+      Array.from(
+        command.matchAll(/path=(\S+) ; argv\[\]=(.*?) ; ignore_errors=(\w+)/g),
+        ([, path, args, ignore]) => [path, args, ignore],
+      ),
+      [
+        [
+          "/usr/bin/python3",
+          `/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py ${action}`,
+          "no",
+        ],
+      ],
       `Expected the installed recovery command for ${unit}`,
     );
   }
@@ -737,7 +777,9 @@ export async function startPredecessorRecovery(
     run("/usr/bin/install", ["-m", "0755", node, join(runtime, "bin/node")]);
     const entry = await realpath(corepack);
     assert(entry.endsWith("/dist/corepack.js"));
-    await cp(dirname(dirname(entry)), join(runtime, "corepack"), { recursive: true });
+    await cp(dirname(dirname(entry)), join(runtime, "corepack"), {
+      recursive: true,
+    });
     await rename(node, node + ".ci-saved");
     try {
       await symlink(join(runtime, "bin/node"), node);
@@ -753,7 +795,10 @@ export async function startPredecessorRecovery(
         for (const unit of [recovery, refresh]) {
           run("/usr/bin/systemctl", ["restart", unit]);
           assert.equal(await readlink(active), ".");
-          assert.equal(JSON.parse(await readFile(result, "utf8")).status, "rolled-back");
+          assert.equal(
+            JSON.parse(await readFile(result, "utf8")).status,
+            "rolled-back",
+          );
           await rm(active);
           await rm(result);
         }
@@ -773,12 +818,24 @@ export async function startPredecessorRecovery(
 export function stopRendererUnits(run, ...units) {
   try {
     run("/usr/bin/systemctl", ["stop", ...units], {
-      stdio: ["ignore", "inherit", "pipe"], encoding: "utf8", timeout: 120_000,
+      stdio: ["ignore", "inherit", "pipe"],
+      encoding: "utf8",
+      timeout: 120_000,
     });
   } catch (error) {
-    if (!(error.status > 0) || error.signal || error.code ||
-        !String(error.stderr ?? "").trim().split("\n").every((line) =>
-          /^Failed to stop (latex-renderer-[\w@.-]+): Unit \1 not loaded\.$/.test(line)))
+    if (
+      !(error.status > 0) ||
+      error.signal ||
+      error.code ||
+      !String(error.stderr ?? "")
+        .trim()
+        .split("\n")
+        .every((line) =>
+          /^Failed to stop (latex-renderer-[\w@.-]+): Unit \1 not loaded\.$/.test(
+            line,
+          ),
+        )
+    )
       throw error;
   }
 }
@@ -812,7 +869,8 @@ export async function restorePredecessor({
   const systemctl = (...args) => run("/usr/bin/systemctl", args);
   await maintenance.pause();
   systemctl("stop", "nginx");
-  stopRendererUnits(run,
+  stopRendererUnits(
+    run,
     "latex-renderer-*.timer",
     "latex-renderer-*.path",
     "latex-renderer-*.socket",
@@ -868,7 +926,12 @@ export async function restorePredecessor({
       settingsPath,
     ]);
     if (!retainedUpdater) {
-      const record = JSON.parse(await readFile(join(slots.root, "host-mutation-v1/preflight.json"), "utf8"));
+      const record = JSON.parse(
+        await readFile(
+          join(slots.root, "host-mutation-v1/preflight.json"),
+          "utf8",
+        ),
+      );
       assert.equal(record.phase, "complete");
       await retainUnitPolicy(host.systemd, record.tools);
     }
@@ -880,7 +943,8 @@ export async function restorePredecessor({
       baselineRoot,
       host,
     });
-    if (managedIngress !== null) await assertRetainedManagedIngress(managedIngress);
+    if (managedIngress !== null)
+      await assertRetainedManagedIngress(managedIngress);
     systemctl("daemon-reload");
     maintenance.restoreFrom(host.activeUnits);
     if (!retainedUpdater)
@@ -895,13 +959,26 @@ export async function restorePredecessor({
   // starts the controller. Its required recovery units were stopped above.
   if (retainedUpdater) {
     // This snapshot was taken after the guarded bootstrap, before Apply.
-    systemctl("start", "latex-renderer-updater-recovery.service",
-      "latex-renderer-authentication-recovery.service");
+    systemctl(
+      "start",
+      "latex-renderer-updater-recovery.service",
+      "latex-renderer-authentication-recovery.service",
+    );
   } else {
     await startPredecessorRecovery(run, baseline.version);
-    await retryCiMutation(() => run("/usr/bin/python3", [
-      "-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py", "updater-activate",
-    ], { stdio: ["ignore", "inherit", "pipe"] }));
+    await retryCiMutation(() =>
+      run(
+        "/usr/bin/python3",
+        [
+          "-I",
+          "-B",
+          "-S",
+          "/usr/local/libexec/privileged-runtime.py",
+          "updater-activate",
+        ],
+        { stdio: ["ignore", "inherit", "pipe"] },
+      ),
+    );
   }
   const restored = await slots.state();
   const { envelope } = await slots.verify(restored.current);

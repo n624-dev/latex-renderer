@@ -231,7 +231,8 @@ export function reportedConnectionCause(error: unknown): string | undefined {
   if (direct !== undefined || !(error instanceof AppError)) return direct;
   const cause = error.details?.cause;
   return typeof cause === "string" &&
-    (retryableConnectionCauses.has(cause) || permanentConnectionCauses.has(cause))
+    (retryableConnectionCauses.has(cause) ||
+      permanentConnectionCauses.has(cause))
     ? cause
     : undefined;
 }

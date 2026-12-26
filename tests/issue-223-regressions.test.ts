@@ -47,7 +47,9 @@ describe.skipIf(realPipelineImage !== undefined)(
         f.config.minimumAvailableMemoryBytes = 832 * MIB;
         vi.spyOn(docker, "assertDockerIsolation").mockResolvedValue();
         vi.spyOn(docker, "assertRendererAdmission").mockResolvedValue();
-        vi.spyOn(admission, "readHostResources").mockReturnValue(hostResources(2048 * MIB));
+        vi.spyOn(admission, "readHostResources").mockReturnValue(
+          hostResources(2048 * MIB),
+        );
         const actual = processor.processJob;
         vi.spyOn(processor, "processJob").mockImplementation(
           async (...args) => {

@@ -256,14 +256,16 @@ it("searches after a pause and announces only the result count", async () => {
     await page.goto("https://renderer.invalid/en/docs/");
     await page.clock.pauseAt(Date.now() + 3_600_000);
     const search = page.locator("#docs-search");
-    const status = page.getByRole("status").and(
-      page.locator("#docs-search-status"),
-    );
+    const status = page
+      .getByRole("status")
+      .and(page.locator("#docs-search-status"));
     const links = page.locator("#docs-search-results a");
     expect(
-      await page.locator("#docs-search-results").evaluate(
-        (node) => node.closest("[aria-live], [role=status]") === null,
-      ),
+      await page
+        .locator("#docs-search-results")
+        .evaluate(
+          (node) => node.closest("[aria-live], [role=status]") === null,
+        ),
     ).toBe(true);
 
     // The first search waits for the index and must not replace the second.
@@ -274,9 +276,9 @@ it("searches after a pause and announces only the result count", async () => {
     await search.fill("beta");
     releaseIndex?.();
     await page.clock.runFor(150);
-    await expect.poll(() => links.allTextContents()).toEqual([
-      "Beta — About Beta",
-    ]);
+    await expect
+      .poll(() => links.allTextContents())
+      .toEqual(["Beta — About Beta"]);
     expect(await status.textContent()).toBe("Pages shown: 1");
 
     // Loaded articles are not normalized again.

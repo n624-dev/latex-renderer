@@ -1,6 +1,9 @@
 import type { MaintenanceMode } from "@latex-renderer/contracts";
 import type { RendererOutputStatus } from "../../../../../deploy/scripts/renderer-output-settings.mjs";
-import type { HealthComponents, WorkerHealth } from "../../../../../deploy/scripts/worker-health.mjs";
+import type {
+  HealthComponents,
+  WorkerHealth,
+} from "../../../../../deploy/scripts/worker-health.mjs";
 import type { AdmissionStatus } from "../../../../../deploy/scripts/host-resources.mjs";
 import type { WaitingWork } from "../../../../../deploy/scripts/management-work.mjs";
 import type { EffectiveRuntimeSetting } from "../../../../../packages/server-setup-core/src/runtime-settings.mjs";
@@ -21,7 +24,13 @@ interface SystemStatus {
   worker: string;
   writeEnabled: boolean;
   reverseProxyWarning?: unknown;
-  rendering?: (Pick<WorkerHealth, "state" | "reason"> & { output?: RendererOutputStatus; admission?: AdmissionStatus | null; shortageLimit?: ShortageLimit }) | null;
+  rendering?:
+    | (Pick<WorkerHealth, "state" | "reason"> & {
+        output?: RendererOutputStatus;
+        admission?: AdmissionStatus | null;
+        shortageLimit?: ShortageLimit;
+      })
+    | null;
   health?: HealthComponents | null;
   httpServices?: {
     managed: boolean;
@@ -146,19 +155,30 @@ export function createSystem(view: AdminView) {
       // MiB. Choose the unit from the values an operator sets and sees, and
       // round the maximum down to the largest whole unit below it.
       const scale =
-        isBytes && [value, fallback, minimum].every((n) => Number(n) % mib === 0)
+        isBytes &&
+        [value, fallback, minimum].every((n) => Number(n) % mib === 0)
           ? mib
           : 1;
       let unit = "";
       if (isBytes) unit = scale === mib ? "MiB" : "B";
       if (entry.unit === "minutes") unit = t("min");
       if (entry.unit === "percent") unit = "%";
-      const timeUnit = entry.unit === "hours" ? "hour" : entry.unit === "days" ? "day" : null;
-      const time = timeUnit && new Intl.NumberFormat(document.documentElement.lang || undefined, {
-        style: "unit", unit: timeUnit,
-      });
+      const timeUnit =
+        entry.unit === "hours" ? "hour" : entry.unit === "days" ? "day" : null;
+      const time =
+        timeUnit &&
+        new Intl.NumberFormat(document.documentElement.lang || undefined, {
+          style: "unit",
+          unit: timeUnit,
+        });
       const format = (n: number | "off") =>
-        n === "off" || (n === 0 && entry.minimumEnabled !== undefined) ? t("resourceOff") : time ? time.format(n) : unit ? `${n / scale} ${unit}` : String(n / scale);
+        n === "off" || (n === 0 && entry.minimumEnabled !== undefined)
+          ? t("resourceOff")
+          : time
+            ? time.format(n)
+            : unit
+              ? `${n / scale} ${unit}`
+              : String(n / scale);
       return {
         ...entry,
         label: settingLabels[key] ?? key,
@@ -232,7 +252,16 @@ export function createSystem(view: AdminView) {
         <dt>${label("maintenance")}</dt><dd>${esc(displayLabel(status.maintenance))}</dd>
         <dt>${label("worker")}</dt><dd>${esc(workerLabel)}</dd>
         <dt>${label("writes")}</dt><dd>${status.writeEnabled ? t("enabled") : t("paused")}</dd>
-        ${output?.lastVerification ? outputStatusRows(output, t).map(([name, value]) => `<dt>${esc(name)}</dt><dd>${esc(value)}</dd>`).join("") : ""}
+        ${
+          output?.lastVerification
+            ? outputStatusRows(output, t)
+                .map(
+                  ([name, value]) =>
+                    `<dt>${esc(name)}</dt><dd>${esc(value)}</dd>`,
+                )
+                .join("")
+            : ""
+        }
       </dl>${output?.effectiveMode === "monitoring" ? `<p class="notice warning">${label("outputMonitoringWarning")}</p>` : output?.configuredMode === "tmpfs" ? `<p class="notice warning">${label("outputTmpfsWarning")}</p>` : output?.warning ? `<p class="notice warning">${esc(output.warning)}</p>` : ""}<details><summary>${label("detailedDataJson")}</summary><pre id="system-json" tabindex="0" role="region" aria-label="${label("detailedDataJson")}"></pre></details>`,
     );
     out.innerHTML =
@@ -243,9 +272,19 @@ export function createSystem(view: AdminView) {
         : panel("healthStates", healthStatus(view, status.health))) +
       (status.rendering?.admission === undefined
         ? ""
-        : panel("resourceStatus", resourceStatus(view, status.rendering.admission, status.rendering.shortageLimit))) +
+        : panel(
+            "resourceStatus",
+            resourceStatus(
+              view,
+              status.rendering.admission,
+              status.rendering.shortageLimit,
+            ),
+          )) +
       (status.managementWork?.length
-        ? panel("managementWorkWaiting", managementWork(view, status.managementWork))
+        ? panel(
+            "managementWorkWaiting",
+            managementWork(view, status.managementWork),
+          )
         : "") +
       httpServices +
       panel("settings", settingsTable) +
@@ -270,14 +309,21 @@ export function createSystem(view: AdminView) {
     const statusJson = requireElement(out, "#system-json");
     statusJson.textContent = JSON.stringify(status, null, 2);
 
-    const setConfig = (key: string, value: number | string, reason: FormDataEntryValue | null) =>
-      request("/system/config", { method: "PATCH", ...view.jsonBody({ key, value, reason }) });
+    const setConfig = (
+      key: string,
+      value: number | string,
+      reason: FormDataEntryValue | null,
+    ) =>
+      request("/system/config", {
+        method: "PATCH",
+        ...view.jsonBody({ key, value, reason }),
+      });
     const resetConfig = (key: string, reason: FormDataEntryValue | null) =>
       post("/system/config/reset", { key, reason });
     async function retentionImpact(key: string, value?: number) {
       const query = new URLSearchParams({ key });
       if (value !== undefined) query.set("value", String(value));
-      return await request("/system/config/preview?" + query.toString()) as {
+      return (await request("/system/config/preview?" + query.toString())) as {
         currentValue: number;
         proposedValue: number;
         existingItemsChanged: number;
@@ -303,17 +349,22 @@ export function createSystem(view: AdminView) {
         title,
         description: config.label,
         summary: `<p>${esc(effectiveHours ? t("retentionConfigured") + " · " + configured : configured)}</p>
-          ${effectiveHours ? `
+          ${
+            effectiveHours
+              ? `
             <p>${esc(t("retentionOneOffEffective") + " · " + range(effectiveHours.oneOff.current, effectiveHours.oneOff.proposed))}</p>
-            <p>${esc(t("retentionProjectEffective") + " · " + range(effectiveHours.project.current, effectiveHours.project.proposed))}</p>` : ""}
+            <p>${esc(t("retentionProjectEffective") + " · " + range(effectiveHours.project.current, effectiveHours.project.proposed))}</p>`
+              : ""
+          }
           <p>${esc(t("retentionImpact", { count: impact.existingItemsChanged }))}</p>
           ${impact.sharedSourceDeadlineMayExtend ? `<p>${esc(t("retentionSharedSource"))}</p>` : ""}`,
         reason: true,
         submitLabel: title,
         successMessage: t(reset ? "settingReset" : "settingsUpdated"),
-        onSubmit: (form) => reset
-          ? resetConfig(config.key, form.get("reason"))
-          : setConfig(config.key, value, form.get("reason")),
+        onSubmit: (form) =>
+          reset
+            ? resetConfig(config.key, form.get("reason"))
+            : setConfig(config.key, value, form.get("reason")),
       });
     }
     bindAction("[data-config]", (button) => {
@@ -323,8 +374,13 @@ export function createSystem(view: AdminView) {
       );
       const range = config.appliesToNewJobs
         ? `${config.maximum === Number.MAX_SAFE_INTEGER ? `≥ ${config.format(config.minimum)}` : `${config.format(config.minimum)} – ${config.format(config.max * config.scale)}`}${config.minimum === 0 ? ` · 0 = ${t("disabled")}` : ""}`
-        : config.minimumEnabled !== undefined ? t("shortageLimitHelp")
-        : t("ownerRequiredToIncreaseLimit", { min: config.min, max: config.max, unit: config.unit });
+        : config.minimumEnabled !== undefined
+          ? t("shortageLimitHelp")
+          : t("ownerRequiredToIncreaseLimit", {
+              min: config.min,
+              max: config.max,
+              unit: config.unit,
+            });
       const title = t("editSetting", { setting: config.label });
       if (config.allowOff) {
         formDialog({
@@ -339,7 +395,11 @@ export function createSystem(view: AdminView) {
           successMessage: t("settingsUpdated"),
           onSubmit: (form) => {
             const value = form.get("value");
-            return setConfig(config.key, value === "off" ? value : Number(value), form.get("reason"));
+            return setConfig(
+              config.key,
+              value === "off" ? value : Number(value),
+              form.get("reason"),
+            );
           },
         });
         return;
@@ -349,25 +409,34 @@ export function createSystem(view: AdminView) {
         <small>${esc(range)}</small></label>`;
       if (config.appliesToNewJobs) {
         formDialog({
-          title, description: config.display, fields: field,
+          title,
+          description: config.display,
+          fields: field,
           submitLabel: t("preview"),
           reload: false,
           onSubmit: async (form) => {
             const value = Number(form.get("value")) * config.scale;
             return { value, impact: await retentionImpact(config.key, value) };
           },
-          afterSuccess: ({ value, impact }) => confirmRetention(config, impact, value),
+          afterSuccess: ({ value, impact }) =>
+            confirmRetention(config, impact, value),
         });
         return;
       }
       formDialog({
         title,
         description: t("currentValue2") + " " + config.display,
-        fields: field + `<label class="wide">${label("reasonForChange")}<input name="reason" required maxlength="500"></label>`,
+        fields:
+          field +
+          `<label class="wide">${label("reasonForChange")}<input name="reason" required maxlength="500"></label>`,
         submitLabel: t("saveSettings"),
         successMessage: t("settingsUpdated"),
         onSubmit: (form) =>
-          setConfig(config.key, Number(form.get("value")) * config.scale, form.get("reason")),
+          setConfig(
+            config.key,
+            Number(form.get("value")) * config.scale,
+            form.get("reason"),
+          ),
       });
     });
     bindAction("[data-config-reset]", async (button) => {
@@ -478,7 +547,8 @@ export function createSystem(view: AdminView) {
     // changes are confirmed and the refresh time is shown meanwhile.
     if (me.role === "owner")
       void backups().catch((error: unknown) => {
-        view.err.textContent = error instanceof Error ? error.message : String(error);
+        view.err.textContent =
+          error instanceof Error ? error.message : String(error);
       });
   }
 
@@ -534,8 +604,13 @@ export function createSystem(view: AdminView) {
           [
             [t("date"), (item) => view.fmt(item.created_at)],
             [t("actor"), (item) => typeLabel("actor", item.actor_type)],
-            [t("actions"), (item) => item.action === "application_update.policy_switched"
-              ? t("systemPolicySwitch") : item.action],
+            [
+              t("actions"),
+              (item) =>
+                item.action === "application_update.policy_switched"
+                  ? t("systemPolicySwitch")
+                  : item.action,
+            ],
             [t("target"), (item) => typeLabel("target", item.target_type)],
             [t("result"), (item) => displayLabel(item.result)],
           ],

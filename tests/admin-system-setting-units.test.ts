@@ -36,7 +36,12 @@ async function renderSettings(database: RendererDatabase, status: object = {}) {
     request: (path: string) =>
       Promise.resolve(
         path === "/system/status"
-          ? { maintenance: "normal", worker: "running", writeEnabled: true, ...status }
+          ? {
+              maintenance: "normal",
+              worker: "running",
+              writeEnabled: true,
+              ...status,
+            }
           : path === "/system/config"
             ? { effective }
             : { activeKid: "v1", verificationKids: [] },
@@ -67,15 +72,29 @@ it("shows why scheduled management work waits and when the wait ends", async () 
   const database = new RendererDatabase(":memory:");
   try {
     database.migrate();
-    const since = "2026-12-24T02:15:00.000Z", until = "2026-12-24T02:45:00.000Z";
-    const { html } = await renderSettings(database, { managementWork: [
-      { work: "backup", since, until, checkedAt: since, reasons: ["io_pressure", "management_work_active"] },
-    ] });
+    const since = "2026-12-24T02:15:00.000Z",
+      until = "2026-12-24T02:45:00.000Z";
+    const { html } = await renderSettings(database, {
+      managementWork: [
+        {
+          work: "backup",
+          since,
+          until,
+          checkedAt: since,
+          reasons: ["io_pressure", "management_work_active"],
+        },
+      ],
+    });
     expect(html).toContain("Scheduled management work that is waiting");
     expect(html).toContain("Scheduled backup");
-    expect(html).toContain("disk I/O pressure is high. Another management task is running.");
-    for (const time of [since, until]) expect(html).toContain(new Date(time).toLocaleString("en"));
-    expect((await renderSettings(database, { managementWork: [] })).html).not.toContain("management work");
+    expect(html).toContain(
+      "disk I/O pressure is high. Another management task is running.",
+    );
+    for (const time of [since, until])
+      expect(html).toContain(new Date(time).toLocaleString("en"));
+    expect(
+      (await renderSettings(database, { managementWork: [] })).html,
+    ).not.toContain("management work");
   } finally {
     database.close();
   }
@@ -107,7 +126,9 @@ describe("admin system setting units", () => {
       // An open-ended maximum is shown as a lower bound only.
       const preview = edit("draft_preview_max_retained_bytes_per_project");
       expect(preview).toContain("≥ 0 MiB");
-      expect(preview).not.toContain(`${Math.floor(Number.MAX_SAFE_INTEGER / mib)} MiB`);
+      expect(preview).not.toContain(
+        `${Math.floor(Number.MAX_SAFE_INTEGER / mib)} MiB`,
+      );
     } finally {
       database.close();
     }
@@ -135,17 +156,26 @@ describe("admin system setting units", () => {
     try {
       database.migrate();
       database.settings.upsert(
-        "renderer_memory_psi_limit_percent", "off", "test", new Date().toISOString(),
+        "renderer_memory_psi_limit_percent",
+        "off",
+        "test",
+        new Date().toISOString(),
       );
       const { html, edit } = await renderSettings(database);
       expect(html).toContain("Memory pressure limit (PSI)");
       expect(html).toContain("50 %");
       const memory = edit("renderer_memory_psi_limit_percent");
       expect(memory).toContain('value="off"');
-      expect(memory).toContain("work can start while the host is short of memory");
-      const pattern = new RegExp(`^(?:${/pattern="([^"]+)"/.exec(memory)?.[1]})$`);
-      for (const value of ["off", "10", "12.5", "0.01"]) expect(value).toMatch(pattern);
-      for (const value of ["", "OFF", "1.234", "-1", "1e2"]) expect(value).not.toMatch(pattern);
+      expect(memory).toContain(
+        "work can start while the host is short of memory",
+      );
+      const pattern = new RegExp(
+        `^(?:${/pattern="([^"]+)"/.exec(memory)?.[1]})$`,
+      );
+      for (const value of ["off", "10", "12.5", "0.01"])
+        expect(value).toMatch(pattern);
+      for (const value of ["", "OFF", "1.234", "-1", "1e2"])
+        expect(value).not.toMatch(pattern);
       expect(edit("renderer_io_psi_limit_percent")).toContain('value="50"');
     } finally {
       database.close();
@@ -159,7 +189,11 @@ describe("admin system setting units", () => {
       const key = "resource_shortage_limit_minutes";
       const row = async () => {
         const { html, edit } = await renderSettings(database);
-        const text = html.split("<tr").find((part) => part.includes("Automatic limit for new Jobs")) ?? "";
+        const text =
+          html
+            .split("<tr")
+            .find((part) => part.includes("Automatic limit for new Jobs")) ??
+          "";
         return { text, fields: edit(key) };
       };
       const off = await row();
@@ -182,8 +216,16 @@ describe("admin system setting units", () => {
       database.migrate();
       const { effective, html } = await renderSettings(database);
       expect(
-        effective.find((entry) => entry.key === "max_service_account_active_jobs"),
-      ).toMatchObject({ value: 5, fallback: 5, source: "default", minimum: 1, maximum: 1000 });
+        effective.find(
+          (entry) => entry.key === "max_service_account_active_jobs",
+        ),
+      ).toMatchObject({
+        value: 5,
+        fallback: 5,
+        source: "default",
+        minimum: 1,
+        maximum: 1000,
+      });
       expect(html).toContain("Concurrent conversion limit per service account");
     } finally {
       database.close();

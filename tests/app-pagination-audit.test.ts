@@ -1,9 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installApp } from "../apps/admin-web/src/browser/app.js";
 import { jobTracker } from "../apps/admin-web/src/browser/app/job-access.js";
-import {
-  renderJobResult,
-} from "../apps/admin-web/src/browser/app/job-result.js";
+import { renderJobResult } from "../apps/admin-web/src/browser/app/job-result.js";
 import { appBrowserConfig } from "../apps/admin-web/src/assets/localized-app-script.js";
 
 const config = appBrowserConfig("ja");
@@ -32,10 +30,9 @@ class Element {
     return this.selectors.get(selector) ?? null;
   }
   querySelectorAll(selector: string) {
-    const name = /^\[data-([a-z-]+)\]$/.exec(selector)?.[1]?.replace(
-      /-([a-z])/g,
-      (_, letter: string) => letter.toUpperCase(),
-    );
+    const name = /^\[data-([a-z-]+)\]$/
+      .exec(selector)?.[1]
+      ?.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase());
     return name === undefined
       ? this.children
       : this.children.filter((child) => name in child.dataset);
@@ -47,13 +44,16 @@ type Fetcher = (
   init?: RequestInit,
 ) => Promise<Response>;
 function fixture(elements: Map<string, Element>, pathname = "/app/render/") {
-  vi.stubGlobal("Option", class extends Element {
-    constructor(label: string, value: string) {
-      super();
-      this.textContent = label;
-      this.value = value;
-    }
-  });
+  vi.stubGlobal(
+    "Option",
+    class extends Element {
+      constructor(label: string, value: string) {
+        super();
+        this.textContent = label;
+        this.value = value;
+      }
+    },
+  );
   vi.stubGlobal("CSS", { escape: (value: string) => value });
   vi.stubGlobal("document", {
     documentElement: { lang: "ja" },
@@ -199,8 +199,9 @@ describe("audit Web pagination and retained previews", () => {
       );
     });
     await vi.waitFor(() =>
-      expect(elements.get("project-select")?.children.map((item) => item.value))
-        .toEqual(["first"]),
+      expect(
+        elements.get("project-select")?.children.map((item) => item.value),
+      ).toEqual(["first"]),
     );
     expect(requests).toBe(1);
     elements.get("project-more")?.onclick?.();

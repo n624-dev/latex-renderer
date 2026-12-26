@@ -1,6 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, open, readFile, readdir, realpath, rm, statfs } from "node:fs/promises";
+import {
+  mkdir,
+  open,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  statfs,
+} from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -66,19 +74,24 @@ export async function controller(
         updater.selectedSlotId !== slot ||
         updater.pending !== false ||
         updater.candidateSlotId !== candidate ||
-        updater.status !== (candidate || (reconciling && updater.bootstrap) ? "activating" : "ready") ||
+        updater.status !==
+          (candidate || (reconciling && updater.bootstrap)
+            ? "activating"
+            : "ready") ||
         (state.lastError !== null &&
           (!reconciling ||
             state.lastOperationOutcome !== "failed" ||
             typeof state.lastError !== "string" ||
             !globalThis[Symbol.for("latex-renderer.transport")]?.checkFailure(
-              state.lastOperationId, state.lastError,
+              state.lastOperationId,
+              state.lastError,
             )))
       )
         throw new Error(
           "Check the selected controller and finish any application operation first",
         );
-      const needsNotify = !reconciling && !managedRelease(state.installed.version);
+      const needsNotify =
+        !reconciling && !managedRelease(state.installed.version);
       if (needsNotify) requireNotify(state.policy);
       return needsNotify;
     } catch (error) {
@@ -144,11 +157,18 @@ async function supervise(slots, systemctl, transport, action) {
     }
   };
   await verifyPolicyDirectory(system);
-  const uuid = "[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}";
+  const uuid =
+    "[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}";
   if (action === "collect") {
     const host = new RegExp("^\\.host-" + uuid + "$");
-    const dropIn = new RegExp("^50-updater-bootstrap\\.conf\\." + uuid + "\\.tmp$");
-    for (const directory of [slots.root, hostToolDirectory, ...hooks.map(dirname)]) {
+    const dropIn = new RegExp(
+      "^50-updater-bootstrap\\.conf\\." + uuid + "\\.tmp$",
+    );
+    for (const directory of [
+      slots.root,
+      hostToolDirectory,
+      ...hooks.map(dirname),
+    ]) {
       if (!(await optionalStat(directory))) continue;
       await verifyPolicyDirectory(directory);
       const pattern = directory.startsWith(system + "/") ? dropIn : host;
@@ -156,7 +176,8 @@ async function supervise(slots, systemctl, transport, action) {
         if (!pattern.test(name)) continue;
         const path = join(directory, name);
         const info = await optionalStat(path);
-        if (info?.isFile() && info.uid === 0n && info.nlink === 1n) await rm(path);
+        if (info?.isFile() && info.uid === 0n && info.nlink === 1n)
+          await rm(path);
       }
     }
     return;
@@ -187,10 +208,19 @@ async function supervise(slots, systemctl, transport, action) {
     const retained = join(slots.root, "bootstrap-recovery");
     if (await optionalStat(retained)) {
       await verifyPolicyDirectory(retained);
-      const module = new RegExp("^(?:[\\w-]+\\.mjs|privileged-runtime\\.py|prepare-legacy-upgrade\\.py)(?:\\." + uuid + "\\.tmp)?$");
+      const module = new RegExp(
+        "^(?:[\\w-]+\\.mjs|privileged-runtime\\.py|prepare-legacy-upgrade\\.py)(?:\\." +
+          uuid +
+          "\\.tmp)?$",
+      );
       for (const name of await readdir(retained)) {
         const info = await optionalStat(join(retained, name));
-        if (!module.test(name) || !info?.isFile() || info.uid !== 0n || info.nlink !== 1n)
+        if (
+          !module.test(name) ||
+          !info?.isFile() ||
+          info.uid !== 0n ||
+          info.nlink !== 1n
+        )
           throw new Error("Check the retained Updater files");
       }
       await rm(retained, { recursive: true });
@@ -254,7 +284,8 @@ export async function runBootstrap(
   const transaction = await prepare(async (journal) => {
     if (verb === "upgrade" || verb === "recover") {
       await watch(slots, systemctl, transport, "collect");
-      if (!journal.activation) await watch(slots, systemctl, transport, "remove");
+      if (!journal.activation)
+        await watch(slots, systemctl, transport, "remove");
     }
     return journal.activation;
   });
@@ -291,7 +322,9 @@ export async function runBootstrap(
     if (
       pid !== "0" &&
       (!/^[1-9]\d*$/.test(pid) ||
-        (pendingSlot && !pending && !controllerIdle(await readControllerState())) ||
+        (pendingSlot &&
+          !pending &&
+          !controllerIdle(await readControllerState())) ||
         pid !== mainPid())
     )
       throw new Error("Finish the current application operation first");
@@ -311,7 +344,11 @@ export async function runBootstrap(
       );
     await slots.verify(selected.current);
     systemctl("start", manager);
-    const needsNotify = await check(selected.current, selected.candidate, recovering);
+    const needsNotify = await check(
+      selected.current,
+      selected.candidate,
+      recovering,
+    );
     return { ...selected, needsNotify };
   };
   // A finished selection is the frozen bootstrap's durable health decision.
@@ -341,8 +378,12 @@ export async function runBootstrap(
           transport.provision(timeout);
           break;
         } catch (error) {
-          if (timeout === 60_000 && error.status == null && error.code) continue;
-          console.error("Restoring the previous Updater for boot", error.message);
+          if (timeout === 60_000 && error.status == null && error.code)
+            continue;
+          console.error(
+            "Restoring the previous Updater for boot",
+            error.message,
+          );
           current.pending = { from: intent.previous, previous: null };
           await slots.save(current);
           break;

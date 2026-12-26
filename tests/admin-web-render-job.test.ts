@@ -345,12 +345,18 @@ describe("administrator Web render jobs", () => {
     });
     for (const [path, expected] of [
       [`/jobs/${sourceJobValue.jobId}`, { engine: "xelatex" }],
-      [`/jobs?sourceId=${sourceTicket.sourceId}`, {
-        items: [{ id: sourceJobValue.jobId, engine: "xelatex" }],
-      }],
-      [`/sources/${sourceTicket.sourceId}`, {
-        jobs: [{ id: sourceJobValue.jobId, engine: "xelatex" }],
-      }],
+      [
+        `/jobs?sourceId=${sourceTicket.sourceId}`,
+        {
+          items: [{ id: sourceJobValue.jobId, engine: "xelatex" }],
+        },
+      ],
+      [
+        `/sources/${sourceTicket.sourceId}`,
+        {
+          jobs: [{ id: sourceJobValue.jobId, engine: "xelatex" }],
+        },
+      ],
     ] as const) {
       const history = await app.request(`/admin/api/v1${path}`, {
         headers: accessHeaders,
@@ -397,8 +403,9 @@ describe("administrator Web render jobs", () => {
     database.raw
       .prepare("UPDATE users SET role='owner' WHERE id='user_owner'")
       .run();
-    const retentionHours = database.jobs.get(sourceJobValue.jobId)
-      ?.artifact_retention_hours;
+    const retentionHours = database.jobs.get(
+      sourceJobValue.jobId,
+    )?.artifact_retention_hours;
     if (retentionHours == null) throw new Error("Missing job retention policy");
     database.raw
       .prepare("UPDATE jobs SET status='succeeded',completed_at=? WHERE id=?")
@@ -493,11 +500,22 @@ describe("administrator Web render jobs", () => {
       409,
     );
     expect(
-      (await render("key_target", "invalid-engine-fixture", "main.tex", "latex"))
-        .status,
+      (
+        await render(
+          "key_target",
+          "invalid-engine-fixture",
+          "main.tex",
+          "latex",
+        )
+      ).status,
     ).toBe(400);
     const renderRegistered = () =>
-      render("key_target", "first-source-render-fixture", "main.tex", "xelatex");
+      render(
+        "key_target",
+        "first-source-render-fixture",
+        "main.tex",
+        "xelatex",
+      );
     freeStorageBytes = 0;
     expect((await renderRegistered()).status).toBe(503);
     freeStorageBytes = 1;

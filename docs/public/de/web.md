@@ -6,8 +6,8 @@ description: Erstellen Sie aus einer TeX- oder ZIP-Datei ein PDF und rufen Sie f
 navOrder: 12
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "7ee2ca55ba7e"
-translatedFrom: "b0d09a2dc271"
+revision: "ad352818bb21"
+translatedFrom: "0949fa7f816b"
 ---
 
 ## Ein PDF im Browser erstellen {#ブラウザでpdfへ変換}
@@ -19,6 +19,7 @@ translatedFrom: "b0d09a2dc271"
    - Wählen Sie nur `.tex`-Dateien aus, legen Sie fest, ob jede als eigenständiges Dokument oder alle zusammen als ein Dokument umgewandelt werden. Ist `main.tex` darunter, ist die gemeinsame Umwandlung vorausgewählt.
    - Ausgeblendete Dateien und nicht unterstützte Dateitypen in einem Ordner werden nicht gesendet. Die Seite führt sie vor der Umwandlung auf.
 3. Eine `main.tex` auf der obersten Ebene ist das Hauptdokument (der Einstiegspunkt). Fehlt sie und gibt es mehrere `.tex`, wählen Sie das Hauptdokument aus.
+   - Vor dem Hochladen prüft der Browser, ob Dateien fehlen. Bei einer fehlenden Datei zeigt er an, in welcher Datei und Zeile auf sie verwiesen wird. Mit **Datei hinzufügen** legen Sie sie unter dem erwarteten Pfad ab. Sie können auch ohne sie konvertieren. Durch Makros erzeugte Dateinamen können der Prüfung entgehen.
 4. Klicken Sie auf **In PDF umwandeln**. Nach Abschluss erscheinen das PDF und die Seitenvorschauen auf der Ergebnisseite.
 
 Um einen anderen Satzmotor als LuaLaTeX zu verwenden, wählen Sie ihn unter **Ziel und Ausgabeoptionen → Engine**. Die [Render-Umgebung](/app/environment/) zeigt verfügbare Motoren und die Prüfergebnisse für PDF, SVG und SVG-Positionen. pLaTeX und upLaTeX erfordern die japanische Sammlung auf dem Server.

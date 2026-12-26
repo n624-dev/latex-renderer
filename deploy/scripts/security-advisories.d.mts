@@ -57,7 +57,9 @@ export function effectiveAdvisories(
   catalog?: AdvisoryCatalog | null,
   now?: number,
 ): Advisory[];
-export function advisoryPolicy(checkpoint?: AdvisoryCheckpoint): AdvisoryCatalog | undefined;
+export function advisoryPolicy(
+  checkpoint?: AdvisoryCheckpoint,
+): AdvisoryCatalog | undefined;
 export function admitAdvisoryEntries(
   catalog: AdvisoryCatalog,
   previousIds?: string[],
@@ -103,7 +105,14 @@ export function decideReplacement(
   source: BaseIdentity | null,
   candidate: BaseIdentity | null,
   checkpoint: AdvisoryCheckpoint | undefined,
-  mode?: { requireCheckpoint?: boolean; reconcileLegacy?: boolean; preview?: boolean; override?: boolean; candidateCanProveFix?: boolean; rebuildActiveBase?: boolean },
+  mode?: {
+    requireCheckpoint?: boolean;
+    reconcileLegacy?: boolean;
+    preview?: boolean;
+    override?: boolean;
+    candidateCanProveFix?: boolean;
+    rebuildActiveBase?: boolean;
+  },
   now?: number,
 ): {
   allowed: boolean;
@@ -133,7 +142,10 @@ export function affectedImageWarning(entries: Advisory[]): {
   advisoryIds: string[];
   cves: string[];
 } | null;
-export function hasFreshAdvisoryCheckpoint(checkpoint?: AdvisoryCheckpoint, now?: number): boolean;
+export function hasFreshAdvisoryCheckpoint(
+  checkpoint?: AdvisoryCheckpoint,
+  now?: number,
+): boolean;
 export function advisoryIsFresh(entry: Advisory, now?: number): boolean;
 export function verifyAdvisoryEnvelope(
   contents: string | Buffer,
@@ -145,7 +157,9 @@ export function fetchAdvisoryCatalog(
   options: Reader & {
     previous?: VerifiedCatalog | undefined;
     maxAgeMs: number;
-    onHead?: (head: { commit: string; tree: string } | null) => void | Promise<void>;
+    onHead?: (
+      head: { commit: string; tree: string } | null,
+    ) => void | Promise<void>;
   },
 ): Promise<VerifiedCatalog>;
 export function confirmAdvisoryHead(

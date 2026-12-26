@@ -9,27 +9,38 @@ import { RendererClient } from "./index.js";
 afterEach(() => vi.unstubAllGlobals());
 
 describe("RendererClient Job admission", () => {
-  it.each(["source", "revision"])("rejects a malformed Job ID in a %s reply", async (kind) => {
-    const projectId = `project_${"a".repeat(32)}`;
-    const revisionId = `revision_${"b".repeat(32)}`;
-    const key = "malformed-admission-job-id";
-    const client = new RendererClient("https://renderer.example.test", "fixture");
-    vi.stubGlobal("fetch", () => Promise.resolve(Response.json({
-      projectId,
-      revisionId,
-      jobId: "unusable",
-      jobTicket: "private-job-ticket",
-      expiresAt: "2026-08-12T00:00:00.000Z",
-    })));
-    const submit = kind === "source"
-      ? client.createSourceJob(`source_${"c".repeat(32)}`, "main.tex", key)
-      : client.renderProjectRevision(projectId, revisionId, key);
-    await expect(submit).rejects.toMatchObject({
-      code: "INVALID_RESPONSE",
-      status: 502,
-      details: undefined,
-    });
-  });
+  it.each(["source", "revision"])(
+    "rejects a malformed Job ID in a %s reply",
+    async (kind) => {
+      const projectId = `project_${"a".repeat(32)}`;
+      const revisionId = `revision_${"b".repeat(32)}`;
+      const key = "malformed-admission-job-id";
+      const client = new RendererClient(
+        "https://renderer.example.test",
+        "fixture",
+      );
+      vi.stubGlobal("fetch", () =>
+        Promise.resolve(
+          Response.json({
+            projectId,
+            revisionId,
+            jobId: "unusable",
+            jobTicket: "private-job-ticket",
+            expiresAt: "2026-08-12T00:00:00.000Z",
+          }),
+        ),
+      );
+      const submit =
+        kind === "source"
+          ? client.createSourceJob(`source_${"c".repeat(32)}`, "main.tex", key)
+          : client.renderProjectRevision(projectId, revisionId, key);
+      await expect(submit).rejects.toMatchObject({
+        code: "INVALID_RESPONSE",
+        status: 502,
+        details: undefined,
+      });
+    },
+  );
 });
 
 describe("RendererClient preview requests", () => {
@@ -48,10 +59,17 @@ describe("RendererClient preview requests", () => {
             ),
           );
         });
-        const error: unknown = await new RendererClient("https://renderer.example.test", "fixture")
+        const error: unknown = await new RendererClient(
+          "https://renderer.example.test",
+          "fixture",
+        )
           .preparePreview("job_fixture", 1, "ticket-fixture")
           .catch((cause: unknown) => cause);
-        expect(error).toMatchObject({ code, message: `State ${code}`, status: 503 });
+        expect(error).toMatchObject({
+          code,
+          message: `State ${code}`,
+          status: 503,
+        });
         expect(retryAfterOf(error)).toBe("2");
       } finally {
         clock.mockRestore();
@@ -75,13 +93,18 @@ describe("RendererClient preview requests", () => {
         );
       });
       vi.stubGlobal("fetch", fetcher);
-      const client = new RendererClient("https://renderer.example.test", "fixture");
+      const client = new RendererClient(
+        "https://renderer.example.test",
+        "fixture",
+      );
       const prepare = (options = {}) =>
         client.preparePreview("job_fixture", 1, "ticket-fixture", options);
       await prepare({ resolution: { mode: "dpi", value: 300 } });
       expect(fetcher).toHaveBeenCalledTimes(2);
       fetcher.mockClear();
-      await expect(prepare()).rejects.toMatchObject({ code: "PREVIEW_PENDING" });
+      await expect(prepare()).rejects.toMatchObject({
+        code: "PREVIEW_PENDING",
+      });
       expect(fetcher).toHaveBeenCalledTimes(1);
     } finally {
       clock.mockRestore();

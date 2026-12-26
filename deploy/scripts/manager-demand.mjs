@@ -14,7 +14,11 @@ const runtimeSlots = ["current", "previous", "pendingInitialRuntime"];
 // identity is older than that.
 const operationRecordRetentionMs = 30 * 24 * 60 * 60 * 1000;
 
-export function activationJournalRecord({ previousState, nextState, ...journal }) {
+export function activationJournalRecord({
+  previousState,
+  nextState,
+  ...journal
+}) {
   const evidence = new Map();
   function snapshot(state) {
     const copy = { ...state };
@@ -49,13 +53,21 @@ export function restoreActivationJournalRecord(journal) {
       if (runtime?.securityUpdateRef === undefined) continue;
       const { securityUpdateRef, ...fields } = runtime;
       const evidence = journal.securityUpdates[securityUpdateRef];
-      if (!Number.isSafeInteger(securityUpdateRef) || !evidence || typeof evidence !== "object")
+      if (
+        !Number.isSafeInteger(securityUpdateRef) ||
+        !evidence ||
+        typeof evidence !== "object"
+      )
         throw new Error("Invalid activation journal evidence reference");
       copy[slot] = { ...fields, securityUpdate: evidence };
     }
     return copy;
   }
-  return { ...journal, previousState: snapshot(journal.previousState), nextState: snapshot(journal.nextState) };
+  return {
+    ...journal,
+    previousState: snapshot(journal.previousState),
+    nextState: snapshot(journal.nextState),
+  };
 }
 
 export function serializeManagerRecord(value) {
@@ -71,9 +83,15 @@ export async function requireInitialRuntimeInventory(root, image, identity) {
   if (!/^sha256:[a-f0-9]{64}$/.test(image) || (await realpath(root)) !== root)
     throw new Error("Initial Runtime inventory identity is invalid");
   const directory = await lstat(root);
-  if (!directory.isDirectory() || directory.uid !== identity.uid ||
-      directory.gid !== identity.gid || (directory.mode & 0o7777) !== 0o750)
-    throw new Error("Runtime inventory directory has unsafe ownership or permissions");
+  if (
+    !directory.isDirectory() ||
+    directory.uid !== identity.uid ||
+    directory.gid !== identity.gid ||
+    (directory.mode & 0o7777) !== 0o750
+  )
+    throw new Error(
+      "Runtime inventory directory has unsafe ownership or permissions",
+    );
   for (const name of ["packages.txt", "fonts.txt", "runtime-image.txt"]) {
     const handle = await open(
       `${root}/${name}`,
@@ -128,7 +146,9 @@ export async function imageActivationNeedsRecovery(
   root = "/var/lib/latex-renderer-image-manager",
 ) {
   try {
-    const journal = await readManagerRecord(join(root, "activation-journal.json"));
+    const journal = await readManagerRecord(
+      join(root, "activation-journal.json"),
+    );
     if (
       ![1, 2].includes(journal?.version) ||
       typeof journal.oldEnv !== "string" ||

@@ -15,7 +15,11 @@ import {
   type ConnectionStore,
   type ConnectionTransport,
 } from "./connections.js";
-import { RelayReferences, isRecord, maxPublicReferenceLength } from "./relay-references.js";
+import {
+  RelayReferences,
+  isRecord,
+  maxPublicReferenceLength,
+} from "./relay-references.js";
 import { DispatchFailure } from "./renderer-dispatch.js";
 
 export const downloadLinkLifetimeMs = 10 * 60_000;
@@ -31,7 +35,9 @@ const browserPrefix = "/oauth/downloads/";
 export function downloadMimeType(target: RendererRelayDownloadTarget) {
   if (target.kind === "source") return "application/zip";
   if (target.kind === "one_off_source")
-    return target.path === undefined ? "application/zip" : "application/octet-stream";
+    return target.path === undefined
+      ? "application/zip"
+      : "application/octet-stream";
   if (target.kind === "production") return "application/json";
   return target.path === "result.pdf" ? "application/pdf" : "image/png";
 }
@@ -120,7 +126,8 @@ export function createDownloads(options: {
     active++;
     let released = false;
     // The Renderer holds one Source lease for all chunks of this transfer.
-    const transferId = target.kind === "one_off_source" ? randomUUID() : undefined;
+    const transferId =
+      target.kind === "one_off_source" ? randomUUID() : undefined;
     let transferStarted = false;
     const release = () => {
       if (released) return;
@@ -227,7 +234,9 @@ export function createDownloads(options: {
           ? target.filename
           : `latex-renderer.${suffix}`;
       const sourceFile =
-        target.kind === "one_off_source" ? target.path?.split("/").at(-1) : undefined;
+        target.kind === "one_off_source"
+          ? target.path?.split("/").at(-1)
+          : undefined;
       const headers = {
         ...protectedHeaders,
         "Content-Type": information.mimeType,
@@ -290,9 +299,15 @@ export function createDownloads(options: {
         (error.status === 410 || error.status === 429)
       )
         return response(error.status);
-      if ((target.kind === "production" || target.kind === "one_off_source") &&
-          error instanceof HttpsResponseError && error.status === 409)
-        return Response.json({ error: staleExportDescriptor }, { status: 409, headers: protectedHeaders });
+      if (
+        (target.kind === "production" || target.kind === "one_off_source") &&
+        error instanceof HttpsResponseError &&
+        error.status === 409
+      )
+        return Response.json(
+          { error: staleExportDescriptor },
+          { status: 409, headers: protectedHeaders },
+        );
       if (
         error instanceof HttpsResponseError &&
         [401, 403, 404].includes(error.status)

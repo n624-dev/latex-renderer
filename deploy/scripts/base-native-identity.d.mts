@@ -2,7 +2,12 @@ import type { Registry } from "./ghcr-base-publication.mjs";
 import type { BaseIdentity } from "./security-advisories.mjs";
 
 type Platform = { os: string; architecture: string };
-type LocalImage = { Id: string; Os?: string; Architecture?: string; RepoDigests?: string[] };
+type LocalImage = {
+  Id: string;
+  Os?: string;
+  Architecture?: string;
+  RepoDigests?: string[];
+};
 type VerifiedIdentity = {
   index?: string;
   manifest: string | null;
@@ -12,7 +17,9 @@ type VerifiedIdentity = {
 };
 
 export function readLocalBaseMetadata(
-  ref: string, digests: string[], options: { env: NodeJS.ProcessEnv; timeoutMs: number },
+  ref: string,
+  digests: string[],
+  options: { env: NodeJS.ProcessEnv; timeoutMs: number },
 ): Promise<Map<string, Buffer>>;
 
 export function resolveBaseIdentity<Image extends LocalImage>(
@@ -25,10 +32,21 @@ export function resolveBaseIdentity<Image extends LocalImage>(
     inspectIndex?: (id: string) => Promise<unknown>;
     registry?: Pick<Registry, "manifest">;
     bindings?: Record<string, string[]> | undefined;
-    readMetadata?: (id: string, digests: string[], timeoutMs: number) => Promise<Map<string, Buffer>>;
+    readMetadata?: (
+      id: string,
+      digests: string[],
+      timeoutMs: number,
+    ) => Promise<Map<string, Buffer>>;
     metadataTimeoutMs?: number;
     repository?: string;
     requestedDigest?: string;
     resolveMetadata?: boolean;
   },
-): Promise<BaseIdentity & { identity: VerifiedIdentity | null; local: Image | null; localMissing: boolean; buildRef?: string }>;
+): Promise<
+  BaseIdentity & {
+    identity: VerifiedIdentity | null;
+    local: Image | null;
+    localMissing: boolean;
+    buildRef?: string;
+  }
+>;

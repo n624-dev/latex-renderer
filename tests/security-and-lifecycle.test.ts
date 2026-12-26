@@ -262,10 +262,13 @@ describe("administrative safety", () => {
       activeTicketKid: "v2",
       verificationTicketKids: ["v1"],
     });
-    const response = await app.request("/admin/api/v1/users/user_seed/disable", {
-      method: "POST",
-      headers: { "Cf-Access-Jwt-Assertion": "test", "X-CSRF-Token": "1" },
-    });
+    const response = await app.request(
+      "/admin/api/v1/users/user_seed/disable",
+      {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "test", "X-CSRF-Token": "1" },
+      },
+    );
     expect(response.status).toBe(409);
     await expect(response.json()).resolves.toMatchObject({
       error: { code: "LAST_OWNER" },

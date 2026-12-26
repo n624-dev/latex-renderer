@@ -108,7 +108,9 @@ async function waitForScheduledBackup(path, record, previous) {
   process.on("SIGCONT", request);
   try {
     const profile = process.env.BACKUP_PREFLIGHT_PROFILE;
-    const environment = profile ? parseEnv(await readFile(profile, "utf8")) : process.env;
+    const environment = profile
+      ? parseEnv(await readFile(profile, "utf8"))
+      : process.env;
     const since = new Date().toISOString();
     let waited = false;
     const { outcome, reasons } = await waitForStart({
@@ -117,24 +119,44 @@ async function waitForScheduledBackup(path, record, previous) {
         environment,
         databasePath,
         previous,
-        otherWork: () => imageOperationIsRunning(environment.IMAGE_MANAGER_STATE_ROOT),
+        otherWork: () =>
+          imageOperationIsRunning(environment.IMAGE_MANAGER_STATE_ROOT),
       }),
       onWait(result) {
         const { until } = decideStart("backup", result, since);
         if (!waited)
-          console.log(JSON.stringify({ event: "backup.waiting", reasons: result.reasons, until }));
+          console.log(
+            JSON.stringify({
+              event: "backup.waiting",
+              reasons: result.reasons,
+              until,
+            }),
+          );
         waited = true;
         const saved = saveWorkRecord(path, "backup", {
-          ...record, ...result, state: "waiting", since, until, checkedAt: new Date().toISOString(),
+          ...record,
+          ...result,
+          state: "waiting",
+          since,
+          until,
+          checkedAt: new Date().toISOString(),
         });
         // A request before this record sent no signal.
-        if (backupWasRequested(backupRequestPath(verificationReceiptPath), record.trigger)) request();
+        if (
+          backupWasRequested(
+            backupRequestPath(verificationReceiptPath),
+            record.trigger,
+          )
+        )
+          request();
         return saved;
       },
       requested: requested.signal,
     });
     if (waited || outcome !== "ready")
-      console.log(JSON.stringify({ event: "backup.wait_ended", outcome, reasons }));
+      console.log(
+        JSON.stringify({ event: "backup.wait_ended", outcome, reasons }),
+      );
   } finally {
     process.off("SIGCONT", request);
   }
@@ -180,12 +202,18 @@ async function createBackup(createOnly) {
         await createSnapshot(snapshot, temporary);
         const copy = new DatabaseSync(snapshot, { readOnly: true });
         try {
-          return { sources: projectSourceRows(copy), artifacts: projectFinalArtifactRows(copy) };
+          return {
+            sources: projectSourceRows(copy),
+            artifacts: projectFinalArtifactRows(copy),
+          };
         } finally {
           copy.close();
         }
       },
-      ({ sources, artifacts }) => [...sources.map(({ id }) => id), ...artifacts.map(({ jobId }) => jobId)],
+      ({ sources, artifacts }) => [
+        ...sources.map(({ id }) => id),
+        ...artifacts.map(({ jobId }) => jobId),
+      ],
     );
     const { sources, artifacts } = protection.files;
     let projectBoundary;
@@ -362,7 +390,10 @@ function estimateLiveBackupBytes() {
   const database = new DatabaseSync(databasePath, { readOnly: true });
   try {
     database.exec("PRAGMA busy_timeout=30000; BEGIN");
-    const files = [...projectSourceRows(database), ...projectFinalArtifactRows(database)];
+    const files = [
+      ...projectSourceRows(database),
+      ...projectFinalArtifactRows(database),
+    ];
     const revisions = projectRevisionRows(database);
     // Account for committed pages in the WAL, but omit pages VACUUM INTO discards.
     const pageCount = BigInt(
@@ -574,9 +605,7 @@ async function copyVerifiedRegularFile(
     if (!sourceStat.isFile() || sourceStat.nlink !== 1)
       throw new Error(`${label} must be a single-link regular file`);
     if (sourceStat.size !== expectedSize)
-      throw new Error(
-        `${label} size does not match the database snapshot`,
-      );
+      throw new Error(`${label} size does not match the database snapshot`);
     destinationHandle = await open(destinationPath, "wx", 0o600);
     const hash = createHash("sha256");
     const buffer = Buffer.allocUnsafe(Math.min(expectedSize, 1024 * 1024));
@@ -615,16 +644,11 @@ async function copyVerifiedRegularFile(
       after.ctimeMs !== sourceStat.ctimeMs ||
       after.nlink !== 1
     )
-      throw new Error(
-      `${label} content does not match the database snapshot`,
-      );
+      throw new Error(`${label} content does not match the database snapshot`);
   } catch (error) {
-    throw new Error(
-      `Could not back up ${label} ${storageKey}: ${error}`,
-      {
-        cause: error,
-      },
-    );
+    throw new Error(`Could not back up ${label} ${storageKey}: ${error}`, {
+      cause: error,
+    });
   } finally {
     await source?.close().catch(() => {});
     await destinationHandle?.close().catch(() => {});

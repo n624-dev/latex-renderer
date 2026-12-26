@@ -3,7 +3,11 @@ import type { HostResources } from "../../deploy/scripts/host-resources.mjs";
 /** Host readings without real load. Pressure is given in percent. */
 export function hostResources(
   availableBytes: number | null,
-  { memory = 0, io = 0, ...overrides }: { memory?: number; io?: number } & Partial<
+  {
+    memory = 0,
+    io = 0,
+    ...overrides
+  }: { memory?: number; io?: number } & Partial<
     Pick<HostResources, "memoryPsi" | "ioPsi" | "cgroup" | "storage">
   > = {},
 ): HostResources {
@@ -12,8 +16,13 @@ export function hostResources(
     memoryPsi: { status: "ok", percent: memory },
     ioPsi: { status: "ok", percent: io },
     cgroup: {
-      status: "unsupported", limitBytes: null, availableBytes: null, highBytes: null,
-      memoryPsiPercent: null, ioPsiPercent: null, oomKills: null,
+      status: "unsupported",
+      limitBytes: null,
+      availableBytes: null,
+      highBytes: null,
+      memoryPsiPercent: null,
+      ioPsiPercent: null,
+      oomKills: null,
     },
     storage: [],
     ...overrides,

@@ -90,28 +90,31 @@ export function createPublicMcp(options: {
   ) => BrowserDownloadLink | undefined;
 }) {
   const definitions = publicToolDefinitions(options.maxSourceBytes);
-  const tools: Tool[] = Object.entries(definitions).flatMap(([name, definition]) => {
-    if (!asRendererTool(name)) return [];
-    const { title, description, annotations, _meta, inputSchema } = definition;
-    const tool = {
-      name,
-      title,
-      description,
-      annotations,
-      _meta,
-      inputSchema: publicReferenceJsonSchema(
-        z.toJSONSchema(inputSchema, { io: "input", unrepresentable: "any" }),
-      ) as Tool["inputSchema"],
-      ...(name === "get_profile"
-        ? {
-            outputSchema: z.toJSONSchema(definition.outputSchema),
-          }
-        : name === "get_render_artifacts"
-          ? { outputSchema: publicArtifactOutputSchema(definitions) }
-          : {}),
-    } satisfies Tool;
-    return [tool];
-  });
+  const tools: Tool[] = Object.entries(definitions).flatMap(
+    ([name, definition]) => {
+      if (!asRendererTool(name)) return [];
+      const { title, description, annotations, _meta, inputSchema } =
+        definition;
+      const tool = {
+        name,
+        title,
+        description,
+        annotations,
+        _meta,
+        inputSchema: publicReferenceJsonSchema(
+          z.toJSONSchema(inputSchema, { io: "input", unrepresentable: "any" }),
+        ) as Tool["inputSchema"],
+        ...(name === "get_profile"
+          ? {
+              outputSchema: z.toJSONSchema(definition.outputSchema),
+            }
+          : name === "get_render_artifacts"
+            ? { outputSchema: publicArtifactOutputSchema(definitions) }
+            : {}),
+      } satisfies Tool;
+      return [tool];
+    },
+  );
   if (options.uploads)
     for (const tool of options.uploads.tools)
       tools.push({ ...tool, _meta: definitions.finalize_source_upload._meta });
@@ -122,7 +125,9 @@ export function createPublicMcp(options: {
       // The SDK can derive its signal from a copy of the request.
       const caller = context.authInfo?.extra?.signal;
       const abortSignal = (signal: AbortSignal) =>
-        caller instanceof AbortSignal ? AbortSignal.any([signal, caller]) : signal;
+        caller instanceof AbortSignal
+          ? AbortSignal.any([signal, caller])
+          : signal;
       const authorization = token && options.tokens.authenticate(token);
       if (!authorization) throw new Error("Invalid public MCP authorization");
       // The gateway publishes transformed JSON Schemas and reconciles multiple Renderers.
@@ -134,7 +139,11 @@ export function createPublicMcp(options: {
             tools: {},
             resources: {},
             ...(options.download || options.uploads
-              ? { extensions: { [filesExtension]: options.uploads ? { upload: {} } : {} } }
+              ? {
+                  extensions: {
+                    [filesExtension]: options.uploads ? { upload: {} } : {},
+                  },
+                }
               : {}),
           },
           instructions:
@@ -146,8 +155,14 @@ export function createPublicMcp(options: {
         const native = options.uploads?.definition(request.params.name);
         const name = native?.operation ?? asRendererTool(request.params.name);
         const requestState = ctx.mcpReq.requestState();
-        if (requestState !== undefined && (!native || typeof requestState !== "string"))
-          throw new ProtocolError(-32602, "Invalid attachment upload state for this tool.");
+        if (
+          requestState !== undefined &&
+          (!native || typeof requestState !== "string")
+        )
+          throw new ProtocolError(
+            -32602,
+            "Invalid attachment upload state for this tool.",
+          );
         if (!name) return failure("invalid_operation");
         try {
           const formatReply = (reply: unknown): CallToolResult => {
@@ -166,7 +181,8 @@ export function createPublicMcp(options: {
                   : "renderer_operation_failed";
               if (
                 code === "MAINTENANCE" &&
-                options.transport(authorization.transportId)?.endpoint.kind === "https"
+                options.transport(authorization.transportId)?.endpoint.kind ===
+                  "https"
               )
                 return failure("renderer_maintenance");
               const recovery = rendererMcpRecoveryDetailsSchema.safeParse(
@@ -188,14 +204,19 @@ export function createPublicMcp(options: {
             if (!isRecord(result.structuredContent))
               return failure("renderer_unavailable");
             const links: GatewayDownload[] = [];
-            const browserLinks = new Map<Record<string, unknown>, BrowserDownloadLink>();
+            const browserLinks = new Map<
+              Record<string, unknown>,
+              BrowserDownloadLink
+            >();
             const revisionDownloads = name === "get_project_revision_downloads";
             const jobArtifacts = name === "get_render_artifacts";
             const nativeFiles = declaresFiles(ctx.mcpReq.envelope, "download");
             const transportId = authorization.transportId;
-            const supportsProduction = revisionDownloads &&
+            const supportsProduction =
+              revisionDownloads &&
               (options.transport(transportId)?.endpoint.kind === "https" ||
-                options.agentSupportsProductionDownloads?.(transportId) === true);
+                options.agentSupportsProductionDownloads?.(transportId) ===
+                  true);
             const structuredContent = options.references.result(
               authorization,
               result.structuredContent,
@@ -211,7 +232,10 @@ export function createPublicMcp(options: {
                     size > (options.maxDownloadBytes ?? Infinity)
                   )
                     return undefined;
-                  const browserLink = options.browserDownload?.(authorization, target);
+                  const browserLink = options.browserDownload?.(
+                    authorization,
+                    target,
+                  );
                   if (browserLink) browserLinks.set(file, browserLink);
                   if (target.kind === "production") return undefined;
                 }
@@ -242,7 +266,10 @@ export function createPublicMcp(options: {
               isRecord(structuredContent.result)
             ) {
               const { capabilities } = structuredContent.result;
-              if (isRecord(capabilities) && isRecord(capabilities.sourceLimits)) {
+              if (
+                isRecord(capabilities) &&
+                isRecord(capabilities.sourceLimits)
+              ) {
                 const { uploadBytes } = capabilities.sourceLimits;
                 if (
                   typeof uploadBytes === "number" &&
@@ -267,9 +294,10 @@ export function createPublicMcp(options: {
               if (status === "unknown" || status === "unavailable")
                 content.push({
                   type: "text",
-                  text: status === "unknown"
-                    ? rendererMcpEnglishMessages.sourceAttachmentStatusUnknown
-                    : rendererMcpEnglishMessages.sourceAttachmentStatusUnavailable,
+                  text:
+                    status === "unknown"
+                      ? rendererMcpEnglishMessages.sourceAttachmentStatusUnknown
+                      : rendererMcpEnglishMessages.sourceAttachmentStatusUnavailable,
                 });
               else if (
                 status === "accepted" &&
@@ -315,8 +343,13 @@ export function createPublicMcp(options: {
                     (operation) => asRendererTool(operation) !== undefined,
                   );
                   if (enabled !== undefined) {
-                    for (const tool of ["import_source_attachment", "request_attached_pdf_inspection"]) {
-                      connection.operations = connection.operations.filter((name) => name !== tool);
+                    for (const tool of [
+                      "import_source_attachment",
+                      "request_attached_pdf_inspection",
+                    ]) {
+                      connection.operations = connection.operations.filter(
+                        (name) => name !== tool,
+                      );
                       if (enabled) connection.operations.push(tool);
                     }
                     connection.operations.sort();
@@ -365,11 +398,19 @@ export function createPublicMcp(options: {
           };
           if (native && options.uploads)
             return await options.uploads.call(
-              request.params.name, authorization, request.params.arguments, requestState,
-              ctx.mcpReq.envelope, abortSignal(ctx.mcpReq.signal), formatReply,
+              request.params.name,
+              authorization,
+              request.params.arguments,
+              requestState,
+              ctx.mcpReq.envelope,
+              abortSignal(ctx.mcpReq.signal),
+              formatReply,
             );
 
-          const input = options.references.arguments(authorization, request.params.arguments ?? {});
+          const input = options.references.arguments(
+            authorization,
+            request.params.arguments ?? {},
+          );
           const validation = definitions[name].inputSchema.safeParse(input);
           if (!validation.success || !isRecord(validation.data))
             return failure("invalid_operation");
@@ -377,13 +418,19 @@ export function createPublicMcp(options: {
             const structuredContent = { id: authorization.profileId };
             return {
               structuredContent,
-              content: [{ type: "text", text: JSON.stringify(structuredContent) }],
+              content: [
+                { type: "text", text: JSON.stringify(structuredContent) },
+              ],
             };
           }
           const signal = abortSignal(ctx.mcpReq.signal);
           if (
             name === "get_source_attachment_status" &&
-            (await supportsAttachmentRecovery(options.dispatch, authorization, signal)) === false
+            (await supportsAttachmentRecovery(
+              options.dispatch,
+              authorization,
+              signal,
+            )) === false
           )
             return failure("renderer_upgrade_required");
           const sourceDownload =
@@ -392,8 +439,11 @@ export function createPublicMcp(options: {
             validation.data.sourceId !== undefined;
           if (
             sourceDownload &&
-            options.transport(authorization.transportId)?.endpoint.kind === "agent" &&
-            options.agentSupportsSourceDownloads?.(authorization.transportId) === false
+            options.transport(authorization.transportId)?.endpoint.kind ===
+              "agent" &&
+            options.agentSupportsSourceDownloads?.(
+              authorization.transportId,
+            ) === false
           )
             return sourceUpgradeRequired();
           const rendererReply = await options.dispatch.call(
@@ -418,11 +468,12 @@ export function createPublicMcp(options: {
               authorization,
               signal,
             );
-            const text = supported === true
-              ? rendererMcpEnglishMessages.sourceAttachmentExpired
-              : supported === false
-                ? "The host attachment URL has expired or is no longer authorized. Upgrade the connected Renderer to look up the import using the original idempotency key."
-                : "The host attachment URL has expired or is no longer authorized. If the connected Renderer supports get_source_attachment_status, use it with the original idempotency key.";
+            const text =
+              supported === true
+                ? rendererMcpEnglishMessages.sourceAttachmentExpired
+                : supported === false
+                  ? "The host attachment URL has expired or is no longer authorized. Upgrade the connected Renderer to look up the import using the original idempotency key."
+                  : "The host attachment URL has expired or is no longer authorized. If the connected Renderer supports get_source_attachment_status, use it with the original idempotency key.";
             return { ...reply, content: [{ type: "text", text }] };
           }
           return reply;
@@ -448,27 +499,33 @@ export function createPublicMcp(options: {
           }
           if (
             code === "reauthentication_required" &&
-            options.transport(authorization.transportId)?.endpoint.kind === "https"
+            options.transport(authorization.transportId)?.endpoint.kind ===
+              "https"
           ) {
             return {
               ...failure(code),
-              content: [{
-                type: "text",
-                text: `Sign in again to this Renderer from ${options.tokens.issuer}/oauth/connection in the browser that approved it.`,
-              }],
+              content: [
+                {
+                  type: "text",
+                  text: `Sign in again to this Renderer from ${options.tokens.issuer}/oauth/connection in the browser that approved it.`,
+                },
+              ],
             };
           }
           if (
             code === "outcome_unknown" &&
             !native &&
-            (name === "upload_source_chunk" || name === "finalize_source_upload")
+            (name === "upload_source_chunk" ||
+              name === "finalize_source_upload")
           )
             return {
               ...failure(code),
-              content: [{
-                type: "text",
-                text: "The connection ended after the request was sent. Call get_source_upload_status with the same upload ID, then continue at its receivedBytes. Repeating the same chunk or completion call with identical input is safe.",
-              }],
+              content: [
+                {
+                  type: "text",
+                  text: "The connection ended after the request was sent. Call get_source_upload_status with the same upload ID, then continue at its receivedBytes. Repeating the same chunk or completion call with identical input is safe.",
+                },
+              ],
             };
           return failure(code, undefined, Boolean(native && requestState));
         }
@@ -497,7 +554,8 @@ export function createPublicMcp(options: {
             { method: "resources/read", uri },
             abortSignal(ctx.mcpReq.signal),
           );
-          staleExport = isRecord(response) &&
+          staleExport =
+            isRecord(response) &&
             isRecord(response.error) &&
             isRecord(response.error.data) &&
             response.error.data.code === staleExportDescriptor.code;
@@ -594,11 +652,17 @@ async function supportsAttachmentRecovery(
     !authorization.scopes.includes("mcp:render")
   )
     return undefined;
-  const reply = await dispatch.call(
-    authorization,
-    { method: "tools/call", name: "get_renderer_capabilities", arguments: {} },
-    signal,
-  ).catch(() => undefined);
+  const reply = await dispatch
+    .call(
+      authorization,
+      {
+        method: "tools/call",
+        name: "get_renderer_capabilities",
+        arguments: {},
+      },
+      signal,
+    )
+    .catch(() => undefined);
   if (!isRecord(reply) || !isRecord(reply.result)) return undefined;
   const body = reply.result.structuredContent;
   if (!isRecord(body) || body.success !== true || !isRecord(body.result))
@@ -701,7 +765,11 @@ function describeRecovery(result: unknown): string | undefined {
   if (!isRecord(result)) return undefined;
   const { job, upload } = result;
   const lines: string[] = [];
-  if (isRecord(job) && typeof job.id === "string" && typeof job.status === "string")
+  if (
+    isRecord(job) &&
+    typeof job.id === "string" &&
+    typeof job.status === "string"
+  )
     lines.push(
       `Job ID: ${job.id}`,
       `Status: ${job.status}`,
@@ -715,7 +783,9 @@ function describeRecovery(result: unknown): string | undefined {
   )
     lines.push(
       `Upload ID: ${upload.uploadId}`,
-      ...(typeof upload.status === "string" ? [`Status: ${upload.status}`] : []),
+      ...(typeof upload.status === "string"
+        ? [`Status: ${upload.status}`]
+        : []),
       `Received bytes: ${upload.receivedBytes} / ${upload.expectedBytes}`,
       "After a lost reply, call get_source_upload_status with this upload ID and continue at receivedBytes.",
     );
@@ -785,7 +855,8 @@ function describeJobArtifacts(
     }
     file.deliveryModes = modes;
     const tooLarge =
-      typeof file.size === "number" && file.size > (maxDownloadBytes ?? Infinity);
+      typeof file.size === "number" &&
+      file.size > (maxDownloadBytes ?? Infinity);
     if (tooLarge) file.fallbackUnavailableReason = "gateway_size_limit";
     if (
       file !== sourceDownload &&
@@ -794,7 +865,9 @@ function describeJobArtifacts(
     )
       continue;
     const filename = JSON.stringify(
-      typeof file.filename === "string" ? file.filename.slice(0, 160) : "artifact",
+      typeof file.filename === "string"
+        ? file.filename.slice(0, 160)
+        : "artifact",
     );
     details.push(
       browserLink
@@ -826,24 +899,31 @@ function artifactResourceFits(
   )
     return false;
 
-  const binary = mimeType === "application/pdf" ||
-    mimeType === "application/zip" || mimeType === "application/octet-stream" ||
-    mimeType === "image/png" || mimeType === "image/svg+xml";
+  const binary =
+    mimeType === "application/pdf" ||
+    mimeType === "application/zip" ||
+    mimeType === "application/octet-stream" ||
+    mimeType === "image/png" ||
+    mimeType === "image/svg+xml";
   // JSON may escape a byte of text as a six-character Unicode sequence.
   const payloadBytes = binary ? 4 * Math.ceil(size / 3) : 6 * size;
   // Budget for the outer agent frame as well as the JSON-RPC resource reply.
   // The gateway URI is longer than the underlying Renderer URI.
   const requestId = "0".repeat(36);
-  const framingBytes = Buffer.byteLength(JSON.stringify({
-    id: requestId,
-    result: {
-      jsonrpc: "2.0",
+  const framingBytes = Buffer.byteLength(
+    JSON.stringify({
       id: requestId,
       result: {
-        contents: [{ uri: resourceUri, mimeType, [binary ? "blob" : "text"]: "" }],
+        jsonrpc: "2.0",
+        id: requestId,
+        result: {
+          contents: [
+            { uri: resourceUri, mimeType, [binary ? "blob" : "text"]: "" },
+          ],
+        },
       },
-    },
-  }));
+    }),
+  );
   return payloadBytes + framingBytes <= maxResponseBytes;
 }
 
@@ -916,7 +996,8 @@ function failure(
   if (code === "agent_upgrade_required") {
     text = "Update the connected Renderer agent to import ChatGPT attachments.";
   } else if (code === "renderer_maintenance") {
-    text = "The connected Renderer is under maintenance and declined this operation. Try again after maintenance ends.";
+    text =
+      "The connected Renderer is under maintenance and declined this operation. Try again after maintenance ends.";
   } else if (code === "outcome_unknown") {
     text = nativeCompletion
       ? "The Renderer may have accepted the attachments. Retry the same completion call while the upload state is valid."

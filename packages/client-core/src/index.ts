@@ -67,11 +67,7 @@ import {
 import ignore, { type Ignore } from "ignore";
 import { shouldExcludeProjectPath } from "./project-files.js";
 import { resolveLocalTexEngine } from "./tex-engine.js";
-import {
-  pollUntilTerminal,
-  readStatusWithRetry,
-  waitFor,
-} from "./polling.js";
+import { pollUntilTerminal, readStatusWithRetry, waitFor } from "./polling.js";
 import {
   maximumClientOperationTimeoutMs,
   validateClientOperationTimeout,
@@ -95,7 +91,11 @@ import {
 } from "./output-safety.js";
 export { ensureSecureDirectory } from "./output-safety.js";
 export { planProjectRevisionCleanup } from "./project-storage.js";
-export { saveJobSource, saveRevisionSource, saveSourceDownload } from "./source-download.js";
+export {
+  saveJobSource,
+  saveRevisionSource,
+  saveSourceDownload,
+} from "./source-download.js";
 export { withSourceDownloadDestination } from "./source-download-destination.js";
 
 export { shouldExcludeProjectPath } from "./project-files.js";
@@ -597,8 +597,7 @@ export async function readAcceptedJob(
     // The Job is already accepted; only the read-only status request is
     // repeated, with the same bounded retry as status polling.
     return await readStatusWithRetry(
-      () =>
-        client.job(ticket.jobId, ticket.jobTicket, { signal: readSignal }),
+      () => client.job(ticket.jobId, ticket.jobTicket, { signal: readSignal }),
       {
         signal: readSignal,
         assertDeadline: () => signal?.throwIfAborted(),
@@ -648,7 +647,11 @@ export function submitProjectRevisionRender(
   },
   projectId: string,
   revisionId: string,
-  { idempotencyKey = randomUUID(), outputs, signal }: Pick<
+  {
+    idempotencyKey = randomUUID(),
+    outputs,
+    signal,
+  }: Pick<
     RenderSubmissionOptions,
     "idempotencyKey" | "outputs" | "signal"
   > = {},
@@ -657,9 +660,15 @@ export function submitProjectRevisionRender(
     { idempotencyKey, projectId, revisionId },
     signal,
     () =>
-      client.renderProjectRevision(projectId, revisionId, idempotencyKey, outputs, {
-        signal,
-      }),
+      client.renderProjectRevision(
+        projectId,
+        revisionId,
+        idempotencyKey,
+        outputs,
+        {
+          signal,
+        },
+      ),
   );
 }
 
@@ -958,10 +967,10 @@ export async function downloadJobArtifacts(
               501,
             )
           : new AppError(
-          "PREVIEW_PENDING",
-          "Preview metadata is not available",
-          503,
-        );
+              "PREVIEW_PENDING",
+              "Preview metadata is not available",
+              503,
+            );
   }
   const output = resolve(outputDirectory);
   const artifacts = await downloadArtifacts(
@@ -1209,9 +1218,16 @@ async function startSourceJob(
   }: RenderSubmissionOptions,
 ): Promise<SourceRenderResponse> {
   return submitRenderAdmission({ idempotencyKey, sourceId }, signal, () =>
-    client.createSourceJob(sourceId, entrypoint, idempotencyKey, outputs, engine, {
-      signal,
-    }),
+    client.createSourceJob(
+      sourceId,
+      entrypoint,
+      idempotencyKey,
+      outputs,
+      engine,
+      {
+        signal,
+      },
+    ),
   );
 }
 
@@ -1250,7 +1266,9 @@ async function submitRenderAdmission<T>(
       cause &&
       cause.status < 500 &&
       cause.status !== 408 &&
-      !["IDEMPOTENCY_INCOMPLETE", "IDEMPOTENCY_IN_PROGRESS"].includes(cause.code)
+      !["IDEMPOTENCY_INCOMPLETE", "IDEMPOTENCY_IN_PROGRESS"].includes(
+        cause.code,
+      )
     )
       throw error;
     const accepted = acceptedJobRecovery(error) ?? acceptedJobRecovery(cause);
@@ -1368,11 +1386,12 @@ export async function createProjectArchive(
         sourceZipChunks(
           files,
           maximum,
-          () => new AppError(
-            "ARCHIVE_TOO_LARGE",
-            `Source ZIP exceeds ${maximum} bytes`,
-            400,
-          ),
+          () =>
+            new AppError(
+              "ARCHIVE_TOO_LARGE",
+              `Source ZIP exceeds ${maximum} bytes`,
+              400,
+            ),
           signal,
         ),
       ),
@@ -1451,18 +1470,25 @@ async function downloadArtifacts(
   const events: ClientCoreEvent[] = [];
   const result = await publishArtifactSet(outputDirectory, async (stage) => {
     await options.prepareOutput?.(stage);
-    const paths = await stageArtifacts(client, job, access, stage, {
-      ...options,
-      onEvent: (event) =>
-        events.push(
-          event.type === "artifact.downloaded"
-            ? {
-                ...event,
-                path: join(outputDirectory, relative(stage, event.path)),
-              }
-            : event,
-        ),
-    }, variants);
+    const paths = await stageArtifacts(
+      client,
+      job,
+      access,
+      stage,
+      {
+        ...options,
+        onEvent: (event) =>
+          events.push(
+            event.type === "artifact.downloaded"
+              ? {
+                  ...event,
+                  path: join(outputDirectory, relative(stage, event.path)),
+                }
+              : event,
+          ),
+      },
+      variants,
+    );
     options.signal?.throwIfAborted();
     const finalPath = (path: string) =>
       join(outputDirectory, relative(stage, path));

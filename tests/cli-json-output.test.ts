@@ -43,16 +43,25 @@ describe("CLI structured output", () => {
   it.each([false, true])(
     "surfaces localized quota recovery through the gateway (JSON mode: %s)",
     async (json) => {
-      const f = await sourcePipelineFixture({}, {
-        maxUserStorageBytes: 1,
-        sameOriginUploads: true,
-      });
+      const f = await sourcePipelineFixture(
+        {},
+        {
+          maxUserStorageBytes: 1,
+          sameOriginUploads: true,
+        },
+      );
       try {
         const path = join(f.root, "quota.zip");
         await writeFile(path, sourceLimitZip(1));
         const command = promisify(execFile)(
           process.execPath,
-          ["--import", "tsx", "apps/cli/src/index.ts", "source", "upload", path,
+          [
+            "--import",
+            "tsx",
+            "apps/cli/src/index.ts",
+            "source",
+            "upload",
+            path,
             ...(json ? ["--json"] : []),
           ],
           {
@@ -71,11 +80,14 @@ describe("CLI structured output", () => {
         const message = "ユーザーの保存容量を使い切りました。";
         const usage = "ジョブ入力のメタデータ 0";
         const guidance = "不要になった結果だけを削除";
-        const failure = await command.catch((error: unknown) => error as {
-          code: number;
-          stdout: string;
-          stderr: string;
-        });
+        const failure = await command.catch(
+          (error: unknown) =>
+            error as {
+              code: number;
+              stdout: string;
+              stderr: string;
+            },
+        );
         expect(failure).toMatchObject({ code: 1 });
         const { stdout, stderr } = failure;
         if (json) {
@@ -86,7 +98,11 @@ describe("CLI structured output", () => {
               code: "USER_STORAGE_QUOTA",
               message,
               details: {
-                storageQuota: { used: 0, maximum: 1, visible: { sourceBytes: 0, jobMetadataBytes: 0 } },
+                storageQuota: {
+                  used: 0,
+                  maximum: 1,
+                  visible: { sourceBytes: 0, jobMetadataBytes: 0 },
+                },
                 storageUsage: expect.stringContaining(usage) as unknown,
                 storageGuidance: expect.stringContaining(guidance) as unknown,
               },
@@ -222,7 +238,8 @@ describe("CLI structured output", () => {
       const idempotencyKey = "cli-lost-render-reply";
       const statuses: number[] = [];
       const profile = process.platform === "win32" ? undefined : "work";
-      const loseHumanReplay = profile !== undefined && command === "projects.render";
+      const loseHumanReplay =
+        profile !== undefined && command === "projects.render";
       let lostArtifactPath: string | undefined;
       const f = await sourcePipelineFixture(
         {},
@@ -255,13 +272,18 @@ describe("CLI structured output", () => {
         };
         if (profile) {
           const token = f.token;
-          if (token === undefined) throw new Error("Fixture API key is missing");
+          if (token === undefined)
+            throw new Error("Fixture API key is missing");
           const connections = clientConnections({ env });
           const defaultOrigin = "https://home.example";
           await connections.save("home", defaultOrigin, token);
           await connections.save(profile, f.origin, token);
-          await expect(connections.resolve()).resolves.toMatchObject({ origin: defaultOrigin });
-          await expect(connections.resolve(profile)).resolves.toMatchObject({ origin: f.origin });
+          await expect(connections.resolve()).resolves.toMatchObject({
+            origin: defaultOrigin,
+          });
+          await expect(connections.resolve(profile)).resolves.toMatchObject({
+            origin: f.origin,
+          });
         }
         const source = await f.renders.createSource(
           { userId: "pipeline_user", scopes: ["mcp:render"] },
@@ -310,8 +332,8 @@ describe("CLI structured output", () => {
               env,
             },
           );
-        const lostPost = await submit(true).catch((error: unknown) =>
-          error as { code: number; stdout: string },
+        const lostPost = await submit(true).catch(
+          (error: unknown) => error as { code: number; stdout: string },
         );
         expect(lostPost).toMatchObject({ code: 1 });
         expect(JSON.parse(lostPost.stdout) as unknown).toMatchObject({
@@ -332,8 +354,8 @@ describe("CLI structured output", () => {
           const jobId = String(accepted?.id);
           const artifactPath = `/api/v1/jobs/${jobId}/artifacts/result.pdf`;
           lostArtifactPath = artifactPath;
-          const lostArtifact = await submit(true).catch((error: unknown) =>
-            error as { code: number; stdout: string },
+          const lostArtifact = await submit(true).catch(
+            (error: unknown) => error as { code: number; stdout: string },
           );
           expect(lostArtifact).toMatchObject({ code: 1 });
           expect(JSON.parse(lostArtifact.stdout) as unknown).toMatchObject({
@@ -350,8 +372,8 @@ describe("CLI structured output", () => {
           });
         }
         if (loseHumanReplay) {
-          const lostReplay = await submit(false).catch((error: unknown) =>
-            error as { code: number; stderr: string },
+          const lostReplay = await submit(false).catch(
+            (error: unknown) => error as { code: number; stderr: string },
           );
           expect(lostReplay).toMatchObject({ code: 1 });
           expect(lostReplay.stderr).toContain(
@@ -470,7 +492,16 @@ describe("CLI structured output", () => {
     };`;
       const result = run(
         // The preflight needs a private parent, whatever the checkout's umask.
-        ["render", "--source", sourceId, "--idempotency-key", key, "--output", join(output, "out"), "--json"],
+        [
+          "render",
+          "--source",
+          sourceId,
+          "--idempotency-key",
+          key,
+          "--output",
+          join(output, "out"),
+          "--json",
+        ],
         undefined,
         {
           NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=data:text/javascript;base64,${Buffer.from(stub).toString("base64")}`,
@@ -568,7 +599,16 @@ describe("CLI structured output", () => {
         : Response.json(${JSON.stringify(job)}));
     };`;
     const result = run(
-      ["jobs", "download", jobId, "--preview-page", "1", "--output", join(output, "out"), "--json"],
+      [
+        "jobs",
+        "download",
+        jobId,
+        "--preview-page",
+        "1",
+        "--output",
+        join(output, "out"),
+        "--json",
+      ],
       undefined,
       {
         NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=data:text/javascript;base64,${Buffer.from(stub).toString("base64")}`,
@@ -684,7 +724,11 @@ describe("CLI structured output", () => {
     [["--preview-page", "1", "--pdf-only", "--height-px", "640"]],
   ])("rejects an unusable PNG size before connecting: %j", (options) => {
     const result = run([
-      "jobs", "download", `job_${"a".repeat(32)}`, ...options, "--json",
+      "jobs",
+      "download",
+      `job_${"a".repeat(32)}`,
+      ...options,
+      "--json",
     ]);
     expect(result.status).toBe(1);
     expect(JSON.parse(result.stdout)).toMatchObject({
@@ -704,7 +748,9 @@ describe("CLI structured output", () => {
     expect(help.stdout).toContain("--pdf-only");
     expect(wholeRetry.status).toBe(0);
     expect(wholeRetry.stdout).toContain("--idempotency-key <key>");
-    expect(wholeRetry.stdout).toContain("元の入力と設定でジョブ全体を再実行します");
+    expect(wholeRetry.stdout).toContain(
+      "元の入力と設定でジョブ全体を再実行します",
+    );
     expect(retry.status).toBe(0);
     expect(retry.stdout).toContain("--output <directory>");
   });
@@ -841,13 +887,25 @@ describe("CLI structured output", () => {
         code: "CONNECTION_CONFIRMATION_REQUIRED",
       });
       expect(JSON.parse(logout("--json"))).toMatchObject({
-        result: { removed: true, profileRemoved: false, legacyRemoved: false, legacyCredentialPath: path },
+        result: {
+          removed: true,
+          profileRemoved: false,
+          legacyRemoved: false,
+          legacyCredentialPath: path,
+        },
       });
       for (const legacyRemoved of [true, false])
         expect(JSON.parse(logout("--json", "--remove-legacy"))).toMatchObject({
-          result: { removed: true, profileRemoved: false, legacyRemoved, legacyCredentialPath: null },
+          result: {
+            removed: true,
+            profileRemoved: false,
+            legacyRemoved,
+            legacyCredentialPath: null,
+          },
         });
-      await expect(store.resolve("second")).resolves.toMatchObject({ apiKey: key });
+      await expect(store.resolve("second")).resolves.toMatchObject({
+        apiKey: key,
+      });
       await saveCredential(key, { home, env });
       await store.select("second");
       logout("--remove-legacy");
@@ -855,20 +913,35 @@ describe("CLI structured output", () => {
       expect(await store.legacyCredentialPath()).toBeNull();
       await mkdir(path);
       await store.save("work", PUBLIC_ORIGIN, key);
-      const failed = run(["auth", "logout", "--remove-legacy", "--json"], undefined, env);
+      const failed = run(
+        ["auth", "logout", "--remove-legacy", "--json"],
+        undefined,
+        env,
+      );
       expect(failed.status).toBe(1);
       expect(JSON.parse(failed.stdout)).toMatchObject({
         success: false,
         error: { code: "CREDENTIAL_PERMISSIONS" },
-        result: { removed: false, profileRemoved: true, legacyRemoved: false, legacyCredentialPath: path },
+        result: {
+          removed: false,
+          profileRemoved: true,
+          legacyRemoved: false,
+          legacyCredentialPath: path,
+        },
       });
       expect(await store.list()).toEqual([]);
       await store.save("work", PUBLIC_ORIGIN, key);
-      const human = run(["auth", "logout", "--remove-legacy"], undefined, { ...env, LANG: "en_US.UTF-8", LC_ALL: "C" });
+      const human = run(["auth", "logout", "--remove-legacy"], undefined, {
+        ...env,
+        LANG: "en_US.UTF-8",
+        LC_ALL: "C",
+      });
       expect(human.status).toBe(1);
       expect(human.stderr).toContain("Profile removed.");
       expect(human.stderr).toContain(path);
-      expect(human.stderr).toContain(process.platform === "win32" ? "Cannot verify" : "0600");
+      expect(human.stderr).toContain(
+        process.platform === "win32" ? "Cannot verify" : "0600",
+      );
     } finally {
       await rm(home, { recursive: true, force: true });
     }

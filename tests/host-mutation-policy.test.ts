@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { chmod, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -12,9 +20,15 @@ import { queueSetupRecoveryActivation } from "../deploy/scripts/setup-recovery-a
 it("requires the validated release argument for authentication recovery", async () => {
   const release = "/opt/latex-renderer/releases/A";
   const queued = "/opt/latex-renderer/releases/B";
-  await expect(selectedBootRelease("auth", release, queued)).resolves.toBe(release);
-  await expect(selectedBootRelease("auth", undefined, queued)).rejects.toThrow(/missing selected release/);
-  await expect(selectedBootRelease("auth", "/opt/latex-renderer/current", queued)).rejects.toThrow(/selected release/);
+  await expect(selectedBootRelease("auth", release, queued)).resolves.toBe(
+    release,
+  );
+  await expect(selectedBootRelease("auth", undefined, queued)).rejects.toThrow(
+    /missing selected release/,
+  );
+  await expect(
+    selectedBootRelease("auth", "/opt/latex-renderer/current", queued),
+  ).rejects.toThrow(/selected release/);
 });
 
 it.each(["ingress", "authentication"] as const)(
@@ -26,41 +40,67 @@ it.each(["ingress", "authentication"] as const)(
       units.set(name, contents);
     });
     let args: string[] = [];
-    const run = (_command: string, argv: string[]) => { args = argv; };
+    const run = (_command: string, argv: string[]) => {
+      args = argv;
+    };
     queueSetupRecoveryActivation(kind, run, release);
     const unit = args.find((arg) => arg.startsWith("--unit="))?.slice(7);
     const override = units.get(`${unit}.service.d/30-host-mutation.conf`);
-    expect(override).toMatch(/ExecStart=\nExecStart=.+privileged-runtime\.py host-boot finish\n/);
+    expect(override).toMatch(
+      /ExecStart=\nExecStart=.+privileged-runtime\.py host-boot finish\n/,
+    );
     const key = "--setenv=LATEX_RENDERER_RECOVERY_RELEASE=";
     const queued = args.find((arg) => arg.startsWith(key))?.slice(key.length);
-    await expect(selectedBootRelease("finish", undefined, queued)).resolves.toBe(release);
-    for (const invalid of [undefined, "/opt/latex-renderer/current", release + "/../B"])
-      await expect(selectedBootRelease("finish", undefined, invalid)).rejects.toThrow(/selected release/);
-    await expect(selectedBootRelease("finish", release + "B", queued)).rejects.toThrow(/selected release/);
-    expect(() => queueSetupRecoveryActivation(kind, run, "/opt/latex-renderer/current")).toThrow();
+    await expect(
+      selectedBootRelease("finish", undefined, queued),
+    ).resolves.toBe(release);
+    for (const invalid of [
+      undefined,
+      "/opt/latex-renderer/current",
+      release + "/../B",
+    ])
+      await expect(
+        selectedBootRelease("finish", undefined, invalid),
+      ).rejects.toThrow(/selected release/);
+    await expect(
+      selectedBootRelease("finish", release + "B", queued),
+    ).rejects.toThrow(/selected release/);
+    expect(() =>
+      queueSetupRecoveryActivation(kind, run, "/opt/latex-renderer/current"),
+    ).toThrow();
   },
 );
 
-it.skipIf(process.platform !== "linux")("restores socket permissions when reopening the legacy lock fails", async () => {
-  const root = await mkdtemp(join(tmpdir(), "hm-"));
-  const socketDirectory = join(root, "socket");
-  const openLegacyLock = legacy.openLegacyLock;
-  const reopen = vi.spyOn(legacy, "openLegacyLock");
-  try {
-    await mkdir(socketDirectory);
-    await chmod(socketDirectory, 0o770);
-    await writeFile(join(socketDirectory, "mutation.lock"), "");
-    const { uid, gid, mode } = await lstat(socketDirectory);
-    reopen.mockImplementationOnce(openLegacyLock).mockRejectedValueOnce(new Error("reopen"));
-    await expect(acquireDirectMutationLocks({
-      directory: join(root, "protected"), socketDirectory, rootUid: uid, gid,
-    })).rejects.toThrow("reopen");
-    expect(await lstat(socketDirectory)).toMatchObject({ uid, gid, mode });
-  } finally {
-    reopen.mockRestore();
-    await rm(root, { recursive: true, force: true });
-  }
-});
+it.skipIf(process.platform !== "linux")(
+  "restores socket permissions when reopening the legacy lock fails",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "hm-"));
+    const socketDirectory = join(root, "socket");
+    const openLegacyLock = legacy.openLegacyLock;
+    const reopen = vi.spyOn(legacy, "openLegacyLock");
+    try {
+      await mkdir(socketDirectory);
+      await chmod(socketDirectory, 0o770);
+      await writeFile(join(socketDirectory, "mutation.lock"), "");
+      const { uid, gid, mode } = await lstat(socketDirectory);
+      reopen
+        .mockImplementationOnce(openLegacyLock)
+        .mockRejectedValueOnce(new Error("reopen"));
+      await expect(
+        acquireDirectMutationLocks({
+          directory: join(root, "protected"),
+          socketDirectory,
+          rootUid: uid,
+          gid,
+        }),
+      ).rejects.toThrow("reopen");
+      expect(await lstat(socketDirectory)).toMatchObject({ uid, gid, mode });
+    } finally {
+      reopen.mockRestore();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
 
 const history =
   spawnSync(
@@ -103,7 +143,9 @@ async function runFixture(action: string, ...args: string[]) {
       "unshare",
       [
         ...isolate,
-        ...(args[0] === "legacy-with-protected" ? ["--pid", "--fork", "--mount-proc"] : []),
+        ...(args[0] === "legacy-with-protected"
+          ? ["--pid", "--fork", "--mount-proc"]
+          : []),
         process.execPath,
         "tests/fixtures/host-mutation-upgrade.mjs",
         action,
@@ -124,14 +166,16 @@ it.skipIf(!mounts)(
   55_000,
 );
 
-it.skipIf(!mounts).each([
-  "fresh",
-  "migrated",
-  "legacy",
-  "legacy-managed",
-  "legacy-placeholder",
-  "legacy-with-protected",
-])(
+it
+  .skipIf(!mounts)
+  .each([
+    "fresh",
+    "migrated",
+    "legacy",
+    "legacy-managed",
+    "legacy-placeholder",
+    "legacy-with-protected",
+  ])(
   "holds the direct deployment locks across policy installation on a %s host",
   (layout) => runFixture("direct", layout),
   55_000,
@@ -167,12 +211,25 @@ it("verifies the selected tools before starting each boot and refresh service", 
   await stageHostMutationBoot((name: string, contents: string) => {
     generated.set(name, contents);
   });
-  const guard = "/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py";
-  const scripts = "/usr/bin/python3 -I -B -S /opt/latex-renderer/current/deploy/scripts/";
+  const guard =
+    "/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py";
+  const scripts =
+    "/usr/bin/python3 -I -B -S /opt/latex-renderer/current/deploy/scripts/";
   const required = [
-    "LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "NODE_OPTIONS", "NODE_PATH",
-    "PYTHONHOME", "PYTHONPATH", "PYTHONSTARTUP", "BASH_ENV", "ENV",
-    "GCONV_PATH", "MALLOC_CHECK_", "MALLOC_PERTURB_", "MALLOC_TRACE",
+    "LD_PRELOAD",
+    "LD_LIBRARY_PATH",
+    "LD_AUDIT",
+    "NODE_OPTIONS",
+    "NODE_PATH",
+    "PYTHONHOME",
+    "PYTHONPATH",
+    "PYTHONSTARTUP",
+    "BASH_ENV",
+    "ENV",
+    "GCONV_PATH",
+    "MALLOC_CHECK_",
+    "MALLOC_PERTURB_",
+    "MALLOC_TRACE",
   ];
   const check = (contents: string, expected: string) => {
     const starts: string[] = [];
@@ -200,8 +257,10 @@ it("verifies the selected tools before starting each boot and refresh service", 
   })) {
     const unit = `latex-renderer-${name}.service`;
     const override = generated.get(unit + ".d/30-host-mutation.conf");
-    const base = name.endsWith("-finish") ? "[Service]\nExecStart=/usr/bin/false\n"
-      : generated.get(unit) ?? await readFile("deploy/systemd/" + unit, "utf8");
+    const base = name.endsWith("-finish")
+      ? "[Service]\nExecStart=/usr/bin/false\n"
+      : (generated.get(unit) ??
+        (await readFile("deploy/systemd/" + unit, "utf8")));
     if (!name.endsWith("-finish")) check(base, command);
     if (name !== "host-mutation" && !name.endsWith("@")) {
       expect(override).toBeDefined();
@@ -212,19 +271,35 @@ it("verifies the selected tools before starting each boot and refresh service", 
 });
 
 it("checks all Updater and backup service commands including privileged prefixes", async () => {
-  const guard = "/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py";
+  const guard =
+    "/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py";
   for (const [name, commands] of Object.entries({
-    "update-manager": [`ExecStartPre=+${guard} updater-prepare`, `ExecStart=!${guard} updater-controller`],
+    "update-manager": [
+      `ExecStartPre=+${guard} updater-prepare`,
+      `ExecStart=!${guard} updater-controller`,
+    ],
     "update-recovery-gc": [`ExecStart=${guard} recovery-point gc`],
     "updater-recovery": [`ExecStart=${guard} updater-recover`],
-    "updater-activate": [`ExecStart=${guard} updater-activation`, `ExecStopPost=${guard} updater-recover`, `ExecStopPost=${guard} updater-resume`],
+    "updater-activate": [
+      `ExecStart=${guard} updater-activation`,
+      `ExecStopPost=${guard} updater-recover`,
+      `ExecStopPost=${guard} updater-resume`,
+    ],
     "backup-control@": [`ExecStart=${guard} backup request`],
     "backup-verify": [`ExecStart=${guard} backup verify-latest`],
-    backup: ["ExecStart=/usr/local/bin/node deploy/scripts/backup.mjs --create-only", `ExecStartPost=!${guard} backup --retention-only`],
+    backup: [
+      "ExecStart=/usr/local/bin/node deploy/scripts/backup.mjs --create-only",
+      `ExecStartPost=!${guard} backup --retention-only`,
+    ],
   })) {
-    const text = await readFile(`deploy/systemd/latex-renderer-${name}.service`, "utf8");
+    const text = await readFile(
+      `deploy/systemd/latex-renderer-${name}.service`,
+      "utf8",
+    );
     expect(text.match(/^Exec.*$/gm)).toEqual(commands);
-    expect(text).toMatch(/^UnsetEnvironment=.*LD_PRELOAD.*PYTHONPATH.*NODE_OPTIONS/m);
+    expect(text).toMatch(
+      /^UnsetEnvironment=.*LD_PRELOAD.*PYTHONPATH.*NODE_OPTIONS/m,
+    );
   }
 });
 
@@ -233,62 +308,138 @@ it("installs the host tools before publishing units in both setup paths", async 
     expect(source.indexOf(first)).toBeGreaterThanOrEqual(0);
     expect(source.indexOf(second)).toBeGreaterThan(source.indexOf(first));
   };
-  const policy = await readFile("deploy/scripts/host-mutation-policy.mjs", "utf8");
-  before(policy, "await installHostTools(slots, release)", "await prepareHostMutationPolicy(slots,");
-  expect(policy).toContain("slots.atomic(join(hostToolDirectory, name), bytes, 0o755)");
-  const installer = await readFile("deploy/scripts/install-updater.mjs", "utf8");
-  before(installer, '"deploy/scripts/updater-slot-entry.mjs"', "const bootstrap = await installHostMutationPolicy");
-  before(policy, "await policyDirectory(hostToolDirectory)", 'slots.atomic(join(hostToolDirectory, "latex-renderer-updater-slot-entry.mjs")');
-  before(policy, '"latex-renderer-updater-slot-entry.mjs"', "slots.atomic(join(hostToolDirectory, name)");
+  const policy = await readFile(
+    "deploy/scripts/host-mutation-policy.mjs",
+    "utf8",
+  );
+  before(
+    policy,
+    "await installHostTools(slots, release)",
+    "await prepareHostMutationPolicy(slots,",
+  );
+  expect(policy).toContain(
+    "slots.atomic(join(hostToolDirectory, name), bytes, 0o755)",
+  );
+  const installer = await readFile(
+    "deploy/scripts/install-updater.mjs",
+    "utf8",
+  );
+  before(
+    installer,
+    '"deploy/scripts/updater-slot-entry.mjs"',
+    "const bootstrap = await installHostMutationPolicy",
+  );
+  before(
+    policy,
+    "await policyDirectory(hostToolDirectory)",
+    'slots.atomic(join(hostToolDirectory, "latex-renderer-updater-slot-entry.mjs")',
+  );
+  before(
+    policy,
+    '"latex-renderer-updater-slot-entry.mjs"',
+    "slots.atomic(join(hostToolDirectory, name)",
+  );
   expect(installer).not.toContain("slots.atomic(");
   expect(policy).toContain("journal.publish(path, bytes, mode, atomic)");
-  const initial = await readFile("deploy/scripts/server-setup-prepare.mjs", "utf8");
+  const initial = await readFile(
+    "deploy/scripts/server-setup-prepare.mjs",
+    "utf8",
+  );
   before(initial, "/deploy/scripts/privileged-runtime.py", "of entries)");
   const prepare = await readFile("deploy/scripts/prepare-host.sh", "utf8");
-  before(prepare, "/deploy/scripts/privileged-runtime.py", "/deploy/systemd/*.service");
+  before(
+    prepare,
+    "/deploy/scripts/privileged-runtime.py",
+    "/deploy/systemd/*.service",
+  );
 });
 
 it("requires matching protected and compatibility identities on transition retry", async () => {
   const { chmod, mkdir, symlink } = await import("node:fs/promises");
-  const { acquireRootControllerMutationLock } = await import("../deploy/scripts/host-mutation-policy.mjs");
-  const { prepareRuntimeMutationLockForPath } = await import("../deploy/scripts/mutation-lock.mjs");
+  const { acquireRootControllerMutationLock } =
+    await import("../deploy/scripts/host-mutation-policy.mjs");
+  const { prepareRuntimeMutationLockForPath } =
+    await import("../deploy/scripts/mutation-lock.mjs");
   const root = await mkdtemp(join(tmpdir(), "root-retry-"));
-  const directory = join(root, "protected"), socketDirectory = join(root, "socket");
-  const paths = { directory, socketDirectory, rootUid: (process.getuid?.() ?? 0), gid: (process.getgid?.() ?? 0) };
+  const directory = join(root, "protected"),
+    socketDirectory = join(root, "socket");
+  const paths = {
+    directory,
+    socketDirectory,
+    rootUid: process.getuid?.() ?? 0,
+    gid: process.getgid?.() ?? 0,
+  };
   try {
     await prepareRuntimeMutationLockForPath(directory, paths);
     await mkdir(socketDirectory);
     await chmod(socketDirectory, 0o1770);
-    await symlink(join(directory, "mutation.lock"), join(socketDirectory, "mutation.lock"));
-    await expect(acquireRootControllerMutationLock(paths)).rejects.toThrow(/layout/);
+    await symlink(
+      join(directory, "mutation.lock"),
+      join(socketDirectory, "mutation.lock"),
+    );
+    await expect(acquireRootControllerMutationLock(paths)).rejects.toThrow(
+      /layout/,
+    );
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 });
 
 it("pins the same checked tool view across legacy unit commands", async () => {
-  const { stageLegacyUnitPolicy } = await import("../deploy/scripts/host-mutation-policy.mjs");
+  const { stageLegacyUnitPolicy } =
+    await import("../deploy/scripts/host-mutation-policy.mjs");
   const units = new Map<string, string>();
-  await stageLegacyUnitPolicy((path: string, body: string) => units.set(path, body));
-  const policy = (unit: string) => units.get("latex-renderer-" + unit + ".service.d/zz-host-policy.conf");
-  for (const name of ["image-refresh", "image-manager", "backup", "backup-verify", "backup-control@", "update-refresh", "authentication-recovery", "output"]) {
+  await stageLegacyUnitPolicy((path: string, body: string) =>
+    units.set(path, body),
+  );
+  const policy = (unit: string) =>
+    units.get("latex-renderer-" + unit + ".service.d/zz-host-policy.conf");
+  for (const name of [
+    "image-refresh",
+    "image-manager",
+    "backup",
+    "backup-verify",
+    "backup-control@",
+    "update-refresh",
+    "authentication-recovery",
+    "output",
+  ]) {
     expect(policy(name)).toContain("BindReadOnlyPaths=@TOOLS@:/usr/local/bin");
-    expect(policy(name)).toContain("Environment=LATEX_RENDERER_TOOL_GENERATION=@TOOLS@");
+    expect(policy(name)).toContain(
+      "Environment=LATEX_RENDERER_TOOL_GENERATION=@TOOLS@",
+    );
   }
-  expect(policy("backup")).toMatch(/ExecStart=\nExecStart=!.* -I -B -S .+ backup --create-only\n/);
-  expect(policy("backup")).toMatch(/ExecStartPost=\nExecStartPost=!.* backup --retention-only\n/);
-  expect(policy("update-refresh")).toMatch(/ExecStart=\nExecStart=!.* legacy-unit run-update-refresh\n/);
-  expect(policy("output")).toMatch(/ExecStart=\nExecStart=.* -I -B -S .+ legacy-unit prepare-renderer-output\n/);
-  expect(policy("updater-recovery")).toMatch(/ExecCondition=.+ -I -B -S .+ recovery-allowed/);
+  expect(policy("backup")).toMatch(
+    /ExecStart=\nExecStart=!.* -I -B -S .+ backup --create-only\n/,
+  );
+  expect(policy("backup")).toMatch(
+    /ExecStartPost=\nExecStartPost=!.* backup --retention-only\n/,
+  );
+  expect(policy("update-refresh")).toMatch(
+    /ExecStart=\nExecStart=!.* legacy-unit run-update-refresh\n/,
+  );
+  expect(policy("output")).toMatch(
+    /ExecStart=\nExecStart=.* -I -B -S .+ legacy-unit prepare-renderer-output\n/,
+  );
+  expect(policy("updater-recovery")).toMatch(
+    /ExecCondition=.+ -I -B -S .+ recovery-allowed/,
+  );
   expect(policy("update-manager")).toContain("FileDescriptorStoreMax=4");
-  expect(policy("updater-activate")).toMatch(/ExecStopPost=.+ updater-recover\nExecStopPost=.+ updater-resume/);
-  expect(policy("image-manager")).toMatch(/ExecStartPre=.+ legacy-unit restore-managed-runtime/);
-  expect(policy("image-manager")).toMatch(/ExecStartPost=.+ legacy-unit wait-image-manager-http/);
+  expect(policy("updater-activate")).toMatch(
+    /ExecStopPost=.+ updater-recover\nExecStopPost=.+ updater-resume/,
+  );
+  expect(policy("image-manager")).toMatch(
+    /ExecStartPre=.+ legacy-unit restore-managed-runtime/,
+  );
+  expect(policy("image-manager")).toMatch(
+    /ExecStartPost=.+ legacy-unit wait-image-manager-http/,
+  );
 });
 
 it("lets only the periodic checks store the digests of unchanged files", async () => {
   const { readdir } = await import("node:fs/promises");
-  const { stageLegacyUnitPolicy } = await import("../deploy/scripts/host-mutation-policy.mjs");
+  const { stageLegacyUnitPolicy } =
+    await import("../deploy/scripts/host-mutation-policy.mjs");
   const guard = await readFile("deploy/scripts/privileged-runtime.py", "utf8");
   expect(guard).toContain('CHECKED_FILES = "/run/latex-renderer-checked"');
   const writers: string[] = [];
@@ -310,7 +461,8 @@ it("lets only the periodic checks store the digests of unchanged files", async (
   ]);
   // The generated overrides must keep the directory of these units.
   await stageLegacyUnitPolicy((name: string, contents: string) => {
-    if (writers.some((unit) => name.startsWith(unit + ".d/"))) expect(contents).not.toContain("RuntimeDirectory");
+    if (writers.some((unit) => name.startsWith(unit + ".d/")))
+      expect(contents).not.toContain("RuntimeDirectory");
     expect(contents).not.toContain("latex-renderer-checked");
   });
 });

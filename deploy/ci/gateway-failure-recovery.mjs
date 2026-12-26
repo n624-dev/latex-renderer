@@ -49,10 +49,12 @@ async function failDeployment() {
         const start = driver.indexOf("prepare_output_for_release() {");
         const end = driver.indexOf("\ncleanup() {", start);
         assert(start >= 0 && end > start);
-        run("/bin/sh", [
-          "-eu",
-          "-c",
-          `
+        run(
+          "/bin/sh",
+          [
+            "-eu",
+            "-c",
+            `
         source_root=${root}
         parent_mutation_lock=application-update
         web_service=latex-renderer-web.service
@@ -63,7 +65,14 @@ async function failDeployment() {
         restore_services_after_failure
         [ "$recovery_failed" = false ]
       `,
-        ], { env: { ...process.env, LATEX_RENDERER_DEPLOY_NODE: process.execPath } });
+          ],
+          {
+            env: {
+              ...process.env,
+              LATEX_RENDERER_DEPLOY_NODE: process.execPath,
+            },
+          },
+        );
         throw new Error("CI_EXPECTED_DEPLOYMENT_FAILURE");
       }),
     );
@@ -119,7 +128,10 @@ export async function verifyGatewayFailureRecovery(maintenance) {
     "active",
   );
   run("/usr/bin/python3", [
-    "-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py",
+    "-I",
+    "-B",
+    "-S",
+    "/usr/local/libexec/privileged-runtime.py",
     "recovery-point",
     "acknowledge",
     pending.pointId,

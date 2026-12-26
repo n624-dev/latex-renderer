@@ -310,6 +310,7 @@ Ownerのログイン情報とバックアップの保持設定はデータベー
 | インストールの状態確認・診断                          |  ×   |    ○     |    ×    | `setup status`、`doctor`。                                                                                                                                             |
 | クライアント修復・削除とMCP／Skillの統合              |  ×   |    ○     |    ×    | `setup repair`、`setup remove`、`setup integrations`。一部は端末内のセットアップ画面またはパッケージマネージャーから実行できる。                                       |
 | ファイルを指定して描画・エンジン・出力を選ぶ          |  ×   |    ○     |    ○    | `main.tex`、エンジン名、`render`。                                                                                                                                     |
+| 変換前に不足ファイルを確認・追加                      |  ×   |    ×     |    ○    | 公開Webの変換画面で送信前にブラウザ内で確認。参照先のパスに追加するか、そのまま変換できる。                                                                           |
 | フォルダーまたはZIPを独立したSourceとしてアップロード |  ×   |    ○     |    ×    | `source upload`。Webの通常描画は入力アップロードを内包する。                                                                                                           |
 | Projectの一覧・詳細・作成・改名・削除                 |  ×   |    ○     |    ○    | `projects list`、`get`、`create`、`rename`、`delete`。                                                                                                                 |
 | 保存版を作成・再描画・関連Jobを確認                   |  ×   |    ○     |    ○    | `projects save`、`render`、`jobs`。                                                                                                                                    |

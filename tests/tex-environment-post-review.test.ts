@@ -12,7 +12,7 @@ describe("post-review TeX environment regressions", () => {
     expect(tagStatus).toContain("process.env.GITHUB_TOKEN");
     expect(tagStatus).toContain("AbortSignal.timeout");
     expect(tagStatus).toContain("X-GitHub-Api-Version");
-    expect(retention).toContain('`${repository}@${version.name}`');
+    expect(retention).toContain("`${repository}@${version.name}`");
     expect(retention).toContain("GHCR_PURGE_LEGACY_RUNTIMES");
     expect(retention).toContain("if (!purgeLegacyRuntimes) continue");
     const daily = read(".github/workflows/renderer-image-daily.yml");
@@ -53,7 +53,9 @@ describe("post-review TeX environment regressions", () => {
     expect(waitHttp).toContain('[ "$status" = "401" ]');
     expect(waitHttp).not.toContain("Authorization: Bearer");
     expect(waitHttp).not.toContain("IMAGE_MANAGER_TOKEN_FILE");
-    expect(worker).not.toMatch(/^After=.*latex-renderer-image-manager\.service/m);
+    expect(worker).not.toMatch(
+      /^After=.*latex-renderer-image-manager\.service/m,
+    );
     for (const unit of [internal, remote]) {
       expect(unit).toContain("Requires=latex-renderer-image-manager.service");
       expect(unit).toContain(
@@ -70,7 +72,9 @@ describe("post-review TeX environment regressions", () => {
     expect(manager).toContain(
       "const interruptedActivation = await readActivationJournal()",
     );
-    expect(manager).toContain("async function recoverPendingActivation(journal)");
+    expect(manager).toContain(
+      "async function recoverPendingActivation(journal)",
+    );
     expect(manager).toContain("async function activateAndPersistState");
     const journalWrite = manager.search(
       /await writeAtomic\(\s*activationJournalPath/,
@@ -83,7 +87,9 @@ describe("post-review TeX environment regressions", () => {
     expect(journalWrite).toBeLessThan(rendererWrite);
     expect(manager).toContain("journal.nextState");
     expect(manager).toContain("journal.previousState");
-    expect(manager).toContain("Image activation was interrupted; the previous Runtime was restored");
+    expect(manager).toContain(
+      "Image activation was interrupted; the previous Runtime was restored",
+    );
   });
 
   it("preserves existing legacy language choices only during an upgrade migration", () => {
@@ -101,7 +107,7 @@ describe("post-review TeX environment regressions", () => {
   it("reconciles saved selectors through the same manager path during deployment", () => {
     const manager = read("deploy/scripts/image-manager.mjs");
     const deploy = read("deploy/scripts/deploy-production-release.sh");
-    expect(manager).toMatch(/async function reconcileDesired\(op[,)]/);
+    expect(manager).toMatch(/async function reconcileDesired\(\s*op[,)]/);
     expect(manager).toContain('selector.mode === "latest"');
     expect(manager).toContain('rebuildIfMissing: selector.mode === "date"');
     expect(manager).toContain('url.pathname === "/v1/reconcile"');
@@ -109,11 +115,18 @@ describe("post-review TeX environment regressions", () => {
     expect(deploy).toContain("--reconcile-legacy");
     // Update Manager deployments queue legacy migration as direct ones do.
     const gated = deploy.indexOf('if [ "$runtime_restore" = gated ]; then');
-    const queued = deploy.indexOf("set -- --cold --defer-rebuild --reconcile-legacy", gated);
+    const queued = deploy.indexOf(
+      "set -- --cold --defer-rebuild --reconcile-legacy",
+      gated,
+    );
     expect(gated).toBeGreaterThanOrEqual(0);
     expect(queued).toBeGreaterThan(gated);
-    expect(queued).toBeLessThan(deploy.indexOf('if [ "$direct_mutation_lock" = true ]; then', gated));
-    expect(manager).toContain("await reconcileConfiguredRuntime(op, overrideSecurityUpdate)");
+    expect(queued).toBeLessThan(
+      deploy.indexOf('if [ "$direct_mutation_lock" = true ]; then', gated),
+    );
+    expect(manager).toContain(
+      "await reconcileConfiguredRuntime(op, overrideSecurityUpdate)",
+    );
   });
 
   it("quiesces image mutations before production deploy changes the release or state", () => {
@@ -138,7 +151,7 @@ describe("post-review TeX environment regressions", () => {
   it("pins the Debian substrate, bounds external TeX requests, and refuses an unprepared annual rollover", () => {
     for (const path of ["renderer/Dockerfile.base", "renderer/Dockerfile"]) {
       const dockerfile = read(path);
-      expect(dockerfile).toContain("ARG DEBIAN_SNAPSHOT=20261101T235959Z");
+      expect(dockerfile).toContain("ARG DEBIAN_SNAPSHOT=20261224T235959Z");
       expect(dockerfile).toContain("sh /tmp/install-debian-packages.sh");
       expect(dockerfile).toContain("ARG DEBIAN_ACQUIRE_RETRIES=3");
       expect(dockerfile).toContain("--connect-timeout 15");
@@ -176,16 +189,22 @@ describe("post-review TeX environment regressions", () => {
     expect(routes).toContain("error.status < 500");
     expect(routes).toContain("catalogUnavailable = true");
     expect(adminScript).toContain("images.registryUnavailable");
-    expect(adminScript).toContain("languages.catalogUnavailable?' disabled':'");
-    expect(adminScript).toContain("if(languages.catalogUnavailable)return");
+    expect(adminScript).toMatch(
+      /languages\.catalogUnavailable\s*\?\s*["'] disabled["']\s*:\s*["']["']/,
+    );
+    expect(adminScript).toMatch(
+      /if\s*\(languages\.catalogUnavailable\)\s*return\b/,
+    );
     expect(cli).toContain("TEX_LANGUAGE_CATALOG_UNAVAILABLE");
   });
 
   it("uses the policy-aware operation for refresh requests", () => {
     const manager = read("deploy/scripts/image-manager.mjs");
-    expect(manager).toMatch(/startOperation\("refresh", \(op\) => refreshAutomaticUpdates\(op, scheduled === true\)\)/);
-    expect(read("deploy/scripts/run-image-refresh.mjs")).toContain(
-      '"/v1/refresh", { scheduled: true }',
+    expect(manager).toMatch(
+      /startOperation\("refresh",\s*\(op\) =>\s*refreshAutomaticUpdates\(op, scheduled === true\),?\s*\)/,
+    );
+    expect(read("deploy/scripts/run-image-refresh.mjs")).toMatch(
+      /"\/v1\/refresh",\s*\{ scheduled: true \}/,
     );
   });
 

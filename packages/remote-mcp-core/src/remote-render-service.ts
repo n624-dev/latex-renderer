@@ -216,7 +216,12 @@ export class RemoteRenderService {
     sha256: string,
     nativeAttachment = false,
   ): Promise<RemoteSourceUpload> {
-    return this.uploads.beginSourceUpload(identity, expectedBytes, sha256, nativeAttachment);
+    return this.uploads.beginSourceUpload(
+      identity,
+      expectedBytes,
+      sha256,
+      nativeAttachment,
+    );
   }
 
   beginNativeAttachmentBatch(
@@ -303,7 +308,13 @@ export class RemoteRenderService {
       identity,
       staged ? input.files : undefined,
       (readStaged) =>
-        this.attachments.importSourceAttachment(identity, input, idempotencyKey, readStaged, relay),
+        this.attachments.importSourceAttachment(
+          identity,
+          input,
+          idempotencyKey,
+          readStaged,
+          relay,
+        ),
     );
   }
 
@@ -324,7 +335,10 @@ export class RemoteRenderService {
       );
     } catch (error) {
       // The gateway keeps the same upload state for retryable failures.
-      if (error instanceof AppError && [400, 404, 410, 422].includes(error.status))
+      if (
+        error instanceof AppError &&
+        [400, 404, 410, 422].includes(error.status)
+      )
         await discard();
       throw error;
     }
@@ -343,7 +357,13 @@ export class RemoteRenderService {
       identity,
       staged ? [attachment] : undefined,
       (readStaged) =>
-        this.attachments.requestAttachedPdfInspection(identity, attachment, idempotencyKey, readStaged, relay),
+        this.attachments.requestAttachedPdfInspection(
+          identity,
+          attachment,
+          idempotencyKey,
+          readStaged,
+          relay,
+        ),
     );
   }
 
@@ -366,7 +386,11 @@ export class RemoteRenderService {
     projectId: string,
     includeRetainedJobMetadataInTotals = false,
   ) {
-    return this.projects.projectStorageUsage(identity, projectId, includeRetainedJobMetadataInTotals);
+    return this.projects.projectStorageUsage(
+      identity,
+      projectId,
+      includeRetainedJobMetadataInTotals,
+    );
   }
 
   protectSavedRevision(
@@ -704,18 +728,33 @@ export class RemoteRenderService {
     return this.artifacts.jobArtifacts(identity, jobId, relayed);
   }
 
-  async jobArtifactDownloads(identity: RemoteMcpIdentity, jobId: string, signal: AbortSignal) {
+  async jobArtifactDownloads(
+    identity: RemoteMcpIdentity,
+    jobId: string,
+    signal: AbortSignal,
+  ) {
     signal.throwIfAborted();
     const job = this.jobArtifacts(identity, jobId, false);
     if (job.sourceId === null || job.projectRevisionId !== null) return { job };
     const expectedSha256 = this.database.jobs.get(jobId)?.source_sha256;
     if (!expectedSha256) return { job };
     try {
-      return { job, sourceDownload: await this.sourceDelivery(identity, { sourceId: job.sourceId }, signal, expectedSha256) };
+      return {
+        job,
+        sourceDownload: await this.sourceDelivery(
+          identity,
+          { sourceId: job.sourceId },
+          signal,
+          expectedSha256,
+        ),
+      };
     } catch (error) {
       signal.throwIfAborted();
-      const code = error instanceof AppError ? error.code : "SOURCE_ARCHIVE_UNAVAILABLE";
-      return code === "SOURCE_NOT_FOUND" ? { job } : { job, sourceUnavailableReason: code };
+      const code =
+        error instanceof AppError ? error.code : "SOURCE_ARCHIVE_UNAVAILABLE";
+      return code === "SOURCE_NOT_FOUND"
+        ? { job }
+        : { job, sourceUnavailableReason: code };
     }
   }
 
@@ -727,13 +766,21 @@ export class RemoteRenderService {
   ) {
     const { sourceId, path } = source;
     const kind = path === undefined ? "archive" : "file";
-    const { stream, closed, ...metadata } = await this.openSource(identity, source, signal, expectedSha256);
+    const { stream, closed, ...metadata } = await this.openSource(
+      identity,
+      source,
+      signal,
+      expectedSha256,
+    );
     stream.destroy();
     await closed;
     signal.throwIfAborted();
     const query = new URLSearchParams({ sha256: metadata.sha256 });
     if (path !== undefined) query.set("path", path);
-    const url = new URL(`/app/api/v1/sources/downloads/${sourceId}/${kind}?${query}`, this.publicOrigin);
+    const url = new URL(
+      `/app/api/v1/sources/downloads/${sourceId}/${kind}?${query}`,
+      this.publicOrigin,
+    );
     const inline = metadata.size <= this.maxInlineArtifactBytes;
     return {
       sourceId,
@@ -742,11 +789,20 @@ export class RemoteRenderService {
       availability: "available" as const,
       untrustedNamesAndPaths: true as const,
       inlineMaxBytes: this.maxInlineArtifactBytes,
-      deliveryModes: [...(inline ? ["mcp_resource"] : []), "protected_web_download"],
-      protectedFallback: { url: url.href, access: "renderer_sign_in", renewWith: "get_render_artifacts" },
-      ...(inline ? {
-        resourceUri: `latex-renderer://sources/${sourceId}/${kind}/${metadata.sha256}${path === undefined ? "" : `?path=${encodeURIComponent(path)}`}`,
-      } : {}),
+      deliveryModes: [
+        ...(inline ? ["mcp_resource"] : []),
+        "protected_web_download",
+      ],
+      protectedFallback: {
+        url: url.href,
+        access: "renderer_sign_in",
+        renewWith: "get_render_artifacts",
+      },
+      ...(inline
+        ? {
+            resourceUri: `latex-renderer://sources/${sourceId}/${kind}/${metadata.sha256}${path === undefined ? "" : `?path=${encodeURIComponent(path)}`}`,
+          }
+        : {}),
     };
   }
 
@@ -757,12 +813,20 @@ export class RemoteRenderService {
     signal: AbortSignal,
   ) {
     const { stream, closed, size, sha256, mimeType } = await this.openSource(
-      identity, source, signal, expectedSha256, this.maxInlineArtifactBytes,
+      identity,
+      source,
+      signal,
+      expectedSha256,
+      this.maxInlineArtifactBytes,
     );
     try {
       const bytes = await buffer(stream);
       if (bytes.length !== size || sha256Hex(bytes) !== sha256)
-        throw new AppError("SOURCE_ARCHIVE_UNAVAILABLE", "Source bytes changed during download", 410);
+        throw new AppError(
+          "SOURCE_ARCHIVE_UNAVAILABLE",
+          "Source bytes changed during download",
+          410,
+        );
       return { bytes, size, mimeType };
     } finally {
       stream.destroy();
@@ -827,13 +891,7 @@ export class RemoteRenderService {
     range: RenderLogReadOptions,
     signal?: AbortSignal,
   ) {
-    return this.artifacts.readRenderLog(
-      identity,
-      jobId,
-      stage,
-      range,
-      signal,
-    );
+    return this.artifacts.readRenderLog(identity, jobId, stage, range, signal);
   }
 
   pdfInspection(
@@ -907,29 +965,55 @@ export class RemoteRenderService {
     transfer?: RendererRelayDownloadRequest["transfer"],
   ) {
     if (target.kind === "one_off_source")
-      return this.relaySourceDownload(identity, target, offset, limit, transfer);
+      return this.relaySourceDownload(
+        identity,
+        target,
+        offset,
+        limit,
+        transfer,
+      );
     return this.artifacts.relayDownload(identity, target, offset, limit);
   }
 
   private async relaySourceDownload(
     identity: RemoteMcpIdentity,
-    { sourceId, path, sha256 }: Extract<RendererRelayDownloadTarget, { kind: "one_off_source" }>,
+    {
+      sourceId,
+      path,
+      sha256,
+    }: Extract<RendererRelayDownloadTarget, { kind: "one_off_source" }>,
     offset: number,
     limit: number,
     transfer: RendererRelayDownloadRequest["transfer"],
   ) {
     requireScope(identity.scopes, "mcp:read");
     if (!transfer)
-      throw new AppError("INVALID_RELAY_REQUEST", "Invalid download request", 400);
-    const key = JSON.stringify([identity.userId, transfer.id, sourceId, path, sha256]);
-    const mimeType = path === undefined ? "application/zip" as const : "application/octet-stream" as const;
+      throw new AppError(
+        "INVALID_RELAY_REQUEST",
+        "Invalid download request",
+        400,
+      );
+    const key = JSON.stringify([
+      identity.userId,
+      transfer.id,
+      sourceId,
+      path,
+      sha256,
+    ]);
+    const mimeType =
+      path === undefined
+        ? ("application/zip" as const)
+        : ("application/octet-stream" as const);
     if (transfer.close) {
       await this.sourceTransfers.close(key);
       return { sha256, size: 0, offset: 0, mimeType, data: "" };
     }
     enforceRateLimit(this.database, identity.userId, "relay_download", 500);
-    const { size, bytes } = await this.sourceTransfers.read(key, offset, limit, (signal) =>
-      this.openSource(identity, { sourceId, path }, signal, sha256),
+    const { size, bytes } = await this.sourceTransfers.read(
+      key,
+      offset,
+      limit,
+      (signal) => this.openSource(identity, { sourceId, path }, signal, sha256),
     );
     return { sha256, size, offset, mimeType, data: bytes.toString("base64") };
   }

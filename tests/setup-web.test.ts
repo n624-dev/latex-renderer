@@ -138,37 +138,54 @@ describe("Local Setup Web UI", () => {
     expect(invalid.response.status).toBe(400);
   });
 
-  it.skipIf(process.platform === "win32")("keeps the legacy path visible until explicit deletion", async () => {
-    const home = await mkdtemp(join(tmpdir(), "setup-logout-"));
-    try {
-      vi.stubEnv("HOME", home);
-      vi.stubEnv("XDG_CONFIG_HOME", home);
-      vi.stubEnv("LATEX_RENDER_PROFILE", undefined);
-      const key = `lrk_${"a".repeat(32)}_${"A".repeat(43)}`;
-      await saveCredential(key);
-      const store = clientConnections();
-      await store.migrate("work", "https://work.example");
-      web = await createSetupWebServer({ actions: createSetupWebActions() });
-      const credentials = await bootstrap(web);
-      for (const profileRemoved of [true, false]) {
-        const response = await jsonRequest(web, "/api/auth/logout", {}, credentials);
+  it.skipIf(process.platform === "win32")(
+    "keeps the legacy path visible until explicit deletion",
+    async () => {
+      const home = await mkdtemp(join(tmpdir(), "setup-logout-"));
+      try {
+        vi.stubEnv("HOME", home);
+        vi.stubEnv("XDG_CONFIG_HOME", home);
+        vi.stubEnv("LATEX_RENDER_PROFILE", undefined);
+        const key = `lrk_${"a".repeat(32)}_${"A".repeat(43)}`;
+        await saveCredential(key);
+        const store = clientConnections();
+        await store.migrate("work", "https://work.example");
+        web = await createSetupWebServer({ actions: createSetupWebActions() });
+        const credentials = await bootstrap(web);
+        for (const profileRemoved of [true, false]) {
+          const response = await jsonRequest(
+            web,
+            "/api/auth/logout",
+            {},
+            credentials,
+          );
+          expect(response.body.result).toMatchObject({
+            profileRemoved,
+            legacyRemoved: false,
+            legacyFilePath: credentialPath(),
+          });
+          expect(JSON.stringify(response.body)).not.toContain(key);
+        }
+        await store.migrate("work", "https://work.example");
+        const response = await jsonRequest(
+          web,
+          "/api/auth/logout",
+          { target: "legacy" },
+          credentials,
+        );
         expect(response.body.result).toMatchObject({
-          profileRemoved, legacyRemoved: false, legacyFilePath: credentialPath(),
+          profileRemoved: false,
+          legacyRemoved: true,
+          legacyFilePath: null,
         });
-        expect(JSON.stringify(response.body)).not.toContain(key);
+        expect(await store.defaultName()).toBe("work");
+        expect(await store.legacyCredentialPath()).toBeNull();
+      } finally {
+        vi.unstubAllEnvs();
+        await rm(home, { recursive: true, force: true });
       }
-      await store.migrate("work", "https://work.example");
-      const response = await jsonRequest(web, "/api/auth/logout", { target: "legacy" }, credentials);
-      expect(response.body.result).toMatchObject({
-        profileRemoved: false, legacyRemoved: true, legacyFilePath: null,
-      });
-      expect(await store.defaultName()).toBe("work");
-      expect(await store.legacyCredentialPath()).toBeNull();
-    } finally {
-      vi.unstubAllEnvs();
-      await rm(home, { recursive: true, force: true });
-    }
-  });
+    },
+  );
 
   it("closes on an authenticated request", async () => {
     web = await createSetupWebServer({ actions: actions() });

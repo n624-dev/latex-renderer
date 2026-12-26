@@ -25,9 +25,15 @@ describe("compile log parser", () => {
     const name = (i: number) => `f${String(i).padStart(4, "0")}.tex`;
     const result = parseRecorder(
       [
-        ...Array.from({ length: 5_002 }, (_, i) => `INPUT /work/input/${name(i)}`),
+        ...Array.from(
+          { length: 5_002 },
+          (_, i) => `INPUT /work/input/${name(i)}`,
+        ),
         `INPUT /work/input/${name(0)}`,
-        ...Array.from({ length: 5_000 }, (_, i) => `OUTPUT /work/output/${name(i)}`),
+        ...Array.from(
+          { length: 5_000 },
+          (_, i) => `OUTPUT /work/output/${name(i)}`,
+        ),
       ].join("\n"),
     );
     expect(result.inputs).toHaveLength(5_000);
@@ -356,12 +362,17 @@ describe("compile log parser", () => {
         "WARN - Duplicate entry key: 'foo' in file 'refs.bib', skipping ...",
         "ERROR - Error loading data source file 'other.bib'",
         "xdvipdfmx:warning: Could not find a glyph",
-        "xdvipdfmx:fatal: Unable to open \"figure.pdf\".",
+        'xdvipdfmx:fatal: Unable to open "figure.pdf".',
       ].join("\n"),
       12,
     );
     expect(
-      result.errors.map(({ tool, file, line, logLine }) => [tool, file, line, logLine]),
+      result.errors.map(({ tool, file, line, logLine }) => [
+        tool,
+        file,
+        line,
+        logLine,
+      ]),
     ).toEqual([
       ["bibtex", "main.aux", 3, 3],
       ["bibtex", "refs.bib", 8, 6],
@@ -377,7 +388,12 @@ describe("compile log parser", () => {
       "You can't pop an empty literal stack for entry foo",
     ]);
     expect(
-      result.warnings.map(({ type, file, line, logLine }) => [type, file, line, logLine]),
+      result.warnings.map(({ type, file, line, logLine }) => [
+        type,
+        file,
+        line,
+        logLine,
+      ]),
     ).toEqual([
       ["bibtex-warning", "refs.bib", 21, 10],
       ["bibtex-warning", null, null, 12],

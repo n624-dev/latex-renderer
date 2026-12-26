@@ -9,7 +9,10 @@ const busy = () =>
 it.each([
   busy(),
   Object.assign(new Error("busy"), { code: "MUTATION_LOCK_BUSY" }),
-  Object.assign(new Error("exit"), { status: 75, stderr: Buffer.from("Host operation in progress.\n") }),
+  Object.assign(new Error("exit"), {
+    status: 75,
+    stderr: Buffer.from("Host operation in progress.\n"),
+  }),
 ])(
   "waits for a transient CI reconciliation conflict without treating it as success: %s",
   async (error) => {

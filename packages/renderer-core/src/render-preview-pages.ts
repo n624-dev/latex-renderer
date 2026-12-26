@@ -62,7 +62,9 @@ export function requestRenderPreviewPages(
     );
     const document = database.previews.document(jobId);
     const available = database.artifacts.listDownloadable(jobId, policy);
-    const variants = resolution ? database.previews.variants(jobId, policy) : [];
+    const variants = resolution
+      ? database.previews.variants(jobId, policy)
+      : [];
     const pages = requested.map((page) => {
       const path = previewRelativePath(page, resolution);
       const variant = variants.find(

@@ -244,7 +244,9 @@ function installDocsSearch(text: SiteCopy): void {
         return ((await response.json()) as SearchArticle[])
           .filter(
             ({ url }) =>
-              url.startsWith("/") && !url.startsWith("//") && !url.includes("\\"),
+              url.startsWith("/") &&
+              !url.startsWith("//") &&
+              !url.includes("\\"),
           )
           .map(prepare);
       })

@@ -6,8 +6,8 @@ description: Compile a TeX file or ZIP, edit project drafts, and download PDF an
 navOrder: 12
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "d3d9cfbdc476"
-translatedFrom: "b0d09a2dc271"
+revision: "70b80d8bd25f"
+translatedFrom: "0949fa7f816b"
 ---
 
 ## Convert files to a PDF {#ブラウザでpdfへ変換}
@@ -19,6 +19,7 @@ translatedFrom: "b0d09a2dc271"
    - If you select only `.tex` files, choose whether each is compiled as its own document or all of them together as one document. Together is preselected when `main.tex` is among them.
    - Hidden files and unsupported file types in a folder are not sent. The page lists them before you convert.
 3. A `main.tex` at the top level is the main document (the entrypoint). If there is none and several `.tex` files are found, select the main document.
+   - Before upload, the browser checks for missing files. If it finds one, it shows the file and line that refer to it. Choose **Add file** to put it at the expected path, or convert anyway. The check can miss names built with macros.
 4. Choose **Convert to PDF**. The results page displays the completed PDF and page previews.
 
 To use an engine other than LuaLaTeX, open **Destination and output options** and select **Engine**. The [rendering environment](/app/environment/) lists available engines and shows which support verified PDF output, SVG output, and SVG placement. pLaTeX and upLaTeX require the Japanese collection on the server.

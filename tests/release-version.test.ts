@@ -302,7 +302,10 @@ describe("application release versions", () => {
         runGit(root, "init", "--quiet");
         runGit(root, "config", "user.name", "Release Test");
         runGit(root, "config", "user.email", "release-test@example.invalid");
-        writeFileSync(join(root, "package.json"), `{"version":"${candidate}"}\n`);
+        writeFileSync(
+          join(root, "package.json"),
+          `{"version":"${candidate}"}\n`,
+        );
         writeFileSync(join(root, "server.mjs"), "export const safe = true;\n");
         writeFileSync(join(root, "README.md"), "candidate documentation\n");
         for (const path of pins) {
@@ -321,14 +324,23 @@ describe("application release versions", () => {
           expect(guide).toContain(previous);
           const promoted = guide
             .replaceAll(serverArchive(previous), serverArchive(stable))
-            .replaceAll(serverArchive(previous).replace(previous, "$version"), serverArchive(stable).replace(stable, "$version"))
+            .replaceAll(
+              serverArchive(previous).replace(previous, "$version"),
+              serverArchive(stable).replace(stable, "$version"),
+            )
             .replaceAll(previous, stable);
           if (guides.includes(path)) {
-            const guidance = guide.split("\n").find((line) => line.includes("`asset=`"));
-            expect(guidance, path).toMatch(/v1\.8.*`latex-renderer-server-\$version-managed\.tar\.gz`.*`-managed`/);
+            const guidance = guide
+              .split("\n")
+              .find((line) => line.includes("`asset=`"));
+            expect(guidance, path).toMatch(
+              /v1\.8.*`latex-renderer-server-\$version-managed\.tar\.gz`.*`-managed`/,
+            );
             expect(promoted.split("\n"), path).toContain(guidance);
             expect(promoted).toContain(`version=${stable}`);
-            expect(promoted).toContain(`asset="${serverArchive(stable).replace(stable, "$version")}"`);
+            expect(promoted).toContain(
+              `asset="${serverArchive(stable).replace(stable, "$version")}"`,
+            );
           }
           writeFileSync(file, promoted);
         }

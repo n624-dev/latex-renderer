@@ -42,7 +42,11 @@ export class SourceTransfers {
     try {
       const { size, sha256, chunks } = await transfer.opened;
       if (offset > size)
-        throw new AppError("INVALID_ARTIFACT_RANGE", "Artifact range is invalid", 416);
+        throw new AppError(
+          "INVALID_ARTIFACT_RANGE",
+          "Artifact range is invalid",
+          416,
+        );
       if (offset < transfer.position) throw interrupted();
       const length = Math.min(limit, size - offset);
       const parts: Buffer[] = [];
@@ -55,7 +59,8 @@ export class SourceTransfers {
           transfer.hash.update(next.value);
           continue;
         }
-        const wanted = (transfer.position < offset ? offset : end) - transfer.position;
+        const wanted =
+          (transfer.position < offset ? offset : end) - transfer.position;
         const part = transfer.buffered.subarray(0, wanted);
         if (transfer.position >= offset) parts.push(part);
         transfer.position += part.length;
@@ -85,7 +90,10 @@ export class SourceTransfers {
     await source?.closed;
   }
 
-  #start(key: string, open: (signal: AbortSignal) => Promise<OpenSource>): Transfer {
+  #start(
+    key: string,
+    open: (signal: AbortSignal) => Promise<OpenSource>,
+  ): Transfer {
     const controller = new AbortController();
     const transfer: Transfer = {
       controller,
@@ -94,7 +102,9 @@ export class SourceTransfers {
         source.stream.on("error", () => undefined);
         return {
           ...source,
-          chunks: source.stream[Symbol.asyncIterator]() as AsyncIterator<Buffer>,
+          chunks: source.stream[
+            Symbol.asyncIterator
+          ]() as AsyncIterator<Buffer>,
         };
       }),
       idle: setTimeout(() => {

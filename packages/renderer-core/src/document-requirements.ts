@@ -35,7 +35,8 @@ export class DocumentRequirementInventory {
 
   async reference(runtimeDigest: string | null) {
     const digest = /(?:^|@)(sha256:[a-f0-9]{64})$/.exec(this.runtime)?.[1];
-    if (!digest || digest !== runtimeDigest || !(await this.read())) return null;
+    if (!digest || digest !== runtimeDigest || !(await this.read()))
+      return null;
     return {
       runtimeDigest: digest,
       // The manifest reference has its own schema version.
@@ -47,8 +48,7 @@ export class DocumentRequirementInventory {
   async check(requirements: readonly DocumentRequirement[]) {
     const inventory = await this.read();
     const inventoryVersion = inventory?.version ?? null;
-    if (requirements.length === 0)
-      return { items: [], inventoryVersion };
+    if (requirements.length === 0) return { items: [], inventoryVersion };
     const data = new Set(inventory?.data.split("\n") ?? []);
     const indexedFaces = [...data].flatMap((line) => {
       if (!line.startsWith("font\t")) return [];

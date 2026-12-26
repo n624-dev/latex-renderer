@@ -49,8 +49,7 @@ export async function withClientOperationDeadline<T>(
     signal.throwIfAborted();
     return await operation(signal, () => deadline - performance.now());
   } catch (error) {
-    if (signal.aborted && !(error instanceof AppError))
-      signal.throwIfAborted();
+    if (signal.aborted && !(error instanceof AppError)) signal.throwIfAborted();
     throw error;
   } finally {
     clearTimeout(timer);

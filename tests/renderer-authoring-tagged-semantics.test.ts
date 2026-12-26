@@ -22,7 +22,9 @@ const fixture = readFileSync(
 type PdfDictionary = Record<string, unknown>;
 type QpdfObjects = Record<string, { value: PdfDictionary }>;
 
-function checkRoles(change?: (objectValue: (ref: string) => PdfDictionary) => void) {
+function checkRoles(
+  change?: (objectValue: (ref: string) => PdfDictionary) => void,
+) {
   const pdf = JSON.parse(fixture) as { qpdf: [unknown, QpdfObjects] };
   change?.((ref) => {
     const object = pdf.qpdf[1][`obj:${ref}`];

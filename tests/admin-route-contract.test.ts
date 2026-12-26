@@ -377,7 +377,11 @@ describe("admin route contract", () => {
         policy: updatePolicy,
         state: vi.fn(() => Promise.resolve({})),
       } as never,
-      imageManager: { apply: imageApply, rollback: imageRollback, updatePolicy: imagePolicy } as never,
+      imageManager: {
+        apply: imageApply,
+        rollback: imageRollback,
+        updatePolicy: imagePolicy,
+      } as never,
     });
     const post = (path: string, body: unknown) =>
       app.request(`/admin/api/v1${path}`, {
@@ -389,11 +393,13 @@ describe("admin route contract", () => {
         body: JSON.stringify(body),
       });
 
-    await expect(conform(
-      "POST /updates/apply",
-      await post("/updates/apply", { reason: "planned" }),
-      403,
-    )).resolves.toMatchObject({ error: { code: "OWNER_REQUIRED" } });
+    await expect(
+      conform(
+        "POST /updates/apply",
+        await post("/updates/apply", { reason: "planned" }),
+        403,
+      ),
+    ).resolves.toMatchObject({ error: { code: "OWNER_REQUIRED" } });
     expect(updateApply).not.toHaveBeenCalled();
 
     role = "owner";
@@ -404,7 +410,9 @@ describe("admin route contract", () => {
       version: "v1.2.3",
       reason: "planned maintenance",
     });
-    await expect(conform("POST /updates/apply", blocked, 409)).resolves.toMatchObject({
+    await expect(
+      conform("POST /updates/apply", blocked, 409),
+    ).resolves.toMatchObject({
       error: { code: "UPDATE_MAINTENANCE_ACTIVE" },
     });
     expect(updateApply).not.toHaveBeenCalled();
@@ -413,7 +421,9 @@ describe("admin route contract", () => {
       version: "v1.2.3",
       reason: "  planned maintenance  ",
     });
-    await expect(conform("POST /updates/apply", accepted, 202)).resolves.toMatchObject({ id: "updop_test" });
+    await expect(
+      conform("POST /updates/apply", accepted, 202),
+    ).resolves.toMatchObject({ id: "updop_test" });
     expect(updateApply).toHaveBeenCalledWith("v1.2.3");
     expect(authenticate).toHaveBeenCalledWith(
       "test-token",
@@ -446,7 +456,9 @@ describe("admin route contract", () => {
     ] as const) {
       updatePolicy.mockRejectedValueOnce(new AppError(code, message, status));
       const result = await post("/updates/policy", policy);
-      await expect(conform("POST /updates/policy", result, status)).resolves.toMatchObject({
+      await expect(
+        conform("POST /updates/policy", result, status),
+      ).resolves.toMatchObject({
         error: { code, message },
       });
       expect(audits).toHaveLength(auditCount);
@@ -465,17 +477,19 @@ describe("admin route contract", () => {
       metadata: { reason: "Confirm policy" },
     });
 
-    const applyTex = () => post("/tex-environment/apply", {
-      selector: { mode: "latest" },
-      languages: [],
-      autoUpdate: false,
-      overrideSecurityUpdate: true,
-      reason: "  refresh runtime  ",
-    });
+    const applyTex = () =>
+      post("/tex-environment/apply", {
+        selector: { mode: "latest" },
+        languages: [],
+        autoUpdate: false,
+        overrideSecurityUpdate: true,
+        reason: "  refresh runtime  ",
+      });
     await conform("POST /tex-environment/apply", await applyTex(), 202);
     role = "admin";
-    await expect(conform("POST /tex-environment/apply", await applyTex(), 403))
-      .resolves.toMatchObject({ error: { code: "OWNER_REQUIRED" } });
+    await expect(
+      conform("POST /tex-environment/apply", await applyTex(), 403),
+    ).resolves.toMatchObject({ error: { code: "OWNER_REQUIRED" } });
     expect(imageApply).toHaveBeenCalledWith({
       selector: { mode: "latest" },
       languages: [],
@@ -498,36 +512,66 @@ describe("admin route contract", () => {
     expect((await post(rollbackPath, override)).status).toBe(403);
     expect(imageRollback).not.toHaveBeenCalled();
     role = "owner";
-    expect((await post(rollbackPath, { ...rollback, overrideSecurityUpdate: "true" })).status).toBe(400);
-    await conform(`POST ${rollbackPath}`, await post(rollbackPath, rollback), 202);
+    expect(
+      (
+        await post(rollbackPath, {
+          ...rollback,
+          overrideSecurityUpdate: "true",
+        })
+      ).status,
+    ).toBe(400);
+    await conform(
+      `POST ${rollbackPath}`,
+      await post(rollbackPath, rollback),
+      202,
+    );
     expect(imageRollback).toHaveBeenLastCalledWith({});
-    await conform(`POST ${rollbackPath}`, await post(rollbackPath, override), 202);
-    expect(imageRollback).toHaveBeenLastCalledWith({ overrideSecurityUpdate: true });
+    await conform(
+      `POST ${rollbackPath}`,
+      await post(rollbackPath, override),
+      202,
+    );
+    expect(imageRollback).toHaveBeenLastCalledWith({
+      overrideSecurityUpdate: true,
+    });
     expect(audits.at(-1)).toMatchObject({
       action: "tex_environment.rollback_requested",
       targetId: "imgop_rollback",
-      metadata: { reason: "Recover prior Runtime", overrideSecurityUpdate: true },
+      metadata: {
+        reason: "Recover prior Runtime",
+        overrideSecurityUpdate: true,
+      },
     });
 
     const imagePolicyPath = "/tex-environment/update-policy";
     const imagePolicyInput = {
-      normalAutoUpdateMode: "monthly", securityAutoUpdateEnabled: false, reason: "  planned cadence  ",
+      normalAutoUpdateMode: "monthly",
+      securityAutoUpdateEnabled: false,
+      reason: "  planned cadence  ",
     };
     const postImagePolicy = () => post(imagePolicyPath, imagePolicyInput);
     const auditsBeforeImagePolicy = audits.length;
     role = "admin";
-    await expect(conform(`POST ${imagePolicyPath}`, await postImagePolicy(), 403))
-      .resolves.toMatchObject({ error: { code: "OWNER_REQUIRED" } });
+    await expect(
+      conform(`POST ${imagePolicyPath}`, await postImagePolicy(), 403),
+    ).resolves.toMatchObject({ error: { code: "OWNER_REQUIRED" } });
     role = "owner";
-    expect((await post(imagePolicyPath, { reason: "no setting" })).status).toBe(400);
+    expect((await post(imagePolicyPath, { reason: "no setting" })).status).toBe(
+      400,
+    );
     expect(audits).toHaveLength(auditsBeforeImagePolicy);
     expect(imagePolicy).not.toHaveBeenCalled();
-    await expect(conform(`POST ${imagePolicyPath}`, await postImagePolicy(), 200))
-      .resolves.toEqual(texPolicy);
+    await expect(
+      conform(`POST ${imagePolicyPath}`, await postImagePolicy(), 200),
+    ).resolves.toEqual(texPolicy);
     expect(imagePolicy).toHaveBeenCalledWith({
-      normalAutoUpdateMode: "monthly", securityAutoUpdateEnabled: false,
+      normalAutoUpdateMode: "monthly",
+      securityAutoUpdateEnabled: false,
     });
-    expect(authenticate).toHaveBeenLastCalledWith("test-token", "admin:tex-environment:write");
+    expect(authenticate).toHaveBeenLastCalledWith(
+      "test-token",
+      "admin:tex-environment:write",
+    );
     expect(audits.at(-1)).toMatchObject({
       action: "tex_environment.update_policy_updated",
       result: "success",

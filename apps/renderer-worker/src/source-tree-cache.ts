@@ -120,7 +120,9 @@ export async function prepareSourceInput(
   }
 }
 
-async function canRecordInputFileHashes(config: WorkerConfig): Promise<boolean> {
+async function canRecordInputFileHashes(
+  config: WorkerConfig,
+): Promise<boolean> {
   const minimum = config.minFreeStorageBytes ?? 0;
   if (minimum === 0) return true;
   const { bavail, bsize } = await statfs(config.databasePath);

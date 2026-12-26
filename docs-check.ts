@@ -131,7 +131,8 @@ export function validateSelfHostingVersion(
       archives.some((archive) => archive !== serverArchive(stable)) ||
       guideVersions.some((version) => version !== stable) ||
       (path !== "README.md" && archives.length === 0) ||
-      (selfHostingGuides.includes(path) && !pinsDownloadBlock(guideBody, stable))
+      (selfHostingGuides.includes(path) &&
+        !pinsDownloadBlock(guideBody, stable))
     )
       throw new Error(`Inconsistent pinned self-hosting release: ${path}`);
   }

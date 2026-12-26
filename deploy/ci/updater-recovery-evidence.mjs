@@ -24,17 +24,23 @@ export function assertStartupRecovery({
     state.pending !== null
   )
     throw new Error(
-      `Missing evidence of broken Updater startup and complete recovery: ${JSON.stringify({
-        status: failure?.status ?? null,
-        stderr: String(failure?.stderr ?? "").slice(-4000),
-        started: marker?.nonce === nonce && marker?.cwd === brokenRoot,
-        state,
-        before,
-      })}`,
+      `Missing evidence of broken Updater startup and complete recovery: ${JSON.stringify(
+        {
+          status: failure?.status ?? null,
+          stderr: String(failure?.stderr ?? "").slice(-4000),
+          started: marker?.nonce === nonce && marker?.cwd === brokenRoot,
+          state,
+          before,
+        },
+      )}`,
     );
 }
 
 export function schemaRollbackRefused(error) {
-  return error?.status === 75 &&
-    String(error.stderr).includes("Application rollback preparation failed: Application schema does not permit rollback. Recover from the verified pre-upgrade database and storage point (docs/update-recovery.md).");
+  return (
+    error?.status === 75 &&
+    String(error.stderr).includes(
+      "Application rollback preparation failed: Application schema does not permit rollback. Recover from the verified pre-upgrade database and storage point (docs/update-recovery.md).",
+    )
+  );
 }

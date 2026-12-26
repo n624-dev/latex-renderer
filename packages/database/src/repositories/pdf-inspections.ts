@@ -414,10 +414,12 @@ export class PdfInspectionsRepository {
   }
 
   requeue(id: string, owner: string) {
-    this.db.prepare(
-      `UPDATE pdf_inspections SET status='queued',lease_owner=NULL,lease_until=NULL
+    this.db
+      .prepare(
+        `UPDATE pdf_inspections SET status='queued',lease_owner=NULL,lease_until=NULL
        WHERE id=? AND lease_owner=? AND status='running'`,
-    ).run(id, owner);
+      )
+      .run(id, owner);
   }
 
   finish(
@@ -429,13 +431,19 @@ export class PdfInspectionsRepository {
     if ("error" in outcome && retryableInspectionFailures.has(outcome.error)) {
       const row = this.get(id);
       if (row && row.retry_count < maximumInspectionRetries) {
-        const retryAt = new Date(Date.parse(timestamp) + 30_000 * 2 ** row.retry_count).toISOString();
+        const retryAt = new Date(
+          Date.parse(timestamp) + 30_000 * 2 ** row.retry_count,
+        ).toISOString();
         if (retryAt < row.expires_at) {
-          return this.db.prepare(
-            `UPDATE pdf_inspections SET status='queued', result_json=NULL, error_code=NULL,
+          return (
+            this.db
+              .prepare(
+                `UPDATE pdf_inspections SET status='queued', result_json=NULL, error_code=NULL,
              retry_count=retry_count+1, retry_at=?, lease_until=NULL, lease_owner=NULL
              WHERE id=? AND status='running' AND lease_owner=? AND retry_count=?`,
-          ).run(retryAt, id, owner, row.retry_count).changes === 1;
+              )
+              .run(retryAt, id, owner, row.retry_count).changes === 1
+          );
         }
       }
     }

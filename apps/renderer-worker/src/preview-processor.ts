@@ -282,7 +282,10 @@ export async function processPreview(
             ?.lease_expires_at ?? "",
         ) > Date.now(),
     };
-    const selection = await previewRuntimeSelection(config, document.runtime_image);
+    const selection = await previewRuntimeSelection(
+      config,
+      document.runtime_image,
+    );
     const job = {
       id: request.job_id,
       lease_generation: request.attempt,
@@ -290,7 +293,10 @@ export async function processPreview(
     };
     const path = previewRelativePath(request.page, resolution);
     async function prepareConversion() {
-      if (!lifecycle.owns() || !db.previews.renew(request, config.workerId, nowIso()))
+      if (
+        !lifecycle.owns() ||
+        !db.previews.renew(request, config.workerId, nowIso())
+      )
         throw new Error("Preview ownership lost");
       await mkdir(input, { recursive: true, mode: 0o770 });
       await mkdir(staging, { recursive: true, mode: 0o770 });
@@ -311,7 +317,11 @@ export async function processPreview(
             variant: {
               sequence: request.sequence,
               script: previewVariantProgram,
-              arguments: previewVariantArguments(request.page, resolution, limit),
+              arguments: previewVariantArguments(
+                request.page,
+                resolution,
+                limit,
+              ),
             },
           }),
         },
@@ -321,21 +331,32 @@ export async function processPreview(
       if (!lifecycle.owns() || result.exitCode !== 0 || result.timedOut)
         throw resolution !== undefined && lifecycle.owns()
           ? previewVariantFailure(result)
-          : new AppError("PREVIEW_CONVERSION_FAILED", "Preview conversion failed", 503);
+          : new AppError(
+              "PREVIEW_CONVERSION_FAILED",
+              "Preview conversion failed",
+              503,
+            );
       await inspectOutputTree({ ...config, maxOutputBytes: limit }, staging);
       const file = join(staging, path);
       const pngInfo = await lstat(file);
       const validated = await readArtifactSinglePass(file, "preview", pngInfo);
       if (pngInfo.size > limit)
         throw new AppError("OUTPUT_LIMIT", "Preview exceeds limit");
-      const pixels = resolution === undefined ? undefined : await pngPixels(file);
+      const pixels =
+        resolution === undefined ? undefined : await pngPixels(file);
       if (resolution !== undefined && pixels !== undefined)
         assertVariantPixels(
           resolution,
           pixels,
           await readBoundedText(join(staging, "geometry"), 64, ""),
         );
-      return { path, type: "preview", size: pngInfo.size, sha256: validated.sha256, pixels };
+      return {
+        path,
+        type: "preview",
+        size: pngInfo.size,
+        sha256: validated.sha256,
+        pixels,
+      };
     }
 
     await prepareConversion();
@@ -343,9 +364,13 @@ export async function processPreview(
     try {
       artifact = await convert(selection.image);
     } catch (error) {
-      if (!selection.usePinned || !lifecycle.owns() ||
-          (resolution !== undefined && isFinalVariantFailure(error)) || error instanceof RendererCleanupDeferred ||
-          ["ENOSPC", "EDQUOT"].includes(String(code(error))))
+      if (
+        !selection.usePinned ||
+        !lifecycle.owns() ||
+        (resolution !== undefined && isFinalVariantFailure(error)) ||
+        error instanceof RendererCleanupDeferred ||
+        ["ENOSPC", "EDQUOT"].includes(String(code(error)))
+      )
         throw error;
       await cleanup(db, config, request, lifecycle.owns, true);
       await prepareConversion();
@@ -377,7 +402,8 @@ export async function processPreview(
         storage_generation: p.generation,
       });
       db.previews.charge(request.job_id, artifact.size);
-      if (artifact.pixels) db.previews.recordVariantSize(request, artifact.pixels);
+      if (artifact.pixels)
+        db.previews.recordVariantSize(request, artifact.pixels);
       db.audit({
         actorType: "system",
         actorId: config.workerId,

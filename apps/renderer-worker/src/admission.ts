@@ -1,4 +1,7 @@
-import { resourceMeasurementGapMs, type RendererDatabase } from "@latex-renderer/database";
+import {
+  resourceMeasurementGapMs,
+  type RendererDatabase,
+} from "@latex-renderer/database";
 import { nowIso } from "@latex-renderer/shared";
 import { formatHostResourceWait } from "@latex-renderer/contracts/host-resource-wait";
 import {
@@ -9,7 +12,11 @@ import {
   type ResourceAssessment,
   type ResourceNeed,
 } from "../../../deploy/scripts/host-resources.mjs";
-import { parsePsiLimit, PSI_LIMIT_DEFAULTS, type PsiLimit } from "../../../packages/server-setup-core/src/psi-limit.mjs";
+import {
+  parsePsiLimit,
+  PSI_LIMIT_DEFAULTS,
+  type PsiLimit,
+} from "../../../packages/server-setup-core/src/psi-limit.mjs";
 import type { WorkerConfig } from "./config.js";
 
 export { readHostResources };
@@ -70,22 +77,34 @@ export function createWorkerResourceMonitor(
 
 /** Free space that one piece of work can use. It never exceeds the reserve
  * that was already required when the Job was accepted. */
-export function storageNeeds(config: WorkerConfig): { render: StorageNeed; auxiliary: StorageNeed } {
+export function storageNeeds(config: WorkerConfig): {
+  render: StorageNeed;
+  auxiliary: StorageNeed;
+} {
   const reserve = config.minFreeStorageBytes ?? Number.MAX_SAFE_INTEGER;
-  const outputEntries = config.maxOutputFileCount + config.maxOutputDirectoryCount;
+  const outputEntries =
+    config.maxOutputFileCount + config.maxOutputDirectoryCount;
   // Docker keeps the container's metadata and log outside the data directory.
   const docker = { bytes: Math.min(reserve, 64 * 1024 ** 2), inodes: 256 };
   return {
     render: {
       // The extracted Source, the staged output and its published copy.
       data: {
-        bytes: Math.min(reserve, config.maxExtractedBytes + 2 * config.maxOutputBytes + config.maxLogBytes),
+        bytes: Math.min(
+          reserve,
+          config.maxExtractedBytes +
+            2 * config.maxOutputBytes +
+            config.maxLogBytes,
+        ),
         inodes: config.maxZipEntries + 2 * outputEntries,
       },
       docker,
     },
     auxiliary: {
-      data: { bytes: Math.min(reserve, config.maxOutputBytes), inodes: outputEntries },
+      data: {
+        bytes: Math.min(reserve, config.maxOutputBytes),
+        inodes: outputEntries,
+      },
       docker,
     },
   };
@@ -98,12 +117,17 @@ export function resourceWaitMessage(
   state: AdmissionState,
   longWait: boolean,
 ): string {
-  return state === "ready" ? "" : formatHostResourceWait({ reason: state, longWait });
+  return state === "ready"
+    ? ""
+    : formatHostResourceWait({ reason: state, longWait });
 }
 
 function storedAdmission(database: RendererDatabase) {
   try {
-    return database.settings.value<Partial<AdmissionSnapshot> | null>(admissionKey, null);
+    return database.settings.value<Partial<AdmissionSnapshot> | null>(
+      admissionKey,
+      null,
+    );
   } catch {
     return null;
   }
@@ -125,23 +149,30 @@ export function createAdmissionPublisher(
   const failing = new Set<string>();
   return (assessment: ResourceAssessment, containerMemoryBytes: number) => {
     const time = Date.parse(assessment.checkedAt);
-    const interrupted = !(Math.abs(time - measuredAt) <= resourceMeasurementGapMs);
+    const interrupted = !(
+      Math.abs(time - measuredAt) <= resourceMeasurementGapMs
+    );
     if (assessment.state === "ready" || interrupted) blockedSince = null;
     if (assessment.state !== "ready") blockedSince ??= assessment.checkedAt;
     // Unreadable values also hold work back, but they do not prove a shortage.
-    const shortage = assessment.reasons.some((reason) => reason !== "metrics_unavailable");
+    const shortage = assessment.reasons.some(
+      (reason) => reason !== "metrics_unavailable",
+    );
     if (!shortage || interrupted) shortageSince = null;
     if (shortage) shortageSince ??= assessment.checkedAt;
     measuredAt = time;
 
-    const { state, reasons, memory, memoryPsi, ioPsi, cgroup, storage } = assessment;
+    const { state, reasons, memory, memoryPsi, ioPsi, cgroup, storage } =
+      assessment;
     const findings = reviewResourceSettings(
       { ...settings, psi: { memory: memoryPsi.limit, io: ioPsi.limit } },
       {
         totalBytes: memory.totalBytes,
         swapTotalBytes: memory.swapTotalBytes,
         cgroupLimitBytes: cgroup.limitBytes,
-        storageTotalBytes: storage.find(({ roles }) => roles.includes("data"))?.totalBytes ?? null,
+        storageTotalBytes:
+          storage.find(({ roles }) => roles.includes("data"))?.totalBytes ??
+          null,
       },
     );
     const summary = {
@@ -159,8 +190,12 @@ export function createAdmissionPublisher(
     if (key === publishedKey && Math.abs(now - publishedAt) < refresh) return;
     if (key !== publishedKey)
       diagnostic({ event: "renderer_worker.admission", ...summary });
-    for (const [metric, { status, limit }] of Object.entries({ memoryPsi, ioPsi })) {
-      if ((status === "failed" && limit !== "off") === failing.has(metric)) continue;
+    for (const [metric, { status, limit }] of Object.entries({
+      memoryPsi,
+      ioPsi,
+    })) {
+      if ((status === "failed" && limit !== "off") === failing.has(metric))
+        continue;
       const recovered = failing.delete(metric);
       if (!recovered) failing.add(metric);
       console.error(

@@ -6,13 +6,7 @@ import {
   type ServerResponse,
 } from "node:http";
 import { once } from "node:events";
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -322,10 +316,14 @@ it("executes the real generated CI controller through timeout, invalid state and
     await closed;
   });
   const message = async (expected: string) => {
-    const event = await once(child, "message", { signal: AbortSignal.timeout(8_000) })
-      .catch((cause: unknown) => {
-        throw new Error(`Waiting for ${expected}, exit=${child.exitCode}, signal=${child.signalCode}`, { cause });
-      });
+    const event = await once(child, "message", {
+      signal: AbortSignal.timeout(8_000),
+    }).catch((cause: unknown) => {
+      throw new Error(
+        `Waiting for ${expected}, exit=${child.exitCode}, signal=${child.signalCode}`,
+        { cause },
+      );
+    });
     expect(event[0]).toBe(expected);
   };
   await message("listening");
@@ -347,14 +345,20 @@ it("executes the real generated CI controller through timeout, invalid state and
     vi.useRealTimers();
     await resumed;
   }
-  const marker = await vi.waitUntil(async () => {
-    try {
-      return await readFile(timedOut, "utf8");
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      return false;
-    }
-  }, { timeout: 5_000, message: "Missing response close marker after /v1/state stalled" });
+  const marker = await vi.waitUntil(
+    async () => {
+      try {
+        return await readFile(timedOut, "utf8");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        return false;
+      }
+    },
+    {
+      timeout: 5_000,
+      message: "Missing response close marker after /v1/state stalled",
+    },
+  );
   expect(marker).toBe("timed-out");
   expect(controllerIdle(await readControllerState(options))).toBe(false);
   await writeFile(invalid, "invalid");

@@ -584,10 +584,7 @@ async function writeVerifiedBody(
     intervals = 0;
   const progress = setInterval(() => {
     intervals += 1;
-    if (
-      received - checked < minProgress ||
-      intervals >= maxBodyIntervals
-    )
+    if (received - checked < minProgress || intervals >= maxBodyIntervals)
       meter.destroy(
         new AppError(
           "UPLOAD_TIMEOUT",

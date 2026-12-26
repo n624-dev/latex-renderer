@@ -150,7 +150,9 @@ export class SourcesRepository {
 
   getReadyForRender(id: string, timestamp: string): SourceRow | undefined {
     return this.db
-      .prepare(`SELECT * FROM sources WHERE id=? AND purpose='user' AND ${readySourceSql("sources", true)}`)
+      .prepare(
+        `SELECT * FROM sources WHERE id=? AND purpose='user' AND ${readySourceSql("sources", true)}`,
+      )
       .get(id, timestamp) as unknown as SourceRow | undefined;
   }
 
@@ -193,7 +195,11 @@ export class SourcesRepository {
     } = {},
   ): Page<SourceListRow> {
     const limit = options.limit ?? 50,
-      cursor = decodePageCursor(options.cursor, ["createdAt", "id"], "admin-sources"),
+      cursor = decodePageCursor(
+        options.cursor,
+        ["createdAt", "id"],
+        "admin-sources",
+      ),
       query = options.query?.trim().toLowerCase(),
       conditions = ["s.status!='deleted'", "s.purpose='user'"],
       params: Array<string | number> = [];
@@ -257,7 +263,10 @@ export class SourcesRepository {
       hasMore,
       nextCursor:
         hasMore && last !== undefined
-          ? encodePageCursor({ createdAt: last.created_at, id: last.id }, "admin-sources")
+          ? encodePageCursor(
+              { createdAt: last.created_at, id: last.id },
+              "admin-sources",
+            )
           : null,
       total,
     };
@@ -274,7 +283,11 @@ export class SourcesRepository {
     },
   ) {
     const { limit } = options;
-    const cursor = decodePageCursor(options.cursor, ["createdAt", "id"], "source-downloads");
+    const cursor = decodePageCursor(
+      options.cursor,
+      ["createdAt", "id"],
+      "source-downloads",
+    );
     const rows = this.db
       .prepare(
         `SELECT s.*, ${readySourceSql("s")} AS available,
@@ -289,7 +302,9 @@ export class SourcesRepository {
         timestamp,
         ownerUserId,
         options.serviceAccountId ?? "",
-        ...(cursor === undefined ? [] : [cursor.createdAt, cursor.createdAt, cursor.id]),
+        ...(cursor === undefined
+          ? []
+          : [cursor.createdAt, cursor.createdAt, cursor.id]),
         limit + 1,
       ) as unknown as (SourceRow & { available: 0 | 1; retained: 0 | 1 })[];
     const hasMore = rows.length > limit;
@@ -300,7 +315,10 @@ export class SourcesRepository {
       hasMore,
       nextCursor:
         hasMore && last !== undefined
-          ? encodePageCursor({ createdAt: last.created_at, id: last.id }, "source-downloads")
+          ? encodePageCursor(
+              { createdAt: last.created_at, id: last.id },
+              "source-downloads",
+            )
           : null,
     };
   }
@@ -344,7 +362,9 @@ export class SourcesRepository {
         429,
       );
     this.db
-      .prepare("INSERT INTO source_download_leases(id,source_id,expires_at) VALUES (?,?,?)")
+      .prepare(
+        "INSERT INTO source_download_leases(id,source_id,expires_at) VALUES (?,?,?)",
+      )
       .run(id, source.id, expiresAt);
   }
 
@@ -353,9 +373,13 @@ export class SourcesRepository {
   }
 
   renewLease(id: string, timestamp: string, expiresAt: string): boolean {
-    return this.db
-      .prepare("UPDATE source_download_leases SET expires_at=? WHERE id=? AND expires_at>?")
-      .run(expiresAt, id, timestamp).changes === 1;
+    return (
+      this.db
+        .prepare(
+          "UPDATE source_download_leases SET expires_at=? WHERE id=? AND expires_at>?",
+        )
+        .run(expiresAt, id, timestamp).changes === 1
+    );
   }
 
   findReady(
@@ -369,11 +393,13 @@ export class SourcesRepository {
       allowUnknownLegacyOrigin?: boolean;
     } = {},
   ): SourceRow | undefined {
-    const eligible = options.oneOffDownload === undefined
-      ? null
-      : Number(options.oneOffDownload);
+    const eligible =
+      options.oneOffDownload === undefined
+        ? null
+        : Number(options.oneOffDownload);
     const allowUnknownLegacyOrigin =
-      options.oneOffDownload === true && options.allowUnknownLegacyOrigin === true;
+      options.oneOffDownload === true &&
+      options.allowUnknownLegacyOrigin === true;
     return this.db
       .prepare(
         `SELECT * FROM sources WHERE owner_user_id=? AND sha256=? AND size=? AND dedupe_eligible=1
@@ -383,10 +409,15 @@ export class SourcesRepository {
       ORDER BY ${allowUnknownLegacyOrigin ? "one_off_download DESC, " : ""}created_at DESC LIMIT 1`,
       )
       .get(
-        ownerUserId, sha256, size, options.serviceAccountId ?? "",
-        eligible, eligible, Number(allowUnknownLegacyOrigin), now,
-      ) as unknown as
-      SourceRow | undefined;
+        ownerUserId,
+        sha256,
+        size,
+        options.serviceAccountId ?? "",
+        eligible,
+        eligible,
+        Number(allowUnknownLegacyOrigin),
+        now,
+      ) as unknown as SourceRow | undefined;
   }
 
   insertReserved(input: {

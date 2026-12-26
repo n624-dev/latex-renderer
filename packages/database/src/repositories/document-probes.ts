@@ -140,10 +140,12 @@ export class DocumentProbesRepository {
   }
 
   requeue(id: string, owner: string) {
-    this.db.prepare(
-      `UPDATE document_probes SET status='queued',lease_owner=NULL,lease_until=NULL
+    this.db
+      .prepare(
+        `UPDATE document_probes SET status='queued',lease_owner=NULL,lease_until=NULL
        WHERE id=? AND lease_owner=? AND status='running'`,
-    ).run(id, owner);
+      )
+      .run(id, owner);
   }
 
   finish(id: string, owner: string, code: string, status: "ready" | "failed") {

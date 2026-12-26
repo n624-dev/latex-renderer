@@ -45,8 +45,12 @@ describe("App request keys", () => {
       .fn<(key: string) => Promise<string>>()
       .mockRejectedValueOnce(failure())
       .mockRejectedValue(failure("IDEMPOTENT_RESOURCE_GONE"));
-    await expect(withRequestKey(owner, "app-source", "a", send)).rejects.toThrow();
-    await expect(withRequestKey(owner, "app-source", "a", send)).rejects.toThrow();
+    await expect(
+      withRequestKey(owner, "app-source", "a", send),
+    ).rejects.toThrow();
+    await expect(
+      withRequestKey(owner, "app-source", "a", send),
+    ).rejects.toThrow();
     const [first, repeated, renewed] = send.mock.calls.map(([key]) => key);
     expect(send).toHaveBeenCalledTimes(3);
     expect(repeated).toBe(first);
@@ -93,14 +97,18 @@ describe("Folder selection", () => {
     );
 
   it("stops reading a folder with too many unsupported files", async () => {
-    const aux = Array.from({ length: 10_001 }, (_, index) => file(`${index}.aux`));
+    const aux = Array.from({ length: 10_001 }, (_, index) =>
+      file(`${index}.aux`),
+    );
     await expect(read(folder("home", aux))).rejects.toMatchObject({
       code: "fileCount",
       values: { limit: 10_000 },
     });
     const modules = folder("node_modules", aux);
     const selected = await read(folder("thesis", [file("main.tex"), modules]));
-    expect(selected?.files.map(({ path }) => path)).toEqual(["thesis/main.tex"]);
+    expect(selected?.files.map(({ path }) => path)).toEqual([
+      "thesis/main.tex",
+    ]);
     expect([...(selected?.omitted ?? [])]).toEqual(["thesis/node_modules/"]);
   });
 
@@ -135,9 +143,12 @@ it("creates one project when the form is submitted twice", async () => {
     querySelector: (selector: string) =>
       selector === "#app-project-create" ? create : null,
   });
-  vi.stubGlobal("FormData", class {
-    get = () => "Thesis";
-  });
+  vi.stubGlobal(
+    "FormData",
+    class {
+      get = () => "Thesis";
+    },
+  );
   const created: (() => void)[] = [];
   const fetcher = vi.fn((input: RequestInfo | URL) =>
     input === "/auth/session"

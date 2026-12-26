@@ -1,10 +1,5 @@
 import { stageUpdaterSource } from "./fixtures/packaged-updater.js";
-import {
-  mkdtemp,
-  readFile,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it } from "vitest";
@@ -47,9 +42,13 @@ it("selects and installs the complete modern controller on a staged first instal
   const file = "deploy/scripts/host-tools.mjs";
   expect(Object.keys(installed.envelope.files)).toHaveLength(64);
   const contents = await readFile(join(installed.root, file), "utf8");
-  const tools = JSON.parse(contents.slice("export default ".length, -2)) as Record<string, string>;
+  const tools = JSON.parse(
+    contents.slice("export default ".length, -2),
+  ) as Record<string, string>;
   for (const name of ["privileged-runtime.py", "install-github-cli.py"])
-    expect(tools[name]).toBe(await readFile(join(source, "deploy/scripts", name), "utf8"));
+    expect(tools[name]).toBe(
+      await readFile(join(source, "deploy/scripts", name), "utf8"),
+    );
   expect(
     await readFile(join(installed.root, "deploy/scripts/github-json.mjs")),
   ).toEqual(await readFile(join(source, "deploy/scripts/github-json.mjs")));

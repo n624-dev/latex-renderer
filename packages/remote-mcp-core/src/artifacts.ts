@@ -96,23 +96,39 @@ export class RemoteArtifacts {
       this.publicOrigin,
       now,
     );
-    const finalPaths = new Set(this.database.artifacts.finalVersionArtifactPaths(row.id));
-    const ordinaryExpiry = finalPaths.size === 0
-      ? job.retentionExpiresAt
-      : renderArtifactExpiry(this.database, row, this.artifactRetentionHours);
-    const auxiliaryExpiry = ordinaryExpiry === null
-      ? null
-      : {
-          log: renderArtifactExpiry(this.database, row, this.artifactRetentionHours, "log"),
-          preview: renderArtifactExpiry(this.database, row, this.artifactRetentionHours, "preview"),
-        };
+    const finalPaths = new Set(
+      this.database.artifacts.finalVersionArtifactPaths(row.id),
+    );
+    const ordinaryExpiry =
+      finalPaths.size === 0
+        ? job.retentionExpiresAt
+        : renderArtifactExpiry(this.database, row, this.artifactRetentionHours);
+    const auxiliaryExpiry =
+      ordinaryExpiry === null
+        ? null
+        : {
+            log: renderArtifactExpiry(
+              this.database,
+              row,
+              this.artifactRetentionHours,
+              "log",
+            ),
+            preview: renderArtifactExpiry(
+              this.database,
+              row,
+              this.artifactRetentionHours,
+              "preview",
+            ),
+          };
     const artifactExpiry = (type: string, path: string) => {
       if (finalPaths.has(path)) return null;
       return type === "preview" || type === "log"
-        ? auxiliaryExpiry?.[type] ?? null
+        ? (auxiliaryExpiry?.[type] ?? null)
         : ordinaryExpiry;
     };
-    const available = new Set(job.artifacts.map(({ relativePath }) => relativePath));
+    const available = new Set(
+      job.artifacts.map(({ relativePath }) => relativePath),
+    );
     return {
       ...job,
       artifacts: job.artifacts.map((artifact) => {
@@ -147,7 +163,8 @@ export class RemoteArtifacts {
           const availability =
             job.status === "deleting" || job.status === "deleted"
               ? "deleted"
-              : job.status === "expired" || (expiresAt !== null && Date.parse(expiresAt) <= now)
+              : job.status === "expired" ||
+                  (expiresAt !== null && Date.parse(expiresAt) <= now)
                 ? "expired"
                 : "unavailable";
           return {
@@ -576,7 +593,7 @@ export class RemoteArtifacts {
       this.database.outputStages.checkpoint(jobId)?.pdf_status === "succeeded";
     const expiresAt =
       !this.database.artifacts.isFinalJob(jobId) &&
-        (pdf || pdfPublished || job.completed_at !== null)
+      (pdf || pdfPublished || job.completed_at !== null)
         ? renderArtifactExpiry(this.database, job, this.artifactRetentionHours)
         : null;
     const unavailable = { expiresAt, inlineMaxBytes: null, deliveryModes: [] };

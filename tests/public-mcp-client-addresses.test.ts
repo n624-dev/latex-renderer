@@ -83,10 +83,7 @@ it("keeps a timed-out lookup in the concurrency budget until the resolver finish
   const pending = new Promise<never[]>((resolve) => {
     finish = () => resolve([]);
   });
-  lookup
-    .mockClear()
-    .mockReturnValueOnce(pending)
-    .mockResolvedValueOnce([]);
+  lookup.mockClear().mockReturnValueOnce(pending).mockResolvedValueOnce([]);
   const cache = new ClientMetadataCache({
     budget: new ClientMetadataFetchBudget(Date.now, {
       ...clientMetadataLimits,

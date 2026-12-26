@@ -53,8 +53,14 @@ export function downloadsPage(
 ): string {
   const t = siteText(locale);
   const doc = (slug: string) => docUrl(slug, locale);
-  const setupGuide = link(doc("mcp") + "#ローカルファイルを直接扱う", t("claudeSetupGuide"));
-  const mcpbSection = mcpbName === undefined ? "" : `<section><h2>${escapeHtml(t("claudeExtension"))}</h2><p>${escapeHtml(t("claudeDescription"))} ${siteText(locale, escapeHtml)("claudeSetup", { setupGuide })}</p><a class="button secondary" href="/downloads/mcpb/latest.mcpb" download>${escapeHtml(t("claudeDownload"))}</a></section>`;
+  const setupGuide = link(
+    doc("mcp") + "#ローカルファイルを直接扱う",
+    t("claudeSetupGuide"),
+  );
+  const mcpbSection =
+    mcpbName === undefined
+      ? ""
+      : `<section><h2>${escapeHtml(t("claudeExtension"))}</h2><p>${escapeHtml(t("claudeDescription"))} ${siteText(locale, escapeHtml)("claudeSetup", { setupGuide })}</p><a class="button secondary" href="/downloads/mcpb/latest.mcpb" download>${escapeHtml(t("claudeDownload"))}</a></section>`;
   return shell(
     t("downloads"),
     `<div class="page-heading"><div><h1>${escapeHtml(t("downloads"))}</h1><p>${escapeHtml(t("clientVersion", { version }))}</p></div></div>
@@ -76,11 +82,17 @@ export function downloadsPage(
   );
 }
 
-export function statusPage(status: StatusSnapshot, locale: DisplayLocale = "ja"): string {
+export function statusPage(
+  status: StatusSnapshot,
+  locale: DisplayLocale = "ja",
+): string {
   const t = siteText(locale);
   const item = (label: string, available: boolean, idle = false) =>
     `<p><span class="status ${available ? "active" : "failed"}">${escapeHtml(t("statusItem", { label, state: t(idle ? "statusIdle" : available ? "statusOnline" : "statusOffline") }))}</span></p>`;
-  const troubleshooting = link(docUrl("troubleshooting", locale), t("statusGuide"));
+  const troubleshooting = link(
+    docUrl("troubleshooting", locale),
+    t("statusGuide"),
+  );
   return shell(
     t("status"),
     `<div class="page-heading"><h1>${escapeHtml(t("status"))}</h1></div><section data-rendering-status="${status.rendering ? "online" : "offline"}">${item(t("website"), true)}${item("API", status.api, status.apiIdle)}${item(t("renderingService"), status.rendering)}${item(t("downloads"), status.downloads)}<p class="muted">${escapeHtml(t("statusUpdated"))}<time datetime="${escapeHtml(status.checkedAt)}" data-local-time>${escapeHtml(formatStatusTime(status.checkedAt, locale, "UTC") ?? status.checkedAt)}</time></p></section><p>${siteText(locale, escapeHtml)("statusTroubleshooting", { troubleshooting })}</p>`,

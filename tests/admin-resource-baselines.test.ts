@@ -248,14 +248,20 @@ it.each([
   ["artifact_retention_hours", "RENDER_ARTIFACT_RETENTION_HOURS", 876000],
   ["draft_preview_keep_generations", "DRAFT_PREVIEW_KEEP_GENERATIONS", 1000],
   ["job_history_retention_days", "JOB_HISTORY_RETENTION_DAYS", 36500],
-] as const)("enforces the declared maximum for %s from the host environment", (key, environment, maximum) => {
-  expect(retentionSettingDefinitions({ [environment]: String(maximum) })[key]).toMatchObject({
-    fallback: maximum,
-    maximum,
-  });
-  expect(() => retentionSettingDefinitions({ [environment]: String(maximum + 1) }))
-    .toThrow(`${environment} must be an integer`);
-});
+] as const)(
+  "enforces the declared maximum for %s from the host environment",
+  (key, environment, maximum) => {
+    expect(
+      retentionSettingDefinitions({ [environment]: String(maximum) })[key],
+    ).toMatchObject({
+      fallback: maximum,
+      maximum,
+    });
+    expect(() =>
+      retentionSettingDefinitions({ [environment]: String(maximum + 1) }),
+    ).toThrow(`${environment} must be an integer`);
+  },
+);
 
 it("previews and audits Admin retention changes and resets within host limits", async () => {
   vi.stubEnv("ARTIFACT_RETENTION_HOURS", "72");
@@ -267,160 +273,312 @@ it("previews and audits Admin retention changes and resets within host limits", 
   const reader = createKey("owner", ["admin:system:read"]);
   const actor = createKey("admin", ["admin:system:write"]);
   const key = "source_retention_hours";
-  const call = (suffix: string, method = "GET", body?: object, credential = method === "GET" ? reader : actor) =>
+  const call = (
+    suffix: string,
+    method = "GET",
+    body?: object,
+    credential = method === "GET" ? reader : actor,
+  ) =>
     app.request("/admin/api/v1/system/config" + suffix, {
       method,
-      headers: { Authorization: `Bearer ${credential.token}`, "Content-Type": "application/json" },
+      headers: {
+        Authorization: `Bearer ${credential.token}`,
+        "Content-Type": "application/json",
+      },
       ...(body && { body: JSON.stringify(body) }),
     });
   const preview = await call(`/preview?key=${key}&value=336`);
   expect(preview.status).toBe(200);
   await expect(preview.json()).resolves.toEqual({
-    key, currentValue: 120, proposedValue: 336, existingItemsChanged: 0, unit: "hours",
+    key,
+    currentValue: 120,
+    proposedValue: 336,
+    existingItemsChanged: 0,
+    unit: "hours",
     sharedSourceDeadlineMayExtend: true,
   });
-  expect((await call(`/preview?key=${key}&value=336`, "GET", undefined, actor)).status).toBe(403);
-  expect((await call("", "PATCH", { key, value: 336, reason: "Read only" }, reader)).status).toBe(403);
-  expect((await call("/reset", "POST", { key, reason: "Read only" }, reader)).status).toBe(403);
+  expect(
+    (await call(`/preview?key=${key}&value=336`, "GET", undefined, actor))
+      .status,
+  ).toBe(403);
+  expect(
+    (await call("", "PATCH", { key, value: 336, reason: "Read only" }, reader))
+      .status,
+  ).toBe(403);
+  expect(
+    (await call("/reset", "POST", { key, reason: "Read only" }, reader)).status,
+  ).toBe(403);
   expect(database.auditLogs.list()).toEqual([]);
   for (const value of ["-1", "1e2", "876001"])
     expect((await call(`/preview?key=${key}&value=${value}`)).status).toBe(400);
-  expect((await call("", "PATCH", { key, value: 336, reason: "  " })).status).toBe(400);
-  expect((await call("", "PATCH", {
-    key: "draft_preview_retention_hours", value: 73, reason: "Too long",
-  })).status).toBe(400);
-  expect((await call("", "PATCH", { key, value: 336, reason: "More time" })).status).toBe(200);
-  expect((await call("", "PATCH", {
-    key: "draft_preview_keep_generations", value: 0, reason: "Disable threshold",
-  })).status).toBe(200);
+  expect(
+    (await call("", "PATCH", { key, value: 336, reason: "  " })).status,
+  ).toBe(400);
+  expect(
+    (
+      await call("", "PATCH", {
+        key: "draft_preview_retention_hours",
+        value: 73,
+        reason: "Too long",
+      })
+    ).status,
+  ).toBe(400);
+  expect(
+    (await call("", "PATCH", { key, value: 336, reason: "More time" })).status,
+  ).toBe(200);
+  expect(
+    (
+      await call("", "PATCH", {
+        key: "draft_preview_keep_generations",
+        value: 0,
+        reason: "Disable threshold",
+      })
+    ).status,
+  ).toBe(200);
   const resetPreview = await call(`/preview?key=${key}`);
   await expect(resetPreview.json()).resolves.toMatchObject({
-    currentValue: 336, proposedValue: 120, existingItemsChanged: 0,
+    currentValue: 336,
+    proposedValue: 120,
+    existingItemsChanged: 0,
     sharedSourceDeadlineMayExtend: true,
   });
-  const reset = await call("/reset", "POST", { key, reason: "Restore host settings" });
+  const reset = await call("/reset", "POST", {
+    key,
+    reason: "Restore host settings",
+  });
   expect(reset.status).toBe(200);
-  await expect(reset.json()).resolves.toMatchObject({ value: 120, source: "host" });
+  await expect(reset.json()).resolves.toMatchObject({
+    value: 120,
+    source: "host",
+  });
   expect(database.settings.get(key)).toBeUndefined();
   expect(database.auditLogs.list()).toHaveLength(3);
-  expect(database.auditLogs.list()).toContainEqual(expect.objectContaining({
-    actor_id: actor.id,
-    action: "system.config_updated",
-    target_id: key,
-    metadata_json: JSON.stringify({
-      oldValue: 120, newValue: 336, reason: "More time", existingItemsChanged: 0, restartRequired: false,
+  expect(database.auditLogs.list()).toContainEqual(
+    expect.objectContaining({
+      actor_id: actor.id,
+      action: "system.config_updated",
+      target_id: key,
+      metadata_json: JSON.stringify({
+        oldValue: 120,
+        newValue: 336,
+        reason: "More time",
+        existingItemsChanged: 0,
+        restartRequired: false,
+      }),
     }),
-  }));
-  expect(database.auditLogs.list()).toContainEqual(expect.objectContaining({
-    actor_type: "admin_key",
-    actor_id: actor.id,
-    action: "system.config.reset",
-    target_id: key,
-    metadata_json: JSON.stringify({
-      oldValue: 336, newValue: 120, reason: "Restore host settings", existingItemsChanged: 0, restartRequired: false,
+  );
+  expect(database.auditLogs.list()).toContainEqual(
+    expect.objectContaining({
+      actor_type: "admin_key",
+      actor_id: actor.id,
+      action: "system.config.reset",
+      target_id: key,
+      metadata_json: JSON.stringify({
+        oldValue: 336,
+        newValue: 120,
+        reason: "Restore host settings",
+        existingItemsChanged: 0,
+        restartRequired: false,
+      }),
     }),
-  }));
+  );
 });
 
 it("changes PSI limits with owner approval for relaxing and shows the applied measurement to administrators only", async () => {
   const { app, database, createKey } = resetFixture();
   const conform = responseContract("admin");
-  const admin = createKey("admin"), owner = createKey("owner");
+  const admin = createKey("admin"),
+    owner = createKey("owner");
   const key = "renderer_memory_psi_limit_percent";
-  const call = async (operation: string, status: number, token: string, body?: object) => {
+  const call = async (
+    operation: string,
+    status: number,
+    token: string,
+    body?: object,
+  ) => {
     const [method = "", path = ""] = operation.split(" ");
     const response = await app.request("/admin/api/v1" + path, {
       method,
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
       ...(body && { body: JSON.stringify(body) }),
     });
     await conform(operation, response.clone(), status);
-    return await response.json() as Record<string, unknown>;
+    return (await response.json()) as Record<string, unknown>;
   };
   const set = (value: unknown, token: string, status: number) =>
-    call("PATCH /system/config", status, token, { key, value, reason: "review" });
+    call("PATCH /system/config", status, token, {
+      key,
+      value,
+      reason: "review",
+    });
 
-  expect((await call("GET /system/config", 200, admin.token)).effective).toContainEqual({
-    key, value: 10, source: "default", unit: "percent", minimum: 0.01, maximum: 100,
-    fallback: 10, environment: "RENDERER_MEMORY_PSI_LIMIT_PERCENT", allowOff: true,
+  expect(
+    (await call("GET /system/config", 200, admin.token)).effective,
+  ).toContainEqual({
+    key,
+    value: 10,
+    source: "default",
+    unit: "percent",
+    minimum: 0.01,
+    maximum: 100,
+    fallback: 10,
+    environment: "RENDERER_MEMORY_PSI_LIMIT_PERCENT",
+    allowOff: true,
   });
   await set(5.5, admin.token, 200);
   for (const value of [10, "off"]) await set(value, admin.token, 403);
-  for (const value of [0, 100.5, 1.234, "10", "none", null]) await set(value, owner.token, 400);
+  for (const value of [0, 100.5, 1.234, "10", "none", null])
+    await set(value, owner.token, 400);
   await set("off", owner.token, 200);
   // A percentage is stricter than off, so an admin can turn the check on again.
   await set(100, admin.token, 200);
   await set("off", owner.token, 200);
-  expect(await call("POST /system/config/reset", 200, admin.token, { key, reason: "Default" }))
-    .toMatchObject({ value: 10, source: "default" });
+  expect(
+    await call("POST /system/config/reset", 200, admin.token, {
+      key,
+      reason: "Default",
+    }),
+  ).toMatchObject({ value: 10, source: "default" });
   expect(database.auditLogs.list()).toHaveLength(5);
 
-  expect(await call("GET /system/status", 200, admin.token)).toMatchObject({ rendering: { admission: null } });
+  expect(await call("GET /system/status", 200, admin.token)).toMatchObject({
+    rendering: { admission: null },
+  });
   const monitor = createResourceMonitor({
-    read: () => hostResources(1, { memoryPsi: { status: "failed" }, ioPsi: { status: "unsupported" }, storage: [{
-      roles: ["data"], status: "ok", totalBytes: 10, availableBytes: 5, availableInodes: null, writable: null,
-    }] }),
+    read: () =>
+      hostResources(1, {
+        memoryPsi: { status: "failed" },
+        ioPsi: { status: "unsupported" },
+        storage: [
+          {
+            roles: ["data"],
+            status: "ok",
+            totalBytes: 10,
+            availableBytes: 5,
+            availableInodes: null,
+            writable: null,
+          },
+        ],
+      }),
     limits: () => ({ memory: 10, io: 50 }),
   });
-  createAdmissionPublisher(database, {
-    startMemoryBytes: 2, maximumMemoryBytes: 3, maximumSwapBytes: 1, minFreeStorageBytes: 20,
-  }, () => undefined)(monitor.assess({ memoryBytes: 2 }), 3);
+  createAdmissionPublisher(
+    database,
+    {
+      startMemoryBytes: 2,
+      maximumMemoryBytes: 3,
+      maximumSwapBytes: 1,
+      minFreeStorageBytes: 20,
+    },
+    () => undefined,
+  )(monitor.assess({ memoryBytes: 2 }), 3);
   expect(await call("GET /system/status", 200, admin.token)).toMatchObject({
-    rendering: { admission: {
-      state: "memory_low", reasons: ["memory_low", "metrics_unavailable"], fresh: true,
-      memoryPsi: { result: "unknown", status: "failed", percent: null },
-      ioPsi: { result: "unsupported" },
-      findings: [
-        { code: "start_memory_below_render_limit" }, { code: "swap_missing" },
-        { code: "free_storage_exceeds_capacity", severity: "blocking" },
-      ],
-    } },
+    rendering: {
+      admission: {
+        state: "memory_low",
+        reasons: ["memory_low", "metrics_unavailable"],
+        fresh: true,
+        memoryPsi: { result: "unknown", status: "failed", percent: null },
+        ioPsi: { result: "unsupported" },
+        findings: [
+          { code: "start_memory_below_render_limit" },
+          { code: "swap_missing" },
+          { code: "free_storage_exceeds_capacity", severity: "blocking" },
+        ],
+      },
+    },
   });
 });
 
 it("changes the automatic limit for new Jobs and shows its state to administrators", async () => {
   const { app, database, createKey } = resetFixture();
   const conform = responseContract("admin");
-  const admin = createKey("admin"), owner = createKey("owner");
+  const admin = createKey("admin"),
+    owner = createKey("owner");
   const key = "resource_shortage_limit_minutes";
-  const call = async (operation: string, status: number, token: string, body?: object) => {
+  const call = async (
+    operation: string,
+    status: number,
+    token: string,
+    body?: object,
+  ) => {
     const [method = "", path = ""] = operation.split(" ");
     const response = await app.request("/admin/api/v1" + path, {
       method,
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
       ...(body && { body: JSON.stringify(body) }),
     });
     await conform(operation, response.clone(), status);
-    return await response.json() as Record<string, unknown>;
+    return (await response.json()) as Record<string, unknown>;
   };
   const set = (value: unknown, token: string, status: number) =>
-    call("PATCH /system/config", status, token, { key, value, reason: "review" });
+    call("PATCH /system/config", status, token, {
+      key,
+      value,
+      reason: "review",
+    });
   const limit = async () =>
-    (await call("GET /system/status", 200, admin.token)).rendering as { shortageLimit: object };
+    (await call("GET /system/status", 200, admin.token)).rendering as {
+      shortageLimit: object;
+    };
 
-  expect((await call("GET /system/config", 200, admin.token)).effective).toContainEqual({
-    key, value: 0, source: "default", unit: "minutes", minimum: 0, maximum: 1440, minimumEnabled: 5,
-    fallback: 0, environment: "RESOURCE_SHORTAGE_LIMIT_MINUTES",
+  expect(
+    (await call("GET /system/config", 200, admin.token)).effective,
+  ).toContainEqual({
+    key,
+    value: 0,
+    source: "default",
+    unit: "minutes",
+    minimum: 0,
+    maximum: 1440,
+    minimumEnabled: 5,
+    fallback: 0,
+    environment: "RESOURCE_SHORTAGE_LIMIT_MINUTES",
   });
-  expect(await limit()).toMatchObject({ shortageLimit: { minutes: 0, active: false, shortageSince: null } });
-  for (const value of [-1, 1, 4, 1441, 7.5, "off", "30", null]) await set(value, owner.token, 400);
+  expect(await limit()).toMatchObject({
+    shortageLimit: { minutes: 0, active: false, shortageSince: null },
+  });
+  for (const value of [-1, 1, 4, 1441, 7.5, "off", "30", null])
+    await set(value, owner.token, 400);
   // Turning the limit on or shortening the time restricts more, the rest needs an owner.
   await set(60, admin.token, 200);
   await set(30, admin.token, 200);
   for (const value of [0, 31]) await set(value, admin.token, 403);
-  expect((await call("POST /system/config/reset", 403, admin.token, { key, reason: "Off" })).error)
-    .toMatchObject({ code: "OWNER_REQUIRED" });
+  expect(
+    (
+      await call("POST /system/config/reset", 403, admin.token, {
+        key,
+        reason: "Off",
+      })
+    ).error,
+  ).toMatchObject({ code: "OWNER_REQUIRED" });
   await set(31, owner.token, 200);
   expect(database.auditLogs.list()).toHaveLength(3);
 
   let time = Date.now() - 40 * 60_000;
   const monitor = createResourceMonitor({
-    now: () => time, read: () => hostResources(1), limits: () => ({ memory: 10, io: 50 }),
+    now: () => time,
+    read: () => hostResources(1),
+    limits: () => ({ memory: 10, io: 50 }),
   });
   // A new publisher continues the stored shortage, as after a Worker restart.
-  const publisher = () => createAdmissionPublisher(database, {
-    startMemoryBytes: 2, maximumMemoryBytes: 3, maximumSwapBytes: 0, minFreeStorageBytes: 0,
-  }, () => undefined);
+  const publisher = () =>
+    createAdmissionPublisher(
+      database,
+      {
+        startMemoryBytes: 2,
+        maximumMemoryBytes: 3,
+        maximumSwapBytes: 0,
+        minFreeStorageBytes: 0,
+      },
+      () => undefined,
+    );
   const shortageSince = new Date(time).toISOString();
   for (; time <= Date.now(); time += 60_000) {
     monitor.sample(0);
@@ -430,71 +588,122 @@ it("changes the automatic limit for new Jobs and shows its state to administrato
     shortageLimit: { minutes: 31, active: true, shortageSince },
   });
   expect(database.settings.value("maintenance_mode", null)).toBe("normal");
-  expect(await call("POST /system/config/reset", 200, owner.token, { key, reason: "Off" }))
-    .toMatchObject({ value: 0, source: "default" });
-  expect(await limit()).toMatchObject({ shortageLimit: { minutes: 0, active: false } });
+  expect(
+    await call("POST /system/config/reset", 200, owner.token, {
+      key,
+      reason: "Off",
+    }),
+  ).toMatchObject({ value: 0, source: "default" });
+  expect(await limit()).toMatchObject({
+    shortageLimit: { minutes: 0, active: false },
+  });
 });
 
-it.each([undefined, "24"])("caps Draft preview retention with ARTIFACT_RETENTION_HOURS=%s", async (cap) => {
-  vi.stubEnv("ARTIFACT_RETENTION_HOURS", cap);
-  vi.stubEnv("DRAFT_PREVIEW_RETENTION_HOURS", "48");
-  onTestFinished(() => {
-    vi.unstubAllEnvs();
-  });
-  const { app, database, createKey, timestamp } = resetFixture();
-  const actor = createKey("admin");
-  const headers = { Authorization: `Bearer ${actor.token}`, "Content-Type": "application/json" };
-  const path = "/admin/api/v1/system/config";
-  const key = "draft_preview_retention_hours";
-  const config = await app.request(path, { headers });
-  expect(config.status).toBe(200);
-  const { effective } = await config.json() as { effective: unknown[] };
-  expect(effective).toContainEqual(expect.objectContaining({ key, value: 24, maximum: 24 }));
-  expect((await app.request(`${path}/preview?key=${key}&value=72`, { headers })).status).toBe(400);
-  expect((await app.request(path, {
-    method: "PATCH", headers, body: JSON.stringify({ key, value: 72, reason: "Longer retention" }),
-  })).status).toBe(400);
-
-  // An override saved before the host cap was reduced is also bounded at admission.
-  database.settings.upsert(key, 72, actor.id, timestamp);
-  const principal = database.webPrincipals.ensure("user_admin");
-  database.jobs.insertDraftRender({
-    id: "draft", userId: "user_admin", serviceAccountId: principal.service_account_id,
-    apiKeyId: principal.api_key_id, rendererVersion: "test", manifestSha256: "a".repeat(64),
-    entrypoint: "main.tex", engine: "lualatex", timestamp, reservedOutputBytes: 0,
-  });
-  expect(database.jobs.get("draft")?.artifact_retention_hours).toBe(24);
-});
-
-it.each(["log", "preview"])("shows the configured and capped %s durations for set and reset", async (artifact) => {
-  vi.stubEnv("RENDER_ARTIFACT_RETENTION_HOURS", "12");
-  vi.stubEnv("PROJECT_ARTIFACT_RETENTION_HOURS", "72");
-  vi.stubEnv(`${artifact.toUpperCase()}_RETENTION_HOURS`, "24");
-  onTestFinished(() => {
-    vi.unstubAllEnvs();
-  });
-  const { app, database, createKey, timestamp } = resetFixture();
-  const { token, id } = createKey("admin", ["admin:system:read"]);
-  database.settings.upsert("project_artifact_retention_hours", 36, id, timestamp);
-  const key = `${artifact}_retention_hours`;
-  const preview = async (suffix: string) => {
-    const response = await app.request(`/admin/api/v1/system/config/preview?key=${key}${suffix}`, {
-      headers: { Authorization: `Bearer ${token}` },
+it.each([undefined, "24"])(
+  "caps Draft preview retention with ARTIFACT_RETENTION_HOURS=%s",
+  async (cap) => {
+    vi.stubEnv("ARTIFACT_RETENTION_HOURS", cap);
+    vi.stubEnv("DRAFT_PREVIEW_RETENTION_HOURS", "48");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
     });
-    expect(response.status).toBe(200);
-    const result: unknown = await response.json();
-    return result;
-  };
-  await expect(preview("&value=48")).resolves.toMatchObject({
-    currentValue: 24, proposedValue: 48, existingItemsChanged: 0,
-    effectiveHours: { oneOff: { current: 12, proposed: 12 }, project: { current: 24, proposed: 36 } },
-  });
-  database.settings.upsert(key, 48, id, timestamp);
-  await expect(preview("")).resolves.toMatchObject({
-    currentValue: 48, proposedValue: 24, existingItemsChanged: 0,
-    effectiveHours: { oneOff: { current: 12, proposed: 12 }, project: { current: 36, proposed: 24 } },
-  });
-});
+    const { app, database, createKey, timestamp } = resetFixture();
+    const actor = createKey("admin");
+    const headers = {
+      Authorization: `Bearer ${actor.token}`,
+      "Content-Type": "application/json",
+    };
+    const path = "/admin/api/v1/system/config";
+    const key = "draft_preview_retention_hours";
+    const config = await app.request(path, { headers });
+    expect(config.status).toBe(200);
+    const { effective } = (await config.json()) as { effective: unknown[] };
+    expect(effective).toContainEqual(
+      expect.objectContaining({ key, value: 24, maximum: 24 }),
+    );
+    expect(
+      (await app.request(`${path}/preview?key=${key}&value=72`, { headers }))
+        .status,
+    ).toBe(400);
+    expect(
+      (
+        await app.request(path, {
+          method: "PATCH",
+          headers,
+          body: JSON.stringify({ key, value: 72, reason: "Longer retention" }),
+        })
+      ).status,
+    ).toBe(400);
+
+    // An override saved before the host cap was reduced is also bounded at admission.
+    database.settings.upsert(key, 72, actor.id, timestamp);
+    const principal = database.webPrincipals.ensure("user_admin");
+    database.jobs.insertDraftRender({
+      id: "draft",
+      userId: "user_admin",
+      serviceAccountId: principal.service_account_id,
+      apiKeyId: principal.api_key_id,
+      rendererVersion: "test",
+      manifestSha256: "a".repeat(64),
+      entrypoint: "main.tex",
+      engine: "lualatex",
+      timestamp,
+      reservedOutputBytes: 0,
+    });
+    expect(database.jobs.get("draft")?.artifact_retention_hours).toBe(24);
+  },
+);
+
+it.each(["log", "preview"])(
+  "shows the configured and capped %s durations for set and reset",
+  async (artifact) => {
+    vi.stubEnv("RENDER_ARTIFACT_RETENTION_HOURS", "12");
+    vi.stubEnv("PROJECT_ARTIFACT_RETENTION_HOURS", "72");
+    vi.stubEnv(`${artifact.toUpperCase()}_RETENTION_HOURS`, "24");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const { app, database, createKey, timestamp } = resetFixture();
+    const { token, id } = createKey("admin", ["admin:system:read"]);
+    database.settings.upsert(
+      "project_artifact_retention_hours",
+      36,
+      id,
+      timestamp,
+    );
+    const key = `${artifact}_retention_hours`;
+    const preview = async (suffix: string) => {
+      const response = await app.request(
+        `/admin/api/v1/system/config/preview?key=${key}${suffix}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+      expect(response.status).toBe(200);
+      const result: unknown = await response.json();
+      return result;
+    };
+    await expect(preview("&value=48")).resolves.toMatchObject({
+      currentValue: 24,
+      proposedValue: 48,
+      existingItemsChanged: 0,
+      effectiveHours: {
+        oneOff: { current: 12, proposed: 12 },
+        project: { current: 24, proposed: 36 },
+      },
+    });
+    database.settings.upsert(key, 48, id, timestamp);
+    await expect(preview("")).resolves.toMatchObject({
+      currentValue: 48,
+      proposedValue: 24,
+      existingItemsChanged: 0,
+      effectiveHours: {
+        oneOff: { current: 12, proposed: 12 },
+        project: { current: 36, proposed: 24 },
+      },
+    });
+  },
+);
 
 function resetFixture() {
   const database = new RendererDatabase(":memory:");

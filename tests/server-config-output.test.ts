@@ -316,28 +316,35 @@ describe("server config status diagnostics", () => {
   it.each([
     [[], "idle"],
     [["latex-renderer-lan-renew.service"], "unavailable"],
-  ])("reports the LAN renewal with failed units %j as %s", async (failed, state) => {
-    const { ingress } = current.deployment;
-    if (ingress?.mode !== "standalone")
-      throw new Error("Expected a standalone ingress");
-    const lan = {
-      ...current,
-      deployment: {
-        ...current.deployment,
-        ingress: { ...ingress, tlsProvider: "automatic" as const },
-      },
-    };
-    const result = await readSetupDiagnostics({
-      ...sources,
-      readHost: () =>
-        Promise.resolve({ current: lan, overrides: {}, configuredEnvironment: [] }),
-      run: show(failed),
-    });
-    expect(result?.services).toContainEqual({
-      service: "latex-renderer-lan-renew.service",
-      state,
-    });
-  });
+  ])(
+    "reports the LAN renewal with failed units %j as %s",
+    async (failed, state) => {
+      const { ingress } = current.deployment;
+      if (ingress?.mode !== "standalone")
+        throw new Error("Expected a standalone ingress");
+      const lan = {
+        ...current,
+        deployment: {
+          ...current.deployment,
+          ingress: { ...ingress, tlsProvider: "automatic" as const },
+        },
+      };
+      const result = await readSetupDiagnostics({
+        ...sources,
+        readHost: () =>
+          Promise.resolve({
+            current: lan,
+            overrides: {},
+            configuredEnvironment: [],
+          }),
+        run: show(failed),
+      });
+      expect(result?.services).toContainEqual({
+        service: "latex-renderer-lan-renew.service",
+        state,
+      });
+    },
+  );
 
   it("asks systemd for every unit when no runner is given", async () => {
     const run = show();

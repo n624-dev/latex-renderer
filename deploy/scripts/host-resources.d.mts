@@ -7,8 +7,7 @@ export const psiReleaseRatio: number;
 export const admissionFreshMs: number;
 
 export type PsiReading =
-  | { status: "ok"; percent: number }
-  | { status: "unsupported" | "failed" };
+  { status: "ok"; percent: number } | { status: "unsupported" | "failed" };
 export type StorageRole = "data" | "docker";
 export interface CgroupReading {
   status: "ok" | "unidentified" | "unsupported" | "failed";
@@ -117,7 +116,8 @@ export function createResourceMonitor(options: {
   read: () => HostResources;
   limits: () => { memory: PsiLimit; io: PsiLimit };
   now?: () => number;
-  previous?: Partial<Pick<ResourceAssessment, "memoryPsi" | "ioPsi">> | null | undefined;
+  previous?:
+    Partial<Pick<ResourceAssessment, "memoryPsi" | "ioPsi">> | null | undefined;
 }): ResourceMonitor;
 
 export interface ResourceFinding {

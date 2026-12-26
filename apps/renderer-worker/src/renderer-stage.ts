@@ -5,7 +5,10 @@ import type { ContainerObservation } from "./container-memory.js";
 import type { WorkerConfig } from "./config.js";
 import { observeRendererTelemetry } from "./metadata.js";
 import { containerOomKills } from "./metrics.js";
-import { inspectLiveScopedOutput, inspectOutputTree } from "./artifact-validator.js";
+import {
+  inspectLiveScopedOutput,
+  inspectOutputTree,
+} from "./artifact-validator.js";
 import { resolveRenderDate } from "./render-date.js";
 import {
   assertRendererOutput,
@@ -63,11 +66,12 @@ export async function runRendererStage(
     monitorFailure: Error | undefined;
   let monitoring: Promise<void> | undefined;
   const requestStop = (checkFirst = false) =>
-    (state.stopping ??= dockerStopVerified(renderer.containerName, checkFirst).finally(
-      () => {
-        if (!state.closed) renderer.process.kill("SIGKILL");
-      },
-    ));
+    (state.stopping ??= dockerStopVerified(
+      renderer.containerName,
+      checkFirst,
+    ).finally(() => {
+      if (!state.closed) renderer.process.kill("SIGKILL");
+    }));
   const readTelemetry = compilesTex
     ? observeRendererTelemetry(renderer.telemetry ?? renderer.process.stdout)
     : undefined;
@@ -90,7 +94,14 @@ export async function runRendererStage(
       if (!state.closed) renderer.verifyOutput?.();
       if (config.outputMonitored) await inspectOutputTree(config, staging);
       if (renderer.monitoredDirectory)
-        await inspectLiveScopedOutput(config, renderer.monitoredDirectory, () => state.closed || renderer.process.exitCode !== null || renderer.process.signalCode !== null);
+        await inspectLiveScopedOutput(
+          config,
+          renderer.monitoredDirectory,
+          () =>
+            state.closed ||
+            renderer.process.exitCode !== null ||
+            renderer.process.signalCode !== null,
+        );
       const row = database.worker.runtimeState(job.id);
       if (
         lifecycle
@@ -139,13 +150,21 @@ export async function runRendererStage(
     clearTimeout(timer);
     await monitoring;
   }
-  const oomKills = containerOomKills(renderer.observation?.(), readTelemetry?.());
+  const oomKills = containerOomKills(
+    renderer.observation?.(),
+    readTelemetry?.(),
+  );
   if (oomKills !== undefined) config.observeContainerOomKills?.(oomKills);
   failure ??= monitorFailure;
   const stopRequested = state.stopping !== undefined;
   let cleanupFailure: RendererCleanupDeferred | undefined;
   try {
-    if (!state.closed || state.uncertain || state.stopping || renderer.releaseOutput)
+    if (
+      !state.closed ||
+      state.uncertain ||
+      state.stopping ||
+      renderer.releaseOutput
+    )
       await requestStop(state.closed && !state.uncertain);
     await renderer.releaseOutput?.();
   } catch (error) {
@@ -160,7 +179,12 @@ export async function runRendererStage(
   if (failure !== undefined) throw failure;
   if (!state.timedOut && !stopRequested)
     assertRendererOutput(rendererOutput, exitCode, config);
-  if (config.outputMonitored && exitCode === 0 && !state.timedOut && !stopRequested)
+  if (
+    config.outputMonitored &&
+    exitCode === 0 &&
+    !state.timedOut &&
+    !stopRequested
+  )
     await inspectOutputTree(config, staging);
   return {
     exitCode,

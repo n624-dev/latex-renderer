@@ -70,7 +70,8 @@ try {
     handler: createRemoteMcpHandler(renders, "test-previous"),
     clientId: "staged-attachment-test",
   });
-  if (!response.ok) throw new Error(`Previous MCP returned HTTP ${response.status}`);
+  if (!response.ok)
+    throw new Error(`Previous MCP returned HTTP ${response.status}`);
   process.stdout.write(await response.text());
 } finally {
   database.close();

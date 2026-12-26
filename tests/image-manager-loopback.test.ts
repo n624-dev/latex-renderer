@@ -9,12 +9,19 @@ it("sends the approved policy keys to the authenticated manager without coercion
   const requests: Array<[string, RequestInit]> = [];
   vi.stubGlobal("fetch", (url: URL, init: RequestInit) => {
     requests.push([url.pathname, init]);
-    return Promise.resolve(Response.json({ effectiveNormalAutoUpdateMode: "monthly" }));
+    return Promise.resolve(
+      Response.json({ effectiveNormalAutoUpdateMode: "monthly" }),
+    );
   });
   const token = "fixture-token".repeat(3);
   const client = new ImageManagerClient("http://127.0.0.1:3110", token);
-  const policy = { normalAutoUpdateMode: "monthly", securityAutoUpdateEnabled: false } as const;
-  await expect(client.updatePolicy(policy)).resolves.toEqual({ effectiveNormalAutoUpdateMode: "monthly" });
+  const policy = {
+    normalAutoUpdateMode: "monthly",
+    securityAutoUpdateEnabled: false,
+  } as const;
+  await expect(client.updatePolicy(policy)).resolves.toEqual({
+    effectiveNormalAutoUpdateMode: "monthly",
+  });
   expect(requests).toHaveLength(1);
   expect(requests[0]?.[0]).toBe("/v1/update-policy");
   expect(requests[0]?.[1]).toMatchObject({

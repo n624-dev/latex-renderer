@@ -200,8 +200,12 @@ async function tree(root, maximum, sealed = false, liveStorage = false) {
 }
 
 function isTransientRendererPath(relative) {
-  return /^jobs\/job_[a-f0-9]{32}\/(?:attempts|preview-attempts)$/.test(relative) ||
-    /^pdf-inspections\/(?:inspect|probe)_[a-f0-9]{32}\/(?:input|output(?:\.incoming-[A-Za-z0-9]+)?)$/.test(relative);
+  return (
+    /^jobs\/job_[a-f0-9]{32}\/(?:attempts|preview-attempts)$/.test(relative) ||
+    /^pdf-inspections\/(?:inspect|probe)_[a-f0-9]{32}\/(?:input|output(?:\.incoming-[A-Za-z0-9]+)?)$/.test(
+      relative,
+    )
+  );
 }
 
 function checkDatabase(path) {
@@ -576,8 +580,9 @@ export class RecoveryStore {
         records.push({ path: `storage/${entry.path}`, ...after });
       }
       if (
-        JSON.stringify(await tree(storage, this.policy.maxEntries, false, true)) !==
-        JSON.stringify(inventory)
+        JSON.stringify(
+          await tree(storage, this.policy.maxEntries, false, true),
+        ) !== JSON.stringify(inventory)
       )
         throw new Error("Recovery storage tree changed while copying");
       records.push({

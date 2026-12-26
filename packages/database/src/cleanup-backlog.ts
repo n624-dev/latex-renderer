@@ -5,7 +5,11 @@ import {
   jobArtifactExpirySql,
   jobIsFinalSql,
 } from "./artifact-availability.js";
-import { noSourceDownloadLeaseSql, sourceExpirySql, sourceReferenceCountSql } from "./source-lifecycle.js";
+import {
+  noSourceDownloadLeaseSql,
+  sourceExpirySql,
+  sourceReferenceCountSql,
+} from "./source-lifecycle.js";
 
 export const cleanupTerminalJobStatuses =
   "'succeeded','failed','timeout','canceled','rejected','expired'";

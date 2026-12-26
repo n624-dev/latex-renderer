@@ -61,7 +61,10 @@ import type { AdminDependencies, AppActor } from "../types.js";
 import { parse, readJson } from "./helpers.js";
 
 const jobId = z.string().regex(/^job_[a-f0-9]{32}$/),
-  artifactSha256 = z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  artifactSha256 = z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   sourceId = z.string().regex(/^source_[a-f0-9]{32}$/),
   displayName = projectDisplayNameSchema,
   filename = z
@@ -219,7 +222,12 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       ? deps.database.jobs.getVisible(job.retry_of_job_id)
       : undefined;
     const source = job.source_id
-      ? deps.database.sources.getOwned(job.source_id, actor.userId, undefined, true)
+      ? deps.database.sources.getOwned(
+          job.source_id,
+          actor.userId,
+          undefined,
+          true,
+        )
       : undefined;
     const previewVariants = deps.database.previews.variantDetails(
       id,
@@ -256,7 +264,10 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       id = parse(jobId, c.req.param("id")),
       head = c.req.method === "HEAD";
     const job = assertOwnedJob(deps, actor, id);
-    if (parse(z.literal("true").optional(), c.req.query("includeSource")) === undefined)
+    if (
+      parse(z.literal("true").optional(), c.req.query("includeSource")) ===
+      undefined
+    )
       return adminArtifactsArchiveResponse(deps, actor, id, head);
     assertSameSiteDownload(c);
     if (!job.source_id)
@@ -268,7 +279,13 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
         target: { kind: "archive" },
         expectedSha256: job.source_sha256,
       });
-      const response = adminArtifactsArchiveResponse(deps, actor, id, head, source);
+      const response = adminArtifactsArchiveResponse(
+        deps,
+        actor,
+        id,
+        head,
+        source,
+      );
       if (head) source.stream.destroy();
       return response;
     } catch (error) {
@@ -371,7 +388,11 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   });
   function authorizeSourceOwner(actor: AppActor) {
     if (deps.database.users.get(actor.userId)?.status !== "active")
-      throw new AppError("APP_FORBIDDEN", "Application access is not permitted", 403);
+      throw new AppError(
+        "APP_FORBIDDEN",
+        "Application access is not permitted",
+        403,
+      );
     return actor;
   }
 
@@ -530,13 +551,25 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
     );
   });
   const finalVersions = new ProjectOperations(deps.database);
-  router.get("/projects/:id/final-version", async (c) => c.json(finalVersions.finalVersion(
-    await requireAppActor(deps, c), parse(projectId, c.req.param("id")),
-  )));
-  router.patch("/projects/:id/final-version", async (c) => c.json(await finalVersions.updateFinalVersion(
-    await requireAppActor(deps, c), parse(projectId, c.req.param("id")),
-    parse(projectFinalVersionUpdateSchema, await readJson(c)), deps.storageRoot, deps.artifactRetentionHours,
-  )));
+  router.get("/projects/:id/final-version", async (c) =>
+    c.json(
+      finalVersions.finalVersion(
+        await requireAppActor(deps, c),
+        parse(projectId, c.req.param("id")),
+      ),
+    ),
+  );
+  router.patch("/projects/:id/final-version", async (c) =>
+    c.json(
+      await finalVersions.updateFinalVersion(
+        await requireAppActor(deps, c),
+        parse(projectId, c.req.param("id")),
+        parse(projectFinalVersionUpdateSchema, await readJson(c)),
+        deps.storageRoot,
+        deps.artifactRetentionHours,
+      ),
+    ),
+  );
   router.get("/projects/:id/storage-usage", async (c) => {
     const actor = await requireAppActor(deps, c);
     const legacy = c.req.header("Prefer") !== storageDiagnosticsPreference;
@@ -572,8 +605,14 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       authorize: () => authorizeSourceOwner(actor),
       reauthenticate: () => requireAppActor(deps, c),
       sourceId: parse(sourceId, c.req.param("sourceId")),
-      target: sourceDownloadTarget(parse(z.enum(["archive", "file"]), c.req.param("kind")), query),
-      expectedSha256: parse(z.string().regex(/^[a-f0-9]{64}$/), query.get("sha256")),
+      target: sourceDownloadTarget(
+        parse(z.enum(["archive", "file"]), c.req.param("kind")),
+        query,
+      ),
+      expectedSha256: parse(
+        z.string().regex(/^[a-f0-9]{64}$/),
+        query.get("sha256"),
+      ),
       signal: c.req.raw.signal,
     });
   });

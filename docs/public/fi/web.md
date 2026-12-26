@@ -6,8 +6,8 @@ description: Tee PDF-tiedosto TeX-tiedostosta tai ZIP-arkistosta ja tarkastele a
 navOrder: 12
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "98351400b78b"
-translatedFrom: "b0d09a2dc271"
+revision: "8ec95e4f7618"
+translatedFrom: "0949fa7f816b"
 ---
 
 ## PDF-tiedoston luominen selaimessa {#ブラウザでpdfへ変換}
@@ -19,6 +19,7 @@ translatedFrom: "b0d09a2dc271"
    - Jos valitset vain `.tex`-tiedostoja, päätä, muunnetaanko kukin omana asiakirjanaan vai kaikki yhdessä yhtenä asiakirjana. Yhdessä muuntaminen on valmiiksi valittuna, kun mukana on `main.tex`.
    - Kansion piilotiedostoja ja tiedostotyyppejä, joita ei tueta, ei lähetetä. Sivu luettelee ne ennen muunnosta.
 3. Ylimmän tason `main.tex` on pääasiakirja (aloitustiedosto). Jos sitä ei ole ja `.tex`-tiedostoja on useita, valitse pääasiakirja.
+   - Ennen lähetystä selain tarkistaa, puuttuuko tiedostoja. Jos tiedosto puuttuu, näet tiedoston ja rivin, jolla siihen viitataan. Valitse **Lisää tiedosto**, niin se lisätään odotettuun polkuun. Voit myös jatkaa muunnosta ilman sitä. Tarkistus ei välttämättä tunnista makroilla muodostettuja nimiä.
 4. Napsauta **Muunna PDF-muotoon**. Kun muunnos valmistuu, PDF ja sivujen esikatselut näkyvät tulossivulla.
 
 Jos haluat käyttää muuta käännösmoottoria kuin LuaLaTeXia, valitse se kohdasta **Kohde ja tulostusasetukset → Ladontamoottori**. [Renderöintiympäristöstä](/app/environment/) näet käytettävissä olevat moottorit ja sen, onko PDF, SVG ja SVG-kuvien sijainti tarkistettu. pLaTeX ja upLaTeX tarvitsevat palvelimelle japanin kielikokoelman.

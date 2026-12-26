@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readFile,
+  readdir,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { sha256Hex } from "@latex-renderer/shared";
 import { expect, it, onTestFinished } from "vitest";
@@ -16,8 +23,13 @@ const main = Buffer.from(pipelineDocument());
 const notes = Buffer.from("日本語\r\n\u0000 bytes stay as they are");
 const notesPath = "資料/メモ.txt";
 
-async function fixture(authoringScopes: ("render:project:read" | "render:draft:write")[] = []) {
-  const f = await sourcePipelineFixture({}, { authoringScopes, sameOriginUploads: true });
+async function fixture(
+  authoringScopes: ("render:project:read" | "render:draft:write")[] = [],
+) {
+  const f = await sourcePipelineFixture(
+    {},
+    { authoringScopes, sameOriginUploads: true },
+  );
   onTestFinished(f.close);
   return f;
 }
@@ -40,7 +52,11 @@ async function upload(f: Fixture, client = f.client) {
   );
   const path = join(f.root, "upload.zip");
   await writeFile(path, zip);
-  const info = await client.createSource(zip.length, sha256Hex(zip), "cli-source-download");
+  const info = await client.createSource(
+    zip.length,
+    sha256Hex(zip),
+    "cli-source-download",
+  );
   await client.uploadSource(info, path, zip.length);
   return { zip, id: info.sourceId };
 }
@@ -66,10 +82,20 @@ it("lists, describes and saves one-off Sources without replacing local files", a
   expect(await readFile(join(output, name))).toEqual(zip);
   expect(JSON.stringify(saved.reply)).toContain(sha256Hex(zip));
 
-  const file = ["source", "download", id, "--file", notesPath, "--output", join(f.root, "one")];
+  const file = [
+    "source",
+    "download",
+    id,
+    "--file",
+    notesPath,
+    "--output",
+    join(f.root, "one"),
+  ];
   const one = await cli(f, file);
   expect(one.code, JSON.stringify(one.reply)).toBe(0);
-  const onePath = (await readdir(join(f.root, "one"), { recursive: true, withFileTypes: true }))
+  const onePath = (
+    await readdir(join(f.root, "one"), { recursive: true, withFileTypes: true })
+  )
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name));
   expect(onePath).toHaveLength(1);
@@ -86,26 +112,53 @@ it("lists, describes and saves one-off Sources without replacing local files", a
   const elsewhere = join(f.root, "elsewhere");
   await mkdir(elsewhere);
   await symlink(elsewhere, join(f.root, "linked"));
-  const linked = await cli(f, ["source", "download", id, "--output", join(f.root, "linked")]);
+  const linked = await cli(f, [
+    "source",
+    "download",
+    id,
+    "--output",
+    join(f.root, "linked"),
+  ]);
   expect(linked.reply).toMatchObject({ success: false });
   expect(await readdir(elsewhere)).toEqual([]);
 
-  const denied = await cli(f, ["source", "download", foreign.id, "--output", join(f.root, "denied")]);
+  const denied = await cli(f, [
+    "source",
+    "download",
+    foreign.id,
+    "--output",
+    join(f.root, "denied"),
+  ]);
   expect(denied.reply).toMatchObject({ error: { code: "SOURCE_NOT_FOUND" } });
 }, 120_000);
 
 it("saves a Job's Source with its outputs, also after a failed or repeated download", async () => {
   const f = await fixture();
   const { zip, id } = await upload(f);
-  const job = await f.client.createSourceJob(id, "main.tex", "cli-source-download-job", ["pdf"], "xelatex");
+  const job = await f.client.createSourceJob(
+    id,
+    "main.tex",
+    "cli-source-download-job",
+    ["pdf"],
+    "xelatex",
+  );
   await f.runNext();
   const output = join(f.root, "set");
-  const args = ["jobs", "download", job.jobId, "--include-source", "--output", output];
+  const args = [
+    "jobs",
+    "download",
+    job.jobId,
+    "--include-source",
+    "--output",
+    output,
+  ];
   for (let attempt = 0; attempt < 2; attempt++) {
     const result = await cli(f, args);
     expect(result.code, JSON.stringify(result.reply)).toBe(0);
     expect(await readFile(join(output, `${id}.zip`))).toEqual(zip);
-    expect((await readdir(output)).some((name) => name.endsWith(".pdf"))).toBe(true);
+    expect((await readdir(output)).some((name) => name.endsWith(".pdf"))).toBe(
+      true,
+    );
     expect(JSON.stringify(result.reply)).toContain(`${id}.zip`);
   }
   await writeFile(join(output, `${id}.zip`), "mine");
@@ -121,22 +174,46 @@ it("saves a Job's Source with its outputs, also after a failed or repeated downl
     ["--preview-page", "99"],
   ].entries()) {
     const refused = join(f.root, `refused-${String(index)}`);
-    expect(await cli(f, [...args.slice(0, -1), refused, ...option])).toMatchObject({ code: 1 });
+    expect(
+      await cli(f, [...args.slice(0, -1), refused, ...option]),
+    ).toMatchObject({ code: 1 });
     expect(existsSync(refused) ? await readdir(refused) : []).toEqual([]);
   }
 
   f.failNextPdf(1);
-  const failing = await f.client.createSourceJob(id, "main.tex", "cli-source-download-failed-job", ["pdf"], "xelatex");
+  const failing = await f.client.createSourceJob(
+    id,
+    "main.tex",
+    "cli-source-download-failed-job",
+    ["pdf"],
+    "xelatex",
+  );
   await f.runNext();
   const failed = join(f.root, "failed");
-  await cli(f, ["jobs", "download", failing.jobId, "--include-source", "--output", failed]);
+  await cli(f, [
+    "jobs",
+    "download",
+    failing.jobId,
+    "--include-source",
+    "--output",
+    failed,
+  ]);
   expect(await readFile(join(failed, `${id}.zip`))).toEqual(zip);
 
   // Without its Source the set is incomplete, so no output is saved either.
-  f.database.raw.prepare("UPDATE sources SET one_off_download=0 WHERE id=?").run(id);
+  f.database.raw
+    .prepare("UPDATE sources SET one_off_download=0 WHERE id=?")
+    .run(id);
   const missing = join(f.root, "missing");
   expect(
-    await cli(f, ["jobs", "download", job.jobId, "--include-source", "--output", missing]),
+    await cli(f, [
+      "jobs",
+      "download",
+      job.jobId,
+      "--include-source",
+      "--output",
+      missing,
+    ]),
   ).toMatchObject({ code: 1, reply: { error: { code: "SOURCE_NOT_FOUND" } } });
   expect(existsSync(missing) ? await readdir(missing) : []).toEqual([]);
   await rm(output, { recursive: true });
@@ -154,17 +231,42 @@ it("saves the Source ZIP of a saved revision", async () => {
     originalFilename: "upload.zip",
   });
   const output = join(f.root, "revision");
-  const saved = await cli(f, ["projects", "source", project.id, revision.id, "--output", output]);
+  const saved = await cli(f, [
+    "projects",
+    "source",
+    project.id,
+    revision.id,
+    "--output",
+    output,
+  ]);
   expect(saved.code, JSON.stringify(saved.reply)).toBe(0);
   const path = join(output, `${revision.id}.zip`);
   expect(await readFile(path)).toEqual(zip);
-  const command = ["projects", "source", project.id, revision.id, "--output", output];
+  const command = [
+    "projects",
+    "source",
+    project.id,
+    revision.id,
+    "--output",
+    output,
+  ];
   expect((await cli(f, command)).code).toBe(0);
   await writeFile(path, "mine");
-  expect((await cli(f, command)).reply).toMatchObject({ error: { code: "OUTPUT_CONFLICT" } });
+  expect((await cli(f, command)).reply).toMatchObject({
+    error: { code: "OUTPUT_CONFLICT" },
+  });
   expect(await readFile(path, "utf8")).toBe("mine");
   expect(await readdir(output)).toEqual([`${revision.id}.zip`]);
   expect(
-    (await cli(f, ["projects", "source", project.id, "../outside", "--output", output])).reply,
+    (
+      await cli(f, [
+        "projects",
+        "source",
+        project.id,
+        "../outside",
+        "--output",
+        output,
+      ])
+    ).reply,
   ).toMatchObject({ error: { code: "CLI_USAGE_ERROR" } });
 }, 120_000);

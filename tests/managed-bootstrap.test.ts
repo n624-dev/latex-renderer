@@ -14,7 +14,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
-import { createProgress, startStep } from "../deploy/scripts/update-manager-state.mjs";
+import {
+  createProgress,
+  startStep,
+} from "../deploy/scripts/update-manager-state.mjs";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   managedRelease,
@@ -209,11 +212,14 @@ it("defers inherited automatic Apply but admits explicit application cutover", a
   const release = vi.fn(async () => {});
   const api = runInNewContext(
     section(source, "refreshPolicy", "finishOperation") +
-      "({ refreshPolicy, apply: () => startOperation('apply', 'v" + managedStable + "') })",
+      "({ refreshPolicy, apply: () => startOperation('apply', 'v" +
+      managedStable +
+      "') })",
     {
       managerState: {
         current: { policy },
-        update: (fn: (state: { policy: typeof policy }) => unknown) => fn({ policy }),
+        update: (fn: (state: { policy: typeof policy }) => unknown) =>
+          fn({ policy }),
       },
       checkRelease: () => ({ version: managedStable, installable: true }),
       installedRelease: () => ({ version: "1.7.4" }),
@@ -233,10 +239,15 @@ it("defers inherited automatic Apply but admits explicit application cutover", a
       cleanupOperationLogs: vi.fn(),
       activity: { track: () => vi.fn() },
       operationView: (operation: unknown) => operation,
-      createProgress, startStep, progressSteps: { apply: ["check"] }, progressView: () => undefined,
+      createProgress,
+      startStep,
+      progressSteps: { apply: ["check"] },
+      progressView: () => undefined,
     },
   ) as { refreshPolicy(): Promise<unknown>; apply(): Promise<unknown> };
-  await expect(api.refreshPolicy()).resolves.toMatchObject({ status: "available" });
+  await expect(api.refreshPolicy()).resolves.toMatchObject({
+    status: "available",
+  });
   expect(saveOperation).not.toHaveBeenCalled();
   expect(release).toHaveBeenCalledOnce();
   await expect(api.apply()).resolves.toMatchObject({ type: "apply" });
@@ -312,7 +323,11 @@ it("reports the exact nominated retry while the download is unavailable", async 
     "sudo /usr/bin/n624-latex server updater-bootstrap upgrade " + version,
   );
   expect(await f.slots.state()).toEqual(state);
-  expect(f.options.check).toHaveBeenLastCalledWith(f.previous, state.candidate, false);
+  expect(f.options.check).toHaveBeenLastCalledWith(
+    f.previous,
+    state.candidate,
+    false,
+  );
   await expect(f.upgrade()).resolves.toBe(state.candidate);
 });
 
@@ -530,7 +545,8 @@ it
     expect(state.pending).toBeNull();
     expect(state.candidate).toBeNull();
     const target = ["finish", "commit", "transient"].includes(point);
-    if (!target || point === "commit") expect((await stat(image)).ino).toBe(inode);
+    if (!target || point === "commit")
+      expect((await stat(image)).ino).toBe(inode);
     expect((await slots.verify(state.current)).envelope.version).toBe(
       target ? managedStable : "1.7.8",
     );
@@ -544,7 +560,9 @@ it
   50_000,
 );
 
-it.skipIf(process.platform !== "linux").each(["intent", "begin", "rollback", "older", "policy"])(
+it
+  .skipIf(process.platform !== "linux")
+  .each(["intent", "begin", "rollback", "older", "policy"])(
   "recovers after a historical controller request (%s)",
   async (point) => {
     const root = await temporary();
@@ -746,7 +764,9 @@ it.each([1, 3])(
       (verb: string, unit: string, property: string) => {
         if (verb === "show")
           return property === "--property=ActiveState"
-            ? active.has(unit) ? "active" : "inactive"
+            ? active.has(unit)
+              ? "active"
+              : "inactive"
             : "enabled";
         expect(verb).toBe("stop");
         active.delete(unit);
@@ -782,12 +802,19 @@ it("keeps a running controller for the initial authenticated idle check", async 
   transport("start");
 });
 
-it.skipIf(process.platform !== "linux")("syncs a matching controller backup and replaces different state", async () => {
-  const root = await temporary();
-  const state = join(root, "state.json");
-  const backup = JSON.stringify({ version: 1 });
-  const restore = () => execFileSync(process.execPath, [
-    "--input-type=module", "-e", `
+it.skipIf(process.platform !== "linux")(
+  "syncs a matching controller backup and replaces different state",
+  async () => {
+    const root = await temporary();
+    const state = join(root, "state.json");
+    const backup = JSON.stringify({ version: 1 });
+    const restore = () =>
+      execFileSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          `
       import cp from "node:child_process";
       import { readFileSync } from "node:fs";
       import { pathToFileURL } from "node:url";
@@ -803,52 +830,93 @@ it.skipIf(process.platform !== "linux")("syncs a matching controller backup and 
       };
       await installDispatch("recover", root, root, sources);
       cp.execFileSync("/usr/sbin/runuser", ["-u", "latex-renderer-update", "--", "/usr/local/bin/node", "-e", program, "write"], { input });
-    `, root, backup,
-  ], { timeout: 10_000 });
-  for (const [contents, mode] of [[backup, 0o640], ["{}", 0o640], [backup, 0o600]] as const) {
-    await rm(state, { force: true });
-    await writeFile(state, contents, { mode });
-    const before = await stat(state);
-    restore();
-    const after = await stat(state);
-    expect(after.ino === before.ino).toBe(contents === backup && mode === 0o640);
-    expect(after.mode & 0o7777).toBe(0o640);
-    expect(await readFile(state, "utf8")).toBe(backup);
-  }
-});
+    `,
+          root,
+          backup,
+        ],
+        { timeout: 10_000 },
+      );
+    for (const [contents, mode] of [
+      [backup, 0o640],
+      ["{}", 0o640],
+      [backup, 0o600],
+    ] as const) {
+      await rm(state, { force: true });
+      await writeFile(state, contents, { mode });
+      const before = await stat(state);
+      restore();
+      const after = await stat(state);
+      expect(after.ino === before.ino).toBe(
+        contents === backup && mode === 0o640,
+      );
+      expect(after.mode & 0o7777).toBe(0o640);
+      expect(await readFile(state, "utf8")).toBe(backup);
+    }
+  },
+);
 
 it.skipIf(process.platform !== "linux")(
   "reloads systemd when only the retained recovery directory remains",
   async () => {
     const result = spawnSync(
       process.execPath,
-      ["tests/fixtures/bootstrap-interruption.mjs", await temporary(), "cleanup"],
+      [
+        "tests/fixtures/bootstrap-interruption.mjs",
+        await temporary(),
+        "cleanup",
+      ],
       { encoding: "utf8", timeout: 15_000 },
     );
     expect(result.status, result.stderr).toBe(0);
   },
 );
 
-it.each([0, 150])("waits for a consistent historical failure with %i ms state reads", async (cost) => {
-  const source = await readFile("tests/fixtures/historical-bootstrap.mjs", "utf8");
-  const loop = source.slice(source.indexOf("const deadline ="), source.indexOf("assert.ok(\n  failed.lastError"));
-  let now = 0, reads = 0, released = false, readsSinceRelease = 0;
-  const result = runInNewContext(`(async () => { ${loop} return failed; })()`, {
-    assert,
-    performance: { now: () => now },
-    delay: (ms: number) => { now += ms; },
-    reply: { resolve: () => { released = true; } },
-    state: () => {
-      reads++;
-      now += cost;
-      if (!released) return { activeOperationId: "id", lastOperationOutcome: "running" };
-      // The operation finished between reading its outcome and the active ID.
-      const lastOperationOutcome = readsSinceRelease++ === 0 ? "running" : "failed";
-      return { activeOperationId: null, lastOperationOutcome };
-    },
-  }) as Promise<unknown>;
-  await expect(result).resolves.toMatchObject({ activeOperationId: null, lastOperationOutcome: "failed" });
-  expect(readsSinceRelease).toBe(2);
-  expect(now).toBeLessThan(15_000);
-  if (!cost) expect(reads).toBeGreaterThan(100);
-});
+it.each([0, 150])(
+  "waits for a consistent historical failure with %i ms state reads",
+  async (cost) => {
+    const source = await readFile(
+      "tests/fixtures/historical-bootstrap.mjs",
+      "utf8",
+    );
+    const loop = source.slice(
+      source.indexOf("const deadline ="),
+      source.indexOf("assert.ok(\n  failed.lastError"),
+    );
+    let now = 0,
+      reads = 0,
+      released = false,
+      readsSinceRelease = 0;
+    const result = runInNewContext(
+      `(async () => { ${loop} return failed; })()`,
+      {
+        assert,
+        performance: { now: () => now },
+        delay: (ms: number) => {
+          now += ms;
+        },
+        reply: {
+          resolve: () => {
+            released = true;
+          },
+        },
+        state: () => {
+          reads++;
+          now += cost;
+          if (!released)
+            return { activeOperationId: "id", lastOperationOutcome: "running" };
+          // The operation finished between reading its outcome and the active ID.
+          const lastOperationOutcome =
+            readsSinceRelease++ === 0 ? "running" : "failed";
+          return { activeOperationId: null, lastOperationOutcome };
+        },
+      },
+    ) as Promise<unknown>;
+    await expect(result).resolves.toMatchObject({
+      activeOperationId: null,
+      lastOperationOutcome: "failed",
+    });
+    expect(readsSinceRelease).toBe(2);
+    expect(now).toBeLessThan(15_000);
+    if (!cost) expect(reads).toBeGreaterThan(100);
+  },
+);

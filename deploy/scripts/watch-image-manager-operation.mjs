@@ -4,7 +4,10 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { boundedIntegerEnvironment } from "./environment.mjs";
 import { runtimeMode } from "./runtime-mode.mjs";
-import { imageActivationNeedsRecovery, imageManagerNeedsRecovery } from "./manager-demand.mjs";
+import {
+  imageActivationNeedsRecovery,
+  imageManagerNeedsRecovery,
+} from "./manager-demand.mjs";
 import {
   controlService,
   httpServiceStatus,
@@ -46,7 +49,10 @@ if (
 if (!tokenFile) throw new Error("Image manager credential path is unavailable");
 
 const stateRoot = process.env.IMAGE_MANAGER_STATE_ROOT;
-if (runtimeMode() === "compact" && !(await imageManagerNeedsRecovery(stateRoot))) {
+if (
+  runtimeMode() === "compact" &&
+  !(await imageManagerNeedsRecovery(stateRoot))
+) {
   console.log(JSON.stringify({ event: "image_operation_watchdog.idle" }));
   process.exit(0);
 }
@@ -98,7 +104,11 @@ if (!operationId) {
   if (await imageActivationNeedsRecovery(stateRoot)) {
     // The request wakes a compact manager. Its recovery loop retries once
     // the mutation lock becomes available.
-    console.log(JSON.stringify({ event: "image_operation_watchdog.activation_recovery_pending" }));
+    console.log(
+      JSON.stringify({
+        event: "image_operation_watchdog.activation_recovery_pending",
+      }),
+    );
   }
   process.exit(0);
 }

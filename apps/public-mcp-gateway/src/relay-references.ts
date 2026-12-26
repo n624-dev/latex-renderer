@@ -1,4 +1,7 @@
-import { minRelayReferenceBytes, relayReferencePrefix } from "@latex-renderer/contracts/request-id";
+import {
+  minRelayReferenceBytes,
+  relayReferencePrefix,
+} from "@latex-renderer/contracts/request-id";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import {
   rendererRelayDownloadTargetSchema,
@@ -44,7 +47,8 @@ export type RelayReferenceField =
 // values such as a navigation item's `source`. An entity name followed by
 // Id, Ids, Ref or Refs holds IDs of that entity: the established names in
 // any letter case, and other names when a camel-case entity word ends them.
-const entityWord = "job|project|revision|source|upload|probe|inspection|artifact";
+const entityWord =
+  "job|project|revision|source|upload|probe|inspection|artifact";
 const listedEntityProperty = new RegExp(
   `^(?:${entityWord}|projectRevision|baseRevision|parentRevision|adoptedRevision|expectedRevision|latestRevision|draftOriginRevision|originRevision|originalSource|previousJob)(?:Ids?|Refs?)$`,
   "i",
@@ -141,8 +145,14 @@ export class RelayReferences {
       !encodedReference.test(value)
     )
       throw new DispatchFailure("invalid_reference");
-    const bytes = Buffer.from(value.slice(relayReferencePrefix.length), "base64url");
-    if (bytes.length < minRelayReferenceBytes || `${relayReferencePrefix}${bytes.toString("base64url")}` !== value)
+    const bytes = Buffer.from(
+      value.slice(relayReferencePrefix.length),
+      "base64url",
+    );
+    if (
+      bytes.length < minRelayReferenceBytes ||
+      `${relayReferencePrefix}${bytes.toString("base64url")}` !== value
+    )
       throw new DispatchFailure("invalid_reference");
     try {
       const decipher = createDecipheriv(

@@ -75,7 +75,8 @@ async function writePayload(
         : await read(path);
     await writeFile(join(root, path), bytes, { mode: 0o644 });
   }
-  if (files.includes("deploy/scripts/privileged-runtime.py")) await packageUpdaterTools(root);
+  if (files.includes("deploy/scripts/privileged-runtime.py"))
+    await packageUpdaterTools(root);
   const envelope = await updaterEnvelope(root, { version, commit });
   await writeFile(
     join(root, ".latex-renderer-updater.json"),
@@ -402,11 +403,23 @@ it("accepts the existing build format only for the transition release", async ()
   const path = join(root, ".latex-renderer-release.json");
   try {
     await writeFile(path, JSON.stringify(fixtureManifest(transition)));
-    await expect(deploymentBuildFormat(root, `v${transition}-${commit.slice(0, 12)}`)).resolves.toBe("transition");
+    await expect(
+      deploymentBuildFormat(root, `v${transition}-${commit.slice(0, 12)}`),
+    ).resolves.toBe("transition");
     await writeFile(path, JSON.stringify(fixtureManifest(enforcing)));
-    await expect(deploymentBuildFormat(root, `v${enforcing}-${commit.slice(0, 12)}`)).rejects.toThrow("lacks a build receipt");
-    await writeFile(path, JSON.stringify({ ...fixtureManifest(enforcing), minimumSourceVersion: "1.1.0" }));
-    await expect(deploymentBuildFormat(root, `v${enforcing}-${commit.slice(0, 12)}`)).rejects.toThrow("does not match its build format");
+    await expect(
+      deploymentBuildFormat(root, `v${enforcing}-${commit.slice(0, 12)}`),
+    ).rejects.toThrow("lacks a build receipt");
+    await writeFile(
+      path,
+      JSON.stringify({
+        ...fixtureManifest(enforcing),
+        minimumSourceVersion: "1.1.0",
+      }),
+    );
+    await expect(
+      deploymentBuildFormat(root, `v${enforcing}-${commit.slice(0, 12)}`),
+    ).rejects.toThrow("does not match its build format");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

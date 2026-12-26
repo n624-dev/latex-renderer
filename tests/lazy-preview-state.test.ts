@@ -94,12 +94,15 @@ describe("lazy preview durable state (conversion boundary is deterministic, not 
         ).toBe(true);
         const failure = {
           code: "PREVIEW_FAILED",
-          message: "Preview could not be generated because storage is insufficient. The original PDF is still available.",
+          message:
+            "Preview could not be generated because storage is insufficient. The original PDF is still available.",
           status: 409,
           details: { previewErrorCode, retryable: true },
         };
         await expect(pending).rejects.toMatchObject(failure);
-        const { details } = (await pending.catch((error: unknown) => error)) as AppError;
+        const { details } = (await pending.catch(
+          (error: unknown) => error,
+        )) as AppError;
         // The page can be requested again only after its delay has passed.
         const { retryAfterSeconds, ...publicDetails } = details ?? {};
         expect(publicDetails).toEqual(failure.details);
@@ -110,11 +113,15 @@ describe("lazy preview durable state (conversion boundary is deterministic, not 
           [3, 45_000, { retryable: false }],
         ] as const) {
           f.database.raw
-            .prepare("UPDATE job_preview_requests SET attempt=?, updated_at=? WHERE job_id=?")
+            .prepare(
+              "UPDATE job_preview_requests SET attempt=?, updated_at=? WHERE job_id=?",
+            )
             .run(attempt, now, f.job.id);
           const at = new Date(Date.parse(now) + elapsed).toISOString();
           expect(() => f.database.previews.request(f.job.id, 2, at)).toThrow(
-            expect.objectContaining({ details: { previewErrorCode, ...expected } }),
+            expect.objectContaining({
+              details: { previewErrorCode, ...expected },
+            }),
           );
         }
         f.database.raw
@@ -181,8 +188,11 @@ describe("lazy preview durable state (conversion boundary is deterministic, not 
       const insert = f.database.raw.prepare(
         "INSERT INTO job_preview_requests(job_id,page,status,created_at,updated_at) VALUES (?,?,'queued',?,?)",
       );
-      for (let page = 11; page < 19; page++) insert.run(f.job.id, page, now, now);
-      await expect(waitForPreview(f.database, f.job.id, 2)).rejects.toMatchObject({
+      for (let page = 11; page < 19; page++)
+        insert.run(f.job.id, page, now, now);
+      await expect(
+        waitForPreview(f.database, f.job.id, 2),
+      ).rejects.toMatchObject({
         code: "PREVIEW_QUEUE_FULL",
         status: 503,
         details: { retryAfterSeconds: 2 },

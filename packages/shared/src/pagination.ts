@@ -62,7 +62,9 @@ export function decodePageCursor<const Key extends string>(
   if (
     Object.keys(object).some(
       (key) =>
-        key !== "v" && !(key === "list" && list !== undefined) && !expected.has(key),
+        key !== "v" &&
+        !(key === "list" && list !== undefined) &&
+        !expected.has(key),
     ) ||
     object.list !== list ||
     keys.some((key) => typeof object[key] !== "string")

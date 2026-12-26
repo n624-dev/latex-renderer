@@ -1,7 +1,10 @@
 import { positiveIntegerEnvironment } from "./environment.mjs";
 import { lstatSync, readFileSync, realpathSync, statfsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { rendererOutputMode, rendererOutputModes } from "../../packages/server-setup-core/src/output-mode.mjs";
+import {
+  rendererOutputMode,
+  rendererOutputModes,
+} from "../../packages/server-setup-core/src/output-mode.mjs";
 import {
   readProjectHardLimits,
   rendererOutputFilesystem,
@@ -16,7 +19,8 @@ export const rendererOutputBlockSize = 4096;
 const loopProject = 1847;
 export const rendererOutputStatePath =
   "/var/lib/latex-renderer-output-backend.json";
-export const rendererOutputAllocationPath = "/var/lib/latex-renderer-output-allocations.json";
+export const rendererOutputAllocationPath =
+  "/var/lib/latex-renderer-output-allocations.json";
 export const rendererOutputProjectName = ".renderer-output-work";
 export const tmpfsOutputWarning =
   "Tmpfs is not recommended. Large documents can run out of memory because TeX and its output share host RAM.";
@@ -81,10 +85,12 @@ export function rendererOutputStatus(
             : backend === "tmpfs" || isScopedOutput(backend)
               ? backend
               : null;
-  const verified = state?.lastVerification?.result === "verified" &&
+  const verified =
+    state?.lastVerification?.result === "verified" &&
     state.lastVerification.source === "worker";
   const byteLimitEffective = verified && state.byteLimitEffective === true;
-  const fileCountLimitEffective = verified && state.fileCountLimitEffective === true;
+  const fileCountLimitEffective =
+    verified && state.fileCountLimitEffective === true;
   const protection =
     byteLimitEffective && fileCountLimitEffective && !isScopedOutput(backend)
       ? "full"
@@ -111,7 +117,11 @@ export function rendererOutputStatus(
     lastVerification:
       state?.lastVerification?.result === "verified" && !verified
         ? { ...state.lastVerification, result: "pending" }
-        : state?.lastVerification ?? { result: "pending", at: null, source: null },
+        : (state?.lastVerification ?? {
+            result: "pending",
+            at: null,
+            source: null,
+          }),
     fallbackReason: state?.fallbackReason ?? null,
     reasonCode: state?.reasonCode ?? null,
     enforced: backend === "pending" ? null : protection === "full",
@@ -144,29 +154,59 @@ export function rendererScopedDiskLocation(state) {
     return { pool: rendererScopedPool, scoped: state.scoped };
 }
 
-export function readRendererOutputAllocations(path = rendererOutputAllocationPath) {
+export function readRendererOutputAllocations(
+  path = rendererOutputAllocationPath,
+) {
   try {
     const info = lstatSync(path);
-    if (!info.isFile() || info.uid !== 0 || info.nlink !== 1 || info.mode & 0o022 || info.size > 8192) return null;
+    if (
+      !info.isFile() ||
+      info.uid !== 0 ||
+      info.nlink !== 1 ||
+      info.mode & 0o022 ||
+      info.size > 8192
+    )
+      return null;
     return JSON.parse(readFileSync(path, "utf8"));
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 export function rendererOutputPools(state, storage, saved) {
   const result = new Map();
-  for (const allocation of [saved?.loopAllocation, saved?.projectAllocation, saved?.scopedAllocation, state?.loopAllocation, state?.projectAllocation, state?.scopedAllocation, state]) {
+  for (const allocation of [
+    saved?.loopAllocation,
+    saved?.projectAllocation,
+    saved?.scopedAllocation,
+    state?.loopAllocation,
+    state?.projectAllocation,
+    state?.scopedAllocation,
+    state,
+  ]) {
     if (!allocation) continue;
     const disk = rendererOutputDiskLocation(allocation, storage);
     if (disk) result.set(disk.pool, disk);
     const scoped = rendererScopedDiskLocation(allocation);
-    if (scoped) result.set(scoped.pool, { pool: scoped.pool, filesystem: scoped.scoped.filesystem, inode: scoped.scoped.workspaceInode, scoped: scoped.scoped });
+    if (scoped)
+      result.set(scoped.pool, {
+        pool: scoped.pool,
+        filesystem: scoped.scoped.filesystem,
+        inode: scoped.scoped.workspaceInode,
+        scoped: scoped.scoped,
+      });
   }
   return [...result.values()];
 }
 
 export function rendererOutputDiskLocation(state, storage) {
   if (state?.backend === "ext4-loop")
-    return { pool: rendererOutputPool, filesystem: "ext4", inode: state.inode, project: loopProject };
+    return {
+      pool: rendererOutputPool,
+      filesystem: "ext4",
+      inode: state.inode,
+      project: loopProject,
+    };
   if (state?.backend !== "ext4-project" && state?.backend !== "xfs-project")
     return;
   if (
@@ -236,12 +276,9 @@ export function rendererOutputReportedState(
 
 function backendMatches(mode, backend) {
   if (mode === "auto")
-    return [
-      "ext4-loop",
-      "ext4-project",
-      "xfs-project",
-      "monitored",
-    ].includes(backend);
+    return ["ext4-loop", "ext4-project", "xfs-project", "monitored"].includes(
+      backend,
+    );
   if (mode === "project-quota")
     return backend === "ext4-project" || backend === "xfs-project";
   if (mode === "ext4-volume") return backend === "ext4-loop";

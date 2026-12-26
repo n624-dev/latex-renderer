@@ -125,7 +125,14 @@ async function fixture(options: FixtureOptions = {}) {
             status: "active",
             email: null,
             credential: { login_name: "member" },
-            identities: [{ id: "identity_member", provider: "oidc", issuer: "https://idp.example", subject: "member" }],
+            identities: [
+              {
+                id: "identity_member",
+                provider: "oidc",
+                issuer: "https://idp.example",
+                subject: "member",
+              },
+            ],
           },
         ],
         nextCursor: null,
@@ -534,7 +541,9 @@ describe("shipped admin authentication controls", () => {
     const { page, errors, writes } = await fixture({ admin: true, configGate });
     const timer = setTimeout(() => configGate.release(), 2_000);
     try {
-      await expect.poll(() => page.locator("#user-create").isVisible()).toBe(true);
+      await expect
+        .poll(() => page.locator("#user-create").isVisible())
+        .toBe(true);
       expect(await page.locator("[data-u-password]").count()).toBe(1);
       expect(errors).toEqual([]);
       expect(writes).toEqual([]);

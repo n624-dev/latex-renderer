@@ -61,7 +61,11 @@ describe("host resource wait status", () => {
         longWait: true,
       });
       expect(
-        describeHostResourceWait(stored, (key) => hostResourceWaitEnglish[key], "en"),
+        describeHostResourceWait(
+          stored,
+          (key) => hostResourceWaitEnglish[key],
+          "en",
+        ),
       ).not.toMatch(/\d/);
     }
   });
@@ -70,9 +74,9 @@ describe("host resource wait status", () => {
     const english = (key: keyof typeof hostResourceWaitEnglish) =>
       hostResourceWaitEnglish[key];
     expect(parseHostResourceWait("Waiting for host memory")).toBeUndefined();
-    expect(describeHostResourceWait("Waiting for host memory", english, "en")).toBe(
-      "Waiting for server resources: Waiting for host memory",
-    );
+    expect(
+      describeHostResourceWait("Waiting for host memory", english, "en"),
+    ).toBe("Waiting for server resources: Waiting for host memory");
     expect(describeHostResourceWait(null, english, "en")).toBe(
       "Waiting for server resources.",
     );

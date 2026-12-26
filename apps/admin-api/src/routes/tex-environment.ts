@@ -1,6 +1,9 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { adminMutationReasonRequestSchema, adminMutationReasonSchema } from "@latex-renderer/contracts";
+import {
+  adminMutationReasonRequestSchema,
+  adminMutationReasonSchema,
+} from "@latex-renderer/contracts";
 import { AppError } from "@latex-renderer/shared";
 import { requireActor, requireOwnerActor } from "../auth/actor.js";
 import type { AdminActor, AdminDependencies } from "../types.js";
@@ -53,13 +56,16 @@ export const texApplyRequestSchema = z
   });
 export const texUpdatePolicyRequestSchema = z
   .strictObject({
-    normalAutoUpdateMode: z.enum(["daily", "weekly", "monthly", "manual"]).optional(),
+    normalAutoUpdateMode: z
+      .enum(["daily", "weekly", "monthly", "manual"])
+      .optional(),
     securityAutoUpdateEnabled: z.boolean().optional(),
     reason: adminMutationReasonSchema,
   })
-  .refine((value) =>
-    value.normalAutoUpdateMode !== undefined ||
-    value.securityAutoUpdateEnabled !== undefined,
+  .refine(
+    (value) =>
+      value.normalAutoUpdateMode !== undefined ||
+      value.securityAutoUpdateEnabled !== undefined,
   );
 
 type ManagerState = {
@@ -330,10 +336,7 @@ export function createTexEnvironmentRouter(deps: AdminDependencies): Hono {
   });
   r.post("/country", async (c) => {
     const actor = await requireActor(deps, c, "admin:tex-environment:write");
-    const input = parse(
-      texCountryRequestSchema,
-      await readJson(c),
-    );
+    const input = parse(texCountryRequestSchema, await readJson(c));
     const imageManager = manager();
     const result = await serializeMutation(async () => {
       const currentState = (await imageManager.state()) as ManagerState;
@@ -366,16 +369,27 @@ export function createTexEnvironmentRouter(deps: AdminDependencies): Hono {
     return c.json(await manager().operation(c.req.param("id")));
   });
   r.post("/update-policy", async (c) => {
-    const actor = await requireOwnerActor(deps, c, "admin:tex-environment:write");
+    const actor = await requireOwnerActor(
+      deps,
+      c,
+      "admin:tex-environment:write",
+    );
     const { reason, ...input } = parse(
       texUpdatePolicyRequestSchema,
       await readJson(c),
     );
     const result = await serializeMutation(() => manager().updatePolicy(input));
-    audit(deps, actor, "tex_environment.update_policy_updated", "update-policy", "success", {
-      ...input,
-      reason,
-    });
+    audit(
+      deps,
+      actor,
+      "tex_environment.update_policy_updated",
+      "update-policy",
+      "success",
+      {
+        ...input,
+        reason,
+      },
+    );
     return c.json(result);
   });
   r.post("/apply", async (c) => {
@@ -399,8 +413,12 @@ export function createTexEnvironmentRouter(deps: AdminDependencies): Hono {
       {
         selector: input.selector,
         languages: input.languages,
-        ...(input.autoUpdate === undefined ? {} : { autoUpdate: input.autoUpdate }),
-        ...(input.overrideSecurityUpdate === undefined ? {} : { overrideSecurityUpdate: input.overrideSecurityUpdate }),
+        ...(input.autoUpdate === undefined
+          ? {}
+          : { autoUpdate: input.autoUpdate }),
+        ...(input.overrideSecurityUpdate === undefined
+          ? {}
+          : { overrideSecurityUpdate: input.overrideSecurityUpdate }),
         rebuildIfMissing: input.rebuildIfMissing,
         reason,
       },
@@ -408,18 +426,29 @@ export function createTexEnvironmentRouter(deps: AdminDependencies): Hono {
     return c.json(result, 202);
   });
   r.post("/rollback", async (c) => {
-    const actor = await requireOwnerActor(deps, c, "admin:tex-environment:write");
-    const { reason, ...input } = parse(texRollbackRequestSchema, await readJson(c));
-    const result = (await serializeMutation(() => manager().rollback(input))) as OperationResponse;
-    audit(deps, actor, "tex_environment.rollback_requested", result.id ?? "rollback",
-      "requested", { reason, ...input });
+    const actor = await requireOwnerActor(
+      deps,
+      c,
+      "admin:tex-environment:write",
+    );
+    const { reason, ...input } = parse(
+      texRollbackRequestSchema,
+      await readJson(c),
+    );
+    const result = (await serializeMutation(() =>
+      manager().rollback(input),
+    )) as OperationResponse;
+    audit(
+      deps,
+      actor,
+      "tex_environment.rollback_requested",
+      result.id ?? "rollback",
+      "requested",
+      { reason, ...input },
+    );
     return c.json(result, 202);
   });
-  for (const action of [
-    "revalidate",
-    "cleanup",
-    "refresh",
-  ] as const) {
+  for (const action of ["revalidate", "cleanup", "refresh"] as const) {
     r.post(`/${action}`, async (c) => {
       const actor = await requireOwnerActor(
         deps,

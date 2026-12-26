@@ -6,8 +6,8 @@ description: Crie um PDF a partir de um arquivo TeX ou ZIP e consulte resultados
 navOrder: 12
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "a89e214a3429"
-translatedFrom: "b0d09a2dc271"
+revision: "3321e3c67aaf"
+translatedFrom: "0949fa7f816b"
 ---
 
 ## Converter arquivos em PDF {#ブラウザでpdfへ変換}
@@ -19,6 +19,7 @@ translatedFrom: "b0d09a2dc271"
    - Ao selecionar apenas arquivos `.tex`, escolha se cada um será convertido como documento independente ou todos juntos como um único documento. A conversão conjunta vem pré-selecionada quando `main.tex` está entre eles.
    - Arquivos ocultos e tipos não aceitos de uma pasta não são enviados. A página os lista antes da conversão.
 3. Um `main.tex` no nível superior é o documento principal (o ponto de entrada). Se ele não existir e houver vários arquivos `.tex`, selecione o documento principal.
+   - Antes do envio, o navegador verifica se faltam arquivos. Para cada arquivo ausente, mostra o arquivo e a linha que fazem referência a ele. Clique em **Adicionar arquivo** para colocá-lo no caminho esperado ou prossiga com a conversão. A verificação pode ignorar nomes criados com macros.
 4. Clique em **Converter para PDF**. Ao terminar, a página de resultados exibe o PDF e as prévias das páginas.
 
 Para usar outro mecanismo além do LuaLaTeX, abra **Destino e opções de saída** e selecione **Motor**. O [ambiente de renderização](/app/environment/) mostra os mecanismos disponíveis e a verificação de PDF, SVG e posicionamento dos SVGs. O pLaTeX e o upLaTeX exigem a coleção de japonês no servidor.

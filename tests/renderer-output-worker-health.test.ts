@@ -37,7 +37,9 @@ it.each(["auto", "ext4-volume"] as const)(
       diagnostic,
     };
     const health = workerOutputHealth(config);
-    expect(rendererOutputStatus(health.read() ?? null).protection).toBe("monitoring-only");
+    expect(rendererOutputStatus(health.read() ?? null).protection).toBe(
+      "monitoring-only",
+    );
     health.recordProbe();
     expect(rendererOutputStatus(health.read() ?? null).protection).toBe("full");
     verify.mockReturnValue({

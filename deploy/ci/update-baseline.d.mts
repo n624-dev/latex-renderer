@@ -39,10 +39,7 @@ export function acquireUpdateBaseline(
     run: (command: string, args: string[]) => unknown;
   },
   dependencies?: {
-    download?: (
-      tag: string,
-      stage: string,
-    ) => Promise<Baseline>;
+    download?: (tag: string, stage: string) => Promise<Baseline>;
     activateHttps?: (
       run: (command: string, args: string[]) => unknown,
       baseline: Baseline,

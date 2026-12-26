@@ -7,7 +7,11 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { isMainModule } from "./is-main-module.mjs";
 import { releaseAttestationArgs } from "./release-attestation.mjs";
-import { serverArchive, serverDirectory, releaseBuildPolicy } from "./release-build-policy.mjs";
+import {
+  serverArchive,
+  serverDirectory,
+  releaseBuildPolicy,
+} from "./release-build-policy.mjs";
 import { isReleaseCandidate, validReleaseVersion } from "./release-version.mjs";
 
 const repository = "n624-dev/latex-renderer";

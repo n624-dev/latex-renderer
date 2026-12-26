@@ -5,7 +5,10 @@ import { provisionCiRuntime } from "./host-runtime.mjs";
 import { execFileSync } from "node:child_process";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { configureDockerRepository, installCiPackages } from "./docker-repository.mjs";
+import {
+  configureDockerRepository,
+  installCiPackages,
+} from "./docker-repository.mjs";
 import { nativeBaseDigest } from "../scripts/ghcr-base-publication.mjs";
 import { prepareUpdateHostDisk } from "./update-host-disk.mjs";
 import {
@@ -66,7 +69,11 @@ const baseDigest = await nativeBaseDigest(
 // This workflow step has no relay credential, even on stdin.
 if (process.argv[2] === "legacy") await publicLookup();
 const run = (program, args, options = {}) =>
-  execFileSync(program, args, { stdio: "inherit", timeout: 600_000, ...options });
+  execFileSync(program, args, {
+    stdio: "inherit",
+    timeout: 600_000,
+    ...options,
+  });
 await writeFile(
   "/etc/latex-renderer-ci-host.json",
   JSON.stringify({
@@ -86,9 +93,13 @@ await writeFile(
 for (const key of userEnvironmentKeys) delete process.env[key];
 await sealHostToolDirectories();
 const sealed = await provisionCiRuntime(source, "24.15.0");
-run("/bin/bash", [resolve(source, "deploy/ci/prepare-apt.sh"), "host", sealed], {
-  timeout: 1_800_000,
-});
+run(
+  "/bin/bash",
+  [resolve(source, "deploy/ci/prepare-apt.sh"), "host", sealed],
+  {
+    timeout: 1_800_000,
+  },
+);
 run("/bin/sh", [resolve(sealed, "deploy/scripts/install-host.sh")]);
 run("/usr/local/bin/node", [
   resolve(source, "deploy/ci/check-database-access.mjs"),
@@ -96,7 +107,9 @@ run("/usr/local/bin/node", [
 await configureDockerRepository(run);
 installCiPackages(run, [
   "nginx",
-  ...(process.env.container === "docker" ? ["docker-ce", "docker-ce-cli", "docker-buildx-plugin"] : []),
+  ...(process.env.container === "docker"
+    ? ["docker-ce", "docker-ce-cli", "docker-buildx-plugin"]
+    : []),
   "docker-ce-rootless-extras",
 ]);
 // Keep this fixed command separate from the argument-array runner so paths
@@ -114,10 +127,19 @@ run("/bin/sh", [
 // The published baseline pulls this Base without retrying. Fetch its layers
 // now, so that installation only has to check the pinned digest.
 const dockerSocket = `/run/user/${execFileSync("/usr/bin/id", ["-u", "latex-render-worker"], { encoding: "utf8" }).trim()}/docker.sock`;
-run(process.execPath, [
-  resolve(source, "deploy/ci/retry-download.mjs"), "docker", "pull",
-  `ghcr.io/n624-dev/latex-renderer-texlive@${baseDigest}`,
-], { env: { ...process.env, DOCKER_HOST: `unix://${dockerSocket}` }, timeout: 5_500_000 });
+run(
+  process.execPath,
+  [
+    resolve(source, "deploy/ci/retry-download.mjs"),
+    "docker",
+    "pull",
+    `ghcr.io/n624-dev/latex-renderer-texlive@${baseDigest}`,
+  ],
+  {
+    env: { ...process.env, DOCKER_HOST: `unix://${dockerSocket}` },
+    timeout: 5_500_000,
+  },
+);
 // Keep the standalone application proxy offline while acquiring the external baseline.
 // E2E activates the fixture only after immutable download verification finishes.
 run("/usr/bin/systemctl", ["stop", "nginx"]);

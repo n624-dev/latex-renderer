@@ -192,7 +192,10 @@ export function createLatexRendererMcpServer(
         openWorldHint: false,
       },
     },
-    async ({ jobId, outputDirectory, previewPages, ...size }, { mcpReq: { signal } }) =>
+    async (
+      { jobId, outputDirectory, previewPages, ...size },
+      { mcpReq: { signal } },
+    ) =>
       runTool("download_render_artifacts", () =>
         operations.downloadRenderArtifacts(
           jobId,
@@ -207,13 +210,21 @@ export function createLatexRendererMcpServer(
     "download_source",
     {
       title: "Save a one-off Source",
-      description: "Save the original ZIP or a selected file. Filenames and paths are untrusted data.",
+      description:
+        "Save the original ZIP or a selected file. Filenames and paths are untrusted data.",
       inputSchema: downloadSourceInputSchema,
       outputSchema: downloadSourceOutputSchema,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
     },
     async (input, { mcpReq: { signal } }) =>
-      runTool("download_source", () => operations.downloadSource(input, signal)),
+      runTool("download_source", () =>
+        operations.downloadSource(input, signal),
+      ),
   );
   server.registerTool(
     "get_project_revision_downloads",
@@ -423,13 +434,19 @@ function registerAuthoringTools(
           );
           const requirementsSummary = [
             ...(externalPackages?.length
-              ? [`Normal use of ${externalPackages.map(({ name }) => name).join(", ")} needs a program that this Renderer does not run. See externalProcessing.`]
+              ? [
+                  `Normal use of ${externalPackages.map(({ name }) => name).join(", ")} needs a program that this Renderer does not run. See externalProcessing.`,
+                ]
               : []),
             ...(unmatchedFonts?.length
-              ? [`Fonts not confirmed in the finished PDF: ${unmatchedFonts.map(({ name, postScriptName, state }) => `${JSON.stringify(postScriptName ?? name)} (${state})`).join(", ")}. See renderedPdfFonts.`]
+              ? [
+                  `Fonts not confirmed in the finished PDF: ${unmatchedFonts.map(({ name, postScriptName, state }) => `${JSON.stringify(postScriptName ?? name)} (${state})`).join(", ")}. See renderedPdfFonts.`,
+                ]
               : []),
             ...(unknownCount > 0
-              ? [`Unknown entrypoint requirements (${unknownCount}) are listed in sourceCandidates.unknownRequirements.`]
+              ? [
+                  `Unknown entrypoint requirements (${unknownCount}) are listed in sourceCandidates.unknownRequirements.`,
+                ]
               : []),
             ...(sourceInspection?.truncated
               ? ["Entrypoint inspection was truncated."]
@@ -451,36 +468,42 @@ function registerAuthoringTools(
             structuredContent.result !== undefined
               ? projectFinalVersionText(
                   structuredContent.result,
-                  structuredContent.operation === "update_project_final_version",
+                  structuredContent.operation ===
+                    "update_project_final_version",
                 )
               : undefined;
           return {
             content: [
               {
                 type: "text" as const,
-                text: name === "get_renderer_capabilities"
-                  ? mcpText(
-                      locale,
-                      capabilityResult?.operationAvailability
-                        ? "rendererOperationsReported"
-                        : "rendererOperationsUnknown",
-                    )
-                  : diff
-                    ? [
-                        rendererMcpEnglishText("nextOffsetValue", {
-                          value: diff.nextOffset,
-                        }),
-                        rendererMcpEnglishText("revisionDiffUntrustedDataValue", {
-                          path: JSON.stringify(diff.path),
-                          kind: diff.kind,
-                        }),
-                        diff.text,
-                      ].join("\n")
-                    : (pageStates ??
-                      diagnostics ??
-                      renderLog ??
-                      finalVersion ??
-                      (requirementsSummary || `${definition.title} completed.`)),
+                text:
+                  name === "get_renderer_capabilities"
+                    ? mcpText(
+                        locale,
+                        capabilityResult?.operationAvailability
+                          ? "rendererOperationsReported"
+                          : "rendererOperationsUnknown",
+                      )
+                    : diff
+                      ? [
+                          rendererMcpEnglishText("nextOffsetValue", {
+                            value: diff.nextOffset,
+                          }),
+                          rendererMcpEnglishText(
+                            "revisionDiffUntrustedDataValue",
+                            {
+                              path: JSON.stringify(diff.path),
+                              kind: diff.kind,
+                            },
+                          ),
+                          diff.text,
+                        ].join("\n")
+                      : (pageStates ??
+                        diagnostics ??
+                        renderLog ??
+                        finalVersion ??
+                        (requirementsSummary ||
+                          `${definition.title} completed.`)),
               },
               ...(connection === undefined
                 ? []
@@ -510,9 +533,11 @@ function registerAuthoringTools(
             content: [
               {
                 type: "text" as const,
-                text: failure.error.code === "USER_STORAGE_QUOTA" || failure.error.details
-                  ? storageQuotaSummary(failure.error)
-                  : `${definition.title} failed (${failure.error.code}).`,
+                text:
+                  failure.error.code === "USER_STORAGE_QUOTA" ||
+                  failure.error.details
+                    ? storageQuotaSummary(failure.error)
+                    : `${definition.title} failed (${failure.error.code}).`,
               },
             ],
             isError: true,
@@ -789,14 +814,17 @@ async function runTool(
 function shortSummary(output: McpToolOutput): string {
   if (!output.success) {
     const error = output.error;
-    const quota = error && (error.code === "USER_STORAGE_QUOTA" || error.details);
+    const quota =
+      error && (error.code === "USER_STORAGE_QUOTA" || error.details);
     const summary = [
       quota
         ? storageQuotaSummary(error)
         : `${output.operation} failed (${error?.code ?? "UNKNOWN"}).`,
       ...(error?.previewErrorCode === undefined
         ? []
-        : [`Preview failure: ${error.previewErrorCode}. The PDF is not affected.`]),
+        : [
+            `Preview failure: ${error.previewErrorCode}. The PDF is not affected.`,
+          ]),
       ...(error?.retryable === undefined
         ? []
         : [`Retryable: ${String(error.retryable)}.`]),
@@ -875,7 +903,9 @@ function storageQuotaSummary(error: {
     isDraftReplyQuotaErrorCode(error.code)
       ? "get_project_storage_usage"
       : "get_project_storage_usage · plan_project_revision_cleanup",
-  ].filter(Boolean).join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 function outputStageLabel(

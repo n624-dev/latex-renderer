@@ -77,11 +77,16 @@ export function createRemoteMcpHandler(
       const translate: RendererMcpTranslate = (key, values) =>
         mcpText(locale, key, values);
       const relayed = context.authInfo?.extra?.relay === true;
-      const protocolVersion = context.requestInfo?.headers.get("MCP-Protocol-Version") ??
+      const protocolVersion =
+        context.requestInfo?.headers.get("MCP-Protocol-Version") ??
         DEFAULT_NEGOTIATED_PROTOCOL_VERSION;
-      const supportsResourceLinks = context.era === "modern" || protocolVersion >= "2025-06-18";
+      const supportsResourceLinks =
+        context.era === "modern" || protocolVersion >= "2025-06-18";
       const attachments = context.authInfo?.extra?.attachments;
-      const relay = relayed && attachments instanceof RelayAttachmentReader ? attachments.read : undefined;
+      const relay =
+        relayed && attachments instanceof RelayAttachmentReader
+          ? attachments.read
+          : undefined;
       const attachmentImport = Boolean(relay) || renders.hasAttachmentImport();
       const verifyAttachmentOrigin =
         !relayed && renders.canVerifyAttachmentOrigin(identity);
@@ -157,18 +162,35 @@ export function createRemoteMcpHandler(
           "import_source_attachment",
           {
             ...definition,
-            inputSchema: relayed ? z.union([definition.inputSchema, stagedSource]) : definition.inputSchema,
+            inputSchema: relayed
+              ? z.union([definition.inputSchema, stagedSource])
+              : definition.inputSchema,
           },
-          ({ idempotencyKey, ...input }: z.output<typeof definition.inputSchema> | z.output<typeof stagedSource>) =>
+          ({
+            idempotencyKey,
+            ...input
+          }:
+            | z.output<typeof definition.inputSchema>
+            | z.output<typeof stagedSource>) =>
             execute("import_source_attachment", identity, renders, 8, () =>
               "stagedFiles" in input
                 ? renders.importSourceAttachment(
                     identity,
-                    { files: input.stagedFiles, paths: input.paths, entrypoint: input.entrypoint },
+                    {
+                      files: input.stagedFiles,
+                      paths: input.paths,
+                      entrypoint: input.entrypoint,
+                    },
                     idempotencyKey,
                     true,
                   )
-                : renders.importSourceAttachment(identity, input, idempotencyKey, false, relay),
+                : renders.importSourceAttachment(
+                    identity,
+                    input,
+                    idempotencyKey,
+                    false,
+                    relay,
+                  ),
             ),
         );
       }
@@ -176,12 +198,8 @@ export function createRemoteMcpHandler(
         "get_source_attachment_status",
         definitions.get_source_attachment_status,
         ({ idempotencyKey }) =>
-          execute(
-            "get_source_attachment_status",
-            identity,
-            renders,
-            30,
-            () => Promise.resolve(
+          execute("get_source_attachment_status", identity, renders, 30, () =>
+            Promise.resolve(
               renders.sourceAttachmentStatus(identity, idempotencyKey),
             ),
           ),
@@ -196,15 +214,23 @@ export function createRemoteMcpHandler(
       );
       const beginUpload = definitions.begin_source_upload;
       const relayBeginInput = z.union([
-        beginUpload.inputSchema.extend({ nativeAttachment: z.literal(true).optional() }),
-        z.strictObject({ nativeAttachments: z.array(beginUpload.inputSchema).min(2).max(10) }),
+        beginUpload.inputSchema.extend({
+          nativeAttachment: z.literal(true).optional(),
+        }),
+        z.strictObject({
+          nativeAttachments: z.array(beginUpload.inputSchema).min(2).max(10),
+        }),
       ]);
       const singleResult = beginUpload.outputSchema.shape.result.unwrap();
       const relayBeginOutput = beginUpload.outputSchema.extend({
-        result: z.union([
-          singleResult,
-          z.strictObject({ uploads: z.array(singleResult.shape.upload).min(2).max(10) }),
-        ]).optional(),
+        result: z
+          .union([
+            singleResult,
+            z.strictObject({
+              uploads: z.array(singleResult.shape.upload).min(2).max(10),
+            }),
+          ])
+          .optional(),
       });
       server.registerTool(
         "begin_source_upload",
@@ -216,7 +242,12 @@ export function createRemoteMcpHandler(
         (input: z.output<typeof relayBeginInput>) =>
           execute("begin_source_upload", identity, renders, 10, async () => {
             if ("nativeAttachments" in input)
-              return { uploads: await renders.beginNativeAttachmentBatch(identity, input.nativeAttachments) };
+              return {
+                uploads: await renders.beginNativeAttachmentBatch(
+                  identity,
+                  input.nativeAttachments,
+                ),
+              };
             return {
               upload: await renders.beginSourceUpload(
                 identity,
@@ -364,9 +395,15 @@ export function createRemoteMcpHandler(
           "request_attached_pdf_inspection",
           {
             ...definition,
-            inputSchema: relayed ? z.union([definition.inputSchema, stagedPdf]) : definition.inputSchema,
+            inputSchema: relayed
+              ? z.union([definition.inputSchema, stagedPdf])
+              : definition.inputSchema,
           },
-          (input: z.output<typeof definition.inputSchema> | z.output<typeof stagedPdf>) =>
+          (
+            input:
+              | z.output<typeof definition.inputSchema>
+              | z.output<typeof stagedPdf>,
+          ) =>
             execute(
               "request_attached_pdf_inspection",
               identity,
@@ -495,62 +532,90 @@ export function createRemoteMcpHandler(
         ({ jobId: id, page, ...size }) =>
           executePreview(identity, renders, id, page, size),
       );
-      const artifactDownloads = withSourceDownloads(definitions.get_render_artifacts);
-      server.registerTool<typeof artifactDownloads.outputSchema, typeof artifactDownloads.inputSchema>(
+      const artifactDownloads = withSourceDownloads(
+        definitions.get_render_artifacts,
+      );
+      server.registerTool<
+        typeof artifactDownloads.outputSchema,
+        typeof artifactDownloads.inputSchema
+      >(
         "get_render_artifacts",
         artifactDownloads,
         (
           input: z.output<typeof artifactDownloads.inputSchema>,
           { mcpReq: { signal } }: ServerContext,
         ) =>
-          execute("get_render_artifacts", identity, renders, 60, async () => {
-            if (input.sourceId !== undefined) {
-              const { sourceId, path } = input;
-              return { sourceDownload: await renders.sourceDelivery(identity, { sourceId, path }, signal) };
-            }
-            if (input.jobId === undefined)
-              throw new AppError("INVALID_REQUEST", "Job id or Source id is required", 400);
-            // Gateways without Source downloads also receive this reply.
-            return relayed
-              ? { job: renders.jobArtifacts(identity, input.jobId, true) }
-              : renders.jobArtifactDownloads(identity, input.jobId, signal);
-          }, { sourceResourceLinks: supportsResourceLinks }),
+          execute(
+            "get_render_artifacts",
+            identity,
+            renders,
+            60,
+            async () => {
+              if (input.sourceId !== undefined) {
+                const { sourceId, path } = input;
+                return {
+                  sourceDownload: await renders.sourceDelivery(
+                    identity,
+                    { sourceId, path },
+                    signal,
+                  ),
+                };
+              }
+              if (input.jobId === undefined)
+                throw new AppError(
+                  "INVALID_REQUEST",
+                  "Job id or Source id is required",
+                  400,
+                );
+              // Gateways without Source downloads also receive this reply.
+              return relayed
+                ? { job: renders.jobArtifacts(identity, input.jobId, true) }
+                : renders.jobArtifactDownloads(identity, input.jobId, signal);
+            },
+            { sourceResourceLinks: supportsResourceLinks },
+          ),
       );
       server.registerTool(
         "get_renderer_capabilities",
         definitions.get_renderer_capabilities,
         () =>
-          execute("get_renderer_capabilities", identity, renders, 60, async () => {
-            const { capabilities } = await renders.rendererCapabilities(
-              identity,
-              version,
-            );
-            const configured: Partial<Record<RendererMcpTool, boolean>> = {
-              verify_attachment_delivery_origin: verifyAttachmentOrigin,
-              import_source_attachment: attachmentImport,
-              request_attached_pdf_inspection: attachmentImport,
-              get_attached_pdf_inspection: attachmentImport || relayed,
-            };
-            const operations = Object.entries(rendererMcpToolPolicies)
-              .filter(
-                ([name, { scope }]) =>
-                  configured[name as RendererMcpTool] !== false &&
-                  (scope === null ||
-                    identity.scopes.includes("mcp") ||
-                    identity.scopes.includes(scope)),
-              )
-              .map(([name]) => name);
-            return {
-              capabilities: {
-                ...capabilities,
-                connection: mcpConnectionCapabilities(operations, [
-                  "inline_image",
-                  "mcp_resource",
-                  ...(relayed ? [] : ["protected_web_download" as const]),
-                ]),
-              },
-            };
-          }),
+          execute(
+            "get_renderer_capabilities",
+            identity,
+            renders,
+            60,
+            async () => {
+              const { capabilities } = await renders.rendererCapabilities(
+                identity,
+                version,
+              );
+              const configured: Partial<Record<RendererMcpTool, boolean>> = {
+                verify_attachment_delivery_origin: verifyAttachmentOrigin,
+                import_source_attachment: attachmentImport,
+                request_attached_pdf_inspection: attachmentImport,
+                get_attached_pdf_inspection: attachmentImport || relayed,
+              };
+              const operations = Object.entries(rendererMcpToolPolicies)
+                .filter(
+                  ([name, { scope }]) =>
+                    configured[name as RendererMcpTool] !== false &&
+                    (scope === null ||
+                      identity.scopes.includes("mcp") ||
+                      identity.scopes.includes(scope)),
+                )
+                .map(([name]) => name);
+              return {
+                capabilities: {
+                  ...capabilities,
+                  connection: mcpConnectionCapabilities(operations, [
+                    "inline_image",
+                    "mcp_resource",
+                    ...(relayed ? [] : ["protected_web_download" as const]),
+                  ]),
+                },
+              };
+            },
+          ),
       );
       server.registerTool(
         "check_document_requirements",
@@ -748,7 +813,9 @@ function registerProjectTools(
       execute("get_project_storage_usage", identity, renders, 30, () => {
         const legacy = storageDiagnostics !== "v2";
         const usage = renders.projectStorageUsage(identity, projectId, legacy);
-        return Promise.resolve(legacy ? legacyProjectStorageUsage(usage) : usage);
+        return Promise.resolve(
+          legacy ? legacyProjectStorageUsage(usage) : usage,
+        );
       }),
   );
   server.registerTool(
@@ -781,17 +848,27 @@ function registerProjectTools(
     definitions.apply_project_revision_cleanup,
     ({ projectId, revisionIds, planHash }) =>
       execute("apply_project_revision_cleanup", identity, renders, 10, () =>
-        renders.applyRevisionCleanup(identity, projectId, revisionIds, planHash),
+        renders.applyRevisionCleanup(
+          identity,
+          projectId,
+          revisionIds,
+          planHash,
+        ),
       ),
   );
   server.registerTool(
     "get_project_revision_cleanup_status",
     definitions.get_project_revision_cleanup_status,
     ({ projectId, planHash }) =>
-      execute("get_project_revision_cleanup_status", identity, renders, 20, () =>
-        Promise.resolve(
-          renders.revisionCleanupStatus(identity, projectId, planHash),
-        ),
+      execute(
+        "get_project_revision_cleanup_status",
+        identity,
+        renders,
+        20,
+        () =>
+          Promise.resolve(
+            renders.revisionCleanupStatus(identity, projectId, planHash),
+          ),
       ),
   );
   server.registerTool(
@@ -849,8 +926,12 @@ function registerProjectTools(
     "apply_project_changes",
     definitions.apply_project_changes,
     ({ storageDiagnostics, ...input }) =>
-      execute("apply_project_changes", identity, renders, 20, () =>
-        renders.applyProjectChanges(identity, input),
+      execute(
+        "apply_project_changes",
+        identity,
+        renders,
+        20,
+        () => renders.applyProjectChanges(identity, input),
         { storageDiagnostics },
       ),
   );

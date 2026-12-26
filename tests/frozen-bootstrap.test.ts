@@ -45,7 +45,9 @@ it.each(Object.entries(frozen))(
 );
 
 it("uses the shared managed verifier for package, bootstrap and CI downloads", () => {
-  execFileSync(process.execPath, ["tests/fixtures/managed-download-dispatch.mjs"]);
+  execFileSync(process.execPath, [
+    "tests/fixtures/managed-download-dispatch.mjs",
+  ]);
 });
 
 it("runs the historical baseline lanes", () => {
@@ -147,9 +149,13 @@ it("rejects unrecognized installed modules before preparing the host", async () 
 
 // Full-history checkouts exercise the byte layouts shipped by each predecessor.
 for (const tag of [
-  "v1.3.4-rc.6", "v1.3.5-rc.1", "v1.3.5-rc.2",
+  "v1.3.4-rc.6",
+  "v1.3.5-rc.1",
+  "v1.3.5-rc.2",
   // First Stable with each distinct bootstrap layout.
-  "v1.3.4", "v1.7.3", "v1.8.0",
+  "v1.3.4",
+  "v1.7.3",
+  "v1.8.0",
 ]) {
   const available =
     spawnSync(

@@ -6,6 +6,12 @@ import {
   checkZipEntryName,
   finishBrowserZip,
 } from "./zip-writer.js";
+import {
+  archiveSpellings,
+  canAddSourcePath,
+  pathConflict,
+} from "./missing-files.js";
+import { inspectSourceZip } from "./zip-inspection.js";
 import { UploadDiagnostic } from "../upload-messages.js";
 
 const sourceFileReadSize = 1024 * 1024;
@@ -15,9 +21,15 @@ async function zipSelectedFiles(
   maxFiles: number,
   limit: ArchiveLimit,
   isCurrent: () => boolean,
+  previous?: ReturnType<typeof inspectSourceZip>,
 ): Promise<Uint8Array<ArrayBuffer> | undefined> {
-  const writer = browserZipWriter(files.length, maxFiles, limit);
-  const chunks: Uint8Array[] = [];
+  const writer = browserZipWriter(
+    files.length + (previous?.entries ?? 0),
+    maxFiles,
+    limit,
+    previous,
+  );
+  const chunks: Uint8Array[] = previous ? [previous.records] : [];
   for (const { file: entry, name } of sortZipFiles(
     files,
     (item) => item.name,
@@ -58,6 +70,15 @@ export interface SelectedSourceFile {
   file: File;
 }
 
+function validRelativePath(path: string) {
+  return (
+    !path.includes("\\") &&
+    path
+      .split("/")
+      .every((part) => part !== "" && part !== "." && part !== "..")
+  );
+}
+
 /** Creates one Source ZIP from several selected files or a folder. */
 export async function packSourceFiles(
   files: readonly SelectedSourceFile[],
@@ -74,15 +95,7 @@ export async function packSourceFiles(
   const root = commonSourceFolder(files);
   const entries = files.map(({ path, file }) => {
     const name = root === undefined ? path : path.slice(root.length + 1);
-    if (
-      !name ||
-      name.startsWith("/") ||
-      name.includes("\\") ||
-      name
-        .split("/")
-        .some((segment) => !segment || segment === "." || segment === "..")
-    )
-      throw invalidPath(file.name);
+    if (!validRelativePath(name)) throw invalidPath(file.name);
     return { name, size: file.size, file };
   });
   if (entries.some(({ size }) => size > limits.maxUploadBytes))
@@ -112,6 +125,46 @@ export async function packSourceFiles(
     isCurrent,
   );
   return archive === undefined ? undefined : { archive, names, entrypoints };
+}
+
+/** Keep the original paths, including any common directory in a user's ZIP. */
+export async function addSourceFile(
+  archive: Uint8Array,
+  { path, file }: SelectedSourceFile,
+  limits: Readonly<ResourceLimits>,
+  isCurrent: () => boolean,
+) {
+  if (!isCurrent()) return;
+  if (!canAddSourcePath(path)) throw UploadDiagnostic.create("zipPackFile");
+  const previous = inspectSourceZip(archive, limits);
+  // The server rejects paths which differ only in case or normalization.
+  if (pathConflict(archiveSpellings(previous), path) !== undefined)
+    throw UploadDiagnostic.create("zipPackFile");
+  if (previous.files >= limits.maxFileCount)
+    throw UploadDiagnostic.create("fileCount", { limit: limits.maxFileCount });
+  if (file.size > limits.maxUploadBytes)
+    throw UploadDiagnostic.create("zipMemberSize", {
+      limit: limits.maxUploadBytes,
+    });
+  if (file.size + previous.extractedBytes > limits.maxExtractedBytes)
+    throw UploadDiagnostic.create("zipExpandedSize", {
+      limit: limits.maxExtractedBytes,
+    });
+  const updated = await zipSelectedFiles(
+    [{ name: path, file, size: file.size }],
+    limits.maxZipEntries,
+    {
+      maxBytes: limits.maxUploadBytes,
+      error: () =>
+        UploadDiagnostic.create("zipSize", { limit: limits.maxUploadBytes }),
+    },
+    isCurrent,
+    previous,
+  );
+  if (!updated) return;
+  const names = previous.members.map((member) => member.name);
+  names.push(path);
+  return { archive: updated, names };
 }
 
 /** The folder which contains all selected files, if there is one. */

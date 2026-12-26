@@ -238,7 +238,10 @@ async function publishSourceFile(
   const destination = join(directory.anchor, filename);
   const file = await open(
     destination,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+    constants.O_WRONLY |
+      constants.O_CREAT |
+      constants.O_EXCL |
+      constants.O_NOFOLLOW,
     0o600,
   ).catch((error: unknown) => {
     if (errorCode(error) === "EEXIST") throw outputConflict();
@@ -309,7 +312,10 @@ async function verifyDirectories(directory: Directory): Promise<void> {
     throw changedOutput();
 }
 
-async function unlinkIfOwned(path: string, identity: BigIntStats): Promise<void> {
+async function unlinkIfOwned(
+  path: string,
+  identity: BigIntStats,
+): Promise<void> {
   if (sameEntry(await entryInfo(path), identity)) await unlink(path);
 }
 

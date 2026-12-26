@@ -74,8 +74,7 @@ function documentedOperations(file: string, base: string) {
         const values = operation.parameters?.find(
           (p) => p.in === "path" && p.name === part,
         )?.schema?.enum;
-        if (values)
-          return `(?:${values.map(escapeRegExp).join("|")})`;
+        if (values) return `(?:${values.map(escapeRegExp).join("|")})`;
         return part === "path" ? ".+" : "[^/]+";
       })
       .join("");
@@ -207,7 +206,9 @@ it("offers every input of the Admin API operations that a command uses", () => {
           const child = command.commands.find((item) => item.name() === part);
           if (child === undefined) throw new Error(`Unknown command ${path}`);
           command = child;
-          names.push(...command.options.map((option) => option.attributeName()));
+          names.push(
+            ...command.options.map((option) => option.attributeName()),
+          );
         }
         return [
           ...names,

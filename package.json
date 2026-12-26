@@ -29,7 +29,8 @@
     "check:docs": "tsx docs-check.ts",
     "docs:stamp": "tsx docs-stamp.ts",
     "check": "pnpm typecheck && pnpm build:workspaces && pnpm check:routing && pnpm check:docs && pnpm test && pnpm lint",
-    "format": "prettier --write ."
+    "format": "prettier --write \"**/*.{ts,tsx,mts,cts,js,mjs,cjs,css}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,mts,cts,js,mjs,cjs,css}\""
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

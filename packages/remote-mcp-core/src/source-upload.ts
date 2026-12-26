@@ -85,7 +85,11 @@ export class RemoteSourceUploads {
     const existing = nativeAttachment
       ? undefined
       : this.database.sources.findReady(
-          identity.userId, sha256, expectedBytes, nowIso(), { oneOffDownload: true },
+          identity.userId,
+          sha256,
+          expectedBytes,
+          nowIso(),
+          { oneOffDownload: true },
         );
     if (existing !== undefined)
       return {
@@ -113,7 +117,11 @@ export class RemoteSourceUploads {
     assertSourceWritable(this.database);
     const [first, ...rest] = inputs;
     if (!first || inputs.length < 2 || inputs.length > 10)
-      throw new AppError("SOURCE_UPLOAD_COUNT", "Supply between two and ten attachments", 400);
+      throw new AppError(
+        "SOURCE_UPLOAD_COUNT",
+        "Supply between two and ten attachments",
+        400,
+      );
     for (const input of inputs) this.validateUpload(input);
     return this.reserveUploads(identity.userId, first, rest, true);
   }
@@ -183,13 +191,19 @@ export class RemoteSourceUploads {
         assertSourceWritable(this.database);
         const now = nowIso();
         for (const { sourceId } of reservations)
-          this.database.sources.transitionBeforeExpiry(sourceId, ["reserved"], "uploading", now);
+          this.database.sources.transitionBeforeExpiry(
+            sourceId,
+            ["reserved"],
+            "uploading",
+            now,
+          );
       });
     } catch (error) {
       await Promise.allSettled(
         reservations.map(async ({ sourceId }, index) => {
           const path = paths[index];
-          if (path === undefined) throw new Error("Missing Source staging path");
+          if (path === undefined)
+            throw new Error("Missing Source staging path");
           await this.sources.discardUnpublished(sourceId, path);
         }),
       );
@@ -226,9 +240,17 @@ export class RemoteSourceUploads {
         "A complete, unexpired native attachment within the size limit is required",
         422,
       );
-    await assembleUploadChunks(this.sourceUploadChunkRoot(source), path, source.size);
-    if (await sha256File(path) !== source.sha256)
-      throw new AppError("SOURCE_UPLOAD_MISMATCH", "Attachment SHA-256 does not match", 422);
+    await assembleUploadChunks(
+      this.sourceUploadChunkRoot(source),
+      path,
+      source.size,
+    );
+    if ((await sha256File(path)) !== source.sha256)
+      throw new AppError(
+        "SOURCE_UPLOAD_MISMATCH",
+        "Attachment SHA-256 does not match",
+        422,
+      );
   }
 
   async discardStagedAttachment(identity: RemoteMcpIdentity, uploadId: string) {

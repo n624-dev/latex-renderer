@@ -36,7 +36,11 @@ export function desiredLatexRoutes(hostname, { passiveHealth = false } = {}) {
     .filter(({ tunnel }) => tunnel !== undefined)
     .map(({ tunnel, pattern, subtree }) => ({
       hostname,
-      ...(pattern ? { path: pattern } : subtree ? { path: `^${subtree}(/.*)?$` } : {}),
+      ...(pattern
+        ? { path: pattern }
+        : subtree
+          ? { path: `^${subtree}(/.*)?$` }
+          : {}),
       service: tunnel === "deny" ? "http_status:404" : publicUpstreams[tunnel],
     }));
   if (passiveHealth) {

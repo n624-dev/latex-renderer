@@ -1,4 +1,7 @@
-import { maxInspectionImageBytes, type PdfSheetQuery } from "@latex-renderer/contracts";
+import {
+  maxInspectionImageBytes,
+  type PdfSheetQuery,
+} from "@latex-renderer/contracts";
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AppError, sha256Hex } from "@latex-renderer/shared";

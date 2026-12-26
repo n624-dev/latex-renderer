@@ -227,91 +227,96 @@ describe("immutable shared Sources", () => {
     ["accepts a slow upload that keeps making progress", 9, 204, 64 * 1024],
     ["accepts a small file over a slow connection", 8, 204, 1024],
     ["ends a slow upload after its total time", 10, 408, 64 * 1024],
-  ] as const)("%s and frees its intake slot", async (_name, steps, status, step) => {
-    const { database, actor, tickets, sourceService, storageRoot } =
-      await fixture();
-    const bytes = await zip([
-      ["main.tex", "Fixture"],
-      ["data.txt", randomBytes((step === 1024 ? 9 : 11) * step)],
-    ]);
-    const { value } = await sourceService.create(
-      actor,
-      {
-        size: bytes.length,
-        sha256: createHash("sha256").update(bytes).digest("hex"),
-      },
-      "slow-source-upload",
-    );
-    const app = createRendererApp({
-      database,
-      tickets,
-      storageRoot,
-      maxUploadBytes: 20 * 1024 * 1024,
-      minFreeStorageBytes: 1,
-      artifactRetentionHours: 24,
-    });
-    const path = `/api/v1/sources/${value.sourceId}/content`;
-    const headers = {
-      Authorization: `Bearer ${value.uploadTicket}`,
-      "Content-Type": "application/zip",
-      "Content-Length": String(bytes.length),
-    };
-    const directory = join(storageRoot, "sources", value.sourceId);
-    const received = async () => {
-      const [name] = await readdir(directory);
-      return name === undefined ? -1 : (await stat(join(directory, name))).size;
-    };
-    const server = createRendererHttpServer(app.fetch);
-    server.listen(0, "127.0.0.1");
-    await once(server, "listening");
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-    const { port } = server.address() as AddressInfo;
-    const upload = httpRequest({
-      host: "127.0.0.1",
-      port,
-      path,
-      method: "PUT",
-      headers,
-    });
-    const response = once(upload, "response") as Promise<[IncomingMessage]>;
-    try {
-      upload.flushHeaders();
-      await vi.waitFor(async () => expect(await received()).toBe(0));
-      let sent = 0;
-      for (let index = 0; index < steps; index += 1) {
-        upload.write(bytes.subarray(sent, sent + step));
-        sent += step;
-        await vi.waitFor(async () => expect(await received()).toBe(sent));
-        vi.advanceTimersByTime(30_000);
+  ] as const)(
+    "%s and frees its intake slot",
+    async (_name, steps, status, step) => {
+      const { database, actor, tickets, sourceService, storageRoot } =
+        await fixture();
+      const bytes = await zip([
+        ["main.tex", "Fixture"],
+        ["data.txt", randomBytes((step === 1024 ? 9 : 11) * step)],
+      ]);
+      const { value } = await sourceService.create(
+        actor,
+        {
+          size: bytes.length,
+          sha256: createHash("sha256").update(bytes).digest("hex"),
+        },
+        "slow-source-upload",
+      );
+      const app = createRendererApp({
+        database,
+        tickets,
+        storageRoot,
+        maxUploadBytes: 20 * 1024 * 1024,
+        minFreeStorageBytes: 1,
+        artifactRetentionHours: 24,
+      });
+      const path = `/api/v1/sources/${value.sourceId}/content`;
+      const headers = {
+        Authorization: `Bearer ${value.uploadTicket}`,
+        "Content-Type": "application/zip",
+        "Content-Length": String(bytes.length),
+      };
+      const directory = join(storageRoot, "sources", value.sourceId);
+      const received = async () => {
+        const [name] = await readdir(directory);
+        return name === undefined
+          ? -1
+          : (await stat(join(directory, name))).size;
+      };
+      const server = createRendererHttpServer(app.fetch);
+      server.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      const { port } = server.address() as AddressInfo;
+      const upload = httpRequest({
+        host: "127.0.0.1",
+        port,
+        path,
+        method: "PUT",
+        headers,
+      });
+      const response = once(upload, "response") as Promise<[IncomingMessage]>;
+      try {
+        upload.flushHeaders();
+        await vi.waitFor(async () => expect(await received()).toBe(0));
+        let sent = 0;
+        for (let index = 0; index < steps; index += 1) {
+          upload.write(bytes.subarray(sent, sent + step));
+          sent += step;
+          await vi.waitFor(async () => expect(await received()).toBe(sent));
+          vi.advanceTimersByTime(30_000);
+        }
+        if (status === 204) upload.end(bytes.subarray(sent));
+        else if (steps === 0) vi.advanceTimersByTime(30_000);
+        const [reply] = await response;
+        expect(reply.statusCode).toBe(status);
+        if (status === 408) {
+          const body: Buffer[] = [];
+          for await (const chunk of reply) body.push(chunk as Buffer);
+          expect(JSON.parse(Buffer.concat(body).toString())).toMatchObject({
+            error: { code: "UPLOAD_TIMEOUT" },
+          });
+          expect(database.sources.get(value.sourceId)?.status).toBe("reserved");
+          await expect(zipIntakeWorkspaces(storageRoot)).resolves.toEqual([]);
+          const retry = await app.request(path, {
+            method: "PUT",
+            headers,
+            body: Uint8Array.from(bytes),
+          });
+          expect(retry.status).toBe(204);
+        }
+        expect(database.sources.get(value.sourceId)?.status).toBe("ready");
+      } finally {
+        vi.useRealTimers();
+        upload.on("error", () => {});
+        upload.destroy();
+        server.closeAllConnections();
+        server.close();
       }
-      if (status === 204) upload.end(bytes.subarray(sent));
-      else if (steps === 0) vi.advanceTimersByTime(30_000);
-      const [reply] = await response;
-      expect(reply.statusCode).toBe(status);
-      if (status === 408) {
-        const body: Buffer[] = [];
-        for await (const chunk of reply) body.push(chunk as Buffer);
-        expect(JSON.parse(Buffer.concat(body).toString())).toMatchObject({
-          error: { code: "UPLOAD_TIMEOUT" },
-        });
-        expect(database.sources.get(value.sourceId)?.status).toBe("reserved");
-        await expect(zipIntakeWorkspaces(storageRoot)).resolves.toEqual([]);
-        const retry = await app.request(path, {
-          method: "PUT",
-          headers,
-          body: Uint8Array.from(bytes),
-        });
-        expect(retry.status).toBe(204);
-      }
-      expect(database.sources.get(value.sourceId)?.status).toBe("ready");
-    } finally {
-      vi.useRealTimers();
-      upload.on("error", () => {});
-      upload.destroy();
-      server.closeAllConnections();
-      server.close();
-    }
-  });
+    },
+  );
 
   it.each(["configured limit", "ticket size"] as const)(
     "immediately clears a Source reservation when HTTP upload exceeds the %s",
@@ -474,7 +479,9 @@ describe("immutable shared Sources", () => {
         "workspace-removal",
       );
       expect(response.status).toBe(204);
-      expect(stderr).toContain('"event":"zip_intake.cleanup_failed","code":"EIO"');
+      expect(stderr).toContain(
+        '"event":"zip_intake.cleanup_failed","code":"EIO"',
+      );
       expect(f.state()).toEqual(["ready", "consumed"]);
       if (f.jobId) expect(f.database.jobs.get(f.jobId)?.status).toBe("queued");
       await expect(f.workspaceFiles()).resolves.toEqual([["inspection"]]);
@@ -698,7 +705,9 @@ describe("immutable shared Sources", () => {
         "retained-first-job-123456",
       );
       database.raw
-        .prepare("UPDATE jobs SET status=?,source_retention_hours=NULL WHERE id=?")
+        .prepare(
+          "UPDATE jobs SET status=?,source_retention_hours=NULL WHERE id=?",
+        )
         .run(status, first.value.jobId);
       database.raw
         .prepare(
@@ -831,12 +840,20 @@ describe("immutable shared Sources", () => {
         database.raw
           .prepare("UPDATE jobs SET status='deleted' WHERE source_id=?")
           .run(sourceId);
-        expect((await sourceService.create(actor, input, key)).value.sourceId).toBe(sourceId);
+        expect(
+          (await sourceService.create(actor, input, key)).value.sourceId,
+        ).toBe(sourceId);
         database.raw
-          .prepare("UPDATE sources SET render_retained_until=?,expires_at='2099-01-01T00:00:00.000Z' WHERE id=?")
+          .prepare(
+            "UPDATE sources SET render_retained_until=?,expires_at='2099-01-01T00:00:00.000Z' WHERE id=?",
+          )
           .run(new Date().toISOString(), sourceId);
-        expect((await sourceService.create(actor, input, key)).value).toMatchObject({
-          sourceId, uploadRequired: false, expiresAt: "2099-01-01T00:00:00.000Z",
+        expect(
+          (await sourceService.create(actor, input, key)).value,
+        ).toMatchObject({
+          sourceId,
+          uploadRequired: false,
+          expiresAt: "2099-01-01T00:00:00.000Z",
         });
         database.raw
           .prepare("UPDATE sources SET expires_at=? WHERE id=?")

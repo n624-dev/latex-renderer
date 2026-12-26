@@ -60,14 +60,18 @@ it("reports a bounded Nginx reason and preserves the start failure", async () =>
   const report = vi.spyOn(console, "error").mockImplementation(() => {});
   try {
     for (const available of [true, false]) {
-      await expect(activateStandaloneHttps((command, args) => {
-        if (args[0] === "start") throw failure;
-        if (command === "/usr/bin/journalctl") {
-          expect(args).toContain("nginx.service");
-          if (!available) throw new Error("unavailable");
-          return "nginx: " + "x".repeat(2048) + "\nnginx: [emerg] bind failed";
-        }
-      })).rejects.toBe(failure);
+      await expect(
+        activateStandaloneHttps((command, args) => {
+          if (args[0] === "start") throw failure;
+          if (command === "/usr/bin/journalctl") {
+            expect(args).toContain("nginx.service");
+            if (!available) throw new Error("unavailable");
+            return (
+              "nginx: " + "x".repeat(2048) + "\nnginx: [emerg] bind failed"
+            );
+          }
+        }),
+      ).rejects.toBe(failure);
     }
     expect(report.mock.calls[0]?.[0]).toContain("[emerg] bind failed");
     expect(report.mock.calls[0]?.[0]).toHaveLength(1200);
@@ -83,14 +87,16 @@ it("shows port owners even when the Nginx journal is missing", async () => {
   const report = vi.spyOn(console, "error").mockImplementation(() => {});
   const commands: string[] = [];
   try {
-    await expect(activateStandaloneHttps((command, args) => {
-      if (args[0] === "start") throw failure;
-      if (command.endsWith("journalctl")) throw new Error("unavailable");
-      if (command.endsWith("/ss")) {
-        commands.push(args.join(" "));
-        return 'LISTEN 0 1 127.0.0.2:443 *:* users:(("proxy",pid=42,fd=5))';
-      }
-    })).rejects.toBe(failure);
+    await expect(
+      activateStandaloneHttps((command, args) => {
+        if (args[0] === "start") throw failure;
+        if (command.endsWith("journalctl")) throw new Error("unavailable");
+        if (command.endsWith("/ss")) {
+          commands.push(args.join(" "));
+          return 'LISTEN 0 1 127.0.0.2:443 *:* users:(("proxy",pid=42,fd=5))';
+        }
+      }),
+    ).rejects.toBe(failure);
     expect(commands).toEqual(["-H -ltnp ( sport = :80 or sport = :443 )"]);
     expect(report.mock.calls.flat().join(" ")).toContain('"proxy",pid=42');
   } finally {

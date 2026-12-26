@@ -539,7 +539,9 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 export function registeredCallbackHosts(client: DcrClient): string {
-  return [...new Set(client.redirectUris.map((uri) => new URL(uri).hostname))].join(", ");
+  return [
+    ...new Set(client.redirectUris.map((uri) => new URL(uri).hostname)),
+  ].join(", ");
 }
 
 export function registeredClientLabel(host: string): string {

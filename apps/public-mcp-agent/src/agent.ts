@@ -142,7 +142,8 @@ export function createAgent(
           method === "pair.claim" &&
           request.headers.get("Relay-Client-Label") === "1" &&
           connection.supportsClientLabel &&
-          value && typeof value === "object"
+          value &&
+          typeof value === "object"
         )
           Object.assign(value, { clientLabel: true });
         const result = await connection.call(method, value, request.signal);

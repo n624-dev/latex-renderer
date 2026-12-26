@@ -53,26 +53,42 @@ describe("production hardening", () => {
     expect(reader).toContain("User=latex-renderer\nGroup=latex-renderer\n");
     expect(reader).toContain("ExecStart=/usr/bin/python3 -I -B -S -c ");
     expect(reader).not.toContain("/opt/latex-renderer/current");
-    for (const unit of [reader, read("deploy/systemd/latex-renderer-backup-control@.service")])
+    for (const unit of [
+      reader,
+      read("deploy/systemd/latex-renderer-backup-control@.service"),
+    ])
       expect(unit.split("[Service]")[0]).toMatch(/^StartLimitIntervalSec=0$/m);
-    expect(reader).toContain("ReadOnlyPaths=/var/lib/latex-renderer/renderer.sqlite3");
+    expect(reader).toContain(
+      "ReadOnlyPaths=/var/lib/latex-renderer/renderer.sqlite3",
+    );
     const setup = read("deploy/scripts/server-setup-prepare.mjs");
     expect(setup).toContain(name);
-    for (const job of ["backup", "backup-control@", "audit-export", "host-runtime-refresh"]) {
+    for (const job of [
+      "backup",
+      "backup-control@",
+      "audit-export",
+      "host-runtime-refresh",
+    ]) {
       const unit = read(`deploy/systemd/latex-renderer-${job}.service`);
       if (job !== "host-runtime-refresh")
-        expect(setup.indexOf(`latex-renderer-${job}.service`)).toBeGreaterThan(setup.indexOf(name));
+        expect(setup.indexOf(`latex-renderer-${job}.service`)).toBeGreaterThan(
+          setup.indexOf(name),
+        );
       const dependency = job === "backup-control@" ? "Wants" : "Requires";
       expect(unit).toContain(`${dependency}=${name}\nAfter=${name}`);
       expect(unit).toContain("ProtectSystem=strict");
-      expect(unit).not.toMatch(/^ReadWritePaths=(?:.* )?-?\/var\/lib\/latex-renderer(?:\s|$)/m);
+      expect(unit).not.toMatch(
+        /^ReadWritePaths=(?:.* )?-?\/var\/lib\/latex-renderer(?:\s|$)/m,
+      );
     }
   });
   it("lets backup controls finish a complete check before their callers give up", () => {
     const seconds = (path: string, pattern: RegExp) => {
       const value = pattern.exec(read(path))?.[1];
       expect(value, path).toBeDefined();
-      return Number(value?.replaceAll("_", "")) / (path.endsWith(".ts") ? 1000 : 1);
+      return (
+        Number(value?.replaceAll("_", "")) / (path.endsWith(".ts") ? 1000 : 1)
+      );
     };
     const unit = "deploy/systemd/latex-renderer-backup-control@.service";
     const limit = seconds(unit, /^RuntimeMaxSec=(\d+)s$/m);
@@ -80,9 +96,18 @@ describe("production hardening", () => {
       "deploy/systemd/latex-renderer-sqlite-wal-reader.service",
       /uri=True, timeout=(\d+)\)/,
     );
-    const api = seconds("apps/admin-api/src/routes/backups.ts", /controlTimeoutMs = ([\d_]+);/);
-    const wait = seconds("apps/admin-api/src/routes/backups.ts", /changeWaitMs = ([\d_]+);/);
-    const cli = seconds("apps/admin-cli/src/index.ts", /BACKUP_TIMEOUT_MS = ([\d_]+);/);
+    const api = seconds(
+      "apps/admin-api/src/routes/backups.ts",
+      /controlTimeoutMs = ([\d_]+);/,
+    );
+    const wait = seconds(
+      "apps/admin-api/src/routes/backups.ts",
+      /changeWaitMs = ([\d_]+);/,
+    );
+    const cli = seconds(
+      "apps/admin-cli/src/index.ts",
+      /BACKUP_TIMEOUT_MS = ([\d_]+);/,
+    );
     const caddy = seconds(
       "deploy/reverse-proxy/Caddyfile.example",
       /reverse_proxy @backups [^}]*response_header_timeout (\d+)s/,
@@ -93,7 +118,9 @@ describe("production hardening", () => {
     // Confirming retention limits calls the controls twice.
     expect(cli).toBeGreaterThan(2 * (wait + api));
     expect(caddy).toBeGreaterThan(2 * (wait + api));
-    expect(read(unit).split("[Service]")[0]).toMatch(/^CollectMode=inactive-or-failed$/m);
+    expect(read(unit).split("[Service]")[0]).toMatch(
+      /^CollectMode=inactive-or-failed$/m,
+    );
     expect(read(unit)).toMatch(/^StandardError=journal$/m);
   });
   it("keeps manager roots scoped below a root-owned group-writable state parent", () => {
@@ -357,11 +384,19 @@ describe("production hardening", () => {
       'sync_pnpm_bin="$build_root/.deployment-tooling/bin"',
     );
     const guard = read("deploy/scripts/privileged-runtime.py");
-    expect(guard).toContain('"/usr/sbin/runuser", "-u", user, "--", "/usr/bin/env"');
-    expect(guard).toContain('run(node, corepack, "prepare", manager, "--activate")');
+    expect(guard).toContain(
+      '"/usr/sbin/runuser", "-u", user, "--", "/usr/bin/env"',
+    );
+    expect(guard).toContain(
+      'run(node, corepack, "prepare", manager, "--activate")',
+    );
     expect(deploy).toContain('if [ ! -x "$sync_pnpm_bin/pnpm" ]');
-    expect(deploy).toContain('deployment-run "$sync_user" "$build_root" "$source_root" "$@"');
-    expect(guard).toContain('run("/bin/sh", source + "/deploy/scripts/deployment-pnpm.sh"');
+    expect(deploy).toContain(
+      'deployment-run "$sync_user" "$build_root" "$source_root" "$@"',
+    );
+    expect(guard).toContain(
+      'run("/bin/sh", source + "/deploy/scripts/deployment-pnpm.sh"',
+    );
     expect(deploy).toContain("run_deployment_pnpm install --frozen-lockfile");
     expect(deploy.indexOf("run_deployment_pnpm install")).toBeLessThan(
       deploy.indexOf(
@@ -408,16 +443,30 @@ describe("production hardening", () => {
     );
     const ready = deploy.indexOf(managerReady);
     expect(ready).toBeGreaterThanOrEqual(0);
-    const restore = 'LATEX_RENDERER_RESTORE_LOCK_HELD=1 sh "$source_root/deploy/scripts/restore-managed-runtime.sh" --deployment-node "$LATEX_RENDERER_DEPLOY_NODE" "$@"';
+    const restore =
+      'LATEX_RENDERER_RESTORE_LOCK_HELD=1 sh "$source_root/deploy/scripts/restore-managed-runtime.sh" --deployment-node "$LATEX_RENDERER_DEPLOY_NODE" "$@"';
     const lock = deploy.indexOf("\n  acquire_direct_mutation_lock\n");
     expect(lock).toBeGreaterThanOrEqual(0);
     expect(lock).toBeLessThan(deploy.indexOf("quiesce-image-manager.sh"));
-    expect(deploy.indexOf('set -- --cold --defer-rebuild')).toBeGreaterThan(lock);
-    expect(deploy.indexOf('set -- --cold --bootstrap-initial-runtime')).toBeLessThan(deploy.indexOf(restore));
+    expect(deploy.indexOf("set -- --cold --defer-rebuild")).toBeGreaterThan(
+      lock,
+    );
+    expect(
+      deploy.indexOf("set -- --cold --bootstrap-initial-runtime"),
+    ).toBeLessThan(deploy.indexOf(restore));
     expect(deploy.indexOf(restore)).toBeLessThan(ready);
     expect(deploy).not.toContain("reconcile-managed-runtime.mjs");
-    expect(deploy.indexOf("latex-renderer-image-refresh.timer", deploy.indexOf(consumers, ready)))
-      .toBeGreaterThan(deploy.indexOf("http_control restart latex-renderer-worker.service", ready));
+    expect(
+      deploy.indexOf(
+        "latex-renderer-image-refresh.timer",
+        deploy.indexOf(consumers, ready),
+      ),
+    ).toBeGreaterThan(
+      deploy.indexOf(
+        "http_control restart latex-renderer-worker.service",
+        ready,
+      ),
+    );
     expect(deploy).toContain("${UPDATE_MANAGER_STATE_ROOT:-}");
     expect(deploy).toContain("/var/lib/latex-renderer/update-manager");
     expect(deploy).toContain("${UPDATE_MANAGER_SOCKET:-}");

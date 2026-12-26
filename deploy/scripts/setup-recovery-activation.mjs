@@ -1,16 +1,16 @@
 import { execFileSync } from "node:child_process";
 
-export function queueSetupRecoveryActivation(
-  kind,
-  run = execFileSync,
-  source,
-) {
+export function queueSetupRecoveryActivation(kind, run = execFileSync, source) {
   const command = {
     authentication: ["configure-authentication.mjs", "--recover-activation"],
     ingress: ["server-setup-recovery.mjs", "--finish-ingress-activation"],
   }[kind];
   if (!Array.isArray(command)) throw new Error("Invalid setup recovery target");
-  if (!/^\/opt\/latex-renderer\/releases\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(source))
+  if (
+    !/^\/opt\/latex-renderer\/releases\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(
+      source,
+    )
+  )
     throw new Error("Expected the selected release for setup recovery");
   // The guard is a Requires/After dependency of consumers. A blocking start
   // here would wait for the guard that is still running this very command.

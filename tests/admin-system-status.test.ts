@@ -17,10 +17,15 @@ it("includes the tmpfs caution in the Admin output status", async () => {
   vi.stubEnv("RENDERER_OUTPUT_MODE", "tmpfs");
   try {
     database.migrate();
-    const service = new AdminSystemService({ database, writeEnabled: true } as never);
+    const service = new AdminSystemService({
+      database,
+      writeEnabled: true,
+    } as never);
     const { output } = (await service.status()).rendering;
     expect(output).toMatchObject({
-      backend: "tmpfs", effectiveMode: "tmpfs", enforced: false,
+      backend: "tmpfs",
+      effectiveMode: "tmpfs",
+      enforced: false,
       lastVerification: { result: "pending" },
     });
     expect(output.warning).toContain("Tmpfs is not recommended");
@@ -35,19 +40,33 @@ it("only shows full protection for a fresh verification from a running Worker", 
   vi.stubEnv("RENDERER_OUTPUT_MODE", "tmpfs");
   try {
     database.migrate();
-    const service = new AdminSystemService({ database, writeEnabled: true } as never);
+    const service = new AdminSystemService({
+      database,
+      writeEnabled: true,
+    } as never);
     for (const [age, stopping, protection] of [
-      [0, false, "full"], [0, true, "monitoring-only"], [31_000, false, "monitoring-only"],
+      [0, false, "full"],
+      [0, true, "monitoring-only"],
+      [31_000, false, "monitoring-only"],
     ] as const) {
       const at = new Date(Date.now() - age).toISOString();
-      database.settings.upsert("worker_heartbeat", {
-        workerId: "test", at, stopping,
-        output: {
-          backend: "tmpfs", profile: rendererOutputProfile(process.env),
-          byteLimitEffective: true, fileCountLimitEffective: true,
-          lastVerification: { source: "worker", result: "verified", at },
+      database.settings.upsert(
+        "worker_heartbeat",
+        {
+          workerId: "test",
+          at,
+          stopping,
+          output: {
+            backend: "tmpfs",
+            profile: rendererOutputProfile(process.env),
+            byteLimitEffective: true,
+            fileCountLimitEffective: true,
+            lastVerification: { source: "worker", result: "verified", at },
+          },
         },
-      }, "test", at);
+        "test",
+        at,
+      );
       expect((await service.status()).rendering.output.protection).toBe(
         protection,
       );
@@ -74,8 +93,14 @@ it("passes the separate states through and shows a fault apart from a normal sta
       metrics: { enabled: false, access: "host-administrator" },
     };
     const service = (healthComponents?: () => Promise<typeof health | null>) =>
-      new AdminSystemService({ database, writeEnabled: true, healthComponents } as never);
-    expect((await service(() => Promise.resolve(health)).status()).health).toEqual(health);
+      new AdminSystemService({
+        database,
+        writeEnabled: true,
+        healthComponents,
+      } as never);
+    expect(
+      (await service(() => Promise.resolve(health)).status()).health,
+    ).toEqual(health);
     expect((await service().status()).health).toBeNull();
 
     const view = {
@@ -87,13 +112,18 @@ it("passes the separate states through and shows a fault apart from a normal sta
       ["Renderer API", "Standby (starts on request)"],
       ["Admin API", "Failed"],
       ["Docker", "Not checked"],
-      ["New Jobs", "Not accepted · Free storage is below the configured minimum."],
+      [
+        "New Jobs",
+        "Not accepted · Free storage is below the configured minimum.",
+      ],
       ["Metrics output", "Disabled"],
     ])
       expect(html).toContain(`<dt>${name}</dt><dd>${value}</dd>`);
     expect(html).not.toContain("Gateway");
     const enabled = healthStatus(view, {
-      ...health, gateway: { state: "running" }, metrics: { ...health.metrics, enabled: true },
+      ...health,
+      gateway: { state: "running" },
+      metrics: { ...health.metrics, enabled: true },
       // A newer responder can send a state that this page does not know.
       worker: { state: "<new>", reason: "<new>" },
     });
@@ -112,46 +142,56 @@ it("reports unavailable output from a fresh database heartbeat", async () => {
   try {
     database.migrate();
     const at = new Date().toISOString();
-    database.settings.upsert("worker_heartbeat", {
-      workerId: "test", at, output: { backend: "unavailable" },
-    }, "test", at);
-    const service = new AdminSystemService({ database, writeEnabled: true } as never);
+    database.settings.upsert(
+      "worker_heartbeat",
+      {
+        workerId: "test",
+        at,
+        output: { backend: "unavailable" },
+      },
+      "test",
+      at,
+    );
+    const service = new AdminSystemService({
+      database,
+      writeEnabled: true,
+    } as never);
     expect(await service.renderingHealth()).toMatchObject({
-      operational: false, state: "unavailable", reason: "output_unavailable", fresh: true,
+      operational: false,
+      state: "unavailable",
+      reason: "output_unavailable",
+      fresh: true,
     });
   } finally {
     database.close();
   }
 });
 
-it(
-  "reports a future database heartbeat as unavailable without a host status reader",
-  async () => {
-    const database = new RendererDatabase(":memory:");
-    try {
-      database.migrate();
-      const at = new Date(Date.now() + 60_000).toISOString();
-      database.settings.upsert(
-        "worker_heartbeat",
-        { workerId: "test", at },
-        "test",
-        at,
-      );
-      const service = new AdminSystemService({
-        database,
-        writeEnabled: true,
-      } as never);
-      expect((await service.status()).rendering).toMatchObject({
-        operational: false,
-        state: "unavailable",
-        fresh: false,
-        lastHeartbeatAt: at,
-      });
-    } finally {
-      database.close();
-    }
-  },
-);
+it("reports a future database heartbeat as unavailable without a host status reader", async () => {
+  const database = new RendererDatabase(":memory:");
+  try {
+    database.migrate();
+    const at = new Date(Date.now() + 60_000).toISOString();
+    database.settings.upsert(
+      "worker_heartbeat",
+      { workerId: "test", at },
+      "test",
+      at,
+    );
+    const service = new AdminSystemService({
+      database,
+      writeEnabled: true,
+    } as never);
+    expect((await service.status()).rendering).toMatchObject({
+      operational: false,
+      state: "unavailable",
+      fresh: false,
+      lastHeartbeatAt: at,
+    });
+  } finally {
+    database.close();
+  }
+});
 
 it.each([
   { offset: 1_000, fresh: true, state: "running" },
@@ -338,11 +378,12 @@ it.each([
       worker: "running",
       writeEnabled: true,
       rendering: { operational: false, state: "unavailable", reason },
-      reverseProxyWarning: reason === "activation_wait"
-        ? { code: "REVERSE_PROXY_OUTDATED" }
-        : reason === "unknown"
-          ? { code: "REVERSE_PROXY_UNKNOWN" }
-          : null,
+      reverseProxyWarning:
+        reason === "activation_wait"
+          ? { code: "REVERSE_PROXY_OUTDATED" }
+          : reason === "unknown"
+            ? { code: "REVERSE_PROXY_UNKNOWN" }
+            : null,
     };
     const systemJson = { textContent: "" };
     const out = {
@@ -373,17 +414,25 @@ it.each([
     await createDashboard(view).dashboard();
     expect(out.innerHTML).toContain(`<dd>${label}</dd>`);
     expect(out.innerHTML).toContain(">要確認</span>");
-    expect(out.innerHTML.includes("リバースプロキシの設定が古くなっています"))
-      .toBe(reason === "activation_wait");
-    expect(out.innerHTML.includes("リバースプロキシのルーティングを確認できませんでした"))
-      .toBe(reason === "unknown");
+    expect(
+      out.innerHTML.includes("リバースプロキシの設定が古くなっています"),
+    ).toBe(reason === "activation_wait");
+    expect(
+      out.innerHTML.includes(
+        "リバースプロキシのルーティングを確認できませんでした",
+      ),
+    ).toBe(reason === "unknown");
 
     out.innerHTML = "";
     await createSystem(view).system();
     expect(out.innerHTML).toContain(`<dd>${label}</dd>`);
-    expect(out.innerHTML.includes("server setup --web --ingress"))
-      .toBe(reason === "activation_wait");
-    expect(out.innerHTML.includes("リバースプロキシのルーティングを確認できませんでした"))
-      .toBe(reason === "unknown");
+    expect(out.innerHTML.includes("server setup --web --ingress")).toBe(
+      reason === "activation_wait",
+    );
+    expect(
+      out.innerHTML.includes(
+        "リバースプロキシのルーティングを確認できませんでした",
+      ),
+    ).toBe(reason === "unknown");
   },
 );

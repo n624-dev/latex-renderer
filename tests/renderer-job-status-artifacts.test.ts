@@ -7,7 +7,9 @@ import {
 } from "../packages/contracts/src/index.js";
 
 const databases: RendererDatabase[] = [];
-beforeEach(() => vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-08-10T06:00:00.000Z")));
+beforeEach(() =>
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-08-10T06:00:00.000Z")),
+);
 
 afterEach(() => {
   vi.restoreAllMocks();

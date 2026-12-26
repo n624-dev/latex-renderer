@@ -19,7 +19,11 @@ import {
 } from "../helpers/browser-engine.js";
 import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
 import { DRAFT_WORK_CACHE_VERSION } from "@latex-renderer/database";
-import { assertion, createAppApiFixture, mutation } from "../helpers/app-api.js";
+import {
+  assertion,
+  createAppApiFixture,
+  mutation,
+} from "../helpers/app-api.js";
 import { defined } from "../helpers/assert-defined.js";
 import { holdLongTimers } from "../helpers/held-timers.js";
 
@@ -29,12 +33,14 @@ async function listen(server: ReturnType<typeof createServer>) {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const address = server.address();
-  if (!address || typeof address === "string") throw new Error("Missing editor listener");
+  if (!address || typeof address === "string")
+    throw new Error("Missing editor listener");
   return `http://127.0.0.1:${address.port}`;
 }
 
 it("keeps concurrent editor fixtures on separate listeners", async () => {
-  const first = createServer(), second = createServer();
+  const first = createServer(),
+    second = createServer();
   try {
     const firstOrigin = await listen(first);
     expect(await listen(second)).not.toBe(firstOrigin);
@@ -250,9 +256,10 @@ describe("Project editor", () => {
           return route.fulfill({ status: 404 });
         if (path === "/app/assets/app.js")
           return route.fulfill({
-            body: url.searchParams.get("page") === "projects"
-              ? localizedAppScript("ja", "projects")
-              : appScript,
+            body:
+              url.searchParams.get("page") === "projects"
+                ? localizedAppScript("ja", "projects")
+                : appScript,
             contentType: "text/javascript",
           });
         if (path === "/auth/session") return json({ csrfToken: "fixture" });
@@ -771,7 +778,9 @@ describe("Project editor", () => {
             `${documentClass}\n\\begin{document}\n${choice === "japanese" ? "日本語の文書" : "Hello, LaTeX!"}\n\\end{document}\n`,
           );
         await expect
-          .poll(() => page.locator("#editor-save-status").getAttribute("data-state"))
+          .poll(() =>
+            page.locator("#editor-save-status").getAttribute("data-state"),
+          )
           .toBe("saved");
       }
     } catch (error) {
@@ -854,9 +863,9 @@ describe("Project editor failure recovery", () => {
         await expect
           .poll(async () => normalize(await dialog.innerText()))
           .toBe(normalize(visible.join(" ")));
-        expect(await dialog.locator("#editor-recovery-path").textContent()).toBe(
-          file,
-        );
+        expect(
+          await dialog.locator("#editor-recovery-path").textContent(),
+        ).toBe(file);
         expect(await dialog.getByRole("status").textContent()).toBe(statusText);
         expect(await dialog.getAttribute("aria-describedby")).toBe(
           "editor-recovery-path editor-recovery-status",
@@ -912,9 +921,7 @@ describe("Project editor failure recovery", () => {
         ).toBe("Server changed");
         expect(
           await conflictDialog.locator("#editor-conflict-local").innerText(),
-        ).toBe(
-          "Unsaved Original",
-        );
+        ).toBe("Unsaved Original");
         expect(f.state.writes).toEqual([]);
         expect(f.state.files.get("main.tex")).toBe("Server changed");
         await conflictDialog.locator('form[method="dialog"] button').click();
@@ -1190,15 +1197,21 @@ describe("Project editor failure recovery", () => {
       });
       const files = f.page.locator("#editor-files");
       const dialog = f.page.locator("#editor-conflict-dialog");
-      const saveCopy = dialog.getByRole("button", { name: "原稿のコピーを保存" });
-      const openLatest = dialog.getByRole("button", { name: "最新の下書きを開く" });
+      const saveCopy = dialog.getByRole("button", {
+        name: "原稿のコピーを保存",
+      });
+      const openLatest = dialog.getByRole("button", {
+        name: "最新の下書きを開く",
+      });
       const navigations: string[] = [];
       f.page.on("framenavigated", (frame) => {
         if (frame === f.page.mainFrame()) navigations.push(frame.url());
       });
       try {
         await files.selectOption(path);
-        await expect.poll(() => f.source.textContent()).toBe("Original chapter");
+        await expect
+          .poll(() => f.source.textContent())
+          .toBe("Original chapter");
         await f.source.press("Home");
         await f.page.keyboard.insertText("未保存 ");
         f.state.files.delete(path);
@@ -1208,9 +1221,9 @@ describe("Project editor failure recovery", () => {
         await f.page.clock.runFor(1500);
         await f.page.locator("#editor-review-conflict").click();
         await saveCopy.waitFor();
-        expect(await dialog.locator("#editor-conflict-path").textContent()).toBe(
-          path,
-        );
+        expect(
+          await dialog.locator("#editor-conflict-path").textContent(),
+        ).toBe(path);
         expect(await dialog.locator("#editor-conflict-apply").isHidden()).toBe(
           true,
         );
@@ -1264,7 +1277,9 @@ describe("Project editor failure recovery", () => {
         ]);
         expect(f.state.files.has(path)).toBe(false);
         if (change === "renamed")
-          expect(f.state.files.get("parts/renamed.tex")).toBe("Original chapter");
+          expect(f.state.files.get("parts/renamed.tex")).toBe(
+            "Original chapter",
+          );
         expect(navigations).toEqual([]);
       } finally {
         await f.page.close();
@@ -1520,7 +1535,8 @@ describe("Project editor failure recovery", () => {
 
       await f.openOptions("preview");
       f.state.holdPng = holdPng.promise;
-      const isPageTwoPng = (url: string) => url.endsWith("/previews/page-2.png");
+      const isPageTwoPng = (url: string) =>
+        url.endsWith("/previews/page-2.png");
       const pendingPng = f.page.waitForRequest((request) =>
         isPageTwoPng(request.url()),
       );
@@ -1568,7 +1584,7 @@ describe("Project editor failure recovery", () => {
         return Response.json({
           latest: failed
             ? { ...failed, status: "failed" }
-            : (succeeded && { ...succeeded, status: "succeeded" }) ?? null,
+            : ((succeeded && { ...succeeded, status: "succeeded" }) ?? null),
           successful: succeeded
             ? { ...succeeded, status: "succeeded", pageCount: 1 }
             : null,
@@ -1637,9 +1653,7 @@ describe("Project editor failure recovery", () => {
       const previewPanel = f.page.locator('button[data-panel="preview"]');
       const next = f.page.locator("#editor-next");
       await previewPanel.click();
-      await expect
-        .poll(() => f.state.pdfRequests, { timeout: 5000 })
-        .toBe(1);
+      await expect.poll(() => f.state.pdfRequests, { timeout: 5000 }).toBe(1);
       expect(await next.isDisabled()).toBe(true);
       await expect.poll(() => next.isEnabled(), { timeout: 16_000 }).toBe(true);
       expect(await canvas.getAttribute("aria-label")).toBe("PNG 1 / 2");
@@ -1742,7 +1756,11 @@ async function editorRecoveryFixture({
         path = url.pathname;
       if (url.origin !== origin) return route.abort();
       const json = (value: unknown) => route.fulfill({ json: value });
-      const error = (status: number, message: string, code = "FIXTURE_FAILURE") =>
+      const error = (
+        status: number,
+        message: string,
+        code = "FIXTURE_FAILURE",
+      ) =>
         route.fulfill({
           status,
           json: { error: { code, message } },
@@ -1775,8 +1793,7 @@ async function editorRecoveryFixture({
             version: number;
             entrypoint: string;
           };
-          if (edit.version !== state.version)
-            return staleDraft();
+          if (edit.version !== state.version) return staleDraft();
           const content = state.files.get(state.entrypoint);
           if (content === undefined) return error(404, "Missing rename source");
           state.files.delete(state.entrypoint);
@@ -1795,8 +1812,7 @@ async function editorRecoveryFixture({
             state.failSaves--;
             return error(503, `Temporary save failure ${state.writes.length}`);
           }
-          if (edit.version !== state.version)
-            return staleDraft();
+          if (edit.version !== state.version) return staleDraft();
           state.files.set(edit.path, edit.text);
           state.version++;
           return json(draft());
@@ -1884,9 +1900,7 @@ async function editorRecoveryFixture({
         return page.reload();
       },
       async restoreUnsavedEdit() {
-        await page
-          .getByRole("button", { name: "未保存の編集を復元" })
-          .click();
+        await page.getByRole("button", { name: "未保存の編集を復元" }).click();
         // Startup can rearm autosave after the restored text becomes visible.
         await page
           .locator("#editor-build:enabled")

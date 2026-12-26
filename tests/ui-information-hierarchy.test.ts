@@ -8,7 +8,10 @@ import {
   downloadsPage,
   statusPage,
 } from "../apps/admin-web/src/templates-pages.js";
-import { formatStatusTime, localizeStatusTimes } from "../apps/admin-web/src/status-time.js";
+import {
+  formatStatusTime,
+  localizeStatusTimes,
+} from "../apps/admin-web/src/status-time.js";
 import { setupStyle } from "../deploy/scripts/server-setup-assets.mjs";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -74,16 +77,12 @@ describe("concise public UI", () => {
     ]) {
       expect(maintenance).toContain(`id="${id}"`);
     }
-    expect(html).toContain(
-      "<details><summary>言語の表示設定</summary>",
-    );
+    expect(html).toContain("<details><summary>言語の表示設定</summary>");
     expect(html).toContain("<summary>言語の識別子</summary>");
     expect(html).toContain(
       'name="tex-language" value="collection-langjapanese"',
     );
-    expect(html).toContain(
-      'id="tex-rebuild-missing" type="checkbox" checked',
-    );
+    expect(html).toContain('id="tex-rebuild-missing" type="checkbox" checked');
     expect(html.match(/CPU・ディスク容量/g)).toHaveLength(1);
   });
 
@@ -120,9 +119,10 @@ describe("concise public UI", () => {
       snapshotDate: "2026-10-17",
       baseDigest: "sha256:example",
     });
-    const html = /<article class="card"><h3>現在の環境<\/h3>[\s\S]*?<\/article>/.exec(
-      page,
-    )?.[0];
+    const html =
+      /<article class="card"><h3>現在の環境<\/h3>[\s\S]*?<\/article>/.exec(
+        page,
+      )?.[0];
     if (html === undefined) throw new Error("Expected Runtime card");
     expect(html).toContain("2026-10-17");
     expect(html).toContain("collection-langjapanese");
@@ -204,10 +204,18 @@ describe("concise public UI", () => {
     "labels the %s status check time as UTC instead of an unlabelled Japan time",
     (locale, expected) => {
       const html = statusPage(
-        { api: true, rendering: true, downloads: true, checkedAt: "2026-10-19T00:00:00.000Z" },
+        {
+          api: true,
+          rendering: true,
+          downloads: true,
+          checkedAt: "2026-10-19T00:00:00.000Z",
+        },
         locale,
       );
-      const time = /<time datetime="2026-10-19T00:00:00.000Z" data-local-time>([^<]*)<\/time>/.exec(html)?.[1];
+      const time =
+        /<time datetime="2026-10-19T00:00:00.000Z" data-local-time>([^<]*)<\/time>/.exec(
+          html,
+        )?.[1];
       expect(plain(time)).toBe(expected);
     },
   );
@@ -216,20 +224,35 @@ describe("concise public UI", () => {
     ["ja", "Asia/Tokyo", "2026/10/19 9:00:00 JST"],
     ["en", "America/New_York", "10/18/2026, 8:00:00 PM EDT"],
     ["de", "Europe/Berlin", "19.10.2026, 2:00:00 MESZ"],
-  ] as const)("formats a %s status time in the reader's zone %s with its label", (locale, zone, expected) => {
-    expect(plain(formatStatusTime("2026-10-19T00:00:00.000Z", locale, zone))).toBe(expected);
-  });
+  ] as const)(
+    "formats a %s status time in the reader's zone %s with its label",
+    (locale, zone, expected) => {
+      expect(
+        plain(formatStatusTime("2026-10-19T00:00:00.000Z", locale, zone)),
+      ).toBe(expected);
+    },
+  );
 
   it("leaves unreadable values and unsupported zones unformatted", () => {
     expect(formatStatusTime("not a time", "en")).toBeUndefined();
-    expect(formatStatusTime("2026-10-19T00:00:00.000Z", "en", "Not/AZone")).toBeUndefined();
-    const html = statusPage({ api: true, rendering: true, downloads: true, checkedAt: "unknown" }, "en");
-    expect(html).toContain('<time datetime="unknown" data-local-time>unknown</time>');
+    expect(
+      formatStatusTime("2026-10-19T00:00:00.000Z", "en", "Not/AZone"),
+    ).toBeUndefined();
+    const html = statusPage(
+      { api: true, rendering: true, downloads: true, checkedAt: "unknown" },
+      "en",
+    );
+    expect(html).toContain(
+      '<time datetime="unknown" data-local-time>unknown</time>',
+    );
   });
 
   it("shows server-rendered status times in the reader's zone and keeps the server text when formatting fails", () => {
     const times = [
-      { dateTime: "2026-10-19T00:00:00.000Z", textContent: "10/19/2026, 12:00:00 AM UTC" },
+      {
+        dateTime: "2026-10-19T00:00:00.000Z",
+        textContent: "10/19/2026, 12:00:00 AM UTC",
+      },
       { dateTime: "not a time", textContent: "server text" },
     ];
     const selectors: string[] = [];
@@ -241,11 +264,19 @@ describe("concise public UI", () => {
     };
     localizeStatusTimes(root, "en", "America/New_York");
     expect(selectors).toEqual(["time[data-local-time][datetime]"]);
-    expect(plain(times[0]?.textContent ?? undefined)).toBe("10/18/2026, 8:00:00 PM EDT");
+    expect(plain(times[0]?.textContent ?? undefined)).toBe(
+      "10/18/2026, 8:00:00 PM EDT",
+    );
     expect(times[1]?.textContent).toBe("server text");
     // An unsupported zone keeps the server's UTC text as well.
-    localizeStatusTimes({ querySelectorAll: () => times.slice(0, 1) }, "en", "Not/AZone");
-    expect(plain(times[0]?.textContent ?? undefined)).toBe("10/18/2026, 8:00:00 PM EDT");
+    localizeStatusTimes(
+      { querySelectorAll: () => times.slice(0, 1) },
+      "en",
+      "Not/AZone",
+    );
+    expect(plain(times[0]?.textContent ?? undefined)).toBe(
+      "10/18/2026, 8:00:00 PM EDT",
+    );
     // The public page script applies it to the document on load.
     expect(readFileSync("apps/admin-web/src/browser/site.ts", "utf8")).toMatch(
       /DOMContentLoaded[\s\S]*localizeStatusTimes\(/,

@@ -55,6 +55,7 @@ export function browserZipWriter(
   count: number,
   maxFiles: number,
   limit?: ArchiveLimit,
+  previous?: { records: Uint8Array; directory: Uint8Array; entries: number },
 ): SourceZipWriter {
   const entryLimit = Math.min(maxFiles, 65_534);
   if (count === 0 || count > entryLimit)
@@ -62,6 +63,7 @@ export function browserZipWriter(
   return new SourceZipWriter(
     Math.min(limit?.maxBytes ?? 0xfffffffe, 0xfffffffe),
     limit?.error ?? (() => UploadDiagnostic.create("zipPackFile")),
+    previous,
   );
 }
 

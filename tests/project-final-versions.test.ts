@@ -8,7 +8,10 @@ import {
   ProjectDocumentState,
   ProjectOperations,
 } from "@latex-renderer/database";
-import type { ProjectFinalVersion, RendererMcpScope } from "@latex-renderer/contracts";
+import type {
+  ProjectFinalVersion,
+  RendererMcpScope,
+} from "@latex-renderer/contracts";
 import { createRemoteMcpHandler } from "../apps/remote-mcp/src/mcp.js";
 import { dispatchRelayOperation } from "../apps/remote-mcp/src/relay-operations.js";
 import {
@@ -394,15 +397,24 @@ it.skipIf(realPipelineImage !== undefined)(
         userId: actor.userId,
         scopes,
         clientId: "final-version-test",
-        operation: { method: "tools/call", name, arguments: { projectId, ...args } },
+        operation: {
+          method: "tools/call",
+          name,
+          arguments: { projectId, ...args },
+        },
         signal: new AbortController().signal,
       });
-      return ((await response.json()) as {
-        result: {
-          content: { text: string }[];
-          structuredContent: { result?: ProjectFinalVersion; error?: { code: string } };
-        };
-      }).result;
+      return (
+        (await response.json()) as {
+          result: {
+            content: { text: string }[];
+            structuredContent: {
+              result?: ProjectFinalVersion;
+              error?: { code: string };
+            };
+          };
+        }
+      ).result;
     };
     const update = { expectedSelectionRevision: null, target };
     await expect(
@@ -416,7 +428,8 @@ it.skipIf(realPipelineImage !== undefined)(
       ),
     ).toThrow("Scope mcp:delete is required");
 
-    const selected = (await call("update_project_final_version", update)).structuredContent.result;
+    const selected = (await call("update_project_final_version", update))
+      .structuredContent.result;
     expect(selected).toMatchObject({ finalVersion: { jobId } });
     expect(await f.client.projectFinalVersion(projectId)).toEqual(selected);
     const read = await call("get_project_final_version");
@@ -427,19 +440,31 @@ it.skipIf(realPipelineImage !== undefined)(
     const replacement = { revisionId: revision.id, jobId: trialId };
     // The token from before the first selection no longer describes what the user confirmed.
     expect(
-      (await call("update_project_final_version", { ...update, target: replacement })).structuredContent.error,
+      (
+        await call("update_project_final_version", {
+          ...update,
+          target: replacement,
+        })
+      ).structuredContent.error,
     ).toMatchObject({ code: "FINAL_VERSION_CHANGED" });
     const replaced = await call("update_project_final_version", {
       expectedSelectionRevision: selected?.selectionRevision,
       target: replacement,
     });
-    expect(replaced.structuredContent.result).toMatchObject({ finalVersion: { jobId: trialId } });
-    expect(replaced.content[0]?.text).toContain("returned to their original expiry");
+    expect(replaced.structuredContent.result).toMatchObject({
+      finalVersion: { jobId: trialId },
+    });
+    expect(replaced.content[0]?.text).toContain(
+      "returned to their original expiry",
+    );
     const cleared = await call("update_project_final_version", {
-      expectedSelectionRevision: replaced.structuredContent.result?.selectionRevision,
+      expectedSelectionRevision:
+        replaced.structuredContent.result?.selectionRevision,
       target: null,
     });
-    expect(cleared.structuredContent.result).toMatchObject({ finalVersion: null });
+    expect(cleared.structuredContent.result).toMatchObject({
+      finalVersion: null,
+    });
   },
   25_000,
 );

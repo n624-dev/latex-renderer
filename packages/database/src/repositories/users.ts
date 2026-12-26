@@ -42,7 +42,11 @@ export class UsersRepository {
     } = {},
   ): Page<UserRow> {
     const limit = options.limit ?? 50,
-      cursor = decodePageCursor(options.cursor, ["createdAt", "id"], "admin-users"),
+      cursor = decodePageCursor(
+        options.cursor,
+        ["createdAt", "id"],
+        "admin-users",
+      ),
       conditions: string[] = [],
       params: Array<string | number> = [],
       query = options.query?.trim().toLowerCase();
@@ -110,16 +114,22 @@ export class UsersRepository {
   }
 
   displayLocale(id: string): DisplayLocale | null {
-    const row = this.db.prepare(
-      "SELECT display_locale FROM users WHERE id=? AND status='active'",
-    ).get(id) as { display_locale: DisplayLocale | null } | undefined;
+    const row = this.db
+      .prepare(
+        "SELECT display_locale FROM users WHERE id=? AND status='active'",
+      )
+      .get(id) as { display_locale: DisplayLocale | null } | undefined;
     return row?.display_locale ?? null;
   }
 
   setDisplayLocale(id: string, locale: DisplayLocale): boolean {
-    return this.db.prepare(
-      "UPDATE users SET display_locale=? WHERE id=? AND status='active'",
-    ).run(locale, id).changes === 1;
+    return (
+      this.db
+        .prepare(
+          "UPDATE users SET display_locale=? WHERE id=? AND status='active'",
+        )
+        .run(locale, id).changes === 1
+    );
   }
 
   countActiveOwners(): number {

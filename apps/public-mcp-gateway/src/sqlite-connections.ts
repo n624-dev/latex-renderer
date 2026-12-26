@@ -106,7 +106,10 @@ export class SqliteConnectionStore
         const kind = this.#database
           .prepare("PRAGMA application_id")
           .get()?.application_id;
-        if (kind === connectionApplicationId && isSupportedConnectionSchemaVersion(version)) {
+        if (
+          kind === connectionApplicationId &&
+          isSupportedConnectionSchemaVersion(version)
+        ) {
           if (version === connectionSchemaVersion) return;
           if (version === 1) this.#database.exec(agentRevocationSchema);
           if (version < 3) this.#database.exec(connectionRetentionSchema);
@@ -379,7 +382,14 @@ export class SqliteConnectionStore
         endpoint.kind === "https" ? endpoint.mcpUrl : null,
         endpoint.kind === "agent" ? endpoint.publicKey : null,
       );
-    return { id, instanceId, endpoint, disabledAt: null, lastContactAt: null, httpsMaintenance: false };
+    return {
+      id,
+      instanceId,
+      endpoint,
+      disabledAt: null,
+      lastContactAt: null,
+      httpsMaintenance: false,
+    };
   }
 
   transport(id: string): ConnectionTransport | undefined {
@@ -405,20 +415,28 @@ export class SqliteConnectionStore
 
   recordHttpsContact(id: string, now: number, maintenance?: boolean): void {
     if (maintenance === undefined) {
-      this.#database.prepare(`
+      this.#database
+        .prepare(
+          `
         UPDATE transports SET last_contact_at = ?
         WHERE id = ? AND kind = 'https' AND disabled_at IS NULL
           AND (last_contact_at IS NULL OR last_contact_at < ?)
-      `).run(now, id, now);
+      `,
+        )
+        .run(now, id, now);
       return;
     }
-    this.#database.prepare(`
+    this.#database
+      .prepare(
+        `
       UPDATE transports SET
         last_contact_at = MAX(COALESCE(last_contact_at, $now), $now),
         https_maintenance = $active, https_maintenance_observed_at = $now
       WHERE id = ? AND kind = 'https' AND disabled_at IS NULL
         AND (https_maintenance_observed_at IS NULL OR https_maintenance_observed_at <= $now)
-    `).run({ $now: now, $active: Number(maintenance) }, id);
+    `,
+      )
+      .run({ $now: now, $active: Number(maintenance) }, id);
   }
 
   disableTransport(id: string, now: number): boolean {
@@ -572,14 +590,24 @@ export class SqliteConnectionStore
   }
 
   requireAgentReauthentication(grant: ConnectionAuthorization): boolean {
-    return this.#database.prepare(`
+    return (
+      this.#database
+        .prepare(
+          `
       UPDATE authorizations SET reauth_required = 1
       WHERE id = ? AND transport_id = ? AND local_grant_id = ?
         AND revoked_at IS NULL AND reauth_required = 0
-    `).run(grant.id, grant.transportId, grant.localGrantId).changes === 1;
+    `,
+        )
+        .run(grant.id, grant.transportId, grant.localGrantId).changes === 1
+    );
   }
 
-  requireReauthentication(id: string, expectedHttpsGeneration?: number, expectedEnvelope?: string): boolean {
+  requireReauthentication(
+    id: string,
+    expectedHttpsGeneration?: number,
+    expectedEnvelope?: string,
+  ): boolean {
     return (
       this.#database
         .prepare(
@@ -618,7 +646,8 @@ export class SqliteConnectionStore
       )
         return false;
       const existing = this.#database
-        .prepare(`
+        .prepare(
+          `
           SELECT 1 FROM https_credentials c
           JOIN authorizations a ON a.id = c.authorization_id
           JOIN profiles p ON p.id = a.profile_id
@@ -626,45 +655,72 @@ export class SqliteConnectionStore
           JOIN transports t ON t.id = a.transport_id
           WHERE a.id = ? AND p.local_profile_id = ? AND i.public_key = ?
             AND t.kind = 'https' AND t.mcp_url = ? AND t.disabled_at IS NULL
-        `)
-        .get(input.id, input.localProfileId, input.instance.publicKey, input.mcpUrl);
+        `,
+        )
+        .get(
+          input.id,
+          input.localProfileId,
+          input.instance.publicKey,
+          input.mcpUrl,
+        );
       if (!existing) return false;
       this.#database
-        .prepare(`
+        .prepare(
+          `
           UPDATE https_credentials SET envelope = ?, generation = generation + 1
           WHERE authorization_id = ?
-        `)
+        `,
+        )
         .run(input.envelope, input.id);
       this.#database
-        .prepare("UPDATE authorizations SET local_grant_id = ?, reauth_required = 0 WHERE id = ?")
+        .prepare(
+          "UPDATE authorizations SET local_grant_id = ?, reauth_required = 0 WHERE id = ?",
+        )
         .run(input.localGrantId, input.id);
       return true;
     });
   }
 
   matchesInstance(instance: InstanceIdentity): boolean {
-    return !!this.#database.prepare("SELECT 1 FROM instances WHERE id = ? AND public_key = ?")
+    return !!this.#database
+      .prepare("SELECT 1 FROM instances WHERE id = ? AND public_key = ?")
       .get(instance.id, instance.publicKey);
   }
 
   pairingRefused(id: string): boolean {
-    return this.#database.prepare("SELECT refused FROM switch_pairings WHERE consent_id = ?")
-      .get(id)?.refused === 1;
+    return (
+      this.#database
+        .prepare("SELECT refused FROM switch_pairings WHERE consent_id = ?")
+        .get(id)?.refused === 1
+    );
   }
 
   stageHttpsRevocation(input: HttpsRevocation, due: number, now: number): void {
-    this.#database.prepare(`
+    this.#database
+      .prepare(
+        `
       INSERT INTO switch_https_revocations
         (id, authorization_id, mcp_url, envelope, generation, due_at, expires_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(input.id, input.authorizationId, input.mcpUrl, input.envelope,
-      input.generation, due, now + authorizationLifetimeMs);
+    `,
+      )
+      .run(
+        input.id,
+        input.authorizationId,
+        input.mcpUrl,
+        input.envelope,
+        input.generation,
+        due,
+        now + authorizationLifetimeMs,
+      );
   }
 
   dueHttpsRevocations(now: number, id?: string): HttpsRevocation[] {
     // With an explicit ID, cancellation releases the staged token immediately.
     // Move attempted deliveries behind older ones so a full batch can progress.
-    return this.#database.prepare(`
+    return this.#database
+      .prepare(
+        `
       UPDATE switch_https_revocations SET due_at = $now
       WHERE id IN (
         SELECT id FROM switch_https_revocations WHERE expires_at > $now AND
@@ -672,80 +728,142 @@ export class SqliteConnectionStore
         ORDER BY due_at LIMIT 16
       )
       RETURNING id, authorization_id AS authorizationId, mcp_url AS mcpUrl, envelope, generation
-    `).all({ $now: now, $id: id ?? null }) as unknown as HttpsRevocation[];
+    `,
+      )
+      .all({ $now: now, $id: id ?? null }) as unknown as HttpsRevocation[];
   }
 
   refreshHttpsRevocation(item: HttpsRevocation, envelope: string): void {
-    this.#database.prepare(`
+    this.#database
+      .prepare(
+        `
       UPDATE switch_https_revocations SET envelope = ?, generation = generation + 1
       WHERE id = ? AND envelope = ?
-    `).run(envelope, item.id, item.envelope);
+    `,
+      )
+      .run(envelope, item.id, item.envelope);
   }
 
   acknowledgeHttpsRevocation(id: string): void {
-    this.#database.prepare("DELETE FROM switch_https_revocations WHERE id = ?").run(id);
+    this.#database
+      .prepare("DELETE FROM switch_https_revocations WHERE id = ?")
+      .run(id);
   }
 
-  switchTransport(current: ConnectionAuthorization, target: SwitchTarget, now: number): boolean {
+  switchTransport(
+    current: ConnectionAuthorization,
+    target: SwitchTarget,
+    now: number,
+  ): boolean {
     return this.#transaction(() => {
       const db = this.#database;
       const grant = this.authorization(current.id);
       const old = this.transport(current.transportId);
       const profile = this.profile(current.profileId);
       if (
-        !grant || !isActiveAuthorization(grant, now) ||
-        !old || old.disabledAt !== null || old.endpoint.kind === target.kind ||
-        !profile || grant.profileId !== current.profileId ||
-        grant.instanceId !== current.instanceId || grant.transportId !== current.transportId ||
+        !grant ||
+        !isActiveAuthorization(grant, now) ||
+        !old ||
+        old.disabledAt !== null ||
+        old.endpoint.kind === target.kind ||
+        !profile ||
+        grant.profileId !== current.profileId ||
+        grant.instanceId !== current.instanceId ||
+        grant.transportId !== current.transportId ||
         grant.localGrantId !== current.localGrantId ||
-        !target.scopes.length || target.scopes.some((scope) => !grant.scopes.includes(scope))
-      ) return false;
+        !target.scopes.length ||
+        target.scopes.some((scope) => !grant.scopes.includes(scope))
+      )
+        return false;
 
       let transportId: string, localGrantId: string;
       if (target.kind === "agent") {
         const approved = this.agentPairing.approvedGrant(target.proof, now);
         const credentials = this.httpsCredentials(grant.id, now);
-        if (!approved || !credentials || old.endpoint.kind !== "https" ||
-          approved.transportId !== target.transportId || approved.localGrantId !== target.localGrantId ||
-          approved.instanceId !== grant.instanceId || approved.localProfileId !== profile.localProfileId ||
+        if (
+          !approved ||
+          !credentials ||
+          old.endpoint.kind !== "https" ||
+          approved.transportId !== target.transportId ||
+          approved.localGrantId !== target.localGrantId ||
+          approved.instanceId !== grant.instanceId ||
+          approved.localProfileId !== profile.localProfileId ||
           !samePairingScopes(approved.scopes, target.scopes) ||
-          db.prepare("SELECT refused FROM switch_pairings WHERE consent_id = ?").get(target.proof.id)?.refused !== 0
-        ) return false;
+          db
+            .prepare("SELECT refused FROM switch_pairings WHERE consent_id = ?")
+            .get(target.proof.id)?.refused !== 0
+        )
+          return false;
         ({ transportId, localGrantId } = approved);
-        this.stageHttpsRevocation({
-          id: target.proof.id, authorizationId: grant.id, mcpUrl: old.endpoint.mcpUrl, ...credentials,
-        }, now, now);
+        this.stageHttpsRevocation(
+          {
+            id: target.proof.id,
+            authorizationId: grant.id,
+            mcpUrl: old.endpoint.mcpUrl,
+            ...credentials,
+          },
+          now,
+          now,
+        );
         this.acknowledgeAgentRevocation(transportId, localGrantId);
-        db.prepare("DELETE FROM oauth_consents WHERE id = ?").run(target.proof.id);
-        db.prepare("DELETE FROM https_credentials WHERE authorization_id = ?").run(grant.id);
+        db.prepare("DELETE FROM oauth_consents WHERE id = ?").run(
+          target.proof.id,
+        );
+        db.prepare(
+          "DELETE FROM https_credentials WHERE authorization_id = ?",
+        ).run(grant.id);
       } else {
-        if (target.instance.id !== grant.instanceId || !this.matchesInstance(target.instance) ||
-          target.localProfileId !== profile.localProfileId) return false;
-        const staged = db.prepare(`
+        if (
+          target.instance.id !== grant.instanceId ||
+          !this.matchesInstance(target.instance) ||
+          target.localProfileId !== profile.localProfileId
+        )
+          return false;
+        const staged = db
+          .prepare(
+            `
           DELETE FROM switch_https_revocations WHERE id = ? AND authorization_id = ? AND due_at > ?
           RETURNING mcp_url, envelope
-        `).get(target.id, grant.id, now) as { mcp_url: string; envelope: string } | undefined;
+        `,
+          )
+          .get(target.id, grant.id, now) as
+          { mcp_url: string; envelope: string } | undefined;
         if (!staged) return false;
-        transportId = this.#addTransport(grant.instanceId, { kind: "https", mcpUrl: staged.mcp_url }).id;
+        transportId = this.#addTransport(grant.instanceId, {
+          kind: "https",
+          mcpUrl: staged.mcp_url,
+        }).id;
         localGrantId = target.localGrantId;
         this.recordHttpsContact(transportId, target.contactedAt);
-        db.prepare("INSERT INTO https_credentials VALUES (?, ?, 1)").run(grant.id, staged.envelope);
+        db.prepare("INSERT INTO https_credentials VALUES (?, ?, 1)").run(
+          grant.id,
+          staged.envelope,
+        );
         this.#queueAgentRevocation(grant, now);
       }
-      db.prepare(`
+      db.prepare(
+        `
         UPDATE authorizations SET transport_id = ?, local_grant_id = ?, scopes = ? WHERE id = ?
-      `).run(transportId, localGrantId, JSON.stringify(target.scopes), grant.id);
+      `,
+      ).run(transportId, localGrantId, JSON.stringify(target.scopes), grant.id);
       if (old.endpoint.kind === "https")
-        db.prepare(`DELETE FROM transports WHERE id = ?
-          AND NOT EXISTS (SELECT 1 FROM authorizations WHERE transport_id = transports.id)`).run(old.id);
+        db.prepare(
+          `DELETE FROM transports WHERE id = ?
+          AND NOT EXISTS (SELECT 1 FROM authorizations WHERE transport_id = transports.id)`,
+        ).run(old.id);
       return true;
     });
   }
 
   #queueAgentRevocation(grant: ConnectionAuthorization, now: number): void {
     // A switch can pair a fresh 30-day grant near the public deadline.
-    this.#database.prepare("INSERT OR IGNORE INTO agent_revocations VALUES (?, ?, ?)")
-      .run(grant.transportId, grant.localGrantId, now + authorizationLifetimeMs);
+    this.#database
+      .prepare("INSERT OR IGNORE INTO agent_revocations VALUES (?, ?, ?)")
+      .run(
+        grant.transportId,
+        grant.localGrantId,
+        now + authorizationLifetimeMs,
+      );
   }
 
   revokeAuthorization(id: string, now: number): boolean {
@@ -849,12 +967,14 @@ export class SqliteConnectionStore
     `,
         )
         .run(now, id).changes === 1;
-    this.#database.prepare(
-      `UPDATE oauth_dcr_clients SET last_authorization_end = MAX(last_authorization_end, (
+    this.#database
+      .prepare(
+        `UPDATE oauth_dcr_clients SET last_authorization_end = MAX(last_authorization_end, (
           SELECT MIN(expires_at, COALESCE(revoked_at, expires_at)) FROM authorizations WHERE id = ?
         ))
         WHERE id = (SELECT oauth_client_id FROM authorizations WHERE id = ?)`,
-    ).run(id, id);
+      )
+      .run(id, id);
     this.#database
       .prepare("DELETE FROM https_credentials WHERE authorization_id = ?")
       .run(id);
@@ -992,14 +1112,20 @@ export class SqliteConnectionStore
             (SELECT COUNT(*) FROM client_assertion_hosts) AS unlisted,
             (SELECT COUNT(*) FROM client_assertion_hosts WHERE host = ?) AS same_host`,
         )
-        .get(host ?? null) as { total: number; unlisted: number; same_host: number };
+        .get(host ?? null) as {
+        total: number;
+        unlisted: number;
+        same_host: number;
+      };
       if (
         host === undefined
           ? used.total - used.unlisted >= maxClientAssertions
           : used.unlisted >= maxClientAssertions ||
             used.same_host >= maxClientAssertionsPerHost
       )
-        throw new ClientAssertionCapacityReached("Client assertion capacity reached");
+        throw new ClientAssertionCapacityReached(
+          "Client assertion capacity reached",
+        );
       const claimed =
         this.#database
           .prepare(
@@ -1011,7 +1137,9 @@ export class SqliteConnectionStore
           .run(hash, expiresAt).changes === 1;
       if (claimed && host !== undefined)
         this.#database
-          .prepare("INSERT INTO client_assertion_hosts (hash, host) VALUES (?, ?)")
+          .prepare(
+            "INSERT INTO client_assertion_hosts (hash, host) VALUES (?, ?)",
+          )
           .run(hash, host);
       return claimed;
     });
@@ -1022,26 +1150,32 @@ export class SqliteConnectionStore
     capacity: number,
     now: number,
   ): DcrClient | undefined {
-    if (!Number.isSafeInteger(capacity) || capacity < 1 || !Number.isSafeInteger(now))
+    if (
+      !Number.isSafeInteger(capacity) ||
+      capacity < 1 ||
+      !Number.isSafeInteger(now)
+    )
       throw new Error("A DCR client capacity is required");
     const id = newId("gateway_client");
     const inserted = this.#transaction(() => {
       this.#pruneDcrClients(now);
-      return this.#database
-        .prepare(
-          `
+      return (
+        this.#database
+          .prepare(
+            `
       INSERT INTO oauth_dcr_clients (id, display_name, redirect_uris, created_at, last_authorization_end)
       SELECT ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM oauth_dcr_clients) < ?
     `,
-        )
-        .run(
-          id,
-          registration.clientName,
-          JSON.stringify(registration.redirectUris),
-          now,
-          dcrClientAwaitingConsent,
-          capacity,
-        ).changes === 1;
+          )
+          .run(
+            id,
+            registration.clientName,
+            JSON.stringify(registration.redirectUris),
+            now,
+            dcrClientAwaitingConsent,
+            capacity,
+          ).changes === 1
+      );
     });
     return inserted ? { id, ...registration } : undefined;
   }
@@ -1080,8 +1214,7 @@ export class SqliteConnectionStore
     `,
       )
       .get(id, now, localGrantId ?? null, localGrantId ?? null) as
-      | { envelope: string; generation: number }
-      | undefined;
+      { envelope: string; generation: number } | undefined;
   }
 
   replaceHttpsCredentials(
@@ -1104,7 +1237,14 @@ export class SqliteConnectionStore
       )
     `,
         )
-        .run(envelope, id, expectedGeneration, expectedEnvelope ?? null, expectedEnvelope ?? null, now).changes === 1
+        .run(
+          envelope,
+          id,
+          expectedGeneration,
+          expectedEnvelope ?? null,
+          expectedEnvelope ?? null,
+          now,
+        ).changes === 1
     );
   }
 }

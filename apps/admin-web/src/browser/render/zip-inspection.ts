@@ -2,6 +2,7 @@ import {
   DEFAULT_RESOURCE_LIMITS,
   type ResourceLimits,
 } from "@latex-renderer/shared/resource-limits";
+import { zipChecksum } from "@latex-renderer/shared/source-zip";
 import { UploadDiagnostic } from "../upload-messages.js";
 
 export interface ZipInspection {
@@ -23,10 +24,31 @@ export function inspectZip(bytes: Uint8Array): ZipInspection {
   return { entries: inspected.entries, files: inspected.files, mainTex: true };
 }
 
+export interface ZipMember {
+  name: string;
+  crc: number;
+  size: number;
+  compressed: number;
+  method: number;
+  offset: number;
+}
+
 export function inspectZipCandidates(
   bytes: Uint8Array,
   limits: Readonly<ResourceLimits> = DEFAULT_RESOURCE_LIMITS,
 ): ZipCandidateInspection {
+  const { entries, files, texFiles, hasMainTex } = inspectSourceZip(
+    bytes,
+    limits,
+  );
+  return { entries, files, texFiles, hasMainTex };
+}
+
+export function inspectSourceZip(
+  bytes: Uint8Array,
+  limits: Readonly<ResourceLimits>,
+  directoryBudget = Infinity,
+) {
   if (bytes.byteLength > limits.maxUploadBytes)
     throw UploadDiagnostic.create("zipSize", { limit: limits.maxUploadBytes });
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -62,6 +84,7 @@ export function inspectZipCandidates(
   const entriesOnDisk = uint16(eocd + 8);
   const entries = uint16(eocd + 10);
   const directorySize = uint32(eocd + 12);
+  if (directorySize > directoryBudget) throw new RangeError();
   const directoryOffset = uint32(eocd + 16);
   if (disk !== 0 || directoryDisk !== 0 || entriesOnDisk !== entries) {
     throw UploadDiagnostic.create("zipSplit");
@@ -88,6 +111,8 @@ export function inspectZipCandidates(
     extractedBytes = 0;
   let mainTex = false;
   const texFiles: string[] = [];
+  const members: ZipMember[] = [];
+  const directories: string[] = [];
   for (let index = 0; index < entries; index += 1) {
     if (!signature(cursor, 0x02014b50) || cursor + 46 > directoryEnd) {
       throw UploadDiagnostic.create("zipEntryUnreadable");
@@ -125,15 +150,99 @@ export function inspectZipCandidates(
         throw UploadDiagnostic.create("zipExpandedSize", {
           limit: limits.maxExtractedBytes,
         });
+      members.push({
+        name,
+        crc: uint32(cursor + 16),
+        size: fileBytes,
+        compressed: uint32(cursor + 20),
+        method: uint16(cursor + 10),
+        offset: uint32(cursor + 42),
+      });
       if (name === "main.tex") mainTex = true;
       if (name.toLowerCase().endsWith(".tex"))
         // The extractor preserves ZIP spelling. Normalize only duplicate keys,
         // never an entrypoint subsequently sent back to the server.
         texFiles.push(name);
-    }
+    } else directories.push(name);
     cursor = next;
   }
   if (cursor !== directoryEnd) throw UploadDiagnostic.create("zipDirectory");
   if (texFiles.length === 0) throw UploadDiagnostic.create("noTex");
-  return { entries, files, texFiles, hasMainTex: mainTex };
+  return {
+    entries,
+    files,
+    texFiles,
+    hasMainTex: mainTex,
+    members,
+    directories,
+    extractedBytes,
+    directory: bytes.subarray(directoryOffset, directoryEnd),
+    records: bytes.subarray(0, directoryOffset),
+  };
+}
+
+/** Read only a requested member. Never trust the declared expanded size. */
+export async function readZipMember(
+  records: Uint8Array,
+  member: ZipMember,
+  isCurrent: () => boolean,
+): Promise<Uint8Array> {
+  const { offset, compressed, method, size, name } = member;
+  const view = new DataView(
+    records.buffer,
+    records.byteOffset,
+    records.byteLength,
+  );
+  const invalid = () => UploadDiagnostic.create("zipEntryUnreadable");
+  if (
+    view.getUint32(offset, true) !== 0x04034b50 ||
+    view.getUint16(offset + 8, true) !== method ||
+    (view.getUint16(offset + 6, true) & 1) !== 0
+  )
+    throw invalid();
+  const endName = offset + 30 + view.getUint16(offset + 26, true);
+  const start = endName + view.getUint16(offset + 28, true);
+  if (
+    start + compressed > records.length ||
+    new TextDecoder("utf-8", { fatal: true }).decode(
+      records.subarray(offset + 30, endName),
+    ) !== name
+  )
+    throw invalid();
+  const data = records.subarray(start, start + compressed);
+  if (method === 0) {
+    if (size !== compressed || zipChecksum(data) !== member.crc)
+      throw invalid();
+    return data;
+  }
+  if (method !== 8) throw invalid();
+  // Limit the amount a single write can expand before we can check its size.
+  let cursor = 0;
+  const stream = new ReadableStream<Uint8Array<ArrayBuffer>>({
+    pull(controller) {
+      if (!isCurrent()) throw invalid();
+      if (cursor === compressed) return controller.close();
+      const end = Math.min(cursor + 1024, compressed);
+      controller.enqueue(data.slice(cursor, end));
+      cursor = end;
+    },
+  });
+  const reader = stream
+    .pipeThrough(new DecompressionStream("deflate-raw"))
+    .getReader();
+  const result = new Uint8Array(size);
+  let written = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (!isCurrent() || written + value.length > size) throw invalid();
+      result.set(value, written);
+      written += value.length;
+    }
+    if (written !== size || zipChecksum(result) !== member.crc) throw invalid();
+    return result;
+  } finally {
+    await reader.cancel();
+  }
 }

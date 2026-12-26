@@ -35,7 +35,8 @@ export async function jobArchiveResponse(input: {
   retentionHours: number;
   /** Authenticates and authorizes. Called again before the first byte. */
   readJob: () => JobRow;
-  openSource?: ((sourceId: string, sha256: string) => Promise<OpenedSource>) | undefined;
+  openSource?:
+    ((sourceId: string, sha256: string) => Promise<OpenedSource>) | undefined;
   signal: AbortSignal;
   head?: boolean;
 }): Promise<Response> {
@@ -53,7 +54,11 @@ export async function jobArchiveResponse(input: {
     ];
     if (rows.length === 0) throw outputsUnavailable();
     for (const row of rows) assertStoredArtifactPath(row.relative_path);
-    return { job, rows, leases: rows.map((row) => leaseArtifact(database, row)) };
+    return {
+      job,
+      rows,
+      leases: rows.map((row) => leaseArtifact(database, row)),
+    };
   });
   let source: OpenedSource | undefined;
   let handedOff = false;
@@ -105,7 +110,8 @@ export async function jobArchiveResponse(input: {
         503,
       );
     const filename = `${job.id}-artifacts.zip`;
-    if (input.head) return new Response(null, { headers: archiveHeaders(filename) });
+    if (input.head)
+      return new Response(null, { headers: archiveHeaders(filename) });
     const response = artifactArchiveResponse(
       database,
       filename,
@@ -176,7 +182,10 @@ function sourceUnavailable() {
   );
 }
 
-export function leaseArtifact(database: RendererDatabase, row: ArtifactRow): string {
+export function leaseArtifact(
+  database: RendererDatabase,
+  row: ArtifactRow,
+): string {
   const id = newId("download");
   database.artifacts.createLease({
     id,
@@ -241,7 +250,9 @@ export function artifactArchiveResponse(
     throw error;
   }
   // Pull chunks so canceling cannot race a pending Node 'data' event.
-  const chunks = output[Symbol.asyncIterator]() as AsyncIterableIterator<Uint8Array>;
+  const chunks = output[
+    Symbol.asyncIterator
+  ]() as AsyncIterableIterator<Uint8Array>;
   let canceled = false;
   const responseBody = new ReadableStream<Uint8Array>(
     {

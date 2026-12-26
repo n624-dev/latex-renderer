@@ -39,7 +39,9 @@ export function sourceContent(
       `Files: ${paths.length}`,
       `Size: ${numberField(source, "size")} bytes`,
       ...(source.downloadUnavailableReason === "legacy_origin"
-        ? ["Download unavailable (legacy_origin). Storage quota prevented creating a downloadable copy."]
+        ? [
+            "Download unavailable (legacy_origin). Storage quota prevented creating a downloadable copy.",
+          ]
         : []),
       ...(entrypoint
         ? [
@@ -192,10 +194,12 @@ export function jobContent(
               : ""),
         ),
       ...(operation === "get_render_artifacts"
-        ? recordArray(job.unavailableArtifacts).slice(0, 20).map(
-            (artifact) =>
-              `- ${quoted(stringField(artifact, "relativePath"))} is ${safeValue(stringField(artifact, "availability"))}.`,
-          )
+        ? recordArray(job.unavailableArtifacts)
+            .slice(0, 20)
+            .map(
+              (artifact) =>
+                `- ${quoted(stringField(artifact, "relativePath"))} is ${safeValue(stringField(artifact, "availability"))}.`,
+            )
         : []),
     ];
   return [

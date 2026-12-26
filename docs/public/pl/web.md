@@ -6,8 +6,8 @@ description: Utwórz PDF z pliku TeX lub archiwum ZIP i przeglądaj wyniki wcze�
 navOrder: 12
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "b58a7ed7df6f"
-translatedFrom: "b0d09a2dc271"
+revision: "fee4821db215"
+translatedFrom: "0949fa7f816b"
 ---
 
 ## Tworzenie PDF w przeglądarce {#ブラウザでpdfへ変換}
@@ -19,6 +19,7 @@ translatedFrom: "b0d09a2dc271"
    - Jeśli wybierzesz tylko pliki `.tex`, określ, czy każdy ma zostać przekonwertowany jako niezależny dokument, czy wszystkie razem jako jeden dokument. Gdy jest wśród nich `main.tex`, wstępnie wybrana jest konwersja razem.
    - Ukryte pliki i nieobsługiwane typy plików z folderu nie są wysyłane. Strona wymienia je przed konwersją.
 3. Plik `main.tex` na najwyższym poziomie jest dokumentem głównym (punktem wejścia). Jeśli go brakuje, a plików `.tex` jest kilka, wskaż dokument główny.
+   - Przed wysłaniem przeglądarka sprawdza, czy brakuje plików. Jeśli tak, pokazuje plik i wiersz z odwołaniem do brakującego pliku. Wybierz **Dodaj plik**, aby umieścić go we wskazanej lokalizacji, lub rozpocznij konwersję bez niego. Sprawdzanie może pominąć nazwy tworzone przez makra.
 4. Kliknij **Konwertuj do PDF**. Po zakończeniu na stronie wyników pojawią się PDF i podglądy stron.
 
 Aby użyć innego silnika niż LuaLaTeX, wybierz go w **Miejsce zapisu i opcje wyjściowe → Silnik**. [Środowisko renderowania](/app/environment/) pokazuje dostępne silniki i wyniki weryfikacji PDF, SVG oraz położenia SVG. pLaTeX i upLaTeX wymagają kolekcji japońskiej na serwerze.

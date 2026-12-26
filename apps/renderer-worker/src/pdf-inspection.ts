@@ -268,11 +268,13 @@ export function fitSavedReport<
   if (jsonBytes(report.tagStructure ?? null) > savedInspectionBytes / 4)
     report.tagStructure = undefined;
   let excess = jsonBytes(report) - savedInspectionBytes;
-  const pages = Object.entries(report.continuations ?? {}).map(([name, parts]) => ({
-    name,
-    parts,
-    bytes: jsonBytes(parts),
-  }));
+  const pages = Object.entries(report.continuations ?? {}).map(
+    ([name, parts]) => ({
+      name,
+      parts,
+      bytes: jsonBytes(parts),
+    }),
+  );
   while (excess > 0 && pages.length > 0) {
     const largest = pages.reduce((a, b) => (b.bytes > a.bytes ? b : a));
     // The part before a continuation is already marked as truncated.
@@ -316,7 +318,8 @@ async function readQualityReport(
   const output: (readonly [string, ObservationPart[]])[] = await Promise.all(
     (Object.keys(resultLimits) as ResultName[])
       .filter(
-        (name) => version >= pdfMetadataInspectorVersion || !isPdfMetadata(name),
+        (name) =>
+          version >= pdfMetadataInspectorVersion || !isPdfMetadata(name),
       )
       .map(async (name) => {
         const pageable = paged && pageableObservations.has(name);
@@ -682,7 +685,11 @@ export async function processPdfInspection(
         ...(paged
           ? {
               inspectionArguments: structuredNavigation
-                ? ["paged", "navigation", ...(documentMetadata ? ["metadata"] : [])]
+                ? [
+                    "paged",
+                    "navigation",
+                    ...(documentMetadata ? ["metadata"] : []),
+                  ]
                 : ["paged"],
             }
           : {}),
@@ -782,11 +789,17 @@ export async function processPdfInspection(
   } else db.pdfInspections.finish(request.id, config.workerId, outcome);
 }
 
-async function cleanupUnavailableOutput(config: WorkerConfig, requestId: string) {
+async function cleanupUnavailableOutput(
+  config: WorkerConfig,
+  requestId: string,
+) {
   try {
     await cleanup(config, requestId);
   } catch (error) {
-    throw new RendererCleanupDeferred("Auxiliary output cleanup could not be verified", { cause: error });
+    throw new RendererCleanupDeferred(
+      "Auxiliary output cleanup could not be verified",
+      { cause: error },
+    );
   }
 }
 
@@ -1022,7 +1035,11 @@ export async function processDocumentProbe(
       code =
         result.errorCode === "LATEX_COMPILE_FAILED"
           ? execution.exitCode < 125
-            ? await probeCompileFailure(work.output, maxOutputBytes, input.engine)
+            ? await probeCompileFailure(
+                work.output,
+                maxOutputBytes,
+                input.engine,
+              )
             : "DOCUMENT_PROBE_DID_NOT_COMPILE"
           : (result.errorCode ?? "DOCUMENT_PROBE_FAILED");
     } else {

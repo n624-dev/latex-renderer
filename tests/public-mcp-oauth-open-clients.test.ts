@@ -2025,35 +2025,60 @@ describe("consent page", () => {
     );
   });
 
-  it.each([4000, 80])("identifies loopback port %i among several registered hosts", async (port) => {
-    using fixture = createTestGateway({
-      mode: "restricted",
-      dcr: [chatGptRedirect, "http://localhost/callback"],
-      documents: {},
-    });
-    const registration = await fixture.gateway.fetch(
-      post("/oauth/register", "application/json", JSON.stringify({
-        client_name: "Example",
-        redirect_uris: [chatGptRedirect, "http://localhost:5000/callback"],
-      })),
-    );
-    expect(registration.status).toBe(201);
-    const { client_id } = (await registration.json()) as { client_id: string };
-    const consent = await fixture.consent(client_id, `http://localhost:${port}/callback`);
-    expect(consent.html).toContain(`<strong>localhost:${port}</strong>`);
-    const { callbackHost, approved } = await consent.approve();
-    expect(callbackHost).toBe(`localhost:${port}`);
-    const list = async () => (await fixture.gateway.fetch(new Request(issuer + "/oauth/connection", {
-      headers: { Cookie: approved.headers.getSetCookie()[0]?.split(";")[0] ?? "" },
-    }))).text();
-    const page = await list();
-    expect(page).toContain(`<strong>localhost:${port}</strong><br><small>Name given by the app (not verified) · Example</small>`);
-    expect(page).not.toMatch(/localhost:5000|chatgpt\.com/);
-    vi.spyOn(fixture.store, "authorizationClient").mockReturnValueOnce({ id: client_id });
-    const earlier = await list();
-    expect(earlier).toContain("Registered callback hosts · <strong>chatgpt.com, localhost</strong>");
-    expect(earlier).not.toContain("localhost:5000");
-  });
+  it.each([4000, 80])(
+    "identifies loopback port %i among several registered hosts",
+    async (port) => {
+      using fixture = createTestGateway({
+        mode: "restricted",
+        dcr: [chatGptRedirect, "http://localhost/callback"],
+        documents: {},
+      });
+      const registration = await fixture.gateway.fetch(
+        post(
+          "/oauth/register",
+          "application/json",
+          JSON.stringify({
+            client_name: "Example",
+            redirect_uris: [chatGptRedirect, "http://localhost:5000/callback"],
+          }),
+        ),
+      );
+      expect(registration.status).toBe(201);
+      const { client_id } = (await registration.json()) as {
+        client_id: string;
+      };
+      const consent = await fixture.consent(
+        client_id,
+        `http://localhost:${port}/callback`,
+      );
+      expect(consent.html).toContain(`<strong>localhost:${port}</strong>`);
+      const { callbackHost, approved } = await consent.approve();
+      expect(callbackHost).toBe(`localhost:${port}`);
+      const list = async () =>
+        (
+          await fixture.gateway.fetch(
+            new Request(issuer + "/oauth/connection", {
+              headers: {
+                Cookie: approved.headers.getSetCookie()[0]?.split(";")[0] ?? "",
+              },
+            }),
+          )
+        ).text();
+      const page = await list();
+      expect(page).toContain(
+        `<strong>localhost:${port}</strong><br><small>Name given by the app (not verified) · Example</small>`,
+      );
+      expect(page).not.toMatch(/localhost:5000|chatgpt\.com/);
+      vi.spyOn(fixture.store, "authorizationClient").mockReturnValueOnce({
+        id: client_id,
+      });
+      const earlier = await list();
+      expect(earlier).toContain(
+        "Registered callback hosts · <strong>chatgpt.com, localhost</strong>",
+      );
+      expect(earlier).not.toContain("localhost:5000");
+    },
+  );
 
   it("shows the callback host and the declared name for a registered client", async () => {
     using fixture = createTestGateway({
@@ -2080,13 +2105,21 @@ describe("consent page", () => {
     );
     expect(html).not.toContain("Requested by");
     const { approved } = await approve();
-    const list = await fixture.gateway.fetch(new Request(issuer + "/oauth/connection", {
-      headers: { Cookie: approved.headers.getSetCookie()[0]?.split(";")[0] ?? "" },
-    }));
+    const list = await fixture.gateway.fetch(
+      new Request(issuer + "/oauth/connection", {
+        headers: {
+          Cookie: approved.headers.getSetCookie()[0]?.split(";")[0] ?? "",
+        },
+      }),
+    );
     const page = await list.text();
     expect(page).toContain("<h1>AI connections</h1>");
-    expect(page).toContain("After approval, returns to · <strong>ChatGPT (chatgpt.com)</strong>");
-    expect(page).toContain("<small>Name given by the app (not verified) · ChatGPT</small>");
+    expect(page).toContain(
+      "After approval, returns to · <strong>ChatGPT (chatgpt.com)</strong>",
+    );
+    expect(page).toContain(
+      "<small>Name given by the app (not verified) · ChatGPT</small>",
+    );
     expect(page).not.toContain(clientId);
   });
 

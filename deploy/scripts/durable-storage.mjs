@@ -44,7 +44,14 @@ export async function syncDirectory(path) {
   }
 }
 
-export async function writeAtomic(path, content, mode = 0o640, onRename, owner, beforeRename) {
+export async function writeAtomic(
+  path,
+  content,
+  mode = 0o640,
+  onRename,
+  owner,
+  beforeRename,
+) {
   const temporary = `${path}.part-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
   try {
     const handle = await open(temporary, "wx", mode);

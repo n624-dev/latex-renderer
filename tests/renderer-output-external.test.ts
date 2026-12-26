@@ -18,7 +18,8 @@ it("distinguishes shared external capacity from per-render output limits (mocked
   const flags = scopedOutputEffectiveness(limits, 2048, 32);
   expect(
     rendererOutputStatus({
-      backend: "external-storage", ...flags,
+      backend: "external-storage",
+      ...flags,
       lastVerification: { result: "verified", source: "worker", at: null },
     }),
   ).toMatchObject({

@@ -18,7 +18,9 @@ const ownerDraftReplyBytesSql = `SELECT COALESCE(SUM(draft_retained_bytes),0)
 
 type DraftReplyStorageUsage = { usedBytes: number; quotaBytes: number };
 type DraftReplyPressureReason = "account" | "server";
-type DraftReplyQuotaDiagnostic = DraftReplyStorageUsage & { reason: DraftReplyPressureReason };
+type DraftReplyQuotaDiagnostic = DraftReplyStorageUsage & {
+  reason: DraftReplyPressureReason;
+};
 
 type DraftReplyKey = {
   ownerUserId: string;

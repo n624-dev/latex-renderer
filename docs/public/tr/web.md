@@ -6,8 +6,8 @@ description: TeX dosyası veya ZIP arşivinden PDF oluşturun ve önceki dönü�
 navOrder: 12
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "5dde7b8137d1"
-translatedFrom: "b0d09a2dc271"
+revision: "9d2bf43c2c34"
+translatedFrom: "0949fa7f816b"
 ---
 
 ## Tarayıcıda PDF oluşturma {#ブラウザでpdfへ変換}
@@ -19,6 +19,7 @@ translatedFrom: "b0d09a2dc271"
    - Yalnızca `.tex` dosyaları seçerseniz her birinin bağımsız bir belge olarak mı yoksa tümünün tek bir belge olarak mı dönüştürüleceğini belirleyin. Aralarında `main.tex` varsa birlikte dönüştürme önceden seçilidir.
    - Klasördeki gizli dosyalar ve desteklenmeyen dosya türleri gönderilmez. Sayfa bunları dönüştürmeden önce listeler.
 3. En üst düzeydeki `main.tex` ana belgedir (giriş noktası). Bu dosya yoksa ve birden çok `.tex` dosyası varsa ana belgeyi seçin.
+   - Yüklemeden önce tarayıcı eksik dosyaları kontrol eder. Eksik dosya varsa ona başvuran dosya ve satır numarası gösterilir. **Dosya ekle** ile dosyayı beklenen yola ekleyebilir veya eklemeden dönüştürebilirsiniz. Makrolarla oluşturulan dosya adları gözden kaçabilir.
 4. **PDF’ye dönüştür** düğmesine basın. İşlem bitince sonuç sayfasında PDF ve sayfa önizlemeleri görünür.
 
 LuaLaTeX dışında bir motor kullanacaksanız **Hedef ve çıktı seçenekleri → Motor** bölümünden seçin. [İşleme ortamında](/app/environment/) kullanılabilen motorları ve PDF, SVG, SVG konumları için doğrulama durumunu görebilirsiniz. pLaTeX ve upLaTeX için sunucuda Japonca koleksiyonu gerekir.

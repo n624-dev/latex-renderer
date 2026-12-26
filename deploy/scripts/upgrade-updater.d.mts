@@ -5,7 +5,11 @@ export function runBootstrap(
   args: string[],
   options?: {
     download?: typeof downloadPublishedRelease;
-    check?: (slot: string, candidate: string | null, reconciling: boolean) => Promise<boolean | void>;
+    check?: (
+      slot: string,
+      candidate: string | null,
+      reconciling: boolean,
+    ) => Promise<boolean | void>;
     systemctl?: (...args: string[]) => string;
     run?: (verb: string) => Promise<void>;
   },

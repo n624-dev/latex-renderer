@@ -56,7 +56,9 @@ function numberedColumnDefinition(version: number, table: string): string {
     new RegExp(`^ALTER TABLE ${table}\\s+ADD COLUMN ([^;]+);$`, "m"),
   )?.[1];
   if (column === undefined)
-    throw new Error(`Database migration ${version} is missing the ${table} column`);
+    throw new Error(
+      `Database migration ${version} is missing the ${table} column`,
+    );
   return column.replace(/\r?\n[ \t]*/g, " ");
 }
 
@@ -81,7 +83,9 @@ const projectIndexes = webAppProjectsSql.match(
   /^CREATE INDEX IF NOT EXISTS (?!idx_jobs_project_revision )[^;]+;/gm,
 );
 if (projectTables === null || projectIndexes === null)
-  throw new Error("Database migration 5 is missing Projects bootstrap statements");
+  throw new Error(
+    "Database migration 5 is missing Projects bootstrap statements",
+  );
 
 export const webAppProjectsBootstrapSql = {
   tables: projectTables.join("\n\n"),
@@ -115,7 +119,10 @@ function readCompatibilityMigration(version: 15 | 16) {
       };
     },
   );
-  if (firstColumn === undefined || otherColumns.length !== (version === 15 ? 2 : 0))
+  if (
+    firstColumn === undefined ||
+    otherColumns.length !== (version === 15 ? 2 : 0)
+  )
     throw new Error(`Unexpected column count in database migration ${version}`);
   return {
     columns: [firstColumn, ...otherColumns] as const,
@@ -127,7 +134,9 @@ function readCompatibilityMigration(version: 15 | 16) {
 
 const sourceUploadMigration = readCompatibilityMigration(15);
 if (sourceUploadMigration.index === undefined)
-  throw new Error("Database migration 15 is missing the Source upload lease index");
+  throw new Error(
+    "Database migration 15 is missing the Source upload lease index",
+  );
 const sourceUploadLeaseIndex = sourceUploadMigration.index.replace(
   /^CREATE INDEX /,
   "CREATE INDEX IF NOT EXISTS ",
@@ -229,7 +238,10 @@ function applyNumberedMigrations(
           "INSERT INTO schema_migrations(version,applied_at) VALUES (?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
         ).run(version);
       } else {
-        let statements = version === 5 ? webAppProjectsSql : numberedMigrationStatements(version);
+        let statements =
+          version === 5
+            ? webAppProjectsSql
+            : numberedMigrationStatements(version);
         if (version === 41)
           statements = statements.replace(
             "UPDATE jobs SET artifact_retention_hours=24;",
@@ -300,7 +312,9 @@ function applyApiKeyKindV16(db: DatabaseSync): void {
       db.prepare("SELECT 1 FROM schema_migrations WHERE version=16").get() !==
       undefined;
     const columns = db.prepare("PRAGMA table_info(api_keys)").all();
-    const hadKindColumn = columns.some(({ name }) => name === apiKeyKindColumn.name);
+    const hadKindColumn = columns.some(
+      ({ name }) => name === apiKeyKindColumn.name,
+    );
     if (!hadKindColumn) db.exec(apiKeyKindColumn.sql);
     // Prefixes are consulted only once to backfill legacy rows. Runtime
     // authorization uses api_keys.kind.

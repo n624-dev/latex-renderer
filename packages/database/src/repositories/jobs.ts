@@ -4,7 +4,10 @@ import { readySourceSql } from "../source-lifecycle.js";
 import { previewQueueSql } from "../preview-queue.js";
 import { jobCredentialId } from "../job-credentials.js";
 import { jobIsFinalSql } from "../artifact-availability.js";
-import { draftRetentionPolicyRevisionKey, SettingsRepository } from "./settings.js";
+import {
+  draftRetentionPolicyRevisionKey,
+  SettingsRepository,
+} from "./settings.js";
 import {
   resolveSettingDefinition,
   retentionSettingDefinitions,
@@ -164,15 +167,25 @@ export class JobsRepository {
   ) {}
 
   private retentionValues() {
-    const rows = new SettingsRepository(this.db).listMutable(retentionSettingKeys);
+    const rows = new SettingsRepository(this.db).listMutable(
+      retentionSettingKeys,
+    );
     return (key: (typeof retentionSettingKeys)[number]) =>
-      resolveSettingDefinition(key, this.retention[key], rows.find((row) => row.key === key)).value;
+      resolveSettingDefinition(
+        key,
+        this.retention[key],
+        rows.find((row) => row.key === key),
+      ).value;
   }
 
   private newJobRetention(projectRevisionId?: string | null) {
     const value = this.retentionValues();
     return [
-      value(projectRevisionId == null ? "artifact_retention_hours" : "project_artifact_retention_hours"),
+      value(
+        projectRevisionId == null
+          ? "artifact_retention_hours"
+          : "project_artifact_retention_hours",
+      ),
       value("preview_retention_hours"),
       projectRevisionId == null ? value("source_retention_hours") : null,
       value("log_retention_hours"),
@@ -217,7 +230,11 @@ export class JobsRepository {
     } = {},
   ): Page<AdminJobListRow> {
     const limit = options.limit ?? 50,
-      cursor = decodePageCursor(options.cursor, ["createdAt", "id"], "admin-jobs"),
+      cursor = decodePageCursor(
+        options.cursor,
+        ["createdAt", "id"],
+        "admin-jobs",
+      ),
       conditions: string[] = [userJobSql()],
       params: Array<string | number> = [],
       query = options.query?.trim().toLowerCase();
@@ -255,7 +272,10 @@ export class JobsRepository {
       hasMore,
       nextCursor:
         hasMore && last !== undefined
-          ? encodePageCursor({ createdAt: last.created_at, id: last.id }, "admin-jobs")
+          ? encodePageCursor(
+              { createdAt: last.created_at, id: last.id },
+              "admin-jobs",
+            )
           : null,
     };
   }
@@ -439,12 +459,13 @@ export class JobsRepository {
       reservedOutputBytes,
       previewReservationBytes,
       jobMetadataBytes,
-    } = this.storageBreakdownForJobs(
-      userId,
-      true,
-      projectId,
-    );
-    return { outputBytes, reservedOutputBytes, previewReservationBytes, jobMetadataBytes };
+    } = this.storageBreakdownForJobs(userId, true, projectId);
+    return {
+      outputBytes,
+      reservedOutputBytes,
+      previewReservationBytes,
+      jobMetadataBytes,
+    };
   }
 
   storageBreakdownForUser(id: string, visibleOnly = false) {
@@ -456,7 +477,10 @@ export class JobsRepository {
         .get(id) as { bytes: number }
     ).bytes;
     // Retained metadata for deleted and expired Jobs still counts toward quota.
-    const { retainedJobMetadataBytes, ...jobs } = this.storageBreakdownForJobs(id, visibleOnly);
+    const { retainedJobMetadataBytes, ...jobs } = this.storageBreakdownForJobs(
+      id,
+      visibleOnly,
+    );
     const jobBytes =
       jobs.outputBytes +
       jobs.reservedOutputBytes +
@@ -491,16 +515,22 @@ export class JobsRepository {
   }
 
   // Callers read both breakdowns inside the same transaction.
-  describeStorageQuota(userId: string, enforced: ReturnType<JobsRepository["storageBreakdownForUser"]>) {
-    const { retainedJobMetadataBytes: retainedVisibleJobMetadataBytes, ...visible } =
-      this.storageBreakdownForUser(userId, true);
+  describeStorageQuota(
+    userId: string,
+    enforced: ReturnType<JobsRepository["storageBreakdownForUser"]>,
+  ) {
+    const {
+      retainedJobMetadataBytes: retainedVisibleJobMetadataBytes,
+      ...visible
+    } = this.storageBreakdownForUser(userId, true);
     const { retainedJobMetadataBytes } = enforced;
     return {
       visible,
       retainedVisibleJobMetadataBytes,
       quotaOnly: {
         retainedJobMetadataBytes,
-        otherInternalBytes: enforced.totalBytes - visible.totalBytes - retainedJobMetadataBytes,
+        otherInternalBytes:
+          enforced.totalBytes - visible.totalBytes - retainedJobMetadataBytes,
       },
     };
   }
@@ -574,7 +604,8 @@ export class JobsRepository {
   cancel(id: string, timestamp: string): number {
     // Work that has not started ends here, so record its completion and drop
     // the queue wait reason. Running work is finalized by its Worker.
-    const immediate = "status IN ('reserved','uploading','queued','validating')";
+    const immediate =
+      "status IN ('reserved','uploading','queued','validating')";
     const waiting = `${immediate} AND error_code='HOST_RESOURCE_WAIT'`;
     return Number(
       this.db
@@ -750,7 +781,10 @@ export class JobsRepository {
         value("draft_preview_retention_hours"),
         value("draft_preview_keep_generations"),
         value("draft_preview_max_retained_bytes_per_project"),
-        new SettingsRepository(this.db).value(draftRetentionPolicyRevisionKey, 0),
+        new SettingsRepository(this.db).value(
+          draftRetentionPolicyRevisionKey,
+          0,
+        ),
       );
   }
 
@@ -948,8 +982,7 @@ export class JobsRepository {
          FROM jobs WHERE id=? AND status!='deleted' AND input_file_hashes_json IS NOT NULL`,
       )
       .get(renderManifestInputFileBytesLimit, jobId) as
-      | { oversized: string | null }
-      | undefined;
+      { oversized: string | null } | undefined;
     if (row === undefined) return false;
     if (row.oversized !== null) {
       const manifest = renderManifestInputFilesSchema.parse(

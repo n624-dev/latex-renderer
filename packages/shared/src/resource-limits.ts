@@ -28,6 +28,19 @@ export const SOURCE_FILE_EXTENSIONS: readonly string[] = Object.freeze([
   ".pdf",
 ]);
 
+/** File and folder names which the server accepts inside a Source ZIP. */
+export function isSourceZipName(name: string, maxLength = 200): boolean {
+  return (
+    Array.from(name).length <= maxLength &&
+    // Linux filename components are byte-limited, not character-limited.
+    new TextEncoder().encode(name).length <= 255 &&
+    !/[ .]$/.test(name) &&
+    !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name)
+  );
+}
+
+export const maxSourceZipDepth = 10;
+
 export function effectiveResourceLimits(
   configured: Partial<ResourceLimits>,
 ): ResourceLimits {

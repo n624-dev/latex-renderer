@@ -251,6 +251,7 @@ details > :not(summary) { margin-inline: 0.9rem; margin-bottom: 0.75rem; }
 #app-selection-status, #app-project-status { margin: 0; }
 #app-project-detail li { margin-block: 0.35rem; }
 #app-selection-files:empty { display: none; }
+#app-missing-files:empty { position: absolute; }
 .render-result-card { border: 1px solid var(--border); border-radius: 0.75rem; padding: 1rem; background: var(--surface); }
 
 @media (max-width: 860px) {

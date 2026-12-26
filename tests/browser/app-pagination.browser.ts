@@ -2,14 +2,7 @@ import { localizedAppScript } from "../../apps/admin-web/src/assets/localized-ap
 import type { Browser, Page } from "playwright";
 import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
 import { routeWebFonts } from "../helpers/browser-web-fonts.js";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-} from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   appHistoryPage,
   appProjectPage,
@@ -160,7 +153,10 @@ async function fixture(kind: Kind) {
     if (url.pathname === "/app/assets/app.js") {
       await route.fulfill({
         contentType: "text/javascript",
-        body: localizedAppScript("ja", kind === "jobs" ? "history" : "projects"),
+        body: localizedAppScript(
+          "ja",
+          kind === "jobs" ? "history" : "projects",
+        ),
       });
       return;
     }
@@ -206,7 +202,8 @@ async function fixture(kind: Kind) {
       const cursor = url.searchParams.get("cursor");
       cursors.push(cursor);
       if (cursor === "next" && cursors.length === 2) {
-        if (kind === "jobs") await new Promise((resolve) => setTimeout(resolve, 1_500));
+        if (kind === "jobs")
+          await new Promise((resolve) => setTimeout(resolve, 1_500));
         await route.fulfill({
           status: 503,
           json: { error: { message: "Temporary failure" } },

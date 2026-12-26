@@ -16,7 +16,8 @@ const AUDIT_SECRET_PATTERNS: ReadonlyArray<[RegExp, string]> = [
 // number, an extension or a date. A number after any other label (for example
 // "code" or "OTP") or with no label is still redacted, because an unlabelled
 // number cannot be told apart from a one-time code.
-const ONE_TIME_CODE_SHAPE = /(?<![A-Za-z0-9_\p{Nd}])\p{Nd}{6,8}(?![A-Za-z0-9_\p{Nd}])/gu;
+const ONE_TIME_CODE_SHAPE =
+  /(?<![A-Za-z0-9_\p{Nd}])\p{Nd}{6,8}(?![A-Za-z0-9_\p{Nd}])/gu;
 const NON_SECRET_REFERENCE_LABEL = new RegExp(
   "(?:(?<![\\p{L}\\p{N}_])(?:" +
     // Words that also appear in ordinary sentences ("reset request") count
@@ -41,7 +42,9 @@ function redactAuditReason(reason: string): {
   const redacted = labelled.replace(
     ONE_TIME_CODE_SHAPE,
     (digits, offset: number, text: string) =>
-      NON_SECRET_REFERENCE_LABEL.test(text.slice(Math.max(0, offset - 32), offset))
+      NON_SECRET_REFERENCE_LABEL.test(
+        text.slice(Math.max(0, offset - 32), offset),
+      )
         ? digits
         : "[REDACTED_OTP]",
   );

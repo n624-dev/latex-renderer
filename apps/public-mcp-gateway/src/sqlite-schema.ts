@@ -2,9 +2,15 @@ export const connectionSchemaVersion = 5;
 // SQLite application_id identifies the file independently of schema version.
 export const connectionApplicationId = 0x4c524d43;
 
-export function isSupportedConnectionSchemaVersion(version: unknown): version is number {
-  return typeof version === "number" && Number.isInteger(version) &&
-    version >= 1 && version <= connectionSchemaVersion;
+export function isSupportedConnectionSchemaVersion(
+  version: unknown,
+): version is number {
+  return (
+    typeof version === "number" &&
+    Number.isInteger(version) &&
+    version >= 1 &&
+    version <= connectionSchemaVersion
+  );
 }
 
 export const agentRevocationSchema = `

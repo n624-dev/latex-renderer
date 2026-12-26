@@ -133,16 +133,30 @@ async function assertPreview(baseUrl) {
     for (const [path, status, policy] of [
       ["/docs/", 200, "no-store, no-transform"],
       ["/assets/styles.css", 200, "public, max-age=60, must-revalidate"],
-      ["/assets/site.js?v=previous", 200, "public, max-age=60, must-revalidate"],
-      ["/fr/assets/docs-search.json?v=previous", 200, "public, max-age=60, must-revalidate"],
+      [
+        "/assets/site.js?v=previous",
+        200,
+        "public, max-age=60, must-revalidate",
+      ],
+      [
+        "/fr/assets/docs-search.json?v=previous",
+        200,
+        "public, max-age=60, must-revalidate",
+      ],
       ["/assets/missing.js", 404, "no-store, no-transform"],
       ["/fr/assets/missing.json", 404, "no-store, no-transform"],
       ["/client/install.ps1", 308, "public, max-age=0, must-revalidate"],
     ]) {
-      const response = await globalThis.fetch(baseUrl + path, { method, redirect: "manual" });
+      const response = await globalThis.fetch(baseUrl + path, {
+        method,
+        redirect: "manual",
+      });
       const cache = response.headers.get("cache-control");
-      if (response.status !== status || cache !== policy ||
-          (method === "HEAD" && (await response.text()) !== "")) {
+      if (
+        response.status !== status ||
+        cache !== policy ||
+        (method === "HEAD" && (await response.text()) !== "")
+      ) {
         throw new Error([method, path, response.status, cache].join(" "));
       }
     }

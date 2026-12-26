@@ -40,6 +40,7 @@ import {
   zipSourceFiles,
   zipStoredFiles,
 } from "../../apps/admin-web/src/browser/render/zip-writer.js";
+import { inspectZipCandidates } from "../../apps/admin-web/src/browser/render/zip-inspection.js";
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
 
 // The tests use the shipped UI in a real browser with a simulated renderer.
@@ -279,7 +280,8 @@ async function fixture(
       });
       if (state.ticketError) {
         const quota = state.ticketError === "USER_STORAGE_QUOTA";
-        if (quota) expect(request.headers().prefer).toBe(storageDiagnosticsPreference);
+        if (quota)
+          expect(request.headers().prefer).toBe(storageDiagnosticsPreference);
         await json(
           {
             error: {
@@ -288,8 +290,10 @@ async function fixture(
                 ? {
                     message: "User storage quota is exhausted",
                     details: {
-                      storageUsage: "Quota usage is 12 of 12 bytes. Source archives 8, Job input metadata 4.",
-                      storageGuidance: "Waiting alone will not free referenced Source archives.",
+                      storageUsage:
+                        "Quota usage is 12 of 12 bytes. Source archives 8, Job input metadata 4.",
+                      storageGuidance:
+                        "Waiting alone will not free referenced Source archives.",
                     },
                   }
                 : {}),
@@ -376,14 +380,13 @@ async function fixture(
       if (state.complete) state.active.delete(id);
       await json({
         id,
-        status:
-          state.svgFailed
-            ? "failed"
-            : state.resourceWait
-              ? "queued"
-              : state.complete
-                ? "succeeded"
-                : "running",
+        status: state.svgFailed
+          ? "failed"
+          : state.resourceWait
+            ? "queued"
+            : state.complete
+              ? "succeeded"
+              : "running",
         errorCode: state.resourceWait ? "HOST_RESOURCE_WAIT" : null,
         errorMessage: state.resourceWait
           ? "Waiting for host resources (reason=memory_low; longWait=false). The Job starts automatically when resources are available. Cancel it if it is no longer needed."
@@ -553,7 +556,8 @@ describe("Owned Job detail actions in the selected browser", () => {
   async function openJob(
     status: "queued" | "failed" | "succeeded",
     visitor: "user" | "other" = "user",
-    eligibility: "ready" | "no source" | "expired source" | "read only" = "ready",
+    eligibility:
+      "ready" | "no source" | "expired source" | "read only" = "ready",
   ) {
     const { page, errors } = await fixture();
     const origin = new URL(page.url()).origin;
@@ -795,7 +799,9 @@ describe("Owned Job detail actions in the selected browser", () => {
       const before = (await timers.delays()).length,
         previousReads = reads;
       await action();
-      await expect.poll(async () => (await timers.delays()).length).toBe(before + 1);
+      await expect
+        .poll(async () => (await timers.delays()).length)
+        .toBe(before + 1);
       expect(reads).toBe(previousReads + 1);
       return (await timers.delays()).at(-1) ?? 0;
     };
@@ -860,16 +866,21 @@ describe("Owned Job detail actions in the selected browser", () => {
   });
 
   it("links to the localized final-version guide when a Job is protected", async () => {
-    const { database, jobId, page, projectId, url } = await openJob("succeeded");
+    const { database, jobId, page, projectId, url } =
+      await openJob("succeeded");
     database.raw
       .prepare(
         "INSERT INTO project_final_versions(project_id,job_id,marked_at) VALUES (?,?,?)",
       )
       .run(projectId, jobId, new Date().toISOString());
     page.once("dialog", (dialog) => dialog.accept());
-    await page.getByRole("button", { name: "ジョブを削除", exact: true }).click();
+    await page
+      .getByRole("button", { name: "ジョブを削除", exact: true })
+      .click();
     const error = page.locator("#app-error");
-    const guide = error.getByRole("link", { name: "プロジェクトの最終版の使い方" });
+    const guide = error.getByRole("link", {
+      name: "プロジェクトの最終版の使い方",
+    });
     await guide.waitFor();
     expect(await error.textContent()).toContain(
       "このジョブを削除する前に、プロジェクトの最終版の指定を解除してください。",
@@ -1092,53 +1103,437 @@ describe("Owned Job detail actions in the selected browser", () => {
   );
 });
 
-describe("App render in the selected browser", () => {
-  it.each([false, true])("loads projects by keyboard with earlier markup: %s", async (earlier) => {
-    const { page, errors } = await fixture(undefined, "en");
-    if (earlier) {
-      await page.route("**/app/", async (route) => {
-        const html = await (await web.request("/app/", {
-          headers: { "Accept-Language": "en" },
-        })).text();
-        await route.fulfill({
-          contentType: "text/html",
-          body: html.replace(/<button [^>]*id="app-project-more".*?<\/span>/, ""),
-        });
-      });
-    }
-    const cursors: (string | null)[] = [];
-    await page.route("**/app/api/v1/projects**", async (route) => {
-      const cursor = new URL(route.request().url()).searchParams.get("cursor");
-      cursors.push(cursor);
-      if (cursors.length === 2)
-        return route.fulfill({ status: 503, json: { message: "Unavailable" } });
-      await route.fulfill({ json: {
-        items: cursor ? [{ id: "older", displayName: "Older" }]
-          : [{ id: "recent", displayName: "Recent" }],
-        hasMore: !cursor,
-        nextCursor: cursor ? null : "next",
-      } });
+describe("Missing file warnings before upload", () => {
+  it("adds a chapter at the referenced path and checks its own references", async () => {
+    const { page, state, errors } = await fixture(undefined, "en");
+    await page
+      .locator("#app-files")
+      .setInputFiles(tex("paper.tex", "Title\n\\input{sections/first}"));
+    const notice = page.locator("#app-missing-files");
+    const add = notice.getByRole("button", {
+      name: /Add file sections\/first.tex/,
     });
-    await page.reload();
-    await page.locator("#app-render-options > summary").click();
-    const select = page.locator("#app-project-select");
-    await select.selectOption("recent");
-    expect(cursors).toEqual([null]);
-    const more = page.getByRole("button", { name: "Load more projects" });
-    const status = page.locator("#app-project-count");
-    const alert = page.locator("#app-error");
-    await alert.evaluate((node) => { node.textContent = "Other message"; });
-    await more.press("Enter");
-    await expect.poll(() => status.textContent()).toContain("Could not complete the operation.");
-    expect(await alert.textContent()).toBe("Other message");
-    await more.press("Enter");
-    await expect.poll(() => status.textContent()).toBe("Projects loaded: 2");
-    expect(cursors).toEqual([null, "next", "next"]);
-    expect(await select.inputValue()).toBe("recent");
-    expect(await select.evaluate((node) => node === document.activeElement)).toBe(true);
-    expect(await alert.textContent()).toBe("Other message");
+    await add.waitFor();
+    expect(await notice.textContent()).toContain("paper.tex, line 2");
+    expect(await notice.getAttribute("role")).toBe("status");
+    expect((await add.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    expect(state.sources).toEqual([]);
+    const chooser = page.waitForEvent("filechooser");
+    await add.press("Enter");
+    await (await chooser).setFiles(tex("first.tex", "\\bibliography{refs}"));
+    await expect.poll(() => notice.textContent()).toContain("refs.bib");
+    expect(await notice.textContent()).toContain("sections/first.tex, line 1");
+    expect(state.sources).toEqual([]);
+    await start(page).click();
+    await finish(page);
+    const bytes = state.uploads[0];
+    if (!bytes) throw new Error("Expected one upload");
+    expect(inspectZipCandidates(bytes).texFiles).toContain(
+      "sections/first.tex",
+    );
     expect(errors).toEqual([]);
   });
+
+  it("keeps the selected ZIP entrypoint and adds a graphic under graphicspath", async () => {
+    const { page, state, errors } = await fixture(undefined, "en");
+    const bytes = zipStoredFiles([
+      { name: "one.tex", bytes: Buffer.from("\\input{missing}") },
+      {
+        name: "two.tex",
+        bytes: Buffer.from("\\graphicspath{{art/}}\\includegraphics{plot}"),
+      },
+    ]);
+    await page.locator("#app-files").setInputFiles({
+      name: "report.zip",
+      mimeType: "application/zip",
+      buffer: Buffer.from(bytes),
+    });
+    const notice = page.locator("#app-missing-files");
+    const first = page.getByRole("checkbox", { name: "one.tex" });
+    await first.check();
+    await expect.poll(() => notice.textContent()).toContain("missing.tex");
+    await first.uncheck();
+    await page.getByRole("checkbox", { name: "two.tex" }).check();
+    await expect.poll(() => notice.textContent()).toContain("art/plot");
+    expect(await notice.textContent()).not.toContain("missing.tex");
+    const chooser = page.waitForEvent("filechooser");
+    await notice.getByRole("button").click();
+    await (await chooser).setFiles(tex("plot.png"));
+    await expect.poll(() => notice.textContent()).toBe("");
+    await start(page).click();
+    await finish(page);
+    expect(state.uploads[0]?.includes("art/plot.png")).toBe(true);
+    expect(state.requests.map(({ body }) => body.entrypoint)).toEqual([
+      "two.tex",
+    ]);
+    expect(errors).toEqual([]);
+  });
+
+  it("ignores the completion of an earlier check after reselection", async () => {
+    const { page, errors } = await fixture(undefined, "en");
+    // Hold the first decompression after the selection is already usable.
+    await page.evaluate(() => {
+      const original = DecompressionStream;
+      window.DecompressionStream = class extends original {
+        constructor(format: CompressionFormat) {
+          super(format);
+          window.DecompressionStream = original;
+          const gate = new TransformStream<Uint8Array, Uint8Array>({
+            async transform(chunk, controller) {
+              await new Promise<void>((resolve) =>
+                Object.assign(window, { resumeScan: resolve }),
+              );
+              controller.enqueue(chunk);
+            },
+          });
+          Object.defineProperty(this, "readable", {
+            value: this.readable.pipeThrough(gate),
+          });
+        }
+      };
+    });
+    const files = page.locator("#app-files");
+    await files.setInputFiles(tex("old.tex", "\\input{old-part}"));
+    await page.waitForFunction(() => "resumeScan" in window);
+    await ready(page);
+    await files.setInputFiles(tex("new.tex", "\\input{new-part}"));
+    const notice = page.locator("#app-missing-files");
+    await expect.poll(() => notice.textContent()).toContain("new-part.tex");
+    await page.evaluate(async () => {
+      (window as unknown as { resumeScan: () => void }).resumeScan();
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      );
+    });
+    expect(await notice.textContent()).toContain("new-part.tex");
+    expect(errors).toEqual([]);
+  });
+
+  it("keeps queued jobs on the submitted archive when a file is added", async () => {
+    const { page, state, errors } = await fixture(undefined, "en");
+    const files = ["a.tex", "b.tex", "c.tex", "d.tex"].map((name) =>
+      tex(name, name === "d.tex" ? "\\input{chapter}" : name),
+    );
+    await page.locator("#app-files").setInputFiles(files);
+    const notice = page.locator("#app-missing-files");
+    await expect.poll(() => notice.textContent()).toContain("chapter.tex");
+    let release = () => {};
+    state.sourceGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    try {
+      await start(page).click();
+      await expect.poll(() => state.sources.length).toBe(3);
+      const chooser = page.waitForEvent("filechooser");
+      await notice.getByRole("button").click();
+      await (await chooser).setFiles(tex("chapter.tex"));
+      await expect.poll(() => notice.textContent()).toBe("");
+    } finally {
+      release();
+    }
+    await finish(page);
+    expect(state.uploads).toHaveLength(4);
+    expect(
+      state.uploads.every((bytes) => inspectZipCandidates(bytes).files === 1),
+    ).toBe(true);
+    await start(page).click();
+    await finish(page);
+    expect(
+      state.uploads
+        .slice(4)
+        .filter((bytes) => inspectZipCandidates(bytes).files === 2),
+    ).toHaveLength(1);
+    expect(errors).toEqual([]);
+  });
+
+  it("offers every missing file, including those after the first four", async () => {
+    const { page, errors } = await fixture(undefined, "en");
+    const names = ["one", "two", "three", "four", "five"];
+    await page
+      .locator("#app-files")
+      .setInputFiles(
+        tex("main.tex", names.map((name) => `\\input{${name}}`).join("\n")),
+      );
+    const notice = page.locator("#app-missing-files");
+    await expect.poll(() => notice.textContent()).toContain("1 more");
+    const last = notice.getByRole("button", { name: /five\.tex/ });
+    expect(await last.count()).toBe(0);
+    await notice.locator("summary").click();
+    const chooser = page.waitForEvent("filechooser");
+    await last.click();
+    await (await chooser).setFiles(tex("five.tex"));
+    await expect.poll(() => notice.textContent()).not.toContain("five.tex");
+    expect(await notice.getByRole("button").count()).toBe(4);
+    expect(errors).toEqual([]);
+  });
+
+  it("cannot start converting while a file is being added", async () => {
+    const { page, state, errors } = await fixture(undefined, "en");
+    await page
+      .locator("#app-files")
+      .setInputFiles([tex("one.tex", "\\input{part}"), tex("two.tex")]);
+    const notice = page.locator("#app-missing-files");
+    const chooser = page.waitForEvent("filechooser");
+    await notice.getByRole("button").click();
+    // The packer reads slices, which are not covered by delayed File reads.
+    await page.evaluate(() => {
+      const original = Object.getOwnPropertyDescriptor(
+        Blob.prototype,
+        "arrayBuffer",
+      );
+      if (!original) throw new Error("Expected arrayBuffer");
+      Blob.prototype.arrayBuffer = async function () {
+        Object.defineProperty(Blob.prototype, "arrayBuffer", original);
+        await new Promise<void>((resolve) =>
+          Object.assign(window, { resumeRead: resolve }),
+        );
+        return this.arrayBuffer();
+      };
+    });
+    await (await chooser).setFiles(tex("part.tex"));
+    await page.waitForFunction(() => "resumeRead" in window);
+    expect(await start(page).isDisabled()).toBe(true);
+    const choices = page.locator(
+      "#app-entrypoints input, #app-file-mode input",
+    );
+    expect(
+      await choices.evaluateAll((inputs) =>
+        inputs.map((input) => (input as HTMLInputElement).disabled),
+      ),
+    ).toEqual([true, true, true, true]);
+    await page.evaluate(() =>
+      (window as unknown as { resumeRead: () => void }).resumeRead(),
+    );
+    await ready(page);
+    expect(
+      await start(page).evaluate((button) => button === document.activeElement),
+    ).toBe(true);
+    await start(page).click();
+    await finish(page);
+    expect(
+      state.uploads
+        .map((bytes) => inspectZipCandidates(bytes).files)
+        .sort()
+        .reverse(),
+    ).toEqual([2, 1]);
+    expect(errors).toEqual([]);
+  });
+
+  it("names a folder with another spelling instead of offering an addition", async () => {
+    const { page, errors } = await fixture(undefined, "en");
+    await page.locator("#app-files").setInputFiles({
+      name: "report.zip",
+      mimeType: "application/zip",
+      buffer: Buffer.from(
+        zipStoredFiles([
+          {
+            name: "main.tex",
+            bytes: Buffer.from("\\includegraphics{images/plot}"),
+          },
+          { name: "Images/plot.png", bytes: Buffer.from("image") },
+        ]),
+      ),
+    });
+    const notice = page.locator("#app-missing-files");
+    await expect
+      .poll(() => notice.textContent())
+      .toContain("images/plot ≠ Images/");
+    expect(await notice.getByRole("button").count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  it("ignores a file chosen for an earlier selection", async () => {
+    const { page, state, errors } = await fixture(undefined, "en");
+    const input = page.locator("#app-files");
+    const notice = page.locator("#app-missing-files");
+    await input.setInputFiles(tex("old.tex", "\\input{first}"));
+    const chooser = page.waitForEvent("filechooser");
+    await notice.getByRole("button").click();
+    const picker = await chooser;
+    const next = tex("next.tex", "\\input{second}");
+    await input.setInputFiles(next);
+    await expect.poll(() => notice.textContent()).toContain("second.tex");
+    await picker.setFiles(tex("first.tex"));
+    await start(page).click();
+    await finish(page);
+    expect(state.uploads).toEqual([Buffer.from(zipSingleTex(next.buffer))]);
+    expect(await notice.textContent()).toContain("second.tex");
+    expect(errors).toEqual([]);
+  });
+
+  it("keeps the combined byte limit for separate documents", async () => {
+    const { page, state, errors } = await fixture(
+      undefined,
+      "en",
+      effectiveResourceLimits({ maxExtractedBytes: 32 }),
+    );
+    await page
+      .locator("#app-files")
+      .setInputFiles([
+        tex("first.tex", "\\input{part}"),
+        tex("second.tex", "1234567890"),
+      ]);
+    const notice = page.locator("#app-missing-files");
+    const chooser = page.waitForEvent("filechooser");
+    await notice.getByRole("button").click();
+    await (await chooser).setFiles(tex("part.tex", "12345678901"));
+    await expect.poll(() => notice.textContent()).toContain("32 B");
+    expect(await start(page).isEnabled()).toBe(true);
+    expect(state.sources).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it("preserves omitted folder entries and recovers from an invalid addition", async () => {
+    const { page, state, errors } = await fixture(undefined, "en");
+    const folder = await mkdtemp(join(tmpdir(), "render-folder-"));
+    try {
+      await writeFile(join(folder, "main.tex"), "\\input{chapters/first}");
+      await writeFile(join(folder, "old.aux"), "ignored");
+      await page.locator("#app-directory").setInputFiles(folder);
+      const notice = page.locator("#app-missing-files");
+      const add = async (name: string) => {
+        const chooser = page.waitForEvent("filechooser");
+        await notice.getByRole("button").click();
+        await (await chooser).setFiles(tex(name));
+      };
+      await add("wrong.png");
+      await expect.poll(() => notice.textContent()).toContain("wrong.png");
+      expect(await start(page).isEnabled()).toBe(true);
+      await add("first.tex");
+      await expect.poll(() => notice.textContent()).toBe("");
+      expect(
+        await page.locator("#app-selection-files li").allTextContents(),
+      ).toEqual(["chapters/first.tex", "main.tex", "old.aux"]);
+      expect(state.sources).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps the normal conversion error after warning about the same file", async () => {
+    const { page, errors } = await fixture(undefined, "en");
+    const message = "File 'absent.tex' not found.";
+    await page.route(/\/api\/v1\/jobs\/job_[a-f0-9]{32}$/, async (route) => {
+      await route.fulfill({
+        json: {
+          id: route.request().url().split("/").at(-1),
+          status: "failed",
+          artifacts: [],
+          previews: [],
+          retentionExpiresAt: null,
+          errorCode: "COMPILE_ERROR",
+          errorMessage: message,
+        },
+      });
+    });
+    await page
+      .locator("#app-files")
+      .setInputFiles(tex("main.tex", "\\input{absent}"));
+    await expect
+      .poll(() => page.locator("#app-missing-files").textContent())
+      .toContain("absent.tex");
+    await start(page).click();
+    await finish(page);
+    expect(await page.locator(".job-technical code").textContent()).toContain(
+      "COMPILE_ERROR: " + message,
+    );
+    expect(errors).toEqual([]);
+  });
+
+  it("limits the list and converts the unchanged selection despite a warning", async () => {
+    const { page, state, errors } = await fixture(undefined, "en");
+    const main = tex("main.tex", "\\bibliography{a,b,c,d,e,f}");
+    const image = tex("image.png");
+    await page.locator("#app-files").setInputFiles([main, image]);
+    const notice = page.locator("#app-missing-files");
+    await expect.poll(() => notice.textContent()).toContain("2 more");
+    expect(await notice.getByRole("button").count()).toBe(4);
+    expect(await start(page).textContent()).toBe("Convert to PDF");
+    expect(state.sources).toEqual([]);
+    await start(page).click();
+    await finish(page);
+    expect(state.uploads).toEqual([
+      Buffer.from(
+        zipSourceFiles([
+          { name: main.name, bytes: main.buffer },
+          { name: image.name, bytes: image.buffer },
+        ]),
+      ),
+    ]);
+    expect(errors).toEqual([]);
+  });
+});
+
+describe("App render in the selected browser", () => {
+  it.each([false, true])(
+    "loads projects by keyboard with earlier markup: %s",
+    async (earlier) => {
+      const { page, errors } = await fixture(undefined, "en");
+      if (earlier) {
+        await page.route("**/app/", async (route) => {
+          const html = await (
+            await web.request("/app/", {
+              headers: { "Accept-Language": "en" },
+            })
+          ).text();
+          await route.fulfill({
+            contentType: "text/html",
+            body: html.replace(
+              /<button [^>]*id="app-project-more".*?<\/span>/,
+              "",
+            ),
+          });
+        });
+      }
+      const cursors: (string | null)[] = [];
+      await page.route("**/app/api/v1/projects**", async (route) => {
+        const cursor = new URL(route.request().url()).searchParams.get(
+          "cursor",
+        );
+        cursors.push(cursor);
+        if (cursors.length === 2)
+          return route.fulfill({
+            status: 503,
+            json: { message: "Unavailable" },
+          });
+        await route.fulfill({
+          json: {
+            items: cursor
+              ? [{ id: "older", displayName: "Older" }]
+              : [{ id: "recent", displayName: "Recent" }],
+            hasMore: !cursor,
+            nextCursor: cursor ? null : "next",
+          },
+        });
+      });
+      await page.reload();
+      await page.locator("#app-render-options > summary").click();
+      const select = page.locator("#app-project-select");
+      await select.selectOption("recent");
+      expect(cursors).toEqual([null]);
+      const more = page.getByRole("button", { name: "Load more projects" });
+      const status = page.locator("#app-project-count");
+      const alert = page.locator("#app-error");
+      await alert.evaluate((node) => {
+        node.textContent = "Other message";
+      });
+      await more.press("Enter");
+      await expect
+        .poll(() => status.textContent())
+        .toContain("Could not complete the operation.");
+      expect(await alert.textContent()).toBe("Other message");
+      await more.press("Enter");
+      await expect.poll(() => status.textContent()).toBe("Projects loaded: 2");
+      expect(cursors).toEqual([null, "next", "next"]);
+      expect(await select.inputValue()).toBe("recent");
+      expect(
+        await select.evaluate((node) => node === document.activeElement),
+      ).toBe(true);
+      expect(await alert.textContent()).toBe("Other message");
+      expect(errors).toEqual([]);
+    },
+  );
 
   it.each([
     [false, "Les fichiers sélectionnés ne contiennent aucun document TeX."],
@@ -1299,9 +1694,15 @@ describe("App render in the selected browser", () => {
       const url = new URL(route.request().url());
       requested.push(`${url.pathname.split("/").at(-1)}${url.search}`);
       if (requested.length === 1)
-        await route.fulfill({ status: 503, json: { error: { code: "PREVIEW_PENDING" } } });
+        await route.fulfill({
+          status: 503,
+          json: { error: { code: "PREVIEW_PENDING" } },
+        });
       else if (reply.signedOut)
-        await route.fulfill({ status: 401, json: { error: { code: "UNAUTHENTICATED" } } });
+        await route.fulfill({
+          status: 401,
+          json: { error: { code: "UNAUTHENTICATED" } },
+        });
       else if (reply.failure)
         await route.fulfill({ status: 409, json: { error: reply.failure } });
       else
@@ -1326,13 +1727,17 @@ describe("App render in the selected browser", () => {
     const pixels = settings.getByRole("spinbutton");
     await pixels.fill("8193");
     await save.click();
-    expect(await status.textContent()).toBe("1～8192 の整数を入力してください。");
+    expect(await status.textContent()).toBe(
+      "1～8192 の整数を入力してください。",
+    );
     expect(requested).toEqual([]);
 
     await pixels.fill(String(width));
     const download = page.waitForEvent("download");
     await save.click();
-    expect((await download).suggestedFilename()).toBe(`page-2-width-${width}.png`);
+    expect((await download).suggestedFilename()).toBe(
+      `page-2-width-${width}.png`,
+    );
     await expect
       .poll(() => status.textContent())
       .toBe(`2 ページを保存しました：${width} × ${height} px`);
@@ -1341,12 +1746,19 @@ describe("App render in the selected browser", () => {
     // A reply in another size is not saved as the requested one.
     await pixels.fill(String(width + 1));
     await save.click();
-    await expect.poll(() => status.textContent()).toBe("PNGを取得できませんでした（HTTP 200）。");
-    reply.failure = { code: "PREVIEW_FAILED", previewErrorCode: "PREVIEW_PIXEL_LIMIT" };
+    await expect
+      .poll(() => status.textContent())
+      .toBe("PNGを取得できませんでした（HTTP 200）。");
+    reply.failure = {
+      code: "PREVIEW_FAILED",
+      previewErrorCode: "PREVIEW_PIXEL_LIMIT",
+    };
     await save.click();
     await expect
       .poll(() => status.textContent())
-      .toBe("このページには大きすぎるサイズです。小さいサイズを指定してください。");
+      .toBe(
+        "このページには大きすぎるサイズです。小さいサイズを指定してください。",
+      );
     await expect.poll(() => save.isEnabled()).toBe(true);
     expect(errors).toEqual([]);
 
@@ -1356,7 +1768,9 @@ describe("App render in the selected browser", () => {
     );
     reply.signedOut = true;
     await save.click();
-    await page.waitForURL(`**/login/?return_to=${encodeURIComponent(`/app/jobs/${id}/`)}`);
+    await page.waitForURL(
+      `**/login/?return_to=${encodeURIComponent(`/app/jobs/${id}/`)}`,
+    );
   });
   it.each([
     ["missing", 1, true, "1ページ目のプレビューがありません。"],
@@ -1902,9 +2316,7 @@ describe("App render in the selected browser", () => {
       const choices = page.getByRole("group", {
         name: "Which document do you want to convert to PDF?",
       });
-      await expect
-        .poll(() => choices.getByRole("checkbox").count())
-        .toBe(4);
+      await expect.poll(() => choices.getByRole("checkbox").count()).toBe(4);
       expect(await start(page).isDisabled()).toBe(true);
       expect(await page.locator("#app-selection-status").textContent()).toBe(
         "Files to send: 6 · Documents ready to select (4)",
@@ -2030,15 +2442,23 @@ describe("App render in the selected browser", () => {
     for (const [selected, message] of [
       [["main.tex", "figure.eps"], "figure.eps cannot be used."],
       [["main.tex", "source.zip"], "Select one ZIP file on its own."],
-      [["refs.bib", "figure.png"], "The selected files contain no TeX document."],
+      [
+        ["refs.bib", "figure.png"],
+        "The selected files contain no TeX document.",
+      ],
       [["main.tex", "a.bib", "b.bib"], "The input can contain up to 2 files."],
     ] as const) {
       await files.setInputFiles(selected.map((name) => tex(name)));
       await expect.poll(() => error.textContent()).toContain(message);
       expect(await start(page).isDisabled()).toBe(true);
-      expect(await page.locator("#app-selection-status").textContent()).toBe("");
+      expect(await page.locator("#app-selection-status").textContent()).toBe(
+        "",
+      );
     }
-    await files.setInputFiles([tex("main.tex"), tex("a.bib", "a".repeat(1025))]);
+    await files.setInputFiles([
+      tex("main.tex"),
+      tex("a.bib", "a".repeat(1025)),
+    ]);
     await expect
       .poll(() => error.textContent())
       .toContain("Each file in the ZIP must be 1,024 B or smaller.");

@@ -218,7 +218,9 @@ describe("custom ingress TLS preflight and actual trusted TLS", () => {
     linkSync(path, hardlink);
     expect(() => readSecureIngressFile(hardlink, options)).toThrow(/unsafe/);
     const fifo = join(fixture.root, "fifo");
-    expect(spawnSync("mkfifo", [fifo], { timeout: fixtureCommandTimeout }).status).toBe(0);
+    expect(
+      spawnSync("mkfifo", [fifo], { timeout: fixtureCommandTimeout }).status,
+    ).toBe(0);
     expect(() => readSecureIngressFile(fifo, options)).toThrow(/unsafe/);
   });
   it("completes real TLS with explicit fixture trust and rejects hostname drift", async () => {

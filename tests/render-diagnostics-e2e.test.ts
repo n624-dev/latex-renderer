@@ -96,7 +96,9 @@ describe("compile diagnostics through MCP", () => {
             expect(entries(first), surface).toEqual(expected.slice(0, 25));
             expect(first.length, surface).toBeLessThanOrEqual(16_000);
 
-            const sha256 = defined(/Log SHA-256 ([a-f0-9]{64})/.exec(first)?.[1]);
+            const sha256 = defined(
+              /Log SHA-256 ([a-f0-9]{64})/.exec(first)?.[1],
+            );
             expect(first, surface).toContain(
               `with stage pdf and sha256 ${sha256}`,
             );
@@ -219,31 +221,37 @@ describe("compile diagnostics through MCP", () => {
         const source = await f.renders.createSource(identity, [
           { path: "main.tex", text: pipelineDocument() },
         ]);
-        await withDiagnosticTools(f, source.id, async (surface, call, queue) => {
-          const jobId = await queue();
-          await f.runNext();
-          const target = { jobId, stage: "pdf" };
-          const first = await call("read_render_log", {
-            ...target,
-            startLine: 1,
-            endLine: 1,
-          });
-          expect(first, surface).toContain(
-            "Requested line range clipped by the byte limit.",
-          );
-          expect(first, surface).not.toContain("with startByte");
-          const cursor = defined(/\bcursor (\S+)\.$/m.exec(first)?.[1]);
-          const last = await call("read_render_log", { ...target, cursor });
-          expect(last, surface).toContain(
-            "Physical lines 1–1 (inclusive). Requested line range complete.",
-          );
-          expect(last, surface).not.toContain("Continue");
-          expect(first + last, surface).not.toContain(sentinel);
-          expect(
-            [first, last].map((reply) => reply.split(compilerOutput)[1]).join(""),
-            surface,
-          ).toBe(line);
-        });
+        await withDiagnosticTools(
+          f,
+          source.id,
+          async (surface, call, queue) => {
+            const jobId = await queue();
+            await f.runNext();
+            const target = { jobId, stage: "pdf" };
+            const first = await call("read_render_log", {
+              ...target,
+              startLine: 1,
+              endLine: 1,
+            });
+            expect(first, surface).toContain(
+              "Requested line range clipped by the byte limit.",
+            );
+            expect(first, surface).not.toContain("with startByte");
+            const cursor = defined(/\bcursor (\S+)\.$/m.exec(first)?.[1]);
+            const last = await call("read_render_log", { ...target, cursor });
+            expect(last, surface).toContain(
+              "Physical lines 1–1 (inclusive). Requested line range complete.",
+            );
+            expect(last, surface).not.toContain("Continue");
+            expect(first + last, surface).not.toContain(sentinel);
+            expect(
+              [first, last]
+                .map((reply) => reply.split(compilerOutput)[1])
+                .join(""),
+              surface,
+            ).toBe(line);
+          },
+        );
       } finally {
         await f.close();
       }
@@ -396,7 +404,9 @@ async function withDiagnosticTools(
     await check(
       "Remote MCP",
       async (name, args) =>
-        diagnosticText(await callRemoteDiagnosticTool(remote, ++id, name, args)),
+        diagnosticText(
+          await callRemoteDiagnosticTool(remote, ++id, name, args),
+        ),
       async () => (await f.renders.createRender(identity, { sourceId })).id,
     );
     await check(

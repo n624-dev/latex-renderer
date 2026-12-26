@@ -197,7 +197,8 @@ export async function chooseAdminInvocation(
         continue;
       }
       if (!variadic) {
-        if (choices === undefined || choices.includes(trimmed)) return [trimmed];
+        if (choices === undefined || choices.includes(trimmed))
+          return [trimmed];
         terminal.write(message.invalidChoice);
         continue;
       }

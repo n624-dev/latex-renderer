@@ -1,0 +1,124 @@
+import type { ResourceLimits } from "@latex-renderer/shared/resource-limits";
+import {
+  missingFiles,
+  type DocumentSource,
+  type MissingFile,
+} from "../render/missing-files.js";
+import type { SelectedSourceFile } from "../render/source-files.js";
+import { isSupportedSourceFile } from "../render/source-selection.js";
+import { UploadDiagnostic, type UploadMessages } from "../upload-messages.js";
+import { appMessage } from "./messages.js";
+
+const visible = 4;
+
+function additionPath(item: MissingFile, file: File) {
+  const extension = file.name.slice(file.name.lastIndexOf("."));
+  const path = item.extensions.length ? item.path + extension : item.path;
+  if (!isSupportedSourceFile(path) || !isSupportedSourceFile(file.name)) return;
+  if (
+    item.extensions.length
+      ? !item.extensions.includes(extension.toLowerCase())
+      : !path.toLowerCase().endsWith(extension.toLowerCase())
+  )
+    return;
+  return path;
+}
+
+export function missingFileNotice(
+  limits: Readonly<ResourceLimits>,
+  upload: UploadMessages,
+  add: (
+    original: Uint8Array,
+    selected: SelectedSourceFile,
+    isCurrent: () => boolean,
+  ) => Promise<void>,
+) {
+  const output = document.querySelector<HTMLElement>("#app-missing-files");
+  let generation = 0;
+  const clear = () => {
+    generation++;
+    output?.replaceChildren();
+  };
+  const check = async (documents: readonly DocumentSource[]) => {
+    clear();
+    if (!output || !documents.length) return;
+    const current = generation;
+    const isCurrent = () => current === generation;
+    const results = await missingFiles(documents, limits, isCurrent);
+    if (!isCurrent() || !results.length) return;
+
+    const notice = document.createElement("div");
+    notice.className = "notice warning stack";
+    notice.textContent = appMessage("missingFilesNotice");
+    const error = document.createElement("span");
+    const buttons: HTMLButtonElement[] = [];
+    const more = document.createElement("details"),
+      summary = document.createElement("summary");
+    summary.textContent = appMessage("moreMissingFiles", {
+      count: results.length - visible,
+    });
+    more.append(summary);
+    for (const [index, item] of results.entries()) {
+      const row = document.createElement("div"),
+        name = document.createElement("code"),
+        button = document.createElement("button");
+      row.className = "actions-group";
+      name.textContent = item.existing
+        ? `${item.path} ≠ ${item.existing}`
+        : item.path;
+      const location = appMessage("missingFileLocation", {
+        file: item.source,
+        line: item.line,
+      });
+      row.append(name, document.createTextNode(location));
+      (index < visible ? notice : more).append(row);
+      // The reference or the name must change first.
+      if (item.existing || !item.canAdd) continue;
+      button.type = "button";
+      button.className = "secondary";
+      button.textContent = appMessage("addFile");
+      button.setAttribute(
+        "aria-label",
+        `${button.textContent} ${item.path} (${location})`,
+      );
+      buttons.push(button);
+      button.onclick = () => {
+        const picker = document.createElement("input");
+        picker.type = "file";
+        picker.accept = item.extensions.length
+          ? item.extensions.join(",")
+          : item.path.slice(item.path.lastIndexOf("."));
+        picker.onchange = async () => {
+          const file = picker.files?.[0];
+          if (!file || !isCurrent() || button.disabled) return;
+          const path = additionPath(item, file);
+          if (!path) {
+            error.textContent = appMessage("fileTypeNotSupported", {
+              name: file.name,
+            });
+            button.focus();
+            return;
+          }
+          buttons.forEach((b) => (b.disabled = true));
+          try {
+            await add(item.archive, { path, file }, isCurrent);
+          } catch (reason) {
+            if (!isCurrent()) return;
+            error.textContent =
+              reason instanceof UploadDiagnostic
+                ? upload.error(reason)
+                : upload.text("zipPackFile");
+            buttons.forEach((b) => (b.disabled = false));
+            button.focus();
+          }
+        };
+        picker.click();
+      };
+      row.append(button);
+    }
+    if (results.length > visible) notice.append(more);
+    notice.append(error);
+    output.append(notice);
+  };
+  return { clear, check };
+}

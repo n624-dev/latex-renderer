@@ -3,7 +3,9 @@ import { resolveGitHubCli } from "./github-cli.mjs";
 
 export async function runGitHubCli(args, options) {
   const guarded = globalThis[Symbol.for("latex-renderer.runRecovery")];
-  const gh = await (guarded ? guarded.openGitHubCli(options.env) : resolveGitHubCli(options.env));
+  const gh = await (guarded
+    ? guarded.openGitHubCli(options.env)
+    : resolveGitHubCli(options.env));
   try {
     return await capture(gh.path, args, options, gh.fd);
   } finally {
@@ -20,23 +22,50 @@ export async function runGitHubCli(args, options) {
  * @returns {Promise<string>}
  */
 export async function runCapture(command, args, options = {}) {
-  if (!/^\/(?:usr\/)?(?:local\/)?s?bin\/[A-Za-z0-9._-]+$/.test(command) || options.shell)
-    throw new Error("Command capture requires an absolute executable path and no shell");
+  if (
+    !/^\/(?:usr\/)?(?:local\/)?s?bin\/[A-Za-z0-9._-]+$/.test(command) ||
+    options.shell
+  )
+    throw new Error(
+      "Command capture requires an absolute executable path and no shell",
+    );
   return capture(command, args, options);
 }
 
 function capture(command, args, options, executableFd) {
-  const { maxOutputBytes = 32 * 1024 * 1024, timeoutMs, onStdout, cwd, env, uid, gid, signal } = options;
+  const {
+    maxOutputBytes = 32 * 1024 * 1024,
+    timeoutMs,
+    onStdout,
+    cwd,
+    env,
+    uid,
+    gid,
+    signal,
+  } = options;
   let onAbort;
   return new Promise((resolve, reject) => {
-    const child = spawn(executableFd === undefined ? command : "/proc/self/fd/3", args, {
-      cwd, env, uid, gid, signal,
-      shell: false,
-      // The command leads its own process group, so a wrapper and the
-      // processes it starts can be ended together.
-      detached: true,
-      stdio: ["ignore", "pipe", "pipe", ...(executableFd === undefined ? [] : [executableFd])],
-    });
+    const child = spawn(
+      executableFd === undefined ? command : "/proc/self/fd/3",
+      args,
+      {
+        cwd,
+        env,
+        uid,
+        gid,
+        signal,
+        shell: false,
+        // The command leads its own process group, so a wrapper and the
+        // processes it starts can be ended together.
+        detached: true,
+        stdio: [
+          "ignore",
+          "pipe",
+          "pipe",
+          ...(executableFd === undefined ? [] : [executableFd]),
+        ],
+      },
+    );
     const stdout = [];
     const stderr = [];
     let capturedBytes = 0;
@@ -87,12 +116,17 @@ function capture(command, args, options, executableFd) {
     };
     if (signal?.aborted) onAbort();
     else signal?.addEventListener("abort", onAbort, { once: true });
-    const timer = timeoutMs && globalThis.setTimeout(() => {
-      captureError ??= Object.assign(new Error(`${command} timed out after ${timeoutMs} ms`), {
-        code: "COMMAND_TIMEOUT",
-      });
-      terminate();
-    }, timeoutMs);
+    const timer =
+      timeoutMs &&
+      globalThis.setTimeout(() => {
+        captureError ??= Object.assign(
+          new Error(`${command} timed out after ${timeoutMs} ms`),
+          {
+            code: "COMMAND_TIMEOUT",
+          },
+        );
+        terminate();
+      }, timeoutMs);
     const capture = (target, chunk) => {
       if (captureError) return;
       capturedBytes += chunk.length;
@@ -128,7 +162,12 @@ function capture(command, args, options, executableFd) {
       globalThis.clearTimeout(timer);
       if (captureError) return reject(captureError);
       if (code === 0) resolve(Buffer.concat(stdout).toString("utf8"));
-      else reject(new Error(`${command} exited ${code}: ${Buffer.concat(stderr).toString("utf8").trim()}`));
+      else
+        reject(
+          new Error(
+            `${command} exited ${code}: ${Buffer.concat(stderr).toString("utf8").trim()}`,
+          ),
+        );
     });
   }).finally(() => {
     signal?.removeEventListener("abort", onAbort);

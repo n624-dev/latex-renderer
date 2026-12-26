@@ -14,7 +14,10 @@ import type { SetupBackupRetention } from "../../deploy/scripts/server-setup-bac
 import { runServerSetupCui } from "../../deploy/scripts/server-setup-cui.mjs";
 import { createIngressSetupWizard } from "../../deploy/scripts/server-setup-initial-host.mjs";
 import { createExistingSetupWizardHost } from "../../deploy/scripts/server-setup-operations.mjs";
-import { setupTexts, terminalSetupText } from "../../deploy/scripts/setup-messages.mjs";
+import {
+  setupTexts,
+  terminalSetupText,
+} from "../../deploy/scripts/setup-messages.mjs";
 import {
   importServerSetupReview,
   initialServerSetupDefaults,
@@ -88,7 +91,9 @@ describe("real server-settings Web flow", () => {
     const mode = f.page.getByRole("combobox", { name: "出力ストレージ方式" });
     expect(await mode.inputValue()).toBe("auto");
     await mode.selectOption("zfs-quota");
-    await f.page.getByRole("button", { name: "変更内容を確認", exact: true }).click();
+    await f.page
+      .getByRole("button", { name: "変更内容を確認", exact: true })
+      .click();
     await f.page.locator("#confirmation").waitFor({ state: "visible" });
     const summary = await f.page.locator("#summary").textContent();
     expect(summary).toContain("ZFS クォータ");
@@ -121,7 +126,9 @@ describe("real server-settings Web flow", () => {
       .getByRole("button", { name: "変更内容を確認", exact: true })
       .click();
     await page.locator("#confirmation").waitFor();
-    expect(preview.mock.calls[0]?.[0].operator?.sourceRetentionHours).toBeNull();
+    expect(
+      preview.mock.calls[0]?.[0].operator?.sourceRetentionHours,
+    ).toBeNull();
     expect(errors).toEqual([]);
   });
 
@@ -838,20 +845,33 @@ it("shows the fresh image policy in the Web and CUI settings inventories", async
   const inventory = page.getByText("環境設定の実効値", { exact: true });
   await inventory.click();
   const rows = inventory.locator("..").getByRole("listitem");
-  expect(await rows.filter({ hasText: "normalAutoUpdateMode" }).textContent())
-    .toContain("image-manager/state.json) · weekly · initial setup");
-  expect(await rows.filter({ hasText: "securityAutoUpdateEnabled" }).textContent())
-    .toContain(` · ${setupTexts("ja").enabled} · initial setup`);
+  expect(
+    await rows.filter({ hasText: "normalAutoUpdateMode" }).textContent(),
+  ).toContain("image-manager/state.json) · weekly · initial setup");
+  expect(
+    await rows.filter({ hasText: "securityAutoUpdateEnabled" }).textContent(),
+  ).toContain(` · ${setupTexts("ja").enabled} · initial setup`);
 
   const lines: string[] = [];
-  await expect(runServerSetupCui(host, {
-    print: (line) => lines.push(line),
-    ask: answerPrompts([() => menu(lines, terminalSetupText("environmentInventory")), ""]),
-  })).resolves.toEqual({ applied: false });
-  expect(lines).toEqual(expect.arrayContaining([
-    expect.stringContaining("normalAutoUpdateMode (image-manager/state.json) · weekly · initial setup"),
-    expect.stringContaining("securityAutoUpdateEnabled (image-manager/state.json) · true · initial setup"),
-  ]));
+  await expect(
+    runServerSetupCui(host, {
+      print: (line) => lines.push(line),
+      ask: answerPrompts([
+        () => menu(lines, terminalSetupText("environmentInventory")),
+        "",
+      ]),
+    }),
+  ).resolves.toEqual({ applied: false });
+  expect(lines).toEqual(
+    expect.arrayContaining([
+      expect.stringContaining(
+        "normalAutoUpdateMode (image-manager/state.json) · weekly · initial setup",
+      ),
+      expect.stringContaining(
+        "securityAutoUpdateEnabled (image-manager/state.json) · true · initial setup",
+      ),
+    ]),
+  );
 });
 
 it("configures Cloudflare and conditional provider details from the initial form", async () => {
@@ -1217,7 +1237,9 @@ it("offers retention after Web recovery completes initial installation", async (
   );
   expect(backupRetention).not.toHaveBeenCalled();
   await page.locator("#recover").click();
-  await page.getByText(setupText("ja")("RETENTION_ALREADY_CONFIGURED")).waitFor();
+  await page
+    .getByText(setupText("ja")("RETENTION_ALREADY_CONFIGURED"))
+    .waitFor();
   expect(backupRetention).toHaveBeenCalledExactlyOnceWith({});
   await page.locator("#close").click();
   await web.closed;
@@ -1354,7 +1376,12 @@ it.each([
         ? [item(text("runtime")), item(text("queuedJobs")), "42", ""]
         : []),
       ...(trustLoopback
-        ? [item(text("runtime")), item("STANDALONE_TRUST_LOOPBACK_PROXY"), "true", ""]
+        ? [
+            item(text("runtime")),
+            item("STANDALONE_TRUST_LOOPBACK_PROXY"),
+            "true",
+            "",
+          ]
         : []),
       ...(scenario === "automatic default"
         ? [
@@ -1395,10 +1422,13 @@ it.each([
     );
     expect(lines.includes(`  ${text("nginx")}`)).toBe(generated.length > 0);
     expect(lines.includes(`  ${units[0]}`)).toBe(units.length > 0);
-    expect(lines.some((line) =>
-      line.startsWith("STANDALONE_TRUST_LOOPBACK_PROXY ·") &&
-      line.endsWith(text(trustLoopback ? "enabled" : "disabled"))
-    )).toBe(true);
+    expect(
+      lines.some(
+        (line) =>
+          line.startsWith("STANDALONE_TRUST_LOOPBACK_PROXY ·") &&
+          line.endsWith(text(trustLoopback ? "enabled" : "disabled")),
+      ),
+    ).toBe(true);
     if (stale) expect(lines).toContain(text("SETTINGS_CHANGED"));
     expect(lines.join("\n")).not.toContain(invitation);
     const expectedCredentials = changes.length

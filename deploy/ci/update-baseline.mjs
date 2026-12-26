@@ -13,9 +13,15 @@ import {
 const receiptCutover = [1, 7, 3].join(".");
 
 // Hosts take the installed transition from any release between these two.
-export function transitionBaselineTag(name = process.env.TRANSITION_BASELINE ?? "earliest") {
-  const tags = { earliest: `v${[1, 7, 4].join(".")}`, latest: `v${[1, 7, 8].join(".")}` };
-  if (!Object.hasOwn(tags, name)) throw new Error("Unknown transition baseline");
+export function transitionBaselineTag(
+  name = process.env.TRANSITION_BASELINE ?? "earliest",
+) {
+  const tags = {
+    earliest: `v${[1, 7, 4].join(".")}`,
+    latest: `v${[1, 7, 8].join(".")}`,
+  };
+  if (!Object.hasOwn(tags, name))
+    throw new Error("Unknown transition baseline");
   return tags[name];
 }
 
@@ -35,8 +41,11 @@ export function updateBaselineTag(variant, architecture, predecessorTag) {
   };
   if (!Object.hasOwn(tags, variant))
     throw new Error("Unknown CI update baseline");
-  if (variant === "transition" ? !["x64", "arm64"].includes(architecture) :
-    (variant === "native-arm64" ? "arm64" : "x64") !== architecture)
+  if (
+    variant === "transition"
+      ? !["x64", "arm64"].includes(architecture)
+      : (variant === "native-arm64" ? "arm64" : "x64") !== architecture
+  )
     throw new Error(
       "Update baseline does not match the native host architecture",
     );
@@ -49,7 +58,9 @@ export function updateBaselineTag(variant, architecture, predecessorTag) {
   // These hosts keep legacy units bound to a private tool generation. The
   // driver can refresh that generation only on the first managed update.
   if (managedRelease(version))
-    throw new Error("A configured predecessor with a managed archive is not supported yet");
+    throw new Error(
+      "A configured predecessor with a managed archive is not supported yet",
+    );
   return `v${version}`;
 }
 
@@ -62,12 +73,20 @@ export function predecessorSeedTag(variant) {
   if (variant === "policy-predecessor") return null;
   // The later host is an earlier one whose automatic policy applied Latest.
   if (variant === "transition")
-    return transitionBaselineTag() === transitionBaselineTag("earliest") ? null : transitionBaselineTag("earliest");
+    return transitionBaselineTag() === transitionBaselineTag("earliest")
+      ? null
+      : transitionBaselineTag("earliest");
   return isPredecessorBaseline(variant) ? `v${[1, 5, 7].join(".")}` : null;
 }
 
 export function isPredecessorBaseline(variant) {
-  return ["transition", "predecessor", "managed-predecessor", "policy-predecessor", "configured-predecessor"].includes(variant);
+  return [
+    "transition",
+    "predecessor",
+    "managed-predecessor",
+    "policy-predecessor",
+    "configured-predecessor",
+  ].includes(variant);
 }
 
 export function usesInstalledBaselineUpdater(variant) {
@@ -182,8 +201,7 @@ export async function acquireUpdateBaseline(
     baseline = await download(baselineTag, stage);
     if (transition)
       intermediate = await download(transition.tag, transition.stage);
-    if (seed)
-      seedRelease = await download(seed.tag, seed.stage);
+    if (seed) seedRelease = await download(seed.tag, seed.stage);
   } catch (error) {
     // Diagnostics must never mask the original failure or turn it into a retry.
     try {

@@ -1,5 +1,11 @@
 import { synchronizeDisplayLocale } from "../browser-locale.js";
-import { clearCsrfToken, type Fetcher, csrfToken, establishSession, json } from "./app/api.js";
+import {
+  clearCsrfToken,
+  type Fetcher,
+  csrfToken,
+  establishSession,
+  json,
+} from "./app/api.js";
 import { installEnvironment } from "./app/environment-page.js";
 import { showError, showInitialLoadError } from "./app/errors.js";
 import { installJob } from "./app/history-page.js";

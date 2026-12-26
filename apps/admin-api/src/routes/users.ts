@@ -12,20 +12,23 @@ import { UsersService } from "../services/users.js";
 import type { AdminDependencies } from "../types.js";
 import { parse, readJson } from "./helpers.js";
 
-export const resetPasswordRequestSchema = adminMutationReasonRequestSchema.extend({
-  loginName: z.string().regex(/^[a-z0-9][a-z0-9._-]{2,63}$/),
-  password: z.string().min(12).max(1024),
-});
-export const updateUserRequestSchema = z.object({
-  email: z.email().max(320).nullable().optional(),
-  displayName: userDisplayNameSchema.optional(),
-  role: roleSchema.optional(),
-}).refine(
-  (value) =>
-    value.email !== undefined ||
-    value.displayName !== undefined ||
-    value.role !== undefined,
-);
+export const resetPasswordRequestSchema =
+  adminMutationReasonRequestSchema.extend({
+    loginName: z.string().regex(/^[a-z0-9][a-z0-9._-]{2,63}$/),
+    password: z.string().min(12).max(1024),
+  });
+export const updateUserRequestSchema = z
+  .object({
+    email: z.email().max(320).nullable().optional(),
+    displayName: userDisplayNameSchema.optional(),
+    role: roleSchema.optional(),
+  })
+  .refine(
+    (value) =>
+      value.email !== undefined ||
+      value.displayName !== undefined ||
+      value.role !== undefined,
+  );
 
 export function createUsersRouter(deps: AdminDependencies): Hono {
   const router = new Hono();
@@ -65,10 +68,7 @@ export function createUsersRouter(deps: AdminDependencies): Hono {
 
   router.post("/:id/identities/:identityId/unlink", async (c) => {
     const actor = await requireActor(deps, c, "admin:users:write");
-    const input = parse(
-      adminMutationReasonRequestSchema,
-      await readJson(c),
-    );
+    const input = parse(adminMutationReasonRequestSchema, await readJson(c));
     return c.json(
       service.unlinkIdentity(
         actor,
@@ -81,19 +81,13 @@ export function createUsersRouter(deps: AdminDependencies): Hono {
 
   router.post("/:id/password", async (c) => {
     const actor = await requireActor(deps, c, "admin:users:write");
-    const input = parse(
-      resetPasswordRequestSchema,
-      await readJson(c),
-    );
+    const input = parse(resetPasswordRequestSchema, await readJson(c));
     return c.json(await service.resetPassword(actor, c.req.param("id"), input));
   });
 
   router.patch("/:id", async (c) => {
     const actor = await requireActor(deps, c, "admin:users:write");
-    const input = parse(
-      updateUserRequestSchema,
-      await readJson(c),
-    );
+    const input = parse(updateUserRequestSchema, await readJson(c));
     service.update(actor, c.req.param("id"), input);
     return c.json({ id: c.req.param("id"), updated: true });
   });

@@ -32,7 +32,10 @@ export function maxPreviewResolutionValue(mode: PreviewResolutionMode): number {
     : previewResolutionLimits.maxEdgePixels;
 }
 
-export const previewResolutionDirectories: Record<PreviewResolutionMode, string> = {
+export const previewResolutionDirectories: Record<
+  PreviewResolutionMode,
+  string
+> = {
   dpi: "dpi",
   longEdgePx: "long-edge",
   widthPx: "width",

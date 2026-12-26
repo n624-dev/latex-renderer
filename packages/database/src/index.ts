@@ -119,7 +119,9 @@ export interface DatabaseOptions {
 export class RendererDatabase {
   private inTransaction = false;
   /** Host value of the optional automatic limit for new Jobs. */
-  public readonly shortageLimitMinutes = resourceShortageLimitMinutes(process.env);
+  public readonly shortageLimitMinutes = resourceShortageLimitMinutes(
+    process.env,
+  );
   /** Direct SQL is retained for local recovery and migrations only. Runtime code should use repositories. */
   public readonly raw: DatabaseSync;
   public readonly users: UsersRepository;
@@ -161,7 +163,10 @@ export class RendererDatabase {
     this.security = new SecurityRepository(this.raw);
     this.worker = new WorkerRepository(this.raw);
     this.remoteMcp = new RemoteMcpRepository(this.raw);
-    this.webPrincipals = new WebPrincipalsRepository(this.raw, this.serviceAccounts);
+    this.webPrincipals = new WebPrincipalsRepository(
+      this.raw,
+      this.serviceAccounts,
+    );
     this.projects = new ProjectsRepository(this.raw);
     this.drafts = new DraftsRepository(this.raw);
     this.browserAuth = new BrowserAuthRepository(this.raw);
@@ -215,17 +220,20 @@ export class RendererDatabase {
     return result;
   }
 
-  audit(input: {
-    actorType: string;
-    actorId: string;
-    action: string;
-    targetType: string;
-    targetId: string;
-    result: string;
-    ipAddress?: string | undefined;
-    userAgent?: string | undefined;
-    metadata?: Readonly<Record<string, unknown>> | undefined;
-  }, event?: { id: string; at: string }): void {
+  audit(
+    input: {
+      actorType: string;
+      actorId: string;
+      action: string;
+      targetType: string;
+      targetId: string;
+      result: string;
+      ipAddress?: string | undefined;
+      userAgent?: string | undefined;
+      metadata?: Readonly<Record<string, unknown>> | undefined;
+    },
+    event?: { id: string; at: string },
+  ): void {
     this.raw
       .prepare(
         `INSERT INTO audit_logs

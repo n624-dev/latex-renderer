@@ -1,4 +1,7 @@
-import { inventoryLine, setupEnvironmentInventory } from "./server-settings-inventory.mjs";
+import {
+  inventoryLine,
+  setupEnvironmentInventory,
+} from "./server-settings-inventory.mjs";
 import { networkInterfaces } from "node:os";
 import { outputStatusRows } from "../../packages/server-setup-core/src/output-status-view.mjs";
 import { resourceFindingText } from "../../packages/server-setup-core/src/resource-finding-view.mjs";
@@ -302,11 +305,17 @@ function showConfirmation(io, fields, value, initial, ingress) {
   }
   for (const [label, content] of outputStatusRows(value.outputStorage, t))
     io.print(`${label} · ${content}`);
-  if (value.outputStorage.effectiveMode === "monitoring") io.print(t("outputMonitoringWarning"));
-  else if (value.outputStorage.configuredMode !== "tmpfs" && value.outputStorage.warning) io.print(value.outputStorage.warning);
+  if (value.outputStorage.effectiveMode === "monitoring")
+    io.print(t("outputMonitoringWarning"));
+  else if (
+    value.outputStorage.configuredMode !== "tmpfs" &&
+    value.outputStorage.warning
+  )
+    io.print(value.outputStorage.warning);
   io.print(t("outputTmpfsWarning"));
   if (value.outputMemoryWarning) io.print(value.outputMemoryWarning);
-  for (const finding of value.resourceFindings) io.print(resourceFindingText(finding, t));
+  for (const finding of value.resourceFindings)
+    io.print(resourceFindingText(finding, t));
   if (value.services.length) {
     io.print(t(initial ? "servicesStart" : "servicesRestart"));
     for (const service of value.services) io.print(`  ${service}`);
@@ -398,9 +407,12 @@ export async function runServerSetupCui(host, io) {
         if (selected === -1 || selected === categories.length + 2)
           return { applied: false };
         if (selected === categories.length + 3) {
-          const inventory = setupEnvironmentInventory(state.review, state.settings, { initial });
-          for (const row of inventory)
-            io.print(inventoryLine(row));
+          const inventory = setupEnvironmentInventory(
+            state.review,
+            state.settings,
+            { initial },
+          );
+          for (const row of inventory) io.print(inventoryLine(row));
           continue;
         }
         if (selected === categories.length + 1) {

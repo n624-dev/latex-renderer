@@ -4,6 +4,10 @@ export function configureDockerRepository(
 ): Promise<void>;
 
 export function installCiPackages(
-  run: (program: string, args: string[], options?: { timeout: number }) => unknown,
+  run: (
+    program: string,
+    args: string[],
+    options?: { timeout: number },
+  ) => unknown,
   packages: string[],
 ): void;

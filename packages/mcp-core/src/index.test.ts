@@ -158,7 +158,11 @@ describe("MCP core", () => {
           observed();
           return Promise.resolve(
             finished && reads.length > 1
-              ? { ...waiting, status: "failed" as const, errorCode: "LATEX_FAILED" }
+              ? {
+                  ...waiting,
+                  status: "failed" as const,
+                  errorCode: "LATEX_FAILED",
+                }
               : waiting,
           );
         }

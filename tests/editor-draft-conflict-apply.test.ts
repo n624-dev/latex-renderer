@@ -68,7 +68,11 @@ function conflictDialog(writeText: (version: number) => Promise<Draft>) {
     dialog: dialog as unknown as HTMLDialogElement,
     buffer: () => ({ path: "main.tex", unsaved: "local\n" }),
     readDraft: () =>
-      Promise.resolve({ version, entrypoint: "main.tex", files: [{ path: "main.tex" }] }),
+      Promise.resolve({
+        version,
+        entrypoint: "main.tex",
+        files: [{ path: "main.tex" }],
+      }),
     readText,
     writeText: (_path, written) => {
       writes.push(written);
@@ -95,7 +99,11 @@ describe("draft conflict dialog Apply", () => {
     const f = conflictDialog((version) =>
       fail
         ? Promise.reject(new Error("Network unavailable"))
-        : Promise.resolve({ version: version + 1, entrypoint: "main.tex", files: [] }),
+        : Promise.resolve({
+            version: version + 1,
+            entrypoint: "main.tex",
+            files: [],
+          }),
     );
     f.review.click();
     await settle();
@@ -121,7 +129,9 @@ describe("draft conflict dialog Apply", () => {
   it("asks for a fresh comparison after a version conflict and reloads it in place", async () => {
     const f = conflictDialog(() =>
       Promise.reject(
-        Object.assign(new Error("Draft changed"), { code: "DRAFT_VERSION_CONFLICT" }),
+        Object.assign(new Error("Draft changed"), {
+          code: "DRAFT_VERSION_CONFLICT",
+        }),
       ),
     );
     f.review.click();
@@ -142,7 +152,11 @@ describe("draft conflict dialog Apply", () => {
 
     f.reload.click();
     await settle();
-    expect(f.readText).toHaveBeenLastCalledWith("main.tex", 4, expect.anything());
+    expect(f.readText).toHaveBeenLastCalledWith(
+      "main.tex",
+      4,
+      expect.anything(),
+    );
     expect(f.serverText.textContent).toContain("server 4");
     expect(f.statuses.at(-1)).toBe("conflictReviewHint");
     expect(f.reload.hidden).toBe(true);

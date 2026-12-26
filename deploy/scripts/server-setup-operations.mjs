@@ -60,11 +60,16 @@ import { setupOutputStatus } from "./server-setup-wizard.mjs";
 export { setupOutputStatus };
 
 export async function setupHostOutputStatus() {
-  const contents = await readFile("/etc/latex-renderer/renderer.env", "utf8").catch((error) => {
+  const contents = await readFile(
+    "/etc/latex-renderer/renderer.env",
+    "utf8",
+  ).catch((error) => {
     if (error.code !== "ENOENT") throw error;
     return null;
   });
-  return contents === null ? null : setupOutputStatus(importServerRuntimeReview(contents));
+  return contents === null
+    ? null
+    : setupOutputStatus(importServerRuntimeReview(contents));
 }
 
 const slots = [
@@ -150,7 +155,9 @@ export async function readSetupHost({ includeInventory = false } = {}) {
     throw new Error("Server setup requires the existing managed database path");
   return {
     current,
-    ...(includeInventory ? { inventory: await readSettingsInventory(contents, gid) } : {}),
+    ...(includeInventory
+      ? { inventory: await readSettingsInventory(contents, gid) }
+      : {}),
     overrides: await readSetupRuntimeOverrides(current),
     configuredEnvironment: [...contents.matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map(
       ([, name]) => name,
@@ -277,21 +284,29 @@ export async function applySetupOperation(
       const { host, store } = createAuthenticationChangeHost();
       const reviewed = await reviewExisting(candidate, store);
       await confirm(reviewed);
-      return auditSetupChange({ scope, candidate, reviewed, reason }, async () => {
-        await applyServerSetupChange(store, host, reviewed.binding.envelope);
-        return { unchanged: reviewed.unchanged };
-      });
+      return auditSetupChange(
+        { scope, candidate, reviewed, reason },
+        async () => {
+          await applyServerSetupChange(store, host, reviewed.binding.envelope);
+          return { unchanged: reviewed.unchanged };
+        },
+      );
     });
   if (scope === "initial") await prepareServerSetupMutationLock();
   const host = await createInitialServerSetupHost(scope, { readOnly: true });
-  return host.applyConfirmed(candidate, credentials, async (reviewed) => {
-    await requireSetupIdle({ allowInitialRetry: scope === "initial" });
-    if ((await controlledServerSetupRelease()) !== release)
-      throw Object.assign(new Error("Release changed"), {
-        code: "STALE_APPROVAL",
-      });
-    await confirm(installationReview(reviewed));
-  }, { reason });
+  return host.applyConfirmed(
+    candidate,
+    credentials,
+    async (reviewed) => {
+      await requireSetupIdle({ allowInitialRetry: scope === "initial" });
+      if ((await controlledServerSetupRelease()) !== release)
+        throw Object.assign(new Error("Release changed"), {
+          code: "STALE_APPROVAL",
+        });
+      await confirm(installationReview(reviewed));
+    },
+    { reason },
+  );
 }
 
 // The existing-host UI composes the same two reviewed operations as the CLI.
@@ -304,7 +319,8 @@ export function createExistingSetupWizardHost(
     apply = applySetupOperation,
     requireIdle = requireSetupIdle,
     settings = async () => {
-      const { overrides, configuredEnvironment, inventory } = await readSetupHost({ includeInventory: true });
+      const { overrides, configuredEnvironment, inventory } =
+        await readSetupHost({ includeInventory: true });
       return { overrides, configuredEnvironment, inventory };
     },
   } = {},

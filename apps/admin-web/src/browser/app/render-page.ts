@@ -11,11 +11,13 @@ import { errorNodes, showError } from "./errors.js";
 import { loadJobs } from "./job-list.js";
 import { followJob } from "./job-result.js";
 import { appMessage } from "./messages.js";
+import { missingFileNotice } from "./missing-file-notice.js";
 import { loadSourceDownloads } from "./source-downloads.js";
 import { runBoundedBatch } from "../render/batch.js";
 import { formatBytes } from "../render/bytes.js";
 import { populateRenderEngines } from "../render/capabilities.js";
 import {
+  addSourceFile,
   commonSourceFolder,
   omittedFileList,
   packSourceFiles,
@@ -109,9 +111,75 @@ export function installRender(
     ...(fileMode?.querySelectorAll<HTMLInputElement>("input") ?? []),
   ];
   const updateStart = () => {
-    start.disabled = busy || !tasks.some((task) => task.selected);
+    start.disabled =
+      busy || adding !== undefined || !tasks.some((task) => task.selected);
+    // Another choice would discard the file being added.
+    for (const control of [...modes, ...choices.querySelectorAll("input")])
+      control.disabled = adding !== undefined;
+  };
+  let looseBytes = 0;
+  // Converting now would send the archive from before the addition.
+  let adding: symbol | undefined;
+  const additions = new Map<Task, HTMLDetailsElement>();
+  const filesSummary = (count: number) =>
+    appMessage("filesToSend", { count }) +
+    (tasks.length > 1
+      ? ` · ${upload.text("candidatesReady", { count: tasks.length })}`
+      : "");
+  const warnings = missingFileNotice(
+    limits,
+    upload,
+    async (original, selected, isCurrent) => {
+      const shared = tasks.every((task) => task.bytes === original);
+      if (!shared && looseBytes + selected.file.size > limits.maxExtractedBytes)
+        throw UploadDiagnostic.create("totalSize", {
+          limit: limits.maxExtractedBytes,
+        });
+      const addition = Symbol();
+      adding = addition;
+      updateStart();
+      const updated = await addSourceFile(
+        original,
+        selected,
+        limits,
+        isCurrent,
+      ).finally(() => {
+        if (adding !== addition) return;
+        adding = undefined;
+        updateStart();
+      });
+      if (!updated || !isCurrent()) return;
+
+      const names = updated.names.sort();
+      for (const task of tasks) {
+        if (task.bytes !== original) continue;
+        task.bytes = updated.archive;
+        if (!shared) additions.set(task, sourceFileList(task.label, names));
+      }
+      // These are no longer loose TeX files. Keep the chosen grouping.
+      if (fileMode) fileMode.hidden = true;
+      if (shared) {
+        const list = sourceFileList(appMessage("showFileList"), names);
+        if (selectionFiles?.firstElementChild)
+          selectionFiles.firstElementChild.replaceWith(list);
+        else selectionFiles?.append(list);
+        if (selectionStatus)
+          selectionStatus.textContent = filesSummary(names.length);
+      } else {
+        looseBytes += selected.file.size;
+        selectionFiles?.replaceChildren(...additions.values());
+      }
+      start.focus();
+      checkFiles();
+    },
+  );
+  const checkFiles = () => {
+    void warnings.check(tasks.filter((task) => task.selected));
   };
   const beginSelection = () => {
+    warnings.clear();
+    additions.clear();
+    adding = undefined;
     for (const notice of fileNotices) notice.remove();
     fileNotices = [];
     tasks = [];
@@ -149,7 +217,7 @@ export function installRender(
         if (bytes > limits.maxUploadBytes) throw uploadSizeError();
       };
       let inspectedTasks: Task[];
-      let summary = "";
+      let packedCount = 0;
       const lists: HTMLElement[] = [];
       const [first] = files;
       if (files.length === 1 && first && isZip(first.path)) {
@@ -173,10 +241,8 @@ export function installRender(
         (files.length === 1 || !modes.some(isTogether))
       ) {
         for (const { file } of files) assertUploadSize(file.size);
-        if (
-          files.reduce((total, { file }) => total + file.size, 0) >
-          limits.maxExtractedBytes
-        )
+        looseBytes = files.reduce((total, { file }) => total + file.size, 0);
+        if (looseBytes > limits.maxExtractedBytes)
           throw UploadDiagnostic.create("totalSize", {
             limit: limits.maxExtractedBytes,
           });
@@ -221,7 +287,7 @@ export function installRender(
           bytes: archive,
           selected: entrypoints.length === 1,
         }));
-        summary = appMessage("filesToSend", { count: names.length });
+        packedCount = names.length;
         lists.push(sourceFileList(appMessage("showFileList"), names.sort()));
         if (omitted.size > 0)
           lists.push(
@@ -257,16 +323,19 @@ export function installRender(
           checkbox.onchange = () => {
             task.selected = checkbox.checked;
             updateStart();
+            checkFiles();
           };
           label.append(checkbox, document.createTextNode(` ${task.label}`));
           choices.append(label);
         });
-        if (summary)
-          summary += ` · ${upload.text("candidatesReady", { count: tasks.length })}`;
       }
       selectionFiles?.replaceChildren(...lists);
-      if (selectionStatus) selectionStatus.textContent = summary;
+      if (selectionStatus)
+        selectionStatus.textContent = packedCount
+          ? filesSummary(packedCount)
+          : "";
       updateStart();
+      checkFiles();
     } catch (error) {
       if (current === generation) showSelectionError(error);
     }
@@ -416,7 +485,7 @@ export function installRender(
   }
   form.onsubmit = (event) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || adding) return;
     const selected = tasks.filter((task) => task.selected);
     if (selected.length === 0) return;
     const projectId = projectSelect.value,
@@ -437,13 +506,14 @@ export function installRender(
       });
       card.append(container);
       items.append(card);
-      return { task, container };
+      // An addition can update the selection while this card is still queued.
+      return { task, bytes: task.bytes, container };
     });
     // Every entrypoint from a ZIP retains the same immutable byte array.
     // Share even a rejected promise, so a failed upload cannot cause a storm.
     const sources = new Map<Uint8Array<ArrayBuffer>, Promise<string>>();
     let trackingLost = false;
-    void runBoundedBatch(cards, 3, async ({ task, container }) => {
+    void runBoundedBatch(cards, 3, async ({ task, bytes, container }) => {
       if (trackingLost) {
         container.textContent = appMessage("taskTheStatusCheckWasInterrupted", {
           task: task.label,
@@ -452,10 +522,10 @@ export function installRender(
       }
       container.textContent = appMessage("preparingTask", { task: task.label });
       try {
-        let sourcePromise = sources.get(task.bytes);
+        let sourcePromise = sources.get(bytes);
         if (!sourcePromise) {
-          sourcePromise = createSource(fetcher, task.bytes);
-          sources.set(task.bytes, sourcePromise);
+          sourcePromise = createSource(fetcher, bytes);
+          sources.set(bytes, sourcePromise);
         }
         const source = await sourcePromise;
         const downloads = document.createElement("section");

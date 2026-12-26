@@ -1,4 +1,7 @@
-import { rendererMcpToolPolicies, type RenderApiScope } from "@latex-renderer/contracts";
+import {
+  rendererMcpToolPolicies,
+  type RenderApiScope,
+} from "@latex-renderer/contracts";
 import { canRenderDraftPreview } from "@latex-renderer/database";
 import type {
   localOperationAvailabilitySchema,
@@ -70,51 +73,83 @@ export const localOperationScopes = {
 } as const satisfies Record<
   RendererApiAuthoringTool | keyof typeof savedRevisionFileTools,
   RenderApiScope | readonly RenderApiScope[] | null
-> & Record<string, RenderApiScope | readonly RenderApiScope[] | null>;
+> &
+  Record<string, RenderApiScope | readonly RenderApiScope[] | null>;
 
 const storageOperations = new Set<keyof typeof localOperationScopes>([
   "download_source",
-  "get_project_revision_downloads", "list_project_revision_files", "get_project_revision_file",
+  "get_project_revision_downloads",
+  "list_project_revision_files",
+  "get_project_revision_file",
   "get_project_revision_diff",
-  "get_project_draft", "get_project_draft_file", "open_project_draft",
-  "apply_project_changes", "save_project_draft", "render_project_draft", "get_render_diagnostics",
-  "read_render_log", "get_render_quality_report", "request_render_quality_report",
-  "get_render_preview_crop", "get_render_preview_sheet", "locate_render_source",
+  "get_project_draft",
+  "get_project_draft_file",
+  "open_project_draft",
+  "apply_project_changes",
+  "save_project_draft",
+  "render_project_draft",
+  "get_render_diagnostics",
+  "read_render_log",
+  "get_render_quality_report",
+  "request_render_quality_report",
+  "get_render_preview_crop",
+  "get_render_preview_sheet",
+  "locate_render_source",
   "compare_render_quality",
 ]);
 
-const localAlternatives: Record<string, (keyof typeof localOperationScopes)[]> = {
-  create_source: ["upload_source"],
-  begin_source_upload: ["upload_source"],
-  upload_source_chunk: ["upload_source"],
-  finalize_source_upload: ["upload_source"],
-  import_source_attachment: ["upload_source"],
-  update_source_file: ["upload_source"],
-  delete_source_file: ["upload_source"],
-  create_render: ["create_render_job"],
-  get_render_artifacts: ["download_render_artifacts"],
-  get_render_preview: ["download_render_artifacts"],
-  get_render_preview_pages: ["download_render_artifacts"],
-  get_render_diagnostics: ["download_render_artifacts"],
-  read_render_log: ["download_render_artifacts"],
-  update_project_file: ["open_project_draft", "apply_project_changes", "save_project_draft"],
-  delete_project_file: ["open_project_draft", "apply_project_changes", "save_project_draft"],
-};
+const localAlternatives: Record<string, (keyof typeof localOperationScopes)[]> =
+  {
+    create_source: ["upload_source"],
+    begin_source_upload: ["upload_source"],
+    upload_source_chunk: ["upload_source"],
+    finalize_source_upload: ["upload_source"],
+    import_source_attachment: ["upload_source"],
+    update_source_file: ["upload_source"],
+    delete_source_file: ["upload_source"],
+    create_render: ["create_render_job"],
+    get_render_artifacts: ["download_render_artifacts"],
+    get_render_preview: ["download_render_artifacts"],
+    get_render_preview_pages: ["download_render_artifacts"],
+    get_render_diagnostics: ["download_render_artifacts"],
+    read_render_log: ["download_render_artifacts"],
+    update_project_file: [
+      "open_project_draft",
+      "apply_project_changes",
+      "save_project_draft",
+    ],
+    delete_project_file: [
+      "open_project_draft",
+      "apply_project_changes",
+      "save_project_draft",
+    ],
+  };
 
-export function localOperationAvailability(keyScopes: readonly string[], hasStorage: boolean) {
+export function localOperationAvailability(
+  keyScopes: readonly string[],
+  hasStorage: boolean,
+) {
   const report: z.infer<typeof localOperationAvailabilitySchema> = {};
   const allScopes = keyScopes.includes("admin:*");
-  const draftPreview = canRenderDraftPreview({ keyKind: "render", scopes: keyScopes });
-  for (const tool of Object.keys(localOperationScopes) as (keyof typeof localOperationScopes)[]) {
+  const draftPreview = canRenderDraftPreview({
+    keyKind: "render",
+    scopes: keyScopes,
+  });
+  for (const tool of Object.keys(
+    localOperationScopes,
+  ) as (keyof typeof localOperationScopes)[]) {
     const storageUnavailable = !hasStorage && storageOperations.has(tool);
     const scope = localOperationScopes[tool];
-    const required = scope === null ? [] : typeof scope === "string" ? [scope] : scope;
+    const required =
+      scope === null ? [] : typeof scope === "string" ? [scope] : scope;
     const missingScopes =
       draftPreview &&
       (tool === "get_render_status" || tool === "download_render_artifacts")
         ? []
-        : required.filter((grant) =>
-            !keyScopes.includes(grant) && (tool === "render_project_draft" || !allScopes),
+        : required.filter(
+            (grant) =>
+              !keyScopes.includes(grant) &&
+              (tool === "render_project_draft" || !allScopes),
           );
     if (missingScopes.length > 0) {
       report[tool] = {
@@ -123,17 +158,26 @@ export function localOperationAvailability(keyScopes: readonly string[], hasStor
         alternative: { surface: storageUnavailable ? "web" : "api_key" },
       };
     } else if (storageUnavailable) {
-      report[tool] = { status: "server_storage_unavailable", alternative: { surface: "web" } };
+      report[tool] = {
+        status: "server_storage_unavailable",
+        alternative: { surface: "web" },
+      };
     } else {
       report[tool] = { status: "available" };
     }
   }
   for (const tool of Object.keys(rendererMcpToolPolicies))
-    report[tool] ??= { status: "local_unsupported", alternative: { surface: "remote_mcp" } };
+    report[tool] ??= {
+      status: "local_unsupported",
+      alternative: { surface: "remote_mcp" },
+    };
   for (const [tool, tools] of Object.entries(localAlternatives)) {
     const operation = report[tool];
-    if (operation && operation.status !== "available" &&
-        tools.every((alternative) => report[alternative]?.status === "available"))
+    if (
+      operation &&
+      operation.status !== "available" &&
+      tools.every((alternative) => report[alternative]?.status === "available")
+    )
       operation.alternative = { surface: "local_mcp", tools };
   }
   return report;

@@ -24,9 +24,7 @@ import { adminLabels } from "../../apps/admin-web/src/admin-messages.js";
 import { readBrowserAsset } from "../../apps/admin-web/src/browser-assets.js";
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
 import type { DisplayLocale } from "../../packages/shared/src/locale.js";
-import {
-  inspectZipCandidates,
-} from "../../apps/admin-web/src/browser/render/zip-inspection.js";
+import { inspectZipCandidates } from "../../apps/admin-web/src/browser/render/zip-inspection.js";
 import {
   zipSingleTex,
   zipStoredFiles,
@@ -55,7 +53,10 @@ afterAll(async () => {
 
 async function fixture(
   intercept: (route: Route) => Promise<boolean>,
-  { slowFile = false, locale = "ja" }: {
+  {
+    slowFile = false,
+    locale = "ja",
+  }: {
     slowFile?: boolean;
     locale?: DisplayLocale;
   } = {},
@@ -196,21 +197,24 @@ async function prepare(page: (typeof pages)[number], names = ["main.tex"]) {
 }
 
 it("shows the French ZIP limit in the admin alert and reports readiness after reselection", async () => {
-  const { page, errors } = await fixture(async (route) => {
-    if (!route.request().url().endsWith("/render-targets")) return false;
-    await route.fulfill({
-      json: {
-        items: [],
-        sourceLimits: {
-          maxUploadBytes: 10_000,
-          maxExtractedBytes: 1_234,
-          maxFileCount: 5,
-          maxZipEntries: 5,
+  const { page, errors } = await fixture(
+    async (route) => {
+      if (!route.request().url().endsWith("/render-targets")) return false;
+      await route.fulfill({
+        json: {
+          items: [],
+          sourceLimits: {
+            maxUploadBytes: 10_000,
+            maxExtractedBytes: 1_234,
+            maxFileCount: 5,
+            maxZipEntries: 5,
+          },
         },
-      },
-    });
-    return true;
-  }, { locale: "fr" });
+      });
+      return true;
+    },
+    { locale: "fr" },
+  );
   const files = page.locator("#project-files");
   const inspect = page.locator("#inspect-files");
   const alert = page.getByRole("alert").and(page.locator("#render-error"));
@@ -221,9 +225,9 @@ it("shows the French ZIP limit in the admin alert and reports readiness after re
   });
   await inspect.click();
   const limit = new Intl.NumberFormat("fr").format(1_234);
-  await expect.poll(() => alert.textContent()).toBe(
-    `Le contenu extrait du ZIP doit faire au plus ${limit} B.`,
-  );
+  await expect
+    .poll(() => alert.textContent())
+    .toBe(`Le contenu extrait du ZIP doit faire au plus ${limit} B.`);
   expect(await page.locator("#render-status").textContent()).toBe("");
   expect(await page.locator("#render-summary").isHidden()).toBe(true);
 
@@ -233,9 +237,9 @@ it("shows the French ZIP limit in the admin alert and reports readiness after re
     buffer: zip(),
   });
   await inspect.click();
-  await expect.poll(() => page.locator("#render-status").textContent()).toBe(
-    "Documents disponibles à la sélection (1)",
-  );
+  await expect
+    .poll(() => page.locator("#render-status").textContent())
+    .toBe("Documents disponibles à la sélection (1)");
   expect(await alert.textContent()).toBe("");
   expect(errors).toEqual([]);
 });
@@ -260,10 +264,14 @@ it("uses the Runtime's engines and submits the selected engine for every documen
       });
       return true;
     }
-    if (path.endsWith("/render-tickets")) submitted.push(request.postDataJSON());
+    if (path.endsWith("/render-tickets"))
+      submitted.push(request.postDataJSON());
     if (/^\/api\/v1\/jobs\/job_[a-f0-9]{32}$/.test(path)) {
       await route.fulfill({
-        json: { ...job(path.split("/").at(-1) ?? "", "succeeded"), engine: "xelatex" },
+        json: {
+          ...job(path.split("/").at(-1) ?? "", "succeeded"),
+          engine: "xelatex",
+        },
       });
       return true;
     }
@@ -274,9 +282,13 @@ it("uses the Runtime's engines and submits the selected engine for every documen
   await page.locator("#render-selection input").nth(1).check();
   const select = page.locator("#render-engine");
   await expect.poll(() => select.locator("option").count()).toBe(5);
-  expect(await select.locator("option").evaluateAll(
-    (options) => options.map((option) => (option as HTMLOptionElement).value),
-  )).toEqual(engines);
+  expect(
+    await select
+      .locator("option")
+      .evaluateAll((options) =>
+        options.map((option) => (option as HTMLOptionElement).value),
+      ),
+  ).toEqual(engines);
   expect(await select.inputValue()).toBe("lualatex");
   const svg = page.locator("#render-svg");
   await svg.check();
@@ -291,15 +303,17 @@ it("uses the Runtime's engines and submits the selected engine for every documen
   const rows = page.locator("#render-items tr");
   await expect.poll(() => rows.getByText(/ · xelatex$/).count()).toBe(2);
   expect(submitted).toHaveLength(2);
-  expect(submitted).toEqual(expect.arrayContaining(
-    ["main.tex", "report.tex"].map((entrypoint) => ({
-      apiKeyId: "key_fixture",
-      sourceId,
-      entrypoint,
-      engine: "xelatex",
-      outputs: ["pdf"],
-    })),
-  ));
+  expect(submitted).toEqual(
+    expect.arrayContaining(
+      ["main.tex", "report.tex"].map((entrypoint) => ({
+        apiKeyId: "key_fixture",
+        sourceId,
+        entrypoint,
+        engine: "xelatex",
+        outputs: ["pdf"],
+      })),
+    ),
+  );
   expect(errors).toEqual([]);
 });
 
@@ -308,21 +322,24 @@ it.each(["zip", "tex"])(
   async (extension) => {
     let uploads = 0;
     const reservations: Record<string, unknown>[] = [];
-    const f = await fixture(async (route) => {
-      if (route.request().method() === "PUT") {
-        uploads++;
-        await route.fulfill({ status: 204 });
-        return true;
-      }
-      if (
-        route.request().url().endsWith("/render-tickets") ||
-        route.request().url().endsWith("/source-tickets")
-      )
-        reservations.push(
-          route.request().postDataJSON() as Record<string, unknown>,
-        );
-      return false;
-    }, { slowFile: true });
+    const f = await fixture(
+      async (route) => {
+        if (route.request().method() === "PUT") {
+          uploads++;
+          await route.fulfill({ status: 204 });
+          return true;
+        }
+        if (
+          route.request().url().endsWith("/render-tickets") ||
+          route.request().url().endsWith("/source-tickets")
+        )
+          reservations.push(
+            route.request().postDataJSON() as Record<string, unknown>,
+          );
+        return false;
+      },
+      { slowFile: true },
+    );
     const a =
       extension === "zip" ? zip(["main.tex"], "Old A") : Buffer.from("Old A");
     const b =
@@ -351,7 +368,8 @@ it.each(["zip", "tex"])(
       .poll(() => f.page.locator("#render-selection").innerText())
       .toContain(`B.${extension}`);
     await f.page.evaluate(() => {
-      const subtle = crypto.subtle, digest = subtle.digest.bind(subtle);
+      const subtle = crypto.subtle,
+        digest = subtle.digest.bind(subtle);
       subtle.digest = async (...args) => {
         const result = await digest(...args);
         await new Promise((resolve) => setTimeout(resolve, 400));
@@ -850,7 +868,9 @@ it("keeps reference creation disabled when the engine capabilities arrive during
     if (path.endsWith("/source-refs")) {
       references++;
       await issuance;
-      await route.fulfill({ json: { sourceRef, expiresAt: "2099-01-01T00:00:00Z" } });
+      await route.fulfill({
+        json: { sourceRef, expiresAt: "2099-01-01T00:00:00Z" },
+      });
       return true;
     }
     return false;
@@ -863,11 +883,15 @@ it("keeps reference creation disabled when the engine capabilities arrive during
     await expect.poll(() => references).toBe(1);
     expect(await createRef.isDisabled()).toBe(true);
     releaseCapabilities();
-    await page.locator('#render-engine option[value="xelatex"]').waitFor({ state: "attached" });
+    await page
+      .locator('#render-engine option[value="xelatex"]')
+      .waitFor({ state: "attached" });
     expect(await createRef.isDisabled()).toBe(true);
     await createRef.dispatchEvent("click");
     releaseIssuance();
-    await expect.poll(() => page.locator("#source-ref-output").textContent()).toContain(sourceRef);
+    await expect
+      .poll(() => page.locator("#source-ref-output").textContent())
+      .toContain(sourceRef);
     expect(await createRef.isEnabled()).toBe(true);
     expect(reservations).toBe(1);
     expect(references).toBe(1);
@@ -908,11 +932,16 @@ it("registers a ZIP without a Job and later converts the stored Source with XeLa
       case "/admin/assets/admin.js":
         await route.fulfill({
           contentType: "application/javascript",
-          body: localizedAdminScript("ja", url.searchParams.get("page") === "sources" ? "sources" : "jobs"),
+          body: localizedAdminScript(
+            "ja",
+            url.searchParams.get("page") === "sources" ? "sources" : "jobs",
+          ),
         });
         return true;
       case "/admin/api/v1/me":
-        await route.fulfill({ json: { role: "admin", userId: "user_fixture" } });
+        await route.fulfill({
+          json: { role: "admin", userId: "user_fixture" },
+        });
         return true;
       case "/app/api/v1/environment":
         await route.fulfill({ json: { engines: ["lualatex", "xelatex"] } });
@@ -936,7 +965,9 @@ it("registers a ZIP without a Job and later converts the stored Source with XeLa
         await route.fulfill({ json: ticket(1), status: 201 });
         return true;
       case `/admin/api/v1/jobs/${jobId(1)}`:
-        await route.fulfill({ json: { ...job(jobId(1), "succeeded"), retries: [] } });
+        await route.fulfill({
+          json: { ...job(jobId(1), "succeeded"), retries: [] },
+        });
         return true;
       default:
         return false;
@@ -1006,14 +1037,17 @@ it("registers a ZIP without a Job and later converts the stored Source with XeLa
 
 it("packages a folder and links to the Source and Job under the selected render key", async () => {
   let reservation: unknown, render: unknown;
-  const f = await fixture((route) => {
-    const request = route.request();
-    if (request.url().endsWith("/source-tickets"))
-      reservation = request.postDataJSON();
-    if (request.url().endsWith("/render-tickets"))
-      render = request.postDataJSON();
-    return Promise.resolve(false);
-  }, { slowFile: true });
+  const f = await fixture(
+    (route) => {
+      const request = route.request();
+      if (request.url().endsWith("/source-tickets"))
+        reservation = request.postDataJSON();
+      if (request.url().endsWith("/render-tickets"))
+        render = request.postDataJSON();
+      return Promise.resolve(false);
+    },
+    { slowFile: true },
+  );
   const folder = await mkdtemp(join(tmpdir(), "admin-web-source-"));
   try {
     for (const { path, bytes } of sourceArchiveBenchmarkFiles) {
@@ -1082,10 +1116,13 @@ it.each([
   "blocks Source tickets when a reported zero-byte file is %s",
   async (condition, message) => {
     let reservations = 0;
-    const { page, errors } = await fixture((route) => {
-      if (route.request().url().endsWith("/source-tickets")) reservations++;
-      return Promise.resolve(false);
-    }, { locale: "en" });
+    const { page, errors } = await fixture(
+      (route) => {
+        if (route.request().url().endsWith("/source-tickets")) reservations++;
+        return Promise.resolve(false);
+      },
+      { locale: "en" },
+    );
     const folder = await mkdtemp(join(tmpdir(), "admin-web-zero-byte-"));
     try {
       await writeFile(join(folder, "main.tex"), "Fixture");
@@ -1132,15 +1169,18 @@ it.each([
 it.each(["en", "ja"] as const)(
   "localizes render target loading failures and HTTP errors in %s",
   async (locale) => {
-    const { page, errors } = await fixture(async (route) => {
-      if (!route.request().url().endsWith("/render-targets")) return false;
-      await route.fulfill({
-        status: 503,
-        contentType: "text/plain",
-        body: "unavailable",
-      });
-      return true;
-    }, { locale });
+    const { page, errors } = await fixture(
+      async (route) => {
+        if (!route.request().url().endsWith("/render-targets")) return false;
+        await route.fulfill({
+          status: 503,
+          contentType: "text/plain",
+          body: "unavailable",
+        });
+        return true;
+      },
+      { locale },
+    );
     const t = adminLabels(locale);
     await expect
       .poll(() => page.locator("#render-target option").first().textContent())
@@ -1175,41 +1215,50 @@ it("logs out from the render page", async () => {
   expect(errors).toEqual([]);
 });
 
-it.each(["completes", "fails"])("keeps a document canceled when its Source reservation %s late", async (outcome) => {
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const { page, errors } = await fixture(async (route) => {
-    if (!route.request().url().endsWith("/source-tickets")) return false;
-    await held;
-    if (outcome === "completes") return false;
-    await route.fulfill({ status: 400, json: { error: { code: "INVALID_REQUEST", message: "Fixture" } } });
-    return true;
-  });
-  await prepare(page);
-  await page.locator("#start-render").click();
-  const row = page.locator("#render-items tr");
-  await row.getByRole("button").click();
-  await expect.poll(() => row.getByRole("button").count()).toBe(0);
-  const canceled = await row.innerText();
-  release();
-  await expect
-    .poll(() => page.locator("#render-status").textContent())
-    .toBe("すべての処理が終了しました。");
-  // The Source link is added, but the document keeps its canceled state.
-  expect(await row.locator("td").nth(1).innerText()).toBe(
-    canceled.split("\t")[1],
-  );
-  if (outcome === "completes") expect(errors).toEqual([]);
-});
+it.each(["completes", "fails"])(
+  "keeps a document canceled when its Source reservation %s late",
+  async (outcome) => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { page, errors } = await fixture(async (route) => {
+      if (!route.request().url().endsWith("/source-tickets")) return false;
+      await held;
+      if (outcome === "completes") return false;
+      await route.fulfill({
+        status: 400,
+        json: { error: { code: "INVALID_REQUEST", message: "Fixture" } },
+      });
+      return true;
+    });
+    await prepare(page);
+    await page.locator("#start-render").click();
+    const row = page.locator("#render-items tr");
+    await row.getByRole("button").click();
+    await expect.poll(() => row.getByRole("button").count()).toBe(0);
+    const canceled = await row.innerText();
+    release();
+    await expect
+      .poll(() => page.locator("#render-status").textContent())
+      .toBe("すべての処理が終了しました。");
+    // The Source link is added, but the document keeps its canceled state.
+    expect(await row.locator("td").nth(1).innerText()).toBe(
+      canceled.split("\t")[1],
+    );
+    if (outcome === "completes") expect(errors).toEqual([]);
+  },
+);
 
 it("downloads more than 100 successful PDFs together", async () => {
   const pdf = Buffer.from("%PDF-1.7 fixture"),
     names = Array.from({ length: 101 }, (_, index) => `doc-${index}.tex`);
   const { page, errors } = await fixture(async (route) => {
     const path = new URL(route.request().url()).pathname,
-      id = /^\/api\/v1\/jobs\/(job_[a-f0-9]{32})(\/artifacts\/result\.pdf)?$/.exec(path);
+      id =
+        /^\/api\/v1\/jobs\/(job_[a-f0-9]{32})(\/artifacts\/result\.pdf)?$/.exec(
+          path,
+        );
     if (!id?.[1]) return false;
     const downloadUrl = `/api/v1/jobs/${id[1]}/artifacts/result.pdf`;
     await route.fulfill(
@@ -1255,7 +1304,9 @@ it("downloads more than 100 successful PDFs together", async () => {
   await expect.poll(() => page.locator("#start-render").isEnabled()).toBe(true);
   await page.locator("#start-render").click();
   await expect
-    .poll(() => page.locator("#render-status").textContent(), { timeout: 20_000 })
+    .poll(() => page.locator("#render-status").textContent(), {
+      timeout: 20_000,
+    })
     .toBe("すべての処理が終了しました。");
   const downloading = page.waitForEvent("download").catch(() => undefined);
   await page.locator("#download-successful-render").click();
@@ -1394,21 +1445,24 @@ it("drops a Source reference that was requested for an earlier selection", async
 });
 
 it("leaves hidden and unsupported folder files out and limits the total size", async () => {
-  const { page, errors } = await fixture(async (route) => {
-    if (!route.request().url().endsWith("/render-targets")) return false;
-    await route.fulfill({
-      json: {
-        items: [],
-        sourceLimits: {
-          maxUploadBytes: 1_000,
-          maxExtractedBytes: 1_500,
-          maxFileCount: 5,
-          maxZipEntries: 5,
+  const { page, errors } = await fixture(
+    async (route) => {
+      if (!route.request().url().endsWith("/render-targets")) return false;
+      await route.fulfill({
+        json: {
+          items: [],
+          sourceLimits: {
+            maxUploadBytes: 1_000,
+            maxExtractedBytes: 1_500,
+            maxFileCount: 5,
+            maxZipEntries: 5,
+          },
         },
-      },
-    });
-    return true;
-  }, { locale: "en" });
+      });
+      return true;
+    },
+    { locale: "en" },
+  );
   const folder = await mkdtemp(join(tmpdir(), "admin-web-omitted-"));
   try {
     for (const name of ["main.tex", ".env", "figure.eps"])

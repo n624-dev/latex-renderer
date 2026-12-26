@@ -1,5 +1,14 @@
 import { spawn, type ChildProcessByStdio } from "node:child_process";
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmdirSync, rmSync, statfsSync } from "node:fs";
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmdirSync,
+  rmSync,
+  statfsSync,
+} from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import type { Readable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
@@ -12,8 +21,14 @@ import { MIB, RENDER_MEMORY_MAX } from "./memory-plan.js";
 import { readLocalBaseMetadata } from "../../../deploy/scripts/base-native-identity.mjs";
 import { withContainerEngine } from "../../../deploy/scripts/on-demand-engine.mjs";
 import type { WorkerJobRow } from "@latex-renderer/database";
-import { rendererOutputPool, type OutputEffectiveness } from "../../../deploy/scripts/renderer-output-settings.mjs";
-import { projectIdentity, rendererScopedProfile } from "../../../deploy/scripts/scoped-renderer-storage.mjs";
+import {
+  rendererOutputPool,
+  type OutputEffectiveness,
+} from "../../../deploy/scripts/renderer-output-settings.mjs";
+import {
+  projectIdentity,
+  rendererScopedProfile,
+} from "../../../deploy/scripts/scoped-renderer-storage.mjs";
 import {
   assertRendererOutputDisk,
   outputLimitDelayMs,
@@ -43,7 +58,8 @@ function rendererWorkingMemory(config: WorkerConfig) {
 }
 
 export function rendererContainerLimits(config: WorkerConfig) {
-  const memoryBytes = rendererWorkingMemory(config) + rendererOutputMemory(config);
+  const memoryBytes =
+    rendererWorkingMemory(config) + rendererOutputMemory(config);
   return {
     memoryBytes,
     memoryAndSwapBytes: memoryBytes + (config.maximumSwapBytes ?? 0),
@@ -99,23 +115,33 @@ export function spawnRenderer(
     staging,
   );
   const disk = config.outputDisk;
-  const directory = disk && join(disk.pool ?? rendererOutputPool, containerName);
-  const workspace = directory ? createOutputWorkspace(config, directory) : undefined;
+  const directory =
+    disk && join(disk.pool ?? rendererOutputPool, containerName);
+  const workspace = directory
+    ? createOutputWorkspace(config, directory)
+    : undefined;
   const process = spawnDocker(args, config.outputLockFd);
-  const output = config.outputMonitored ? undefined : receiveRendererOutput(process.stdout, staging, config).catch(
-    (error: unknown) => {
-      if (error instanceof RendererOutputMountError) return error;
-      process.stdout.destroy();
-      process.kill("SIGKILL");
-      return error instanceof Error
-        ? error
-        : new Error("Renderer output transfer failed", { cause: error });
-    },
-  );
+  const output = config.outputMonitored
+    ? undefined
+    : receiveRendererOutput(process.stdout, staging, config).catch(
+        (error: unknown) => {
+          if (error instanceof RendererOutputMountError) return error;
+          process.stdout.destroy();
+          process.kill("SIGKILL");
+          return error instanceof Error
+            ? error
+            : new Error("Renderer output transfer failed", { cause: error });
+        },
+      );
   let observation: ContainerObservation | undefined;
   if (stage?.mode !== "preview" && stage?.mode !== "inspection") {
-    const probe = containerObservationProbe(containerName, (name) =>
-      runDocker(["inspect", "--format", "{{.Id}} {{.State.Pid}}", name], 2000),
+    const probe = containerObservationProbe(
+      containerName,
+      (name) =>
+        runDocker(
+          ["inspect", "--format", "{{.Id}} {{.State.Pid}}", name],
+          2000,
+        ),
       (directory) => config.observeContainerCgroup?.(dirname(directory)),
     );
     let busy = false,
@@ -149,18 +175,29 @@ export function spawnRenderer(
   const metrics: { observation?: () => ContainerObservation | undefined } = {
     observation: () => observation,
   };
-  const transfer: { output?: Promise<boolean | Error>; telemetry?: Readable } = output === undefined
-    ? {} : { output, telemetry: process.stderr };
+  const transfer: { output?: Promise<boolean | Error>; telemetry?: Readable } =
+    output === undefined ? {} : { output, telemetry: process.stderr };
   return {
-    process, containerName, ...metrics, ...transfer,
-    ...(disk && directory && workspace && {
-      verifyOutput: outputVerifier(config, disk, directory, workspace),
-      releaseOutput: async () => {
-        if (!removeEmptyOutputDirectory(directory))
-          await clearRendererOutputAttempt(config, containerName, directory, disk.scoped?.filesystem === "btrfs");
-      },
-    }),
-    ...(config.outputDisk?.scoped && directory && { monitoredDirectory: directory }),
+    process,
+    containerName,
+    ...metrics,
+    ...transfer,
+    ...(disk &&
+      directory &&
+      workspace && {
+        verifyOutput: outputVerifier(config, disk, directory, workspace),
+        releaseOutput: async () => {
+          if (!removeEmptyOutputDirectory(directory))
+            await clearRendererOutputAttempt(
+              config,
+              containerName,
+              directory,
+              disk.scoped?.filesystem === "btrfs",
+            );
+        },
+      }),
+    ...(config.outputDisk?.scoped &&
+      directory && { monitoredDirectory: directory }),
   };
 }
 
@@ -178,11 +215,18 @@ export function outputVerifier(
       const current = readOutputLimits(disk, config);
       const identity = verifyOutputWorkspace(disk, directory, protection);
       if (
-        identity.dev !== workspace.identity.dev || identity.ino !== workspace.identity.ino ||
-        (current && protection.byteLimitEffective && !current.byteLimitEffective) ||
-        (current && protection.fileCountLimitEffective && !current.fileCountLimitEffective)
+        identity.dev !== workspace.identity.dev ||
+        identity.ino !== workspace.identity.ino ||
+        (current &&
+          protection.byteLimitEffective &&
+          !current.byteLimitEffective) ||
+        (current &&
+          protection.fileCountLimitEffective &&
+          !current.fileCountLimitEffective)
       )
-        throw new Error("Renderer stage output identity or enforcement changed");
+        throw new Error(
+          "Renderer stage output identity or enforcement changed",
+        );
       if (current) {
         limitsVerifiedAt = performance.now();
         return;
@@ -192,9 +236,13 @@ export function outputVerifier(
         (protection.byteLimitEffective && blocks !== prepared.blocks) ||
         (protection.fileCountLimitEffective && files !== prepared.files)
       )
-        throw new Error("Renderer stage output identity or enforcement changed");
+        throw new Error(
+          "Renderer stage output identity or enforcement changed",
+        );
       if (performance.now() - limitsVerifiedAt >= outputLimitDelayMs)
-        throw new Error("The renderer output project hard limits could not be read");
+        throw new Error(
+          "The renderer output project hard limits could not be read",
+        );
     } catch (error) {
       throw outputUnavailable(config, error);
     }
@@ -205,12 +253,17 @@ export function outputVerifier(
 // reader this needs no other process, so it still shows a removed or raised
 // limit while that reader is delayed.
 function outputTotals(disk: NonNullable<WorkerConfig["outputDisk"]>) {
-  const { blocks, files } = statfsSync(disk.pool ?? rendererOutputPool, { bigint: true });
+  const { blocks, files } = statfsSync(disk.pool ?? rendererOutputPool, {
+    bigint: true,
+  });
   return { blocks, files };
 }
 
 function outputUnavailable(config: WorkerConfig, cause: unknown) {
-  const detail = cause instanceof Error ? cause.message : "Output storage could not be verified";
+  const detail =
+    cause instanceof Error
+      ? cause.message
+      : "Output storage could not be verified";
   const error = new RendererOutputUnavailable(detail, { cause });
   config.outputVerificationFailed?.(error.message);
   return error;
@@ -223,12 +276,15 @@ function verifyOutputWorkspace(
 ) {
   const identity = lstatSync(directory, { bigint: true });
   const scoped = disk.scoped?.quota;
-  const project = scoped?.kind === "project" &&
+  const project =
+    scoped?.kind === "project" &&
     (protection.byteLimitEffective || protection.fileCountLimitEffective)
-    ? scoped.project : disk.project;
+      ? scoped.project
+      : disk.project;
   if (
     !identity.isDirectory() ||
-    identity.dev !== lstatSync(disk.pool ?? rendererOutputPool, { bigint: true }).dev ||
+    identity.dev !==
+      lstatSync(disk.pool ?? rendererOutputPool, { bigint: true }).dev ||
     (project !== undefined && projectIdentity(directory) !== String(project))
   )
     throw new Error("Renderer stage output project inheritance changed");
@@ -240,7 +296,9 @@ export function createOutputWorkspace(config: WorkerConfig, directory: string) {
   if (!disk) throw new Error("Missing renderer output allocation");
   try {
     // A busy host can delay the read. Try again before giving up the Job's attempt.
-    const protection = readOutputLimits(disk, config) ?? readOutputLimits(disk, config) ??
+    const protection =
+      readOutputLimits(disk, config) ??
+      readOutputLimits(disk, config) ??
       assertRendererOutputDisk(disk, config);
     mkdirSync(directory, { mode: 0o770 });
     // Everything that can fail is read here, before the container starts.
@@ -250,24 +308,33 @@ export function createOutputWorkspace(config: WorkerConfig, directory: string) {
       totals: outputTotals(disk),
     };
   } catch (error) {
-    throw outputUnavailable(config, new Error(
-      `Could not prepare renderer output workspace: ${error instanceof Error ? error.message : "verification failed"}`,
-      { cause: error },
-    ));
+    throw outputUnavailable(
+      config,
+      new Error(
+        `Could not prepare renderer output workspace: ${error instanceof Error ? error.message : "verification failed"}`,
+        { cause: error },
+      ),
+    );
   }
 }
 
 export function removeEmptyOutputDirectory(directory: string): boolean {
-  try { rmdirSync(directory); return true; }
-  catch (error) {
+  try {
+    rmdirSync(directory);
+    return true;
+  } catch (error) {
     const { code } = error as NodeJS.ErrnoException;
     if (code === "ENOENT") return true;
-    if (code === "ENOTEMPTY" || code === "EEXIST" || code === "EACCES") return false;
+    if (code === "ENOTEMPTY" || code === "EEXIST" || code === "EACCES")
+      return false;
     throw error;
   }
 }
 
-function spawnDocker(args: readonly string[], fd?: number): ChildProcessByStdio<null, Readable, Readable> {
+function spawnDocker(
+  args: readonly string[],
+  fd?: number,
+): ChildProcessByStdio<null, Readable, Readable> {
   const child = spawn("docker", args, {
     stdio: ["ignore", "pipe", "pipe", ...(fd === undefined ? [] : [fd])],
     env: dockerEnvironment(),
@@ -288,7 +355,10 @@ export function rendererRunArguments(
   staging?: string,
 ): string[] {
   if (config.outputState?.backend === "unavailable")
-    throw new Error(config.outputState.fallbackReason ?? "Configured output storage is unavailable");
+    throw new Error(
+      config.outputState.fallbackReason ??
+        "Configured output storage is unavailable",
+    );
   if (config.outputMonitored && staging === undefined)
     throw new Error("Monitored output requires a staging directory");
   const conversion = stage?.mode === "preview" || stage?.mode === "inspection";
@@ -315,9 +385,14 @@ export function rendererRunArguments(
     !Number.isSafeInteger(maximum + swap + outputMemory)
   )
     throw new Error("Invalid worker-selected renderer memory cap");
-  const stageMemory = (conversion ? Math.min(memory, 256 * MIB) : memory) + outputMemory;
-  const memoryArgument = stageMemory === RENDER_MEMORY_MAX ? "1g" :
-    stageMemory === 256 * MIB ? "256m" : String(stageMemory);
+  const stageMemory =
+    (conversion ? Math.min(memory, 256 * MIB) : memory) + outputMemory;
+  const memoryArgument =
+    stageMemory === RENDER_MEMORY_MAX
+      ? "1g"
+      : stageMemory === 256 * MIB
+        ? "256m"
+        : String(stageMemory);
   const swapArgument = swap === 0 ? memoryArgument : String(stageMemory + swap);
   if ((stage?.mode === "svg" || conversion) && stage.pdfDirectory === undefined)
     throw new Error("Conversion stage requires an immutable PDF checkpoint");
@@ -356,8 +431,13 @@ export function rendererRunArguments(
             : "/opt/renderer/compile-with-engine.sh",
         ];
   const containerName = rendererContainerName(
-    jobId, leaseGeneration,
-    stage?.mode === "inspection" ? "inspection" : stage?.mode === "preview" ? stage.page : undefined,
+    jobId,
+    leaseGeneration,
+    stage?.mode === "inspection"
+      ? "inspection"
+      : stage?.mode === "preview"
+        ? stage.page
+        : undefined,
     stage?.variant?.sequence,
   );
   return [
@@ -384,7 +464,10 @@ export function rendererRunArguments(
     `/tmp:rw,noexec,nosuid,nodev,size=${rendererTemporaryMiB}m,nr_inodes=${rendererTemporaryInodes},uid=${config.containerUid},gid=${config.containerGid}`,
     ...(config.outputMonitored
       ? ["--mount", `type=bind,src=${staging ?? ""},dst=/work/output`]
-      : rendererOutputMountArguments(config, join(config.outputDisk?.pool ?? rendererOutputPool, containerName))),
+      : rendererOutputMountArguments(
+          config,
+          join(config.outputDisk?.pool ?? rendererOutputPool, containerName),
+        )),
     "--env",
     `LATEX_ENTRYPOINT=${entrypoint}`,
     "--env",
@@ -402,10 +485,7 @@ export function rendererRunArguments(
         ]),
     ...(engine === undefined || engine === "lualatex" || conversion
       ? []
-      : [
-          "--env",
-          `LATEX_ENGINE=${engine}`,
-        ]),
+      : ["--env", `LATEX_ENGINE=${engine}`]),
     "--env",
     `MAX_SVG_OBJECTS=${config.maxSvgObjects}`,
     "--env",
@@ -435,14 +515,24 @@ export function rendererRunArguments(
     "--entrypoint",
     "/bin/sh",
     config.image,
-    ...(config.outputMonitored ? ["-c", 'exec "$@"', "renderer", ...command] : rendererOutputCommand(config, command)),
+    ...(config.outputMonitored
+      ? ["-c", 'exec "$@"', "renderer", ...command]
+      : rendererOutputCommand(config, command)),
   ];
 }
 
-function rendererOutputMountArguments(config: WorkerConfig, directory: string): string[] {
+function rendererOutputMountArguments(
+  config: WorkerConfig,
+  directory: string,
+): string[] {
   return config.outputDisk === undefined
     ? ["--tmpfs", rendererOutputMount(config)]
-    : ["--label", "latex-renderer.output=disk", "--mount", outputBind(config, directory)];
+    : [
+        "--label",
+        "latex-renderer.output=disk",
+        "--mount",
+        outputBind(config, directory),
+      ];
 }
 
 function outputBind(config: WorkerConfig, directory: string): string {
@@ -458,7 +548,10 @@ function rendererProcessLimits(fileSize: number): string[] {
   ];
 }
 
-function rendererIsolationArguments(config: WorkerConfig, profile?: string): string[] {
+function rendererIsolationArguments(
+  config: WorkerConfig,
+  profile?: string,
+): string[] {
   return [
     "--network",
     "none",
@@ -516,7 +609,10 @@ export function rendererContainerName(
 export async function dockerStop(name: string): Promise<void> {
   await dockerStopVerified(name);
 }
-export async function dockerStopVerified(identifier: string, checkFirst = false): Promise<void> {
+export async function dockerStopVerified(
+  identifier: string,
+  checkFirst = false,
+): Promise<void> {
   if (
     !/^[a-f0-9]{12,64}$/.test(identifier) &&
     !/^latex-render-[A-Za-z0-9_-]+-g[0-9]+$/.test(identifier)
@@ -534,7 +630,9 @@ export async function dockerStopVerified(identifier: string, checkFirst = false)
   const present = async () =>
     (await command(["ps", "-aq", "--filter", selector], 2_000)).trim() !== "";
   if (checkFirst && !(await present())) return;
-  await command(["stop", "--time", "2", identifier], 5_000).catch(() => undefined);
+  await command(["stop", "--time", "2", identifier], 5_000).catch(
+    () => undefined,
+  );
   await command(["kill", identifier], 2_000).catch(() => undefined);
   if (!(await present())) return;
   // stop/kill acknowledgements do not prove that --rm has finished removing
@@ -564,7 +662,9 @@ export async function dockerStopVerified(identifier: string, checkFirst = false)
     `Renderer container could not be stopped: ${identifier} (state=${state})`,
   );
 }
-export async function assertDockerIsolation(config: WorkerConfig): Promise<void> {
+export async function assertDockerIsolation(
+  config: WorkerConfig,
+): Promise<void> {
   const output = await runDocker([
     "info",
     "--format",
@@ -585,45 +685,88 @@ export async function assertDockerIsolation(config: WorkerConfig): Promise<void>
   validateDockerMemoryLimits(limits);
   if (config.dockerStorageRoot === undefined) {
     // Only used to check free space. Rendering does not depend on it.
-    const root = await runDocker(["info", "--format", "{{.DockerRootDir}}"]).catch(() => "");
+    const root = await runDocker([
+      "info",
+      "--format",
+      "{{.DockerRootDir}}",
+    ]).catch(() => "");
     if (isAbsolute(root.trim())) config.dockerStorageRoot = root.trim();
   }
 }
 
 export function diskOutputNeedsReset(config: WorkerConfig): boolean {
   if (config.outputDisk === undefined) return false;
-  try { return readdirSync(config.outputDisk.pool ?? rendererOutputPool).length > 0; }
-  catch { return true; }
+  try {
+    return readdirSync(config.outputDisk.pool ?? rendererOutputPool).length > 0;
+  } catch {
+    return true;
+  }
 }
 
 export class RendererOutputProbeFailed extends Error {}
 export class RendererDockerProbeInterrupted extends Error {}
 class DockerCommandExited extends Error {
-  constructor(message: string, readonly stdout: string) {
+  constructor(
+    message: string,
+    readonly stdout: string,
+  ) {
     super(message);
   }
 }
 
-export async function clearRendererOutputAttempt(config: WorkerConfig, name: string, directory: string, btrfs: boolean): Promise<void> {
+export async function clearRendererOutputAttempt(
+  config: WorkerConfig,
+  name: string,
+  directory: string,
+  btrfs: boolean,
+): Promise<void> {
   // The cleanup command has no document or source input. It only mounts the
   // exact abandoned attempt with the same mapped UID and runtime restrictions.
   try {
-    const marker = await runDocker([
-      "run", "--rm", "--name", name, "--pull", "never",
-      "--label", "latex-renderer.output=disk", "--label", "latex-renderer.output-cleanup=1",
-      ...rendererIsolationArguments(config, btrfs ? rendererScopedProfile : config.seccompProfile),
-      "--pids-limit", "16", "--memory", "64m", "--memory-swap", "64m",
-      "--mount", `type=bind,src=${directory},dst=/work/output,bind-recursive=disabled`,
-      "--entrypoint", "/usr/bin/perl", config.image, ...rendererOutputCleanupCommand(),
-    ], 15_000, config.outputLockFd);
-    if (marker !== rendererOutputTerminator) throw new Error("Renderer output cleanup was incomplete");
+    const marker = await runDocker(
+      [
+        "run",
+        "--rm",
+        "--name",
+        name,
+        "--pull",
+        "never",
+        "--label",
+        "latex-renderer.output=disk",
+        "--label",
+        "latex-renderer.output-cleanup=1",
+        ...rendererIsolationArguments(
+          config,
+          btrfs ? rendererScopedProfile : config.seccompProfile,
+        ),
+        "--pids-limit",
+        "16",
+        "--memory",
+        "64m",
+        "--memory-swap",
+        "64m",
+        "--mount",
+        `type=bind,src=${directory},dst=/work/output,bind-recursive=disabled`,
+        "--entrypoint",
+        "/usr/bin/perl",
+        config.image,
+        ...rendererOutputCleanupCommand(),
+      ],
+      15_000,
+      config.outputLockFd,
+    );
+    if (marker !== rendererOutputTerminator)
+      throw new Error("Renderer output cleanup was incomplete");
   } finally {
     await dockerStopVerified(name, true);
   }
-  if (!removeEmptyOutputDirectory(directory)) throw new Error("Renderer output directory still contains entries");
+  if (!removeEmptyOutputDirectory(directory))
+    throw new Error("Renderer output directory still contains entries");
 }
 
-export async function assertRendererAdmission(config: WorkerConfig): Promise<void> {
+export async function assertRendererAdmission(
+  config: WorkerConfig,
+): Promise<void> {
   const probeName = "latex-render-output-probe-g0";
   const directory = config.outputDisk
     ? join(config.outputDisk.pool ?? rendererOutputPool, probeName)
@@ -635,53 +778,83 @@ export async function assertRendererAdmission(config: WorkerConfig): Promise<voi
     delete probeConfig.outputVerificationFailed;
     createOutputWorkspace(probeConfig, directory);
   }
-  const mount = directory === undefined
-    ? ["--tmpfs", rendererOutputMount(config)]
-    : config.outputMonitored
-      ? ["--mount", outputBind(config, directory)]
-      : ["--label", "latex-renderer.output=disk", "--label", "latex-renderer.output-cleanup=1", "--mount", outputBind(config, directory)];
+  const mount =
+    directory === undefined
+      ? ["--tmpfs", rendererOutputMount(config)]
+      : config.outputMonitored
+        ? ["--mount", outputBind(config, directory)]
+        : [
+            "--label",
+            "latex-renderer.output=disk",
+            "--label",
+            "latex-renderer.output-cleanup=1",
+            "--mount",
+            outputBind(config, directory),
+          ];
   let probe;
   try {
     if (config.outputMonitored && directory) chmodSync(directory, 0o770);
-    probe = await runDocker([
-      "run",
-      "--rm",
-      "--name", probeName,
-      "--pull",
-      "never",
-      ...rendererIsolationArguments(config),
-      "--pids-limit",
-      "16",
-      "--memory",
-      "64m",
-      "--memory-swap",
-      "64m",
-      ...rendererProcessLimits(config.maxOutputBytes),
-      ...mount,
-      "--entrypoint",
-      "/bin/sh",
-      config.image,
-      ...(config.outputMonitored
-        ? ["-ec", `test -x /opt/renderer/compile.sh; cd /work/output; ${rendererOutputProbeWrite} && printf ready`]
-        : rendererOutputCommand(config, ["/bin/sh", "-c", ":"], true)),
-    ], 15_000, config.outputLockFd);
+    probe = await runDocker(
+      [
+        "run",
+        "--rm",
+        "--name",
+        probeName,
+        "--pull",
+        "never",
+        ...rendererIsolationArguments(config),
+        "--pids-limit",
+        "16",
+        "--memory",
+        "64m",
+        "--memory-swap",
+        "64m",
+        ...rendererProcessLimits(config.maxOutputBytes),
+        ...mount,
+        "--entrypoint",
+        "/bin/sh",
+        config.image,
+        ...(config.outputMonitored
+          ? [
+              "-ec",
+              `test -x /opt/renderer/compile.sh; cd /work/output; ${rendererOutputProbeWrite} && printf ready`,
+            ]
+          : rendererOutputCommand(config, ["/bin/sh", "-c", ":"], true)),
+      ],
+      15_000,
+      config.outputLockFd,
+    );
   } catch (error) {
     await dockerStopVerified(probeName, true);
     if (directory) {
-      if (config.outputMonitored) rmSync(directory, { recursive: true, force: true });
+      if (config.outputMonitored)
+        rmSync(directory, { recursive: true, force: true });
       else removeEmptyOutputDirectory(directory);
     }
-    const detail = error instanceof Error ? error.message.trim().split("\n")[0] : undefined;
-    if (error instanceof DockerCommandExited && error.stdout === rendererOutputMountFailure)
-      throw new RendererOutputProbeFailed("The renderer could not verify its output mount", { cause: error });
-    throw new RendererDockerProbeInterrupted(detail || "Docker interrupted the output probe", { cause: error });
+    const detail =
+      error instanceof Error ? error.message.trim().split("\n")[0] : undefined;
+    if (
+      error instanceof DockerCommandExited &&
+      error.stdout === rendererOutputMountFailure
+    )
+      throw new RendererOutputProbeFailed(
+        "The renderer could not verify its output mount",
+        { cause: error },
+      );
+    throw new RendererDockerProbeInterrupted(
+      detail || "Docker interrupted the output probe",
+      { cause: error },
+    );
   }
   if (directory) {
     await dockerStopVerified(probeName, true);
-    if (!removeEmptyOutputDirectory(directory)) throw new Error("Renderer output probe left files behind");
+    if (!removeEmptyOutputDirectory(directory))
+      throw new Error("Renderer output probe left files behind");
   }
   if (probe !== (config.outputMonitored ? "ready" : rendererOutputTerminator))
-    throw new RendererDockerProbeInterrupted("Renderer output transfer is required for render admission");
+    throw new RendererDockerProbeInterrupted(
+      "Renderer output transfer is required for render admission",
+    );
 }
 export function validateDockerMemoryLimits(value: string): void {
   if (value.trim() !== "true true")
@@ -757,9 +930,16 @@ export function runDocker(
 export class RendererCleanupDeferred extends Error {}
 export class RendererOutputUnavailable extends RendererCleanupDeferred {}
 
-export function readDockerBaseMetadata(ref: string, digests: string[], timeoutMs: number) {
+export function readDockerBaseMetadata(
+  ref: string,
+  digests: string[],
+  timeoutMs: number,
+) {
   return withContainerEngine(() =>
-    readLocalBaseMetadata(ref, digests, { env: dockerEnvironment(), timeoutMs }),
+    readLocalBaseMetadata(ref, digests, {
+      env: dockerEnvironment(),
+      timeoutMs,
+    }),
   );
 }
 

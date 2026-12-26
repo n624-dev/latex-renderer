@@ -58,7 +58,11 @@ export async function pruneGeneratedArtifacts(
   if (Array.isArray(record.retainedPaths))
     for (const path of record.retainedPaths as unknown[])
       if (typeof path === "string" && generatedPath(path)) candidates.add(path);
-  for (const items of [record.artifacts, record.previews, record.previewVariants]) {
+  for (const items of [
+    record.artifacts,
+    record.previews,
+    record.previewVariants,
+  ]) {
     if (!Array.isArray(items)) continue;
     for (const item of items as unknown[]) {
       if (typeof item !== "object" || item === null) continue;

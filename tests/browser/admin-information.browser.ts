@@ -97,8 +97,7 @@ type JobFixture = Omit<typeof job, "artifacts" | "previews"> & {
   previews: JobArtifactFixture[];
 };
 type BackupPruneResponse =
-  | BackupRetentionRun
-  | { status: "failed"; warnings: string[] };
+  BackupRetentionRun | { status: "failed"; warnings: string[] };
 let browser: Browser | undefined;
 const pages: Page[] = [];
 beforeAll(async () => {
@@ -184,7 +183,12 @@ async function fixture(
   const keyRequests: string[] = [];
   // A second page for one service account: another active key and a revoked key.
   const laterKeys = [
-    { ...fixtureKey, id: "key-second", name: "二つ目のキー", prefix: "lrk_second" },
+    {
+      ...fixtureKey,
+      id: "key-second",
+      name: "二つ目のキー",
+      prefix: "lrk_second",
+    },
     {
       ...fixtureKey,
       id: "key-revoked",
@@ -253,10 +257,21 @@ async function fixture(
     undefined,
   );
   const sourceSetting = {
-    key: "source_retention_hours", value: 168, source: "default", fallback: 168,
-    minimum: 1, maximum: 876000, unit: "hours", appliesToNewJobs: true,
+    key: "source_retention_hours",
+    value: 168,
+    source: "default",
+    fallback: 168,
+    minimum: 1,
+    maximum: 876000,
+    unit: "hours",
+    appliesToNewJobs: true,
   };
-  const logSetting = { ...sourceSetting, key: "log_retention_hours", value: 24, fallback: 24 };
+  const logSetting = {
+    ...sourceSetting,
+    key: "log_retention_hours",
+    value: 24,
+    fallback: 24,
+  };
   page.on("pageerror", (error) => errors.push(error.message));
   // WebKit routes blob URLs through wildcards. Let the browser resolve them locally.
   await page.route(/^https?:\/\//, async (route) => {
@@ -306,7 +321,8 @@ async function fixture(
       }
       if (url.pathname === "/admin/api/v1/system/config/reset") {
         const { key } = request.postDataJSON() as { key: string };
-        const setting = key === sourceSetting.key ? sourceSetting : queueSetting;
+        const setting =
+          key === sourceSetting.key ? sourceSetting : queueSetting;
         setting.source = key === sourceSetting.key ? "default" : "host";
         setting.value = setting.fallback;
         await route.fulfill({ json: setting });
@@ -320,7 +336,8 @@ async function fixture(
           key: string;
           value: number;
         };
-        const setting = key === sourceSetting.key ? sourceSetting : storageSetting;
+        const setting =
+          key === sourceSetting.key ? sourceSetting : storageSetting;
         setting.value = value;
         setting.source = "database";
         await route.fulfill({ json: { key, value } });
@@ -334,7 +351,12 @@ async function fixture(
         if (url.pathname === fixtureIssuancePath && accountState.disabled) {
           await route.fulfill({
             status: 404,
-            json: { error: { ...accountNotFound.error, message: "Active service account does not exist" } },
+            json: {
+              error: {
+                ...accountNotFound.error,
+                message: "Active service account does not exist",
+              },
+            },
           });
           return;
         }
@@ -400,19 +422,28 @@ async function fixture(
           },
           proposedPlan: url.search ? proposedPlan : null,
           previewToken: url.search ? previewToken : null,
-          confirmationRequired: retentionStatus.lastRun.at !== "2026-11-28T09:00:00.000Z",
+          confirmationRequired:
+            retentionStatus.lastRun.at !== "2026-11-28T09:00:00.000Z",
         },
       });
       return;
     }
     if (url.pathname === "/admin/assets/site.js") {
-      await route.fulfill({ contentType: "text/javascript", body: readBrowserAsset("site") });
+      await route.fulfill({
+        contentType: "text/javascript",
+        body: readBrowserAsset("site"),
+      });
       return;
     }
     if (url.pathname === "/admin/assets/admin.js") {
       await route.fulfill({
         contentType: "text/javascript",
-        body: localizedAdminScript(locale, adminBrowserPages.find((page) => page === url.searchParams.get("page"))),
+        body: localizedAdminScript(
+          locale,
+          adminBrowserPages.find(
+            (page) => page === url.searchParams.get("page"),
+          ),
+        ),
       });
       return;
     }
@@ -431,7 +462,10 @@ async function fixture(
     if (!url.pathname.startsWith("/admin/api/v1")) {
       await route.fulfill({
         contentType: "text/html",
-        body: url.pathname === "/admin/docs/" ? adminDocsPage() : adminPage(kind, locale),
+        body:
+          url.pathname === "/admin/docs/"
+            ? adminDocsPage()
+            : adminPage(kind, locale),
       });
       return;
     }
@@ -439,17 +473,29 @@ async function fixture(
     if (path === "/system/config/preview") {
       const isLog = url.searchParams.get("key") === logSetting.key;
       const setting = isLog ? logSetting : sourceSetting;
-      await route.fulfill({ json: {
-        currentValue: setting.value,
-        proposedValue: Number(url.searchParams.get("value") ?? setting.fallback),
-        existingItemsChanged: 0,
-        ...(isLog ? {
-          effectiveHours: { oneOff: { current: 12, proposed: 12 }, project: { current: 24, proposed: 36 } },
-        } : { sharedSourceDeadlineMayExtend: true }),
-      } });
+      await route.fulfill({
+        json: {
+          currentValue: setting.value,
+          proposedValue: Number(
+            url.searchParams.get("value") ?? setting.fallback,
+          ),
+          existingItemsChanged: 0,
+          ...(isLog
+            ? {
+                effectiveHours: {
+                  oneOff: { current: 12, proposed: 12 },
+                  project: { current: 24, proposed: 36 },
+                },
+              }
+            : { sharedSourceDeadlineMayExtend: true }),
+        },
+      });
       return;
     }
-    if (pagedAccounts && (path === "/service-accounts" || path.startsWith("/service-accounts/"))) {
+    if (
+      pagedAccounts &&
+      (path === "/service-accounts" || path.startsWith("/service-accounts/"))
+    ) {
       accountState.requests.push(path + url.search);
       const last = {
         ...laterAccount,
@@ -457,10 +503,14 @@ async function fixture(
       };
       const accounts = [...firstAccountPage, last, disabledAccount];
       if (path !== "/service-accounts") {
-        const selected = accounts.find((item) => path === `/service-accounts/${item.id}`);
-        await route.fulfill(selected
-          ? { json: selected }
-          : { status: 404, json: accountNotFound });
+        const selected = accounts.find(
+          (item) => path === `/service-accounts/${item.id}`,
+        );
+        await route.fulfill(
+          selected
+            ? { json: selected }
+            : { status: 404, json: accountNotFound },
+        );
         return;
       }
       const search = url.searchParams.get("query") ?? "";
@@ -514,7 +564,8 @@ async function fixture(
     if (path === "/api-keys" && url.searchParams.has("serviceAccountId")) {
       keyRequests.push(url.search);
       const owned = keyRows.filter(
-        (key) => key.service_account_id === url.searchParams.get("serviceAccountId"),
+        (key) =>
+          key.service_account_id === url.searchParams.get("serviceAccountId"),
       );
       const later = pagedKeys && url.searchParams.get("cursor") === "next-key";
       await route.fulfill({
@@ -529,7 +580,11 @@ async function fixture(
       "/me": identity,
       "/users": { items: [user, ...extraUsers], nextCursor: null },
       [`/users/${userId}`]: user,
-      "/users/user_far": { ...user, id: "user_far", display_name: "次のページの所有者" },
+      "/users/user_far": {
+        ...user,
+        id: "user_far",
+        display_name: "次のページの所有者",
+      },
       "/service-accounts": {
         items: [farOwner ? { ...account, owner_user_id: "user_far" } : account],
         nextCursor: "more",
@@ -572,8 +627,13 @@ async function fixture(
         rendering: {
           state: "running",
           output: rendererOutputStatus({
-            backend: "monitored", filesystem: "overlay",
-            lastVerification: { result: "failed", source: "worker", at: "2026-11-28T00:00:00.000Z" },
+            backend: "monitored",
+            filesystem: "overlay",
+            lastVerification: {
+              result: "failed",
+              source: "worker",
+              at: "2026-11-28T00:00:00.000Z",
+            },
             fallbackReason: "Output mount unavailable",
           }),
         },
@@ -665,8 +725,11 @@ async function fixture(
   await page.goto(`${origin}/admin/${path}/${query}`);
   if (kind !== "docs") {
     await page.waitForFunction(
-      () => Boolean(document.querySelector("#updated")?.textContent ||
-        document.querySelector("#error")?.textContent),
+      () =>
+        Boolean(
+          document.querySelector("#updated")?.textContent ||
+          document.querySelector("#error")?.textContent,
+        ),
       undefined,
       { timeout: 15_000 },
     );
@@ -817,10 +880,9 @@ it.each([false, true])(
 it.each([false, true])(
   "selects an owner beyond the first page without silently changing it after search: disabled=%s",
   async (disabled) => {
-    const { page, errors, mutations, ownerState } = await fixture(
-      "accounts",
-      { pagedOwners: true },
-    );
+    const { page, errors, mutations, ownerState } = await fixture("accounts", {
+      pagedOwners: true,
+    });
     await page.locator("#account-create").click();
     const select = page.locator('[name="ownerUserId"]');
     expect(await select.inputValue()).toBe("");
@@ -844,7 +906,9 @@ it.each([false, true])(
       expect(mutations).toEqual([]);
     } else {
       await page.waitForFunction(() => !document.querySelector("dialog form"));
-      await page.waitForFunction(() => Boolean(document.querySelector("#success")?.textContent));
+      await page.waitForFunction(() =>
+        Boolean(document.querySelector("#success")?.textContent),
+      );
       expect(mutations[0]?.path).toBe("/admin/api/v1/service-accounts");
       expect(mutations[0]?.csrf).toBe("fixture-csrf");
       expect(JSON.parse(mutations[0]?.body ?? "{}")).toMatchObject({
@@ -955,7 +1019,9 @@ it("confirms a change while the backup status is still loading", async () => {
     .poll(() => page.locator("#success").textContent())
     .toBe("ワーカー状態を変更しました。");
   expect(reads).toBe(1);
-  expect(await page.locator("#backups-content").textContent()).toBe("読み込み中…");
+  expect(await page.locator("#backups-content").textContent()).toBe(
+    "読み込み中…",
+  );
   release?.();
   await page.getByRole("button", { name: "バックアップを作成" }).waitFor();
   await page.locator("#retention-form").waitFor();
@@ -993,7 +1059,9 @@ it("translates audit types and escapes unknown ones", async () => {
   await expect.poll(() => rows.count()).toBe(3);
   const cells = await rows.evaluateAll((items) =>
     items.map((row) =>
-      [...row.querySelectorAll("td")].slice(1, 4).map((cell) => cell.textContent),
+      [...row.querySelectorAll("td")]
+        .slice(1, 4)
+        .map((cell) => cell.textContent),
     ),
   );
   expect(cells).toEqual([
@@ -1007,8 +1075,14 @@ it("translates audit types and escapes unknown ones", async () => {
 it("shows effective system limits and resets an override after confirmation", async () => {
   const { page, errors, mutations } = await fixture("system");
   await page.getByText(messages("outputConfigured"), { exact: true }).waitFor();
-  expect(await page.getByText(messages("monitoring-only"), { exact: true }).count()).toBe(1);
-  expect(await page.getByText(messages("outputMonitoringWarning"), { exact: true }).count()).toBe(1);
+  expect(
+    await page.getByText(messages("monitoring-only"), { exact: true }).count(),
+  ).toBe(1);
+  expect(
+    await page
+      .getByText(messages("outputMonitoringWarning"), { exact: true })
+      .count(),
+  ).toBe(1);
   const queue = page.getByRole("row").filter({
     has: page.locator('[data-config="max_queue_length"]'),
   });
@@ -1099,7 +1173,11 @@ it("previews a prospective retention update and reset in Japanese before saving"
   await dialog.locator('input[name="value"]').fill("336");
   await dialog.locator('button[type="submit"]').click();
   await dialog.getByText(/^既存データへの影響：0件/).waitFor();
-  await dialog.getByText("今後の単発レンダリングで、既存の共有ソースの保持期限が延長されることがあります。").waitFor();
+  await dialog
+    .getByText(
+      "今後の単発レンダリングで、既存の共有ソースの保持期限が延長されることがあります。",
+    )
+    .waitFor();
   expect(mutations).toEqual([]);
   await dialog.locator('textarea[name="reason"]').fill("保持期間を変更");
   await dialog.locator('button[type="submit"]').click();
@@ -1108,8 +1186,12 @@ it("previews a prospective retention update and reset in Japanese before saving"
   expect(mutations).toHaveLength(1);
   await dialog.locator('textarea[name="reason"]').fill("既定値に戻す");
   await dialog.locator('button[type="submit"]').click();
-  await page.locator('[data-config-reset="source_retention_hours"]').waitFor({ state: "detached" });
-  expect(mutations.map(({ body }) => JSON.parse(body ?? "{}") as unknown)).toEqual([
+  await page
+    .locator('[data-config-reset="source_retention_hours"]')
+    .waitFor({ state: "detached" });
+  expect(
+    mutations.map(({ body }) => JSON.parse(body ?? "{}") as unknown),
+  ).toEqual([
     { key: "source_retention_hours", value: 336, reason: "保持期間を変更" },
     { key: "source_retention_hours", reason: "既定値に戻す" },
   ]);
@@ -1123,8 +1205,12 @@ it("shows both job types' capped durations and the configured log duration", asy
   await dialog.locator('input[name="value"]').fill("48");
   await dialog.locator('button[type="submit"]').click();
   await dialog.getByText(/^設定値 · 24\s*時間 → 48\s*時間$/).waitFor();
-  await dialog.getByText(/^単発ジョブの実効保持期間 · 12\s*時間 → 12\s*時間$/).waitFor();
-  await dialog.getByText(/^プロジェクトジョブの実効保持期間 · 24\s*時間 → 36\s*時間$/).waitFor();
+  await dialog
+    .getByText(/^単発ジョブの実効保持期間 · 12\s*時間 → 12\s*時間$/)
+    .waitFor();
+  await dialog
+    .getByText(/^プロジェクトジョブの実効保持期間 · 24\s*時間 → 36\s*時間$/)
+    .waitFor();
   expect(mutations).toEqual([]);
   expect(errors).toEqual([]);
 });
@@ -1142,7 +1228,9 @@ it("selects an explicit account outside the first page and keeps scope labels al
   expect(await page.locator('[name="account"]').inputValue()).toBe(requestedId);
   expect(await page.locator('[name="scope"]:checked').count()).toBe(2);
   expect(await page.locator('[data-key-kind="admin"]').isVisible()).toBe(false);
-  const draftRead = page.locator('input[name="scope"][value="render:draft:read"]');
+  const draftRead = page.locator(
+    'input[name="scope"][value="render:draft:read"]',
+  );
   expect(await draftRead.isChecked()).toBe(false);
   await draftRead.check();
   const aligned = await page
@@ -1188,10 +1276,9 @@ it("selects an explicit account outside the first page and keeps scope labels al
 it.each(["create", "rotate"])(
   "guides recovery when %s commits and the credential response is lost",
   async (operation) => {
-    const { page, errors, keyResponse, mutations } = await fixture(
-      "keys",
-      { query: `?account=${requestedId}` },
-    );
+    const { page, errors, keyResponse, mutations } = await fixture("keys", {
+      query: `?account=${requestedId}`,
+    });
     keyResponse.lose = true;
     if (operation === "create") {
       await page.locator("#key-create").click();
@@ -1231,10 +1318,9 @@ it.each([
 ])(
   "clears a rotated credential with %s even when storage is denied",
   async (exit, selector) => {
-    const { page, errors, mutations } = await fixture(
-      "keys",
-      { denyStorage: true },
-    );
+    const { page, errors, mutations } = await fixture("keys", {
+      denyStorage: true,
+    });
     const copied: string[] = [];
     await page.exposeFunction("recordFixtureCopy", (value: string) => {
       copied.push(value);
@@ -1281,10 +1367,10 @@ it.each(["reload", "back", "logout"])(
   "discards a displayed credential on %s",
   async (exit) => {
     const keysPage = `${origin}/admin/api-keys/?account=${requestedId}`;
-    const { page, errors, mutations } = await fixture(
-      "keys",
-      { query: `?account=${requestedId}`, denyStorage: exit === "reload" },
-    );
+    const { page, errors, mutations } = await fixture("keys", {
+      query: `?account=${requestedId}`,
+      denyStorage: exit === "reload",
+    });
     const issueButton = page.locator("#key-create");
     const originalIssueButton = await issueButton.elementHandle();
     await issueButton.click();
@@ -1332,40 +1418,44 @@ it.each(["reload", "back", "logout"])(
 );
 
 it("keeps the new administrator's list when a post-issuance refresh arrives late", async () => {
-  const { page, errors, identity } = await fixture(
-    "keys",
-    { query: `?account=${requestedId}` },
-  );
+  const { page, errors, identity } = await fixture("keys", {
+    query: `?account=${requestedId}`,
+  });
   let releasePreviousRefresh = () => {};
   const previousRefresh = new Promise<void>((resolve) => {
     releasePreviousRefresh = resolve;
   });
   const pendingPaths = new Set<string>();
-  await page.route(/\/admin\/api\/v1\/(?:api-keys|service-accounts)$/, async (route) => {
-    const path = new URL(route.request().url()).pathname;
-    const previous = identity.userId === userId;
-    if (previous) {
-      pendingPaths.add(path);
-      await previousRefresh;
-    }
-    const owner = previous ? "Previous administrator" : "New administrator";
-    await route.fulfill({
-      ...(previous ? { headers: { "x-fixture-previous-refresh": "1" } } : {}),
-      json: {
-        items: path.endsWith("/api-keys")
-          ? [{
-              id: "key-fixture",
-              name: owner + " key",
-              prefix: "lrk_example",
-              service_account_id: requestedId,
-              last_used_at: null,
-              revoked_at: null,
-            }]
-          : [{ ...account, id: requestedId, name: owner + " account" }],
-        nextCursor: null,
-      },
-    });
-  });
+  await page.route(
+    /\/admin\/api\/v1\/(?:api-keys|service-accounts)$/,
+    async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      const previous = identity.userId === userId;
+      if (previous) {
+        pendingPaths.add(path);
+        await previousRefresh;
+      }
+      const owner = previous ? "Previous administrator" : "New administrator";
+      await route.fulfill({
+        ...(previous ? { headers: { "x-fixture-previous-refresh": "1" } } : {}),
+        json: {
+          items: path.endsWith("/api-keys")
+            ? [
+                {
+                  id: "key-fixture",
+                  name: owner + " key",
+                  prefix: "lrk_example",
+                  service_account_id: requestedId,
+                  last_used_at: null,
+                  revoked_at: null,
+                },
+              ]
+            : [{ ...account, id: requestedId, name: owner + " account" }],
+          nextCursor: null,
+        },
+      });
+    },
+  );
   await page.evaluate(() => {
     const fetchResponse = window.fetch.bind(window);
     let previousBodiesRead = 0;
@@ -1377,7 +1467,9 @@ it("keeps the new administrator's list when a post-issuance refresh arrives late
           const body = await read();
           // Wait for the view's promise continuations before checking its DOM.
           requestAnimationFrame(() => {
-            document.body.dataset.previousKeyRefreshReads = String(++previousBodiesRead);
+            document.body.dataset.previousKeyRefreshReads = String(
+              ++previousBodiesRead,
+            );
           });
           return body;
         };
@@ -1392,33 +1484,46 @@ it("keeps the new administrator's list when a post-issuance refresh arrives late
     const credential = page.locator("[data-issued-credential]");
     await expect.poll(() => credential.textContent()).toBe(fixtureCredential);
     const issued = await credential.elementHandle();
-    await expect.poll(() => [...pendingPaths].sort()).toEqual([
-      "/admin/api/v1/api-keys",
-      "/admin/api/v1/service-accounts",
-    ]);
+    await expect
+      .poll(() => [...pendingPaths].sort())
+      .toEqual(["/admin/api/v1/api-keys", "/admin/api/v1/service-accounts"]);
 
     identity.userId = "other-fixture-user";
     identity.displayName = "Different fixture administrator";
-    await page.locator("#refresh").evaluate((button: HTMLElement) => button.click());
-    await expect.poll(() => page.locator("#identity").textContent()).toContain(
-      identity.displayName,
-    );
+    await page
+      .locator("#refresh")
+      .evaluate((button: HTMLElement) => button.click());
+    await expect
+      .poll(() => page.locator("#identity").textContent())
+      .toContain(identity.displayName);
     const newKey = page.getByText("New administrator key", { exact: true });
-    const newAccount = page.getByText("New administrator account", { exact: true });
+    const newAccount = page.getByText("New administrator account", {
+      exact: true,
+    });
     await newKey.waitFor({ timeout: 5000 });
     await newAccount.waitFor({ timeout: 5000 });
     await credential.waitFor({ state: "detached", timeout: 5000 });
 
     releasePreviousRefresh();
-    await expect.poll(() => page.locator("body").getAttribute("data-previous-key-refresh-reads"), {
-      timeout: 5000,
-    }).toBe("2");
+    await expect
+      .poll(
+        () =>
+          page.locator("body").getAttribute("data-previous-key-refresh-reads"),
+        {
+          timeout: 5000,
+        },
+      )
+      .toBe("2");
     expect(await newKey.count()).toBe(1);
     expect(await newAccount.count()).toBe(1);
-    expect(await page.locator("#content").textContent()).not.toContain("Previous administrator");
+    expect(await page.locator("#content").textContent()).not.toContain(
+      "Previous administrator",
+    );
     expect(await credential.count()).toBe(0);
     expect(await issued.evaluate((node) => node.textContent)).toBe("");
-    expect(await page.locator("body").textContent()).not.toContain(fixtureCredential);
+    expect(await page.locator("body").textContent()).not.toContain(
+      fixtureCredential,
+    );
     expect(errors).toEqual([]);
   } finally {
     releasePreviousRefresh();
@@ -1751,7 +1856,10 @@ it.each(["operation failed", "monitor unavailable"])(
 it("edits Weekly and security TeX policy independently and confirms a fixed selection", async () => {
   const { page, errors } = await fixture("tex");
   const state = {
-    desired: { selector: { mode: "latest", value: null as string | null }, languages: [] },
+    desired: {
+      selector: { mode: "latest", value: null as string | null },
+      languages: [],
+    },
     updatePolicy: {
       effectiveNormalAutoUpdateMode: "weekly",
       securityAutoUpdateEnabled: true,
@@ -1759,19 +1867,25 @@ it("edits Weekly and security TeX policy independently and confirms a fixed sele
     },
   };
   const policies: unknown[] = [];
-  await page.route(origin + texApi + "/state", route => route.fulfill({ json: state }));
-  await page.route(origin + texApi + "/update-policy", route => {
+  await page.route(origin + texApi + "/state", (route) =>
+    route.fulfill({ json: state }),
+  );
+  await page.route(origin + texApi + "/update-policy", (route) => {
     const input = route.request().postDataJSON() as {
       normalAutoUpdateMode?: string;
       securityAutoUpdateEnabled?: boolean;
     };
     policies.push(input);
     if (input.normalAutoUpdateMode !== undefined)
-      state.updatePolicy.effectiveNormalAutoUpdateMode = input.normalAutoUpdateMode;
+      state.updatePolicy.effectiveNormalAutoUpdateMode =
+        input.normalAutoUpdateMode;
     if (input.securityAutoUpdateEnabled !== undefined) {
-      state.updatePolicy.securityAutoUpdateEnabled = input.securityAutoUpdateEnabled;
-      state.updatePolicy.securityAutoUpdateStatus = input.securityAutoUpdateEnabled
-        ? "awaiting-trusted-evidence" : "disabled";
+      state.updatePolicy.securityAutoUpdateEnabled =
+        input.securityAutoUpdateEnabled;
+      state.updatePolicy.securityAutoUpdateStatus =
+        input.securityAutoUpdateEnabled
+          ? "awaiting-trusted-evidence"
+          : "disabled";
     }
     return route.fulfill({ json: state.updatePolicy });
   });
@@ -1781,18 +1895,24 @@ it("edits Weekly and security TeX policy independently and confirms a fixed sele
   const security = policy.locator('[name="security"]');
   await expect.poll(() => normal.inputValue()).toBe("weekly");
   expect(await security.inputValue()).toBe("true");
-  expect(await policy.textContent()).toContain(messages("texSecurityAwaitingEvidence"));
+  expect(await policy.textContent()).toContain(
+    messages("texSecurityAwaitingEvidence"),
+  );
   await security.selectOption("false");
   await policy.locator('[name="reason"]').fill("Disable security updates");
   await policy.getByRole("button").click();
   await expect.poll(() => policies.length).toBe(1);
-  await expect.poll(() => policy.locator('[name="reason"]').inputValue()).toBe("");
+  await expect
+    .poll(() => policy.locator('[name="reason"]').inputValue())
+    .toBe("");
   expect(await normal.inputValue()).toBe("weekly");
   await normal.selectOption("monthly");
   await policy.locator('[name="reason"]').fill("Switch cadence");
   await policy.getByRole("button").click();
   await expect.poll(() => policies.length).toBe(2);
-  await expect.poll(() => policy.locator('[name="reason"]').inputValue()).toBe("");
+  await expect
+    .poll(() => policy.locator('[name="reason"]').inputValue())
+    .toBe("");
   expect(policies).toEqual([
     { securityAutoUpdateEnabled: false, reason: "Disable security updates" },
     { normalAutoUpdateMode: "monthly", reason: "Switch cadence" },
@@ -1801,7 +1921,7 @@ it("edits Weekly and security TeX policy independently and confirms a fixed sele
   const digest = `sha256:${"a".repeat(64)}`;
   const operation = { id: "imgop_fixed", status: "succeeded" };
   const applyRequests: unknown[] = [];
-  await page.route(origin + texApplyPath, route => {
+  await page.route(origin + texApplyPath, (route) => {
     applyRequests.push(route.request().postDataJSON() as unknown);
     state.desired.selector = { mode: "digest", value: digest };
     state.updatePolicy.effectiveNormalAutoUpdateMode = "manual";
@@ -1811,20 +1931,32 @@ it("edits Weekly and security TeX policy independently and confirms a fixed sele
   await page.locator("#tex-image-value").fill(digest);
   await page.locator("#tex-apply").click();
   const dialog = page.locator("dialog");
-  expect(await dialog.locator("dl").textContent()).toContain(messages("texUpdateManual"));
+  expect(await dialog.locator("dl").textContent()).toContain(
+    messages("texUpdateManual"),
+  );
   await dialog.locator("textarea").fill("Pin runtime");
   await dialog.locator('button[type="submit"]').click();
   await expect.poll(() => normal.inputValue()).toBe("manual");
   expect(await security.inputValue()).toBe("false");
   await page.getByText(messages("maintenanceActions"), { exact: true }).click();
-  expect(await page.getByRole("button", {
-    name: messages("checkForScheduledTexUpdates"),
-  }).isDisabled()).toBe(true);
-  expect(await page.getByText(messages("normalTexRefreshDisabled")).isVisible()).toBe(true);
-  expect(applyRequests).toEqual([{
-    selector: { mode: "digest", value: digest },
-    languages: [], rebuildIfMissing: true, reason: "Pin runtime",
-  }]);
+  expect(
+    await page
+      .getByRole("button", {
+        name: messages("checkForScheduledTexUpdates"),
+      })
+      .isDisabled(),
+  ).toBe(true);
+  expect(
+    await page.getByText(messages("normalTexRefreshDisabled")).isVisible(),
+  ).toBe(true);
+  expect(applyRequests).toEqual([
+    {
+      selector: { mode: "digest", value: digest },
+      languages: [],
+      rebuildIfMissing: true,
+      reason: "Pin runtime",
+    },
+  ]);
   expect(errors).toEqual([]);
 });
 
@@ -1835,34 +1967,48 @@ it.each(["saved selector", "active digest"])(
     const month = { mode: "monthly", value: "2026-12" };
     const language = "collection-langjapanese";
     const savedMonthly = selection === "saved selector";
-    await page.route(origin + texApi + "/state", route => route.fulfill({
-      json: {
-        desired: {
-          selector: savedMonthly ? month : { mode: "latest", value: null },
-          languages: [],
+    await page.route(origin + texApi + "/state", (route) =>
+      route.fulfill({
+        json: {
+          desired: {
+            selector: savedMonthly ? month : { mode: "latest", value: null },
+            languages: [],
+          },
+          current: savedMonthly
+            ? null
+            : {
+                selector: { mode: "digest", value: `sha256:${"a".repeat(64)}` },
+                periodSelector: month,
+              },
+          updatePolicy: { effectiveNormalAutoUpdateMode: "monthly" },
         },
-        current: savedMonthly ? null : {
-          selector: { mode: "digest", value: `sha256:${"a".repeat(64)}` },
-          periodSelector: month,
-        },
-        updatePolicy: { effectiveNormalAutoUpdateMode: "monthly" },
-      },
-    }));
-    await page.route(origin + texApi + "/images", route => route.fulfill({
-      json: { monthly: ["2026-12", "2026-11"] },
-    }));
-    await page.route(origin + texApi + "/languages", route => route.fulfill({
-      json: { items: [{ id: language, name: "Japanese" }] },
-    }));
-    await page.route(origin + texApplyPath, route => route.fulfill({
-      status: 202,
-      json: { id: "imgop_monthly", status: "succeeded" },
-    }));
+      }),
+    );
+    await page.route(origin + texApi + "/images", (route) =>
+      route.fulfill({
+        json: { monthly: ["2026-12", "2026-11"] },
+      }),
+    );
+    await page.route(origin + texApi + "/languages", (route) =>
+      route.fulfill({
+        json: { items: [{ id: language, name: "Japanese" }] },
+      }),
+    );
+    await page.route(origin + texApplyPath, (route) =>
+      route.fulfill({
+        status: 202,
+        json: { id: "imgop_monthly", status: "succeeded" },
+      }),
+    );
     await page.locator("#refresh").click();
     await page.getByRole("checkbox", { name: "Japanese" }).check();
     expect(await page.locator("#tex-image-mode").inputValue()).toBe(month.mode);
-    expect(await page.locator("#tex-image-value").inputValue()).toBe(month.value);
-    expect(await page.locator('#tex-image-values option[value="2026-11"]').count()).toBe(1);
+    expect(await page.locator("#tex-image-value").inputValue()).toBe(
+      month.value,
+    );
+    expect(
+      await page.locator('#tex-image-values option[value="2026-11"]').count(),
+    ).toBe(1);
 
     await page.locator("#tex-apply").click();
     const dialog = page.getByRole("dialog");
@@ -1883,124 +2029,172 @@ it.each(["saved selector", "active digest"])(
 
 it("labels an expired checkpoint's previous security check as history", async () => {
   const { page, errors } = await fixture("tex");
-  await page.route(origin + texApi + "/state", route => route.fulfill({
-    json: {
-      updatePolicy: {
-        effectiveNormalAutoUpdateMode: "weekly",
-        securityAutoUpdateEnabled: true,
-        securityAutoUpdateStatus: "awaiting-trusted-evidence",
-        lastSecurityCheckStatus: "no-applicable-advisory",
-        securityCheckedAt: "2026-12-03T12:00:00.000Z",
+  await page.route(origin + texApi + "/state", (route) =>
+    route.fulfill({
+      json: {
+        updatePolicy: {
+          effectiveNormalAutoUpdateMode: "weekly",
+          securityAutoUpdateEnabled: true,
+          securityAutoUpdateStatus: "awaiting-trusted-evidence",
+          lastSecurityCheckStatus: "no-applicable-advisory",
+          securityCheckedAt: "2026-12-03T12:00:00.000Z",
+        },
       },
-    },
-  }));
+    }),
+  );
   await page.locator("#refresh").click();
   const form = page.locator("#tex-update-policy-form");
-  await expect.poll(() => form.textContent()).toContain(messages("texSecurityAwaitingEvidence"));
+  await expect
+    .poll(() => form.textContent())
+    .toContain(messages("texSecurityAwaitingEvidence"));
   expect(await form.textContent()).toContain(
     `${messages("lastVerification")} — ${messages("texSecurityNoApplicableAdvisory")}`,
   );
-  expect(await form.locator("time").getAttribute("datetime")).toBe("2026-12-03T12:00:00.000Z");
+  expect(await form.locator("time").getAttribute("datetime")).toBe(
+    "2026-12-03T12:00:00.000Z",
+  );
   expect(errors).toEqual([]);
 });
 
 it("shows the signed fix and enables the security check in Manual mode", async () => {
   const { page, errors } = await fixture("tex");
-  await page.route(origin + texApi + "/state", route => route.fulfill({
-    json: {
-      current: { securityUpdate: { advisoryIds: ["LR-1"], cves: ["CVE-2026-12345"] } },
-      updatePolicy: {
-        effectiveNormalAutoUpdateMode: "manual",
-        securityAutoUpdateEnabled: true,
-        securityAutoUpdateStatus: "security-update-applied",
-        securityCheckedAt: "2026-12-03T12:00:00.000Z",
+  await page.route(origin + texApi + "/state", (route) =>
+    route.fulfill({
+      json: {
+        current: {
+          securityUpdate: { advisoryIds: ["LR-1"], cves: ["CVE-2026-12345"] },
+        },
+        updatePolicy: {
+          effectiveNormalAutoUpdateMode: "manual",
+          securityAutoUpdateEnabled: true,
+          securityAutoUpdateStatus: "security-update-applied",
+          securityCheckedAt: "2026-12-03T12:00:00.000Z",
+        },
       },
-    },
-  }));
+    }),
+  );
   await page.locator("#refresh").click();
-  await expect.poll(() => page.locator("#tex-update-policy-form").textContent())
+  await expect
+    .poll(() => page.locator("#tex-update-policy-form").textContent())
     .toContain(messages("texSecurityUpdateApplied"));
   expect(await page.getByText("LR-1, CVE-2026-12345").isVisible()).toBe(true);
-  const override = page.getByRole("checkbox", { name: messages("overrideTexSecurityUpdate") });
+  const override = page.getByRole("checkbox", {
+    name: messages("overrideTexSecurityUpdate"),
+  });
   expect(await override.isChecked()).toBe(false);
   await override.check();
   await page.locator("#tex-apply").click();
   const dialog = page.getByRole("dialog");
-  expect(await dialog.locator("dl").textContent()).toContain(messages("overrideTexSecurityUpdate"));
+  expect(await dialog.locator("dl").textContent()).toContain(
+    messages("overrideTexSecurityUpdate"),
+  );
   await page.keyboard.press("Escape");
   await page.getByText(messages("maintenanceActions"), { exact: true }).click();
-  expect(await page.getByRole("button", {
-    name: messages("checkForSignedTexSecurityAdvisories"),
-  }).isEnabled()).toBe(true);
+  expect(
+    await page
+      .getByRole("button", {
+        name: messages("checkForSignedTexSecurityAdvisories"),
+      })
+      .isEnabled(),
+  ).toBe(true);
   expect(errors).toEqual([]);
 });
 
-it.each([true, false])("shows the advisory warning and retry time (confirmed affected: %s)", async (affected) => {
-  const { page, errors } = await fixture("tex");
-  const status = affected ? "affected" : "advisory-check-failed";
-  await page.route(origin + texApi + "/state", (route) => route.fulfill({
-    json: {
-      updatePolicy: {
-        effectiveNormalAutoUpdateMode: "manual",
-        securityAutoUpdateEnabled: true,
-        securityAutoUpdateStatus: status,
-        lastSecurityCheckStatus: status,
-        securityCheckedAt: "2026-12-03T12:00:00.000Z",
-      },
-      [affected ? "runningAffectedImage" : "unresolvedAdvisoryApplicability"]: {
-        message: affected ? "Running an affected image" : "Cannot verify advisory applicability for the configured Runtime",
-        advisoryIds: ["LR-RENDER"], cves: ["CVE-2026-12345"],
-        retryAt: "2026-12-03T13:00:00.000Z",
-      },
-    },
-  }));
-  await page.locator("#refresh").click();
-  const warning = page.getByRole("alert").filter({
-    hasText: messages(affected ? "texRunningAffectedImage" : "texSecurityBaseUnidentified"),
-  });
-  await expect.poll(() => warning.textContent()).toContain("LR-RENDER, CVE-2026-12345");
-  expect(await warning.locator("p").count()).toBe(2);
-  expect(errors).toEqual([]);
-});
+it.each([true, false])(
+  "shows the advisory warning and retry time (confirmed affected: %s)",
+  async (affected) => {
+    const { page, errors } = await fixture("tex");
+    const status = affected ? "affected" : "advisory-check-failed";
+    await page.route(origin + texApi + "/state", (route) =>
+      route.fulfill({
+        json: {
+          updatePolicy: {
+            effectiveNormalAutoUpdateMode: "manual",
+            securityAutoUpdateEnabled: true,
+            securityAutoUpdateStatus: status,
+            lastSecurityCheckStatus: status,
+            securityCheckedAt: "2026-12-03T12:00:00.000Z",
+          },
+          [affected
+            ? "runningAffectedImage"
+            : "unresolvedAdvisoryApplicability"]: {
+            message: affected
+              ? "Running an affected image"
+              : "Cannot verify advisory applicability for the configured Runtime",
+            advisoryIds: ["LR-RENDER"],
+            cves: ["CVE-2026-12345"],
+            retryAt: "2026-12-03T13:00:00.000Z",
+          },
+        },
+      }),
+    );
+    await page.locator("#refresh").click();
+    const warning = page.getByRole("alert").filter({
+      hasText: messages(
+        affected ? "texRunningAffectedImage" : "texSecurityBaseUnidentified",
+      ),
+    });
+    await expect
+      .poll(() => warning.textContent())
+      .toContain("LR-RENDER, CVE-2026-12345");
+    expect(await warning.locator("p").count()).toBe(2);
+    expect(errors).toEqual([]);
+  },
+);
 
 it.each([
   ["no-applicable-advisory", "texSecurityNoApplicableAdvisory"],
   ["awaiting-trusted-evidence", "texSecurityAwaitingEvidence"],
-] as const)("shows the %s recheck result after recovery to v1.7.2", async (status, label) => {
-  const { page, errors } = await fixture("tex");
-  const reason = "Signed-advisory protection and automatic TeX image refresh are paused while the recovery release is active.";
-  await page.route(origin + texApi + "/state", (route) => route.fulfill({
-    json: {
-      lastSecurityDowngradeCheck: {
-        reason, releaseId: "v1.7.2", pausedAt: "2026-12-03T11:00:00.000Z",
-        checkedAt: "2026-12-03T12:00:00.000Z", status,
-      },
-    },
-  }));
-  await page.locator("#refresh").click();
-  const notice = page.locator("#tex-update-policy-form .notice").filter({ hasText: reason });
-  await expect.poll(() => notice.textContent()).toContain(messages(label));
-  expect(await notice.textContent()).toContain("v1.7.2");
-  expect(errors).toEqual([]);
-});
+] as const)(
+  "shows the %s recheck result after recovery to v1.7.2",
+  async (status, label) => {
+    const { page, errors } = await fixture("tex");
+    const reason =
+      "Signed-advisory protection and automatic TeX image refresh are paused while the recovery release is active.";
+    await page.route(origin + texApi + "/state", (route) =>
+      route.fulfill({
+        json: {
+          lastSecurityDowngradeCheck: {
+            reason,
+            releaseId: "v1.7.2",
+            pausedAt: "2026-12-03T11:00:00.000Z",
+            checkedAt: "2026-12-03T12:00:00.000Z",
+            status,
+          },
+        },
+      }),
+    );
+    await page.locator("#refresh").click();
+    const notice = page
+      .locator("#tex-update-policy-form .notice")
+      .filter({ hasText: reason });
+    await expect.poll(() => notice.textContent()).toContain(messages(label));
+    expect(await notice.textContent()).toContain("v1.7.2");
+    expect(errors).toEqual([]);
+  },
+);
 
 it("asks separately before sending a TeX rollback security override", async () => {
   const { page, errors } = await fixture("tex");
-  await page.route(origin + texApi + "/state", (route) => route.fulfill({
-    json: {
-      current: {
-        baseDigest: `sha256:${"a".repeat(64)}`,
-        securityUpdate: { advisoryIds: ["LR-1"], cves: ["CVE-2026-12345"] },
+  await page.route(origin + texApi + "/state", (route) =>
+    route.fulfill({
+      json: {
+        current: {
+          baseDigest: `sha256:${"a".repeat(64)}`,
+          securityUpdate: { advisoryIds: ["LR-1"], cves: ["CVE-2026-12345"] },
+        },
+        previous: { baseDigest: `sha256:${"b".repeat(64)}` },
       },
-      previous: { baseDigest: `sha256:${"b".repeat(64)}` },
-    },
-  }));
+    }),
+  );
   const requests: unknown[] = [];
   await page.route(origin + texApi + "/rollback", (route) => {
     requests.push(route.request().postDataJSON() as unknown);
     return route.fulfill({
       status: 409,
-      json: { error: { code: "ROLLBACK_BLOCKED", message: "Rollback blocked" } },
+      json: {
+        error: { code: "ROLLBACK_BLOCKED", message: "Rollback blocked" },
+      },
     });
   });
   await page.locator("#refresh").click();
@@ -2008,7 +2202,9 @@ it("asks separately before sending a TeX rollback security override", async () =
   await page.getByText(messages("maintenanceActions"), { exact: true }).click();
   await page.locator("#tex-rollback").click();
   const dialog = page.getByRole("dialog");
-  const override = dialog.getByRole("checkbox", { name: messages("overrideTexSecurityUpdate") });
+  const override = dialog.getByRole("checkbox", {
+    name: messages("overrideTexSecurityUpdate"),
+  });
   expect(await override.isChecked()).toBe(false);
   await dialog.locator("textarea").fill("Recover the prior runtime");
   await dialog.locator('button[type="submit"]').click();
@@ -2027,23 +2223,35 @@ it.each([
   ["daily", "retentionDaily"],
   ["weekly", "retentionWeekly"],
   ["monthly", "texUpdateMonthly"],
-] as const)("checks for scheduled TeX updates with the saved %s cadence", async (mode, label) => {
-  const { page, errors } = await fixture("tex");
-  await page.route(origin + texApi + "/state", route => route.fulfill({
-    json: { updatePolicy: { effectiveNormalAutoUpdateMode: mode } },
-  }));
-  await page.locator("#refresh").click();
-  const normal = page.locator('#tex-update-policy-form [name="normal"]');
-  await expect.poll(() => normal.inputValue()).toBe(mode);
-  await normal.selectOption("manual");
-  await page.getByText(messages("maintenanceActions"), { exact: true }).click();
-  await page.getByRole("button", { name: messages("checkForScheduledTexUpdates") }).click();
-  const dialog = page.getByRole("dialog");
-  expect(await dialog.textContent()).toContain(
-    messages("checkUsingSavedTexCadence").replace("{cadence}", messages(label)),
-  );
-  expect(errors).toEqual([]);
-});
+] as const)(
+  "checks for scheduled TeX updates with the saved %s cadence",
+  async (mode, label) => {
+    const { page, errors } = await fixture("tex");
+    await page.route(origin + texApi + "/state", (route) =>
+      route.fulfill({
+        json: { updatePolicy: { effectiveNormalAutoUpdateMode: mode } },
+      }),
+    );
+    await page.locator("#refresh").click();
+    const normal = page.locator('#tex-update-policy-form [name="normal"]');
+    await expect.poll(() => normal.inputValue()).toBe(mode);
+    await normal.selectOption("manual");
+    await page
+      .getByText(messages("maintenanceActions"), { exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: messages("checkForScheduledTexUpdates") })
+      .click();
+    const dialog = page.getByRole("dialog");
+    expect(await dialog.textContent()).toContain(
+      messages("checkUsingSavedTexCadence").replace(
+        "{cadence}",
+        messages(label),
+      ),
+    );
+    expect(errors).toEqual([]);
+  },
+);
 
 it("ignores stale TeX polling responses on refresh and aborts monitoring on navigation", async () => {
   const { page, errors } = await fixture("tex");
@@ -2227,7 +2435,9 @@ it("keeps refreshed TeX inventory results when an old response finishes", async 
 });
 
 it("opens the newly created Job with its engine after an administrator retry", async () => {
-  const { page, errors, mutations, jobState } = await fixture("jobs", { query: `?job=${jobId}` });
+  const { page, errors, mutations, jobState } = await fixture("jobs", {
+    query: `?job=${jobId}`,
+  });
   await page.locator("#job-technical").waitFor({ state: "attached" });
   jobState.current = { ...job, status: "failed" };
   await page.locator("#refresh").click();
@@ -2247,13 +2457,21 @@ it("opens the newly created Job with its engine after an administrator retry", a
 });
 
 it("keeps a job's chosen disclosures across a status refresh", async () => {
-  const { page, errors, jobState } = await fixture("jobs", { query: `?job=${jobId}` });
+  const { page, errors, jobState } = await fixture("jobs", {
+    query: `?job=${jobId}`,
+  });
   await page.locator("#job-technical").waitFor({ state: "attached" });
   await page.locator("#job-technical summary").click();
   await page.locator("#artifact-panel summary").click();
-  jobState.current = { ...job, status: "failed", error_message: "fixture error" };
+  jobState.current = {
+    ...job,
+    status: "failed",
+    error_message: "fixture error",
+  };
   await page.locator("#refresh").click();
-  await expect.poll(() => page.locator(".error-summary").textContent()).toBe("fixture error");
+  await expect
+    .poll(() => page.locator(".error-summary").textContent())
+    .toBe("fixture error");
   expect(
     await page.locator("#job-technical").getAttribute("open"),
   ).not.toBeNull();
@@ -2267,12 +2485,20 @@ it("keeps a job's chosen disclosures across a status refresh", async () => {
 });
 
 it("checks a followed job less often while it waits for resources", async () => {
-  const { page, errors, jobState } = await fixture("jobs", { query: `?job=${jobId}` });
+  const { page, errors, jobState } = await fixture("jobs", {
+    query: `?job=${jobId}`,
+  });
   await page.locator("#job-technical").waitFor({ state: "attached" });
   const timers = await holdLongTimers(page);
-  jobState.current = { ...job, status: "queued", error_code: "HOST_RESOURCE_WAIT" };
+  jobState.current = {
+    ...job,
+    status: "queued",
+    error_code: "HOST_RESOURCE_WAIT",
+  };
   await page.locator("#refresh").click();
-  await expect.poll(async () => (await timers.delays()).at(-1)).toBeGreaterThanOrEqual(3_000);
+  await expect
+    .poll(async () => (await timers.delays()).at(-1))
+    .toBeGreaterThanOrEqual(3_000);
   expect((await timers.delays()).at(-1)).toBeLessThanOrEqual(5_000);
   jobState.current = { ...job, status: "running", error_code: null };
   await timers.setHidden(false);
@@ -2292,7 +2518,9 @@ it("logs out from the static API documentation with session-specific CSRF", asyn
 });
 
 it("navigates ungenerated pages, retries a pending PNG and does not fetch untouched pages", async () => {
-  const { page, errors, jobState } = await fixture("jobs", { query: `?job=${jobId}` });
+  const { page, errors, jobState } = await fixture("jobs", {
+    query: `?job=${jobId}`,
+  });
   const requested: number[] = [];
   await page.route("**/admin/api/v1/jobs/*/previews/*", async (route) => {
     const number = Number(/page-(\d+)\.png/.exec(route.request().url())?.[1]);
@@ -2306,18 +2534,18 @@ it("navigates ungenerated pages, retries a pending PNG and does not fetch untouc
     else await route.fulfill({ contentType: "image/png", body: previewPng });
   });
   jobState.current = {
-      ...job,
-      status: "succeeded",
-      preview_page_count: 3,
-      previews: [
-        {
-          open_url: `/admin/api/v1/jobs/${jobId}/previews/page-1.png`,
-          relative_path: "previews/page-1.png",
-          type: "preview",
-          size: previewPng.length,
-          sha256: "a".repeat(64),
-        },
-      ],
+    ...job,
+    status: "succeeded",
+    preview_page_count: 3,
+    previews: [
+      {
+        open_url: `/admin/api/v1/jobs/${jobId}/previews/page-1.png`,
+        relative_path: "previews/page-1.png",
+        type: "preview",
+        size: previewPng.length,
+        sha256: "a".repeat(64),
+      },
+    ],
   };
   await page.locator("#refresh").click();
   await page.locator("#job-preview").waitFor({ state: "visible" });
@@ -2344,18 +2572,23 @@ it("navigates ungenerated pages, retries a pending PNG and does not fetch untouc
 });
 
 it("shows the expected PNG size of the displayed page before saving it", async () => {
-  const { page, errors, jobState } = await fixture("jobs", { query: `?job=${jobId}` });
+  const { page, errors, jobState } = await fixture("jobs", {
+    query: `?job=${jobId}`,
+  });
   const width = previewPng.readUInt32BE(16),
     height = previewPng.readUInt32BE(20);
   const requested: string[] = [];
   await page.route("**/admin/api/v1/jobs/*/previews/*", async (route) => {
     const url = new URL(route.request().url());
-    if (url.search) requested.push(`${url.pathname.split("/").at(-1)}${url.search}`);
+    if (url.search)
+      requested.push(`${url.pathname.split("/").at(-1)}${url.search}`);
     await route.fulfill({
       contentType: "image/png",
       body: previewPng,
       headers: {
-        "X-Artifact-SHA256": createHash("sha256").update(previewPng).digest("hex"),
+        "X-Artifact-SHA256": createHash("sha256")
+          .update(previewPng)
+          .digest("hex"),
       },
     });
   });
@@ -2378,11 +2611,15 @@ it("shows the expected PNG size of the displayed page before saving it", async (
   const settings = page.locator(".png-size");
   await settings.locator("summary").click();
   await settings.getByRole("spinbutton").fill("300");
-  await settings.getByText(`予想サイズ：約 ${width * 2} × ${height * 2} px`).waitFor();
+  await settings
+    .getByText(`予想サイズ：約 ${width * 2} × ${height * 2} px`)
+    .waitFor();
   // A refreshed Job keeps the entered setting.
   jobState.current = { ...jobState.current, preview_page_count: 3 };
   await page.locator("#refresh").click();
-  await expect.poll(() => page.locator("#preview-count").textContent()).toBe("1 / 3");
+  await expect
+    .poll(() => page.locator("#preview-count").textContent())
+    .toBe("1 / 3");
   expect(await settings.getByRole("spinbutton").inputValue()).toBe("300");
   const download = page.waitForEvent("download");
   await settings.getByRole("button", { name: "PNGを保存" }).click();
@@ -2398,10 +2635,9 @@ it.each([
 ] as const)(
   "shows a %s first-page preview (retry available: %s) alongside the PDF",
   async (state, retryable, notice) => {
-    const { page, errors, mutations, jobState } = await fixture(
-      "jobs",
-      { query: `?job=${jobId}` },
-    );
+    const { page, errors, mutations, jobState } = await fixture("jobs", {
+      query: `?job=${jobId}`,
+    });
     const jobPath = `/admin/api/v1/jobs/${jobId}`;
     const pdfUrl = `${jobPath}/artifacts/result.pdf`;
     const previewUrl = `${jobPath}/previews/page-1.png`;
@@ -2547,7 +2783,11 @@ it("counts every active key of a service account across key pages before removal
     messages("revokeAllServiceAccountKeys").replace("{count}", "2"),
   );
   expect(keyRequests).toEqual([
-    "?" + new URLSearchParams({ serviceAccountId: accountId, pageSize: "100" }).toString(),
+    "?" +
+      new URLSearchParams({
+        serviceAccountId: accountId,
+        pageSize: "100",
+      }).toString(),
     "?" +
       new URLSearchParams({
         serviceAccountId: accountId,
@@ -2606,9 +2846,9 @@ it("shows linked identities and English labels in the user details", async () =>
   expect(await page.locator("dialog").textContent()).not.toContain("外部認証");
   await page.locator("[data-dialog-close]").click();
   await page.locator(`[data-u-detail="${userId}"]`).click();
-  expect(
-    await page.locator("dialog dl.details dd").nth(6).textContent(),
-  ).toBe(english("none"));
+  expect(await page.locator("dialog dl.details dd").nth(6).textContent()).toBe(
+    english("none"),
+  );
   expect(errors).toEqual([]);
 });
 

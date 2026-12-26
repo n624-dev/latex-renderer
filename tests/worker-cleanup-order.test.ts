@@ -57,7 +57,9 @@ describe.skipIf(realPipelineImage !== undefined)(
           originalStop = stop.getMockImplementation();
         if (originalStop === undefined)
           throw new Error("Missing Docker fixture boundary");
-        const admission = vi.spyOn(docker, "assertRendererAdmission").mockResolvedValue();
+        const admission = vi
+          .spyOn(docker, "assertRendererAdmission")
+          .mockResolvedValue();
         const inspect = vi.spyOn(docker, "runDocker").mockResolvedValue("");
         const log = vi.spyOn(console, "log").mockImplementation(() => {});
         const error = vi.spyOn(console, "error").mockImplementation(() => {});

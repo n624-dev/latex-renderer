@@ -8,7 +8,12 @@ import { processPdfInspection } from "../apps/renderer-worker/src/pdf-inspection
 import { defined } from "./helpers/assert-defined.js";
 import yazl from "yazl";
 import { pipeline } from "node:stream/promises";
-import { createWriteStream, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  createWriteStream,
+  mkdirSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -75,333 +80,368 @@ describe("renderer transient workspace cleanup", () => {
     "quota exhausted",
     "quota released at publication",
     "legacy oversized paths",
-  ])("keeps SyncTeX lookups tied to Draft PDF publication (%s)", async (mode) => {
-    const { database, config, root } = await fixture("canceled", {
-      persistent: true,
-    });
-    config.minFreeStorageBytes = 1;
-    const actor = { userId: "user", type: "user", id: "user" };
-    const owner = {
-      userId: actor.userId,
-      scopes: ["mcp:render", "mcp:read"],
-    } as const;
-    const outsider = { userId: "other", scopes: owner.scopes };
-    const renders = new RemoteRenderService(
-      database,
-      root,
-      "test",
-      "https://renderer.example.test",
-    );
-    database.users.insertInvitation({
-      id: outsider.userId,
-      displayName: "Other",
-      role: "user",
-      createdBy: "test",
-      timestamp: new Date().toISOString(),
-    });
-    const chapter = "chapter/body.tex";
-    const editedChapter = "chapter/edited.tex";
-    const source = await renders.createSource(owner, [
-      { path: "body.tex", text: "Original chapter" },
-    ]);
-    const sourcePath = join(
-      root,
-      defined(database.sources.get(source.id)).storage_key,
-    );
-    const projects = new ProjectOperations(database);
-    const project = projects.create(actor, "Draft source map");
-    const drafts = new ProjectDraftOperations(database);
-    const initial = await renders.startSharedDraft(owner, project.id);
-    const draft = drafts.update(actor, project.id, {
-      version: initial.version,
-      files: [{ path: chapter, sourceId: source.id, sourcePath: "body.tex" }],
-    });
-    const outputReservation = 1024;
-    const { jobId } = drafts.queuePreview(actor, project.id, draft.version, {
-      serviceAccountId: "service",
-      apiKeyId: "key",
-      rendererVersion: "test",
-      runtime: config.image,
-      maxOutputBytes: outputReservation,
-      maxQueueLength: 100,
-      maxUserStorageBytes: 1024 ** 3,
-    });
-    const job = defined(
-      database.worker.claimNext(
-        config.workerId,
-        new Date().toISOString(),
-        new Date(Date.now() + 60_000).toISOString(),
-      ),
-    );
-    expect(job.id).toBe(jobId);
-    const compile = vi
-      .spyOn(docker, "spawnRenderer")
-      .mockImplementation((_config, _id, _generation, _input, staging) => {
-        if (mode === "quota exhausted" || mode === "quota released at publication") {
-          const usage = database.jobs.storageBreakdownForUser(actor.userId);
-          const quota = mode === "quota exhausted" ? 1 : usage.totalBytes;
-          database.settings.upsert(
-            "max_user_storage_bytes",
-            quota,
-            actor.userId,
-            new Date().toISOString(),
-          );
-          if (mode === "quota released at publication") {
-            expect(usage.reservedOutputBytes).toBe(outputReservation);
-            expect(database.jobs.storageHeadroomForUser(actor.userId, 1024 ** 3)).toBe(0);
-          }
-        }
-        writeFileSync(join(staging, "result.pdf"), "%PDF-1.7\n%%EOF\n");
-        writeFileSync(join(staging, "main.synctex.gz"), "fixture source map");
-        writeFileSync(
-          join(staging, "compile.log"),
-          "Output written on result.pdf\n",
-        );
-        return {
-          containerName: "fixture",
-          process: spawn(process.execPath, ["-e", ""], {
-            stdio: ["ignore", "pipe", "pipe"],
-          }),
-        };
+  ])(
+    "keeps SyncTeX lookups tied to Draft PDF publication (%s)",
+    async (mode) => {
+      const { database, config, root } = await fixture("canceled", {
+        persistent: true,
       });
-    await processJob(database, config, job);
-    expect(database.jobs.get(jobId)).toMatchObject({
-      status: "succeeded",
-      source_id: null,
-    });
-    expect(database.drafts.renderInput(jobId)?.files).toEqual([]);
-    const pdf = defined(
-      database.artifacts.getDownloadable(jobId, "result.pdf"),
-    );
-    const pathList =
-      mode === "quota exhausted" ? undefined : [chapter, "main.tex"];
-    const sourceMap = defined(database.artifacts.sourceMap(pdf));
-    expect(sourceMap.paths).toEqual(pathList);
-    const inputHashes = defined(database.jobs.inputFileHashes(jobId));
-    const metadataBytes = () => {
-      const usage = database.jobs.storageBreakdownForUser(actor.userId);
-      return usage.jobAndReservationBytes - usage.outputBytes -
-        usage.reservedOutputBytes - usage.legacyJobSourceBytes;
-    };
-    expect(metadataBytes()).toBe(
-      Buffer.byteLength(JSON.stringify(inputHashes)) +
-        (pathList === undefined ? 0 : Buffer.byteLength(JSON.stringify(pathList))),
-    );
-    if (mode === "quota released at publication") {
-      expect(database.jobs.storageBreakdownForUser(actor.userId).reservedOutputBytes).toBe(0);
-      return;
-    }
-    const cleanup = () =>
-      execFileSync(process.execPath, ["deploy/scripts/cleanup.mjs"], {
-        env: {
-          ...process.env,
-          DATABASE_PATH: config.databasePath,
-          STORAGE_ROOT: root,
-          ARTIFACT_RETENTION_HOURS: "24",
-          DRAFT_PREVIEW_RETENTION_HOURS: "24",
-        },
+      config.minFreeStorageBytes = 1;
+      const actor = { userId: "user", type: "user", id: "user" };
+      const owner = {
+        userId: actor.userId,
+        scopes: ["mcp:render", "mcp:read"],
+      } as const;
+      const outsider = { userId: "other", scopes: owner.scopes };
+      const renders = new RemoteRenderService(
+        database,
+        root,
+        "test",
+        "https://renderer.example.test",
+      );
+      database.users.insertInvitation({
+        id: outsider.userId,
+        displayName: "Other",
+        role: "user",
+        createdBy: "test",
+        timestamp: new Date().toISOString(),
       });
-    if (mode !== "paths retained") {
-      const queries: PdfSyncQuery[] = [
-        { direction: "source_to_pdf", path: chapter, line: 1 },
-        { direction: "pdf_to_source", page: 1, x: 12.5, y: 30 },
-      ];
-      const expectSyncTeXUnavailable = () => {
-        for (const query of queries) {
-          expect(() => renders.pdfInspection(owner, jobId, pdf.sha256, true, query))
-            .toThrow(expect.objectContaining({ code: "SYNCTEX_UNAVAILABLE", status: 410 }));
-        }
-      };
-      if (mode === "quota exhausted") {
-        expectSyncTeXUnavailable();
-        return;
-      }
-
-      const originalBytes = Buffer.byteLength(JSON.stringify(pathList));
-      const legacyPaths = JSON.stringify([
-        chapter,
-        "main.tex",
-        ...Array.from({ length: 100 }, (_, index) =>
-          `${index}/${"章".repeat(60)}/${"表".repeat(60)}.tex`,
-        ),
+      const chapter = "chapter/body.tex";
+      const editedChapter = "chapter/edited.tex";
+      const source = await renders.createSource(owner, [
+        { path: "body.tex", text: "Original chapter" },
       ]);
-      const legacyBytes = Buffer.byteLength(legacyPaths);
-      expect(legacyBytes).toBeGreaterThan(32 * 1024);
-      const quota = database.jobs.storageUsageForUser(actor.userId) - originalBytes + 128;
-      const headroom = () => database.jobs.storageHeadroomForUser(actor.userId, quota);
-      database.raw
-        .prepare("UPDATE pdf_source_maps SET paths_json=? WHERE artifact_id=?")
-        .run(legacyPaths, pdf.id);
-      const { sha256, size } = sourceMap;
-      expect(database.artifacts.sourceMap(pdf)).toEqual({ sha256, size });
-      expectSyncTeXUnavailable();
-      expect(headroom()).toBe(128 - legacyBytes);
-
-      cleanup();
-      expectSyncTeXUnavailable();
-      expect(headroom()).toBe(128);
-      expect(database.artifacts.getDownloadable(jobId, "result.pdf")).toEqual(pdf);
-      expect(await fs.readFile(artifactStoragePath(root, pdf), "utf8")).toBe("%PDF-1.7\n%%EOF\n");
-      return;
-    }
-    const pdfDirectory = dirname(artifactStoragePath(root, pdf));
-    const editedSource = await renders.createSource(owner, [
-      { path: editedChapter, text: "Edited chapter" },
-    ]);
-    drafts.update(actor, project.id, {
-      version: draft.version,
-      files: [
-        { path: chapter, remove: true },
-        {
-          path: editedChapter,
-          sourceId: editedSource.id,
-          sourcePath: editedChapter,
-        },
-      ],
-    });
-
-    const runStage = vi.spyOn(rendererStage, "runRendererStage");
-    const lookup = (query: PdfSyncQuery, request: boolean) =>
-      renders.pdfInspection(owner, jobId, pdf.sha256, request, query);
-    const inspect = async (query: PdfSyncQuery) => {
-      expect(lookup(query, false).state).toBe("not_requested");
-      expect(lookup(query, true).state).toBe("queued");
-      const request = defined(
-        database.pdfInspections.claim(
+      const sourcePath = join(
+        root,
+        defined(database.sources.get(source.id)).storage_key,
+      );
+      const projects = new ProjectOperations(database);
+      const project = projects.create(actor, "Draft source map");
+      const drafts = new ProjectDraftOperations(database);
+      const initial = await renders.startSharedDraft(owner, project.id);
+      const draft = drafts.update(actor, project.id, {
+        version: initial.version,
+        files: [{ path: chapter, sourceId: source.id, sourcePath: "body.tex" }],
+      });
+      const outputReservation = 1024;
+      const { jobId } = drafts.queuePreview(actor, project.id, draft.version, {
+        serviceAccountId: "service",
+        apiKeyId: "key",
+        rendererVersion: "test",
+        runtime: config.image,
+        maxOutputBytes: outputReservation,
+        maxQueueLength: 100,
+        maxUserStorageBytes: 1024 ** 3,
+      });
+      const job = defined(
+        database.worker.claimNext(
           config.workerId,
           new Date().toISOString(),
+          new Date(Date.now() + 60_000).toISOString(),
         ),
       );
-      expect(request).toMatchObject({ job_id: jobId, artifact_id: pdf.id });
-      await processPdfInspection(database, config, request);
-      return lookup(query, false);
-    };
-    const fakeSyncResult = (args: string[], rows: string[]) => {
-      runStage.mockImplementationOnce(
-        async (_db, _config, _job, _input, output, options) => {
-          expect(options).toMatchObject({
-            mode: "inspection",
-            pdfDirectory,
-            inspectionArguments: args,
-          });
-          await writeFile(
-            join(output, "source-map-result"),
-            ["SyncTeX result begin", ...rows, "SyncTeX result end", ""].join(
-              "\n",
-            ),
+      expect(job.id).toBe(jobId);
+      const compile = vi
+        .spyOn(docker, "spawnRenderer")
+        .mockImplementation((_config, _id, _generation, _input, staging) => {
+          if (
+            mode === "quota exhausted" ||
+            mode === "quota released at publication"
+          ) {
+            const usage = database.jobs.storageBreakdownForUser(actor.userId);
+            const quota = mode === "quota exhausted" ? 1 : usage.totalBytes;
+            database.settings.upsert(
+              "max_user_storage_bytes",
+              quota,
+              actor.userId,
+              new Date().toISOString(),
+            );
+            if (mode === "quota released at publication") {
+              expect(usage.reservedOutputBytes).toBe(outputReservation);
+              expect(
+                database.jobs.storageHeadroomForUser(actor.userId, 1024 ** 3),
+              ).toBe(0);
+            }
+          }
+          writeFileSync(join(staging, "result.pdf"), "%PDF-1.7\n%%EOF\n");
+          writeFileSync(join(staging, "main.synctex.gz"), "fixture source map");
+          writeFileSync(
+            join(staging, "compile.log"),
+            "Output written on result.pdf\n",
           );
-          return { exitCode: 0, timedOut: false, stderr: "" };
-        },
+          return {
+            containerName: "fixture",
+            process: spawn(process.execPath, ["-e", ""], {
+              stdio: ["ignore", "pipe", "pipe"],
+            }),
+          };
+        });
+      await processJob(database, config, job);
+      expect(database.jobs.get(jobId)).toMatchObject({
+        status: "succeeded",
+        source_id: null,
+      });
+      expect(database.drafts.renderInput(jobId)?.files).toEqual([]);
+      const pdf = defined(
+        database.artifacts.getDownloadable(jobId, "result.pdf"),
       );
-    };
-    const expectMapping = async (line: number, y: number) => {
-      const forward = {
-        direction: "source_to_pdf",
-        path: chapter,
-        line,
-      } as const;
-      const reverse = {
-        direction: "pdf_to_source",
-        page: 1,
-        x: 12.5,
-        y,
-      } as const;
-      const result = {
-        state: "ready",
-        errorCode: null,
-        pdfSha256: pdf.sha256,
-        generation: pdf.storage_generation,
-        report: { state: "candidate", evidence: "canonical_synctex" },
+      const pathList =
+        mode === "quota exhausted" ? undefined : [chapter, "main.tex"];
+      const sourceMap = defined(database.artifacts.sourceMap(pdf));
+      expect(sourceMap.paths).toEqual(pathList);
+      const inputHashes = defined(database.jobs.inputFileHashes(jobId));
+      const metadataBytes = () => {
+        const usage = database.jobs.storageBreakdownForUser(actor.userId);
+        return (
+          usage.jobAndReservationBytes -
+          usage.outputBytes -
+          usage.reservedOutputBytes -
+          usage.legacyJobSourceBytes
+        );
       };
-      const output = "Output:/work/pdf/result.pdf";
-      fakeSyncResult(
-        ["source_to_pdf", String(line), chapter],
-        [output, "Page:1", "x:12.5", `y:${y}`],
+      expect(metadataBytes()).toBe(
+        Buffer.byteLength(JSON.stringify(inputHashes)) +
+          (pathList === undefined
+            ? 0
+            : Buffer.byteLength(JSON.stringify(pathList))),
       );
-      expect(await inspect(forward)).toMatchObject({
-        ...result,
-        report: { ...result.report, locations: [{ page: 1, x: 12.5, y }] },
-      });
-      fakeSyncResult(
-        ["pdf_to_source", `1:12.50000:${y.toFixed(5)}`],
-        [
-          output,
-          `Input:/work/input/${editedChapter}`,
-          "Line:1",
-          output,
-          "Input:/usr/share/texmf/format.tex",
-          "Line:1",
-          output,
-          `Input:/work/input/${chapter}`,
-          `Line:${line}`,
-          "Column:-1",
+      if (mode === "quota released at publication") {
+        expect(
+          database.jobs.storageBreakdownForUser(actor.userId)
+            .reservedOutputBytes,
+        ).toBe(0);
+        return;
+      }
+      const cleanup = () =>
+        execFileSync(process.execPath, ["deploy/scripts/cleanup.mjs"], {
+          env: {
+            ...process.env,
+            DATABASE_PATH: config.databasePath,
+            STORAGE_ROOT: root,
+            ARTIFACT_RETENTION_HOURS: "24",
+            DRAFT_PREVIEW_RETENTION_HOURS: "24",
+          },
+        });
+      if (mode !== "paths retained") {
+        const queries: PdfSyncQuery[] = [
+          { direction: "source_to_pdf", path: chapter, line: 1 },
+          { direction: "pdf_to_source", page: 1, x: 12.5, y: 30 },
+        ];
+        const expectSyncTeXUnavailable = () => {
+          for (const query of queries) {
+            expect(() =>
+              renders.pdfInspection(owner, jobId, pdf.sha256, true, query),
+            ).toThrow(
+              expect.objectContaining({
+                code: "SYNCTEX_UNAVAILABLE",
+                status: 410,
+              }),
+            );
+          }
+        };
+        if (mode === "quota exhausted") {
+          expectSyncTeXUnavailable();
+          return;
+        }
+
+        const originalBytes = Buffer.byteLength(JSON.stringify(pathList));
+        const legacyPaths = JSON.stringify([
+          chapter,
+          "main.tex",
+          ...Array.from(
+            { length: 100 },
+            (_, index) => `${index}/${"章".repeat(60)}/${"表".repeat(60)}.tex`,
+          ),
+        ]);
+        const legacyBytes = Buffer.byteLength(legacyPaths);
+        expect(legacyBytes).toBeGreaterThan(32 * 1024);
+        const quota =
+          database.jobs.storageUsageForUser(actor.userId) - originalBytes + 128;
+        const headroom = () =>
+          database.jobs.storageHeadroomForUser(actor.userId, quota);
+        database.raw
+          .prepare(
+            "UPDATE pdf_source_maps SET paths_json=? WHERE artifact_id=?",
+          )
+          .run(legacyPaths, pdf.id);
+        const { sha256, size } = sourceMap;
+        expect(database.artifacts.sourceMap(pdf)).toEqual({ sha256, size });
+        expectSyncTeXUnavailable();
+        expect(headroom()).toBe(128 - legacyBytes);
+
+        cleanup();
+        expectSyncTeXUnavailable();
+        expect(headroom()).toBe(128);
+        expect(database.artifacts.getDownloadable(jobId, "result.pdf")).toEqual(
+          pdf,
+        );
+        expect(await fs.readFile(artifactStoragePath(root, pdf), "utf8")).toBe(
+          "%PDF-1.7\n%%EOF\n",
+        );
+        return;
+      }
+      const pdfDirectory = dirname(artifactStoragePath(root, pdf));
+      const editedSource = await renders.createSource(owner, [
+        { path: editedChapter, text: "Edited chapter" },
+      ]);
+      drafts.update(actor, project.id, {
+        version: draft.version,
+        files: [
+          { path: chapter, remove: true },
+          {
+            path: editedChapter,
+            sourceId: editedSource.id,
+            sourcePath: editedChapter,
+          },
         ],
-      );
-      expect(await inspect(reverse)).toMatchObject({
-        ...result,
-        report: {
-          ...result.report,
-          sources: [{ path: chapter, line, column: null }],
-        },
       });
-      return [forward, reverse];
-    };
-    await expectMapping(4, 30);
-    expect((await stat(sourcePath)).size).toBeGreaterThan(0);
 
-    const past = new Date(Date.now() - 25 * 3_600_000).toISOString();
-    database.raw
-      .prepare("UPDATE sources SET expires_at=? WHERE id=?")
-      .run(past, source.id);
-    cleanup();
-    expect(database.sources.get(source.id)?.status).toBe("deleted");
-    await expect(stat(sourcePath)).rejects.toMatchObject({ code: "ENOENT" });
+      const runStage = vi.spyOn(rendererStage, "runRendererStage");
+      const lookup = (query: PdfSyncQuery, request: boolean) =>
+        renders.pdfInspection(owner, jobId, pdf.sha256, request, query);
+      const inspect = async (query: PdfSyncQuery) => {
+        expect(lookup(query, false).state).toBe("not_requested");
+        expect(lookup(query, true).state).toBe("queued");
+        const request = defined(
+          database.pdfInspections.claim(
+            config.workerId,
+            new Date().toISOString(),
+          ),
+        );
+        expect(request).toMatchObject({ job_id: jobId, artifact_id: pdf.id });
+        await processPdfInspection(database, config, request);
+        return lookup(query, false);
+      };
+      const fakeSyncResult = (args: string[], rows: string[]) => {
+        runStage.mockImplementationOnce(
+          async (_db, _config, _job, _input, output, options) => {
+            expect(options).toMatchObject({
+              mode: "inspection",
+              pdfDirectory,
+              inspectionArguments: args,
+            });
+            await writeFile(
+              join(output, "source-map-result"),
+              ["SyncTeX result begin", ...rows, "SyncTeX result end", ""].join(
+                "\n",
+              ),
+            );
+            return { exitCode: 0, timedOut: false, stderr: "" };
+          },
+        );
+      };
+      const expectMapping = async (line: number, y: number) => {
+        const forward = {
+          direction: "source_to_pdf",
+          path: chapter,
+          line,
+        } as const;
+        const reverse = {
+          direction: "pdf_to_source",
+          page: 1,
+          x: 12.5,
+          y,
+        } as const;
+        const result = {
+          state: "ready",
+          errorCode: null,
+          pdfSha256: pdf.sha256,
+          generation: pdf.storage_generation,
+          report: { state: "candidate", evidence: "canonical_synctex" },
+        };
+        const output = "Output:/work/pdf/result.pdf";
+        fakeSyncResult(
+          ["source_to_pdf", String(line), chapter],
+          [output, "Page:1", "x:12.5", `y:${y}`],
+        );
+        expect(await inspect(forward)).toMatchObject({
+          ...result,
+          report: { ...result.report, locations: [{ page: 1, x: 12.5, y }] },
+        });
+        fakeSyncResult(
+          ["pdf_to_source", `1:12.50000:${y.toFixed(5)}`],
+          [
+            output,
+            `Input:/work/input/${editedChapter}`,
+            "Line:1",
+            output,
+            "Input:/usr/share/texmf/format.tex",
+            "Line:1",
+            output,
+            `Input:/work/input/${chapter}`,
+            `Line:${line}`,
+            "Column:-1",
+          ],
+        );
+        expect(await inspect(reverse)).toMatchObject({
+          ...result,
+          report: {
+            ...result.report,
+            sources: [{ path: chapter, line, column: null }],
+          },
+        });
+        return [forward, reverse];
+      };
+      await expectMapping(4, 30);
+      expect((await stat(sourcePath)).size).toBeGreaterThan(0);
 
-    // Distinct query keys force the Worker to use the retained map again.
-    const queries = await expectMapping(7, 45);
-    expect(
-      await inspect({
-        direction: "source_to_pdf",
-        path: editedChapter,
-        line: 1,
-      }),
-    ).toMatchObject({ state: "failed", errorCode: "SOURCE_FILE_NOT_FOUND" });
-    for (const query of queries) {
-      for (const request of [false, true]) {
+      const past = new Date(Date.now() - 25 * 3_600_000).toISOString();
+      database.raw
+        .prepare("UPDATE sources SET expires_at=? WHERE id=?")
+        .run(past, source.id);
+      cleanup();
+      expect(database.sources.get(source.id)?.status).toBe("deleted");
+      await expect(stat(sourcePath)).rejects.toMatchObject({ code: "ENOENT" });
+
+      // Distinct query keys force the Worker to use the retained map again.
+      const queries = await expectMapping(7, 45);
+      expect(
+        await inspect({
+          direction: "source_to_pdf",
+          path: editedChapter,
+          line: 1,
+        }),
+      ).toMatchObject({ state: "failed", errorCode: "SOURCE_FILE_NOT_FOUND" });
+      for (const query of queries) {
+        for (const request of [false, true]) {
+          expect(() =>
+            renders.pdfInspection(outsider, jobId, pdf.sha256, request, query),
+          ).toThrow(
+            expect.objectContaining({ code: "JOB_NOT_FOUND", status: 404 }),
+          );
+        }
         expect(() =>
-          renders.pdfInspection(outsider, jobId, pdf.sha256, request, query),
+          renders.pdfInspection(owner, jobId, "f".repeat(64), true, query),
         ).toThrow(
-          expect.objectContaining({ code: "JOB_NOT_FOUND", status: 404 }),
+          expect.objectContaining({
+            code: "PDF_CHECKSUM_MISMATCH",
+            status: 409,
+          }),
         );
       }
-      expect(() =>
-        renders.pdfInspection(owner, jobId, "f".repeat(64), true, query),
-      ).toThrow(
-        expect.objectContaining({ code: "PDF_CHECKSUM_MISMATCH", status: 409 }),
-      );
-    }
 
-    database.raw
-      .prepare("UPDATE jobs SET completed_at=? WHERE id=?")
-      .run(past, jobId);
-    for (const query of queries) {
-      for (const request of [false, true]) {
-        expect(() => lookup(query, request)).toThrow(
-          expect.objectContaining({ code: "PDF_UNAVAILABLE", status: 410 }),
-        );
+      database.raw
+        .prepare("UPDATE jobs SET completed_at=? WHERE id=?")
+        .run(past, jobId);
+      for (const query of queries) {
+        for (const request of [false, true]) {
+          expect(() => lookup(query, request)).toThrow(
+            expect.objectContaining({ code: "PDF_UNAVAILABLE", status: 410 }),
+          );
+        }
       }
-    }
-    cleanup();
-    expect(database.artifacts.sourceMap(pdf)).toBeUndefined();
-    expect(metadataBytes()).toBe(0);
-    await expect(
-      stat(join(pdfDirectory, "result.synctex.gz")),
-    ).rejects.toMatchObject({
-      code: "ENOENT",
-    });
-    expect(runStage).toHaveBeenCalledTimes(4);
-    expect(compile).toHaveBeenCalledOnce();
-  });
+      cleanup();
+      expect(database.artifacts.sourceMap(pdf)).toBeUndefined();
+      expect(metadataBytes()).toBe(0);
+      await expect(
+        stat(join(pdfDirectory, "result.synctex.gz")),
+      ).rejects.toMatchObject({
+        code: "ENOENT",
+      });
+      expect(runStage).toHaveBeenCalledTimes(4);
+      expect(compile).toHaveBeenCalledOnce();
+    },
+  );
 
   it.each(["rotate", "revoke"] as const)(
     "checks queued Job ownership at the Worker after %s",
@@ -523,24 +563,48 @@ describe("renderer transient workspace cleanup", () => {
     const archive = new yazl.ZipFile();
     const input = join(root, "jobs", jobId, "input");
     await mkdir(input, { recursive: true });
-    const writing = pipeline(archive.outputStream, createWriteStream(join(input, "source.zip")));
+    const writing = pipeline(
+      archive.outputStream,
+      createWriteStream(join(input, "source.zip")),
+    );
     archive.addBuffer(Buffer.from("test"), "main.tex");
     archive.end();
     await writing;
     const name = docker.rendererContainerName(jobId, 1);
-    const child = spawn(process.execPath, ["-e", "setTimeout(() => process.exit(1), 2500)"], {
-      stdio: ["ignore", "pipe", "pipe"],
+    const child = spawn(
+      process.execPath,
+      ["-e", "setTimeout(() => process.exit(1), 2500)"],
+      {
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    const lost = new docker.RendererCleanupDeferred(
+      "Project enforcement disabled",
+    );
+    const verifyOutput = vi.fn(() => {
+      throw lost;
     });
-    const lost = new docker.RendererCleanupDeferred("Project enforcement disabled");
-    const verifyOutput = vi.fn(() => { throw lost; });
-    vi.spyOn(docker, "spawnRenderer").mockReturnValue({ process: child, containerName: name, verifyOutput });
+    vi.spyOn(docker, "spawnRenderer").mockReturnValue({
+      process: child,
+      containerName: name,
+      verifyOutput,
+    });
     const stop = vi.spyOn(docker, "dockerStop").mockResolvedValue();
     vi.spyOn(docker, "dockerStopVerified").mockResolvedValue();
     config.jobTimeoutMs = 3_000;
     try {
-      await expect(processJob(database, config, await verifiedWorkerJob(database, root, jobId))).rejects.toBe(lost);
+      await expect(
+        processJob(
+          database,
+          config,
+          await verifiedWorkerJob(database, root, jobId),
+        ),
+      ).rejects.toBe(lost);
       expect(stop).toHaveBeenCalledExactlyOnceWith(name);
-      expect(database.jobs.get(jobId)).toMatchObject({ status: "running", lease_owner: config.workerId });
+      expect(database.jobs.get(jobId)).toMatchObject({
+        status: "running",
+        lease_owner: config.workerId,
+      });
     } finally {
       child.kill("SIGKILL");
     }
@@ -761,13 +825,19 @@ describe("renderer transient workspace cleanup", () => {
     async (_name, excess, outcome) => {
       const { database, config, root, jobId } = await fixture("validating");
       config.maxOutputDirectoryCount = 2;
-      const sourceDirectories = ["chapters", "chapters/one", "figures", "styles"];
+      const sourceDirectories = [
+        "chapters",
+        "chapters/one",
+        "figures",
+        "styles",
+      ];
       await writeSourceArchive(root, jobId, [
         "main.tex",
         ...sourceDirectories.map((directory) => `${directory}/file.tex`),
       ]);
-      const renderer = vi.spyOn(docker, "spawnRenderer").mockImplementation(
-        (_config, _id, _generation, extracted, staging) => {
+      const renderer = vi
+        .spyOn(docker, "spawnRenderer")
+        .mockImplementation((_config, _id, _generation, extracted, staging) => {
           // Like the renderer, mirror the Source directories before the build.
           for (const entry of readdirSync(extracted, {
             recursive: true,
@@ -775,10 +845,17 @@ describe("renderer transient workspace cleanup", () => {
           }))
             if (entry.isDirectory())
               mkdirSync(
-                join(staging, entry.parentPath.slice(extracted.length), entry.name),
+                join(
+                  staging,
+                  entry.parentPath.slice(extracted.length),
+                  entry.name,
+                ),
                 { recursive: true },
               );
-          for (const created of ["previews", "svg", "extra"].slice(0, 2 + excess))
+          for (const created of ["previews", "svg", "extra"].slice(
+            0,
+            2 + excess,
+          ))
             mkdirSync(join(staging, created));
           writeFileSync(join(staging, "result.pdf"), "%PDF-1.7\n%%EOF\n");
           writeFileSync(
@@ -791,8 +868,7 @@ describe("renderer transient workspace cleanup", () => {
               stdio: ["ignore", "pipe", "pipe"],
             }),
           };
-        },
-      );
+        });
       const processing = processJob(
         database,
         config,
@@ -823,77 +899,103 @@ describe("renderer transient workspace cleanup", () => {
       database.raw
         .prepare("UPDATE jobs SET outputs_json=? WHERE id=?")
         .run(outputs, jobId);
-      const sourceDirectories = ["chapters", "chapters/one", "figures", "styles"];
+      const sourceDirectories = [
+        "chapters",
+        "chapters/one",
+        "figures",
+        "styles",
+      ];
       await writeSourceArchive(root, jobId, [
         "main.tex",
         ...sourceDirectories.map((directory) => `${directory}/file.tex`),
       ]);
-      const renderer = vi.spyOn(docker, "spawnRenderer").mockImplementation(
-        (_config, _id, _generation, extracted, staging, _entrypoint, _outputs, stage) => {
-          // Like the renderer, mirror the Source directories before each stage.
-          for (const entry of readdirSync(extracted, {
-            recursive: true,
-            withFileTypes: true,
-          }))
-            if (entry.isDirectory())
-              mkdirSync(
-                join(staging, entry.parentPath.slice(extracted.length), entry.name),
-                { recursive: true },
-              );
-          if (stage?.mode === "svg") {
-            // The stage itself creates exactly the permitted two directories.
-            mkdirSync(join(staging, "svg/objects"), { recursive: true });
-            writeFileSync(
-              join(staging, "svg/manifest.json"),
-              JSON.stringify({
-                schemaVersion: 2,
-                coordinateSystem: {
-                  unit: "pdf-point",
-                  origin: "top-left",
-                  xAxis: "right",
-                  yAxis: "down",
-                },
-                objects: [
-                  {
-                    id: 1,
-                    kind: "math",
-                    sourceFile: "main.tex",
-                    sourceLine: 1,
-                    artifact: "svg/objects/math-000001.svg",
-                    placementStatus: "unknown",
-                    width: 10,
-                    height: 10,
+      const renderer = vi
+        .spyOn(docker, "spawnRenderer")
+        .mockImplementation(
+          (
+            _config,
+            _id,
+            _generation,
+            extracted,
+            staging,
+            _entrypoint,
+            _outputs,
+            stage,
+          ) => {
+            // Like the renderer, mirror the Source directories before each stage.
+            for (const entry of readdirSync(extracted, {
+              recursive: true,
+              withFileTypes: true,
+            }))
+              if (entry.isDirectory())
+                mkdirSync(
+                  join(
+                    staging,
+                    entry.parentPath.slice(extracted.length),
+                    entry.name,
+                  ),
+                  { recursive: true },
+                );
+            if (stage?.mode === "svg") {
+              // The stage itself creates exactly the permitted two directories.
+              mkdirSync(join(staging, "svg/objects"), { recursive: true });
+              writeFileSync(
+                join(staging, "svg/manifest.json"),
+                JSON.stringify({
+                  schemaVersion: 2,
+                  coordinateSystem: {
+                    unit: "pdf-point",
+                    origin: "top-left",
+                    xAxis: "right",
+                    yAxis: "down",
                   },
-                ],
+                  objects: [
+                    {
+                      id: 1,
+                      kind: "math",
+                      sourceFile: "main.tex",
+                      sourceLine: 1,
+                      artifact: "svg/objects/math-000001.svg",
+                      placementStatus: "unknown",
+                      width: 10,
+                      height: 10,
+                    },
+                  ],
+                }),
+              );
+              writeFileSync(
+                join(staging, "svg/objects/math-000001.svg"),
+                '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><path d="M0 0L1 1"/></svg>',
+              );
+              writeFileSync(
+                join(staging, "compile.log"),
+                "SVG stage fixture\n",
+              );
+            } else {
+              for (const created of ["previews", "auxiliary", "extra"].slice(
+                0,
+                2 + excess,
+              ))
+                mkdirSync(join(staging, created));
+              writeFileSync(join(staging, "previews/page-1.png"), fixturePng);
+              writeFileSync(join(staging, "result.pdf"), "%PDF-1.7\n%%EOF\n");
+              writeFileSync(
+                join(staging, "result.synctex.gz"),
+                "fixture source map",
+              );
+              writeFileSync(
+                join(staging, "compile.log"),
+                "Output written on result.pdf\n",
+              );
+            }
+            return {
+              containerName: "fixture",
+              process: spawn(process.execPath, ["-e", ""], {
+                stdio: ["ignore", "pipe", "pipe"],
               }),
-            );
-            writeFileSync(
-              join(staging, "svg/objects/math-000001.svg"),
-              '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><path d="M0 0L1 1"/></svg>',
-            );
-            writeFileSync(join(staging, "compile.log"), "SVG stage fixture\n");
-          } else {
-            for (const created of ["previews", "auxiliary", "extra"].slice(
-              0,
-              2 + excess,
-            ))
-              mkdirSync(join(staging, created));
-            writeFileSync(join(staging, "previews/page-1.png"), fixturePng);
-            writeFileSync(join(staging, "result.pdf"), "%PDF-1.7\n%%EOF\n");
-            writeFileSync(join(staging, "result.synctex.gz"), "fixture source map");
-            writeFileSync(
-              join(staging, "compile.log"),
-              "Output written on result.pdf\n",
-            );
-          }
-          return {
-            containerName: "fixture",
-            process: spawn(process.execPath, ["-e", ""], {
-              stdio: ["ignore", "pipe", "pipe"],
-            }),
-          };
-        },
-      );
+            };
+          },
+        );
       const processing = processJob(database, config, {
         ...(await verifiedWorkerJob(database, root, jobId)),
         outputs_json: outputs,
@@ -930,102 +1032,151 @@ describe("renderer transient workspace cleanup", () => {
   describe.each([
     ["an unstaged", '["pdf"]'],
     ["a staged", '["pdf","svg"]'],
-  ] as const)("Source directories mirrored into the output of %s render", (_path, outputs) => {
-    // Twelve files and two directories leave fourteen entries for one stage.
-    // A PDF stage always creates ten of its own, so four remain.
-    const files = 12,
-      directories = 2,
-      entries = files + directories,
-      remaining =
-        entries - rendererStageOutputEntries("main.tex", "lualatex").length;
-    async function render(sourceDirectoryCount: number, backend: "tmpfs" | "project-quota") {
-      const { database, config, root, jobId } = await fixture("validating");
-      config.maxOutputFileCount = files;
-      config.maxOutputDirectoryCount = directories;
-      if (backend === "project-quota") {
-        const { outputDisk } = rendererOutputSettings({
-          RENDERER_OUTPUT_MODE: backend,
-          MAX_OUTPUT_BYTES: String(config.maxOutputBytes),
-          MAX_OUTPUT_FILE_COUNT: String(files),
-          MAX_OUTPUT_DIRECTORY_COUNT: String(directories),
-        });
-        config.outputDisk = { ...defined(outputDisk), filesystem: "ext4", pool: join(root, "pool"), project: 1 };
-      }
-      database.raw
-        .prepare("UPDATE jobs SET outputs_json=? WHERE id=?")
-        .run(outputs, jobId);
-      await writeSourceArchive(root, jobId, [
-        "main.tex",
-        ...Array.from(
-          { length: sourceDirectoryCount },
-          (_, index) => `chapter-${index + 1}/file.tex`,
-        ),
-      ]);
-      const renderer = mirroringRenderer();
-      const processing = processJob(database, config, {
-        ...(await verifiedWorkerJob(database, root, jobId)),
-        outputs_json: outputs,
-      });
-      return { database, jobId, renderer, processing };
-    }
-    const stageModes = outputs === '["pdf"]' ? [undefined] : ["pdf", "svg"];
-
-    it.each([
-      ["just below", remaining - 1],
-      ["at", remaining],
-      ["above", remaining + 1],
-      ["above all", entries + 1],
-    ] as const)(
-      "raises the tmpfs inode limit by the mirrored directories for a Source with a directory count %s the entries left to the build (%i)",
-      async (_name, sourceDirectoryCount) => {
-        const { database, jobId, renderer, processing } = await render(sourceDirectoryCount, "tmpfs");
-        // The simulated stage fits, so the build kept its whole allowance.
-        await processing;
-        expect(database.jobs.get(jobId)).toMatchObject({ status: "succeeded", error_code: null });
-        expect(renderer.mock.calls.map((call) => call[7]?.mode)).toEqual(stageModes);
-        // The root, the entries the build may create, and the mirrored directories.
-        const inodes = 1 + entries + sourceDirectoryCount;
-        for (const [stageConfig, id, generation, input, staging, entrypoint, stageOutputs, stage, engine] of renderer.mock.calls) {
-          const args = docker.rendererRunArguments(
-            stageConfig, id, input, entrypoint, stageOutputs, generation, stage, engine, staging,
-          );
-          expect(args.filter((arg) => arg.startsWith("/work/output:"))).toEqual([
-            expect.stringMatching(new RegExp(`,nr_inodes=${inodes}$`)),
-          ]);
-          // The mount check inside the container expects the same limit.
-          expect(args[args.lastIndexOf("renderer") + 2]).toBe(String(inodes));
-        }
-      },
-    );
-    it.each([
-      ["just below", remaining - 1, "succeeded"],
-      ["at", remaining, "succeeded"],
-      ["above", remaining + 1, "rejected"],
-      ["above all", entries + 1, "rejected"],
-    ] as const)(
-      "on a project quota, a Source with a directory count %s the entries left to the build (%i) is %s",
-      async (_name, sourceDirectoryCount, outcome) => {
-        const { database, jobId, renderer, processing } = await render(sourceDirectoryCount, "project-quota");
-        if (outcome === "rejected") {
-          await expect(processing).rejects.toMatchObject({
-            code: "SOURCE_DIRECTORY_LIMIT",
-            status: 422,
+  ] as const)(
+    "Source directories mirrored into the output of %s render",
+    (_path, outputs) => {
+      // Twelve files and two directories leave fourteen entries for one stage.
+      // A PDF stage always creates ten of its own, so four remain.
+      const files = 12,
+        directories = 2,
+        entries = files + directories,
+        remaining =
+          entries - rendererStageOutputEntries("main.tex", "lualatex").length;
+      async function render(
+        sourceDirectoryCount: number,
+        backend: "tmpfs" | "project-quota",
+      ) {
+        const { database, config, root, jobId } = await fixture("validating");
+        config.maxOutputFileCount = files;
+        config.maxOutputDirectoryCount = directories;
+        if (backend === "project-quota") {
+          const { outputDisk } = rendererOutputSettings({
+            RENDERER_OUTPUT_MODE: backend,
+            MAX_OUTPUT_BYTES: String(config.maxOutputBytes),
+            MAX_OUTPUT_FILE_COUNT: String(files),
+            MAX_OUTPUT_DIRECTORY_COUNT: String(directories),
           });
-          // The Job is refused before any stage starts.
-          expect(renderer).not.toHaveBeenCalled();
-          expect(database.jobs.get(jobId)).toMatchObject({ status: "validating" });
-        } else {
-          // The simulated stage held every entry a PDF stage creates within
-          // the quota, which is not changed for the Job.
-          await processing;
-          expect(database.jobs.get(jobId)).toMatchObject({ status: "succeeded", error_code: null });
-          expect(renderer.mock.calls.map((call) => call[7]?.mode)).toEqual(stageModes);
-          for (const call of renderer.mock.calls)
-            expect(call[0].outputDisk?.inodes).toBe(entries + 2);
+          config.outputDisk = {
+            ...defined(outputDisk),
+            filesystem: "ext4",
+            pool: join(root, "pool"),
+            project: 1,
+          };
         }
-      },
-    );
-  });
+        database.raw
+          .prepare("UPDATE jobs SET outputs_json=? WHERE id=?")
+          .run(outputs, jobId);
+        await writeSourceArchive(root, jobId, [
+          "main.tex",
+          ...Array.from(
+            { length: sourceDirectoryCount },
+            (_, index) => `chapter-${index + 1}/file.tex`,
+          ),
+        ]);
+        const renderer = mirroringRenderer();
+        const processing = processJob(database, config, {
+          ...(await verifiedWorkerJob(database, root, jobId)),
+          outputs_json: outputs,
+        });
+        return { database, jobId, renderer, processing };
+      }
+      const stageModes = outputs === '["pdf"]' ? [undefined] : ["pdf", "svg"];
+
+      it.each([
+        ["just below", remaining - 1],
+        ["at", remaining],
+        ["above", remaining + 1],
+        ["above all", entries + 1],
+      ] as const)(
+        "raises the tmpfs inode limit by the mirrored directories for a Source with a directory count %s the entries left to the build (%i)",
+        async (_name, sourceDirectoryCount) => {
+          const { database, jobId, renderer, processing } = await render(
+            sourceDirectoryCount,
+            "tmpfs",
+          );
+          // The simulated stage fits, so the build kept its whole allowance.
+          await processing;
+          expect(database.jobs.get(jobId)).toMatchObject({
+            status: "succeeded",
+            error_code: null,
+          });
+          expect(renderer.mock.calls.map((call) => call[7]?.mode)).toEqual(
+            stageModes,
+          );
+          // The root, the entries the build may create, and the mirrored directories.
+          const inodes = 1 + entries + sourceDirectoryCount;
+          for (const [
+            stageConfig,
+            id,
+            generation,
+            input,
+            staging,
+            entrypoint,
+            stageOutputs,
+            stage,
+            engine,
+          ] of renderer.mock.calls) {
+            const args = docker.rendererRunArguments(
+              stageConfig,
+              id,
+              input,
+              entrypoint,
+              stageOutputs,
+              generation,
+              stage,
+              engine,
+              staging,
+            );
+            expect(
+              args.filter((arg) => arg.startsWith("/work/output:")),
+            ).toEqual([
+              expect.stringMatching(new RegExp(`,nr_inodes=${inodes}$`)),
+            ]);
+            // The mount check inside the container expects the same limit.
+            expect(args[args.lastIndexOf("renderer") + 2]).toBe(String(inodes));
+          }
+        },
+      );
+      it.each([
+        ["just below", remaining - 1, "succeeded"],
+        ["at", remaining, "succeeded"],
+        ["above", remaining + 1, "rejected"],
+        ["above all", entries + 1, "rejected"],
+      ] as const)(
+        "on a project quota, a Source with a directory count %s the entries left to the build (%i) is %s",
+        async (_name, sourceDirectoryCount, outcome) => {
+          const { database, jobId, renderer, processing } = await render(
+            sourceDirectoryCount,
+            "project-quota",
+          );
+          if (outcome === "rejected") {
+            await expect(processing).rejects.toMatchObject({
+              code: "SOURCE_DIRECTORY_LIMIT",
+              status: 422,
+            });
+            // The Job is refused before any stage starts.
+            expect(renderer).not.toHaveBeenCalled();
+            expect(database.jobs.get(jobId)).toMatchObject({
+              status: "validating",
+            });
+          } else {
+            // The simulated stage held every entry a PDF stage creates within
+            // the quota, which is not changed for the Job.
+            await processing;
+            expect(database.jobs.get(jobId)).toMatchObject({
+              status: "succeeded",
+              error_code: null,
+            });
+            expect(renderer.mock.calls.map((call) => call[7]?.mode)).toEqual(
+              stageModes,
+            );
+            for (const call of renderer.mock.calls)
+              expect(call[0].outputDisk?.inodes).toBe(entries + 2);
+          }
+        },
+      );
+    },
+  );
   it("removes extracted work and staging when ZIP validation fails", async () => {
     const { database, config, root, jobId } = await fixture("validating");
     const input = join(root, "jobs", jobId, "input");
@@ -1253,81 +1404,107 @@ describe("renderer transient workspace cleanup", () => {
 // requested stage always creates. Like the output filesystem, refuse a stage
 // that holds more entries than its inode limit allows.
 function mirroringRenderer() {
-  return vi.spyOn(docker, "spawnRenderer").mockImplementation(
-    (config, id, generation, extracted, staging, entrypoint = "main.tex", outputs, stage, engine) => {
-      for (const entry of readdirSync(extracted, {
-        recursive: true,
-        withFileTypes: true,
-      }))
-        if (entry.isDirectory())
-          mkdirSync(
-            join(staging, entry.parentPath.slice(extracted.length), entry.name),
-            { recursive: true },
-          );
-      if (stage?.mode === "svg") {
-        mkdirSync(join(staging, "svg/objects"), { recursive: true });
-        writeFileSync(
-          join(staging, "svg/manifest.json"),
-          JSON.stringify({
-            schemaVersion: 2,
-            coordinateSystem: {
-              unit: "pdf-point",
-              origin: "top-left",
-              xAxis: "right",
-              yAxis: "down",
-            },
-            objects: [
-              {
-                id: 1,
-                kind: "math",
-                sourceFile: "main.tex",
-                sourceLine: 1,
-                artifact: "svg/objects/math-000001.svg",
-                placementStatus: "unknown",
-                width: 10,
-                height: 10,
+  return vi
+    .spyOn(docker, "spawnRenderer")
+    .mockImplementation(
+      (
+        config,
+        id,
+        generation,
+        extracted,
+        staging,
+        entrypoint = "main.tex",
+        outputs,
+        stage,
+        engine,
+      ) => {
+        for (const entry of readdirSync(extracted, {
+          recursive: true,
+          withFileTypes: true,
+        }))
+          if (entry.isDirectory())
+            mkdirSync(
+              join(
+                staging,
+                entry.parentPath.slice(extracted.length),
+                entry.name,
+              ),
+              { recursive: true },
+            );
+        if (stage?.mode === "svg") {
+          mkdirSync(join(staging, "svg/objects"), { recursive: true });
+          writeFileSync(
+            join(staging, "svg/manifest.json"),
+            JSON.stringify({
+              schemaVersion: 2,
+              coordinateSystem: {
+                unit: "pdf-point",
+                origin: "top-left",
+                xAxis: "right",
+                yAxis: "down",
               },
-            ],
+              objects: [
+                {
+                  id: 1,
+                  kind: "math",
+                  sourceFile: "main.tex",
+                  sourceLine: 1,
+                  artifact: "svg/objects/math-000001.svg",
+                  placementStatus: "unknown",
+                  width: 10,
+                  height: 10,
+                },
+              ],
+            }),
+          );
+          writeFileSync(
+            join(staging, "svg/objects/math-000001.svg"),
+            '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><path d="M0 0L1 1"/></svg>',
+          );
+          writeFileSync(join(staging, "compile.log"), "SVG stage fixture\n");
+        } else {
+          const contents: Record<string, string | Buffer> = {
+            "previews/page-1.png": fixturePng,
+            ".preview-info.json": '{"schemaVersion":1,"pages":1,"dpi":150}\n',
+            "compile.log": "Output written on result.pdf\n",
+            "result.pdf": "%PDF-1.7\n%%EOF\n",
+            "result.synctex.gz": "fixture source map",
+          };
+          for (const entry of rendererStageOutputEntries(
+            entrypoint,
+            engine ?? "lualatex",
+          ))
+            if (entry === "previews") mkdirSync(join(staging, entry));
+            else writeFileSync(join(staging, entry), contents[entry] ?? "");
+        }
+        const mount = docker
+          .rendererRunArguments(
+            config,
+            id,
+            extracted,
+            entrypoint,
+            outputs,
+            generation,
+            stage,
+            engine,
+            staging,
+          )
+          .find((argument) => argument.startsWith("/work/output:"));
+        // A quota also holds the pool root and the stage directory; a tmpfs
+        // holds its own root.
+        const limit = config.outputDisk
+          ? config.outputDisk.inodes - 2
+          : Number(defined(/,nr_inodes=(\d+)$/.exec(defined(mount)))[1]) - 1;
+        if (readdirSync(staging, { recursive: true }).length > limit)
+          throw new Error("Output inode limit reached");
+        return {
+          containerName: "fixture",
+          process: spawn(process.execPath, ["-e", ""], {
+            stdio: ["ignore", "pipe", "pipe"],
           }),
-        );
-        writeFileSync(
-          join(staging, "svg/objects/math-000001.svg"),
-          '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><path d="M0 0L1 1"/></svg>',
-        );
-        writeFileSync(join(staging, "compile.log"), "SVG stage fixture\n");
-      } else {
-        const contents: Record<string, string | Buffer> = {
-          "previews/page-1.png": fixturePng,
-          ".preview-info.json": '{"schemaVersion":1,"pages":1,"dpi":150}\n',
-          "compile.log": "Output written on result.pdf\n",
-          "result.pdf": "%PDF-1.7\n%%EOF\n",
-          "result.synctex.gz": "fixture source map",
         };
-        for (const entry of rendererStageOutputEntries(
-          entrypoint,
-          engine ?? "lualatex",
-        ))
-          if (entry === "previews") mkdirSync(join(staging, entry));
-          else writeFileSync(join(staging, entry), contents[entry] ?? "");
-      }
-      const mount = docker
-        .rendererRunArguments(config, id, extracted, entrypoint, outputs, generation, stage, engine, staging)
-        .find((argument) => argument.startsWith("/work/output:"));
-      // A quota also holds the pool root and the stage directory; a tmpfs
-      // holds its own root.
-      const limit = config.outputDisk
-        ? config.outputDisk.inodes - 2
-        : Number(defined(/,nr_inodes=(\d+)$/.exec(defined(mount)))[1]) - 1;
-      if (readdirSync(staging, { recursive: true }).length > limit)
-        throw new Error("Output inode limit reached");
-      return {
-        containerName: "fixture",
-        process: spawn(process.execPath, ["-e", ""], {
-          stdio: ["ignore", "pipe", "pipe"],
-        }),
-      };
-    },
-  );
+      },
+    );
 }
 
 async function writeSourceArchive(

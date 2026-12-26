@@ -58,7 +58,8 @@ export class ImageManagerClient {
     return this.request("POST", "/v1/country", { country });
   }
   updatePolicy(input: {
-    normalAutoUpdateMode?: "daily" | "weekly" | "monthly" | "manual" | undefined;
+    normalAutoUpdateMode?:
+      "daily" | "weekly" | "monthly" | "manual" | undefined;
     securityAutoUpdateEnabled?: boolean | undefined;
   }): Promise<unknown> {
     return this.request("POST", "/v1/update-policy", input);
@@ -90,7 +91,9 @@ export class ImageManagerClient {
     }
     return this.request("POST", "/v1/apply", value);
   }
-  rollback(input: { overrideSecurityUpdate?: boolean | undefined } = {}): Promise<unknown> {
+  rollback(
+    input: { overrideSecurityUpdate?: boolean | undefined } = {},
+  ): Promise<unknown> {
     return this.request("POST", "/v1/rollback", input);
   }
   revalidate(): Promise<unknown> {

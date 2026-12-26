@@ -30,9 +30,7 @@ export async function holdLongTimers(page: Page) {
     /** End the wait which was requested last. */
     endLast: () =>
       page.evaluate(() =>
-        (
-          window as unknown as { heldTimers: { run: () => void }[] }
-        ).heldTimers
+        (window as unknown as { heldTimers: { run: () => void }[] }).heldTimers
           .at(-1)
           ?.run(),
       ),

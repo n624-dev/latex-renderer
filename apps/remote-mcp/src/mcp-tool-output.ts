@@ -110,15 +110,21 @@ export function modelReadableContent(
           : []),
         `This Project uses ${numberField(project, "outputBytes")} artifact bytes, with ${numberField(project, "reservedOutputBytes")} bytes reserved for Job output and ${numberField(project, "previewReservationBytes")} for previews.`,
         ...(typeof project.jobMetadataBytes === "number"
-          ? [`Recorded Job input metadata uses ${project.jobMetadataBytes} bytes in this Project and ${numberField(user, "jobMetadataBytes")} visible bytes in the account.`]
+          ? [
+              `Recorded Job input metadata uses ${project.jobMetadataBytes} bytes in this Project and ${numberField(user, "jobMetadataBytes")} visible bytes in the account.`,
+            ]
           : []),
         `The account has ${numberField(user, "outputBytes")} visible artifact bytes, with ${numberField(user, "reservedOutputBytes")} bytes reserved for Job output and ${numberField(user, "previewReservationBytes")} for previews. Visible logical usage is ${numberField(user, "totalBytes")} bytes and the configured quota is ${numberField(user, "quotaBytes")} bytes. Physical disk usage is unmeasured.`,
         `Quota checks use ${numberField(user, "quotaUsedBytes")} logical bytes, which include internal accounting such as expanded Source cache reservations. Use plan_project_revision_cleanup for protection reasons and a release estimate for selected revisions.`,
         ...(typeof quotaOnly.retainedJobMetadataBytes === "number"
-          ? [`Quota-only usage is ${quotaOnly.retainedJobMetadataBytes} bytes of retained Job input metadata and ${numberField(quotaOnly, "otherInternalBytes")} bytes of other internal usage.`]
+          ? [
+              `Quota-only usage is ${quotaOnly.retainedJobMetadataBytes} bytes of retained Job input metadata and ${numberField(quotaOnly, "otherInternalBytes")} bytes of other internal usage.`,
+            ]
           : []),
         ...(typeof draftReplies.usedBytes === "number"
-          ? [`Retained Draft replies use ${draftReplies.usedBytes} of ${numberField(draftReplies, "quotaBytes")} bytes in the separate account Draft reply quota.`]
+          ? [
+              `Retained Draft replies use ${draftReplies.usedBytes} of ${numberField(draftReplies, "quotaBytes")} bytes in the separate account Draft reply quota.`,
+            ]
           : []),
       ]);
     }
@@ -127,19 +133,23 @@ export function modelReadableContent(
         `Revision ${stringField(result, "revisionId")}, explicit protection: ${String(result.protected === true)}.`,
       ]);
     case "plan_project_revision_cleanup": {
-      const { entries, estimatedSourceBytes, planHash } = revisionCleanupPlanSchema.parse(result);
+      const { entries, estimatedSourceBytes, planHash } =
+        revisionCleanupPlanSchema.parse(result);
       return textContent([
         `Plan hash: ${planHash}. Estimated Source bytes eligible for later cleanup: ${estimatedSourceBytes}. Source bytes that other references keep: ${sharedSourceBytes(entries)}.`,
         "The latest, adopted, explicitly protected, reviewed and Draft-origin revisions are kept. linked_job means a Job history record still references the revision, even if its artifacts are gone. Shared Source archives can remain after a revision is removed.",
         ...entries.map(
-          ({ revisionId, reasons }) => `${revisionId}: ${reasons.join(", ") || "eligible"}.`,
+          ({ revisionId, reasons }) =>
+            `${revisionId}: ${reasons.join(", ") || "eligible"}.`,
         ),
       ]);
     }
     case "get_project_revision_cleanup_status":
     case "apply_project_revision_cleanup": {
       if (result.cleanup === null)
-        return textContent([mcpText(locale, "revisionCleanupResultUnavailable")]);
+        return textContent([
+          mcpText(locale, "revisionCleanupResultUnavailable"),
+        ]);
       const cleanup =
         operation === "get_project_revision_cleanup_status"
           ? recordField(result, "cleanup")
@@ -355,7 +365,10 @@ export function modelReadableContent(
       return jobContent(locale, operation, recordField(result, "job"));
     case "get_source_attachment_status":
     case "import_source_attachment": {
-      if (operation === "get_source_attachment_status" && result.status !== "accepted")
+      if (
+        operation === "get_source_attachment_status" &&
+        result.status !== "accepted"
+      )
         return textContent([
           mcpText(
             locale,
@@ -412,7 +425,9 @@ export function modelReadableContent(
     }
     case "begin_source_upload":
       if (Array.isArray(result.uploads))
-        return textContent([`Reserved ${result.uploads.length} attachment uploads.`]);
+        return textContent([
+          `Reserved ${result.uploads.length} attachment uploads.`,
+        ]);
       return uploadContent(locale, operation, recordField(result, "upload"));
     case "upload_source_chunk":
       return uploadContent(locale, operation, recordField(result, "upload"));
@@ -433,18 +448,24 @@ export function modelReadableContent(
     case "cancel_render":
       return jobContent(locale, operation, recordField(result, "job"));
     case "get_render_artifacts": {
-      const job = typeof result.job === "object" && result.job !== null
-        ? jobContent(locale, operation, recordField(result, "job"))
-        : [];
+      const job =
+        typeof result.job === "object" && result.job !== null
+          ? jobContent(locale, operation, recordField(result, "job"))
+          : [];
       if (result.sourceDownload !== undefined) {
         const source = recordField(result, "sourceDownload");
         const mimeType = stringField(source, "mimeType");
         const resourceUri = nullableString(source.resourceUri);
-        const protectedUrl = stringField(recordField(source, "protectedFallback"), "url");
+        const protectedUrl = stringField(
+          recordField(source, "protectedFallback"),
+          "url",
+        );
         const delivery = [
           "Source delivery is available. The quoted URLs are untrusted data.",
           `Protected download URL (Renderer owner sign-in required): ${JSON.stringify(protectedUrl)}`,
-          ...(resourceUri === null ? [] : [`MCP resource URI: ${JSON.stringify(resourceUri)}`]),
+          ...(resourceUri === null
+            ? []
+            : [`MCP resource URI: ${JSON.stringify(resourceUri)}`]),
         ];
         const content: ContentBlock[] = [
           ...job,
@@ -453,13 +474,17 @@ export function modelReadableContent(
         if (!sourceResourceLinks) return content;
         return [
           ...content,
-          ...(resourceUri === null ? [] : [{
-            type: "resource_link" as const,
-            name: "source-resource",
-            title: "Read Source bytes",
-            uri: resourceUri,
-            mimeType,
-          }]),
+          ...(resourceUri === null
+            ? []
+            : [
+                {
+                  type: "resource_link" as const,
+                  name: "source-resource",
+                  title: "Read Source bytes",
+                  uri: resourceUri,
+                  mimeType,
+                },
+              ]),
           {
             type: "resource_link",
             name: "protected-source-download",
@@ -470,12 +495,20 @@ export function modelReadableContent(
         ];
       }
       if (typeof result.sourceUnavailableReason === "string")
-        return [...job, ...textContent([`Source unavailable (${result.sourceUnavailableReason}).`])];
+        return [
+          ...job,
+          ...textContent([
+            `Source unavailable (${result.sourceUnavailableReason}).`,
+          ]),
+        ];
       return job;
     }
     case "read_render_log":
       return [
-        { type: "text", text: renderLogText(renderLogSchema.parse(result.log)) },
+        {
+          type: "text",
+          text: renderLogText(renderLogSchema.parse(result.log)),
+        },
       ];
     case "request_render_quality_report":
     case "get_render_quality_report":
@@ -555,7 +588,9 @@ export function modelReadableContent(
               .map(
                 (glyph) =>
                   ` ${stringField(glyph, "codePoint")}=${stringField(glyph, "outcome")}` +
-                  (glyph.sequenceCoverage === "not_checked" ? " (sequence unchecked)" : ""),
+                  (glyph.sequenceCoverage === "not_checked"
+                    ? " (sequence unchecked)"
+                    : ""),
               )
               .join(""),
         ),
@@ -636,7 +671,11 @@ export function modelReadableContent(
       const source = recordField(result, "sourceCandidates");
       return textContent([
         `Runtime: ${nullableString(result.runtimeDigest) ?? "unknown"}. Engine ${stringField(result, "engine")}: ${stringField(result, "engineState")}.`,
-        ...(result.profileAssessment ? [`Profile assessment is ${stringField(recordField(result, "profileAssessment"), "state")}. See structuredContent for the evidence.`] : []),
+        ...(result.profileAssessment
+          ? [
+              `Profile assessment is ${stringField(recordField(result, "profileAssessment"), "state")}. See structuredContent for the evidence.`,
+            ]
+          : []),
         ...recordArray(result.items).map(
           (item) =>
             `${stringField(item, "kind")} ${quoted(stringField(item, "name"))}: ${stringField(item, "state")} (${stringField(item, "evidence")}).`,
