@@ -94,66 +94,77 @@ describe("Markdown public documentation", () => {
     "zh-CN": "此版本不支持单独回滚应用",
   };
 
-  it.each(displayLocales)("documents the guarded update and recovery in %s", (locale) => {
-    const docs = getPublicDocs(locale);
-    const updates = docs.find(({ slug }) => slug === "updates")?.markdown;
-    expect(updates).toContain("Release vX has no latex-renderer-server-X.tar.gz asset");
-    for (const command of [
-      "update-preflight",
-      "updater-bootstrap upgrade VERSION",
-      "updater-bootstrap recover",
-    ]) {
-      expect(updates).toContain(`sudo /usr/bin/n624-latex server ${command}`);
-    }
-    expect(updates).toContain(recoveryWarnings[locale]);
-    expect(updates).toContain("/backups/#データを復旧する場合");
-    const rollback = adminCatalog(locale).rollBackToPrevious;
-    for (const { slug, markdown } of docs) {
-      expect(markdown, slug).not.toContain(`**${rollback}**`);
-      expect(markdown, slug).not.toContain("/updates/#前の版へ戻す");
-    }
-    const reference = docs.find(({ slug }) => slug === "reference")?.markdown;
-    expect(updates).toContain(
-      `[≤ v1.6.9](${locale === "ja" ? "" : `/${locale}`}/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)`,
-    );
-    expect(updates).toContain("v1.3.3 → v1.3.4");
-    expect(reference).toContain("version=1.3.3");
-    expect(reference).toContain("VERSION=1.3.3");
-    expect(reference).toContain("v1.3.1–v1.3.2 → v1.3.3");
-    const prerequisites = (through: string) =>
-      reference
-        ?.split(`**v1.2.x / v1.3.1–${through}**`)[1]
-        ?.split("\n> **")[0];
-    const deployment = prerequisites("v1.3.3");
-    expect(deployment).toContain("`UPDATE_DEPLOY_USER`");
-    expect(deployment).toMatch(
-      /v1\.3\.3–v1\.3\.4.*`\$HOME\/\.local\/share\/pnpm\/bin\/pnpm`.*`11\.24\.0`/,
-    );
-    expect(reference).toContain("`/usr/local/bin/pnpm` 11.24.0");
-    const packages = prerequisites("v1.3.9");
-    expect(packages).toMatch(/v1\.7\.3.*`\/usr\/bin\/bsdtar`/);
-    expect(packages).toContain(
-      "sudo apt-get install acl libarchive-tools unzip",
-    );
-    const backup = prerequisites("v1.6.9");
-    expect(backup).toContain(
-      "sudo systemctl start latex-renderer-backup.service",
-    );
-    expect(backup).toContain(
-      "/opt/latex-renderer/current/deploy/scripts/restore-test.mjs",
-    );
-    const backups = docs.find(({ slug }) => slug === "backups")?.markdown;
-    expect(backups).toContain(recoveryWarnings[locale]);
-    expect(updates).toContain("/backups/#save-172");
-    expect(backups).toContain('sudo cp "$src/recovery.tar.age" "$src/summary.json" "$dst/"');
-    expect(backups).toContain("v1.7.2–v1.7.3");
-    expect(backups).toContain("v1.7.4–v1.7.8");
-    expect(backups).toContain("sudo /usr/bin/n624-latex server recovery status");
-    expect(backups).toContain("sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID");
-    expect(backups).toContain(
-      "sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID",
-    );
-  });
+  it.each(displayLocales)(
+    "documents the guarded update and recovery in %s",
+    (locale) => {
+      const docs = getPublicDocs(locale);
+      const updates = docs.find(({ slug }) => slug === "updates")?.markdown;
+      expect(updates).toContain(
+        "Release vX has no latex-renderer-server-X.tar.gz asset",
+      );
+      for (const command of [
+        "update-preflight",
+        "updater-bootstrap upgrade VERSION",
+        "updater-bootstrap recover",
+      ]) {
+        expect(updates).toContain(`sudo /usr/bin/n624-latex server ${command}`);
+      }
+      expect(updates).toContain(recoveryWarnings[locale]);
+      expect(updates).toContain("/backups/#データを復旧する場合");
+      const rollback = adminCatalog(locale).rollBackToPrevious;
+      for (const { slug, markdown } of docs) {
+        expect(markdown, slug).not.toContain(`**${rollback}**`);
+        expect(markdown, slug).not.toContain("/updates/#前の版へ戻す");
+      }
+      const reference = docs.find(({ slug }) => slug === "reference")?.markdown;
+      expect(updates).toContain(
+        `[≤ v1.6.9](${locale === "ja" ? "" : `/${locale}`}/docs/reference/#v1-2-xのroot-updaterから権限分離updaterへ移行する場合)`,
+      );
+      expect(updates).toContain("v1.3.3 → v1.3.4");
+      expect(reference).toContain("version=1.3.3");
+      expect(reference).toContain("VERSION=1.3.3");
+      expect(reference).toContain("v1.3.1–v1.3.2 → v1.3.3");
+      const prerequisites = (through: string) =>
+        reference
+          ?.split(`**v1.2.x / v1.3.1–${through}**`)[1]
+          ?.split("\n> **")[0];
+      const deployment = prerequisites("v1.3.3");
+      expect(deployment).toContain("`UPDATE_DEPLOY_USER`");
+      expect(deployment).toMatch(
+        /v1\.3\.3–v1\.3\.4.*`\$HOME\/\.local\/share\/pnpm\/bin\/pnpm`.*`11\.24\.0`/,
+      );
+      expect(reference).toContain("`/usr/local/bin/pnpm` 11.24.0");
+      const packages = prerequisites("v1.3.9");
+      expect(packages).toMatch(/v1\.7\.3.*`\/usr\/bin\/bsdtar`/);
+      expect(packages).toContain(
+        "sudo apt-get install acl libarchive-tools unzip",
+      );
+      const backup = prerequisites("v1.6.9");
+      expect(backup).toContain(
+        "sudo systemctl start latex-renderer-backup.service",
+      );
+      expect(backup).toContain(
+        "/opt/latex-renderer/current/deploy/scripts/restore-test.mjs",
+      );
+      const backups = docs.find(({ slug }) => slug === "backups")?.markdown;
+      expect(backups).toContain(recoveryWarnings[locale]);
+      expect(updates).toContain("/backups/#save-172");
+      expect(backups).toContain(
+        'sudo cp "$src/recovery.tar.age" "$src/summary.json" "$dst/"',
+      );
+      expect(backups).toContain("v1.7.2–v1.7.3");
+      expect(backups).toContain("v1.7.4–v1.7.8");
+      expect(backups).toContain(
+        "sudo /usr/bin/n624-latex server recovery status",
+      );
+      expect(backups).toContain(
+        "sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID",
+      );
+      expect(backups).toContain(
+        "sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID",
+      );
+    },
+  );
 
   it("publishes the versioned general-user self-hosting guide", () => {
     const selfHosting = publicDocs.find(({ slug }) => slug === "self-hosting");
@@ -165,9 +176,7 @@ describe("Markdown public documentation", () => {
       ),
     ) as { version: string };
     expect(selfHosting).toBeDefined();
-    expect(selfHosting?.html).toContain(
-      serverArchive(version),
-    );
+    expect(selfHosting?.html).toContain(serverArchive(version));
     expect(selfHosting?.html).toContain("/opt/latex-renderer/update-staging");
     expect(selfHosting?.html).toContain("bootstrap-published-host.mjs");
     expect(selfHosting?.html).toContain("/opt/latex-renderer/updater");
@@ -203,9 +212,7 @@ describe("Markdown public documentation", () => {
     expect(page).toContain('id="最短でpdfを作る"');
     expect(page).toContain('href="#最短でpdfを作る"');
     expect(page).toContain('aria-current="page"');
-    expect(page).toContain(
-      `<time datetime="${publicDocs[0]?.updated}">`,
-    );
+    expect(page).toContain(`<time datetime="${publicDocs[0]?.updated}">`);
   });
 
   it("deduplicates heading fragments and escapes raw HTML", () => {
@@ -267,7 +274,7 @@ describe("Markdown public documentation", () => {
       expect(page).toContain(
         '<details class="docs-menu"><summary>ガイド一覧</summary>',
       );
-      expect(page.match(/class="docs-nav-group"/g)).toHaveLength(3);
+      expect(page.match(/class="docs-nav-group group"/g)).toHaveLength(3);
       for (const entry of publicDocs) {
         expect(page).toContain(
           `href="${entry.slug === "index" ? "/docs/" : `/docs/${entry.slug}/`}"`,
@@ -320,7 +327,10 @@ describe("Markdown public documentation", () => {
   it("keeps detailed AI guidance outside the minimal Skill entry point", () => {
     const page = integrationsDocsPage();
     const skill = readFileSync(
-      new URL("../integrations/latex-renderer/skills/latex-renderer/SKILL.md", import.meta.url),
+      new URL(
+        "../integrations/latex-renderer/skills/latex-renderer/SKILL.md",
+        import.meta.url,
+      ),
       "utf8",
     );
 

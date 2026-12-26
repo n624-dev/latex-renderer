@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAdmissionPublisher } from "../apps/renderer-worker/src/admission.js";
-import { createResourceMonitor, type HostResources } from "../deploy/scripts/host-resources.mjs";
+import {
+  createResourceMonitor,
+  type HostResources,
+} from "../deploy/scripts/host-resources.mjs";
 import {
   assertRenderAdmission,
   RendererDatabase,
@@ -10,8 +13,10 @@ import { resourceShortageLimitMinutes } from "../packages/server-setup-core/src/
 import { hostResources } from "./helpers/host-resources.js";
 import { measuredShortage } from "./helpers/resource-shortage.js";
 
-const MIB = 1024 ** 2, minute = 60_000;
-const low = hostResources(100 * MIB), enough = hostResources(600 * MIB);
+const MIB = 1024 ** 2,
+  minute = 60_000;
+const low = hostResources(100 * MIB),
+  enough = hostResources(600 * MIB);
 const databases: RendererDatabase[] = [];
 beforeEach(() => vi.useFakeTimers({ now: Date.parse("2026-01-02T00:00:00Z") }));
 afterEach(() => {
@@ -34,9 +39,12 @@ function admission(database: RendererDatabase, maxQueueLength = 10) {
   try {
     database.transaction(() =>
       assertRenderAdmission(
-        database, { userId: "user", serviceAccountId: "account" },
-        { maxQueueLength, maxUserStorageBytes: 100 }, 1,
-      ));
+        database,
+        { userId: "user", serviceAccountId: "account" },
+        { maxQueueLength, maxUserStorageBytes: 100 },
+        1,
+      ),
+    );
     return "accepted";
   } catch (error) {
     return (error as { code: string }).code;
@@ -46,10 +54,20 @@ function admission(database: RendererDatabase, maxQueueLength = 10) {
 function worker(database: RendererDatabase) {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   let reading: HostResources;
-  const monitor = createResourceMonitor({ read: () => reading, limits: () => ({ memory: 10, io: 50 }) });
-  const publish = createAdmissionPublisher(database, {
-    startMemoryBytes: 512 * MIB, maximumMemoryBytes: 512 * MIB, maximumSwapBytes: 0, minFreeStorageBytes: 0,
-  }, () => undefined);
+  const monitor = createResourceMonitor({
+    read: () => reading,
+    limits: () => ({ memory: 10, io: 50 }),
+  });
+  const publish = createAdmissionPublisher(
+    database,
+    {
+      startMemoryBytes: 512 * MIB,
+      maximumMemoryBytes: 512 * MIB,
+      maximumSwapBytes: 0,
+      minFreeStorageBytes: 0,
+    },
+    () => undefined,
+  );
   const measure = (next: HostResources) => {
     reading = next;
     monitor.sample(0);
@@ -58,7 +76,11 @@ function worker(database: RendererDatabase) {
   return {
     measure,
     /** Measures every five seconds, as the Worker does while Jobs wait. */
-    during(milliseconds: number, next: HostResources, each: () => void = () => undefined) {
+    during(
+      milliseconds: number,
+      next: HostResources,
+      each: () => void = () => undefined,
+    ) {
       for (let passed = 0; passed < milliseconds; passed += 5000) {
         vi.advanceTimersByTime(5000);
         measure(next);
@@ -70,59 +92,91 @@ function worker(database: RendererDatabase) {
 
 describe("automatic limit for new Jobs", () => {
   it("is off without a setting, however long the shortage lasts", () => {
-    const database = open(), host = worker(database);
+    const database = open(),
+      host = worker(database);
     host.measure(low);
     host.during(180 * minute, low);
     expect(admission(database)).toBe("accepted");
-    expect(resourceShortageLimit(database)).toEqual({ minutes: 0, active: false, shortageSince: null });
+    expect(resourceShortageLimit(database)).toEqual({
+      minutes: 0,
+      active: false,
+      shortageSince: null,
+    });
   });
 
   it("starts only after the whole unbroken period and ends with the first reading that allows work", () => {
-    const database = open(), host = worker(database);
+    const database = open(),
+      host = worker(database);
     save(database, "resource_shortage_limit_minutes", 30);
     host.measure(low);
     const since = new Date().toISOString();
-    host.during(29 * minute, low, () => expect(admission(database)).toBe("accepted"));
+    host.during(29 * minute, low, () =>
+      expect(admission(database)).toBe("accepted"),
+    );
     host.during(minute, low);
     expect(admission(database)).toBe("RESOURCE_SHORTAGE");
-    expect(resourceShortageLimit(database)).toEqual({ minutes: 30, active: true, shortageSince: since });
+    expect(resourceShortageLimit(database)).toEqual({
+      minutes: 30,
+      active: true,
+      shortageSince: since,
+    });
     host.during(5000, enough);
     expect(admission(database)).toBe("accepted");
     // A new shortage right after the recovery needs the whole period again.
-    host.during(29 * minute, low, () => expect(admission(database)).toBe("accepted"));
+    host.during(29 * minute, low, () =>
+      expect(admission(database)).toBe("accepted"),
+    );
     host.during(minute + 5000, low);
     expect(admission(database)).toBe("RESOURCE_SHORTAGE");
   });
 
   it("accepts Jobs throughout repeated short shortages", () => {
-    const database = open(), host = worker(database);
+    const database = open(),
+      host = worker(database);
     save(database, "resource_shortage_limit_minutes", 5);
     for (let round = 0; round < 20; round++) {
-      host.during(4 * minute, low, () => expect(admission(database)).toBe("accepted"));
+      host.during(4 * minute, low, () =>
+        expect(admission(database)).toBe("accepted"),
+      );
       host.during(5000, enough);
     }
   });
 
   it("counts every measured cause but not unreadable values", () => {
     const failed = hostResources(null);
-    const full = hostResources(600 * MIB, { storage: [{
-      roles: ["data"], status: "ok", totalBytes: 10, availableBytes: 5, availableInodes: null, writable: false,
-    }] });
+    const full = hostResources(600 * MIB, {
+      storage: [
+        {
+          roles: ["data"],
+          status: "ok",
+          totalBytes: 10,
+          availableBytes: 5,
+          availableInodes: null,
+          writable: false,
+        },
+      ],
+    });
     for (const [reading, expected] of [
       [hostResources(600 * MIB, { memory: 40 }), "RESOURCE_SHORTAGE"],
       [hostResources(600 * MIB, { io: 90 }), "RESOURCE_SHORTAGE"],
-      [hostResources(100 * MIB, { memoryPsi: { status: "failed" } }), "RESOURCE_SHORTAGE"],
+      [
+        hostResources(100 * MIB, { memoryPsi: { status: "failed" } }),
+        "RESOURCE_SHORTAGE",
+      ],
       [full, "RESOURCE_SHORTAGE"],
       [failed, "accepted"],
     ] as const) {
-      const database = open(), host = worker(database);
+      const database = open(),
+        host = worker(database);
       save(database, "resource_shortage_limit_minutes", 5);
       host.measure(reading);
       host.during(6 * minute, reading);
       expect(admission(database)).toBe(expected);
       if (reading !== failed) continue;
       // Time without readable values does not count towards a later shortage.
-      host.during(4 * minute, low, () => expect(admission(database)).toBe("accepted"));
+      host.during(4 * minute, low, () =>
+        expect(admission(database)).toBe("accepted"),
+      );
       host.during(minute + 5000, low);
       expect(admission(database)).toBe("RESOURCE_SHORTAGE");
       host.during(5000, failed);
@@ -131,7 +185,8 @@ describe("automatic limit for new Jobs", () => {
   });
 
   it("ends without measurements, so a stopped or idle Worker cannot keep it active", () => {
-    const database = open(), host = worker(database);
+    const database = open(),
+      host = worker(database);
     save(database, "resource_shortage_limit_minutes", 5);
     host.measure(low);
     host.during(6 * minute, low);
@@ -140,7 +195,9 @@ describe("automatic limit for new Jobs", () => {
     vi.advanceTimersByTime(20_000);
     expect(admission(database)).toBe("accepted");
     // The earlier shortage is not continued after the gap.
-    host.during(4 * minute, low, () => expect(admission(database)).toBe("accepted"));
+    host.during(4 * minute, low, () =>
+      expect(admission(database)).toBe("accepted"),
+    );
     host.during(minute + 5000, low);
     expect(admission(database)).toBe("RESOURCE_SHORTAGE");
     // A measurement from the future says nothing about the present.
@@ -162,7 +219,9 @@ describe("automatic limit for new Jobs", () => {
     expect(admission(database)).toBe("accepted");
     // A record of an earlier version has no shortage start.
     save(database, "worker_admission", {
-      state: "memory_low", reasons: ["memory_low"], checkedAt: new Date().toISOString(),
+      state: "memory_low",
+      reasons: ["memory_low"],
+      checkedAt: new Date().toISOString(),
       blockedSince: "2026-01-01T00:00:00.000Z",
     });
     expect(admission(database)).toBe("accepted");
@@ -172,7 +231,11 @@ describe("automatic limit for new Jobs", () => {
     const database = open();
     measuredShortage(database, { limitMinutes: 30, lastedMinutes: 31 });
     expect(admission(database)).toBe("RESOURCE_SHORTAGE");
-    for (const [value, expected] of [[60, "accepted"], [5, "RESOURCE_SHORTAGE"], [0, "accepted"]] as const) {
+    for (const [value, expected] of [
+      [60, "accepted"],
+      [5, "RESOURCE_SHORTAGE"],
+      [0, "accepted"],
+    ] as const) {
       save(database, "resource_shortage_limit_minutes", value);
       expect(admission(database)).toBe(expected);
     }
@@ -188,13 +251,20 @@ describe("automatic limit for new Jobs", () => {
     expect(admission(database)).toBe("accepted");
     expect(resourceShortageLimitMinutes({})).toBe(0);
     for (const value of ["-1", "4", "1441", "off", "7.5"])
-      expect(() => resourceShortageLimitMinutes({ RESOURCE_SHORTAGE_LIMIT_MINUTES: value }), value)
-        .toThrow("RESOURCE_SHORTAGE_LIMIT_MINUTES");
+      expect(
+        () =>
+          resourceShortageLimitMinutes({
+            RESOURCE_SHORTAGE_LIMIT_MINUTES: value,
+          }),
+        value,
+      ).toThrow("RESOURCE_SHORTAGE_LIMIT_MINUTES");
   });
 
   it.each(["normal", "reject-new-jobs", "read-only", "lockdown"])(
-    "stays independent of the manual mode %s", (mode) => {
-      const database = open(), host = worker(database);
+    "stays independent of the manual mode %s",
+    (mode) => {
+      const database = open(),
+        host = worker(database);
       save(database, "maintenance_mode", mode);
       save(database, "resource_shortage_limit_minutes", 5);
       const manual = mode === "normal" ? undefined : "MAINTENANCE";
@@ -225,8 +295,10 @@ describe("automatic limit for new Jobs", () => {
     let failure: unknown;
     try {
       assertRenderAdmission(
-        database, { userId: "user", serviceAccountId: "account" },
-        { maxQueueLength: 10, maxUserStorageBytes: 100 }, 1,
+        database,
+        { userId: "user", serviceAccountId: "account" },
+        { maxQueueLength: 10, maxUserStorageBytes: 100 },
+        1,
       );
     } catch (error) {
       failure = error;

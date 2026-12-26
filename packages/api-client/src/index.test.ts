@@ -9,30 +9,133 @@ import { RendererClient } from "./index.js";
 afterEach(() => vi.unstubAllGlobals());
 
 describe("RendererClient Job admission", () => {
-  it.each(["source", "revision"])("rejects a malformed Job ID in a %s reply", async (kind) => {
-    const projectId = `project_${"a".repeat(32)}`;
-    const revisionId = `revision_${"b".repeat(32)}`;
-    const key = "malformed-admission-job-id";
-    const client = new RendererClient("https://renderer.example.test", "fixture");
-    vi.stubGlobal("fetch", () => Promise.resolve(Response.json({
-      projectId,
-      revisionId,
-      jobId: "unusable",
-      jobTicket: "private-job-ticket",
-      expiresAt: "2026-08-12T00:00:00.000Z",
-    })));
-    const submit = kind === "source"
-      ? client.createSourceJob(`source_${"c".repeat(32)}`, "main.tex", key)
-      : client.renderProjectRevision(projectId, revisionId, key);
-    await expect(submit).rejects.toMatchObject({
-      code: "INVALID_RESPONSE",
-      status: 502,
-      details: undefined,
-    });
-  });
+  it.each(["source", "revision"])(
+    "rejects a malformed Job ID in a %s reply",
+    async (kind) => {
+      const projectId = `project_${"a".repeat(32)}`;
+      const revisionId = `revision_${"b".repeat(32)}`;
+      const key = "malformed-admission-job-id";
+      const client = new RendererClient(
+        "https://renderer.example.test",
+        "fixture",
+      );
+      vi.stubGlobal("fetch", () =>
+        Promise.resolve(
+          Response.json({
+            projectId,
+            revisionId,
+            jobId: "unusable",
+            jobTicket: "private-job-ticket",
+            expiresAt: "2026-08-12T00:00:00.000Z",
+          }),
+        ),
+      );
+      const submit =
+        kind === "source"
+          ? client.createSourceJob(`source_${"c".repeat(32)}`, "main.tex", key)
+          : client.renderProjectRevision(projectId, revisionId, key);
+      await expect(submit).rejects.toMatchObject({
+        code: "INVALID_RESPONSE",
+        status: 502,
+        details: undefined,
+      });
+    },
+  );
 });
 
 describe("RendererClient preview requests", () => {
+  it("backs off after quick busy replies and accepts a late chosen-size PNG", async () => {
+    vi.useFakeTimers();
+    try {
+      const start = Date.now();
+      const calls: number[] = [];
+      vi.stubGlobal("fetch", () => {
+        calls.push(Date.now() - start);
+        if (calls.length === 13) return Promise.resolve(new Response("png"));
+        return Promise.resolve(
+          Response.json(
+            { error: { code: "PREVIEW_BUSY" } },
+            {
+              status: 503,
+              headers: { "Retry-After": calls.length === 1 ? "9" : "2" },
+            },
+          ),
+        );
+      });
+      const request = new RendererClient(
+        "https://renderer.example.test",
+        "fixture",
+      ).preparePreview("job_fixture", 1, "ticket", {
+        resolution: { mode: "dpi", value: 300 },
+      });
+      const result = expect(request).resolves.toBeUndefined();
+      await vi.advanceTimersByTimeAsync(100_000);
+      await result;
+      expect(calls).toEqual([
+        0, 9000, 13000, 21000, 29000, 37000, 45000, 53000, 61000, 69000, 77000,
+        85000, 93000,
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("bounds an HTTP-date Retry-After by the chosen-size deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const after = new Date(Date.now() + 180_000).toUTCString();
+      const fetcher = vi.fn(() =>
+        Promise.resolve(
+          Response.json(
+            { error: { code: "PREVIEW_QUEUE_FULL" } },
+            { status: 503, headers: { "Retry-After": after } },
+          ),
+        ),
+      );
+      vi.stubGlobal("fetch", fetcher);
+      const request = new RendererClient(
+        "https://renderer.example.test",
+        "fixture",
+      ).preparePreview("job_fixture", 1, "ticket", {
+        resolution: { mode: "dpi", value: 300 },
+      });
+      const result = expect(request).rejects.toMatchObject({
+        code: "PREVIEW_QUEUE_FULL",
+      });
+      await vi.advanceTimersByTimeAsync(100_000);
+      await result;
+      expect(fetcher).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancels a chosen-size retry during backoff", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetcher = vi.fn(() =>
+        Promise.resolve(
+          Response.json({ error: { code: "PREVIEW_BUSY" } }, { status: 503 }),
+        ),
+      );
+      vi.stubGlobal("fetch", fetcher);
+      const controller = new AbortController();
+      const request = new RendererClient(
+        "https://renderer.example.test",
+        "fixture",
+      ).preparePreview("job_fixture", 1, "ticket", {
+        resolution: { mode: "dpi", value: 300 },
+        signal: controller.signal,
+      });
+      await vi.advanceTimersByTimeAsync(1000);
+      controller.abort();
+      await expect(request).rejects.toMatchObject({ name: "AbortError" });
+      expect(fetcher).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each(["PREVIEW_PENDING", "PREVIEW_BUSY", "PREVIEW_QUEUE_FULL"])(
     "keeps %s distinct when its time limit ends",
     async (code) => {
@@ -48,10 +151,17 @@ describe("RendererClient preview requests", () => {
             ),
           );
         });
-        const error: unknown = await new RendererClient("https://renderer.example.test", "fixture")
+        const error: unknown = await new RendererClient(
+          "https://renderer.example.test",
+          "fixture",
+        )
           .preparePreview("job_fixture", 1, "ticket-fixture")
           .catch((cause: unknown) => cause);
-        expect(error).toMatchObject({ code, message: `State ${code}`, status: 503 });
+        expect(error).toMatchObject({
+          code,
+          message: `State ${code}`,
+          status: 503,
+        });
         expect(retryAfterOf(error)).toBe("2");
       } finally {
         clock.mockRestore();
@@ -75,13 +185,18 @@ describe("RendererClient preview requests", () => {
         );
       });
       vi.stubGlobal("fetch", fetcher);
-      const client = new RendererClient("https://renderer.example.test", "fixture");
+      const client = new RendererClient(
+        "https://renderer.example.test",
+        "fixture",
+      );
       const prepare = (options = {}) =>
         client.preparePreview("job_fixture", 1, "ticket-fixture", options);
       await prepare({ resolution: { mode: "dpi", value: 300 } });
       expect(fetcher).toHaveBeenCalledTimes(2);
       fetcher.mockClear();
-      await expect(prepare()).rejects.toMatchObject({ code: "PREVIEW_PENDING" });
+      await expect(prepare()).rejects.toMatchObject({
+        code: "PREVIEW_PENDING",
+      });
       expect(fetcher).toHaveBeenCalledTimes(1);
     } finally {
       clock.mockRestore();

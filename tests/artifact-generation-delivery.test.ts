@@ -10,6 +10,9 @@ import {
   artifactStoragePath,
   bindArtifactDownloadLeases,
 } from "@latex-renderer/database";
+import { jobArchiveResponse } from "../packages/renderer-core/src/job-archive.js";
+import { sha256Hex } from "@latex-renderer/shared";
+import { readZipBytes } from "./fixtures/zip-text-files.mjs";
 import {
   adminArtifactsArchiveResponse,
   adminArtifactResponse,
@@ -72,7 +75,7 @@ async function fixture(generation: number | null = 2, persistent = false) {
     type: "log",
     relative_path: "compile.log",
     size: 8,
-    sha256: "a".repeat(64),
+    sha256: sha256Hex("selected"),
     created_at: now,
     storage_generation: generation,
   };
@@ -93,96 +96,235 @@ async function fixture(generation: number | null = 2, persistent = false) {
 }
 
 describe("generation-selected artifact delivery", () => {
-  it.each(["missing", "expired", "database-error"])("aborts rather than silently reacquiring a %s lease", async reason => {
-    const f = await fixture(), stream = new PassThrough(), errors: Error[] = [];
-    stream.on("error", error => errors.push(error));
-    f.database.artifacts.createLease({ id: "lease", jobId, artifactId: f.row.id, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 300_000).toISOString() });
-    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
-    const release = bindArtifactDownloadLeases(f.database.artifacts, ["lease"], stream);
-    if (reason === "missing") f.database.artifacts.deleteLease("lease");
-    else if (reason === "expired") f.database.raw.prepare("UPDATE artifact_download_leases SET expires_at=?").run(new Date(Date.now()).toISOString());
-    else vi.spyOn(f.database.artifacts, "renewLease").mockImplementation(() => { throw new Error("database unavailable"); });
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(stream.destroyed).toBe(true);
-    expect(errors).toHaveLength(1);
-    expect(vi.getTimerCount()).toBe(0);
-    release();release();
-    expect(f.database.raw.prepare("SELECT COUNT(*) AS n FROM artifact_download_leases").get()).toMatchObject({ n: 0 });
-  });
-  it.each(["renderer", "admin"])("releases the %s lease when the HTTP client cancels", async kind => {
-    const f = await fixture();
-    const response = kind === "renderer" ? artifactResponse(f.renderer, jobId, "compile.log") : adminArtifactResponse(f.admin, actor, jobId, "compile.log", false, false);
-    expect(f.database.raw.prepare("SELECT COUNT(*) AS n FROM artifact_download_leases").get()).toMatchObject({ n: 1 });
-    await response.body?.cancel();
-    // Cancellation can precede async fs.open completion. Wait for actual close,
-    // keeping the DB alive until the stream's release handler has run.
-    await vi.waitFor(() => expect(f.database.raw.prepare("SELECT COUNT(*) AS n FROM artifact_download_leases").get()).toMatchObject({ n: 0 }));
-  });
+  it.each(["missing", "expired", "database-error"])(
+    "aborts rather than silently reacquiring a %s lease",
+    async (reason) => {
+      const f = await fixture(),
+        stream = new PassThrough(),
+        errors: Error[] = [];
+      stream.on("error", (error) => errors.push(error));
+      f.database.artifacts.createLease({
+        id: "lease",
+        jobId,
+        artifactId: f.row.id,
+        createdAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      });
+      vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+      const release = bindArtifactDownloadLeases(
+        f.database.artifacts,
+        ["lease"],
+        stream,
+      );
+      if (reason === "missing") f.database.artifacts.deleteLease("lease");
+      else if (reason === "expired")
+        f.database.raw
+          .prepare("UPDATE artifact_download_leases SET expires_at=?")
+          .run(new Date(Date.now()).toISOString());
+      else
+        vi.spyOn(f.database.artifacts, "renewLease").mockImplementation(() => {
+          throw new Error("database unavailable");
+        });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(stream.destroyed).toBe(true);
+      expect(errors).toHaveLength(1);
+      expect(vi.getTimerCount()).toBe(0);
+      release();
+      release();
+      expect(
+        f.database.raw
+          .prepare("SELECT COUNT(*) AS n FROM artifact_download_leases")
+          .get(),
+      ).toMatchObject({ n: 0 });
+    },
+  );
+  it.each(["renderer", "admin"])(
+    "releases the %s lease when the HTTP client cancels",
+    async (kind) => {
+      const f = await fixture();
+      const response =
+        kind === "renderer"
+          ? artifactResponse(f.renderer, jobId, "compile.log")
+          : adminArtifactResponse(
+              f.admin,
+              actor,
+              jobId,
+              "compile.log",
+              false,
+              false,
+            );
+      expect(
+        f.database.raw
+          .prepare("SELECT COUNT(*) AS n FROM artifact_download_leases")
+          .get(),
+      ).toMatchObject({ n: 1 });
+      await response.body?.cancel();
+      // Cancellation can precede async fs.open completion. Wait for actual close,
+      // keeping the DB alive until the stream's release handler has run.
+      await vi.waitFor(() =>
+        expect(
+          f.database.raw
+            .prepare("SELECT COUNT(*) AS n FROM artifact_download_leases")
+            .get(),
+        ).toMatchObject({ n: 0 }),
+      );
+    },
+  );
   it("keeps every ZIP lease alive beyond five minutes until a later file is read", async () => {
-    const f = await fixture(2, true), slow = new PassThrough();
-    f.database.artifacts.insert({ ...f.row, id: "later", type: "errors", relative_path: "errors.json", size: 2 });
+    const f = await fixture(2, true);
+    f.database.artifacts.insert({
+      ...f.row,
+      id: "later",
+      type: "errors",
+      relative_path: "errors.json",
+      size: 2,
+      sha256: sha256Hex("{}"),
+    });
     await writeFile(join(dirname(f.path), "errors.json"), "{}");
     // eslint-disable-next-line @typescript-eslint/unbound-method -- the original is called with the intercepted ZipFile as this below
-    const add = yazl.ZipFile.prototype.addFile;
-    vi.spyOn(yazl.ZipFile.prototype, "addFile").mockImplementation(function (this: yazl.ZipFile, path, name, options) {
-      if (name === "compile.log") this.addReadStream(slow, name, { compress: false, size: 8 });
-      else add.call(this, path, name, options);
+    const add = yazl.ZipFile.prototype.addReadStreamLazy;
+    let resume: (() => void) | undefined;
+    vi.spyOn(
+      yazl.ZipFile.prototype,
+      "addReadStreamLazy",
+    ).mockImplementationOnce(function (
+      this: yazl.ZipFile,
+      name,
+      options,
+      open,
+    ) {
+      expect(name).toBe("compile.log");
+      // Hold the first entry before opening it. Both reads still verify the real files.
+      add.call(this, name, options, (ready) => {
+        resume = () => open(ready);
+      });
     });
     vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
-    const response = adminArtifactsArchiveResponse(f.admin, actor, jobId), bytes = response.arrayBuffer();
+    const response = adminArtifactsArchiveResponse(f.admin, actor, jobId),
+      bytes = response.arrayBuffer();
     await vi.advanceTimersByTimeAsync(360_000);
     const now = new Date(Date.now()).toISOString();
-    expect(f.database.raw.prepare("SELECT COUNT(*) AS n FROM artifact_download_leases WHERE expires_at>?").get(now)).toMatchObject({ n: 2 });
+    expect(
+      f.database.raw
+        .prepare(
+          "SELECT COUNT(*) AS n FROM artifact_download_leases WHERE expires_at>?",
+        )
+        .get(now),
+    ).toMatchObject({ n: 2 });
     // The same protection predicate used by GC still excludes this Job.
-    expect(f.database.raw.prepare("SELECT id FROM jobs WHERE id=? AND NOT EXISTS (SELECT 1 FROM artifact_download_leases WHERE job_id=jobs.id AND expires_at>?)").all(jobId, now)).toEqual([]);
+    expect(
+      f.database.raw
+        .prepare(
+          "SELECT id FROM jobs WHERE id=? AND NOT EXISTS (SELECT 1 FROM artifact_download_leases WHERE job_id=jobs.id AND expires_at>?)",
+        )
+        .all(jobId, now),
+    ).toEqual([]);
     // Execute the real cleanup program against only this disposable database
     // and storage. Make the Job eligible while the admitted transfer is active.
-    f.database.raw.prepare("UPDATE jobs SET completed_at=? WHERE id=?").run(new Date(Date.now() - 48 * 3_600_000).toISOString(), jobId);
-    const gc = () => promisify(execFile)(process.execPath, [join(process.cwd(), "deploy/scripts/cleanup.mjs")], {
-      timeout: 10_000,
-      env: { DATABASE_PATH: f.databasePath, STORAGE_ROOT: f.root, ARTIFACT_RETENTION_HOURS: "24", AUDIT_EXPORT_CHECKPOINT: join(f.root, "audit.checkpoint") },
-    });
+    f.database.raw
+      .prepare("UPDATE jobs SET completed_at=? WHERE id=?")
+      .run(new Date(Date.now() - 48 * 3_600_000).toISOString(), jobId);
+    const gc = () =>
+      promisify(execFile)(
+        process.execPath,
+        [join(process.cwd(), "deploy/scripts/cleanup.mjs")],
+        {
+          timeout: 10_000,
+          env: {
+            DATABASE_PATH: f.databasePath,
+            STORAGE_ROOT: f.root,
+            ARTIFACT_RETENTION_HOURS: "24",
+            AUDIT_EXPORT_CHECKPOINT: join(f.root, "audit.checkpoint"),
+          },
+        },
+      );
     await gc();
     expect(f.database.jobs.get(jobId)?.status).toBe("succeeded");
     expect(await readFile(f.path, "utf8")).toBe("selected");
-    slow.end("selected");
+    if (!resume)
+      throw new Error("The ZIP writer did not request the first file");
+    resume();
     const zip = Buffer.from(await bytes);
-    expect(zip.includes(Buffer.from("selected"))).toBe(true);
-    expect(zip.includes(Buffer.from("{}"))).toBe(true);
-    expect(f.database.raw.prepare("SELECT COUNT(*) AS n FROM artifact_download_leases").get()).toMatchObject({ n: 0 });
+    expect(await readZipBytes(zip)).toEqual(
+      new Map([
+        ["compile.log", Buffer.from("selected")],
+        ["errors.json", Buffer.from("{}")],
+      ]),
+    );
+    expect(
+      f.database.raw
+        .prepare("SELECT COUNT(*) AS n FROM artifact_download_leases")
+        .get(),
+    ).toMatchObject({ n: 0 });
     expect(vi.getTimerCount()).toBe(0);
     await gc();
     expect(f.database.jobs.get(jobId)?.status).toBe("deleted");
     await expect(readFile(f.path)).rejects.toMatchObject({ code: "ENOENT" });
   });
   it("applies the retention boundary to repository, Renderer and Admin delivery", async () => {
-    const f = await fixture(), deadline = Date.parse(f.row.created_at) + 24 * 3_600_000;
+    const f = await fixture(),
+      deadline = Date.parse(f.row.created_at) + 24 * 3_600_000;
     const clock = vi.spyOn(Date, "now");
     clock.mockReturnValue(deadline - 1);
     expect(f.database.artifacts.listDownloadable(jobId)).toHaveLength(1);
-    expect(await artifactResponse(f.renderer, jobId, "compile.log").text()).toBe("selected");
+    expect(
+      await artifactResponse(f.renderer, jobId, "compile.log").text(),
+    ).toBe("selected");
     clock.mockReturnValue(deadline);
     expect(f.database.artifacts.listDownloadable(jobId)).toEqual([]);
-    expect(f.database.artifacts.getDownloadable(jobId, "compile.log")).toBeUndefined();
+    expect(
+      f.database.artifacts.getDownloadable(jobId, "compile.log"),
+    ).toBeUndefined();
     expect(() => artifactResponse(f.renderer, jobId, "compile.log")).toThrow();
-    expect(() => adminArtifactResponse(f.admin, actor, jobId, "compile.log", false, false)).toThrow();
-    expect(() => adminArtifactsArchiveResponse(f.admin, actor, jobId)).toThrow();
+    expect(() =>
+      adminArtifactResponse(f.admin, actor, jobId, "compile.log", false, false),
+    ).toThrow();
+    expect(() =>
+      adminArtifactsArchiveResponse(f.admin, actor, jobId),
+    ).toThrow();
     expect(await readFile(f.path, "utf8")).toBe("selected");
   });
 
   it("honors non-default retention and never revives expired or unfinished Jobs", async () => {
-    const f = await fixture(), now = Date.parse(f.row.created_at) + 25 * 3_600_000;
-    expect(f.database.artifacts.listDownloadable(jobId, { now, retentionHours: 48 })).toHaveLength(1);
-    expect(f.database.artifacts.listDownloadable(jobId, { now, retentionHours: 24 })).toHaveLength(0);
-    for (const status of ["expired", "deleting", "deleted", "running", "queued"]) {
-      f.database.raw.prepare("UPDATE jobs SET status=? WHERE id=?").run(status, jobId);
-      expect(f.database.artifacts.listDownloadable(jobId, { now, retentionHours: 48 })).toHaveLength(0);
+    const f = await fixture(),
+      now = Date.parse(f.row.created_at) + 25 * 3_600_000;
+    expect(
+      f.database.artifacts.listDownloadable(jobId, { now, retentionHours: 48 }),
+    ).toHaveLength(1);
+    expect(
+      f.database.artifacts.listDownloadable(jobId, { now, retentionHours: 24 }),
+    ).toHaveLength(0);
+    for (const status of [
+      "expired",
+      "deleting",
+      "deleted",
+      "running",
+      "queued",
+    ]) {
+      f.database.raw
+        .prepare("UPDATE jobs SET status=? WHERE id=?")
+        .run(status, jobId);
+      expect(
+        f.database.artifacts.listDownloadable(jobId, {
+          now,
+          retentionHours: 48,
+        }),
+      ).toHaveLength(0);
     }
   });
   it.each([null, 2])(
     "serves legacy or selected generation without changing public names (%s)",
     async (generation) => {
       const f = await fixture(generation);
+      expect(f.path).toBe(
+        join(
+          f.root,
+          "jobs",
+          jobId,
+          generation === null ? "output" : "outputs/2",
+          "compile.log",
+        ),
+      );
       if (generation !== null) {
         const legacy = join(f.root, "jobs", jobId, "output");
         await mkdir(legacy, { recursive: true });
@@ -208,8 +350,24 @@ describe("generation-selected artifact delivery", () => {
           jobId,
         ).arrayBuffer(),
       );
-      expect(archive.includes(Buffer.from("selected"))).toBe(true);
+      const expected = new Map([["compile.log", Buffer.from("selected")]]);
+      expect(await readZipBytes(archive)).toEqual(expected);
       expect(archive.includes(Buffer.from("wrong old output"))).toBe(false);
+      // The public download also preflights every entry before streaming.
+      const download = await jobArchiveResponse({
+        database: f.database,
+        storageRoot: f.root,
+        retentionHours: 24,
+        readJob() {
+          const job = f.database.jobs.getVisible(jobId);
+          if (!job) throw new Error("Missing fixture Job");
+          return job;
+        },
+        signal: new AbortController().signal,
+      });
+      expect(
+        await readZipBytes(Buffer.from(await download.arrayBuffer())),
+      ).toEqual(expected);
       expect(
         f.database.raw
           .prepare("SELECT count(*) AS n FROM artifact_download_leases")
@@ -218,13 +376,27 @@ describe("generation-selected artifact delivery", () => {
     },
   );
 
-  it("propagates a real yazl stat error and releases every lease exactly once", async () => {
+  it("rejects a same-size replacement and releases its lease", async () => {
+    const f = await fixture();
+    await writeFile(f.path, "tampered");
+    const response = adminArtifactsArchiveResponse(f.admin, actor, jobId);
+    await expect(response.arrayBuffer()).rejects.toMatchObject({
+      code: "ARTIFACT_NOT_AVAILABLE",
+    });
+    expect(
+      f.database.artifacts.hasActiveTransfers(jobId, new Date().toISOString()),
+    ).toBe(false);
+  });
+
+  it("propagates a missing file error and releases every lease exactly once", async () => {
     const f = await fixture();
     f.database.artifacts.insert({
       ...f.row,
       id: "artifact_second",
       relative_path: "errors.json",
       type: "errors",
+      size: 2,
+      sha256: sha256Hex("{}"),
     });
     await writeFile(join(dirname(f.path), "errors.json"), "{}");
     await rm(f.path);
@@ -244,9 +416,11 @@ describe("generation-selected artifact delivery", () => {
 
   it("also releases leases when archive construction throws synchronously", async () => {
     const f = await fixture();
-    vi.spyOn(yazl.ZipFile.prototype, "addFile").mockImplementation(() => {
-      throw new Error("fixture archive failure");
-    });
+    vi.spyOn(yazl.ZipFile.prototype, "addReadStreamLazy").mockImplementation(
+      () => {
+        throw new Error("fixture archive failure");
+      },
+    );
     expect(() => adminArtifactsArchiveResponse(f.admin, actor, jobId)).toThrow(
       "fixture archive failure",
     );
@@ -262,7 +436,16 @@ describe("generation-selected artifact delivery", () => {
     "migrates existing artifact rows without moving old data (%s)",
     async (mode) => {
       const f = await fixture(null);
-      f.database.raw.exec(`DROP VIEW project_final_output_matches;
+      const retainedObjects = f.database.raw
+        .prepare(
+          `SELECT sql FROM sqlite_schema WHERE name IN
+        ('keep_successful_project_outputs','record_kept_artifacts','project_kept_output_matches')`,
+        )
+        .all();
+      f.database.raw.exec(`DROP TRIGGER keep_successful_project_outputs;
+        DROP TRIGGER record_kept_artifacts;
+        DROP VIEW project_kept_output_matches;
+        DROP VIEW project_final_output_matches;
         DROP VIEW project_final_output_candidates;
         DROP TABLE project_final_version_artifacts;
         DROP TABLE project_final_versions;
@@ -280,6 +463,7 @@ describe("generation-selected artifact delivery", () => {
           ),
         );
       f.database.migrate();
+      for (const { sql } of retainedObjects) f.database.raw.exec(String(sql));
       const row = f.database.artifacts.getDownloadable(jobId, "compile.log");
       if (row === undefined) throw new Error("Migrated artifact is missing");
       expect(row.storage_generation).toBeNull();

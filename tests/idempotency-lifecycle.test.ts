@@ -169,7 +169,11 @@ describe("idempotency resource lifecycle", () => {
       ).toEqual([
         { actor: "api_first", owner: draftReceipt.actorId, bytes: 4096 },
         { actor: "previous_key", owner: null, bytes: 4096 },
-        { actor: draftReceipt.actorId, owner: draftReceipt.actorId, bytes: 4096 },
+        {
+          actor: draftReceipt.actorId,
+          owner: draftReceipt.actorId,
+          bytes: 4096,
+        },
         { actor: draftReceipt.actorId, owner: null, bytes: null },
       ]);
       expect(

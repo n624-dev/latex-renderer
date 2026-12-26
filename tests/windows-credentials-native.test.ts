@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -200,20 +207,24 @@ process.stdout.write('credential-roundtrip-ok');
   120_000,
 );
 
-it.runIf(process.platform === "win32")("checks the Windows owner and refuses a junction or missing path", async () => {
-  const root = await mkdtemp(join(tmpdir(), "credential-owner-"));
-  const options = { env: { ...process.env, APPDATA: root } };
-  const path = credentialPath(options);
-  try {
-    await saveCredential(`lrk_${"a".repeat(32)}_${"B".repeat(43)}`, options);
-    expect(await deleteCredential(options)).toBe(true);
-    const check = () => runWindowsCredential("checkOwner", path, options.env);
-    expect(check).toThrow("Cannot verify");
-    const target = join(root, "target");
-    await mkdir(target);
-    await symlink(target, path, "junction");
-    expect(check).toThrow("Cannot verify");
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-}, 60_000);
+it.runIf(process.platform === "win32")(
+  "checks the Windows owner and refuses a junction or missing path",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "credential-owner-"));
+    const options = { env: { ...process.env, APPDATA: root } };
+    const path = credentialPath(options);
+    try {
+      await saveCredential(`lrk_${"a".repeat(32)}_${"B".repeat(43)}`, options);
+      expect(await deleteCredential(options)).toBe(true);
+      const check = () => runWindowsCredential("checkOwner", path, options.env);
+      expect(check).toThrow("Cannot verify");
+      const target = join(root, "target");
+      await mkdir(target);
+      await symlink(target, path, "junction");
+      expect(check).toThrow("Cannot verify");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  60_000,
+);

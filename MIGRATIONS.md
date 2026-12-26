@@ -1,6 +1,6 @@
 # Migrations
 
-Migration 001 creates all current tables, constraints, and indexes and is idempotently applied by the database package. It is forward-only because dropping the initial schema would destroy data. A WAL-consistent backup is mandatory before every future schema change.
+Migration 001 creates the initial tables, constraints, and indexes and is idempotently applied by the database package. It is forward-only because dropping the initial schema would destroy data. A WAL-consistent backup is mandatory before every future schema change.
 
 Future migrations must be numbered, transactional where SQLite permits, recorded in `schema_migrations`, tested against a copy of production data, and state whether the previous application version can read the new schema. Rollback normally means restoring the pre-migration backup; never edit the live SQLite file with a text or generic file-copy tool while services are active.
 
@@ -413,6 +413,22 @@ unchanged.
 
 Verify schema 49 after startup. Keep `rollbackCompatible` set to `false`.
 
+## Upgrading from schema 49
+
+Verify a recovery point covering SQLite and the matching storage before
+upgrading. A scheduled backup omits temporary outputs. Upgrade the services,
+Worker, backup and cleanup together. Each migration since v1.8.2 preserves
+the row counts of existing application tables for the installed updater’s
+preflight check. The migrator records each completed transaction.
+After an interruption, restart it and verify schema 55 after startup.
+Keep `rollbackCompatible` set to `false`. To downgrade, stop all writers
+and restore the pre-upgrade recovery point with its application version.
+
+Check the effective `source_orphan_retention_minutes` after the upgrade.
+Setup and the server ignore the original 60-minute default from migration
+003 without removing its row. The host default then applies. A saved
+administrator override, even 60 minutes, still takes precedence.
+
 ## Migration 050: PNG pages in other sizes
 
 Adds `job_preview_variants` for PNG pages requested with another DPI, long
@@ -423,9 +439,49 @@ preview artifacts under `previews/<size>/`, so storage quotas and retention
 cover them. Backups omit them like other PNG previews. They can be requested
 again after a restore while the PDF is available.
 
-Deploy the application, Worker and scheduled cleanup together. Verify schema 50
-after startup. Keep `rollbackCompatible` set to `false`. Restore the
-pre-migration backup to downgrade.
+## Migration 051: Expired conversion history
+
+Adds the nullable column `jobs.history_expired_at`. Cleanup records the
+artifact deadline when retiring a conversion automatically. The owner's web
+history can then show the expired entry until normal history cleanup removes
+it. Explicit deletion clears the marker. Earlier deletions have no reliable
+origin and stay hidden. No artifacts or access rights are restored.
+
+## Migration 052: Emergency stop during auxiliary work
+
+Adds `lockdown_generation` to both preview
+queues, PDF inspections and document probes. Existing rows start with the
+empty generation. The Worker compares it during processing and recovery,
+including after a restart. No files or saved results change.
+
+## Migration 053: Project output retention
+
+Creates empty policy and selection tables in one transaction and records
+Job admission order and retained files. Existing Projects use `final`.
+Existing Jobs keep their recorded hours, deadlines and final selections.
+No revision is promoted. Only new admissions qualify for automatic `latest`
+or `all` retention. Scheduled backups list retained PDFs and SVG outputs in
+`projectFinalArtifacts`. Changing settings cannot recover deleted files.
+
+## Migration 054: Retention scopes
+
+The retention scopes migration adds empty user limits, optional Project hours
+and Job review markers. It preserves all deadlines and explicit overrides.
+Only future automatic cleanup marks a one-off Job as retryable after deletion.
+Existing history timestamps are preserved. They do not grant retry access
+to older deleted rows. Explicitly removing an expired entry clears both
+markers without changing the Source deadline. Upgrade all writers, readers
+and cleanup together. Older versions cannot enforce these limits. Rollback requires a
+verified pre-upgrade database and corresponding storage. Resetting settings
+cannot restore deleted files.
+
+## Migration 055: Additional font storage
+
+The [font store](docs/font-manager.md) migration adds empty version and
+reference tables. Existing Jobs and revisions keep their original inputs.
+Deploy the Worker, application, backup, restore and cleanup scripts together.
+Verify schema 55 after startup. Earlier binaries cannot use these pins. Keep `rollbackCompatible` false
+and restore the pre-upgrade database and matching storage to downgrade.
 
 ## Migration 022: PDF-bound preview requests
 

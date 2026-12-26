@@ -4,10 +4,10 @@ category: Projekter
 title: Klargør TeX- og ZIP-filer
 description: Vælg de filer, der skal sendes, kontroller grænserne, og konfigurer skabeloner og litteraturlister for hver motor.
 navOrder: 50
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "9339ca33152a"
-translatedFrom: "0d1af2c80d15"
+revision: "d0a75d128cd0"
+translatedFrom: "d3f1ea8ca9cd"
 ---
 
 ## Projektstruktur {#構成}
@@ -62,15 +62,47 @@ Dokumentet bestemmer, hvordan litteraturlisten behandles. En traditionel littera
 
 Dokumenter, der konverteres i webappen (`/app/`), gemmes i projekter.
 
-- **Automatiske revisioner.** Hver ny kombination af indhold, hoveddokument, motor og outputformater gemmes som en projektrevision. Tidligere revisioner bevares i historikken.
+- **Automatiske revisioner.** Hver ny kombination af indhold, hoveddokument, motor og outputformater gemmes som en projektrevision. Tidligere revisioner bevares i historikken. Hvis du ændrer fontvalg eller forfatterprofil, oprettes der også en ny revision.
 - **Konvertér en tidligere revision.** Klik på **Konverter igen** for at bruge det gemte dokument og den gemte motor. Hvis du ændrer outputformatet her, føjes resultatet til samme revisions konverteringshistorik.
 - **Deling og sletning.** Webappen, CLI, HTTP-API'et og MCP deler brugerens projekter og revisioner. Når et projekt slettes, skjules dets post. Eksisterende input og output ryddes efter deres opbevaringstid. Kontakt administratoren, hvis fuldstændig sletning er nødvendig med det samme. Input, som aktive revisioner henviser til, tæller med i brugerens kvote. Se [Deling og opbevaring](/da/docs/reference/#保存プロジェクトの共有-保持).
 
+Åbn revisionsmenuen (…) for at se konverteringer og vælge den endelige version. Kladden slettes med projektet. Den nyeste revisions ZIP udelader ikke-gemte ændringer.
+
+**[Lager og oprydning i revisioner](/app/storage/)** · Vælg om nødvendigt et projekt og slet gamle revisioner. Revisioner slettes straks og permanent. Plads frigives efter udløb og ophør af backupbeskyttelse.
+
+### Skift hvordan resultater gemmes {#project-output-retention}
+
+`hours` angiver tiden for nye job. `inherit` gendanner den aktuelle standard. Tjek `plan.job`, før du ændrer et job med `target`. En kortere frist kan udløbe straks.
+
+```json
+{"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
+```
+
+Tilstanden gælder nye job. Beskyttelsen varer, indtil du fjerner den. Slutversionen gemmes i alle tilstande. Fejl og delvis vellykkede job erstatter ikke det seneste vellykkede job. Kun beskyttede resultater sikkerhedskopieres. Logfiler og forhåndsvisninger har egne frister.
+
+- `timed` — Tidsbegrænset
+- `final` — Kun slutversionen (standard)
+- `latest` — Af vellykkede job med samme regel gemmes det, der blev modtaget sidst. Et tidligere job, der bliver færdigt senere, beholder sin oprindelige frist. `immediate=true` — Når et nyere job lykkes, sættes det forrige resultat i kø til sletning, medmindre det er en slutversion eller har en PDF-gennemgang.
+- `all` — Alle vellykkede job
+- `individual` — Aktivér `individual` før `pin`. Du kan bruge `release` i alle tilstande.
+
+Hvis administratoren blokerer ny langtidsopbevaring, kan du stadig se den aktuelle tilstand. Du kan skifte til `timed` eller `final` og ophæve eksisterende langtidsopbevaring.
+
+Gennemgå og forklar følgerne. Gentag først med `planHash` efter bekræftelse. Resultater kan udløbe straks efter frigivelse. `release-all` fjerner al ekstra beskyttelse. Den endelige version er stadig beskyttet.
+
+`{"change":"release-all"}` — Tjek summerne for alle sider i `plan.releaseAll`, før du sletter projektet. Du ser antal job (`count`), antal byte (`bytes`) og antal job, der udløber straks (`expireNow`). Tilstanden ændres ikke. Se forhåndsvisningen igen, hvis listen ændres.
+
+`GET` / `PATCH` — `/api/v1/projects/{projectId}/output-retention`, `/app/api/v1/projects/{id}/output-retention`.
+
+```json
+{"change":"pin","target":{"revisionId":"…","jobId":"…"}}
+```
+
 ### Slutversion af et projekt {#project-final-version}
 
-Projektejeren kan markere et afsluttet job fra en bestemt gemt revision som slutversion, hvis det publicerede PDF-dokument stadig er gyldigt. PDF-dokumentet og publicerede SVG-filer bevares uden udløbsdato, så længe jobbet er valgt. Fjern valget, før du sletter projektet eller det valgte job. Hvis valget fjernes eller erstattes, bruger det tidligere job igen sin oprindelige frist, som allerede kan være udløbet.
+Projektejeren kan markere et afsluttet job fra en bestemt gemt revision som slutversion, hvis det publicerede PDF-dokument stadig er gyldigt. PDF-dokumentet og publicerede SVG-filer bevares uden udløbsdato, så længe jobbet er valgt. Særskilt beskyttelse bevares, når du ændrer den endelige version. Fjern begge beskyttelser, før du sletter et job eller projekt eller prøver SVG igen.
 
-På projektsiden i webappen bruger du **Vælg som slutversion** i konverteringshistorikken eller **Fjern slutversion** for at fjerne valget. Før valget erstattes eller fjernes, skal du bekræfte, at de tidligere filer får deres oprindelige frist igen. I MCP læser du valget med `get_project_final_version` og ændrer det med `update_project_final_version`. Ændringer via direkte Remote MCP og offentlig MCP kræver `mcp:delete`. En AI-klient skal forklare virkningen og få din bekræftelse, før den erstatter eller fjerner valget.
+På projektsiden i webappen bruger du **Vælg som slutversion** i konverteringshistorikken eller **Fjern slutversion** for at fjerne valget. Uden anden beskyttelse gælder den oprindelige frist igen. Udløbne filer kan blive slettet straks. I MCP læser du valget med `get_project_final_version` og ændrer det med `update_project_final_version`. Ændringer via direkte Remote MCP og offentlig MCP kræver `mcp:delete`. En AI-klient skal forklare virkningen og få din bekræftelse, før den erstatter eller fjerner valget.
 
 Læs `selectionRevision` med [`projects final`](/da/docs/cli/#project-final-version). Send værdien til `projects mark-final` for at ændre valget eller til [`projects unmark-final`](/da/docs/cli/#project-final-version) for at fjerne det. Ved markering kan du kun udelade værdien, hvis valget aldrig er blevet ændret.
 
@@ -87,6 +119,8 @@ Tabellen gælder almindelige job, der er knyttet til en gemt revision. Projektej
 | Local MCP   | `render:read:own`              | Jobtoken fornyet med en nøgle i samme rotationskæde som jobbets oprindelige nøgle | Samme krav som for status | Samme rotationskæde. Annullering og sletning kræver et fornyet jobtoken, og et nyt forsøg kræver `render:create`.                                                                          |
 | HTTP-API    | `render:read:own`              | Gyldigt jobtoken til det pågældende job                                           | Samme krav som for status | Annullering og sletning kræver et gyldigt jobtoken. Et nyt forsøg kræver `render:create` og en nøgle i samme rotationskæde som jobbets oprindelige nøgle.                                  |
 
+For at annullere eller slette med en fornyet billet skal nøglen også have `render:create`.
+
 Fornyelse af jobtoken via HTTP kræver `render:read:own` og en nøgle i samme rotationskæde som jobbets oprindelige nøgle. Ved joboprettelse kan der udstedes et token med `render:create`. Når en API-nøgle roteres som normalt efter indførelsen af rotationsregistrering, overtager den aktive efterfølger adgangen inden for sine tilladelser. Den gamle nøgle og dens tokens holder op med at virke. Uafhængigt udstedte nøgler til samme tjenestekonto kan se den delte historik med læsetilladelse og oprette nye job fra delte revisioner med oprettelsestilladelse. Handlinger på eksisterende job er forbeholdt den oprindelige rotationskæde. Tilbagekaldelse alene overfører ingen adgang. Rotationer fra før registreringen blev indført, overfører heller ingen adgang.
 
 Jobbets tilstand og resultatfilernes opbevaringstid gælder stadig. Forhåndsvisninger af kladder har særskilte læseregler.
@@ -97,13 +131,13 @@ Jobbets tilstand og resultatfilernes opbevaringstid gælder stadig. Forhåndsvis
 
 Nye projekter åbnes med en tom `main.tex`. Så længe hoveddokumentet er tomt, kan du begynde med en skabelon. For at fortsætte fra en gemt version skal du vælge **Rediger fra denne revision**. Bekræft, før en eksisterende kladde erstattes.
 
-Hvis du kun vil kompilere efter behov, skal du slå **Kompilér automatisk** fra og klikke på **Kompilér**. Vælg **Output for den gemte version**, og klik på **Gem en version** for at bevare kladden og dens indstillinger. For at få SVG skal du åbne den gemte revision og klikke på **Konverter igen**.
+Hvis du kun vil kompilere efter behov, skal du slå **Kompilér automatisk** fra og klikke på **Kompilér**. Vælg **⋯** → **Gem en version** → **Output for den gemte version**, og klik på **Gem en version** for at bevare kladden og dens indstillinger. For at få SVG skal du åbne den gemte revision og klikke på **Konverter igen**.
 Editoren viser kompileringsstatus og forhåndsvisning, mens du arbejder.
 
 ## Filer, som ikke sendes med {#送信から除外されるもの}
 
-- **Automatiske undtagelser.** CLI springer `.git`, `.render` og LaTeX-hjælpefiler som `.aux` over. Symbolske links afvises.
-- **Ikke-understøttede filer.** Flyt unødvendige mapper som `node_modules` ud af projektet. Hvis du sender en mappe med en filtype, der ikke understøttes, viser CLI stien og stopper. Vil du beholde en fil som `README.md` i projektet uden at sende den med, skal du i `.latexrenderignore` i rodmappen tilføje en linje med `README.md`. Serveren kontrollerer de samme regler for filendelser i arkivet.
+- **Automatiske undtagelser.** CLI springer `.git`, `node_modules`, `.n624-latex.json`, `.render` og LaTeX-hjælpefiler som `.aux` over. Symbolske links afvises.
+- **Ikke-understøttede filer.** Hvis du sender en mappe med en filtype, der ikke understøttes, viser CLI stien og stopper. Vil du beholde en fil som `README.md` i projektet uden at sende den med, skal du i `.latexrenderignore` i rodmappen tilføje en linje med `README.md`. Serveren kontrollerer de samme regler for filendelser i arkivet.
 - **Tilladte filendelser** (uafhængigt af store og små bogstaver)
   `.tex`, `.sty`, `.cls`, `.bib`, `.bst`, `.csv`, `.dat`, `.txt`, `.png`, `.jpg`, `.jpeg`, `.pdf`
   `.bst`-filer er bibliografistile til BibTeX og må ligge i undermapper. Bruger din egen stil en filendelse, som ikke er med på listen, skal du kontakte administratoren, før du ændrer den.
@@ -111,6 +145,7 @@ Editoren viser kompileringsstatus og forhåndsvisning, mens du arbejder.
 ## Grænser {#制限}
 
 - **Antal filer.** Højst 500.
+- Brug højst 10 dele i stien inklusive filnavnet. Hvert navn må fylde højst 200 tegn og 255 UTF-8-byte. Omdøb stier, der kun adskiller sig ved store og små bogstaver eller Unicode-normalisering.
 - **Standardstørrelser.** 20 MiB for ZIP-arkivet, 100 MiB i alt efter udpakning og 20 MiB per fil.
 - **Startfil.** Relativ sti til en `.tex` i inputtet. Som standard bruges `main.tex` i rodmappen.
 - **Sikkerhed.** Skaladgang fra TeX (herunder `\write18`), eksterne kommandoer og eksterne netværksforbindelser er deaktiveret.

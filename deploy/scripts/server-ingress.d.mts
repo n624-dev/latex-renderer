@@ -19,6 +19,10 @@ export function verifyIngressInterface(
   review: ServerIngressReview | null,
   interfaces?: NodeJS.Dict<NetworkInterfaceInfo[]>,
 ): void;
+export function ingressTlsHost(url: URL): {
+  host: string;
+  servername: string | undefined;
+};
 export function verifyStagedIngressTrust(
   publicOrigin: string,
   cert: string | Buffer,

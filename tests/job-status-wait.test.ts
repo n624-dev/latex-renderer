@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { checkJobStatusNow, jobStatusWait } from "../apps/admin-web/src/browser/job-status-wait.js";
+import {
+  checkJobStatusNow,
+  jobStatusWait,
+} from "../apps/admin-web/src/browser/job-status-wait.js";
 
 const waiting = { status: "queued", errorCode: "HOST_RESOURCE_WAIT" };
 const running = { status: "running", errorCode: null };

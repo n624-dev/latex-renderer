@@ -21,7 +21,9 @@ import {
   type SourcePathIssue,
   type SourcePathLimits,
 } from "@latex-renderer/shared/source-path";
+export { writeUploadBody } from "./upload-body.js";
 export {
+  withBufferedIntake,
   reclaimZipIntake,
   withZipIntake,
   zipExtractionFootprint,
@@ -221,8 +223,7 @@ export async function validateAndExtract(
 }
 
 type SourceArchive =
-  | string
-  | { file: FileHandle; size: number; signal: AbortSignal };
+  string | { file: FileHandle; size: number; signal: AbortSignal };
 
 /** Read the central directory of an already validated immutable Source. */
 export async function listValidatedSourceFiles(
@@ -323,7 +324,11 @@ export async function openValidatedSourceEntry(
   archive: SourceArchive,
   sourcePath: string,
   limits: ZipLimits,
-): Promise<{ size: number; openStream: () => Promise<Readable>; close: () => void }> {
+): Promise<{
+  size: number;
+  openStream: () => Promise<Readable>;
+  close: () => void;
+}> {
   const path = validateSourceFilePath(sourcePath, limits);
   const verified = typeof archive !== "string";
   const zip = verified

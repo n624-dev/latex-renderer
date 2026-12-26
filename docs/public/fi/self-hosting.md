@@ -4,10 +4,10 @@ category: Oma palvelin
 title: LaTeX Rendererin ylläpito omalla palvelimella
 description: Valitse tuettu kokoonpano, valmistele palvelin ja ota käyttöön palvelu päivityksineen ja varmuuskopioineen.
 navOrder: 63
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.2.0"
-revision: "de343471501a"
-translatedFrom: "5593018946d8"
+revision: "70420c72fa8d"
+translatedFrom: "905c947f481a"
 ---
 
 ## Asennusvaihtoehdot {#現在の提供状況}
@@ -96,7 +96,7 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
   --name render-client --scope render:create render:read:own
 ```
 
-Avaa osoitteessa `/admin/` kohta **API-avaimet** ja etsi avain nimen ja etuliitteen perusteella. Tarkista kohdasta **Tiedot** avaimen tunnus, palvelutili ja oikeudet. Valitse kyseisellä rivillä **Mitätöi** ja vahvista. Valitse sitten **Myönnä API-avain**, palvelutili, avaimen tyyppi ja tarkoitetut oikeudet, anna nimi ja valitse **Myönnä**. Ota salaisuus talteen valinnalla **Kopioi ja sulje** ja toimita se turvallista kanavaa pitkin.
+Avaa osoitteessa `/admin/` kohta **API-avaimet** ja etsi avain nimen ja etuliitteen perusteella. Tarkista kohdasta **Tiedot** avaimen tunnus, palvelutili ja oikeudet. Valitse kyseisellä rivillä **Mitätöi** ja vahvista. Valitse sitten **Myönnä API-avain**, palvelutili, avaimen tyyppi ja tarkoitetut oikeudet, anna nimi ja valitse **Myönnä**. Valitse **Kopioi**, tallenna avain turvallisesti ja valitse **Sulje**. Avain näytetään vain kerran. Toimita se turvallista kanavaa pitkin.
 
 ## Päivitykset ja palauttaminen {#更新とロールバック}
 
@@ -200,10 +200,17 @@ Alkumääritys valmistelee käännösympäristön. Lisää kieliä tai vaihda Te
 
 | Asetus | Suositusarvo |
 | --- | --- |
-| Image | `latest` (jos käytät päivättyä tunnistetta, valitse arkkitehtuurillesi sopiva) |
-| Languages | `collection-langenglish`, `collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off (oletuksena pois käytöstä) |
+| Valintatapa | `latest` (jos käytät päivättyä tunnistetta, valitse arkkitehtuurillesi sopiva) |
+| Kieli | `collection-langenglish`, `collection-langjapanese` |
+| Tavalliset automaattiset päivitykset | `weekly` |
+
+**Valintatapa → Päivämäärä** · **Versio** `2026-12-03-r2` (`-r2`–`-r99`). Tavalliset päivitykset vaihtuvat manuaalisiksi. Puuttuvan levykuvan voi rakentaa paikallisesti vain pelkällä päivämäärällä. Asetus on oletuksena käytössä. Asetus `operator.managerBuilder=true` edellyttää julkaistua peruskuvaa.
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- `n624-latex admin tex status` · `current.debianSnapshot`
+- `n624-latex admin tex history` · `n624-latex admin tex operation <id>`
+
+Valitse tavallisille päivityksille `daily`, `weekly`, `monthly` tai `manual`. Viikko- ja kuukausitunnisteet pysyvät samoina. Erikseen sallitut tietoturvapäivitykset voivat asentaa allekirjoitetun korjauksen myös käsikäyttötilassa tai kiinnitettyyn levykuvaan. `n624-latex admin tex status` näyttää vakavuuden ja ehdotetut korjaukset, `n624-latex admin tex history` historian.
 
 - Julkisesta GHCR-paketista ladataan vain kieletön **peruslevykuva**, jonka versio kiinnitetään tiivisteellä. Palvelin luo **ajonaikaisen levykuvan**, joka sisältää valitut kielet ja käännöspalvelun nykyisen koodin. Jos paikallisesti on jo samoilla asetuksilla tehty levykuva, se käytetään uudelleen. Ajonaikaisia levykuvia ei julkaista ulkopuolelle.
 - Rakennus jatkuu, vaikka suljet selaimen. Tarkista jälkeenpäin hallinnasta aktiivinen ympäristö ja kielet. Jos lataus epäonnistuu, tarkista HTTPS-yhteys kohteeseen `ghcr.io` ja arkkitehtuurin yhteensopivuus.

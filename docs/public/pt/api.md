@@ -4,10 +4,10 @@ category: API
 title: API pública
 description: Envie um ZIP por HTTP, consulte o estado da conversão e baixe o PDF.
 navOrder: 70
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "b6bc413fd829"
-translatedFrom: "c79f509c08fe"
+revision: "9fbb5b2cd4e9"
+translatedFrom: "844a18847977"
 ---
 
 ## Fluxo de trabalho {#利用の流れ}
@@ -35,7 +35,7 @@ Envie todas as credenciais no cabeçalho HTTP `Authorization: Bearer <TOKEN>`.
   - `render:draft:read` — Ler os metadados e arquivos do rascunho compartilhado.
   - `render:draft:write` — Abrir, editar e salvar rascunhos compartilhados.
   - `render:pdf:inspect` — Solicitar e ler inspeções de PDF dos trabalhos pertencentes a essa chave.
-- **Tokens de curta duração (`uploadTicket` e `jobTicket`).** Usados para enviar o ZIP, consultar o estado, cancelar, baixar arquivos ou excluir um trabalho.
+- **Tokens de curta duração (`uploadTicket` e `jobTicket`).** Usados para enviar o ZIP, consultar o estado, cancelar, baixar arquivos ou excluir um trabalho. Para cancelar ou excluir com um ticket renovado, a chave também precisa de `render:create`.
 
 Ao emitir a chave, selecione explicitamente as permissões para ler ou alterar o estado do documento e executar a limpeza de revisões.
 
@@ -50,6 +50,7 @@ Chaves emitidas separadamente recebem `404` nessas operações, mesmo que perten
 
 | Método | Caminho | Finalidade |
 | --- | --- | --- |
+| `GET` | `/api/v1/job-tickets/list` | Histórico de tarefas (`render:read:own`) |
 | `GET` / `HEAD` | `/api/v1/health` | Verificar se o gateway responde. Não exige autenticação. HEAD não retorna conteúdo. |
 | `GET` | `/api/v1/source-tickets` | Consultar os limites atuais de ZIP com uma chave de API de renderização |
 | `POST` | `/api/v1/source-tickets` | Reservar uma entrada ou reutilizar um ZIP do mesmo usuário |
@@ -65,7 +66,7 @@ Chaves emitidas separadamente recebem `404` nessas operações, mesmo que perten
 | `GET` | `/api/v1/jobs/{jobId}` | Obter o estado e os erros do trabalho |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Cancelar um trabalho na fila ou em andamento |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | Obter PDF, registros, erros estruturados ou SVG |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Obter uma prévia `page-N.png` (`?dpi=300`) |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Obter uma prévia `page-N.png` (`page-2.png?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | Marcar um trabalho concluído para exclusão |
 | `GET` / `POST` | `/api/v1/projects` | Listar ou criar projetos salvos |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Consultar detalhes e revisões, renomear ou excluir o projeto (ocultar o registro) |
@@ -75,10 +76,25 @@ Chaves emitidas separadamente recebem `404` nessas operações, mesmo que perten
 | `POST` | `/api/v1/projects/{projectId}/draft/changes` | Aplicar um conjunto de alterações à versão exata do rascunho |
 | `POST` | `/api/v1/projects/{projectId}/draft/preview` | Gerar ou reutilizar uma prévia em PDF da versão indicada |
 | `POST` | `/api/v1/projects/{projectId}/draft/save` | Salvar um rascunho como revisão imutável |
+
+### Ambiente, fontes e diagnóstico {#api-environment}
+
+| Método | Caminho | Finalidade |
+| --- | --- | --- |
 | `GET` | `/api/v1/environment` | Consultar o ambiente de renderização e os limites |
 | `GET` | `/api/v1/environment/profiles` | Consultar os perfis de redação e seu estado de verificação |
 | `POST` | `/api/v1/environment/packages/check` | Verificar se os pacotes indicados estão instalados |
 | `GET` | `/api/v1/environment/packages/search` | Pesquisar nomes de pacotes |
+| `GET` | `/api/v1/fonts` | Listar fontes (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/check` | Verificar fontes necessárias (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/import` | Importar pacote de fontes (Só administradores · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/export` | Exportar pacote de fontes (Só administradores · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/diagnose` | Verificar armazenamento de fontes (Só administradores · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts` | Enviar uma fonte (`render:fonts:write`) |
+| `GET` | `/api/v1/fonts/{fontId}` | Ver detalhes da fonte (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/{fontId}/share` | Compartilhar com todos (só administradores) (`render:fonts:share`) |
+| `POST` | `/api/v1/fonts/{fontId}/disable` | Desativar uma fonte (`render:fonts:write`) |
+| `DELETE` | `/api/v1/fonts/{fontId}` | Excluir uma fonte (`render:fonts:write`) |
 | `POST` | `/api/v1/environment/fonts/check` | Verificar se as fontes indicadas estão instaladas |
 | `GET` | `/api/v1/environment/fonts/search` | Pesquisar nomes de fontes |
 | `POST` | `/api/v1/environment/requirements/check` | Comparar os requisitos do documento com a Runtime |
@@ -89,6 +105,16 @@ Chaves emitidas separadamente recebem `404` nessas operações, mesmo que perten
 | `GET` | `/api/v1/job-tickets/{jobId}/manifest` | Ler os identificadores das entradas, da Runtime e das saídas do trabalho |
 | `POST` | `/api/v1/pdf-inspections/compare` | Comparar os resultados de inspeção de dois PDFs |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Ler ou solicitar a inspeção do PDF indicado |
+
+Para incluir os detalhes da execução, envie o cabeçalho `Prefer: render-production-v1` em cada solicitação.
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — Veja as entradas, as condições e as medições de cada etapa. Use `limit` e passe `page.nextOffset` como `offset` na página seguinte.
+- `POST /api/v1/pdf-inspections/compare` — Solicite primeiro uma inspeção de cada PDF e aguarde os dois relatórios. Compare os dois relatórios pelo ID do trabalho e SHA-256 do PDF. Confira separadamente os metadados, o texto e as imagens das páginas. O hash sozinho não garante a reprodução. O PDF e o SVG podem diferir.
+
+### Revisões e armazenamento {#api-revisions}
+
+| Método | Caminho | Finalidade |
+| --- | --- | --- |
 | `POST` | `/api/v1/projects/{projectId}/revisions` | Salvar uma entrada pronta como revisão imutável |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | Obter o histórico de trabalhos de uma revisão |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/files` | Listar os arquivos de uma revisão salva ou ler texto informando `path` |
@@ -97,8 +123,10 @@ Chaves emitidas separadamente recebem `404` nessas operações, mesmo que perten
 | `GET` | `/api/v1/projects/{projectId}/document-state` | Ler as condições, a adoção e, opcionalmente, o histórico de alterações das revisões |
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Substituir as condições na versão esperada |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Definir ou remover a revisão adotada |
-| `GET` | `/api/v1/projects/{projectId}/final-version` | Ler a versão final do próprio projeto e as saídas mantidas |
-| `PATCH` | `/api/v1/projects/{projectId}/final-version` | Definir, substituir ou remover o trabalho final exato. A remoção restaura o prazo de expiração original. |
+| `GET` | `/api/v1/projects/{projectId}/output-retention` | [Ver a retenção de resultados do projeto](/pt/docs/projects/#project-output-retention) · `render:project:state:read` |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Veja a prévia e explique o efeito. Repita com `planHash` só após confirmação. Ao retirar a proteção, o resultado pode expirar de imediato. `release-all` remove todas as proteções adicionais. A versão final continua protegida. · `render:project:state:write` |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | [Versão final de um projeto](/pt/docs/projects/#project-final-version) · `render:project:state:read` |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Versão final de um projeto](/pt/docs/projects/#project-final-version) · `render:project:state:write` |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Listar ou registrar revisões de PDF do projeto |
 | `GET` | `/api/v1/projects/{projectId}/storage-usage` | Consultar o armazenamento do projeto, as referências de Source visíveis ao proprietário e a cota da conta |
 | `POST` | `/api/v1/projects/{projectId}/revision-protection` | Definir ou remover a proteção explícita de uma revisão salva |
@@ -110,10 +138,17 @@ Chaves emitidas separadamente recebem `404` nessas operações, mesmo que perten
 > [!DETAILS] Projetos salvos e modos de manutenção
 >
 > - **Prévia do rascunho compartilhado.** Com uma chave de API que tenha `render:create` e `render:draft:write`, envie `version`. Ao obter o token do `jobId` retornado, o mesmo usuário pode ler o estado e as saídas da prévia. Os tokens de prévias compartilhadas não permitem cancelar nem excluir.
-> - **Parâmetros de projeto.** Use `cursor` e `pageSize` para paginar listas, detalhes e histórico de trabalhos. Para salvar uma revisão (`POST .../revisions`), envie `sourceId`, `entrypoint` (caminho relativo até um arquivo `.tex`), `displayName`, `originalFilename` e `outputs`. Se o projeto, a entrada e o ponto de entrada coincidirem, a revisão será reutilizada. A renderização de uma revisão (`POST .../render`) exige uma `Idempotency-Key` de 16 a 200 caracteres. Se omitir `outputs`, serão usadas as configurações iniciais.
+> - Use `cursor` e `pageSize` nas listas. Para salvar uma revisão, envie `sourceId`, `entrypoint`, `displayName` e `originalFilename` a `POST .../revisions`. Esta operação reutiliza uma revisão do mesmo projeto sem perfil de autoria se `sourceId`, `entrypoint`, `engine`, `outputs` e `fontIds` coincidirem. A renderização de uma revisão (`POST .../render`) exige uma `Idempotency-Key` de 16 a 200 caracteres. Se omitir `outputs`, serão usadas as configurações iniciais.
 > - **Restrições de manutenção**
 >   - `reject-new-jobs` permite visualizar, renomear e excluir projetos, salvar revisões e preparar entradas. Novos trabalhos são rejeitados.
->   - `read-only` e `lockdown` rejeitam mudanças em projetos, reservas, envios, revisões e referências de entradas. Os envios já reservados voltam a verificar o modo antes da publicação e não são concluídos se o modo tiver passado a proibi-los.
+>   - `read-only` — Permite consultas. Bloqueia alterações nos projetos e a gravação de arquivos de origem, inclusive envios já reservados.
+>   - `lockdown` (`503 LOCKDOWN`) — Novas solicitações, consultas e downloads são bloqueados. As transferências param. Os trabalhos em andamento voltam à fila até que um administrador retome o serviço. Mesmo com uma parada breve, as prévias, as verificações de PDF e os testes de documentos voltam à fila.
+
+`GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filtre por estado as tarefas da conta, incluindo as avulsas. As prévias de rascunhos ficam de fora. Próxima página — `status=failed&cursor=<nextCursor>`.
+
+Após a limpeza automática, os trabalhos ficam no histórico até o registro expirar. Se `status` e `detailAccess` forem `expired`, os detalhes ficam indisponíveis.
+
+**`POST /api/v1/projects`** O cabeçalho `Idempotency-Key` é opcional. Repita a solicitação com o mesmo nome e a mesma chave em até 24 horas para recuperar o ID do projeto. `409 IDEMPOTENCY_CONFLICT` (`displayName`) · `410 IDEMPOTENT_RESOURCE_GONE`.
 
 ## Baixar uma fonte de renderização avulsa {#単発sourceのダウンロード}
 
@@ -259,9 +294,11 @@ Content-Length: <ZIP size in bytes>
 
 ### Retenção e proteção dos downloads em andamento {#render-retention}
 
+Após a limpeza automática dos resultados avulsos, é possível tentar novamente enquanto o Source e o histórico do trabalho estiverem disponíveis.
+
 Os resultados de novos trabalhos expiram por padrão após 7 dias para renderizações avulsas e após 30 dias para renderizações de revisões de projeto. O prazo começa com a publicação do PDF ou, na falta desse registro, com a conclusão ou a última atualização do trabalho. Após o vencimento, novos downloads são rejeitados mesmo que ainda haja arquivos aguardando limpeza. Isso se aplica à web, à API, ao renderizador e ao Remote MCP. Downloads, recuperações de ZIP e leituras MCP iniciados dentro do prazo renovam a proteção contra exclusão somente enquanto há transferência de dados. A proteção é liberada ao concluir ou desconectar. Se a transferência terminar de modo anormal, a proteção expira 5 minutos após a última renovação. Se a renovação falhar, a transferência é cancelada sem reativar arquivos expirados.
 
-Cada trabalho novo registra as configurações de retenção na admissão. As alterações se aplicam aos novos trabalhos. A [versão final de um projeto](/pt/docs/projects/#project-final-version) preserva sem expiração o PDF selecionado e as saídas SVG publicadas. Limpar ou trocar a seleção restaura o prazo original do trabalho anterior, que pode já ter vencido. Consulte os [controles de retenção da administração](/pt/docs/server-setup/#render-retention-controls).
+Cada trabalho novo registra as configurações de retenção na admissão. As alterações se aplicam aos novos trabalhos. A [versão final de um projeto](/pt/docs/projects/#project-final-version) preserva sem expiração o PDF selecionado e as saídas SVG publicadas. Consulte os [controles de retenção da administração](/pt/docs/server-setup/#render-retention-controls). As proteções separadas continuam ao mudar a versão final. Remova ambas antes de excluir uma tarefa ou projeto ou tentar gerar o SVG de novo.
 
 ## Erros frequentes {#共通エラー}
 
@@ -278,6 +315,7 @@ As APIs HTTP devolvem este cabeçalho tanto em caso de sucesso como de erro. Ace
 | `400` | Entrada, cabeçalhos ou conteúdo do ZIP inválidos | Corrigir os dados antes de enviar |
 | `401` / `403` | Token inválido, expirado ou com escopo insuficiente | Conferir credenciais e permissões |
 | `404` / `410` | Trabalho ou arquivo ausente, trabalho pertencente a outra chave ou entrada expirada | Criar outro trabalho, se necessário |
+| `408` | `UPLOAD_TIMEOUT` | Tente enviar novamente |
 | `409` | Estado incompatível ou conflito de `Idempotency-Key` | Consultar o estado atual |
 | `429` / `503` | Limite de frequência, falta de capacidade, fila cheia ou manutenção | Aguardar antes de repetir |
 
@@ -423,3 +461,36 @@ Se ainda estiver pendente após 60 consultas, use o `jobId` exibido para consult
 >     data=data,
 > ).raise_for_status()
 > ```
+
+## Fontes adicionais {#追加フォント}
+
+As fontes enviadas são privadas. Só administradores podem compartilhar as próprias fontes. Outros usuários podem ler o original pelo TeX. Compartilhe apenas se a redistribuição for permitida.
+
+`GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
+
+`POST /api/v1/fonts` · `application/octet-stream` · TTF/OTF/TTC/OTC ≤ 32 MiB · `licenseText` ≤ 64 KiB.
+
+Use um nome de arquivo em ASCII de até 128 bytes, incluindo a extensão.
+Envie uma linha JSON em UTF-8, LF e os bytes da fonte. Informe o tamanho total em Content-Length.
+
+```json
+{"filename":"Example.ttf","version":"1.0","licenseName":"OFL","licenseText":"…"}
+```
+
+Use `fontIds` ao renderizar um Source ou salvar uma revisão. Edições e prévias do rascunho herdam a seleção. MCP não permite enviar fontes. Fontes adicionais exigem LuaLaTeX ou XeLaTeX. Selecione até 16 fontes (64 MiB). `"fontIds": ["font_…"]`
+
+Ao tentar salvar o rascunho novamente, a ordem de `fontIds` não importa. Omita o campo para herdar as fontes ou envie `[]` para limpar a seleção.
+
+Você pode usar arquivos Regular e Bold da mesma família. Use nomes de arquivo e de estilo distintos. O peso, a inclinação ou a largura deve variar. Use uma fonte variável sem outras da mesma família.
+
+Verificar fontes necessárias · `POST /api/v1/fonts/check` · `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` / `{"projectId":"project_…","revisionId":"revision_…"}` → `items`, `candidates`, `unavailable`, `truncated`.
+
+`GET /api/v1/job-tickets/{jobId}/diagnostics` · `Prefer: diagnostics-fonts` → `diagnostics.missingFonts`.
+
+Só administradores · `/fonts/export` `{"fontIds":["font_…"]}` → `application/octet-stream` → `/fonts/import` (≤ 16, 32 MiB). `/fonts/diagnose` `{}` → `plan` → `{"repair":"…"}` (Limpar envios expirados).
+
+Ao guardar, também é verificada a compatibilidade dos tipos de letra herdados com o motor escolhido. Cada processo pode exportar dois pacotes em simultâneo. `503 FONT_EXPORT_BUSY` indica que deve aguardar o número de segundos indicado em `Retry-After` antes de voltar a tentar.
+
+Confira se a licença permite o uso no servidor, a incorporação e o compartilhamento. Envie um arquivo por vez, sem compactar.
+
+Use LuaLaTeX para fontes variáveis. Fontes coloridas não são aceitas. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.

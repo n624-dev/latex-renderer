@@ -104,7 +104,7 @@ export const rendererMcpToolPolicies = {
   },
   create_project: {
     scope: "mcp:render",
-    replay: "unknown_outcome",
+    replay: "optional_key",
   },
   create_render: {
     scope: "mcp:render",
@@ -163,6 +163,10 @@ export const rendererMcpToolPolicies = {
     replay: "read",
   },
   get_project_draft_file: {
+    scope: "mcp:read",
+    replay: "read",
+  },
+  get_project_output_retention: {
     scope: "mcp:read",
     replay: "read",
   },
@@ -334,6 +338,10 @@ export const rendererMcpToolPolicies = {
     scope: "mcp:render",
     replay: "check_state",
   },
+  update_project_output_retention: {
+    scope: "mcp:delete",
+    replay: "check_state",
+  },
   update_project_final_version: {
     scope: "mcp:delete",
     replay: "check_state",
@@ -362,12 +370,18 @@ export const localMcpCapabilitiesPreference = "renderer-mcp-capabilities";
 export const localMcpOperationAvailabilityPreference = "operation-availability";
 export const localMcpRenderManifestPreference = "render-manifest-evidence";
 export const localMcpManifestResourcesPreference = "render-manifest-resources";
-export const localMcpManifestStageDatesPreference = "render-manifest-stage-dates";
+export const localMcpProductionPreference = "render-production-v1";
+export const localMcpManifestStageDatesPreference =
+  "render-manifest-stage-dates";
+export const fontDiagnosticsPreference = "diagnostics-fonts";
 export const localMcpDiagnosticsLogDigestPreference = "diagnostics-log-digest";
 export const localMcpSplitPdfComparisonPreference = "split-pdf-comparison";
-export const localMcpPdfComparisonDatesPreference = "compare-pdf-execution-dates";
-export const localMcpDocumentRequirementsPreference = "document-requirements-evidence";
-export const localMcpExternalProcessingPreference = "document-requirements-external-processing";
+export const localMcpPdfComparisonDatesPreference =
+  "compare-pdf-execution-dates";
+export const localMcpDocumentRequirementsPreference =
+  "document-requirements-evidence";
+export const localMcpExternalProcessingPreference =
+  "document-requirements-external-processing";
 export const localMcpCleanupRetentionPreference = "revision-cleanup-retention";
 export { storageDiagnosticsPreference } from "./storage-diagnostics.js";
 export const maxPreviewPagesPerRequest = 8;
@@ -378,7 +392,8 @@ export const maxRenderLogWindowBytes = 8_192;
 
 export const staleExportDescriptor = {
   code: "EXPORT_DESCRIPTOR_STALE",
-  message: "Export evidence changed or expired. Call get_project_revision_downloads again.",
+  message:
+    "Export evidence changed or expired. Call get_project_revision_downloads again.",
 } as const;
 
 export const rendererMcpResourceUris = {
@@ -404,7 +419,14 @@ export type SourceDownloadTarget = z.infer<typeof sourceDownloadTargetSchema>;
 /** expiresAt is null while a ready Source has no fixed deadline, or when it is not ready. */
 export const sourceDownloadSummarySchema = z.object({
   id: sourceDownloadIdSchema,
-  availability: z.enum(["ready", "not_ready", "expired", "deleted", "not_eligible", "unavailable"]),
+  availability: z.enum([
+    "ready",
+    "not_ready",
+    "expired",
+    "deleted",
+    "not_eligible",
+    "unavailable",
+  ]),
   size: z.int().nonnegative(),
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
   createdAt: z.string(),

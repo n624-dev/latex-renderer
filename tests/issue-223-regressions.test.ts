@@ -47,7 +47,9 @@ describe.skipIf(realPipelineImage !== undefined)(
         f.config.minimumAvailableMemoryBytes = 832 * MIB;
         vi.spyOn(docker, "assertDockerIsolation").mockResolvedValue();
         vi.spyOn(docker, "assertRendererAdmission").mockResolvedValue();
-        vi.spyOn(admission, "readHostResources").mockReturnValue(hostResources(2048 * MIB));
+        vi.spyOn(admission, "readHostResources").mockReturnValue(
+          hostResources(2048 * MIB),
+        );
         const actual = processor.processJob;
         vi.spyOn(processor, "processJob").mockImplementation(
           async (...args) => {
@@ -88,7 +90,9 @@ describe.skipIf(realPipelineImage !== undefined)(
           );
           await expect(
             f.client.createSource(7, "a".repeat(64), randomUUID()),
-          ).rejects.toMatchObject({ code: "MAINTENANCE" });
+          ).rejects.toMatchObject({
+            code: mode === "read-only" ? "MAINTENANCE" : "LOCKDOWN",
+          });
           await expect(
             f.renders.createSource(identity, [
               { path: "main.tex", text: pipelineDocument() },

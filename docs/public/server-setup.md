@@ -4,9 +4,9 @@ category: セルフホスト
 title: サーバー設定ウィザード
 description: 準備済みサーバーで端末またはブラウザから認証、HTTPS、実行制限を設定します。
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "ff7dac802cb8"
+revision: "b0c1f8e77de4"
 ---
 
 ## どの手順を使うか
@@ -14,7 +14,7 @@ revision: "ff7dac802cb8"
 初めて構築する場合は [サーバーの準備](/docs/self-hosting/#準備するもの)を済ませ、**ブラウザ**でウィザードを開きます。既存サーバーでも同じウィザードでログイン方法や実行制限を変更できます。
 
 - 構築前に必要なパッケージと空き容量を確認するには、サーバーで `sudo /usr/bin/n624-latex server setup --plan` を実行します。不足項目が表示されたら準備してから再実行してください。
-- 既存の専用 HTTPS や LAN HTTPS（Akebi）を変更するには、起動コマンドに `--ingress` を追加します。
+- 最初の導入は5段階です。導入済みなら、トップで状態を確認し、設定を1組ずつ適用します。「ネットワークとHTTPS」は `--ingress` で直接開けます。状態の自動更新で期限は延びません。10分間操作しないか、起動から30分たつと閉じます。
 - 最小構成のホストで Docker がカーネルモジュール不足を報告したら、表示された手順で準備してから再実行します。たとえば `nf_tables` が必要と表示されたら、管理者が `sudo modprobe nf_tables` を実行します。
 
 ## ブラウザで開く
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 パスワードと OIDC を併用して新規構築するときは、まずパスワードで所有者を登録し、続いてその所有者に OIDC の `issuer` と `subject` を登録します。実行制限も設定する場合、「メモリの開始条件」はジョブ開始前の空き RAM、「実行中のメモリ上限」はコンテナが使える RAM です。
 
+監査ログに記録できなかったという警告が出たら、操作の結果を確認してください。記録に失敗しても、適用済みの変更は取り消されません。
+
 ## 中断した変更を確認する
 
 - 適用開始後にブラウザ等の接続が切れた場合は、まず同じ操作の結果を確認してください。
@@ -59,17 +61,21 @@ sudo /usr/bin/n624-latex server setup --cui
 
 カテゴリを開き、変更する項目を選んで値を入力します。Enter で現在の値を維持できます。変更後はメニューに戻って内容を確認してください。LAN の自動 HTTPS はネットワークと HTTPS のカテゴリで選択します。
 
+初回は前提条件と空き容量が表示されます。構築後のエージェント登録はスキップできます。構築済みのサーバーでは準備状態や更新後の復旧状態を確認し、エージェント管理や障害時のローカル管理を選べます。`APPLY` の入力前に対象を確認してください。外部キーの一括失効は変換用キーも対象です。TeXの操作理由と結果は `n624-latex admin` の `tex` → `history` で確認できます。
+
 ### 端末での非対話設定 {#non-interactive-server-settings}
 
 初回の独自 HTTPS、Cloudflare、既存の認証切替、公開設定、Runtime 制限、アイドル設定は非対話コマンドでも設定できます。スキーマを確認し、プレビューの差分と影響を確認してから、その承認 ID を `approval` に設定して同じ変更を適用します。
 
+[初回設定](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#initial-installation-and-ingress)（`--scope initial`）では `--reason` を省きます。次の例は構築済みのサーバーのキュー上限を変更します。
+
 ```sh
 sudo n624-latex server config schema
-sudo n624-latex server config preview --set runtime.maxQueueLength=70
-sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+sudo n624-latex server config preview --scope existing --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --scope existing --approval "$approval" --set runtime.maxQueueLength=70 --reason "Queue capacity review"
 ```
 
-出力は JSON です。終了コードは成功 0、入力・承認の不備 2、認証・権限の不足 3、操作失敗 4、復旧が必要 5 です。中断したら `server config status` で確認し、必要に応じて `server config recover` を使います。認証を切り替える前に `server auth prepare-owner` で移行先の認証方法を既存 Owner に準備します。秘密情報は標準入力か権限を制限したファイルで渡します。 [初回設定・秘密情報の渡し方・JSON 仕様](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+既定は JSON です。表で読むには `--format text` を付けます。終了コードは成功 0、入力・承認の不備 2、認証・権限の不足 3、操作失敗 4、復旧が必要 5 です。中断したら `server config status` で確認し、必要に応じて `server config recover` を使います。認証を切り替える前に `server auth prepare-owner` で移行先の認証方法を既存 Owner に準備します。秘密情報は標準入力か権限を制限したファイルで渡します。 [初回設定・秘密情報の渡し方・JSON 仕様](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### 稼働中のキュー上限を変更する
 
@@ -86,7 +92,7 @@ n624-latex admin system config set max_queue_length 50 --reason "Queue capacity 
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-管理Webのシステム設定でも実効値、設定元、ホスト既定値を確認できます。上書きを解除するときは「ホスト既定値に戻す」を選び、理由を入力して確定します。上書きと解除には管理APIの書き込み権限が必要です。上限が現在より高くなる操作にはOwner権限が必要です。
+[設定](/admin/settings/) → **最大キュー長** → **編集**。上書きを解除するときは「ホスト既定値に戻す」を選び、理由を入力して確定します。上書きと解除には管理APIの書き込み権限が必要です。上限が現在より高くなる操作にはOwner権限が必要です。
 
 ### レンダリングの開始条件 {#start-conditions}
 
@@ -121,6 +127,17 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 
 各値の意味、Prometheus の node exporter への接続例、制限は[稼働状態とメトリクスの説明（英語）](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md)を参照してください。
 
+### Image Manager でビルド {#runtime-builder}
+
+既定はオフです。有効にする前にビルダーを準備してください。使用中の Runtime は変わりません。 [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md) · `renderer.env` · `RENDERER_MANAGER_BUILDER`
+
+```bash
+sudo n624-latex server config get operator.managerBuilder
+sudo n624-latex server config get activeRuntimeBuilder
+sudo n624-latex server config preview --set operator.managerBuilder=true
+sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
 ### 長い資源不足の間だけ新しいジョブを制限する {#shortage-limit}
 
 既定では、資源が不足している間もジョブを受け付け、待機させます。どのジョブも開始できない状態が指定した分数だけ続いたときに、新しいジョブの受付を止めることもできます。5〜1440 分を指定します。既定値の `0` は無効です。
@@ -136,7 +153,14 @@ n624-latex admin system config reset resource_shortage_limit_minutes --reason "R
 
 ### レンダリングと Source の保持 {#render-retention-controls}
 
-[管理画面のシステム](/admin/system/)で現在の設定を確認し、変更の影響をプレビューできます。CLI では `n624-latex admin system config preview <key> [value]` を使用します。単発の成果物、Project の成果物、単発 Source の保持期間を個別に設定でき、新規 Job に受付時の値が記録されます。下書きプレビューにも受付時の保持設定が記録されます。管理画面の変更プレビューに表示される既存項目への影響件数は 0 件で、既存の下書きプレビューや Job 履歴も対象外です。保持設定が記録されていない古い項目は、ホストの既定値に従って整理されます。[レンダリングの保持とダウンロード中の保護](/docs/api/#render-retention)を参照してください。
+`--user` でサーバーの上限内で利用者別に制限できます。`allow_project_artifact_pinning` を 0 にすると新しい長期保存を禁止します。保存済みの成果物は残ります。禁止を解除できるのはオーナーだけです。
+
+```sh
+n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
+n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+```
+
+[管理画面の設定](/admin/settings/)で現在の設定を確認し、変更の影響をプレビューできます。CLI では `n624-latex admin system config preview <key> [value]` を使用します。単発の成果物、Project の成果物、単発 Source の保持期間を個別に設定でき、新規 Job に受付時の値が記録されます。下書きプレビューにも受付時の保持設定が記録されます。新たに受け付けるジョブに適用されます。保持設定が記録されていない古い項目は、ホストの既定値に従って整理されます。[レンダリングの保持とダウンロード中の保護](/docs/api/#render-retention)を参照してください。
 
 ### 旧版・手動配置の場合
 

@@ -161,7 +161,10 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
     });
     const browser = await launchTestBrowser();
     try {
-      const page = await newTestPage(browser, { ignoreHTTPSErrors: true });
+      const page = await newTestPage(browser, {
+        ignoreHTTPSErrors: true,
+        javaScriptEnabled: false,
+      });
       await page.context().addCookies([
         {
           name: SESSION_COOKIE,
@@ -228,6 +231,7 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
       ]);
 
       await page.goto(url);
+      await page.locator("details summary").click();
       expect((await submit("Disconnect", origin)).status()).toBe(303);
       expect(grants.list(userId, Date.now())).toEqual([]);
       expect(agent.mock.calls.map(([input]) => agentPath(input))).toEqual([

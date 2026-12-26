@@ -6,6 +6,7 @@ import {
   newTestPage,
 } from "../helpers/browser-engine.js";
 import { createSetupWebServer } from "../../packages/setup-web/src/index.js";
+import { clientSetupMessages } from "../../packages/setup-web/src/messages.js";
 
 let browser: Browser | undefined;
 beforeAll(async () => {
@@ -13,6 +14,28 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await browser?.close();
+});
+
+it("translates the missing setup token notice when the language changes", async () => {
+  if (!browser) throw new Error("Browser not started");
+  const page = await newTestPage(browser, { locale: "ja-JP" });
+  const web = await createSetupWebServer();
+  try {
+    await page.goto(web.origin);
+    const notice = page.locator("#connection.error");
+    expect(await notice.textContent()).toBe(
+      clientSetupMessages("ja").tokenMissing,
+    );
+    await page.locator("header details.menu summary").click();
+    await page.locator("header select").selectOption("en");
+    await page.locator('html[lang="en"]').waitFor();
+    expect(await notice.textContent()).toBe(
+      clientSetupMessages("en").tokenMissing,
+    );
+    expect(await page.locator("#connection + code").count()).toBe(1);
+  } finally {
+    await Promise.all([page.close(), web.close()]);
+  }
 });
 
 it.each([
@@ -109,12 +132,20 @@ it.each([
       }
       expect(await page.locator("#status").isVisible()).toBe(false);
       expect(await page.locator("#status-summary").textContent()).toContain(
-        "認証情報: 注意",
+        "注意",
       );
       expect(await page.locator("#status-summary").textContent()).toContain(
         "Renderer connection: work · https://work.example",
       );
       expect(await page.locator(".eyebrow").count()).toBe(0);
+      const row = page
+        .locator("#status-summary tr")
+        .filter({ hasText: "Fixture credential warning" });
+      expect(await row.locator("td").first().innerText()).toBe("認証情報");
+      await page.locator("#remove-key").click();
+      await page.locator("#remove [value=cancel]").click();
+      await page.locator("#remove").waitFor({ state: "hidden" });
+      expect(requests.has("/api/auth/logout")).toBe(false);
       const sampleButton = page.locator("#sample");
       if (width === 390 && browserSettings().hasTouch) await sampleButton.tap();
       else await sampleButton.click();

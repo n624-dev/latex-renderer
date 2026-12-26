@@ -4,10 +4,10 @@ category: AI 및 MCP
 title: ChatGPT 또는 Claude 연결하기
 description: OAuth로 Remote MCP에 연결하거나 Local MCP로 로컬 파일을 직접 다룹니다.
 navOrder: 45
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "a959058a6900"
-translatedFrom: "fcd9bd6df4fd"
+revision: "36a1a57569ce"
+translatedFrom: "97ce9f174373"
 ---
 
 ## Remote MCP로 연결 {#通常はremote-mcpを使う}
@@ -79,7 +79,7 @@ Remote MCP에 직접 연결한 경우 `sourceId`를 지정해 `get_render_artifa
 > | 저장 버전 | `list_project_revision_files`, `get_project_revision_file`, `get_project_revision_diff`, `get_project_revision_downloads` |
 > | 초안 | `get_project_draft`, `open_project_draft`, `get_project_draft_file`, `apply_project_changes`, `render_project_draft`, `save_project_draft` |
 > | 문서 조건과 검사 기록 | `get_project_document_state`, `update_project_document_conditions`, `adopt_project_revision`, `record_project_pdf_review`, `list_project_pdf_reviews` |
-> | 버전 보관 | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status`, `get_project_final_version`, `update_project_final_version` |
+> | 버전 보관 | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status`, `get_project_output_retention`, `update_project_output_retention` (`mcp:delete`), `get_project_final_version`, `update_project_final_version` (`mcp:delete`) |
 > | 업로드 복구 및 허용된 첨부 파일 | `get_source_upload_status`, `import_source_attachment`, `get_source_attachment_status` |
 > | 직접 연결 확인(지정된 테스트 계정 전용) | `verify_attachment_delivery_origin` |
 > | 검사          | `get_render_diagnostics`, `read_render_log`, `get_render_artifacts`, `get_render_manifest` |
@@ -102,7 +102,14 @@ Remote MCP에 직접 연결한 경우 `sourceId`를 지정해 `get_render_artifa
 > - `check_document_requirements` 에서 `inspectEntrypoint` 옵션으로 정적 후보와 `unknown` 항목의 줄 번호를 확인합니다. 같은 입력으로 `probe_document_requirements` 호출을 반복합니다. 결과(`incompatible_engine`, `missing_import`, `not_checked`)는 환경, 엔진, 입력과 `checkerVersion` 에 따라 달라집니다. `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT` 오류는 나중에 재시도합니다. 조합 문자 시퀀스는 검사하지 않습니다. Local MCP는 `Prefer: document-requirements-evidence` 을 사용하고 이전 응답도 허용합니다.
 > - `externalProcessing` 항목은 일반적인 사용에 shell escape 또는 이 서비스가 실행하지 않는 다른 프로그램이 필요한지를 패키지 문서에 근거해 알려 줍니다(`depends_on_use`). 필요 여부는 설치 여부가 아니라 사용하는 옵션과 명령에 따라 달라집니다. 확인하지 않은 패키지는 `not_checked` 입니다. 품질 보고서가 완료된 뒤 `renderedPdf` (`jobId`, `pdfSha256`)를 지정하면 필요한 글꼴과 완성된 PDF의 글꼴 이름을 비교해 `renderedPdfFonts` 로 반환합니다. `postScriptName` 도 지정하면 PDF에 없는 글꼴을 `not_listed` 로 표시할 수 있습니다. 최종 품질은 페이지에서 확인하세요. Local MCP에서 비교하려면 `render:pdf:inspect` 권한도 필요합니다.
 > - `get_render_preview_sheet` 도구는 최대 네 페이지를 표시합니다. `locate_render_source` 좌표는 회전과 자르기 전 왼쪽 위 기준의 포인트 값입니다. `compare_render_quality` 도구는 최대 열두 페이지를 비교합니다. LuaLaTeX의 `reproducibility` 옵션은 실행별 시작 시각(`latest`) 또는 고정 UTC 시각(`fixed`)을 사용합니다. 이 옵션이 도입되기 전에 만든 작업은 SVG만 재시도할 때도 접수 시각을 사용합니다. 매니페스트에서 `workerObservations[].appliedReproducibility` 값을 확인하세요.
+> - `get_render_manifest` — 입력, 조건, 단계별 측정값을 확인합니다. `limit`로 개수를 지정하고 다음 페이지에서는 `page.nextOffset`을 `offset`에 전달하세요. 해시만으로는 재현을 보장할 수 없습니다. PDF와 SVG는 다를 수 있습니다.
 > - **속도 제한과 오류.** 도구별 분당 한도 초과 시 `REMOTE_MCP_RATE_LIMIT`(상태 `429`)와 재시도까지의 초를 `structuredContent`와 표준 `content`에 모두 반환합니다. 다른 사용자의 소스와 작업은 존재하지 않는 것으로 처리합니다.
+
+`get_project_revision_jobs` · `{"account":true,"status":"failed","pageSize":20}` — 일회성 렌더링을 포함한 계정 작업을 상태별로 볼 수 있습니다. 초안 미리보기는 제외됩니다. `pageSize` 1–50 · `nextCursor` → `cursor`
+
+결과물이 자동으로 삭제돼도 기록 보관 기간까지 작업이 목록에 남습니다. `status`와 `detailAccess`가 모두 `expired`이면 세부 정보를 열 수 없습니다.
+
+`create_project` · `idempotencyKey` — 응답이 없으면 24시간 이내에 같은 이름과 키로 다시 시도하세요.
 
 ### 연결별 권한 {#接続方式ごとの操作と権限}
 
@@ -159,8 +166,10 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 | `protect_project_revision` | 보호 설정 또는 해제 (`render:create`) |
 | `apply_project_revision_cleanup` | 승인한 참조를 제거하고 감사 로그에 기록. 보관 이유 확인 후 같은 선택과 `planHash` 로 24시간 내 결과 복구 가능 (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | 24시간 내 `projectId` 와 `planHash` 로 제거 결과 확인 (`render:project:read`) |
+| `get_project_output_retention` | [프로젝트 결과 보관 설정 보기](/ko/docs/projects/#project-output-retention) · `render:project:state:read` |
+| `update_project_output_retention` | `hours`로 새 작업의 보관 시간을 설정하고 `inherit`로 현재 기본값을 복원합니다. `target`으로 작업 하나를 변경하기 전에 `plan.job`을 확인하세요. 시간을 줄이면 즉시 만료될 수 있습니다. 먼저 영향을 설명하고 확인을 받은 뒤 `planHash`를 넣어 다시 보내세요. 보관을 해제하면 즉시 만료될 수 있습니다. `release-all`은 별도 보관을 모두 해제합니다. 최종본은 계속 보호됩니다. · `render:project:state:write` |
 | `get_project_final_version` | 최종 버전과 `selectionRevision` 확인 (`render:project:state:read`) |
-| `update_project_final_version` | 사용자 확인 후 최종 버전 지정, 변경 또는 해제. 이전 파일은 원래 기한으로 돌아가며 삭제될 수 있음 (`render:project:state:write`) |
+| `update_project_final_version` | [프로젝트 최종 버전](/ko/docs/projects/#project-final-version) · `render:project:state:write` |
 | `get_project_draft` / `get_project_draft_file` | 공유 초안 읽기 (`render:draft:read`) |
 | `open_project_draft` / `apply_project_changes` / `save_project_draft` | 초안 열기, 편집 및 저장 (`render:draft:write`) |
 | `render_project_draft` | 공유 초안 미리 보기 (`render:create` + `render:draft:write`) |
@@ -177,15 +186,15 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | PDF 미리보기 영역과 모아보기, SyncTeX 위치 조회 또는 검사 보고서 비교 (`render:pdf:inspect`) |
 | `download_render_artifacts`                                                                                | PDF, SVG, 로그 및 구조화된 오류를 로컬로 다운로드 (`render:read:own`) |
 | `download_source` | 일회성 렌더링 소스를 `<sourceId>.zip`으로 저장하거나 `path`로 지정한 파일 하나를 저장합니다. `outputDirectory`(기본값 `.render`) 아래에서 상대 디렉터리 구조를 유지합니다. 크기와 SHA-256을 검증하며 대상이 이미 있으면 `OUTPUT_CONFLICT`를 반환합니다. `render:read:own` 권한과 소스 다운로드를 지원하는 Renderer가 필요합니다. |
-| `cancel_render`                                                                                            | 진행 중인 작업 취소                                                                          |
-| `delete_render`                                                                                            | 종료된 작업 삭제                                                                             |
+| `cancel_render`                                                                                            | 진행 중인 작업 취소 · `render:read:own` + `render:create` |
+| `delete_render`                                                                                            | 종료된 작업 삭제 · `render:read:own` + `render:create` |
 
 > [!DETAILS] Local MCP 도구 호출 규칙
 >
 > - **단일 문서와 여러 문서.** 단일 문서는 `render_project`로 한 번에 처리할 수 있습니다. `entrypoint`의 기본값은 `main.tex`이고 `outputs`의 기본값은 `["pdf"]`이며 SVG도 필요하면 `["pdf","svg"]`를 요청합니다. 사용자가 여러 본문을 지정했다면 `upload_source`를 한 번 호출하고 반환된 `sourceId`로 문서마다 `create_render_job`을 호출합니다. 대상을 지정하지 않았을 때 모든 `.tex` 파일을 임의로 실행하지 않습니다.
 > - **저장 프로젝트.** 버전을 저장할 때는 `upload_source` 후 `attach_project_revision`을 호출합니다. 프로젝트를 저장하지 않는 임시 `render_project` 작업과 병행할 수 있습니다.
 > - **미리 보기.** `download_render_artifacts`는 기본적으로 이미 생성된 PNG만 저장합니다. 필요한 경우에만 `outputDirectory: "<job-output-directory>", previewPages: [2, 5]`처럼 추가 페이지를 지정합니다. 모든 페이지를 암묵적으로 생성하지 않으며 생성 대기가 실패해도 기존 결과를 그대로 둡니다.
-> - **응답 형식.** 각 도구는 객체를 루트로 하는 `outputSchema`를 공개하고, 기계 처리용 `structuredContent`(상태, 소스 ID, 작업 ID, 결과 경로, 구조화된 오류 등) 및 구형 클라이언트를 위한 짧은 TextContent를 반환합니다.
+> - **응답 형식.** 각 도구는 객체를 루트로 하는 `outputSchema`를 공개하고, 기계 처리용 `structuredContent`(상태, 소스 ID, 작업 ID, 결과 경로, 구조화된 오류 등) 및 구형 클라이언트를 위한 짧은 TextContent를 반환합니다. 목록을 줄이기 위해 스키마에는 중첩된 필드의 제약 조건 중 일부만 표시됩니다. 서버는 모든 조건을 확인합니다.
 > - **파괴적 작업.** `cancel_render` 및 `delete_render`는 사용자가 명시적으로 요청한 경우에만 호출하세요.
 
 ## Local MCP 자격 증명 {#local-mcpの資格情報}
@@ -200,3 +209,27 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 - 파괴적 작업은 매번 확인하며 필요 없는 도구는 AI 클라이언트에서 끕니다(예: Claude의 Search and tools).
 - 연결을 중지하려면 AI 클라이언트의 커넥터 설정에서 해제합니다. 갱신 토큰 재사용이 감지되면 승인 전체가 자동 폐기됩니다.
 - 지원 요청에는 작업 ID와 오류 코드만 제공하고 소스, PDF, 토큰 또는 원시 로그는 붙여 넣지 마세요.
+
+## 추가 글꼴 {#追加フォント}
+
+Local MCP의 `operationAvailability`에서 `search_fonts`는 실행 환경 검색, `search_fonts.registered`는 등록 글꼴 목록과 상세 정보, `search_fonts.check`는 의존성 검사 가능 여부를 나타냅니다. 세 경우 모두 `search_fonts`를 호출하세요.
+
+query 없이 collection=registered를 사용하면 fontIds에 쓸 ID를 볼 수 있습니다. `search_fonts` → `{"collection":"registered"}` (Local `render:fonts:read`, Remote `mcp:read`). 공개 게이트웨이에서는 같은 연결에서 받은 참조를 `fontIds`에 넣으세요.
+
+Source 렌더링과 버전 저장 시 `fontIds`를 지정하세요. 편집과 초안 미리보기는 저장된 선택을 따릅니다. MCP로 글꼴을 업로드할 수 없습니다. 추가 글꼴에는 LuaLaTeX 또는 XeLaTeX가 필요합니다. 글꼴을 최대 16개까지 선택하세요 (64 MiB).
+
+초안 저장을 다시 시도할 때 `fontIds` 순서는 상관없습니다. 필드를 생략하면 글꼴을 이어받고 `[]`를 보내면 선택을 해제합니다.
+
+같은 글꼴 모음의 Regular와 Bold를 별도 파일로 쓸 수 있습니다. 파일 이름과 스타일 이름이 달라야 하며 굵기, 기울기 또는 너비도 달라야 합니다. 가변 글꼴은 같은 글꼴 모음에서 단독으로 선택하세요.
+
+- Local — `create_render_job`, `render_project`
+- Remote — `create_render`
+- Local / Remote — `attach_project_revision`, `save_project_draft`
+
+글꼴 의존성 확인 · `search_fonts` → `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` / `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` → `report` (Local `render:fonts:read` + `render:project:read`, Remote `mcp:read`).
+
+`get_render_diagnostics` → `diagnostics.missingFonts`.
+
+자세한 내용은 같은 연결에서 받은 ID를 `fontId`에 지정하세요. `search_fonts` → `{"collection":"registered","fontId":"…"}`
+
+가변 글꼴에는 LuaLaTeX를 사용하세요. 컬러 글꼴은 지원하지 않습니다.

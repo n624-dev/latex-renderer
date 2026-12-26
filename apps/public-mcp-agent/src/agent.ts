@@ -65,7 +65,13 @@ export function createAgent(
     });
     if (!response.ok) {
       await response.body?.cancel();
-      return { relayStatus: response.status };
+      return {
+        relayStatus: response.status,
+        ...(response.status === 503 &&
+        response.headers.get("X-Renderer-Error") === "LOCKDOWN"
+          ? { relayCode: "LOCKDOWN" }
+          : {}),
+      };
     }
     const reply: unknown = JSON.parse(
       await readBoundedBody(response, "application/json", options.maximumBytes),
@@ -142,7 +148,8 @@ export function createAgent(
           method === "pair.claim" &&
           request.headers.get("Relay-Client-Label") === "1" &&
           connection.supportsClientLabel &&
-          value && typeof value === "object"
+          value &&
+          typeof value === "object"
         )
           Object.assign(value, { clientLabel: true });
         const result = await connection.call(method, value, request.signal);

@@ -11,31 +11,102 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-describe.skipIf(process.platform === "win32")("authoring reproducibility smoke test", () => {
-  it.each([
-    {
-      fault: "",
-      diagnostic: "cold_runs=2 warm_runs=1 content=match structure=match raster=match",
-    },
-    {
-      fault: "cache-miss",
-      diagnostic: "The warm run did not report reusing the input media checks.",
-    },
-    {
-      fault: "raster-difference",
-      diagnostic: "The repeated run did not match the cold run for raster.",
-    },
-  ])("checks fresh runs and input media cache reuse ($fault)", ({ fault, diagnostic }) => {
-    const root = mkdtempSync(join(tmpdir(), "renderer-reproducibility-"));
-    try {
-      const scripts = join(root, "deploy/scripts");
-      mkdirSync(scripts, { recursive: true });
-      const script = join(scripts, "smoke-test-renderer-reproducibility.sh");
-      cpSync("deploy/scripts/smoke-test-renderer-reproducibility.sh", script);
-      writeFileSync(join(root, "docker"), "#!/bin/sh\nprintf '%s\\n' sha256:fixture\n", {
-        mode: 0o700,
-      });
-      writeFileSync(join(scripts, "smoke-container.sh"), `
+describe.skipIf(process.platform === "win32")(
+  "authoring reproducibility smoke test",
+  () => {
+    it("makes the date fixture readable to the renderer under a private host umask", () => {
+      const root = mkdtempSync(join(tmpdir(), "renderer-authoring-"));
+      try {
+        const scripts = join(root, "deploy/scripts");
+        mkdirSync(scripts, { recursive: true });
+        const script = join(scripts, "smoke-test-renderer-authoring.sh");
+        cpSync("deploy/scripts/smoke-test-renderer-authoring.sh", script);
+        writeFileSync(
+          join(root, "docker"),
+          "#!/bin/sh\necho sha256:fixture\n",
+          { mode: 0o700 },
+        );
+        writeFileSync(
+          join(scripts, "smoke-container.sh"),
+          `
+run_smoke_container() (
+  [ -s "$root/input/main.tex" ] || exit 91
+  [ -n "$(find "$root/input/main.tex" -perm 0644)" ] || exit 92
+  mkdir "$2/previews"
+  echo pdf > "$2/result.pdf"
+  echo png > "$2/previews/page-1.png"
+)
+`,
+        );
+        const result = spawnSync(
+          "sh",
+          [
+            "-c",
+            'umask 077; exec sh "$1" sha256:fixture date-profile',
+            "smoke",
+            script,
+          ],
+          {
+            encoding: "utf8",
+            env: {
+              ...process.env,
+              PATH: `${root}:${process.env.PATH}`,
+              TMPDIR: root,
+            },
+          },
+        );
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stderr).toContain("date-a passed");
+        expect(result.stderr).toContain("date-b passed");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+    it.each([
+      {
+        fault: "",
+        diagnostic:
+          "cold_runs=2 warm_runs=1 content=match structure=match raster=match",
+      },
+      {
+        fault: "cache-miss",
+        diagnostic:
+          "The warm run did not report reusing the input media checks.",
+      },
+      {
+        fault: "forged-measurement",
+        diagnostic: "TeX output appeared on the observation channel.",
+      },
+      {
+        fault: "raster-difference",
+        diagnostic: "The repeated run did not match the cold run for raster.",
+      },
+    ])(
+      "checks fresh runs and input media cache reuse ($fault)",
+      ({ fault, diagnostic }) => {
+        const root = mkdtempSync(join(tmpdir(), "renderer-reproducibility-"));
+        try {
+          const scripts = join(root, "deploy/scripts");
+          mkdirSync(scripts, { recursive: true });
+          const script = join(
+            scripts,
+            "smoke-test-renderer-reproducibility.sh",
+          );
+          cpSync(
+            "deploy/scripts/smoke-test-renderer-reproducibility.sh",
+            script,
+          );
+          writeFileSync(
+            join(root, "docker"),
+            "#!/bin/sh\nprintf '%s\\n' sha256:fixture\n",
+            {
+              mode: 0o700,
+            },
+          );
+          writeFileSync(
+            join(scripts, "smoke-container.sh"),
+            `
 run_smoke_container() (
   set -eu
   output=$2
@@ -54,6 +125,13 @@ run_smoke_container() (
   esac
   printf 'RENDERER_RESOURCE\\truntime\\t/opt/texlive/2026/texmf-dist/tex/latex/base/article.cls\\tlatex\\t1\\n'
   printf 'RENDERER_RESOURCES_END truncated=0\\n'
+  printf 'RENDERER_ENV locale=C.UTF-8 timezone=UTC\\n'
+  if [ "$reuse" = 1 ]; then mode=warm; else mode=cold; fi
+  printf 'RENDERER_INPUT_CHECKS %s\\n' "$mode"
+  printf 'RENDERER_METRIC stage=compile elapsed_seconds=1\\n'
+  if [ "$TEST_FAULT" = forged-measurement ]; then
+    printf 'RENDERER_METRIC stage=compile elapsed_seconds=99999\\n'
+  fi
   printf 1 > "$output/.input-checks"
   printf 'latexmk finished\\n' > "$output/compile.log"
   if [ "$reuse" = 1 ] && [ "$TEST_FAULT" != cache-miss ]; then
@@ -66,80 +144,105 @@ run_smoke_container() (
     printf 'different raster\\n' > "$output/raster"
   fi
 )
-`);
+`,
+          );
 
-      const result = spawnSync("sh", [script, "sha256:fixture"], {
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          PATH: `${root}:${process.env.PATH}`,
-          TMPDIR: root,
-          TEST_FAULT: fault,
-        },
-      });
-      expect(result.status, result.stderr).toBe(fault ? 1 : 0);
-      expect(fault ? result.stderr : result.stdout).toContain(diagnostic);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-});
+          const result = spawnSync("sh", [script, "sha256:fixture"], {
+            encoding: "utf8",
+            env: {
+              ...process.env,
+              PATH: `${root}:${process.env.PATH}`,
+              TMPDIR: root,
+              TEST_FAULT: fault,
+            },
+          });
+          expect(result.status, result.stderr).toBe(fault ? 1 : 0);
+          expect(fault ? result.stderr : result.stdout).toContain(diagnostic);
+        } finally {
+          rmSync(root, { recursive: true, force: true });
+        }
+      },
+    );
+  },
+);
 
-describe.skipIf(process.platform === "win32")("Biber smoke PDF assertions", () => {
-  it.each([
-    { engine: "", missing: "" },
-    { engine: "uplatex", missing: "title" },
-    { engine: "platex", missing: "title" },
-    { engine: "lualatex", missing: "Regular" },
-    { engine: "lualatex", missing: "Bold" },
-    { engine: "lualatex", missing: "Italic" },
-    { engine: "xelatex", missing: "Regular" },
-    { engine: "xelatex", missing: "Bold" },
-    { engine: "xelatex", missing: "Italic" },
-  ])("checks the five-engine matrix ($engine missing $missing)", ({ engine, missing }) => {
-    const root = mkdtempSync(join(tmpdir(), "biber-smoke-check-"));
-    try {
-      const scripts = join(root, "deploy/scripts");
-      const fixtures = join(root, "tests/fixtures");
-      mkdirSync(scripts, { recursive: true });
-      mkdirSync(fixtures, { recursive: true });
-      const script = join(scripts, "smoke-test-renderer-biber.sh");
-      cpSync("deploy/scripts/smoke-test-renderer-biber.sh", script);
-      cpSync(
-        "tests/fixtures/runtime-biber-smoke-container.sh",
-        join(scripts, "smoke-container.sh"),
-      );
-      cpSync("tests/fixtures/runtime-biber", join(fixtures, "runtime-biber"), {
-        recursive: true,
-      });
+describe.skipIf(process.platform === "win32")(
+  "Biber smoke PDF assertions",
+  () => {
+    it.each([
+      { engine: "", missing: "" },
+      { engine: "uplatex", missing: "title" },
+      { engine: "platex", missing: "title" },
+      { engine: "lualatex", missing: "Regular" },
+      { engine: "lualatex", missing: "Bold" },
+      { engine: "lualatex", missing: "Italic" },
+      { engine: "xelatex", missing: "Regular" },
+      { engine: "xelatex", missing: "Bold" },
+      { engine: "xelatex", missing: "Italic" },
+    ])(
+      "checks the five-engine matrix ($engine missing $missing)",
+      ({ engine, missing }) => {
+        const root = mkdtempSync(join(tmpdir(), "biber-smoke-check-"));
+        try {
+          const scripts = join(root, "deploy/scripts");
+          const fixtures = join(root, "tests/fixtures");
+          mkdirSync(scripts, { recursive: true });
+          mkdirSync(fixtures, { recursive: true });
+          const script = join(scripts, "smoke-test-renderer-biber.sh");
+          cpSync("deploy/scripts/smoke-test-renderer-biber.sh", script);
+          cpSync(
+            "tests/fixtures/runtime-biber-smoke-container.sh",
+            join(scripts, "smoke-container.sh"),
+          );
+          cpSync(
+            "tests/fixtures/runtime-biber",
+            join(fixtures, "runtime-biber"),
+            {
+              recursive: true,
+            },
+          );
 
-      const result = spawnSync("sh", [script, "fixture-image", "japanese"], {
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          TMPDIR: root,
-          TEST_BAD_ENGINE: engine,
-          TEST_MISSING: missing,
-        },
-      });
-      if (engine) {
-        expect(result.status, result.stderr).toBe(1);
-        expect(result.stderr).toContain(`Biber smoke test failed for ${engine}`);
-        expect(result.stderr).toContain(
-          missing === "title"
-            ? "Missing bibliography title in PDF: 日本語文献の組版"
-            : `Missing font in PDF: TeXGyrePagella-${missing}`,
-        );
-      } else {
-        expect(result.status, result.stderr).toBe(0);
-        for (const name of ["lualatex", "pdflatex", "xelatex", "uplatex", "platex"])
-          expect(result.stdout).toContain(`smoke test passed for ${name}`);
-      }
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-});
+          const result = spawnSync(
+            "sh",
+            [script, "fixture-image", "japanese"],
+            {
+              encoding: "utf8",
+              env: {
+                ...process.env,
+                TMPDIR: root,
+                TEST_BAD_ENGINE: engine,
+                TEST_MISSING: missing,
+              },
+            },
+          );
+          if (engine) {
+            expect(result.status, result.stderr).toBe(1);
+            expect(result.stderr).toContain(
+              `Biber smoke test failed for ${engine}`,
+            );
+            expect(result.stderr).toContain(
+              missing === "title"
+                ? "Missing bibliography title in PDF: 日本語文献の組版"
+                : `Missing font in PDF: TeXGyrePagella-${missing}`,
+            );
+          } else {
+            expect(result.status, result.stderr).toBe(0);
+            for (const name of [
+              "lualatex",
+              "pdflatex",
+              "xelatex",
+              "uplatex",
+              "platex",
+            ])
+              expect(result.stdout).toContain(`smoke test passed for ${name}`);
+          }
+        } finally {
+          rmSync(root, { recursive: true, force: true });
+        }
+      },
+    );
+  },
+);
 
 describe("Base-only CI validation failure boundaries", () => {
   it.each([200, 404, 401, 403, 429, 500])(
@@ -541,6 +644,8 @@ esac
     expect(daily.indexOf("Verify anonymous pull")).toBeLessThan(
       daily.indexOf('ghcr-base-publication.mjs promote "$IMAGE_DIGEST"'),
     );
-    expect(daily).toContain("needs: [validate-source, build-base, upload-base]");
+    expect(daily).toContain(
+      "needs: [validate-source, build-base, upload-base]",
+    );
   });
 });

@@ -6,7 +6,24 @@ export function acquireMutationLockForPath(
   lockPath: string,
 ): Promise<MutationLock>;
 
-export function acquireMutationLock(options?: { waitSeconds?: number }): Promise<MutationLock & { fd: number }>;
+export const RESTORE_STATE: string;
+export function restoreInProgress(
+  state: string,
+  privileged: boolean,
+): Promise<boolean>;
+export function guardHostMutation<T extends MutationLock>(
+  lock: T,
+  state?: string,
+  privileged?: boolean,
+): Promise<T>;
+
+export function withHostMutationLock<T>(
+  operation: () => Promise<T>,
+): Promise<T>;
+export function acquireMutationLock(options?: {
+  waitSeconds?: number;
+  restore?: boolean;
+}): Promise<MutationLock & { fd: number }>;
 export function acquireMutationLockOnHandle(
   handle: import("node:fs/promises").FileHandle,
   options?: { shared?: boolean; waitSeconds?: number },

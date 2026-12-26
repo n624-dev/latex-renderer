@@ -4,10 +4,10 @@ category: Rozwiązywanie problemów i bezpieczeństwo
 title: Rozwiązywanie problemów
 description: Jak ustalić przyczynę problemów z logowaniem, instalacją, konwersją i pobieraniem.
 navOrder: 60
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "1c56b546be37"
-translatedFrom: "59b55b859db2"
+revision: "47f0a4f82c69"
+translatedFrom: "c7ee2d57b70d"
 ---
 
 ## Od czego zacząć {#確認する順序}
@@ -15,6 +15,10 @@ translatedFrom: "59b55b859db2"
 1. **Sprawdź [stan usługi](/status/)**, aby ustalić, czy trwa awaria lub przerwa techniczna.
 2. **Sprawdź istniejące zadanie.** Jeśli konwersja już się rozpoczęła, otwórz to samo zadanie w **Historia** lub wykonaj `n624-latex jobs get <jobId>` w CLI.
 3. **Przejrzyj diagnostykę i dziennik.** W przeglądarce otwórz diagnostykę na stronie wyniku. W CLI sprawdź `.render/errors.json` i szczegółowy dziennik `.render/compile.log`.
+
+W menu administracji otwórz [Powiadomienia](/admin/notifications/), aby zobaczyć otwarte problemy i historię. Liczba oznacza nieprzeczytane otwarte powiadomienia. Link w powiadomieniu prowadzi do miejsca, w którym można zbadać problem. Oznaczenie jako przeczytane dla wszystkich nie zamyka problemu.
+
+Administratorzy mogą uruchomić `n624-latex admin notifications list` lub wybrać `notifications` w menu `n624-latex admin`. Dodaj `--all`, aby zobaczyć historię. `n624-latex admin notifications get ID` wyświetla szczegóły. `n624-latex admin notifications seen ID --yes` oznacza powiadomienie jako przeczytane dla wszystkich. Zamyka się ono po usunięciu problemu. Tylko właściciele widzą powiadomienia o kopiach zapasowych.
 
 ## Typowe problemy {#代表的な問題}
 

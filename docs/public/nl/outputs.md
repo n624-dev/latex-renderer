@@ -4,10 +4,10 @@ category: Web en CLI
 title: PDF, PNG en SVG downloaden
 description: Sla de PDF op, download afbeeldingen van pagina's en exporteer formules en TikZ-tekeningen als SVG of herhaal de extractie.
 navOrder: 55
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.5.0"
-revision: "37e6dc8e6e39"
-translatedFrom: "591789b053c4"
+revision: "7433534a6674"
+translatedFrom: "dd06b3f4aaa9"
 ---
 
 ## Een PDF openen en opslaan {#pdf-を開く-保存する}
@@ -20,6 +20,8 @@ n624-latex jobs download <jobId> --pdf-only --output .render
 ```
 
 ## Afbeeldingen van pagina's downloaden {#ページ画像を取得する}
+
+Als de editor de PDF niet kan weergeven, vraagt hij alleen de huidige pagina als PNG op.
 
 Gebruik PNG-voorbeelden wanneer je afbeeldingen van hele pagina's nodig hebt. In eerste instantie wordt alleen pagina 1 gemaakt. Andere pagina's worden op aanvraag gemaakt. Wordt een voorbeeld nog voorbereid, wacht dan even of open de pagina opnieuw. Intussen kun je de voltooide PDF downloaden.
 
@@ -40,7 +42,7 @@ PNG's hebben standaard 150 DPI. Geef voor een ander formaat precies één waarde
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
 
-Maximaal 1.200 DPI of 8.192 px per zijde is mogelijk. Een afbeelding mag hoogstens 16 miljoen pixels en 10 MiB groot zijn, bij A4 ongeveer 400 DPI. Een grotere aanvraag geeft een fout, nooit een kleinere afbeelding. De PDF wordt niet opnieuw gecompileerd.
+Maximaal 1.200 DPI of 8.192 px per zijde is mogelijk. Een afbeelding mag hoogstens 16 miljoen pixels en 10 MiB groot zijn, bij A4 ongeveer 400 DPI. Een grotere aanvraag geeft een fout, nooit een kleinere afbeelding. De PDF wordt niet opnieuw gecompileerd. Per pagina zijn 8 aangepaste formaten mogelijk, tot 200 per taak. Mislukte aanvragen tellen een uur mee. Kies bij `PREVIEW_VARIANT_LIMIT` een bestaand formaat.
 
 ## Formules en TikZ opslaan als SVG {#数式と-tikz-を-svg-で保存する}
 
@@ -67,6 +69,6 @@ n624-latex jobs retry-svg <jobId> --output .render
 **Voorwaarden en maximumaantal pogingen**
 - Je kunt **maximaal 8 pogingen** doen, inclusief de eerste, zolang de oorspronkelijke invoer en definitieve PDF beschikbaar zijn en de TeX-omgeving op de server niet is gewijzigd. Nieuwe pogingen verlengen de bewaartermijn van de bestanden niet.
 - Blijft het probleem bestaan, raadpleeg dan de diagnostische informatie op de resultatenpagina of in `.render/svg/errors.json`.
-- Verschijnt `SVG_RUNTIME_CHANGED` of ontbreekt de knop bij een oudere taak, [start dan een nieuwe conversie met het oorspronkelijke document of een opgeslagen revisie](/nl/docs/web/#以前の文書や結果を開く).
+- Als de TeX-omgeving verandert (`SVG_RUNTIME_CHANGED`), genereert u PDF en SVG in een nieuwe taak in de webapp. De vorige PDF blijft beschikbaar. Ontbreekt deze optie, [start dan een nieuwe conversie met het oorspronkelijke document of een opgeslagen revisie](/nl/docs/web/#以前の文書や結果を開く).
 
 Zie ook [Downloaden en opnieuw proberen via de HTTP-API](/nl/docs/api/#pdfの先行公開とsvgの再試行) en de [specificatie voor het verwerken van uitvoer](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-output-stages.md).

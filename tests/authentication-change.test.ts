@@ -40,7 +40,10 @@ import {
   recoverAuthenticationChange,
   type AuthenticationChangeHost,
 } from "../deploy/scripts/authentication-change.mjs";
-import { createAuthenticationChangeHost, requireAuthenticationOwner } from "../deploy/scripts/configure-authentication.mjs";
+import {
+  createAuthenticationChangeHost,
+  requireAuthenticationOwner,
+} from "../deploy/scripts/configure-authentication.mjs";
 import {
   prepareIdleActivation,
   refreshTimerGuard,
@@ -54,7 +57,9 @@ vi.mock("node:child_process", async (original) => ({
   execFileSync: vi.fn(() => "latex-renderer:x:123:\n"),
 }));
 vi.mock("../deploy/scripts/on-demand-engine.mjs", async (original) => ({
-  ...(await original<typeof import("../deploy/scripts/on-demand-engine.mjs")>()),
+  ...(await original<
+    typeof import("../deploy/scripts/on-demand-engine.mjs")
+  >()),
   workerEngineCommand: vi.fn(),
 }));
 
@@ -837,6 +842,65 @@ describe("shared idle and Owner preparation transaction", () => {
 
   const existing = before + managedRuntime;
 
+  it("restores the older installation if the builder switch stops after publishing renderer.env", async () => {
+    const f = await fixture();
+    await writeFile(f.environmentPath, existing);
+    for (const unit of serverSetupUnits) f.active.add(unit);
+    const { after } = serverSetupChangeReview(
+      existing,
+      importServerSetupReview(existing + "RENDERER_MANAGER_BUILDER=true\n"),
+    );
+    await f.store.initialize();
+    await f.store.saveJournal({
+      format: 2,
+      phase: "pending",
+      before: existing,
+      after,
+    });
+    await f.store.replaceEnvironment(after);
+    expect(await recoverAuthenticationChange(f.store, f.host)).toBe(true);
+    expect(await f.store.environment()).toBe(existing);
+    expect(await f.store.journal()).toBeNull();
+  });
+
+  it("checks the builder before switching and can roll back without the builder", async () => {
+    const builder = await import("../deploy/scripts/runtime-builder.mjs");
+    const check = vi
+      .spyOn(builder, "preflightBuilder")
+      .mockRejectedValueOnce(new Error("Insufficient free space"))
+      .mockResolvedValue({});
+    const f = await fixture();
+    await writeFile(f.environmentPath, existing);
+    for (const unit of serverSetupUnits) f.active.add(unit);
+    const change = serverSetupChangeReview(
+      existing,
+      importServerSetupReview(existing + "RENDERER_MANAGER_BUILDER=true\n"),
+    );
+    await expect(
+      applyServerSetupChange(f.store, f.host, change.envelope),
+    ).rejects.toThrow("Insufficient free space");
+    expect(f.events).toEqual([]);
+    expect(await f.store.environment()).toBe(existing);
+    expect(await f.store.journal()).toBeNull();
+    await applyServerSetupChange(f.store, f.host, change.envelope);
+    const enabled = await f.store.environment();
+    expect(enabled).toContain("RENDERER_MANAGER_BUILDER=true");
+    const off = serverSetupChangeReview(
+      enabled,
+      importServerSetupReview(
+        enabled.replace(
+          "RENDERER_MANAGER_BUILDER=true",
+          "RENDERER_MANAGER_BUILDER=false",
+        ),
+      ),
+    );
+    await applyServerSetupChange(f.store, f.host, off.envelope);
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(
+      parseEnvironmentFile(await f.store.environment()).get("RENDERER_IMAGE"),
+    ).toBe(parseEnvironmentFile(existing).get("RENDERER_IMAGE"));
+  });
+
   it("applies the same effective settings without preflight or service activity", async () => {
     const f = await fixture();
     await writeFile(f.environmentPath, existing);
@@ -854,71 +918,90 @@ describe("shared idle and Owner preparation transaction", () => {
   it("leaves no journal when inspecting a refresh timer fails before any change", async () => {
     const f = await fixture();
     await writeFile(f.environmentPath, existing);
-    for (const unit of [...serverSetupUnits, "latex-renderer-image-manager.service", "latex-renderer-update-manager.service"])
-      f.active.add(unit);
-    f.host.refreshTimers = refreshTimerGuard(() => { throw new Error("state query failed"); }, f.directory);
-    const candidate = importServerSetupReview(existing + "WORKER_IDLE_ENABLED=true\n");
-    await expect(applyServerSetupChange(f.store, f.host, serverSetupChangeReview(existing, candidate).envelope))
-      .rejects.toThrow("state query failed");
-    expect(await f.store.journal()).toBeNull();
-    expect(await f.store.environment()).toBe(existing);
-    expect(f.events.filter((event) => event.startsWith("stop:"))).toEqual([]);
-  });
-
-  it.each(["classic", "compact"])("applies idle and authentication settings on %s without restoring missing inventory", async (mode) => {
-    const f = await fixture();
-    await writeFile(f.environmentPath, existing);
     for (const unit of [
       ...serverSetupUnits,
       "latex-renderer-image-manager.service",
       "latex-renderer-update-manager.service",
     ])
       f.active.add(unit);
-    const timer = "latex-renderer-update-refresh.timer";
-    const refresh = "latex-renderer-update-refresh.service";
-    const running = new Set([timer, refresh]);
-    f.host.refreshTimers = refreshTimerGuard((action, ...args) => {
-      const unit = args.at(-1) ?? "";
-      if (action === "show")
-        return running.has(unit) ? "LoadState=loaded\nActiveState=active\n" : "LoadState=not-found\n";
-      f.events.push(`${action}:${unit}`);
-      if (action === "stop") running.delete(unit);
-      if (action === "start") running.add(unit);
-      return "";
+    f.host.refreshTimers = refreshTimerGuard(() => {
+      throw new Error("state query failed");
     }, f.directory);
-    const { activateEngine } = createAuthenticationChangeHost().host;
-    if (!activateEngine) throw new Error("Missing setup engine activation");
-    f.host.activateEngine = activateEngine;
-    const restore = vi.fn();
-    vi.stubGlobal(Symbol.for("latex-renderer.runRecovery"), restore);
-    const publish = vi.fn();
-    f.host.prepareServices = publish;
     const candidate = importServerSetupReview(
-      existing.replace(
-        "AUTH_MODE=password",
-        "AUTH_BACKEND=native\nAUTH_PASSWORD_ENABLED=true\nAUTH_OIDC_ENABLED=true",
-      ) + `WORKER_IDLE_ENABLED=true\nRENDERER_RUNTIME_MODE=${mode}\n`,
+      existing + "WORKER_IDLE_ENABLED=true\n",
     );
-    await applyServerSetupChange(
-      f.store,
-      f.host,
-      serverSetupChangeReview(existing, candidate).envelope,
-    );
-    expect(f.events).toContain("start:latex-renderer-image-manager.service");
-    expect(restore).not.toHaveBeenCalled();
-    expect(f.events.filter((event) => event.startsWith("stop:")).slice(0, 2))
-      .toEqual([`stop:${timer}`, `stop:${refresh}`]);
-    expect(f.events.at(-1)).toBe(`start:${timer}`);
-    expect([...running]).toEqual([timer]);
-    expect(importServerSetupReview(await f.store.environment())).toEqual(
-      candidate,
-    );
-    expect(publish).toHaveBeenCalledWith(
-      expect.arrayContaining(["latex-renderer-image-manager.service"]),
-      expect.stringContaining(`RENDERER_RUNTIME_MODE=${mode}`),
-    );
+    await expect(
+      applyServerSetupChange(
+        f.store,
+        f.host,
+        serverSetupChangeReview(existing, candidate).envelope,
+      ),
+    ).rejects.toThrow("state query failed");
     expect(await f.store.journal()).toBeNull();
+    expect(await f.store.environment()).toBe(existing);
+    expect(f.events.filter((event) => event.startsWith("stop:"))).toEqual([]);
   });
+
+  it.each(["classic", "compact"])(
+    "applies idle and authentication settings on %s without restoring missing inventory",
+    async (mode) => {
+      const f = await fixture();
+      await writeFile(f.environmentPath, existing);
+      for (const unit of [
+        ...serverSetupUnits,
+        "latex-renderer-image-manager.service",
+        "latex-renderer-update-manager.service",
+      ])
+        f.active.add(unit);
+      const timer = "latex-renderer-update-refresh.timer";
+      const refresh = "latex-renderer-update-refresh.service";
+      const running = new Set([timer, refresh]);
+      f.host.refreshTimers = refreshTimerGuard((action, ...args) => {
+        const unit = args.at(-1) ?? "";
+        if (action === "show")
+          return running.has(unit)
+            ? "LoadState=loaded\nActiveState=active\n"
+            : "LoadState=not-found\n";
+        f.events.push(`${action}:${unit}`);
+        if (action === "stop") running.delete(unit);
+        if (action === "start") running.add(unit);
+        return "";
+      }, f.directory);
+      const { activateEngine } = createAuthenticationChangeHost().host;
+      if (!activateEngine) throw new Error("Missing setup engine activation");
+      f.host.activateEngine = activateEngine;
+      const restore = vi.fn();
+      vi.stubGlobal(Symbol.for("latex-renderer.runRecovery"), restore);
+      const publish = vi.fn();
+      f.host.prepareServices = publish;
+      const candidate = importServerSetupReview(
+        existing.replace(
+          "AUTH_MODE=password",
+          "AUTH_BACKEND=native\nAUTH_PASSWORD_ENABLED=true\nAUTH_OIDC_ENABLED=true",
+        ) + `WORKER_IDLE_ENABLED=true\nRENDERER_RUNTIME_MODE=${mode}\n`,
+      );
+      await applyServerSetupChange(
+        f.store,
+        f.host,
+        serverSetupChangeReview(existing, candidate).envelope,
+      );
+      expect(f.events).toContain("start:latex-renderer-image-manager.service");
+      expect(restore).not.toHaveBeenCalled();
+      expect(
+        f.events.filter((event) => event.startsWith("stop:")).slice(0, 2),
+      ).toEqual([`stop:${timer}`, `stop:${refresh}`]);
+      expect(f.events.at(-1)).toBe(`start:${timer}`);
+      expect([...running]).toEqual([timer]);
+      expect(importServerSetupReview(await f.store.environment())).toEqual(
+        candidate,
+      );
+      expect(publish).toHaveBeenCalledWith(
+        expect.arrayContaining(["latex-renderer-image-manager.service"]),
+        expect.stringContaining(`RENDERER_RUNTIME_MODE=${mode}`),
+      );
+      expect(await f.store.journal()).toBeNull();
+    },
+  );
 
   it("restores the idle policy during rollback and later recovery", async () => {
     const f = await fixture();
@@ -1023,7 +1106,11 @@ describe("shared idle and Owner preparation transaction", () => {
       expect(await f.store.journal()).toMatchObject({
         phase: "restoring-activation",
       });
-      queueSetupRecoveryActivation("authentication", start, "/opt/latex-renderer/releases/selected");
+      queueSetupRecoveryActivation(
+        "authentication",
+        start,
+        "/opt/latex-renderer/releases/selected",
+      );
     };
     await expect(
       recoverAuthenticationChange(f.store, f.host, true),

@@ -5,20 +5,35 @@ import { parseEnv } from "node:util";
 // Read only application settings here, after Node startup. Explicit
 // service settings (particularly the selected runtime mode) take precedence.
 export async function loadRestoreSettings() {
-  const path = process.env.RENDERER_ENV_FILE ?? "/etc/latex-renderer/renderer.env";
-  const settings = parseEnv(await readFile(path, "utf8").catch((error) => {
-    if (error.code === "ENOENT") return "";
-    throw error;
-  }));
+  const path =
+    process.env.RENDERER_ENV_FILE ?? "/etc/latex-renderer/renderer.env";
+  const settings = parseEnv(
+    await readFile(path, "utf8").catch((error) => {
+      if (error.code === "ENOENT") return "";
+      throw error;
+    }),
+  );
   for (const key of [
-    "RENDERER_RUNTIME_MODE", "HTTP_IDLE_ENABLED", "WORKER_IDLE_ENABLED",
-    "MANAGER_IDLE_TIMEOUT_SECONDS", "ALLOW_ROOTFUL_DOCKER", "DATABASE_PATH",
-    "IMAGE_CLEANUP_INTERVAL_HOURS", "IMAGE_CLEANUP_RETENTION_HOURS", "IMAGE_BUILD_CACHE_MAX_GIB",
-    "IMAGE_MANAGER_FETCH_TIMEOUT_MS", "IMAGE_MANAGER_BASE_EXPORT_TIMEOUT_MS",
-    "IMAGE_MANAGER_ADVISORY_MAX_AGE_SECONDS", "IMAGE_MANAGER_MAX_OPERATION_LOG_BYTES",
-    "TEXLIVE_IMAGE_REPOSITORY", "TEXLIVE_ARCHIVE_ROOT", "TEXLIVE_SNAPSHOT_LOOKBACK_DAYS",
-    "TEXLIVE_CURL_CONNECT_TIMEOUT_SECONDS", "TEXLIVE_CURL_MAX_TIME_SECONDS",
-    "TEXLIVE_PROFILE_CURL_MAX_TIME_SECONDS", "RUNTIME_FORMAT_JOBS",
+    "RENDERER_RUNTIME_MODE",
+    "HTTP_IDLE_ENABLED",
+    "WORKER_IDLE_ENABLED",
+    "MANAGER_IDLE_TIMEOUT_SECONDS",
+    "ALLOW_ROOTFUL_DOCKER",
+    "DATABASE_PATH",
+    "IMAGE_CLEANUP_INTERVAL_HOURS",
+    "IMAGE_CLEANUP_RETENTION_HOURS",
+    "IMAGE_BUILD_CACHE_MAX_GIB",
+    "IMAGE_MANAGER_FETCH_TIMEOUT_MS",
+    "IMAGE_MANAGER_BASE_EXPORT_TIMEOUT_MS",
+    "IMAGE_MANAGER_ADVISORY_MAX_AGE_SECONDS",
+    "IMAGE_MANAGER_MAX_OPERATION_LOG_BYTES",
+    "TEXLIVE_IMAGE_REPOSITORY",
+    "TEXLIVE_ARCHIVE_ROOT",
+    "TEXLIVE_SNAPSHOT_LOOKBACK_DAYS",
+    "TEXLIVE_CURL_CONNECT_TIMEOUT_SECONDS",
+    "TEXLIVE_CURL_MAX_TIME_SECONDS",
+    "TEXLIVE_PROFILE_CURL_MAX_TIME_SECONDS",
+    "RUNTIME_FORMAT_JOBS",
   ]) {
     if (Object.hasOwn(settings, key)) process.env[key] ??= settings[key];
   }

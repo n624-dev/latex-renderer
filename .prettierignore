@@ -1,0 +1,67 @@
+# Only format source files, including when running Prettier from an editor.
+*
+!*/
+!*.ts
+!*.tsx
+!*.mts
+!*.cts
+!*.js
+!*.mjs
+!*.cjs
+!*.css
+
+# Build outputs, generated declarations and vendored assets.
+node_modules/
+dist/
+client-dist/
+coverage/
+.wrangler/
+.tmp/
+vendor/
+generated/
+apps/gateway-worker/worker-configuration.d.ts
+apps/admin-web/font-assets/
+
+# Translation catalogs, including the English originals.
+locales/
+apps/admin-web/src/*-english.ts
+apps/admin-web/src/editor/*messages.ts
+apps/admin-cli/src/messages.ts
+apps/cli/src/messages.ts
+apps/mcp-server/src/mcp-messages.ts
+apps/public-mcp-gateway/src/browser-messages.ts
+apps/remote-mcp/src/consent-messages.ts
+deploy/scripts/setup-messages.mjs
+packages/contracts/src/host-resource-wait.ts
+packages/contracts/src/renderer-mcp-messages.ts
+packages/setup-core/src/user-diagnostics.ts
+packages/setup-web/src/messages.ts
+packages/shared/src/ai-messages.ts
+
+# Published bootstrap-v1 hashes, protocol marker and historical fixtures.
+deploy/scripts/updater-bootstrap.mjs
+deploy/scripts/updater-entry.mjs
+deploy/scripts/updater-slots.mjs
+deploy/scripts/published-release.mjs
+deploy/scripts/release-attestation.mjs
+deploy/scripts/release-version.mjs
+deploy/scripts/release-archive.mjs
+deploy/scripts/mutation-lock.mjs
+deploy/scripts/updater-socket-v1.mjs
+apps/public-mcp-gateway/testing/v178-pairing.ts
+tests/fixtures/legacy-local-mcp-storage.ts
+tests/fixtures/rc3-runtime-image-identity.mjs
+tests/fixtures/v*/
+
+# Embedded snapshot.
+tests/homebrew-formula.test.ts
+
+# The reviewed argument strings in tests/fixtures/recovery-exec-inventory.json
+# preserve line breaks and trailing commas in these modules.
+deploy/scripts/host-mutation-policy.mjs
+deploy/scripts/install-updater.mjs
+deploy/scripts/legacy-mutation-holder.mjs
+deploy/scripts/runtime-image-identity.mjs
+deploy/scripts/update-manager-helper.mjs
+deploy/scripts/update-manager.mjs
+deploy/scripts/update-recovery-entry.mjs

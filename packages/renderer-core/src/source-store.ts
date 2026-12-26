@@ -3,7 +3,7 @@ import { copyFile, mkdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   assertSourceWritable,
-  defaultSourceOrphanRetentionMinutes,
+  sourceOrphanRetentionMinutes,
   assertUserStorageQuota,
   type RendererDatabase,
   type SourceRow,
@@ -170,13 +170,10 @@ export class RendererSourceStore {
         409,
       );
     const findMatch = () =>
-      this.database.sources.findReady(
-        userId,
-        sha256,
-        metadata.size,
-        nowIso(),
-        { oneOffDownload, allowUnknownLegacyOrigin },
-      );
+      this.database.sources.findReady(userId, sha256, metadata.size, nowIso(), {
+        oneOffDownload,
+        allowUnknownLegacyOrigin,
+      });
     const canReuseLegacySource = oneOffDownload && allowUnknownLegacyOrigin;
     const existing = canReuseLegacySource ? undefined : findMatch();
     if (existing !== undefined) {
@@ -274,7 +271,7 @@ export class RendererSourceStore {
       });
       return;
     }
-    this.database.transaction(() => {
+    this.database.cleanupTransaction(() => {
       this.database.sources.discardReservation(sourceId);
     });
   }
@@ -368,7 +365,7 @@ export class RendererSourceStore {
   sourceRetentionExpiresAt(): string {
     const minutes = this.database.settings.value(
       "source_orphan_retention_minutes",
-      defaultSourceOrphanRetentionMinutes,
+      sourceOrphanRetentionMinutes(),
     );
     return new Date(Date.now() + minutes * 60_000).toISOString();
   }

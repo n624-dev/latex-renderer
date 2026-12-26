@@ -4,13 +4,15 @@ category: Web app
 title: Edit and compile in the browser
 description: Compile a TeX file or ZIP, edit project drafts, and download PDF and SVG output.
 navOrder: 12
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "d3d9cfbdc476"
-translatedFrom: "b0d09a2dc271"
+revision: "1a8352651ebb"
+translatedFrom: "1fdb94c4ef7e"
 ---
 
 ## Convert files to a PDF {#ブラウザでpdfへ変換}
+
+**Emergency stop** — New requests, views and downloads are blocked. Transfers stop. Running renders return to the queue until an administrator lifts the stop. Even a brief stop returns previews, PDF inspections and document probes to the queue.
 
 1. Open the [web app](/app/) and sign in using the method your administrator provides.
 2. Choose files or drop them onto the page.
@@ -19,9 +21,16 @@ translatedFrom: "b0d09a2dc271"
    - If you select only `.tex` files, choose whether each is compiled as its own document or all of them together as one document. Together is preselected when `main.tex` is among them.
    - Hidden files and unsupported file types in a folder are not sent. The page lists them before you convert.
 3. A `main.tex` at the top level is the main document (the entrypoint). If there is none and several `.tex` files are found, select the main document.
+   - Before upload, the browser checks for missing files. If it finds one, it shows the file and line that refer to it. Choose **Add file** to put it at the expected path, or convert anyway. The check can miss names built with macros.
 4. Choose **Convert to PDF**. The results page displays the completed PDF and page previews.
 
+Choose a folder or ZIP and select **Upload without converting** to save a temporary Source without creating a Project or Job. Filter conversion history by status.
+
+The browser counts jobs with unknown status toward the limit of three. If documents are waiting, choose **Send again** when the connection returns. The browser resumes checking accepted jobs.
+
 To use an engine other than LuaLaTeX, open **Destination and output options** and select **Engine**. The [rendering environment](/app/environment/) lists available engines and shows which support verified PDF output, SVG output, and SVG placement. pLaTeX and upLaTeX require the Japanese collection on the server.
+
+**[Additional fonts](/app/fonts/)** — Upload with the version, licence name and full text. Select fonts in conversion options or when saving a revision in the editor. Only administrators can share fonts. Requires LuaLaTeX or XeLaTeX. Variable fonts require LuaLaTeX. Up to 16 files, 64 MiB total. Save the revision to use these fonts in the next preview. Existing Jobs keep this version. Disabling blocks new conversions. Jobs and revisions that use it prevent deletion.
 
 ## Edit a project {#ブラウザーで文書を編集する}
 
@@ -30,7 +39,7 @@ To use an engine other than LuaLaTeX, open **Destination and output options** an
 3. Leave **Auto compile** on to update the PDF when you pause typing. Choose **Compile** to update it immediately.
 4. Choose **Save a revision** to keep the input in the project history. Choose **Edit from this revision** to start editing a saved version. If you have a working draft, the editor asks before replacing it.
 
-Use **Manage files** to add or attach files. Open **Settings** to change the engine, auto compile, or display language, or to save a revision. The **⋯** button in the PDF pane opens the zoom and PNG options.
+Use **⋯** in the code pane to add files. Open **⋯** next to **Compile** for **Save a revision** and **Settings**. The PDF view menu offers zoom and PNG options.
 
 If compilation fails, the editor keeps your draft and the last successful PDF. The preview identifies the draft that produced it. Select an error with a file name and line number to jump to that location. On a phone, switch between **Code**, **PDF**, and **Errors**. If the PDF is slow to display, choose **PNG (lightweight preview)**.
 
@@ -50,7 +59,18 @@ The server initially generates a PNG preview for the first page. Opening another
 
 - **[History](/app/history/)** shows conversion progress and output files. You can reopen a results page after closing your browser.
 - **[Projects](/app/projects/)** lists saved documents and revisions. To compile a previous version, open the revision and choose **Convert again**.
+- Open [Storage](/app/storage/) from the account menu. Select large results to delete. Download inputs outside projects first.
 - **[Rendering environment](/app/environment/)** lets you search for LaTeX packages and fonts installed on the server.
+
+History updates automatically. PDFs, previews and logs can expire separately. Expired conversions stay in history until the record expires. Deleting a conversion removes it from history. If conversion fails, check the original message. For saved revisions, follow the file and line link to the editor.
+
+Open a conversion in History. **Production details** shows stage times and flags files and fonts reported by the document. Save the JSON for all recorded entries. Under **Compare PDFs**, choose another conversion of the same project. Metadata, extracted text and page images are checked separately. Unchecked items do not count as matches. Open a changed page in either preview.
+
+Owners can see why results are kept and when they expire in conversion and project details. Preview a retention change and check how many results will expire immediately before saving.
+
+For new conversions, open the project. For one unprotected result, open its details. Choose **Retention (hours)** and enter a whole number within the limit, or choose **Inherit duration**. A result inherits the project duration. Storage blocks deletion of final and separately kept results.
+
+After a result expires, you can retry from History if the original input and job are still available and you still have permission to convert.
 
 ## Download a Source {#source-downloads}
 

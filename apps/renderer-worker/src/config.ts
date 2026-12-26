@@ -1,3 +1,4 @@
+import type { RenderFont } from "./render-fonts.js";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import {
@@ -13,7 +14,11 @@ import {
   type RendererOutputState,
   tmpfsOutputMemory,
 } from "../../../deploy/scripts/renderer-output-settings.mjs";
-import { psiLimitEnvironment, type PsiLimit, type PsiResource } from "../../../packages/server-setup-core/src/psi-limit.mjs";
+import {
+  psiLimitEnvironment,
+  type PsiLimit,
+  type PsiResource,
+} from "../../../packages/server-setup-core/src/psi-limit.mjs";
 import type { ScopedStorage } from "../../../deploy/scripts/scoped-renderer-storage.mjs";
 import {
   boundedIntegerEnvironment,
@@ -25,6 +30,7 @@ import {
 } from "@latex-renderer/shared";
 
 export interface WorkerConfig extends ResourceLimits {
+  renderFonts?: readonly RenderFont[];
   reproducibilityEpoch?: number;
   databasePath: string;
   storageRoot: string;
@@ -44,7 +50,15 @@ export interface WorkerConfig extends ResourceLimits {
    * its root. The renderer mirrors them beneath the output root before TeX
    * runs, so they do not count toward maxOutputDirectoryCount. */
   outputSourceDirectories?: ReadonlySet<string>;
-  outputDisk?: { blocks: number; inodes: number; pool?: string; filesystem?: "ext4" | "xfs"; inode?: string | undefined; project?: number | undefined; scoped?: ScopedStorage };
+  outputDisk?: {
+    blocks: number;
+    inodes: number;
+    pool?: string;
+    filesystem?: "ext4" | "xfs";
+    inode?: string | undefined;
+    project?: number | undefined;
+    scoped?: ScopedStorage;
+  };
   outputMonitored?: true;
   outputTmpfs?: true;
   outputState?: RendererOutputState;
@@ -94,17 +108,26 @@ export function loadWorkerConfig(
   allocations = readRendererOutputAllocations(),
 ): WorkerConfig {
   const storageRoot = required("STORAGE_ROOT");
-  const { outputDisk, configuredMode, ...output } = rendererOutputSettings(process.env);
+  const { outputDisk, configuredMode, ...output } = rendererOutputSettings(
+    process.env,
+  );
   const prepared = rendererOutputRuntimeState(process.env, state);
-  const diskLocation = rendererScopedDiskLocation(prepared) ?? rendererOutputDiskLocation(prepared, storageRoot);
-  const imageManagerRoot = process.env.IMAGE_MANAGER_STATE_ROOT ?? "/var/lib/latex-renderer-image-manager";
+  const diskLocation =
+    rendererScopedDiskLocation(prepared) ??
+    rendererOutputDiskLocation(prepared, storageRoot);
+  const imageManagerRoot =
+    process.env.IMAGE_MANAGER_STATE_ROOT ??
+    "/var/lib/latex-renderer-image-manager";
   const config: WorkerConfig = {
     ...loadResourceLimits(process.env),
     ...output,
-    ...(outputDisk && diskLocation && { outputDisk: { ...outputDisk, ...diskLocation } }),
+    ...(outputDisk &&
+      diskLocation && { outputDisk: { ...outputDisk, ...diskLocation } }),
     ...(prepared.backend === "monitored" && { outputMonitored: true }),
     outputState: {
-      ...prepared, configuredMode, profile: rendererOutputProfile(process.env),
+      ...prepared,
+      configuredMode,
+      profile: rendererOutputProfile(process.env),
       preparedAt: prepared.lastVerification?.at ?? null,
     },
     outputPools: rendererOutputPools(state, storageRoot, allocations),
@@ -117,7 +140,10 @@ export function loadWorkerConfig(
           rendererEnvironmentFile: "/etc/latex-renderer/renderer.env",
           hostRuntimeRoot: "/opt/latex-renderer/host-runtime",
           imageManagerStatePath: join(imageManagerRoot, "state.json"),
-          runtimeActivationJournal: join(imageManagerRoot, "activation-journal.json"),
+          runtimeActivationJournal: join(
+            imageManagerRoot,
+            "activation-journal.json",
+          ),
         }
       : {}),
     workerId: process.env.WORKER_ID ?? `worker_${randomUUID()}`,
@@ -262,7 +288,9 @@ export function loadWorkerConfig(
     memory % (64 * 1024 ** 2) !== 0 ||
     swap % (64 * 1024 ** 2) !== 0 ||
     !Number.isSafeInteger(memory + swap + outputMemory) ||
-    !Number.isSafeInteger((config.minimumAvailableMemoryBytes ?? 0) + outputMemory)
+    !Number.isSafeInteger(
+      (config.minimumAvailableMemoryBytes ?? 0) + outputMemory,
+    )
   )
     throw new Error(
       "Renderer RAM/swap limits must use 64MiB units; RAM must be at least 128MiB and the total must be a safe integer",

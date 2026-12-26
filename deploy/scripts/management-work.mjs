@@ -1,4 +1,11 @@
-import { chmodSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
@@ -25,15 +32,26 @@ export const scheduledWork = Object.freeze({
   // The hourly refresh checks again. Its memory need is that of a render.
   tex_update: Object.freeze({ waitMs: 24 * hour }),
   // Low storage is what cleanup solves, so it never waits for that.
-  image_cleanup: Object.freeze({ waitMs: 24 * hour, memoryBytes: 0, freesStorage: true }),
+  image_cleanup: Object.freeze({
+    waitMs: 24 * hour,
+    memoryBytes: 0,
+    freesStorage: true,
+  }),
   // The hourly cleanup always runs. Only its extra passes wait for the next one.
   // That pass runs 55 to 65 minutes later, so the wait has to end before it.
-  cleanup_follow_up: Object.freeze({ waitMs: 50 * minute, memoryBytes: 0, freesStorage: true }),
+  cleanup_follow_up: Object.freeze({
+    waitMs: 50 * minute,
+    memoryBytes: 0,
+    freesStorage: true,
+  }),
 });
 
-export const backupCoordinationDirectory = "/run/latex-renderer-backup-coordination";
-export const imageManagerStateDirectory = "/var/lib/latex-renderer-image-manager";
-export const backupTimerStamp = "/var/lib/systemd/timers/stamp-latex-renderer-backup.timer";
+export const backupCoordinationDirectory =
+  "/run/latex-renderer-backup-coordination";
+export const imageManagerStateDirectory =
+  "/var/lib/latex-renderer-image-manager";
+export const backupTimerStamp =
+  "/var/lib/systemd/timers/stamp-latex-renderer-backup.timer";
 export const backupRecords = (directory = backupCoordinationDirectory) =>
   join(directory, "management-backup.json");
 export const cleanupRecords = (directory = backupCoordinationDirectory) =>
@@ -61,7 +79,9 @@ export function readPsiLimits(databasePath, environment) {
   let database;
   try {
     database = new DatabaseSync(databasePath, { readOnly: true });
-    const select = database.prepare("SELECT value_json FROM system_settings WHERE key=?");
+    const select = database.prepare(
+      "SELECT value_json FROM system_settings WHERE key=?",
+    );
     for (const resource of ["memory", "io"]) {
       const row = select.get(`renderer_${resource}_psi_limit_percent`);
       if (!row) continue;
@@ -89,19 +109,32 @@ export function createStartCheck({
   now = Date.now,
 }) {
   const monitor = createResourceMonitor({
-    read: () => read({ storage: storagePath ? [{ role: "data", path: storagePath }] : [] }),
+    read: () =>
+      read({
+        storage: storagePath ? [{ role: "data", path: storagePath }] : [],
+      }),
     limits: () => readPsiLimits(databasePath, environment),
     previous,
     now,
   });
   const storage = {
-    data: { bytes: positiveBytes(environment.MIN_FREE_STORAGE_BYTES, defaultFreeStorageBytes), inodes: 0 },
+    data: {
+      bytes: positiveBytes(
+        environment.MIN_FREE_STORAGE_BYTES,
+        defaultFreeStorageBytes,
+      ),
+      inodes: 0,
+    },
   };
   return (work) => {
     monitor.sample();
     const { reasons, memoryPsi, ioPsi } = monitor.assess({
-      memoryBytes: scheduledWork[work].memoryBytes ??
-        positiveBytes(environment.RENDERER_MIN_AVAILABLE_MEMORY_BYTES, defaultStartMemoryBytes),
+      memoryBytes:
+        scheduledWork[work].memoryBytes ??
+        positiveBytes(
+          environment.RENDERER_MIN_AVAILABLE_MEMORY_BYTES,
+          defaultStartMemoryBytes,
+        ),
       storage,
     });
     const failure = ({ status, failingSince }) => ({ status, failingSince });
@@ -121,7 +154,8 @@ export function decideStart(work, { reasons }, since, now = Date.now()) {
   const { waitMs, freesStorage } = scheduledWork[work];
   const until = first + waitMs;
   // Low storage also outweighs load and failed readings: only cleanup ends it.
-  const ready = reasons.length === 0 || (freesStorage && reasons.includes("storage_low"));
+  const ready =
+    reasons.length === 0 || (freesStorage && reasons.includes("storage_low"));
   return {
     outcome: ready ? "ready" : now >= until ? "limit" : "wait",
     since: new Date(first).toISOString(),
@@ -148,7 +182,8 @@ export async function waitForStart({
     const remaining = deadline - now();
     if (remaining <= 0) return { outcome: "limit", reasons: result.reasons };
     // Without a record nobody can see the wait or end it.
-    if (!onWait(result)) return { outcome: "unrecorded", reasons: result.reasons };
+    if (!onWait(result))
+      return { outcome: "unrecorded", reasons: result.reasons };
     try {
       await sleep(Math.min(pollMs, remaining), requested);
     } catch (error) {
@@ -161,7 +196,9 @@ export async function waitForStart({
 export function readWorkRecords(path) {
   try {
     const value = JSON.parse(readFileSync(path, "utf8"));
-    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? value
+      : {};
   } catch {
     return {};
   }
@@ -176,7 +213,10 @@ export function saveWorkRecord(path, work, record) {
   try {
     const temporary = `${path}.tmp`;
     rmSync(temporary, { force: true });
-    writeFileSync(temporary, JSON.stringify(records), { flag: "wx", mode: 0o640 });
+    writeFileSync(temporary, JSON.stringify(records), {
+      flag: "wx",
+      mode: 0o640,
+    });
     // The Admin API reads the record through the shared group.
     chmodSync(temporary, 0o640);
     renameSync(temporary, path);
@@ -198,7 +238,9 @@ export function processIdentity(pid = process.pid) {
 
 function isAlive(owner) {
   return (
-    Number.isSafeInteger(owner?.pid) && owner.pid > 0 && typeof owner.start === "string" &&
+    Number.isSafeInteger(owner?.pid) &&
+    owner.pid > 0 &&
+    typeof owner.start === "string" &&
     processIdentity(owner.pid)?.start === owner.start
   );
 }
@@ -208,18 +250,23 @@ function liveBackup(directory, state) {
   return record?.state === state && isAlive(record.process) ? record : null;
 }
 
-export const backupIsRunning = (directory) => liveBackup(directory, "running") !== null;
+export const backupIsRunning = (directory) =>
+  liveBackup(directory, "running") !== null;
 
 const readBackupCgroup = (pid) => readFileSync(`/proc/${pid}/cgroup`, "utf8");
 
 /** Ends the wait of a scheduled backup, because an administrator asked for a
  * backup now. A backup that is not waiting ignores the signal. */
-export function requestWaitingBackup(directory, { readCgroup = readBackupCgroup, signal = process.kill } = {}) {
+export function requestWaitingBackup(
+  directory,
+  { readCgroup = readBackupCgroup, signal = process.kill } = {},
+) {
   const pid = liveBackup(directory, "waiting")?.process.pid;
   if (pid === undefined) return false;
   try {
     // Other service accounts can write the record, but not join the unit.
-    if (!/\/latex-renderer-backup\.service$/m.test(readCgroup(pid))) return false;
+    if (!/\/latex-renderer-backup\.service$/m.test(readCgroup(pid)))
+      return false;
     return signal(pid, "SIGCONT");
   } catch {
     return false;
@@ -236,7 +283,10 @@ export function backupWasRequested(path, trigger) {
  * of an earlier timer start for later manual starts, so they cannot tell. The
  * timer's stamp can. A start that replaces one for the same trigger, such as
  * the backup before an update, is not a scheduled one. */
-export function backupTimerTrigger(previous, { path = backupTimerStamp, now = Date.now() } = {}) {
+export function backupTimerTrigger(
+  previous,
+  { path = backupTimerStamp, now = Date.now() } = {},
+) {
   let trigger;
   try {
     trigger = statSync(path).mtimeMs;
@@ -244,23 +294,43 @@ export function backupTimerTrigger(previous, { path = backupTimerStamp, now = Da
     return null;
   }
   const age = now - trigger;
-  return age >= 0 && age < backupStartMs && previous?.trigger !== trigger ? trigger : null;
+  return age >= 0 && age < backupStartMs && previous?.trigger !== trigger
+    ? trigger
+    : null;
 }
 
 /** Whether the Image Manager is running an operation. The watchdog ends one
  * after four hours. */
-export function imageOperationIsRunning(directory = imageManagerStateDirectory, now = Date.now()) {
+export function imageOperationIsRunning(
+  directory = imageManagerStateDirectory,
+  now = Date.now(),
+) {
   const { lastOperationId } = readWorkRecords(join(directory, "state.json"));
-  if (typeof lastOperationId !== "string" || !/^imgop_[a-z0-9_]{1,64}$/.test(lastOperationId)) return false;
-  const operation = readWorkRecords(join(directory, "operations", `${lastOperationId}.json`));
-  return operation.status === "running" && now - Date.parse(operation.startedAt) < 4 * hour;
+  if (
+    typeof lastOperationId !== "string" ||
+    !/^imgop_[a-z0-9_]{1,64}$/.test(lastOperationId)
+  )
+    return false;
+  const operation = readWorkRecords(
+    join(directory, "operations", `${lastOperationId}.json`),
+  );
+  return (
+    operation.status === "running" &&
+    now - Date.parse(operation.startedAt) < 4 * hour
+  );
 }
 
 const reasonCodes = new Set([
-  "memory_low", "memory_pressure", "io_pressure", "metrics_unavailable",
-  "storage_low", "storage_unavailable", "management_work_active",
+  "memory_low",
+  "memory_pressure",
+  "io_pressure",
+  "metrics_unavailable",
+  "storage_low",
+  "storage_unavailable",
+  "management_work_active",
 ]);
-const isTime = (value) => typeof value === "string" && !Number.isNaN(Date.parse(value));
+const isTime = (value) =>
+  typeof value === "string" && !Number.isNaN(Date.parse(value));
 
 /** The scheduled tasks that wait now, for administrators. */
 export function waitingWork({
@@ -275,11 +345,23 @@ export function waitingWork({
   };
   return Object.keys(scheduledWork).flatMap((work) => {
     const record = records[work];
-    if (record?.state !== "waiting" || !Array.isArray(record.reasons) ||
-        ![record.since, record.until, record.checkedAt].every(isTime)) return [];
+    if (
+      record?.state !== "waiting" ||
+      !Array.isArray(record.reasons) ||
+      ![record.since, record.until, record.checkedAt].every(isTime)
+    )
+      return [];
     // A task whose schedule was turned off no longer updates its record.
     if (now - Date.parse(record.checkedAt) > 3 * hour) return [];
     const { since, until, checkedAt } = record;
-    return [{ work, since, until, checkedAt, reasons: record.reasons.filter((reason) => reasonCodes.has(reason)) }];
+    return [
+      {
+        work,
+        since,
+        until,
+        checkedAt,
+        reasons: record.reasons.filter((reason) => reasonCodes.has(reason)),
+      },
+    ];
   });
 }

@@ -1,6 +1,10 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { AppError, effectiveResourceLimits, pageSize } from "@latex-renderer/shared";
+import {
+  AppError,
+  effectiveResourceLimits,
+  pageSize,
+} from "@latex-renderer/shared";
 import { localizedDiagnostic } from "@latex-renderer/shared/diagnostic-locale";
 import {
   createLegacyRenderTicketRequestSchema,

@@ -10,7 +10,10 @@ import { Agent } from "node:https";
 import { validateLanHttpsProvider } from "../../packages/server-setup-core/src/lan-https.mjs";
 import { canonicalLanHttpsAcmePublicKey } from "./eab.mjs";
 import { lanHttpsManagementHostname } from "./authority-store.mjs";
-import { checkedLanHttpsOrder, normalizeLanHttpsOrder } from "./order-journal.mjs";
+import {
+  checkedLanHttpsOrder,
+  normalizeLanHttpsOrder,
+} from "./order-journal.mjs";
 
 const caOrigins = new Set();
 let transportConfigured = false;

@@ -242,9 +242,8 @@ export class RendererHttpsOAuth {
     const approved = response.scope.split(" ");
     const expiresAt = requestedAt + response.expires_in * 1000;
     if (
-      !approved.every(
-        (scope): scope is RendererMcpScope =>
-          isRendererMcpScope(scope),
+      !approved.every((scope): scope is RendererMcpScope =>
+        isRendererMcpScope(scope),
       ) ||
       !Number.isSafeInteger(expiresAt)
     )
@@ -259,7 +258,9 @@ export class RendererHttpsOAuth {
     // A switch must also retire a token if subsequent verification fails.
     await received?.(credentials);
     if (approved.some((scope) => !scopes.includes(scope)))
-      throw new RendererScopeMismatch("Renderer token has invalid permissions or expiry");
+      throw new RendererScopeMismatch(
+        "Renderer token has invalid permissions or expiry",
+      );
     return credentials;
   }
 

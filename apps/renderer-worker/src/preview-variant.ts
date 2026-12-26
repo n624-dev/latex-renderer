@@ -101,21 +101,35 @@ export function previewVariantFailure(result: {
   timedOut: boolean;
 }): AppError {
   if (result.timedOut || result.exitCode === 76)
-    return new AppError("PREVIEW_CONVERSION_TIMEOUT", "Preview conversion timed out", 503);
+    return new AppError(
+      "PREVIEW_CONVERSION_TIMEOUT",
+      "Preview conversion timed out",
+      503,
+    );
   switch (result.exitCode) {
     case 74:
       return new AppError("OUTPUT_LIMIT", "Preview exceeds limit");
     case 75:
-      return new AppError("PREVIEW_PIXEL_LIMIT", "Preview exceeds the pixel limit");
+      return new AppError(
+        "PREVIEW_PIXEL_LIMIT",
+        "Preview exceeds the pixel limit",
+      );
     case 77:
-      return new AppError("PREVIEW_MEMORY_LIMIT", "Preview exceeds the memory limit");
+      return new AppError(
+        "PREVIEW_MEMORY_LIMIT",
+        "Preview exceeds the memory limit",
+      );
     case 78:
       return new AppError(
         "PREVIEW_RESOLUTION_UNSUPPORTED",
         "The Runtime cannot convert this PNG size",
       );
     default:
-      return new AppError("PREVIEW_CONVERSION_FAILED", "Preview conversion failed", 503);
+      return new AppError(
+        "PREVIEW_CONVERSION_FAILED",
+        "Preview conversion failed",
+        503,
+      );
   }
 }
 
@@ -145,7 +159,11 @@ export async function pngPixels(
       header.readUInt32BE(8) !== 13 ||
       header.toString("latin1", 12, 16) !== "IHDR"
     )
-      throw new AppError("PREVIEW_CONVERSION_FAILED", "Preview is not a PNG", 503);
+      throw new AppError(
+        "PREVIEW_CONVERSION_FAILED",
+        "Preview is not a PNG",
+        503,
+      );
     return { width: header.readUInt32BE(16), height: header.readUInt32BE(20) };
   } finally {
     await handle.close();
@@ -181,5 +199,8 @@ export function assertVariantPixels(
     Math.max(pixels.width, pixels.height) > maxEdgePixels ||
     pixels.width * pixels.height > maxPixels
   )
-    throw new AppError("PREVIEW_PIXEL_LIMIT", "Preview exceeds the pixel limit");
+    throw new AppError(
+      "PREVIEW_PIXEL_LIMIT",
+      "Preview exceeds the pixel limit",
+    );
 }

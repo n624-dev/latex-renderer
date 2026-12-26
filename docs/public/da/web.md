@@ -4,13 +4,15 @@ category: Webapp
 title: Konvertér dokumenter i browseren
 description: Opret en PDF fra en TeX-fil eller et ZIP-arkiv, og se resultater fra tidligere konverteringer.
 navOrder: 12
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "d4271ee2abf6"
-translatedFrom: "b0d09a2dc271"
+revision: "5fc5384155e3"
+translatedFrom: "1fdb94c4ef7e"
 ---
 
 ## Opret en PDF i browseren {#ブラウザでpdfへ変換}
+
+**Nødstop** — Nye anmodninger, visninger og downloads blokeres. Overførsler afbrydes. Igangværende job går tilbage i køen, indtil en administrator ophæver stoppet. Selv ved et kort stop kommer forhåndsvisninger, PDF-kontroller og dokumenttest tilbage i køen.
 
 1. Åbn [webappen](/app/), og log ind med den metode, administratoren har angivet.
 2. Vælg filerne, eller træk dem ind på siden.
@@ -19,9 +21,16 @@ translatedFrom: "b0d09a2dc271"
    - Vælger du kun `.tex`-filer, kan du bestemme, om hver fil konverteres som et selvstændigt dokument eller alle samlet som ét dokument. Samlet konvertering er forvalgt, når `main.tex` er iblandt.
    - Skjulte filer og filtyper, der ikke understøttes, sendes ikke fra en mappe. Siden viser dem før konverteringen.
 3. En `main.tex` på øverste niveau er hoveddokumentet (startfilen). Hvis den mangler, og der er flere `.tex`-filer, skal du vælge hoveddokumentet.
+   - Før upload tjekker browseren, om der mangler filer. Hvis der mangler en fil, vises den fil og linje, der henviser til den. Vælg **Tilføj fil** for at placere den på den forventede sti, eller konvertér alligevel. Kontrollen kan overse filnavne dannet med makroer.
 4. Klik på **Konvertér til PDF**. Efter konverteringen vises PDF-filen og sidevisningerne på resultatsiden.
 
+Vælg en mappe eller ZIP, og tryk på **Upload uden konvertering** for at gemme en midlertidig Source uden at oprette et projekt eller job. Du kan filtrere historikken efter status.
+
+Job med ukendt status tæller med i grænsen på tre. Hvis dokumenter venter, skal du vælge **Send igen**, når forbindelsen er tilbage. Browseren genoptager kontrollen af accepterede job.
+
 Vil du bruge en anden motor end LuaLaTeX, skal du vælge den under **Destination og outputindstillinger → Motor**. I [renderingsmiljøet](/app/environment/) kan du se de tilgængelige motorer, og om PDF, SVG og SVG-placering er verificeret. pLaTeX og upLaTeX kræver den japanske sprogsamling på serveren.
+
+**[Ekstra skrifttyper](/app/fonts/)** — Angiv version, licensnavn og hele licensteksten ved upload. Vælg skrifttyper under konvertering eller når du gemmer en revision i editoren. Kun administratorer kan dele dem. Kræver LuaLaTeX eller XeLaTeX. Variable skrifttyper kræver LuaLaTeX. Højst 16 filer og 64 MiB i alt. Gem revisionen for at bruge skrifttyperne i næste forhåndsvisning. Eksisterende job beholder versionen. Deaktivering blokerer nye konverteringer. Versioner i brug af job eller revisioner kan ikke slettes.
 
 ## Rediger et dokument i browseren {#ブラウザーで文書を編集する}
 
@@ -30,7 +39,7 @@ Vil du bruge en anden motor end LuaLaTeX, skal du vælge den under **Destination
 3. Slå **Kompilér automatisk** til for at opdatere PDF-filen, når du holder op med at skrive. Klik på **Kompilér** for at opdatere med det samme.
 4. Klik på **Gem en version** for at bevare inputtet i historikken. Med **Rediger fra denne revision** kan du fortsætte fra en gemt version. Hvis der allerede findes en kladde, skal du bekræfte, før den erstattes.
 
-Åbn **Administrer filer** for at tilføje eller vedhæfte filer. Under **Indstillinger** kan du ændre motor, automatisk kompilering og visningssprog eller gemme en version. Knappen **⋯** i PDF-panelet åbner indstillinger for zoom og PNG.
+Tilføj filer via **⋯** i kodepanelet. I menuen **⋯** ved siden af kompileringsknappen kan du gemme en version og åbne indstillingerne. Vælg zoom og PNG i PDF-visningsmenuen.
 
 Hvis kompileringen mislykkes, bevares kladden og den seneste fungerende PDF. Vælg en fejl med filnavn og linjenummer for at gå til linjen. På mobilen kan du skifte mellem **Kode**, **PDF** og **Fejl**. Brug **PNG (let forhåndsvisning)**, hvis PDF-filen er langsom at vise.
 
@@ -50,7 +59,18 @@ Først oprettes kun en PNG-forhåndsvisning af den første side. Øvrige sider o
 
 - **[Historik](/app/history/)** viser status og resultatfiler. Du kan vende tilbage til samme resultatside efter at have lukket browseren.
 - **[Projekter](/app/projects/)** viser gemte dokumenter og revisioner. For at konvertere tidligere input åbner du revisionen og klikker på **Konverter igen**.
+- Åbn [Lagerplads](/app/storage/) i kontomenuen. Vælg store resultater til sletning. Gem først input uden projekt.
 - Under **[Renderingsmiljø](/app/environment/)** kan du søge efter LaTeX-pakker og skrifttyper på serveren.
+
+Historikken opdateres automatisk. PDF, forhåndsvisning og log kan udløbe hver for sig. Udløbne konverteringer vises, indtil posten udløber. Slettede konverteringer forsvinder. Læs den oprindelige meddelelse ved fejl. For gemte versioner åbner linket med fil og linje editoren.
+
+Åbn en konvertering i historikken. Produktionsdetaljerne viser tiden pr. trin og markerer filer og skrifttyper angivet af dokumentet. JSON-filen indeholder alle poster. Sammenlign to PDF-filer fra samme projekt. Metadata, udtrukket tekst og sidebilleder kontrolleres hver for sig. Ukontrollerede dele tæller ikke som ens. Åbn forskellige sider i begge forhåndsvisninger.
+
+Ejeren kan se årsag og udløb i konverteringen og projektet. Kontrollér i forhåndsvisningen, hvor mange resultater der straks udløber, før du gemmer ændringen.
+
+Åbn projektet for nye konverteringer eller oplysningerne om et enkelt ubeskyttet resultat. Angiv et helt tal inden for grænsen i **Opbevaringstid (timer)**, eller vælg **Arv opbevaringstid**. Resultatet arver projektets opbevaringstid. På lagersiden kan du ikke slette endelige versioner eller resultater, der gemmes særskilt.
+
+Når resultatet er udløbet, kan du prøve igen fra historikken, hvis det oprindelige input og jobbet stadig er tilgængelige, og du stadig har tilladelse til at konvertere.
 
 ## Hent input {#source-downloads}
 

@@ -271,9 +271,19 @@ describe("cache-free CI validation", () => {
     expect(release).toContain("sparse-checkout: deploy/ci/prepare-apt.sh");
     const step = "Install WebKit and its disposable-runner prerequisites";
     const commands = workflowStepRun(release, step);
-    expect(commands).toContain("bash .ci-browser/deploy/ci/prepare-apt.sh browser");
-    expect(commands.replace(".ci-browser/", "")).toBe(
-      workflowStepRun(read(".github/workflows/ci.yml"), step),
+    expect(commands).toContain(
+      "bash .ci-browser/deploy/ci/prepare-apt.sh browser",
+    );
+    const install = workflowStepRun(
+      read(".github/workflows/ci.yml"),
+      "Install the browser and its disposable-runner prerequisites",
+    );
+    expect(install).toContain("bash deploy/ci/prepare-apt.sh browser");
+    expect(install).toContain(
+      'pnpm exec playwright install --with-deps "$TEST_BROWSER"',
+    );
+    expect(commands.replace(".ci-browser/", "").trim()).toBe(
+      "bash deploy/ci/prepare-apt.sh browser\npnpm exec playwright install --with-deps webkit",
     );
   });
 
@@ -285,7 +295,6 @@ describe("cache-free CI validation", () => {
       "pnpm lint",
       "pnpm check:docs",
       "pnpm test",
-      "pnpm test:browser:built",
       "pnpm verify:mcpb",
     ];
     let previous = -1;
@@ -302,6 +311,21 @@ describe("cache-free CI validation", () => {
     expect(workflow).not.toContain("actions/cache");
     expect(workflow).not.toContain("cache-from:");
     expect(workflow).toContain("--with-deps --only-shell chromium");
+    expect(workflow).toContain("engine: [chromium, webkit, firefox]");
+    expect(workflow).toContain("shard: [1, 2, 3, 4]");
+    expect(workflow).toContain(
+      "TEST_BROWSER_TOUCH: ${{ matrix.engine == 'webkit' && '1' || '0' }}",
+    );
+    expect(workflow).toContain(
+      "measure-phase.mjs browser -- pnpm test:browser:built --shard=${{ matrix.shard }}/4 --bail=1",
+    );
+    expect(workflow).toContain(
+      "  validate:\n    if: always()\n    needs: [checks, browser]",
+    );
+    for (const job of ["checks", "browser"])
+      expect(workflow).toContain(
+        'test "${{ needs.' + job + '.result }}" = success',
+      );
     expect(workflow).toContain("Scan repository history for secrets");
   });
 

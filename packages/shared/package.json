@@ -1,6 +1,6 @@
 {
   "name": "@latex-renderer/shared",
-  "version": "1.8.2",
+  "version": "1.9.0-rc.3",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -10,6 +10,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./retry": {
+      "types": "./dist/retry.d.ts",
+      "import": "./dist/retry.js"
     },
     "./resource-limits": {
       "types": "./dist/resource-limits.d.ts",
@@ -71,9 +75,17 @@
       "types": "./dist/source-path.d.ts",
       "import": "./dist/source-path.js"
     },
+    "./tex-tokens": {
+      "types": "./dist/tex-tokens.d.ts",
+      "import": "./dist/tex-tokens.js"
+    },
     "./source-zip": {
       "types": "./dist/source-zip.d.ts",
       "import": "./dist/source-zip.js"
+    },
+    "./source-preflight": {
+      "types": "./dist/source-preflight.d.ts",
+      "import": "./dist/source-preflight.js"
     },
     "./source-zip-node": {
       "types": "./dist/source-zip-node.d.ts",

@@ -71,7 +71,8 @@ function describeError(error: unknown): {
       status: error.status,
       ...(typeof operationId === "string" ? { operationId } : {}),
       details:
-        error.code === "USER_STORAGE_QUOTA" || isDraftReplyQuotaErrorCode(error.code)
+        error.code === "USER_STORAGE_QUOTA" ||
+        isDraftReplyQuotaErrorCode(error.code)
           ? storageQuotaDiagnosticSchema.safeParse(error.details).data
           : undefined,
     };

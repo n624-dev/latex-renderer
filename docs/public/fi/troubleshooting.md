@@ -4,10 +4,10 @@ category: Vianmääritys ja tietoturva
 title: Vianmääritys
 description: Selvitä kirjautumisessa, asennuksessa, muunnoksessa ja latauksessa ilmenevien ongelmien syy.
 navOrder: 60
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "32351d0c30fb"
-translatedFrom: "59b55b859db2"
+revision: "ff18f5c2ada2"
+translatedFrom: "c7ee2d57b70d"
 ---
 
 ## Ensimmäiset tarkistukset {#確認する順序}
@@ -15,6 +15,10 @@ translatedFrom: "59b55b859db2"
 1. **Tarkista [palvelun tila](/status/).** Selvitä, onko palvelussa yleinen häiriö tai huolto.
 2. **Tarkista nykyinen työ.** Jos käynnistit jo muunnoksen, avaa sama työ kohdasta **Historia** tai aja komentorivillä `n624-latex jobs get <jobId>`.
 3. **Tarkista diagnostiikkatiedot ja loki.** Avaa verkkosovelluksen tulossivun diagnostiikka. Tarkista komentoriviltä `.render/errors.json` ja yksityiskohtainen loki `.render/compile.log`.
+
+Avaa hallintavalikosta [Ilmoitukset](/admin/notifications/), niin näet avoimet ongelmat ja historian. Luku kertoo lukemattomien avoimien ilmoitusten määrän. Tutki ongelmaa ilmoituksen linkistä. Ilmoituksen merkitseminen luetuksi kaikille ei sulje ongelmaa.
+
+Ylläpitäjät voivat suorittaa komennon `n624-latex admin notifications list` tai valita kohdan `notifications` valikosta `n624-latex admin`. Lisää `--all` nähdäksesi historian. `n624-latex admin notifications get ID` näyttää tiedot. `n624-latex admin notifications seen ID --yes` merkitsee ilmoituksen luetuksi kaikille. Ilmoitus sulkeutuu ongelman ratkettua. Vain omistajat näkevät varmuuskopioilmoitukset.
 
 ## Yleisiä ongelmia {#代表的な問題}
 

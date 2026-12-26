@@ -99,7 +99,10 @@ it("grants no turn when only a published archive would make enough room", async 
     slot.finish.resolve(undefined);
     await slot.result;
   }
-  const workspace = await holdIntake("a", { bytes: 200 * 1024 ** 2, inodes: 1 });
+  const workspace = await holdIntake("a", {
+    bytes: 200 * 1024 ** 2,
+    inodes: 1,
+  });
   try {
     await expect(childProbe("large", large, stats)).resolves.toBe(busy.code);
     await expect(childProbe("small", small, stats)).resolves.toBe(busy.code);

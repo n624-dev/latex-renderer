@@ -21,6 +21,7 @@ const scannedFont =
   "font\tExample Sans,例の書体\tBold,太字\t41-43 65e5 20000-20002\n";
 const rawEntries =
   "distribution\tluatexja\npackage\tluatexja-fontspec\nclass\tltjsarticle\n" +
+  "metric\tcmr10.tfm\nnfss\tot1cmr.fd\n" +
   listedFonts +
   scannedFont;
 
@@ -51,6 +52,8 @@ async function collect(
     `,
     find: String.raw`
       case "$*" in
+        *'*.tfm'*) scan=metrics; printf 'metric\tcmr10.tfm\n' ;;
+        *'*.fd'*) scan=nfss; printf 'nfss\tot1cmr.fd\n' ;;
         *'*.sty'*) scan=packages; printf 'package\tluatexja-fontspec.sty\n' ;;
         *'*.cls'*) scan=classes; printf 'class\tltjsarticle.cls\n' ;;
         *) scan=fonts; printf '/texmf/Example Bold.otf\000' ;;
@@ -164,18 +167,18 @@ describe.skipIf(process.platform !== "linux")(
               style: "Bold",
               characters: "日本",
             },
-             {
-               kind: "font",
-               name: "Example Sans",
-               style: "Bold",
-               characters: "A字\uFE0F",
-             },
-             {
-               kind: "font",
-               name: "Example Sans",
-               style: "Bold",
-               characters: "字字\uFE0F",
-             },
+            {
+              kind: "font",
+              name: "Example Sans",
+              style: "Bold",
+              characters: "A字\uFE0F",
+            },
+            {
+              kind: "font",
+              name: "Example Sans",
+              style: "Bold",
+              characters: "字字\uFE0F",
+            },
             { kind: "font", name: "Example Sans", style: "Italic" },
             {
               kind: "font",
@@ -202,16 +205,16 @@ describe.skipIf(process.platform !== "linux")(
             },
             { state: "missing_glyphs", missingCodePoints: ["U+20003"] },
             { state: "missing_glyphs", missingCodePoints: ["U+65E5"] },
-             {
-               state: "not_checked",
-               missingCodePoints: [],
-               uncheckedCodePoints: ["U+5B57", "U+FE0F"],
-             },
-             {
-               state: "missing_glyphs",
-               missingCodePoints: ["U+5B57"],
-               uncheckedCodePoints: ["U+5B57", "U+FE0F"],
-             },
+            {
+              state: "not_checked",
+              missingCodePoints: [],
+              uncheckedCodePoints: ["U+5B57", "U+FE0F"],
+            },
+            {
+              state: "missing_glyphs",
+              missingCodePoints: ["U+5B57"],
+              uncheckedCodePoints: ["U+5B57", "U+FE0F"],
+            },
             { state: "missing_style", styles: ["Regular", "Bold", "太字"] },
             {
               state: "installed",

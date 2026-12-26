@@ -1,5 +1,16 @@
+import { finishSignOut } from "./login-link.js";
+import { installDialogTriggers } from "./dialogs.js";
+import { installFonts } from "./app/fonts-page.js";
+import { installStorage } from "./app/storage-page.js";
 import { synchronizeDisplayLocale } from "../browser-locale.js";
-import { clearCsrfToken, type Fetcher, csrfToken, establishSession, json } from "./app/api.js";
+import {
+  clearCsrfToken,
+  type Fetcher,
+  csrfToken,
+  establishSession,
+  recoverSession,
+  json,
+} from "./app/api.js";
 import { installEnvironment } from "./app/environment-page.js";
 import { showError, showInitialLoadError } from "./app/errors.js";
 import { installJob } from "./app/history-page.js";
@@ -7,6 +18,7 @@ import { loadJobs } from "./app/job-list.js";
 import {
   type AppBrowserConfig,
   appLanguage,
+  appMessage,
   setAppMessages,
 } from "./app/messages.js";
 import { installProjects } from "./app/projects-page.js";
@@ -25,6 +37,46 @@ export function installApp(
 ): Promise<void> {
   setAppMessages(config.messages);
   clearCsrfToken();
+  // Keep unsaved editor state in place while the service is stopped.
+  const request = fetcher;
+  let notice: HTMLDialogElement | undefined;
+  let initialized = false;
+  function pause() {
+    if (notice) return;
+    notice = document.createElement("dialog");
+    notice.textContent = appMessage("emergencyStop");
+    notice.addEventListener("cancel", (event) => event.preventDefault());
+    document.body.append(notice);
+    notice.showModal();
+    const check = async () => {
+      try {
+        const response = await request("/auth/config", { cache: "no-store" });
+        await response.body?.cancel();
+        if (
+          response.ok &&
+          response.headers.get("X-Renderer-Access") === "open"
+        ) {
+          if (!initialized) location.reload();
+          notice?.remove();
+          notice = undefined;
+          return;
+        }
+      } catch {
+        // Keep the notice until the server confirms access.
+      }
+      window.setTimeout(() => void check(), 5000);
+    };
+    window.setTimeout(() => void check(), 5000);
+  }
+  fetcher = async (input, init) => {
+    const response = await request(input, init);
+    if (
+      response.status === 503 &&
+      response.headers.get("X-Renderer-Error") === "LOCKDOWN"
+    )
+      pause();
+    return response;
+  };
   const startup = establishSession(fetcher)
     .then(async (authenticated) => {
       if (!authenticated) return;
@@ -39,6 +91,9 @@ export function installApp(
       );
       if (selected === false) return;
       const page = document.body.dataset.appPage;
+      if (page === "projects" || page === "storage" || page === "fonts") {
+        installDialogTriggers();
+      }
       if (
         (typeof __APP_BROWSER_PAGE__ === "undefined" ||
           __APP_BROWSER_PAGE__ === "all" ||
@@ -90,6 +145,20 @@ export function installApp(
       if (
         (typeof __APP_BROWSER_PAGE__ === "undefined" ||
           __APP_BROWSER_PAGE__ === "all" ||
+          __APP_BROWSER_PAGE__ === "storage") &&
+        page === "storage"
+      )
+        installStorage(fetcher);
+      if (
+        (typeof __APP_BROWSER_PAGE__ === "undefined" ||
+          __APP_BROWSER_PAGE__ === "all" ||
+          __APP_BROWSER_PAGE__ === "fonts") &&
+        page === "fonts"
+      )
+        installFonts(fetcher, authenticated.isAdmin);
+      if (
+        (typeof __APP_BROWSER_PAGE__ === "undefined" ||
+          __APP_BROWSER_PAGE__ === "all" ||
           __APP_BROWSER_PAGE__ === "environment") &&
         page === "environment"
       )
@@ -106,20 +175,27 @@ export function installApp(
         const editor = (await import(
           path
         )) as typeof import("../editor/index.js");
+
         await editor.installEditor(
           (url, init) => json(fetcher, url, init),
           selected ?? authenticated.resolvedDisplayLocale,
           authenticated.userId,
+          recoverSession,
         );
       }
     })
-    .catch((error: unknown) => showInitialLoadError(document, error));
+    .then(() => {
+      initialized = true;
+    })
+    .catch((error: unknown) => {
+      if (!notice) showInitialLoadError(document, error);
+    });
   document.querySelector("#app-logout")?.addEventListener("click", () => {
     void fetcher("/auth/logout", {
       method: "POST",
       credentials: "same-origin",
       headers: { "X-CSRF-Token": csrfToken },
-    }).finally(() => location.replace("/login/"));
+    }).finally(finishSignOut);
   });
   return startup;
 }

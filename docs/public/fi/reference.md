@@ -4,10 +4,10 @@ category: Ylläpito ja kehitys
 title: Ylläpidon ja kehityksen viiteopas
 description: Tarkista asiakkaan tallennus ja palautus, MCP-tunnistautuminen sekä versioiden väliset siirtomenettelyt.
 navOrder: 90
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "92189e282d1d"
-translatedFrom: "e55c8399e38c"
+revision: "d4c827da5d42"
+translatedFrom: "1734118f29ea"
 ---
 
 ## Tulosten tallennus ja palautus {#成果物の保存-復旧の仕様}
@@ -210,7 +210,7 @@ Jos lähtöversio on v1.7.4–v1.7.8, suorita ensin ennakkotarkistus ja päivit�
 > - **Projektin poistaminen.** Kun poisto vahvistetaan, projekti katoaa näkyvistä. Samassa tapahtumassa poistetaan luonnos, muutoskuvaukset, PDF-tarkistusten muistiinpanot ja asiakirjan ehdot, joihin muutos tai tarkistus ei viittaa. Viitattujen ehtojen teksti sekä versio-, tarkistus- ja auditointitietueet säilyvät. Ennen migraatiota 034 poistetuille projekteille ajoitettu siivous tekee saman enintään 100 projektille ajokertaa kohden.
 > - **Syötetiedostot ja kiintiö.** Aktiivisten versioiden, luonnosten tai säilytettävien töiden käyttämät ZIP-tiedostot voivat säilyä määräaikansa jälkeen. Automaattinen siivous voi poistaa vanhentuneen ZIP-tiedoston aktiivisten viittausten ja varmuuskopioinnin suojauksen päätyttyä. Jos ylläpitäjä pyytää sallittua syötteen poistoa, siivous poistaa tiedoston. Projektin metatiedot eivät kuluta kiintiötä. Syötteen koko lasketaan kiintiöön tiedoston poistamiseen asti.
 > - **Syötteiden tietokantarivit.** Rivi voidaan oletusarvoisesti siivota 30 päivän kuluttua tiedoston poistosta (`SOURCE_HISTORY_RETENTION_DAYS`). Siivous poistaa enintään 1 000 riviä kerrallaan. Poistettujen projektien versioiden ja edelleen voimassa olevien pyyntöjen toistotietueiden viittaukset säilyttävät rivin. Poistetun tiedoston rivi ei kuluta kiintiötä.
-> - **Palautus.** Käyttäjä ei voi perua projektin poistoa. Ajoitetut varmuuskopiot sisältävät tietokannan ja aktiivisten versioiden, luonnosten sekä parhaillaan tehtävien esikatselujen tarvitsemat ZIP-tiedostot. Aiemmissa varmuuskopioissa voi olla kopiointihetken tietoja niiden koko säilytysajan.
+> - **Palautus.** Käyttäjä ei voi perua projektin poistoa. Aiemmissa varmuuskopioissa voi olla kopiointihetken tietoja niiden koko säilytysajan. [Varmuuskopioiden luominen, tarkistaminen ja palauttaminen](/fi/docs/backups/)
 
 ## Käyttöliittymän kieli {#表示言語}
 

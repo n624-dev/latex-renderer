@@ -51,7 +51,9 @@ describe("application updater privilege boundary", () => {
           recordStep: () => {},
           createHelperProgress: () => () => {},
           helperProgressPath: "/steps",
-          appendFileSync: () => {}, rmSync: () => {}, writeFileSync: () => {},
+          appendFileSync: () => {},
+          rmSync: () => {},
+          writeFileSync: () => {},
           hasPendingUpdaterActivation: () => scenario === "activating",
           acquireInheritedMutationLock: () => {
             events.push("locked");
@@ -81,7 +83,9 @@ describe("application updater privilege boundary", () => {
         expect(events).toEqual(["locked", "apply", "released"]);
         expect(helperProcess.exitCode).toBe(0);
       } else if (scenario === "legacy") {
-        await expect(run).rejects.toThrow("Legacy unlocked helper request refused");
+        await expect(run).rejects.toThrow(
+          "Legacy unlocked helper request refused",
+        );
         expect(helperProcess.exitCode).toBe(0);
         expect(events).toEqual([]);
       } else {
@@ -271,9 +275,7 @@ describe("application updater privilege boundary", () => {
       "Root-owned release bundle digest does not match GitHub",
     );
     expect(helper).toContain("githubCliEnvironment(rootStage)");
-    expect(read("deploy/scripts/github-cli.mjs")).toContain(
-      "GH_CONFIG_DIR",
-    );
+    expect(read("deploy/scripts/github-cli.mjs")).toContain("GH_CONFIG_DIR");
     expect(read("deploy/scripts/github-cli.mjs")).toContain(
       'GH_PROMPT_DISABLED: "1"',
     );
@@ -294,7 +296,9 @@ describe("application updater privilege boundary", () => {
     );
     expect(launcher).toContain("/usr/bin/systemd-run --pipe --wait --collect");
     expect(launcher).not.toContain("flock");
-    expect(read("deploy/scripts/privileged-runtime.py")).toMatch(/exclude\(mutation, MUTATION_PATH\)[^]*lock_helper\(stack,/);
+    expect(read("deploy/scripts/privileged-runtime.py")).toMatch(
+      /exclude\(mutation, MUTATION_PATH\)[^]*lock_helper\(stack,/,
+    );
     expect(sudoers).toContain(
       "latex-renderer-update ALL=(root) NOPASSWD: NOSETENV: /usr/local/libexec/latex-renderer-update-helper",
     );
@@ -304,9 +308,7 @@ describe("application updater privilege boundary", () => {
     const helper = read("deploy/scripts/update-manager-helper.mjs");
     const assembly = read("deploy/scripts/release-assembly.mjs");
     expect(helper).toContain("assembleBuildArtifacts");
-    expect(helper).toContain(
-      "verifiedSource: source",
-    );
+    expect(helper).toContain("verifiedSource: source");
     expect(helper).toContain("buildSource: output");
     expect(helper).toContain("await sealControlTree(assembly, 0, runBuild)");
     expect(assembly).toContain("--include=/apps/*/dist/***");

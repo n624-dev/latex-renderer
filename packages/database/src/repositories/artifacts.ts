@@ -5,6 +5,7 @@ import {
   ARTIFACT_AVAILABLE_SQL,
   ARTIFACT_CURRENT_GENERATION_SQL,
   artifactAvailabilityParameters,
+  jobHasKeptOutputsSql,
   type ArtifactAvailability,
 } from "../artifact-availability.js";
 import { JobsRepository } from "./jobs.js";
@@ -63,15 +64,39 @@ export class ArtifactsRepository {
   constructor(private readonly db: DatabaseSync) {}
 
   isFinalJob(jobId: string): boolean {
-    return this.db.prepare("SELECT 1 FROM project_final_versions WHERE job_id=?").get(jobId) !== undefined;
+    return (
+      this.db
+        .prepare("SELECT 1 FROM project_final_versions WHERE job_id=?")
+        .get(jobId) !== undefined
+    );
+  }
+
+  hasKeptOutputs(jobId: string): boolean {
+    return (
+      this.db
+        .prepare(`SELECT 1 FROM jobs j WHERE id=? AND ${jobHasKeptOutputsSql}`)
+        .get(jobId) !== undefined
+    );
   }
 
   finalVersionArtifactPaths(jobId: string): string[] {
-    const rows = this.db.prepare(
-      `SELECT a.relative_path FROM project_final_versions f
+    const rows = this.db
+      .prepare(
+        `SELECT a.relative_path FROM project_final_versions f
        JOIN project_final_version_artifacts a ON a.project_id=f.project_id
        WHERE f.job_id=?`,
-    ).all(jobId) as { relative_path: string }[];
+      )
+      .all(jobId) as { relative_path: string }[];
+    return rows.map(({ relative_path }) => relative_path);
+  }
+
+  keptArtifactPaths(jobId: string): string[] {
+    const rows = this.db
+      .prepare(
+        `SELECT relative_path FROM project_final_output_matches WHERE job_id=?
+       UNION SELECT relative_path FROM project_kept_output_matches WHERE job_id=?`,
+      )
+      .all(jobId, jobId) as { relative_path: string }[];
     return rows.map(({ relative_path }) => relative_path);
   }
 
@@ -141,14 +166,14 @@ export class ArtifactsRepository {
          FROM pdf_source_maps WHERE artifact_id=?`,
       )
       .get(maxPdfSourceMapPathsBytes, artifact.id) as
-      | { sha256: string; size: number; paths_json: string | null }
-      | undefined;
+      { sha256: string; size: number; paths_json: string | null } | undefined;
     if (row !== undefined) {
       const paths: unknown = JSON.parse(row.paths_json ?? "null");
       return {
         sha256: row.sha256,
         size: row.size,
-        ...(Array.isArray(paths) && paths.every((path): path is string => typeof path === "string")
+        ...(Array.isArray(paths) &&
+        paths.every((path): path is string => typeof path === "string")
           ? { paths }
           : {}),
       };
@@ -199,19 +224,33 @@ export class ArtifactsRepository {
   }
 
   recordedPdf(jobId: string): ArtifactRow | undefined {
+    return this.recordedArtifact(jobId, "pdf", "result.pdf");
+  }
+
+  recordedSvgManifest(jobId: string): ArtifactRow | undefined {
+    return this.recordedArtifact(jobId, "svg_manifest", "svg/manifest.json");
+  }
+
+  private recordedArtifact(
+    jobId: string,
+    type: string,
+    relativePath: string,
+  ): ArtifactRow | undefined {
     return this.db
       .prepare(
-        "SELECT * FROM artifacts WHERE job_id=? AND type='pdf' AND relative_path='result.pdf'",
+        "SELECT * FROM artifacts WHERE job_id=? AND type=? AND relative_path=?",
       )
-      .get(jobId) as ArtifactRow | undefined;
+      .get(jobId, type, relativePath) as ArtifactRow | undefined;
   }
 
   listRecorded(jobId: string): ArtifactRow[] {
-    return (this.db
-      .prepare("SELECT * FROM artifacts WHERE job_id=? ORDER BY relative_path")
-      .all(jobId) as unknown as ArtifactRow[]).filter(
-      (row) => !isPreviewVariant(row),
-    );
+    return (
+      this.db
+        .prepare(
+          "SELECT * FROM artifacts WHERE job_id=? ORDER BY relative_path",
+        )
+        .all(jobId) as unknown as ArtifactRow[]
+    ).filter((row) => !isPreviewVariant(row));
   }
 
   /** Pages with another size than 150 DPI are left out: clients read

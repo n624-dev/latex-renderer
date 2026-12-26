@@ -28,6 +28,7 @@ export interface RemoteRenderDiagnostics {
   status: JobRow["status"];
   engine: RenderEngine;
   diagnostics: RemoteRenderDiagnostic[];
+  missingFonts?: string[];
   logExcerpt: string;
   logSha256?: string;
   rawLogResourceUri: string | null;
@@ -106,7 +107,24 @@ export async function renderDiagnostics({
     limit === undefined ? entries : entries.slice(start, start + limit);
   const log = (await readLog?.().catch(() => null)) ?? null;
   const excerpt = log === null ? null : diagnosticLogExcerpt(log.text, entries);
+  const missingFonts = new Set<string>();
+  if (row.status === "failed") {
+    const messages = [
+      ...parsed.errors.map((item) => item.message),
+      log?.text ?? "",
+    ];
+    for (const message of messages) {
+      const text = message.replace(/\r?\n\(fontspec\)[ \t]*/g, " ");
+      for (const match of text.matchAll(
+        /The font "([^"\r\n]{1,200})"\s+cannot be found|Font [^\r\n=]{0,120}=([^\s]{1,200})[^\r\n]{0,120}not loadable: Metric \(TFM\) file not found/gi,
+      )) {
+        const name = match[1] ?? match[2];
+        if (name && missingFonts.size < 16) missingFonts.add(name);
+      }
+    }
+  }
   return {
+    ...(missingFonts.size && { missingFonts: [...missingFonts] }),
     jobId: row.id,
     status: row.status,
     engine: row.engine,
@@ -234,7 +252,8 @@ export async function readLogWindow(
       )
         begin++;
     let lineRange: { endLine: number; lineRangeComplete: boolean } | undefined;
-    let continuation: { byte: number; line: number; endLine: number } | undefined;
+    let continuation:
+      { byte: number; line: number; endLine: number } | undefined;
     if (startLine !== undefined && endLine !== undefined) {
       const limit = boundLogLines(
         bytes.subarray(0, end),
@@ -257,7 +276,8 @@ export async function readLogWindow(
       totalBytes: size,
       startLine: startLine ?? (start === 0 ? 1 : null),
       ...lineRange,
-      nextByte: lineRange === undefined && start + end < size ? start + end : null,
+      nextByte:
+        lineRange === undefined && start + end < size ? start + end : null,
       continuation,
       text: sanitizeLog(bytes.subarray(begin, end).toString("utf8")),
     };
@@ -300,7 +320,12 @@ function boundLogLines(
   for (let lf = bytes.indexOf(10); lf >= 0; lf = bytes.indexOf(10, position)) {
     position = lf + 1;
     if (line === requestedEnd)
-      return { end: position, endLine: line, nextLine: line + 1, complete: true };
+      return {
+        end: position,
+        endLine: line,
+        nextLine: line + 1,
+        complete: true,
+      };
     line++;
   }
   const endLine = position === bytes.length ? line - 1 : line;

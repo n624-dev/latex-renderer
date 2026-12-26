@@ -35,6 +35,21 @@ Artifact cleanup leaves that deadline intact. An unused Source still has its
 separate orphan deadline, and saved Project Sources remain usable through their
 valid references. Active workers can finish using an input past its reuse
 deadline. Downloads, reads and SVG-only retries leave both deadlines intact.
+After automatic retirement, the owner can retry a one-off Job by ID while its
+Source and history remain available. The old outputs stay unavailable.
+Removing an expired history entry also ends retry by Job ID. The Source
+deadline stays unchanged. After history cleanup, submit the retained Source
+ID and render settings directly.
+
+The server limits each per-user duration. A Project may further shorten the
+output duration. Each admission freezes the effective value, including retries.
+To change an existing available Project result, preview `hours` or `inherit`
+with its exact revision and Job IDs. The latter copies the current Project
+duration. Review the publication-based deadline and estimated bytes before
+repeating the request with `planHash`. An elapsed proposed deadline stops new
+downloads immediately. Extending a PDF preserves the previous upper bounds on
+log and preview lifetimes. A held or reviewed Job, active transfer or running
+inspection blocks the change. Physical cleanup uses the usual lease checks.
 
 The renderer reports timeout stages separately in Job `errorCode`: `LATEX_COMPILE_TIMEOUT`
 for LaTeX, `PREVIEW_TIMEOUT` for PDF inspection/PNG generation, and `SVG_TIMEOUT`

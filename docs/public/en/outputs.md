@@ -4,10 +4,10 @@ category: Web and CLI
 title: Get PDF, PNG, and SVG output
 description: Save a PDF, download page images, and export or retry SVGs of equations and TikZ diagrams.
 navOrder: 55
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.5.0"
-revision: "f79598d03629"
-translatedFrom: "591789b053c4"
+revision: "294db4138a9f"
+translatedFrom: "dd06b3f4aaa9"
 ---
 
 ## Open and save a PDF {#pdf-を開く-保存する}
@@ -20,6 +20,8 @@ n624-latex jobs download <jobId> --pdf-only --output .render
 ```
 
 ## Get page images {#ページ画像を取得する}
+
+If the editor cannot display the PDF, it requests a PNG of just the current page.
 
 Use PNG previews when you need images of full pages. The server generates page 1 first, then generates additional pages on demand. If a preview is being generated, wait briefly or reopen it. You can download the finalized PDF while you wait.
 
@@ -40,7 +42,7 @@ PNGs are 150 DPI by default. For another size, set exactly one of density (DPI),
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
 
-You can request up to 1,200 DPI or 8,192 px per side. An image can have up to 16 million pixels and 10 MiB, which is about 400 DPI for A4. A larger request returns an error, never a smaller image. The PDF is not recompiled.
+You can request up to 1,200 DPI or 8,192 px per side. An image can have up to 16 million pixels and 10 MiB, which is about 400 DPI for A4. A larger request returns an error, never a smaller image. The PDF is not recompiled. Each page allows 8 custom sizes, up to 200 per Job. Failed requests count for one hour. For `PREVIEW_VARIANT_LIMIT`, use an existing size.
 
 ## Save equations and TikZ diagrams as SVGs {#数式と-tikz-を-svg-で保存する}
 
@@ -68,6 +70,6 @@ n624-latex jobs retry-svg <jobId> --output .render
 
 - You can make **up to 8 attempts**, including the first, while the input data and finalized PDF are available and the server’s TeX runtime is unchanged. Retrying does not extend artifact retention.
 - If failures persist, check the diagnostics on the results page or read `.render/svg/errors.json`.
-- If you see `SVG_RUNTIME_CHANGED` or an older job lacks the retry button, [start a new conversion from the original document or a saved revision](/en/docs/web/#以前の文書や結果を開く).
+- If the TeX environment changes (`SVG_RUNTIME_CHANGED`), use the web option to generate PDF and SVG in a new job. The previous PDF stays available. If the option is missing, [start a new conversion from the original document or a saved revision](/en/docs/web/#以前の文書や結果を開く).
 
 See [Download artifacts and retry using the HTTP API](/en/docs/api/#pdfの先行公開とsvgの再試行) and the [output processing specification](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-output-stages.md).

@@ -8,7 +8,7 @@ import { acquireMutationLockForPath } from "./mutation-lock.mjs";
 const leaseName = /^lease-[a-f0-9-]{36}$/;
 const sourceId = /^source_[a-f0-9]{32}$/;
 const jobId = /^job_[a-f0-9]{32}$/;
-const backupId = /^(?:source|job)_[a-f0-9]{32}$/;
+const backupId = /^(?:(?:source|job)_[a-f0-9]{32}|font_[a-f0-9]{64})$/;
 
 async function tryLock(path) {
   try {
@@ -20,7 +20,11 @@ async function tryLock(path) {
 }
 
 export async function protectBackupSources(directory, snapshot) {
-  const { files: sources, release } = await protectBackupFiles(directory, snapshot, (rows) => rows.map(({ id }) => id));
+  const { files: sources, release } = await protectBackupFiles(
+    directory,
+    snapshot,
+    (rows) => rows.map(({ id }) => id),
+  );
   return { sources, release };
 }
 
@@ -71,26 +75,57 @@ export async function protectBackupFiles(directory, snapshot, fileIds) {
 }
 
 export function claimUnprotectedSources(directory, claim) {
-  return withBackupSourceProtection(directory, (ids) => ids === null ? [] : claim([...ids]), true);
+  return withBackupSourceProtection(
+    directory,
+    (ids) => (ids === null ? [] : claim([...ids])),
+    true,
+  );
+}
+
+export function withBackupFontProtection(directory, use) {
+  return withBackupProtection(
+    directory,
+    (ids) => (ids === null ? undefined : use(ids)),
+    true,
+  );
 }
 
 export function withBackupJobProtection(directory, use) {
-  return withBackupProtection(directory, (ids) => ids === null ? undefined : use([...ids].filter((id) => jobId.test(id))), true);
+  return withBackupProtection(
+    directory,
+    (ids) =>
+      ids === null ? undefined : use([...ids].filter((id) => jobId.test(id))),
+    true,
+  );
 }
 
-export function withBackupSourceProtection(directory, use, removeStale = false) {
-  return withBackupProtection(directory, (ids) => use(ids === null ? null : new Set([...ids].filter((id) => sourceId.test(id)))), removeStale);
+export function withBackupSourceProtection(
+  directory,
+  use,
+  removeStale = false,
+) {
+  return withBackupProtection(
+    directory,
+    (ids) =>
+      use(
+        ids === null
+          ? null
+          : new Set([...ids].filter((id) => sourceId.test(id))),
+      ),
+    removeStale,
+  );
 }
 
 // Read existing leases under the guard. Null means protection could not be observed.
 async function withBackupProtection(directory, use, removeStale) {
   if (!directory) return use(new Set());
   const guard = join(directory, "snapshot.lock");
-  const registration = await (removeStale ? tryLock(guard) : tryReadOnlyLock(guard))
-    .catch((error) => {
-      if (removeStale) throw error;
-      return null;
-    });
+  const registration = await (
+    removeStale ? tryLock(guard) : tryReadOnlyLock(guard)
+  ).catch((error) => {
+    if (removeStale) throw error;
+    return null;
+  });
   if (!registration) return use(null);
   let scanning = true;
   try {
@@ -145,7 +180,10 @@ async function withBackupProtection(directory, use, removeStale) {
 }
 
 async function tryReadOnlyLock(path) {
-  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  const handle = await open(
+    path,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
   try {
     if (!(await handle.stat()).isFile()) return null;
     return await tryLock(`/proc/${process.pid}/fd/${handle.fd}`);

@@ -1,3 +1,4 @@
+import { renderInterrupted } from "./queue.js";
 import { chmod, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { RendererDatabase, WorkerJobRow } from "@latex-renderer/database";
@@ -42,6 +43,7 @@ export async function recordFailure(
     database.artifacts.hasPublishedPdf(jobId)
   ) {
     database.transaction(() => {
+      if (renderInterrupted(database, jobId)) return;
       const current = database.jobs.get(jobId);
       if (current === undefined) return;
       if (current.cancel_requested_at !== null) {
@@ -118,7 +120,10 @@ export async function recordFailure(
       );
       artifacts = await validateArtifacts(config, staging, false);
       await publishArtifacts(staging, candidateOutput, artifacts);
-      await syncArtifactTree(candidateOutput, artifacts.map(({ path }) => path));
+      await syncArtifactTree(
+        candidateOutput,
+        artifacts.map(({ path }) => path),
+      );
       if (!renewLease()) return;
       await mkdir(join(root, "outputs"), { recursive: true, mode: 0o770 });
       await rename(candidateOutput, output);
@@ -134,6 +139,7 @@ export async function recordFailure(
       diagnosticsUnavailable = true;
     }
     committed = database.transaction(() => {
+      if (renderInterrupted(database, jobId)) return false;
       const timestamp = nowIso();
       if (database.worker.runtimeState(jobId)?.cancel_requested_at != null) {
         database.worker.markCanceled(

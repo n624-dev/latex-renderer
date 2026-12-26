@@ -1,4 +1,4 @@
-import { constants } from "node:fs";
+import { constants, linkSync } from "node:fs";
 import {
   chmod,
   link,
@@ -18,8 +18,14 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { finished } from "node:stream/promises";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
+import { saveRevisionSource } from "./source-download.js";
 import { withSourceDownloadDestination } from "./source-download-destination.js";
 import { checkWindowsSourceDirectory } from "./windows-source-publication.js";
+
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  return { ...fs, linkSync: vi.fn(fs.linkSync) };
+});
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs/promises")>();
@@ -33,7 +39,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 
 vi.mock("./windows-source-publication.js", async (importOriginal) => {
-  const windows = await importOriginal<typeof import("./windows-source-publication.js")>();
+  const windows =
+    await importOriginal<typeof import("./windows-source-publication.js")>();
   return {
     checkWindowsSourceDirectory: vi.fn(windows.checkWindowsSourceDirectory),
   };
@@ -41,6 +48,7 @@ vi.mock("./windows-source-publication.js", async (importOriginal) => {
 
 afterEach(() => {
   vi.mocked(link).mockReset();
+  vi.mocked(linkSync).mockReset();
   vi.mocked(mkdir).mockReset();
   vi.mocked(open).mockReset();
   vi.mocked(unlink).mockReset();
@@ -72,6 +80,64 @@ async function fixture() {
   return { root, output, outside };
 }
 
+it.each([false, true])(
+  "cancels before publishing a revision ZIP with a competing file = %s",
+  async (competing) => {
+    const { output } = await fixture();
+    const controller = new AbortController();
+    const path = join(output, "revision.zip");
+    const client = {
+      async downloadProjectRevisionSource(
+        _project: string,
+        _revision: string,
+        staged: string,
+      ) {
+        await writeFile(staged, "ZIP");
+        if (competing) await writeFile(path, "mine");
+        controller.abort();
+        return { size: 3, sha256: "a".repeat(64) };
+      },
+    };
+    await expect(
+      saveRevisionSource(
+        client,
+        "project",
+        "revision",
+        output,
+        controller.signal,
+      ),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(await readdir(output)).toEqual(competing ? ["revision.zip"] : []);
+    if (competing) expect(await readFile(path, "utf8")).toBe("mine");
+  },
+);
+
+it("saves a revision ZIP where hard links are unavailable", async () => {
+  const { output } = await fixture();
+  const path = join(output, "revision.zip");
+  const save = (bytes: string) =>
+    saveRevisionSource(
+      {
+        async downloadProjectRevisionSource(_project, _revision, staged) {
+          await writeFile(staged, bytes);
+          return { size: bytes.length, sha256: "a".repeat(64) };
+        },
+      },
+      "project",
+      "revision",
+      output,
+      new AbortController().signal,
+    );
+  vi.mocked(linkSync).mockImplementation(() => {
+    throw Object.assign(new Error("unsupported"), { code: "EPERM" });
+  });
+  await save("ZIP");
+  expect(await readFile(path, "utf8")).toBe("ZIP");
+  await expect(save("NEW")).rejects.toThrow();
+  expect(await readFile(path, "utf8")).toBe("ZIP");
+  expect(await readdir(output)).toEqual(["revision.zip"]);
+});
+
 it.runIf(process.platform === "linux")(
   "keeps mkdir anchored when an output ancestor is replaced at the syscall",
   async () => {
@@ -101,93 +167,110 @@ it.runIf(process.platform === "linux")(
   },
 );
 
-it.runIf(hostPlatform === "linux")("rolls back a destination if publication links a substituted staging entry", async () => {
+it.runIf(hostPlatform === "linux")(
+  "rolls back a destination if publication links a substituted staging entry",
+  async () => {
+    const { root, output } = await fixture();
+    const fs =
+      await vi.importActual<typeof import("node:fs/promises")>(
+        "node:fs/promises",
+      );
+    vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+    vi.mocked(link).mockImplementationOnce(async (existing, replacement) => {
+      await rename(existing, `${String(existing)}.verified`);
+      await writeFile(existing, "unverified bytes", { flag: "wx" });
+      await fs.link(existing, replacement);
+    });
+    await expect(
+      withSourceDownloadDestination(
+        { sourceId },
+        root,
+        output,
+        new AbortController().signal,
+        ({ save }) => save(writeVerifiedBytes),
+      ),
+    ).rejects.toMatchObject({ code: "UNSAFE_OUTPUT_DIRECTORY" });
+    await expect(
+      readFile(join(output, `${sourceId}.zip`)),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+  },
+);
+
+it.runIf(hostPlatform !== "win32")(
+  "succeeds once the destination is published even when staging cleanup fails",
+  async () => {
+    const { root, output } = await fixture();
+    const emitWarning = vi
+      .spyOn(process, "emitWarning")
+      .mockImplementation(() => undefined);
+    vi.mocked(unlink).mockRejectedValueOnce(
+      Object.assign(new Error("cleanup denied"), { code: "EACCES" }),
+    );
+    await expect(
+      withSourceDownloadDestination(
+        { sourceId },
+        root,
+        output,
+        new AbortController().signal,
+        async ({ path, save }) => {
+          await save(writeVerifiedBytes);
+          return path;
+        },
+      ),
+    ).resolves.toBe(join(output, `${sourceId}.zip`));
+    expect(unlink).toHaveBeenCalledOnce();
+    expect(emitWarning).toHaveBeenCalledOnce();
+    await expect(
+      readFile(join(output, `${sourceId}.zip`), "utf8"),
+    ).resolves.toBe("verified bytes");
+  },
+);
+
+it("stages Windows downloads without directory handles and preserves a competing file", async () => {
   const { root, output } = await fixture();
   const fs =
     await vi.importActual<typeof import("node:fs/promises")>(
       "node:fs/promises",
     );
-  vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
-  vi.mocked(link).mockImplementationOnce(async (existing, replacement) => {
-    await rename(existing, `${String(existing)}.verified`);
-    await writeFile(existing, "unverified bytes", { flag: "wx" });
-    await fs.link(existing, replacement);
+  const windows = await vi.importActual<
+    typeof import("./windows-source-publication.js")
+  >("./windows-source-publication.js");
+  const destination = join(output, `${sourceId}.zip`);
+  simulatePlatform("win32");
+  vi.mocked(open).mockImplementation((file, flags, mode) => {
+    expect(Number(flags) & (constants.O_DIRECTORY | constants.O_NOFOLLOW)).toBe(
+      0,
+    );
+    return fs.open(file, flags, mode);
   });
-  await expect(
+  let competing = false;
+  vi.mocked(checkWindowsSourceDirectory).mockImplementation(
+    async (directory, errors, move) => {
+      if (move && competing)
+        await fs.writeFile(move.destination, "competing bytes", { flag: "wx" });
+      if (hostPlatform === "win32") {
+        await windows.checkWindowsSourceDirectory(directory, errors, move);
+      } else if (move) {
+        // Emulate the native non-replacing move on the Linux CI runner.
+        await fs
+          .link(move.temporary, move.destination)
+          .catch((error: unknown) => {
+            if ((error as NodeJS.ErrnoException).code === "EEXIST")
+              throw errors.outputConflict();
+            throw error;
+          });
+        await fs.unlink(move.temporary);
+      }
+    },
+  );
+  const save = () =>
     withSourceDownloadDestination(
       { sourceId },
       root,
       output,
       new AbortController().signal,
       ({ save }) => save(writeVerifiedBytes),
-    ),
-  ).rejects.toMatchObject({ code: "UNSAFE_OUTPUT_DIRECTORY" });
-  await expect(readFile(join(output, `${sourceId}.zip`))).rejects.toMatchObject(
-    { code: "ENOENT" },
-  );
-});
-
-it.runIf(hostPlatform !== "win32")("succeeds once the destination is published even when staging cleanup fails", async () => {
-  const { root, output } = await fixture();
-  const emitWarning = vi
-    .spyOn(process, "emitWarning")
-    .mockImplementation(() => undefined);
-  vi.mocked(unlink).mockRejectedValueOnce(
-    Object.assign(new Error("cleanup denied"), { code: "EACCES" }),
-  );
-  await expect(
-    withSourceDownloadDestination(
-      { sourceId },
-      root,
-      output,
-      new AbortController().signal,
-      async ({ path, save }) => {
-        await save(writeVerifiedBytes);
-        return path;
-      },
-    ),
-  ).resolves.toBe(join(output, `${sourceId}.zip`));
-  expect(unlink).toHaveBeenCalledOnce();
-  expect(emitWarning).toHaveBeenCalledOnce();
-  await expect(readFile(join(output, `${sourceId}.zip`), "utf8")).resolves.toBe(
-    "verified bytes",
-  );
-});
-
-it("stages Windows downloads without directory handles and preserves a competing file", async () => {
-  const { root, output } = await fixture();
-  const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
-  const windows = await vi.importActual<typeof import("./windows-source-publication.js")>(
-    "./windows-source-publication.js",
-  );
-  const destination = join(output, `${sourceId}.zip`);
-  simulatePlatform("win32");
-  vi.mocked(open).mockImplementation((file, flags, mode) => {
-    expect(Number(flags) & (constants.O_DIRECTORY | constants.O_NOFOLLOW)).toBe(0);
-    return fs.open(file, flags, mode);
-  });
-  let competing = false;
-  vi.mocked(checkWindowsSourceDirectory).mockImplementation(async (directory, errors, move) => {
-    if (move && competing)
-      await fs.writeFile(move.destination, "competing bytes", { flag: "wx" });
-    if (hostPlatform === "win32") {
-      await windows.checkWindowsSourceDirectory(directory, errors, move);
-    } else if (move) {
-      // Emulate the native non-replacing move on the Linux CI runner.
-      await fs.link(move.temporary, move.destination).catch((error: unknown) => {
-        if ((error as NodeJS.ErrnoException).code === "EEXIST") throw errors.outputConflict();
-        throw error;
-      });
-      await fs.unlink(move.temporary);
-    }
-  });
-  const save = () => withSourceDownloadDestination(
-    { sourceId },
-    root,
-    output,
-    new AbortController().signal,
-    ({ save }) => save(writeVerifiedBytes),
-  );
+    );
   await save();
   await expect(readFile(destination, "utf8")).resolves.toBe("verified bytes");
   await fs.unlink(destination);
@@ -230,30 +313,37 @@ it.runIf(hostPlatform !== "win32")(
   "rolls back an exclusive publication if the output directory changes during creation",
   async () => {
     const { root, output, outside } = await fixture();
-    const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    const fs =
+      await vi.importActual<typeof import("node:fs/promises")>(
+        "node:fs/promises",
+      );
     simulatePlatform("darwin");
     vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
     const destination = join(output, `${sourceId}.zip`);
-    const save = () => withSourceDownloadDestination(
-      { sourceId },
-      root,
-      output,
-      new AbortController().signal,
-      ({ save }) => save(writeVerifiedBytes),
-    );
+    const save = () =>
+      withSourceDownloadDestination(
+        { sourceId },
+        root,
+        output,
+        new AbortController().signal,
+        ({ save }) => save(writeVerifiedBytes),
+      );
     await save();
     await expect(readFile(destination, "utf8")).resolves.toBe("verified bytes");
     await fs.unlink(destination);
     vi.mocked(open).mockImplementation(async (file, flags, mode) => {
       if (file === destination) {
-        const exclusive = constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW;
+        const exclusive =
+          constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW;
         expect(Number(flags) & exclusive).toBe(exclusive);
         await rename(output, join(root, "original"));
         await symlink(outside, output, "dir");
       }
       return fs.open(file, flags, mode);
     });
-    await expect(save()).rejects.toMatchObject({ code: "UNSAFE_OUTPUT_DIRECTORY" });
+    await expect(save()).rejects.toMatchObject({
+      code: "UNSAFE_OUTPUT_DIRECTORY",
+    });
     await expect(readdir(outside)).resolves.toEqual([]);
   },
 );

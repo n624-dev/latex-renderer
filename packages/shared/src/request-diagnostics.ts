@@ -93,7 +93,11 @@ function redactText(value: string): string {
     .trim();
 }
 
-function stackFrames(stack: unknown, message: string, repositoryOnly = false): string[] {
+function stackFrames(
+  stack: unknown,
+  message: string,
+  repositoryOnly = false,
+): string[] {
   if (typeof stack !== "string") return [];
   // V8 includes the full, potentially multiline message before its frames.
   const offset = message ? stack.indexOf(message) : -1;
@@ -104,14 +108,19 @@ function stackFrames(stack: unknown, message: string, repositoryOnly = false): s
     .split("\n")
     .map((line) => line.trim())
     .filter((line) => line.startsWith("at "))
-    .map((line) => repositoryOnly ? repositoryFrame(line) : redactFrame(line.slice(3, 515)))
+    .map((line) =>
+      repositoryOnly ? repositoryFrame(line) : redactFrame(line.slice(3, 515)),
+    )
     .filter(Boolean)
     .slice(0, maxFrames)
     .map((frame) => bounded(frame, maxFrameLength));
 }
 
 function repositoryFrame(line: string): string {
-  const match = /^at ((?:async |new )?[\w$.<>]+) \((?:[^()]*\/)?((?:apps|packages)\/[\w-]+\/(?:src|dist)\/(?:[\w-]+\/)*[\w.-]+\.[cm]?[jt]s:\d+:\d+)\)$/.exec(line);
+  const match =
+    /^at ((?:async |new )?[\w$.<>]+) \((?:[^()]*\/)?((?:apps|packages)\/[\w-]+\/(?:src|dist)\/(?:[\w-]+\/)*[\w.-]+\.[cm]?[jt]s:\d+:\d+)\)$/.exec(
+      line,
+    );
   return match ? `${match[1]} (${match[2]})` : "";
 }
 

@@ -4,10 +4,10 @@ category: Własny serwer
 title: Uruchomienie LaTeX Renderer na własnym serwerze
 description: Wybierz obsługiwaną konfigurację, przygotuj host i zainstaluj usługę z aktualizacjami i kopiami zapasowymi.
 navOrder: 63
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.2.0"
-revision: "d02133dc5b6d"
-translatedFrom: "5593018946d8"
+revision: "0a96879bd189"
+translatedFrom: "905c947f481a"
 ---
 
 ## Metody instalacji {#現在の提供状況}
@@ -96,7 +96,7 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
   --name render-client --scope render:create render:read:own
 ```
 
-W `/admin/` otwórz **Klucze API** i znajdź klucz po nazwie i prefiksie. W **Szczegóły** sprawdź identyfikator klucza, konto usługi i uprawnienia. W tym wierszu kliknij **Unieważnij** i potwierdź. Następnie wybierz **Wydaj klucz API**, konto usługi, typ klucza i odpowiednie uprawnienia, wpisz nazwę i kliknij **Wydaj**. Pobierz sekret przyciskiem **Kopiuj i zamknij** i przekaż go bezpiecznym kanałem.
+W `/admin/` otwórz **Klucze API** i znajdź klucz po nazwie i prefiksie. W **Szczegóły** sprawdź identyfikator klucza, konto usługi i uprawnienia. W tym wierszu kliknij **Unieważnij** i potwierdź. Następnie wybierz **Wydaj klucz API**, konto usługi, typ klucza i odpowiednie uprawnienia, wpisz nazwę i kliknij **Wydaj**. Kliknij **Kopiuj**, zapisz klucz w bezpiecznym miejscu i kliknij **Zamknij**. Klucz pojawi się tylko raz. Przekaż go bezpiecznym kanałem.
 
 ## Aktualizacje i wycofywanie {#更新とロールバック}
 
@@ -200,10 +200,17 @@ Pierwsza konfiguracja przygotowuje środowisko kompilacji. Aby dodać języki lu
 
 | Ustawienie | Zalecana wartość |
 | --- | --- |
-| Image | `latest` (dla znaczników z ustaloną datą wybierz zgodny z architekturą) |
-| Languages | `collection-langenglish`, `collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off (domyślnie wyłączone) |
+| Metoda wyboru | `latest` (dla znaczników z ustaloną datą wybierz zgodny z architekturą) |
+| Język | `collection-langenglish`, `collection-langjapanese` |
+| Zwykłe aktualizacje automatyczne | `weekly` |
+
+**Metoda wyboru → Data** · **Wersja** `2026-12-03-r2` (`-r2`–`-r99`). Zwykłe aktualizacje przejdą w tryb ręczny. Brakujący obraz można zbudować lokalnie tylko dla daty bez przyrostka. Opcja jest domyślnie włączona. Ustawienie `operator.managerBuilder=true` wymaga opublikowanego obrazu bazowego.
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- `n624-latex admin tex status` · `current.debianSnapshot`
+- `n624-latex admin tex history` · `n624-latex admin tex operation <id>`
+
+Wybierz `daily`, `weekly`, `monthly` lub `manual` dla zwykłych aktualizacji. Tagi tygodniowe i miesięczne są stałe. Osobne włączenie aktualizacji zabezpieczeń pozwala zastosować podpisaną poprawkę także w trybie ręcznym lub przy przypiętym obrazie. Sprawdź wagę zagrożenia i proponowane poprawki poleceniem `n624-latex admin tex status`, a historię poleceniem `n624-latex admin tex history`.
 
 - Z publicznego pakietu GHCR pobierany jest tylko **obraz bazowy** bez języków, przypięty do sumy kontrolnej. Serwer buduje **obraz wykonawczy** z wybranymi językami i aktualnym kodem renderera. Lokalny obraz z taką samą konfiguracją jest używany ponownie. Obrazy wykonawcze nie są publikowane na zewnątrz.
 - Budowanie trwa po zamknięciu przeglądarki. Po zakończeniu sprawdź aktywne środowisko i języki w panelu administracyjnym. Jeśli pobieranie zawiedzie, sprawdź dostęp HTTPS do `ghcr.io` i zgodność architektury.

@@ -1,5 +1,8 @@
 import { expect, it, vi } from "vitest";
-import { retryImagePull, transientPullFailure } from "../deploy/scripts/image-pull.mjs";
+import {
+  retryImagePull,
+  transientPullFailure,
+} from "../deploy/scripts/image-pull.mjs";
 
 const interrupted =
   "failed to copy: read tcp 192.0.2.1:49368->192.0.2.2:443: read: connection reset by peer\n\n";
@@ -38,19 +41,26 @@ it.each([
   [1, interrupted, 2],
   [3, interrupted, 3],
   [3, "Error response from daemon: manifest unknown", 1],
-] as const)("stops after %i failures ending in %j", async (failures, message, attempts) => {
-  const wait = vi.fn(() => Promise.resolve());
-  const report = vi.fn();
-  let calls = 0;
-  const pull = retryImagePull((stderr) => {
-    calls += 1;
-    if (calls > failures) return Promise.resolve("pulled");
-    for (const part of [message.slice(0, 20), message.slice(20)]) stderr(part);
-    return Promise.reject(new Error("exit 1"));
-  }, { wait, report });
-  if (failures < attempts) await expect(pull).resolves.toBe("pulled");
-  else await expect(pull).rejects.toThrow("exit 1");
-  expect(calls).toBe(attempts);
-  expect(wait.mock.calls).toEqual([[5_000], [10_000]].slice(0, attempts - 1));
-  expect(report).toHaveBeenCalledTimes(attempts - 1);
-});
+] as const)(
+  "stops after %i failures ending in %j",
+  async (failures, message, attempts) => {
+    const wait = vi.fn(() => Promise.resolve());
+    const report = vi.fn();
+    let calls = 0;
+    const pull = retryImagePull(
+      (stderr) => {
+        calls += 1;
+        if (calls > failures) return Promise.resolve("pulled");
+        for (const part of [message.slice(0, 20), message.slice(20)])
+          stderr(part);
+        return Promise.reject(new Error("exit 1"));
+      },
+      { wait, report },
+    );
+    if (failures < attempts) await expect(pull).resolves.toBe("pulled");
+    else await expect(pull).rejects.toThrow("exit 1");
+    expect(calls).toBe(attempts);
+    expect(wait.mock.calls).toEqual([[5_000], [10_000]].slice(0, attempts - 1));
+    expect(report).toHaveBeenCalledTimes(attempts - 1);
+  },
+);

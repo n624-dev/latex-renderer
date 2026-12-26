@@ -336,10 +336,16 @@ describe("managed TeX Live image pipeline", () => {
     const prepare = read("deploy/scripts/prepare-host.sh");
 
     expect(manager).toContain("const managed = current && !current.legacy");
-    expect(manager).toContain("Configured Runtime must be one immutable image ID");
+    expect(manager).toContain(
+      "Configured Runtime must be one immutable image ID",
+    );
     expect(restore).toContain("restore_runtime --restore-runtime");
-    expect(manager).toContain("await reconcileConfiguredRuntime(op, overrideSecurityUpdate)");
-    expect(manager).toContain("await inspectRuntimeCandidate(localRef, expected)");
+    expect(manager).toContain(
+      "await reconcileConfiguredRuntime(op, overrideSecurityUpdate)",
+    );
+    expect(manager).toContain(
+      "await inspectRuntimeCandidate(localRef, expected)",
+    );
     expect(restore).toContain(
       "tmp_root=${TMPDIR:-/var/lib/latex-renderer-image-manager/tmp}",
     );
@@ -349,7 +355,9 @@ describe("managed TeX Live image pipeline", () => {
     expect(restore).not.toContain(
       "mktemp -d /tmp/latex-renderer-managed-environment",
     );
-    expect(manager).toContain('rendererImageFromEnv(await readFile(rendererEnv, "utf8"))');
+    expect(manager).toContain(
+      'rendererImageFromEnv(await readFile(rendererEnv, "utf8"))',
+    );
     expect(restore).toContain("packages.txt");
     expect(restore).toContain("fonts.txt");
     expect(manager).toContain("effectiveLanguageCollections");
@@ -368,7 +376,12 @@ describe("managed TeX Live image pipeline", () => {
       workerUnit
         .split("\n")
         .filter((line) => line.startsWith(`${directive}=`))
-        .flatMap((line) => line.slice(directive.length + 1).trim().split(/\s+/));
+        .flatMap((line) =>
+          line
+            .slice(directive.length + 1)
+            .trim()
+            .split(/\s+/),
+        );
     expect(workerDependencies("Requires")).not.toContain(
       "latex-renderer-image-manager.service",
     );
@@ -549,7 +562,9 @@ describe("Web and CLI TeX environment parity", () => {
     expect(adminScript).toContain("tex-language-search");
     expect(adminScript).toContain("tex-select-all");
     expect(adminScript).toContain("tex-clear-all");
-    expect(adminScript).toContain("if(languages.catalogUnavailable)return");
+    expect(adminScript).toMatch(
+      /if\s*\(languages\.catalogUnavailable\)\s*return\b/,
+    );
   });
 
   it("starts new installs with no language selected and uses only common country detection or persisted override", () => {
@@ -578,14 +593,17 @@ describe("Web and CLI TeX environment parity", () => {
     expect(adminScript).toContain("watchManagerOperation");
     expect(adminScript).toContain("Admin APIへ再接続中");
     expect(adminScript).toContain("詳細ログを表示");
-    expect(adminScript).toContain(
-      "state.activeOperationId||state.lastOperationId",
+    expect(adminScript).toMatch(
+      /state\.activeOperationId\s*\|\|\s*state\.lastOperationId/,
     );
     expect(adminScript).toContain("view?.id !== operation.id");
     expect(adminScript).toContain("if (card.log.textContent !== log)");
     expect(adminScript).toContain(
       "following ? card.log.scrollHeight : scrollTop",
     );
-    expect(adminScript).toContain("現在のRuntimeは変更されていません");
+    expect(adminScript).toContain(
+      'label("thePreviousTexEnvironmentChangeFailed")',
+    );
+    expect(adminScript).toContain("現在の実行環境は変更されていません");
   });
 });

@@ -1,3 +1,4 @@
+import { watchRequest } from "@latex-renderer/database";
 import { createHash, type Hash } from "node:crypto";
 import type { openSourceDownload } from "@latex-renderer/renderer-core";
 import { AppError } from "@latex-renderer/shared";
@@ -6,6 +7,7 @@ type OpenSource = Awaited<ReturnType<typeof openSourceDownload>>;
 
 interface Transfer {
   controller: AbortController;
+  unwatch: () => void;
   opened: Promise<OpenSource & { chunks: AsyncIterator<Buffer> }>;
   idle: NodeJS.Timeout;
   busy: boolean;
@@ -20,6 +22,7 @@ interface Transfer {
  */
 export class SourceTransfers {
   readonly #active = new Map<string, Transfer>();
+  readonly #recentlyClosed = new Set<string>();
 
   constructor(private readonly idleMs = 2 * 60_000) {}
 
@@ -32,7 +35,8 @@ export class SourceTransfers {
     let transfer = this.#active.get(key);
     if (!transfer) {
       // Chunks never resume a transfer that has ended or expired.
-      if (offset !== 0 || limit !== 0) throw interrupted();
+      if (offset !== 0 || limit !== 0 || this.#recentlyClosed.has(key))
+        throw interrupted();
       transfer = this.#start(key, open);
     }
     if (transfer.busy) throw interrupted();
@@ -41,8 +45,13 @@ export class SourceTransfers {
     if (limit > 0) transfer.idle.refresh();
     try {
       const { size, sha256, chunks } = await transfer.opened;
+      if (transfer.controller.signal.aborted) throw interrupted();
       if (offset > size)
-        throw new AppError("INVALID_ARTIFACT_RANGE", "Artifact range is invalid", 416);
+        throw new AppError(
+          "INVALID_ARTIFACT_RANGE",
+          "Artifact range is invalid",
+          416,
+        );
       if (offset < transfer.position) throw interrupted();
       const length = Math.min(limit, size - offset);
       const parts: Buffer[] = [];
@@ -50,12 +59,14 @@ export class SourceTransfers {
       while (length > 0 && transfer.position < end) {
         if (transfer.buffered.length === 0) {
           const next = await chunks.next();
-          if (next.done) throw interrupted();
+          if (next.done || this.#active.get(key) !== transfer)
+            throw interrupted();
           transfer.buffered = next.value;
           transfer.hash.update(next.value);
           continue;
         }
-        const wanted = (transfer.position < offset ? offset : end) - transfer.position;
+        const wanted =
+          (transfer.position < offset ? offset : end) - transfer.position;
         const part = transfer.buffered.subarray(0, wanted);
         if (transfer.position >= offset) parts.push(part);
         transfer.position += part.length;
@@ -67,7 +78,7 @@ export class SourceTransfers {
       }
       return { size, bytes: Buffer.concat(parts) };
     } catch (error) {
-      await this.close(key);
+      if (this.#active.get(key) === transfer) await this.close(key);
       throw error;
     } finally {
       transfer.busy = false;
@@ -75,9 +86,17 @@ export class SourceTransfers {
   }
 
   async close(key: string): Promise<void> {
+    // A relay close can overtake its initial probe. Each new download uses
+    // a fresh ID, so only retain a bounded window of ended transfers.
+    this.#recentlyClosed.add(key);
+    if (this.#recentlyClosed.size > 1024) {
+      const oldest = this.#recentlyClosed.values().next().value;
+      if (oldest !== undefined) this.#recentlyClosed.delete(oldest);
+    }
     const transfer = this.#active.get(key);
     if (!transfer) return;
     this.#active.delete(key);
+    transfer.unwatch();
     clearTimeout(transfer.idle);
     transfer.controller.abort();
     const source = await transfer.opened.catch(() => undefined);
@@ -85,16 +104,24 @@ export class SourceTransfers {
     await source?.closed;
   }
 
-  #start(key: string, open: (signal: AbortSignal) => Promise<OpenSource>): Transfer {
+  #start(
+    key: string,
+    open: (signal: AbortSignal) => Promise<OpenSource>,
+  ): Transfer {
     const controller = new AbortController();
     const transfer: Transfer = {
       controller,
+      unwatch: watchRequest(() => {
+        void this.close(key);
+      }),
       opened: open(controller.signal).then((source) => {
         // Between chunks no reader is attached to report a lost lease.
         source.stream.on("error", () => undefined);
         return {
           ...source,
-          chunks: source.stream[Symbol.asyncIterator]() as AsyncIterator<Buffer>,
+          chunks: source.stream[
+            Symbol.asyncIterator
+          ]() as AsyncIterator<Buffer>,
         };
       }),
       idle: setTimeout(() => {

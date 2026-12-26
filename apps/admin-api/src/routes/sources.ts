@@ -1,6 +1,9 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { renderEngineSchema, renderOutputsSchema } from "@latex-renderer/contracts";
+import {
+  renderEngineSchema,
+  renderOutputsSchema,
+} from "@latex-renderer/contracts";
 import { AppError, pageSize } from "@latex-renderer/shared";
 import { requireActor } from "../auth/actor.js";
 import { AdminSourcesService } from "../services/sources.js";
@@ -14,12 +17,14 @@ export function createSourcesRouter(deps: AdminDependencies): Hono {
     await requireActor(deps, c, "admin:jobs:read");
     const query = c.req.query("query"),
       status = c.req.query("status");
-    return c.json(service.list({
+    return c.json(
+      service.list({
         ...(query === undefined ? {} : { query }),
         ...(status === undefined ? {} : { status }),
         cursor: c.req.query("cursor"),
         limit: pageSize(c.req.query("pageSize")),
-      }));
+      }),
+    );
   });
   router.get("/:id", async (c) => {
     await requireActor(deps, c, "admin:jobs:read");

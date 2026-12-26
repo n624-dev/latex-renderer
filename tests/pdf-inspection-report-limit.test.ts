@@ -7,7 +7,10 @@ import {
 } from "../apps/renderer-worker/src/pdf-inspection.js";
 import * as stage from "../apps/renderer-worker/src/renderer-stage.js";
 import { defined } from "./helpers/assert-defined.js";
-import { pipelineDocument, sourcePipelineFixture } from "./helpers/source-pipeline.js";
+import {
+  pipelineDocument,
+  sourcePipelineFixture,
+} from "./helpers/source-pipeline.js";
 
 const identity = {
   userId: "pipeline_user",
@@ -36,7 +39,9 @@ async function inspect(files: Record<string, string>) {
       inlineSource: pipelineDocument(),
     });
     await f.runNext();
-    const pdf = defined(f.database.artifacts.getDownloadable(job.id, "result.pdf"));
+    const pdf = defined(
+      f.database.artifacts.getDownloadable(job.id, "result.pdf"),
+    );
     vi.spyOn(stage, "runRendererStage").mockImplementationOnce(
       async (_db, _config, _job, _input, output) => {
         for (const [name, text] of Object.entries(files))
@@ -45,7 +50,14 @@ async function inspect(files: Record<string, string>) {
       },
     );
     const read = (cursor?: string) =>
-      f.renders.pdfInspection(identity, job.id, pdf.sha256, false, undefined, cursor);
+      f.renders.pdfInspection(
+        identity,
+        job.id,
+        pdf.sha256,
+        false,
+        undefined,
+        cursor,
+      );
     f.renders.pdfInspection(identity, job.id, pdf.sha256, true);
     const inspections = f.database.pdfInspections;
     const claim = defined(
@@ -81,7 +93,9 @@ async function inspect(files: Record<string, string>) {
       report: first,
       collect: (name: string) => defined(observations[name]),
       comparison: f.renders.comparePdfInspections(identity, target, target),
-      storedBytes: Buffer.byteLength(defined(inspections.get(claim.id)?.result_json)),
+      storedBytes: Buffer.byteLength(
+        defined(inspections.get(claim.id)?.result_json),
+      ),
     };
   } finally {
     await f.close();
@@ -92,29 +106,37 @@ describe("saved PDF quality report limit", () => {
   it.each([
     ["ASCII", "Extracted words. ".repeat(6_000)],
     ["multibyte", "日本語の本文😀".repeat(4_000)],
-  ])("keeps the start of long %s text and marks it as truncated", async (_name, text) => {
-    const pageInfo = "Pages: 40\n";
-    const { report, collect, comparison, storedBytes } = await inspect({
-      "page-info": pageInfo,
-      "font-info": "name type\n",
-      "extracted-text": text,
-      "pdf-info-metadata": "Title: Example\n",
-    });
-    expect(storedBytes).toBeLessThanOrEqual(limit);
-    expect(report.coverage.totalPages).toBe(40);
-    const extracted = collect("extracted-text");
-    expect(extracted.truncated).toBe(true);
-    expect(Buffer.byteLength(extracted.text)).toBeGreaterThan(limit / 2);
-    expect(text.startsWith(extracted.text)).toBe(true);
-    expect(extracted.text).not.toContain("�");
-    // Short observations stay complete.
-    expect(collect("page-info")).toMatchObject({ text: pageInfo, truncated: false });
-    expect(report.checks["pdf-info-metadata"]).toMatchObject({ truncated: false });
-    expect(comparison).toMatchObject({
-      extractedText: "not_checked",
-      fontInventory: "same_observation",
-    });
-  });
+  ])(
+    "keeps the start of long %s text and marks it as truncated",
+    async (_name, text) => {
+      const pageInfo = "Pages: 40\n";
+      const { report, collect, comparison, storedBytes } = await inspect({
+        "page-info": pageInfo,
+        "font-info": "name type\n",
+        "extracted-text": text,
+        "pdf-info-metadata": "Title: Example\n",
+      });
+      expect(storedBytes).toBeLessThanOrEqual(limit);
+      expect(report.coverage.totalPages).toBe(40);
+      const extracted = collect("extracted-text");
+      expect(extracted.truncated).toBe(true);
+      expect(Buffer.byteLength(extracted.text)).toBeGreaterThan(limit / 2);
+      expect(text.startsWith(extracted.text)).toBe(true);
+      expect(extracted.text).not.toContain("�");
+      // Short observations stay complete.
+      expect(collect("page-info")).toMatchObject({
+        text: pageInfo,
+        truncated: false,
+      });
+      expect(report.checks["pdf-info-metadata"]).toMatchObject({
+        truncated: false,
+      });
+      expect(comparison).toMatchObject({
+        extractedText: "not_checked",
+        fontInventory: "same_observation",
+      });
+    },
+  );
 
   it("shortens long destination lists together with long text", async () => {
     const annotations = Array.from({ length: 900 }, () => ({
@@ -146,8 +168,14 @@ describe("saved PDF quality report limit", () => {
   });
 
   it("reports an oversized tag structure as not checked and keeps the text", () => {
-    const text = { status: "observed" as const, text: "a".repeat(8_000), truncated: false };
-    const roles = Object.fromEntries(Array.from({ length: 8_000 }, (_, level) => [`H${level + 1}`, 1]));
+    const text = {
+      status: "observed" as const,
+      text: "a".repeat(8_000),
+      truncated: false,
+    };
+    const roles = Object.fromEntries(
+      Array.from({ length: 8_000 }, (_, level) => [`H${level + 1}`, 1]),
+    );
     const report = fitSavedReport({
       tagStructure: { roles },
       checks: { "extracted-text": text },
@@ -158,7 +186,11 @@ describe("saved PDF quality report limit", () => {
   });
 
   it("shortens first parts when escaping alone exceeds the limit", () => {
-    const part = (text: string) => ({ status: "observed" as const, text, truncated: false });
+    const part = (text: string) => ({
+      status: "observed" as const,
+      text,
+      truncated: false,
+    });
     const { checks } = fitSavedReport({
       checks: {
         structure: part("passed\n"),
@@ -167,7 +199,9 @@ describe("saved PDF quality report limit", () => {
       },
       continuations: undefined,
     });
-    expect(Buffer.byteLength(JSON.stringify({ checks }))).toBeLessThanOrEqual(limit);
+    expect(Buffer.byteLength(JSON.stringify({ checks }))).toBeLessThanOrEqual(
+      limit,
+    );
     expect(checks.structure).toEqual(part("passed\n"));
     expect(checks["font-info"].truncated).toBe(false);
     expect(checks["extracted-text"].truncated).toBe(true);

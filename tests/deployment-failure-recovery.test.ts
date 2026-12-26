@@ -1,5 +1,12 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -21,7 +28,9 @@ it.skipIf(process.platform !== "linux").each([false, true])(
       gid: owner.gid,
     };
     const lockPath = join(directory, "mutation.lock");
-    const legacyPath = legacy ? join(paths.socketDirectory, "mutation.lock") : "";
+    const legacyPath = legacy
+      ? join(paths.socketDirectory, "mutation.lock")
+      : "";
     if (legacy) {
       await mkdir(paths.socketDirectory, { mode: 0o770 });
       await writeFile(legacyPath, "", { mode: 0o660 });
@@ -29,12 +38,24 @@ it.skipIf(process.platform !== "linux").each([false, true])(
     await prepareRuntimeMutationLockForPath(directory, paths);
     const held = await acquireMutationLockForPath(lockPath);
     try {
-      const driver = await readFile(new URL("../deploy/scripts/deploy-production-release.sh", import.meta.url), "utf8");
+      const driver = await readFile(
+        new URL(
+          "../deploy/scripts/deploy-production-release.sh",
+          import.meta.url,
+        ),
+        "utf8",
+      );
       const acquire = driver.indexOf("\n  acquire_direct_mutation_lock\n");
-      const secret = driver.indexOf("of=/etc/latex-renderer/secrets/auth-password-pepper");
-      const quiesce = driver.indexOf('sh "$source_root/deploy/scripts/quiesce-image-manager.sh"');
+      const secret = driver.indexOf(
+        "of=/etc/latex-renderer/secrets/auth-password-pepper",
+      );
+      const quiesce = driver.indexOf(
+        'sh "$source_root/deploy/scripts/quiesce-image-manager.sh"',
+      );
       const restore = driver.indexOf("LATEX_RENDERER_RESTORE_LOCK_HELD=1 sh");
-      const manager = driver.indexOf("http_control restart latex-renderer-image-manager.service");
+      const manager = driver.indexOf(
+        "http_control restart latex-renderer-image-manager.service",
+      );
       expect(acquire).toBeGreaterThan(0);
       expect(acquire).toBeLessThan(secret);
       expect(acquire).toBeLessThan(quiesce);
@@ -45,12 +66,25 @@ it.skipIf(process.platform !== "linux").each([false, true])(
         expect(start).toBeGreaterThan(0);
         return driver.slice(start, driver.indexOf("\n}\n", start) + 2);
       };
-      expect(functionBody("acquire_direct_mutation_lock")).toContain("direct-mutation-lock.mjs");
-      const lockModule = new URL("../deploy/scripts/direct-mutation-lock.mjs", import.meta.url);
-      const run = () => spawnSync(process.execPath, ["--input-type=module", "-e", `
+      expect(functionBody("acquire_direct_mutation_lock")).toContain(
+        "direct-mutation-lock.mjs",
+      );
+      const lockModule = new URL(
+        "../deploy/scripts/direct-mutation-lock.mjs",
+        import.meta.url,
+      );
+      const run = () =>
+        spawnSync(
+          process.execPath,
+          [
+            "--input-type=module",
+            "-e",
+            `
         import { runWithDirectMutationLocks } from ${JSON.stringify(lockModule.href)};
         process.exitCode = await runWithDirectMutationLocks('/bin/sh', ['-eu', '-c', process.argv[2]], ${JSON.stringify(paths)});
-      `, process.execPath, `
+      `,
+            process.execPath,
+            `
         deployment_report_failure() { :; }
         restore_services_after_failure() {
           for path in "$lock_path" "$legacy_path"; do
@@ -77,14 +111,27 @@ it.skipIf(process.platform !== "linux").each([false, true])(
         echo "quiesced and switched current"
         deployment_quiesced=true
         exit 78
-      `], { env: { ...process.env, lock_path: lockPath, legacy_path: legacyPath }, encoding: "utf8", timeout: 5000 });
+      `,
+          ],
+          {
+            env: {
+              ...process.env,
+              lock_path: lockPath,
+              legacy_path: legacyPath,
+            },
+            encoding: "utf8",
+            timeout: 5000,
+          },
+        );
       const busy = run();
       expect(busy.status, busy.stderr).toBe(75);
       expect(busy.stdout).toBe("");
       await held.release();
       const failed = run();
       expect(failed.status, failed.stderr).toBe(78);
-      expect(failed.stdout).toBe("quiesced and switched current\nrecovered with lock held\n");
+      expect(failed.stdout).toBe(
+        "quiesced and switched current\nrecovered with lock held\n",
+      );
       for (const path of [lockPath, legacyPath].filter(Boolean)) {
         const released = await acquireMutationLockForPath(path);
         await released.release();
@@ -208,7 +255,7 @@ it.skipIf(process.platform === "win32").each([false, true])(
       restore_lan_services() { return 0; }
       deployment_mode=standalone
       web_service=latex-renderer-web.service
-      ${outputPreparation.replace("\"$LATEX_RENDERER_DEPLOY_NODE\"", "prepare_output")}
+      ${outputPreparation.replace('"$LATEX_RENDERER_DEPLOY_NODE"', "prepare_output")}
       ${driver
         .slice(start, end)
         .replace(
@@ -229,7 +276,9 @@ it.skipIf(process.platform === "win32").each([false, true])(
       expect(state["latex-renderer-standalone-gateway.service"]).toBe(false);
       expect(state.outputPrepared).toBe(true);
       expect(state.outputUnitsLoaded ?? false).toBe(!failInstall);
-      expect(state.outputUnitsReadyOnRestart).toBe(failInstall ? undefined : true);
+      expect(state.outputUnitsReadyOnRestart).toBe(
+        failInstall ? undefined : true,
+      );
       expect(state["latex-renderer-worker.socket"]).toBe(!failInstall);
       expect(state["latex-renderer-worker.service"]).toBe(false);
     } finally {
@@ -244,13 +293,28 @@ it.skipIf(process.platform !== "linux").each(["launcher", "driver"])(
     const root = await mkdtemp(join(tmpdir(), "direct-deployment-"));
     const directory = join(root, "protected");
     const { uid: rootUid, gid } = await stat(root);
-    const paths = { directory, socketDirectory: join(root, "compat"), rootUid, gid };
-    const module = new URL("../deploy/scripts/direct-mutation-lock.mjs", import.meta.url);
-    const { deploymentStatus } = await import("../deploy/scripts/direct-mutation-lock.mjs");
+    const paths = {
+      directory,
+      socketDirectory: join(root, "compat"),
+      rootUid,
+      gid,
+    };
+    const module = new URL(
+      "../deploy/scripts/direct-mutation-lock.mjs",
+      import.meta.url,
+    );
+    const { deploymentStatus } =
+      await import("../deploy/scripts/direct-mutation-lock.mjs");
     const file = join(root, "latex-renderer-direct-deployment.json");
-    const driver = await readFile("deploy/scripts/deploy-production-release.sh", "utf8");
+    const driver = await readFile(
+      "deploy/scripts/deploy-production-release.sh",
+      "utf8",
+    );
     const block = (from: string, to: string) =>
-      driver.slice(driver.indexOf(from), driver.indexOf(to, driver.indexOf(from)));
+      driver.slice(
+        driver.indexOf(from),
+        driver.indexOf(to, driver.indexOf(from)),
+      );
     const script = `
       . ./deploy/scripts/deployment-checks.sh
       deployment_step=fixture release_id=v1.8.1
@@ -273,16 +337,29 @@ it.skipIf(process.platform !== "linux").each(["launcher", "driver"])(
       while [ -d "$root" ] && [ ! -e "$root/resume" ]; do sleep 0.03; done
       exit 78
     `;
-    const args = ["--input-type=module", "-e", `
+    const args = [
+      "--input-type=module",
+      "-e",
+      `
       import { runWithDirectMutationLocks } from ${JSON.stringify(module.href)};
       process.exitCode = await runWithDirectMutationLocks("/bin/sh", ["-eu", "-c", process.argv[2]], ${JSON.stringify(paths)});
-    `, process.execPath, script];
-    const launcher = spawn(process.execPath, args, { env: { ...process.env, root } });
+    `,
+      process.execPath,
+      script,
+    ];
+    const launcher = spawn(process.execPath, args, {
+      env: { ...process.env, root },
+    });
     const exited = new Promise((resolve) => launcher.once("exit", resolve));
     try {
       await vi.waitFor(() => stat(join(root, "ready")), { timeout: 4000 });
-      const run = await deploymentStatus(directory) as { pid: number };
-      expect(run).toMatchObject({ state: "running", phase: "preparing", release: "v1.8.1", exitCode: null });
+      const run = (await deploymentStatus(directory)) as { pid: number };
+      expect(run).toMatchObject({
+        state: "running",
+        phase: "preparing",
+        release: "v1.8.1",
+        exitCode: null,
+      });
       expect((await stat(file)).mode & 0o777).toBe(0o600);
       expect((await stat(file)).size).toBeLessThan(512);
       if (target === "launcher") {
@@ -290,13 +367,19 @@ it.skipIf(process.platform !== "linux").each(["launcher", "driver"])(
         await exited;
         launcher.stdout.destroy();
         launcher.stderr.destroy();
-        const busy = spawnSync(process.execPath, args, { encoding: "utf8", timeout: 3000 });
+        const busy = spawnSync(process.execPath, args, {
+          encoding: "utf8",
+          timeout: 3000,
+        });
         expect(busy.status).toBe(75);
         expect(busy.stderr).toContain(`PID ${run.pid}`);
         expect(busy.stderr).toContain("direct-mutation-lock.mjs --status");
         await writeFile(join(root, "resume"), "");
         await vi.waitFor(async () => {
-          expect(await deploymentStatus(directory)).toMatchObject({ state: "finished", exitCode: 78 });
+          expect(await deploymentStatus(directory)).toMatchObject({
+            state: "finished",
+            exitCode: 78,
+          });
         });
         expect(await readFile(join(root, "restored"), "utf8")).toBe(
           "latex-renderer-image-manager.service\nlatex-renderer-admin-api.service\n",
@@ -305,16 +388,23 @@ it.skipIf(process.platform !== "linux").each(["launcher", "driver"])(
         process.kill(run.pid, "SIGKILL");
         expect(await exited).toBe(137);
         expect(await deploymentStatus(directory)).toMatchObject({
-          state: "unfinished (no matching live driver)", exitCode: null,
+          state: "unfinished (no matching live driver)",
+          exitCode: null,
         });
         // A live PID with a different start time must still be reported as unfinished.
-        await writeFile(file, JSON.stringify({ ...run, pid: process.pid, startTicks: "0" }));
+        await writeFile(
+          file,
+          JSON.stringify({ ...run, pid: process.pid, startTicks: "0" }),
+        );
         expect(await deploymentStatus(directory)).toMatchObject({
-          state: "unfinished (no matching live driver)", exitCode: null,
+          state: "unfinished (no matching live driver)",
+          exitCode: null,
         });
       }
       await vi.waitFor(async () => {
-        const lock = await acquireMutationLockForPath(join(directory, "mutation.lock"));
+        const lock = await acquireMutationLockForPath(
+          join(directory, "mutation.lock"),
+        );
         await lock.release();
       });
     } finally {
@@ -328,10 +418,26 @@ it.skipIf(process.platform !== "linux").each(["launcher", "driver"])(
 it.skipIf(process.platform !== "linux").each([false, true])(
   "restores pending quiesce dependencies in order (dependents active: %s)",
   async (active) => {
-    const driver = await readFile("deploy/scripts/deploy-production-release.sh", "utf8");
-    const restore = driver.slice(driver.indexOf("restore_services_after_failure() {"), driver.indexOf("\ncleanup() {"));
-    const snapshot = driver.slice(driver.indexOf("quiesce_units="), driver.indexOf('sh "$source_root/deploy/scripts/quiesce-image-manager.sh"'));
-    const result = execFileSync("/bin/sh", ["-eu", "-c", `
+    const driver = await readFile(
+      "deploy/scripts/deploy-production-release.sh",
+      "utf8",
+    );
+    const restore = driver.slice(
+      driver.indexOf("restore_services_after_failure() {"),
+      driver.indexOf("\ncleanup() {"),
+    );
+    const snapshot = driver.slice(
+      driver.indexOf("quiesce_units="),
+      driver.indexOf(
+        'sh "$source_root/deploy/scripts/quiesce-image-manager.sh"',
+      ),
+    );
+    const result = execFileSync(
+      "/bin/sh",
+      [
+        "-eu",
+        "-c",
+        `
       ${restore}
       systemctl() {
         case "$1:$3" in
@@ -351,16 +457,23 @@ it.skipIf(process.platform !== "linux").each([false, true])(
       systemctl() { echo "systemctl $*"; }
       http_control() { echo "http $*"; }
       restore_services_after_failure
-    `], { encoding: "utf8", stdio: "pipe" });
+    `,
+      ],
+      { encoding: "utf8", stdio: "pipe" },
+    );
     expect(result.trim().split("\n")).toEqual([
       "systemctl start latex-renderer-image-manager.service",
       "http start latex-renderer-internal-api.service",
-      ...(active ? ["http start latex-renderer-standalone-gateway.service"] : []),
+      ...(active
+        ? ["http start latex-renderer-standalone-gateway.service"]
+        : []),
       "http start latex-renderer-worker.service",
-      ...(active ? [
-        "systemctl start latex-renderer-output-quota.socket",
-        "systemctl start latex-renderer-image-refresh.service",
-      ] : []),
+      ...(active
+        ? [
+            "systemctl start latex-renderer-output-quota.socket",
+            "systemctl start latex-renderer-image-refresh.service",
+          ]
+        : []),
     ]);
   },
 );
@@ -370,19 +483,39 @@ it.skipIf(process.platform !== "linux").each(["mktemp", "printf", "mv"])(
   async (command) => {
     const root = await mkdtemp(join(tmpdir(), "deployment-status-"));
     try {
-      const { deploymentStatus } = await import("../deploy/scripts/direct-mutation-lock.mjs");
-      const driver = await readFile("deploy/scripts/deploy-production-release.sh", "utf8");
-      const publish = driver.slice(driver.indexOf("record_phase() {"), driver.indexOf("\nrestore_services_after_failure() {"));
-      await writeFile(join(root, "latex-renderer-direct-deployment.json"), JSON.stringify({ phase: "finished", exitCode: 0 }));
-      const result = spawnSync("/bin/sh", ["-eu", "-c", `
+      const { deploymentStatus } =
+        await import("../deploy/scripts/direct-mutation-lock.mjs");
+      const driver = await readFile(
+        "deploy/scripts/deploy-production-release.sh",
+        "utf8",
+      );
+      const publish = driver.slice(
+        driver.indexOf("record_phase() {"),
+        driver.indexOf("\nrestore_services_after_failure() {"),
+      );
+      await writeFile(
+        join(root, "latex-renderer-direct-deployment.json"),
+        JSON.stringify({ phase: "finished", exitCode: 0 }),
+      );
+      const result = spawnSync(
+        "/bin/sh",
+        [
+          "-eu",
+          "-c",
+          `
         ${publish.replace("record=/run/", 'record="$root"/')}
         direct_mutation_lock=true driver_ticks=1 driver_started=now release_id=v1.8.1
         ${command}() { return 1; }
         record_phase preparing
         exit 78
-      `], { env: { ...process.env, root } });
+      `,
+        ],
+        { env: { ...process.env, root } },
+      );
       expect(result.status).toBe(78);
-      expect(await deploymentStatus(join(root, "protected"))).toEqual({ state: "unavailable" });
+      expect(await deploymentStatus(join(root, "protected"))).toEqual({
+        state: "unavailable",
+      });
     } finally {
       await rm(root, { recursive: true, force: true });
     }

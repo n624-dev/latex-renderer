@@ -30,10 +30,17 @@ const roots: string[] = [];
 const effective = { byteLimitEffective: true, fileCountLimitEffective: true };
 // Admission calls the strict check, a stage the one that tolerates a delayed
 // read. A module spy does not reach calls inside the module itself.
-function mockOutputLimits(set: (spy: ReturnType<typeof spyOnLimits>) => unknown) {
-  const spies = [spyOnLimits("assertRendererOutputDisk"), spyOnLimits("readOutputLimits")];
+function mockOutputLimits(
+  set: (spy: ReturnType<typeof spyOnLimits>) => unknown,
+) {
+  const spies = [
+    spyOnLimits("assertRendererOutputDisk"),
+    spyOnLimits("readOutputLimits"),
+  ];
   spies.forEach(set);
-  return () => { spies.forEach((spy) => spy.mockRestore()); };
+  return () => {
+    spies.forEach((spy) => spy.mockRestore());
+  };
 }
 function spyOnLimits(name: "assertRendererOutputDisk" | "readOutputLimits") {
   return vi.spyOn(rendererOutput, name as "assertRendererOutputDisk");
@@ -84,11 +91,23 @@ describe.skipIf(process.platform === "win32")(
         config.outputVerificationFailed = report;
         const database = new RendererDatabase(config.databasePath);
         try {
-          await expect(runRendererStage(database, config,
-            { id: "job_launch", lease_generation: 1, entrypoint: "main.tex" },
-            f.root, join(f.root, "staging"), { mode: "preview", page: 2, pdfDirectory: f.root },
-            5_000, { owns: () => true },
-          )).resolves.toMatchObject({ exitCode: 125, stderr: message, timedOut: false });
+          database.migrate();
+          await expect(
+            runRendererStage(
+              database,
+              config,
+              { id: "job_launch", lease_generation: 1, entrypoint: "main.tex" },
+              f.root,
+              join(f.root, "staging"),
+              { mode: "preview", page: 2, pdfDirectory: f.root },
+              5_000,
+              { owns: () => true },
+            ),
+          ).resolves.toMatchObject({
+            exitCode: 125,
+            stderr: message,
+            timedOut: false,
+          });
           expect(report).not.toHaveBeenCalled();
         } finally {
           database.close();
@@ -108,19 +127,31 @@ describe.skipIf(process.platform === "win32")(
       config.outputVerificationFailed = report;
       const database = new RendererDatabase(config.databasePath);
       try {
-        await expect(runRendererStage(database, config,
-          { id: "job_mount", lease_generation: 1, entrypoint: "main.tex" },
-          f.root, join(f.root, "staging"), { mode: "preview", page: 2, pdfDirectory: f.root },
-          5_000, { owns: () => true },
-        )).rejects.toBeInstanceOf(RendererOutputUnavailable);
-        expect(report).toHaveBeenCalledExactlyOnceWith("The renderer stage could not verify its output mount");
+        database.migrate();
+        await expect(
+          runRendererStage(
+            database,
+            config,
+            { id: "job_mount", lease_generation: 1, entrypoint: "main.tex" },
+            f.root,
+            join(f.root, "staging"),
+            { mode: "preview", page: 2, pdfDirectory: f.root },
+            5_000,
+            { owns: () => true },
+          ),
+        ).rejects.toBeInstanceOf(RendererOutputUnavailable);
+        expect(report).toHaveBeenCalledExactlyOnceWith(
+          "The renderer stage could not verify its output mount",
+        );
       } finally {
         database.close();
       }
     });
 
-    it.each(["success", "failure", "cancel", "timeout"])("reclaims the exact disk workspace on %s after Docker is checked (mocked daemon and quota)", async (outcome) => {
-      const f = await fixture(`
+    it.each(["success", "failure", "cancel", "timeout"])(
+      "reclaims the exact disk workspace on %s after Docker is checked (mocked daemon and quota)",
+      async (outcome) => {
+        const f = await fixture(`
         const args = process.argv.slice(2);
         if (args[0] === 'run') {
           const { writeFileSync } = await import('node:fs');
@@ -139,45 +170,73 @@ describe.skipIf(process.platform === "win32")(
           }
         }
       `);
-      const config = rendererEnvironment(f.root), database = new RendererDatabase(config.databasePath);
-      database.migrate();
-      const pool = join(f.root, "pool"), staging = join(f.root, "staging");
-      await mkdir(pool);
-      await mkdir(staging);
-      delete config.outputTmpfs;
-      config.outputDisk = { pool, blocks: 5, inodes: 8 };
-      const restoreLimits = mockOutputLimits((spy) => spy.mockReturnValue(effective));
-      const job = `job_${"a".repeat(32)}`;
-      try {
-        const result = await runRendererStage(database, config,
-          { id: job, lease_generation: 9, entrypoint: "main.tex" }, f.root, staging,
-          { mode: "inspection", pdfDirectory: f.root, inspectionScript: ":" },
-          outcome === "timeout" ? 150 : 5000, { owns: () => outcome !== "cancel" });
-        expect(result.timedOut).toBe(outcome === "timeout");
-        const calls = (await readFile(f.calls, "utf8")).trim().split("\n").map((line) => JSON.parse(line) as string[]);
-        const cleanup = calls.findIndex((args) => args.includes("latex-renderer.output-cleanup=1"));
-        const name = `latex-render-${job}-inspect-g9`;
-        expect(calls[cleanup]).toContain(`type=bind,src=${join(pool, name)},dst=/work/output,bind-recursive=disabled`);
-        expect(calls.slice(0, cleanup).some((args) => args.includes(`name=^${name}$`))).toBe(true);
-        await expect(readdir(pool)).resolves.toEqual([]);
-      } finally {
-        restoreLimits();
-        database.close();
-      }
-    });
+        const config = rendererEnvironment(f.root),
+          database = new RendererDatabase(config.databasePath);
+        database.migrate();
+        const pool = join(f.root, "pool"),
+          staging = join(f.root, "staging");
+        await mkdir(pool);
+        await mkdir(staging);
+        delete config.outputTmpfs;
+        config.outputDisk = { pool, blocks: 5, inodes: 8 };
+        const restoreLimits = mockOutputLimits((spy) =>
+          spy.mockReturnValue(effective),
+        );
+        const job = `job_${"a".repeat(32)}`;
+        try {
+          const result = await runRendererStage(
+            database,
+            config,
+            { id: job, lease_generation: 9, entrypoint: "main.tex" },
+            f.root,
+            staging,
+            { mode: "inspection", pdfDirectory: f.root, inspectionScript: ":" },
+            outcome === "timeout" ? 150 : 5000,
+            { owns: () => outcome !== "cancel" },
+          );
+          expect(result.timedOut).toBe(outcome === "timeout");
+          const calls = (await readFile(f.calls, "utf8"))
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line) as string[]);
+          const cleanup = calls.findIndex((args) =>
+            args.includes("latex-renderer.output-cleanup=1"),
+          );
+          const name = `latex-render-${job}-inspect-g9`;
+          expect(calls[cleanup]).toContain(
+            `type=bind,src=${join(pool, name)},dst=/work/output,bind-recursive=disabled`,
+          );
+          expect(
+            calls
+              .slice(0, cleanup)
+              .some((args) => args.includes(`name=^${name}$`)),
+          ).toBe(true);
+          await expect(readdir(pool)).resolves.toEqual([]);
+        } finally {
+          restoreLimits();
+          database.close();
+        }
+      },
+    );
     it("invalidates admission when a readable, verified pool refuses writes", async () => {
       const f = await fixture("");
       const config = rendererEnvironment(f.root);
       const pool = join(f.root, "pool");
       await mkdir(pool);
       config.outputDisk = { pool, blocks: 5, inodes: 8 };
-      const restoreLimits = mockOutputLimits((spy) => spy.mockReturnValue(effective));
+      const restoreLimits = mockOutputLimits((spy) =>
+        spy.mockReturnValue(effective),
+      );
       const mkdirSync = filesystemSync.mkdirSync;
-      const readOnly = vi.spyOn(filesystemSync, "mkdirSync").mockImplementation((path, options) => {
-        if (String(path).startsWith(pool + "/"))
-          throw Object.assign(new Error("Read-only file system"), { code: "EROFS" });
-        return mkdirSync(path, options);
-      });
+      const readOnly = vi
+        .spyOn(filesystemSync, "mkdirSync")
+        .mockImplementation((path, options) => {
+          if (String(path).startsWith(pool + "/"))
+            throw Object.assign(new Error("Read-only file system"), {
+              code: "EROFS",
+            });
+          return mkdirSync(path, options);
+        });
       syncBuiltinESMExports();
       const report = vi.fn();
       config.outputVerificationFailed = report;
@@ -185,12 +244,24 @@ describe.skipIf(process.platform === "win32")(
       database.migrate();
       try {
         expect(await readdir(pool)).toEqual([]);
-        await expect(runRendererStage(database, config,
-          { id: "job_storage", lease_generation: 7, entrypoint: "main.tex" }, f.root, f.root,
-          { mode: "inspection", pdfDirectory: f.root, inspectionScript: ":" }, 5_000, { owns: () => true },
-        )).rejects.toThrow("Could not prepare renderer output workspace");
-        expect(report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("Read-only file system"));
-        await expect(assertRendererAdmission(config)).rejects.toThrow("Could not prepare renderer output workspace");
+        await expect(
+          runRendererStage(
+            database,
+            config,
+            { id: "job_storage", lease_generation: 7, entrypoint: "main.tex" },
+            f.root,
+            f.root,
+            { mode: "inspection", pdfDirectory: f.root, inspectionScript: ":" },
+            5_000,
+            { owns: () => true },
+          ),
+        ).rejects.toThrow("Could not prepare renderer output workspace");
+        expect(report).toHaveBeenCalledExactlyOnceWith(
+          expect.stringContaining("Read-only file system"),
+        );
+        await expect(assertRendererAdmission(config)).rejects.toThrow(
+          "Could not prepare renderer output workspace",
+        );
       } finally {
         database.close();
         readOnly.mockRestore();
@@ -200,24 +271,39 @@ describe.skipIf(process.platform === "win32")(
     });
 
     it("stops the exact stage when managed enforcement is lost after startup", async () => {
-      const f = await fixture("if(process.argv[2]==='run')setInterval(()=>{},1000)");
+      const f = await fixture(
+        "if(process.argv[2]==='run')setInterval(()=>{},1000)",
+      );
       const config = rendererEnvironment(f.root);
       const pool = join(f.root, "pool");
       config.outputDisk = { pool, blocks: 5, inodes: 8 };
       await mkdir(pool);
-      const restoreLimits = mockOutputLimits((spy) => spy.mockReturnValueOnce(effective)
-        .mockImplementation(() => { throw new Error("Project enforcement disabled"); }));
+      const restoreLimits = mockOutputLimits((spy) =>
+        spy.mockReturnValueOnce(effective).mockImplementation(() => {
+          throw new Error("Project enforcement disabled");
+        }),
+      );
       const report = vi.fn();
       config.outputVerificationFailed = report;
       const database = new RendererDatabase(config.databasePath);
       database.migrate();
       try {
-        await expect(runRendererStage(database, config,
-          { id: "job_quota", lease_generation: 11, entrypoint: "main.tex" }, f.root, f.root,
-          { mode: "inspection", pdfDirectory: f.root, inspectionScript: ":" }, 3_000, { owns: () => true },
-        )).rejects.toThrow("Project enforcement disabled");
+        await expect(
+          runRendererStage(
+            database,
+            config,
+            { id: "job_quota", lease_generation: 11, entrypoint: "main.tex" },
+            f.root,
+            f.root,
+            { mode: "inspection", pdfDirectory: f.root, inspectionScript: ":" },
+            3_000,
+            { owns: () => true },
+          ),
+        ).rejects.toThrow("Project enforcement disabled");
         expect(report).toHaveBeenCalledOnce();
-        expect(await readFile(f.calls, "utf8")).toContain('["stop","--time","2","latex-render-job_quota-inspect-g11"]');
+        expect(await readFile(f.calls, "utf8")).toContain(
+          '["stop","--time","2","latex-render-job_quota-inspect-g11"]',
+        );
         await expect(readdir(pool)).resolves.toEqual([]);
       } finally {
         database.close();
@@ -246,19 +332,34 @@ describe.skipIf(process.platform === "win32")(
         delete config.outputTmpfs;
         config.maxOutputBytes = 4 * 1024 ** 2;
         config.outputDisk = { pool: f.root, blocks: 200 * 256, inodes: 50 };
-        const verified = vi.spyOn(rendererOutput, "assertRendererOutputDisk").mockReturnValue({
-          byteLimitEffective: true, fileCountLimitEffective: true,
-        });
+        const verified = vi
+          .spyOn(rendererOutput, "assertRendererOutputDisk")
+          .mockReturnValue({
+            byteLimitEffective: true,
+            fileCountLimitEffective: true,
+          });
         const database = new RendererDatabase(config.databasePath);
         database.migrate();
         try {
-          const options = stage === "preview"
-            ? { mode: "preview" as const, page: 1, pdfDirectory: f.root }
-            : stage === "probe" ? { mode: "pdf" as const, deferFirstPreview: true }
-              : { mode: "inspection" as const, pdfDirectory: f.root, inspectionScript: ":" };
-          const result = await runRendererStage(database, config,
+          const options =
+            stage === "preview"
+              ? { mode: "preview" as const, page: 1, pdfDirectory: f.root }
+              : stage === "probe"
+                ? { mode: "pdf" as const, deferFirstPreview: true }
+                : {
+                    mode: "inspection" as const,
+                    pdfDirectory: f.root,
+                    inspectionScript: ":",
+                  };
+          const result = await runRendererStage(
+            database,
+            config,
             { id: "job_small", lease_generation: 2, entrypoint: "main.tex" },
-            f.root, join(f.root, "staging"), options, 5_000, { owns: () => true },
+            f.root,
+            join(f.root, "staging"),
+            options,
+            5_000,
+            { owns: () => true },
           );
           expect(result.stderr).toBe(String(3 * 1024 ** 2));
           expect(await readFile(f.calls, "utf8")).toContain("size=4194304,");
@@ -277,23 +378,32 @@ describe.skipIf(process.platform === "win32")(
       await fixture("process.stdout.write('a'.repeat(2*1024*1024))");
       await expect(runDocker(["info"])).rejects.toThrow("exceeds limit");
     });
-    it.each([true, false])("requires an output probe response before render admission (%s)", async (ready) => {
-      const f = await fixture(`
+    it.each([true, false])(
+      "requires an output probe response before render admission (%s)",
+      async (ready) => {
+        const f = await fixture(`
         if (process.argv[4] === '{{json .SecurityOptions}}') console.log('rootless');
         else if (process.argv[4] === '{{.MemoryLimit}} {{.SwapLimit}}') console.log('true true');
         else if (process.argv[2] === 'run' && ${ready}) process.stdout.write(Buffer.alloc(13));
       `);
-      const config = rendererEnvironment(f.root);
-      await assertDockerIsolation(config);
-      const probe = assertRendererAdmission(config);
-      if (ready) await expect(probe).resolves.toBeUndefined();
-      else await expect(probe).rejects.toThrow("required for render admission");
-      const calls = (await readFile(f.calls, "utf8")).trim().split("\n").map((line) => JSON.parse(line) as string[]);
-      expect(calls.at(-1)).toContain("--tmpfs");
-      expect(calls.at(-1)).toContain("never");
-    });
-    it.each(["tmpfs", "monitoring"])("runs the %s admission command with the shipped AppArmor executable rules", async (mode) => {
-      const f = await fixture(`
+        const config = rendererEnvironment(f.root);
+        await assertDockerIsolation(config);
+        const probe = assertRendererAdmission(config);
+        if (ready) await expect(probe).resolves.toBeUndefined();
+        else
+          await expect(probe).rejects.toThrow("required for render admission");
+        const calls = (await readFile(f.calls, "utf8"))
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line) as string[]);
+        expect(calls.at(-1)).toContain("--tmpfs");
+        expect(calls.at(-1)).toContain("never");
+      },
+    );
+    it.each(["tmpfs", "monitoring"])(
+      "runs the %s admission command with the shipped AppArmor executable rules",
+      async (mode) => {
+        const f = await fixture(`
         if (process.argv[2] === "run") {
           const { spawnSync } = await import("node:child_process");
           const args = process.argv.slice(process.argv.indexOf("--entrypoint") + 3);
@@ -306,40 +416,65 @@ describe.skipIf(process.platform === "win32")(
           process.exitCode = result.status ?? 1;
         }
       `);
-      const profile = await readFile("deploy/security/latex-renderer.apparmor", "utf8");
-      for (const executable of ["/bin/sh", "/usr/bin/perl", "/usr/bin/stat"])
-        expect(profile).toContain(`${executable} rix,`);
-      expect(profile).not.toMatch(/^\s+\/(?:usr\/)?bin\/rm\s/m);
-      await mkdir(join(f.root, "probe"));
-      await writeFile(join(f.root, "compile"), "", { mode: 0o700 });
-      await writeFile(join(f.root, "bin/stat"), "#!/bin/sh\nprintf '%s\\n' '1021994 4096 16 9'\n", { mode: 0o700 });
-      const config = {
-        ...rendererEnvironment(f.root),
-        apparmorProfile: "latex-renderer",
-        maxOutputBytes: 65_536,
-        maxOutputFileCount: 5,
-        maxOutputDirectoryCount: 3,
-        ...(mode === "monitoring" && { outputMonitored: true as const }),
-      };
-      await expect(assertRendererAdmission(config)).resolves.toBeUndefined();
-      const calls = await readFile(f.calls, "utf8");
-      expect(calls).toContain("apparmor=latex-renderer");
-      expect(await readdir(join(f.root, "probe"))).toEqual([]);
-    });
+        const profile = await readFile(
+          "deploy/security/latex-renderer.apparmor",
+          "utf8",
+        );
+        for (const executable of ["/bin/sh", "/usr/bin/perl", "/usr/bin/stat"])
+          expect(profile).toContain(`${executable} rix,`);
+        expect(profile).not.toMatch(/^\s+\/(?:usr\/)?bin\/rm\s/m);
+        await mkdir(join(f.root, "probe"));
+        await writeFile(join(f.root, "compile"), "", { mode: 0o700 });
+        await writeFile(
+          join(f.root, "bin/stat"),
+          "#!/bin/sh\nprintf '%s\\n' '1021994 4096 16 9'\n",
+          { mode: 0o700 },
+        );
+        const config = {
+          ...rendererEnvironment(f.root),
+          apparmorProfile: "latex-renderer",
+          maxOutputBytes: 65_536,
+          maxOutputFileCount: 5,
+          maxOutputDirectoryCount: 3,
+          ...(mode === "monitoring" && { outputMonitored: true as const }),
+        };
+        await expect(assertRendererAdmission(config)).resolves.toBeUndefined();
+        const calls = await readFile(f.calls, "utf8");
+        expect(calls).toContain("apparmor=latex-renderer");
+        expect(await readdir(join(f.root, "probe"))).toEqual([]);
+      },
+    );
     it.each([
-      ["", "Docker daemon temporarily unavailable", RendererDockerProbeInterrupted],
-      ["", "Renderer output limits unavailable", RendererDockerProbeInterrupted],
-      [rendererOutput.rendererOutputMountFailure, "Renderer output limits unavailable", RendererOutputProbeFailed],
-    ] as const)("classifies probe failures from stdout %j and stderr %j", async (stdout, message, failure) => {
-      const f = await fixture(`
+      [
+        "",
+        "Docker daemon temporarily unavailable",
+        RendererDockerProbeInterrupted,
+      ],
+      [
+        "",
+        "Renderer output limits unavailable",
+        RendererDockerProbeInterrupted,
+      ],
+      [
+        rendererOutput.rendererOutputMountFailure,
+        "Renderer output limits unavailable",
+        RendererOutputProbeFailed,
+      ],
+    ] as const)(
+      "classifies probe failures from stdout %j and stderr %j",
+      async (stdout, message, failure) => {
+        const f = await fixture(`
         if (process.argv[2] === 'run') {
           process.stdout.write(${JSON.stringify(stdout)});
           process.stderr.write(${JSON.stringify(message)});
           process.exitCode = 125;
         }
       `);
-      await expect(assertRendererAdmission(rendererEnvironment(f.root))).rejects.toBeInstanceOf(failure);
-    });
+        await expect(
+          assertRendererAdmission(rendererEnvironment(f.root)),
+        ).rejects.toBeInstanceOf(failure);
+      },
+    );
 
     it("releases the renderer slot after a failed staging write during streamed output", async () => {
       const f = await fixture(`
@@ -362,35 +497,59 @@ describe.skipIf(process.platform === "win32")(
           send();
         }
       `);
-      const config = rendererEnvironment(f.root), database = new RendererDatabase(config.databasePath);
+      const config = rendererEnvironment(f.root),
+        database = new RendererDatabase(config.databasePath);
       database.migrate();
       const staging = join(f.root, "staging");
       await mkdir(staging);
-      const launch = (id: string, marker: string) => runRendererStage(database, config,
-        { id, lease_generation: 1, entrypoint: "main.tex" }, f.root, staging,
-        { mode: "inspection", pdfDirectory: f.root, inspectionScript: ":", inspectionArguments: [marker] },
-        10_000, { owns: () => true });
+      const launch = (id: string, marker: string) =>
+        runRendererStage(
+          database,
+          config,
+          { id, lease_generation: 1, entrypoint: "main.tex" },
+          f.root,
+          staging,
+          {
+            mode: "inspection",
+            pdfDirectory: f.root,
+            inspectionScript: ":",
+            inspectionArguments: [marker],
+          },
+          10_000,
+          { owns: () => true },
+        );
       const open = filesystem.open;
       let writes = 0;
-      const injected = vi.spyOn(filesystem, "open").mockImplementation(async (...args) => {
-        const file = await open(...args);
-        if (String(args[0]).endsWith("/result.pdf")) {
-          const write = file.writeFile.bind(file);
-          file.writeFile = async (...input) => {
-            if (++writes === 2) throw Object.assign(new Error("Staging device is full"), { code: "ENOSPC" });
-            return write(...input);
-          };
-        }
-        return file;
-      });
+      const injected = vi
+        .spyOn(filesystem, "open")
+        .mockImplementation(async (...args) => {
+          const file = await open(...args);
+          if (String(args[0]).endsWith("/result.pdf")) {
+            const write = file.writeFile.bind(file);
+            file.writeFile = async (...input) => {
+              if (++writes === 2)
+                throw Object.assign(new Error("Staging device is full"), {
+                  code: "ENOSPC",
+                });
+              return write(...input);
+            };
+          }
+          return file;
+        });
       syncBuiltinESMExports();
       try {
-        await expect(launch("job_first", "many-chunks")).rejects.toMatchObject({ code: "ENOSPC" });
+        await expect(launch("job_first", "many-chunks")).rejects.toMatchObject({
+          code: "ENOSPC",
+        });
         expect(writes).toBe(2);
         const calls = await readFile(f.calls, "utf8");
         expect(calls).toContain("name=^latex-render-job_first-inspect-g1$");
-        await expect(launch("job_next", "small")).resolves.toMatchObject({ exitCode: 0 });
-        expect(await readFile(join(staging, "result.pdf"))).toEqual(Buffer.from([42]));
+        await expect(launch("job_next", "small")).resolves.toMatchObject({
+          exitCode: 0,
+        });
+        expect(await readFile(join(staging, "result.pdf"))).toEqual(
+          Buffer.from([42]),
+        );
       } finally {
         injected.mockRestore();
         syncBuiltinESMExports();
@@ -407,19 +566,36 @@ describe.skipIf(process.platform === "win32")(
           setInterval(() => {}, 1000);
         }
       `);
-      const config = { ...rendererEnvironment(f.root), outputMonitored: true as const, maxOutputBytes: 8 };
+      const config = {
+        ...rendererEnvironment(f.root),
+        outputMonitored: true as const,
+        maxOutputBytes: 8,
+      };
       delete config.outputTmpfs;
       const database = new RendererDatabase(config.databasePath);
       database.migrate();
       const staging = join(f.root, "staging");
       await mkdir(staging);
       try {
-        await expect(runRendererStage(database, config,
-          { id: "job_monitored", lease_generation: 1, entrypoint: "main.tex" }, f.root, staging,
-          { mode: "inspection", pdfDirectory: f.root, inspectionScript: ":" }, 10_000,
-          { owns: () => true },
-        )).rejects.toMatchObject({ code: "OUTPUT_LIMIT" });
-        expect(await readFile(f.calls, "utf8")).toContain("name=^latex-render-job_monitored-inspect-g1$");
+        await expect(
+          runRendererStage(
+            database,
+            config,
+            {
+              id: "job_monitored",
+              lease_generation: 1,
+              entrypoint: "main.tex",
+            },
+            f.root,
+            staging,
+            { mode: "inspection", pdfDirectory: f.root, inspectionScript: ":" },
+            10_000,
+            { owns: () => true },
+          ),
+        ).rejects.toMatchObject({ code: "OUTPUT_LIMIT" });
+        expect(await readFile(f.calls, "utf8")).toContain(
+          "name=^latex-render-job_monitored-inspect-g1$",
+        );
       } finally {
         database.close();
       }

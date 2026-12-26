@@ -4,6 +4,17 @@ import gatewayApp from "./index.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
+function health() {
+  return Promise.resolve(
+    new Response(null, {
+      headers: {
+        "X-Renderer-Access": "open",
+        "X-Renderer-Generation": "initial",
+      },
+    }),
+  );
+}
+
 describe("gateway boundary", () => {
   it("exposes the routed API health check without contacting the origin", async () => {
     const fetchMock = vi.fn();
@@ -39,7 +50,12 @@ describe("gateway boundary", () => {
         body: JSON.stringify({ size: 1, sha256: "0".repeat(64) }),
       },
       {
-        INTERNAL_API: { fetch: internalFetch },
+        INTERNAL_API: {
+          fetch: (url, init) =>
+            init?.method === "HEAD"
+              ? health()
+              : Promise.resolve(internalFetch(url, init)),
+        },
       },
     );
 
@@ -82,7 +98,8 @@ describe("gateway boundary", () => {
       },
       {
         INTERNAL_API: {
-          fetch: (input) => {
+          fetch: (input, init) => {
+            if (init?.method === "HEAD") return health();
             upstream = input instanceof Request ? input.url : String(input);
             return Promise.resolve(
               Response.json({
@@ -231,7 +248,12 @@ describe("gateway boundary", () => {
           },
           body: payload,
         },
-        { INTERNAL_API: { fetch: internalFetch } },
+        {
+          INTERNAL_API: {
+            fetch: (_url, init) =>
+              init?.method === "HEAD" ? health() : internalFetch(),
+          },
+        },
       );
     expect(new TextEncoder().encode(body).byteLength).toBeGreaterThan(1024);
     expect((await request(body)).status).toBe(200);

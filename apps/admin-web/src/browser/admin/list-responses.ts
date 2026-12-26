@@ -32,6 +32,7 @@ export interface ServiceAccountRow {
 }
 
 export interface ApiKeyRow {
+  kind?: "admin" | "render";
   id: string;
   name: string;
   prefix: string;

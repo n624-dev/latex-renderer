@@ -4,10 +4,10 @@ category: Drift och utveckling
 title: Referens för drift och utveckling
 description: Läs om lagring och återställning i klienten, MCP-autentisering och migreringsprocedurer.
 navOrder: 90
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "26a2c944fc66"
-translatedFrom: "e55c8399e38c"
+revision: "b5f3aa54ca4d"
+translatedFrom: "1734118f29ea"
 ---
 
 ## Lagra och återställ resultat {#成果物の保存-復旧の仕様}
@@ -210,7 +210,7 @@ Vid uppgradering från v1.7.4 till och med v1.7.8 ska du först köra förkontro
 > - **Ta bort ett projekt.** När borttagningen är genomförd försvinner projektet. Samma transaktion tar bort utkastet, ändringsbeskrivningar, anteckningar från PDF-granskningar och dokumentvillkor som ingen ändring eller granskning hänvisar till. Texten i villkor med hänvisningar samt poster för revisioner, granskningar och loggning bevaras. För projekt som togs bort före migrering 034 gör schemalagd rensning samma sak för upp till 100 projekt per körning.
 > - **Underlagsfiler och kvot.** ZIP-filer som används av aktiva revisioner, utkast eller sparade jobb kan bevaras efter att deras tid har löpt ut. Efter utgångstiden kan automatisk rensning ta bort ZIP-filen när aktiva hänvisningar och skydd för säkerhetskopiering upphör. Om en administratör begär en tillåten borttagning av ett underlag, tar rensningen bort filen. Projektmetadata ingår inte i kvoten. Underlagets storlek räknas med tills filen har tagits bort.
 > - **Databasrader för underlag.** Som standard kan raden rensas 30 dagar efter att filen har tagits bort (`SOURCE_HISTORY_RETENTION_DAYS`). Rensningen tar bort upp till 1 000 rader per körning. Hänvisningar från revisioner i borttagna projekt eller giltiga poster för upprepade anrop gör att raden bevaras. Rader vars filer har tagits bort belastar inte kvoten.
-> - **Återställning.** Användare kan inte ångra borttagningen av ett projekt. Schemalagda säkerhetskopior innehåller databasen och de ZIP-filer som behövs för aktiva revisioner, utkast och pågående förhandsvisningar. Äldre säkerhetskopior kan innehålla uppgifterna som fanns när de skapades så länge kopiorna bevaras.
+> - **Återställning.** Användare kan inte ångra borttagningen av ett projekt. Äldre säkerhetskopior kan innehålla uppgifterna som fanns när de skapades så länge kopiorna bevaras. [Skapa, verifiera och återställ säkerhetskopior](/sv/docs/backups/)
 
 ## Gränssnittsspråk {#表示言語}
 

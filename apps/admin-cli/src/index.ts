@@ -523,20 +523,24 @@ const maintenance = program.command("maintenance");
 maintenance.command("status").action(async () => {
   const status = asRecord(await request("GET", "/system/status"));
   print({ maintenance: status.maintenance });
+  if (!jsonOutput() && status.maintenance === "lockdown")
+    process.stdout.write(humanText("emergencyStop") + "\n");
 });
 maintenance
   .command("enable")
   .requiredOption("--mode <mode>")
   .requiredOption("--reason <reason>")
   .requiredOption("--yes")
-  .action(async (o: { mode: string; reason: string }) =>
+  .action(async (o: { mode: string; reason: string }) => {
     print(
       await request("POST", "/system/maintenance/enable", {
         mode: o.mode,
         reason: o.reason,
       }),
-    ),
-  );
+    );
+    if (!jsonOutput() && o.mode === "lockdown")
+      process.stdout.write(humanText("emergencyStop") + "\n");
+  });
 maintenance
   .command("disable")
   .requiredOption("--yes")
@@ -782,7 +786,9 @@ const systemConfig = system.command("config").action(async () => {
       entry.key +
         "\n  " +
         humanText("runtimeSettingSummary", { ...entry, source }) +
-        (appliesToNewJobs ? "\n  " + humanText("retentionImpact", { count: 0 }) : "") +
+        (appliesToNewJobs
+          ? "\n  " + humanText("retentionImpact", { count: 0 })
+          : "") +
         "\n",
     );
   }
@@ -790,14 +796,22 @@ const systemConfig = system.command("config").action(async () => {
 function configInteger(raw: string): number {
   const value = Number(raw);
   if (!/^[0-9]+$/.test(raw) || !Number.isSafeInteger(value))
-    throw new AppError("INVALID_OPTION", humanText("configIntegerRequired"), 400);
+    throw new AppError(
+      "INVALID_OPTION",
+      humanText("configIntegerRequired"),
+      400,
+    );
   return value;
 }
 function configValue(key: string, raw: string): number | "off" {
   if (!key.endsWith("_psi_limit_percent")) return configInteger(raw);
   if (raw === "off") return raw;
   if (!/^[0-9]{1,3}(?:\.[0-9]{1,2})?$/.test(raw))
-    throw new AppError("INVALID_OPTION", humanText("configPercentageRequired"), 400);
+    throw new AppError(
+      "INVALID_OPTION",
+      humanText("configPercentageRequired"),
+      400,
+    );
   return Number(raw);
 }
 
@@ -806,79 +820,127 @@ systemConfig
   .description(humanText("previewRetentionChange"))
   .argument("<key>")
   .argument("[value]", humanText("previewRetentionReset"))
-  .action(async (key: string, raw?: string) => {
-    const result = await request("GET", withQuery("/system/config/preview", {
-      key, ...(raw === undefined ? {} : { value: String(configInteger(raw)) }),
-    }));
-    if (jsonOutput()) {
-      print(result);
-      return;
-    }
-    const {
-      currentValue, proposedValue, existingItemsChanged, unit,
-      effectiveHours, sharedSourceDeadlineMayExtend,
-    } = asRecord(result);
-    const oneOff = asRecord(asRecord(effectiveHours).oneOff);
-    const project = asRecord(asRecord(effectiveHours).project);
-    if (
-      typeof currentValue !== "number" ||
-      typeof proposedValue !== "number" ||
-      typeof existingItemsChanged !== "number" ||
-      typeof unit !== "string" ||
-      (effectiveHours !== undefined &&
-        [oneOff.current, oneOff.proposed, project.current, project.proposed]
-          .some((hours) => typeof hours !== "number"))
-    )
-      throw new AppError(
-        "INVALID_ADMIN_RESPONSE",
-        "The Admin API returned an invalid retention preview.",
-        502,
+  .option("--user <id>", humanText("retentionUser"))
+  .action(
+    async (
+      key: string,
+      raw: string | undefined,
+      options: { user?: string },
+    ) => {
+      const result = await request(
+        "GET",
+        withQuery("/system/config/preview", {
+          key,
+          ...(raw === undefined ? {} : { value: String(configInteger(raw)) }),
+          ...(options.user !== undefined && { userId: options.user }),
+        }),
       );
-    const displayUnit =
-      unit === "hours" ? "hour" : unit === "days" ? "day" : unit === "bytes" ? "byte" : undefined;
-    const number = new Intl.NumberFormat(terminalDisplayLocale(process.env), displayUnit === undefined ? undefined : {
-      style: "unit", unit: displayUnit, unitDisplay: "long",
-    });
-    const range = (current: number, proposed: number) =>
-      `${number.format(current)} → ${number.format(proposed)}`;
-    const lines = [
-      `${key} · ${effectiveHours ? humanText("retentionConfigured") + " · " : ""}${range(currentValue, proposedValue)}`,
-    ];
-    if (effectiveHours) {
-      lines.push(
-        `${humanText("retentionOneOffEffective")} · ${range(oneOff.current as number, oneOff.proposed as number)}`,
-        `${humanText("retentionProjectEffective")} · ${range(project.current as number, project.proposed as number)}`,
+      if (
+        jsonOutput() ||
+        options.user !== undefined ||
+        key === "allow_project_artifact_pinning"
+      ) {
+        print(result);
+        return;
+      }
+      const {
+        currentValue,
+        proposedValue,
+        existingItemsChanged,
+        unit,
+        effectiveHours,
+        sharedSourceDeadlineMayExtend,
+      } = asRecord(result);
+      const oneOff = asRecord(asRecord(effectiveHours).oneOff);
+      const project = asRecord(asRecord(effectiveHours).project);
+      if (
+        typeof currentValue !== "number" ||
+        typeof proposedValue !== "number" ||
+        typeof existingItemsChanged !== "number" ||
+        typeof unit !== "string" ||
+        (effectiveHours !== undefined &&
+          [
+            oneOff.current,
+            oneOff.proposed,
+            project.current,
+            project.proposed,
+          ].some((hours) => typeof hours !== "number"))
+      )
+        throw new AppError(
+          "INVALID_ADMIN_RESPONSE",
+          "The Admin API returned an invalid retention preview.",
+          502,
+        );
+      const displayUnit =
+        unit === "hours"
+          ? "hour"
+          : unit === "days"
+            ? "day"
+            : unit === "bytes"
+              ? "byte"
+              : undefined;
+      const number = new Intl.NumberFormat(
+        terminalDisplayLocale(process.env),
+        displayUnit === undefined
+          ? undefined
+          : {
+              style: "unit",
+              unit: displayUnit,
+              unitDisplay: "long",
+            },
       );
-    }
-    lines.push(humanText("retentionImpact", { count: existingItemsChanged }));
-    if (sharedSourceDeadlineMayExtend === true) lines.push(humanText("retentionSharedSource"));
-    process.stdout.write(lines.join("\n") + "\n");
-  });
+      const range = (current: number, proposed: number) =>
+        `${number.format(current)} → ${number.format(proposed)}`;
+      const lines = [
+        `${key} · ${effectiveHours ? humanText("retentionConfigured") + " · " : ""}${range(currentValue, proposedValue)}`,
+      ];
+      if (effectiveHours) {
+        lines.push(
+          `${humanText("retentionOneOffEffective")} · ${range(oneOff.current as number, oneOff.proposed as number)}`,
+          `${humanText("retentionProjectEffective")} · ${range(project.current as number, project.proposed as number)}`,
+        );
+      }
+      lines.push(humanText("retentionImpact", { count: existingItemsChanged }));
+      if (sharedSourceDeadlineMayExtend === true)
+        lines.push(humanText("retentionSharedSource"));
+      process.stdout.write(lines.join("\n") + "\n");
+    },
+  );
 systemConfig
   .command("set")
   .argument("<key>")
   .argument("<value>")
   .requiredOption("--reason <reason>")
   .requiredOption("--yes")
-  .action(async (key: string, raw: string, options: { reason: string }) => {
-    const value = configValue(key, raw);
-    print(
-      await request("PATCH", "/system/config", {
-        key,
-        value,
-        reason: options.reason,
-      }),
-    );
-  });
+  .option("--user <id>", humanText("retentionUser"))
+  .action(
+    async (
+      key: string,
+      raw: string,
+      options: { reason: string; user?: string },
+    ) => {
+      const value = configValue(key, raw);
+      print(
+        await request("PATCH", "/system/config", {
+          userId: options.user,
+          key,
+          value,
+          reason: options.reason,
+        }),
+      );
+    },
+  );
 systemConfig
   .command("reset")
   .description(humanText("returnToHostDefault"))
   .argument("<key>")
   .requiredOption("--reason <reason>", humanText("reasonRecordedInTheAuditLog"))
   .requiredOption("--yes")
-  .action(async (key: string, options: { reason: string }) =>
+  .option("--user <id>", humanText("retentionUser"))
+  .action(async (key: string, options: { reason: string; user?: string }) =>
     print(
       await request("POST", "/system/config/reset", {
+        userId: options.user,
         key,
         reason: options.reason,
       }),
@@ -886,7 +948,13 @@ systemConfig
   );
 
 function requestBackup(method: string, path: string, body?: unknown) {
-  return request(method, path, body, {}, AbortSignal.timeout(BACKUP_TIMEOUT_MS));
+  return request(
+    method,
+    path,
+    body,
+    {},
+    AbortSignal.timeout(BACKUP_TIMEOUT_MS),
+  );
 }
 
 const backup = program.command("backup");
@@ -896,7 +964,9 @@ backup
 for (const action of ["create", "verify"] as const)
   backup
     .command(action)
-    .action(async () => print(await requestBackup("POST", `/backups/${action}`)));
+    .action(async () =>
+      print(await requestBackup("POST", `/backups/${action}`)),
+    );
 
 const retention = backup
   .command("retention")
@@ -912,7 +982,10 @@ const retention = backup
     const preview = Object.keys(options).length > 0;
     if (preview) parseBackupRetentionLimits(options);
     print(
-      await requestBackup("GET", preview ? withQuery(path, { ...options }) : path),
+      await requestBackup(
+        "GET",
+        preview ? withQuery(path, { ...options }) : path,
+      ),
     );
   });
 retention
@@ -926,15 +999,11 @@ retention
     const options = command.optsWithGlobals<
       BackupRetentionOptions & { reason: string; previewToken?: string }
     >();
-    const result = await requestBackup(
-      "POST",
-      "/backups/retention",
-      {
-        ...parseBackupRetentionLimits(options),
-        reason: options.reason,
-        previewToken: options.previewToken,
-      },
-    );
+    const result = await requestBackup("POST", "/backups/retention", {
+      ...parseBackupRetentionLimits(options),
+      reason: options.reason,
+      previewToken: options.previewToken,
+    });
     print(result);
     if (asRecord(asRecord(result).prune).status === "failed")
       throw new AppError(
@@ -962,18 +1031,21 @@ program
 const tex = program
   .command("tex")
   .description(humanText("manageTheTexLiveBaseImage"));
-tex
-  .command("status")
-  .action(async () => {
-    const state = await request("GET", "/tex-environment/state");
-    const warning = asRecord(asRecord(state).runningAffectedImage);
-    const advisoryIdentifiers = [warning.advisoryIds, warning.cves].flatMap((values) =>
-      Array.isArray(values) ? values.filter((id): id is string => typeof id === "string") : [],
+tex.command("status").action(async () => {
+  const state = await request("GET", "/tex-environment/state");
+  const warning = asRecord(asRecord(state).runningAffectedImage);
+  const advisoryIdentifiers = [warning.advisoryIds, warning.cves].flatMap(
+    (values) =>
+      Array.isArray(values)
+        ? values.filter((id): id is string => typeof id === "string")
+        : [],
+  );
+  if (!jsonOutput() && advisoryIdentifiers.length)
+    process.stderr.write(
+      `WARNING: Running an affected image (${advisoryIdentifiers.join(", ")}).\n`,
     );
-    if (!jsonOutput() && advisoryIdentifiers.length)
-      process.stderr.write(`WARNING: Running an affected image (${advisoryIdentifiers.join(", ")}).\n`);
-    print(state);
-  });
+  print(state);
+});
 tex
   .command("images")
   .action(async () => print(await request("GET", "/tex-environment/images")));
@@ -1015,21 +1087,35 @@ texCountry
   );
 tex
   .command("policy")
-  .addOption(new Option("--normal <mode>", "normal automatic update cadence")
-    .choices(["daily", "weekly", "monthly", "manual"]))
+  .addOption(
+    new Option("--normal <mode>", "normal automatic update cadence").choices([
+      "daily",
+      "weekly",
+      "monthly",
+      "manual",
+    ]),
+  )
   .option("--security <on|off>", "enable or disable security automatic updates")
   .requiredOption("--reason <reason>", "reason recorded in the audit log")
   .requiredOption("--yes")
   .action(async (o: { normal?: string; security?: string; reason: string }) => {
     if (o.normal === undefined && o.security === undefined)
-      throw new AppError("INVALID_OPTION", "Specify --normal, --security, or both", 400);
-    print(await request("POST", "/tex-environment/update-policy", {
-      ...(o.normal === undefined ? {} : { normalAutoUpdateMode: o.normal }),
-      ...(o.security === undefined ? {} : {
-        securityAutoUpdateEnabled: parseOnOff(o.security, "security"),
+      throw new AppError(
+        "INVALID_OPTION",
+        "Specify --normal, --security, or both",
+        400,
+      );
+    print(
+      await request("POST", "/tex-environment/update-policy", {
+        ...(o.normal === undefined ? {} : { normalAutoUpdateMode: o.normal }),
+        ...(o.security === undefined
+          ? {}
+          : {
+              securityAutoUpdateEnabled: parseOnOff(o.security, "security"),
+            }),
+        reason: o.reason,
       }),
-      reason: o.reason,
-    }));
+    );
   });
 tex
   .command("apply")
@@ -1046,8 +1132,14 @@ tex
     "--clear-languages",
     humanText("selectZeroOptionalLanguageCollections"),
   )
-  .option("--auto-update <on|off>", "use on with latest for Daily, or off for Manual")
-  .option("--override-security-update", "allow an affected image or removal of an active signed fix")
+  .option(
+    "--auto-update <on|off>",
+    "use on with latest for Daily, or off for Manual",
+  )
+  .option(
+    "--override-security-update",
+    "allow an affected image or removal of an active signed fix",
+  )
   .option(
     "--rebuild-if-missing <on|off>",
     humanText("rebuildAnUnavailableDatedImageLocally"),
@@ -1097,18 +1189,46 @@ tex
       await runTexMutation("/tex-environment/apply", {
         selector: parseImageSelector(o.image),
         languages,
-        ...(o.autoUpdate === undefined ? {} : {
-          autoUpdate: parseOnOff(o.autoUpdate, "auto-update"),
-        }),
+        ...(o.autoUpdate === undefined
+          ? {}
+          : {
+              autoUpdate: parseOnOff(o.autoUpdate, "auto-update"),
+            }),
         ...(o.overrideSecurityUpdate ? { overrideSecurityUpdate: true } : {}),
         rebuildIfMissing: parseOnOff(o.rebuildIfMissing, "rebuild-if-missing"),
         reason: o.reason,
       });
     },
   );
-tex
-  .command("history")
-  .action(async () => print(await request("GET", "/tex-environment/operations")));
+tex.command("history").action(async () => {
+  const history = await request("GET", "/tex-environment/operations");
+  if (!inMenu || jsonOutput()) return print(history);
+  const { items } = asRecord(history);
+  if (!Array.isArray(items))
+    throw new AppError(
+      "INVALID_ADMIN_RESPONSE",
+      humanText("texEnvironmentOperationFailed"),
+      502,
+    );
+  process.stdout.write(
+    humanText("texHistory") + " · " + String(items.length) + "\n",
+  );
+  for (const item of items) {
+    const { id, type, startedAt, updateReason, status } = asRecord(item);
+    const fields = { id, type, startedAt, updateReason, status };
+    if (
+      Object.values(fields).some(
+        (value) => value != null && typeof value !== "string",
+      )
+    )
+      throw new AppError(
+        "INVALID_ADMIN_RESPONSE",
+        humanText("texEnvironmentOperationFailed"),
+        502,
+      );
+    process.stdout.write(textView(fields));
+  }
+});
 tex
   .command("operation")
   .argument("<id>")
@@ -1122,7 +1242,10 @@ tex
   );
 tex
   .command("rollback")
-  .option("--override-security-update", "allow an affected image or removal of an active signed fix")
+  .option(
+    "--override-security-update",
+    "allow an affected image or removal of an active signed fix",
+  )
   .requiredOption("--reason <reason>", "reason recorded in the audit log")
   .requiredOption("--yes")
   .action(async (o: { reason: string; overrideSecurityUpdate?: boolean }) =>
@@ -1169,17 +1292,19 @@ tex
 const update = program
   .command("update")
   .description(humanText("updateTheSelfHostedLatexRenderer"));
-update
-  .command("status")
-  .action(async () => {
-    const state = await request("GET", "/updates/state");
-    if (!jsonOutput() && asRecord(asRecord(state).policy).mode === "notify") {
-      const reason = asRecord(state).policyReason;
-      if (reason === "preflight" || reason === "rollback")
-        process.stderr.write(humanText(reason === "preflight" ? "policyPreflight" : "policyRollback") + "\n");
-    }
-    print(state);
-  });
+update.command("status").action(async () => {
+  const state = await request("GET", "/updates/state");
+  if (!jsonOutput() && asRecord(asRecord(state).policy).mode === "notify") {
+    const reason = asRecord(state).policyReason;
+    if (reason === "preflight" || reason === "rollback")
+      process.stderr.write(
+        humanText(
+          reason === "preflight" ? "policyPreflight" : "policyRollback",
+        ) + "\n",
+      );
+  }
+  print(state);
+});
 update
   .command("check")
   .argument("[version]")
@@ -1247,10 +1372,68 @@ update
     ),
   );
 
+const notifications = program.command("notifications");
+notifications
+  .command("list")
+  .option("--all", humanText("notificationAll"))
+  .action(async ({ all }: { all?: boolean }) =>
+    printNotifications(
+      await request("GET", all ? "/notifications?all=true" : "/notifications"),
+    ),
+  );
+notifications
+  .command("get")
+  .argument("<id>")
+  .action(async (id: string) =>
+    printNotifications(
+      await request("GET", `/notifications/${encodeURIComponent(id)}`),
+    ),
+  );
+notifications
+  .command("seen")
+  .argument("<id>")
+  .requiredOption("--yes")
+  .action(async (id: string) =>
+    printNotifications(
+      await request("POST", `/notifications/${encodeURIComponent(id)}/seen`),
+    ),
+  );
+
+function printNotifications(value: unknown) {
+  if (jsonOutput()) return print(value);
+  const labels = {
+    update_failed: humanText("update_failed"),
+    update_withheld: humanText("update_withheld"),
+    image_failed: humanText("image_failed"),
+    image_withheld: humanText("image_withheld"),
+    security_fix_missing: humanText("security_fix_missing"),
+    security_check_failed: humanText("security_check_failed"),
+    backup_failed: humanText("backup_failed"),
+    backup_stale: humanText("backup_stale"),
+    storage_low: humanText("storage_low"),
+    worker_unavailable: humanText("worker_unavailable"),
+    updater_unavailable: humanText("updater_unavailable"),
+  };
+  const describe = (input: unknown) => {
+    const item = asRecord(input);
+    const cause = item.cause;
+    return typeof cause === "string" && Object.hasOwn(labels, cause)
+      ? { message: labels[cause as keyof typeof labels], ...item }
+      : item;
+  };
+  const { items } = asRecord(value);
+  process.stdout.write(
+    textView(
+      Array.isArray(items) ? { items: items.map(describe) } : describe(value),
+    ),
+  );
+}
+
 configureAdminHelp(program);
 type AdminStdin = Readable & { readonly isTTY?: boolean };
 let commandInput: AdminStdin | undefined;
 let terminalSecret: string | undefined;
+let inMenu = false;
 
 export async function runAdminCli(
   argv = process.argv,
@@ -1291,22 +1474,20 @@ function jsonOutput(): boolean {
 }
 
 async function run(argv: string[], stdin: AdminStdin): Promise<void> {
-  if (
-    argv.length !== 2 ||
-    !stdin.isTTY ||
-    !process.stdout.isTTY
-  ) {
+  if (argv.length !== 2 || !stdin.isTTY || !process.stdout.isTTY) {
     await program.parseAsync(argv);
     return;
   }
   const invocation = await openAdminMenu(program, loadRenderEngines);
   if (invocation === undefined) return;
+  inMenu = true;
   terminalSecret = invocation.secret;
   delete invocation.secret;
   try {
     await program.parseAsync(invocation.args, { from: "user" });
   } finally {
     terminalSecret = undefined;
+    inMenu = false;
   }
 }
 

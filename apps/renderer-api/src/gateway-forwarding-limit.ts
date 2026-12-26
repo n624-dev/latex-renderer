@@ -59,8 +59,7 @@ export function createGatewayForwardingLimit(now = () => performance.now()) {
       clients.delete(key);
     }
     const previous = clients.get(address);
-    if (!previous && clients.size >= maximumClients)
-      return oldestExpiry - time;
+    if (!previous && clients.size >= maximumClients) return oldestExpiry - time;
     const next = Math.max(time, previous?.next ?? time);
     const wait = next - time - burst * requestIntervalMs;
     if (wait > 0) return wait;

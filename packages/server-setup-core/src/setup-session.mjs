@@ -14,11 +14,23 @@ import {
 } from "./initial-input.mjs";
 
 export class ServerSetupSessionError extends Error {
-  constructor(code, detail) {
+  constructor(code, detail, cause) {
     super(code);
     this.code = code;
     if (detail !== undefined) this.detail = detail;
+    Object.assign(this, setupAuditWarning(cause));
   }
+}
+
+// Owner preparation may wrap the original failure. Only the warning crosses
+// the host process and session boundaries, never the underlying exception.
+export function setupAuditWarning(value) {
+  for (let depth = 0; value && depth < 8; depth++) {
+    if (value.audit === "failed") return { audit: "failed" };
+    if (!(value instanceof Error)) break;
+    value = value.cause;
+  }
+  return {};
 }
 
 // Only text that a host adapter explicitly marked as safe to display leaves
@@ -74,10 +86,10 @@ export function createServerSetupSession(host, options = {}) {
     }
     if (phase === "closed") throw new ServerSetupSessionError("SESSION_CLOSED");
   }
-  async function exclusive(operation) {
+  async function exclusive(operation, { readOnly = false } = {}) {
     alive();
     if (busy) throw new ServerSetupSessionError("SESSION_BUSY");
-    if (phase === "complete")
+    if (phase === "complete" && !readOnly)
       throw new ServerSetupSessionError("SESSION_COMPLETE");
     busy = true;
     try {
@@ -90,16 +102,21 @@ export function createServerSetupSession(host, options = {}) {
     async status() {
       alive();
       if (busy) throw new ServerSetupSessionError("SESSION_BUSY");
-      // Load once, and let preview/apply recheck the current host. The installed
-      // model contains only non-secret fields admitted by format 4.
-      if (installed === null) {
-        await exclusive(async () => {
-          try {
-            installed = readServerSetupReview(await host.current());
-          } catch {
-            throw new ServerSetupSessionError("HOST_UNAVAILABLE");
-          }
-        });
+      // Keep the editing baseline stable. The backup steps need the committed
+      // host instead of the initial defaults or a pending recovery journal.
+      const afterInstall =
+        phase === "complete" && scope === "initial-prepared-host";
+      if (installed === null || afterInstall) {
+        await exclusive(
+          async () => {
+            try {
+              installed = readServerSetupReview(await host.current());
+            } catch {
+              throw new ServerSetupSessionError("HOST_UNAVAILABLE");
+            }
+          },
+          { readOnly: afterInstall },
+        );
       }
       return {
         phase,
@@ -121,7 +138,9 @@ export function createServerSetupSession(host, options = {}) {
           )
             throw new Error("Owner preparation requires an existing host");
           if (options.patch) {
-            previous = installed ??= readServerSetupReview(await host.current());
+            previous = installed ??= readServerSetupReview(
+              await host.current(),
+            );
             candidate = patchServerSetupReview(
               previous,
               input,
@@ -132,7 +151,8 @@ export function createServerSetupSession(host, options = {}) {
             );
           } else {
             if (scope !== "initial-prepared-host")
-              previous = installed ?? readServerSetupReview(await host.current());
+              previous =
+                installed ?? readServerSetupReview(await host.current());
             candidate = validateServerSetupReview(input, { previous });
           }
         } catch (error) {
@@ -221,10 +241,11 @@ export function createServerSetupSession(host, options = {}) {
         pending = pendingIngress = confirmation = null;
         phase = "applying";
         try {
-          if (privateInput) await host.apply(envelope, privateInput);
-          else await host.apply(envelope);
+          const result = privateInput
+            ? await host.apply(envelope, privateInput)
+            : await host.apply(envelope);
           phase = "complete";
-          return { phase: "complete" };
+          return { phase: "complete", ...setupAuditWarning(result) };
         } catch (error) {
           phase = "failed";
           // Do not retain a reusable token after a partial/failed transaction.
@@ -241,6 +262,7 @@ export function createServerSetupSession(host, options = {}) {
               ? error.code
               : "APPLY_FAILED_RECOVERY_MAY_BE_REQUIRED",
             hostDiagnostic(error),
+            error,
           );
         } finally {
           if (privateInput?.owner) {
@@ -264,12 +286,14 @@ export function createServerSetupSession(host, options = {}) {
           return {
             phase,
             awaitingCredentials: result?.awaitingCredentials === true,
+            ...setupAuditWarning(result),
           };
         } catch (error) {
           phase = "failed";
           throw new ServerSetupSessionError(
             "RECOVERY_FAILED_PRIVATE_STATE_RETAINED",
             hostDiagnostic(error),
+            error,
           );
         }
       });

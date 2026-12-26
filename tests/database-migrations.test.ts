@@ -11,7 +11,10 @@ import {
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RendererDatabase, registerReadyRender } from "../packages/database/src/index.js";
+import {
+  RendererDatabase,
+  registerReadyRender,
+} from "../packages/database/src/index.js";
 import {
   applyDatabaseMigrations,
   latestDatabaseMigration,
@@ -63,15 +66,46 @@ it("preserves established one-off origins and marks ambiguous pre-040 Sources fo
     const timestamp = "2026-01-01T00:00:00.000Z";
     const user = "old-source-owner";
     db.users.insertInvitation({
-      id: user, displayName: user, role: "user", createdBy: "fixture", timestamp,
+      id: user,
+      displayName: user,
+      role: "user",
+      createdBy: "fixture",
+      timestamp,
     });
     const insert = db.raw.prepare(
       `INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at)
        VALUES (?,?,?,?,?,'ready',?,?,?)`,
     );
-    insert.run("source_uploaded", user, 1, "a".repeat(64), "sources/source_uploaded/source.zip", timestamp, timestamp, timestamp);
-    insert.run("source_legacy", user, 1, "b".repeat(64), "jobs/job_legacy/input/source.zip", timestamp, timestamp, timestamp);
-    insert.run("source_unknown", user, 1, "c".repeat(64), "sources/source_unknown/source.zip", timestamp, timestamp, timestamp);
+    insert.run(
+      "source_uploaded",
+      user,
+      1,
+      "a".repeat(64),
+      "sources/source_uploaded/source.zip",
+      timestamp,
+      timestamp,
+      timestamp,
+    );
+    insert.run(
+      "source_legacy",
+      user,
+      1,
+      "b".repeat(64),
+      "jobs/job_legacy/input/source.zip",
+      timestamp,
+      timestamp,
+      timestamp,
+    );
+    insert.run(
+      "source_unknown",
+      user,
+      1,
+      "c".repeat(64),
+      "sources/source_unknown/source.zip",
+      timestamp,
+      timestamp,
+      timestamp,
+    );
     db.audit({
       actorType: "user",
       actorId: user,
@@ -81,18 +115,41 @@ it("preserves established one-off origins and marks ambiguous pre-040 Sources fo
       result: "success",
     });
     db.raw.exec(migrationSql(40));
-    const afterUpgrade = db.raw.prepare(
-      "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', applied_at, '+1 second') AS time FROM schema_migrations WHERE version=40",
-    ).get() as { time: string };
-    insert.run("source_project", user, 1, "d".repeat(64), "sources/source_project/source.zip", afterUpgrade.time, afterUpgrade.time, "2099-01-01T00:00:00.000Z");
+    const afterUpgrade = db.raw
+      .prepare(
+        "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', applied_at, '+1 second') AS time FROM schema_migrations WHERE version=40",
+      )
+      .get() as { time: string };
+    insert.run(
+      "source_project",
+      user,
+      1,
+      "d".repeat(64),
+      "sources/source_project/source.zip",
+      afterUpgrade.time,
+      afterUpgrade.time,
+      "2099-01-01T00:00:00.000Z",
+    );
     db.migrate();
     for (const id of ["source_uploaded", "source_legacy"])
-      expect(db.sources.get(id)).toMatchObject({ one_off_download: 1, legacy_origin_unknown: 0 });
-    expect(db.sources.get("source_unknown")).toMatchObject({ one_off_download: 0, legacy_origin_unknown: 1 });
-    expect(db.sources.get("source_project")).toMatchObject({ one_off_download: 0, legacy_origin_unknown: 0 });
-    expect(db.sources.findReady(user, "d".repeat(64), 1, afterUpgrade.time, {
-      oneOffDownload: true, allowUnknownLegacyOrigin: true,
-    })).toBeUndefined();
+      expect(db.sources.get(id)).toMatchObject({
+        one_off_download: 1,
+        legacy_origin_unknown: 0,
+      });
+    expect(db.sources.get("source_unknown")).toMatchObject({
+      one_off_download: 0,
+      legacy_origin_unknown: 1,
+    });
+    expect(db.sources.get("source_project")).toMatchObject({
+      one_off_download: 0,
+      legacy_origin_unknown: 0,
+    });
+    expect(
+      db.sources.findReady(user, "d".repeat(64), 1, afterUpgrade.time, {
+        oneOffDownload: true,
+        allowUnknownLegacyOrigin: true,
+      }),
+    ).toBeUndefined();
   } finally {
     db.close();
   }
@@ -105,14 +162,25 @@ describe("migration 042 timestamp cutoff", () => {
   const sha256 = "a".repeat(64);
 
   function seedSource(db: RendererDatabase, createdAt: string) {
-    db.raw.prepare(
-      `INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at)
+    db.raw
+      .prepare(
+        `INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at)
        VALUES (?,'user_owner',1,?,?,'ready',?,?,?)`,
-    ).run(id, sha256, `sources/${id}/source.zip`, createdAt, createdAt, expiresAt);
+      )
+      .run(
+        id,
+        sha256,
+        `sources/${id}/source.zip`,
+        createdAt,
+        createdAt,
+        expiresAt,
+      );
   }
 
   function recordCutoff(db: RendererDatabase) {
-    db.raw.prepare("UPDATE schema_migrations SET applied_at=? WHERE version=40").run(cutoff);
+    db.raw
+      .prepare("UPDATE schema_migrations SET applied_at=? WHERE version=40")
+      .run(cutoff);
   }
 
   function expectReuseBoundary(db: RendererDatabase, unknownOrigin: 0 | 1) {
@@ -121,17 +189,26 @@ describe("migration 042 timestamp cutoff", () => {
       legacy_origin_unknown: unknownOrigin,
     });
     const options = { oneOffDownload: true, allowUnknownLegacyOrigin: true };
-    expect(db.sources.findReady("user_owner", sha256, 1, cutoff, options)?.id)
-      .toBe(unknownOrigin === 1 ? id : undefined);
-    expect(db.sources.findReady("user_disabled", sha256, 1, cutoff, options))
-      .toBeUndefined();
-    expect(db.sources.findReady("user_owner", sha256, 1, cutoff, { oneOffDownload: true }))
-      .toBeUndefined();
+    expect(
+      db.sources.findReady("user_owner", sha256, 1, cutoff, options)?.id,
+    ).toBe(unknownOrigin === 1 ? id : undefined);
+    expect(
+      db.sources.findReady("user_disabled", sha256, 1, cutoff, options),
+    ).toBeUndefined();
+    expect(
+      db.sources.findReady("user_owner", sha256, 1, cutoff, {
+        oneOffDownload: true,
+      }),
+    ).toBeUndefined();
   }
 
   it.each([
     ["allows reuse at an equal timestamp", cutoff, 1],
-    ["leaves a pre-040 Source stamped by a fast clock outside the cutoff", "2026-01-02T00:00:01.000Z", 0],
+    [
+      "leaves a pre-040 Source stamped by a fast clock outside the cutoff",
+      "2026-01-02T00:00:01.000Z",
+      0,
+    ],
   ] as const)("%s", (_description, createdAt, unknownOrigin) => {
     const db = new RendererDatabase(":memory:");
     try {
@@ -147,91 +224,139 @@ describe("migration 042 timestamp cutoff", () => {
     }
   });
 
-  it.each([40, 41])("limits reuse after restoring schema %i and rolling back the clock", (version) => {
-    const root = mkdtempSync(join(tmpdir(), "source-origin-restore-"));
-    roots.push(root);
-    const snapshot = join(root, "snapshot.sqlite3");
-    const original = new RendererDatabase(":memory:");
-    try {
-      for (const sql of numberedSql.slice(0, version)) original.raw.exec(sql);
-      seedLegacyUsers(original.raw);
-      recordCutoff(original);
-      original.raw.prepare("VACUUM INTO ?").run(snapshot);
-    } finally {
-      original.close();
-    }
+  it.each([40, 41])(
+    "limits reuse after restoring schema %i and rolling back the clock",
+    (version) => {
+      const root = mkdtempSync(join(tmpdir(), "source-origin-restore-"));
+      roots.push(root);
+      const snapshot = join(root, "snapshot.sqlite3");
+      const original = new RendererDatabase(":memory:");
+      try {
+        for (const sql of numberedSql.slice(0, version)) original.raw.exec(sql);
+        seedLegacyUsers(original.raw);
+        recordCutoff(original);
+        original.raw.prepare("VACUUM INTO ?").run(snapshot);
+      } finally {
+        original.close();
+      }
 
-    const restored = new RendererDatabase(snapshot);
+      const restored = new RendererDatabase(snapshot);
+      try {
+        // A Project Source created after restore can bear a timestamp from before 040.
+        const timestamp = "2026-01-01T23:59:59.000Z";
+        seedSource(restored, timestamp);
+        restored.projects.insert({
+          id: "project",
+          ownerUserId: "user_owner",
+          displayName: "Project",
+          timestamp,
+        });
+        restored.raw
+          .prepare(
+            `INSERT INTO project_revisions(id,project_id,source_id,revision_number,display_name,original_filename,entrypoint,created_at)
+         VALUES ('revision','project',?,1,'Revision','source.zip','main.tex',?)`,
+          )
+          .run(id, timestamp);
+        restored.migrate();
+        expectReuseBoundary(restored, 1);
+      } finally {
+        restored.close();
+      }
+    },
+  );
+});
+
+it.each([42, 43])(
+  "upgrades schema %s without changing Source reuse or Job retention",
+  (previous) => {
+    const db = new RendererDatabase(":memory:");
     try {
-      // A Project Source created after restore can bear a timestamp from before 040.
-      const timestamp = "2026-01-01T23:59:59.000Z";
-      seedSource(restored, timestamp);
-      restored.projects.insert({
-        id: "project", ownerUserId: "user_owner", displayName: "Project", timestamp,
-      });
-      restored.projects.insertRevision({
-        id: "revision",
-        projectId: "project",
-        sourceId: id,
-        displayName: "Revision",
-        originalFilename: "source.zip",
-        entrypoint: "main.tex",
+      seedPreRetentionJob(db.raw);
+      db.raw.exec(migrationSql(41));
+      const timestamp = "2026-01-01T00:00:00.000Z";
+      const expiresAt = "2026-01-02T00:00:00.000Z";
+      const sha256 = "a".repeat(64);
+      db.raw
+        .prepare(
+          `INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at)
+       VALUES ('source_legacy','user_owner',1,?,'sources/source_legacy/source.zip','ready',?,?,?)`,
+        )
+        .run(sha256, timestamp, timestamp, expiresAt);
+      db.raw
+        .prepare("UPDATE schema_migrations SET applied_at=? WHERE version=40")
+        .run(timestamp);
+      db.projects.insert({
+        id: "project_legacy",
+        ownerUserId: "user_owner",
+        displayName: "Project",
         timestamp,
       });
-      restored.migrate();
-      expectReuseBoundary(restored, 1);
+      db.raw.exec(migrationSql(42));
+      if (previous === 43) db.raw.exec(migrationSql(43));
+      const prior = db.raw
+        .prepare("SELECT * FROM schema_migrations ORDER BY version")
+        .all();
+      expect(prior.at(-1)).toMatchObject({ version: previous });
+
+      db.migrate();
+      const versions = db.raw
+        .prepare("SELECT * FROM schema_migrations ORDER BY version")
+        .all();
+      expect(versions.slice(0, prior.length)).toEqual(prior);
+      expect(
+        versions.slice(prior.length).map(({ version }) => version),
+      ).toEqual(
+        Array.from(
+          { length: latestDatabaseMigration - previous },
+          (_, index) => previous + index + 1,
+        ),
+      );
+      expect(
+        db.raw
+          .prepare(
+            "SELECT final_selection_revision FROM projects WHERE id='project_legacy'",
+          )
+          .get(),
+      ).toEqual({ final_selection_revision: null });
+      expect(
+        db.raw.prepare("SELECT project_id FROM project_final_versions").all(),
+      ).toEqual([]);
+      expect(
+        db.raw
+          .prepare("SELECT project_id FROM project_final_version_artifacts")
+          .all(),
+      ).toEqual([]);
+      expect(db.jobs.get("job_legacy")?.artifact_retention_hours).toBe(24);
+      expect(
+        db.raw
+          .prepare(
+            `SELECT log_retention_hours,draft_retention_policy_revision
+      FROM jobs WHERE id='job_legacy'`,
+          )
+          .get(),
+      ).toEqual({
+        log_retention_hours: null,
+        draft_retention_policy_revision: 0,
+      });
+      expect(
+        db.sources.findReady("user_owner", sha256, 1, timestamp, {
+          oneOffDownload: true,
+          allowUnknownLegacyOrigin: true,
+        }),
+      ).toMatchObject({ one_off_download: 0, legacy_origin_unknown: 1 });
+      const expiry = Date.parse(expiresAt);
+      expect(
+        db.artifacts.listDownloadable("job_legacy", { now: expiry - 1 }),
+      ).toHaveLength(1);
+      expect(
+        db.artifacts.listDownloadable("job_legacy", { now: expiry }),
+      ).toEqual([]);
+      expect(db.raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     } finally {
-      restored.close();
+      db.close();
     }
-  });
-});
-
-it.each([42, 43])("upgrades schema %s without changing Source reuse or Job retention", (previous) => {
-  const db = new RendererDatabase(":memory:");
-  try {
-    seedPreRetentionJob(db.raw);
-    db.raw.exec(migrationSql(41));
-    const timestamp = "2026-01-01T00:00:00.000Z";
-    const expiresAt = "2026-01-02T00:00:00.000Z";
-    const sha256 = "a".repeat(64);
-    db.raw.prepare(
-      `INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at)
-       VALUES ('source_legacy','user_owner',1,?,'sources/source_legacy/source.zip','ready',?,?,?)`,
-    ).run(sha256, timestamp, timestamp, expiresAt);
-    db.raw.prepare("UPDATE schema_migrations SET applied_at=? WHERE version=40").run(timestamp);
-    db.projects.insert({
-      id: "project_legacy", ownerUserId: "user_owner", displayName: "Project", timestamp,
-    });
-    db.raw.exec(migrationSql(42));
-    if (previous === 43) db.raw.exec(migrationSql(43));
-    const prior = db.raw.prepare("SELECT * FROM schema_migrations ORDER BY version").all();
-    expect(prior.at(-1)).toMatchObject({ version: previous });
-
-    db.migrate();
-    const versions = db.raw.prepare("SELECT * FROM schema_migrations ORDER BY version").all();
-    expect(versions.slice(0, prior.length)).toEqual(prior);
-    expect(versions.slice(prior.length).map(({ version }) => version))
-      .toEqual(Array.from({ length: latestDatabaseMigration - previous }, (_, index) => previous + index + 1));
-    expect(db.raw.prepare("SELECT final_selection_revision FROM projects WHERE id='project_legacy'").get())
-      .toEqual({ final_selection_revision: null });
-    expect(db.raw.prepare("SELECT project_id FROM project_final_versions").all()).toEqual([]);
-    expect(db.raw.prepare("SELECT project_id FROM project_final_version_artifacts").all()).toEqual([]);
-    expect(db.jobs.get("job_legacy")?.artifact_retention_hours).toBe(24);
-    expect(db.raw.prepare(`SELECT log_retention_hours,draft_retention_policy_revision
-      FROM jobs WHERE id='job_legacy'`).get()).toEqual({
-      log_retention_hours: null, draft_retention_policy_revision: 0,
-    });
-    expect(db.sources.findReady("user_owner", sha256, 1, timestamp, {
-      oneOffDownload: true, allowUnknownLegacyOrigin: true,
-    })).toMatchObject({ one_off_download: 0, legacy_origin_unknown: 1 });
-    const expiry = Date.parse(expiresAt);
-    expect(db.artifacts.listDownloadable("job_legacy", { now: expiry - 1 })).toHaveLength(1);
-    expect(db.artifacts.listDownloadable("job_legacy", { now: expiry })).toEqual([]);
-    expect(db.raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
-  } finally {
-    db.close();
-  }
-});
+  },
+);
 
 it("admits a render at quota immediately after upgrading a v1.7.2 Draft with oversized source-map paths", () => {
   const db = new RendererDatabase(":memory:");
@@ -248,54 +373,121 @@ it("admits a render at quota immediately after upgrading a v1.7.2 Draft with ove
     const outputBytes = 128;
     const maxOutputBytes = 512;
     const retainedPaths = JSON.stringify(["main.tex"]);
-    const oversizedPaths = JSON.stringify(Array.from({ length: 120 }, (_, index) =>
-      `${index}/${"章".repeat(60)}/${"表".repeat(60)}.tex`,
-    ));
+    const oversizedPaths = JSON.stringify(
+      Array.from(
+        { length: 120 },
+        (_, index) => `${index}/${"章".repeat(60)}/${"表".repeat(60)}.tex`,
+      ),
+    );
     expect(Buffer.byteLength(oversizedPaths)).toBeGreaterThan(32 * 1024);
     const projectId = "project_legacy";
-    db.projects.insert({ id: projectId, ownerUserId: userId, displayName: "Legacy", timestamp });
-    db.raw.prepare(
-      `INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,
+    db.projects.insert({
+      id: projectId,
+      ownerUserId: userId,
+      displayName: "Legacy",
+      timestamp,
+    });
+    db.raw
+      .prepare(
+        `INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,
         updated_at,expires_at,uploaded_at,paths_json)
        VALUES (?,?,?,?,?,'ready',?,?,?,?,?)`,
-    ).run(sourceId, userId, sourceBytes, sha256, `sources/${sourceId}/source.zip`,
-      timestamp, timestamp, "2026-01-02T00:00:00.000Z", timestamp, retainedPaths);
+      )
+      .run(
+        sourceId,
+        userId,
+        sourceBytes,
+        sha256,
+        `sources/${sourceId}/source.zip`,
+        timestamp,
+        timestamp,
+        "2026-01-02T00:00:00.000Z",
+        timestamp,
+        retainedPaths,
+      );
 
     for (const [version, paths] of [retainedPaths, oversizedPaths].entries()) {
       const jobId = `draft_${version}`;
       const artifactId = `pdf_${version}`;
-      db.raw.prepare(
-        `INSERT INTO jobs(id,user_id,service_account_id,api_key_id,status,renderer_version,
+      db.raw
+        .prepare(
+          `INSERT INTO jobs(id,user_id,service_account_id,api_key_id,status,renderer_version,
           source_size,source_sha256,created_at,updated_at,completed_at,output_size)
          VALUES (?,?,?,?,'succeeded','v1.7.2',0,?,?,?,?,?)`,
-      ).run(jobId, userId, principal.service_account_id, principal.api_key_id, sha256,
-        timestamp, timestamp, timestamp, outputBytes);
-      db.raw.prepare("INSERT INTO job_draft_inputs(job_id,project_id,draft_version) VALUES (?,?,?)")
+        )
+        .run(
+          jobId,
+          userId,
+          principal.service_account_id,
+          principal.api_key_id,
+          sha256,
+          timestamp,
+          timestamp,
+          timestamp,
+          outputBytes,
+        );
+      db.raw
+        .prepare(
+          "INSERT INTO job_draft_inputs(job_id,project_id,draft_version) VALUES (?,?,?)",
+        )
         .run(jobId, projectId, version + 1);
-      db.raw.prepare(
-        `INSERT INTO artifacts(id,job_id,type,relative_path,size,sha256,created_at)
+      db.raw
+        .prepare(
+          `INSERT INTO artifacts(id,job_id,type,relative_path,size,sha256,created_at)
          VALUES (?,?,'pdf','result.pdf',?,?,?)`,
-      ).run(artifactId, jobId, outputBytes, sha256, timestamp);
-      db.raw.prepare("INSERT INTO pdf_source_maps(artifact_id,sha256,size,paths_json) VALUES (?,?,1,?)")
+        )
+        .run(artifactId, jobId, outputBytes, sha256, timestamp);
+      db.raw
+        .prepare(
+          "INSERT INTO pdf_source_maps(artifact_id,sha256,size,paths_json) VALUES (?,?,1,?)",
+        )
         .run(artifactId, sha256, paths);
     }
 
     db.migrate();
-    const maxUserStorageBytes = sourceBytes + 2 * outputBytes + Buffer.byteLength(retainedPaths) + maxOutputBytes;
-    db.transaction(() => registerReadyRender(db, {
-      rendererVersion: "test", maxQueueLength: 20, maxUserStorageBytes, maxOutputBytes,
-    }, {
-      id: "job_after_upgrade", userId, serviceAccountId: principal.service_account_id,
-      apiKeyId: principal.api_key_id, sourceId, outputs: ["pdf"], engine: "lualatex",
-      timestamp, actor, action: "render.created", entrypoint: "main.tex",
-    }));
-    expect(db.jobs.get("job_after_upgrade")).toMatchObject({ status: "queued" });
+    const maxUserStorageBytes =
+      sourceBytes +
+      2 * outputBytes +
+      Buffer.byteLength(retainedPaths) +
+      maxOutputBytes;
+    db.transaction(() =>
+      registerReadyRender(
+        db,
+        {
+          rendererVersion: "test",
+          maxQueueLength: 20,
+          maxUserStorageBytes,
+          maxOutputBytes,
+        },
+        {
+          id: "job_after_upgrade",
+          userId,
+          serviceAccountId: principal.service_account_id,
+          apiKeyId: principal.api_key_id,
+          sourceId,
+          outputs: ["pdf"],
+          engine: "lualatex",
+          timestamp,
+          actor,
+          action: "render.created",
+          entrypoint: "main.tex",
+        },
+      ),
+    );
+    expect(db.jobs.get("job_after_upgrade")).toMatchObject({
+      status: "queued",
+    });
     expect(db.jobs.storageUsageForUser(userId)).toBe(maxUserStorageBytes);
-    expect(db.raw.prepare("SELECT artifact_id,sha256,size,paths_json FROM pdf_source_maps ORDER BY artifact_id").all())
-      .toEqual([
-        { artifact_id: "pdf_0", sha256, size: 1, paths_json: retainedPaths },
-        { artifact_id: "pdf_1", sha256, size: 1, paths_json: null },
-      ]);
+    expect(
+      db.raw
+        .prepare(
+          "SELECT artifact_id,sha256,size,paths_json FROM pdf_source_maps ORDER BY artifact_id",
+        )
+        .all(),
+    ).toEqual([
+      { artifact_id: "pdf_0", sha256, size: 1, paths_json: retainedPaths },
+      { artifact_id: "pdf_1", sha256, size: 1, paths_json: null },
+    ]);
   } finally {
     db.close();
   }
@@ -1333,7 +1525,9 @@ describe("numbered SQL application lifecycle", () => {
       readdirSync: () => files,
     }));
     try {
-      await expect(import("../packages/database/src/migrations.js")).rejects.toThrow(
+      await expect(
+        import("../packages/database/src/migrations.js"),
+      ).rejects.toThrow(
         "Database migration list has a gap, duplicate or invalid name",
       );
     } finally {
@@ -1361,10 +1555,16 @@ describe("numbered SQL application lifecycle", () => {
 
       applyDatabaseMigrations(db);
 
-      expect(db.prepare(`
+      expect(
+        db
+          .prepare(
+            `
         SELECT status, dedupe_eligible, upload_received_bytes, native_attachment
         FROM sources WHERE id='source_upload'
-      `).get()).toEqual({
+      `,
+          )
+          .get(),
+      ).toEqual({
         status: "uploading",
         dedupe_eligible: 0,
         upload_received_bytes: 3,
@@ -1377,17 +1577,20 @@ describe("numbered SQL application lifecycle", () => {
           )
           .all(),
       ).toEqual([{ version: 37 }, { version: 38 }, { version: 47 }]);
-      const indexNames = db.prepare("PRAGMA index_list(idempotency_records)")
+      const indexNames = db
+        .prepare("PRAGMA index_list(idempotency_records)")
         .all()
         .map(({ name }) => name);
-      expect(indexNames).toEqual(expect.arrayContaining([
-        "idx_idempotency_remote_render_created_at",
-        "idx_idempotency_other_expires_at",
-        "idx_idempotency_resource_id",
-        "idx_idempotency_draft_storage",
-        "idx_draft_reply_expiry",
-        "idx_draft_reply_owner_expiry",
-      ]));
+      expect(indexNames).toEqual(
+        expect.arrayContaining([
+          "idx_idempotency_remote_render_created_at",
+          "idx_idempotency_other_expires_at",
+          "idx_idempotency_resource_id",
+          "idx_idempotency_draft_storage",
+          "idx_draft_reply_expiry",
+          "idx_draft_reply_owner_expiry",
+        ]),
+      );
     },
   );
 
@@ -1396,16 +1599,14 @@ describe("numbered SQL application lifecycle", () => {
       version,
       start: version === 0 ? "a fresh database" : `schema version ${version}`,
     })),
-  )(
-    "migrates $start to latest",
-    ({ version }) => {
-      const database = new RendererDatabase(":memory:");
-      const db = database.raw;
-      try {
-        if (version > 0) {
-          db.exec(initialSql);
-          seedLegacyUsers(db);
-          db.exec(`
+  )("migrates $start to latest", ({ version }) => {
+    const database = new RendererDatabase(":memory:");
+    const db = database.raw;
+    try {
+      if (version > 0) {
+        db.exec(initialSql);
+        seedLegacyUsers(db);
+        db.exec(`
             INSERT INTO service_accounts(id,owner_user_id,name,client_type,created_at,updated_at)
               VALUES ('sa_legacy','user_owner','Legacy','generic','date','date');
             INSERT INTO api_keys(id,service_account_id,name,prefix,secret_hash,pepper_id,scopes_json,created_at,created_by)
@@ -1417,64 +1618,204 @@ describe("numbered SQL application lifecycle", () => {
             INSERT INTO artifact_download_leases(id,job_id,artifact_id,expires_at,created_at)
               VALUES ('lease_legacy','job_legacy','artifact_legacy','date','date');
           `);
-          for (const sql of numberedSql.slice(1, version)) db.exec(sql);
-          db.exec("UPDATE schema_migrations SET applied_at='2026-01-01T00:00:00Z'");
-        }
-        const markerSql =
-          "SELECT version, applied_at FROM schema_migrations ORDER BY version";
-        const previousMarkers = version > 0 ? db.prepare(markerSql).all() : [];
-
-        database.migrate();
-
-        const markers = db.prepare(markerSql);
-        const applied = markers.all();
-        expect(applied.map(({ version }) => version)).toEqual(
-          Array.from(
-            { length: latestDatabaseMigration },
-            (_, index) => index + 1,
-          ),
+        for (const sql of numberedSql.slice(1, version)) db.exec(sql);
+        db.exec(
+          "UPDATE schema_migrations SET applied_at='2026-01-01T00:00:00Z'",
         );
-        expect(applied.slice(0, version)).toEqual(previousMarkers);
-        expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
-        expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 5000 });
-        expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
-        expect(db.prepare("PRAGMA integrity_check").all()).toEqual([
-          { integrity_check: "ok" },
-        ]);
+      }
+      const markerSql =
+        "SELECT version, applied_at FROM schema_migrations ORDER BY version";
+      const previousMarkers = version > 0 ? db.prepare(markerSql).all() : [];
+
+      database.migrate();
+
+      const markers = db.prepare(markerSql);
+      const applied = markers.all();
+      expect(applied.map(({ version }) => version)).toEqual(
+        Array.from(
+          { length: latestDatabaseMigration },
+          (_, index) => index + 1,
+        ),
+      );
+      expect(applied.slice(0, version)).toEqual(previousMarkers);
+      expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({
+        foreign_keys: 1,
+      });
+      expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({
+        timeout: 5000,
+      });
+      expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+      expect(db.prepare("PRAGMA integrity_check").all()).toEqual([
+        { integrity_check: "ok" },
+      ]);
+      expect(
+        db.prepare("PRAGMA table_info(project_revisions)").all(),
+      ).toContainEqual(
+        expect.objectContaining({
+          name: "outputs_json",
+          notnull: 1,
+          dflt_value: "'[\"pdf\"]'",
+        }),
+      );
+      if (version > 0) {
         expect(
-          db.prepare("PRAGMA table_info(project_revisions)").all(),
-        ).toContainEqual(
-          expect.objectContaining({
-            name: "outputs_json",
-            notnull: 1,
-            dflt_value: "'[\"pdf\"]'",
-          }),
-        );
-        if (version > 0) {
-          expect(
-            db.prepare("SELECT access_subject_generation FROM users WHERE id='user_owner'").get(),
-          ).toEqual({ access_subject_generation: 1 });
-          expect(
-            db.prepare(`
+          db
+            .prepare(
+              "SELECT access_subject_generation FROM users WHERE id='user_owner'",
+            )
+            .get(),
+        ).toEqual({ access_subject_generation: 1 });
+        expect(
+          db
+            .prepare(
+              `
               SELECT a.id, a.relative_path, l.id AS lease_id, j.outputs_json
               FROM artifacts a
               JOIN artifact_download_leases l ON l.artifact_id=a.id
               JOIN jobs j ON j.id=a.job_id
-            `).get(),
-          ).toEqual({
-            id: "artifact_legacy",
-            relative_path: "main.pdf",
-            lease_id: "lease_legacy",
-            outputs_json: '["pdf"]',
-          });
+            `,
+            )
+            .get(),
+        ).toEqual({
+          id: "artifact_legacy",
+          relative_path: "main.pdf",
+          lease_id: "lease_legacy",
+          outputs_json: '["pdf"]',
+        });
+      }
+      database.migrate();
+      expect(markers.all()).toEqual(applied);
+    } finally {
+      database.close();
+    }
+  });
+
+  it.each(["seed", "absent", "explicit"] as const)(
+    "preserves existing table counts at each step after v1.8.2 with the orphan setting %s",
+    (kind) => {
+      const database = new RendererDatabase(":memory:");
+      const db = database.raw;
+      try {
+        seedPreRetentionJob(db);
+        // v1.8.2 accepts up to schema 49. Its installed preflight counts
+        // every existing application table except the migration ledger.
+        const previous = 49;
+        for (const sql of numberedSql.slice(40, previous)) db.exec(sql);
+        const key = "source_orphan_retention_minutes";
+        if (kind === "absent") database.settings.delete(key);
+        if (kind === "explicit")
+          database.settings.upsert(key, 60, "user_owner", "saved");
+        const settings = () =>
+          db.prepare("SELECT * FROM system_settings ORDER BY key").all();
+        const original = settings();
+        if (kind === "seed")
+          expect(original).toContainEqual(
+            expect.objectContaining({
+              key,
+              value_json: "60",
+              updated_by: "migration",
+            }),
+          );
+        const count = (name: string) => {
+          if (!/^[a-z_]+$/.test(name))
+            throw new Error("Unexpected SQLite table name");
+          return db.prepare(`SELECT COUNT(*) AS n FROM "${name}"`).get()?.n;
+        };
+        for (const sql of numberedSql.slice(previous)) {
+          const tables = db
+            .prepare(
+              `SELECT name FROM sqlite_schema WHERE type='table'
+            AND name NOT LIKE 'sqlite_%' AND name<>'schema_migrations'`,
+            )
+            .all();
+          const before = tables.map(
+            ({ name }) => [String(name), count(String(name))] as const,
+          );
+          db.exec(sql);
+          for (const [name, expected] of before)
+            expect(count(name), name).toBe(expected);
+          expect(settings()).toEqual(original);
         }
         database.migrate();
-        expect(markers.all()).toEqual(applied);
+        expect(settings()).toEqual(original);
+        expect(database.settings.value(key, 75)).toBe(
+          kind === "explicit" ? 60 : 75,
+        );
+        expect(
+          database.settings.listMutable().some((row) => row.key === key),
+        ).toBe(kind === "explicit");
       } finally {
         database.close();
       }
     },
   );
+
+  it("retries interrupted Project output policy installation without changing old deadlines", () => {
+    const database = new RendererDatabase(":memory:");
+    try {
+      const db = database.raw;
+      seedPreRetentionJob(db);
+      const position = numberedSql.findIndex((sql) =>
+        sql.includes("CREATE TABLE project_output_policies"),
+      );
+      expect(position).toBeGreaterThan(40);
+      for (const sql of numberedSql.slice(40, position)) db.exec(sql);
+      db.exec("UPDATE jobs SET artifact_retention_hours=912");
+      database.settings.upsert(
+        "project_artifact_retention_hours",
+        917,
+        "user_owner",
+        new Date().toISOString(),
+      );
+      db.exec("CREATE TABLE project_kept_jobs(id TEXT)");
+      expect(() => database.migrate()).toThrow("already exists");
+      expect(db.isTransaction).toBe(false);
+      expect(
+        db
+          .prepare(
+            "SELECT 1 FROM sqlite_schema WHERE name='project_output_policies'",
+          )
+          .get(),
+      ).toBeUndefined();
+      expect(
+        db
+          .prepare(
+            "SELECT value_json,updated_by FROM system_settings WHERE key='source_orphan_retention_minutes'",
+          )
+          .get(),
+      ).toEqual({ value_json: "60", updated_by: "migration" });
+      database.settings.upsert(
+        "source_orphan_retention_minutes",
+        60,
+        "user_owner",
+        new Date().toISOString(),
+      );
+      db.exec("DROP TABLE project_kept_jobs");
+      database.migrate();
+      database.migrate();
+      expect(
+        database.settings.get("source_orphan_retention_minutes")?.updated_by,
+      ).toBe("user_owner");
+      expect(database.jobs.get("job_legacy")?.artifact_retention_hours).toBe(
+        912,
+      );
+      expect(
+        database.settings.value("project_artifact_retention_hours", 0),
+      ).toBe(917);
+      expect(database.jobs.getVisible("job_legacy")).toMatchObject({
+        outputs_expired: 0,
+        retention_revision: null,
+        retention_overridden: 0,
+      });
+      expect(db.prepare("SELECT * FROM user_retention_settings").all()).toEqual(
+        [],
+      );
+      expect(db.prepare("SELECT * FROM project_kept_jobs").all()).toEqual([]);
+      expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    } finally {
+      database.close();
+    }
+  });
 
   it("records the installed unified retention exactly once for pre-041 Jobs", () => {
     const database = new RendererDatabase(":memory:");
@@ -1485,9 +1826,18 @@ describe("numbered SQL application lifecycle", () => {
       vi.stubEnv("ARTIFACT_RETENTION_HOURS", "168");
       database.migrate();
       const expiry = Date.parse("2026-01-03T00:00:00.000Z");
-      expect(database.artifacts.listDownloadable("job_legacy", { now: expiry - 1 })).toHaveLength(1);
-      expect(database.artifacts.listDownloadable("job_legacy", { now: expiry, retentionHours: 168 })).toEqual([]);
-      expect(database.jobs.get("job_legacy")?.artifact_retention_hours).toBe(48);
+      expect(
+        database.artifacts.listDownloadable("job_legacy", { now: expiry - 1 }),
+      ).toHaveLength(1);
+      expect(
+        database.artifacts.listDownloadable("job_legacy", {
+          now: expiry,
+          retentionHours: 168,
+        }),
+      ).toEqual([]);
+      expect(database.jobs.get("job_legacy")?.artifact_retention_hours).toBe(
+        48,
+      );
     } finally {
       vi.unstubAllEnvs();
       database.close();
@@ -1507,11 +1857,29 @@ describe("numbered SQL application lifecycle", () => {
       VALUES (?,'source_owner',1,printf('%064d',0),?,'ready',?,?,?,?)
     `);
     insert.run(
-      "shortened", "shortened.zip", timestamp, timestamp, originalExpiry,
+      "shortened",
+      "shortened.zip",
+      timestamp,
+      timestamp,
+      originalExpiry,
       "2026-01-01T01:00:00.000Z",
     );
-    insert.run("extended", "extended.zip", timestamp, timestamp, originalExpiry, laterExpiry);
-    insert.run("unused", "unused.zip", timestamp, timestamp, originalExpiry, null);
+    insert.run(
+      "extended",
+      "extended.zip",
+      timestamp,
+      timestamp,
+      originalExpiry,
+      laterExpiry,
+    );
+    insert.run(
+      "unused",
+      "unused.zip",
+      timestamp,
+      timestamp,
+      originalExpiry,
+      null,
+    );
 
     const sources = db.prepare(
       "SELECT id, expires_at, render_retained_until FROM sources ORDER BY id",
@@ -1519,11 +1887,21 @@ describe("numbered SQL application lifecycle", () => {
     applyDatabaseMigrations(db);
     const repaired = sources.all();
     expect(repaired).toEqual([
-      { id: "extended", expires_at: originalExpiry, render_retained_until: laterExpiry },
-      { id: "shortened", expires_at: originalExpiry, render_retained_until: originalExpiry },
+      {
+        id: "extended",
+        expires_at: originalExpiry,
+        render_retained_until: laterExpiry,
+      },
+      {
+        id: "shortened",
+        expires_at: originalExpiry,
+        render_retained_until: originalExpiry,
+      },
       { id: "unused", expires_at: originalExpiry, render_retained_until: null },
     ]);
-    const marker = db.prepare("SELECT applied_at FROM schema_migrations WHERE version=45");
+    const marker = db.prepare(
+      "SELECT applied_at FROM schema_migrations WHERE version=45",
+    );
     const applied = marker.get();
     expect(applied?.applied_at).toEqual(expect.any(String));
     applyDatabaseMigrations(db);
@@ -1543,7 +1921,10 @@ describe("numbered SQL application lifecycle", () => {
     }
 
     const driver = readFileSync(
-      new URL("../deploy/scripts/deploy-production-release.sh", import.meta.url),
+      new URL(
+        "../deploy/scripts/deploy-production-release.sh",
+        import.meta.url,
+      ),
       "utf8",
     );
     const command = driver.match(
@@ -1570,13 +1951,21 @@ describe("numbered SQL application lifecycle", () => {
       script,
       `set -eu\nrunuser() { shift 3; "$@"; }\nenvironment_file="$1"\nadmin_local_root=.\n${invocation}\n`,
     );
-    execFileSync("sh", [script, environmentPath, path, process.execPath], { env });
+    execFileSync("sh", [script, environmentPath, path, process.execPath], {
+      env,
+    });
     using db = new DatabaseSync(path);
     expect(
-      db.prepare("SELECT version FROM schema_migrations WHERE version=41").get(),
+      db
+        .prepare("SELECT version FROM schema_migrations WHERE version=41")
+        .get(),
     ).toEqual({ version: 41 });
     expect(
-      db.prepare("SELECT artifact_retention_hours FROM jobs WHERE id='job_legacy'").get(),
+      db
+        .prepare(
+          "SELECT artifact_retention_hours FROM jobs WHERE id='job_legacy'",
+        )
+        .get(),
     ).toEqual({ artifact_retention_hours: 72 });
   });
 
@@ -1602,8 +1991,12 @@ describe("numbered SQL application lifecycle", () => {
         `Database migration ${version} introduced 1 foreign-key violation(s)`,
       );
       expect(db.isTransaction).toBe(false);
-      expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
-      expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 1234 });
+      expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({
+        foreign_keys: 1,
+      });
+      expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({
+        timeout: 1234,
+      });
       expect(marker.get(version)).toBeUndefined();
       expect(normalizedSchema(db)).toEqual(schemaBefore);
 
@@ -1611,8 +2004,12 @@ describe("numbered SQL application lifecycle", () => {
       applyDatabaseMigrations(db);
       expect(marker.get(version)).toBeDefined();
       expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
-      expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
-      expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 1234 });
+      expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({
+        foreign_keys: 1,
+      });
+      expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({
+        timeout: 1234,
+      });
     },
   );
 

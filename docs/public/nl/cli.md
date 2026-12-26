@@ -4,13 +4,28 @@ category: CLI
 title: Converteren en resultaten downloaden met de CLI
 description: Compileer TeX vanuit de terminal en download PDF's, logboeken en voorbeelden.
 navOrder: 30
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "736139c11538"
-translatedFrom: "3c611634d427"
+revision: "61afef4b18f7"
+translatedFrom: "92ec591135c7"
 ---
 
 Voer in de map met `main.tex` de opdracht `n624-latex main.tex` uit om de PDF in diezelfde map op te slaan. [Installeer bij het eerste gebruik de CLI](/nl/docs/client/) en stel de verbinding in.
+
+Voer in een terminal `n624-latex` zonder argumenten of `n624-latex menu` (`latex-render menu`) uit. Kies een nummer. Met Esc of Ctrl+C gaat u terug of sluit u af. De verbinding wijzigt alleen voor deze sessie. Druk op Enter om verwijderen of vervangen te weigeren. Het menu blijft gesloten met `--json` of bij omgeleide invoer of uitvoer.
+
+Kies een Project, revisie, Job of Source uit de lijst. **Meer** opent de volgende pagina. Filter de taken van het account op status, inclusief eenmalige taken. Voorbeelden van concepten zijn uitgesloten. Selecteer een Source om de bestanden te zien. Het laatst gekozen of gemaakte item staat bovenaan tot je van verbinding wisselt.
+
+In het menu kun je ontbrekende bestanden toevoegen of doorgaan. Bij ontbrekende bestanden stopt `--check-files` vóór de upload. Herhaal `--add-file` voor elk vermeld pad. Alleen de te verzenden kopie verandert.
+
+Controleer de verwijdering of integraties in het installatiemenu voordat je bevestigt. Verbindingen, sleutels en vaardigheden blijven standaard behouden.
+
+Bij wijzigingen aan het concept of de vereisten toont en gebruikt het menu de huidige versie. Vergelijk bij een conflict beide kopieën en voeg ze samen voordat je het opnieuw probeert. Controleer na een render of proefrender de status en download de resultaten of bekijk de fout. Kies bij het opruimen revisies en controleer wat verdwijnt en wat blijft.
+
+```sh
+n624-latex main.tex --check-files
+n624-latex render . --check-files --add-file chapters/one.tex=../one.tex
+```
 
 ## Authenticatie {#認証}
 
@@ -129,8 +144,10 @@ Bibliografieverwerking hangt af van de pakketten en instellingen van het documen
 
 Gebruik het subcommando `render` om een ZIP te converteren of de hele uitvoerset met onder meer logboeken, voorbeelden en SVG's te downloaden.
 
+Gebruik `--engine xelatex` bij `render` of `projects save`. De standaard is LuaLaTeX. `projects render` gebruikt de opgeslagen engine in de huidige omgeving. `jobs get` toont `runtimeDigest` en bij een wijziging ook `previousRuntimeDigest`.
+
 ```sh
-n624-latex render [directory-or-zip] [--entrypoint main.tex] [--output .render] [--open] [--svg]
+n624-latex render [directory-or-zip] [--engine xelatex] [--entrypoint main.tex] [--output .render] [--open] [--svg]
 ```
 
 **Voorbeelden**
@@ -159,7 +176,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 Je kunt ook zien wanneer geüploade invoer verloopt, de bestanden bekijken en de originele ZIP of één bestand opslaan. Bestaat er al een bestand met die naam, dan stopt de opdracht zonder het te vervangen. Gebruik voor een revisie van een opgeslagen project `projects source`.
 
 ```sh
-n624-latex source list
+n624-latex source list [--cursor <nextCursor>]
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -179,8 +196,8 @@ Met de CLI beheer en hercompileer je projecten en revisies op de server. De weba
 
 ```sh
 n624-latex projects list
-n624-latex projects create <name>
-n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
+n624-latex projects create <name> [--idempotency-key <key>]
+n624-latex projects save <projectId> ./project --engine xelatex --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
 n624-latex projects source <projectId> <revisionId> --output .render
@@ -189,10 +206,71 @@ n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
 ```
 
+- **`create`** Blijft het antwoord uit, herhaal dan `projects create` binnen 24 uur met dezelfde naam en sleutel (`--idempotency-key`). Laat je de sleutel weg, dan maakt de CLI er een aan en toont die bij een verbindingsfout.
 - **`save`** bereidt de map of ZIP als invoer voor en slaat een onveranderlijke revisie in het project op. Met `--svg` worden PDF en SVG de oorspronkelijke uitvoerformaten van de revisie.
 - **`render`** maakt een taak vanuit een opgeslagen revisie. Alleen `--svg` overschrijft de uitvoerinstellingen. Gaat het antwoord op de aanvraag verloren, herhaal de opdracht dan binnen 24 uur met dezelfde opties en de `--idempotency-key` uit de foutmelding. Gebruik een nieuwe sleutel voor een nieuwe taak.
 - **`list`, `get` en `jobs`** accepteren `--cursor` om de volgende pagina op te halen.
 - **`delete`** verbergt het project in de lijst. Bestaande taken worden niet onmiddellijk verwijderd.
+
+### Gedeeld concept {#cli-draft}
+
+Gebruik de versie uit `show`. Download de UTF-8-tekst naar een nieuw bestand, bewerk het en verstuur elk conceptpad met het lokale bestand. Gebruik de ontvangen versie voor een voorbeeld of om op te slaan. Download bij een conflict een aparte kopie en voeg de wijzigingen eerst samen.
+
+`draft put` — Maximaal 100 bestanden per bewerking, 1 MiB per bestand en 4 MiB in totaal.
+
+```sh
+n624-latex draft open <project-id>
+n624-latex draft show <project-id>
+n624-latex draft get <project-id> <version> main.tex --output local.tex
+n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
+n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]
+n624-latex draft save <project-id> <new-version> <name> [--idempotency-key <key>]
+```
+
+### Documentvereisten {#cli-requirements}
+
+Geef voor `edit` de hele array `conditions.entries` en de versie op (0 indien afwezig). Geef voor `check` een verzoek om de omgeving te controleren.
+
+- `entries.json` — `[{"kind":"purpose","basis":"user_specified","text":"A4"}]`
+- `check.json` — `{"engine":"lualatex","requirements":[{"kind":"package","name":"amsmath"}]}`
+
+```sh
+n624-latex requirements show <project-id>
+n624-latex requirements edit <project-id> <version> entries.json --yes
+n624-latex requirements check ./check.json
+```
+
+### Functies, pakketten en lettertypen van de renderer {#cli-renderer}
+
+```sh
+n624-latex renderer capabilities
+n624-latex renderer packages search <query> [--cursor <nextCursor>]
+n624-latex renderer packages check <name...>
+n624-latex renderer fonts search <query> [--cursor <nextCursor>]
+n624-latex renderer fonts check <name...>
+```
+
+### Bewaarinstellingen wijzigen {#project-output-retention}
+
+`hours` bepaalt de termijn voor nieuwe taken. `inherit` herstelt de huidige standaard. Controleer bij `target` eerst `plan.job` voordat je een taak wijzigt. Een kortere termijn kan direct verlopen.
+
+[Bewaarinstellingen van projectresultaten tonen](/nl/docs/projects/#project-output-retention). Controleer en leg de gevolgen uit. Herhaal pas na bevestiging met `--plan-hash`. Na vrijgave kunnen resultaten direct verlopen. `release-all` heft alle extra bescherming op. De definitieve versie blijft beschermd. Activeer `individual` vóór `pin`. Je kunt `release` in elke modus gebruiken.
+
+```sh
+n624-latex projects retention <project-id> [nextCursor]
+n624-latex projects set-retention <project-id> <timed|final|all>
+n624-latex projects set-retention <project-id> hours --hours 48
+n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
+n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> latest [--immediate]
+n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
+n624-latex projects set-retention <project-id> individual
+n624-latex projects set-retention <project-id> individual --plan-hash <planHash>
+n624-latex projects set-retention <project-id> pin <revision-id> <job-id>
+n624-latex projects set-retention <project-id> release <revision-id> <job-id>
+n624-latex projects set-retention <project-id> release-all
+n624-latex projects set-retention <project-id> release-all --plan-hash <planHash>
+```
 
 ### Definitieve projectversie {#project-final-version}
 
@@ -224,17 +302,29 @@ n624-latex projects cleanup-status <project-id> <planHash>
 
 ## Taken beheren {#ジョブ操作}
 
+In het menu Jobs kunt u de productiegegevens bekijken. Laat bij het vergelijken van pdf’s een SHA-256-veld leeg om de waarde uit het manifest te lezen. De opdracht vereist beide hashes.
+
+`jobs list` · `render:read:own` · Volgende pagina — `--cursor <nextCursor>` · `--page-size` 1–100 (standaard 50)
+
+Na automatisch opschonen blijven taken in de geschiedenis staan tot de bewaartermijn van de vermelding verstrijkt. Als `status` en `detailAccess` beide `expired` zijn, zijn de details niet meer beschikbaar.
+
 ```sh
+n624-latex jobs list --status failed --page-size 20 [--cursor <nextCursor>] --json
 n624-latex jobs get <jobId>
+n624-latex jobs manifest <jobId> --limit 25 --offset 0 --json
+n624-latex jobs compare <jobId1> <pdfSha2561> <jobId2> <pdfSha2562> --json
 n624-latex jobs cancel <jobId>
 n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
-n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --preview-page 2 5 --dpi 300 --output .render
 n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
+
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Bekijk invoer, omstandigheden en metingen per fase. Stel `--limit` in en geef `page.nextOffset` als `--offset` door voor de volgende pagina.
+- `jobs compare` (`render:pdf:inspect`) — Vraag eerst voor elke PDF een inspectie aan en wacht op beide rapporten. Vergelijk beide rapporten met de taak-ID’s en de SHA-256 van de PDF’s. Controleer metadata, tekst en pagina-afbeeldingen apart. Een hash alleen garandeert geen reproduceerbaarheid. PDF en SVG kunnen verschillen.
 
 - **Downloaden en wachten.** Deze opdrachten gebruiken de API-sleutel om een kortlevend token te vernieuwen. `jobs download` wacht tot de taak klaar is voordat de opgeslagen set wordt vervangen. Bij een fout of onderbreking tijdens het wachten blijft de vorige set behouden. `delete` geldt alleen voor voltooide taken.
 - **Ook de invoer opslaan.** `jobs download --include-source` slaat de originele ZIP van de invoer als `<sourceId>.zip` op bij de resultaten. Is de invoer niet beschikbaar, dan meldt de opdracht de reden en slaat niets op.
@@ -273,3 +363,36 @@ n624-latex doctor --json
 ```
 
 Zie het [JSON-formaat van de CLI](/nl/docs/reference/#cliのjson形式) voor succes- en foutschema's en afsluitcodes.
+
+## Extra lettertypen {#追加フォント}
+
+Uploads zijn privé. Alleen beheerders kunnen hun eigen lettertypen delen. Anderen kunnen het origineel via TeX lezen. Deel alleen als herdistributie is toegestaan.
+
+```sh
+n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt
+n624-latex fonts list --page-size 20 --json
+n624-latex fonts show <id>
+n624-latex render ./project --engine xelatex --font <id>
+n624-latex projects save <projectId> ./project --engine lualatex --font <id>
+```
+
+`--font <id>` — Kies op ID. Herhaal voor meer lettertypen. Extra lettertypen vereisen LuaLaTeX of XeLaTeX. Kies maximaal 16 lettertypen (64 MiB).
+
+Gebruik gerust aparte bestanden voor Regular en Bold van één familie. Kies unieke bestandsnamen en stijlnamen. Gewicht, helling of breedte moet verschillen. Kies een variabel lettertype als enige uit zijn familie.
+`fonts list --cursor <nextCursor>` · `fonts disable <id>` · `fonts delete <id> --yes` · `fonts share <id> --yes`.
+
+- `render:fonts:read` — Lettertypen weergeven en bekijken
+- `render:fonts:write` — Lettertypen uploaden, uitschakelen en verwijderen
+- `render:fonts:share` — Delen met iedereen (alleen beheerders)
+
+- Vereiste lettertypen controleren (`render:fonts:read` + `render:project:read`) · `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+- `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
+- Alleen beheerders (`render:fonts:write` + `render:fonts:share`)
+  - Lettertypepakket exporteren · `fonts export pack.bin <id> [ids...]`
+  - Lettertypepakket importeren · `fonts import pack.bin`
+  - Lettertypeopslag controleren · `fonts diagnose` → `plan`
+  - Verlopen uploads opruimen · `fonts diagnose --repair <plan>`
+
+Controleer of de licentie servergebruik, insluiten en delen toestaat. Upload één bestand tegelijk, zonder archief.
+
+Gebruik LuaLaTeX voor variabele lettertypen. Kleurenlettertypen worden niet ondersteund. `fonts show <id>` → `engines`.

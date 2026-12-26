@@ -8,11 +8,12 @@ Install from `https://latex-render.n624.jp/downloads/` and configure the canonic
 LATEX_RENDER_BASE_URL=https://latex-render.n624.jp
 ```
 
-Typical flow:
+Run `n624-latex` or `latex-render menu` in a terminal to choose a document. For scripts, use subcommands. The example reads the key from a private shell variable.
 
 ```bash
-n624-latex auth login --api-key-stdin
+printf '%s' "$render_key" | n624-latex auth login --api-key-stdin
 n624-latex render /path/to/project
+n624-latex jobs list --status succeeded
 n624-latex jobs get job_...
 n624-latex jobs download job_... --output .render
 n624-latex jobs download job_... --preview-page 2 --dpi 300 --output .render
@@ -44,7 +45,11 @@ Pass that token to `unmark-final` or to
 `mark-final ... --expected-selection-revision <token>` for a replacement or a
 new mark after clearing a selection. Clearing or replacing it restores
 the previous Job's original expiry and may make its outputs immediately
-unavailable. Clear the selection before deleting the Project or Job. Use
+unavailable unless a separate hold still protects the Job. Before deletion,
+clear the final selection and check `projects retention <project-id>`. Preview
+`projects set-retention <project-id> release-all` for a Project or
+`release <revision-id> <job-id>` for one Job. Check the immediate expirations
+and repeat the same command with `--plan-hash <planHash>` to confirm. Use
 `--json` for structured output. The rendering key needs `render:project:state:read`
 to inspect the selection and `render:project:state:write` to change it.
 
@@ -80,7 +85,7 @@ sudo n624-latex server config schema
 sudo n624-latex server config get runtime.maxQueueLength
 sudo n624-latex server config preview --set idle.httpTimeoutSeconds=600
 sudo n624-latex server config apply --approval "$approval" --set idle.httpTimeoutSeconds=600
-sudo n624-latex server config status
+sudo n624-latex server config status --format text
 sudo n624-latex server config recover
 ```
 
@@ -90,7 +95,7 @@ Apply repeats the same settings and private inputs. See
 for the JSON and exit-code contract, input types, private channels, Ingress,
 initial installation and the separate `server auth prepare-owner` operation.
 
-The JSON result has `format` and `ok`. Failures include a stable
+With the default format, the JSON result has `format` and `ok`. Failures include a stable
 `error.code`. Exit classes are success (0), invalid input or approval (2),
 authentication or permission (3), operation failure (4), and recovery
 required (5).

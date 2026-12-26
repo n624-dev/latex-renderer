@@ -14,6 +14,10 @@ const id = "0".repeat(32);
 
 /** Records the scopes requested by a route while admitting the caller. */
 const enforced = new Set<string>();
+const settings = {
+  value: (key: string, fallback: unknown) =>
+    key === "maintenance_mode" ? "normal" : fallback,
+};
 const identity = {
   apiKeyId: "key_fixture",
   serviceAccountId: "sa_fixture",
@@ -40,7 +44,10 @@ function operation(file: string, method: string, path: string) {
   return paths[path]?.[method.toLowerCase()] ?? {};
 }
 
-function documentedScopes(description: string | undefined, kind: "admin" | "render") {
+function documentedScopes(
+  description: string | undefined,
+  kind: "admin" | "render",
+) {
   const names = description?.match(/\b(?:admin|render)(?::[a-z][a-z-]*)+/g);
   return [...new Set(names)]
     .filter((name) => name.startsWith(`${kind}:`))
@@ -75,6 +82,7 @@ describe("Admin OpenAPI authorization", () => {
   };
   const app = createAdminApp({
     database: {
+      settings,
       users: {
         get: () => ({ id: identity.userId, status: "active", role: "admin" }),
       },
@@ -103,8 +111,7 @@ describe("Admin OpenAPI authorization", () => {
         },
       );
       const reply = (await response.json().catch(() => undefined)) as
-        | { error?: { code?: string } }
-        | undefined;
+        { error?: { code?: string } } | undefined;
       const { description = "" } = operation(adminFile, method, path);
       expect(documentedScopes(description, "admin")).toEqual(
         [...enforced].sort(),
@@ -120,6 +127,7 @@ describe("Admin OpenAPI authorization", () => {
 describe("Gateway OpenAPI authorization", () => {
   const internal = createInternalApp({
     database: {
+      settings,
       apiKeys: { jobOwnerId: () => undefined },
       drafts: { isOwnedProjectPreview: () => false },
     },
@@ -145,11 +153,11 @@ describe("Gateway OpenAPI authorization", () => {
       // Source file downloads require a path before they authorize the caller.
       const url =
         path.replace(
-          /\{(project|revision|job|source)Id\}/g,
+          /\{(project|revision|job|source|font)Id\}/g,
           (_, kind: string) => `${kind}_${id}`,
         ) + (path.endsWith("/{sourceId}/file") ? "?path=main.tex" : "");
       const { requestBody } = operation(gatewayFile, method, path);
-      await gateway.request(
+      const response = await gateway.request(
         url,
         {
           method,
@@ -157,7 +165,12 @@ describe("Gateway OpenAPI authorization", () => {
             Authorization: `Bearer ${token}`,
             "Idempotency-Key": "authorization-contract",
             ...(requestBody && {
-              "Content-Type": "application/json",
+              "Content-Type": [
+                "/api/v1/fonts",
+                "/api/v1/fonts/import",
+              ].includes(path)
+                ? "application/octet-stream"
+                : "application/json",
               "Content-Length": "2",
             }),
           },
@@ -165,6 +178,7 @@ describe("Gateway OpenAPI authorization", () => {
         },
         env,
       );
+      await response.body?.cancel();
       const documented = documentedScopes(
         operation(gatewayFile, method, path).description,
         "render",

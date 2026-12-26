@@ -21,6 +21,7 @@ import {
 import { createMcpOperations } from "../packages/mcp-core/src/index.js";
 import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
 import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
+import { responseContract } from "./helpers/openapi-response.js";
 
 const origin = "https://latex.example.com";
 const pdf = Buffer.from("%PDF-1.7\n%%EOF\n");
@@ -172,6 +173,24 @@ it("keeps shared Project history and Job permissions consistent across Web, Remo
       clientFactory: () => Promise.resolve(new RendererClient(origin, apiKey)),
     });
 
+  const client = new RendererClient(origin, original.apiKey);
+  const gateway = globalThis.fetch;
+  const keysSent: (string | null)[] = [];
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      keysSent.push(new Headers(init?.headers).get("Idempotency-Key"));
+      const response = await gateway(input, init);
+      if (keysSent.length === 1)
+        throw new TypeError("fetch failed", { cause: { code: "ECONNRESET" } });
+      return response;
+    },
+  );
+  const created = await client.createProject("Replay");
+  vi.stubGlobal("fetch", gateway);
+  expect(keysSent).toEqual([expect.any(String), keysSent[0]]);
+  expect((await client.listProjects()).items).toMatchObject([created]);
+
   const renders = new RemoteRenderService(database, root, "test", origin);
   const identity = { userId: "owner", scopes: ["mcp"] } as const;
   const { id: sourceId } = await renders.createSource(identity, [
@@ -239,6 +258,26 @@ it("keeps shared Project history and Job permissions consistent across Web, Remo
   const localSuccessor = local(successor.apiKey);
 
   expectHistory(await json<History>(await webRequest(history)), jobs, jobs);
+  const successorClient = new RendererClient(origin, successor.apiKey);
+  expect(
+    await successorClient.createProject("Replay", keysSent[0] ?? ""),
+  ).toEqual(created);
+  expect(await successorClient.listJobs({ status: "failed" })).toMatchObject({
+    items: [],
+  });
+  expect(await successorClient.listJobs({ pageSize: 1 })).toMatchObject({
+    hasMore: true,
+  });
+  expectHistory(renders.listJobs(identity, {}), jobs, [remoteJob]);
+  expect(await localSuccessor.listJobs({ status: "failed" })).toMatchObject({
+    result: { page: { items: [] } },
+  });
+  expect(await json(await webRequest("/jobs?status=failed"))).toMatchObject({
+    items: [],
+  });
+  expect(
+    await new RendererClient(origin, outsider.apiKey).listJobs(),
+  ).toMatchObject({ items: [] });
   expectHistory(
     renders.projectRevisionJobs(identity, projectId, revisionId),
     jobs,
@@ -251,7 +290,22 @@ it("keeps shared Project history and Job permissions consistent across Web, Remo
   );
   if (!localHistory.result) throw new Error("Missing Local MCP history");
   expectHistory(localHistory.result.page, jobs, [localJob, httpJob]);
+  const accountHistory = "/job-tickets/list";
+  expect((await webRequest("/jobs?status=invalid")).status).toBe(400);
   for (const reader of [successor, independent, otherService]) {
+    const account = await json<History>(
+      await http(reader.apiKey, accountHistory),
+    );
+    expectHistory(
+      account,
+      jobs,
+      reader === successor ? [localJob, httpJob] : [],
+    );
+    for (const item of account.items) {
+      if (item.detailAccess === "different_connection")
+        expect(item).not.toHaveProperty("entrypoint");
+      expect(item).not.toHaveProperty("api_key_id");
+    }
     expectHistory(
       await json<History>(await http(reader.apiKey, history)),
       jobs,
@@ -301,9 +355,10 @@ it("keeps shared Project history and Job permissions consistent across Web, Remo
 
   const retryPath = `/job-tickets/${httpJob}/retry`;
   expect((await http(independent.apiKey, retryPath, "POST")).status).toBe(404);
-  expect(
-    await json(await http(successor.apiKey, retryPath, "POST")),
-  ).toMatchObject({
+  const retry = await json<{ job: { id: string } }>(
+    await http(successor.apiKey, retryPath, "POST"),
+  );
+  expect(retry).toMatchObject({
     job: { retryOf: httpJob, projectRevisionId: revisionId },
   });
 
@@ -322,6 +377,7 @@ it("keeps shared Project history and Job permissions consistent across Web, Remo
     "UPDATE api_keys SET scopes_json=? WHERE id=?",
   );
   setScopes.run('["render:create"]', successor.id);
+  expect((await http(successor.apiKey, accountHistory)).status).toBe(403);
   for (const [key, denied] of [
     [original, 401],
     [successor, 403],
@@ -372,6 +428,44 @@ it("keeps shared Project history and Job permissions consistent across Web, Remo
     api_key_id: original.id,
     status: "succeeded",
   });
+  // Automatic cleanup retains the retry's summary. Explicitly deleted Jobs stay hidden.
+  const expiredId = retry.job.id;
+  const expireJob = database.raw.prepare(
+    `UPDATE jobs SET status='deleted',deletion_status='deleted',deleted_at=?,history_expired_at=?
+      WHERE id=?`,
+  );
+  expireJob.run(timestamp, timestamp, expiredId);
+  const expiredSummary = (id: string) => ({
+    id,
+    status: "expired",
+    detailAccess: "expired",
+    revisionId,
+  });
+  const expired = { items: [expiredSummary(expiredId)] };
+  await expect(
+    responseContract("gateway")(
+      "GET /api/v1/job-tickets/list",
+      await http(successor.apiKey, "/job-tickets/list?status=expired"),
+      200,
+    ),
+  ).resolves.toMatchObject(expired);
+  expect(await successorClient.listJobs({ status: "expired" })).toMatchObject(
+    expired,
+  );
+  expect(await localSuccessor.listJobs({ status: "expired" })).toMatchObject({
+    result: { page: expired },
+  });
+  expect(renders.listJobs(identity, { status: "expired" })).toMatchObject(
+    expired,
+  );
+  const ids = (await successorClient.listJobs()).items.map((job) => job.id);
+  expect(ids).toContain(expiredId);
+  expect(ids).not.toContain(remoteJob);
+  expect(ids).not.toContain(localJob);
+  expect((await renew(successor.apiKey, expiredId)).status).toBe(404);
+  expect(
+    await new RendererClient(origin, outsider.apiKey).listJobs(),
+  ).toMatchObject({ items: [] });
   keys.revoke(admin, successor.id);
   expect((await renew(successor.apiKey, httpJob)).status).toBe(401);
   expect((await renew(independent.apiKey, httpJob)).status).toBe(404);
@@ -379,6 +473,21 @@ it("keeps shared Project history and Job permissions consistent across Web, Remo
     (await webRequest(statusPath(httpJob), "owner", "DELETE")).status,
   ).toBe(204);
   expect(database.jobs.get(httpJob)?.status).toBe("deleting");
+  // Revoking the key leaves both expired summaries in account history, newest first.
+  expireJob.run(timestamp, timestamp, webJob);
+  const expiredAfterRevocation = {
+    items: [expiredSummary(expiredId), expiredSummary(webJob)],
+  };
+  expect(renders.listJobs(identity, { status: "expired" })).toMatchObject(
+    expiredAfterRevocation,
+  );
+  const account = new RendererClient(origin, independent.apiKey);
+  expect(await account.listJobs({ status: "expired" })).toMatchObject(
+    expiredAfterRevocation,
+  );
+  expect((await account.listJobs()).items.map(({ id }) => id)).not.toContain(
+    httpJob,
+  );
 });
 
 type History = {

@@ -27,6 +27,7 @@ export type OperationRequest = {
     | (typeof draftRequestOperation)[keyof typeof draftRequestOperation]
     | "remote_mcp.create_render"
     | "remote_mcp.retry_render"
+    | "project.create"
     | "render.retry"
     | "remote_mcp.render_project_revision"
     | "remote_mcp.apply_project_changes"
@@ -93,6 +94,7 @@ export function findOperationRequestRecord(
   matchesLegacyRequest?: (
     resourceId: string,
     responseJson: string | null,
+    requestHash: string,
   ) => boolean,
 ) {
   if (!request) return undefined;
@@ -108,7 +110,11 @@ export function findOperationRequestRecord(
     record.request_hash !== request.requestHash &&
     !(
       record.resource_id &&
-      matchesLegacyRequest?.(record.resource_id, record.response_json)
+      matchesLegacyRequest?.(
+        record.resource_id,
+        record.response_json,
+        record.request_hash,
+      )
     )
   )
     throw new AppError(
@@ -139,7 +145,7 @@ export function recordOperationRequest(
     actorId: actor.id,
     ...request,
     resourceId,
-    responseCode: 202,
+    responseCode: request.operation === "project.create" ? 201 : 202,
     responseJson: response === undefined ? null : JSON.stringify(response),
     draftOwnerUserId: actor.userId,
     createdAt: timestamp,

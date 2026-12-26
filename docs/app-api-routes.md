@@ -4,10 +4,17 @@ The user-scoped App API is mounted under `/app/api/v1`. Every mutation requires
 an active browser session, an exact `Origin` match, and an `X-CSRF-Token` header
 that matches the CSRF cookie and the token bound to that session.
 
+During an emergency stop, all App API routes return HTTP 503 with `error.code` set to `LOCKDOWN`. The web server shows the stop notice only when the access check explicitly reports a stop. A failed check or a missing header leaves the app shell available. Administrative sign-in and maintenance controls remain available.
+
 The [Browser App OpenAPI](../openapi/app.openapi.yaml) describes request bodies,
 path and query parameters, request headers, response bodies, download media
 types, and browser authentication. This contract is maintained with the source
 for the same-origin browser application.
+
+For authenticated JSON reads, send the last `ETag` for the same URL in
+`If-None-Match`. A matching response is `304` without a body. Authorization
+still runs. Use `X-Background-Refresh: 1` for polling to preserve the session's
+idle deadline. Draft, download, preview and artifact paths do not issue read tags.
 
 Project and Job listings default to 50 items per page, accept up to 100, and
 use the cursor returned by the preceding page of the same listing. Source
@@ -22,7 +29,27 @@ an artifact path suffix. Update this inventory when a registered operation chang
 
 Project storage usage requires ownership and a browser session. It returns the
 same logical totals and owner-visible Source references as the render API's
-Project storage endpoint.
+Project storage endpoint. Use `Prefer: storage-diagnostics-v2` for the enforced quota.
+Account storage, Jobs with `sort=size` and Project detail with `cleanup=true`
+accept up to 50 rows per page. Size cursors belong to their own lists.
+Size-sorted results expose `isFinal` and an optional `keptReason` (`latest`,
+`all` or `individual`). Either a final selection or a separate hold blocks deletion.
+Account totals include reservations and metadata. An archive shared across
+projects counts once toward the account limit.
+
+Use `GET /app/api/v1/projects/:id/output-retention` to check separate holds.
+Preview a change with PATCH, then repeat it with the returned `plan.planHash`
+as `planHash`. A Project with a final version or separate holds cannot be
+deleted. Clearing the final version leaves separate holds in place.
+Use `hours` or `inherit` to set or reset the duration for new Jobs. For a
+single eligible Job, include `target` and review the new deadline and
+immediate expiry in `plan.job` before applying.
+
+Plan cleanup with 1 to 50 distinct owned revision IDs. Review the exact selection,
+protection reasons and shared bytes, then apply with the returned `planHash`.
+A changed or protected plan returns 409 without deleting any revisions.
+Read status with that hash after a lost reply. The receipt lasts 24 hours.
+Source cleanup remains subject to references, expiry and backup protection.
 
 ```text
 GET /app/api/v1/environment
@@ -30,11 +57,25 @@ POST /app/api/v1/environment/fonts/check
 GET /app/api/v1/environment/fonts/search
 POST /app/api/v1/environment/packages/check
 GET /app/api/v1/environment/packages/search
+GET /app/api/v1/storage-usage
+GET /app/api/v1/fonts
+POST /app/api/v1/fonts
+POST /app/api/v1/fonts/check
+POST /app/api/v1/fonts/import
+POST /app/api/v1/fonts/export
+POST /app/api/v1/fonts/diagnose
+GET /app/api/v1/fonts/:id
+DELETE /app/api/v1/fonts/:id
+POST /app/api/v1/fonts/:id/share
+POST /app/api/v1/fonts/:id/disable
 GET /app/api/v1/jobs
 DELETE /app/api/v1/jobs/:id
 GET /app/api/v1/jobs/:id
 POST /app/api/v1/jobs/:id/access-ticket
+GET /app/api/v1/jobs/:id/manifest
+POST /app/api/v1/pdf-inspections/compare
 GET /app/api/v1/jobs/:id/archive
+GET /app/api/v1/jobs/:id/diagnostics
 GET /app/api/v1/jobs/:id/artifacts/*
 POST /app/api/v1/jobs/:id/cancel
 GET /app/api/v1/jobs/:id/previews/:name
@@ -48,6 +89,10 @@ DELETE /app/api/v1/projects/:id
 GET /app/api/v1/projects/:id
 PATCH /app/api/v1/projects/:id
 GET /app/api/v1/projects/:id/storage-usage
+POST /app/api/v1/projects/:id/revision-protection
+POST /app/api/v1/projects/:id/revision-cleanup/plan
+POST /app/api/v1/projects/:id/revision-cleanup/apply
+GET /app/api/v1/projects/:id/revision-cleanup/status
 GET /app/api/v1/projects/:id/document-state
 PATCH /app/api/v1/projects/:id/document-state/conditions
 GET /app/api/v1/projects/:id/draft
@@ -60,6 +105,8 @@ GET /app/api/v1/projects/:id/draft/preview
 POST /app/api/v1/projects/:id/draft/preview
 POST /app/api/v1/projects/:id/draft/replace
 POST /app/api/v1/projects/:id/draft/revisions
+GET /app/api/v1/projects/:id/output-retention
+PATCH /app/api/v1/projects/:id/output-retention
 GET /app/api/v1/projects/:id/final-version
 PATCH /app/api/v1/projects/:id/final-version
 GET /app/api/v1/projects/:id/revisions/:revisionId/jobs
@@ -84,6 +131,16 @@ bytes. A link with `manifestSha256` alone also requires the quality report to
 remain unavailable. A link with only `pdfSha256` includes any available report.
 Changed, expired, or newly available evidence returns HTTP 409 with
 `EXPORT_DESCRIPTOR_STALE`. Request the descriptor again to refresh the link.
+
+Use `GET /app/api/v1/jobs?projectId=…` to page through owner history for a single
+Project. Combine it with `status` to filter by Job state. The size sort ignores
+both filters and returns up to 50 results across the account. Job history and detail
+report `keptReason` for a separate hold and `isFinal: true` for a final version.
+Either makes `retentionExpiresAt` null. Logs and previews still have deadlines.
+
+The web comparison reads both manifests and submits the downloadable PDF
+digests for the same Project. Missing observations remain unchecked. Omit
+`offset` and `limit` to download all recorded manifest lists in one response.
 
 Job detail includes `canRetry`, `hasOutputs` and `retryOfJobId`. `hasOutputs` tells
 whether the archive route can return outputs of the Job. `canRetry` reflects the Job

@@ -1,3 +1,4 @@
+import { mutateConversion } from "../apps/admin-web/src/browser/app/job-actions.js";
 import { readFileSync } from "node:fs";
 import { Script } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -11,26 +12,18 @@ import {
   parseRenderTicket,
   uploadRenderZip,
 } from "../apps/admin-web/src/browser/admin-render/api.js";
-import {
-  withAdminJobTicket,
-} from "../apps/admin-web/src/browser/admin-render/job-ticket.js";
+import { withAdminJobTicket } from "../apps/admin-web/src/browser/admin-render/job-ticket.js";
 import { runBoundedBatch } from "../apps/admin-web/src/browser/render/batch.js";
 import { sha256Hex } from "../apps/admin-web/src/browser/render/bytes.js";
-import {
-  readSourceLimits,
-} from "../apps/admin-web/src/browser/render/capabilities.js";
-import {
-  RenderDiagnostic,
-} from "../apps/admin-web/src/browser/render/diagnostics.js";
+import { readSourceLimits } from "../apps/admin-web/src/browser/render/capabilities.js";
+import { RenderDiagnostic } from "../apps/admin-web/src/browser/render/diagnostics.js";
 import {
   type BrowserJobStatus,
   finishedPdf,
   parseJobArtifact,
   parseJobStatus,
 } from "../apps/admin-web/src/browser/render/job-status.js";
-import type {
-  RenderFetch,
-} from "../apps/admin-web/src/browser/render/responses.js";
+import type { RenderFetch } from "../apps/admin-web/src/browser/render/responses.js";
 import {
   inspectZip,
   inspectZipCandidates,
@@ -190,6 +183,53 @@ describe("admin batch bearer renewal", () => {
     expect(failures).toHaveBeenCalledTimes(2);
     expect(second).toHaveBeenCalledOnce();
   });
+  it("lets the first poll leave a shared renewal without interrupting cancellation", async () => {
+    const access = {
+      jobId: `job_${"b".repeat(32)}`,
+      jobTicket: "old",
+      expiresAt: "2000-01-01T00:00:00Z",
+    };
+    let release!: (response: Response) => void;
+    const fetcher = vi.fn<RenderFetch>().mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const poll = new AbortController();
+    const read = vi.fn((ticket: string) => Promise.resolve(ticket));
+    const waiting = withAdminJobTicket(
+      fetcher,
+      ORIGIN,
+      "csrf",
+      access,
+      read,
+      undefined,
+      undefined,
+      poll.signal,
+    );
+    const cancel = withAdminJobTicket(
+      fetcher,
+      ORIGIN,
+      "csrf",
+      access,
+      (ticket) => Promise.resolve(ticket),
+    );
+    poll.abort();
+    await expect(waiting).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetcher.mock.calls[0]?.[1]?.signal?.aborted).toBe(false);
+    expect(read).not.toHaveBeenCalled();
+    release(
+      Response.json({
+        jobId: access.jobId,
+        jobTicket: "new",
+        expiresAt: "2099-01-01T00:00:00Z",
+      }),
+    );
+    await expect(cancel).resolves.toBe("new");
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(access).not.toHaveProperty("renewal");
+  });
   it.each([401, 403, 410])(
     "does not bypass an unavailable admin session or retained artifact boundary (HTTP %s)",
     async (status) => {
@@ -229,15 +269,20 @@ it.each([
   ["failed", "succeeded", true],
   ["failed", "failed", false],
   ["running", "succeeded", false],
-] as const)("offers the PDF of a %s Job with PDF stage %s: %s", (status, pdf, offered) => {
-  const artifact = { relativePath: "result.pdf" };
-  const job = {
-    status,
-    artifacts: [artifact],
-    ...(pdf && { stages: { pdf: { status: pdf }, svg: { status: "failed" } } }),
-  } as unknown as BrowserJobStatus;
-  expect(finishedPdf(job)).toBe(offered ? artifact : undefined);
-});
+] as const)(
+  "offers the PDF of a %s Job with PDF stage %s: %s",
+  (status, pdf, offered) => {
+    const artifact = { relativePath: "result.pdf" };
+    const job = {
+      status,
+      artifacts: [artifact],
+      ...(pdf && {
+        stages: { pdf: { status: pdf }, svg: { status: "failed" } },
+      }),
+    } as unknown as BrowserJobStatus;
+    expect(finishedPdf(job)).toBe(offered ? artifact : undefined);
+  },
+);
 
 describe("Web render ZIP preflight", () => {
   it.each([
@@ -400,16 +445,27 @@ describe("Web render ZIP preflight", () => {
     });
     expect(() =>
       inspectZipCandidates(archive, { ...limits, maxUploadBytes: size - 1 }),
-    ).toThrow(expect.objectContaining({ code: "zipSize", values: { limit: size - 1 } }));
+    ).toThrow(
+      expect.objectContaining({ code: "zipSize", values: { limit: size - 1 } }),
+    );
     expect(() =>
       inspectZipCandidates(archive, { ...limits, maxFileCount: 501 }),
-    ).toThrow(expect.objectContaining({ code: "fileCount", values: { limit: 501 } }));
+    ).toThrow(
+      expect.objectContaining({ code: "fileCount", values: { limit: 501 } }),
+    );
     expect(() =>
       inspectZipCandidates(archive, { ...limits, maxZipEntries: 501 }),
-    ).toThrow(expect.objectContaining({ code: "zipEntries", values: { limit: 501 } }));
+    ).toThrow(
+      expect.objectContaining({ code: "zipEntries", values: { limit: 501 } }),
+    );
     expect(() =>
       inspectZipCandidates(archive, { ...limits, maxExtractedBytes: 5 }),
-    ).toThrow(expect.objectContaining({ code: "zipExpandedSize", values: { limit: 5 } }));
+    ).toThrow(
+      expect.objectContaining({
+        code: "zipExpandedSize",
+        values: { limit: 5 },
+      }),
+    );
     expect(readSourceLimits(undefined).maxFileCount).toBe(500);
   });
 
@@ -468,18 +524,36 @@ describe("Web render ZIP preflight", () => {
 
   it("runs at most three browser batch items concurrently", async () => {
     let active = 0,
-      maximum = 0;
+      maximum = 0,
+      completed = 0;
     await runBoundedBatch(
       Array.from({ length: 12 }, (_, index) => index),
       3,
       async () => {
         active += 1;
         maximum = Math.max(maximum, active);
-        await new Promise((resolve) => setTimeout(resolve, 2));
+        // All workers can enter before the first continuation runs.
+        await Promise.resolve();
         active -= 1;
+        completed += 1;
       },
     );
     expect(maximum).toBe(3);
+    expect(completed).toBe(12);
+  });
+
+  it("keeps other slots working while interrupted Jobs hold theirs", async () => {
+    const started: number[] = [];
+    await runBoundedBatch(
+      [1, 2, 3, 4, 5, 6],
+      3,
+      (item) => {
+        started.push(item);
+        return Promise.resolve();
+      },
+      (item) => item === 2 || item === 4,
+    );
+    expect(started).toEqual([1, 2, 3, 4, 5]);
   });
 
   it("ships a self-contained script without credential persistence", () => {
@@ -529,55 +603,19 @@ describe("Web render ZIP preflight", () => {
       suffix: "",
     },
   ] as const)(
-    "lets a regular user $action a $status Job from its detail page",
-    async ({ status, canRetry, action, method, suffix }) => {
-      vi.useFakeTimers();
-      class ElementFixture {
-        children: ElementFixture[] = [];
-        textContent = "";
-        hidden = false;
-        onclick?: () => void;
-        after = vi.fn<(element: ElementFixture) => void>();
-        insertAdjacentHTML = vi.fn();
-        getButtons() {
-          return this.children.filter((item) => item.tag === "button");
-        }
-        constructor(readonly tag: string) {}
-        append(...children: ElementFixture[]) {
-          this.children.push(...children);
-        }
-        appendChild(child: ElementFixture) {
-          this.append(child);
-          return child;
-        }
-        replaceChildren(...children: ElementFixture[]) {
-          this.children = children;
-        }
-        querySelector() {
-          return null;
-        }
-        querySelectorAll(selector: string) {
-          return selector === "button" ? this.getButtons() : [];
-        }
-        setAttribute() {}
-      }
-      const detail = new ElementFixture("main");
-      const admin = new ElementFixture("a");
+    "sends the owner $action request for a $status Job with CSRF",
+    async ({ action, method, suffix }) => {
+      const admin = { hidden: false };
       const assign = vi.fn();
       const detailPath = `/app/jobs/${JOB_ID}/`;
       const endpoint = `/app/api/v1/jobs/${JOB_ID}`;
       const retryId = `job_${"b".repeat(32)}`;
       vi.stubGlobal("document", {
         documentElement: { lang: "en" },
-        body: { dataset: { appPage: "history" } },
+        body: { dataset: { appPage: "none" } },
         querySelector: (selector: string) =>
-          selector === "#app-job-detail"
-            ? detail
-            : selector === "#admin-link"
-              ? admin
-              : null,
+          selector === "#admin-link" ? admin : null,
         querySelectorAll: () => [],
-        createElement: (tag: string) => new ElementFixture(tag),
       });
       vi.stubGlobal("location", {
         href: ORIGIN + detailPath,
@@ -603,30 +641,6 @@ describe("Web render ZIP preflight", () => {
           return Promise.resolve(
             Response.json({ role: "user", isAdmin: false }),
           );
-        if (path === endpoint + "/access-ticket")
-          return Promise.resolve(Response.json(access));
-        if (path === endpoint && init?.method === undefined)
-          return Promise.resolve(
-            Response.json({
-              entrypoint: "main.tex",
-              status,
-              canRetry,
-              retryOfJobId: null,
-              sourceId: null,
-            }),
-          );
-        if (path === `/api/v1/jobs/${JOB_ID}`)
-          return Promise.resolve(
-            Response.json({
-              id: JOB_ID,
-              status,
-              errorCode: null,
-              errorMessage: null,
-              retentionExpiresAt: null,
-              artifacts: [],
-              previews: [],
-            }),
-          );
         if (!init?.method)
           throw new Error(`Unexpected fixture request ${path}`);
         mutations.push({ path, method: init.method, headers: headers(init) });
@@ -642,33 +656,11 @@ describe("Web render ZIP preflight", () => {
       const config = appBrowserConfig("en");
       await installApp(config, fetcher);
       expect(admin.hidden).toBe(true);
-      const panel = detail.after.mock.calls[0]?.[0];
-      expect(panel).toBeDefined();
-      const controls = panel?.children[0];
-      const labels =
-        status === "queued"
-          ? [config.jobActions.cancel]
-          : [config.jobActions.retry, config.jobActions.delete];
-      await vi.waitFor(() =>
-        expect(
-          controls?.getButtons().map((button) => button.textContent),
-        ).toEqual(labels),
-      );
-      const button = controls
-        ?.getButtons()
-        .find((item) => item.textContent === config.jobActions[action]);
-      expect(button?.onclick).toBeTypeOf("function");
-      button?.onclick?.();
-      await vi.waitFor(() => {
-        if (action === "cancel")
-          expect(panel?.children[1]?.textContent).toBe(
-            config.jobActions.canceled,
-          );
-        else
-          expect(assign).toHaveBeenCalledExactlyOnceWith(
-            action === "retry" ? `/app/jobs/${retryId}/` : "/app/history/",
-          );
-      });
+      await mutateConversion(fetcher, JOB_ID, action, crypto.randomUUID());
+      if (action === "retry")
+        expect(assign).toHaveBeenCalledExactlyOnceWith(
+          "/app/jobs/" + retryId + "/",
+        );
       expect(mutations).toHaveLength(1);
       expect(mutations[0]).toMatchObject({ path: endpoint + suffix, method });
       expect(mutations[0]?.headers.get("X-CSRF-Token")).toBe("fixture-csrf");

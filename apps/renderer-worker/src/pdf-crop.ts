@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { maxInspectionImageBytes, type PdfCropRequest } from "@latex-renderer/contracts";
+import {
+  maxInspectionImageBytes,
+  type PdfCropRequest,
+} from "@latex-renderer/contracts";
 import { AppError } from "@latex-renderer/shared";
 
 export function pdfCropProgram(crop: PdfCropRequest): string {

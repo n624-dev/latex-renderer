@@ -254,7 +254,7 @@ requirements. `server recovery status` is for application update recovery.
 | `config list [--scope SCOPE]`                          | Current settings and their sources                                                                                 |
 | `config get NAME [--scope SCOPE]`                      | One setting by dotted name or EnvironmentFile name                                                                 |
 | `config preview [--scope SCOPE] [CHANGES]`             | Local validation, diff, impact, warnings and an approval ID                                                        |
-| `config apply --approval ID [--scope SCOPE] [CHANGES]` | Applies the approved candidate, or reports `unchanged`                                                             |
+| `config apply --approval ID [--scope SCOPE] [CHANGES] [--reason TEXT]` | Applies the approved candidate, or reports `unchanged`                                                             |
 | `config status`                                        | Pending setup work, service states, credential and Owner readiness, warnings, and the installed output mode       |
 | `config recover`                                       | Recovers the pending setup transaction. An initial transaction waiting on credentials requires the original inputs |
 | `auth prepare-owner [OPTIONS]`                         | Previews separate Owner preparation. Repeat with `--approval ID` to confirm it                                     |
@@ -432,7 +432,8 @@ pair first. Confirm sign-in and a representative render after cutover.
 
 ### JSON results and exit codes
 
-Every invocation emits one JSON object to stdout. All results have `format: 1`
+With the default `--format json`, each invocation writes one JSON object to
+stdout. All results have `format: 1`
 and `ok`. A preview has `status: "previewed"`, `scope`, `approval`,
 `validation`, `diff`, and `impact`. Configuration previews also include
 `warnings` and `credentialChanges`. A successful apply has
@@ -479,9 +480,10 @@ The actor is `local` / `server-setup`. Unchanged settings and rejected reviews
 write no record. First-time setup records the Owner as `user.created` and Owner
 preparation as `user.auth_provisioned`. Recovery at boot writes no record.
 
-`config apply` and `config recover` return `audit: "recorded"` or `"failed"`. Web
-and CUI do not show a failed write, so check the audit log after a change. A
-failed audit write never undoes a completed change. With `--reason`,
+`config apply` and `config recover` return `audit: "recorded"` or `"failed"`. The
+Web and terminal wizards warn when a change or recovery could not be logged,
+including when the change itself failed. Check the operation result before
+retrying. A failed audit write never undoes a completed change. With `--reason`,
 `"unavailable"` means that the installed release cannot record it yet.
 
 ## Dedicated HTTPS and application activation
@@ -617,6 +619,10 @@ to 100, or `off`. The defaults are 10 and 50. The review warns about high limits
 `off`, and memory, swap or storage settings that the host cannot satisfy. It does
 not change these settings. See [start conditions](runtime-resource-and-oauth-recovery.md#ホストの資源が不足した場合).
 
+On an existing host, [prepare the separate Runtime builder](runtime-builder.md)
+before setting `operator.managerBuilder=true`. The default is false. Check the
+active image with `sudo n624-latex server config get activeRuntimeBuilder`.
+
 `operator.metricsEnabled` provides Prometheus metrics to administrators of the
 host. The default is `false`. See [operating states and metrics](health-and-metrics.md#metrics).
 
@@ -629,7 +635,10 @@ The default retention periods are 168 hours for one-off artifacts and Sources
 and 720 hours for Project revision artifacts. Each setting applies to newly
 registered Jobs. An explicitly configured `ARTIFACT_RETENTION_HOURS` supplies
 the inherited value until you set the corresponding new key. Reset a new key to
-restore inheritance. The orphan Source lifetime is a separate setting.
+restore inheritance. Set the initial lifetime of new unused Sources with
+`operator.sourceOrphanRetentionMinutes` (`SOURCE_ORPHAN_RETENTION_MINUTES`,
+5–1440 minutes, default 60). The admin override takes precedence. Resetting
+it restores the host setting. Existing deadlines stay unchanged.
 
 An unset Draft preview lifetime inherits the legacy artifact limit, which
 defaults to 24 hours. Clear the Draft

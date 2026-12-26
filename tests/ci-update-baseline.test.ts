@@ -8,11 +8,13 @@ import { join } from "node:path";
 import { afterAll, beforeAll, afterEach, expect, it, vi } from "vitest";
 import {
   acquireUpdateBaseline,
+  isPredecessorBaseline,
   predecessorSeedTag,
   readUpdateBuildPolicy,
   transitionBaselineTag,
   updateBaselineTag,
   updateTransitionTag,
+  usesInstalledBaselineUpdater,
 } from "../deploy/ci/update-baseline.mjs";
 import { baselineFailureIdentity } from "../deploy/ci/baseline-transport-diagnostics.mjs";
 import {
@@ -256,6 +258,85 @@ const receiptManifest = {
 };
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
+
+it("reaches the documented managed Stable from a single verified transition seed", async () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.stubEnv("CI_PROMOTION_STABLE", "");
+  const { version } = JSON.parse(
+    await readFile("docs/self-hosting-release.json", "utf8"),
+  ) as { version: string };
+  const variant = "current-stable";
+  expect(isPredecessorBaseline(variant)).toBe(true);
+  expect(usesInstalledBaselineUpdater(variant)).toBe(true);
+  expect(predecessorSeedTag(variant)).toBe(transitionBaselineTag("earliest"));
+  const seed = {
+    tag: transitionBaselineTag("earliest"),
+    stage: "/fixture/seed",
+  };
+  const download = vi.fn((tag: string) =>
+    Promise.resolve({ ...baseline, version: tag.slice(1) }),
+  );
+  const activateHttps = vi.fn(() => {
+    expect(download.mock.calls).toEqual([
+      [`v${version}`, options.stage],
+      [seed.tag, seed.stage],
+    ]);
+    return Promise.resolve();
+  });
+  await expect(
+    acquireUpdateBaseline(
+      { ...options, variant, seed, predecessorTag: "v1.7.2" },
+      { download, activateHttps },
+    ),
+  ).resolves.toMatchObject({
+    baselineTag: `v${version}`,
+    baseline: { version },
+    seed: { version: seed.tag.slice(1) },
+  });
+  expect(activateHttps).toHaveBeenCalledOnce();
+});
+
+it("fails before HTTPS without falling back when the documented Stable is unpublished", async () => {
+  vi.stubEnv("CI_PROMOTION_STABLE", managedStable);
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const missing = new Error("Release request failed: HTTP 404");
+  const download = vi.fn().mockRejectedValue(missing);
+  const activateHttps = vi.fn();
+  await expect(
+    acquireUpdateBaseline(
+      { ...options, variant: "current-stable" },
+      { download, activateHttps, reportFailure: vi.fn() },
+    ),
+  ).rejects.toBe(missing);
+  expect(download).toHaveBeenCalledOnce();
+  expect(activateHttps).not.toHaveBeenCalled();
+  expect(log).toHaveBeenCalledWith(
+    expect.stringContaining(`Stable predecessor v${managedStable}`),
+  );
+});
+
+it("uses the RC's documented predecessor on promotion and rejects invalid or non-older Stable releases", () => {
+  const variant = "current-stable";
+  vi.stubEnv("CI_PROMOTION_STABLE", managedStable);
+  const tag = updateBaselineTag(variant, "x64");
+  expect(tag).toBe(`v${managedStable}`);
+  for (const version of [managedStable, managedCandidate])
+    expect(() =>
+      updateTransitionTag(
+        variant,
+        tag,
+        { ...receiptManifest, version },
+        receiptPolicy,
+      ),
+    ).toThrow(/older than the candidate.*current-stable/);
+  for (const version of ["latest", managedCandidate, "1.7.8"]) {
+    vi.stubEnv("CI_PROMOTION_STABLE", version);
+    expect(() => updateBaselineTag(variant, "x64")).toThrow(
+      /Stable predecessor/,
+    );
+  }
 });
 
 it.each([
@@ -293,12 +374,19 @@ it("keeps the v1.7.2 predecessor and its transition hop when another predecessor
     ),
   ).toBeNull();
   expect(updateBaselineTag("previous-stable", "x64", "v1.7.3")).toBe("v1.5.7");
-  for (const tag of [undefined, "latest", "1.7.3", `v${firstTransitionCandidate}`, "v1.7.3\n"])
+  for (const tag of [
+    undefined,
+    "latest",
+    "1.7.3",
+    `v${firstTransitionCandidate}`,
+    "v1.7.3\n",
+  ])
     expect(() =>
       updateBaselineTag("configured-predecessor", "x64", tag),
     ).toThrow();
-  expect(() => updateBaselineTag("configured-predecessor", "x64", `v${managedStable}`))
-    .toThrow("managed archive is not supported yet");
+  expect(() =>
+    updateBaselineTag("configured-predecessor", "x64", `v${managedStable}`),
+  ).toThrow("managed archive is not supported yet");
   expect(() =>
     updateTransitionTag(
       "configured-predecessor",
@@ -426,7 +514,9 @@ it("rejects a candidate receipt manifest missing minimumApplicationVersion", () 
       },
       receiptPolicy,
     ),
-  ).toThrow(`The v${managedCandidate} manifest must declare only minimumApplicationVersion`);
+  ).toThrow(
+    `The v${managedCandidate} manifest must declare only minimumApplicationVersion`,
+  );
 });
 
 it("rejects the wrong transition even when the signed policy agrees and the baseline is newer", () => {
@@ -493,11 +583,7 @@ it("verifies both immutable releases before activating the HTTPS fixture", async
     intermediate,
   });
   expect(download).toHaveBeenNthCalledWith(1, "v1.7.2", options.stage);
-  expect(download).toHaveBeenNthCalledWith(
-    2,
-    transition.tag,
-    transition.stage,
-  );
+  expect(download).toHaveBeenNthCalledWith(2, transition.tag, transition.stage);
   expect(activateHttps).toHaveBeenCalledOnce();
   expect(activateHttps).toHaveBeenCalledWith(options.run, predecessor);
 
@@ -523,12 +609,18 @@ it("starts predecessor hosts from an earlier stable release reached by update", 
   expect(predecessorSeedTag("policy-predecessor")).toBeNull();
   expect(predecessorSeedTag("transition")).toBeNull();
   vi.stubEnv("TRANSITION_BASELINE", "latest");
-  expect(updateBaselineTag("transition", "x64")).toBe(transitionBaselineTag("latest"));
-  expect(predecessorSeedTag("transition")).toBe(transitionBaselineTag("earliest"));
+  expect(updateBaselineTag("transition", "x64")).toBe(
+    transitionBaselineTag("latest"),
+  );
+  expect(predecessorSeedTag("transition")).toBe(
+    transitionBaselineTag("earliest"),
+  );
   vi.unstubAllEnvs();
   expect(transitionBaselineTag("latest")).toBe(`v${[1, 7, 8].join(".")}`);
   expect(() => transitionBaselineTag("other")).toThrow("transition baseline");
-  expect(() => updateBaselineTag("transition", "riscv64")).toThrow(/architecture/);
+  expect(() => updateBaselineTag("transition", "riscv64")).toThrow(
+    /architecture/,
+  );
   expect(predecessorSeedTag("previous-stable")).toBeNull();
   const predecessor = { ...baseline, version: "1.7.2" };
   const seedRelease = { ...baseline, version: "1.5.7" };
@@ -547,7 +639,11 @@ it("starts predecessor hosts from an earlier stable release reached by update", 
       { ...options, variant: "predecessor", seed },
       { download, activateHttps },
     ),
-  ).resolves.toEqual({ baseline: predecessor, baselineTag: "v1.7.2", seed: seedRelease });
+  ).resolves.toEqual({
+    baseline: predecessor,
+    baselineTag: "v1.7.2",
+    seed: seedRelease,
+  });
   expect(download).toHaveBeenNthCalledWith(2, "v1.5.7", seed.stage);
   expect(activateHttps).toHaveBeenCalledOnce();
 });
@@ -556,6 +652,7 @@ it.each([
   ["legacy", "arm64"],
   ["native-arm64", "x64"],
   ["previous-stable", "arm64"],
+  ["current-stable", "arm64"],
   ["compact-origin", "arm64"],
   ["predecessor", "arm64"],
   ["__proto__", "x64"],

@@ -4,10 +4,10 @@ category: Oma palvelin
 title: Palvelimen ohjattu määritys
 description: Määritä tunnistautuminen, HTTPS ja suoritusrajat valmistellulla palvelimella selaimessa tai päätteessä.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "155aba313aca"
-translatedFrom: "ff7dac802cb8"
+revision: "38a029f24195"
+translatedFrom: "b0c1f8e77de4"
 ---
 
 ## Menetelmän valitseminen {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "ff7dac802cb8"
 Uutta asennusta varten [valmistele palvelin](/fi/docs/self-hosting/#準備するもの) ja avaa ohjattu määritys **selaimessa**. Samalla työkalulla voit muuttaa käytössä olevan palvelimen kirjautumista ja suoritusrajoja.
 
 - Tarkista vaadittavat paketit ja vapaa levytila ajamalla palvelimella `sudo /usr/bin/n624-latex server setup --plan`. Korjaa ilmoitetut puutteet ja toista tarkistus.
-- Kun muutat käytössä olevaa erillistä HTTPS-palvelua tai lähiverkon HTTPS-palvelua (Akebi), lisää käynnistyskomentoon `--ingress`.
+- Ensiasennuksessa on viisi vaihetta. Tarkista sen jälkeen tila yleisnäkymästä ja ota käyttöön yksi asetusryhmä kerrallaan. Valinta `--ingress` avaa verkko- ja HTTPS-asetukset suoraan. Automaattiset tarkistukset eivät pidennä istuntoa. Se päättyy 10 minuutin käyttämättömyyden jälkeen tai viimeistään 30 minuutissa.
 - Jos Docker ilmoittaa suppeassa palvelinasennuksessa puuttuvista ydinmoduuleista, noudata ohjetta ja yritä uudelleen. Jos esimerkiksi `nf_tables` vaaditaan, ylläpitäjän tulee ajaa `sudo modprobe nf_tables`.
 
 ## Avaaminen selaimessa {#ブラウザで開く}
@@ -46,6 +46,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 Jos otat uudessa asennuksessa käyttöön salasanat ja OIDC:n, rekisteröi omistaja ensin salasanalla ja lisää samalle tilille OIDC-arvot `issuer` ja `subject`. Suoritusrajoissa käynnistyskynnys tarkoittaa ennen työn aloittamista vapaana vaadittua muistia. Ajonaikainen raja määrittää, paljonko muistia säilö voi käyttää.
 
+Jos ohjattu toiminto varoittaa, että tarkastuslokiin kirjoittaminen epäonnistui, tarkista toiminnon tulos. Kirjoitusvirhe ei kumoa jo tehtyjä muutoksia.
+
 ## Keskeytyneen muutoksen tarkistaminen {#中断した変更を確認する}
 
 - Jos yhteys katkeaa muutosten käyttöönoton alkamisen jälkeen, tarkista ensin saman toiminnon tulos.
@@ -60,17 +62,21 @@ sudo /usr/bin/n624-latex server setup --cui
 
 Avaa luokka ja valitse muutettavat asetukset. Säilytä nykyinen arvo painamalla Enter. Palaa valikkoon tarkistamaan muutokset. Automaattinen lähiverkon HTTPS valitaan verkko- ja HTTPS-asetuksissa.
 
+Alkuasetuksissa näkyvät vaatimukset ja vapaa tila. Voit rekisteröidä agentin tai ohittaa vaiheen. Asennetulla palvelimella voit tarkistaa valmiuden ja päivityksen jälkeisen palautuksen, hallita agenttia tai valita paikallisen palautuksen. Tarkista kohde ennen kuin kirjoitat `APPLY`. Kaikkien ulkoisten avainten kumoaminen poistaa käytöstä myös hahmonnusavaimet. Näet syyt ja tulokset valitsemalla `n624-latex admin` -valikosta `tex` → `history`.
+
 ### Ei-vuorovaikutteinen määritys {#non-interactive-server-settings}
 
 Komennoilla voi määrittää oman HTTPS:n tai Cloudflaren ensiasennuksessa ja muuttaa tunnistautumista, julkaisutapaa, rajoja tai joutokäyntiä. Tarkista skeema sekä muutokset ja vaikutukset esikatselussa. Aseta palautettu tunnus muuttujaan `approval` ja toista sama muutos.
 
+Jätä `--reason` pois [alkuasetuksista](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#initial-installation-and-ingress) (`--scope initial`). Tässä esimerkissä muutetaan olemassa olevan palvelimen jonon enimmäispituutta.
+
 ```sh
 sudo n624-latex server config schema
-sudo n624-latex server config preview --set runtime.maxQueueLength=70
-sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+sudo n624-latex server config preview --scope existing --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --scope existing --approval "$approval" --set runtime.maxQueueLength=70 --reason "Queue capacity review"
 ```
 
-Tuloste on JSON-muotoinen. Paluukoodit ovat 0 onnistumiselle, 2 virheelliselle syötteelle tai hyväksynnälle, 3 tunnistautumis- tai käyttöoikeusvirheelle, 4 toimintavirheelle ja 5 palautuksen tarpeelle. Tarkista keskeytyksen jälkeen `server config status` ja käytä tarvittaessa `server config recover` -komentoa. Valmistele omistaja komennolla `server auth prepare-owner` ennen tunnistustavan vaihtoa. Anna salaisuudet vakiosyötteessä tai yksityisissä tiedostoissa. [Ensiasennus, yksityinen syöte ja JSON-määritys](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+Oletusmuoto on JSON. Käytä taulukoihin valintaa `--format text`. Paluukoodit ovat 0 onnistumiselle, 2 virheelliselle syötteelle tai hyväksynnälle, 3 tunnistautumis- tai käyttöoikeusvirheelle, 4 toimintavirheelle ja 5 palautuksen tarpeelle. Tarkista keskeytyksen jälkeen `server config status` ja käytä tarvittaessa `server config recover` -komentoa. Valmistele omistaja komennolla `server auth prepare-owner` ennen tunnistustavan vaihtoa. Anna salaisuudet vakiosyötteessä tai yksityisissä tiedostoissa. [Ensiasennus, yksityinen syöte ja JSON-määritys](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### Jonorajan muuttaminen käynnissä olevalla palvelimella {#稼働中のキュー上限を変更する}
 
@@ -87,7 +93,7 @@ Tämä komento poistaa ohituksen ja palauttaa isännän oletuksen.
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-Myös verkkohallinnan järjestelmäsivu näyttää voimassa olevan arvon, lähteen ja isännän oletuksen. Poista ohitus valitsemalla **Palauta isännän oletusarvo**, antamalla syy ja vahvistamalla. Ohituksen asettaminen ja poistaminen edellyttävät Admin API:n kirjoitusoikeutta. Vain omistaja voi nostaa rajaa.
+[Asetukset](/admin/settings/) → **Jonon enimmäispituus** → **Muokkaa**. Poista ohitus valitsemalla **Palauta isännän oletusarvo**, antamalla syy ja vahvistamalla. Ohituksen asettaminen ja poistaminen edellyttävät Admin API:n kirjoitusoikeutta. Vain omistaja voi nostaa rajaa.
 
 ### Renderöinnin aloitusehdot {#start-conditions}
 
@@ -122,6 +128,17 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 
 Katso [toimintatilat ja mittaritiedot (englanniksi)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md): kunkin arvon merkitys, esimerkki Prometheuksen node exporterille ja rajoitukset.
 
+### Luo Image Managerilla {#runtime-builder}
+
+Oletuksena pois käytöstä. Valmistele koontiympäristö ennen käyttöönottoa. Nykyinen Runtime pysyy käytössä. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md) · `renderer.env` · `RENDERER_MANAGER_BUILDER`
+
+```bash
+sudo n624-latex server config get operator.managerBuilder
+sudo n624-latex server config get activeRuntimeBuilder
+sudo n624-latex server config preview --set operator.managerBuilder=true
+sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
 ### Uusien töiden rajoittaminen pitkän resurssipulan aikana {#shortage-limit}
 
 Oletuksena palvelin ottaa töitä vastaan myös resurssipulan aikana ja jättää ne odottamaan. Voit myös määrittää, että se lakkaa ottamasta vastaan uusia töitä, kun mikään työ ei ole voinut alkaa tiettyyn määrään minuutteja peräkkäin. Anna 5–1440 minuuttia. Oletusarvo `0` poistaa rajoituksen käytöstä.
@@ -137,7 +154,14 @@ Kun rajoitus on käynnissä, uudet työt, uudet luonnosten esikatselut ja uudell
 
 ### Tulosteiden ja syötteiden säilytys {#render-retention-controls}
 
-Tarkista voimassa olevat asetukset ja esikatsele muutoksia [ylläpidon Järjestelmä-sivulla](/admin/system/) tai komennolla `n624-latex admin system config preview <key> [value]`. Määritä erilliset säilytysajat kertatöiden tulosteille, projektien tulosteille ja kertatöiden syötteille. Arvot tallennetaan, kun uusi työ otetaan vastaan. Myös luonnosten esikatselujen asetukset tallennetaan, kun esikatselupyyntö otetaan vastaan. Ylläpidon muutosesikatselu näyttää, että muutos koskee nollaa olemassa olevaa kohdetta, mukaan lukien luonnosten esikatselut ja työhistoria. Vanhojen tallentamatonta arvoa käyttävien tietueiden siivous noudattaa palvelimen oletusasetusta. Katso [säilytys ja käynnissä olevien latausten suojaus](/fi/docs/api/#render-retention).
+Aseta käyttäjäkohtainen raja palvelimen rajan puitteissa valinnalla `--user`. Arvo 0 asetukselle `allow_project_artifact_pinning` estää uuden pitkäaikaissäilytyksen. Aiemmat tallenteet säilyvät. Vain omistaja voi poistaa eston.
+
+```sh
+n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
+n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+```
+
+Tarkista voimassa olevat asetukset ja esikatsele muutoksia [ylläpidon Asetukset-sivulla](/admin/settings/) tai komennolla `n624-latex admin system config preview <key> [value]`. Määritä erilliset säilytysajat kertatöiden tulosteille, projektien tulosteille ja kertatöiden syötteille. Arvot tallennetaan, kun uusi työ otetaan vastaan. Myös luonnosten esikatselujen asetukset tallennetaan, kun esikatselupyyntö otetaan vastaan. Koskee uusia hyväksyttyjä töitä. Vanhojen tallentamatonta arvoa käyttävien tietueiden siivous noudattaa palvelimen oletusasetusta. Katso [säilytys ja käynnissä olevien latausten suojaus](/fi/docs/api/#render-retention).
 
 ### Aiemmat versiot ja käsin tehdyt asennukset {#旧版-手動配置の場合}
 

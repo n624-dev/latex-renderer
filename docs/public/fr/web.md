@@ -4,13 +4,15 @@ category: Application web
 title: Convertir des documents dans le navigateur
 description: Créez un PDF à partir d’un fichier TeX ou d’une archive ZIP et retrouvez vos conversions précédentes.
 navOrder: 12
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "859ab161f363"
-translatedFrom: "b0d09a2dc271"
+revision: "460f74a4aa68"
+translatedFrom: "1fdb94c4ef7e"
 ---
 
 ## Créer un PDF dans le navigateur {#ブラウザでpdfへ変換}
+
+**Arrêt d’urgence** — Les nouvelles demandes, les consultations et les téléchargements sont bloqués. Les transferts s’arrêtent. Les rendus en cours retournent dans la file jusqu’à ce qu’un administrateur relance le service. Même un bref arrêt remet les aperçus, les vérifications de PDF et les tests de documents en file d’attente.
 
 1. Ouvrez l’[application web](/app/) et connectez-vous avec la méthode indiquée par l’administrateur.
 2. Sélectionnez les fichiers ou déposez-les sur la page.
@@ -19,9 +21,16 @@ translatedFrom: "b0d09a2dc271"
    - Si vous sélectionnez uniquement des fichiers `.tex`, choisissez de convertir chacun comme un document indépendant ou tous ensemble comme un seul document. La conversion groupée est présélectionnée lorsque `main.tex` en fait partie.
    - Les fichiers masqués et les types non acceptés d’un dossier ne sont pas envoyés. La page les énumère avant la conversion.
 3. Un `main.tex` au premier niveau est le document principal (le point d’entrée). S’il est absent et qu’il y a plusieurs fichiers `.tex`, choisissez le document principal.
+   - Avant l’envoi, le navigateur recherche les fichiers manquants. Pour chacun, il indique le fichier et la ligne qui y font référence. Cliquez sur **Ajouter un fichier** pour le placer au chemin attendu ou lancez la conversion sans l’ajouter. La vérification peut ignorer les noms créés par des macros.
 4. Cliquez sur **Convertir en PDF**. Une fois l’opération terminée, la page des résultats affiche le PDF et les aperçus des pages.
 
+Choisissez un dossier ou un ZIP puis **Envoyer sans convertir** pour enregistrer une Source temporaire sans créer de projet ni de tâche. Vous pouvez filtrer l’historique par état.
+
+Les tâches dont l’état est inconnu comptent dans la limite de trois. Si des documents sont en attente, cliquez sur **Renvoyer** une fois la connexion rétablie. Le navigateur reprend le suivi des tâches acceptées.
+
 Pour utiliser un moteur autre que LuaLaTeX, sélectionnez-le dans **Destination et options de sortie → Moteur**. L’[environnement de rendu](/app/environment/) indique les moteurs disponibles et les vérifications réalisées pour le PDF, les SVG et leur position. pLaTeX et upLaTeX nécessitent la collection japonaise sur le serveur.
+
+**[Polices supplémentaires](/app/fonts/)** — Indiquez la version, le nom et le texte intégral de la licence à l’importation. Sélectionnez les polices dans les options de conversion ou en enregistrant une révision dans l’éditeur. Seuls les administrateurs peuvent les partager. LuaLaTeX ou XeLaTeX requis. Polices variables avec LuaLaTeX uniquement. 16 fichiers et 64 Mio au total maximum. Enregistrez la révision pour utiliser ces polices au prochain aperçu. Les tâches existantes gardent cette version. La désactivation bloque les nouvelles conversions. Toute tâche ou révision qui l’utilise empêche sa suppression.
 
 ## Modifier un document dans le navigateur {#ブラウザーで文書を編集する}
 
@@ -30,7 +39,7 @@ Pour utiliser un moteur autre que LuaLaTeX, sélectionnez-le dans **Destination 
 3. Activez **Compilation automatique** pour actualiser le PDF lorsque vous cessez de saisir du texte. Pour l’actualiser immédiatement, cliquez sur **Compiler**.
 4. Cliquez sur **Enregistrer une version** pour conserver les fichiers sources dans l’historique. Utilisez **Modifier à partir de cette révision** pour reprendre une version enregistrée. Si un brouillon existe, une confirmation est demandée avant son remplacement.
 
-Ouvrez **Gérer les fichiers** pour ajouter ou joindre des fichiers. Dans **Paramètres**, vous pouvez changer le moteur, la compilation automatique et la langue, ou enregistrer une révision. Le bouton **⋯** du panneau PDF donne accès au zoom et à l’affichage PNG.
+Ajoutez des fichiers avec **⋯** dans le volet du code. Le menu **⋯** à côté du bouton de compilation permet d’enregistrer une révision et d’ouvrir les paramètres. Le menu d’affichage du PDF propose le zoom et le format PNG.
 
 En cas d’échec de compilation, le brouillon et le dernier PDF valide sont conservés. Sélectionnez une erreur indiquant le fichier et la ligne pour accéder à cette ligne. Sur mobile, basculez entre **Code**, **PDF** et **Erreurs**. Si le PDF tarde à s’afficher, choisissez **PNG (aperçu léger)**.
 
@@ -50,7 +59,18 @@ Seul l’aperçu PNG de la première page est créé initialement. Les autres so
 
 - **[Historique](/app/history/)** affiche l’avancement et les fichiers générés. Vous pouvez revenir à la même page de résultats après avoir fermé le navigateur.
 - **[Projets](/app/projects/)** affiche les documents et les révisions enregistrés. Pour reconvertir un jeu de sources antérieur, ouvrez la révision et cliquez sur **Convertir à nouveau**.
+- Ouvrez [Stockage](/app/storage/) dans le menu du compte. Sélectionnez les résultats volumineux à supprimer. Sauvegardez d’abord les entrées sans projet.
 - L’**[environnement de rendu](/app/environment/)** permet de rechercher les paquets LaTeX et les polices disponibles sur le serveur.
+
+L’historique se met à jour automatiquement. Le PDF, l’aperçu et le journal peuvent expirer séparément. Les conversions expirées restent visibles jusqu’à la fin de conservation de leur fiche. Supprimer une conversion la retire de l’historique. En cas d’échec, consultez le message original. Pour une révision enregistrée, le lien du fichier et de la ligne ouvre l’éditeur.
+
+Ouvrez une conversion dans l’historique. Les détails indiquent la durée des étapes et signalent les fichiers et polices déclarés par le document. Le JSON contient toutes les données. Comparez deux PDF du même projet. Les métadonnées, le texte extrait et les images des pages sont vérifiés séparément. Un élément non vérifié ne vaut pas égalité. Ouvrez les pages différentes dans chaque aperçu.
+
+Le propriétaire peut consulter les motifs et les échéances de conservation dans la conversion et le projet. Avant de valider une modification, vérifiez le nombre d’expirations immédiates dans l’aperçu.
+
+Ouvrez le projet pour les nouvelles conversions ou le détail d’un résultat non protégé pour lui seul. Dans **Durée de conservation (heures)**, saisissez un entier dans la limite indiquée ou choisissez **Hériter de la durée**. Un résultat hérite de la durée du projet. La page de stockage empêche de supprimer les versions finales et les résultats conservés séparément.
+
+Après expiration du résultat, vous pouvez relancer la conversion depuis l’historique si les fichiers d’origine et la tâche sont encore disponibles et que vous avez toujours le droit de convertir des fichiers.
 
 ## Télécharger une source {#source-downloads}
 

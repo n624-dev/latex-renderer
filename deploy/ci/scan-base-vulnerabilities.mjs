@@ -9,6 +9,7 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import {
@@ -82,9 +83,52 @@ export function summarizeReport(report) {
 export function requireCurrentDatabase(version, now = Date.now()) {
   const updatedAt = version?.VulnerabilityDB?.UpdatedAt;
   const age = now - Date.parse(updatedAt ?? "");
-  if (!(age < maxDatabaseAgeMs))
+  if (typeof updatedAt !== "string" || !(age >= 0 && age < maxDatabaseAgeMs))
     throw new Error("The vulnerability database is missing or out of date");
   return updatedAt;
+}
+
+// The checked-in file uses the JSON subset of YAML so disposable runners
+// need no package installation. Pass only active reviews to Trivy.
+export function activeExceptions({ vulnerabilities }, now = Date.now()) {
+  if (!Array.isArray(vulnerabilities))
+    throw new Error("Invalid exception list");
+  return vulnerabilities.flatMap(
+    ({ id, statement, reviewed_at, expired_at }) => {
+      const start = Date.parse(reviewed_at);
+      const end = Date.parse(expired_at);
+      if (
+        typeof id !== "string" ||
+        !/^(CVE|GHSA|DSA|TEMP)-[a-zA-Z0-9-]+$/.test(id) ||
+        typeof statement !== "string" ||
+        statement.trim().length <= 20 ||
+        !Number.isFinite(start) ||
+        !Number.isFinite(end) ||
+        new Date(start).toISOString().slice(0, 10) !== reviewed_at ||
+        new Date(end).toISOString().slice(0, 10) !== expired_at ||
+        start > now ||
+        end <= start ||
+        end - start > 90 * 86_400_000
+      )
+        throw new Error("Invalid review, reason or 90-day exception lifetime");
+      return end > now ? [{ id, statement, expired_at }] : [];
+    },
+  );
+}
+
+export function verifyRemediation(summary, requested) {
+  if (!requested) return;
+  const ids = requested.split(",").map((id) => id.trim());
+  if (ids.length > 100 || ids.some((id) => !/^CVE-\d{4}-\d{4,}$/.test(id)))
+    throw new Error("Expected comma-separated CVE identifiers");
+  if (
+    [...summary.findings, ...summary.excluded].some((item) =>
+      ids.includes(item.id),
+    )
+  )
+    throw new Error(
+      "A requested remediation is still reported, including suppressed findings",
+    );
 }
 
 export function formatSummary({
@@ -94,7 +138,7 @@ export function formatSummary({
   notScanned,
 }) {
   const lines = [
-    "## TeX Base vulnerability scan",
+    "## TeX image vulnerability scan",
     "",
     `Scanned at ${scannedAt} with the vulnerability database of ${databaseUpdatedAt}.`,
     "Counts are total findings, with those that have a fixed Debian package in parentheses.",
@@ -237,6 +281,7 @@ export async function retainedPlatforms(registry) {
           digest,
           tags,
           architecture,
+          manifestDigest: descriptor.digest,
           layers: debianLayers(image.manifest, config),
         });
       } catch (error) {
@@ -321,7 +366,7 @@ export async function extractPackages(registry, layers, target, work) {
 
 // Only Debian packages: rootfs mode has nothing else, and a publication must not
 // depend on the separate Java database.
-function trivy(kind, target) {
+function trivy(kind, target, exceptions) {
   return JSON.parse(
     run("trivy", [
       kind,
@@ -335,7 +380,9 @@ function trivy(kind, target) {
       "--timeout",
       "30m",
       "--ignorefile",
-      ignoreFile,
+      exceptions ?? ignoreFile,
+      ...(exceptions ? ["--skip-db-update"] : []),
+      ...(kind === "image" ? ["--image-src", "docker"] : []),
       "--show-suppressed",
       target,
     ]),
@@ -349,7 +396,13 @@ export async function scanPublished(
 ) {
   const { platforms: retained, notScanned } = await retainedPlatforms(registry);
   const packageSets = new Map();
-  for (const { digest, tags, architecture, layers } of retained) {
+  for (const {
+    digest,
+    tags,
+    architecture,
+    manifestDigest,
+    layers,
+  } of retained) {
     const target = await mkdtemp(join(work, "packages-"));
     let key;
     try {
@@ -374,7 +427,7 @@ export async function scanPublished(
       platforms: [],
     };
     group.images.push(`${tags.join(", ")} (${architecture})`);
-    group.platforms.push({ digest, tags, architecture });
+    group.platforms.push({ digest, tags, architecture, manifestDigest });
     packageSets.set(key, group);
   }
   const groups = [];
@@ -424,33 +477,216 @@ export async function recordScan(
     );
 }
 
+export function checkScanReceipts(receipts, now = Date.now()) {
+  const dates = ["amd64", "arm64"].map((arch) => {
+    const receipt = receipts.find((item) => item.architecture === arch);
+    const proof = receipt?.scan;
+    if (
+      !proof ||
+      receipts.length !== 2 ||
+      proof.imageId !== receipt.imageId ||
+      ![proof.imageId, proof.sbomDigest, proof.reportDigest].every((value) =>
+        /^sha256:[a-f0-9]{64}$/.test(value),
+      ) ||
+      !(
+        Date.parse(proof.scannedAt) <= now &&
+        Date.parse(proof.scannedAt) >= Date.parse(proof.databaseUpdatedAt)
+      )
+    )
+      throw new Error("Missing or mismatched native scan receipt");
+    return requireCurrentDatabase(
+      { VulnerabilityDB: { UpdatedAt: proof.databaseUpdatedAt } },
+      now,
+    );
+  });
+  return new Date(
+    Math.min(...dates.map((date) => Date.parse(date))),
+  ).toISOString();
+}
+
 async function main([mode, output, image, name]) {
+  // Operators may inspect a local Runtime by immutable Docker ID. Never
+  // resolve a tag, fetch a remote image or modify the manager's state.
+  const local =
+    mode === "runtime" && /^sha256:[a-f0-9]{64}$/.test(image ?? "") && output;
+
   if (
-    process.env.GITHUB_ACTIONS !== "true" ||
-    process.env.RUNNER_ENVIRONMENT !== "github-hosted"
+    !local &&
+    (process.env.GITHUB_ACTIONS !== "true" ||
+      process.env.RUNNER_ENVIRONMENT !== "github-hosted")
   )
     throw new Error("The Base scan requires a disposable hosted runner");
-  if (!output || (mode !== "published" && !(mode === "image" && image && name)))
-    throw new Error(
-      "usage: scan-base-vulnerabilities.mjs published OUTPUT | image OUTPUT IMAGE NAME",
-    );
-  const work = await mkdtemp(join(process.env.RUNNER_TEMP, "base-scan-"));
-  try {
-    const result =
-      mode === "published"
-        ? await scanPublished(work)
-        : {
-            groups: [
-              { images: [name], ...summarizeReport(trivy("image", image)) },
-            ],
-          };
-    await recordScan(result, {
-      databaseUpdatedAt: requireCurrentDatabase(
-        JSON.parse(run("trivy", ["version", "--format", "json"])),
+  if (mode === "check") {
+    const receipts = await Promise.all(
+      ["amd64", "arm64"].map(async (arch) =>
+        JSON.parse(await readFile(join(output, arch + ".json"), "utf8")),
       ),
+    );
+    const oldest = checkScanReceipts(receipts);
+    await appendFile(process.env.GITHUB_OUTPUT, "database=" + oldest + "\n");
+    await appendFile(
+      process.env.GITHUB_STEP_SUMMARY,
+      receipts
+        .map(
+          ({ architecture, manifest, scan }) =>
+            `- ${architecture} · ${manifest.digest} · scan ${scan.scannedAt} · report ${scan.reportDigest} · SBOM ${scan.sbomDigest}\n`,
+        )
+        .join(""),
+    );
+    return;
+  }
+  if (mode === "promote") {
+    requireCurrentDatabase({ VulnerabilityDB: { UpdatedAt: output } });
+    return;
+  }
+  if (mode === "bind") {
+    const path = join(image, process.env.CI_ARCHITECTURE + ".json");
+    const receipt = JSON.parse(await readFile(path, "utf8"));
+    const contents = await readFile(output);
+    const report = JSON.parse(contents.toString("utf8"));
+    const { databaseUpdatedAt, scannedAt } = report;
+    const { imageId, architecture } = report.groups[0];
+    if (
+      report.failure ||
+      report.notScanned.length ||
+      receipt.imageId !== imageId ||
+      receipt.architecture !== architecture
+    )
+      throw new Error("The validated Base does not match its scan");
+    const sbom = await readFile(name);
+    if (JSON.parse(sbom).bomFormat !== "CycloneDX")
+      throw new Error("Invalid Base SBOM");
+    receipt.scan = {
+      imageId,
+      databaseUpdatedAt,
+      scannedAt,
+      sbomDigest: "sha256:" + createHash("sha256").update(sbom).digest("hex"),
+      reportDigest:
+        "sha256:" + createHash("sha256").update(contents).digest("hex"),
+    };
+    await writeFile(path, JSON.stringify(receipt) + "\n");
+    return;
+  }
+  if (mode === "runtime" && !local)
+    throw new Error("A local Runtime Docker ID and report path are required");
+  if (
+    !local &&
+    (!output || (mode !== "published" && !(mode === "image" && image && name)))
+  )
+    throw new Error("Expected published or native Base scan");
+  const work = await mkdtemp(
+    join(local ? tmpdir() : process.env.RUNNER_TEMP, "base-scan-"),
+  );
+  const summaryPath = local ? output + ".md" : process.env.GITHUB_STEP_SUMMARY;
+  let phase = "exception-review";
+  let result;
+  let databaseUpdatedAt;
+  let recorded = false;
+  try {
+    const exceptions = join(work, "reviewed.yaml");
+    const requested = mode === "image" ? process.env.VERIFY_CVES : undefined;
+    const targets = new Set(requested?.split(",").map((id) => id.trim()));
+    const vulnerabilities = local
+      ? []
+      : activeExceptions(JSON.parse(await readFile(ignoreFile, "utf8"))).filter(
+          (item) => !targets.has(item.id),
+        );
+    // The review dates have been checked above. Trivy only needs the
+    // active identifiers and statements for this run.
+    await writeFile(
+      exceptions,
+      JSON.stringify({
+        vulnerabilities: vulnerabilities.map(({ id, statement }) => ({
+          id,
+          statement,
+        })),
+      }),
+    );
+    phase = "database-download";
+    run("trivy", ["image", "--download-db-only", "--quiet"]);
+    phase = "database-age";
+    const version = JSON.parse(run("trivy", ["version", "--format", "json"]));
+    databaseUpdatedAt = version.VulnerabilityDB?.UpdatedAt;
+    requireCurrentDatabase(version);
+    phase = "scan";
+    const scan = (kind, target) => trivy(kind, target, exceptions);
+    if (mode === "published")
+      result = await scanPublished(work, registryClient(), scan);
+    else {
+      const imageId = run("docker", [
+        "image",
+        "inspect",
+        "--format",
+        "{{.Id}}",
+        image,
+      ]).trim();
+      if (!/^sha256:[a-f0-9]{64}$/.test(imageId))
+        throw new Error("Invalid scan identity");
+      if (local && imageId !== image)
+        throw new Error("Runtime identity mismatch");
+      const summary = summarizeReport(scan("image", imageId));
+      result = {
+        groups: [
+          {
+            images: [local ? "Runtime " + imageId : name],
+            imageId,
+            architecture: local
+              ? run("docker", [
+                  "image",
+                  "inspect",
+                  "--format",
+                  "{{.Architecture}}",
+                  imageId,
+                ]).trim()
+              : process.env.CI_ARCHITECTURE,
+            ...summary,
+          },
+        ],
+        notScanned: [],
+      };
+    }
+    phase = "database-age";
+    requireCurrentDatabase(version);
+    phase = "scan";
+    await recordScan(result, {
+      databaseUpdatedAt,
       output,
-      summary: process.env.GITHUB_STEP_SUMMARY,
+      summary: summaryPath,
     });
+    recorded = true;
+    const findings = result.groups.some((group) => group.findings.length);
+    if (!local)
+      await appendFile(
+        process.env.GITHUB_OUTPUT,
+        "findings=" + findings + "\n",
+      );
+    phase = "remediation";
+    if (requested) verifyRemediation(result.groups[0], requested);
+  } catch (error) {
+    await appendFile(
+      summaryPath,
+      "\n**Image check failed (" +
+        phase +
+        "). Coverage is incomplete or the requested fix could not be confirmed.**\n",
+    );
+    const partial =
+      recorded || (phase === "scan" && result?.notScanned?.length)
+        ? await readFile(output, "utf8")
+            .then(JSON.parse)
+            .catch(() => result)
+        : result;
+    await writeFile(
+      output,
+      JSON.stringify({
+        schema: 1,
+        ...partial,
+        failedAt: new Date().toISOString(),
+        databaseUpdatedAt,
+        failure: phase,
+        reason: reasonFor(error),
+      }) + "\n",
+    );
+    throw error;
   } finally {
     await rm(work, { recursive: true, force: true });
   }
@@ -458,6 +694,6 @@ async function main([mode, output, image, name]) {
 
 if (isMainModule(import.meta.url))
   await main(process.argv.slice(2)).catch((error) => {
-    console.error(`The TeX Base vulnerability scan failed: ${error.message}`);
+    console.error(`The TeX image vulnerability scan failed: ${error.message}`);
     process.exitCode = 1;
   });

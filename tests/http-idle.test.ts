@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { expect, it } from "vitest";
 import {
   activationDescriptor,
+  createHttpActivity,
   httpIdleConfiguration,
 } from "../deploy/scripts/http-idle-server.mjs";
 
@@ -57,10 +58,10 @@ listener.bind(('127.0.0.1',0));listener.listen(64);port=listener.getsockname()[1
 fixture=os.path.abspath('deploy/ci/http-idle-fixture.mjs')
 def start(mode='activated',expected=port):
  return subprocess.Popen([sys.argv[1],fixture,str(expected),mode],pass_fds=(3,),stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
-def request(path='/',data=None):
+def request(path='/',data=None,headers=None):
  c=http.client.HTTPConnection('127.0.0.1',port,timeout=5)
  try:
-  c.request('GET'if data is None else'POST',path,body=data);r=c.getresponse();assert r.status==200;return r.read()
+  c.request('GET'if data is None else'POST',path,body=data,headers=headers or {});r=c.getresponse();assert r.status==200;return r.read()
  finally:c.close()
 p=None
 try:
@@ -92,6 +93,13 @@ try:
  while p.poll()is None and time.monotonic()-began<.12:
   assert request('/health')==b'ok';time.sleep(.02)
  p.wait(timeout=5);assert p.returncode==0
+ # An open screen wakes the inherited socket again after each idle exit.
+ for cycle in range(2):
+  p=start();assert request('/app/api/v1/jobs',headers={'X-Background-Refresh':'1'})==b'ok'
+  began=time.monotonic()
+  while p.poll()is None and time.monotonic()-began<.12:
+   assert request('/app/api/v1/jobs',headers={'X-Background-Refresh':'1'})==b'ok';time.sleep(.02)
+  p.wait(timeout=5);assert p.returncode==0
  # Exercise Hono's actual HTTP adaptor and the stateless MCP SDK. They must
  # not retain background timers after the inherited listener is closed.
  p=start('mcp');c=http.client.HTTPConnection('127.0.0.1',port,timeout=5)
@@ -109,3 +117,21 @@ finally:
     );
   },
 );
+
+it("ignores background fetch reads for idle accounting but still tracks pending work and mutations", async () => {
+  const activity = createHttpActivity(),
+    completions: boolean[] = [];
+  activity.subscribe((completed) => completions.push(completed));
+  const handle = activity.track((request: Request) => {
+    expect(request.headers.get("X-Background-Refresh")).toBe("1");
+    expect(activity.pending).toBe(1);
+  });
+  for (const method of ["GET", "POST"])
+    await handle(
+      new Request("http://localhost/app/api/v1/jobs", {
+        method,
+        headers: { "X-Background-Refresh": "1" },
+      }),
+    );
+  expect(completions).toEqual([false, false, false, true]);
+});

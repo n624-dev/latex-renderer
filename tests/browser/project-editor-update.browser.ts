@@ -103,8 +103,21 @@ it.each(["pdf.mjs", "pdf.worker.mjs"])(
         const mode = page.locator("#editor-preview-mode");
         const notice = page.locator("#editor-preview-notice");
         const saveStatus = page.locator("#editor-save-status");
-        const openOptions = (panel: string) =>
-          page.locator(`[data-editor-dialog="editor-${panel}-dialog"]`).click();
+        const openOptions = async (panel: string) => {
+          if (panel === "settings" || panel === "keep") {
+            await page.locator("#editor-more summary").click();
+            await page
+              .locator(`[data-editor-dialog="editor-${panel}-dialog"]`)
+              .click();
+          } else
+            await page
+              .locator(
+                panel === "file"
+                  ? "#editor-file-menu summary"
+                  : "#editor-view-menu summary",
+              )
+              .click();
+        };
 
         await source.waitFor();
         await openOptions("settings");
@@ -113,7 +126,7 @@ it.each(["pdf.mjs", "pdf.worker.mjs"])(
         await page.locator("#editor-build").click();
         await expect
           .poll(() => canvas.getAttribute("aria-label"))
-          .toBe("PNG 1 / 1");
+          .toBe("PNG page 1 of 1");
         expect(
           requests.some(({ path }) => path.startsWith(oldAssetRoot + "pdf/")),
         ).toBe(false);
@@ -147,7 +160,7 @@ it.each(["pdf.mjs", "pdf.worker.mjs"])(
           .poll(() => page.locator("#editor-pdf-error").isHidden())
           .toBe(true);
         expect(await mode.inputValue()).toBe("png");
-        expect(await canvas.getAttribute("aria-label")).toBe("PNG 1 / 1");
+        expect(await canvas.getAttribute("aria-label")).toBe("PNG page 1 of 1");
         expect(await source.textContent()).toBe(edited);
         expect(await saveStatus.getAttribute("data-state")).toBe("unsaved");
         expect(fixture.state.text).toBe(saved);
@@ -185,7 +198,7 @@ it.each(["pdf.mjs", "pdf.worker.mjs"])(
         expect(await stylesheet.text()).toContain(candidateCss);
         await expect
           .poll(() => canvas.getAttribute("aria-label"))
-          .toBe("PDF 1 / 1");
+          .toBe("PDF page 1 of 1");
         expect(await source.textContent()).toBe(edited);
         expect(await notice.isHidden()).toBe(true);
         for (const file of ["editor.js", "pdf/pdf.mjs", "pdf/pdf.worker.mjs"])
@@ -245,6 +258,7 @@ it.each([
         const source = page.locator(".cm-content");
         const canvas = page.locator("#editor-canvas");
         await source.waitFor();
+        await page.locator("#editor-more summary").click();
         await page
           .locator('[data-editor-dialog="editor-settings-dialog"]')
           .click();
@@ -253,7 +267,7 @@ it.each([
         await page.locator("#editor-build").click();
         await expect
           .poll(() => canvas.getAttribute("aria-label"))
-          .toBe(later ? "PDF 1 / 2" : "PDF 1 / 1");
+          .toBe(later ? "PDF page 1 of 2" : "PDF page 1 of 1");
         const assetRequests = () =>
           requests.filter(({ path }) => path.endsWith("/pdf/" + asset));
         expect(assetRequests()).toEqual([]);
@@ -274,7 +288,7 @@ it.each([
             status: 404,
           }),
         );
-        const label = later ? "PNG 2 / 2" : "PNG 1 / 1";
+        const label = later ? "PNG page 2 of 2" : "PNG page 1 of 1";
         await expect.poll(() => canvas.getAttribute("aria-label")).toBe(label);
         expect(await notice.isVisible()).toBe(true);
         expect(await page.locator("#editor-preview-mode").inputValue()).toBe(
@@ -285,7 +299,7 @@ it.each([
           await page.reload();
           await expect
             .poll(() => canvas.getAttribute("aria-label"))
-            .toBe("PDF 1 / 1");
+            .toBe("PDF page 1 of 1");
           expect(assetRequests()).toContainEqual(
             expect.objectContaining({
               path: newAssetRoot + "pdf/" + asset,
@@ -298,7 +312,7 @@ it.each([
         await page.locator("#editor-prev").click();
         await expect
           .poll(() => canvas.getAttribute("aria-label"))
-          .toBe("PNG 1 / 2");
+          .toBe("PNG page 1 of 2");
       } finally {
         await page.close();
       }

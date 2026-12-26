@@ -1,11 +1,38 @@
 import process from "node:process";
 import { boundedIntegerEnvironment } from "../../../deploy/scripts/environment.mjs";
-import { parsePsiLimit, PSI_LIMIT_KEYS, psiLimitEnvironment } from "./psi-limit.mjs";
-import { belowEnabledMinimum, OPERATOR_SETTINGS } from "./operator-settings.mjs";
+import {
+  parsePsiLimit,
+  PSI_LIMIT_KEYS,
+  psiLimitEnvironment,
+} from "./psi-limit.mjs";
+import {
+  belowEnabledMinimum,
+  OPERATOR_SETTINGS,
+} from "./operator-settings.mjs";
 
 export const defaultMaxUserActiveJobs = 20;
 export const defaultMaxServiceAccountActiveJobs = 5;
-export const defaultSourceOrphanRetentionMinutes = 60;
+const orphan = OPERATOR_SETTINGS.sourceOrphanRetentionMinutes;
+export const defaultSourceOrphanRetentionMinutes = orphan.default;
+// Migration 003 wrote the original default. Keep its row for installed
+// upgrade checks. An operator saving even the same number sets an override.
+export function isLegacyOrphanDefault(row) {
+  return (
+    row.key === "source_orphan_retention_minutes" &&
+    row.updated_by === "migration" &&
+    row.value_json === "60"
+  );
+}
+
+export function sourceOrphanRetentionMinutes(environment = process.env) {
+  return boundedIntegerEnvironment(
+    environment,
+    orphan.environment,
+    orphan.default,
+    orphan.minimum,
+    orphan.maximum,
+  );
+}
 
 const retentionOperators = {
   artifact_retention_hours: "renderArtifactRetentionHours",
@@ -15,36 +42,60 @@ const retentionOperators = {
   log_retention_hours: "logRetentionHours",
   draft_preview_retention_hours: "draftPreviewRetentionHours",
   draft_preview_keep_generations: "draftPreviewKeepGenerations",
-  draft_preview_max_retained_bytes_per_project: "draftPreviewMaxRetainedBytesPerProject",
+  draft_preview_max_retained_bytes_per_project:
+    "draftPreviewMaxRetainedBytesPerProject",
   job_history_retention_days: "jobHistoryRetentionDays",
 };
-export const retentionSettingKeys = Object.freeze(Object.keys(retentionOperators));
+export const retentionSettingKeys = Object.freeze(
+  Object.keys(retentionOperators),
+);
 
 export function retentionSettingDefinitions(environment) {
   const legacyKey = "ARTIFACT_RETENTION_HOURS";
-  const legacy = boundedIntegerEnvironment(environment, legacyKey, 24, 1, Number.MAX_SAFE_INTEGER);
-  return Object.fromEntries(Object.entries(retentionOperators).map(([key, name]) => {
-    const field = OPERATOR_SETTINGS[name];
-    const draftAge = name === "draftPreviewRetentionHours";
-    const inherits = field.inherits || draftAge;
-    const host = environment[field.environment] !== undefined ||
-      (inherits && environment[legacyKey] !== undefined);
-    const inherited = inherits && environment[legacyKey] !== undefined ? legacy : field.default;
-    const minimum = field.minimum;
-    const maximum = draftAge ? Math.min(legacy, field.maximum) : field.maximum;
-    const configured = boundedIntegerEnvironment(
-      environment, field.environment, Math.min(inherited ?? legacy, field.maximum), minimum, field.maximum,
-    );
-    return [key, {
-      unit: field.unit,
-      minimum,
-      maximum,
-      fallback: draftAge ? Math.min(configured, maximum) : configured,
-      environment: field.environment,
-      host,
-      appliesToNewJobs: true,
-    }];
-  }));
+  const legacy = boundedIntegerEnvironment(
+    environment,
+    legacyKey,
+    24,
+    1,
+    Number.MAX_SAFE_INTEGER,
+  );
+  return Object.fromEntries(
+    Object.entries(retentionOperators).map(([key, name]) => {
+      const field = OPERATOR_SETTINGS[name];
+      const draftAge = name === "draftPreviewRetentionHours";
+      const inherits = field.inherits || draftAge;
+      const host =
+        environment[field.environment] !== undefined ||
+        (inherits && environment[legacyKey] !== undefined);
+      const inherited =
+        inherits && environment[legacyKey] !== undefined
+          ? legacy
+          : field.default;
+      const minimum = field.minimum;
+      const maximum = draftAge
+        ? Math.min(legacy, field.maximum)
+        : field.maximum;
+      const configured = boundedIntegerEnvironment(
+        environment,
+        field.environment,
+        Math.min(inherited ?? legacy, field.maximum),
+        minimum,
+        field.maximum,
+      );
+      return [
+        key,
+        {
+          unit: field.unit,
+          minimum,
+          maximum,
+          fallback: draftAge ? Math.min(configured, maximum) : configured,
+          environment: field.environment,
+          host,
+          appliesToNewJobs: true,
+        },
+      ];
+    }),
+  );
 }
 
 export const runtimeSettingKeys = Object.freeze([
@@ -74,14 +125,33 @@ function psiLimitDefinition(environment, resource) {
 
 // Zero turns the automatic limit off, which is the least restrictive value.
 function resourceShortageLimitDefinition(environment) {
-  const { environment: key, default: fallback, unit, minimum, maximum, minimumEnabled } =
-    OPERATOR_SETTINGS.resourceShortageLimitMinutes;
-  const value = boundedIntegerEnvironment(environment, key, fallback, minimum, maximum);
+  const {
+    environment: key,
+    default: fallback,
+    unit,
+    minimum,
+    maximum,
+    minimumEnabled,
+  } = OPERATOR_SETTINGS.resourceShortageLimitMinutes;
+  const value = boundedIntegerEnvironment(
+    environment,
+    key,
+    fallback,
+    minimum,
+    maximum,
+  );
   if (belowEnabledMinimum(value, { minimumEnabled }))
-    throw new Error(`${key} must be 0 or an integer from ${minimumEnabled} to ${maximum}`);
+    throw new Error(
+      `${key} must be 0 or an integer from ${minimumEnabled} to ${maximum}`,
+    );
   return {
-    unit, minimum, maximum, minimumEnabled, fallback: value,
-    environment: key, host: environment[key] !== undefined,
+    unit,
+    minimum,
+    maximum,
+    minimumEnabled,
+    fallback: value,
+    environment: key,
+    host: environment[key] !== undefined,
   };
 }
 
@@ -120,15 +190,20 @@ export function runtimeSettingDefinitions(limits, environment = process.env) {
       environment: null,
     },
     source_orphan_retention_minutes: {
-      unit: "minutes",
-      minimum: 5,
-      maximum: 1_440,
-      fallback: defaultSourceOrphanRetentionMinutes,
-      environment: null,
+      unit: orphan.unit,
+      minimum: orphan.minimum,
+      maximum: orphan.maximum,
+      fallback: sourceOrphanRetentionMinutes(environment),
+      environment: orphan.environment,
+      host: environment[orphan.environment] !== undefined,
     },
-    renderer_memory_psi_limit_percent: psiLimitDefinition(environment, "memory"),
+    renderer_memory_psi_limit_percent: psiLimitDefinition(
+      environment,
+      "memory",
+    ),
     renderer_io_psi_limit_percent: psiLimitDefinition(environment, "io"),
-    resource_shortage_limit_minutes: resourceShortageLimitDefinition(environment),
+    resource_shortage_limit_minutes:
+      resourceShortageLimitDefinition(environment),
   };
 }
 
@@ -138,16 +213,21 @@ export function resolveRuntimeSetting(key, limits, row) {
 }
 
 export function resolveSettingDefinition(key, definition, row) {
-  const { host = Boolean(definition.environment), ...publicDefinition } = definition;
+  const { host = Boolean(definition.environment), ...publicDefinition } =
+    definition;
   const value = row ? JSON.parse(row.value_json) : definition.fallback;
   const valid = definition.allowOff
     ? parsePsiLimit(value) === value
-    : typeof value === "number" && Number.isSafeInteger(value) && value >= Math.min(1, definition.minimum);
-  if (!valid)
-    throw new Error("Current resource limit is invalid");
+    : typeof value === "number" &&
+      Number.isSafeInteger(value) &&
+      value >= Math.min(1, definition.minimum);
+  if (!valid) throw new Error("Current resource limit is invalid");
   return {
     key,
-    value: row && key === "draft_preview_retention_hours" ? Math.min(value, definition.maximum) : value,
+    value:
+      row && key === "draft_preview_retention_hours"
+        ? Math.min(value, definition.maximum)
+        : value,
     source: row ? "database" : host ? "host" : "default",
     ...publicDefinition,
   };

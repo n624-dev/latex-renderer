@@ -1,5 +1,10 @@
 import { managedStable } from "./fixtures/managed-version.js";
-import { readExpectedUpdater, requireTargetUpdater, updateOutcome, type UpdaterStatus } from "../deploy/scripts/updater-status.mjs";
+import {
+  readExpectedUpdater,
+  requireTargetUpdater,
+  updateOutcome,
+  type UpdaterStatus,
+} from "../deploy/scripts/updater-status.mjs";
 import { managedRelease } from "../deploy/scripts/release-build-policy.mjs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -29,10 +34,12 @@ const deploymentStages = [
     helper.indexOf("async function prepareDeploymentTrees"),
     helper.indexOf("async function createRootStage"),
   ),
-  helper.slice(
-    helper.indexOf("export async function deploySealedAssembly"),
-    helper.indexOf("async function installedRelease"),
-  ).replace("export ", ""),
+  helper
+    .slice(
+      helper.indexOf("export async function deploySealedAssembly"),
+      helper.indexOf("async function installedRelease"),
+    )
+    .replace("export ", ""),
 ].join("\n");
 const rollbackEntry = helper.slice(
   helper.indexOf("async function rollback(request)"),
@@ -97,10 +104,13 @@ type FailurePoint =
 
 function fixture({
   controllerEnvironment = {},
-  guarded = undefined as { source: string; status: UpdaterStatus; pendingAtHelper: boolean } | undefined,
+  guarded = undefined as
+    | { source: string; status: UpdaterStatus; pendingAtHelper: boolean }
+    | undefined,
   failAt = undefined as FailurePoint | undefined,
   failTimes = Infinity,
-  restricted = undefined as { mode: string; database: string; backup: () => void } | undefined,
+  restricted = undefined as
+    { mode: string; database: string; backup: () => void } | undefined,
   previousHasReceipt = true,
   rollbackCompatible = true,
   recording = true,
@@ -123,7 +133,8 @@ function fixture({
   // Stands in for progress_step in the deployment driver.
   const driverSteps = (...ids: string[]) => {
     if (stepFile !== undefined)
-      for (const id of ids) stepFile += `${id} ${new Date().toISOString().replace(/\.\d+Z$/, "Z")}\n`;
+      for (const id of ids)
+        stepFile += `${id} ${new Date().toISOString().replace(/\.\d+Z$/, "Z")}\n`;
   };
   let remainingFailures = failTimes;
   const fails = (point: FailurePoint) =>
@@ -135,9 +146,17 @@ function fixture({
   const version = guarded ? "1.7.4" : "1.7.3";
   const before = { version, releaseId: `v${version}-aaaaaaaaaaaa` };
   const release = { version: guarded ? managedStable : "1.7.4" };
-  const after = { version: release.version, releaseId: `v${release.version}-bbbbbbbbbbbb` };
+  const after = {
+    version: release.version,
+    releaseId: `v${release.version}-bbbbbbbbbbbb`,
+  };
   const checkTarget = (from: string, target: string, source?: string) =>
-    requireTargetUpdater(from, target, source, guarded && (() => Promise.resolve(guarded.status)));
+    requireTargetUpdater(
+      from,
+      target,
+      source,
+      guarded && (() => Promise.resolve(guarded.status)),
+    );
   const verifier = vi.fn();
   const manifest = {
     commit: "b".repeat(40),
@@ -152,14 +171,19 @@ function fixture({
   };
   type StateChange =
     | Record<string, unknown>
-    | ((state: { policy: { mode: string } }) => Promise<Record<string, unknown>>);
+    | ((state: {
+        policy: { mode: string };
+      }) => Promise<Record<string, unknown>>);
   const managerState = {
     current: {} as Record<string, unknown>,
     update: vi.fn(async (change: StateChange) => {
       Object.assign(
         managerState.current,
         typeof change === "function"
-          ? await change({ policy: { mode: "notify" }, ...managerState.current })
+          ? await change({
+              policy: { mode: "notify" },
+              ...managerState.current,
+            })
           : change,
       );
     }),
@@ -182,8 +206,14 @@ function fixture({
     return request;
   });
   const withHostRecovery = vi.fn((action: () => void) => {
-    failIf("recovery-check", "Recovery waits for active backup/cleanup/export to finish");
-    failIf("recovery-review", "RECOVERY_REVIEW_REQUIRED: Recovery could not restore units: latex-renderer-api.service");
+    failIf(
+      "recovery-check",
+      "Recovery waits for active backup/cleanup/export to finish",
+    );
+    failIf(
+      "recovery-review",
+      "RECOVERY_REVIEW_REQUIRED: Recovery could not restore units: latex-renderer-api.service",
+    );
     return action();
   });
   const prepareHttpActivation = vi.fn();
@@ -193,14 +223,17 @@ function fixture({
     installed = after;
     driverSteps("preflight", "switch", "health");
     failIf("deployment", "Deployment check failed");
-    if (failAt === "automatic-rollback") throw new Error("Deployment check failed");
+    if (failAt === "automatic-rollback")
+      throw new Error("Deployment check failed");
     driverSteps("finalize");
     return after.releaseId;
   });
   const runLogged = vi.fn((command: string, args: string[]) => {
     if (command === "/bin/sh") return deployFromAssembly();
     if (command === "/usr/bin/rsync" && fails("staging-copy"))
-      throw Object.assign(new Error("ENOSPC copying deployment tree"), { code: "ENOSPC" });
+      throw Object.assign(new Error("ENOSPC copying deployment tree"), {
+        code: "ENOSPC",
+      });
     if (command === "/usr/bin/systemctl") {
       expect(args).toEqual(["restart", "latex-renderer-backup.service"]);
       if (restricted) {
@@ -208,14 +241,21 @@ function fixture({
         expect(readers.at(-1)?.exitCode).toBeNull();
         for (const suffix of ["", "-wal", "-shm"]) {
           const info = statSync(restricted.database + suffix);
-          expect([info.uid, info.gid, info.mode & 0o777]).toEqual([processUid, processGid, 0o660]);
+          expect([info.uid, info.gid, info.mode & 0o777]).toEqual([
+            processUid,
+            processGid,
+            0o660,
+          ]);
         }
       } else expect(simulatedReader).toBeDefined();
       failIf("backup-restart", "Backup service did not restart");
     }
   });
   const rollback = vi.fn((_request: unknown, onDeploymentStart: () => void) => {
-    failIf("rollback-schema", "Application schema does not permit rollback. Recover from the verified pre-upgrade database and storage point (docs/update-recovery.md).");
+    failIf(
+      "rollback-schema",
+      "Application schema does not permit rollback. Recover from the verified pre-upgrade database and storage point (docs/update-recovery.md).",
+    );
     driverSteps("backup");
     failIf("automatic-rollback", "Backup service did not restart");
     failIf("rollback-backup", "Backup service did not restart");
@@ -225,7 +265,8 @@ function fixture({
     driverSteps("health", "finalize");
     installed = before;
   });
-  const processUid = process.getuid?.(), processGid = process.getgid?.();
+  const processUid = process.getuid?.(),
+    processGid = process.getgid?.();
   const waitPrivilegedProcess = async () => {
     let stderr = "";
     const process = {
@@ -247,19 +288,29 @@ function fixture({
           process,
           readRequest,
           lstat: (path: string) => {
-            expect(path).toBe("/var/lib/latex-renderer-update-recovery/operation.json");
+            expect(path).toBe(
+              "/var/lib/latex-renderer-update-recovery/operation.json",
+            );
             if (reviewPending) return {};
             throw Object.assign(new Error("No journal"), { code: "ENOENT" });
           },
           rollbackPublishedRelease: rollback,
           withHostRecovery,
-          withInheritedMutationLock: (_lock: unknown, action: () => void) => action(),
+          withInheritedMutationLock: (_lock: unknown, action: () => void) =>
+            action(),
           prepareHttpActivation,
           backupReaderArgs,
           setTimeout,
           clearTimeout,
-          applicationDatabaseIdentity: () => ({ uid: processUid, gid: processGid }),
-          spawn: (file: string, args: string[], options: Parameters<typeof spawn>[2]) => {
+          applicationDatabaseIdentity: () => ({
+            uid: processUid,
+            gid: processGid,
+          }),
+          spawn: (
+            file: string,
+            args: string[],
+            options: Parameters<typeof spawn>[2],
+          ) => {
             expect(options).toMatchObject({ uid: processUid, gid: processGid });
             if (!restricted) {
               simulatedReader = new EventEmitter();
@@ -273,7 +324,11 @@ function fixture({
                 },
               });
             }
-            const child = spawn(file, [...args.slice(0, -1), restricted.database], options);
+            const child = spawn(
+              file,
+              [...args.slice(0, -1), restricted.database],
+              options,
+            );
             readers.push(child);
             return child;
           },
@@ -304,16 +359,22 @@ function fixture({
           // Another change may replace the release between the controller's
           // request and the helper's check under the lock.
           requireTargetUpdater: checkTarget,
-          hasPendingUpdaterActivation: () => Boolean(guarded?.status.pending || guarded?.status.bootstrap),
+          hasPendingUpdaterActivation: () =>
+            Boolean(guarded?.status.pending || guarded?.status.bootstrap),
           installedRelease: () =>
             fails("installed-release")
               ? { version: before.version, releaseId: "v1.7.3-cccccccccccc" }
               : installed,
           compareVersions: compareReleaseVersions,
           validReleaseVersion,
-          readFile: (path: string) => path === "/etc/latex-renderer/renderer.env"
-            ? restricted ? `RENDERER_RUNTIME_MODE=${restricted.mode}\nHTTP_IDLE_ENABLED=true\nWORKER_IDLE_ENABLED=true` : ""
-            : JSON.stringify({ version: guarded ? release.version : before.version }),
+          readFile: (path: string) =>
+            path === "/etc/latex-renderer/renderer.env"
+              ? restricted
+                ? `RENDERER_RUNTIME_MODE=${restricted.mode}\nHTTP_IDLE_ENABLED=true\nWORKER_IDLE_ENABLED=true`
+                : ""
+              : JSON.stringify({
+                  version: guarded ? release.version : before.version,
+                }),
           join,
           helperRoot: "/updater",
           createRootStage: () => {
@@ -331,7 +392,10 @@ function fixture({
             // The build asks for a required account first; the staging copy
             // reads the same account again after the build.
             if (!required)
-              failIf("deployment-identity", "Deployment account is unavailable");
+              failIf(
+                "deployment-identity",
+                "Deployment account is unavailable",
+              );
             return { uid: "101", gid: "102" };
           },
           buildBootstrapRelease: () => {
@@ -356,8 +420,10 @@ ${privilegedController}\n${applyController}\n${operationController}
       ...progressState,
       randomUUID: () => "a".repeat(32),
       progressFile: { save: () => Promise.resolve() },
-      readFile: () => stepFile === undefined
-        ? Promise.reject(new Error("Missing step file")) : Promise.resolve(stepFile),
+      readFile: () =>
+        stepFile === undefined
+          ? Promise.reject(new Error("Missing step file"))
+          : Promise.resolve(stepFile),
       applyPreparationExitCode,
       waitPrivilegedProcess,
       releaseRoot,
@@ -366,7 +432,8 @@ ${privilegedController}\n${applyController}\n${operationController}
       hasPendingUpdaterActivation: () => guarded?.status.pending,
       persistenceError: () => null,
       preflightPolicy: () => ({ id: "fixture" }),
-      readOperation: (id: string) => JSON.parse(journal.get(`/operations/${id}.json`) ?? "null") as unknown,
+      readOperation: (id: string) =>
+        JSON.parse(journal.get(`/operations/${id}.json`) ?? "null") as unknown,
       updateOutcome,
       managerState,
       operationsRoot: "/operations",
@@ -433,13 +500,18 @@ ${privilegedController}\n${applyController}\n${operationController}
       const { id } = await startOperation(
         type,
         type === "apply" ? release.version : null,
-        type === "apply" ? (started) => deployPrepared(started, release, prepared) : rollbackRelease,
+        type === "apply"
+          ? (started) => deployPrepared(started, release, prepared)
+          : rollbackRelease,
       );
       await background;
       return JSON.parse(
         journal.get(join("/operations", `${id}.json`)) ?? "null",
       ) as {
-        id: string; status: string; error: string | null; finishedAt?: string;
+        id: string;
+        status: string;
+        error: string | null;
+        finishedAt?: string;
         progress: progressState.OperationProgress;
       };
     },
@@ -464,43 +536,99 @@ it.each([
   [{ MCPB_SIGNING_KEY_FILE: "/private/key" }, true],
   [{ MCPB_SIGNING_CERT_FILE: "/private/cert" }, true],
   [{}, false],
-] as const)("passes the signing requirement to the helper for %j", async (controllerEnvironment, required) => {
-  const f = fixture({ controllerEnvironment });
-  await f.deploy();
-  expect(f.readRequest).toHaveReturnedWith(expect.objectContaining({
-    requiresMcpbSigner: required,
-  }));
-});
+] as const)(
+  "passes the signing requirement to the helper for %j",
+  async (controllerEnvironment, required) => {
+    const f = fixture({ controllerEnvironment });
+    await f.deploy();
+    expect(f.readRequest).toHaveReturnedWith(
+      expect.objectContaining({
+        requiresMcpbSigner: required,
+      }),
+    );
+  },
+);
 
 it.each([
-  [undefined, "succeeded", "check+ build+ backup+ preflight+ switch+ health+ finalize+"],
-  ["build", "failed", "check+ build! backup- preflight- switch- health- finalize-"],
-  ["backup-restart", "failed", "check+ build+ backup! preflight- switch- health- finalize-"],
-  ["deployment", "failed", "check+ build+ backup+ preflight+ switch+ health! finalize- restore+"],
-  ["automatic-rollback", "failed", "check+ build+ backup+ preflight+ switch+ health! finalize- restore!"],
-] as const)("records the helper and deployment steps when %s fails", async (failAt, status, expected) => {
-  const f = fixture({ failAt });
-  const entry = await f.operate();
-  expect(entry.status).toBe(status);
-  const marks: Partial<Record<string, string>> = { succeeded: "+", failed: "!", "not-run": "-" };
-  // Download and verification run before the code covered here.
-  const steps = entry.progress.steps.filter(({ id }) => !["download", "verify"].includes(id));
-  expect(steps.map((step) => step.id + (marks[step.status] ?? `(${step.status})`)).join(" ")).toBe(expected);
-  for (const step of steps.filter(({ startedAt }) => startedAt))
-    expect(Date.parse(step.finishedAt ?? "")).toBeGreaterThanOrEqual(Date.parse(step.startedAt ?? ""));
-});
+  [
+    undefined,
+    "succeeded",
+    "check+ build+ backup+ preflight+ switch+ health+ finalize+",
+  ],
+  [
+    "build",
+    "failed",
+    "check+ build! backup- preflight- switch- health- finalize-",
+  ],
+  [
+    "backup-restart",
+    "failed",
+    "check+ build+ backup! preflight- switch- health- finalize-",
+  ],
+  [
+    "deployment",
+    "failed",
+    "check+ build+ backup+ preflight+ switch+ health! finalize- restore+",
+  ],
+  [
+    "automatic-rollback",
+    "failed",
+    "check+ build+ backup+ preflight+ switch+ health! finalize- restore!",
+  ],
+] as const)(
+  "records the helper and deployment steps when %s fails",
+  async (failAt, status, expected) => {
+    const f = fixture({ failAt });
+    const entry = await f.operate();
+    expect(entry.status).toBe(status);
+    const marks: Partial<Record<string, string>> = {
+      succeeded: "+",
+      failed: "!",
+      "not-run": "-",
+    };
+    // Download and verification run before the code covered here.
+    const steps = entry.progress.steps.filter(
+      ({ id }) => !["download", "verify"].includes(id),
+    );
+    expect(
+      steps
+        .map((step) => step.id + (marks[step.status] ?? `(${step.status})`))
+        .join(" "),
+    ).toBe(expected);
+    for (const step of steps.filter(({ startedAt }) => startedAt))
+      expect(Date.parse(step.finishedAt ?? "")).toBeGreaterThanOrEqual(
+        Date.parse(step.startedAt ?? ""),
+      );
+  },
+);
 
 it("reports only the last recorded step when the helper's steps cannot be written", async () => {
-  const failed = await fixture({ failAt: "deployment", recording: false }).operate();
+  const failed = await fixture({
+    failAt: "deployment",
+    recording: false,
+  }).operate();
   expect(failed.status).toBe("failed");
-  expect(failed.progress.steps.map(({ id, status }) => `${id}:${status}`)).toEqual([
+  expect(
+    failed.progress.steps.map(({ id, status }) => `${id}:${status}`),
+  ).toEqual([
     "check:unconfirmed",
-    ...["download", "verify", "build", "backup", "preflight", "switch", "health", "finalize"].map((id) => `${id}:not-run`),
+    ...[
+      "download",
+      "verify",
+      "build",
+      "backup",
+      "preflight",
+      "switch",
+      "health",
+      "finalize",
+    ].map((id) => `${id}:not-run`),
     "restore:succeeded",
   ]);
   const applied = await fixture({ recording: false }).operate();
   expect(applied.status).toBe("succeeded");
-  expect(applied.progress.steps.map(({ id, status }) => `${id}:${status}`)).toEqual(["check:succeeded"]);
+  expect(
+    applied.progress.steps.map(({ id, status }) => `${id}:${status}`),
+  ).toEqual(["check:succeeded"]);
 });
 
 it("reports a build failure before deployment without requesting rollback", async () => {
@@ -518,10 +646,16 @@ it("reports a build failure before deployment without requesting rollback", asyn
 it("reports a failed staging copy before deployment without recovery guidance", async () => {
   const f = fixture({ failAt: "staging-copy", rollbackCompatible: false });
   const result = f.deploy();
-  await expect(result).rejects.toMatchObject({ code: "UPDATE_PREPARATION_FAILED" });
-  await expect(result).rejects.toThrow(/Application update preparation failed: .*ENOSPC copying deployment tree/);
+  await expect(result).rejects.toMatchObject({
+    code: "UPDATE_PREPARATION_FAILED",
+  });
+  await expect(result).rejects.toThrow(
+    /Application update preparation failed: .*ENOSPC copying deployment tree/,
+  );
   await expect(result).rejects.not.toThrow("Use the full recovery procedure");
-  expect(f.runLogged.mock.calls.map(([command]) => command)).toEqual(["/usr/bin/rsync"]);
+  expect(f.runLogged.mock.calls.map(([command]) => command)).toEqual([
+    "/usr/bin/rsync",
+  ]);
   expect(f.deployFromAssembly).not.toHaveBeenCalled();
   expect(f.rollback).not.toHaveBeenCalled();
 });
@@ -587,7 +721,10 @@ it.each(preparationFailures)(
     expect(f.readRequest).toHaveBeenCalledTimes(1);
     expect(f.rollback).not.toHaveBeenCalled();
     expect(f.deployFromAssembly).not.toHaveBeenCalled();
-    expect(f.runLogged).not.toHaveBeenCalledWith("/usr/bin/systemctl", expect.anything());
+    expect(f.runLogged).not.toHaveBeenCalledWith(
+      "/usr/bin/systemctl",
+      expect.anything(),
+    );
     expect(f.managerState.update).not.toHaveBeenCalled();
     expect(f.installed()).toEqual(f.before);
   },
@@ -615,7 +752,10 @@ it.each(["lock", "installed-release", "backup-restart"] as const)(
     expect(f.managerState.current).not.toHaveProperty("previousReleaseId");
     expect(f.installed()).toEqual(f.before);
 
-    expect(await f.operate()).toMatchObject({ status: "succeeded", error: null });
+    expect(await f.operate()).toMatchObject({
+      status: "succeeded",
+      error: null,
+    });
     expect(f.deployFromAssembly).toHaveBeenCalledTimes(1);
     expect(f.rollback).not.toHaveBeenCalled();
     expect(f.managerState.current).toMatchObject({
@@ -625,100 +765,188 @@ it.each(["lock", "installed-release", "backup-restart"] as const)(
   },
 );
 
-it.skipIf(process.platform !== "linux")("admits persisted preparation failures to preflight and bootstrap after a release check", async () => {
-  const root = await mkdtemp(join(tmpdir(), "preparation-journal-"));
-  try {
-    await mkdir(join(root, "operations"));
-    const reader = readFileSync("deploy/scripts/prepare-legacy-upgrade.py", "utf8")
-      .replace("/var/lib/latex-renderer/update-manager", root);
-    const check = async (entry: { id: string; error: string | null }, expected: number) => {
-      await writeFile(join(root, "operations", entry.id + ".json"), JSON.stringify(entry));
-      await writeFile(join(root, "state.json"), JSON.stringify({
-        version: 1, policy: { channel: "stable", mode: "notify" },
-        lastOperationId: entry.id, lastError: null,
-      }));
-      // Preflight commits notify mode, then bootstrap reads the stopped controller's policy.
-      for (const action of ["notify", "read"]) {
-        const result = spawnSync("/usr/bin/python3", [
-          "-I", "-B", "-S", "-c", reader + "\nexec(STATE_PROGRAM)", action,
-        ], { encoding: "utf8" });
-        expect(result.status, result.stderr).toBe(expected);
-      }
-    };
-    const failed = await fixture({ failAt: "backup-restart" }).operate();
-    expect(failed).toMatchObject({ status: "failed", expectedUpdater: null });
-    if (!failed.error) throw new Error("Missing preparation error");
-    await check(failed, 0);
-    const legacy = { ...failed, expectedUpdater: {
-      version: managedStable, commit: "b".repeat(40), slotId: "a".repeat(64),
-    } };
-    await check(legacy, 0);
-    await check({ ...legacy, error: "Deployment failed. " + failed.error }, 75);
-    await check({ ...legacy, error: failed.error.replace("code 75", "code 1") }, 75);
-    // Releases through 1.8.0-rc.2 recorded a failed backup as a failed deployment.
-    const earlier = (command: string, frames: string[], code = "1") => ({
-      ...legacy,
-      error: "Deployment failed and this release declares its migration non-rollback-compatible. " +
-        "Application-only rollback is unavailable. Use the full recovery procedure. " +
-        "Privileged Update Manager helper exited with code 1: file:///updater/deploy/scripts/update-manager-helper.mjs:336\n" +
-        "    if (code !== 0) throw new Error(`${command} exited with code ${code}`);\n                          ^\n\n" +
-        [`Error: ${command} exited with code ${code}`, ...frames].join("\n    at ") + "\n\nNode.js v24.15.0",
-    });
-    const at = "(file:///updater/deploy/scripts/update-manager-helper.mjs:336:27)";
-    const [run, tick, sealed, deploying, apply] = [
-      `runLogged ${at}`, "process.processTicksAndRejections (node:internal/process/task_queues:104:5)",
-      `async deploySealedAssembly ${at}`, `async deployFromAssembly ${at}`, `async apply ${at}`,
-    ];
-    for (const command of ["systemctl", "/usr/bin/systemctl"])
-      for (const ticks of [[], [tick]]) {
-        await check(earlier(command, [run, ...ticks, sealed, apply]), 0);
-        await check(earlier(command, [run, ...ticks, deploying, sealed, apply]), 75);
-      }
-    await check(earlier("systemctl", [run, sealed, apply], "null"), 0);
-    // They recorded the checks before deployment in the same way.
-    const refused = (detail: string) => ({ ...legacy, error: earlier("x", []).error.replace(/\nError: .*/, `\nError: ${detail}\n    at ${deploying}`) });
-    for (const detail of [
-      "Recovery waits for active backup/cleanup/export to finish",
-      "RECOVERY_CAPACITY_BLOCKED: verified recovery point cannot fit its working peak",
-      "Application update requires normal maintenance mode for its production render smoke; disable maintenance and drain active jobs first",
-    ]) {
-      await check(refused(detail), 0);
-      await check(refused("RECOVERY_REVIEW_REQUIRED: deployment failed\n    Error: " + detail), 75);
-      await check(refused(detail + "\n    [cause]: RECOVERY_REVIEW_REQUIRED"), 75);
-    }
-    await check(refused("Recovery writers did not quiesce"), 75);
-    await check(earlier("/bin/sh", [run, tick, sealed, apply]), 75);
-    await check({ ...earlier("systemctl", [run, sealed, apply]), type: "rollback" } as typeof legacy, 75);
-    // A refused rollback may name the recovery guide without needing recovery.
-    for (const options of [
-      { failAt: "rollback-schema" as const, compatible: true },
-      { failAt: "rollback-backup" as const, compatible: true },
-      { failAt: undefined, compatible: false },
-      { failAt: undefined, compatible: true, previousHasReceipt: false },
-      { failAt: undefined, compatible: undefined },
-    ]) {
-      const running = { version: managedStable, commit: "b".repeat(40), slotId: "a".repeat(64) };
-      const f = fixture({
-        failAt: options.failAt, previousHasReceipt: options.previousHasReceipt ?? true,
-        guarded: { source: "/source", pendingAtHelper: false, status: {
-          status: "ready", running, selectedSlotId: running.slotId, pending: false, candidateSlotId: null,
-        } },
+it.skipIf(process.platform !== "linux")(
+  "admits persisted preparation failures to preflight and bootstrap after a release check",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "preparation-journal-"));
+    try {
+      await mkdir(join(root, "operations"));
+      const reader = readFileSync(
+        "deploy/scripts/prepare-legacy-upgrade.py",
+        "utf8",
+      ).replace("/var/lib/latex-renderer/update-manager", root);
+      const check = async (
+        entry: { id: string; error: string | null },
+        expected: number,
+      ) => {
+        await writeFile(
+          join(root, "operations", entry.id + ".json"),
+          JSON.stringify(entry),
+        );
+        await writeFile(
+          join(root, "state.json"),
+          JSON.stringify({
+            version: 1,
+            policy: { channel: "stable", mode: "notify" },
+            lastOperationId: entry.id,
+            lastError: null,
+          }),
+        );
+        // Preflight commits notify mode, then bootstrap reads the stopped controller's policy.
+        for (const action of ["notify", "read"]) {
+          const result = spawnSync(
+            "/usr/bin/python3",
+            ["-I", "-B", "-S", "-c", reader + "\nexec(STATE_PROGRAM)", action],
+            { encoding: "utf8" },
+          );
+          expect(result.status, result.stderr).toBe(expected);
+        }
+      };
+      const failed = await fixture({ failAt: "backup-restart" }).operate();
+      expect(failed).toMatchObject({ status: "failed", expectedUpdater: null });
+      if (!failed.error) throw new Error("Missing preparation error");
+      await check(failed, 0);
+      const legacy = {
+        ...failed,
+        expectedUpdater: {
+          version: managedStable,
+          commit: "b".repeat(40),
+          slotId: "a".repeat(64),
+        },
+      };
+      await check(legacy, 0);
+      await check(
+        { ...legacy, error: "Deployment failed. " + failed.error },
+        75,
+      );
+      await check(
+        { ...legacy, error: failed.error.replace("code 75", "code 1") },
+        75,
+      );
+      // Releases through 1.8.0-rc.2 recorded a failed backup as a failed deployment.
+      const earlier = (command: string, frames: string[], code = "1") => ({
+        ...legacy,
+        error:
+          "Deployment failed and this release declares its migration non-rollback-compatible. " +
+          "Application-only rollback is unavailable. Use the full recovery procedure. " +
+          "Privileged Update Manager helper exited with code 1: file:///updater/deploy/scripts/update-manager-helper.mjs:336\n" +
+          "    if (code !== 0) throw new Error(`${command} exited with code ${code}`);\n                          ^\n\n" +
+          [`Error: ${command} exited with code ${code}`, ...frames].join(
+            "\n    at ",
+          ) +
+          "\n\nNode.js v24.15.0",
       });
-      if (options.compatible !== undefined)
-        f.managerState.current = { previousReleaseId: f.before.releaseId, previousRollbackCompatible: options.compatible };
-      const refused = await f.operate("rollback");
-      expect(refused).toMatchObject({ status: "failed", expectedUpdater: null });
-      await check({ ...refused, type: "rollback" } as typeof refused, 0);
-      await check({ ...refused, error: "Deployment failed. Use the full recovery procedure." }, 75);
+      const at =
+        "(file:///updater/deploy/scripts/update-manager-helper.mjs:336:27)";
+      const [run, tick, sealed, deploying, apply] = [
+        `runLogged ${at}`,
+        "process.processTicksAndRejections (node:internal/process/task_queues:104:5)",
+        `async deploySealedAssembly ${at}`,
+        `async deployFromAssembly ${at}`,
+        `async apply ${at}`,
+      ];
+      for (const command of ["systemctl", "/usr/bin/systemctl"])
+        for (const ticks of [[], [tick]]) {
+          await check(earlier(command, [run, ...ticks, sealed, apply]), 0);
+          await check(
+            earlier(command, [run, ...ticks, deploying, sealed, apply]),
+            75,
+          );
+        }
+      await check(earlier("systemctl", [run, sealed, apply], "null"), 0);
+      // They recorded the checks before deployment in the same way.
+      const refused = (detail: string) => ({
+        ...legacy,
+        error: earlier("x", []).error.replace(
+          /\nError: .*/,
+          `\nError: ${detail}\n    at ${deploying}`,
+        ),
+      });
+      for (const detail of [
+        "Recovery waits for active backup/cleanup/export to finish",
+        "RECOVERY_CAPACITY_BLOCKED: verified recovery point cannot fit its working peak",
+        "Application update requires normal maintenance mode for its production render smoke; disable maintenance and drain active jobs first",
+      ]) {
+        await check(refused(detail), 0);
+        await check(
+          refused(
+            "RECOVERY_REVIEW_REQUIRED: deployment failed\n    Error: " + detail,
+          ),
+          75,
+        );
+        await check(
+          refused(detail + "\n    [cause]: RECOVERY_REVIEW_REQUIRED"),
+          75,
+        );
+      }
+      await check(refused("Recovery writers did not quiesce"), 75);
+      await check(earlier("/bin/sh", [run, tick, sealed, apply]), 75);
+      await check(
+        {
+          ...earlier("systemctl", [run, sealed, apply]),
+          type: "rollback",
+        } as typeof legacy,
+        75,
+      );
+      // A refused rollback may name the recovery guide without needing recovery.
+      for (const options of [
+        { failAt: "rollback-schema" as const, compatible: true },
+        { failAt: "rollback-backup" as const, compatible: true },
+        { failAt: undefined, compatible: false },
+        { failAt: undefined, compatible: true, previousHasReceipt: false },
+        { failAt: undefined, compatible: undefined },
+      ]) {
+        const running = {
+          version: managedStable,
+          commit: "b".repeat(40),
+          slotId: "a".repeat(64),
+        };
+        const f = fixture({
+          failAt: options.failAt,
+          previousHasReceipt: options.previousHasReceipt ?? true,
+          guarded: {
+            source: "/source",
+            pendingAtHelper: false,
+            status: {
+              status: "ready",
+              running,
+              selectedSlotId: running.slotId,
+              pending: false,
+              candidateSlotId: null,
+            },
+          },
+        });
+        if (options.compatible !== undefined)
+          f.managerState.current = {
+            previousReleaseId: f.before.releaseId,
+            previousRollbackCompatible: options.compatible,
+          };
+        const refused = await f.operate("rollback");
+        expect(refused).toMatchObject({
+          status: "failed",
+          expectedUpdater: null,
+        });
+        await check({ ...refused, type: "rollback" } as typeof refused, 0);
+        await check(
+          {
+            ...refused,
+            error: "Deployment failed. Use the full recovery procedure.",
+          },
+          75,
+        );
+      }
+      await check(
+        await fixture({ failAt: "automatic-rollback" }).operate(),
+        75,
+      );
+      const deployed = await fixture({ failAt: "deployment" }).operate();
+      expect(deployed).toMatchObject({ status: "failed", expectedUpdater: {} });
+      await check(deployed, 75);
+    } finally {
+      await rm(root, { recursive: true, force: true });
     }
-    await check(await fixture({ failAt: "automatic-rollback" }).operate(), 75);
-    const deployed = await fixture({ failAt: "deployment" }).operate();
-    expect(deployed).toMatchObject({ status: "failed", expectedUpdater: {} });
-    await check(deployed, 75);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
+  },
+);
 
 it.skipIf(process.platform !== "linux").each(["compact", "classic"])(
   "keeps WAL access through backup failure and retry with %s HTTP and Worker activation",
@@ -732,17 +960,25 @@ async function checkIdleBackup(mode: string) {
   const bind = spawnSync("bwrap", [...mount, "true"]).status === 0;
   const backup = () => {
     // Model the installed unit before it has a reader dependency.
-    const probe = [process.execPath, "-e", `
+    const probe = [
+      process.execPath,
+      "-e",
+      `
       const db = new (require("node:sqlite").DatabaseSync)(process.argv[1], { readOnly: true });
       db.prepare("SELECT * FROM projects").all();
       db.close();
-    `, database];
+    `,
+      database,
+    ];
     if (bind) probe.unshift("bwrap", ...mount);
     else if (process.getuid?.() === 0)
       probe.unshift("setpriv", "--bounding-set=-dac_override,-dac_read_search");
     if (!bind) chmodSync(root, 0o550);
     try {
-      const result = spawnSync(probe[0] ?? process.execPath, probe.slice(1), { encoding: "utf8", timeout: 5000 });
+      const result = spawnSync(probe[0] ?? process.execPath, probe.slice(1), {
+        encoding: "utf8",
+        timeout: 5000,
+      });
       if (result.status !== 0) throw new Error(result.stderr);
     } finally {
       if (!bind) chmodSync(root, 0o700);
@@ -754,16 +990,23 @@ async function checkIdleBackup(mode: string) {
     db.close();
     chmodSync(database, 0o660);
     expect(backup).toThrow(bind ? /errcode: 14,/ : /errcode: (14|1544),/);
-    const f = fixture({ restricted: { mode, database, backup }, failAt: "backup-restart", failTimes: 1 });
+    const f = fixture({
+      restricted: { mode, database, backup },
+      failAt: "backup-restart",
+      failTimes: 1,
+    });
     for (const status of ["failed", "succeeded"]) {
-      for (const suffix of ["-wal", "-shm"]) expect(existsSync(database + suffix)).toBe(false);
+      for (const suffix of ["-wal", "-shm"])
+        expect(existsSync(database + suffix)).toBe(false);
       const result = await f.operate();
       if (status === "failed") {
         expect(result.error).toContain("Backup service did not restart");
         expect(f.withHostRecovery).not.toHaveBeenCalled();
         expect(f.prepareHttpActivation).not.toHaveBeenCalled();
         expect(f.installed()).toEqual(f.before);
-        expect(f.managerState.current).toMatchObject({ lastError: result.error });
+        expect(f.managerState.current).toMatchObject({
+          lastError: result.error,
+        });
       }
       expect(result.status).toBe(status);
       expect(f.rollback).not.toHaveBeenCalled();
@@ -775,17 +1018,26 @@ async function checkIdleBackup(mode: string) {
     expect(f.withHostRecovery).toHaveBeenCalledTimes(1);
     expect(f.prepareHttpActivation).toHaveBeenCalledTimes(1);
     expect(f.helperLock.release).toHaveBeenCalledTimes(2);
-    expect(f.managerState.current).toMatchObject({ lastError: null, previousReleaseId: f.before.releaseId });
+    expect(f.managerState.current).toMatchObject({
+      lastError: null,
+      previousReleaseId: f.before.releaseId,
+    });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 }
 
 it("reports a refusing recovery check as a failed preparation that a later attempt completes", async () => {
-  const f = fixture({ failAt: "recovery-check", failTimes: 1, rollbackCompatible: false });
+  const f = fixture({
+    failAt: "recovery-check",
+    failTimes: 1,
+    rollbackCompatible: false,
+  });
   const refused = await f.operate();
   expect(refused).toMatchObject({ status: "failed", expectedUpdater: null });
-  expect(refused.error).toMatch(/exited with code 75: Application update preparation failed: .*Recovery waits/);
+  expect(refused.error).toMatch(
+    /exited with code 75: Application update preparation failed: .*Recovery waits/,
+  );
   expect(refused.error).not.toMatch(/recovery procedure/);
   expect(f.deployFromAssembly).not.toHaveBeenCalled();
   expect(f.installed()).toEqual(f.before);
@@ -800,57 +1052,92 @@ it("keeps asking for a review when recovery cannot restore services before deplo
   expect(f.rollback).not.toHaveBeenCalled();
 });
 
-it(
-  "still requests rollback when deployment fails after host changes began",
-  async () => {
-    const f = fixture({ failAt: "deployment" });
-    const failed = await f.operate();
-    expect(failed).toMatchObject({
-      status: "failed",
-      error: expect.stringContaining(
-        "Deployment failed and the previous release was restored",
-      ) as string,
-    });
-    expect(f.readRequest).toHaveBeenCalledTimes(2);
-    expect(f.readRequest).toHaveLastReturnedWith(
-      expect.objectContaining({
-        verb: "rollback-locked",
-        releaseId: f.before.releaseId,
-      }),
-    );
-    expect(f.rollback).toHaveBeenCalledTimes(1);
-    expect(f.installed()).toEqual(f.before);
-    expect(f.managerState.current).not.toHaveProperty("previousReleaseId");
-  },
-);
+it("still requests rollback when deployment fails after host changes began", async () => {
+  const f = fixture({ failAt: "deployment" });
+  const failed = await f.operate();
+  expect(failed).toMatchObject({
+    status: "failed",
+    error: expect.stringContaining(
+      "Deployment failed and the previous release was restored",
+    ) as string,
+  });
+  expect(f.readRequest).toHaveBeenCalledTimes(2);
+  expect(f.readRequest).toHaveLastReturnedWith(
+    expect.objectContaining({
+      verb: "rollback-locked",
+      releaseId: f.before.releaseId,
+    }),
+  );
+  expect(f.rollback).toHaveBeenCalledTimes(1);
+  expect(f.installed()).toEqual(f.before);
+  expect(f.managerState.current).not.toHaveProperty("previousReleaseId");
+});
 
 it.each([
-  ["rollback-backup", null, /exited with code 75: Application rollback preparation failed: .*Backup service did not restart/],
-  ["rollback-deployment", "running", /exited with code 1: .*Rollback deployment failed/],
-] as const)("keeps the Updater of a manual rollback failing at %s only once deployment began", async (failAt, expected, detail) => {
-  const running = { version: managedStable, commit: "b".repeat(40), slotId: "a".repeat(64) };
-  const status = { status: "ready", running, selectedSlotId: running.slotId, pending: false, candidateSlotId: null } as UpdaterStatus;
-  const f = fixture({ failAt, failTimes: 1, guarded: { source: "/source", status, pendingAtHelper: false } });
-  f.managerState.current = { previousReleaseId: f.before.releaseId, previousRollbackCompatible: true };
-  await expect(f.operate("rollback")).resolves.toMatchObject({
-    status: "failed",
-    error: expect.stringMatching(detail) as string,
-    expectedUpdater: expected && running,
-    progress: { steps: expect.arrayContaining([
-      expect.objectContaining({ id: expected ? "switch" : "backup", status: "failed" }),
-      expect.objectContaining({ id: "health", status: "not-run" }),
-    ]) as unknown },
-  });
-  const steps = (marks: string[]) => ["check", "backup", "preflight", "switch", "health", "finalize"]
-    .map((id, index) => expect.objectContaining({ id, status: marks[index] }) as unknown);
-  await expect(f.operate("rollback")).resolves.toMatchObject({
-    status: "succeeded", expectedUpdater: running,
-    progress: {
-      fromVersion: f.before.version, toVersion: f.before.version,
-      steps: steps(Array.from({ length: 6 }, () => "succeeded")),
-    },
-  });
-});
+  [
+    "rollback-backup",
+    null,
+    /exited with code 75: Application rollback preparation failed: .*Backup service did not restart/,
+  ],
+  [
+    "rollback-deployment",
+    "running",
+    /exited with code 1: .*Rollback deployment failed/,
+  ],
+] as const)(
+  "keeps the Updater of a manual rollback failing at %s only once deployment began",
+  async (failAt, expected, detail) => {
+    const running = {
+      version: managedStable,
+      commit: "b".repeat(40),
+      slotId: "a".repeat(64),
+    };
+    const status = {
+      status: "ready",
+      running,
+      selectedSlotId: running.slotId,
+      pending: false,
+      candidateSlotId: null,
+    } as UpdaterStatus;
+    const f = fixture({
+      failAt,
+      failTimes: 1,
+      guarded: { source: "/source", status, pendingAtHelper: false },
+    });
+    f.managerState.current = {
+      previousReleaseId: f.before.releaseId,
+      previousRollbackCompatible: true,
+    };
+    await expect(f.operate("rollback")).resolves.toMatchObject({
+      status: "failed",
+      error: expect.stringMatching(detail) as string,
+      expectedUpdater: expected && running,
+      progress: {
+        steps: expect.arrayContaining([
+          expect.objectContaining({
+            id: expected ? "switch" : "backup",
+            status: "failed",
+          }),
+          expect.objectContaining({ id: "health", status: "not-run" }),
+        ]) as unknown,
+      },
+    });
+    const steps = (marks: string[]) =>
+      ["check", "backup", "preflight", "switch", "health", "finalize"].map(
+        (id, index) =>
+          expect.objectContaining({ id, status: marks[index] }) as unknown,
+      );
+    await expect(f.operate("rollback")).resolves.toMatchObject({
+      status: "succeeded",
+      expectedUpdater: running,
+      progress: {
+        fromVersion: f.before.version,
+        toVersion: f.before.version,
+        steps: steps(Array.from({ length: 6 }, () => "succeeded")),
+      },
+    });
+  },
+);
 
 it("keeps the target and recovery guidance when an automatic rollback cannot begin", async () => {
   const f = fixture({ failAt: "automatic-rollback" });
@@ -863,77 +1150,138 @@ it("keeps the target and recovery guidance when an automatic rollback cannot beg
 });
 
 it.each([
-  ["schema", "preparation failed: Application schema does not permit rollback", []],
+  [
+    "schema",
+    "preparation failed: Application schema does not permit rollback",
+    [],
+  ],
   ["backup", /preparation failed: .*backup$/, ["backup"]],
   ["check", /preparation failed: .*check$/, ["backup", "check"]],
   ["deploy", /^deploy$/, ["backup", "check", "deploy"]],
-] as const)("reports a real helper rollback failure at %s by whether deployment began", async (failAt, message, expected) => {
-  const events: string[] = [];
-  const step = (name: string) => () => {
-    events.push(name);
-    if (failAt === name) throw new Error(name);
-  };
-  const noop = () => {};
-  const run = runInNewContext(`${applyHelper}\n${rollbackHelper}; rollback`, {
-    installedRelease: () => ({ path: "/current", releaseId: "current" }),
-    readFile: () => JSON.stringify({ rollbackCompatible: failAt !== "schema" }),
-    join, releaseRoot: "/releases", deploymentDriver: "/driver", privilegedStagingRoot: "/staging",
-    validReleaseId: (id: string) => id,
-    directChild: join,
-    assertSealedControlTree: noop, assertRollbackPublication: noop, assertTrustedBuild: noop,
-    verifyPublishedRelease: noop, requireRollbackVerifier: noop, createRootStage: () => "/stage",
-    mkdir: noop, runLogged: noop, assertContainedSymlinks: noop, copyFile: noop,
-    sealControlTree: noop, assembleBuildArtifacts: noop, recordTrustedBuild: noop,
-    prepareDeploymentTrees: noop, writeOutput: noop, recordStep: noop,
-    // A failed cleanup must not replace the original error.
-    rm: (path: string) => path === "/stage" ? Promise.reject(new Error("cleanup")) : Promise.resolve(),
-    restartBackup: step("backup"),
-    deployFromAssembly: (_assembly: string, _trees: unknown, _id: string, options: { onDeploymentStart: () => void }) => {
-      step("check")();
-      options.onDeploymentStart();
-      step("deploy")();
-    },
-  }) as (request: { releaseId: string }) => Promise<void>;
-  await expect(run({ releaseId: "previous" })).rejects.toThrow(message);
-  expect(events).toEqual(expected);
-});
+] as const)(
+  "reports a real helper rollback failure at %s by whether deployment began",
+  async (failAt, message, expected) => {
+    const events: string[] = [];
+    const step = (name: string) => () => {
+      events.push(name);
+      if (failAt === name) throw new Error(name);
+    };
+    const noop = () => {};
+    const run = runInNewContext(`${applyHelper}\n${rollbackHelper}; rollback`, {
+      installedRelease: () => ({ path: "/current", releaseId: "current" }),
+      readFile: () =>
+        JSON.stringify({ rollbackCompatible: failAt !== "schema" }),
+      join,
+      releaseRoot: "/releases",
+      deploymentDriver: "/driver",
+      privilegedStagingRoot: "/staging",
+      validReleaseId: (id: string) => id,
+      directChild: join,
+      assertSealedControlTree: noop,
+      assertRollbackPublication: noop,
+      assertTrustedBuild: noop,
+      verifyPublishedRelease: noop,
+      requireRollbackVerifier: noop,
+      createRootStage: () => "/stage",
+      mkdir: noop,
+      runLogged: noop,
+      assertContainedSymlinks: noop,
+      copyFile: noop,
+      sealControlTree: noop,
+      assembleBuildArtifacts: noop,
+      recordTrustedBuild: noop,
+      prepareDeploymentTrees: noop,
+      writeOutput: noop,
+      recordStep: noop,
+      // A failed cleanup must not replace the original error.
+      rm: (path: string) =>
+        path === "/stage"
+          ? Promise.reject(new Error("cleanup"))
+          : Promise.resolve(),
+      restartBackup: step("backup"),
+      deployFromAssembly: (
+        _assembly: string,
+        _trees: unknown,
+        _id: string,
+        options: { onDeploymentStart: () => void },
+      ) => {
+        step("check")();
+        options.onDeploymentStart();
+        step("deploy")();
+      },
+    }) as (request: { releaseId: string }) => Promise<void>;
+    await expect(run({ releaseId: "previous" })).rejects.toThrow(message);
+    expect(events).toEqual(expected);
+  },
+);
 
 it("rechecks first Apply under the helper lock and keeps the guarded Updater across compatible rollback", async () => {
   const source = await mkdtemp(join(tmpdir(), "guarded-apply-"));
   try {
-    await writeFile(join(source, ".latex-renderer-updater.json"), JSON.stringify({
-      schemaVersion: 1, version: managedStable, commit: "b".repeat(40),
-    }));
+    await writeFile(
+      join(source, ".latex-renderer-updater.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        version: managedStable,
+        commit: "b".repeat(40),
+      }),
+    );
     const running = await readExpectedUpdater(source);
     const status = {
-      status: "ready", running, selectedSlotId: running.slotId, pending: false, candidateSlotId: null,
+      status: "ready",
+      running,
+      selectedSlotId: running.slotId,
+      pending: false,
+      candidateSlotId: null,
     };
-    const paused = fixture({ guarded: { source, status: { ...status }, pendingAtHelper: true } });
-    await expect(paused.deploy()).rejects.toThrow("Finish Updater activation first");
+    const paused = fixture({
+      guarded: { source, status: { ...status }, pendingAtHelper: true },
+    });
+    await expect(paused.deploy()).rejects.toThrow(
+      "Finish Updater activation first",
+    );
     expect(paused.deployFromAssembly).not.toHaveBeenCalled();
     expect(paused.installed()).toEqual(paused.before);
 
-    const review = fixture({ guarded: { source, status, pendingAtHelper: false }, reviewPending: true });
+    const review = fixture({
+      guarded: { source, status, pendingAtHelper: false },
+      reviewPending: true,
+    });
     Object.assign(review.managerState.current, {
-      policy: { mode: "notify" }, policyReason: "preflight", policyPreflightId: "fixture",
+      policy: { mode: "notify" },
+      policyReason: "preflight",
+      policyPreflightId: "fixture",
     });
     const success = await review.operate();
     expect(review.managerState.current).toMatchObject({
-      policy: { mode: "notify" }, policyReason: "preflight", policyRestoreOperationId: success.id,
+      policy: { mode: "notify" },
+      policyReason: "preflight",
+      policyRestoreOperationId: success.id,
     });
     await review.rollbackRelease();
     expect(review.managerState.current).toMatchObject({
-      policy: { mode: "notify" }, policyReason: "rollback", policyRestoreOperationId: null,
+      policy: { mode: "notify" },
+      policyReason: "rollback",
+      policyRestoreOperationId: null,
     });
 
     const f = fixture({ guarded: { source, status, pendingAtHelper: false } });
     Object.assign(f.managerState.current, {
-      policy: { mode: "notify" }, policyReason: "preflight", policyPreflightId: "fixture",
+      policy: { mode: "notify" },
+      policyReason: "preflight",
+      policyPreflightId: "fixture",
     });
-    await expect(f.operate()).resolves.toMatchObject({ status: "succeeded", expectedUpdater: running });
+    await expect(f.operate()).resolves.toMatchObject({
+      status: "succeeded",
+      expectedUpdater: running,
+    });
     expect(f.managerState.current).toMatchObject({
-      policy: { mode: "automatic" }, policyReason: null, policyRestoreOperationId: null,
-      policyEvents: [{ cause: "restore", oldMode: "notify", newMode: "automatic" }],
+      policy: { mode: "automatic" },
+      policyReason: null,
+      policyRestoreOperationId: null,
+      policyEvents: [
+        { cause: "restore", oldMode: "notify", newMode: "automatic" },
+      ],
     });
     expect(f.installed().version).toBe(managedStable);
     f.verifier.mockRejectedValueOnce(new Error("Restore the legacy verifier"));
@@ -942,17 +1290,26 @@ it("rechecks first Apply under the helper lock and keeps the guarded Updater acr
       error: expect.stringContaining("Restore the legacy verifier") as string,
       expectedUpdater: null,
     });
-    expect(f.verifier).toHaveBeenCalledWith(join("/releases", f.before.releaseId), "/staging");
+    expect(f.verifier).toHaveBeenCalledWith(
+      join("/releases", f.before.releaseId),
+      "/staging",
+    );
     expect(f.rollback).not.toHaveBeenCalled();
     expect(f.installed().version).toBe(managedStable);
     await f.rollbackRelease();
     expect(f.managerState.current).toMatchObject({
-      policyReason: "rollback", policyRestoreOperationId: null,
-      policyEvents: [{ cause: "restore" }, { oldMode: "automatic", newMode: "notify", cause: "rollback" }],
+      policyReason: "rollback",
+      policyRestoreOperationId: null,
+      policyEvents: [
+        { cause: "restore" },
+        { oldMode: "automatic", newMode: "notify", cause: "rollback" },
+      ],
     });
     expect(f.installed()).toEqual(f.before);
     expect(f.managerState.current.policy).toMatchObject({ mode: "notify" });
-    expect(f.readRequest).toHaveLastReturnedWith(expect.objectContaining({ verb: "rollback-locked", lockProtocol: 2 }));
+    expect(f.readRequest).toHaveLastReturnedWith(
+      expect.objectContaining({ verb: "rollback-locked", lockProtocol: 2 }),
+    );
   } finally {
     await rm(source, { recursive: true, force: true });
   }

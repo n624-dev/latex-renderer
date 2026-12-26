@@ -4,10 +4,10 @@ category: Troubleshooting and security
 title: Troubleshooting
 description: Diagnose problems with sign-in, installation, conversion, and downloads.
 navOrder: 60
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "5939be78c1b4"
-translatedFrom: "59b55b859db2"
+revision: "3f86831fa789"
+translatedFrom: "c7ee2d57b70d"
 ---
 
 ## Where to start {#確認する順序}
@@ -15,6 +15,10 @@ translatedFrom: "59b55b859db2"
 1. **Check [service status](/status/)** for outages or scheduled maintenance.
 2. **Check the existing job.** If you already started a conversion, open the same job in **History** or run `n624-latex jobs get <jobId>`.
 3. **Read the diagnostics and log.** In the web app, open **Diagnostics** on the results page. In the CLI, check `.render/errors.json` and the detailed log at `.render/compile.log`.
+
+Open [Notifications](/admin/notifications/) in the administration menu to see open issues and history. The number counts unseen open issues. Follow the link in each entry to investigate. Marking an entry as seen for everyone leaves the issue open.
+
+Administrators can run `n624-latex admin notifications list` or choose `notifications` in the `n624-latex admin` menu. Add `--all` for history. `n624-latex admin notifications get ID` shows one entry. `n624-latex admin notifications seen ID --yes` marks it seen for everyone. It closes after recovery. Only owners see backup alerts.
 
 ## Common problems {#代表的な問題}
 

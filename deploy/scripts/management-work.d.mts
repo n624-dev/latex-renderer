@@ -1,9 +1,19 @@
 import type { PsiLimit } from "../../packages/server-setup-core/src/psi-limit.mjs";
-import type { PsiReading, ResourceWaitReason, readHostResources } from "./host-resources.mjs";
+import type {
+  PsiReading,
+  ResourceWaitReason,
+  readHostResources,
+} from "./host-resources.mjs";
 
-export type ScheduledWork = "backup" | "tex_update" | "image_cleanup" | "cleanup_follow_up";
+export type ScheduledWork =
+  "backup" | "tex_update" | "image_cleanup" | "cleanup_follow_up";
 export type WorkWaitReason = ResourceWaitReason | "management_work_active";
-export const scheduledWork: Readonly<Record<ScheduledWork, { waitMs: number; memoryBytes?: number; freesStorage?: boolean }>>;
+export const scheduledWork: Readonly<
+  Record<
+    ScheduledWork,
+    { waitMs: number; memoryBytes?: number; freesStorage?: boolean }
+  >
+>;
 export const backupCoordinationDirectory: string;
 export const imageManagerStateDirectory: string;
 export const backupTimerStamp: string;
@@ -61,9 +71,18 @@ export function waitForStart(options: {
   pollMs?: number;
   now?: () => number;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<unknown>;
-}): Promise<{ outcome: "ready" | "requested" | "limit" | "unrecorded"; reasons: WorkWaitReason[] }>;
-export function readWorkRecords(path: string): Partial<Record<ScheduledWork, WorkRecord>>;
-export function saveWorkRecord(path: string, work: ScheduledWork, record: WorkRecord | null): boolean;
+}): Promise<{
+  outcome: "ready" | "requested" | "limit" | "unrecorded";
+  reasons: WorkWaitReason[];
+}>;
+export function readWorkRecords(
+  path: string,
+): Partial<Record<ScheduledWork, WorkRecord>>;
+export function saveWorkRecord(
+  path: string,
+  work: ScheduledWork,
+  record: WorkRecord | null,
+): boolean;
 export function processIdentity(pid?: number): ProcessIdentity | null;
 export function backupIsRunning(directory?: string): boolean;
 export function requestWaitingBackup(
@@ -78,7 +97,10 @@ export function backupTimerTrigger(
   previous: WorkRecord | undefined,
   options?: { path?: string; now?: number },
 ): number | null;
-export function imageOperationIsRunning(directory?: string, now?: number): boolean;
+export function imageOperationIsRunning(
+  directory?: string,
+  now?: number,
+): boolean;
 
 export interface WaitingWork {
   work: ScheduledWork;

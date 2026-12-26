@@ -5,6 +5,7 @@ import {
   previewRelativePath,
   staleExportDescriptor,
   type JobPdfTarget,
+  type ManifestPage,
   type PdfCropRequest,
   type PdfInspectionInput,
   type PreviewResolution,
@@ -18,7 +19,7 @@ import {
   RendererArtifactReads,
   artifactMimeType,
   assertRevisionJobMatch,
-  compareJobPdfInspections,
+  compareOwnedJobPdfs,
   compareRenderedPdfFonts,
   inspectJobPdf,
   jobQualityReport,
@@ -74,7 +75,11 @@ export class RemoteArtifacts {
     );
   }
 
-  renderManifest(identity: RemoteMcpIdentity, jobId: string) {
+  renderManifest(
+    identity: RemoteMcpIdentity,
+    jobId: string,
+    page: ManifestPage = {},
+  ) {
     requireScope(identity.scopes, "mcp:read");
     return readRenderJobManifest(
       this.database,
@@ -82,6 +87,7 @@ export class RemoteArtifacts {
       this.artifactRetentionHours,
       this.publicOrigin,
       this.manifestInventory,
+      page,
     );
   }
 
@@ -96,23 +102,39 @@ export class RemoteArtifacts {
       this.publicOrigin,
       now,
     );
-    const finalPaths = new Set(this.database.artifacts.finalVersionArtifactPaths(row.id));
-    const ordinaryExpiry = finalPaths.size === 0
-      ? job.retentionExpiresAt
-      : renderArtifactExpiry(this.database, row, this.artifactRetentionHours);
-    const auxiliaryExpiry = ordinaryExpiry === null
-      ? null
-      : {
-          log: renderArtifactExpiry(this.database, row, this.artifactRetentionHours, "log"),
-          preview: renderArtifactExpiry(this.database, row, this.artifactRetentionHours, "preview"),
-        };
+    const keptPaths = new Set(
+      this.database.artifacts.keptArtifactPaths(row.id),
+    );
+    const ordinaryExpiry =
+      keptPaths.size === 0
+        ? job.retentionExpiresAt
+        : renderArtifactExpiry(this.database, row, this.artifactRetentionHours);
+    const auxiliaryExpiry =
+      ordinaryExpiry === null
+        ? null
+        : {
+            log: renderArtifactExpiry(
+              this.database,
+              row,
+              this.artifactRetentionHours,
+              "log",
+            ),
+            preview: renderArtifactExpiry(
+              this.database,
+              row,
+              this.artifactRetentionHours,
+              "preview",
+            ),
+          };
     const artifactExpiry = (type: string, path: string) => {
-      if (finalPaths.has(path)) return null;
+      if (keptPaths.has(path)) return null;
       return type === "preview" || type === "log"
-        ? auxiliaryExpiry?.[type] ?? null
+        ? (auxiliaryExpiry?.[type] ?? null)
         : ordinaryExpiry;
     };
-    const available = new Set(job.artifacts.map(({ relativePath }) => relativePath));
+    const available = new Set(
+      job.artifacts.map(({ relativePath }) => relativePath),
+    );
     return {
       ...job,
       artifacts: job.artifacts.map((artifact) => {
@@ -147,7 +169,8 @@ export class RemoteArtifacts {
           const availability =
             job.status === "deleting" || job.status === "deleted"
               ? "deleted"
-              : job.status === "expired" || (expiresAt !== null && Date.parse(expiresAt) <= now)
+              : job.status === "expired" ||
+                  (expiresAt !== null && Date.parse(expiresAt) <= now)
                 ? "expired"
                 : "unavailable";
           return {
@@ -222,19 +245,11 @@ export class RemoteArtifacts {
     before: { jobId: string; pdfSha256: string },
     after: { jobId: string; pdfSha256: string },
   ) {
-    const { readJob, ...options } = this.pdfInspectionOptions(identity);
-    return compareJobPdfInspections(
+    return compareOwnedJobPdfs(
       this.database,
       before,
       after,
-      ({ jobId, pdfSha256 }) =>
-        inspectJobPdf(this.database, jobId, pdfSha256, {
-          ...options,
-          readJob: () => readJob(jobId),
-          request: false,
-          forComparison: true,
-        }),
-      (jobId) => assertReadableJob(this.database, identity.userId, jobId),
+      this.pdfInspectionOptions(identity),
     );
   }
 
@@ -575,8 +590,8 @@ export class RemoteArtifacts {
     const pdfPublished =
       this.database.outputStages.checkpoint(jobId)?.pdf_status === "succeeded";
     const expiresAt =
-      !this.database.artifacts.isFinalJob(jobId) &&
-        (pdf || pdfPublished || job.completed_at !== null)
+      !this.database.artifacts.hasKeptOutputs(jobId) &&
+      (pdf || pdfPublished || job.completed_at !== null)
         ? renderArtifactExpiry(this.database, job, this.artifactRetentionHours)
         : null;
     const unavailable = { expiresAt, inlineMaxBytes: null, deliveryModes: [] };

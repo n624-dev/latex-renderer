@@ -1,4 +1,7 @@
-import { minRelayReferenceBytes, relayReferencePrefix } from "@latex-renderer/contracts/request-id";
+import {
+  minRelayReferenceBytes,
+  relayReferencePrefix,
+} from "@latex-renderer/contracts/request-id";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import {
   rendererRelayDownloadTargetSchema,
@@ -19,6 +22,7 @@ const maxSourceResourceUriLength = 2048;
 // digits. A field named `id` seals any such value, whatever the entity.
 const localId = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*_[a-f0-9]{32}$/;
 const entityIds = {
+  font: /^font_[a-f0-9]{32}$/,
   job: /^job_[a-f0-9]{32}$/,
   project: /^project_[a-f0-9]{32}$/,
   revision: /^revision_[a-f0-9]{32}$/,
@@ -44,14 +48,15 @@ export type RelayReferenceField =
 // values such as a navigation item's `source`. An entity name followed by
 // Id, Ids, Ref or Refs holds IDs of that entity: the established names in
 // any letter case, and other names when a camel-case entity word ends them.
-const entityWord = "job|project|revision|source|upload|probe|inspection|artifact";
+const entityWord =
+  "font|job|project|revision|source|upload|probe|inspection|artifact";
 const listedEntityProperty = new RegExp(
   `^(?:${entityWord}|projectRevision|baseRevision|parentRevision|adoptedRevision|expectedRevision|latestRevision|draftOriginRevision|originRevision|originalSource|previousJob)(?:Ids?|Refs?)$`,
   "i",
 );
 const listedEntity = new RegExp(`(${entityWord})(?:Ids?|Refs?)$`, "i");
 const camelEntityProperty =
-  /[a-z0-9](Job|Project|Revision|Source|Upload|Probe|Inspection|Artifact)(?:Ids?|Refs?)$/;
+  /[a-z0-9](Font|Job|Project|Revision|Source|Upload|Probe|Inspection|Artifact)(?:Ids?|Refs?)$/;
 const namedEntityProperties: Readonly<
   Record<string, { entity: RelayEntity; matchingOnly: boolean }>
 > = {
@@ -59,6 +64,7 @@ const namedEntityProperties: Readonly<
   retryOf: { entity: "job", matchingOnly: false },
   revisionOf: { entity: "source", matchingOnly: true },
   removed: { entity: "revision", matchingOnly: true },
+  unavailable: { entity: "font", matchingOnly: true },
   selectionRevision: { entity: "final", matchingOnly: false },
   expectedSelectionRevision: { entity: "final", matchingOnly: false },
 };
@@ -141,8 +147,14 @@ export class RelayReferences {
       !encodedReference.test(value)
     )
       throw new DispatchFailure("invalid_reference");
-    const bytes = Buffer.from(value.slice(relayReferencePrefix.length), "base64url");
-    if (bytes.length < minRelayReferenceBytes || `${relayReferencePrefix}${bytes.toString("base64url")}` !== value)
+    const bytes = Buffer.from(
+      value.slice(relayReferencePrefix.length),
+      "base64url",
+    );
+    if (
+      bytes.length < minRelayReferenceBytes ||
+      `${relayReferencePrefix}${bytes.toString("base64url")}` !== value
+    )
       throw new DispatchFailure("invalid_reference");
     try {
       const decipher = createDecipheriv(
@@ -222,6 +234,23 @@ export class RelayReferences {
     const source = output.result,
       result = transformed.result;
     if (!isRecord(source) || !isRecord(result)) return transformed;
+    // Registered lists predate structured details. Only the first token of
+    // each list entry is an ID. Never interpret the family or license text.
+    const search = result.search;
+    if (
+      output.operation === "search_fonts" &&
+      isRecord(search) &&
+      search.query === "registered" &&
+      Array.isArray(search.matches)
+    ) {
+      search.matches = search.matches.map((line: unknown) =>
+        typeof line === "string"
+          ? line.replace(/^font_[a-f0-9]{32}(?= )/, (id) =>
+              this.seal(authorization, "object", id),
+            )
+          : line,
+      );
+    }
     const attach = (record: unknown, target: unknown) => {
       if (!isRecord(record)) return;
       const parsed = rendererRelayDownloadTargetSchema.safeParse(target);

@@ -120,7 +120,9 @@ describe("search metadata", () => {
     expect(new Set(locations).size).toBe(
       displayLocales.length * (publicDocSlugs.length + 2),
     );
-    for (const location of locations.filter((url) => /\/(en|zh-CN)\//.test(url)))
+    for (const location of locations.filter((url) =>
+      /\/(en|zh-CN)\//.test(url),
+    ))
       expect((await app.request(location)).status, location).toBe(200);
   });
 
@@ -137,10 +139,9 @@ describe("search metadata", () => {
       "/admin/",
       "/admin/updates/",
     ])
-      expect(
-        (await app.request(path)).headers.get("x-robots-tag"),
-        path,
-      ).toBe("noindex");
+      expect((await app.request(path)).headers.get("x-robots-tag"), path).toBe(
+        "noindex",
+      );
     const login = await (await app.request("/login/")).text();
     expect(links(login)).toEqual({});
     expect(login).not.toContain('name="description"');

@@ -105,7 +105,10 @@ const storedCredential = async () => {
   if (legacyCredentialFile) return readFile(credential);
   const names = (await readdir(connections)).sort();
   return Promise.all(
-    names.map(async (name) => [name, await readFile(join(connections, name), "base64")]),
+    names.map(async (name) => [
+      name,
+      await readFile(join(connections, name), "base64"),
+    ]),
   );
 };
 let tapped = false;

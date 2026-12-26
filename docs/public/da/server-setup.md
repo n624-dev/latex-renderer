@@ -4,10 +4,10 @@ category: Egen server
 title: Guide til serveropsætning
 description: Konfigurer godkendelse, HTTPS og kørselsgrænser på en klargjort server fra browseren eller terminalen.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "de7aa6bf4db5"
-translatedFrom: "ff7dac802cb8"
+revision: "0ac02b2ce8e1"
+translatedFrom: "b0c1f8e77de4"
 ---
 
 ## Vælg fremgangsmåde {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "ff7dac802cb8"
 Ved en ny installation skal du [klargøre serveren](/da/docs/self-hosting/#準備するもの) og åbne guiden i en **browser**. I en eksisterende installation kan du ændre login og kørselsgrænser med samme guide.
 
 - Kør `sudo /usr/bin/n624-latex server setup --plan` på serveren for at kontrollere de nødvendige pakker og den ledige plads. Ret de viste mangler, og gentag kontrollen.
-- Tilføj `--ingress` til startkommandoen for at ændre en eksisterende installation med dedikeret HTTPS eller HTTPS på lokalnettet (Akebi).
+- Første opsætning har fem trin. Efter installationen kan du se status i oversigten og anvende én gruppe indstillinger ad gangen. Brug `--ingress` for at åbne netværk og HTTPS direkte. Automatisk kontrol forlænger ikke sessionen. Den lukker efter 10 minutters inaktivitet eller 30 minutter i alt.
 - Hvis Docker på en minimal vært melder om manglende kernemoduler, så følg anvisningerne, og prøv igen. Hvis f.eks. `nf_tables` kræves, skal en administrator køre `sudo modprobe nf_tables`.
 
 ## Åbn i en browser {#ブラウザで開く}
@@ -46,6 +46,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 Hvis du aktiverer både adgangskoder og OIDC ved nyinstallation, skal du først registrere ejeren med adgangskode og derefter føje OIDC-værdierne `issuer` og `subject` til kontoen. Under kørselsgrænser angiver startgrænsen, hvor meget RAM der skal være ledig før jobstart. Kørselsgrænsen angiver, hvor meget RAM containeren må bruge.
 
+Hvis guiden advarer om, at den ikke kunne skrive til revisionsloggen, skal du kontrollere resultatet af handlingen. Fejlen fortryder ikke en ændring, der allerede er gennemført.
+
 ## Kontroller en afbrudt ændring {#中断した変更を確認する}
 
 - Hvis forbindelsen går tabt, efter at anvendelsen er begyndt, skal du først kontrollere resultatet af samme handling.
@@ -60,17 +62,21 @@ sudo /usr/bin/n624-latex server setup --cui
 
 Åbn en kategori, og vælg de indstillinger, du vil ændre. Tryk på Enter for at bevare en værdi. Gå tilbage til menuen for at gennemgå ændringerne. Automatisk HTTPS på lokalnettet vælges i kategorien for netværk og HTTPS.
 
+Den første opsætning viser krav og ledig plads. Du kan registrere agenten eller springe dette trin over. På en installeret server kan du kontrollere status og gendannelse efter opdatering, administrere agenten eller vælge lokal gendannelse. Kontrollér målet, før du skriver `APPLY`. Tilbagekaldelse af alle eksterne nøgler deaktiverer også renderingsnøglerne. Vælg `tex` → `history` i `n624-latex admin` for årsager og resultater.
+
 ### Ikke-interaktiv opsætning {#non-interactive-server-settings}
 
 Brug kommandoerne til første opsætning af egen HTTPS eller Cloudflare og til ændring af godkendelse, adgang, grænser og inaktivitet. Kontrollér skemaet og gennemgå ændringer og konsekvenser. Gem ID’et i `approval`, og gentag de samme ændringer.
 
+Udelad `--reason` ved [første opsætning](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#initial-installation-and-ingress) (`--scope initial`). Dette eksempel ændrer køgrænsen på en eksisterende server.
+
 ```sh
 sudo n624-latex server config schema
-sudo n624-latex server config preview --set runtime.maxQueueLength=70
-sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+sudo n624-latex server config preview --scope existing --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --scope existing --approval "$approval" --set runtime.maxQueueLength=70 --reason "Queue capacity review"
 ```
 
-Output er JSON. Returkoderne er 0 for succes, 2 for ugyldigt input eller godkendelse, 3 for autentificering eller tilladelser, 4 for fejl og 5 ved behov for gendannelse. Efter en afbrydelse kontrolleres `server config status`. Brug om nødvendigt `server config recover`. Forbered ejeren med `server auth prepare-owner`, før metoden ændres. Brug standardinput eller private filer til hemmeligheder. [Første opsætning, private data og JSON-reference](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+Standardformatet er JSON. Brug `--format text` til tabeller. Returkoderne er 0 for succes, 2 for ugyldigt input eller godkendelse, 3 for autentificering eller tilladelser, 4 for fejl og 5 ved behov for gendannelse. Efter en afbrydelse kontrolleres `server config status`. Brug om nødvendigt `server config recover`. Forbered ejeren med `server auth prepare-owner`, før metoden ændres. Brug standardinput eller private filer til hemmeligheder. [Første opsætning, private data og JSON-reference](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### Skift køgrænsen på en server i drift {#稼働中のキュー上限を変更する}
 
@@ -87,7 +93,7 @@ Med denne kommando fjernes tilsidesættelsen, og værtens standard gendannes.
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-Systemsiden i webadministrationen viser også den gældende værdi, kilden og værtens standard. Fjern tilsidesættelsen ved at vælge **Gendan værtens standardværdi**, angive en årsag og bekræfte. Det kræver skriveadgang til Admin API at angive eller fjerne en tilsidesættelse. Kun en ejer kan hæve en grænse.
+[Indstillinger](/admin/settings/) → **Maksimal kølængde** → **Rediger**. Fjern tilsidesættelsen ved at vælge **Gendan værtens standardværdi**, angive en årsag og bekræfte. Det kræver skriveadgang til Admin API at angive eller fjerne en tilsidesættelse. Kun en ejer kan hæve en grænse.
 
 ### Betingelser for at starte en rendering {#start-conditions}
 
@@ -122,6 +128,17 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 
 Se [driftstilstande og måleværdier (på engelsk)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) for betydningen af hver værdi, et eksempel til Prometheus node exporter og begrænsningerne.
 
+### Byg med Image Manager {#runtime-builder}
+
+Slået fra som standard. Klargør byggeren, før du slår den til. Den aktive Runtime fortsætter. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md) · `renderer.env` · `RENDERER_MANAGER_BUILDER`
+
+```bash
+sudo n624-latex server config get operator.managerBuilder
+sudo n624-latex server config get activeRuntimeBuilder
+sudo n624-latex server config preview --set operator.managerBuilder=true
+sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
 ### Begræns nye job under en lang ressourcemangel {#shortage-limit}
 
 Som standard modtager serveren fortsat job under en ressourcemangel og lader dem vente. Du kan også få den til at holde op med at modtage nye job, når intet job har kunnet starte i et angivet antal minutter i træk. Angiv 5 til 1440 minutter. Standardværdien `0` slår det fra.
@@ -137,7 +154,14 @@ Mens begrænsningen er aktiv, returnerer nye job, nye kladdeforhåndsvisninger o
 
 ### Opbevaring af resultater og input {#render-retention-controls}
 
-Åbn [System i administrationen](/admin/system/) for at se de gældende indstillinger og kontrollere virkningen af ændringer, eller brug `n624-latex admin system config preview <key> [value]`. Indstil opbevaring af enkeltstående resultater, projektresultater og enkeltstående input hver for sig. Nye job gemmer værdierne ved modtagelsen. Indstillingerne gemmes også, når forhåndsvisninger af kladder modtages. Ændringsvisningen i administrationen viser nul berørte eksisterende elementer, herunder kladdeforhåndsvisninger og jobhistorik. Ved oprydning af ældre poster uden gemte værdier bruges værtens standardindstillinger. Se [opbevaring og beskyttelse af igangværende downloads](/da/docs/api/#render-retention).
+Brug `--user` til at angive en brugergrænse inden for servergrænsen. Sæt `allow_project_artifact_pinning` til 0 for at blokere ny langtidsopbevaring. Eksisterende opbevaring bevares. Kun en ejer kan ophæve blokeringen.
+
+```sh
+n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
+n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+```
+
+Åbn [Indstillinger i administrationen](/admin/settings/) for at se de gældende indstillinger og kontrollere virkningen af ændringer, eller brug `n624-latex admin system config preview <key> [value]`. Indstil opbevaring af enkeltstående resultater, projektresultater og enkeltstående input hver for sig. Nye job gemmer værdierne ved modtagelsen. Indstillingerne gemmes også, når forhåndsvisninger af kladder modtages. Gælder nye godkendte job. Ved oprydning af ældre poster uden gemte værdier bruges værtens standardindstillinger. Se [opbevaring og beskyttelse af igangværende downloads](/da/docs/api/#render-retention).
 
 ### Tidligere versioner og manuelle installationer {#旧版-手動配置の場合}
 

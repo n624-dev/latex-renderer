@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { readBrowserAsset } from "./browser-assets.js";
+import { publicIcons } from "./assets/icons.js";
 import { styles } from "./assets/styles.js";
 import { publicWebFontFiles } from "./assets/font-assets.js";
 import type { ClientDistribution } from "./client-distribution.js";
@@ -22,7 +23,9 @@ export interface StaticAsset {
 function headers(archiveName: string, mcpbName?: string): string {
   // Workers match paths only. Replace the HTML default for known files.
   const cache = (paths: string[], policy: string) =>
-    paths.map((path) => `${path}\n  ! Cache-Control\n  Cache-Control: ${policy}`).join("\n\n");
+    paths
+      .map((path) => `${path}\n  ! Cache-Control\n  Cache-Control: ${policy}`)
+      .join("\n\n");
   return `/*
   Cache-Control: no-store, no-transform
   Content-Security-Policy: ${staticContentSecurityPolicy}
@@ -34,7 +37,7 @@ function headers(archiveName: string, mcpbName?: string): string {
 
 ${cache(["/assets/styles.css", "/assets/site.js", "/assets/login.js", "/assets/docs-search.json", "/:locale/assets/docs-search.json"], "public, max-age=60, must-revalidate")}
 
-${cache(["/client", "/client/*", "/downloads", "/assets/fonts/*", "/downloads/client/*", "/downloads/windows/*", "/downloads/mcpb/*", "/openapi/*"], "public, max-age=0, must-revalidate")}
+${cache(["/client", "/client/*", "/downloads", "/assets/icons/*", "/assets/fonts/*", "/downloads/client/*", "/downloads/windows/*", "/downloads/mcpb/*", "/openapi/*"], "public, max-age=0, must-revalidate")}
 
 /favicon.svg
   Content-Type: image/svg+xml
@@ -122,7 +125,10 @@ export function createPublicStaticAssets(
       content: publicDocsSearchJson(locale),
     })),
   ];
-  const docAsset = ({ url, render }: {
+  const docAsset = ({
+    url,
+    render,
+  }: {
     url: string;
     render: (origin?: string) => string;
   }) => ({
@@ -130,29 +136,38 @@ export function createPublicStaticAssets(
     content: render(origin),
   });
   return [
-    { path: "index.html", content: localizedEntry(homePage("en", origin), "/") },
+    {
+      path: "index.html",
+      content: localizedEntry(homePage("en", origin), "/"),
+    },
     ...publicDocumentationPages.map(docAsset),
     ...localizedDocumentation.flatMap(({ locale, pages }) => [
       ...pages.map(docAsset),
       { path: `${locale}/index.html`, content: homePage(locale, origin) },
-      { path: `${locale}/downloads/index.html`, content: downloadsPage(
-        distribution.version,
-        distribution.archiveName,
-        distribution.mcpbName,
-        locale,
-        origin,
-      ) },
+      {
+        path: `${locale}/downloads/index.html`,
+        content: downloadsPage(
+          distribution.version,
+          distribution.archiveName,
+          distribution.mcpbName,
+          locale,
+          origin,
+        ),
+      },
     ]),
     ...assets,
     {
       path: "downloads/index.html",
-      content: localizedEntry(downloadsPage(
-        distribution.version,
-        distribution.archiveName,
-        distribution.mcpbName,
-        "en",
-        origin,
-      ), "/downloads/"),
+      content: localizedEntry(
+        downloadsPage(
+          distribution.version,
+          distribution.archiveName,
+          distribution.mcpbName,
+          "en",
+          origin,
+        ),
+        "/downloads/",
+      ),
     },
     {
       path: "downloads/client/manifest.json",
@@ -220,6 +235,7 @@ export function createPublicStaticAssets(
     { path: "404.html", content: publicPage404() },
     { path: "favicon.svg", content: favicon },
     { path: "assets/login.js", content: readBrowserAsset("login") },
+    ...publicIcons,
     ...publicWebFontFiles.map(({ path, source }) => ({
       path,
       get content() {
@@ -235,5 +251,8 @@ export function createPublicStaticAssets(
 }
 
 function localizedEntry(html: string, pathname: "/" | "/downloads/"): string {
-  return html.replace("<head>", `<head><meta name="public-locale-entry" content="${pathname}">`);
+  return html.replace(
+    "<head>",
+    `<head><meta name="public-locale-entry" content="${pathname}">`,
+  );
 }

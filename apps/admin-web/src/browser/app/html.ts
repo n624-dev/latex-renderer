@@ -1,14 +1,8 @@
-export function escape(value: unknown): string {
-  const text =
-    typeof value === "string"
-      ? value
-      : typeof value === "number" || typeof value === "boolean"
-        ? `${value}`
-        : "";
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
+import { escape } from "../html.js";
+export { escape };
+import { appMessage, type AppMessageValues } from "./messages.js";
+import type { AppMessage } from "../../app-messages.js";
+
+export function messageHtml(key: AppMessage, values: AppMessageValues = {}) {
+  return escape(appMessage(key, values));
 }

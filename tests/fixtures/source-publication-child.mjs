@@ -166,11 +166,13 @@ try {
       body: bytes,
     },
   );
-  process.stdout.write(JSON.stringify({
-    status: response.status,
-    headers: [...response.headers],
-    body: response.body === null ? null : await response.text(),
-  }));
+  process.stdout.write(
+    JSON.stringify({
+      status: response.status,
+      headers: [...response.headers],
+      body: response.body === null ? null : await response.text(),
+    }),
+  );
 } finally {
   database.close();
 }

@@ -1,6 +1,8 @@
 import { appMessage } from "./messages.js";
 
 export function jobStatusLabel(status: string, stages: unknown): string {
+  if (["deleted", "expired", "deleting"].includes(status))
+    return statusLabel(status);
   if (typeof stages === "object" && stages !== null) {
     const s = stages as {
       pdf?: { status?: unknown };

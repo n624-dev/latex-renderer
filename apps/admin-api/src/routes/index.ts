@@ -3,6 +3,7 @@ import { appendSetCookies } from "@latex-renderer/auth";
 import { requireActor } from "../auth/actor.js";
 import type { AdminDependencies } from "../types.js";
 import { createBackupsRouter } from "./backups.js";
+import { createNotificationsRouter } from "./notifications.js";
 import { createApiKeysRouter } from "./api-keys.js";
 import { createJobsRouter } from "./jobs.js";
 import { createServiceAccountsRouter } from "./service-accounts.js";
@@ -37,7 +38,10 @@ export function createAdminV1Router(deps: AdminDependencies): Hono {
   r.get("/me", async (c) => {
     const actor = await requireActor(deps, c, "admin:users:read"),
       user = deps.database.users.get(actor.userId),
-      displayLocale = actor.type === "user" ? deps.database.users.displayLocale(actor.userId) : null;
+      displayLocale =
+        actor.type === "user"
+          ? deps.database.users.displayLocale(actor.userId)
+          : null;
     return c.json({
       userId: actor.userId,
       displayName: user?.display_name ?? actor.userId,
@@ -55,6 +59,7 @@ export function createAdminV1Router(deps: AdminDependencies): Hono {
   r.route("/tex-environment", createTexEnvironmentRouter(deps));
   r.route("/updates", createUpdatesRouter(deps));
   r.route("/backups", createBackupsRouter(deps));
+  r.route("/notifications", createNotificationsRouter(deps));
   r.route("/audit-logs", createAuditRouter(deps));
   return r;
 }

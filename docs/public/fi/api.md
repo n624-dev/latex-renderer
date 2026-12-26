@@ -4,10 +4,10 @@ category: API
 title: Julkinen API
 description: Lähetä ZIP HTTP:n kautta, seuraa muunnosta ja lataa PDF.
 navOrder: 70
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "1afdecf24e5b"
-translatedFrom: "c79f509c08fe"
+revision: "a7325bef464e"
+translatedFrom: "844a18847977"
 ---
 
 ## Työnkulku {#利用の流れ}
@@ -35,7 +35,7 @@ Lähetä kaikki tunnistetiedot HTTP-otsakkeessa `Authorization: Bearer <TOKEN>`.
   - `render:draft:read` — Lue jaetun luonnoksen metatiedot ja tiedostot.
   - `render:draft:write` — Avaa, muokkaa ja tallenna jaettuja luonnoksia.
   - `render:pdf:inspect` — Pyydä ja lue avaimen omistamien töiden PDF-tarkistuksia.
-- **Lyhytikäiset tunnisteet (`uploadTicket` ja `jobTicket`).** Niillä lähetetään ZIP, tarkistetaan tila, perutaan työ, ladataan tiedostoja tai poistetaan työ.
+- **Lyhytikäiset tunnisteet (`uploadTicket` ja `jobTicket`).** Niillä lähetetään ZIP, tarkistetaan tila, perutaan työ, ladataan tiedostoja tai poistetaan työ. Peruminen tai poistaminen uusitulla lipulla vaatii avaimelta myös oikeuden `render:create`.
 
 Valitse asiakirjan tilan lukemisen ja muuttamisen sekä versioiden siivouksen oikeudet erikseen avainta myönnettäessä.
 
@@ -50,6 +50,7 @@ Erikseen myönnetyt avaimet saavat näissä toiminnoissa vastauksen `404`, vaikk
 
 | Menetelmä | Polku | Tarkoitus |
 | --- | --- | --- |
+| `GET` | `/api/v1/job-tickets/list` | Työhistoria (`render:read:own`) |
 | `GET` / `HEAD` | `/api/v1/health` | Tarkista, vastaako yhdyskäytävä. Ei vaadi todennusta. HEAD ei palauta sisältöä. |
 | `GET` | `/api/v1/source-tickets` | Lue nykyiset ZIP-rajat renderöintiin tarkoitetulla API-avaimella |
 | `POST` | `/api/v1/source-tickets` | Varaa syöte tai käytä uudelleen saman käyttäjän ZIP-tiedostoa |
@@ -65,7 +66,7 @@ Erikseen myönnetyt avaimet saavat näissä toiminnoissa vastauksen `404`, vaikk
 | `GET` | `/api/v1/jobs/{jobId}` | Hae työn tila ja virheet |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Peru jonossa tai käynnissä oleva työ |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | Hae PDF, lokit, rakenteiset virheet tai SVG:t |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Hae esikatselu `page-N.png` (`?dpi=300`) |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Hae esikatselu `page-N.png` (`page-2.png?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | Merkitse päättynyt työ poistettavaksi |
 | `GET` / `POST` | `/api/v1/projects` | Luettele tai luo tallennettuja projekteja |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Hae tiedot ja versiot, nimeä projekti uudelleen tai poista se (piilottaa tietueen) |
@@ -75,10 +76,25 @@ Erikseen myönnetyt avaimet saavat näissä toiminnoissa vastauksen `404`, vaikk
 | `POST` | `/api/v1/projects/{projectId}/draft/changes` | Tee joukko muutoksia täsmälleen annettuun luonnosversioon |
 | `POST` | `/api/v1/projects/{projectId}/draft/preview` | Luo annetun version PDF-esikatselu tai käytä valmista uudelleen |
 | `POST` | `/api/v1/projects/{projectId}/draft/save` | Tallenna luonnos muuttumattomaksi versioksi |
+
+### Ympäristö, fontit ja diagnostiikka {#api-environment}
+
+| Menetelmä | Polku | Tarkoitus |
+| --- | --- | --- |
 | `GET` | `/api/v1/environment` | Lue renderöintiympäristön tiedot ja rajat |
 | `GET` | `/api/v1/environment/profiles` | Lue kirjoitusprofiilit ja niiden tarkistuksen tila |
 | `POST` | `/api/v1/environment/packages/check` | Tarkista, onko annetut paketit asennettu |
 | `GET` | `/api/v1/environment/packages/search` | Hae pakettien nimiä |
+| `GET` | `/api/v1/fonts` | Listaa fontit (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/check` | Tarkista tarvittavat fontit (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/import` | Tuo fonttipaketti (Vain ylläpitäjille · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/export` | Vie fonttipaketti (Vain ylläpitäjille · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/diagnose` | Tarkista fonttivarasto (Vain ylläpitäjille · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts` | Lataa fontti palvelimelle (`render:fonts:write`) |
+| `GET` | `/api/v1/fonts/{fontId}` | Näytä fontin tiedot (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/{fontId}/share` | Jaa kaikille (vain ylläpitäjät) (`render:fonts:share`) |
+| `POST` | `/api/v1/fonts/{fontId}/disable` | Poista fontti käytöstä (`render:fonts:write`) |
+| `DELETE` | `/api/v1/fonts/{fontId}` | Poista fontti (`render:fonts:write`) |
 | `POST` | `/api/v1/environment/fonts/check` | Tarkista, onko annetut fontit asennettu |
 | `GET` | `/api/v1/environment/fonts/search` | Hae fonttien nimiä |
 | `POST` | `/api/v1/environment/requirements/check` | Vertaa asiakirjan vaatimuksia Runtimeen |
@@ -89,6 +105,16 @@ Erikseen myönnetyt avaimet saavat näissä toiminnoissa vastauksen `404`, vaikk
 | `GET` | `/api/v1/job-tickets/{jobId}/manifest` | Lue työn syötteiden, Runtimen ja tulosten tunnisteet |
 | `POST` | `/api/v1/pdf-inspections/compare` | Vertaa kahden PDF:n tarkistustuloksia |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Lue tai pyydä annetun PDF:n tarkistus |
+
+Saat suoritustiedot lisäämällä kumpaankin pyyntöön otsakkeen `Prefer: render-production-v1`.
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — Tarkista syötteet, ehdot ja vaiheiden mittaukset. Määritä `limit` ja anna seuraavalla sivulla `page.nextOffset` parametrin `offset` arvoksi.
+- `POST /api/v1/pdf-inspections/compare` — Pyydä ensin kummankin PDF-tiedoston tarkistus ja odota molempia raportteja. Vertaa raportteja työn tunnuksen ja PDF-tiedoston SHA-256-tiivisteen avulla. Tarkista metatiedot, teksti ja sivukuvat erikseen. Pelkkä tiiviste ei takaa toistettavuutta. PDF ja SVG voivat erota toisistaan.
+
+### Versiot ja tallennustila {#api-revisions}
+
+| Menetelmä | Polku | Tarkoitus |
+| --- | --- | --- |
 | `POST` | `/api/v1/projects/{projectId}/revisions` | Tallenna valmis syöte muuttumattomaksi versioksi |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | Hae version työhistoria |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/files` | Luettele tallennetun version tiedostot tai lue tekstiä antamalla `path` |
@@ -97,8 +123,10 @@ Erikseen myönnetyt avaimet saavat näissä toiminnoissa vastauksen `404`, vaikk
 | `GET` | `/api/v1/projects/{projectId}/document-state` | Lue ehdot, hyväksyntä ja halutessasi versioiden muutoshistoria |
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Korvaa ehdot odotetussa versiossa |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Aseta tai poista hyväksytty versio |
-| `GET` | `/api/v1/projects/{projectId}/final-version` | Lue oman projektin lopullinen versio ja säilytetyt tulokset |
-| `PATCH` | `/api/v1/projects/{projectId}/final-version` | Aseta, vaihda tai poista täsmälleen määritetty lopullinen työ. Poisto palauttaa työn alkuperäisen vanhenemisajan. |
+| `GET` | `/api/v1/projects/{projectId}/output-retention` | [Näytä projektin tulosten säilytysasetukset](/fi/docs/projects/#project-output-retention) · `render:project:state:read` |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Tarkista ja selitä vaikutukset. Toista vasta vahvistuksen jälkeen käyttäen arvoa `planHash`. Suojauksen poisto voi vanhentaa tulokset heti. `release-all` poistaa kaikki lisäsuojaukset. Lopullinen versio pysyy suojattuna. · `render:project:state:write` |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | [Projektin lopullinen versio](/fi/docs/projects/#project-final-version) · `render:project:state:read` |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Projektin lopullinen versio](/fi/docs/projects/#project-final-version) · `render:project:state:write` |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Luettele tai kirjaa projektin PDF-tarkastuksia |
 | `GET` | `/api/v1/projects/{projectId}/storage-usage` | Lue projektin tallennustila, omistajalle näkyvät Source-viittaukset ja tilin kiintiö |
 | `POST` | `/api/v1/projects/{projectId}/revision-protection` | Aseta tai poista tallennetun version erillinen suojaus |
@@ -110,10 +138,17 @@ Erikseen myönnetyt avaimet saavat näissä toiminnoissa vastauksen `404`, vaikk
 > [!DETAILS] Tallennetut projektit ja huoltotilat
 >
 > - **Jaetun luonnoksen esikatselu.** Lähetä `version` API-avaimella, jolla on oikeudet `render:create` ja `render:draft:write`. Kun palautetun `jobId`-arvon tunniste haetaan, sama käyttäjä voi lukea esikatselun tilan ja tulokset. Jaettujen esikatselujen tunnisteilla ei voi peruuttaa eikä poistaa.
-> - **Projektien parametrit.** Sivuta luettelot, tiedot ja työhistoria parametreilla `cursor` ja `pageSize`. Tallenna versio (`POST .../revisions`) antamalla `sourceId`, `entrypoint` (suhteellinen polku `.tex`-tiedostoon), `displayName`, `originalFilename` ja `outputs`. Jos projekti, syöte ja aloitustiedosto täsmäävät, nykyistä versiota käytetään uudelleen. Version muunnos (`POST .../render`) vaatii 16–200 merkin pituisen `Idempotency-Key`-arvon. Jos `outputs` jätetään pois, käytetään alkuperäisiä asetuksia.
+> - Sivuta luettelot parametreilla `cursor` ja `pageSize`. Tallenna versio lähettämällä `sourceId`, `entrypoint`, `displayName` ja `originalFilename` pyyntöön `POST .../revisions`. Toiminto käyttää uudelleen saman projektin versiota, jolla ei ole laatimisprofiilia, jos `sourceId`, `entrypoint`, `engine`, `outputs` ja `fontIds` täsmäävät. Version muunnos (`POST .../render`) vaatii 16–200 merkin pituisen `Idempotency-Key`-arvon. Jos `outputs` jätetään pois, käytetään alkuperäisiä asetuksia.
 > - **Huoltotilan rajoitukset**
 >   - `reject-new-jobs` sallii projektien tarkastelun, uudelleennimeämisen ja poistamisen, versioiden tallentamisen ja syötteiden valmistelun. Uudet työt hylätään.
->   - `read-only` ja `lockdown` estävät projekteihin tehtävät muutokset sekä syötteiden varaukset, lähetykset, versiot ja viittaukset. Jo varatun lähetyksen tila tarkistetaan uudelleen ennen julkaisua. Lähetystä ei viimeistellä, jos uusi tila estää sen.
+>   - `read-only` — Lukeminen on sallittu. Projektien muutokset ja lähdetiedostojen kirjoitus estetään, myös aiemmin varatut siirrot.
+>   - `lockdown` (`503 LOCKDOWN`) — Uudet pyynnöt, katselu ja lataukset estetään. Siirrot keskeytyvät. Käynnissä olevat työt palaavat jonoon, kunnes ylläpitäjä poistaa pysäytyksen. Lyhytkin pysäytys palauttaa esikatselut, PDF-tarkistukset ja asiakirjatestit jonoon.
+
+`GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Suodata tilin työt tilan mukaan. Mukana ovat myös kertaluonteiset työt. Luonnosten esikatselut jäävät pois. Seuraava sivu — `status=failed&cursor=<nextCursor>`.
+
+Automaattisen siivouksen jälkeen työt näkyvät historiassa, kunnes merkinnän säilytysaika päättyy. Kun kenttien `status` ja `detailAccess` arvo on `expired`, tietoja ei voi avata.
+
+**`POST /api/v1/projects`** Otsake `Idempotency-Key` on valinnainen. Saat projektin tunnuksen lähettämällä saman nimen ja avaimen uudelleen 24 tunnin kuluessa. `409 IDEMPOTENCY_CONFLICT` (`displayName`) · `410 IDEMPOTENT_RESOURCE_GONE`.
 
 ## Kertatyön syötteen lataaminen {#単発sourceのダウンロード}
 
@@ -259,9 +294,11 @@ Content-Length: <ZIP size in bytes>
 
 ### Säilytys ja käynnissä olevien latausten suojaus {#render-retention}
 
+Kun kertaluonteiset tulokset on poistettu automaattisesti, voit suorittaa työn uudelleen, jos Source ja työhistoria ovat yhä käytettävissä.
+
 Uusien töiden tulokset vanhenevat oletuksena 7 päivässä kertaluonteisissa töissä ja 30 päivässä projektiversioita luotaessa. Aika lasketaan PDF:n julkaisusta tai työn päättymisestä tai viimeisimmästä päivityksestä. Vanhentumisen jälkeen uusia latauksia ei voi aloittaa, vaikka tiedostoja ei olisi vielä siivottu. Tämä koskee verkkoa, API:a, käännöspalvelua ja etä-MCP:tä. Ajoissa alkaneet lataukset, ZIP-noudot ja MCP-lukuoperaatiot uusivat poiston estävää varausta vain tiedonsiirron aikana. Varaus vapautuu siirron valmistuttua tai yhteyden sulkeutuessa. Poikkeavasti katkenneen siirron varaus vanhenee viiden minuutin kuluttua viimeisestä uusimisesta. Jos uusiminen epäonnistuu, siirto keskeytetään. Vanhentuneita tiedostoja ei aktivoida uudelleen.
 
-Uuden työn säilytysasetukset tallennetaan, kun työ otetaan vastaan. Muutokset koskevat uusia töitä. [Projektin lopullisen version](/fi/docs/projects/#project-final-version) valittu PDF ja julkaistut SVG-tulosteet säilyvät ilman määräaikaa. Valinnan poistaminen tai vaihtaminen palauttaa edellisen työn alkuperäisen määräajan, joka on saattanut jo umpeutua. Katso [ylläpidon säilytysasetukset](/fi/docs/server-setup/#render-retention-controls).
+Uuden työn säilytysasetukset tallennetaan, kun työ otetaan vastaan. Muutokset koskevat uusia töitä. [Projektin lopullisen version](/fi/docs/projects/#project-final-version) valittu PDF ja julkaistut SVG-tulosteet säilyvät ilman määräaikaa. Katso [ylläpidon säilytysasetukset](/fi/docs/server-setup/#render-retention-controls). Erillinen suojaus säilyy, kun vaihdat lopullista versiota. Poista molemmat suojaukset ennen työn tai projektin poistamista tai SVG:n luomista uudelleen.
 
 ## Yleisimmät virheet {#共通エラー}
 
@@ -278,6 +315,7 @@ HTTP-rajapinnat palauttavat otsakkeen sekä onnistuneissa vastauksissa että vir
 | `400` | Virheellinen syöte, otsaketiedot tai ZIP-sisältö | Korjaa tiedot ennen lähettämistä |
 | `401` / `403` | Tunniste ei kelpaa, on vanhentunut tai sen oikeudet eivät riitä | Tarkista tunnistetiedot ja käyttöoikeudet |
 | `404` / `410` | Työtä tai tiedostoa ei löydy, se kuuluu toiselle avaimelle tai syöte on vanhentunut | Luo tarvittaessa uusi työ |
+| `408` | `UPLOAD_TIMEOUT` | Yritä lähettää tiedosto uudelleen |
 | `409` | Ristiriitainen tila tai `Idempotency-Key`-ristiriita | Tarkista nykyinen tila |
 | `429` / `503` | Liikaa pyyntöjä, kapasiteetti lopussa, jono täynnä tai huolto käynnissä | Odota ennen uutta yritystä |
 
@@ -423,3 +461,36 @@ Jos työ on kesken 60 kyselyn jälkeen, käytä näytettyä tunnusta `jobId` sam
 >     data=data,
 > ).raise_for_status()
 > ```
+
+## Lisäfontit {#追加フォント}
+
+Ladatut fontit ovat yksityisiä. Vain ylläpitäjät voivat jakaa omia fonttejaan. Muut voivat lukea alkuperäisen tiedoston TeXillä. Jaa vain, jos edelleenjakelu on sallittu.
+
+`GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
+
+`POST /api/v1/fonts` · `application/octet-stream` · TTF/OTF/TTC/OTC ≤ 32 MiB · `licenseText` ≤ 64 KiB.
+
+Käytä ASCII-tiedostonimeä, jonka pituus on enintään 128 tavua tiedostopääte mukaan lukien.
+Lähetä yksi UTF-8-koodattu JSON-rivi, LF ja fontin tavut. Anna kokonaiskoko Content-Length-otsakkeessa.
+
+```json
+{"filename":"Example.ttf","version":"1.0","licenseName":"OFL","licenseText":"…"}
+```
+
+Käytä `fontIds`-kenttää, kun renderöit Source-aineiston tai tallennat version. Muokkaukset ja luonnoksen esikatselu perivät valinnan. MCP ei tue fonttien lataamista palvelimelle. Lisäfontit vaativat LuaLaTeXin tai XeLaTeXin. Valitse enintään 16 fonttia (64 MiB). `"fontIds": ["font_…"]`
+
+Kun yrität tallentaa luonnoksen uudelleen, `fontIds`-kentän järjestyksellä ei ole väliä. Jätä kenttä pois, jos haluat periä fontit, tai tyhjennä valinta lähettämällä `[]`.
+
+Saman perheen Regular ja Bold voivat olla eri tiedostoissa. Käytä eri tiedosto- ja tyylinimiä. Vahvuuden, kallistuksen tai leveyden on erottava. Valitse muuttuva fontti perheensä ainoaksi fontiksi.
+
+Tarkista tarvittavat fontit · `POST /api/v1/fonts/check` · `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` / `{"projectId":"project_…","revisionId":"revision_…"}` → `items`, `candidates`, `unavailable`, `truncated`.
+
+`GET /api/v1/job-tickets/{jobId}/diagnostics` · `Prefer: diagnostics-fonts` → `diagnostics.missingFonts`.
+
+Vain ylläpitäjille · `/fonts/export` `{"fontIds":["font_…"]}` → `application/octet-stream` → `/fonts/import` (≤ 16, 32 MiB). `/fonts/diagnose` `{}` → `plan` → `{"repair":"…"}` (Poista vanhentuneet lataukset).
+
+Tallennus tarkistaa myös perittyjen fonttien yhteensopivuuden valitun moottorin kanssa. Kukin prosessi voi viedä kaksi pakettia kerrallaan. `503 FONT_EXPORT_BUSY` tarkoittaa, että ennen uutta yritystä on odotettava `Retry-After`-otsikon ilmoittama sekuntimäärä.
+
+Tarkista, että lisenssi sallii palvelinkäytön, upottamisen ja jakamisen. Lähetä yksi tiedosto kerrallaan ilman arkistoa.
+
+Käytä muuttuviin fontteihin LuaLaTeXia. Värifontteja ei tueta. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.

@@ -4,10 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: LaTeX Renderer’ı kendi sunucunuzda işletme
 description: Desteklenen bir yapılandırma seçin, ana makineyi hazırlayın ve hizmeti güncelleme ve yedeklemeleriyle birlikte kurun.
 navOrder: 63
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.2.0"
-revision: "33086cefbc4a"
-translatedFrom: "5593018946d8"
+revision: "ed15e9e807e4"
+translatedFrom: "905c947f481a"
 ---
 
 ## Kurulum seçenekleri {#現在の提供状況}
@@ -96,7 +96,7 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
   --name render-client --scope render:create render:read:own
 ```
 
-`/admin/` içinde **API anahtarları** bölümünü açın ve anahtarı adına ve önekine göre bulun. **Ayrıntılar** altında anahtar kimliğini, hizmet hesabını ve izinleri doğrulayın. O satırda **İptal et** düğmesine tıklayıp onaylayın. Ardından **API anahtarını ver** seçeneğini açın, hizmet hesabını, anahtar türünü ve gereken izinleri seçin, bir ad girin ve **Ver** düğmesine tıklayın. Gizli değeri **Kopyala ve kapat** ile alın ve güvenli bir kanaldan iletin.
+`/admin/` içinde **API anahtarları** bölümünü açın ve anahtarı adına ve önekine göre bulun. **Ayrıntılar** altında anahtar kimliğini, hizmet hesabını ve izinleri doğrulayın. O satırda **İptal et** düğmesine tıklayıp onaylayın. Ardından **API anahtarını ver** seçeneğini açın, hizmet hesabını, anahtar türünü ve gereken izinleri seçin, bir ad girin ve **Ver** düğmesine tıklayın. **Kopyala** düğmesine tıklayın, anahtarı güvenli bir yere kaydedin ve **Kapat** düğmesine tıklayın. Anahtar yalnızca bir kez gösterilir. Güvenli bir kanaldan iletin.
 
 ## Güncelleme ve geri alma {#更新とロールバック}
 
@@ -200,10 +200,17 @@ Modu değiştirmek için `sudo /usr/bin/n624-latex server setup --web` veya `--c
 
 | Ayar | Önerilen değer |
 | --- | --- |
-| Image | `latest` (sabit tarihli etikette mimarinizle eşleşeni seçin) |
-| Languages | `collection-langenglish`, `collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off (varsayılan olarak kapalı) |
+| Seçim yöntemi | `latest` (sabit tarihli etikette mimarinizle eşleşeni seçin) |
+| Dil | `collection-langenglish`, `collection-langjapanese` |
+| Normal otomatik güncellemeler | `weekly` |
+
+**Seçim yöntemi → Tarih** · **Sürüm** `2026-12-03-r2` (`-r2`–`-r99`). Normal güncellemeler elle yapılacak. Eksik imaj yalnızca ek içermeyen bir tarih seçildiğinde yerel olarak derlenebilir. Bu seçenek varsayılan olarak açıktır. `operator.managerBuilder=true` ayarı için yayımlanmış bir temel imaj gerekir.
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- `n624-latex admin tex status` · `current.debianSnapshot`
+- `n624-latex admin tex history` · `n624-latex admin tex operation <id>`
+
+Normal güncellemeler için `daily`, `weekly`, `monthly` veya `manual` seçin. Haftalık ve aylık etiketler sabittir. Güvenlik güncellemelerini ayrıca açarsanız elle güncelleme modunda veya sabitlenmiş bir imajda bile imzalı bir düzeltme uygulanabilir. Önem düzeyi ve önerilen düzeltmeler için `n624-latex admin tex status`, geçmiş için `n624-latex admin tex history` kullanın.
 
 - Genel GHCR paketinden yalnızca dilsiz **temel imaj** indirilir ve özetine göre sabitlenir. Sunucu seçilen diller ve güncel işleyici koduyla bir **çalışma zamanı imajı** oluşturur. Aynı yapılandırmaya sahip yerel imaj varsa yeniden kullanılır. Çalışma zamanı imajları dışarıya yayımlanmaz.
 - Tarayıcıyı kapatsanız da derleme sürer. Sonrasında yönetim ekranında etkin ortamı ve dilleri denetleyin. İndirme başarısızsa `ghcr.io` için HTTPS erişimini ve mimari uyumluluğunu doğrulayın.

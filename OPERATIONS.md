@@ -205,7 +205,7 @@ a retaining reference; resolving it rechecks the Source's availability.
 
 The scheduled format-2 backup includes a WAL-consistent database, Sources
 referenced by undeleted Project revisions, and the PDF, SVG files and SVG manifest
-of each marked final Job. The manifest records the exact output paths, hashes,
+of each marked final Job and each Job kept by a Project policy. The manifest records the exact output paths, hashes,
 generations and links to their Project, revision, Job and Source. Ordinary Job
 artifacts, previews and logs stay outside the backup. The database snapshot
 keeps their historical metadata and marks their files unavailable for download.
@@ -219,7 +219,7 @@ snapshot after any configured upload. All local archives are kept until an
 administrator confirms the policy. Retention protects the newest archive and the
 latest successfully verified archive. Uploaded copies are outside its scope.
 
-Before staging a backup, the runner estimates the SQLite snapshot, Source and final artifact copies,
+Before staging a backup, the runner estimates the SQLite snapshot, Source and retained artifact copies,
 plaintext tar and encrypted archive. The optional temporary and destination
 reserves are free bytes to leave beyond those estimates. A shared filesystem
 must accommodate both estimates plus the larger reserve. The estimate is a
@@ -243,12 +243,14 @@ constraint failures when opened read-only. No live schema or data is repaired.
 
 Backup and restore check tar paths, types, sizes, and duplicate entries against
 the manifest before publication or extraction. The verifier reads one listing
-entry at a time. It also checks that every final selection still has the same
+entry at a time. It also checks that every retained selection still has the same
 PDF and SVG artifact identities recorded when it was marked. Run the decrypt/restore
 test before migration and periodically thereafter. Format 1 remains DB-only.
 
-During an operator-approved restore, stop writers and validate the archive first.
-Restore its DB, Source ZIPs and `jobs/` files as one recovery point. Copy final
+For a same-release local archive, follow [guided host restore](BACKUP_RESTORE.md#guided-restore-on-a-managed-host). After interruption run `sudo n624-latex server restore recover` before any other host change. Check the audit checkpoint below and review restored accounts before lifting lockdown.
+
+During a manual operator-approved restore, stop writers and validate the archive first.
+Restore its DB, Source ZIPs and `jobs/` files as one recovery point. Copy retained
 artifacts to the storage root using the `storagePath` recorded in the manifest.
 Unmarking a final version or deleting live files does not remove them from
 already published backups. The archive's canonical

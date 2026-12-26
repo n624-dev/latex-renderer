@@ -4,10 +4,10 @@ category: Verkkosovellus ja CLI
 title: PDF-, PNG- ja SVG-tiedostojen lataaminen
 description: Tallenna PDF, lataa sivuja kuvina ja vie kaavat ja TikZ-kuvat SVG-muodossa tai yritä niiden erotusta uudelleen.
 navOrder: 55
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.5.0"
-revision: "420289f2e0a9"
-translatedFrom: "591789b053c4"
+revision: "80d6a74e6a52"
+translatedFrom: "dd06b3f4aaa9"
 ---
 
 ## PDF:n avaaminen ja tallentaminen {#pdf-を開く-保存する}
@@ -20,6 +20,8 @@ n624-latex jobs download <jobId> --pdf-only --output .render
 ```
 
 ## Sivujen lataaminen kuvina {#ページ画像を取得する}
+
+Jos editori ei voi näyttää PDF-tiedostoa, se hakee vain nykyisen sivun PNG-kuvana.
 
 Käytä PNG-esikatseluja, kun tarvitset kokonaisista sivuista kuvia. Aluksi luodaan vain sivu 1. Muut sivut luodaan pyynnöstä. Jos esikatselua valmistellaan, odota hetki tai avaa sama sivu uudelleen. Voit samalla ladata valmiin PDF:n.
 
@@ -40,7 +42,7 @@ PNG-kuvien oletustarkkuus on 150 DPI. Jos tarvitset muun koon, anna täsmälleen
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
 
-Enimmäisarvot ovat 1 200 DPI ja 8 192 px sivua kohti. Kuvassa voi olla enintään 16 miljoonaa kuvapistettä ja 10 MiB, mikä vastaa A4-koossa noin 400 DPI:tä. Suurempi pyyntö palauttaa virheen, ei koskaan pienempää kuvaa. PDF:ää ei käännetä uudelleen.
+Enimmäisarvot ovat 1 200 DPI ja 8 192 px sivua kohti. Kuvassa voi olla enintään 16 miljoonaa kuvapistettä ja 10 MiB, mikä vastaa A4-koossa noin 400 DPI:tä. Suurempi pyyntö palauttaa virheen, ei koskaan pienempää kuvaa. PDF:ää ei käännetä uudelleen. Voit valita 8 lisäkokoa sivua kohti, yhteensä 200 työtä kohti. Epäonnistuneet pyynnöt lasketaan mukaan tunnin ajan. Jos saat virheen `PREVIEW_VARIANT_LIMIT`, valitse aiemmin käytetty koko.
 
 ## Kaavojen ja TikZ-kuvien tallennus SVG-muodossa {#数式と-tikz-を-svg-で保存する}
 
@@ -67,6 +69,6 @@ n624-latex jobs retry-svg <jobId> --output .render
 **Ehdot ja yritysten määrä**
 - Yrityksiä saa olla **enintään 8**, ensimmäinen mukaan lukien, jos alkuperäinen lähdeaineisto ja valmis PDF ovat saatavilla eikä palvelimen TeX-ympäristö ole muuttunut. Uusi yritys ei pidennä tiedostojen säilytysaikaa.
 - Jos ongelma jatkuu, lue diagnostiikka tulossivulta tai tiedostosta `.render/svg/errors.json`.
-- Jos näet koodin `SVG_RUNTIME_CHANGED` tai aiemman työn uusintapainike ei ole käytettävissä, [aloita uusi muunnos alkuperäisestä asiakirjasta tai tallennetusta versiosta](/fi/docs/web/#以前の文書や結果を開く).
+- Jos TeX-ympäristö muuttuu (`SVG_RUNTIME_CHANGED`), luo PDF ja SVG uudessa työssä verkkosovelluksessa. Aiempi PDF on yhä saatavilla. Jos vaihtoehto puuttuu, [aloita uusi muunnos alkuperäisestä asiakirjasta tai tallennetusta versiosta](/fi/docs/web/#以前の文書や結果を開く).
 
 Katso myös [Lataaminen ja uusintayritys HTTP-rajapinnalla](/fi/docs/api/#pdfの先行公開とsvgの再試行) ja [tulostiedostojen käsittelymääritys](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-output-stages.md).

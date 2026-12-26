@@ -1,5 +1,12 @@
+import { loginLink, recordSignIn } from "../login-link.js";
+import {
+  sessionRecovery,
+  sessionMatches,
+  type SessionRecovery,
+} from "../session-recovery.js";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
+import { showAccount } from "../account.js";
 import { appLanguage, appMessage } from "./messages.js";
 import { sha256Hex } from "../render/bytes.js";
 import { storageDiagnosticMessage } from "../render/responses.js";
@@ -12,6 +19,7 @@ export type Fetcher = (
 
 // Importers read the current token. Only this module changes it.
 export let csrfToken = "";
+export let recoverSession: SessionRecovery;
 
 export function clearCsrfToken(): void {
   csrfToken = "";
@@ -45,14 +53,21 @@ export async function json(
     headers,
   });
   if (!response.ok) {
+    let cleanupRetention: unknown;
     let code = "HTTP_ERROR",
       message = appMessage("theServerReturnedHttpStatus", {
         status: response.status,
       });
     try {
       const body = (await response.json()) as {
-        error?: { code?: string; message?: string; details?: unknown };
+        error?: {
+          code?: string;
+          message?: string;
+          details?: unknown;
+          cleanupRetention?: unknown;
+        };
       };
+      cleanupRetention = body.error?.cleanupRetention;
       code = body.error?.code ?? code;
       message = storageDiagnosticMessage(
         body.error?.message ?? message,
@@ -65,6 +80,7 @@ export async function json(
       code: string;
       status: number;
     };
+    if (cleanupRetention) Object.assign(error, { cleanupRetention });
     error.code = code;
     error.status = response.status;
     throw error;
@@ -78,27 +94,46 @@ export async function establishSession(fetcher: Fetcher) {
     cache: "no-store",
   });
   if (response.status === 401) {
-    location.replace(
-      `/login/?return_to=${encodeURIComponent(location.pathname + location.search)}`,
-    );
+    location.replace(loginLink());
     return false;
   }
   const session = (await response.json()) as {
     csrfToken?: string;
     error?: { message?: string };
   };
-  if (!response.ok || typeof session.csrfToken !== "string")
+  if (
+    !response.ok ||
+    typeof session.csrfToken !== "string" ||
+    !session.csrfToken
+  )
     throw new Error(session.error?.message ?? appMessage("couldNotSignIn"));
-  csrfToken = session.csrfToken;
   const me = (await json(fetcher, "/app/api/v1/me")) as {
     isAdmin: boolean;
+    displayName?: string;
+    role?: string;
     userId?: string;
     displayLocale?: DisplayLocale | null;
     resolvedDisplayLocale?: string;
     sourceLimits?: unknown;
   };
+  if (!sessionMatches(me, session))
+    throw new Error(appMessage("couldNotSignIn"));
+  recordSignIn();
+  recoverSession = sessionRecovery(
+    me,
+    "/app/api/v1/me",
+    (token, profile) => {
+      csrfToken = token;
+      showAccount(profile);
+    },
+    fetcher,
+  );
+  csrfToken = session.csrfToken;
   const admin = document.querySelector<HTMLElement>("#admin-link");
   if (admin) admin.hidden = !me.isAdmin;
+  const phone = document.querySelector<HTMLElement>("#admin-phone");
+  if (phone) phone.hidden = !me.isAdmin;
+  showAccount(me);
   return me;
 }
 
@@ -139,6 +174,25 @@ export async function withRequestKey<T>(
       if (known === undefined) throw error;
     }
   }
+}
+
+export function createProject(
+  fetcher: Fetcher,
+  owner: object,
+  displayName: string,
+) {
+  const body = JSON.stringify({ displayName });
+  return withRequestKey(owner, "app-project", body, async (key, forget) => {
+    const project = (await json(fetcher, "/app/api/v1/projects", {
+      method: "POST",
+      headers: { "Idempotency-Key": key },
+      body,
+    })) as { id?: unknown } | null;
+    if (typeof project?.id !== "string" || !project.id)
+      throw new Error(appMessage("theServerReturnedAnInvalidResponse"));
+    forget();
+    return { id: project.id, displayName };
+  });
 }
 
 export async function createSource(

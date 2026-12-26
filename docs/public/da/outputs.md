@@ -4,10 +4,10 @@ category: Web og CLI
 title: Hent PDF, PNG og SVG
 description: Gem PDF-filen, hent sidebilleder, og eksportér formler og TikZ-figurer til SVG eller gentag udtrækket.
 navOrder: 55
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.5.0"
-revision: "5699a6ce6de7"
-translatedFrom: "591789b053c4"
+revision: "01bacf4964c4"
+translatedFrom: "dd06b3f4aaa9"
 ---
 
 ## Åbn og gem en PDF {#pdf-を開く-保存する}
@@ -20,6 +20,8 @@ n624-latex jobs download <jobId> --pdf-only --output .render
 ```
 
 ## Hent billeder af sider {#ページ画像を取得する}
+
+Hvis editoren ikke kan vise PDF-filen, henter den kun den aktuelle side som PNG.
 
 Brug PNG-forhåndsvisninger, når du har brug for billeder af hele sider. I første omgang oprettes kun side 1. De øvrige oprettes på anmodning. Hvis en side er under klargøring, kan du vente lidt eller åbne siden igen. Du kan hente den færdige PDF i mellemtiden.
 
@@ -40,7 +42,7 @@ PNG-filer har som standard 150 DPI. Angiv præcis én værdi for at få en anden
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
 
-Du kan bruge op til 1.200 DPI eller 8.192 px pr. side. Et billede kan højst have 16 millioner pixel og fylde 10 MiB, hvilket er omkring 400 DPI for A4. En større anmodning giver en fejl, aldrig et mindre billede. PDF-filen kompileres ikke igen.
+Du kan bruge op til 1.200 DPI eller 8.192 px pr. side. Et billede kan højst have 16 millioner pixel og fylde 10 MiB, hvilket er omkring 400 DPI for A4. En større anmodning giver en fejl, aldrig et mindre billede. PDF-filen kompileres ikke igen. Du kan vælge 8 ekstra størrelser pr. side og i alt 200 pr. job. Mislykkede forsøg tæller med i en time. Vælg en eksisterende størrelse ved `PREVIEW_VARIANT_LIMIT`.
 
 ## Gem formler og TikZ som SVG {#数式と-tikz-を-svg-で保存する}
 
@@ -67,6 +69,6 @@ n624-latex jobs retry-svg <jobId> --output .render
 **Betingelser og antal forsøg**
 - Du har **højst 8 forsøg** inklusive det første, så længe det oprindelige input og den færdige PDF er tilgængelige, og serverens TeX-miljø ikke er ændret. Nye forsøg forlænger ikke filernes opbevaringstid.
 - Hvis problemet fortsætter, se diagnostikken på resultatsiden eller i `.render/svg/errors.json`.
-- Hvis `SVG_RUNTIME_CHANGED` vises, eller knappen til nyt forsøg mangler ved et ældre job, skal du [starte en ny konvertering fra det oprindelige dokument eller en gemt revision](/da/docs/web/#以前の文書や結果を開く).
+- Hvis TeX-miljøet ændres (`SVG_RUNTIME_CHANGED`), kan du oprette PDF og SVG i et nyt job på nettet. Den tidligere PDF er stadig tilgængelig. Hvis muligheden mangler, skal du [starte en ny konvertering fra det oprindelige dokument eller en gemt revision](/da/docs/web/#以前の文書や結果を開く).
 
 Se også [Hent og prøv igen via HTTP-API'et](/da/docs/api/#pdfの先行公開とsvgの再試行) og [specifikationen for behandling af output](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-output-stages.md).

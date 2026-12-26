@@ -8,27 +8,29 @@ import {
   downloadsPage,
   statusPage,
 } from "../apps/admin-web/src/templates-pages.js";
-import { formatStatusTime, localizeStatusTimes } from "../apps/admin-web/src/status-time.js";
+import {
+  formatStatusTime,
+  localizeStatusTimes,
+} from "../apps/admin-web/src/status-time.js";
 import { setupStyle } from "../deploy/scripts/server-setup-assets.mjs";
+
+vi.mock(
+  "../apps/admin-web/src/browser/admin/management-refresh.js",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../apps/admin-web/src/browser/admin/management-refresh.js")
+    >()),
+    managementRefresh: () => ({ watch: vi.fn() }),
+  }),
+);
 
 afterEach(() => vi.unstubAllGlobals());
 
 /** Renders the TeX page as an owner and returns its HTML. */
 async function texPage(current: object | null): Promise<string> {
-  const savePolicy = { disabled: true };
-  const policyForm = {
-    querySelector: (selector: string) =>
-      selector === "button" ? savePolicy : null,
-  };
   vi.stubGlobal(
     "document",
-    documentWith((selector) =>
-      selector === "#tex-update-policy-form"
-        ? policyForm
-        : selector === "#tex-operation"
-          ? null
-          : { value: "latest", disabled: false, checked: false },
-    ),
+    documentWith(() => ({ value: "latest", closest: () => ({}) })),
   );
   const view = adminView((path) =>
     Promise.resolve(
@@ -57,57 +59,48 @@ async function texPage(current: object | null): Promise<string> {
 }
 
 describe("concise public UI", () => {
-  it("keeps TeX controls and one construction warning while folding maintenance details", async () => {
+  it("keeps TeX controls and the construction warning visible with maintenance actions", async () => {
     const html = await texPage(null);
     expect(html).not.toContain('class="eyebrow"');
     expect(html).not.toContain("Image Manager");
     expect(html).toMatch(/<option value="weekly"\s*>週次版<\/option>/);
-    const maintenance = html.match(
-      /<details>\s*<summary>保守操作<\/summary>[\s\S]*?<\/details>/,
-    )?.[0];
-    expect(maintenance).toBeDefined();
     for (const id of [
       "tex-refresh",
       "tex-rollback",
       "tex-revalidate",
       "tex-cleanup",
     ]) {
-      expect(maintenance).toContain(`id="${id}"`);
+      expect(html).toContain(`id="${id}"`);
     }
-    expect(html).toContain(
-      "<details><summary>言語の表示設定</summary>",
-    );
-    expect(html).toContain("<summary>言語の識別子</summary>");
+    expect(html).toContain("<summary>言語の識別子 · 言語の表示設定");
     expect(html).toContain(
       'name="tex-language" value="collection-langjapanese"',
     );
-    expect(html).toContain(
-      'id="tex-rebuild-missing" type="checkbox" checked',
-    );
+    expect(html).toContain('id="tex-rebuild-missing" type="checkbox" checked');
     expect(html.match(/CPU・ディスク容量/g)).toHaveLength(1);
   });
 
-  it("does not enable non-functional selection controls in the current job list", async () => {
-    const selectionFlags: boolean[] = [];
+  it("pairs selection with a guarded bulk action in the job list", async () => {
     vi.stubGlobal("location", { search: "" });
     vi.stubGlobal(
       "document",
       documentWith(() => ({ onsubmit: null })),
     );
-    await createJobs(
-      adminView(() => Promise.resolve({ items: [] }), {
-        table: (
-          _items: unknown,
-          _columns: unknown,
-          _actions: unknown,
-          select?: boolean,
-        ) => {
-          selectionFlags.push(select ?? false);
-          return "";
-        },
+    const view = adminView(() =>
+      Promise.resolve({
+        items: [
+          {
+            id: "job_test",
+            status: "queued",
+            created_at: "2026-01-01T00:00:00Z",
+            entrypoint: "test.tex",
+          },
+        ],
       }),
-    ).jobs();
-    expect(selectionFlags).toEqual([false]);
+    );
+    await createJobs(view).jobs();
+    expect(view.out.innerHTML).toContain('data-select="job_test"');
+    expect(view.out.innerHTML).toContain('id="delete-selected" hidden');
   });
 
   it("retains Runtime fingerprints and dependent languages inside optional details", async () => {
@@ -120,17 +113,15 @@ describe("concise public UI", () => {
       snapshotDate: "2026-10-17",
       baseDigest: "sha256:example",
     });
-    const html = /<article class="card"><h3>現在の環境<\/h3>[\s\S]*?<\/article>/.exec(
-      page,
-    )?.[0];
-    if (html === undefined) throw new Error("Expected Runtime card");
+    const html = page;
+    expect(html).toContain("<h2>現在の環境</h2>");
     expect(html).toContain("2026-10-17");
     expect(html).toContain("collection-langjapanese");
     expect(html.indexOf("sha256:example")).toBeGreaterThan(
-      html.indexOf("<details>"),
+      html.indexOf("<details"),
     );
     expect(html.indexOf("collection-langcjk")).toBeGreaterThan(
-      html.indexOf("<details>"),
+      html.indexOf("<details"),
     );
   });
 
@@ -148,7 +139,11 @@ describe("concise public UI", () => {
     ]) {
       expect(html).toContain(`href="${path}"`);
     }
-    expect(html).toContain('href="/ja/">LaTeX Renderer');
+    expect(html).toMatch(
+      /class="brand" href="\/ja\/"><img [^>]+>LaTeX Renderer/,
+    );
+    expect(html).toContain('href="/ja/docs/cli/">コマンドライン</a>');
+    expect(html.match(/<dt>/g)).toHaveLength(4);
   });
 
   it("retains latest and exact-version downloads while moving detailed instructions to docs", () => {
@@ -159,6 +154,9 @@ describe("concise public UI", () => {
     );
     for (const path of [
       "client/install.mjs",
+      "client/uninstall.mjs",
+      "client/manifest.json",
+      "mcpb/mcpb.json",
       "client/latest.zip",
       "client/client-1.2.3.zip",
       "mcpb/latest.mcpb",
@@ -168,12 +166,13 @@ describe("concise public UI", () => {
     }
     expect(html).toContain("クライアント 1.2.3");
     expect(html).toContain(
-      'href="/ja/docs/client/#debian-ubuntu-の-apt-パッケージ">Debian・Ubuntu に APT でインストール</a> （Node.js 同梱）',
+      'href="/ja/docs/client/#debian-ubuntu-の-apt-パッケージ">Debian / Ubuntu</a></td><td role="cell" class="sub">APT</td><td role="cell" class="sub">Node.js 同梱',
     );
     expect(html).toContain('href="/ja/docs/client/#linux-macos"');
     expect(html).toContain('href="/ja/docs/windows/"');
     expect(html).not.toContain('class="eyebrow"');
     expect(html).not.toContain("DPAPI");
+    expect(downloadsPage("", "client.zip")).not.toContain('class="meta"');
     expect(downloadsPage("1.2.3", "client.zip")).not.toContain(
       "/downloads/mcpb/",
     );
@@ -186,7 +185,10 @@ describe("concise public UI", () => {
       downloads: true,
       checkedAt: "2026-10-19T00:00:00.000Z",
     });
-    expect(html).toContain("レンダリング処理：停止または確認不可");
+    expect(html).toContain("変換を利用できない可能性があります");
+    expect(html).toMatch(
+      /レンダリング処理<\/td><td [^>]+><span class="state" data-icon="warning"><span>停止または確認不可/,
+    );
     expect(html).toContain('datetime="2026-10-19T00:00:00.000Z"');
     expect(html).toContain('href="/ja/docs/troubleshooting/"');
     expect(html).not.toContain("APIキーを確認");
@@ -204,10 +206,18 @@ describe("concise public UI", () => {
     "labels the %s status check time as UTC instead of an unlabelled Japan time",
     (locale, expected) => {
       const html = statusPage(
-        { api: true, rendering: true, downloads: true, checkedAt: "2026-10-19T00:00:00.000Z" },
+        {
+          api: true,
+          rendering: true,
+          downloads: true,
+          checkedAt: "2026-10-19T00:00:00.000Z",
+        },
         locale,
       );
-      const time = /<time datetime="2026-10-19T00:00:00.000Z" data-local-time>([^<]*)<\/time>/.exec(html)?.[1];
+      const time =
+        /<time datetime="2026-10-19T00:00:00.000Z" data-local-time>([^<]*)<\/time>/.exec(
+          html,
+        )?.[1];
       expect(plain(time)).toBe(expected);
     },
   );
@@ -216,20 +226,35 @@ describe("concise public UI", () => {
     ["ja", "Asia/Tokyo", "2026/10/19 9:00:00 JST"],
     ["en", "America/New_York", "10/18/2026, 8:00:00 PM EDT"],
     ["de", "Europe/Berlin", "19.10.2026, 2:00:00 MESZ"],
-  ] as const)("formats a %s status time in the reader's zone %s with its label", (locale, zone, expected) => {
-    expect(plain(formatStatusTime("2026-10-19T00:00:00.000Z", locale, zone))).toBe(expected);
-  });
+  ] as const)(
+    "formats a %s status time in the reader's zone %s with its label",
+    (locale, zone, expected) => {
+      expect(
+        plain(formatStatusTime("2026-10-19T00:00:00.000Z", locale, zone)),
+      ).toBe(expected);
+    },
+  );
 
   it("leaves unreadable values and unsupported zones unformatted", () => {
     expect(formatStatusTime("not a time", "en")).toBeUndefined();
-    expect(formatStatusTime("2026-10-19T00:00:00.000Z", "en", "Not/AZone")).toBeUndefined();
-    const html = statusPage({ api: true, rendering: true, downloads: true, checkedAt: "unknown" }, "en");
-    expect(html).toContain('<time datetime="unknown" data-local-time>unknown</time>');
+    expect(
+      formatStatusTime("2026-10-19T00:00:00.000Z", "en", "Not/AZone"),
+    ).toBeUndefined();
+    const html = statusPage(
+      { api: true, rendering: true, downloads: true, checkedAt: "unknown" },
+      "en",
+    );
+    expect(html).toContain(
+      '<time datetime="unknown" data-local-time>unknown</time>',
+    );
   });
 
   it("shows server-rendered status times in the reader's zone and keeps the server text when formatting fails", () => {
     const times = [
-      { dateTime: "2026-10-19T00:00:00.000Z", textContent: "10/19/2026, 12:00:00 AM UTC" },
+      {
+        dateTime: "2026-10-19T00:00:00.000Z",
+        textContent: "10/19/2026, 12:00:00 AM UTC",
+      },
       { dateTime: "not a time", textContent: "server text" },
     ];
     const selectors: string[] = [];
@@ -241,11 +266,19 @@ describe("concise public UI", () => {
     };
     localizeStatusTimes(root, "en", "America/New_York");
     expect(selectors).toEqual(["time[data-local-time][datetime]"]);
-    expect(plain(times[0]?.textContent ?? undefined)).toBe("10/18/2026, 8:00:00 PM EDT");
+    expect(plain(times[0]?.textContent ?? undefined)).toBe(
+      "10/18/2026, 8:00:00 PM EDT",
+    );
     expect(times[1]?.textContent).toBe("server text");
     // An unsupported zone keeps the server's UTC text as well.
-    localizeStatusTimes({ querySelectorAll: () => times.slice(0, 1) }, "en", "Not/AZone");
-    expect(plain(times[0]?.textContent ?? undefined)).toBe("10/18/2026, 8:00:00 PM EDT");
+    localizeStatusTimes(
+      { querySelectorAll: () => times.slice(0, 1) },
+      "en",
+      "Not/AZone",
+    );
+    expect(plain(times[0]?.textContent ?? undefined)).toBe(
+      "10/18/2026, 8:00:00 PM EDT",
+    );
     // The public page script applies it to the document on load.
     expect(readFileSync("apps/admin-web/src/browser/site.ts", "utf8")).toMatch(
       /DOMContentLoaded[\s\S]*localizeStatusTimes\(/,
@@ -253,7 +286,7 @@ describe("concise public UI", () => {
   });
 
   it("gives hidden setup controls precedence over grid and checkbox label layouts", () => {
-    expect(setupStyle).toContain("[hidden] { display:none !important; }");
-    expect(setupStyle).toContain("label { display:grid;");
+    expect(setupStyle).toMatch(/\[hidden\]\s*\{\s*display:\s*none !important;/);
+    expect(setupStyle).toMatch(/label\s*\{\s*display:\s*grid;/);
   });
 });

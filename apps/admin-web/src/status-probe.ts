@@ -37,8 +37,7 @@ function shareStatusProbe(probe: StatusProbe, deadlineMs: number): StatusProbe {
   return () => {
     const now = Date.now(),
       age = now - (settledAt ?? startedAt),
-      limit =
-        settledAt === undefined ? deadlineMs : statusSnapshotTtlMs;
+      limit = settledAt === undefined ? deadlineMs : statusSnapshotTtlMs;
     if (latest && age >= 0 && age < limit) return latest;
     const current = withDeadline(probe(), deadlineMs);
     const settle = () => {
@@ -70,13 +69,37 @@ function withDeadline(
     });
   });
 }
+
+// Only an explicit stop replaces the app shell during a rolling update.
+export async function appAvailable(
+  config: Pick<WebConfig, "renderingHealthUrl" | "statusProbeTimeoutMs">,
+) {
+  try {
+    const response = await fetch(
+      new URL("/auth/config", config.renderingHealthUrl),
+      {
+        signal: AbortSignal.timeout(config.statusProbeTimeoutMs),
+        redirect: "error",
+      },
+    );
+    void response.body?.cancel().catch(() => {});
+    return !(
+      response.ok && response.headers.get("X-Renderer-Access") === "stopped"
+    );
+  } catch {
+    return true;
+  }
+}
+
 export function createStatusProbe(
   config: WebConfig,
   distribution: ClientDistribution,
   dependencies: ProbeDependencies = {},
 ): StatusProbe {
   return shareStatusProbe(async () => {
-    const snapshot = await (dependencies.services ?? readHttpServicesSnapshot)();
+    const snapshot = await (
+      dependencies.services ?? readHttpServicesSnapshot
+    )();
     const downloads =
       distribution.archive.byteLength > 0 &&
       distribution.manifest.byteLength > 0 &&

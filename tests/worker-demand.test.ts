@@ -302,7 +302,10 @@ print(json.dumps(result))
           checkDemand,
         ]),
       ],
-      { stdio: ["ignore", descriptor, "inherit"], timeout: fixtureCommandTimeout },
+      {
+        stdio: ["ignore", descriptor, "inherit"],
+        timeout: fixtureCommandTimeout,
+      },
     );
   } finally {
     closeSync(descriptor);
@@ -323,24 +326,34 @@ print(json.dumps(result))
 
 it.each([
   { backend: "unavailable" },
-  { backend: "tmpfs", lastVerification: { result: "failed", source: "worker", at: parityTime } },
-] satisfies RendererOutputState[])("reports lost output admission through both health readers ($backend)", (failed) => {
-  const f = fixture();
-  for (const [output, operational] of [
-    [{ backend: "tmpfs" }, true],
-    [failed, false],
-    [{ backend: "tmpfs" }, true],
-  ] as const) {
-    const heartbeat = { ...fresh, output };
-    const health = healthReaders(f, { service: active, heartbeat });
-    const expected = operational
-      ? { operational: true, state: "running" }
-      : { operational: false, state: "unavailable", reason: "output_unavailable" };
-    expect(health.node).toEqual({ ...expected, output });
-    expect(health.python).toEqual(expected);
-    expect(health.http).toEqual([200, 200, 200, operational ? 200 : 503]);
-  }
-});
+  {
+    backend: "tmpfs",
+    lastVerification: { result: "failed", source: "worker", at: parityTime },
+  },
+] satisfies RendererOutputState[])(
+  "reports lost output admission through both health readers ($backend)",
+  (failed) => {
+    const f = fixture();
+    for (const [output, operational] of [
+      [{ backend: "tmpfs" }, true],
+      [failed, false],
+      [{ backend: "tmpfs" }, true],
+    ] as const) {
+      const heartbeat = { ...fresh, output };
+      const health = healthReaders(f, { service: active, heartbeat });
+      const expected = operational
+        ? { operational: true, state: "running" }
+        : {
+            operational: false,
+            state: "unavailable",
+            reason: "output_unavailable",
+          };
+      expect(health.node).toEqual({ ...expected, output });
+      expect(health.python).toEqual(expected);
+      expect(health.http).toEqual([200, 200, 200, operational ? 200 : 503]);
+    }
+  },
+);
 
 const demandCases = [
   { name: "empty", sql: "", interactive: false },

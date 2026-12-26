@@ -1,0 +1,58 @@
+export const header = `
+/* Header */
+.top { position: sticky; inset-block-start: 0; z-index: 20; display: flex; align-items: center; gap: var(--space-5); min-block-size: var(--header); padding-inline: max(var(--gutter), 50% - var(--shell) / 2 + var(--gutter)); border-block-end: var(--border); background: var(--bg); }
+.brand { display: inline-flex; align-items: center; min-block-size: var(--control); gap: 0.5rem; color: var(--text); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.brand:hover { color: var(--text); }
+.brand small { color: var(--text-muted); font-size: var(--font-sm); font-weight: 400; }
+.tabs { display: flex; align-self: stretch; gap: 0.25rem; min-inline-size: 0; }
+.tabs a { display: flex; align-items: center; padding-inline: 0.625rem; border-block: 2px solid transparent; color: var(--accent); font-size: var(--font-sm); font-weight: 400; text-decoration: none; white-space: nowrap; }
+.tabs a:hover { color: var(--accent-hover); border-block-end-color: var(--line-control); }
+.tabs a[aria-current] { color: var(--text); font-weight: 600; border-block-end-color: var(--accent); }
+.top-end { display: flex; align-items: center; gap: 0.25rem; margin-inline-start: auto; }
+.top.full { padding-inline: 1.25rem max(1.25rem, 100% - 14.5rem - var(--wide) + 1.25rem); }
+.top.solo-top { padding-inline: 1.25rem; }
+.top .btn { min-block-size: var(--control); }
+.tabs, .brand, .top-end > .btn { flex-shrink: 0; }
+.top-end, .top-end > .menu, .top-end > .menu > summary { min-inline-size: 0; max-inline-size: 100%; }
+.name { max-inline-size: 10rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.only-phone { display: none; }
+
+/* Admin */
+.admin { display: grid; grid-template-columns: 14.5rem minmax(0, 1fr); }
+.side-nav { position: sticky; inset-block-start: var(--header); align-self: start; block-size: calc(100dvh - var(--header)); overflow: auto; padding: 1rem 0.625rem; border-inline-end: var(--border); background: var(--bg-subtle); }
+/* A heading is a small label. A link is larger, starts with its icon and is set in from the heading. */
+.group + .group { margin-block-start: 1.25rem; }
+.group h2 { padding: 0 0.625rem 0.25rem; color: var(--text-muted); font-size: var(--font-xs); font-weight: 600; line-height: 1.35; }
+.group a { display: flex; align-items: center; gap: 0.625rem; min-block-size: 2.25rem; padding: 0.1875rem 0.625rem; border-radius: var(--radius); color: var(--text); font-size: var(--font-sm); line-height: 1.35; text-decoration: none; }
+.group a svg { color: var(--text-muted); }
+.group a:hover { background: var(--bg-strong); }
+.group a:hover svg { color: var(--text); }
+.group a[aria-current] svg { color: inherit; }
+.group a[aria-current] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.admin .page { max-inline-size: var(--wide); margin-inline: 0; padding: 1.75rem 2rem 4rem; }
+@media (max-width: 900px) {
+  .top, .top.full { gap: 0.75rem; padding-inline: var(--gutter) 0.5rem; }
+  .admin .page { padding: 1.25rem var(--gutter) 3rem; }
+}
+/* The admin tables need the full width below 1100px, so the sidebar moves into the menu button. */
+@media (max-width: 1100px) {
+  .admin { grid-template-columns: minmax(0, 1fr); }
+  .side-nav, .top.full .not-phone { display: none; }
+  .top.full .only-phone { display: block; }
+  .menu .group h2 { padding-block-start: 0.75rem; }
+  .menu .group a { min-block-size: 2.75rem; }
+  .menu .group + .group { margin-block-start: 0.25rem; }
+}
+@media (max-width: 480px) { .brand { display: inline-grid; grid-template-columns: auto auto; gap: 0 0.5rem; align-content: center; line-height: 1.3; } .brand img { grid-row: 1 / span 2; } .brand:not(:has(small)) img { grid-row: 1; } .brand small { grid-column: 2; line-height: 1.2; } }
+@media (max-width: 1199px) { .tabs { display: none; } .top:has(.tabs) .only-phone { display: block; } .top:has(.tabs) .not-phone { display: none; } }
+
+.top-end .btn { white-space:nowrap; }
+.top-end summary { padding-inline:var(--space-2); }
+@media (max-width:480px) { .top-end summary { white-space:normal; padding-inline:var(--space-1); } }
+@media (max-height:30rem) { .top, .side-nav { position:static; block-size:auto; } }
+ .top-end .menu > summary > span:not(.only-phone, .not-phone), .top-end .menu > summary > .not-phone { display:inline-flex; align-items:center; gap:var(--space-2); min-inline-size:0; }
+@media(max-width:1199px) { .top:has(.tabs) .menu > summary > .not-phone {display:none;} .top:has(.tabs) summary > .only-phone {display:inline-flex; align-items:center; gap:var(--space-2);} }
+@media(max-width:1100px) { .top.full .menu > summary > .not-phone {display:none;} .top.full summary > .only-phone {display:inline-flex; align-items:center; gap:var(--space-2);} }
+main:has(#content h1) #admin-title > h1 { display:none; }
+main:has(#content h1) #admin-title { justify-content:flex-end; }
+`;

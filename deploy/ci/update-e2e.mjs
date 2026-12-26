@@ -1,4 +1,8 @@
-import { managedRelease, serverArchive, serverDirectory } from "../scripts/release-build-policy.mjs";
+import {
+  managedRelease,
+  serverArchive,
+  serverDirectory,
+} from "../scripts/release-build-policy.mjs";
 import assert from "node:assert/strict";
 import { publishRollbackFixture } from "./application-rollback.mjs";
 import { maintenancePause, withRestoration } from "./host-maintenance.mjs";
@@ -76,6 +80,7 @@ import {
   runUpdatePreflight,
   stageCandidateArchive,
   verifyControllerIdentity,
+  verifyInstalledEnvelope,
   verifySelectedUpdater,
   waitForInstalledController,
 } from "./installed-update-apply.mjs";
@@ -93,6 +98,7 @@ import { deploymentFailure, recordUpdateFailure } from "./release-failure.mjs";
 
 const variant = process.env.CI_UPDATE_BASELINE;
 const transitionHost = variant === "transition";
+const currentStable = variant === "current-stable";
 const predecessorTag = process.env.CI_UPDATE_PREDECESSOR_TAG;
 const predecessor = isPredecessorBaseline(variant);
 const legacy = variant === "legacy";
@@ -169,18 +175,29 @@ async function completeDeferredRuntimeRebuild() {
   );
   if (!deferred(before)) return;
   const since = Date.now();
-  assert(phaseTimeLeft() > 30_000, "Too little phase time to start Runtime rebuild");
+  assert(
+    phaseTimeLeft() > 30_000,
+    "Too little phase time to start Runtime rebuild",
+  );
   const started = await call("/v1/refresh", "POST");
   if (started.status !== 202)
-    throw new Error(`Image Manager refresh was not accepted: ${started.status}`);
+    throw new Error(
+      `Image Manager refresh was not accepted: ${started.status}`,
+    );
   const deadline = Date.now() + Math.min(45 * 60_000, phaseTimeLeft());
   let operation;
   for (;;) {
     operation = (await call(`/v1/operations/${started.body.id}`)).body;
     const state = (await call("/v1/state")).body;
-    if (["failed", "succeeded"].includes(operation.status) && !state.activeOperationId) break;
+    if (
+      ["failed", "succeeded"].includes(operation.status) &&
+      !state.activeOperationId
+    )
+      break;
     if (Date.now() > deadline)
-      throw new Error(`Deferred Runtime rebuild ${started.body.id} did not finish: ${operation.status}`);
+      throw new Error(
+        `Deferred Runtime rebuild ${started.body.id} did not finish: ${operation.status}`,
+      );
     await delay(5_000);
   }
   const after = (await call("/v1/state")).body;
@@ -192,7 +209,12 @@ async function completeDeferredRuntimeRebuild() {
     const error = new Error(
       `Deferred Runtime rebuild did not complete: ${JSON.stringify({ status: operation.status, error: operation.error, lastApplyError: after.lastApplyError })}`,
     );
-    if (operation.status === "failed") error.relay = { since, until: Date.parse(operation.finishedAt), message: operation.error };
+    if (operation.status === "failed")
+      error.relay = {
+        since,
+        until: Date.parse(operation.finishedAt),
+        message: operation.error,
+      };
     throw error;
   }
   console.log(
@@ -205,7 +227,9 @@ async function completeDeferredRuntimeRebuild() {
 const root = await mkdtemp("/opt/latex-renderer/update-staging/bootstrap-");
 const run = (cmd, args, options = {}) =>
   execFileSync(cmd, args, {
-    stdio: "inherit", ...options, timeout: Math.min(options.timeout ?? 5_400_000, phaseTimeLeft(2)),
+    stdio: "inherit",
+    ...options,
+    timeout: Math.min(options.timeout ?? 5_400_000, phaseTimeLeft(2)),
   });
 function mcpbSignatureDigest(bytes) {
   const footer = Buffer.from("MCPB_SIG_END"),
@@ -234,12 +258,15 @@ async function runUpdate() {
   // Check the actual mapping and system trust on every boot, without using
   // any API budget. The relay rejects this path locally.
   const probe = await globalThis.fetch("https://api.github.com/ci-probe", {
-    redirect: "error", signal: globalThis.AbortSignal.timeout(5000),
+    redirect: "error",
+    signal: globalThis.AbortSignal.timeout(5000),
   });
   await probe.body?.cancel();
   assert.equal(probe.status, 403);
   assert.equal(probe.headers.get("x-ci-relay"), "denied");
-  const stage = transitionHost ? (await import("./test-hosts/transition.mjs")).stage : async () => {};
+  const stage = transitionHost
+    ? (await import("./test-hosts/transition.mjs")).stage
+    : async () => {};
   await stage("candidate-verification");
   const attestationBundle = join(root, "candidate-attestation.jsonl");
   for (const [path, maximum] of [
@@ -272,8 +299,16 @@ async function runUpdate() {
     root,
   ]);
   const candidate = join(root, serverDirectory(tag.slice(1)));
-  const target = { version: tag.slice(1), tag, commit, artifact, digest, attestationBundle,
-    sourceRef: validationSourceRef, source: candidate };
+  const target = {
+    version: tag.slice(1),
+    tag,
+    commit,
+    artifact,
+    digest,
+    attestationBundle,
+    sourceRef: validationSourceRef,
+    source: candidate,
+  };
   // Recreate both /run barriers on every boot, including resumed Apply.
   // Historical releases schedule the bootstrap directly after ten seconds;
   // creating this drop-in only after owner/render smoke leaves a live job
@@ -299,7 +334,13 @@ async function runUpdate() {
   run("/usr/bin/systemctl", ["daemon-reload"]);
   if (transitionHost && process.env.TRANSITION_PHASE !== "pause") {
     const { resumeTransition } = await import("./test-hosts/transition.mjs");
-    return resumeTransition({ root, run, target, maintenance, completeDeferredRuntimeRebuild });
+    return resumeTransition({
+      root,
+      run,
+      target,
+      maintenance,
+      completeDeferredRuntimeRebuild,
+    });
   }
   await stage("publication");
   // Use the signed candidate's actual publication code on a tiny private
@@ -335,9 +376,7 @@ async function runUpdate() {
     publishedMcpbRoot = null,
   ) => {
     const manifest = await deployer.verifyExtractedRelease(release, source);
-    const stage = await mkdtemp(
-      "/opt/latex-renderer/update-staging/initial-",
-    );
+    const stage = await mkdtemp("/opt/latex-renderer/update-staging/initial-");
     try {
       const assembly = await deployer.buildBootstrapRelease(
         stage,
@@ -349,10 +388,7 @@ async function runUpdate() {
           artifact:
             source === candidate
               ? artifact
-              : join(
-                  dirname(source),
-                  serverArchive(release.version),
-                ),
+              : join(dirname(source), serverArchive(release.version)),
         },
       );
       if (source === candidate && deployer === helper)
@@ -406,7 +442,12 @@ async function runUpdate() {
         );
       } catch (error) {
         const exit = /exited with code ([1-9]\d*)$/.exec(error.message);
-        if (exit) error.relay = { since, until: Date.now(), message: deploymentFailure(tail, exit[1]) };
+        if (exit)
+          error.relay = {
+            since,
+            until: Date.now(),
+            message: deploymentFailure(tail, exit[1]),
+          };
         throw error;
       } finally {
         process.stdout.write = write;
@@ -432,18 +473,28 @@ async function runUpdate() {
         tag: historicalTag,
       }
     : null;
+  const requestedBaseline = updateBaselineTag(
+    variant,
+    process.arch,
+    predecessorTag,
+  );
   const transitionTag = updateTransitionTag(
     variant,
-    updateBaselineTag(variant, process.arch, predecessorTag),
+    requestedBaseline,
     candidateManifest,
     candidatePolicy,
   );
   const installedApply = predecessor || legacy;
   const policyTag = `v${[1, 7, 4].join(".")}`;
-  const policyHop = installedApply && managedRelease(candidateManifest.version) &&
-    (transitionTag ?? updateBaselineTag(variant, process.arch, predecessorTag)) === `v${[1, 7, 3].join(".")}`
-    ? await downloadPublishedRelease(policyTag, await mkdtemp(join(root, "policy-")))
-    : null;
+  const policyHop =
+    installedApply &&
+    managedRelease(candidateManifest.version) &&
+    (transitionTag ?? requestedBaseline) === `v${[1, 7, 3].join(".")}`
+      ? await downloadPublishedRelease(
+          policyTag,
+          await mkdtemp(join(root, "policy-")),
+        )
+      : null;
   const transition = transitionTag
     ? { tag: transitionTag, stage: join(root, "transition") }
     : undefined;
@@ -452,32 +503,42 @@ async function runUpdate() {
   const seedStage = seedTag ? join(root, "seed") : null;
   if (seedStage) await mkdir(seedStage);
   await stage("baseline-download");
-  const { baseline, baselineTag, intermediate, seed } = await acquireUpdateBaseline(
-    {
-      variant,
-      architecture: process.arch,
-      stage: oldStage,
-      predecessorTag,
-      transition,
-      run,
-      ...(seedTag ? { seed: { tag: seedTag, stage: seedStage } } : {}),
-    },
-    {
-      activateHttps: async (run, baseline) => {
-        if (predecessor)
-          await writeFile(
-            ciProxyPath,
-            await readStandaloneProxy(baseline.source),
-          );
-        await activateStandaloneHttps(run);
+  const { baseline, baselineTag, intermediate, seed } =
+    await acquireUpdateBaseline(
+      {
+        variant,
+        architecture: process.arch,
+        stage: oldStage,
+        predecessorTag,
+        transition,
+        run,
+        ...(seedTag ? { seed: { tag: seedTag, stage: seedStage } } : {}),
       },
-    },
-  );
+      {
+        activateHttps: async (run, baseline) => {
+          if (predecessor)
+            await writeFile(
+              ciProxyPath,
+              await readStandaloneProxy(baseline.source),
+            );
+          await activateStandaloneHttps(run);
+        },
+      },
+    );
+  assert.equal(baselineTag, requestedBaseline);
+  if (currentStable)
+    assert(seed, "current-stable requires the published transition seed");
   if (transitionHost) {
     const { baseline: pin } = await import("./test-hosts/transition.mjs");
     const archive = join(oldStage, serverArchive(baseline.version));
-    const hash = createHash("sha256").update(await readFile(archive)).digest("hex");
-    if (baselineTag !== pin.tag || baseline.commit !== pin.commit || "sha256:" + hash !== pin.digest)
+    const hash = createHash("sha256")
+      .update(await readFile(archive))
+      .digest("hex");
+    if (
+      baselineTag !== pin.tag ||
+      baseline.commit !== pin.commit ||
+      "sha256:" + hash !== pin.digest
+    )
       throw new Error("Unexpected published transition baseline");
   }
   if (intermediate) {
@@ -504,17 +565,19 @@ async function runUpdate() {
     pathToFileURL(join(candidate, "deploy/scripts/updater-slots.mjs"))
   );
   const slots = new UpdaterSlots("/opt/latex-renderer/updater", 0);
-  const bootstrap = "/opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs";
-  const activateUpdater = () => retryCiMutation(() =>
-    run("/usr/local/bin/node", [bootstrap, "activate"], {
-      stdio: ["ignore", "inherit", "pipe"],
-      encoding: "utf8",
-    }),
-  );
+  const bootstrap =
+    "/opt/latex-renderer/updater/bootstrap-v1/updater-bootstrap.mjs";
+  const activateUpdater = () =>
+    retryCiMutation(() =>
+      run("/usr/local/bin/node", [bootstrap, "activate"], {
+        stdio: ["ignore", "inherit", "pipe"],
+        encoding: "utf8",
+      }),
+    );
   if (seed) {
     await stage("baseline-update");
-    // Reach the predecessor the way an installed host does: its controller
-    // applies the published release, then the new Updater is activated.
+    // Use the installed update path, including the target's own preflight
+    // and Updater bootstrap for the first managed application.
     await applyWithInstalledController({
       slots,
       run,
@@ -526,11 +589,12 @@ async function runUpdate() {
         attestationBundle: join(oldStage, "attestation.jsonl"),
       },
       // v1.7.2 verifies its published client assets over the CI HTTPS host.
-      historicalHop: true,
+      historicalHop: !currentStable,
       automatic: transitionHost,
     });
     await maintenance.deployed();
-    await activateUpdater();
+    // Preflight and bootstrap already activated Stable before its first Apply.
+    if (!currentStable) await activateUpdater();
     verifyControllerIdentity(
       await waitForInstalledController(await installedController()),
       { ...baseline, tag: baselineTag },
@@ -599,9 +663,8 @@ async function runUpdate() {
   // hop, then exercise the exact v1.7.2 setup output against the candidate.
   const installManagedIngress = () =>
     installPredecessorManagedIngress(baseline.source, run, { environmentPath });
-  let managedIngress = managedOnly && !intermediate
-    ? await installManagedIngress()
-    : null;
+  let managedIngress =
+    managedOnly && !intermediate ? await installManagedIngress() : null;
   // Predecessor recovery and the installed rollback check both return to the
   // release that was active before the candidate update.
   const baselineRoot =
@@ -639,11 +702,25 @@ async function runUpdate() {
   }
   // Releases from v1.7.4 through v1.7.8 create the first Runtime of a direct
   // deployment without the saved languages. Apply them as an operator would.
-  const images = JSON.parse(await readFile("/var/lib/latex-renderer-image-manager/state.json", "utf8")
-    .catch((error) => { if (error.code === "ENOENT") return "{}"; throw error; }));
-  if (images.current && images.desired.languages.some((name) => !images.current.languages?.includes(name))) {
+  const images = JSON.parse(
+    await readFile(
+      "/var/lib/latex-renderer-image-manager/state.json",
+      "utf8",
+    ).catch((error) => {
+      if (error.code === "ENOENT") return "{}";
+      throw error;
+    }),
+  );
+  if (
+    images.current &&
+    images.desired.languages.some(
+      (name) => !images.current.languages?.includes(name),
+    )
+  ) {
     await stage("baseline-languages");
-    run("/usr/local/bin/node", ["/opt/latex-renderer/current/deploy/scripts/reconcile-managed-runtime.mjs"]);
+    run("/usr/local/bin/node", [
+      "/opt/latex-renderer/current/deploy/scripts/reconcile-managed-runtime.mjs",
+    ]);
   }
   await stage("baseline-smoke");
   // Persist a real owner, DB record and storage data before candidate update.
@@ -683,11 +760,31 @@ async function runUpdate() {
     ? readPredecessorFixture(await expectedSchema(baseline.source))
     : null;
   if (fixture) await verifyPredecessorFixture(fixture, fixture.schema);
+  if (currentStable) {
+    const { updateFromCurrentStable } = await import("./current-stable.mjs");
+    return updateFromCurrentStable({
+      root,
+      run,
+      slots,
+      target,
+      maintenance,
+      completeDeferredRuntimeRebuild,
+      baseline: { ...baseline, tag: baselineTag },
+      activationDropIn,
+      fixture,
+      passwordFile: password,
+      data,
+      sentinel,
+    });
+  }
   const compactOrigin = variant === "compact-origin";
   let compactControllerPid;
   let compactControllerReady;
   let originalIdleLines = [];
-  if (compactOrigin || (transitionHost && process.env.TRANSITION_MODE === "compact")) {
+  if (
+    compactOrigin ||
+    (transitionHost && process.env.TRANSITION_MODE === "compact")
+  ) {
     await stage("compact-reconcile");
     const path = "/etc/latex-renderer/renderer.env";
     const settings = {
@@ -747,10 +844,20 @@ async function runUpdate() {
   }
   if (transitionHost) {
     const { pauseTransition } = await import("./test-hosts/transition.mjs");
-    return pauseTransition({ run, target, slots, fixture, data, maintenance,
-      baseline: { ...baseline, tag: baselineTag,
+    return pauseTransition({
+      run,
+      target,
+      slots,
+      fixture,
+      data,
+      maintenance,
+      baseline: {
+        ...baseline,
+        tag: baselineTag,
         artifact: join(oldStage, serverArchive(baseline.version)),
-        attestationBundle: join(oldStage, "attestation.jsonl") } });
+        attestationBundle: join(oldStage, "attestation.jsonl"),
+      },
+    });
   }
   if (predecessor) maintenance.resume();
   const predecessorHost = predecessor
@@ -804,7 +911,10 @@ async function runUpdate() {
     pathToFileURL(join(candidate, "deploy/scripts/update-recovery.mjs"))
   );
   const retention = fixture ? await configurePredecessorRecovery() : undefined;
-  const recovery = new RecoveryStore("/var/lib/latex-renderer-update-recovery", retention);
+  const recovery = new RecoveryStore(
+    "/var/lib/latex-renderer-update-recovery",
+    retention,
+  );
   const fromLegacyController = (release) =>
     release.version === historical?.version;
   let firstRecovery;
@@ -881,12 +991,16 @@ async function runUpdate() {
         run,
         from: { ...previousRelease, tag: `v${previousRelease.version}` },
         release: { ...release, ...pins, source },
-        historicalHop: legacyController || source === intermediate?.source || source === policyHop?.source,
+        historicalHop:
+          legacyController ||
+          source === intermediate?.source ||
+          source === policyHop?.source,
         legacy: legacyController,
         receiptTransition:
           release.version === candidateManifest.version &&
           candidateManifest.minimumApplicationVersion !== undefined &&
-          previousRelease.version === candidateManifest.buildReceiptTransitionVersion,
+          previousRelease.version ===
+            candidateManifest.buildReceiptTransitionVersion,
       }).then(() => maintenance.deployed(source === candidate));
     if (predecessor) {
       const proxy = managedIngress ?? predecessorHost.proxy;
@@ -894,7 +1008,11 @@ async function runUpdate() {
         await assertRetainedManagedIngress(managedIngress);
         await applyInstalled();
         await assertRetainedManagedIngress(managedIngress);
-        run("/usr/bin/systemctl", ["is-active", "--quiet", "latex-renderer-ingress.service"]);
+        run("/usr/bin/systemctl", [
+          "is-active",
+          "--quiet",
+          "latex-renderer-ingress.service",
+        ]);
       } else {
         await applyWithPredecessorProxy(proxy, applyInstalled);
       }
@@ -933,7 +1051,9 @@ async function runUpdate() {
           );
         const { reverseProxyWarning } = await response.json();
         if (reverseProxyWarning?.code !== "REVERSE_PROXY_OUTDATED")
-          throw new Error("Admin status did not warn about the retained v1.7.2 routes");
+          throw new Error(
+            "Admin status did not warn about the retained v1.7.2 routes",
+          );
         await verifyRetainedProxyRateLimit({ sharedBudget: true });
         try {
           // Both predecessor proxy templates overwrite the client-IP header.
@@ -952,7 +1072,10 @@ async function runUpdate() {
       await verifyPredecessorProxyRoutes(
         proxy,
         await readStandaloneProxy(source),
-        { predecessorVersion: baseline.version, releaseVersion: release.version },
+        {
+          predecessorVersion: baseline.version,
+          releaseVersion: release.version,
+        },
       );
       await verifyRetainedProxyContent();
     } else if (legacy) {
@@ -967,10 +1090,7 @@ async function runUpdate() {
       { ...intermediate, tag: transitionTag },
       intermediate.source,
       {
-        artifact: join(
-          transition.stage,
-          serverArchive(intermediate.version),
-        ),
+        artifact: join(transition.stage, serverArchive(intermediate.version)),
         attestationBundle: join(transition.stage, "attestation.jsonl"),
       },
     );
@@ -1002,13 +1122,23 @@ async function runUpdate() {
   // layout with its installed controller before running guarded preflight.
   if (policyHop) {
     const stable = target.version.split("-rc.")[0];
-    await checkAutomaticPolicy(run, { ...target, version: stable, tag: "v" + stable }, "unavailable");
-    await (await installedController())("/v1/policy", { channel: "stable", mode: "notify" });
+    await checkAutomaticPolicy(
+      run,
+      { ...target, version: stable, tag: "v" + stable },
+      "unavailable",
+    );
+    await (
+      await installedController()
+    )("/v1/policy", { channel: "stable", mode: "notify" });
     const stage = dirname(policyHop.source);
-    const before = await apply({ ...policyHop, tag: policyTag }, policyHop.source, {
-      artifact: join(stage, serverArchive(policyHop.version)),
-      attestationBundle: join(stage, "attestation.jsonl"),
-    });
+    const before = await apply(
+      { ...policyHop, tag: policyTag },
+      policyHop.source,
+      {
+        artifact: join(stage, serverArchive(policyHop.version)),
+        attestationBundle: join(stage, "attestation.jsonl"),
+      },
+    );
     await checkRecovery(previousRelease, before);
     await activateUpdater();
     await runningUpdater(policyHop);
@@ -1016,7 +1146,9 @@ async function runUpdate() {
   }
   if (managedOnly && intermediate) {
     managedIngress = await installManagedIngress();
-    predecessorHost.savedEnvironment = managedIngressFixtureEnvironment(predecessorHost.savedEnvironment);
+    predecessorHost.savedEnvironment = managedIngressFixtureEnvironment(
+      predecessorHost.savedEnvironment,
+    );
     // v1.7.2 had no dedicated listener in its active-unit capture for this
     // historical first hop. Start it explicitly when exercising rollback.
   }
@@ -1056,10 +1188,16 @@ async function runUpdate() {
     mutationDirectory.uid !== 0 ||
     (mutationDirectory.mode & 0o7777) !== 0o750
   )
-    throw new Error("Application upgrade did not preserve the host mutation lock");
+    throw new Error(
+      "Application upgrade did not preserve the host mutation lock",
+    );
   run("/usr/sbin/runuser", [
-    "-u", "latex-renderer-update", "--",
-    "/usr/local/bin/node", "--input-type=module", "-e",
+    "-u",
+    "latex-renderer-update",
+    "--",
+    "/usr/local/bin/node",
+    "--input-type=module",
+    "-e",
     `import assert from "node:assert/strict";
      import {open} from "node:fs/promises";
      import {acquireMutationLock} from ${JSON.stringify("file:///opt/latex-renderer/updater/bootstrap-v1/mutation-lock.mjs")};
@@ -1075,31 +1213,38 @@ async function runUpdate() {
     rendererScopedDiskLocation,
     rendererOutputReportedState,
     rendererOutputStatus,
-  } = await import(
-    "/opt/latex-renderer/current/deploy/scripts/renderer-output-settings.mjs"
-  );
-  const { assertRendererOutputDisk } = await import(
-    "/opt/latex-renderer/current/apps/renderer-worker/dist/renderer-output.js"
-  );
+  } =
+    await import("/opt/latex-renderer/current/deploy/scripts/renderer-output-settings.mjs");
+  const { assertRendererOutputDisk } =
+    await import("/opt/latex-renderer/current/apps/renderer-worker/dist/renderer-output.js");
   const outputEnvironment = parseEnv(await readFile(environmentPath, "utf8"));
   const state = readRendererOutputState();
-  if (!state) throw new Error("The upgraded host did not record output storage");
+  if (!state)
+    throw new Error("The upgraded host did not record output storage");
   const { outputDisk, configuredMode, maxOutputBytes, maxOutputFileCount } =
     rendererOutputSettings(outputEnvironment);
-  const disk = rendererScopedDiskLocation(state) ??
+  const disk =
+    rendererScopedDiskLocation(state) ??
     rendererOutputDiskLocation(state, outputEnvironment.STORAGE_ROOT);
   if (state.configuredMode !== configuredMode)
-    throw new Error("The upgraded host recorded the wrong configured output mode");
+    throw new Error(
+      "The upgraded host recorded the wrong configured output mode",
+    );
   if (state.lastVerification?.source !== "host")
     throw new Error("The upgraded host did not record output preparation");
   if (outputDisk && disk) {
-    assertRendererOutputDisk({ ...outputDisk, ...disk }, {
-      maxOutputBytes,
-      maxOutputFileCount,
-      seccompProfile: outputEnvironment.RENDERER_SECCOMP_PROFILE,
-    });
+    assertRendererOutputDisk(
+      { ...outputDisk, ...disk },
+      {
+        maxOutputBytes,
+        maxOutputFileCount,
+        seccompProfile: outputEnvironment.RENDERER_SECCOMP_PROFILE,
+      },
+    );
     if (state.lastVerification.result !== "pending")
-      throw new Error("The upgraded host did not record pending Worker verification");
+      throw new Error(
+        "The upgraded host did not record pending Worker verification",
+      );
   } else if (
     state.backend !== "monitored" ||
     state.lastVerification.result !== "monitoring" ||
@@ -1166,12 +1311,15 @@ async function runUpdate() {
         "OS tmpfiles pass reverted controller directory ownership/mode",
       );
   }
-  const firstManaged = installedApply && managedRelease(candidateRelease.version) &&
+  const firstManaged =
+    installedApply &&
+    managedRelease(candidateRelease.version) &&
     !managedRelease(previousRelease.version);
   let barrierPassed = false;
   if (firstManaged) {
     const { state } = await verifySelectedUpdater(slots, candidateRelease);
-    if (state.candidate) throw new Error("Standalone Updater was nominated again");
+    if (state.candidate)
+      throw new Error("Standalone Updater was nominated again");
   } else {
     // The direct deployment lanes and later installed updates nominate
     // a different target. Require the full delayed-commit rehearsal there.
@@ -1179,10 +1327,13 @@ async function runUpdate() {
       await verifyActivationCommitBarrier(slots, candidateRelease);
       barrierPassed = true;
     } finally {
-      console.log(JSON.stringify({
-        event: "ci.updater_activation_rehearsal", baseline: variant,
-        outcome: barrierPassed ? "passed" : "failed",
-      }));
+      console.log(
+        JSON.stringify({
+          event: "ci.updater_activation_rehearsal",
+          baseline: variant,
+          outcome: barrierPassed ? "passed" : "failed",
+        }),
+      );
     }
   }
   if (variant === "previous-stable" && !barrierPassed)
@@ -1196,17 +1347,14 @@ async function runUpdate() {
     !active.previous
   )
     throw new Error("Independent Updater cutover did not finish");
-  // Compare the whole signed envelope, including the packaged host tools.
-  const signedEnvelope = await readFile(join(candidate, ".latex-renderer-updater.json"));
-  for (const path of [
-    join(installed.root, "envelope.json"),
-    "/opt/latex-renderer/current/.latex-renderer-updater.json",
-  ]) assert((await readFile(path)).equals(signedEnvelope), "Updater envelope differs from the candidate");
+  await verifyInstalledEnvelope(candidate, installed);
   const verifyCandidateController = async () => {
     const state = await waitForInstalledController(await installedController());
     verifyControllerIdentity(state, candidateRelease, active.current);
     if (firstManaged) {
-      const switched = state.policyEvents?.some((event) => event.cause === "preflight");
+      const switched = state.policyEvents?.some(
+        (event) => event.cause === "preflight",
+      );
       assert.equal(state.policy.mode, switched ? "automatic" : "notify");
     }
   };
@@ -1332,7 +1480,11 @@ async function runUpdate() {
       const describe = async (path) => {
         try {
           const info = await lstat(path);
-          return { uid: info.uid, mode: (info.mode & 0o7777).toString(8), directory: info.isDirectory() };
+          return {
+            uid: info.uid,
+            mode: (info.mode & 0o7777).toString(8),
+            directory: info.isDirectory(),
+          };
         } catch (statError) {
           return { error: statError.code };
         }
@@ -1342,7 +1494,12 @@ async function runUpdate() {
       try {
         again = serverSetupChangeReview(now, model).envelope;
       } catch (reviewError) {
-        again = { error: reviewError instanceof Error ? reviewError.message.slice(0, 200) : "unknown" };
+        again = {
+          error:
+            reviewError instanceof Error
+              ? reviewError.message.slice(0, 200)
+              : "unknown",
+        };
       }
       console.log(
         JSON.stringify({
@@ -1353,8 +1510,12 @@ async function runUpdate() {
             again?.candidateSha256 !== envelope.candidateSha256,
           reviewError: again?.error ?? null,
           etc: await describe("/etc/latex-renderer"),
-          transaction: await describe("/etc/latex-renderer/authentication-transaction"),
-          installationJournal: await describe("/etc/latex-renderer/installation-transaction/journal.json"),
+          transaction: await describe(
+            "/etc/latex-renderer/authentication-transaction",
+          ),
+          installationJournal: await describe(
+            "/etc/latex-renderer/installation-transaction/journal.json",
+          ),
         }),
       );
       throw error;
@@ -1414,9 +1575,8 @@ async function runUpdate() {
   )
     throw new Error("Settings cutover did not restore the original review");
   run("/usr/bin/env", smokeArgs);
-  const { readWorkerOutputState } = await import(
-    "/opt/latex-renderer/current/deploy/scripts/worker-health.mjs"
-  );
+  const { readWorkerOutputState } =
+    await import("/opt/latex-renderer/current/deploy/scripts/worker-health.mjs");
   const output = rendererOutputStatus(
     rendererOutputReportedState(outputEnvironment, readWorkerOutputState()),
   );
@@ -1426,7 +1586,9 @@ async function runUpdate() {
     output.lastVerification.result !== (disk ? "verified" : "monitoring") ||
     output.protection !== (disk ? "full" : "monitoring-only")
   )
-    throw new Error("The upgraded Worker did not verify the prepared output backend");
+    throw new Error(
+      "The upgraded Worker did not verify the prepared output backend",
+    );
   // Exercise the first-install branch with real rootless Docker and the
   // candidate's exact immutable Runtime, without touching live manager state.
   const inventoryParent = join(root, "inventory-parent");
@@ -1543,7 +1705,13 @@ async function runUpdate() {
     await retryCiMutation(() =>
       run(
         "/usr/bin/python3",
-        ["-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py", "updater-activate"],
+        [
+          "-I",
+          "-B",
+          "-S",
+          "/usr/local/libexec/privileged-runtime.py",
+          "updater-activate",
+        ],
         { stdio: "pipe" },
       ),
     );
@@ -1574,10 +1742,18 @@ async function runUpdate() {
   await slots.nominate(active.previous);
   await slots.begin();
   run("/usr/bin/python3", [
-    "-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py", "updater-recover",
+    "-I",
+    "-B",
+    "-S",
+    "/usr/local/libexec/privileged-runtime.py",
+    "updater-recover",
   ]);
   run("/usr/bin/systemctl", ["start", "latex-renderer-update-manager.service"]);
-  assert.deepEqual(await slots.state(), active, "Interrupted activation was not recovered");
+  assert.deepEqual(
+    await slots.state(),
+    active,
+    "Interrupted activation was not recovered",
+  );
   run("/bin/sh", [
     "/opt/latex-renderer/current/deploy/scripts/wait-update-manager-socket.sh",
   ]);
@@ -1645,25 +1821,51 @@ async function runUpdate() {
   );
   const switchRuntime = async (version) => {
     run("/usr/bin/install", [
-      "-o", "root", "-g", "root", "-m", "0755",
+      "-o",
+      "root",
+      "-g",
+      "root",
+      "-m",
+      "0755",
       "/usr/local/bin/latex-renderer-ci-node" + version.split(".")[0],
       "/usr/local/bin/.latex-renderer-ci-node.next",
     ]);
-    await rename("/usr/local/bin/.latex-renderer-ci-node.next", "/usr/local/bin/node");
+    await rename(
+      "/usr/local/bin/.latex-renderer-ci-node.next",
+      "/usr/local/bin/node",
+    );
     await registerCiRuntime(version);
     if (firstManaged) {
       // Legacy units bind a private tool generation. Refresh it while the
       // candidate and its controller are still selected and idle.
       await runUpdatePreflight(run);
       await maintenance.pause();
-      const record = JSON.parse(await readFile(join(slots.root, "host-mutation-v1/preflight.json"), "utf8"));
+      const record = JSON.parse(
+        await readFile(
+          join(slots.root, "host-mutation-v1/preflight.json"),
+          "utf8",
+        ),
+      );
       assert.equal(record.phase, "complete");
-      assert.match(record.tools, /^\/opt\/latex-renderer\/legacy-tools\/[a-f0-9]{64}$/);
+      assert.match(
+        record.tools,
+        /^\/opt\/latex-renderer\/legacy-tools\/[a-f0-9]{64}$/,
+      );
       const node = join(record.tools, "node");
       const info = await lstat(node);
       assert(info.isFile() && info.uid === 0 && (info.mode & 0o7777) === 0o755);
-      const registration = JSON.parse(await readFile("/usr/local/libexec/latex-renderer-runtime.json", "utf8"));
-      assert.equal(createHash("sha256").update(await readFile(node)).digest("hex"), registration.node.sha256);
+      const registration = JSON.parse(
+        await readFile(
+          "/usr/local/libexec/latex-renderer-runtime.json",
+          "utf8",
+        ),
+      );
+      assert.equal(
+        createHash("sha256")
+          .update(await readFile(node))
+          .digest("hex"),
+        registration.node.sha256,
+      );
       await verifyCandidateController();
       return node;
     }
@@ -1705,10 +1907,20 @@ async function runUpdate() {
   ]);
   await verifyCandidateController();
   const verifyManagerExecutables = async (imageNode) => {
-    for (const [name, node] of [["image-manager", imageNode], ["update-manager", "/usr/local/bin/node"]]) {
-      const pid = run("/usr/bin/systemctl", [
-        "show", `latex-renderer-${name}.service`, "--property=MainPID", "--value",
-      ], { encoding: "utf8", stdio: "pipe" }).trim();
+    for (const [name, node] of [
+      ["image-manager", imageNode],
+      ["update-manager", "/usr/local/bin/node"],
+    ]) {
+      const pid = run(
+        "/usr/bin/systemctl",
+        [
+          "show",
+          `latex-renderer-${name}.service`,
+          "--property=MainPID",
+          "--value",
+        ],
+        { encoding: "utf8", stdio: "pipe" },
+      ).trim();
       assert.match(pid, /^[1-9]\d*$/);
       assert.equal(await realpath(`/proc/${pid}/exe`), node);
     }
@@ -1770,16 +1982,24 @@ async function runUpdate() {
     const manifestBytes = await readFile(manifestPath);
     const manifest = JSON.parse(manifestBytes);
     const baselineManifest = JSON.parse(
-      await readFile(join(baselineRoot, ".latex-renderer-release.json"), "utf8"),
+      await readFile(
+        join(baselineRoot, ".latex-renderer-release.json"),
+        "utf8",
+      ),
     );
-    const schemaFixture = !manifest.rollbackCompatible ||
-      !baselineManifest.rollbackCompatible || !baselineManifest.supportedNodeMajors?.includes(26);
+    const schemaFixture =
+      !manifest.rollbackCompatible ||
+      !baselineManifest.rollbackCompatible ||
+      !baselineManifest.supportedNodeMajors?.includes(26);
     const { policyReady, verifyHostMutationLayout } = await import(
-      pathToFileURL(join(installed.root, "deploy/scripts/host-mutation-boot.mjs")),
+      pathToFileURL(
+        join(installed.root, "deploy/scripts/host-mutation-boot.mjs"),
+      )
     );
     const bootstrapLock = join(slots.root, "bootstrap-v1/mutation-lock.mjs");
     const bootstrapBefore = await readFile(bootstrapLock);
-    const controllerUnit = "/etc/systemd/system/latex-renderer-update-manager.service";
+    const controllerUnit =
+      "/etc/systemd/system/latex-renderer-update-manager.service";
     const controllerBefore = await readFile(controllerUnit);
     const markerBefore = await lstat(policyReady);
     const beforeRollback = await slots.state();
@@ -1817,18 +2037,28 @@ async function runUpdate() {
     let from = publishedRoot;
     let rollbackRoot = baselineRoot;
     if (!manifest.rollbackCompatible) {
-      assert.throws(() => rollback(publishedRoot, baselineRoot, "pipe"), schemaRollbackRefused);
+      assert.throws(
+        () => rollback(publishedRoot, baselineRoot, "pipe"),
+        schemaRollbackRefused,
+      );
       await verifyRollback(publishedRoot);
     }
     if (schemaFixture) {
       const options = {
-        root, candidate, publishedRoot,
+        root,
+        candidate,
+        publishedRoot,
         journalRoot: "/opt/latex-renderer/update-staging/release-publications",
       };
-      const { acquireMutationLock } = await import(pathToFileURL(bootstrapLock));
+      const { acquireMutationLock } = await import(
+        pathToFileURL(bootstrapLock)
+      );
       const lock = await retryCiMutation(acquireMutationLock);
       try {
-        rollbackRoot = await publishRollbackFixture({ ...options, baselineRoot });
+        rollbackRoot = await publishRollbackFixture({
+          ...options,
+          baselineRoot,
+        });
         if (!manifest.rollbackCompatible) {
           from = await publishRollbackFixture(options);
           const link = join(root, "compatible-current");
@@ -1863,7 +2093,9 @@ async function runUpdate() {
     const restoredNode = await switchRuntime("24.15.0");
     const { recovered } = await verifyUpdateRecoveryPoint(firstRecovery);
     if (firstManaged)
-      await (await installedController())("/v1/policy", { channel: "stable", mode: "notify" });
+      await (
+        await installedController()
+      )("/v1/policy", { channel: "stable", mode: "notify" });
     await restorePredecessor({
       maintenance,
       run,
@@ -1881,8 +2113,14 @@ async function runUpdate() {
       data,
     });
     const { state } = await verifySelectedUpdater(slots, baseline);
-    const controller = await waitForInstalledController(await installedController());
-    verifyControllerIdentity(controller, { ...baseline, tag: baselineTag }, state.current);
+    const controller = await waitForInstalledController(
+      await installedController(),
+    );
+    verifyControllerIdentity(
+      controller,
+      { ...baseline, tag: baselineTag },
+      state.current,
+    );
     if (firstManaged) assert.equal(controller.policy.mode, "notify");
     await verifyManagerExecutables(restoredNode);
   }

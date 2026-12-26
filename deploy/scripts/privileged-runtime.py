@@ -717,6 +717,7 @@ if (recovery) {
     ['image', 'ls', '--all', '--no-trunc', '--quiet'],
     ['image', 'rm', '--force', imageRef],
     ['image', 'save', '--', imageRef],
+    ['info', '--format', '{{json .}}'], ['buildx', 'version'],
     ['builder', 'prune', '--force', '--filter', 'until=168h'],
     ['builder', 'prune', '--all', '--force', '--keep-storage', number],
     ['build', '--metadata-file', absolute, '--no-cache', '--pull', '--file', absolute,
@@ -854,6 +855,7 @@ if (recovery) {
       return;
     if (file === '/usr/sbin/runuser') {
       const [command, ...dockerArgs] = normalizeWorkerTarget(args);
+      if (command === '/usr/bin/docker' && sameArgs(dockerArgs, ['image', 'load'])) return;
       if (command === '/usr/bin/docker') return checkDocker(dockerArgs, options.cwd);
     }
     if (file === '/usr/bin/systemd-run') return checkIngress(args);
@@ -2544,6 +2546,7 @@ def selected_slot(pins):
 
 
 MUTATION_PATH = "/run/latex-renderer-mutation/mutation.lock"
+RESTORE_STATE = "/var/lib/latex-renderer-restore"
 
 
 def exclude(fd, path):
@@ -2642,7 +2645,22 @@ def activation_preparation(mutation):
     return True
 
 
+def require_restore_complete():
+    for journal in ("pending.json", "resume.json"):
+        try:
+            os.lstat(os.path.join(RESTORE_STATE, journal))
+        except FileNotFoundError:
+            continue
+        raise GenerationBusy("Finish backup restore with sudo n624-latex server restore recover")
+
+
 def admission_locks(stack, args):
+    # These dispatches do not take the updater lock below. Leave server
+    # restore and the existing terminal wizard available for recovery.
+    if (args[:1] in (["backup"], ["update-preflight"]) or args[:2] == ["setup", "agent"]
+            or args[:2] == ["legacy-unit", "run-update-refresh"]):
+        require_restore_complete()
+
     # All installed mutators take mutation, then helper (if used), then pins.
     # Clean boot recovery and controller readiness do not require admission.
     helper = args[:1] in (["updater-helper"], ["recovery-point"])
@@ -2673,6 +2691,7 @@ def admission_locks(stack, args):
                  ["updater-recover"], ["updater-helper"], ["recovery-point"])
             and os.path.lexists(APP + "/updater/host-policy-bootstrap.json")):
         raise GenerationBusy("Finish Updater bootstrap first.")
+    require_restore_complete()
     if not helper:
         return (mutation,)
     serial = lock_helper(stack, APP + "/update-staging/update-helper.lock", grp.getgrnam("latex-renderer").gr_gid)
@@ -2888,9 +2907,11 @@ def launch_setup(pins, operation, expected, args):
         allowed = ["TERM"]
         image = r"sha256:[a-f0-9]{64}"
         match operation, args:
-            case "server", [verb, *_] if verb in ("setup", "ai", "chatgpt", "config", "auth"):
+            case "server", [verb, *_] if verb in ("setup", "ai", "chatgpt", "config", "auth", "restore"):
                 entry = scripts + "n624-latex-server.mjs"
                 allowed += ["SUDO_USER", "SUDO_UID"]
+                if verb in ("setup", "restore"):
+                    allowed.append("N624_SETUP_LOCALE")
                 args = caller_file_options(args)
             case "apply-published", []:
                 # Keep the package's approval logic for the continuation.
@@ -2906,6 +2927,8 @@ def launch_setup(pins, operation, expected, args):
                                                 scope in ("--existing", "--initial", "--ingress")):
                 entry = scripts + "server-setup.mjs"
                 allowed += ["UPDATE_DEPLOY_USER", "N624_INITIAL_RUNTIME", "SUDO_UID"]
+                if frontend == "--cui":
+                    allowed.append("N624_SETUP_LOCALE")
             case "existing", [verb] if verb in ("--inspect", "--setup-apply", "--recover"):
                 entry = scripts + "server-setup.mjs"
                 allowed += ["SUDO_UID"]

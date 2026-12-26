@@ -1,3 +1,5 @@
+import { assertRequestActive } from "@latex-renderer/database";
+import { consentStyle } from "./consent-style.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
@@ -192,18 +194,26 @@ export function createLocalRelay(
         user.security_version !== grant.securityVersion
       )
         return Response.json({ error: "local_grant_revoked" }, { status: 401 });
-      if (input.operation.method === "tools/call" && input.operation.name === "verify_relay_grant") {
+      if (
+        input.operation.method === "tools/call" &&
+        input.operation.name === "verify_relay_grant"
+      ) {
         // Approval is final only after the gateway reply reaches this Renderer.
         return Response.json(
           !awaitingApproval.has(grant.id) &&
-          input.operation.arguments.profile === grant.userId &&
-          input.scopes.every((scope) => grant.scopes.includes(scope)),
+            input.operation.arguments.profile === grant.userId &&
+            input.scopes.every((scope) => grant.scopes.includes(scope)),
         );
       }
       const response = await dispatchRelayOperation({
         handler: deps.mcp,
         ...(input.attachmentRelay && {
-          attachments: new RelayAttachmentReader(options.agentOrigin, options.secret, request.signal, relayFetch),
+          attachments: new RelayAttachmentReader(
+            options.agentOrigin,
+            options.secret,
+            request.signal,
+            relayFetch,
+          ),
         }),
         publicOrigin: deps.publicOrigin,
         operation: input.operation,
@@ -235,16 +245,29 @@ export function createLocalRelay(
       });
     const userId = principal.user.id,
       now = Date.now();
-    const cookies = (request.headers.get("Cookie") ?? "").split(";").map((part) => part.trim());
+    const cookies = (request.headers.get("Cookie") ?? "")
+      .split(";")
+      .map((part) => part.trim());
     const cookie = (key: string) =>
       cookies.find((part) => part.startsWith(key + "="))?.slice(key.length + 1);
     const locale = resolveDisplayLocale({
-      saved: deps.database.users.displayLocale(userId) ?? cookie("latex_renderer_locale"),
-      preferred: preferredDisplayLanguages(request.headers.get("Accept-Language") ?? undefined),
+      saved:
+        deps.database.users.displayLocale(userId) ??
+        cookie("latex_renderer_locale"),
+      preferred: preferredDisplayLanguages(
+        request.headers.get("Accept-Language") ?? undefined,
+      ),
     });
     const messages = aiMessages[locale];
     const text = (key: keyof typeof messages) => html(messages[key]);
-    const response = (content: string, status = 200) => page(locale, content, status);
+    const response = (content: string, status = 200) =>
+      page(
+        locale,
+        content === text("requestExpired")
+          ? `<p>${content}</p><p>${text("restartConnection")}</p>`
+          : content,
+        status,
+      );
     const identity = (label?: string | null) => {
       if (!label) return `<p>${text("unknownClient")}</p>`;
       for (const key of ["requestedBy", "returnsTo"] as const) {
@@ -264,7 +287,7 @@ export function createLocalRelay(
         .map((grant) =>
           form(
             csrf,
-            `${identity(grant.clientLabel)}${permissions(grant.scopes)}<input type="hidden" name="grant" value="${grant.id}"><button name="action" value="revoke">${text("disconnect")}</button>`,
+            `${identity(grant.clientLabel)}${permissions(grant.scopes)}<input type="hidden" name="grant" value="${grant.id}"><details><summary>${text("disconnect")}…</summary><p>${text("disconnectImpact")}</p><button name="action" value="revoke">${text("disconnect")}</button></details>`,
           ),
         )
         .join("");
@@ -279,8 +302,11 @@ export function createLocalRelay(
     }
     if (request.method !== "POST") return response(text("invalidRequest"), 405);
     deps.browserAuth.requireExactOrigin(request);
-    const body = await readBoundedBody(request, "application/x-www-form-urlencoded", 4096)
-      .catch(() => undefined);
+    const body = await readBoundedBody(
+      request,
+      "application/x-www-form-urlencoded",
+      4096,
+    ).catch(() => undefined);
     if (body === undefined) return response(text("invalidRequest"), 400);
     const fields = new URLSearchParams(body);
     if (
@@ -301,7 +327,11 @@ export function createLocalRelay(
         return response(text("invalidCode"), 400);
       let result: unknown;
       try {
-        result = await agent("claim", { code, localProfileId: userId }, request.signal);
+        result = await agent(
+          "claim",
+          { code, localProfileId: userId },
+          request.signal,
+        );
       } catch (error) {
         return agentFailure(error);
       }
@@ -309,7 +339,9 @@ export function createLocalRelay(
       if (!claim.success || claim.data.expiresAt <= now)
         return response(text("invalidCode"), 400);
       pending.set(claim.data.id, { ...claim.data, userId, csrf: csrfCookie });
-      const scopes = claim.data.scopes.filter((scope) => scope !== "mcp:cancel");
+      const scopes = claim.data.scopes.filter(
+        (scope) => scope !== "mcp:cancel",
+      );
       const update = claim.data.updateRequired
         ? `<p><strong>${text("updateRequired")}</strong></p>`
         : "";
@@ -317,7 +349,7 @@ export function createLocalRelay(
         ? `<label><input name="allow_cancel" type="checkbox" value="1"> ${text("allowCancel")}</label>`
         : "";
       return response(
-        `${identity(clientLabel(claim.data))}${update}${permissions(scopes)}${form(csrfCookie, `<input type="hidden" name="claim" value="${html(claim.data.id)}">${cancellation}<button name="action" value="approve">${text("approve")}</button>`)}`,
+        `${identity(clientLabel(claim.data))}${update}${permissions(scopes)}${form(csrfCookie, `<input type="hidden" name="claim" value="${html(claim.data.id)}">${cancellation}<a href="${localApprovalPath}">${text("cancelApproval")}</a><button name="action" value="approve">${text("approve")}</button>`)}`,
       );
     }
     if (action === "approve") {
@@ -334,9 +366,9 @@ export function createLocalRelay(
       const scopes = claim.scopes.filter(
         (scope) => scope !== "mcp:cancel" || fields.get("allow_cancel") === "1",
       );
-      if (scopes.length === 0)
-        return response(text("selectPermission"), 400);
+      if (scopes.length === 0) return response(text("selectPermission"), 400);
       pending.delete(id);
+      assertRequestActive();
       const grant = options.grants.create(
         userId,
         user.security_version,
@@ -360,6 +392,7 @@ export function createLocalRelay(
           )) !== true
         )
           throw new Error("Gateway rejected the approval");
+        assertRequestActive();
       } catch (error) {
         options.grants.revoke(grant, userId);
         return agentFailure(error);
@@ -423,10 +456,14 @@ const scopeLabels = {
   "mcp:delete": "deleteScope",
 } as const;
 
-function page(locale: DisplayLocale, content: string, status: number): Response {
+function page(
+  locale: DisplayLocale,
+  content: string,
+  status: number,
+): Response {
   const title = html(aiMessages[locale].connections);
   return new Response(
-    `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><main><h1>${title}</h1>${content}</main></html>`,
+    `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><style>${consentStyle}</style><header>LaTeX Renderer</header><main><h1>${title}</h1>${content}</main></html>`,
     {
       status,
       headers: {
@@ -434,8 +471,7 @@ function page(locale: DisplayLocale, content: string, status: number): Response 
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
         "Referrer-Policy": "same-origin",
-        "Content-Security-Policy":
-          "default-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
+        "Content-Security-Policy": `default-src 'none'; style-src 'sha256-${createHash("sha256").update(consentStyle).digest("base64")}'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'`,
       },
     },
   );

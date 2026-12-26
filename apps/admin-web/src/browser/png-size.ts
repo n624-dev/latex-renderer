@@ -1,3 +1,10 @@
+import { loginLink } from "./login-link.js";
+import { openDialog } from "./dialogs.js";
+import {
+  chosenPreviewWaitMs,
+  previewRetryDelay,
+  sleep,
+} from "@latex-renderer/shared/retry";
 import {
   defaultPreviewDpi,
   maxPreviewResolutionValue,
@@ -41,7 +48,11 @@ const tooLarge = new Set([
 ]);
 
 /** Pixels of the page at a setting. `base` is its size at 150 DPI. */
-function estimate(mode: PreviewResolutionMode, value: number, base: Size): Size {
+function estimate(
+  mode: PreviewResolutionMode,
+  value: number,
+  base: Size,
+): Size {
   const scale =
     mode === "dpi"
       ? value / defaultPreviewDpi
@@ -59,15 +70,20 @@ function estimate(mode: PreviewResolutionMode, value: number, base: Size): Size 
 
 function withinLimits({ width, height }: Size) {
   const { maxEdgePixels, maxPixels } = previewResolutionLimits;
-  return Math.max(width, height) <= maxEdgePixels && width * height <= maxPixels;
+  return (
+    Math.max(width, height) <= maxEdgePixels && width * height <= maxPixels
+  );
 }
 
 function presets(mode: PreviewResolutionMode, base: Size | undefined) {
-  const values = mode === "dpi" ? [72, 150, 300, 600] : [1024, 2048, 3072, 4096];
+  const values =
+    mode === "dpi" ? [72, 150, 300, 600] : [1024, 2048, 3072, 4096];
   return base
     ? values.filter((value) => withinLimits(estimate(mode, value, base)))
     : // Many pages exceed the pixel limit at these values.
-      values.filter((value) => value !== 600 && (value !== 4096 || mode === "longEdgePx"));
+      values.filter(
+        (value) => value !== 600 && (value !== 4096 || mode === "longEdgePx"),
+      );
 }
 
 async function pngSize(blob: Blob): Promise<Size | undefined> {
@@ -91,7 +107,11 @@ export function pngSizeControl({
   jobUrl,
   page,
   pageSize = () => undefined,
+  cancelLabel,
+  signInLabel,
 }: {
+  signInLabel?: string;
+  cancelLabel?: string;
   message: (key: Message, values?: Record<string, string | number>) => string;
   fetcher: typeof fetch;
   /** Same-origin Job URL; the page URL is below it. */
@@ -142,7 +162,52 @@ export function pngSizeControl({
   fields.append(modeLabel, valueLabel, list, save);
   form.noValidate = true;
   form.append(fields, expected, status);
-  details.append(summary, form);
+  let element: HTMLElement = details;
+  let pending: AbortController | undefined;
+  function cancelSave() {
+    if (!pending) return;
+    pending.abort();
+    pending = undefined;
+    fields.disabled = save.disabled = false;
+    status.replaceChildren();
+  }
+  if (cancelLabel) {
+    element = document.createElement("div");
+    element.className = "png-size";
+    const trigger = document.createElement("button"),
+      dialog = document.createElement("dialog"),
+      heading = document.createElement("h2"),
+      foot = document.createElement("div"),
+      cancel = document.createElement("button");
+    trigger.type = cancel.type = "button";
+    trigger.className = "btn quiet";
+    trigger.textContent = message("pngSizeSave") + "…";
+    trigger.setAttribute("aria-haspopup", "dialog");
+    heading.textContent = message("pngSizeTitle");
+    heading.id = list.id + "-heading";
+    dialog.setAttribute("aria-labelledby", heading.id);
+    cancel.textContent = cancelLabel;
+    cancel.onclick = () => {
+      cancelSave();
+      dialog.close();
+    };
+    dialog.oncancel = cancelSave;
+    dialog.onclose = () => {
+      if (!dialog.open) cancelSave();
+    };
+    trigger.onclick = () => {
+      cancelSave();
+      update();
+      openDialog(dialog, { trigger, initial: "select" });
+    };
+    foot.className = "foot";
+    save.className = "btn primary";
+    foot.append(cancel, save);
+    form.prepend(heading);
+    form.append(foot);
+    dialog.append(form);
+    element.append(trigger, dialog);
+  } else details.append(summary, form);
 
   const selectedMode = () => mode.value as PreviewResolutionMode;
   const selectedValue = () => {
@@ -183,26 +248,53 @@ export function pngSizeControl({
   // The page or its size may have changed while the settings were closed.
   details.ontoggle = update;
 
-  async function download(name: PreviewResolutionMode, number: number) {
+  async function download(
+    name: PreviewResolutionMode,
+    number: number,
+    signal: AbortSignal,
+  ) {
+    const active = () =>
+      !signal.aborted &&
+      element.isConnected &&
+      (!cancelLabel || !!element.querySelector("dialog[open]"));
     const selected = page(),
       url = `${jobUrl}/previews/page-${selected}.png?${name}=${number}`;
-    // One conversion can take over a minute, and others may be queued first.
-    for (let attempt = 0; attempt < 12 && details.isConnected; attempt++) {
+    const deadline = Date.now() + chosenPreviewWaitMs;
+    for (let attempt = 0; Date.now() < deadline && active(); attempt++) {
       const response = await fetcher(url, {
+        signal,
         credentials: "same-origin",
         cache: "no-store",
         headers: { "Accept-Language": document.documentElement.lang || "en" },
       });
-      if (response.status === 503) {
+      if (!active()) return;
+      if (
+        response.status === 503 &&
+        response.headers.get("X-Renderer-Error") !== "LOCKDOWN"
+      ) {
         await response.body?.cancel();
+        if (!active()) return;
         status.textContent = message("waitingForPreviewGeneration");
-        await new Promise((resolve) => setTimeout(resolve, 2000));
+        const delay = previewRetryDelay(
+          attempt,
+          response.headers.get("Retry-After"),
+          deadline,
+        );
+        if (delay === 0) break;
+        await sleep(delay, signal);
         continue;
       }
       if (response.status === 401) {
-        location.replace(
-          `/login/?return_to=${encodeURIComponent(location.pathname + location.search)}`,
-        );
+        if (signInLabel) {
+          const login = document.createElement("a");
+          login.href = loginLink();
+          login.className = "btn";
+          login.target = "_blank";
+          login.rel = "noopener";
+          login.textContent = signInLabel;
+          return login;
+        }
+        location.replace(loginLink());
         return "";
       }
       if (!response.ok) {
@@ -238,10 +330,14 @@ export function pngSizeControl({
         digest !== response.headers.get("X-Artifact-SHA256")
       )
         throw new Error(message("pngSizeFailed", { status: response.status }));
+      if (!active()) return;
       const objectUrl = URL.createObjectURL(blob),
         anchor = document.createElement("a");
       anchor.href = objectUrl;
-      anchor.download = previewFileName(selected, { mode: name, value: number });
+      anchor.download = previewFileName(selected, {
+        mode: name,
+        value: number,
+      });
       document.body.append(anchor);
       anchor.click();
       anchor.remove();
@@ -252,6 +348,7 @@ export function pngSizeControl({
   }
   form.onsubmit = (event) => {
     event.preventDefault();
+    if (pending) return;
     const name = selectedMode(),
       number = selectedValue();
     if (!number) {
@@ -262,18 +359,25 @@ export function pngSizeControl({
       return;
     }
     // Settings stay fixed until this result is known.
-    fields.disabled = true;
+    fields.disabled = save.disabled = true;
     status.textContent = message("waitingForPreviewGeneration");
-    void download(name, number)
+    pending = new AbortController();
+    const { signal } = pending;
+    const timeout = AbortSignal.timeout(chosenPreviewWaitMs);
+    void download(name, number, AbortSignal.any([signal, timeout]))
       .catch((error: unknown) =>
         error instanceof Error ? error.message : String(error),
       )
       .then((result) => {
-        status.textContent = result;
-        fields.disabled = false;
-        save.focus();
+        if (signal.aborted) return;
+        pending = undefined;
+        status.replaceChildren(
+          timeout.aborted ? message("pngSizePending") : (result ?? ""),
+        );
+        fields.disabled = save.disabled = false;
+        if (!cancelLabel || element.querySelector("dialog[open]")) save.focus();
       });
   };
   update();
-  return { element: details, update };
+  return { element, update };
 }

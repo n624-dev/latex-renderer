@@ -108,99 +108,110 @@ function fixture(tag = `v${managedCandidate}`) {
     settings,
     gh,
     report,
-    verify: () => verifyReleaseDraft(tag, {
-      gh,
-      report,
-      readManifest: () => ({
-        version, tag, commit,
-        minimumApplicationVersion: "1.1.0",
-        buildReceiptTransitionVersion: "1.7.3",
+    verify: () =>
+      verifyReleaseDraft(tag, {
+        gh,
+        report,
+        readManifest: () => ({
+          version,
+          tag,
+          commit,
+          minimumApplicationVersion: "1.1.0",
+          buildReceiptTransitionVersion: "1.7.3",
+        }),
       }),
-    }),
   };
 }
 
 describe("draft release verification", () => {
-  it.each(["v1.7.8", `v${managedCandidate}`, `v${managedStable}-rc.2`, `v${managedStable}`])(
-    "verifies all workflow assets for %s and cleans up",
-    async (tag) => {
-      const f = fixture(tag);
-      await expect(f.verify()).resolves.toBe(true);
-      const work = f.gh.mock.calls[0]?.[1];
-      ok(work);
-      expect(f.gh.mock.calls.map(([args]) => args.slice(0, 2))).toEqual([
-        ["release", "view"],
-        ["release", "download"],
-        ["api", "--hostname"],
-        ["api", "--hostname"],
-        ...f.assets.map(() => ["attestation", "verify"]),
-        ["release", "view"],
-        ["api", "--hostname"],
-      ]);
+  it.each([
+    "v1.7.8",
+    `v${managedCandidate}`,
+    `v${managedStable}-rc.2`,
+    `v${managedStable}`,
+  ])("verifies all workflow assets for %s and cleans up", async (tag) => {
+    const f = fixture(tag);
+    await expect(f.verify()).resolves.toBe(true);
+    const work = f.gh.mock.calls[0]?.[1];
+    ok(work);
+    expect(f.gh.mock.calls.map(([args]) => args.slice(0, 2))).toEqual([
+      ["release", "view"],
+      ["release", "download"],
+      ["api", "--hostname"],
+      ["api", "--hostname"],
+      ...f.assets.map(() => ["attestation", "verify"]),
+      ["release", "view"],
+      ["api", "--hostname"],
+    ]);
+    expect(f.gh).toHaveBeenCalledWith(
+      [
+        "release",
+        "download",
+        tag,
+        "--repo",
+        `github.com/${repository}`,
+        "--dir",
+        join(work, "downloads"),
+      ],
+      work,
+    );
+    expect(f.gh).toHaveBeenLastCalledWith(
+      [
+        "api",
+        "--hostname",
+        "github.com",
+        `repos/${repository}/immutable-releases`,
+      ],
+      work,
+    );
+    for (const name of f.assets) {
+      expect(f.report).toHaveBeenCalledWith(`PASS SHA-256 ${name}`);
       expect(f.gh).toHaveBeenCalledWith(
         [
-          "release",
-          "download",
-          tag,
+          "attestation",
+          "verify",
+          join(work, "downloads", name),
           "--repo",
-          `github.com/${repository}`,
-          "--dir",
-          join(work, "downloads"),
-        ],
-        work,
-      );
-      expect(f.gh).toHaveBeenLastCalledWith(
-        [
-          "api",
+          repository,
+          "--signer-workflow",
+          `${repository}/.github/workflows/server-release.yml`,
+          "--source-ref",
+          `refs/tags/${tag}`,
+          "--source-digest",
+          commit,
+          "--predicate-type",
+          "https://slsa.dev/provenance/v1",
+          "--deny-self-hosted-runners",
           "--hostname",
           "github.com",
-          `repos/${repository}/immutable-releases`,
         ],
         work,
       );
-      for (const name of f.assets) {
-        expect(f.report).toHaveBeenCalledWith(`PASS SHA-256 ${name}`);
-        expect(f.gh).toHaveBeenCalledWith(
-          [
-            "attestation",
-            "verify",
-            join(work, "downloads", name),
-            "--repo",
-            repository,
-            "--signer-workflow",
-            `${repository}/.github/workflows/server-release.yml`,
-            "--source-ref",
-            `refs/tags/${tag}`,
-            "--source-digest",
-            commit,
-            "--predicate-type",
-            "https://slsa.dev/provenance/v1",
-            "--deny-self-hosted-runners",
-            "--hostname",
-            "github.com",
-          ],
-          work,
-        );
-      }
-      expect(f.report).toHaveBeenLastCalledWith(
-        `PASS Release draft verification for ${tag}`,
-      );
-      expect(existsSync(work)).toBe(false);
-    },
-  );
+    }
+    expect(f.report).toHaveBeenLastCalledWith(
+      `PASS Release draft verification for ${tag}`,
+    );
+    expect(existsSync(work)).toBe(false);
+  });
 
   it("requires the managed archive as the sole server asset on the first guarded draft", async () => {
     const f = fixture(`v${managedStable}`);
     const name = `latex-renderer-server-${managedStable}.tar.gz`;
     f.draft.assets.push({ name, id: "historical" });
     await expect(f.verify()).resolves.toBe(false);
-    expect(f.report).toHaveBeenCalledWith(`FAIL Draft and asset list: unexpected "${name}"`);
+    expect(f.report).toHaveBeenCalledWith(
+      `FAIL Draft and asset list: unexpected "${name}"`,
+    );
     f.draft.assets.shift();
     await expect(f.verify()).resolves.toBe(false);
     expect(f.report).toHaveBeenCalledWith(
-      expect.stringContaining(`missing latex-renderer-server-${managedStable}-managed.tar.gz`),
+      expect.stringContaining(
+        `missing latex-renderer-server-${managedStable}-managed.tar.gz`,
+      ),
     );
-    expect(f.gh.mock.calls.some(([args]) => args[1] === "download")).toBe(false);
+    expect(f.gh.mock.calls.some(([args]) => args[1] === "download")).toBe(
+      false,
+    );
   });
 
   it("rejects stable notes when the final edit removes the verified prerequisite", async () => {
@@ -286,7 +297,9 @@ describe("draft release verification", () => {
     expect(f.report).toHaveBeenCalledWith(
       `FAIL Check draft asset sizes: Unexpected size for ${first.name}`,
     );
-    expect(f.gh.mock.calls.some(([args]) => args[1] === "download")).toBe(false);
+    expect(f.gh.mock.calls.some(([args]) => args[1] === "download")).toBe(
+      false,
+    );
   });
 
   it("reports checksum and provenance failures without skipping the other assets", async () => {

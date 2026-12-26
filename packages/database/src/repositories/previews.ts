@@ -1,3 +1,4 @@
+import { claimGenerationSql } from "../maintenance.js";
 import type { DatabaseSync } from "node:sqlite";
 import {
   previewRelativePath,
@@ -40,6 +41,7 @@ export interface PreviewRequest {
   status: "queued" | "running" | "succeeded" | "failed";
   attempt: number;
   reserved_bytes: number;
+  lockdown_generation: string;
   lease_owner: string | null;
   lease_expires_at: string | null;
   error_code: string | null;
@@ -107,7 +109,10 @@ function previewFailureDetails(row: PreviewRequest) {
 /** A failed page can be requested again after this delay, within its attempts. */
 const previewRetryDelayMs = 60_000;
 
-export function previewFailure(row: PreviewRequest, timestamp: string): AppError {
+export function previewFailure(
+  row: PreviewRequest,
+  timestamp: string,
+): AppError {
   const failure = previewFailureDetails(row);
   const waitMs =
     Date.parse(row.updated_at) + previewRetryDelayMs - Date.parse(timestamp);
@@ -117,28 +122,38 @@ export function previewFailure(row: PreviewRequest, timestamp: string): AppError
       ? { retryAfterSeconds: Math.ceil(waitMs / 1000) }
       : {}),
   };
-  let message = "Preview could not be generated. The original PDF is still available.";
+  let message =
+    "Preview could not be generated. The original PDF is still available.";
   if (details.previewErrorCode === "PREVIEW_RUNTIME_AFFECTED")
-    message = "The preview Runtime is affected by a security advisory and no verified replacement is available. The original PDF is still available.";
+    message =
+      "The preview Runtime is affected by a security advisory and no verified replacement is available. The original PDF is still available.";
   else if (details.previewErrorCode === "PREVIEW_RUNTIME_UNVERIFIED")
-    message = "The preview Runtime could not be verified against signed security advisories. The original PDF is still available.";
+    message =
+      "The preview Runtime could not be verified against signed security advisories. The original PDF is still available.";
   else if (
     details.previewErrorCode === "INSUFFICIENT_STORAGE" ||
     details.previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED"
   )
-    message = "Preview could not be generated because storage is insufficient. The original PDF is still available.";
+    message =
+      "Preview could not be generated because storage is insufficient. The original PDF is still available.";
   else if (row.resolution_mode !== null)
     message = variantFailureMessages[details.previewErrorCode] ?? message;
   return new AppError("PREVIEW_FAILED", message, 409, details);
 }
 
 const variantFailureMessages: Partial<Record<string, string>> = {
-  OUTPUT_LIMIT: "The PNG at the requested size exceeds the file size limit. Request a smaller size.",
-  PREVIEW_PIXEL_LIMIT: "The requested size exceeds the pixel limit for this PDF page. Request a smaller size.",
-  PREVIEW_MEMORY_LIMIT: "The PNG at the requested size exceeds the conversion memory limit. Request a smaller size.",
-  PREVIEW_CONVERSION_TIMEOUT: "The PNG conversion exceeded its time limit. Request a smaller size or try again later.",
-  PREVIEW_RESOLUTION_UNSUPPORTED: "The Runtime of this PDF does not support the requested PNG size. The default preview is still available.",
-  PREVIEW_RESOLUTION_MISMATCH: "The generated PNG did not match the requested size and was discarded.",
+  OUTPUT_LIMIT:
+    "The PNG at the requested size exceeds the file size limit. Request a smaller size.",
+  PREVIEW_PIXEL_LIMIT:
+    "The requested size exceeds the pixel limit for this PDF page. Request a smaller size.",
+  PREVIEW_MEMORY_LIMIT:
+    "The PNG at the requested size exceeds the conversion memory limit. Request a smaller size.",
+  PREVIEW_CONVERSION_TIMEOUT:
+    "The PNG conversion exceeded its time limit. Request a smaller size or try again later.",
+  PREVIEW_RESOLUTION_UNSUPPORTED:
+    "The Runtime of this PDF does not support the requested PNG size. The default preview is still available.",
+  PREVIEW_RESOLUTION_MISMATCH:
+    "The generated PNG did not match the requested size and was discarded.",
 };
 
 /** All mutating methods run inside the caller's short management transaction.
@@ -209,18 +224,23 @@ export class PreviewsRepository {
       pixel_height: number;
     }[];
     return rows.flatMap((row) => {
-      const resolution = { mode: row.resolution_mode, value: row.resolution_value };
+      const resolution = {
+        mode: row.resolution_mode,
+        value: row.resolution_value,
+      };
       const path = previewRelativePath(row.page, resolution);
       const artifact = artifacts.find((item) => item.relative_path === path);
       return artifact === undefined
         ? []
-        : [{
-            page: row.page,
-            resolution,
-            pixelWidth: row.pixel_width,
-            pixelHeight: row.pixel_height,
-            artifact,
-          }];
+        : [
+            {
+              page: row.page,
+              resolution,
+              pixelWidth: row.pixel_width,
+              pixelHeight: row.pixel_height,
+              artifact,
+            },
+          ];
     });
   }
   /** `variants()` as shown in Job details. `jobUrl` ends before "/previews". */
@@ -271,7 +291,8 @@ export class PreviewsRepository {
   } {
     const document = this.document(jobId);
     if (!document || !this.matchingPdf(document, policy)) return {};
-    if (this.expiration(jobId, policy)) return { document, previewExpired: true };
+    if (this.expiration(jobId, policy))
+      return { document, previewExpired: true };
 
     // Regular renders generate page 1 eagerly. Draft previews are on demand.
     const artifacts = new ArtifactsRepository(this.db);
@@ -321,10 +342,15 @@ export class PreviewsRepository {
       new OutputStagesRepository(this.db).retentionStart(
         jobId,
         job.completed_at ?? job.updated_at,
-      ) > artifactAvailabilityCutoff({
-        ...policy,
-        retentionHours: artifactHoursForJob(job, policy.retentionHours, "preview"),
-      }) ||
+      ) >
+        artifactAvailabilityCutoff({
+          ...policy,
+          retentionHours: artifactHoursForJob(
+            job,
+            policy.retentionHours,
+            "preview",
+          ),
+        }) ||
       !new ArtifactsRepository(this.db).hasPublishedPdf(jobId)
     )
       return undefined;
@@ -361,7 +387,8 @@ export class PreviewsRepository {
       const failure = previewFailure(prior, timestamp);
       if (
         failure.details?.retryable !== true ||
-        Date.parse(timestamp) - Date.parse(prior.updated_at) < previewRetryDelayMs
+        Date.parse(timestamp) - Date.parse(prior.updated_at) <
+          previewRetryDelayMs
       )
         throw failure;
     }
@@ -399,7 +426,14 @@ export class PreviewsRepository {
            ON CONFLICT(job_id,page,resolution_mode,resolution_value)
            DO UPDATE SET status='queued',error_code=NULL,updated_at=excluded.updated_at`,
         )
-        .run(jobId, page, resolution.mode, resolution.value, timestamp, timestamp);
+        .run(
+          jobId,
+          page,
+          resolution.mode,
+          resolution.value,
+          timestamp,
+          timestamp,
+        );
       return;
     }
     this.db
@@ -411,7 +445,11 @@ export class PreviewsRepository {
   }
   /** Bounds rows as well as files. Old failures give way to new requests;
    * published files are never removed to make room. */
-  private assertVariantCapacity(jobId: string, page: number, timestamp: string) {
+  private assertVariantCapacity(
+    jobId: string,
+    page: number,
+    timestamp: string,
+  ) {
     const full = () => {
       const count = this.db
         .prepare(
@@ -430,7 +468,9 @@ export class PreviewsRepository {
       )
       .run(
         jobId,
-        new Date(Date.parse(timestamp) - failedVariantRetentionMs).toISOString(),
+        new Date(
+          Date.parse(timestamp) - failedVariantRetentionMs,
+        ).toISOString(),
       );
     if (full())
       throw new AppError(
@@ -451,7 +491,7 @@ export class PreviewsRepository {
     if (!next) return undefined;
     const changed = this.db
       .prepare(
-        `UPDATE ${queueTable(next)} SET status='running',attempt=attempt+1,lease_owner=?,lease_expires_at=?,updated_at=?
+        `UPDATE ${queueTable(next)} SET status='running',lockdown_generation=${claimGenerationSql},attempt=attempt+1,lease_owner=?,lease_expires_at=?,updated_at=?
       WHERE sequence=? AND status='queued' AND attempt<3`,
       )
       .run(
@@ -465,16 +505,20 @@ export class PreviewsRepository {
       : undefined;
   }
   renew(request: PreviewRequest, workerId: string, timestamp: string): boolean {
-    return this.db.prepare(
-      `UPDATE ${queueTable(request)} SET lease_expires_at=?
+    return (
+      this.db
+        .prepare(
+          `UPDATE ${queueTable(request)} SET lease_expires_at=?
        WHERE sequence=? AND status='running' AND lease_owner=? AND attempt=? AND lease_expires_at>?`,
-    ).run(
-      new Date(Date.parse(timestamp) + previewLeaseMs).toISOString(),
-      request.sequence,
-      workerId,
-      request.attempt,
-      timestamp,
-    ).changes === 1;
+        )
+        .run(
+          new Date(Date.parse(timestamp) + previewLeaseMs).toISOString(),
+          request.sequence,
+          workerId,
+          request.attempt,
+          timestamp,
+        ).changes === 1
+    );
   }
   busy(): boolean {
     return (
@@ -559,11 +603,13 @@ export class PreviewsRepository {
     );
   }
   requeue(request: PreviewRequest, workerId: string, timestamp: string) {
-    this.db.prepare(
-      `UPDATE ${queueTable(request)} SET status='queued',attempt=attempt-1,reserved_bytes=0,
+    this.db
+      .prepare(
+        `UPDATE ${queueTable(request)} SET status='queued',attempt=attempt-1,reserved_bytes=0,
        lease_owner=NULL,lease_expires_at=NULL,updated_at=?
        WHERE sequence=? AND status='running' AND lease_owner=? AND attempt=?`,
-    ).run(timestamp, request.sequence, workerId, request.attempt);
+      )
+      .run(timestamp, request.sequence, workerId, request.attempt);
   }
 
   finish(

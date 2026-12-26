@@ -105,10 +105,7 @@ function validateSections(
   }
 }
 
-function validateRevisions(
-  docs: readonly PublicDoc[],
-  errors: string[],
-): void {
+function validateRevisions(docs: readonly PublicDoc[], errors: string[]): void {
   for (const doc of new Set(docs))
     if (doc.recordedRevision !== doc.revision)
       errors.push(
@@ -154,8 +151,10 @@ function validateLink(
   const fragment = decodeURIComponent(url.hash.slice(1));
   if (
     linkedDoc === undefined ||
-    !(linkedDoc.headings.some(({ id }) => id === fragment) ||
-      linkedDoc.anchorAliases.has(fragment))
+    !(
+      linkedDoc.headings.some(({ id }) => id === fragment) ||
+      linkedDoc.anchorAliases.has(fragment)
+    )
   ) {
     errors.push(`${source.sourcePath}: missing heading anchor ${target}`);
   }
@@ -228,7 +227,8 @@ function cliInvocations(
     if (
       line.trimStart().startsWith("#") ||
       /^(?:codex|claude) mcp add\b/.test(line.trimStart())
-    ) return [];
+    )
+      return [];
     const match = line.match(/\b(latex-render|n624-latex)\s+(.+?)\s*$/);
     const binary = match?.[1];
     const invocation = match?.[2];

@@ -188,7 +188,7 @@ it.each(["a\\b.tex", "/ab.tex", "c:b.tex", "../b.tex"])(
     const zip = Buffer.from(
       zipSourceFiles([{ name: placeholder, bytes: Buffer.from("text") }]),
     );
-    for (let at; (at = zip.indexOf(placeholder)) >= 0; ) zip.write(name, at);
+    for (let at; (at = zip.indexOf(placeholder)) >= 0;) zip.write(name, at);
     const uploaded = join(root, "uploaded.zip");
     await writeFile(uploaded, zip);
     await expect(

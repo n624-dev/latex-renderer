@@ -192,6 +192,13 @@ async function main() {
     await Promise.all(dockerfiles.map((path) => readFile(path, "utf8"))),
   );
   const upstream = await debianImage();
+  if (process.argv[2] === "--validate-pinned") {
+    if (
+      !isConsistentPair(await upstream.created(pinned.image), pinned.snapshot)
+    )
+      throw new Error("Pinned Debian image is newer than the APT snapshot");
+    return;
+  }
   const snapshot = candidateSnapshot();
   const [image, created, before, after] = await Promise.all([
     upstream.latest(),
@@ -216,8 +223,8 @@ async function main() {
   });
   await appendFile(process.env.GITHUB_STEP_SUMMARY, summary);
   if (!consistent)
-    console.log(
-      "::warning::The pinned Debian image is newer than its APT snapshot. See the job summary.",
+    throw new Error(
+      "The pinned Debian image is newer than its APT snapshot. See the job summary.",
     );
 }
 

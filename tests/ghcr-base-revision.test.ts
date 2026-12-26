@@ -236,6 +236,41 @@ describe("Base revisions", () => {
     expect(plan.inputs).toBeUndefined();
   });
 
+  it("reserves Daily even when the registry forgets it and allows a labeled emergency rebuild", async () => {
+    const f = registryFixture();
+    const daily = registryFixture().pins;
+    const pins = { ...f.pins, daily };
+    const first = identity(undefined, date);
+    const digest = await publishBase(
+      f.receipts(first),
+      first,
+      f.registry,
+      undefined,
+      pins,
+    );
+    expect(await daily.read(date)).toBe(digest);
+    await expect(
+      planBase(date, f.registry, {
+        inputs: newInputs,
+        pins,
+        requireLabeledInputs: true,
+      }),
+    ).resolves.toMatchObject({
+      mode: "create",
+      tag: date + "-r2",
+      architectures: ["amd64", "arm64"],
+    });
+    f.documents.delete(date);
+    await expect(
+      planBase(date, f.registry, { inputs: newInputs, pins }),
+    ).resolves.toMatchObject({ tag: date + "-r2" });
+    const changed = identity(newInputs, date);
+    await expect(
+      publishBase(f.receipts(changed), changed, f.registry, undefined, pins),
+    ).rejects.toThrow("already recorded");
+    expect(f.documents.has(date)).toBe(false);
+  });
+
   it("never assigns a recorded number again after its tag was removed", async () => {
     const f = registryFixture();
     await f.publish(identity(oldInputs, date));
@@ -454,7 +489,7 @@ describe("daily publication workflow", () => {
     for (const [, job] of writers) {
       // Outside parentheses only "and" may join the branch condition.
       let condition = job.if ?? "";
-      for (let last = ""; last !== condition; ) {
+      for (let last = ""; last !== condition;) {
         last = condition;
         condition = condition.replace(/\([^()]*\)/g, "_");
       }
@@ -483,9 +518,7 @@ describe("daily publication workflow", () => {
       "ci-validate-texlive-base.sh",
       "scan-base-vulnerabilities.mjs image",
       "ghcr-base-publication.mjs stage",
-    ].map((command) =>
-      steps.findIndex((step) => step.run?.includes(command)),
-    );
+    ].map((command) => steps.findIndex((step) => step.run?.includes(command)));
     expect(order).not.toContain(-1);
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });

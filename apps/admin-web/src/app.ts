@@ -1,3 +1,5 @@
+import { escapeHtml } from "./templates-shared.js";
+import { appCatalog } from "./app-messages.js";
 import { assetHash } from "./asset-url.js";
 import { randomBytes } from "node:crypto";
 import {
@@ -16,12 +18,18 @@ import {
 } from "./assets/admin-script.js";
 import { localizedAppScript } from "./assets/localized-app-script.js";
 import { readBrowserAsset } from "./browser-assets.js";
-import { adminBrowserPages, adminPageRoutes, appBrowserPages } from "./browser-pages.js";
+import {
+  adminBrowserPages,
+  adminPageRoutes,
+  appBrowserPages,
+} from "./browser-pages.js";
+import { publicIcons } from "./assets/icons.js";
 import { styles } from "./assets/styles.js";
 import { isVersionedWebFont, webFontAsset } from "./assets/font-assets.js";
 import { sharedContentSecurityPolicy } from "./content-security-policy.js";
 import { createEditorAssets } from "./editor-assets.js";
 import { favicon } from "./favicon.js";
+import { policyPages, policyTranslations } from "./policy-pages.js";
 import { robotsTxt, sitemapXml } from "./search-metadata.js";
 import type { StatusProbe } from "./status-probe.js";
 import {
@@ -43,6 +51,8 @@ import {
   appProjectPage,
   appProjectEditorPage,
   appProjectsPage,
+  appFontsPage,
+  appStoragePage,
   appRenderPage,
   appSourcePage,
   downloadsPage,
@@ -84,6 +94,7 @@ export function createWebApp(
     }),
   editorAssets = createEditorAssets(),
   origin?: string,
+  appAvailable?: () => Promise<boolean>,
 ): Hono {
   const app = new Hono();
   const editorVersion = editorAssets.version;
@@ -98,18 +109,21 @@ export function createWebApp(
   function asset(c: Context, content: string) {
     const version = c.req.query("v");
     // Earlier HTML can still load the current bundle during a rollout.
-    staticRequests.set(c.req.raw, version !== undefined && version === assetHash(content));
+    staticRequests.set(
+      c.req.raw,
+      version !== undefined && version === assetHash(content),
+    );
     return c.body(content);
   }
 
   app.use("*", async (c, next) => {
     await next();
-    const isAsset = c.res.status === 200 && (
-      staticRequests.has(c.req.raw) ||
-      c.req.path === "/favicon.svg" ||
-      c.req.path.startsWith("/assets/fonts/") ||
-      c.req.path.startsWith("/app/assets/")
-    );
+    const isAsset =
+      c.res.status === 200 &&
+      (staticRequests.has(c.req.raw) ||
+        c.req.path === "/favicon.svg" ||
+        c.req.path.startsWith("/assets/fonts/") ||
+        c.req.path.startsWith("/app/assets/"));
     const immutable =
       c.res.status === 200 &&
       (staticRequests.get(c.req.raw) ||
@@ -148,6 +162,26 @@ export function createWebApp(
     }),
   );
 
+  if (appAvailable)
+    app.use("*", async (c: Context, next) => {
+      // Scripts and styles hold no user data. An open page may still need them.
+      if (
+        !/^\/(?:app(?!\/assets\/)|render|admin\/render)(?:\/|$)/.test(
+          c.req.path,
+        )
+      )
+        return next();
+      if (await appAvailable()) return next();
+      c.header("X-Renderer-Error", "LOCKDOWN");
+      c.header("X-Robots-Tag", "noindex");
+      const locale = pageLocale(c);
+      const messages = appCatalog(locale);
+      return c.html(
+        `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="10"><title>503 LOCKDOWN</title><main><p>${escapeHtml(messages.emergencyStop)}</p><a href="/admin/">${escapeHtml(messages.administration)}</a></main></html>`,
+        503,
+      );
+    });
+
   for (const root of ["/app", "/admin", "/login"])
     app.use(`${root}/*`, async (c, next) => {
       await next();
@@ -157,7 +191,7 @@ export function createWebApp(
   if (origin !== undefined)
     app.get("/sitemap.xml", (c) => {
       c.header("Content-Type", "application/xml; charset=utf-8");
-      return c.body(sitemapXml(origin));
+      return c.body(sitemapXml(origin, policyTranslations(origin)));
     });
 
   app.get("/favicon.svg", (c) => {
@@ -170,9 +204,15 @@ export function createWebApp(
       return asset(c, read());
     });
   }
+  for (const file of publicIcons)
+    publicAsset("/" + file.path, file.type, () => file.content);
   publicAsset("/assets/styles.css", "text/css", () => styles);
-  publicAsset("/assets/site.js", "text/javascript", () => readBrowserAsset("site"));
-  publicAsset("/assets/docs-search.json", "application/json", () => publicDocsSearchJson());
+  publicAsset("/assets/site.js", "text/javascript", () =>
+    readBrowserAsset("site"),
+  );
+  publicAsset("/assets/docs-search.json", "application/json", () =>
+    publicDocsSearchJson(),
+  );
   app.get(
     "/assets/fonts/:name",
     async (c) =>
@@ -224,7 +264,13 @@ export function createWebApp(
   app.get("/app/assets/app.js", (c) => {
     const locale = resolveDisplayLocale({ selected: c.req.query("locale") });
     c.header("Content-Type", "text/javascript; charset=utf-8");
-    return asset(c, localizedAppScript(locale, appBrowserPages.find((page) => page === c.req.query("page"))));
+    return asset(
+      c,
+      localizedAppScript(
+        locale,
+        appBrowserPages.find((page) => page === c.req.query("page")),
+      ),
+    );
   });
   app.get("/app/assets/site.js", (c) => {
     c.header("Content-Type", "text/javascript; charset=utf-8");
@@ -240,22 +286,13 @@ export function createWebApp(
   app.get("/app/assets/editor/:version/*", (c) => {
     if (!editorPrefix || c.req.param("version") !== editorVersion)
       return c.notFound();
-    return editorAssets.serve(
-      c.req.path.slice(editorPrefix.length),
-      c.req.raw,
-    );
+    return editorAssets.serve(c.req.path.slice(editorPrefix.length), c.req.raw);
   });
   app.get("/app/assets/editor-locales/:dictionary", (c) =>
-    editorAssets.serve(
-      `locales/${c.req.param("dictionary")}`,
-      c.req.raw,
-    ),
+    editorAssets.serve(`locales/${c.req.param("dictionary")}`, c.req.raw),
   );
   app.get("/app/assets/pdf/*", (c) =>
-    editorAssets.serve(
-      c.req.path.slice("/app/assets/".length),
-      c.req.raw,
-    ),
+    editorAssets.serve(c.req.path.slice("/app/assets/".length), c.req.raw),
   );
 
   app.get("/", (c) => c.html(homePage(pageLocale(c), origin)));
@@ -279,8 +316,14 @@ export function createWebApp(
     app.get(url.slice(0, -1), (c) => c.redirect(url, 308));
     app.get(url, (c) => c.html(render(origin)));
   }
+  for (const { url, content } of policyPages(origin)) {
+    app.get(url.slice(0, -1), (c) => c.redirect(url, 308));
+    app.get(url, (c) => c.html(content));
+  }
   for (const locale of displayLocales) {
-    app.get(`/${locale}/`, (c) => c.html(homePage(pageLocale(c, locale), origin)));
+    app.get(`/${locale}/`, (c) =>
+      c.html(homePage(pageLocale(c, locale), origin)),
+    );
     app.get(`/${locale}/downloads/`, (c) =>
       c.html(
         downloadsPage(
@@ -294,19 +337,34 @@ export function createWebApp(
     );
   }
   app.get("/status", (c) => c.redirect("/status/", 308));
-  app.get("/status/", async (c) =>
-    c.html(
+  app.get("/status/", async (c) => {
+    c.header("Vary", "X-Background-Refresh, Accept-Language, Cookie");
+    const snapshot = await statusProbe().catch(() => undefined);
+    if (c.req.header("X-Background-Refresh") === "1") {
+      if (!snapshot) return c.body(null, 503);
+      // Only the public indicators belong in the response, not the internal
+      // diagnostics. The check time changes, so there is no 304 answer.
+      const {
+        api,
+        rendering,
+        downloads,
+        apiIdle = false,
+        checkedAt,
+      } = snapshot;
+      return c.json({ api, rendering, downloads, apiIdle, checkedAt });
+    }
+    return c.html(
       statusPage(
-        await statusProbe().catch(() => ({
+        snapshot ?? {
           api: false,
           rendering: false,
           downloads: false,
           checkedAt: new Date().toISOString(),
-        })),
+        },
         pageLocale(c),
       ),
-    ),
-  );
+    );
+  });
   app.get("/downloads", (c) => c.redirect("/downloads/", 308));
   app.get("/downloads/", (c) =>
     c.html(
@@ -457,6 +515,14 @@ export function createWebApp(
     c.redirect("/admin/tex-environment/", 308),
   );
   app.get("/admin/updates", (c) => c.redirect("/admin/updates/", 308));
+  for (const path of [
+    "/admin/settings",
+    "/admin/backups",
+    "/admin/notifications",
+  ])
+    app.get(path, (c) =>
+      c.redirect(path + "/" + new URL(c.req.url).search, 308),
+    );
   app.get("/admin/docs", (c) => c.redirect("/admin/docs/", 308));
   app.get("/admin/docs/", (c) => c.html(adminDocsPage(pageLocale(c))));
   app.get("/admin/render", (c) =>
@@ -468,8 +534,16 @@ export function createWebApp(
 
   app.get("/app", (c) => c.redirect("/app/", 308));
   app.get("/app/", (c) => c.html(appRenderPage(pageLocale(c))));
+  app.get("/app/fonts", (c) => c.redirect("/app/fonts/", 308));
+  app.get("/app/fonts/", (c) => c.html(appFontsPage(pageLocale(c))));
   app.get("/app/history", (c) => c.redirect("/app/history/", 308));
   app.get("/app/history/", (c) => c.html(appHistoryPage(pageLocale(c))));
+  for (const path of ["/app/storage", "/app/projects/:id/storage"]) {
+    app.get(path, (c) =>
+      c.redirect(c.req.path + "/" + new URL(c.req.url).search, 308),
+    );
+    app.get(path + "/", (c) => c.html(appStoragePage(pageLocale(c))));
+  }
   app.get("/app/projects", (c) => c.redirect("/app/projects/", 308));
   app.get("/app/projects/", (c) => c.html(appProjectsPage(pageLocale(c))));
   app.get("/app/projects/:id", (c) =>

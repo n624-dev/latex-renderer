@@ -8,6 +8,16 @@ import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
 import { createControls } from "../apps/admin-web/src/browser/admin/controls.js";
 import { createSystem } from "../apps/admin-web/src/browser/admin/system.js";
 
+import { formatDate } from "../apps/admin-web/src/browser/format.js";
+vi.mock(
+  "../apps/admin-web/src/browser/admin/management-refresh.js",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../apps/admin-web/src/browser/admin/management-refresh.js")
+    >()),
+    managementRefresh: () => ({ watch: vi.fn() }),
+  }),
+);
 afterEach(() => vi.unstubAllGlobals());
 
 const mib = 1024 ** 2;
@@ -25,7 +35,13 @@ async function renderSettings(database: RendererDatabase, status: object = {}) {
     querySelector: (selector: string) =>
       selector === "#system-json" ? systemJson : null,
   } as unknown as HTMLElement;
-  const actions = new Map<string, (button: HTMLElement) => unknown>();
+  class SettingButton {
+    constructor(readonly dataset: { config: string }) {}
+    closest() {
+      return this;
+    }
+  }
+  vi.stubGlobal("Element", SettingButton);
   const dialogs: { fields?: string }[] = [];
   const input = {
     adminMessage: createAdminMessage(adminCatalog("en")),
@@ -36,7 +52,12 @@ async function renderSettings(database: RendererDatabase, status: object = {}) {
     request: (path: string) =>
       Promise.resolve(
         path === "/system/status"
-          ? { maintenance: "normal", worker: "running", writeEnabled: true, ...status }
+          ? {
+              maintenance: "normal",
+              worker: "running",
+              writeEnabled: true,
+              ...status,
+            }
           : path === "/system/config"
             ? { effective }
             : { activeKid: "v1", verificationKids: [] },
@@ -46,18 +67,17 @@ async function renderSettings(database: RendererDatabase, status: object = {}) {
     ...input,
     ...createControls({ ...input, refreshPage: () => Promise.resolve() }),
     locale: "en",
-    bindAction: (selector: string, fn: (button: HTMLElement) => unknown) => {
-      actions.set(selector, fn);
-    },
+
     formDialog: (options: { fields?: string }) => {
       dialogs.push(options);
-      return {} as HTMLDialogElement;
+      return { querySelector: () => null } as unknown as HTMLDialogElement;
     },
     jobLabel: String,
   };
-  await createSystem(view as never).system();
+  const pages = createSystem(view as never);
+  await (Object.keys(status).length ? pages.system() : pages.settings());
   const edit = (key: string) => {
-    actions.get("[data-config]")?.({ dataset: { config: key } } as never);
+    out.onclick?.({ target: new SettingButton({ config: key }) } as never);
     return dialogs.at(-1)?.fields ?? "";
   };
   return { effective, html: out.innerHTML, edit };
@@ -67,15 +87,29 @@ it("shows why scheduled management work waits and when the wait ends", async () 
   const database = new RendererDatabase(":memory:");
   try {
     database.migrate();
-    const since = "2026-12-24T02:15:00.000Z", until = "2026-12-24T02:45:00.000Z";
-    const { html } = await renderSettings(database, { managementWork: [
-      { work: "backup", since, until, checkedAt: since, reasons: ["io_pressure", "management_work_active"] },
-    ] });
+    const since = "2026-12-24T02:15:00.000Z",
+      until = "2026-12-24T02:45:00.000Z";
+    const { html } = await renderSettings(database, {
+      managementWork: [
+        {
+          work: "backup",
+          since,
+          until,
+          checkedAt: since,
+          reasons: ["io_pressure", "management_work_active"],
+        },
+      ],
+    });
     expect(html).toContain("Scheduled management work that is waiting");
     expect(html).toContain("Scheduled backup");
-    expect(html).toContain("disk I/O pressure is high. Another management task is running.");
-    for (const time of [since, until]) expect(html).toContain(new Date(time).toLocaleString("en"));
-    expect((await renderSettings(database, { managementWork: [] })).html).not.toContain("management work");
+    expect(html).toContain(
+      "disk I/O pressure is high. Another management task is running.",
+    );
+    for (const time of [since, until])
+      expect(html).toContain(formatDate(time, "en"));
+    expect(
+      (await renderSettings(database, { managementWork: [] })).html,
+    ).not.toContain("management work");
   } finally {
     database.close();
   }
@@ -87,6 +121,7 @@ describe("admin system setting units", () => {
     try {
       database.migrate();
       const { effective, html, edit } = await renderSettings(database);
+      expect(html.match(/data-config=/g)).toHaveLength(17);
       const bytes = effective.filter((entry) => entry.unit === "bytes");
       expect(bytes.map((entry) => entry.key)).toEqual(
         expect.arrayContaining([
@@ -107,7 +142,9 @@ describe("admin system setting units", () => {
       // An open-ended maximum is shown as a lower bound only.
       const preview = edit("draft_preview_max_retained_bytes_per_project");
       expect(preview).toContain("≥ 0 MiB");
-      expect(preview).not.toContain(`${Math.floor(Number.MAX_SAFE_INTEGER / mib)} MiB`);
+      expect(preview).not.toContain(
+        `${Math.floor(Number.MAX_SAFE_INTEGER / mib)} MiB`,
+      );
     } finally {
       database.close();
     }
@@ -135,17 +172,26 @@ describe("admin system setting units", () => {
     try {
       database.migrate();
       database.settings.upsert(
-        "renderer_memory_psi_limit_percent", "off", "test", new Date().toISOString(),
+        "renderer_memory_psi_limit_percent",
+        "off",
+        "test",
+        new Date().toISOString(),
       );
       const { html, edit } = await renderSettings(database);
       expect(html).toContain("Memory pressure limit (PSI)");
       expect(html).toContain("50 %");
       const memory = edit("renderer_memory_psi_limit_percent");
       expect(memory).toContain('value="off"');
-      expect(memory).toContain("work can start while the host is short of memory");
-      const pattern = new RegExp(`^(?:${/pattern="([^"]+)"/.exec(memory)?.[1]})$`);
-      for (const value of ["off", "10", "12.5", "0.01"]) expect(value).toMatch(pattern);
-      for (const value of ["", "OFF", "1.234", "-1", "1e2"]) expect(value).not.toMatch(pattern);
+      expect(memory).toContain(
+        "work can start while the host is short of memory",
+      );
+      const pattern = new RegExp(
+        `^(?:${/pattern="([^"]+)"/.exec(memory)?.[1]})$`,
+      );
+      for (const value of ["off", "10", "12.5", "0.01"])
+        expect(value).toMatch(pattern);
+      for (const value of ["", "OFF", "1.234", "-1", "1e2"])
+        expect(value).not.toMatch(pattern);
       expect(edit("renderer_io_psi_limit_percent")).toContain('value="50"');
     } finally {
       database.close();
@@ -159,7 +205,11 @@ describe("admin system setting units", () => {
       const key = "resource_shortage_limit_minutes";
       const row = async () => {
         const { html, edit } = await renderSettings(database);
-        const text = html.split("<tr").find((part) => part.includes("Automatic limit for new Jobs")) ?? "";
+        const text =
+          html
+            .split("<tr")
+            .find((part) => part.includes("Automatic limit for new Jobs")) ??
+          "";
         return { text, fields: edit(key) };
       };
       const off = await row();
@@ -182,8 +232,16 @@ describe("admin system setting units", () => {
       database.migrate();
       const { effective, html } = await renderSettings(database);
       expect(
-        effective.find((entry) => entry.key === "max_service_account_active_jobs"),
-      ).toMatchObject({ value: 5, fallback: 5, source: "default", minimum: 1, maximum: 1000 });
+        effective.find(
+          (entry) => entry.key === "max_service_account_active_jobs",
+        ),
+      ).toMatchObject({
+        value: 5,
+        fallback: 5,
+        source: "default",
+        minimum: 1,
+        maximum: 1000,
+      });
       expect(html).toContain("Concurrent conversion limit per service account");
     } finally {
       database.close();

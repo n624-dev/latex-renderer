@@ -3,14 +3,28 @@ import { createReadStream, createWriteStream } from "node:fs";
 import { lstat, rename, rm } from "node:fs/promises";
 import { Readable, Transform, type Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { setTimeout as delay } from "node:timers/promises";
 import { isDraftReplyQuotaErrorCode } from "@latex-renderer/shared/draft-reply-quota";
 import {
+  type fontDeclarationSchema,
+  fontSearchResult,
+  fontCheckSchema,
+  fontReportSchema,
+  fontExportSchema,
+  fontDiagnosisSchema,
+  fontIdSchema,
+  fontDetailSchema,
+  fontPageSchema,
+  registeredFontDetail,
+  registeredFontSearch,
   JobStatusSchema,
+  renderIdempotencyKeyPattern,
+  type JobStatus,
   jobResponseSchema,
   localMcpOperationAvailabilityPreference,
   localMcpManifestResourcesPreference,
   localMcpManifestStageDatesPreference,
+  fontDiagnosticsPreference,
+  localMcpProductionPreference,
   localMcpDiagnosticsLogDigestPreference,
   localMcpSplitPdfComparisonPreference,
   localMcpPdfComparisonDatesPreference,
@@ -56,9 +70,13 @@ import {
 import {
   abortable,
   AppError,
+  isRetryableConnectionFailure,
+  chosenPreviewWaitMs,
   PUBLIC_API_PREFIX,
   credentialUrl,
   normalizeConnectionFailure,
+  previewRetryDelay,
+  sleep,
   trustedCredentialUrl,
   withRetryAfter,
   type ResourceLimits,
@@ -156,17 +174,20 @@ export class RendererClient {
     zipPath: string,
     size: number,
   ): Promise<void> {
-    const response = await transportFetch(this.credentialTarget(ticket.uploadUrl), {
-      method: "PUT",
-      headers: {
-        Authorization: `Bearer ${ticket.uploadTicket}`,
-        "Content-Type": "application/zip",
-        "Content-Length": String(size),
-      },
-      body: Readable.toWeb(createReadStream(zipPath)) as ReadableStream,
-      duplex: "half",
-      redirect: "error",
-    } as RequestInit & { duplex: "half" });
+    const response = await transportFetch(
+      this.credentialTarget(ticket.uploadUrl),
+      {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${ticket.uploadTicket}`,
+          "Content-Type": "application/zip",
+          "Content-Length": String(size),
+        },
+        body: Readable.toWeb(createReadStream(zipPath)) as ReadableStream,
+        duplex: "half",
+        redirect: "error",
+      } as RequestInit & { duplex: "half" },
+    );
     if (!response.ok) await throwResponse(response);
   }
   async sourceLimits(
@@ -268,7 +289,9 @@ export class RendererClient {
     idempotencyKey: string,
     outputs: readonly RenderOutput[] = ["pdf"],
     engine?: RenderEngine,
-    options?: RendererRequestOptions,
+    options?: RendererRequestOptions & {
+      fontIds?: readonly string[] | undefined;
+    },
   ): Promise<SourceRenderResponse> {
     const response = await transportFetch(
       new URL(`${PUBLIC_API_PREFIX}/render-tickets`, this.#baseUrl),
@@ -283,6 +306,7 @@ export class RendererClient {
           entrypoint: entrypoint ?? "main.tex",
           outputs,
           engine,
+          fontIds: options?.fontIds,
         }),
         redirect: "error",
         ...(options?.signal === undefined ? {} : { signal: options.signal }),
@@ -293,6 +317,146 @@ export class RendererClient {
       sourceRenderResponseSchema,
     );
   }
+  private async fontRequest(
+    path: string,
+    method = "GET",
+    body?: Blob,
+    signal?: AbortSignal,
+  ) {
+    return responseJson(
+      await transportFetch(
+        new URL(`${PUBLIC_API_PREFIX}/fonts${path}`, this.#baseUrl),
+        {
+          method,
+          headers: this.headers(
+            body ? { "Content-Type": "application/octet-stream" } : {},
+          ),
+          redirect: "error",
+          ...(body && { body }),
+          ...(signal && { signal }),
+        },
+      ),
+    );
+  }
+
+  private fontPost(action: string, body: unknown, signal?: AbortSignal) {
+    return transportFetch(
+      new URL(`${PUBLIC_API_PREFIX}/fonts/${action}`, this.#baseUrl),
+      {
+        method: "POST",
+        headers: this.headers({ "Content-Type": "application/json" }),
+        redirect: "error",
+        body: JSON.stringify(body),
+        ...(signal && { signal }),
+      },
+    );
+  }
+
+  async checkFonts(
+    input: z.infer<typeof fontCheckSchema>,
+    signal?: AbortSignal,
+  ) {
+    return fontReportSchema.parse(
+      await responseJson(
+        await this.fontPost("check", fontCheckSchema.parse(input), signal),
+      ),
+    );
+  }
+
+  async diagnoseFonts(repair?: string) {
+    return responseJson(
+      await this.fontPost("diagnose", fontDiagnosisSchema.parse({ repair })),
+    );
+  }
+
+  async importFonts(file: Blob, signal?: AbortSignal) {
+    if (file.size > 32 * 1024 ** 2 + 400 * 1024 + 1)
+      throw new AppError("FONT_TOO_LARGE", "Font exceeds 32 MiB", 413);
+    return fontExportSchema.parse(
+      await this.fontRequest("/import", "POST", file, signal),
+    );
+  }
+
+  async exportFonts(fontIds: string[], signal?: AbortSignal) {
+    const response = await this.fontPost(
+      "export",
+      fontExportSchema.parse({ fontIds }),
+      signal,
+    );
+    if (!response.ok) await responseJson(response);
+    const limit = 32 * 1024 ** 2 + 400 * 1024 + 1;
+    if (
+      !response.body ||
+      response.headers.get("content-type") !== "application/octet-stream"
+    )
+      throw new AppError("INVALID_RESPONSE", "Invalid font declaration", 502);
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for await (const chunk of Readable.fromWeb(
+      response.body as Parameters<typeof Readable.fromWeb>[0],
+    ) as AsyncIterable<Buffer>) {
+      total += chunk.length;
+      if (total > limit)
+        throw new AppError("FONT_TOO_LARGE", "Font exceeds 32 MiB", 413);
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks);
+  }
+
+  async uploadFont(
+    declaration: z.infer<typeof fontDeclarationSchema>,
+    file: Blob,
+    signal?: AbortSignal,
+  ) {
+    if (file.size > 32 * 1024 ** 2)
+      throw new AppError("FONT_TOO_LARGE", "Font exceeds 32 MiB", 413);
+    const body = new Blob([JSON.stringify(declaration), "\n", file]);
+    return fontDetailSchema.parse(
+      await this.fontRequest("", "POST", body, signal),
+    );
+  }
+
+  async listFonts(cursor?: string, signal?: AbortSignal, pageSize?: number) {
+    const query = new URLSearchParams();
+    if (cursor) query.set("cursor", cursor);
+    if (pageSize !== undefined) query.set("pageSize", String(pageSize));
+    return fontPageSchema.parse(
+      await this.fontRequest(
+        query.size ? "?" + query.toString() : "",
+        "GET",
+        undefined,
+        signal,
+      ),
+    );
+  }
+
+  private fontPath(id: string) {
+    if (!fontIdSchema.safeParse(id).success)
+      throw new AppError(
+        "FONT_NOT_FOUND",
+        "Font is missing or unavailable",
+        400,
+      );
+    return "/" + id;
+  }
+
+  async showFont(id: string, signal?: AbortSignal) {
+    return fontDetailSchema.parse(
+      await this.fontRequest(this.fontPath(id), "GET", undefined, signal),
+    );
+  }
+
+  async changeFont(id: string, action: "share" | "disable" | "delete") {
+    const path = this.fontPath(id);
+    const result =
+      action === "delete"
+        ? await this.fontRequest(path, "DELETE")
+        : await this.fontRequest(path + "/" + action, "POST");
+    return z
+      .object({ id: z.literal(id), action: z.literal(action) })
+      .parse(result);
+  }
+
   async listProjects(
     options: {
       cursor?: string | undefined;
@@ -333,16 +497,38 @@ export class RendererClient {
     });
     return projectDetailSchema.parse(await responseJson(response));
   }
-  async projectFinalVersion(projectId: string, update?: ProjectFinalVersionUpdate) {
-    const url = new URL(`${PUBLIC_API_PREFIX}/projects/${encodeURIComponent(projectId)}/final-version`, this.#baseUrl);
+  async projectFinalVersion(
+    projectId: string,
+    update?: ProjectFinalVersionUpdate,
+  ) {
+    const url = new URL(
+      `${PUBLIC_API_PREFIX}/projects/${encodeURIComponent(projectId)}/final-version`,
+      this.#baseUrl,
+    );
     const response = await transportFetch(url, {
-      ...(update === undefined ? { headers: noStoreRequestHeaders(this.headers()) } : {
-        method: "PATCH", headers: this.headers({ "Content-Type": "application/json" }),
-        body: JSON.stringify(update),
-      }),
-      cache: "no-store", redirect: "error",
+      ...(update === undefined
+        ? { headers: noStoreRequestHeaders(this.headers()) }
+        : {
+            method: "PATCH",
+            headers: this.headers({ "Content-Type": "application/json" }),
+            body: JSON.stringify(update),
+          }),
+      cache: "no-store",
+      redirect: "error",
     });
     return projectFinalVersionSchema.parse(await responseJson(response));
+  }
+  async listJobs(
+    options: {
+      cursor?: string | undefined;
+      pageSize?: number | undefined;
+      status?: JobStatus | undefined;
+    } = {},
+  ) {
+    const url = new URL(`${PUBLIC_API_PREFIX}/job-tickets/list`, this.#baseUrl);
+    if (options.status !== undefined)
+      url.searchParams.set("status", options.status);
+    return this.readJobsPage(url, options);
   }
   async listProjectRevisionJobs(
     projectId: string,
@@ -356,6 +542,12 @@ export class RendererClient {
       `${PUBLIC_API_PREFIX}/projects/${encodeURIComponent(projectId)}/revisions/${encodeURIComponent(revisionId)}/jobs`,
       this.#baseUrl,
     );
+    return this.readJobsPage(url, options);
+  }
+  private async readJobsPage(
+    url: URL,
+    options: { cursor?: string | undefined; pageSize?: number | undefined },
+  ) {
     if (options.cursor !== undefined)
       url.searchParams.set("cursor", options.cursor);
     if (options.pageSize !== undefined)
@@ -393,6 +585,27 @@ export class RendererClient {
     input: Readonly<Record<string, unknown>>,
     options: RendererRequestOptions = {},
   ): Promise<unknown> {
+    if (operation === "search_fonts" && input.check) {
+      const report = await this.checkFonts(
+        fontCheckSchema.parse(input.check),
+        options.signal,
+      );
+      return fontSearchResult(report);
+    }
+    if (operation === "search_fonts" && input.collection === "registered") {
+      if (typeof input.fontId === "string")
+        return {
+          search: registeredFontDetail(
+            await this.showFont(input.fontId, options.signal),
+          ),
+        };
+      const page = await this.listFonts(
+        typeof input.cursor === "string" ? input.cursor : undefined,
+        options.signal,
+        typeof input.pageSize === "number" ? input.pageSize : undefined,
+      );
+      return { search: registeredFontSearch(page) };
+    }
     const route = rendererApiAuthoringRoutes[operation];
     let path: string = route.suffix;
     const { storageDiagnostics, ...operationInput } = input;
@@ -452,60 +665,103 @@ export class RendererClient {
           url.searchParams.set(key, JSON.stringify(value));
       }
     const hasBody = route.method !== "GET";
-    const evidence = operation === "get_render_manifest"
-      ? {
-          prefer: localMcpManifestStageDatesPreference,
-          fallback: localMcpManifestResourcesPreference,
-          field: "pdfFontResources",
-        }
-      : operation === "compare_render_quality"
+    const evidence =
+      operation === "get_render_manifest"
         ? {
-            prefer: localMcpPdfComparisonDatesPreference,
-            fallback: localMcpSplitPdfComparisonPreference,
-            field: "pageInfo",
+            prefer: localMcpManifestStageDatesPreference,
+            fallback: localMcpManifestResourcesPreference,
+            field: "pdfFontResources",
           }
-        : operation === "check_document_requirements"
+        : operation === "compare_render_quality"
           ? {
-              prefer: localMcpExternalProcessingPreference,
-              fallback: localMcpDocumentRequirementsPreference,
-              field: "checkerVersion",
+              prefer: localMcpPdfComparisonDatesPreference,
+              fallback: localMcpSplitPdfComparisonPreference,
+              field: "pageInfo",
             }
+          : operation === "check_document_requirements"
+            ? {
+                prefer: localMcpExternalProcessingPreference,
+                fallback: localMcpDocumentRequirementsPreference,
+                field: "checkerVersion",
+              }
+            : undefined;
+    const request = (prefer?: string) =>
+      transportFetch(url, {
+        method: route.method,
+        headers: noStoreRequestHeaders(
+          this.headers({
+            ...(hasBody ? { "Content-Type": "application/json" } : {}),
+            ...(prefer ? { Prefer: prefer } : {}),
+            ...(operation === "get_renderer_capabilities"
+              ? { Prefer: localMcpOperationAvailabilityPreference }
+              : {}),
+            ...(operation === "get_render_diagnostics"
+              ? { Prefer: prefer ?? fontDiagnosticsPreference }
+              : {}),
+            ...(operation === "probe_document_requirements"
+              ? { Prefer: localMcpDocumentRequirementsPreference }
+              : {}),
+            ...(operation === "apply_project_revision_cleanup" ||
+            operation === "get_project_revision_cleanup_status"
+              ? { Prefer: localMcpCleanupRetentionPreference }
+              : {}),
+          }),
+        ),
+        cache: "no-store",
+        redirect: "error",
+        ...(hasBody ? { body: JSON.stringify(body) } : {}),
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+      });
+    // An older server ignores unknown preferences and returns its legacy shape.
+    // Negotiate the older strict shapes only when the new fields are absent.
+    const productionField =
+      operation === "get_render_manifest"
+        ? "production"
+        : operation === "compare_render_quality"
+          ? "executionComparison"
           : undefined;
-    const request = (prefer?: string) => transportFetch(url, {
-      method: route.method,
-      headers: noStoreRequestHeaders(
-        this.headers({
-          ...(hasBody ? { "Content-Type": "application/json" } : {}),
-          ...(prefer ? { Prefer: prefer } : {}),
-          ...(operation === "get_renderer_capabilities"
-            ? { Prefer: localMcpOperationAvailabilityPreference }
-            : {}),
-          ...(operation === "get_render_diagnostics"
-            ? { Prefer: localMcpDiagnosticsLogDigestPreference }
-            : {}),
-          ...(operation === "probe_document_requirements"
-            ? { Prefer: localMcpDocumentRequirementsPreference }
-            : {}),
-          ...(operation === "apply_project_revision_cleanup" ||
-          operation === "get_project_revision_cleanup_status"
-            ? { Prefer: localMcpCleanupRetentionPreference }
-            : {}),
-        }),
-      ),
-      cache: "no-store",
-      redirect: "error",
-      ...(hasBody ? { body: JSON.stringify(body) } : {}),
-      ...(options.signal === undefined ? {} : { signal: options.signal }),
-    });
-    const response = await request(evidence?.prefer ??
-      (storageDiagnostics === "v2" ? storageDiagnosticsPreference : undefined));
+    if (productionField) {
+      const modern = await request(localMcpProductionPreference);
+      const result = await authoringResponse(modern, route.resource === "job");
+      if (
+        modern.status !== 200 ||
+        typeof result !== "object" ||
+        result === null ||
+        Object.hasOwn(result, productionField)
+      )
+        return result;
+    }
+    const response = await request(
+      evidence?.prefer ??
+        (storageDiagnostics === "v2"
+          ? storageDiagnosticsPreference
+          : undefined),
+    );
     const value = await authoringResponse(response, route.resource === "job");
     if (
-      evidence && response.status === 200 &&
-      typeof value === "object" && value !== null &&
+      operation === "get_render_diagnostics" &&
+      typeof value === "object" &&
+      value &&
+      "diagnostics" in value &&
+      typeof value.diagnostics === "object" &&
+      value.diagnostics &&
+      !Object.hasOwn(value.diagnostics, "missingFonts")
+    )
+      return authoringResponse(
+        await request(localMcpDiagnosticsLogDigestPreference),
+        true,
+      );
+    if (
+      evidence &&
+      response.status === 200 &&
+      typeof value === "object" &&
+      value !== null &&
       !Object.hasOwn(value, evidence.field)
     )
-      return authoringResponse(await request(evidence.fallback), route.resource === "job");
+      return authoringResponse(
+        await request(evidence.fallback),
+        route.resource === "job",
+      );
     return value;
   }
   async downloadProjectRevisionSource(
@@ -550,11 +806,15 @@ export class RendererClient {
     return { size, sha256 };
   }
   async listSources(
-    options: RendererRequestOptions & { cursor?: string | undefined; pageSize?: number | undefined } = {},
+    options: RendererRequestOptions & {
+      cursor?: string | undefined;
+      pageSize?: number | undefined;
+    } = {},
   ) {
     const query = new URLSearchParams();
     if (options.cursor !== undefined) query.set("cursor", options.cursor);
-    if (options.pageSize !== undefined) query.set("pageSize", String(options.pageSize));
+    if (options.pageSize !== undefined)
+      query.set("pageSize", String(options.pageSize));
     return sourceDownloadPageSchema.parse(
       await this.#readSources("list", query, options.signal),
     );
@@ -563,21 +823,36 @@ export class RendererClient {
   async getSource(sourceId: string, options: RendererRequestOptions = {}) {
     const id = sourceDownloadTargetSchema.shape.sourceId.parse(sourceId);
     const paths: string[] = [];
-    for (let offset = 0; ; ) {
+    for (let offset = 0; ;) {
       const { nextOffset, ...source } = sourceDownloadDetailSchema.parse(
-        await this.#readSources(id, new URLSearchParams({ offset: String(offset) }), options.signal),
+        await this.#readSources(
+          id,
+          new URLSearchParams({ offset: String(offset) }),
+          options.signal,
+        ),
       );
       // The Source can expire between pages. A partial list is not returned.
       if (source.availability !== "ready") return { ...source, paths: [] };
       paths.push(...source.paths);
       if (nextOffset === null) return { ...source, paths };
       if (nextOffset <= offset)
-        throw new AppError("INVALID_RESPONSE", "Source file list did not advance", 502);
+        throw new AppError(
+          "INVALID_RESPONSE",
+          "Source file list did not advance",
+          502,
+        );
       offset = nextOffset;
     }
   }
-  async #readSources(path: string, query: URLSearchParams, signal?: AbortSignal): Promise<unknown> {
-    const url = new URL(`${PUBLIC_API_PREFIX}/sources/downloads/${path}`, this.#baseUrl);
+  async #readSources(
+    path: string,
+    query: URLSearchParams,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    const url = new URL(
+      `${PUBLIC_API_PREFIX}/sources/downloads/${path}`,
+      this.#baseUrl,
+    );
     url.search = query.toString();
     const response = await transportFetch(url, {
       headers: noStoreRequestHeaders(this.headers()),
@@ -613,22 +888,38 @@ export class RendererClient {
       response.headers.get("Content-Digest") ?? "",
     )?.[1];
     if (
-      response.status !== 200 || response.headers.get("Content-Type") !== mimeType ||
-      !/^\d+$/.test(length) || !Number.isSafeInteger(size) || digest === undefined
+      response.status !== 200 ||
+      response.headers.get("Content-Type") !== mimeType ||
+      !/^\d+$/.test(length) ||
+      !Number.isSafeInteger(size) ||
+      digest === undefined
     ) {
       await response.body?.cancel();
-      throw new AppError("INVALID_ARTIFACT_METADATA", "Source size and SHA-256 are required", 502);
+      throw new AppError(
+        "INVALID_ARTIFACT_METADATA",
+        "Source size and SHA-256 are required",
+        502,
+      );
     }
     const sha256 = Buffer.from(digest, "base64").toString("hex");
-    if (options.expectedSha256 !== undefined && options.expectedSha256 !== sha256) {
+    if (
+      options.expectedSha256 !== undefined &&
+      options.expectedSha256 !== sha256
+    ) {
       await response.body?.cancel();
-      throw new AppError("SOURCE_DOWNLOAD_STALE", "Source does not match the expected SHA-256", 409);
+      throw new AppError(
+        "SOURCE_DOWNLOAD_STALE",
+        "Source does not match the expected SHA-256",
+        409,
+      );
     }
     const body = response.body;
     if (body === null)
       throw new AppError("EMPTY_DOWNLOAD", "Source response body is empty");
     try {
-      await save((output) => writeVerifiedDownload(body, output, { size, sha256 }, options.signal));
+      await save((output) =>
+        writeVerifiedDownload(body, output, { size, sha256 }, options.signal),
+      );
     } catch (error) {
       await body.cancel().catch(() => undefined);
       throw error;
@@ -672,19 +963,62 @@ export class RendererClient {
     });
     return await authoringResponse(response);
   }
-  async createProject(displayName: string): Promise<{ id: string }> {
-    const response = await transportFetch(
-      new URL(`${PUBLIC_API_PREFIX}/projects`, this.#baseUrl),
-      {
-        method: "POST",
-        headers: this.headers({ "Content-Type": "application/json" }),
-        body: JSON.stringify({ displayName }),
-        redirect: "error",
-      },
-    );
-    return z
-      .object({ id: projectIdSchema })
-      .parse(await responseJson(response));
+  async createProject(
+    displayName: string,
+    idempotencyKey: string = randomUUID(),
+  ): Promise<{ id: string }> {
+    if (!renderIdempotencyKeyPattern.test(idempotencyKey))
+      throw new AppError(
+        "INVALID_IDEMPOTENCY_KEY",
+        "A valid Idempotency-Key is required",
+        400,
+      );
+    const submit = async () => {
+      const response = await transportFetch(
+        new URL(`${PUBLIC_API_PREFIX}/projects`, this.#baseUrl),
+        {
+          method: "POST",
+          headers: this.headers({
+            "Content-Type": "application/json",
+            "Idempotency-Key": idempotencyKey,
+          }),
+          body: JSON.stringify({ displayName }),
+          redirect: "error",
+        },
+      );
+      return z
+        .object({ id: projectIdSchema })
+        .parse(await responseJson(response));
+    };
+    try {
+      return await submit();
+    } catch (error) {
+      if (
+        error instanceof AppError &&
+        error.status < 500 &&
+        error.status !== 408
+      )
+        throw error;
+      let cause = error;
+      if (isRetryableConnectionFailure(error)) {
+        try {
+          return await submit();
+        } catch (retryError) {
+          // A rejected retry cannot rule out creation by the first request.
+          cause = retryError;
+        }
+      }
+      const failure =
+        cause instanceof AppError
+          ? cause
+          : new AppError("INVALID_RESPONSE", "Invalid server response", 502);
+      throw new AppError(failure.code, failure.message, failure.status, {
+        ...failure.details,
+        admissionUncertain: true,
+        idempotencyKey,
+        projectCreation: true,
+      });
+    }
   }
   async renameProject(
     id: string,
@@ -729,6 +1063,7 @@ export class RendererClient {
       originalFilename: string;
       outputs?: readonly RenderOutput[];
       engine?: RenderEngine | undefined;
+      fontIds?: readonly string[] | undefined;
     },
     options?: RendererRequestOptions,
   ): Promise<AttachProjectRevisionResponse> {
@@ -747,6 +1082,7 @@ export class RendererClient {
           originalFilename: input.originalFilename,
           outputs: input.outputs ?? ["pdf"],
           engine: input.engine,
+          fontIds: input.fontIds,
         }),
         redirect: "error",
         ...(options?.signal ? { signal: options.signal } : {}),
@@ -819,7 +1155,9 @@ export class RendererClient {
     const response = await transportFetch(
       freshUrl(this.credentialTarget(new URL(path, base))),
       {
-        headers: noStoreRequestHeaders(this.headers({ Authorization: `Bearer ${ticket}` })),
+        headers: noStoreRequestHeaders(
+          this.headers({ Authorization: `Bearer ${ticket}` }),
+        ),
         cache: "no-store",
         redirect: "error",
         ...(options?.signal === undefined ? {} : { signal: options.signal }),
@@ -919,23 +1257,23 @@ export class RendererClient {
     const target = this.credentialTarget(
         this.previewUrl(jobId, `page-${page}.png`, options.resolution),
       ),
-      // The Worker can use 75 seconds for a chosen size. The server answers a
-      // pending request after 12 seconds.
-      [waitMs, attempts] = options.resolution ? [100_000, 7] : [60_000, 6],
-      deadline = Date.now() + waitMs;
+      deadline =
+        Date.now() + (options.resolution ? chosenPreviewWaitMs : 60_000);
     let waiting = new AppError(
       "PREVIEW_PENDING",
       "Preview is not ready; retry shortly",
       503,
     );
-    for (let attempt = 0; attempt < attempts && Date.now() < deadline; attempt++) {
+    for (let attempt = 0; Date.now() < deadline; attempt++) {
       options.signal?.throwIfAborted();
       const timeout = AbortSignal.timeout(Math.max(1, deadline - Date.now())),
         signal = options.signal
           ? AbortSignal.any([options.signal, timeout])
           : timeout;
       const response = await transportFetch(freshUrl(target), {
-        headers: noStoreRequestHeaders(this.headers({ Authorization: `Bearer ${ticket}` })),
+        headers: noStoreRequestHeaders(
+          this.headers({ Authorization: `Bearer ${ticket}` }),
+        ),
         cache: "no-store",
         redirect: "error",
         signal,
@@ -975,12 +1313,9 @@ export class RendererClient {
         ),
         retryAfter,
       );
-      if (attempt < attempts - 1 && Date.now() + 2000 < deadline)
-        await delay(
-          2000,
-          undefined,
-          options.signal ? { signal: options.signal } : undefined,
-        );
+      const delay = previewRetryDelay(attempt, retryAfter, deadline);
+      if (delay === 0) break;
+      await sleep(delay, options.signal);
     }
     throw waiting;
   }
@@ -1003,7 +1338,9 @@ export class RendererClient {
         502,
       );
     const response = await transportFetch(freshUrl(target), {
-      headers: noStoreRequestHeaders(this.headers({ Authorization: `Bearer ${ticket}` })),
+      headers: noStoreRequestHeaders(
+        this.headers({ Authorization: `Bearer ${ticket}` }),
+      ),
       cache: "no-store",
       redirect: "error",
       ...(options?.signal === undefined ? {} : { signal: options.signal }),
@@ -1031,7 +1368,11 @@ export class RendererClient {
     if (!response.ok) await responseJson(response);
     if (response.headers.get("Content-Type") !== "application/zip") {
       await response.body?.cancel();
-      throw new AppError("INVALID_ARTIFACT_METADATA", "A ZIP response is required", 502);
+      throw new AppError(
+        "INVALID_ARTIFACT_METADATA",
+        "A ZIP response is required",
+        502,
+      );
     }
     // The server verifies each file. An interrupted transfer fails here.
     await this.#saveDownload(response, destination, undefined, options.signal);
@@ -1098,8 +1439,12 @@ export class RendererClient {
   ): Record<string, string> {
     return {
       Authorization: `Bearer ${this.apiKey}`,
-      ...(this.#displayLocale ? { "Accept-Language": this.#displayLocale } : {}),
-      ...(this.#storageDiagnostics === "v2" ? { Prefer: storageDiagnosticsPreference } : {}),
+      ...(this.#displayLocale
+        ? { "Accept-Language": this.#displayLocale }
+        : {}),
+      ...(this.#storageDiagnostics === "v2"
+        ? { Prefer: storageDiagnosticsPreference }
+        : {}),
       ...extra,
     };
   }
@@ -1116,14 +1461,22 @@ async function writeVerifiedDownload(
     transform(chunk: Buffer, _encoding, callback) {
       size += chunk.length;
       if (expected && size > expected.size)
-        return callback(new AppError("ARTIFACT_INTEGRITY_MISMATCH", "Artifact exceeds its advertised size", 502));
+        return callback(
+          new AppError(
+            "ARTIFACT_INTEGRITY_MISMATCH",
+            "Artifact exceeds its advertised size",
+            502,
+          ),
+        );
       hash.update(chunk);
       callback(null, chunk);
     },
   });
   try {
     await pipeline(
-      Readable.fromWeb(body as import("node:stream/web").ReadableStream<Uint8Array>),
+      Readable.fromWeb(
+        body as import("node:stream/web").ReadableStream<Uint8Array>,
+      ),
       verifier,
       output,
       signal === undefined ? {} : { signal },
@@ -1133,7 +1486,10 @@ async function writeVerifiedDownload(
     // and local write failures propagate unchanged.
     throw normalizeConnectionFailure(error);
   }
-  if (expected && (size !== expected.size || hash.digest("hex") !== expected.sha256))
+  if (
+    expected &&
+    (size !== expected.size || hash.digest("hex") !== expected.sha256)
+  )
     throw new AppError(
       "ARTIFACT_INTEGRITY_MISMATCH",
       "Download size or SHA-256 does not match its metadata",
@@ -1203,7 +1559,8 @@ function readJsonBody(response: Response): Promise<unknown> {
   return (response.json() as Promise<unknown>).catch((error: unknown) => {
     // Only a body that is not JSON is an invalid response. A connection
     // that fails while the body is read stays a transport failure.
-    if (!(error instanceof SyntaxError)) throw normalizeConnectionFailure(error);
+    if (!(error instanceof SyntaxError))
+      throw normalizeConnectionFailure(error);
     return {
       error: {
         code: "INVALID_RESPONSE",
@@ -1279,12 +1636,13 @@ function throwFromValue(status: number, value: unknown): never {
       }
     ).error;
     if (typeof error?.code === "string" && typeof error.message === "string") {
-      const quota = error.code === "USER_STORAGE_QUOTA" ||
+      const quota =
+        error.code === "USER_STORAGE_QUOTA" ||
         isDraftReplyQuotaErrorCode(error.code) ||
         (error.code === "PREVIEW_FAILED" &&
           error.previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED")
-        ? storageQuotaDiagnosticSchema.safeParse(error.details).data
-        : undefined;
+          ? storageQuotaDiagnosticSchema.safeParse(error.details).data
+          : undefined;
       throw new AppError(
         error.code,
         error.message,

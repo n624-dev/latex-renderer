@@ -50,6 +50,10 @@ try {
 
   await cp(join(input, "app"), join(payload, "app"), { recursive: true });
   await cp(join(input, "skill"), join(payload, "skill"), { recursive: true });
+  await cp(
+    join(input, "LUCIDE-LICENSE.txt"),
+    join(payload, "LUCIDE-LICENSE.txt"),
+  );
   await cp(join(input, "VERSION"), join(payload, "VERSION"));
   await cp(join(input, "README.md"), join(payload, "README.md"));
   await cp(

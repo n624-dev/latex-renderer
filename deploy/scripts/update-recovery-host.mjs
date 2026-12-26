@@ -59,6 +59,7 @@ const writers = [
 const maintenance = ["backup", "cleanup", "audit-export"].map(
   (name) => `latex-renderer-${name}.service`,
 );
+export { timers, writers, maintenance, rawSystemctl, restoreUnits };
 const units = [...timers, ...writers, "latex-renderer-status.socket"];
 function validateJournal(value) {
   if (
@@ -131,6 +132,18 @@ async function privateJson(path) {
     );
   return JSON.parse(await readFile(path, "utf8"));
 }
+// Project only the public point ID. Reading the dashboard must not hash archives.
+export async function pendingUpdatePoint() {
+  try {
+    const journal = validateJournal(
+      await privateJson(join(root, "operation.json")),
+    );
+    return { id: journal.pointId };
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
 async function storeForHost() {
   let settings = {};
   try {
@@ -158,7 +171,8 @@ export async function wasIngressActiveBeforeSnapshot({
     const journal = validateJournal(await readJournal());
     if (
       journal.pointId &&
-      JSON.stringify(await owner(journal.owner.pid)) === JSON.stringify(journal.owner)
+      JSON.stringify(await owner(journal.owner.pid)) ===
+        JSON.stringify(journal.owner)
     )
       return journal.units.includes("latex-renderer-ingress.service");
   } catch (error) {
@@ -207,11 +221,9 @@ export async function holdStoppedAgent(
     run("daemon-reload");
   };
   await mkdir(directory, { recursive: true, mode: 0o755 });
-  await writeFile(
-    path,
-    `[Unit]\nConditionPathExists=!/proc/${process.pid}\n`,
-    { mode: 0o644 },
-  );
+  await writeFile(path, `[Unit]\nConditionPathExists=!/proc/${process.pid}\n`, {
+    mode: 0o644,
+  });
   try {
     run("daemon-reload");
   } catch (error) {

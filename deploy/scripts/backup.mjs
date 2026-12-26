@@ -28,9 +28,11 @@ import {
   availableUnbackedArtifactSql,
   openBackupFile,
   projectFinalArtifactRows,
+  fontBackupRows,
   projectSourceRows,
   projectSourceStorageKey,
   readBackupApplicationIdentity,
+  reconcileSnapshotJobs,
   validateBackupArchive,
 } from "./backup-boundary.mjs";
 import {
@@ -108,7 +110,9 @@ async function waitForScheduledBackup(path, record, previous) {
   process.on("SIGCONT", request);
   try {
     const profile = process.env.BACKUP_PREFLIGHT_PROFILE;
-    const environment = profile ? parseEnv(await readFile(profile, "utf8")) : process.env;
+    const environment = profile
+      ? parseEnv(await readFile(profile, "utf8"))
+      : process.env;
     const since = new Date().toISOString();
     let waited = false;
     const { outcome, reasons } = await waitForStart({
@@ -117,24 +121,44 @@ async function waitForScheduledBackup(path, record, previous) {
         environment,
         databasePath,
         previous,
-        otherWork: () => imageOperationIsRunning(environment.IMAGE_MANAGER_STATE_ROOT),
+        otherWork: () =>
+          imageOperationIsRunning(environment.IMAGE_MANAGER_STATE_ROOT),
       }),
       onWait(result) {
         const { until } = decideStart("backup", result, since);
         if (!waited)
-          console.log(JSON.stringify({ event: "backup.waiting", reasons: result.reasons, until }));
+          console.log(
+            JSON.stringify({
+              event: "backup.waiting",
+              reasons: result.reasons,
+              until,
+            }),
+          );
         waited = true;
         const saved = saveWorkRecord(path, "backup", {
-          ...record, ...result, state: "waiting", since, until, checkedAt: new Date().toISOString(),
+          ...record,
+          ...result,
+          state: "waiting",
+          since,
+          until,
+          checkedAt: new Date().toISOString(),
         });
         // A request before this record sent no signal.
-        if (backupWasRequested(backupRequestPath(verificationReceiptPath), record.trigger)) request();
+        if (
+          backupWasRequested(
+            backupRequestPath(verificationReceiptPath),
+            record.trigger,
+          )
+        )
+          request();
         return saved;
       },
       requested: requested.signal,
     });
     if (waited || outcome !== "ready")
-      console.log(JSON.stringify({ event: "backup.wait_ended", outcome, reasons }));
+      console.log(
+        JSON.stringify({ event: "backup.wait_ended", outcome, reasons }),
+      );
   } finally {
     process.off("SIGCONT", request);
   }
@@ -178,33 +202,48 @@ async function createBackup(createOnly) {
         // before starting the snapshot and enforce it in the writer process.
         const { temporary } = await readBackupCapacity(temporaryRoot, reserve);
         await createSnapshot(snapshot, temporary);
-        const copy = new DatabaseSync(snapshot, { readOnly: true });
+        const copy = new DatabaseSync(snapshot);
         try {
-          return { sources: projectSourceRows(copy), artifacts: projectFinalArtifactRows(copy) };
+          const version = copy
+            .prepare("SELECT MAX(version) AS version FROM schema_migrations")
+            .get()?.version;
+          if (version >= 43)
+            reconcileSnapshotJobs(copy, new Date().toISOString());
+          return {
+            version,
+            fonts: fontBackupRows(copy),
+            sources: projectSourceRows(copy),
+            artifacts: projectFinalArtifactRows(copy),
+          };
         } finally {
           copy.close();
         }
       },
-      ({ sources, artifacts }) => [...sources.map(({ id }) => id), ...artifacts.map(({ jobId }) => jobId)],
+      ({ sources, artifacts, fonts }) => [
+        ...fonts.map(({ sha256 }) => `font_${sha256}`),
+        ...sources.map(({ id }) => id),
+        ...artifacts.map(({ jobId }) => jobId),
+      ],
     );
-    const { sources, artifacts } = protection.files;
+    const {
+      sources,
+      artifacts,
+      fonts,
+      version: schemaVersion,
+    } = protection.files;
     let projectBoundary;
-    let schemaVersion;
     try {
       // Node 24.15.0 / SQLite 3.51.3 returned "ok" for a CHECK violation on a
       // read-only database in our fixture. Only the private copy is writable.
       const snapshotDatabase = new DatabaseSync(snapshot);
       try {
         assertBackupDatabase(snapshotDatabase);
-        schemaVersion = snapshotDatabase
-          .prepare("SELECT MAX(version) AS version FROM schema_migrations")
-          .get()?.version;
         if (schemaVersion >= 43) reconcileSnapshotOutputs(snapshotDatabase);
         const revisions = projectRevisionRows(snapshotDatabase);
         const snapshotBytes = BigInt((await stat(snapshot)).size);
         const remaining = estimateArchiveBytes(
           snapshotBytes,
-          [...sources, ...artifacts],
+          [...sources, ...artifacts, ...fonts],
           revisions.length,
         );
         // The capacity probe already reflects the space used by the snapshot.
@@ -219,6 +258,16 @@ async function createBackup(createOnly) {
           work,
           storageRoot,
         );
+        if (fonts.length) await mkdir(join(work, "fonts"), { mode: 0o700 });
+        for (const { storagePath, size, sha256 } of fonts)
+          await copyVerifiedRegularFile(
+            storagePath,
+            join(work, storagePath),
+            size,
+            sha256,
+            () => openBackupFile(storageRoot, storagePath),
+            "Font",
+          );
         await copyProjectFinalArtifacts(artifacts, work, storageRoot);
       } finally {
         snapshotDatabase.close();
@@ -238,6 +287,7 @@ async function createBackup(createOnly) {
         sha256: digest,
       },
       artifactsIncluded: artifacts.length > 0,
+      ...(fonts.length ? { fonts } : {}),
       projectFinalArtifacts: artifacts,
       application: readBackupApplicationIdentity(
         await readFile(".latex-renderer-release.json", "utf8").then(
@@ -265,6 +315,7 @@ async function createBackup(createOnly) {
     const tarPath = join(work, `latex-renderer-${stamp}.tar`);
     const entries = ["renderer.sqlite3", "manifest.json"];
     if (projectBoundary.sources.length > 0) entries.push("project-sources");
+    if (fonts.length) entries.push("fonts");
     if (artifacts.length > 0) entries.push("jobs");
     await run("tar", ["-C", work, "-cf", tarPath, ...entries]);
     // Do not publish a backup that the shared restore boundary cannot inspect.
@@ -329,11 +380,12 @@ function reconcileSnapshotOutputs(database) {
     DELETE FROM artifact_download_leases
       WHERE artifact_id IN (SELECT id FROM artifacts WHERE type='preview');
     DELETE FROM artifacts WHERE type='preview';
+    DELETE FROM draft_work_cache;
     DELETE FROM job_preview_requests;
     ${variants ? "DELETE FROM job_preview_variants;" : ""}
 
     UPDATE artifacts AS a SET storage_available=0
-      WHERE ${availableUnbackedArtifactSql};
+      WHERE ${availableUnbackedArtifactSql(database)};
     DELETE FROM pdf_source_maps WHERE artifact_id IN (
       SELECT id FROM artifacts WHERE storage_available=0
     );
@@ -362,7 +414,11 @@ function estimateLiveBackupBytes() {
   const database = new DatabaseSync(databasePath, { readOnly: true });
   try {
     database.exec("PRAGMA busy_timeout=30000; BEGIN");
-    const files = [...projectSourceRows(database), ...projectFinalArtifactRows(database)];
+    const files = [
+      ...fontBackupRows(database),
+      ...projectSourceRows(database),
+      ...projectFinalArtifactRows(database),
+    ];
     const revisions = projectRevisionRows(database);
     // Account for committed pages in the WAL, but omit pages VACUUM INTO discards.
     const pageCount = BigInt(
@@ -574,9 +630,7 @@ async function copyVerifiedRegularFile(
     if (!sourceStat.isFile() || sourceStat.nlink !== 1)
       throw new Error(`${label} must be a single-link regular file`);
     if (sourceStat.size !== expectedSize)
-      throw new Error(
-        `${label} size does not match the database snapshot`,
-      );
+      throw new Error(`${label} size does not match the database snapshot`);
     destinationHandle = await open(destinationPath, "wx", 0o600);
     const hash = createHash("sha256");
     const buffer = Buffer.allocUnsafe(Math.min(expectedSize, 1024 * 1024));
@@ -615,16 +669,11 @@ async function copyVerifiedRegularFile(
       after.ctimeMs !== sourceStat.ctimeMs ||
       after.nlink !== 1
     )
-      throw new Error(
-      `${label} content does not match the database snapshot`,
-      );
+      throw new Error(`${label} content does not match the database snapshot`);
   } catch (error) {
-    throw new Error(
-      `Could not back up ${label} ${storageKey}: ${error}`,
-      {
-        cause: error,
-      },
-    );
+    throw new Error(`Could not back up ${label} ${storageKey}: ${error}`, {
+      cause: error,
+    });
   } finally {
     await source?.close().catch(() => {});
     await destinationHandle?.close().catch(() => {});

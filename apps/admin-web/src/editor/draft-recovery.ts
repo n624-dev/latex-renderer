@@ -1,3 +1,4 @@
+import { openDialog } from "../browser/dialogs.js";
 import type { EditorMessage } from "./messages.js";
 
 interface DraftSnapshot {
@@ -21,9 +22,17 @@ export function installDraftRecovery<Draft extends DraftSnapshot>(options: {
   localText: HTMLElement;
   buffer: () => { path: string; unsaved: string | undefined };
   readDraft: (signal: AbortSignal) => Promise<Draft | null>;
-  readText: (path: string, version: number, signal: AbortSignal) => Promise<string>;
+  readText: (
+    path: string,
+    version: number,
+    signal: AbortSignal,
+  ) => Promise<string>;
   writeText: (path: string, version: number, content: string) => Promise<Draft>;
-  resolve: (draft: Draft, path: string, prefetchedText?: string) => Promise<void>;
+  resolve: (
+    draft: Draft,
+    path: string,
+    prefetchedText?: string,
+  ) => Promise<void>;
   describe: (element: HTMLElement, key: EditorMessage) => void;
   showError: (error: unknown, element: HTMLElement) => void;
 }): void {
@@ -56,7 +65,11 @@ export function installDraftRecovery<Draft extends DraftSnapshot>(options: {
     const fromReload = reload.ownerDocument.activeElement === reload;
     options.pathLabel.textContent = path;
     options.serverText.textContent = options.localText.textContent = "";
-    diff.hidden = apply.hidden = saveMissingCopy.hidden = openLatest.hidden = true;
+    diff.hidden =
+      apply.hidden =
+      saveMissingCopy.hidden =
+      openLatest.hidden =
+        true;
     reload.hidden = true;
     apply.disabled = true;
     openLatest.disabled = true;
@@ -71,8 +84,12 @@ export function installDraftRecovery<Draft extends DraftSnapshot>(options: {
       signal.throwIfAborted();
       if (!latest?.files.some((file) => file.path === path)) {
         options.describe(status, "conflictFileMissing");
-        if (latest && unsaved !== undefined)
-          saveMissingCopy.hidden = openLatest.hidden = false;
+        if (latest) {
+          saveMissingCopy.hidden = unsaved === undefined;
+          openLatest.hidden = false;
+          // Without local edits there is nothing to save first.
+          openLatest.disabled = unsaved !== undefined;
+        }
         return;
       }
       if (unsaved === undefined) {
@@ -102,7 +119,7 @@ export function installDraftRecovery<Draft extends DraftSnapshot>(options: {
 
   review.addEventListener("click", () => {
     startReview();
-    dialog.showModal();
+    openDialog(dialog, { trigger: review });
   });
   reload.addEventListener("click", () => {
     if (!resolving && dialog.open) startReview();
@@ -122,27 +139,31 @@ export function installDraftRecovery<Draft extends DraftSnapshot>(options: {
     const { path, version, content } = reviewed;
     resolving = true;
     apply.disabled = true;
-    void options.writeText(path, version, content).then(async (draft) => {
-      dialog.close();
-      await options.resolve(draft, path);
-    }).catch((error: unknown) => {
-      if (isDraftVersionConflict(error)) {
-        // The reviewed server version is stale. Ask for a fresh comparison
-        // instead of offering to overwrite a version the user has not seen.
-        reviewed = undefined;
-        apply.hidden = true;
-        reload.hidden = false;
-        reload.focus();
-        options.describe(status, "conflictChangedAgain");
-        return;
-      }
-      // Other failures leave the reviewed comparison valid, so Apply can be
-      // retried in place.
-      if (reviewed) apply.disabled = false;
-      options.showError(error, status);
-    }).finally(() => {
-      resolving = false;
-    });
+    void options
+      .writeText(path, version, content)
+      .then(async (draft) => {
+        dialog.close();
+        await options.resolve(draft, path);
+      })
+      .catch((error: unknown) => {
+        if (isDraftVersionConflict(error)) {
+          // The reviewed server version is stale. Ask for a fresh comparison
+          // instead of offering to overwrite a version the user has not seen.
+          reviewed = undefined;
+          apply.hidden = true;
+          reload.hidden = false;
+          reload.focus();
+          options.describe(status, "conflictChangedAgain");
+          return;
+        }
+        // Other failures leave the reviewed comparison valid, so Apply can be
+        // retried in place.
+        if (reviewed) apply.disabled = false;
+        options.showError(error, status);
+      })
+      .finally(() => {
+        resolving = false;
+      });
   });
   openLatest.addEventListener("click", () => {
     const signal = reading?.signal;
@@ -166,17 +187,21 @@ export function installDraftRecovery<Draft extends DraftSnapshot>(options: {
       signal.throwIfAborted();
       await options.resolve(latest, latest.entrypoint, content);
       dialog.close();
-    })().catch((error: unknown) => {
-      if (!signal.aborted) options.showError(error, status);
-    }).finally(() => {
-      resolving = false;
-      saveMissingCopy.disabled = openLatest.disabled = false;
-    });
+    })()
+      .catch((error: unknown) => {
+        if (!signal.aborted) options.showError(error, status);
+      })
+      .finally(() => {
+        resolving = false;
+        saveMissingCopy.disabled = openLatest.disabled = false;
+      });
   });
 }
 
 function isDraftVersionConflict(error: unknown): boolean {
-  return (error as { code?: unknown } | null)?.code === "DRAFT_VERSION_CONFLICT";
+  return (
+    (error as { code?: unknown } | null)?.code === "DRAFT_VERSION_CONFLICT"
+  );
 }
 
 export function downloadDraftCopy(path: string, text: string): void {
@@ -194,11 +219,19 @@ function changedLines(server: string, local: string): [string, string] {
   const before = server.split("\n");
   const after = local.split("\n");
   let first = 0;
-  while (first < before.length && first < after.length && before[first] === after[first])
+  while (
+    first < before.length &&
+    first < after.length &&
+    before[first] === after[first]
+  )
     first++;
   let serverEnd = before.length;
   let localEnd = after.length;
-  while (serverEnd > first && localEnd > first && before[serverEnd - 1] === after[localEnd - 1]) {
+  while (
+    serverEnd > first &&
+    localEnd > first &&
+    before[serverEnd - 1] === after[localEnd - 1]
+  ) {
     serverEnd--;
     localEnd--;
   }

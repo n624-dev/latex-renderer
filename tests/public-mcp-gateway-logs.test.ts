@@ -15,7 +15,11 @@ import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
-import type { RendererRelayDownloadTarget } from "../packages/contracts/src/renderer-relay.js";
+import {
+  rendererRelayOperationPath,
+  rendererRelayDownloadPath,
+  type RendererRelayDownloadTarget,
+} from "../packages/contracts/src/renderer-relay.js";
 import { expect, it, vi } from "vitest";
 import { createGateway } from "../apps/public-mcp-gateway/src/gateway.js";
 import { HttpsCredentialKeys } from "../apps/public-mcp-gateway/src/https-credential-keys.js";
@@ -136,7 +140,22 @@ it("keeps payloads out of gateway logs during requests and failed download strea
   using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   using error = vi.spyOn(console, "error").mockImplementation(() => {});
   using debug = vi.spyOn(console, "debug").mockImplementation(() => {});
-  using upstream = vi.spyOn(httpsJson, "requestHttpsJson");
+  // Discovery and active downloads also probe the Renderer's availability.
+  // A periodic probe must never consume a queued download chunk.
+  const upstream = vi.fn<httpsJson.HttpsJsonClient>();
+  const probes: { id: string | undefined; operation: unknown }[] = [];
+  using httpsRequest = vi
+    .spyOn(httpsJson, "requestHttpsJson")
+    .mockImplementation((input) => {
+      if (input.url.pathname === rendererRelayOperationPath) {
+        const { operation } = JSON.parse(input.body?.text ?? "{}") as {
+          operation: unknown;
+        };
+        probes.push({ id: currentGatewayRequestId(), operation });
+        return Promise.resolve({ available: true });
+      }
+      return upstream(input);
+    });
   const allowRegistration = vi.fn(() => true);
   const gateway = createGateway({
     origin,
@@ -289,9 +308,13 @@ it("keeps payloads out of gateway logs during requests and failed download strea
     };
     upstream
       .mockImplementationOnce(answer(metadata))
-      .mockImplementationOnce(answer({ ...metadata, data: pdf.toString("base64") }))
+      .mockImplementationOnce(
+        answer({ ...metadata, data: pdf.toString("base64") }),
+      )
       .mockImplementationOnce(answer(metadata))
-      .mockImplementationOnce(answer({ ...metadata, [upstreamBody]: pdf.toString() }));
+      .mockImplementationOnce(
+        answer({ ...metadata, [upstreamBody]: pdf.toString() }),
+      );
     expect(await download()).toEqual({ status: 200, body: pdf.toString() });
     // Every Renderer call made for one download, including streamed chunks,
     // carries that download's request ID.
@@ -299,11 +322,28 @@ it("keeps payloads out of gateway logs during requests and failed download strea
     expect(upstreamRequestIds.slice(0, 2)).toEqual([downloadId, downloadId]);
     await expect(download()).rejects.toThrow();
     expect(upstream).toHaveBeenCalledTimes(4);
+    expect(httpsRequest.mock.calls).toHaveLength(4 + probes.length);
+    for (const [input] of upstream.mock.calls)
+      expect(input.url.pathname).toBe(rendererRelayDownloadPath);
+    for (const { operation } of probes)
+      expect(operation).toEqual({
+        method: "tools/call",
+        name: "check_renderer_availability",
+        arguments: {},
+      });
+    expect(probes.map(({ id }) => id)).toEqual(
+      expect.arrayContaining([
+        requestIds[2],
+        downloadId,
+        upstreamRequestIds[2],
+      ]),
+    );
 
     expect(upstreamRequestIds.slice(2)).toEqual([
       expect.any(String),
       expect.any(String),
     ]);
+    expect(upstreamRequestIds[3]).toBe(upstreamRequestIds[2]);
     expect(upstreamRequestIds[2]).not.toBe(downloadId);
     expect(new Set(requestIds).size).toBe(requestIds.length);
     const requestLogs = info.mock.calls
@@ -338,10 +378,12 @@ it("keeps payloads out of gateway logs during requests and failed download strea
       expect.stringContaining('"event":"public_mcp_gateway.cleanup"'),
     );
     expect(error.mock.calls).toEqual([
-      [JSON.stringify({
-        event: "public_mcp_gateway.stream_failed",
-        requestId: upstreamRequestIds[2],
-      })],
+      [
+        JSON.stringify({
+          event: "public_mcp_gateway.stream_failed",
+          requestId: upstreamRequestIds[2],
+        }),
+      ],
     ]);
 
     // Keep the final write buffered after the download reader has closed.
@@ -349,7 +391,9 @@ it("keeps payloads out of gateway logs during requests and failed download strea
     const final = Buffer.alloc(512 * 1024);
     const large = { ...metadata, size: final.length };
     let release!: () => void;
-    const ready = new Promise<void>((resolve) => { release = resolve; });
+    const ready = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     upstream.mockResolvedValueOnce(large).mockImplementationOnce(async () => {
       await ready;
       return { ...large, data: final.toString("base64") };
@@ -361,7 +405,10 @@ it("keeps payloads out of gateway logs during requests and failed download strea
     const headers = once(client, "response");
     client.end();
     try {
-      const [, outgoing] = (await received) as [IncomingMessage, ServerResponse];
+      const [, outgoing] = (await received) as [
+        IncomingMessage,
+        ServerResponse,
+      ];
       const [response] = (await headers) as [IncomingMessage];
       const id = response.headers["x-request-id"];
       expect(id).toMatch(/^[a-f0-9-]{36}$/);
@@ -373,10 +420,12 @@ it("keeps payloads out of gateway logs during requests and failed download strea
       client.destroy();
       await closed;
       expect(error.mock.calls).toEqual([
-        [JSON.stringify({
-          event: "public_mcp_gateway.stream_failed",
-          requestId: id,
-        })],
+        [
+          JSON.stringify({
+            event: "public_mcp_gateway.stream_failed",
+            requestId: id,
+          }),
+        ],
       ]);
     } finally {
       release();
@@ -455,6 +504,11 @@ it("logs one correlated failure on cancellation during a pending read", async ()
   await reader.cancel("cancelled");
   await pending;
   expect(log.mock.calls).toEqual([
-    [JSON.stringify({ event: "public_mcp_gateway.stream_failed", requestId: "download" })],
+    [
+      JSON.stringify({
+        event: "public_mcp_gateway.stream_failed",
+        requestId: "download",
+      }),
+    ],
   ]);
 });

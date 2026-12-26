@@ -1,5 +1,6 @@
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
+import { humanText } from "./messages.js";
 import type { Command } from "commander";
 import { AppError } from "@latex-renderer/shared";
 import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
@@ -148,7 +149,10 @@ export async function chooseAdminInvocation(
         `\n${path.length === 0 ? message.title : path.join(" ")}\n`,
       );
       for (const [index, child] of command.commands.entries()) {
-        const description = child.description();
+        const description =
+          path.length === 1 && path[0] === "tex" && child.name() === "history"
+            ? humanText("texHistory")
+            : child.description();
         terminal.write(
           `  ${index + 1}. ${child.name()}${description ? `  ${description}` : ""}\n`,
         );
@@ -197,7 +201,8 @@ export async function chooseAdminInvocation(
         continue;
       }
       if (!variadic) {
-        if (choices === undefined || choices.includes(trimmed)) return [trimmed];
+        if (choices === undefined || choices.includes(trimmed))
+          return [trimmed];
         terminal.write(message.invalidChoice);
         continue;
       }

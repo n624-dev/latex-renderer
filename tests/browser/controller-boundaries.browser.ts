@@ -1,8 +1,14 @@
+import { routes } from "../helpers/browser-screens.js";
+import { appCatalog } from "../../apps/admin-web/src/app-messages.js";
 import type { Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createWebApp } from "../../apps/admin-web/src/app.js";
 import { adminCatalog } from "../../apps/admin-web/src/admin-messages.js";
-import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
+import {
+  holdResponse,
+  launchTestBrowser,
+  newTestPage,
+} from "../helpers/browser-engine.js";
 
 const origin = "http://127.0.0.1:43185";
 const hostile = `"><img src=x onerror="window.injected=true"><script>window.injected=true</script>`;
@@ -75,36 +81,147 @@ const signedIn = {
   },
 };
 
+const protectedPages = routes
+  .map(({ path }) => path)
+  .filter(
+    (path) =>
+      path.startsWith("/app/") ||
+      (path.startsWith("/admin/") && path !== "/admin/docs/"),
+  )
+  .map((path) => path + (path.includes("?") ? "&" : "?") + "locale=en");
+
 describe("Served browser controllers", () => {
-  it.each([
-    "/admin/users/?locale=en&query=a%26b",
-    "/admin/tex-environment/?locale=en",
-    "/admin/render/?locale=en",
-    "/app/?locale=en",
-    "/app/history/?locale=en",
-    "/app/environment/?locale=en",
-  ])("sends an expired session on %s to sign-in and back", async (path) => {
-    const { page, requests, problems } = await openPage({
-      "/auth/session": {
-        status: 401,
-        json: { error: { code: "UNAUTHENTICATED" } },
-      },
-    });
-    try {
-      await page.goto(origin + path);
-      await page.waitForURL(
-        (url) =>
-          url.pathname === "/login/" &&
-          url.searchParams.get("return_to") === path,
-      );
-      expect(requests.filter((entry) => entry.includes("/api/v1/"))).toEqual(
-        [],
-      );
-      expect(problems).toEqual([]);
-    } finally {
-      await page.close();
-    }
-  });
+  it.each([...protectedPages, "/admin/users/?locale=en&query=a%26b"])(
+    "sends an expired session on %s to sign-in and back",
+    async (path) => {
+      const { page, requests, problems } = await openPage({
+        "/auth/session": {
+          status: 401,
+          json: { error: { code: "UNAUTHENTICATED" } },
+        },
+      });
+      try {
+        await page.goto(origin + path);
+        await page.waitForURL(
+          (url) =>
+            url.pathname === "/login/" &&
+            url.searchParams.get("return_to") === path,
+        );
+        expect(requests.filter((entry) => entry.includes("/api/v1/"))).toEqual(
+          [],
+        );
+        expect(problems).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  it.each(protectedPages)(
+    "leaves loading on denial or failure at %s",
+    async (path) => {
+      const admin = path.startsWith("/admin/");
+      const batch = path.startsWith("/admin/render/");
+      const { page, requests, problems } = await openPage({
+        "/auth/session": signedIn["/auth/session"],
+      });
+      try {
+        for (const status of [403, 503]) {
+          const message =
+            status === 403 ? "Permission denied" : "Service unavailable";
+          const gate = holdResponse();
+          // A signed-in account can be refused by /me. Batch rendering checks
+          // the session itself before exposing any render targets.
+          const endpoint =
+            status === 403 && !batch
+              ? admin
+                ? "/admin/api/v1/me"
+                : "/app/api/v1/me"
+              : "/auth/session";
+          await page.route(
+            origin + endpoint,
+            async (route) => {
+              await gate.wait;
+              await route.fulfill({ status, json: { error: { message } } });
+            },
+            { times: 1 },
+          );
+          try {
+            await page.goto(origin + path);
+            if (batch) {
+              expect(await page.locator("#render-target").isDisabled()).toBe(
+                true,
+              );
+              expect(await page.locator("#start-render").isDisabled()).toBe(
+                true,
+              );
+            } else {
+              const loading = page.locator(
+                "[data-app-loading], [data-admin-loading]",
+              );
+              expect(await loading.innerText()).toBe(
+                admin ? adminCatalog("en").loading2 : appCatalog("en").loading,
+              );
+            }
+          } finally {
+            gate.release();
+          }
+          await page
+            .locator("#error, #render-error, #app-error")
+            .filter({ hasText: message })
+            .waitFor();
+          expect(
+            await page
+              .locator(
+                "[data-app-loading], [data-admin-loading], [data-owner-only]:not([hidden])",
+              )
+              .count(),
+          ).toBe(0);
+          expect(
+            await page
+              .locator(
+                "#content button:visible:enabled, #start-render:enabled, #app-render-start:enabled, #editor-build:enabled",
+              )
+              .count(),
+          ).toBe(0);
+        }
+        expect(requests).toEqual(batch ? [] : ["GET /auth/session"]);
+        expect(problems).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+  );
+
+  it.each([401, 403, 503])(
+    "keeps owner navigation private on the static API guide after HTTP %i",
+    async (status) => {
+      const unavailable = {
+        status,
+        json: { error: { message: "Unavailable" } },
+      };
+      const { page, requests, problems } = await openPage({
+        "/auth/session": unavailable,
+        "/admin/api/v1/me": unavailable,
+        "/auth/config": signedIn["/auth/config"],
+      });
+      try {
+        await page.goto(origin + "/admin/docs/?locale=en");
+        await expect.poll(() => requests).toContain("GET /admin/api/v1/me");
+        await page.locator(".top .menu > summary").press("Enter");
+        expect(
+          await page.locator("[data-owner-only]:not([hidden])").count(),
+        ).toBe(0);
+        await page.locator("[data-session-logout]").click();
+        if (status === 401) await page.waitForURL(origin + "/login/");
+        else await page.locator("#session-error:not(:empty)").waitFor();
+        expect(requests).not.toContain("POST /auth/logout");
+        expect(problems).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+  );
 
   it("shows hostile list values as text under the shipped policy", async () => {
     const { page, problems } = await openPage({

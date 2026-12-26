@@ -4,10 +4,10 @@ category: Auto-hébergement
 title: Assistant de configuration du serveur
 description: Configurez l’authentification, HTTPS et les limites d’exécution sur un serveur préparé depuis un navigateur ou un terminal.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "2be71b284b88"
-translatedFrom: "ff7dac802cb8"
+revision: "b72ceaa4c72e"
+translatedFrom: "b0c1f8e77de4"
 ---
 
 ## Choisir une procédure {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "ff7dac802cb8"
 Pour une nouvelle installation, [préparez le serveur](/fr/docs/self-hosting/#準備するもの) et ouvrez l’assistant dans un **navigateur**. Sur une installation existante, le même assistant permet de modifier la connexion et les limites d’exécution.
 
 - Exécutez `sudo /usr/bin/n624-latex server setup --plan` sur le serveur pour vérifier les paquets nécessaires et l’espace disponible. Corrigez les points signalés puis relancez la vérification.
-- Pour modifier une installation existante avec HTTPS dédié ou HTTPS sur le réseau local (Akebi), ajoutez `--ingress` à la commande de lancement.
+- La première configuration comporte cinq étapes. Ensuite, consultez l’état dans la vue d’ensemble et appliquez un groupe de paramètres à la fois. Utilisez `--ingress` pour ouvrir directement Réseau et HTTPS. Les contrôles automatiques ne prolongent pas la session. Elle se ferme après 10 minutes d’inactivité ou 30 minutes au total.
 - Si Docker signale des modules du noyau manquants sur un hôte minimal, suivez les instructions puis réessayez. Par exemple, si `nf_tables` est requis, un administrateur doit exécuter `sudo modprobe nf_tables`.
 
 ## Ouvrir dans le navigateur {#ブラウザで開く}
@@ -46,6 +46,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 Si vous activez les mots de passe et OIDC lors d’une nouvelle installation, inscrivez d’abord le propriétaire par mot de passe et ajoutez les valeurs OIDC `issuer` et `subject` à ce compte. Dans les limites d’exécution, le seuil de démarrage correspond à la mémoire libre requise avant de lancer une tâche, et la limite d’exécution à la mémoire utilisable par le conteneur.
 
+Si l’assistant signale un échec d’écriture dans le journal d’audit, vérifiez le résultat de l’opération. Cet échec n’annule pas une modification déjà appliquée.
+
 ## Examiner une modification interrompue {#中断した変更を確認する}
 
 - Si la connexion est coupée après le début de l’application des changements, vérifiez d’abord le résultat de la même opération.
@@ -60,17 +62,21 @@ sudo /usr/bin/n624-latex server setup --cui
 
 Ouvrez une catégorie et sélectionnez les réglages à modifier. Appuyez sur Entrée pour conserver une valeur. Revenez au menu pour vérifier les changements. Configurez le HTTPS automatique sur le réseau local dans la catégorie réseau et HTTPS.
 
+La configuration initiale affiche les prérequis et l’espace libre. Vous pouvez enregistrer l’agent ou passer cette étape. Sur un serveur installé, vérifiez l’état et la récupération après mise à jour, gérez l’agent ou choisissez la récupération locale. Vérifiez la cible avant de saisir `APPLY`. La révocation de toutes les clés externes désactive aussi les clés de rendu. Dans `n624-latex admin`, choisissez `tex` → `history` pour consulter les motifs et résultats.
+
 ### Configuration non interactive {#non-interactive-server-settings}
 
 Utilisez ces commandes pour une première installation avec HTTPS dédié ou Cloudflare, et pour modifier l’authentification, la publication, les limites ou l’inactivité. Consultez le schéma et examinez les changements et leurs effets. Placez l’identifiant renvoyé dans `approval` et répétez la même modification.
 
+Pour la [configuration initiale](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#initial-installation-and-ingress) (`--scope initial`), omettez `--reason`. Cet exemple modifie la limite de la file d’attente sur un serveur existant.
+
 ```sh
 sudo n624-latex server config schema
-sudo n624-latex server config preview --set runtime.maxQueueLength=70
-sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+sudo n624-latex server config preview --scope existing --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --scope existing --approval "$approval" --set runtime.maxQueueLength=70 --reason "Queue capacity review"
 ```
 
-La sortie est en JSON. Les codes de sortie sont 0 pour le succès, 2 pour une saisie ou une approbation invalide, 3 pour l’authentification ou les droits, 4 pour un échec et 5 si une récupération est nécessaire. Après une interruption, consultez `server config status` et utilisez `server config recover` si nécessaire. Préparez le propriétaire avec `server auth prepare-owner` avant de changer de méthode. Transmettez les secrets via l’entrée standard ou des fichiers privés. [Première installation, entrées privées et contrat JSON](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+La sortie par défaut est en JSON. Utilisez `--format text` pour les tableaux. Les codes de sortie sont 0 pour le succès, 2 pour une saisie ou une approbation invalide, 3 pour l’authentification ou les droits, 4 pour un échec et 5 si une récupération est nécessaire. Après une interruption, consultez `server config status` et utilisez `server config recover` si nécessaire. Préparez le propriétaire avec `server auth prepare-owner` avant de changer de méthode. Transmettez les secrets via l’entrée standard ou des fichiers privés. [Première installation, entrées privées et contrat JSON](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### Modifier la limite de la file sur un serveur en service {#稼働中のキュー上限を変更する}
 
@@ -87,7 +93,7 @@ Cette commande supprime le remplacement et rétablit la valeur par défaut de l�
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-La page Système de l’administration web affiche aussi la valeur effective, la source et la valeur par défaut de l’hôte. Pour supprimer un remplacement, choisissez **Rétablir la valeur par défaut de l’hôte**, indiquez un motif et confirmez. Définir ou supprimer un remplacement nécessite l’accès en écriture à l’Admin API. Seul un propriétaire peut augmenter une limite.
+[Paramètres](/admin/settings/) → **Longueur maximale de la file** → **Modifier**. Pour supprimer un remplacement, choisissez **Rétablir la valeur par défaut de l’hôte**, indiquez un motif et confirmez. Définir ou supprimer un remplacement nécessite l’accès en écriture à l’Admin API. Seul un propriétaire peut augmenter une limite.
 
 ### Conditions de démarrage d’un rendu {#start-conditions}
 
@@ -122,6 +128,17 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 
 Consultez [États de fonctionnement et métriques (en anglais)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) pour le sens de chaque valeur, un exemple avec le node exporter de Prometheus et les limites.
 
+### Construire avec Image Manager {#runtime-builder}
+
+Désactivé par défaut. Préparez le constructeur avant de l’activer. Le Runtime actif reste en service. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md) · `renderer.env` · `RENDERER_MANAGER_BUILDER`
+
+```bash
+sudo n624-latex server config get operator.managerBuilder
+sudo n624-latex server config get activeRuntimeBuilder
+sudo n624-latex server config preview --set operator.managerBuilder=true
+sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
 ### Limiter les nouvelles tâches pendant un manque prolongé de ressources {#shortage-limit}
 
 Par défaut, le serveur continue d’accepter les tâches quand les ressources manquent et les laisse en attente. Il peut aussi cesser d’accepter de nouvelles tâches lorsqu’aucune n’a pu démarrer pendant un nombre donné de minutes consécutives. Indiquez de 5 à 1440 minutes. La valeur par défaut `0` désactive cette limite.
@@ -137,7 +154,14 @@ La [page Système](/admin/system/) indique si la limite est active. Seul un prop
 
 ### Conservation des rendus et des sources {#render-retention-controls}
 
-Dans [Système, dans l’administration](/admin/system/), vérifiez les réglages en vigueur et prévisualisez les modifications. Vous pouvez aussi utiliser `n624-latex admin system config preview <key> [value]`. Réglez séparément la conservation des résultats ponctuels, des résultats de projet et des sources ponctuelles. Chaque nouvelle tâche enregistre ces valeurs à son admission. Les paramètres de conservation sont aussi enregistrés à l’admission des aperçus de brouillon. L’aperçu des changements dans l’administration indique que zéro élément existant est affecté, y compris les aperçus de brouillon et l’historique des tâches. Le nettoyage utilise la valeur par défaut de l’hôte pour les anciennes entrées sans valeur enregistrée. Voir la [conservation des rendus et la protection des téléchargements](/fr/docs/api/#render-retention).
+Avec `--user`, fixez une limite par utilisateur dans la limite du serveur. Régler `allow_project_artifact_pinning` sur 0 bloque les nouvelles conservations de longue durée. Les précédentes restent en place. Seul un propriétaire peut lever cette restriction.
+
+```sh
+n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
+n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+```
+
+Dans [Paramètres, dans l’administration](/admin/settings/), vérifiez les réglages en vigueur et prévisualisez les modifications. Vous pouvez aussi utiliser `n624-latex admin system config preview <key> [value]`. Réglez séparément la conservation des résultats ponctuels, des résultats de projet et des sources ponctuelles. Chaque nouvelle tâche enregistre ces valeurs à son admission. Les paramètres de conservation sont aussi enregistrés à l’admission des aperçus de brouillon. S’applique aux tâches nouvellement acceptées. Le nettoyage utilise la valeur par défaut de l’hôte pour les anciennes entrées sans valeur enregistrée. Voir la [conservation des rendus et la protection des téléchargements](/fr/docs/api/#render-retention).
 
 ### Anciennes versions et installations manuelles {#旧版-手動配置の場合}
 

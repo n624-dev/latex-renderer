@@ -21,6 +21,7 @@ import {
   recoverSourceTreeReaders,
 } from "../apps/renderer-worker/src/source-tree-cache.js";
 import * as docker from "../apps/renderer-worker/src/docker.js";
+import { recoverStaleLeases } from "../apps/renderer-worker/src/recovery.js";
 import {
   identifyDraftWorkCache,
   loadDraftWorkCache,
@@ -37,6 +38,7 @@ import { sha256Hex } from "../packages/shared/src/index.js";
 import {
   ProjectDraftOperations,
   ProjectOperations,
+  RendererDatabase,
   type SourceTreeRow,
 } from "@latex-renderer/database";
 afterEach(() => vi.restoreAllMocks());
@@ -94,6 +96,141 @@ async function fixture() {
   }
 }
 describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)", () => {
+  it.skipIf(process.platform !== "linux")(
+    "recovers an unpublished receipt and keeps only the newest waiting Draft after restart",
+    async () => {
+      const f = await fixture();
+      const inspect = vi
+        .spyOn(docker, "runDocker")
+        .mockRejectedValueOnce(new Error("daemon unavailable"))
+        .mockResolvedValue("");
+      try {
+        const actor = {
+          userId: identity.userId,
+          type: "user",
+          id: identity.userId,
+        };
+        const project = new ProjectOperations(f.database).create(
+          actor,
+          "Recovery",
+        );
+        const draft = await f.renders.startSharedDraft(identity, project.id);
+        const { jobId } = f.renders.queueSharedDraftPreview(
+          identity,
+          project.id,
+          draft.version,
+        );
+        const time = "2000-01-01T00:00:00.000Z";
+        const job = defined(f.database.worker.claimNext("old", time, time));
+        expect(job.id).toBe(jobId);
+        f.database.worker.transitionOwned(
+          jobId,
+          "old",
+          job.lease_generation,
+          ["validating"],
+          "running",
+          time,
+        );
+        const output = join(
+          f.storage,
+          "jobs",
+          jobId,
+          "outputs",
+          String(job.lease_generation),
+        );
+        const staging = join(
+          f.storage,
+          "jobs",
+          jobId,
+          "attempts",
+          String(job.lease_generation),
+          "staging",
+        );
+        await mkdir(output, { recursive: true });
+        await mkdir(staging, { recursive: true });
+        await writeFile(join(staging, ".input-checks"), "1");
+        await writeFile(join(output, "result.pdf"), "uncommitted");
+        const key = {
+          userId: identity.userId,
+          projectId: project.id,
+          version: draft.version,
+          key: "a".repeat(64),
+        };
+        f.config.draftWorkCacheBytes = 1024;
+        expect(
+          await storeDraftWorkCache(
+            f.database,
+            f.config,
+            key,
+            job,
+            staging,
+            output,
+          ),
+        ).toBe(true);
+        const edit = await f.renders.draftFiles.saveDraftText(
+          actor,
+          project.id,
+          draft.version,
+          "main.tex",
+          pipelineDocument(),
+        );
+        const latest = f.renders.queueSharedDraftPreview(
+          identity,
+          project.id,
+          edit.version,
+        );
+        const restarted = new RendererDatabase(f.config.databasePath);
+        try {
+          const usage = () =>
+            restarted.jobs.storageBreakdownForUser(identity.userId);
+          await recoverStaleLeases(restarted, f.config);
+          expect(usage().draftCacheBytes).toBe(1);
+          expect(await readFile(join(output, "result.pdf"), "utf8")).toBe(
+            "uncommitted",
+          );
+          expect(restarted.drafts.renderInput(jobId)?.files).toHaveLength(1);
+          expect(restarted.worker.claimNext("new", time, time)).toBeUndefined();
+          expect(
+            await loadDraftWorkCache(restarted, f.config, {
+              ...key,
+              version: edit.version,
+            }),
+          ).toBe("seed_unavailable");
+          restarted.raw
+            .prepare("UPDATE jobs SET lease_expires_at=? WHERE id=?")
+            .run(time, jobId);
+          await recoverStaleLeases(restarted, f.config);
+          expect(inspect).toHaveBeenCalledTimes(2);
+          expect(restarted.jobs.get(jobId)).toMatchObject({
+            status: "canceled",
+            error_code: "DRAFT_SUPERSEDED",
+            lease_owner: null,
+          });
+          expect(restarted.drafts.renderInput(jobId)?.files).toEqual([]);
+          expect(
+            restarted.artifacts.getDownloadable(jobId, "result.pdf"),
+          ).toBeUndefined();
+          for (const path of [output, staging])
+            await expect(lstat(path)).rejects.toMatchObject({ code: "ENOENT" });
+          expect(usage()).toMatchObject({
+            draftCacheBytes: 0,
+            reservedOutputBytes: defined(restarted.jobs.get(latest.jobId))
+              .reserved_output_bytes,
+          });
+          expect(restarted.worker.claimNext("new", time, time)?.id).toBe(
+            latest.jobId,
+          );
+          expect(restarted.projects.revisionCount(project.id)).toBe(0);
+        } finally {
+          restarted.close();
+        }
+      } finally {
+        inspect.mockRestore();
+        await f.close();
+      }
+    },
+  );
+
   it("seeds only committed owner-bound Draft builds and falls back after a preamble, Runtime or file change", async () => {
     const f = await fixture();
     try {
@@ -179,7 +316,15 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
       await mkdir(output, { recursive: true });
       await writeFile(join(staging, ".input-checks"), "1");
       for (const extension of [
-        "fdb_latexmk", "fls", "aux", "toc", "lof", "lot", "out", "bbl", "pdf",
+        "fdb_latexmk",
+        "fls",
+        "aux",
+        "toc",
+        "lof",
+        "lot",
+        "out",
+        "bbl",
+        "pdf",
       ])
         await writeFile(
           join(staging, "main." + extension),
@@ -621,12 +766,12 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
         ],
         truncated: false,
       };
-      expect((await f.renders.renderManifest(identity, a.job.id)).inputFiles).toEqual(
-        inputFiles,
-      );
-      expect((await f.renders.renderManifest(identity, b.job.id)).inputFiles).toEqual(
-        inputFiles,
-      );
+      expect(
+        (await f.renders.renderManifest(identity, a.job.id)).inputFiles,
+      ).toEqual(inputFiles);
+      expect(
+        (await f.renders.renderManifest(identity, b.job.id)).inputFiles,
+      ).toEqual(inputFiles);
       const usage = f.database.jobs.storageBreakdownForUser(identity.userId);
       expect(usage.jobAndReservationBytes - usage.reservedOutputBytes).toBe(
         2 * Buffer.byteLength(JSON.stringify(inputFiles)),
@@ -708,10 +853,13 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
     const f = await fixture();
     try {
       const { job } = await f.next();
-      const files = Array.from({ length: renderManifestInputFileLimit }, (_, index) => ({
-        path: `${String(index).padStart(3, "0")}/${"章".repeat(70)}/${"é".repeat(90)}.tex`,
-        sha256: "a".repeat(64),
-      }));
+      const files = Array.from(
+        { length: renderManifestInputFileLimit },
+        (_, index) => ({
+          path: `${String(index).padStart(3, "0")}/${"章".repeat(70)}/${"é".repeat(90)}.tex`,
+          sha256: "a".repeat(64),
+        }),
+      );
       const usage = () => f.database.jobs.storageUsageForUser(identity.userId);
       const before = usage();
       const record = (generation: number) =>
@@ -756,10 +904,13 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
     const f = await fixture();
     try {
       const { job } = await f.next();
-      const files = Array.from({ length: renderManifestInputFileLimit }, (_, index) => ({
-        path: `${String(index).padStart(3, "0")}/${"章".repeat(70)}/${"表".repeat(70)}.tex`,
-        sha256: "a".repeat(64),
-      }));
+      const files = Array.from(
+        { length: renderManifestInputFileLimit },
+        (_, index) => ({
+          path: `${String(index).padStart(3, "0")}/${"章".repeat(70)}/${"表".repeat(70)}.tex`,
+          sha256: "a".repeat(64),
+        }),
+      );
       const usage = () => f.database.jobs.storageUsageForUser(identity.userId);
       const before = usage();
       const legacy = JSON.stringify({ files, truncated: false });
@@ -776,10 +927,14 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
       expect(Buffer.byteLength(serialized)).toBeLessThanOrEqual(
         renderManifestInputFileBytesLimit,
       );
-      expect(Buffer.byteLength(JSON.stringify({
-        files: files.slice(0, bounded.files.length + 1),
-        truncated: true,
-      }))).toBeGreaterThan(renderManifestInputFileBytesLimit);
+      expect(
+        Buffer.byteLength(
+          JSON.stringify({
+            files: files.slice(0, bounded.files.length + 1),
+            truncated: true,
+          }),
+        ),
+      ).toBeGreaterThan(renderManifestInputFileBytesLimit);
 
       const now = new Date(Date.now() + 60_000).toISOString();
       const expires = new Date(Date.parse(now) + 60_000).toISOString();
@@ -788,8 +943,12 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
       const generation = defined(
         f.database.worker.claimExpiredLease(stale, recoveryOwner, now, expires),
       );
-      expect(f.database.worker.recoverQueued(job.id, recoveryOwner, generation, now)).toBe(1);
-      const claimed = defined(f.database.worker.claimNext(f.config.workerId, now, expires));
+      expect(
+        f.database.worker.recoverQueued(job.id, recoveryOwner, generation, now),
+      ).toBe(1);
+      const claimed = defined(
+        f.database.worker.claimNext(f.config.workerId, now, expires),
+      );
       expect(claimed.id).toBe(job.id);
       f.config.sourceTreeMaxBytes = 0;
       const prepared = await prepareSourceInput(
@@ -802,9 +961,11 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
       expect(await readFile(join(prepared.input, "main.tex"), "utf8")).toBe(
         pipelineDocument(),
       );
-      expect(f.database.raw.prepare(
-        "SELECT input_file_hashes_json AS json FROM jobs WHERE id=?",
-      ).get(job.id)).toEqual({ json: serialized });
+      expect(
+        f.database.raw
+          .prepare("SELECT input_file_hashes_json AS json FROM jobs WHERE id=?")
+          .get(job.id),
+      ).toEqual({ json: serialized });
       expect(f.database.jobs.inputFileHashes(job.id)).toEqual(bounded);
       expect(usage() - before).toBe(Buffer.byteLength(serialized));
     } finally {
@@ -851,14 +1012,18 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
       const before = usage();
       f.database.settings.upsert(
         "max_user_storage_bytes",
-        before + Buffer.byteLength(JSON.stringify({ files, truncated: false })) - 1,
+        before +
+          Buffer.byteLength(JSON.stringify({ files, truncated: false })) -
+          1,
         identity.userId,
         new Date().toISOString(),
       );
       await prepare();
       const expected = { files: files.slice(0, 1), truncated: true };
       expect(f.database.jobs.inputFileHashes(job.id)).toEqual(expected);
-      expect(usage() - before).toBe(Buffer.byteLength(JSON.stringify(expected)));
+      expect(usage() - before).toBe(
+        Buffer.byteLength(JSON.stringify(expected)),
+      );
     } finally {
       await f.close();
     }

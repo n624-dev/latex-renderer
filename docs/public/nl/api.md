@@ -4,10 +4,10 @@ category: API
 title: Openbare API
 description: Verstuur een ZIP via HTTP, volg de conversie en download de PDF.
 navOrder: 70
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "5c4ef15b3664"
-translatedFrom: "c79f509c08fe"
+revision: "fb5c91c1fb65"
+translatedFrom: "844a18847977"
 ---
 
 ## Werkwijze {#利用の流れ}
@@ -35,7 +35,7 @@ Geef alle toegangsgegevens mee in de HTTP-header `Authorization: Bearer <TOKEN>`
   - `render:draft:read` — De metagegevens en bestanden van het gedeelde concept lezen.
   - `render:draft:write` — Gedeelde concepten openen, bewerken en opslaan.
   - `render:pdf:inspect` — PDF-inspecties aanvragen en lezen voor taken van die sleutel.
-- **Kortlevende tokens (`uploadTicket` en `jobTicket`).** Voor het uploaden van een ZIP, status opvragen, annuleren, bestanden downloaden of een taak verwijderen.
+- **Kortlevende tokens (`uploadTicket` en `jobTicket`).** Voor het uploaden van een ZIP, status opvragen, annuleren, bestanden downloaden of een taak verwijderen. Voor annuleren of verwijderen met een vernieuwd ticket heeft de sleutel ook `render:create` nodig.
 
 Selecteer bij het uitgeven van de sleutel uitdrukkelijk de rechten om de documentstatus te lezen of te wijzigen en revisies op te schonen.
 
@@ -50,6 +50,7 @@ Afzonderlijk uitgegeven sleutels krijgen bij deze bewerkingen `404`, ook als ze 
 
 | Methode | Pad | Doel |
 | --- | --- | --- |
+| `GET` | `/api/v1/job-tickets/list` | Taakgeschiedenis (`render:read:own`) |
 | `GET` / `HEAD` | `/api/v1/health` | Controleren of de gateway antwoordt. Geen authenticatie nodig. HEAD geeft geen inhoud terug. |
 | `GET` | `/api/v1/source-tickets` | Huidige ZIP-limieten opvragen met een API-sleutel voor renderen |
 | `POST` | `/api/v1/source-tickets` | Invoer reserveren of een ZIP van dezelfde gebruiker hergebruiken |
@@ -65,7 +66,7 @@ Afzonderlijk uitgegeven sleutels krijgen bij deze bewerkingen `404`, ook als ze 
 | `GET` | `/api/v1/jobs/{jobId}` | Taakstatus en fouten opvragen |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Een wachtende of lopende taak annuleren |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | PDF, logboeken, gestructureerde fouten of SVG ophalen |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Een voorbeeld `page-N.png` ophalen (`?dpi=300`) |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Een voorbeeld `page-N.png` ophalen (`page-2.png?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | Een voltooide taak voor verwijdering markeren |
 | `GET` / `POST` | `/api/v1/projects` | Opgeslagen projecten opvragen of maken |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Details en revisies opvragen, het project hernoemen of verwijderen (de vermelding verbergen) |
@@ -75,10 +76,25 @@ Afzonderlijk uitgegeven sleutels krijgen bij deze bewerkingen `404`, ook als ze 
 | `POST` | `/api/v1/projects/{projectId}/draft/changes` | Een reeks wijzigingen op precies de opgegeven conceptversie toepassen |
 | `POST` | `/api/v1/projects/{projectId}/draft/preview` | Een PDF-voorbeeld van de opgegeven versie maken of hergebruiken |
 | `POST` | `/api/v1/projects/{projectId}/draft/save` | Een concept als onveranderlijke revisie opslaan |
+
+### Omgeving, lettertypen en diagnostiek {#api-environment}
+
+| Methode | Pad | Doel |
+| --- | --- | --- |
 | `GET` | `/api/v1/environment` | De renderomgeving en limieten opvragen |
 | `GET` | `/api/v1/environment/profiles` | Schrijfprofielen en hun controlestatus opvragen |
 | `POST` | `/api/v1/environment/packages/check` | Controleren of de opgegeven pakketten zijn geïnstalleerd |
 | `GET` | `/api/v1/environment/packages/search` | Pakketnamen zoeken |
+| `GET` | `/api/v1/fonts` | Lettertypen tonen (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/check` | Vereiste lettertypen controleren (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/import` | Lettertypepakket importeren (Alleen beheerders · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/export` | Lettertypepakket exporteren (Alleen beheerders · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/diagnose` | Lettertypeopslag controleren (Alleen beheerders · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts` | Lettertype uploaden (`render:fonts:write`) |
+| `GET` | `/api/v1/fonts/{fontId}` | Details van lettertype tonen (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/{fontId}/share` | Delen met iedereen (alleen beheerders) (`render:fonts:share`) |
+| `POST` | `/api/v1/fonts/{fontId}/disable` | Lettertype uitschakelen (`render:fonts:write`) |
+| `DELETE` | `/api/v1/fonts/{fontId}` | Lettertype verwijderen (`render:fonts:write`) |
 | `POST` | `/api/v1/environment/fonts/check` | Controleren of de opgegeven lettertypen zijn geïnstalleerd |
 | `GET` | `/api/v1/environment/fonts/search` | Lettertypenamen zoeken |
 | `POST` | `/api/v1/environment/requirements/check` | Documentvereisten met de Runtime vergelijken |
@@ -89,6 +105,16 @@ Afzonderlijk uitgegeven sleutels krijgen bij deze bewerkingen `404`, ook als ze 
 | `GET` | `/api/v1/job-tickets/{jobId}/manifest` | De identificaties van invoer, Runtime en uitvoer van de taak lezen |
 | `POST` | `/api/v1/pdf-inspections/compare` | De inspectieresultaten van twee PDF’s vergelijken |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Een inspectie van de opgegeven PDF lezen of aanvragen |
+
+Stuur bij beide verzoeken de header `Prefer: render-production-v1` mee voor uitvoeringsdetails.
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — Bekijk invoer, omstandigheden en metingen per fase. Stel `limit` in en geef `page.nextOffset` als `offset` door voor de volgende pagina.
+- `POST /api/v1/pdf-inspections/compare` — Vraag eerst voor elke PDF een inspectie aan en wacht op beide rapporten. Vergelijk beide rapporten met de taak-ID’s en de SHA-256 van de PDF’s. Controleer metadata, tekst en pagina-afbeeldingen apart. Een hash alleen garandeert geen reproduceerbaarheid. PDF en SVG kunnen verschillen.
+
+### Revisies en opslag {#api-revisions}
+
+| Methode | Pad | Doel |
+| --- | --- | --- |
 | `POST` | `/api/v1/projects/{projectId}/revisions` | Voorbereide invoer als onveranderlijke revisie opslaan |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | Taakgeschiedenis van een revisie opvragen |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/files` | Bestanden van een opgeslagen revisie weergeven of tekst lezen met `path` |
@@ -97,8 +123,10 @@ Afzonderlijk uitgegeven sleutels krijgen bij deze bewerkingen `404`, ook als ze 
 | `GET` | `/api/v1/projects/{projectId}/document-state` | Voorwaarden, goedkeuring en desgewenst de wijzigingsgeschiedenis van revisies lezen |
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Voorwaarden vervangen bij de verwachte versie |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | De goedgekeurde revisie instellen of wissen |
-| `GET` | `/api/v1/projects/{projectId}/final-version` | De definitieve versie van je eigen project en de bewaarde uitvoer lezen |
-| `PATCH` | `/api/v1/projects/{projectId}/final-version` | Precies de opgegeven definitieve taak instellen, vervangen of wissen. Wissen herstelt de oorspronkelijke vervaltijd. |
+| `GET` | `/api/v1/projects/{projectId}/output-retention` | [Bewaarinstellingen van projectresultaten tonen](/nl/docs/projects/#project-output-retention) · `render:project:state:read` |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Controleer en leg de gevolgen uit. Herhaal pas na bevestiging met `planHash`. Na vrijgave kunnen resultaten direct verlopen. `release-all` heft alle extra bescherming op. De definitieve versie blijft beschermd. · `render:project:state:write` |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | [Definitieve projectversie](/nl/docs/projects/#project-final-version) · `render:project:state:read` |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Definitieve projectversie](/nl/docs/projects/#project-final-version) · `render:project:state:write` |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | PDF-beoordelingen van het project weergeven of vastleggen |
 | `GET` | `/api/v1/projects/{projectId}/storage-usage` | Opslaggebruik van het project, voor de eigenaar zichtbare Source-verwijzingen en accountquotum opvragen |
 | `POST` | `/api/v1/projects/{projectId}/revision-protection` | Expliciete bescherming van een opgeslagen revisie instellen of opheffen |
@@ -110,10 +138,17 @@ Afzonderlijk uitgegeven sleutels krijgen bij deze bewerkingen `404`, ook als ze 
 > [!DETAILS] Opgeslagen projecten en onderhoudsmodi
 >
 > - **Voorbeeld van het gedeelde concept.** Stuur `version` met een API-sleutel die `render:create` en `render:draft:write` heeft. Met het token voor de ontvangen `jobId` kan dezelfde gebruiker de status en uitvoer van het voorbeeld lezen. Tokens voor gedeelde voorbeelden geven geen recht om te annuleren of te verwijderen.
-> - **Projectparameters.** Gebruik `cursor` en `pageSize` om te bladeren in lijsten, details en taakgeschiedenis. Om een revisie op te slaan (`POST .../revisions`), verstuur je `sourceId`, `entrypoint` (relatief pad naar een `.tex`), `displayName`, `originalFilename` en `outputs`. Een revisie wordt hergebruikt als project, invoer en invoerbestand overeenkomen. Renderen van een revisie (`POST .../render`) vereist een `Idempotency-Key` van 16 tot 200 tekens. Laat je `outputs` weg, dan gelden de oorspronkelijke instellingen.
+> - Gebruik `cursor` en `pageSize` voor lijsten. Stuur `sourceId`, `entrypoint`, `displayName` en `originalFilename` naar `POST .../revisions` om een revisie op te slaan. Deze bewerking hergebruikt een revisie van hetzelfde project zonder auteursprofiel als `sourceId`, `entrypoint`, `engine`, `outputs` en `fontIds` overeenkomen. Renderen van een revisie (`POST .../render`) vereist een `Idempotency-Key` van 16 tot 200 tekens. Laat je `outputs` weg, dan gelden de oorspronkelijke instellingen.
 > - **Beperkingen tijdens onderhoud**
 >   - `reject-new-jobs` staat het bekijken, hernoemen en verwijderen van projecten, het opslaan van revisies en het voorbereiden van invoer toe. Nieuwe taken worden geweigerd.
->   - `read-only` en `lockdown` weigeren projectwijzigingen en het reserveren, uploaden, wijzigen of refereren van invoer. Bij een eerder gereserveerde upload wordt de modus vóór publicatie opnieuw gecontroleerd. Staat die het niet meer toe, dan wordt de upload niet voltooid.
+>   - `read-only` — Lezen blijft mogelijk. Projectwijzigingen en het schrijven van bronbestanden zijn geblokkeerd, ook bij eerder gereserveerde uploads.
+>   - `lockdown` (`503 LOCKDOWN`) — Nieuwe aanvragen, bekijken en downloaden zijn geblokkeerd. Overdrachten stoppen. Lopende taken gaan terug naar de wachtrij totdat een beheerder de noodstop opheft. Ook bij een korte stop gaan voorvertoningen, PDF-controles en documenttests terug naar de wachtrij.
+
+`GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filter de taken van het account op status, inclusief eenmalige taken. Voorbeelden van concepten zijn uitgesloten. Volgende pagina — `status=failed&cursor=<nextCursor>`.
+
+Na automatisch opschonen blijven taken in de geschiedenis staan tot de bewaartermijn van de vermelding verstrijkt. Als `status` en `detailAccess` beide `expired` zijn, zijn de details niet meer beschikbaar.
+
+**`POST /api/v1/projects`** De header `Idempotency-Key` is optioneel. Stuur dezelfde naam en sleutel binnen 24 uur opnieuw om de project-ID op te vragen. `409 IDEMPOTENCY_CONFLICT` (`displayName`) · `410 IDEMPOTENT_RESOURCE_GONE`.
 
 ## Een bron voor een losse renderopdracht downloaden {#単発sourceのダウンロード}
 
@@ -259,9 +294,11 @@ Content-Length: <ZIP size in bytes>
 
 ### Bewaartermijn en bescherming van lopende downloads {#render-retention}
 
+Na automatische opruiming van eenmalige uitvoer kun je de taak opnieuw uitvoeren zolang de Source en de taakgeschiedenis beschikbaar zijn.
+
 Resultaten van nieuwe taken verlopen standaard na 7 dagen voor eenmalige renders en na 30 dagen voor renders van projectrevisies. De termijn begint bij publicatie van de PDF of valt terug op het voltooien of de laatste update van de taak. Na het verlopen van de termijn kunnen geen downloads meer beginnen, ook als bestanden nog op opschoning wachten. Dit geldt voor de webapp, API, renderer en Remote MCP. Tijdig gestarte downloads, het ophalen van ZIP's en MCP-leesacties vernieuwen alleen tijdens de overdracht een reservering tegen verwijdering. Deze vervalt bij voltooiing of verbreken van de verbinding. Bij een abnormale onderbreking verloopt de reservering 5 minuten na de laatste vernieuwing. Mislukt de vernieuwing, dan wordt de overdracht gestopt zonder verlopen bestanden opnieuw beschikbaar te maken.
 
-Elke nieuwe opdracht legt de bewaartermijnen vast bij acceptatie. Wijzigingen gelden voor nieuwe opdrachten. De PDF en gepubliceerde SVG-bestanden van een [definitieve projectversie](/nl/docs/projects/#project-final-version) hebben geen vervaldatum. Bij wissen of vervangen van de selectie geldt voor de vorige opdracht weer de oorspronkelijke termijn, die mogelijk al is verstreken. Zie de [bewaarinstellingen in het beheergedeelte](/nl/docs/server-setup/#render-retention-controls).
+Elke nieuwe opdracht legt de bewaartermijnen vast bij acceptatie. Wijzigingen gelden voor nieuwe opdrachten. De PDF en gepubliceerde SVG-bestanden van een [definitieve projectversie](/nl/docs/projects/#project-final-version) hebben geen vervaldatum. Zie de [bewaarinstellingen in het beheergedeelte](/nl/docs/server-setup/#render-retention-controls). Afzonderlijke beveiligingen blijven gelden als je de definitieve versie wijzigt. Hef beide op voordat je een taak of project verwijdert of SVG opnieuw probeert.
 
 ## Veelvoorkomende fouten {#共通エラー}
 
@@ -278,6 +315,7 @@ De HTTP-API’s sturen deze header mee bij zowel geslaagde als mislukte verzoeke
 | `400` | Ongeldige invoer, headers of ZIP-inhoud | Corrigeer de gegevens voordat je ze verstuurt |
 | `401` / `403` | Ongeldig of verlopen token of onvoldoende scope | Controleer inloggegevens en rechten |
 | `404` / `410` | Taak of bestand ontbreekt, andere eigenaarssleutel of verlopen invoer | Maak zo nodig een taak |
+| `408` | `UPLOAD_TIMEOUT` | Probeer opnieuw te uploaden |
 | `409` | Onverenigbare status of conflict met `Idempotency-Key` | Vraag de huidige status op |
 | `429` / `503` | Frequentielimiet, onvoldoende capaciteit, volle wachtrij of onderhoud | Wacht voordat je het opnieuw probeert |
 
@@ -423,3 +461,36 @@ Is de taak na 60 controles nog niet klaar, gebruik dan de weergegeven `jobId` om
 >     data=data,
 > ).raise_for_status()
 > ```
+
+## Extra lettertypen {#追加フォント}
+
+Uploads zijn privé. Alleen beheerders kunnen hun eigen lettertypen delen. Anderen kunnen het origineel via TeX lezen. Deel alleen als herdistributie is toegestaan.
+
+`GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
+
+`POST /api/v1/fonts` · `application/octet-stream` · TTF/OTF/TTC/OTC ≤ 32 MiB · `licenseText` ≤ 64 KiB.
+
+Gebruik een ASCII-bestandsnaam van maximaal 128 bytes inclusief de extensie.
+Stuur één JSON-regel in UTF-8, LF en de bytes van het lettertype. Zet de totale grootte in Content-Length.
+
+```json
+{"filename":"Example.ttf","version":"1.0","licenseName":"OFL","licenseText":"…"}
+```
+
+Gebruik `fontIds` bij het renderen van een Source en het opslaan van een revisie. Bewerkingen en conceptvoorbeelden nemen de selectie over. Uploaden via MCP is niet mogelijk. Extra lettertypen vereisen LuaLaTeX of XeLaTeX. Kies maximaal 16 lettertypen (64 MiB). `"fontIds": ["font_…"]`
+
+Bij een nieuwe poging om het concept op te slaan maakt de volgorde van `fontIds` niet uit. Laat het veld weg om de lettertypen over te nemen of stuur `[]` om de selectie te wissen.
+
+Gebruik gerust aparte bestanden voor Regular en Bold van één familie. Kies unieke bestandsnamen en stijlnamen. Gewicht, helling of breedte moet verschillen. Kies een variabel lettertype als enige uit zijn familie.
+
+Vereiste lettertypen controleren · `POST /api/v1/fonts/check` · `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` / `{"projectId":"project_…","revisionId":"revision_…"}` → `items`, `candidates`, `unavailable`, `truncated`.
+
+`GET /api/v1/job-tickets/{jobId}/diagnostics` · `Prefer: diagnostics-fonts` → `diagnostics.missingFonts`.
+
+Alleen beheerders · `/fonts/export` `{"fontIds":["font_…"]}` → `application/octet-stream` → `/fonts/import` (≤ 16, 32 MiB). `/fonts/diagnose` `{}` → `plan` → `{"repair":"…"}` (Verlopen uploads opruimen).
+
+Bij het opslaan wordt ook gecontroleerd of overgenomen lettertypen met de gekozen engine werken. Elk proces kan twee pakketten tegelijk exporteren. `503 FONT_EXPORT_BUSY` betekent dat u het aantal seconden in `Retry-After` moet wachten voordat u het opnieuw probeert.
+
+Controleer of de licentie servergebruik, insluiten en delen toestaat. Upload één bestand tegelijk, zonder archief.
+
+Gebruik LuaLaTeX voor variabele lettertypen. Kleurenlettertypen worden niet ondersteund. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.

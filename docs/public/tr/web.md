@@ -4,13 +4,15 @@ category: Web uygulaması
 title: Belgeleri tarayıcıda dönüştürme
 description: TeX dosyası veya ZIP arşivinden PDF oluşturun ve önceki dönüşümlerin sonuçlarını görüntüleyin.
 navOrder: 12
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "5dde7b8137d1"
-translatedFrom: "b0d09a2dc271"
+revision: "ab926e53740c"
+translatedFrom: "1fdb94c4ef7e"
 ---
 
 ## Tarayıcıda PDF oluşturma {#ブラウザでpdfへ変換}
+
+**Acil durdurma** — Yeni istekler, görüntüleme ve indirme engellenir. Aktarımlar durur. Çalışan işler kuyruğa döner ve yönetici hizmeti yeniden başlatana kadar bekler. Kısa bir durdurmada bile önizlemeler, PDF kontrolleri ve belge testleri kuyruğa geri döner.
 
 1. [Web uygulamasını](/app/) açın ve yöneticinizin belirttiği yöntemle giriş yapın.
 2. Dosyaları seçin veya sayfaya sürükleyin.
@@ -19,9 +21,16 @@ translatedFrom: "b0d09a2dc271"
    - Yalnızca `.tex` dosyaları seçerseniz her birinin bağımsız bir belge olarak mı yoksa tümünün tek bir belge olarak mı dönüştürüleceğini belirleyin. Aralarında `main.tex` varsa birlikte dönüştürme önceden seçilidir.
    - Klasördeki gizli dosyalar ve desteklenmeyen dosya türleri gönderilmez. Sayfa bunları dönüştürmeden önce listeler.
 3. En üst düzeydeki `main.tex` ana belgedir (giriş noktası). Bu dosya yoksa ve birden çok `.tex` dosyası varsa ana belgeyi seçin.
+   - Yüklemeden önce tarayıcı eksik dosyaları kontrol eder. Eksik dosya varsa ona başvuran dosya ve satır numarası gösterilir. **Dosya ekle** ile dosyayı beklenen yola ekleyebilir veya eklemeden dönüştürebilirsiniz. Makrolarla oluşturulan dosya adları gözden kaçabilir.
 4. **PDF’ye dönüştür** düğmesine basın. İşlem bitince sonuç sayfasında PDF ve sayfa önizlemeleri görünür.
 
+Bir klasör veya ZIP seçin ve **Dönüştürmeden yükle** düğmesine basın. Proje ya da iş oluşturmadan geçici bir Source kaydedilir. Geçmişi duruma göre filtreleyebilirsiniz.
+
+Durumu bilinmeyen işler de üç iş sınırına dahildir. Bekleyen belgeler varsa bağlantı geri geldiğinde **Tekrar gönder** seçeneğini kullanın. Tarayıcı kabul edilen işleri izlemeye devam eder.
+
 LuaLaTeX dışında bir motor kullanacaksanız **Hedef ve çıktı seçenekleri → Motor** bölümünden seçin. [İşleme ortamında](/app/environment/) kullanılabilen motorları ve PDF, SVG, SVG konumları için doğrulama durumunu görebilirsiniz. pLaTeX ve upLaTeX için sunucuda Japonca koleksiyonu gerekir.
+
+**[Ek yazı tipleri](/app/fonts/)** — Yüklerken sürümü, lisans adını ve tam metni girin. Yazı tiplerini dönüştürme seçeneklerinde veya düzenleyicide sürüm kaydederken seçin. Yalnızca yöneticiler paylaşabilir. LuaLaTeX veya XeLaTeX gerekir. Değişken yazı tipleri için LuaLaTeX gerekir. En fazla 16 dosya ve toplam 64 MiB. Sonraki önizlemede kullanmak için sürümü kaydedin. Mevcut işler bu sürümü korur. Devre dışı bırakmak yeni dönüştürmeleri engeller. Bir iş veya kayıtlı sürüm kullanıyorsa silinemez.
 
 ## Belgeyi tarayıcıda düzenleme {#ブラウザーで文書を編集する}
 
@@ -30,7 +39,7 @@ LuaLaTeX dışında bir motor kullanacaksanız **Hedef ve çıktı seçenekleri 
 3. Yazmaya ara verdiğinizde PDF’nin güncellenmesi için **Otomatik derleme** seçeneğini açın. Hemen güncellemek için **Derle** düğmesine basın.
 4. Kaynakları geçmişte saklamak için **Sürümü kaydet** düğmesine basın. Kayıtlı bir sürümden devam etmek için **Bu revizyondan düzenle** seçeneğini kullanın. Mevcut bir taslak varsa üzerine yazılmadan önce onay istenir.
 
-Dosya eklemek veya iliştirmek için **Dosyaları yönet** seçeneğini açın. Motoru, otomatik derlemeyi ve görüntüleme dilini değiştirmek veya bir sürüm kaydetmek için **Ayarlar** bölümünü kullanın. PDF panelindeki **⋯** düğmesi yakınlaştırma ve PNG seçeneklerini açar.
+Kod panelindeki **⋯** menüsünden dosya ekleyin. Derleme düğmesinin yanındaki **⋯** menüsünden sürüm kaydedebilir ve ayarları açabilirsiniz. PDF görünüm menüsünden yakınlaştırmayı ve PNG biçimini seçebilirsiniz.
 
 Derleme başarısız olursa taslak ve son başarılı PDF korunur. Dosya adı ve satır numarası olan bir hatayı seçerek ilgili satıra gidebilirsiniz. Mobilde **Kod**, **PDF** ve **Hatalar** arasında geçiş yapın. PDF yavaş görüntüleniyorsa **PNG (hafif önizleme)** seçeneğini kullanın.
 
@@ -50,7 +59,18 @@ Başlangıçta yalnızca ilk sayfanın PNG önizlemesi oluşturulur. Diğer sayf
 
 - **[Geçmiş](/app/history/)** işlem durumunu ve sonuç dosyalarını gösterir. Tarayıcıyı kapattıktan sonra aynı sonuç sayfasına dönebilirsiniz.
 - **[Projeler](/app/projects/)** kayıtlı belgeleri ve revizyonları gösterir. Önceki kaynakları dönüştürmek için revizyonu açıp **Yeniden dönüştür** düğmesine basın.
+- Hesap menüsünden [Depolama](/app/storage/) bölümünü açın. Silinecek büyük sonuçları seçin. Önce projesiz girdileri kaydedin.
 - Sunucudaki LaTeX paketlerini ve yazı tiplerini **[İşleme ortamı](/app/environment/)** bölümünde arayabilirsiniz.
+
+Geçmiş otomatik güncellenir. PDF, önizleme ve günlük farklı zamanlarda sona erebilir. Süresi dolan dönüşümler kayıt süresi bitene kadar kalır. Silinenler kaybolur. Hata durumunda özgün mesajı kontrol edin. Kayıtlı sürümlerde dosya ve satır bağlantısı düzenleyiciyi açar.
+
+Geçmişten bir dönüştürme açın. Üretim ayrıntıları aşama sürelerini gösterir ve belgenin bildirdiği dosya ve yazı tiplerini işaretler. JSON tüm kayıtları içerir. Aynı projeden iki PDF’yi karşılaştırın. Üst veriler, çıkarılan metin ve sayfa görüntüleri ayrı ayrı kontrol edilir. Kontrol edilmeyenler eşleşme sayılmaz. Farklı sayfaları iki önizlemede de açabilirsiniz.
+
+Proje sahibi dönüştürme ve proje ayrıntılarında saklama nedenini ve süresini görür. Değişikliği kaydetmeden önce önizlemede kaç sonucun süresinin hemen dolacağını kontrol edin.
+
+Yeni dönüştürmeler için projeyi, korumasız tek bir sonuç için o sonucun ayrıntılarını açın. **Saklama süresi (saat)** alanına sınırlar içinde bir tam sayı girin veya **Süreyi devral** seçeneğini seçin. Sonuç, projenin süresini devralır. Depolama sayfasında son sürümler ve ayrıca saklanan sonuçlar silinemez.
+
+Sonucun süresi dolduktan sonra ilk girdi ve iş hâlâ mevcutsa ve dönüştürme yetkiniz devam ediyorsa geçmişten yeniden deneyebilirsiniz.
 
 ## Kaynağı indirme {#source-downloads}
 

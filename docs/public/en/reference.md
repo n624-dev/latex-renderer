@@ -4,10 +4,10 @@ category: Operations and development
 title: Operations and developer reference
 description: Look up client storage and recovery behavior, MCP authentication, and migration procedures for older releases.
 navOrder: 90
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "4017a5d505e2"
-translatedFrom: "e55c8399e38c"
+revision: "5b30d5014a01"
+translatedFrom: "1734118f29ea"
 ---
 
 ## Artifact storage and recovery {#成果物の保存-復旧の仕様}
@@ -210,7 +210,7 @@ When upgrading from v1.7.4 through v1.7.8, run preflight and upgrade the Updater
 > - **Project deletion.** Once deletion commits, the project disappears. The same transaction removes its draft, clears revision change descriptions and PDF review notes, and removes document conditions that no change or review references. Referenced condition text and the revision, review, and audit records are retained. For projects deleted before migration 034, scheduled cleanup applies the same scrub to up to 100 projects per run.
 > - **Source files and quota.** Input ZIPs used by active revisions, drafts, or retained jobs can outlive their own expiry. On expiry, automatic cleanup can remove a ZIP once active references and backup protection clear. If an administrator requests an allowed Source deletion, cleanup removes the file. Project metadata is outside the storage quota. Source bytes count until file deletion completes.
 > - **Source database rows.** A row becomes eligible for cleanup 30 days after file deletion by default (`SOURCE_HISTORY_RETENTION_DAYS`). Cleanup removes up to 1,000 rows per run. References, including revisions of deleted projects and unexpired replay records, keep the row. Rows whose files have been deleted use no storage quota.
-> - **Recovery.** Users have no undelete action for projects. Scheduled backups capture the database and ZIPs needed by active revisions, drafts, and in-flight previews. Earlier backups can contain data that was still present when they were taken, for as long as those backups are retained.
+> - **Recovery.** Users have no undelete action for projects. Earlier backups can contain data that was still present when they were taken, for as long as those backups are retained. [Create, verify, and restore backups](/en/docs/backups/)
 
 ## Display language {#表示言語}
 

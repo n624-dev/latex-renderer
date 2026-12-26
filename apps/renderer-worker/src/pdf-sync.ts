@@ -121,7 +121,9 @@ export async function readSyncResult(
     }
     const clipped = bytesRead > maxSyncResultBytes;
     return parseSyncResult(
-      buffer.subarray(0, Math.min(bytesRead, maxSyncResultBytes)).toString("utf8"),
+      buffer
+        .subarray(0, Math.min(bytesRead, maxSyncResultBytes))
+        .toString("utf8"),
       query,
       allowedPaths,
       clipped,

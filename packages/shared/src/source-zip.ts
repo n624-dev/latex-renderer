@@ -10,6 +10,14 @@ export function zipPath(path: string): Uint8Array {
   return encoder.encode(path.replaceAll("\\", "/"));
 }
 
+/** Use the writer's CRC calculation without compressing the member. */
+export function zipChecksum(bytes: Uint8Array): number {
+  const stream = new ZipPassThrough("");
+  stream.ondata = () => {};
+  stream.push(bytes, true);
+  return stream.crc >>> 0;
+}
+
 export function sourceZipSizeBound(
   files: readonly { path: string; bytes: Uint8Array }[],
 ): number {
@@ -104,11 +112,21 @@ export class SourceZipWriter {
   private readonly central: Uint8Array[] = [];
   private offset = 0;
   private directorySize = 0;
+  private count = 0;
 
   constructor(
     private readonly maximum: number,
     private readonly tooLarge: () => Error,
-  ) {}
+    // Append to an inspected classic ZIP without inflating unrelated members.
+    previous?: { records: Uint8Array; directory: Uint8Array; entries: number },
+  ) {
+    if (previous) {
+      this.count = previous.entries;
+      this.offset = previous.records.length;
+      this.directorySize = previous.directory.length;
+      this.central.push(previous.directory);
+    }
+  }
 
   member(compress = true): ZipMember {
     return new ZipMember(
@@ -159,6 +177,7 @@ export class SourceZipWriter {
     record.set(timestamp, 46 + name.length);
     record.set(centralExtra, 46 + name.length + timestamp.length);
     this.central.push(record);
+    this.count++;
     this.directorySize += record.length;
     this.offset += local.length + compressedSize;
     this.checkSize(22);
@@ -166,7 +185,7 @@ export class SourceZipWriter {
   }
 
   finish(): Uint8Array[] {
-    const count = this.central.length;
+    const { count } = this;
     const extended =
       count >= 0xffff || this.offset >= zip64 || this.directorySize >= zip64;
     const end = new Uint8Array(extended ? 98 : 22);

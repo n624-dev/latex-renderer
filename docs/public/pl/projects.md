@@ -4,10 +4,10 @@ category: Projekty
 title: Przygotowanie plików TeX i ZIP
 description: Wybierz pliki do wysłania, sprawdź limity i skonfiguruj szablony oraz bibliografię dla każdego silnika.
 navOrder: 50
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "2642ded58cb9"
-translatedFrom: "0d1af2c80d15"
+revision: "498b847e5910"
+translatedFrom: "d3f1ea8ca9cd"
 ---
 
 ## Struktura projektu {#構成}
@@ -62,15 +62,47 @@ Sposób przetwarzania bibliografii określa dokument. Tradycyjna bibliografia u�
 
 Dokumenty konwertowane w aplikacji internetowej (`/app/`) są zapisywane w projektach.
 
-- **Automatyczny zapis rewizji.** Każde nowe połączenie treści, dokumentu głównego, silnika i formatów wyjściowych zostaje zapisane jako rewizja projektu. Wcześniejsze rewizje pozostają w historii.
+- **Automatyczny zapis rewizji.** Każde nowe połączenie treści, dokumentu głównego, silnika i formatów wyjściowych zostaje zapisane jako rewizja projektu. Wcześniejsze rewizje pozostają w historii. Zmiana wybranych czcionek lub profilu tworzenia dokumentu również tworzy nową rewizję.
 - **Konwersja wcześniejszej rewizji.** Kliknij **Konwertuj ponownie**, aby użyć zapisanego dokumentu i silnika. Jeśli na tym etapie zmienisz format wyjściowy, wynik trafi do historii konwersji tej samej rewizji.
 - **Współdzielenie i usuwanie.** Aplikacja internetowa, CLI, API HTTP i MCP korzystają ze wspólnych projektów i rewizji użytkownika. Usunięcie projektu ukrywa jego wpis. Istniejące źródła i wyniki są usuwane zgodnie z okresem przechowywania. Aby usunąć je natychmiast i w całości, skontaktuj się z administratorem. Źródła wskazywane przez aktywne rewizje wliczają się do limitu użytkownika. Zobacz [Współdzielenie i przechowywanie](/pl/docs/reference/#保存プロジェクトの共有-保持).
 
+W menu wersji (…) znajdziesz konwersje i wybierzesz wersję końcową. Usunięcie projektu usuwa szkic. ZIP najnowszej wersji pomija niezapisane zmiany.
+
+**[Miejsce i porządkowanie wersji](/app/storage/)** · W razie potrzeby wybierz projekt i usuń stare wersje. Wersje znikną natychmiast i trwale. Miejsce zwolni się po upływie terminu i ochrony kopii.
+
+### Zmień zasady przechowywania wyników {#project-output-retention}
+
+`hours` ustawia czas dla nowych zadań. `inherit` przywraca bieżącą wartość domyślną. Przy użyciu `target` sprawdź `plan.job` przed zmianą zadania. Skrócenie czasu może spowodować natychmiastowe wygaśnięcie.
+
+```json
+{"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
+```
+
+Tryb dotyczy nowych zadań. Dotychczasowa ochrona trwa do jej zdjęcia. Wersja końcowa pozostaje w każdym trybie. Błąd ani częściowy sukces nie zastępują ostatniego sukcesu. Kopia zapasowa obejmuje tylko chronione wyniki. Dzienniki i podglądy wygasają osobno.
+
+- `timed` — Na czas
+- `final` — Tylko wersja końcowa (domyślnie)
+- `latest` — Spośród udanych zadań objętych tą samą regułą zachowane zostaje ostatnie przyjęte. Wcześniejsze zadanie ukończone później zachowuje pierwotny termin. `immediate=true` — Po pomyślnym zakończeniu nowszego zadania poprzedni wynik trafia do kolejki usuwania, chyba że jest wersją końcową lub ma recenzję PDF.
+- `all` — Wszystkie sukcesy
+- `individual` — Przed użyciem `pin` włącz tryb `individual`. Polecenie `release` działa w każdym trybie.
+
+Jeśli administrator zablokuje długoterminowe przechowywanie nowych wyników, bieżący tryb pozostanie widoczny. Możesz wybrać `timed` lub `final` i wyłączyć ochronę zapisanych wyników.
+
+Sprawdź i wyjaśnij skutki. Powtórz z `planHash` dopiero po potwierdzeniu. Po zdjęciu ochrony wyniki mogą od razu wygasnąć. `release-all` usuwa wszystkie dodatkowe zabezpieczenia. Wersja końcowa pozostaje chroniona.
+
+`{"change":"release-all"}` — Przed usunięciem projektu sprawdź w `plan.releaseAll` sumy ze wszystkich stron. Zobaczysz liczbę zadań (`count`), liczbę bajtów (`bytes`) i liczbę zadań wygasających natychmiast (`expireNow`). Tryb pozostaje bez zmian. Jeśli lista się zmieni, ponów podgląd.
+
+`GET` / `PATCH` — `/api/v1/projects/{projectId}/output-retention`, `/app/api/v1/projects/{id}/output-retention`.
+
+```json
+{"change":"pin","target":{"revisionId":"…","jobId":"…"}}
+```
+
 ### Wersja końcowa projektu {#project-final-version}
 
-Właściciel może oznaczyć ukończone zadanie konkretnej zapisanej rewizji jako wersję końcową, jeśli jego opublikowany PDF nadal jest dostępny. PDF i opublikowane pliki SVG są przechowywane bezterminowo, dopóki zadanie jest wybrane. Cofnij wybór przed usunięciem projektu lub wybranego zadania. Cofnięcie lub zmiana wyboru przywraca pierwotny termin poprzedniego zadania, który mógł już upłynąć.
+Właściciel może oznaczyć ukończone zadanie konkretnej zapisanej rewizji jako wersję końcową, jeśli jego opublikowany PDF nadal jest dostępny. PDF i opublikowane pliki SVG są przechowywane bezterminowo, dopóki zadanie jest wybrane. Zmiana wersji końcowej nie usuwa osobnej ochrony. Wyłącz oba zabezpieczenia przed usunięciem zadania lub projektu albo ponowną próbą utworzenia SVG.
 
-Na stronie projektu w aplikacji internetowej wybierz **Ustaw jako wersję końcową** w historii konwersji albo **Cofnij wersję końcową**, aby usunąć wybór. Przed zastąpieniem lub cofnięciem strona prosi o potwierdzenie, że wcześniejsze pliki wrócą do pierwotnego terminu. W MCP odczytaj wybór za pomocą `get_project_final_version`, a zmień go za pomocą `update_project_final_version`. Zmiany przez bezpośredni Remote MCP i publiczny MCP wymagają `mcp:delete`. Klient AI musi wyjaśnić skutek i uzyskać Twoje potwierdzenie, zanim zastąpi lub cofnie wybór.
+Na stronie projektu w aplikacji internetowej wybierz **Ustaw jako wersję końcową** w historii konwersji albo **Cofnij wersję końcową**, aby usunąć wybór. Bez innej ochrony znów obowiązuje pierwotny termin. Po jego upływie pliki mogą zostać od razu usunięte. W MCP odczytaj wybór za pomocą `get_project_final_version`, a zmień go za pomocą `update_project_final_version`. Zmiany przez bezpośredni Remote MCP i publiczny MCP wymagają `mcp:delete`. Klient AI musi wyjaśnić skutek i uzyskać Twoje potwierdzenie, zanim zastąpi lub cofnie wybór.
 
 Odczytaj `selectionRevision` za pomocą [`projects final`](/pl/docs/cli/#project-final-version). Przekaż tę wartość do `projects mark-final`, aby zmienić wybór, lub do [`projects unmark-final`](/pl/docs/cli/#project-final-version), aby go cofnąć. Podczas oznaczania możesz pominąć token tylko wtedy, gdy wybór nigdy się nie zmienił.
 
@@ -87,6 +119,8 @@ Tabela dotyczy zwykłych zadań przypisanych do zapisanej rewizji. Właściciel 
 | Local MCP             | `render:read:own`              | Token zadania odnowiony kluczem z tego samego łańcucha rotacji co pierwotny klucz zadania | Takie same wymagania jak dla odczytu stanu | Ten sam łańcuch rotacji. Anulowanie i usuwanie wymagają odnowionego tokenu zadania, a ponawianie wymaga `render:create`.                                                                                      |
 | API HTTP              | `render:read:own`              | Ważny token danego zadania                                                                | Takie same wymagania jak dla odczytu stanu | Anulowanie i usuwanie wymagają ważnego tokenu zadania. Ponowienie wymaga `render:create` i klucza z tego samego łańcucha rotacji co pierwotny klucz zadania.                                                  |
 
+Aby anulować lub usunąć zadanie za pomocą odnowionego biletu, klucz potrzebuje też `render:create`.
+
 Odnowienie tokenu przez HTTP wymaga `render:read:own` i klucza z tego samego łańcucha rotacji co pierwotny klucz zadania. Podczas tworzenia zadania można wydać token z użyciem `render:create`. Przy zwykłej rotacji klucza API po wprowadzeniu rejestrowania rotacji aktywny klucz zastępczy przejmuje dostęp w zakresie swoich uprawnień. Stary klucz i jego tokeny przestają działać. Niezależnie wydane klucze tego samego konta usługi mogą odczytywać wspólną historię z uprawnieniem do odczytu oraz tworzyć nowe zadania ze współdzielonych rewizji z uprawnieniem do tworzenia. Operacje na istniejących zadaniach są zastrzeżone dla pierwotnego łańcucha rotacji. Samo unieważnienie klucza nie przenosi dostępu. Dostęp nie jest również dziedziczony w wyniku rotacji sprzed wprowadzenia ich rejestrowania.
 
 Nadal obowiązują ograniczenia wynikające ze stanu zadania i okresu przechowywania plików wynikowych. Podglądy wersji roboczych mają odrębne reguły odczytu.
@@ -97,13 +131,13 @@ Otwórz zapisany projekt i wybierz **Edytuj TeX**. Zmiany są zapisywane w szkic
 
 Nowe projekty otwierają się z pustym plikiem `main.tex`. Dopóki główny dokument jest pusty, możesz zacząć od szablonu. Wybierz **Edytuj od tej rewizji**, aby kontynuować od zapisanej wersji. Jeśli szkic już istnieje, potwierdź jego zastąpienie.
 
-Aby kompilować tylko na żądanie, wyłącz **Automatyczna kompilacja** i używaj **Kompiluj**. Wybierz **Wyniki zapisanej wersji** i kliknij **Zapisz wersję**, aby zachować szkic z jego ustawieniami. Jeśli potrzebujesz SVG, otwórz zapisaną rewizję i kliknij **Konwertuj ponownie**.
+Aby kompilować tylko na żądanie, wyłącz **Automatyczna kompilacja** i używaj **Kompiluj**. Wybierz **⋯** → **Zapisz wersję** → **Wyniki zapisanej wersji** i kliknij **Zapisz wersję**, aby zachować szkic z jego ustawieniami. Jeśli potrzebujesz SVG, otwórz zapisaną rewizję i kliknij **Konwertuj ponownie**.
 Podczas pracy edytor pokazuje stan kompilacji i podgląd.
 
 ## Pliki wykluczone z wysyłania {#送信から除外されるもの}
 
-- **Automatyczne wykluczenia.** CLI pomija `.git`, `.render` oraz pomocnicze pliki LaTeX, takie jak `.aux`. Dowiązania symboliczne są odrzucane.
-- **Nieobsługiwane pliki.** Przenieś zbędne katalogi, np. `node_modules`, poza projekt. Jeśli wysyłany katalog zawiera nieobsługiwane rozszerzenia, CLI wypisze ścieżkę i przerwie działanie. Aby pozostawić w projekcie plik taki jak `README.md`, lecz go nie wysyłać, dodaj do `.latexrenderignore` w katalogu głównym wiersz z `README.md`. Serwer sprawdza rozszerzenia w ZIP według tych samych reguł.
+- **Automatyczne wykluczenia.** CLI pomija `.git`, `node_modules`, `.n624-latex.json`, `.render` oraz pomocnicze pliki LaTeX, takie jak `.aux`. Dowiązania symboliczne są odrzucane.
+- **Nieobsługiwane pliki.** Jeśli wysyłany katalog zawiera nieobsługiwane rozszerzenia, CLI wypisze ścieżkę i przerwie działanie. Aby pozostawić w projekcie plik taki jak `README.md`, lecz go nie wysyłać, dodaj do `.latexrenderignore` w katalogu głównym wiersz z `README.md`. Serwer sprawdza rozszerzenia w ZIP według tych samych reguł.
 - **Dozwolone rozszerzenia** (wielkość liter nie ma znaczenia)
   `.tex`, `.sty`, `.cls`, `.bib`, `.bst`, `.csv`, `.dat`, `.txt`, `.png`, `.jpg`, `.jpeg`, `.pdf`
   Pliki `.bst` są stylami bibliografii BibTeX i mogą znajdować się w podkatalogach. Jeśli niestandardowy styl ma rozszerzenie spoza listy, przed jego zmianą zapytaj administratora.
@@ -111,6 +145,7 @@ Podczas pracy edytor pokazuje stan kompilacji i podgląd.
 ## Limity {#制限}
 
 - **Liczba plików.** Najwyżej 500.
+- Ścieżka może mieć do 10 części wraz z nazwą pliku. Każda nazwa może mieć do 200 znaków i 255 bajtów UTF-8. Zmień nazwy ścieżek różniących się tylko wielkością liter lub normalizacją Unicode.
 - **Domyślne rozmiary.** 20 MiB na ZIP, 100 MiB łącznie po rozpakowaniu i 20 MiB na plik.
 - **Punkt wejścia.** Względna ścieżka do pliku `.tex` w źródłach. Domyślnie `main.tex` w katalogu głównym.
 - **Bezpieczeństwo.** Dostęp do powłoki z TeX (w tym `\write18`), wykonywanie poleceń zewnętrznych i zewnętrzne połączenia sieciowe są wyłączone.

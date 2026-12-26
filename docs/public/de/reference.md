@@ -4,10 +4,10 @@ category: Betrieb und Entwicklung
 title: Referenz für Betrieb und Entwicklung
 description: Lesen Sie nach, wie der Client Ergebnisse speichert und wiederherstellt, wie MCP authentifiziert und wie ältere Installationen migriert werden.
 navOrder: 90
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "b77cc39bf751"
-translatedFrom: "e55c8399e38c"
+revision: "aff14af57a0a"
+translatedFrom: "1734118f29ea"
 ---
 
 ## Ausgaben speichern und wiederherstellen {#成果物の保存-復旧の仕様}
@@ -210,7 +210,7 @@ Bei einem Upgrade von v1.7.4 bis einschließlich v1.7.8 führen Sie zuerst die V
 > - **Projekt löschen.** Sobald die Löschung festgeschrieben ist, verschwindet das Projekt. In derselben Transaktion werden der Entwurf, Änderungsbeschreibungen, Notizen aus PDF-Prüfungen und Dokumentbedingungen ohne Verweis durch eine Änderung oder Prüfung entfernt. Der Text referenzierter Bedingungen sowie Revisions-, Prüfungs- und Auditdatensätze bleiben erhalten. Bei vor Migration 034 gelöschten Projekten bereinigt der geplante Lauf bis zu 100 Projekte auf dieselbe Weise.
 > - **Quelldateien und Kontingent.** ZIP-Dateien, die aktive Revisionen, Entwürfe oder aufbewahrte Aufträge verwenden, können über ihre Ablaufzeit hinaus erhalten bleiben. Nach Ablauf kann die automatische Bereinigung eine ZIP-Datei entfernen, sobald aktive Verweise und der Sicherungsschutz entfallen. Bei einer zulässigen Löschanforderung durch die Administration entfernt die Bereinigung die Datei. Projektmetadaten zählen nicht zum Speicherkontingent. Die Größe einer Quelle zählt bis zum Abschluss der Dateilöschung.
 > - **Datenbankzeilen für Quellen.** Eine Zeile kann standardmäßig 30 Tage nach der Dateilöschung bereinigt werden (`SOURCE_HISTORY_RETENTION_DAYS`). Pro Lauf werden bis zu 1.000 Zeilen entfernt. Referenzen, etwa durch Revisionen gelöschter Projekte oder gültige Datensätze für wiederholte Anfragen, halten die Zeile fest. Zeilen mit gelöschten Dateien belegen kein Kontingent.
-> - **Wiederherstellung.** Benutzer können die Projektlöschung nicht rückgängig machen. Geplante Sicherungen erfassen die Datenbank und die ZIP-Dateien für aktive Revisionen, Entwürfe und laufende Vorschauen. Ältere Sicherungen können die zum Sicherungszeitpunkt vorhandenen Daten bis zum Ablauf ihrer Aufbewahrung enthalten.
+> - **Wiederherstellung.** Benutzer können die Projektlöschung nicht rückgängig machen. Ältere Sicherungen können die zum Sicherungszeitpunkt vorhandenen Daten bis zum Ablauf ihrer Aufbewahrung enthalten. [Backups erstellen, prüfen und wiederherstellen](/de/docs/backups/)
 
 ## Sprache der Oberfläche {#表示言語}
 

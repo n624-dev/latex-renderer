@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { installDraftRecovery } from "../apps/admin-web/src/editor/draft-recovery.js";
 import type { EditorMessage } from "../apps/admin-web/src/editor/messages.js";
 
@@ -9,6 +9,13 @@ interface Draft {
 }
 
 class FakeElement extends EventTarget {
+  isConnected = true;
+  closest() {
+    return null;
+  }
+  querySelector() {
+    return null;
+  }
   static active: FakeElement | null = null;
   hidden = false;
   disabled = false;
@@ -40,7 +47,17 @@ class FakeDialog extends FakeElement {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function conflictDialog(writeText: (version: number) => Promise<Draft>) {
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+function conflictDialog(
+  writeText: (version: number) => Promise<Draft>,
+  missing?: { unsaved: string | undefined },
+) {
+  vi.stubGlobal("document", {
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  });
   let version = 3;
   const element = () => new FakeElement() as unknown as HTMLButtonElement;
   const dialog = new FakeDialog();
@@ -66,9 +83,16 @@ function conflictDialog(writeText: (version: number) => Promise<Draft>) {
   installDraftRecovery<Draft>({
     ...parts,
     dialog: dialog as unknown as HTMLDialogElement,
-    buffer: () => ({ path: "main.tex", unsaved: "local\n" }),
+    buffer: () => ({
+      path: "main.tex",
+      unsaved: missing ? missing.unsaved : "local\n",
+    }),
     readDraft: () =>
-      Promise.resolve({ version, entrypoint: "main.tex", files: [{ path: "main.tex" }] }),
+      Promise.resolve({
+        version,
+        entrypoint: missing ? "other.tex" : "main.tex",
+        files: [{ path: missing ? "other.tex" : "main.tex" }],
+      }),
     readText,
     writeText: (_path, written) => {
       writes.push(written);
@@ -90,12 +114,41 @@ function conflictDialog(writeText: (version: number) => Promise<Draft>) {
 }
 
 describe("draft conflict dialog Apply", () => {
+  it.each([undefined, "local\n"])(
+    "opens the latest draft when the file was removed elsewhere (unsaved=%s)",
+    async (unsaved) => {
+      const f = conflictDialog(() => Promise.reject(new Error("Unexpected")), {
+        unsaved,
+      });
+      f.review.click();
+      await settle();
+      expect(f.statuses.at(-1)).toBe("conflictFileMissing");
+      expect(f.openLatest.hidden).toBe(false);
+      // Local edits have to be saved to a copy first.
+      expect(f.openLatest.disabled).toBe(unsaved !== undefined);
+      expect(f.saveMissingCopy.hidden).toBe(unsaved === undefined);
+      if (unsaved !== undefined) return;
+      f.openLatest.click();
+      await settle();
+      expect(f.resolve).toHaveBeenCalledWith(
+        expect.objectContaining({ version: 3 }),
+        "other.tex",
+        "server 3\n",
+      );
+      expect(f.dialog.open).toBe(false);
+    },
+  );
+
   it("keeps the comparison and lets Apply be retried after a transient failure", async () => {
     let fail = true;
     const f = conflictDialog((version) =>
       fail
         ? Promise.reject(new Error("Network unavailable"))
-        : Promise.resolve({ version: version + 1, entrypoint: "main.tex", files: [] }),
+        : Promise.resolve({
+            version: version + 1,
+            entrypoint: "main.tex",
+            files: [],
+          }),
     );
     f.review.click();
     await settle();
@@ -121,7 +174,9 @@ describe("draft conflict dialog Apply", () => {
   it("asks for a fresh comparison after a version conflict and reloads it in place", async () => {
     const f = conflictDialog(() =>
       Promise.reject(
-        Object.assign(new Error("Draft changed"), { code: "DRAFT_VERSION_CONFLICT" }),
+        Object.assign(new Error("Draft changed"), {
+          code: "DRAFT_VERSION_CONFLICT",
+        }),
       ),
     );
     f.review.click();
@@ -142,7 +197,11 @@ describe("draft conflict dialog Apply", () => {
 
     f.reload.click();
     await settle();
-    expect(f.readText).toHaveBeenLastCalledWith("main.tex", 4, expect.anything());
+    expect(f.readText).toHaveBeenLastCalledWith(
+      "main.tex",
+      4,
+      expect.anything(),
+    );
     expect(f.serverText.textContent).toContain("server 4");
     expect(f.statuses.at(-1)).toBe("conflictReviewHint");
     expect(f.reload.hidden).toBe(true);

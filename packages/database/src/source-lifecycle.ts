@@ -1,3 +1,4 @@
+import { maintenanceMode } from "./maintenance.js";
 import { AppError, newId } from "@latex-renderer/shared";
 import type { RendererDatabase, SourceRow } from "./index.js";
 import {
@@ -11,7 +12,7 @@ import {
 export function assertSourceWritable(
   database: Pick<RendererDatabase, "settings">,
 ): void {
-  const mode = database.settings.value<string>("maintenance_mode", "normal");
+  const mode = maintenanceMode(database);
   if (mode !== "normal" && mode !== "reject-new-jobs")
     throw new AppError(
       "MAINTENANCE",
@@ -37,9 +38,7 @@ type SourceReservation = {
         actorType: string;
         actorId: string;
         operation:
-          | "source.create"
-          | "source.create_for_render"
-          | "admin.source.create";
+          "source.create" | "source.create_for_render" | "admin.source.create";
         keyHash: string;
         requestHash: string;
       };
@@ -71,7 +70,9 @@ export function registerReservedSourceBatch(
   limits: SourceReservationLimits,
   inputs: readonly Extract<SourceReservation, { chunkUpload: true }>[],
 ): string[] {
-  return db.transaction(() => inputs.map((input) => reserveSource(db, limits, input)));
+  return db.transaction(() =>
+    inputs.map((input) => reserveSource(db, limits, input)),
+  );
 }
 
 function reserveSource(
@@ -219,7 +220,10 @@ function sourceReferences(
 }
 
 // Aliases here and in the callers are fixed SQL identifiers.
-export function jobRetainsSourceSql(alias: string, includeActive = true): string {
+export function jobRetainsSourceSql(
+  alias: string,
+  includeActive = true,
+): string {
   const legacy = `(${alias}.source_retention_hours IS NULL AND ${alias}.status NOT IN ('deleted','expired'))`;
   return includeActive
     ? `(${legacy} OR ${alias}.status IN ('reserved','uploading','queued','validating','running') OR ${alias}.lease_owner IS NOT NULL)`
@@ -245,7 +249,9 @@ export function sourceReferenceCountSql(
   ownerScoped = false,
   includeActiveJobs = true,
 ): string {
-  return countReferences(sourceReferences(alias, ownerScoped, includeActiveJobs));
+  return countReferences(
+    sourceReferences(alias, ownerScoped, includeActiveJobs),
+  );
 }
 
 export function projectSourceReferenceCountSql(
@@ -284,12 +290,18 @@ export function sourceRetentionDeadline(
 }
 
 /** One timestamp parameter; neither references nor expiry revive a non-ready row. */
-export function readySourceSql(alias: SourceAlias, includeActiveJobs = false): string {
+export function readySourceSql(
+  alias: SourceAlias,
+  includeActiveJobs = false,
+): string {
   return `${alias}.status='ready' AND
     (${sourceExpirySql(alias)}>? OR ${sourceReferenceCountSql(alias, true, includeActiveJobs)}>0)`;
 }
 
-export function noSourceDownloadLeaseSql(alias: SourceAlias, timestamp: "?" | ":now"): string {
+export function noSourceDownloadLeaseSql(
+  alias: SourceAlias,
+  timestamp: "?" | ":now",
+): string {
   return `NOT EXISTS (SELECT 1 FROM source_download_leases l
     WHERE l.source_id=${alias}.id AND l.expires_at>${timestamp})`;
 }

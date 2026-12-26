@@ -16,6 +16,10 @@ on:
         required: true
         default: true
         type: boolean
+      verify_cves:
+        description: "Optional Debian CVEs this emergency build must resolve on both platforms (comma-separated)"
+        type: string
+        default: ""
       purge_legacy_runtimes:
         description: "Remove unsupported legacy public runtime-v1 images"
         required: true
@@ -98,6 +102,9 @@ jobs:
           REQUESTED_DATE: ${{ inputs.texlive_date || 'latest' }}
           TEXLIVE_CI_MIRROR_HOST: ${{ secrets.TEXLIVE_CI_MIRROR_HOST }}
         run: sh deploy/scripts/resolve-texlive-snapshot.sh "$REQUESTED_DATE"
+      - name: Verify both pinned Debian platforms against the APT snapshot
+        if: inputs.maintenance_only != true
+        run: node deploy/ci/debian-base-pair.mjs --validate-pinned
       - name: Identify the Base build inputs
         if: inputs.maintenance_only != true
         id: inputs
@@ -108,6 +115,7 @@ jobs:
         env:
           SNAPSHOT_DATE: ${{ steps.snapshot.outputs.date }}
           BASE_INPUTS: ${{ steps.inputs.outputs.inputs }}
+          VERIFY_CVES: ${{ inputs.verify_cves }}
           GITHUB_TOKEN: ${{ github.token }}
           PUBLISH_REQUESTED: ${{ github.event_name == 'schedule' || inputs.publish == true }}
         run: node deploy/scripts/ghcr-base-publication.mjs plan "$SNAPSHOT_DATE"
@@ -295,6 +303,9 @@ jobs:
       - name: Install checksum-pinned Trivy
         run: bash deploy/ci/install-trivy.sh
       - name: Record known vulnerabilities, including those without a fix
+        id: scan
+        env:
+          VERIFY_CVES: ${{ inputs.verify_cves }}
         # Findings are reported. A failed scan or an outdated database stops
         # the publication, because the result would be unknown.
         run: |
@@ -303,6 +314,7 @@ jobs:
           node deploy/ci/scan-base-vulnerabilities.mjs image "$RUNNER_TEMP/base-scan.json" \
             "latex-renderer:validated-base-$SNAPSHOT_DATE" "$BASE_TAG ($CI_ARCHITECTURE)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
         with:
           name: renderer-base-scan-${{ matrix.architecture }}
           path: ${{ runner.temp }}/base-scan.json
@@ -310,6 +322,9 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+      - name: Review Base findings
+        if: steps.scan.outputs.findings == 'true'
+        run: echo 'See the Base scan summary and report.'
       - name: Generate CycloneDX SBOM for the validated Base
         if: steps.validate.outcome == 'success'
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
@@ -332,6 +347,8 @@ jobs:
             transfer=("$RUNNER_TEMP/native-image")
           fi
           node deploy/scripts/ghcr-base-publication.mjs stage "$base" "$RUNNER_TEMP/native-receipt" "${transfer[@]}"
+
+          node deploy/ci/scan-base-vulnerabilities.mjs bind "$RUNNER_TEMP/base-scan.json" "$RUNNER_TEMP/native-receipt" latex-renderer-texlive-base.cdx.json
 
       - name: Transfer bounded validation receipt, not image layers or a cache
         if: needs.validate-source.outputs.mode != 'legacy'
@@ -457,6 +474,7 @@ jobs:
       actions: read
     outputs:
       digest: ${{ steps.publish.outputs.digest }}
+      database: ${{ steps.scan.outputs.database }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -470,6 +488,9 @@ jobs:
           path: ${{ runner.temp }}/receipts
           merge-multiple: true
           digest-mismatch: error
+      - name: Recheck both scan receipts before publication
+        id: scan
+        run: node deploy/ci/scan-base-vulnerabilities.mjs check "$RUNNER_TEMP/receipts"
       - name: Publish immutable dated image only after both native validations
         id: publish
         env:
@@ -540,6 +561,10 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "26.13.0"
+      - name: Reject stale scan evidence on promotion retries
+        env:
+          DATABASE_UPDATED_AT: ${{ needs.publish-index.outputs.database }}
+        run: node deploy/ci/scan-base-vulnerabilities.mjs promote "$DATABASE_UPDATED_AT"
       - name: Advance latest and pin missing period tags after both native anonymous pulls
         env:
           IMAGE_DIGEST: ${{ needs.publish-index.outputs.digest }}

@@ -4,10 +4,10 @@ category: Provoz a vývoj
 title: Referenční příručka pro provoz a vývoj
 description: Ukládání a obnova výstupů klienta, ověřování MCP a postupy migrace.
 navOrder: 90
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "ef3c4423c2da"
-translatedFrom: "e55c8399e38c"
+revision: "5f5a9a182242"
+translatedFrom: "1734118f29ea"
 ---
 
 ## Ukládání a obnova výsledků {#成果物の保存-復旧の仕様}
@@ -210,7 +210,7 @@ Při přechodu z verzí v1.7.4 až v1.7.8 nejprve spusťte vstupní kontrolu a a
 > - **Odstranění projektu.** Po potvrzení odstranění projekt zmizí. Ve stejné transakci se smaže koncept, vymažou se popisy změn a poznámky ke kontrolám PDF a odstraní se podmínky dokumentu bez odkazu ze změny či kontroly. Text odkazovaných podmínek a záznamy revizí, kontrol a auditu zůstávají. U projektů odstraněných před migrací 034 provádí plánované čištění stejnou operaci až u 100 projektů za běh.
 > - **Soubory vstupů a kvóta.** Soubory ZIP používané aktivními revizemi, koncepty nebo uchovávanými úlohami mohou zůstat i po vypršení platnosti. Po vypršení je automatické čištění může smazat, jakmile zaniknou aktivní odkazy a ochrana zálohy. Pokud správce požádá o povolené odstranění vstupu, soubor smaže čištění. Metadata projektu se do kvóty nezapočítávají. Velikost vstupu se započítává do dokončení odstranění souboru.
 > - **Databázové řádky vstupů.** Ke smazání jsou způsobilé standardně 30 dní po smazání souboru (`SOURCE_HISTORY_RETENTION_DAYS`). Čištění odstraní nejvýše 1 000 řádků za běh. Odkazy z revizí odstraněných projektů nebo z dosud platných záznamů pro opakování požadavků řádek zachovají. Po smazání souboru se řádek do kvóty nezapočítává.
-> - **Obnova.** Uživatelé nemají možnost vrátit odstranění projektu. Pravidelné zálohy obsahují databázi a soubory ZIP potřebné pro aktivní revize, koncepty a zpracovávané náhledy. Starší zálohy mohou po celou dobu uchování obsahovat data dostupná v okamžiku jejich vytvoření.
+> - **Obnova.** Uživatelé nemají možnost vrátit odstranění projektu. Starší zálohy mohou po celou dobu uchování obsahovat data dostupná v okamžiku jejich vytvoření. [Vytváření, ověřování a obnova záloh](/cs/docs/backups/)
 
 ## Jazyk rozhraní {#表示言語}
 

@@ -11,7 +11,11 @@ import {
 
 export * from "./preview-resolution-limits.js";
 
-const pixelValue = z.int().min(1).max(previewResolutionLimits.maxEdgePixels).optional();
+const pixelValue = z
+  .int()
+  .min(1)
+  .max(previewResolutionLimits.maxEdgePixels)
+  .optional();
 export const previewResolutionFields = {
   dpi: z
     .int()

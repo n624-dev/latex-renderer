@@ -18,13 +18,17 @@ it("starts the isolated Python installer with its sealed runtime on every setup 
   const install = readFileSync(scripts + "install-host.sh", "utf8");
   const prepare = readFileSync(scripts + "prepare-host.sh", "utf8");
   const setup = readFileSync(scripts + "n624-latex-server.mjs", "utf8");
-  const credential = readFileSync("deploy/ci/credential-startup-regression.mjs", "utf8");
+  const credential = readFileSync(
+    "deploy/ci/credential-startup-regression.mjs",
+    "utf8",
+  );
   const builder = readFileSync("deploy/apt/build-package.mjs", "utf8");
   for (const caller of [install, prepare, setup, credential, builder]) {
     expect(caller).not.toContain("install-github-cli.sh");
     expect(caller).toContain("install-github-cli.py");
   }
-  const entry = "/usr/bin/python3 -I -B -S /usr/local/libexec/install-github-cli.py";
+  const entry =
+    "/usr/bin/python3 -I -B -S /usr/local/libexec/install-github-cli.py";
   expect(install).toContain(entry);
   const prefix = install.slice(0, install.indexOf(entry));
   for (const file of ["privileged-runtime.py", "install-github-cli.py"]) {
@@ -36,8 +40,12 @@ it("starts the isolated Python installer with its sealed runtime on every setup 
     /\/usr\/bin\/python3 -I -B -S \/usr\/local\/libexec\/privileged-runtime\.py rollback-updater\s+installer=\/usr\/local\/libexec\/install-github-cli\.py\s+\/usr\/bin\/python3 -I -B -S "\$installer"/,
   );
   for (const caller of [setup, credential])
-    expect(caller).toMatch(/"\/usr\/bin\/python3",\s*(?:\[\s*)?"-I",\s*"-B",\s*"-S",\s*(?:await controlled\(\s*)?join\(\w+, "deploy\/scripts\/install-github-cli\.py"\)/);
+    expect(caller).toMatch(
+      /"\/usr\/bin\/python3",\s*(?:\[\s*)?"-I",\s*"-B",\s*"-S",\s*(?:await controlled\(\s*)?join\(\w+, "deploy\/scripts\/install-github-cli\.py"\)/,
+    );
   expect(builder).toContain('name.endsWith(".py") ? 0o755 : 0o644');
   expect(builder).toContain('"--root-owner-group"');
-  expect(builder).not.toMatch(/postinst|preinst|systemctl|\/usr\/local\/libexec/);
+  expect(builder).not.toMatch(
+    /postinst|preinst|systemctl|\/usr\/local\/libexec/,
+  );
 });

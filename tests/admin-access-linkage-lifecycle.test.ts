@@ -87,24 +87,43 @@ describe("administrator external identity lifecycle", () => {
       },
     );
     expect(response.status).toBe(200);
-    const metadata = JSON.parse(unlinkAudit(database)) as Record<string, unknown>;
+    const metadata = JSON.parse(unlinkAudit(database)) as Record<
+      string,
+      unknown
+    >;
     expect(metadata.reason).toBe(reason);
     expect(metadata).not.toHaveProperty("reasonRedacted");
   });
 
   it.each([
     ["a labelled one-time code", "OTP 654321", "OTP [REDACTED_OTP]"],
-    ["a code after a ticket label", "Ticket code 654321", "Ticket code [REDACTED_OTP]"],
-    ["a Japanese labelled code", "認証コード654321", "認証コード[REDACTED_OTP]"],
+    [
+      "a code after a ticket label",
+      "Ticket code 654321",
+      "Ticket code [REDACTED_OTP]",
+    ],
+    [
+      "a Japanese labelled code",
+      "認証コード654321",
+      "認証コード[REDACTED_OTP]",
+    ],
     ["a full-width code", "コード　６５４３２１", "コード　[REDACTED_OTP]"],
-    ["an unlabelled code", "User read out 87654321", "User read out [REDACTED_OTP]"],
+    [
+      "an unlabelled code",
+      "User read out 87654321",
+      "User read out [REDACTED_OTP]",
+    ],
     ["an unlabelled compact date", "20261213", "[REDACTED_OTP]"],
     [
       "a code after an ordinary request word",
       "Password reset request 482913",
       "Password reset request [REDACTED_OTP]",
     ],
-    ["a code after an ordinary order word", "MFA order 654321", "MFA order [REDACTED_OTP]"],
+    [
+      "a code after an ordinary order word",
+      "MFA order 654321",
+      "MFA order [REDACTED_OTP]",
+    ],
     [
       "a code after a ticket number",
       "Ticket 123456 then 654321",
@@ -125,7 +144,10 @@ describe("administrator external identity lifecycle", () => {
       },
     );
     expect(response.status).toBe(200);
-    const metadata = JSON.parse(unlinkAudit(database)) as Record<string, unknown>;
+    const metadata = JSON.parse(unlinkAudit(database)) as Record<
+      string,
+      unknown
+    >;
     expect(metadata).toMatchObject({ reason: stored, reasonRedacted: true });
   });
 
@@ -179,7 +201,9 @@ describe("administrator external identity lifecycle", () => {
     expect(adminScript).toContain("issuer＋subject");
     expect(adminScript).toContain("外部認証の利用者識別子（subject）");
     expect(adminScript).toContain("メールによる自動再連携は行いません");
-    expect(adminScript).toContain("me.role==='owner'&&x.identities?.length");
+    expect(adminScript).toMatch(
+      /me\.role\s*===\s*["']owner["']\s*&&\s*x\.identities\?\.length/,
+    );
     expect(adminScript).toContain("外部ログインを解除");
     const markup = adminScript.replaceAll(String.raw`\"`, '"');
     expect(markup).toContain('name="reason"');

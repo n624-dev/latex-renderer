@@ -27,7 +27,11 @@ export function withoutUserEnvironmentDefaults(text) {
 // by group or others. Hosted runner images do not, so fixture hosts match a
 // supported host before setup checks them. On these images /opt also has a
 // default ACL, which would make every new directory below it writable.
-export const hostToolDirectories = Object.freeze(["/opt", "/usr/local", "/usr/local/bin"]);
+export const hostToolDirectories = Object.freeze([
+  "/opt",
+  "/usr/local",
+  "/usr/local/bin",
+]);
 
 const removeAcl = `import errno, os, sys
 for name in ("system.posix_acl_default", "system.posix_acl_access"):
@@ -44,10 +48,16 @@ export async function sealHostToolDirectories(
 ) {
   for (const directory of directories) {
     const info = await lstat(directory);
-    if (!info.isDirectory()) throw new Error(`Expected a directory: ${directory}`);
-    execFileSync("/usr/bin/python3", ["-I", "-B", "-S", "-c", removeAcl, directory], {
-      stdio: ["ignore", "ignore", "inherit"], timeout: 10_000,
-    });
+    if (!info.isDirectory())
+      throw new Error(`Expected a directory: ${directory}`);
+    execFileSync(
+      "/usr/bin/python3",
+      ["-I", "-B", "-S", "-c", removeAcl, directory],
+      {
+        stdio: ["ignore", "ignore", "inherit"],
+        timeout: 10_000,
+      },
+    );
     await chown(directory, owner.uid, owner.gid);
     await chmod(directory, info.mode & 0o7755);
   }

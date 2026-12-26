@@ -4,9 +4,9 @@ category: Web・CLI
 title: PDF・PNG・SVG を取得する
 description: PDF の保存、ページ画像の取得、数式や TikZ の SVG 出力と再試行の手順です。
 navOrder: 55
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.5.0"
-revision: "591789b053c4"
+revision: "dd06b3f4aaa9"
 ---
 
 ## PDF を開く・保存する
@@ -19,6 +19,8 @@ n624-latex jobs download <jobId> --pdf-only --output .render
 ```
 
 ## ページ画像を取得する
+
+エディターでPDFを表示できないときは、開いているページだけをPNGで取得します。
 
 ページ全体の画像が必要なときは PNG プレビューを使います。最初に 1 ページ目だけが生成され、2 ページ目以降は要求されたページだけがオンデマンドで生成されます（生成中と表示された場合は少し待つか開き直してください。待機中も確定済み PDF は取得できます）。
 
@@ -39,7 +41,7 @@ PNG は初期状態で 150 DPI です。別のサイズが必要なときは、�
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
 
-指定できるのは 1,200 DPI、1 辺 8,192 px までで、画像は 1,600 万画素・10 MiB までです。A4 では約 400 DPI が上限です。上限を超えた場合はエラーになり、小さい画像に置き換えられることはありません。PDF の再コンパイルは行われません。
+指定できるのは 1,200 DPI、1 辺 8,192 px までで、画像は 1,600 万画素・10 MiB までです。A4 では約 400 DPI が上限です。上限を超えた場合はエラーになり、小さい画像に置き換えられることはありません。PDF の再コンパイルは行われません。 標準以外のサイズは 1 ページに 8 種類、1 ジョブで計 200 件までです。失敗した分も 1 時間は数えます。`PREVIEW_VARIANT_LIMIT` の場合は生成済みのサイズを選びます。
 
 ## 数式と TikZ を SVG で保存する
 
@@ -66,6 +68,6 @@ n624-latex jobs retry-svg <jobId> --output .render
 **再試行の条件と上限**：
 - 元の入力データと確定 PDF が残っており、サーバーの TeX 実行環境（Runtime）が変わっていない場合に、初回を含めて**最大 8 回**まで実行できます（再試行しても成果物の保存期限は延長されません）。
 - 失敗が続く場合は、結果画面の診断表示または `.render/svg/errors.json` を確認してください。
-- `SVG_RUNTIME_CHANGED` が表示された場合や、古いジョブで再試行ボタンが出ない場合は、[元の文書や保存済みの改訂から新しく変換](/docs/web/#以前の文書や結果を開く)してください。
+- TeX環境が変わった場合（`SVG_RUNTIME_CHANGED`）、Webで操作が表示されれば、新しいジョブでPDFとSVGを生成できます。前のPDFは引き続き取得できます。操作が表示されない場合は、[元の文書や保存済みの改訂から新しく変換](/docs/web/#以前の文書や結果を開く)してください。
 
 関連資料：[HTTP API からの成果物取得と再試行](/docs/api/#pdfの先行公開とsvgの再試行) · [出力処理の実装仕様](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-output-stages.md)

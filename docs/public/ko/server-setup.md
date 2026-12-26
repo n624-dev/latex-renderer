@@ -4,10 +4,10 @@ category: 자체 호스팅
 title: 서버 설정 마법사
 description: 준비된 서버에서 브라우저나 터미널로 인증, HTTPS 및 실행 제한을 설정합니다.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "598ed04a782c"
-translatedFrom: "ff7dac802cb8"
+revision: "5f144f66076a"
+translatedFrom: "b0c1f8e77de4"
 ---
 
 ## 설정 방식 선택 {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "ff7dac802cb8"
 새 서버는 [서버 준비](/ko/docs/self-hosting/#準備するもの)를 마친 뒤 **브라우저**에서 마법사를 여세요. 기존 서버에서도 같은 마법사로 로그인 방식 및 실행 제한을 바꿀 수 있습니다.
 
 - 서버에서 `sudo /usr/bin/n624-latex server setup --plan`을 실행해 필요한 패키지와 여유 공간을 확인합니다. 부족한 항목을 준비한 뒤 다시 실행하세요.
-- 기존 전용 HTTPS 또는 LAN HTTPS(Akebi)를 변경하려면 시작 명령에 `--ingress`를 추가합니다.
+- 처음 설치는 5단계입니다. 설치 후에는 개요에서 상태를 확인하고 설정을 한 그룹씩 적용하세요. `--ingress`로 네트워크 및 HTTPS를 바로 열 수 있습니다. 자동 확인은 세션을 연장하지 않습니다. 10분 동안 조작하지 않거나 시작 후 30분이 지나면 닫힙니다.
 - 최소 구성 호스트에서 Docker가 커널 모듈 누락을 보고하면 안내를 따라 준비하고 다시 실행합니다. 예를 들어 `nf_tables`가 필요하다고 나오면 관리자가 `sudo modprobe nf_tables`를 실행합니다.
 
 ## 브라우저에서 열기 {#ブラウザで開く}
@@ -46,6 +46,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 새 서버에 암호와 OIDC를 함께 설정할 때는 우선 암호로 소유자를 등록하고 그 소유자에게 OIDC `issuer`와 `subject`를 등록합니다. 실행 제한의 메모리 시작 조건은 작업 시작 전 필요한 여유 RAM이며 실행 중 메모리 상한은 컨테이너가 사용할 수 있는 RAM입니다.
 
+감사 로그를 기록하지 못했다는 경고가 표시되면 작업 결과를 확인하세요. 기록에 실패해도 이미 적용된 변경 사항은 취소되지 않습니다.
+
 ## 중단된 변경 확인 {#中断した変更を確認する}
 
 - 적용 시작 후 브라우저 등의 연결이 끊기면 먼저 같은 작업의 결과를 확인합니다.
@@ -60,17 +62,21 @@ sudo /usr/bin/n624-latex server setup --cui
 
 카테고리를 열고 변경할 항목을 선택합니다. Enter를 누르면 현재 값이 유지됩니다. 메뉴로 돌아가 변경 사항을 확인합니다. 자동 LAN HTTPS는 네트워크 및 HTTPS 카테고리에서 설정합니다.
 
+첫 설정 시 필수 조건과 여유 공간을 표시합니다. 에이전트를 등록하거나 건너뛸 수 있습니다. 설치된 서버에서는 준비 상태와 업데이트 후 복구 상태를 확인하고 에이전트를 관리하거나 로컬 복구를 선택하세요. `APPLY` 입력 전에 대상을 확인하세요. 모든 외부 키를 폐기하면 렌더링 키도 비활성화됩니다. `n624-latex admin`에서 `tex` → `history`를 선택해 사유와 결과를 확인하세요.
+
 ### 비대화형 설정 {#non-interactive-server-settings}
 
 이 명령으로 초기 사용자 지정 HTTPS 또는 Cloudflare를 설정하고 인증, 공개 범위, 실행 한도와 유휴 정책을 변경할 수 있습니다. 스키마를 확인한 뒤 미리보기에서 변경 사항과 영향을 검토하세요. 반환된 ID를 `approval`에 저장하고 같은 변경을 적용합니다.
 
+[초기 설정](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#initial-installation-and-ingress)(`--scope initial`)에서는 `--reason`을 생략하세요. 다음 예시는 기존 서버의 대기열 한도를 변경합니다.
+
 ```sh
 sudo n624-latex server config schema
-sudo n624-latex server config preview --set runtime.maxQueueLength=70
-sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+sudo n624-latex server config preview --scope existing --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --scope existing --approval "$approval" --set runtime.maxQueueLength=70 --reason "Queue capacity review"
 ```
 
-출력은 JSON입니다. 종료 코드는 성공 0, 잘못된 입력 또는 승인 2, 인증 또는 권한 문제 3, 작업 실패 4, 복구 필요 5입니다. 중단된 경우 `server config status`를 확인하고 필요하면 `server config recover`를 실행하세요. 인증 방식을 바꾸기 전에 `server auth prepare-owner`로 소유자를 준비합니다. 비밀 값은 표준 입력 또는 비공개 파일로 전달하세요. [초기 설치, 비공개 입력 및 JSON 명세](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+기본 출력은 JSON입니다. 표로 보려면 `--format text`를 사용하세요. 종료 코드는 성공 0, 잘못된 입력 또는 승인 2, 인증 또는 권한 문제 3, 작업 실패 4, 복구 필요 5입니다. 중단된 경우 `server config status`를 확인하고 필요하면 `server config recover`를 실행하세요. 인증 방식을 바꾸기 전에 `server auth prepare-owner`로 소유자를 준비합니다. 비밀 값은 표준 입력 또는 비공개 파일로 전달하세요. [초기 설치, 비공개 입력 및 JSON 명세](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### 실행 중인 서버의 대기열 상한 변경 {#稼働中のキュー上限を変更する}
 
@@ -87,7 +93,7 @@ n624-latex admin system config set max_queue_length 50 --reason "Queue capacity 
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-관리 웹의 시스템 페이지에서도 실제 값, 출처, 호스트 기본값을 볼 수 있습니다. 변경을 해제하려면 **호스트 기본값으로 되돌리기**을 선택하고 이유를 입력한 뒤 확인하세요. 값을 설정하거나 해제하려면 Admin API 쓰기 권한이 필요합니다. 상한은 소유자만 높일 수 있습니다.
+[설정](/admin/settings/) → **최대 대기열 길이** → **편집**. 변경을 해제하려면 **호스트 기본값으로 되돌리기**을 선택하고 이유를 입력한 뒤 확인하세요. 값을 설정하거나 해제하려면 Admin API 쓰기 권한이 필요합니다. 상한은 소유자만 높일 수 있습니다.
 
 ### 렌더링 시작 조건 {#start-conditions}
 
@@ -122,6 +128,17 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 
 각 값의 의미, Prometheus node exporter 연결 예시, 제한은 [가동 상태와 메트릭(영어)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md)을 참조하세요.
 
+### Image Manager로 빌드 {#runtime-builder}
+
+기본값은 꺼짐입니다. 켜기 전에 빌더를 준비하세요. 현재 Runtime은 그대로 사용됩니다. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md) · `renderer.env` · `RENDERER_MANAGER_BUILDER`
+
+```bash
+sudo n624-latex server config get operator.managerBuilder
+sudo n624-latex server config get activeRuntimeBuilder
+sudo n624-latex server config preview --set operator.managerBuilder=true
+sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
 ### 자원 부족이 오래 계속될 때 새 작업 제한 {#shortage-limit}
 
 기본적으로 서버는 자원이 부족해도 작업을 받아 대기시킵니다. 지정한 시간(분) 동안 계속 어떤 작업도 시작하지 못하면 새 작업을 받지 않도록 설정할 수도 있습니다. 5~1440분을 입력합니다. 기본값 `0`은 이 기능을 끕니다.
@@ -137,7 +154,14 @@ n624-latex admin system config reset resource_shortage_limit_minutes --reason "R
 
 ### 결과물과 소스 보관 {#render-retention-controls}
 
-[관리자 화면의 시스템](/admin/system/)에서 현재 설정과 변경 영향을 확인하거나 `n624-latex admin system config preview <key> [value]`를 사용합니다. 일회성 결과물, 프로젝트 결과물, 일회성 소스의 보관 기간을 각각 설정할 수 있습니다. 새 작업은 접수 시 설정값을 기록합니다. 초안 미리보기도 접수 시 보관 설정을 기록합니다. 관리자 화면의 변경 미리보기에서 기존 초안 미리보기와 작업 기록을 포함해 변경되는 기존 항목은 0개로 표시됩니다. 보관 값이 기록되지 않은 이전 항목을 정리할 때는 호스트의 기본값을 사용합니다. [결과 보관 기한과 전송 중 보호](/ko/docs/api/#render-retention)를 참조하세요.
+`--user`로 서버 한도 안에서 사용자 한도를 설정합니다. `allow_project_artifact_pinning`을 0으로 설정하면 새 장기 보관을 막습니다. 기존 보관은 유지되며 소유자만 제한을 해제할 수 있습니다.
+
+```sh
+n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
+n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+```
+
+[관리자 화면의 설정](/admin/settings/)에서 현재 설정과 변경 영향을 확인하거나 `n624-latex admin system config preview <key> [value]`를 사용합니다. 일회성 결과물, 프로젝트 결과물, 일회성 소스의 보관 기간을 각각 설정할 수 있습니다. 새 작업은 접수 시 설정값을 기록합니다. 초안 미리보기도 접수 시 보관 설정을 기록합니다. 새로 접수된 작업에 적용됩니다. 보관 값이 기록되지 않은 이전 항목을 정리할 때는 호스트의 기본값을 사용합니다. [결과 보관 기한과 전송 중 보호](/ko/docs/api/#render-retention)를 참조하세요.
 
 ### 이전 버전과 수동 배포 {#旧版-手動配置の場合}
 

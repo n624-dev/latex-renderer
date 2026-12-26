@@ -37,7 +37,11 @@ export function jobQualityReport(database: RendererDatabase, pdf: ArtifactRow) {
   );
   return report?.result_json == null
     ? null
-    : { json: report.result_json, expiresAt: report.expires_at };
+    : {
+        json: report.result_json,
+        expiresAt: report.expires_at,
+        inspectorVersion: report.inspector_version,
+      };
 }
 
 export function requireMatchingJobPdf(
@@ -102,10 +106,9 @@ function pdfFontLines(report: StoredReport | null) {
 /** Names printed for fonts in the exact canonical PDF. PDF names cannot
  * establish which file TeX read or which package supplied it. */
 export function observedPdfFonts(
-  database: RendererDatabase,
   pdf: ArtifactRow | undefined,
+  json: string | undefined,
 ) {
-  const json = pdf && jobQualityReport(database, pdf)?.json;
   const report = json ? (JSON.parse(json) as StoredReport) : null;
   const listing = pdfFontLines(report);
   if (!pdf || !listing) return { status: "unknown" as const };
@@ -150,7 +153,21 @@ export function observedPdfFonts(
 // A name without spaces ends at the first space, even when it overflows the
 // name column. The remaining columns have to match completely.
 const pdfFontRow =
-  /^(\S+) +(Type 1|Type 1C|Type 1C \(OT\)|Type 3|TrueType|TrueType \(OT\)|CID Type 0|CID Type 0C|CID Type 0C \(OT\)|CID TrueType|CID TrueType \(OT\)) +(\S+) +(?:yes|no) +(?:yes|no) +(?:yes|no) +\d+ +\d+ *$/;
+  /^(\S+) +(Type 1|Type 1C|Type 1C \(OT\)|Type 3|TrueType|TrueType \(OT\)|CID Type 0|CID Type 0C|CID Type 0C \(OT\)|CID TrueType|CID TrueType \(OT\)) +(\S+) +(yes|no) +(?:yes|no) +(?:yes|no) +\d+ +\d+ *$/;
+export function parsePdfFontRow(line: string) {
+  const [, printed, type, encoding, embedded] = pdfFontRow.exec(line) ?? [];
+  if (!printed || !type || !encoding) return undefined;
+  let name = printed.replace(/^[A-Z]{6}\+/, "");
+  // Composite fonts can append the CMap name to the PostScript name.
+  if (type.startsWith("CID ") && name.endsWith(`-${encoding}`))
+    name = name.slice(0, -encoding.length - 1);
+  return {
+    name:
+      type !== "Type 3" && /^[A-Za-z0-9][!-~]{0,199}$/.test(name) ? name : null,
+    embedded: embedded === "yes",
+  };
+}
+
 const looseFontName = (name: string) =>
   name.toLowerCase().replace(/[\s_,-]/g, "");
 
@@ -179,16 +196,13 @@ export function compareRenderedPdfFonts(
   let unnamed = false;
   for (const line of listing?.lines ?? []) {
     if (!line.trim()) continue;
-    const [, printed, type, encoding] = pdfFontRow.exec(line) ?? [];
-    if (!printed || !type || !encoding) {
+    const row = parsePdfFontRow(line);
+    if (!row) {
       incomplete = true;
       continue;
     }
-    let name = printed.replace(/^[A-Z]{6}\+/, "");
-    // Composite fonts can append the CMap name to the PostScript name.
-    if (type.startsWith("CID ") && name.endsWith(`-${encoding}`))
-      name = name.slice(0, -encoding.length - 1);
-    if (type === "Type 3" || !/^[A-Za-z0-9][!-~]{0,199}$/.test(name)) {
+    const { name } = row;
+    if (!name) {
       unnamed = true;
       continue;
     }
@@ -535,6 +549,33 @@ export function requestJobPdfCropPair(
   }));
 }
 
+export function compareOwnedJobPdfs(
+  database: RendererDatabase,
+  before: JobPdfTarget,
+  after: JobPdfTarget,
+  options: Pick<PdfInspectionOptions, "sources" | "retentionHours"> & {
+    readJob: (jobId: string) => JobRow;
+  },
+) {
+  // Check both owners before revealing either PDF's availability.
+  const left = options.readJob(before.jobId),
+    right = options.readJob(after.jobId);
+  const readJob = (id: string) => (id === left.id ? left : right);
+  return compareJobPdfInspections(
+    database,
+    before,
+    after,
+    ({ jobId, pdfSha256 }) =>
+      inspectJobPdf(database, jobId, pdfSha256, {
+        ...options,
+        readJob: () => readJob(jobId),
+        request: false,
+        forComparison: true,
+      }),
+    readJob,
+  );
+}
+
 export function compareJobPdfInspections(
   database: RendererDatabase,
   before: { jobId: string; pdfSha256: string },
@@ -576,10 +617,9 @@ export function compareJobPdfInspections(
   const pageRasters = (checks: ReturnType<typeof observations>) => {
     const sample = checks["page-rasters"];
     if (sample?.text == null || sample.truncated) return [];
-    return sample.text
-      .trim()
-      .split("\n")
-      .filter((hash) => /^[a-f0-9]{64}$/.test(hash));
+    const hashes = sample.text.trim().split("\n");
+    // A malformed row cannot be dropped without shifting physical page numbers.
+    return hashes.every((hash) => /^[a-f0-9]{64}$/.test(hash)) ? hashes : [];
   };
   const leftPages = pageRasters(leftChecks),
     rightPages = pageRasters(rightChecks);
@@ -593,10 +633,23 @@ export function compareJobPdfInspections(
   ).filter((page) => leftPages[page - 1] !== rightPages[page - 1]);
   const leftJob = readJob(before.jobId);
   const rightJob = readJob(after.jobId);
+  const conditions = (inspection: typeof left) =>
+    database.jobs
+      .stageObservations(inspection.jobId)
+      .find(
+        (record) =>
+          record.stage === "pdf" && record.generation === inspection.generation,
+      )?.telemetry?.conditions ?? null;
   return {
     before: { ...before, revisionId: left.revisionId, state: left.state },
     after: { ...after, revisionId: right.revisionId, state: right.state },
     samePdfBytes: left.pdfSha256 === right.pdfSha256,
+    executionComparison: {
+      before: conditions(left),
+      after: conditions(right),
+      rasterSettings: rasterVersion,
+      regeneration: "not_checked" as const,
+    },
     extractedText: compare("extracted-text"),
     fontInventory: compare("font-info"),
     pageInfoAndMetadata: compare("page-info"),
@@ -719,10 +772,12 @@ function compareRenderSettings(
   const appliedEpoch = (job: JobRow, pdfSha256: string) => {
     const pdf = database.artifacts.recordedPdf(job.id);
     if (pdf?.sha256 !== pdfSha256) return null;
-    return recordedPdfDate(
-      database.jobs.stageObservations(job.id),
-      pdf.storage_generation ?? null,
-    )?.epochSeconds ?? null;
+    return (
+      recordedPdfDate(
+        database.jobs.stageObservations(job.id),
+        pdf.storage_generation ?? null,
+      )?.epochSeconds ?? null
+    );
   };
   const beforeDate = requestedDate(before.id);
   const afterDate = requestedDate(after.id);
@@ -741,11 +796,12 @@ function compareRenderSettings(
     },
     ...((beforeDate || afterDate) && {
       appliedDateComparison: {
-        status: beforeEpochSeconds === null || afterEpochSeconds === null
-          ? ("not_checked" as const)
-          : beforeEpochSeconds === afterEpochSeconds
-            ? ("same_observation" as const)
-            : ("changed_observation" as const),
+        status:
+          beforeEpochSeconds === null || afterEpochSeconds === null
+            ? ("not_checked" as const)
+            : beforeEpochSeconds === afterEpochSeconds
+              ? ("same_observation" as const)
+              : ("changed_observation" as const),
         beforeEpochSeconds,
         afterEpochSeconds,
       },

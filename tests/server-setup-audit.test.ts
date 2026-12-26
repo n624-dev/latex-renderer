@@ -105,6 +105,27 @@ describe("audit of host setting changes", () => {
     expect(row?.metadata_json).not.toContain("private detail");
   });
 
+  it("keeps both operation outcomes when the audit write fails", async () => {
+    const missing = () => Promise.resolve("failed" as const);
+    await expect(
+      auditSetupChange(
+        change,
+        () => Promise.resolve({ installed: true }),
+        missing,
+      ),
+    ).resolves.toEqual({ installed: true, audit: "failed" });
+    const failure = Object.assign(new Error("private"), {
+      code: "OPERATION_FAILED",
+    });
+    await expect(
+      auditSetupChange(change, () => Promise.reject(failure), missing),
+    ).rejects.toBe(failure);
+    expect(failure).toMatchObject({
+      code: "OPERATION_FAILED",
+      audit: "failed",
+    });
+  });
+
   it("writes nothing for an unchanged candidate or a stale review", async () => {
     const reviewed = { ...change.reviewed, unchanged: true };
     await expect(

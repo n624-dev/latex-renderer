@@ -10,37 +10,109 @@ import {
 } from "@latex-renderer/contracts";
 import { parseCompileLog, parseRecorder } from "@latex-renderer/log-parser";
 
-export function observeRendererTelemetry(stdout: Readable) {
+export function observeRendererTelemetry(
+  stdout: Readable,
+  run?: {
+    runtimeDigest: string | null;
+    sourceTreeReused: boolean;
+    datePolicyVersion: 1 | 2 | null;
+  },
+) {
   // Keep enough room for one bounded recorder block and phase samples.
   const limit = 64 * 1024;
-  let output = "";
+  let output = "",
+    remaining = limit,
+    clipped = false;
   stdout.setEncoding("utf8").on("data", (chunk: string) => {
-    output += chunk.slice(0, limit - output.length);
+    if (remaining === 0) {
+      clipped = true;
+      return;
+    }
+    const bytes = Buffer.from(chunk.slice(0, remaining));
+    if (chunk.length > remaining) clipped = true;
+    output += bytes.subarray(0, remaining).toString("utf8");
+    if (bytes.length > remaining) clipped = true;
+    remaining = Math.max(0, remaining - bytes.length);
   });
   return (): RendererStageTelemetry => {
     const telemetry: RendererStageTelemetry = { runtimePhaseSeconds: {} };
+    telemetry.telemetryTruncated =
+      clipped || (output.length > 0 && !output.endsWith("\n"));
+    if (run)
+      telemetry.conditions = {
+        ...run,
+        version: 1,
+        profileVersion: run.datePolicyVersion === null ? null : 1,
+        inputChecks: "unknown",
+        locale: null,
+        timeZone: null,
+        randomPolicy: "template_controlled_or_unknown",
+        rendererSeed: null,
+      };
+    const conditions = telemetry.conditions;
     const resources: unknown[] = [];
+    let omitted = false;
     // Ignore an unterminated line when a render exits or reaches the limit.
     for (const line of output.split("\n").slice(0, -1)) {
-      if (line.startsWith("RENDERER_RESOURCE\t") && resources.length < 96) {
-        const [, scope, path, packageId, texLiveRevision] = line.split("\t");
+      const environment =
+        /^RENDERER_ENV locale=([a-zA-Z0-9_+./-]{0,64}) timezone=([a-zA-Z0-9_+./-]{0,64})$/.exec(
+          line,
+        );
+      if (conditions && environment) {
+        conditions.locale = environment[1] || null;
+        conditions.timeZone = environment[2] || null;
+        continue;
+      }
+      if (
+        conditions &&
+        (line === "RENDERER_INPUT_CHECKS cold" ||
+          line === "RENDERER_INPUT_CHECKS warm")
+      ) {
+        conditions.inputChecks = line.endsWith("warm") ? "warm" : "cold";
+        continue;
+      }
+      if (line.startsWith("RENDERER_RESOURCE\t")) {
+        const fields = line.split("\t");
+        const [, scope, path, packageId, texLiveRevision] = fields;
+        if (
+          resources.length >= 96 ||
+          (scope !== "source" && scope !== "runtime") ||
+          !path ||
+          Buffer.byteLength(path) > 240 ||
+          /[\p{Cc}\\]|(?:^|\/)\.{1,2}(?:\/|$)|\/\//u.test(path) ||
+          !(
+            fields.length === 3 ||
+            (scope === "runtime" && fields.length === 5)
+          ) ||
+          (scope === "source"
+            ? path.startsWith("/")
+            : !/^\/(?:opt\/(?:texlive|renderer)|usr\/share\/(?:fonts|texmf|texlive|poppler)|etc\/(?:fonts|texmf)|var\/lib\/texmf)\//.test(
+                path,
+              ))
+        ) {
+          omitted = true;
+          continue;
+        }
         resources.push({
           scope,
           path,
           state: "read",
-          inventory: scope === "source"
-            ? null
-            : packageId === undefined
-              ? { state: "unknown" }
-              : { state: "installed", packageId, texLiveRevision },
+          inventory:
+            scope === "source"
+              ? null
+              : packageId === undefined
+                ? { state: "unknown" }
+                : { state: "installed", packageId, texLiveRevision },
         });
         continue;
       }
-      const resourceEnd = /^RENDERER_RESOURCES_END truncated=([01])$/.exec(line);
+      const resourceEnd = /^RENDERER_RESOURCES_END truncated=([01])$/.exec(
+        line,
+      );
       if (resourceEnd) {
         const parsed = recorderResourcesSchema.safeParse({
           evidence: "tex_recorder_final_pass",
-          truncated: resourceEnd[1] === "1",
+          truncated: omitted || resourceEnd[1] === "1",
           items: resources,
         });
         if (parsed.success) telemetry.recorderResources = parsed.data;

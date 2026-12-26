@@ -31,7 +31,11 @@ import {
   windowsLauncherContents,
 } from "./windows-launchers.js";
 import { runWindowsCredential } from "./windows-credential.js";
-import { deleteCredentialFile, readCredentialFile, writeCredentialFile } from "./credential-storage.js";
+import {
+  deleteCredentialFile,
+  readCredentialFile,
+  writeCredentialFile,
+} from "./credential-storage.js";
 import {
   environmentApiKey,
   rendererConnectionProfiles,
@@ -531,9 +535,7 @@ export async function installDistribution({
     );
     if (paths.platform !== "win32")
       output.write(`Command launchers: ${paths.binDirectory}\n`);
-    output.write(
-      "Open client settings with: n624-latex setup\n",
-    );
+    output.write("Open client settings with: n624-latex setup\n");
     return {
       action: installExists ? "updated" : "installed",
       version: checkedManifest.version,
@@ -656,9 +658,9 @@ export async function inspectSetup(
   ] as const) {
     checks.push(
       (await isFile(file)) &&
-      (id !== "client.cli" ||
-        paths.platform !== "win32" ||
-        (await windowsPayloadLauncherIsComplete(paths.installDirectory)))
+        (id !== "client.cli" ||
+          paths.platform !== "win32" ||
+          (await windowsPayloadLauncherIsComplete(paths.installDirectory)))
         ? {
             id,
             status: "pass",
@@ -994,17 +996,29 @@ export async function removeSetup({
 
   await rm(paths.installDirectory, { recursive: true, force: true });
   if (!keepCredential) {
-    const connections = rendererConnectionProfiles({ platform: paths.platform, path: paths.credentialPath, env: options.env ?? process.env });
-    for (const { name } of await connections.list()) await connections.remove(name);
+    const connections = rendererConnectionProfiles({
+      platform: paths.platform,
+      path: paths.credentialPath,
+      env: options.env ?? process.env,
+    });
+    for (const { name } of await connections.list())
+      await connections.remove(name);
     await removeIfEmpty(join(dirname(paths.credentialPath), "connections"));
     try {
       await deleteCredential(options);
     } catch (error) {
       // The client is already gone. Report the file instead of failing now.
-      if (!(error instanceof AppError) ||
-        !["CREDENTIAL_PERMISSIONS", "CREDENTIAL_RUNTIME_FAILED"].includes(error.code)) throw error;
+      if (
+        !(error instanceof AppError) ||
+        !["CREDENTIAL_PERMISSIONS", "CREDENTIAL_RUNTIME_FAILED"].includes(
+          error.code,
+        )
+      )
+        throw error;
       preserved.push(`credential:${paths.credentialPath}`);
-      warning.write(`Kept credential file ${paths.credentialPath}. ${error.message}\n`);
+      warning.write(
+        `Kept credential file ${paths.credentialPath}. ${error.message}\n`,
+      );
     }
     await removeIfEmpty(dirname(paths.credentialPath));
   }
@@ -1017,11 +1031,14 @@ export async function saveCredential(
   options: Pick<CoreOptions, "platform" | "home" | "env"> = {},
 ): Promise<void> {
   const paths = resolveSetupPaths(options);
-  await writeCredentialFile({
-    platform: paths.platform,
-    path: paths.credentialPath,
-    env: options.env ?? process.env,
-  }, secret);
+  await writeCredentialFile(
+    {
+      platform: paths.platform,
+      path: paths.credentialPath,
+      env: options.env ?? process.env,
+    },
+    secret,
+  );
 }
 
 export async function loadCredential(
@@ -1031,7 +1048,11 @@ export async function loadCredential(
   const fromEnvironment = environmentApiKey(env);
   if (fromEnvironment !== undefined) return fromEnvironment;
   const paths = resolveSetupPaths({ ...options, env });
-  return readCredentialFile({ platform: paths.platform, path: paths.credentialPath, env });
+  return readCredentialFile({
+    platform: paths.platform,
+    path: paths.credentialPath,
+    env,
+  });
 }
 
 export async function deleteCredential(
@@ -1219,7 +1240,10 @@ async function readManagedState(
 
 // Windows wrappers encode the original path strings. A pre-layout state may
 // name a different bin directory, in which case keep the requested location.
-function launcherPaths(paths: SetupPaths, state: ManagedSetupState): SetupPaths {
+function launcherPaths(
+  paths: SetupPaths,
+  state: ManagedSetupState,
+): SetupPaths {
   if (paths.platform !== "win32") return paths;
   return resolveSetupPaths({
     ...paths,
@@ -2031,6 +2055,8 @@ function isTarget(value: unknown): value is SkillTarget {
   );
 }
 
+export { selectedTargets };
+
 function selectedTargets(target: SkillTarget): ("codex" | "claude")[] {
   if (target === "both") return ["codex", "claude"];
   if (target === "none") return [];
@@ -2128,7 +2154,12 @@ async function removeIfEmpty(directory: string): Promise<void> {
   const entries = await readdir(directory).catch(() => undefined);
   if (entries?.length !== 0) return;
   await rmdir(directory).catch((error: unknown) => {
-    if (!["ENOENT", "ENOTDIR", "ENOTEMPTY", "EEXIST"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+    if (
+      !["ENOENT", "ENOTDIR", "ENOTEMPTY", "EEXIST"].includes(
+        (error as NodeJS.ErrnoException).code ?? "",
+      )
+    )
+      throw error;
   });
 }
 

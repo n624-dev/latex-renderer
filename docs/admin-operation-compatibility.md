@@ -2,6 +2,8 @@
 
 関連Issueは [#381](https://github.com/n624-dev/latex-renderer/issues/381) と [#399](https://github.com/n624-dev/latex-renderer/issues/399) です。
 
+所有者は Web アプリ、公開 API、利用者 CLI で、成果物の自動削除後も保存期間内の履歴を確認できます。`jobs list --status expired` で絞り込めます。管理画面、管理 API、管理 CLI のジョブ一覧の表示範囲と権限は従来どおりです。
+
 同じ操作は、同じ表のどの列からでもできる状態を目指します。どの入口からしかできないかを覚えなくて済むようにするためです。まだ **×** の項目は、各表のあとの「まだ×の項目」に、対応する予定か、対応しない理由を書きます。
 
 | 印  | 意味                                                                                               |
@@ -11,6 +13,19 @@
 |  ×  | その入口では操作できません。                                                                       |
 |  —  | 設定値ではないため、対象外です。                                                                   |
 
+[追加フォント](font-manager.md)は利用者の Web 画面（`/app/fonts/`）、API、CLI で管理します。管理画面ではキーの権限を設定できます。
+
+| 追加フォント | CLI | App API | 公開 API | Web 画面 | レンダリングキーの権限 |
+| --- | --- | --- | --- | --- | --- |
+| 一覧・詳細 | ○ | ○ | ○ | ○ | `render:fonts:read`。一覧の件数は `pageSize`（CLI は `--page-size`）。詳細の `engines` と face 情報で形式を確認 |
+| 登録・無効化・削除 | ○ | ○ | ○ | ○ | `render:fonts:write`。共有済みの変更は管理者のみ |
+| 自分の登録を全員と共有 | ○ | ○ | ○ | ○ | 管理者の `render:fonts:share` |
+| 変換・保存版の書体選択 | ○ | ○ | ○ | ○ | 変換・保存の権限。Web は変換オプションとエディターで指定。Job 詳細と保存版の履歴で確認 |
+| 依存関係と候補を確認 | ○ | ○ | ○ | × | `render:fonts:read` と `render:project:read` |
+| パック入出力・診断・期限切れ登録の清掃 | ○ | ○ | ○ | × | 管理者の `render:fonts:share` と `render:fonts:write` |
+
+管理APIの `GET /jobs/{id}` と利用者Webのジョブ詳細には `engine` と実行時の `runtimeDigest` が含まれます。ジョブ全体の再試行では元のジョブ、保存版の再実行では同じ版の直前の記録と異なる場合に `previousRuntimeDigest` も返します。以前の記録がなければ比較できません。
+
 ## 入口の違いと開き方
 
 ### 3つのWeb画面
@@ -19,9 +34,11 @@
 | ------------- | ------------------------------------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 公開Web       | 文書の変換、Projectと成果物の管理                       | ログインできる利用者         | ブラウザで公開URLを開く。例: `https://latex.example.com/`                                                                                          |
 | 管理Web       | ユーザー、APIキー、ジョブ、稼働中の設定、更新の管理     | 管理者とOwner                | ブラウザで公開URLの `/admin/` を開く。例: `https://latex.example.com/admin/`                                                                       |
-| Webウィザード | サーバーの初回構築、ログイン方法、HTTPS、ホストの制限値 | サーバーで `sudo` を使える人 | サーバーで `sudo n624-latex server setup --web` を実行し、表示された一回限りのURLを開く。手元のPCから開くときはSSHポート転送を使う。終わると閉じる |
+| Webウィザード | サーバーの初回構築、ログイン方法、HTTPS、ホストの制限値 | サーバーで `sudo` を使える人 | サーバーで `sudo n624-latex server setup --web` を実行し、表示された一回限りのURLを開く。手元のPCから開くときはSSHポート転送を使う。終了時に閉じる |
 
-公開Webと管理Webは常に開けます。Webウィザードは、コマンドを実行している間だけサーバー内部で動き、インターネットには公開されません。手順は[サーバー設定ウィザード](public/server-setup.md)にあります。
+緊急停止中は公開Webでの変換や閲覧が止まります。管理Webでは停止の解除や監査ログの確認ができます。Webウィザードは、コマンドを実行している間だけサーバー内部で動き、インターネットには公開されません。手順は[サーバー設定ウィザード](public/server-setup.md)にあります。
+
+公開Webと管理Webの一覧・状態の取得では、前回の `ETag` を `If-None-Match` で送ると、変更がないときは本文のない `304` が返ります。自動取得（`X-Background-Refresh: 1`）は、管理Webでのジョブチケット更新時もログインの無操作期限を延ばしません。権限の確認は毎回行います。
 
 手元のPCの接続やAI連携を設定する画面は別にあり、そのPCで `n624-latex setup --gui` を実行して開きます。
 
@@ -33,8 +50,8 @@
 | -------------------- | ------------------------------------------- | -------------------------------------- | --------------------------------------- |
 | サービスの管理       | `n624-latex admin`                          | `n624-latex admin <操作>`              | 管理APIキー。サーバー以外のPCでも使える |
 | サーバーの設定       | `sudo n624-latex server setup --cui`        | `sudo n624-latex server config <操作>` | サーバーの `sudo`                       |
-| 障害時のローカル管理 | なし                                        | サーバー上の専用コマンド               | サーバーの `sudo`                       |
-| 手元のPCと文書       | `n624-latex connection`、`n624-latex setup` | `n624-latex <操作>`                    | PCの利用者。サーバーの操作にはAPIキー   |
+| 障害時のローカル管理 | `sudo n624-latex server setup --cui`         | サーバー上の専用コマンド               | サーバーの `sudo`                       |
+| 手元のPCと文書       | `n624-latex menu`、`connection`、`setup` | `n624-latex <操作>`                    | PCの利用者。サーバーの操作にはAPIキー   |
 
 ### 設定ファイルと優先順
 
@@ -103,10 +120,10 @@
 | Job詳細と成果物メタデータ                           |  ○   |    ○     |    ○    | `jobs get`。ファイル本体の取得は別の行。                                                                                                                            |
 | 実行中Jobの取消                                     |  ○   |    ○     |    ○    | `jobs cancel`。                                                                                                                                                     |
 | Job全体の再試行                                     |  ○   |    ○     |    ○    | `jobs retry`。                                                                                                                                                      |
-| SVGだけ再試行                                       |  ○   |    ○     |    ○    | `jobs retry-svg`。                                                                                                                                                  |
+| 管理者としてSVGだけ再試行                           |  ○   |    ○     |    ○    | `jobs retry-svg`。                                                                                                                                                  |
 | Jobの個別削除                                       |  ○   |    ○     |    ○    | `jobs delete`。                                                                                                                                                     |
-| Jobの一括削除                                       |  ○   |    ○     |    ○    | `jobs bulk-delete` に対象IDを列挙。                                                                                                                                 |
-| 管理者として使える描画先と入力上限を確認            |  ○   |    ○     |    ○    | `jobs render-targets`。                                                                                                                                             |
+| Jobの一括削除                                       |  ○   |    ○     |    ○    | `jobs bulk-delete` に対象IDを列挙。最終版と別途保存した成果物は削除できません。 |
+| 管理者として使える描画先と入力上限を確認            |  ○   |    ○     |    ○    | `jobs render-targets`。緊急停止中は一括変換画面と描画先・機能の取得も停止。管理通知、バックアップ、復旧、更新は利用可能。                                                                                                                                             |
 | Runtimeで利用できるTeXエンジンと出力形式を確認      |  ○   |    ○     |    ○    | `jobs render-capabilities`。Webの描画画面と同じRuntime検証結果を参照。                                                                                              |
 | TeXエンジンを選んで登録済みまたは新規のSourceを描画 |  ○   |    ○     |    ○    | `sources render <id> --engine xelatex`、または `sources create <path> --render --engine xelatex`。省略時はLuaLaTeX。                                                |
 | 管理画面から入力を登録して描画・描画先を選ぶ        |  ○   |    ○     |    ○    | `sources create <path> --key <apiKeyId> --yes` で所有者を選んで登録し、`--render` で描画。Webではジョブまたは入力ファイルから操作。                                 |
@@ -122,25 +139,26 @@
 | 保持設定の変更・解除の影響を確認                    |  ○   |    ○     |    ○    | `system config preview <key> [value]` (`GET /system/config/preview`)。値を省略すると解除を確認。                                                                    |
 | 実効設定を上書き                                    |  ○   |    ○     |    ○    | `system config set`、または管理Webの「編集」。                                                                                                                      |
 | 上書きを解除してホスト既定値に戻す                  |  ○   |    ○     |    ○    | `system config reset <key> --reason <reason> --yes`、または管理Webの「ホスト既定値に戻す」。                                                                        |
-| 保守モードの確認・開始・終了                        |  ○   |    ○     |    ○    | `maintenance status`、`maintenance enable`、`maintenance disable`。                                                                                                 |
+| 保守モードの確認・開始・終了                        |  ○   |    ○     |    ○    | `maintenance status`、`maintenance enable`、`maintenance disable`。緊急停止（`--mode lockdown`）中も管理者はログイン、監査ログの閲覧、停止の解除が可能。一般の閲覧・転送は停止し、短時間の停止でも実行中のジョブ、プレビュー生成、PDF 検査、文書の動作確認は後処理を確認してから再試行回数を消費せず待ち行列に戻る。                                                                                                 |
 | Workerの状態・pause・resume・drain                  |  ○   |    ○     |    ○    | `worker status`、`worker pause`、`worker resume`、`worker drain`。                                                                                                  |
 | チケット署名鍵の一覧・失効                          |  ○   |    ○     |    ○    | `ticket-keys list`、`ticket-keys revoke`。                                                                                                                          |
 | 監査ログの表示・検索                                |  ○   |    ○     |    ○    | `audit list`。両方で絞り込み・ページ送りが可能。                                                                                                                    |
+| 管理通知の一覧・詳細・既読                          |  ○   |    ○     |    ○    | `notifications list`、`notifications list --all`、`notifications get <id>`、`notifications seen <id> --yes`。管理Webの[通知](notifications.md)に未読数と履歴を表示。出力障害中はWorkerの通知を維持。空き容量の警告中は同じ障害の通知を追加しない。バックアップはOwnerのみ。既読は全員で共有。 |
 | 定期バックアップの状態・最終検証の表示              |  ○   |    ○     |    ○    | `backup status`。                                                                                                                                                   |
 | バックアップ作成・検証を要求                        |  ○   |    ○     |    ○    | `backup create`、`backup verify`。                                                                                                                                  |
 | バックアップの保持日数・世代数・容量上限の確定      |  ○   |    ○     |    ○    | `backup retention set`、Admin API `POST /backups/retention`、または管理Webの「バックアップ保持」。確定時にローカルのバックアップを整理。                            |
 | バックアップの削除候補・容量予算・保持超過の確認    |  ○   |    ○     |    ○    | `backup retention`、Admin API `GET /backups/retention`、または管理Webの「バックアップ保持」。実行頻度、空き容量、最新のローカルバックアップ、前回の整理結果も表示。 |
-| バックアップから本番DBを復元                        |  ×   |    ×     |    ×    | 権限を持つ運用者向けの[復旧手順](public/backups.md)を使用。                                                                                                         |
-| TeX環境の状態・イメージ・言語一覧                   |  ○   |    ○     |    ○    | `tex status`、`tex images`、`tex languages`。                                                                                                                       |
+| バックアップから本番DBとストレージを復元 | × | × | × | サーバーの root 専用。[サーバーの設定](#サーバーの設定)を参照。 |
+| TeX環境の状態・イメージ・言語一覧                   |  ○   |    ○     |    ○    | `tex status`、`tex images`、`tex languages`。署名済み勧告の重要度と修正候補、Debian の固定値を確認できます。                                                                                                                       |
 | TeX環境の国設定・解除                               |  ○   |    ○     |    ○    | `tex country set`、`tex country clear`。                                                                                                                            |
 | TeX環境のパッケージ・フォント検索                   |  ○   |    ○     |    ○    | `tex packages`、`tex fonts`。                                                                                                                                       |
 | TeX環境の適用・ロールバック                         |  ○   |    ○     |    ○    | `tex apply`、`tex rollback`。`tex apply` のイメージには 2026-12-03-r2 のようなリビジョンも指定できます。                                                            |
 | TeXイメージの通常・セキュリティ自動更新設定         |  ○   |    ○     |    ○    | `tex policy --normal weekly --security on --reason Maintenance --yes`、`POST /tex-environment/update-policy`。所有者のみ変更できます。                              |
 | TeX環境の再検証・整理・一覧更新                     |  ○   |    ○     |    ○    | `tex revalidate`、`tex cleanup`、`tex refresh`。                                                                                                                    |
 | TeX環境の操作結果を確認                             |  ○   |    ○     |    ○    | `tex operation`。                                                                                                                                                   |
-| TeX環境の操作履歴（理由・結果）を確認               |  ×   |    ○     |    ○    | `tex history`、`GET /tex-environment/operations`。直近50件まで表示します。管理Webには直近の操作だけを表示します。                                                   |
+| TeX環境の操作履歴（理由・結果）を確認               |  ○   |    ○     |    ○    | `tex history`、`GET /tex-environment/operations`。直近50件まで表示します。管理Webの「操作履歴」でも確認できます。                                                   |
 | アプリとUpdaterの稼働版・更新候補を確認             |  ○   |    ○     |    ○    | `update status`、`update check`。更新画面と `update status` には、通知のみになった理由と自動適用に戻る条件も表示されます。                                          |
-| 更新候補の一覧を更新                                |  ○   |    ○     |    ×    | `update refresh`。Webに個別の候補確認はある。                                                                                                                       |
+| 更新候補の一覧を更新                                |  ○   |    ○     |    ○    | `update refresh`。所有者は管理Webの「候補の一覧を取り直す…」も利用できます。自動更新のときは適用も始まることがあります。「更新を確認」では適用しません。 |
 | アプリの更新ポリシーを設定                          |  ○   |    ○     |    ○    | `update policy`。保存すると事前確認後の自動適用への復帰を取り消します。                                                                                             |
 | アプリを更新・ロールバック                          |  ○   |    ○     |    ○    | `update apply`、`update rollback`。                                                                                                                                 |
 | アプリ更新の操作結果・ログを確認                    |  ○   |    ○     |    ○    | `update operation`。                                                                                                                                                |
@@ -150,22 +168,30 @@
 [Renderer OpenAPI](../openapi/renderer.openapi.yaml) の `x-admin-cli` に対応します。CLI から使わない Admin API 操作には、その理由を記載しています。
 `auth login` と `auth logout` はローカルの資格情報だけを保存・削除するコマンドです。
 
+一括削除で保護されたJobを指定すると、最終版には `FINAL_VERSION_PROTECTED`、別途保存した成果物には `OUTPUTS_PROTECTED` が返ります。
+
 ### まだ×の項目：管理
 
 | 操作                                  | 対応する予定の列 | 理由・条件                                                                                                 |
 | ------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------- |
-| 更新候補の一覧を更新                  | 管理Web          | 管理APIには対応する操作がある。                                                                            |
-| TeX環境の操作履歴（理由・結果）を確認 | 対話             | —                                                                                                          |
-| バックアップから本番DBを復元          | 対話、コマンド   | 今は手順書に沿って行う。復元中は管理Web自体が止まり、ログイン情報も入れ替わるため、管理Webには追加しない。 |
+| バックアップから本番DBとストレージを復元 | — | 復元中は管理Webが停止し、ログイン情報も入れ替わるため、管理Webには追加しません。 |
+
+### 管理 Web でのジョブと API キーの操作
+
+- **ジョブ**では、一覧が自動で更新されても選択が残ります。一括削除では、確認画面に表示されたジョブだけが対象です。
+- **一括変換**で使えるキーがない場合は、別のタブで **APIキー** を開いて発行できます。元のタブに戻ると、選んだ文書を残したまま、使えるキーの一覧だけを取り直します。
+- **一括変換**で応答が届かなかった場合は、タブを開いたまま、ジョブ ID がある行では **監視を再開**、ない行では **もう一度変換** を選びます。再送には元の冪等性キーを使います。新しい一括変換を始めるとキーが変わります。
+- キーの発行やローテーションの結果を確認できない場合、同じ画面からは再送できません。API キーの一覧と監査ログを確認し、発行済みで受け取れなかったキーを失効させてから発行し直します。
 
 ### ブラウザーのセッションと表示設定
 
 - 管理 Web のログアウトは、操作中のブラウザーのセッションを失効させて Cookie を消去します。CLI の `auth logout` は、この端末に保存した管理 API キーを削除します。キー自体は有効なままなので、失効させるには表の `api-keys revoke` を使います。
 - 管理 Web の言語選択は、ブラウザーでログイン中のユーザーの Web 表示設定を保存します。管理 CLI の表示言語は端末のロケール設定に従います。
+- 再ログイン後は、画面の最新情報をすべて取得するまで確認操作を保留します。対象が変わっていたら、変更内容を確認し直してください。
 
 ### 稼働中に変更できる設定
 
-各キーの実効値、設定元（管理者による上書き、ホスト設定、組み込みの既定値）、ホスト既定値は `n624-latex admin system config` と管理Webのシステム設定に表示されます。設定ファイルの列は、上書きがないときに使うホストの値です。優先順は[設定ファイルと優先順](#設定ファイルと優先順)にあります。ホストに対応する設定がないキーは、組み込みの既定値をホスト既定値として表示します。上書きと解除には管理APIの書き込み権限と理由が必要です。リソース上限の緩和にはOwner権限が必要です。下記の新規Job向け保持設定は管理者が許容範囲内で変更できます。
+各キーの実効値、設定元（管理者による上書き、ホスト設定、組み込みの既定値）、ホスト既定値は `n624-latex admin system config` と管理Webの[設定](/admin/settings/)に表示されます。稼働状況は[システム](/admin/system/)で、Owner専用のバックアップ操作は[バックアップ](/admin/backups/)で確認できます。設定ファイルの列は、上書きがないときに使うホストの値です。優先順は[設定ファイルと優先順](#設定ファイルと優先順)にあります。ホストに対応する設定がないキーは、組み込みの既定値をホスト既定値として表示します。上書きと解除には管理APIの書き込み権限と理由が必要です。リソース上限の緩和にはOwner権限が必要です。下記の新規Job向け保持設定は管理者が許容範囲内で変更できます。
 
 | 設定キー                                       | 対話 | コマンド | 管理Web | 設定ファイル                                     |
 | ---------------------------------------------- | :--: | :------: | :-----: | ------------------------------------------------ |
@@ -173,7 +199,7 @@
 | `max_user_storage_bytes`                       |  ○   |    ○     |    ○    | ○ `MAX_USER_STORAGE_BYTES`                       |
 | `max_user_active_jobs`                         |  ○   |    ○     |    ○    | ×                                                |
 | `max_service_account_active_jobs`              |  ○   |    ○     |    ○    | ×                                                |
-| `source_orphan_retention_minutes`              |  ○   |    ○     |    ○    | ×                                                |
+| `source_orphan_retention_minutes`              |  ○   |    ○     |    ○    | ○ `SOURCE_ORPHAN_RETENTION_MINUTES`              |
 | `renderer_memory_psi_limit_percent`            |  ○   |    ○     |    ○    | ○ `RENDERER_MEMORY_PSI_LIMIT_PERCENT`            |
 | `renderer_io_psi_limit_percent`                |  ○   |    ○     |    ○    | ○ `RENDERER_IO_PSI_LIMIT_PERCENT`                |
 | `resource_shortage_limit_minutes`              |  ○   |    ○     |    ○    | ○ `RESOURCE_SHORTAGE_LIMIT_MINUTES`              |
@@ -187,7 +213,15 @@
 | `draft_preview_max_retained_bytes_per_project` |  ○   |    ○     |    ○    | ○ `DRAFT_PREVIEW_MAX_RETAINED_BYTES_PER_PROJECT` |
 | `job_history_retention_days`                   |  ○   |    ○     |    ○    | ○ `JOB_HISTORY_RETENTION_DAYS`                   |
 
-設定ファイルが×の3項目は組み込みの既定値だけがあり、変更は上書きで行います。`artifact_retention_hours` に対応するのは、共通の `ARTIFACT_RETENTION_HOURS` ではなく `RENDER_ARTIFACT_RETENTION_HOURS` です。
+管理 CLI の `system config preview`、`set`、`reset` では `--user <id>`、同じ管理 API では `userId` で利用者を指定できます。対象は単発成果物・Source・Project 成果物・通常プレビュー・ログの時間です。利用者別の値にはサーバーの実効値が上限として適用されます。指定を解除するとサーバーの値を継承します。利用者別設定は管理 Web では未対応です。
+
+`allow_project_artifact_pinning` は管理 CLI と管理 API で全体または利用者に設定できます。既定は 1 です。0 にすると新しい最終版・個別保存・自動保存を禁止します。受付時または公開時に禁止されているジョブの自動保存は行いません。禁止の解除には Owner 権限が必要です。既存の保存指定は解除されません。`system config preview allow_project_artifact_pinning --json` で現在値と解除後の値を確認できます。
+
+`project_artifact_retention_hours` は新規ジョブの通常期限です。保存方式の変更と一括解除（`release-all`）はプロジェクト所有者が行います。管理設定の対象外です。一括解除でも最終版は保護されます。ほかの保存理由がない成果物はジョブに記録された期限に戻ります。すでに期限が過ぎていれば取得できません。
+
+#### まだ×の項目：稼働中に変更できる設定
+
+設定ファイルが×の2項目は組み込みの既定値だけがあり、変更は上書きで行います。`artifact_retention_hours` に対応するのは、共通の `ARTIFACT_RETENTION_HOURS` ではなく `RENDER_ARTIFACT_RETENTION_HOURS` です。
 
 PSI上限は0より大きく100以下の割合（小数第2位まで）または `off` です。Workerは再起動なしで次の測定から適用します。`off` はどの割合よりも緩い設定として扱うため、設定にはOwner権限が必要です。意味と注意点は [レンダリング資源保護](runtime-resource-and-oauth-recovery.md) を参照してください。
 
@@ -197,11 +231,11 @@ PSI上限は0より大きく100以下の割合（小数第2位まで）または
 
 ## サーバーの設定
 
-対話は `sudo n624-latex server setup --cui`、Webウィザードは `sudo n624-latex server setup --web` で開きます。コマンドは、特に書かない限り `sudo n624-latex server config` を使います。専用の選択肢や入力欄がある操作を○とします。
+対話は `sudo n624-latex server setup --cui`、Webウィザードは `sudo n624-latex server setup --web` で開きます。導入済みならトップから設定を1組ずつ変更します。`--ingress` を加えると「ネットワークとHTTPS」を直接開けます。コマンドは、特に書かない限り `sudo n624-latex server config` を使います。専用の選択肢や入力欄がある操作を○とします。
 
 | 操作・設定                                             | 対話 | コマンド | Webウィザード | 設定ファイル                                                                                | 補足                                                                                                                                                  |
 | ------------------------------------------------------ | :--: | :------: | :-----------: | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 初回の前提条件と空き容量を確認                         |  ×   |    ○     |       ×       | —                                                                                           | `server setup --plan`。ウィザード起動前の事前検査。                                                                                                   |
+| 初回の前提条件と空き容量を確認                         |  ○   |    ○     |       ○       | —                                                                                           | `server setup --plan`。対話は初回の準備前に空き容量と必要量を表示。Webウィザードは起動時に再確認。                                                                                                   |
 | 初期Ownerの表示名・任意メール・ログイン情報を入力      |  ○   |    ○     |       ○       | ×                                                                                           | コマンドではパスワードとsubjectを標準入力または専用ファイルで渡す。                                                                                   |
 | 初回のデプロイ用OSユーザーを指定                       |  ○   |    ○     |       ○       | △ `update-manager.env` の `UPDATE_DEPLOY_USER`                                              | 準備済みの非rootユーザーを選ぶ。                                                                                                                      |
 | 初回のNative Password／OIDC／併用を選ぶ                |  ○   |    ○     |       ○       | △ `AUTH_BACKEND`、`AUTH_PASSWORD_ENABLED`、`AUTH_OIDC_ENABLED`                              | 公開方式に応じて認証を選択。                                                                                                                          |
@@ -223,6 +257,7 @@ PSI上限は0より大きく100以下の割合（小数第2位まで）または
 | 初回のOIDC署名アルゴリズムを指定                       |  ○   |    ○     |       ○       | △ `OIDC_ALLOWED_ALGORITHMS`                                                                 | OIDCを有効にした場合にアルゴリズムを選択。                                                                                                            |
 | 既存Ownerの認証方法を準備・OIDC秘密を登録              |  ○   |    ○     |       ○       | ×                                                                                           | ウィザードで必要な場合に入力。コマンドは `server auth prepare-owner`。                                                                                |
 | 既存OIDCの署名アルゴリズムを変更                       |  ○   |    ○     |       ○       | △ `OIDC_ALLOWED_ALGORITHMS`                                                                 | OIDCを有効にした場合にアルゴリズムを選択。                                                                                                            |
+| 既存サーバーのRuntimeビルダーを選択・確認 | ○ | ○ | ○ | ○ `RENDERER_MANAGER_BUILDER` | [事前準備](runtime-builder.md)後に `operator.managerBuilder` を変更。使用中のビルダーは `get activeRuntimeBuilder` で確認。既定はオフ。 |
 | 既存サーバーのRuntime制限20項目を変更                  |  ○   |    ○     |       ○       | ○ [次の表](#ホストの制限値)                                                                 | 対話ではカテゴリから変更する項目を選択。                                                                                                              |
 | Runtime制限の実効値・設定元を確認                      |  ○   |    ○     |       ○       | —                                                                                           | 上書き解除は管理CLIの `system config reset` または管理Web。                                                                                           |
 | 初回・IngressでRuntime制限を個別入力                   |  ○   |    ○     |       ○       | ○ [次の表](#ホストの制限値)                                                                 | 変更する制限を個別に選択。                                                                                                                            |
@@ -231,25 +266,24 @@ PSI上限は0より大きく100以下の割合（小数第2位まで）または
 | HTTP・Worker・Managerのアイドル設定、稼働モードを変更  |  ○   |    ○     |       ○       | △ `RENDERER_RUNTIME_MODE`、`HTTP_IDLE_*`、`WORKER_IDLE_*`、`MANAGER_IDLE_TIMEOUT_SECONDS`   | 3スコープで対応。Managerの有効化はCompactに連動。                                                                                                     |
 | バックアップの実行頻度を設定                           |  ○   |    ○     |       ○       | △ `BACKUP_SCHEDULE`                                                                         | 初回・既存のRuntime設定。毎日、12時間ごと、毎週。コマンドは `--set backupSchedule=PRESET`。                                                           |
 | 初回のバックアップ保持期間・世代・容量を確認して有効化 |  ○   |    ○     |       ○       | ×                                                                                           | 最初のバックアップ作成後、候補値と削除予定を確認して確定。コマンドは `server config backup-retention`。既存ポリシーは管理 Web または管理 CLI で変更。 |
-| 初回構築後のChatGPT連携をスキップ                      |  ×   |    ×     |       ○       | —                                                                                           | 対話では連携案内を表示せずにセットアップを終了。                                                                                                      |
-| ChatGPT連携を登録・エージェント鍵を交換                |  ×   |    ○     |       ×       | —                                                                                           | `server chatgpt --connect`。鍵を交換する場合は `--rotate-agent-key`。                                                                                 |
-| ChatGPT連携の状態を確認・停止・鍵を廃止                |  ×   |    ○     |       ×       | —                                                                                           | `server chatgpt --status`、`--stop`、`--retire-key`。                                                                                                 |
+| 初回構築後のChatGPT連携をスキップ                      |  ○   |    ×     |       ○       | —                                                                                           | 対話では登録またはスキップを選択。コマンドに案内はない。                                                                                                      |
+| ChatGPT連携を登録・エージェント鍵を交換                |  ○   |    ○     |       ○       | —                                                                                           | `server chatgpt --connect`。鍵を交換する場合は `--rotate-agent-key`。Webウィザードは登録後に起動、交換後に再起動。                                                                                 |
+| ChatGPT連携の状態を確認・停止・鍵を廃止                |  ○   |    ○     |       ○       | —                                                                                           | `server chatgpt --status`、`--stop`、`--retire-key`。                                                                                                 |
 | 適用前に確認・明示的に適用・取消                       |  ○   |    ○     |       ○       | —                                                                                           | 対話の確認は `APPLY`。                                                                                                                                |
 | セットアップの状態を確認・中断を復旧                   |  ○   |    ○     |       ○       | —                                                                                           | コマンドは `config status` と `config recover`。対話の復旧は初回・Ingressの `RECOVER`。                                                               |
-| サービス・資格情報・Ownerの準備状態をまとめて確認      |  ×   |    ○     |       ×       | —                                                                                           | `config status` の `diagnostics`。サービスは起動しない。                                                                                              |
+| サービス・資格情報・Ownerの準備状態をまとめて確認      |  ○   |    ○     |       ○       | —                                                                                           | `config status` の `diagnostics`。サービスは起動しない。                                                                                              |
 | 設定の適用・復旧を監査ログに記録                       |  ○   |    ○     |       ○       | —                                                                                           | 既存・Ingressが対象。コマンドは `config apply --reason` で理由を追加。                                                                                |
-| アプリ更新による復旧状態を確認                         |  ×   |    ○     |       ×       | —                                                                                           | 別コマンドの `server recovery status`。                                                                                                               |
+| 定期バックアップの復元内容を確認・承認・中断後に復旧 | ○ | ○ | × | — | 既存ホストのみ。設定の対話メニューまたは `server restore preview` で登録フォントの置換有無と件数も確認。`restoreFonts: false` なら現在のフォントを残します。`apply --approval` で確定。中断後は `recover`。復元後は緊急停止。[復旧手順](public/backups.md)を参照。 |
+| アプリ更新による復旧状態を確認                         |  ○   |    ○     |       ○       | —                                                                                           | 別コマンドの `server recovery status`。                                                                                                               |
+
+Webウィザードと端末の対話では、設定変更の成否にかかわらず、監査ログへの記録に失敗すると警告を表示します。適用済みの変更は取り消されません。
 
 ### まだ×の項目：サーバーの設定
 
-| 操作                                              | 対応する予定の列    | 理由・条件                                                                                     |
-| ------------------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------- |
-| 初回の前提条件と空き容量を確認                    | 対話、Webウィザード | どちらの画面も準備前には動かないため、起動直後の端末での確認として表示する。                   |
-| 初回構築後のChatGPT連携をスキップ                 | 対話                | 対話に連携の案内を加えたときに、スキップも選べるようにする。コマンドは案内を出さないため不要。 |
-| ChatGPT連携を登録・エージェント鍵を交換           | 対話、Webウィザード | —                                                                                              |
-| ChatGPT連携の状態を確認・停止・鍵を廃止           | 対話、Webウィザード | —                                                                                              |
-| アプリ更新による復旧状態を確認                    | 対話、Webウィザード | —                                                                                              |
-| サービス・資格情報・Ownerの準備状態をまとめて確認 | 対話、Webウィザード | —                                                                                              |
+定期バックアップの復元はサーバーの root 専用です。復元中はサービスが停止するため、Webウィザードには追加しません。
+入力がバックアップに含まれない処理中のジョブは、復元用のコピー内でキャンセルされます。下書きプレビューは受付時の入力があれば残ります。
+
+初回構築後の連携案内は対話とWebウィザードでスキップできます。コマンドは案内を出さないため、スキップの操作は不要です。
 
 Ownerのログイン情報とバックアップの保持設定はデータベースに保存します。変更時の検査と監査記録が必要なため、設定ファイルには対応しません。
 
@@ -282,23 +316,23 @@ Ownerのログイン情報とバックアップの保持設定はデータベー
 
 ### 障害時のローカル管理
 
-次のコマンドはサーバー上の専用ローカル管理経路で実行します。通常の `n624-latex admin` の権限とは異なります。[復旧手順](public/backups.md)と[ローカル管理の実装](../apps/admin-local/src/index.ts)を参照してください。
+サーバーで `sudo n624-latex server setup --cui` を開き「障害時のローカル管理」を選びます。変更は対象を確認して `APPLY` を入力します。緊急キーの表示は一度だけです。一括失効は変換用を含むすべての外部APIキーが対象です。通常の `n624-latex admin` の権限とは異なります。[復旧手順](public/backups.md)と[ローカル管理の実装](../apps/admin-local/src/recovery.ts)を参照してください。
 
 | 操作                                                 | 対話 | コマンド | 管理Web |
 | ---------------------------------------------------- | :--: | :------: | :-----: |
-| ローカルの初期登録・Ownerの認証情報を準備            |  ×   |    ○     |    ×    |
-| 認証が使えない場合にユーザーを確認・有効化           |  ×   |    ○     |    ×    |
-| 緊急用の管理キーを発行・一括失効                     |  ×   |    ○     |    ×    |
-| Web・MCPの内部アカウントを診断・復旧し、旧キーを廃止 |  ×   |    ○     |    ×    |
-| チケット鍵をローカルで失効                           |  ×   |    ○     |    ×    |
+| ローカルの初期登録・Ownerの認証情報を準備            |  ○   |    ○     |    ×    |
+| 認証が使えない場合にユーザーを確認・有効化           |  ○   |    ○     |    ×    |
+| 緊急用の管理キーを発行・一括失効                     |  ○   |    ○     |    ×    |
+| Web・MCPの内部アカウントを診断・復旧し、旧キーを廃止 |  ○   |    ○     |    ×    |
+| チケット鍵をローカルで失効                           |  ○   |    ○     |    ×    |
 
 #### まだ×の項目：障害時のローカル管理
 
-5項目とも、対話のメニューに対応する予定です。管理Webには追加しません。ログインできないときや管理Web自体が使えないときの手段で、サーバーのroot権限が必要だからです。
+5項目とも管理Webには追加しません。ログインできないときや管理Web自体が使えないときの手段で、サーバーのroot権限が必要だからです。
 
 ## 手元のPCと公開Web
 
-補足のコマンドには `n624-latex` を前置します。
+補足のコマンドには `n624-latex` を前置します。入出力が端末のときは引数なしでも `menu` が開きます。接続先の切り替えはメニューを閉じるまで有効です。Project、保存版、Job、Source はページごとに選ぶか、ID を入力します。最後に選択または作成したものが先頭に出ます。接続先を変えると選択は消えます。
 
 | 操作                                                  | 対話 | コマンド | 公開Web | 補足                                                                                                                                                                   |
 | ----------------------------------------------------- | :--: | :------: | :-----: | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -306,42 +340,48 @@ Ownerのログイン情報とバックアップの保持設定はデータベー
 | URLとキーを登録・旧キーを引き継ぐ                     |  ○   |    ○     |    ×    | `connection add`、`connection migrate`。                                                                                                                               |
 | 登録済みの接続先のキーを交換                          |  ○   |    ○     |    ×    | 同じ接続名とURLで `connection add`。                                                                                                                                   |
 | 既定の接続を変更                                      |  ○   |    ○     |    ×    | `connection use`。                                                                                                                                                     |
-| 一度だけ別の接続を指定                                |  ×   |    ○     |    ×    | `--profile`。                                                                                                                                                          |
+| 一度だけ別の接続を指定                                |  ○   |    ○     |    ×    | `--profile`。                                                                                                                                                          |
 | 保存した接続をこの端末から削除                        |  ○   |    ○     |    ×    | `connection remove`。                                                                                                                                                  |
 | CLIの認証確認・キー登録・解除                         |  ○   |    ○     |    ×    | 対話は接続メニューの一覧・登録・削除。 `auth status`、`login`、`logout`。                                                                                              |
-| インストールの状態確認・診断                          |  ×   |    ○     |    ×    | `setup status`、`doctor`。                                                                                                                                             |
-| クライアント修復・削除とMCP／Skillの統合              |  ×   |    ○     |    ×    | `setup repair`、`setup remove`、`setup integrations`。一部は端末内のセットアップ画面またはパッケージマネージャーから実行できる。                                       |
-| ファイルを指定して描画・エンジン・出力を選ぶ          |  ×   |    ○     |    ○    | `main.tex`、エンジン名、`render`。                                                                                                                                     |
-| フォルダーまたはZIPを独立したSourceとしてアップロード |  ×   |    ○     |    ×    | `source upload`。Webの通常描画は入力アップロードを内包する。                                                                                                           |
-| Projectの一覧・詳細・作成・改名・削除                 |  ×   |    ○     |    ○    | `projects list`、`get`、`create`、`rename`、`delete`。                                                                                                                 |
-| 保存版を作成・再描画・関連Jobを確認                   |  ×   |    ○     |    ○    | `projects save`、`render`、`jobs`。                                                                                                                                    |
-| 保存版のSource ZIPを取得                              |  ×   |    ○     |    ○    | `projects source`。                                                                                                                                                    |
-| Projectの保存量とSourceの保持元を確認                 |  ×   |    ○     |    ×    | `projects storage`。App APIは `GET /app/api/v1/projects/:id/storage-usage` に対応するが、Web画面には表示しない。                                                       |
-| 保存版の明示的な保護と、選択した保存版の計画・整理    |  ×   |    ○     |    ×    | `projects protect`、`unprotect`、`plan-cleanup`、`cleanup`、`cleanup-status`。整理には計画の `planHash` と `--yes` が必要。                                            |
-| 一時的なSourceの一覧・詳細・期限・ファイル一覧        |  ×   |    ○     |    ×    | `source list`、`source get`。Webでは所有するJobの詳細から該当Sourceだけを確認できる。                                                                                  |
-| 一時的なSourceの元のZIP・単独ファイルを取得           |  ×   |    ○     |    ○    | `source download`、`--file`。                                                                                                                                          |
-| JobのSourceと成果物をまとめて取得                     |  ×   |    ○     |    ○    | `jobs download --include-source`。Webでは単発Jobの結果ページから1つのZIPで取得。HTTP APIは `GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`。              |
-| 共有下書きの編集・自動保存・試し描画                  |  ×   |    ×     |    ○    |                                                                                                                                                                        |
-| 文書条件の確認・編集                                  |  ×   |    ×     |    ○    |                                                                                                                                                                        |
-| Job詳細・取消・個別削除                               |  ×   |    ○     |    ○    | `jobs get`、`cancel`、`delete`。                                                                                                                                       |
-| PDF・プレビュー・成果物の取得                         |  ×   |    ○     |    ○    | `jobs download`。                                                                                                                                                      |
-| Job履歴の一覧と状態フィルター                         |  ×   |    ×     |    ○    | コマンドではProject保存版単位の `projects jobs` が利用可。                                                                                                             |
-| SVGだけ再試行                                         |  ×   |    ○     |    ○    | `jobs retry-svg`。                                                                                                                                                     |
-| Job全体を再試行                                       |  ×   |    ○     |    ○    | `jobs retry`。元のSourceが利用可能な終了済みJobが対象。Webでは所有する完了済みJobで描画権限が必要。CLIはJobを所有する有効なレンダーキーと `render:create` 権限が必要。 |
-| 実行環境の能力・パッケージ・フォントを確認            |  ×   |    ×     |    ○    |                                                                                                                                                                        |
+| インストールの状態確認・診断                          |  ○   |    ○     |    ×    | `setup status`、`doctor`。                                                                                                                                             |
+| クライアント修復                                      |  ○   |    ○     |    ×    | `setup repair`。パッケージ版の修復にはパッケージマネージャーを使う。 |
+| クライアント削除とMCP／Skillの統合 | ○ | ○ | × | インストール画面で対象を確認して確定。管理インストール版は `setup remove` と `setup repair`、WinGet・Homebrew版の連携は `setup integrations`。パッケージの削除はパッケージマネージャーで行う。 |
+| ファイルを指定して描画・エンジン・出力を選ぶ          |  ○   |    ○     |    ○    | `main.tex`、エンジン名、`render`。                                                                                                                                     |
+| 変換前に不足ファイルを確認・追加 | ○ | ○ | ○ | 端末の対話と公開Webは追加または続行を選択。ローカルの TeX ファイルや `render` では `--check-files` で不足時に停止し、`--add-file 参照先=手元のファイル` で送信用のコピーに追加。 |
+| フォルダーまたはZIPを独立したSourceとしてアップロード | ○ | ○ | ○ | `source upload`。公開Webでは「変換せずにアップロード」で登録し、Source ID とファイルを確認。 |
+| Projectの一覧・詳細・作成・改名・削除                 |  ○   |    ○     |    ○    | `projects list`、`get`、`create`、`rename`、`delete`。`create` は同じ名前と `--idempotency-key` で24時間以内に再送可。                                                                                                                 |
+| 保存版を作成・再描画・関連Jobを確認                   |  ○   |    ○     |    ○    | `projects save`、`render`、`jobs`。                                                                                                                                    |
+| 保存版のSource ZIPを取得                              |  ○   |    ○     |    ○    | `projects source`。                                                                                                                                                    |
+| Projectの最終版を確認・指定・解除                     |  ○   |    ○     |    ○    | `projects final`、`mark-final`、`unmark-final`。変更前に現在の指定と有効期限への影響を確認。 |
+| Projectの保存量とSourceの保持元を確認                 |  ○   |    ○     |    ○    | `projects storage`。公開Webは「保存容量と改訂の整理」で内訳と削除できない理由を表示。参照IDの一覧はCLIまたはApp APIで確認。 |
+| 保存版の明示的な保護と、選択した保存版の計画・整理    |  ○   |    ○     |    ○    | `projects protect`、`unprotect`、`plan-cleanup`、`cleanup`、`cleanup-status`。CLIでは `planHash` と `--yes` が必要。Webでは選択後に削除内容を確認。 |
+| 一時的なSourceの一覧・詳細・期限・ファイル一覧        |  ○   |    ○     |    ○    | `source list`、`source get`。公開Webは「保存容量」の入力ファイル一覧から各Sourceの詳細を開く。 |
+| 一時的なSourceの元のZIP・単独ファイルを取得           |  ○   |    ○     |    ○    | `source download`、`--file`。                                                                                                                                          |
+| JobのSourceと成果物をまとめて取得                     |  ○   |    ○     |    ○    | `jobs download --include-source`。Webでは単発Jobの結果ページから1つのZIPで取得。HTTP APIは `GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`。              |
+| 共有下書きの編集・保存・試し描画                      |  ○   |    ○     |    ○    | `draft show/open/get/put/save/render`。取得はUTF-8テキスト。対話では現在の版を表示して一括反映。試し描画後に状態・結果・エラーを確認。 |
+| 共有下書きの自動保存                                  |  ×   |    ×     |    ○    | Webでは設定でエンジンを選び、保存した下書きを自動コンパイルできます。端末では `draft put` で明示的に送信。 |
+| 文書条件の確認・編集                                  |  ○   |    ○     |    ○    | `requirements show/edit`。対話では現在の版を表示して使用。環境要件は `requirements check`。 |
+| 制作情報の確認と2つのPDFの比較 | ○ | ○ | ○ | 公開Webは変換詳細で制作情報をJSON保存し、同じProjectのPDFを比較。 App API は `GET /jobs/{id}/manifest` と `POST /pdf-inspections/compare`。`jobs manifest` は `render:read:own`、`jobs compare` は `render:pdf:inspect`。両方のJobの所有権を確認。対話でハッシュを省略すると制作情報から取得。コマンドは各Job IDの直後にPDFのSHA-256が必要。 |
+| Projectの成果物の保存方式・個別保存・一括解除 | × | ○ | ○ | `projects retention`、`projects set-retention`。影響を確認し、同じ操作に `--plan-hash` を付けて確定。公開Webは所有者が変更内容と即時失効件数を確認して確定。長期保存が禁止されても現在の方式を表示し、期限付き・最終版のみへの変更と保存の解除が可能。保存容量の画面では最終版と別途保存した結果を削除対象から除外。 |
+| Projectの新規ジョブまたは既存の1件の保持時間を変更 | × | ○ | ○ | `projects set-retention` の `hours` と `inherit`。公開Webはプロジェクト詳細で新規分、変換詳細で保護されていない1件を対象に、保持時間と即時失効件数を確認して確定。既存の1件は `plan.job` で期限も確認。 |
+| Job詳細・取消・個別削除                               |  ○   |    ○     |    ○    | `jobs get`、`cancel`、`delete`。                                                                                                                                       |
+| PDF・プレビュー・成果物の取得                         |  ○   |    ○     |    ○    | `jobs download`。                                                                                                                                                      |
+| Job履歴の一覧と状態フィルター                         |  ○   |    ○     |    ○    | `jobs list --status failed`。対話は Jobs の一覧から選択。`GET /api/v1/job-tickets/list` は `render:read:own` が必要。単発と期限切れを含み、下書きのプレビューは除外。別の接続の詳細を開く権限は付与されない。保存版ごとは `projects jobs`。 |
+| 自分のJobのSVGだけ再試行                              |  ○   |    ○     |    ○    | `jobs retry-svg`。                                                                                                                                                     |
+| 実行環境の変更後にPDFとSVGを新規作成                  |  ○   |    ○     |    ○    | Webは `SVG_RUNTIME_CHANGED` のときに、元のPDFを残して再実行できる場合に操作を表示。端末は `jobs retry`。 |
+| Job全体を再試行                                       |  ○   |    ○     |    ○    | `jobs retry`。元のSourceが利用可能な終了済みJobが対象。単発変換の成果物が自動削除された後も履歴が残っていれば再試行できます。Webでは所有するJobで描画権限が必要。CLIはJobを所有する有効なレンダーキーと `render:create` 権限が必要。 |
+| 実行環境の能力・パッケージ・フォントを確認            |  ○   |    ○     |    ○    | `renderer capabilities`、`renderer packages search/check`、`renderer fonts search/check`。 |
 
 ### まだ×の項目：手元のPCと公開Web
 
 | 操作                                                                          | 対応する予定の列             | 理由・条件                                                                                  |
 | ----------------------------------------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------- |
-| 接続先・キーの登録、変更、削除、一時的な切り替え                              | 対話（一時的な切り替えだけ） | PCに保存する接続先とキーの操作。公開Webはそのサイト自身にログインして使うため、対応しない。 |
-| インストールの確認・診断、修復・削除、MCP／Skillの統合                        | 対話                         | PC内のファイルを扱うため、公開Webからはできない。                                           |
-| 描画、Sourceのアップロード、Project・保存版・Jobの操作                        | 対話                         | 端末に、文書を選んで操作するメニューを加える。                                              |
-| 独立したSourceのアップロード                                                  | 公開Web                      | 今は描画と一緒にだけアップロードできる。                                                    |
-| 共有下書きの編集・自動保存・試し描画、文書条件の確認・編集                    | 対話、コマンド               | 端末では、手元のエディターで編集したファイルを下書きに反映する形にする。                    |
-| Job履歴の一覧、実行環境の能力・パッケージ・フォントの確認                     | 対話、コマンド               | —                                                                                           |
-| 保存版・一時的なSourceの取得、JobのSourceと成果物の一括取得                   | 対話                         | —                                                                                           |
-| Projectの保存量・保持元の確認、保存版の保護・計画・整理、一時的なSourceの一覧 | 対話、公開Web                | 今はコマンドだけで操作できる。                                                              |
+| 接続先・キーの登録、変更、削除、一時的な切り替え                              | 対応予定なし                 | 公開Webはそのサイトのセッションを使い、PC側の接続先やCLIの認証情報にアクセスできません。 |
+| クライアント削除、MCP／Skillの統合 | 対応予定なし | 公開Webのセッションには手元のランチャー、資格情報や連携設定を変更する権限がありません。 |
+| インストールの確認・診断と修復 | 対応予定なし | 公開WebからはPC内の操作ができない。 |
+| 共有下書きの自動保存 | 対話、コマンド | 端末では監視するファイルの範囲、競合時の停止と再開、送信の同意を決める必要があります。現在は版を指定して `draft put` で確認後に送信します。 |
+| Projectの成果物の保存方式・個別保存・一括解除 | 対話 | コマンドと公開Webで提供。 |
+| Projectの新規ジョブまたは既存の1件の保持時間を変更 | 対話 | コマンドと公開Webで提供。 |
 
 ## 更新手順
 

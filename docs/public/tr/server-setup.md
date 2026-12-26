@@ -4,10 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: Sunucu kurulum sihirbazı
 description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalıştırma sınırlarını tarayıcıdan veya terminalden ayarlayın.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "2c4b28760083"
-translatedFrom: "ff7dac802cb8"
+revision: "9ed7c3a2e158"
+translatedFrom: "b0c1f8e77de4"
 ---
 
 ## Yöntem seçimi {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "ff7dac802cb8"
 Yeni bir kurulum için [sunucuyu hazırlayın](/tr/docs/self-hosting/#準備するもの) ve sihirbazı bir **tarayıcıda** açın. Mevcut kurulumda aynı sihirbazla oturum açma yöntemini ve çalıştırma sınırlarını değiştirebilirsiniz.
 
 - Gerekli paketleri ve boş alanı denetlemek için sunucuda `sudo /usr/bin/n624-latex server setup --plan` çalıştırın. Bildirilen eksikleri giderip denetimi tekrarlayın.
-- Ayrılmış HTTPS veya LAN’da HTTPS (Akebi) kullanan mevcut kurulumu değiştirirken başlatma komutuna `--ingress` ekleyin.
+- İlk kurulum beş adımdan oluşur. Kurulumdan sonra genel bakışta durumu kontrol edin ve ayarları birer grup halinde uygulayın. Ağ ve HTTPS ayarlarını doğrudan açmak için `--ingress` kullanın. Otomatik kontroller oturumu uzatmaz. 10 dakika işlem yapılmazsa veya toplam 30 dakika geçerse oturum kapanır.
 - Asgari kurulumlu bir makinede Docker eksik çekirdek modülleri bildirirse yönergeleri izleyip yeniden deneyin. Örneğin `nf_tables` gerekiyorsa bir yönetici `sudo modprobe nf_tables` çalıştırmalıdır.
 
 ## Tarayıcıda açma {#ブラウザで開く}
@@ -46,6 +46,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 Yeni kurulumda hem parola hem OIDC etkinse önce sahibi parolayla kaydedin ve OIDC’nin `issuer` ile `subject` değerlerini o hesaba ekleyin. Çalıştırma sınırlarında başlatma eşiği iş başlamadan önce gereken boş RAM’i, çalışma sırasındaki sınır ise kapsayıcının kullanabileceği RAM’i gösterir.
 
+Sihirbaz denetim günlüğüne yazılamadığı uyarısını verirse işlemin sonucunu kontrol edin. Kayıt hatası uygulanmış değişiklikleri geri almaz.
+
 ## Kesilen bir değişikliği inceleme {#中断した変更を確認する}
 
 - Değişiklikler uygulanmaya başladıktan sonra bağlantı kesilirse önce aynı işlemin sonucunu kontrol edin.
@@ -60,17 +62,21 @@ sudo /usr/bin/n624-latex server setup --cui
 
 Bir kategori açın ve değiştirmek istediğiniz ayarları seçin. Değeri korumak için Enter’a basın. Değişiklikleri incelemek için menüye dönün. Otomatik LAN HTTPS’yi ağ ve HTTPS kategorisinden seçin.
 
+İlk kurulumda gereksinimler ve boş alan gösterilir. Aracıyı kaydedebilir veya bu adımı atlayabilirsiniz. Kurulu sunucuda durumu ve güncelleme sonrası kurtarmayı kontrol edin, aracıyı yönetin veya yerel kurtarmayı seçin. `APPLY` yazmadan önce hedefi kontrol edin. Tüm harici anahtarları iptal etmek işleme anahtarlarını da devre dışı bırakır. Nedenleri ve sonuçları görmek için `n624-latex admin` içinde `tex` → `history` seçin.
+
 ### Etkileşimsiz kurulum {#non-interactive-server-settings}
 
 İlk kurulumda özel HTTPS veya Cloudflare seçmek ve kimlik doğrulama, yayın, sınırlar ya da boşta kalma ayarlarını değiştirmek için bu komutları kullanın. Şemayı, değişiklikleri ve etkilerini inceleyin. Dönen kimliği `approval` değişkenine kaydedip aynı değişikliği uygulayın.
 
+[İlk kurulumda](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#initial-installation-and-ingress) (`--scope initial`) `--reason` seçeneğini kullanmayın. Bu örnek, mevcut bir sunucudaki kuyruk sınırını değiştirir.
+
 ```sh
 sudo n624-latex server config schema
-sudo n624-latex server config preview --set runtime.maxQueueLength=70
-sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+sudo n624-latex server config preview --scope existing --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --scope existing --approval "$approval" --set runtime.maxQueueLength=70 --reason "Queue capacity review"
 ```
 
-Çıktı JSON biçimindedir. Çıkış kodları başarı için 0, hatalı girdi veya onay için 2, kimlik doğrulama veya izin sorunlarında 3, işlem hatasında 4, kurtarma gerektiğinde 5’tir. Kesintiden sonra `server config status` ile kontrol edin ve gerekirse `server config recover` kullanın. Yöntemi değiştirmeden önce sahibi `server auth prepare-owner` ile hazırlayın. Gizli değerleri standart girdi ya da özel dosyalarla aktarın. [İlk kurulum, gizli girdiler ve JSON sözleşmesi](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+Varsayılan biçim JSON’dur. Tablolar için `--format text` kullanın. Çıkış kodları başarı için 0, hatalı girdi veya onay için 2, kimlik doğrulama veya izin sorunlarında 3, işlem hatasında 4, kurtarma gerektiğinde 5’tir. Kesintiden sonra `server config status` ile kontrol edin ve gerekirse `server config recover` kullanın. Yöntemi değiştirmeden önce sahibi `server auth prepare-owner` ile hazırlayın. Gizli değerleri standart girdi ya da özel dosyalarla aktarın. [İlk kurulum, gizli girdiler ve JSON sözleşmesi](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### Çalışan sunucuda kuyruk sınırını değiştirme {#稼働中のキュー上限を変更する}
 
@@ -87,7 +93,7 @@ Bu komut geçersiz kılmayı kaldırır ve ana makine varsayılanını geri yük
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-Web yönetimindeki sistem sayfası da geçerli değeri, kaynağı ve ana makine varsayılanını gösterir. Geçersiz kılmayı kaldırmak için **Sunucu varsayılanına dön** seçeneğini seçin, bir neden girin ve onaylayın. Ayarlamak veya kaldırmak için Admin API yazma erişimi gerekir. Bir sınırı yalnızca sahip artırabilir.
+[Ayarlar](/admin/settings/) → **En uzun kuyruk** → **Düzenle**. Geçersiz kılmayı kaldırmak için **Sunucu varsayılanına dön** seçeneğini seçin, bir neden girin ve onaylayın. Ayarlamak veya kaldırmak için Admin API yazma erişimi gerekir. Bir sınırı yalnızca sahip artırabilir.
 
 ### İşlemeyi başlatma koşulları {#start-conditions}
 
@@ -122,6 +128,17 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 
 Her değerin anlamı, Prometheus node exporter için bir örnek ve sınırlar için [çalışma durumları ve metrikler (İngilizce)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) sayfasına bakın.
 
+### Image Manager ile derle {#runtime-builder}
+
+Varsayılan olarak kapalıdır. Açmadan önce derleme ortamını hazırlayın. Etkin Runtime kullanılmaya devam eder. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md) · `renderer.env` · `RENDERER_MANAGER_BUILDER`
+
+```bash
+sudo n624-latex server config get operator.managerBuilder
+sudo n624-latex server config get activeRuntimeBuilder
+sudo n624-latex server config preview --set operator.managerBuilder=true
+sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
 ### Uzun süren kaynak yetersizliğinde yeni işleri sınırlama {#shortage-limit}
 
 Varsayılan olarak sunucu, kaynaklar yetersizken de iş kabul eder ve bu işleri bekletir. Belirlediğiniz dakika boyunca art arda hiçbir iş başlayamadığında yeni iş kabulünü durdurmasını da sağlayabilirsiniz. 5 ile 1440 dakika arasında bir değer girin. Varsayılan `0` değeri bunu kapatır.
@@ -137,7 +154,14 @@ Sınırlama etkinken yeni işler, yeni taslak önizlemeleri ve yeniden denemeler
 
 ### Çıktıların ve kaynakların saklanması {#render-retention-controls}
 
-Geçerli ayarları ve değişikliklerin etkisini [yönetimdeki Sistem sayfasından](/admin/system/) veya `n624-latex admin system config preview <key> [value]` komutuyla inceleyin. Tek seferlik çıktılar, proje çıktıları ve tek seferlik kaynaklar için ayrı saklama süreleri belirleyin. Yeni işler bu değerleri kabul sırasında kaydeder. Taslak önizlemelerinde de saklama ayarları kabul sırasında kaydedilir. Yönetimdeki değişiklik önizlemesi, taslak önizlemeleri ve iş geçmişi de dâhil olmak üzere etkilenen mevcut öğe sayısını sıfır olarak gösterir. Saklama değeri kaydedilmemiş eski kayıtlar temizlenirken sunucunun varsayılan değeri kullanılır. [saklama ve devam eden indirmelerin korunması](/tr/docs/api/#render-retention).
+Sunucu sınırını aşmadan kullanıcı sınırı koymak için `--user` kullanın. `allow_project_artifact_pinning` değerini 0 yapmak yeni uzun süreli saklamaları engeller. Mevcut kayıtlar korunur. Engeli yalnızca sahip kaldırabilir.
+
+```sh
+n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
+n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+```
+
+Geçerli ayarları ve değişikliklerin etkisini [yönetimdeki Ayarlar sayfasında](/admin/settings/) veya `n624-latex admin system config preview <key> [value]` komutuyla inceleyin. Tek seferlik çıktılar, proje çıktıları ve tek seferlik kaynaklar için ayrı saklama süreleri belirleyin. Yeni işler bu değerleri kabul sırasında kaydeder. Taslak önizlemelerinde de saklama ayarları kabul sırasında kaydedilir. Yeni kabul edilen işler için geçerlidir. Saklama değeri kaydedilmemiş eski kayıtlar temizlenirken sunucunun varsayılan değeri kullanılır. [saklama ve devam eden indirmelerin korunması](/tr/docs/api/#render-retention).
 
 ### Eski sürümler ve elle kurulum {#旧版-手動配置の場合}
 

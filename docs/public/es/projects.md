@@ -4,10 +4,10 @@ category: Proyectos
 title: Preparar archivos TeX y ZIP
 description: Elige los archivos que vas a enviar, comprueba los límites y configura plantillas y bibliografías para cada motor.
 navOrder: 50
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "dae80cba4cc3"
-translatedFrom: "0d1af2c80d15"
+revision: "fe2bda11cafe"
+translatedFrom: "d3f1ea8ca9cd"
 ---
 
 ## Estructura del proyecto {#構成}
@@ -62,15 +62,47 @@ El documento determina cómo se procesa la bibliografía. Una bibliografía trad
 
 Los documentos convertidos en la aplicación web (`/app/`) se guardan en proyectos.
 
-- **Registro automático de revisiones.** Cada combinación nueva de contenido, documento principal, motor y formatos de salida se guarda como una revisión del proyecto. Las anteriores siguen en el historial.
+- **Registro automático de revisiones.** Cada combinación nueva de contenido, documento principal, motor y formatos de salida se guarda como una revisión del proyecto. Las anteriores siguen en el historial. Cambiar las fuentes seleccionadas o el perfil de autoría también crea una revisión.
 - **Convertir una revisión anterior.** Pulsa **Convertir de nuevo** para usar el documento y el motor guardados. Si cambias aquí el formato de salida, el resultado se añade al historial de conversiones de la misma revisión.
 - **Uso compartido y eliminación.** La aplicación web, la CLI, la API HTTP y MCP comparten los proyectos y revisiones del usuario. Eliminar un proyecto oculta su registro. Las entradas y salidas existentes se limpian según su plazo de conservación. Contacta con el administrador si necesitas borrarlas por completo de inmediato. Las entradas referenciadas por revisiones activas cuentan para la cuota del usuario. Consulta [Uso compartido y conservación](/es/docs/reference/#保存プロジェクトの共有-保持).
 
+El menú de la revisión (…) muestra las conversiones y permite elegir la versión final. Eliminar el proyecto borra el borrador. El ZIP de la última revisión excluye los cambios sin guardar.
+
+**[Espacio y limpieza de revisiones](/app/storage/)** · Si falta espacio, elija un proyecto y quite revisiones antiguas. Las revisiones desaparecen de inmediato y para siempre. El espacio se libera tras la caducidad y la protección de copias.
+
+### Cambiar la conservación de resultados {#project-output-retention}
+
+`hours` fija la duración para trabajos nuevos. `inherit` restaura el valor predeterminado actual. Con `target`, revisa `plan.job` antes de cambiar un trabajo. Si acortas el plazo, puede caducar de inmediato.
+
+```json
+{"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
+```
+
+El modo se aplica a trabajos nuevos. Lo ya guardado se conserva hasta que lo liberes. La versión final se conserva siempre. Un fallo o éxito parcial no sustituye al último éxito. Solo se respaldan los resultados conservados. Los registros y vistas previas caducan por separado.
+
+- `timed` — Por plazo
+- `final` — Solo versión final (predeterminado)
+- `latest` — Entre los trabajos completados con éxito bajo la misma política, se conserva el último admitido. Si uno anterior termina después, mantiene su plazo original. `immediate=true` — Cuando un trabajo posterior termina con éxito, se programa el borrado del resultado anterior, salvo si es la versión final o tiene una revisión de PDF.
+- `all` — Todos los éxitos
+- `individual` — Activa `individual` antes de usar `pin`. Puedes usar `release` en cualquier modo.
+
+Si el administrador bloquea las nuevas retenciones de larga duración, el modo actual sigue visible. Puedes cambiar a `timed` o `final` y quitar las retenciones existentes.
+
+Revisa y explica el efecto. Repite con `planHash` solo tras la confirmación. Al dejar de conservar un resultado, puede caducar de inmediato. `release-all` quita todas las protecciones adicionales. La versión final sigue protegida.
+
+`{"change":"release-all"}` — Antes de borrar el proyecto, revisa en `plan.releaseAll` los totales de todas las páginas. Verás los trabajos (`count`), los bytes (`bytes`) y los trabajos que caducan al instante (`expireNow`). El modo se mantiene. Si cambia la selección, repite la vista previa.
+
+`GET` / `PATCH` — `/api/v1/projects/{projectId}/output-retention`, `/app/api/v1/projects/{id}/output-retention`.
+
+```json
+{"change":"pin","target":{"revisionId":"…","jobId":"…"}}
+```
+
 ### Versión final de un proyecto {#project-final-version}
 
-El propietario puede marcar como versión final un trabajo terminado de una revisión guardada concreta cuyo PDF publicado siga vigente. Mientras esté seleccionado, se conservan sin caducidad el PDF y las salidas SVG publicadas. Quita la selección antes de eliminar el proyecto o el trabajo seleccionado. Al quitarla o sustituirla se restablece el plazo original del trabajo anterior, que puede haber vencido.
+El propietario puede marcar como versión final un trabajo terminado de una revisión guardada concreta cuyo PDF publicado siga vigente. Mientras esté seleccionado, se conservan sin caducidad el PDF y las salidas SVG publicadas. Las protecciones independientes se mantienen al cambiar la versión final. Quita ambas antes de eliminar un trabajo o proyecto o de reintentar el SVG.
 
-En la página del proyecto de la web, elige **Marcar como versión final** en el historial de conversiones o **Quitar versión final** para quitar la selección. Antes de sustituirla o quitarla, la página pide que confirmes que los archivos anteriores recuperan su plazo original. En MCP, consulta la selección con `get_project_final_version` y cámbiala con `update_project_final_version`. Los cambios mediante Remote MCP directo y MCP público requieren `mcp:delete`. Un cliente de IA debe explicar el efecto y obtener tu confirmación antes de sustituir o quitar la selección.
+En la página del proyecto de la web, elige **Marcar como versión final** en el historial de conversiones o **Quitar versión final** para quitar la selección. Sin otra protección, vuelve a aplicarse el plazo original. Los archivos caducados pueden eliminarse de inmediato. En MCP, consulta la selección con `get_project_final_version` y cámbiala con `update_project_final_version`. Los cambios mediante Remote MCP directo y MCP público requieren `mcp:delete`. Un cliente de IA debe explicar el efecto y obtener tu confirmación antes de sustituir o quitar la selección.
 
 Usa [`projects final`](/es/docs/cli/#project-final-version) para consultar `selectionRevision`. Pasa ese valor a `projects mark-final` para cambiar la selección o a [`projects unmark-final`](/es/docs/cli/#project-final-version) para quitarla. Solo puedes omitirlo al marcar si la selección nunca ha cambiado.
 
@@ -87,6 +119,8 @@ La tabla se aplica a los trabajos normales asociados a una revisión guardada. E
 | Local MCP     | `render:read:own`                            | Token del trabajo renovado con una clave de la misma cadena de rotación que la clave original del trabajo | Mismos requisitos que para el estado | La misma cadena de rotación. Cancelar o eliminar requiere un token renovado del trabajo. Reintentar requiere `render:create`.                                                                    |
 | API HTTP      | `render:read:own`                            | Token válido para ese trabajo                                                                             | Mismos requisitos que para el estado | Cancelar o eliminar requiere un token válido del trabajo. Reintentar requiere `render:create` y una clave de la misma cadena de rotación que la clave original del trabajo.                      |
 
+Para cancelar o eliminar con un ticket renovado, la clave también necesita `render:create`.
+
 Para renovar un token por HTTP se requiere `render:read:own` y una clave de la misma cadena de rotación que la clave original del trabajo. Al crear un trabajo se puede emitir un token con `render:create`. Cuando una clave de API se rota de forma normal tras la introducción del registro de rotaciones, la clave sucesora activa hereda el acceso dentro de los límites de sus permisos. La clave anterior y sus tokens dejan de funcionar. Las claves emitidas de forma independiente para la misma cuenta de servicio pueden consultar el historial compartido con el permiso de lectura y crear trabajos nuevos desde revisiones compartidas con el permiso de creación. Las operaciones sobre trabajos existentes quedan reservadas a la cadena de rotación original. La revocación por sí sola no transfiere el acceso. Las rotaciones anteriores a la introducción del registro tampoco transfieren permisos.
 
 Siguen aplicándose el estado del trabajo y el plazo de conservación de los archivos de salida. Las vistas previas de borradores tienen sus propias reglas de lectura.
@@ -97,13 +131,13 @@ Abre un proyecto guardado y elige **Editar TeX**. Los cambios se guardan en el b
 
 Los proyectos nuevos se abren con un `main.tex` vacío. Mientras el documento principal esté vacío puedes empezar con una plantilla. Para retomar una versión guardada, elige **Editar desde esta revisión**. Si ya tienes un borrador, confirma antes de reemplazarlo.
 
-Para compilar solo cuando lo necesites, desactiva **Compilación automática** y pulsa **Compilar**. Elige **Salidas de la versión guardada** y pulsa **Guardar una versión** para conservar el borrador y sus ajustes. Si necesitas SVG, abre la revisión guardada y pulsa **Convertir de nuevo**.
+Para compilar solo cuando lo necesites, desactiva **Compilación automática** y pulsa **Compilar**. Elige **⋯** → **Guardar una versión** → **Salidas de la versión guardada** y pulsa **Guardar una versión** para conservar el borrador y sus ajustes. Si necesitas SVG, abre la revisión guardada y pulsa **Convertir de nuevo**.
 El editor muestra el estado de compilación y la vista previa mientras trabajas.
 
 ## Archivos excluidos del envío {#送信から除外されるもの}
 
-- **Exclusiones automáticas.** La CLI omite `.git`, `.render` y archivos auxiliares de LaTeX como `.aux`. Rechaza los enlaces simbólicos.
-- **Archivos no admitidos.** Mueve fuera del proyecto las carpetas innecesarias, como `node_modules`. Si envías una carpeta con extensiones no admitidas, la CLI muestra la ruta y se detiene. Para conservar un archivo como `README.md` en el proyecto pero excluirlo del envío, añade a `.latexrenderignore` en la raíz una línea con `README.md`. El servidor verifica las mismas reglas de extensión en el ZIP.
+- **Exclusiones automáticas.** La CLI omite `.git`, `node_modules`, `.n624-latex.json`, `.render` y archivos auxiliares de LaTeX como `.aux`. Rechaza los enlaces simbólicos.
+- **Archivos no admitidos.** Si envías una carpeta con extensiones no admitidas, la CLI muestra la ruta y se detiene. Para conservar un archivo como `README.md` en el proyecto pero excluirlo del envío, añade a `.latexrenderignore` en la raíz una línea con `README.md`. El servidor verifica las mismas reglas de extensión en el ZIP.
 - **Extensiones admitidas** (sin distinguir mayúsculas y minúsculas)
   `.tex`, `.sty`, `.cls`, `.bib`, `.bst`, `.csv`, `.dat`, `.txt`, `.png`, `.jpg`, `.jpeg`, `.pdf`
   Los archivos `.bst` son estilos de bibliografía de BibTeX y pueden estar en subcarpetas. Si un estilo propio usa una extensión que no aparece en la lista, consulta al administrador antes de cambiarla.
@@ -111,6 +145,7 @@ El editor muestra el estado de compilación y la vista previa mientras trabajas.
 ## Límites {#制限}
 
 - **Número de archivos.** Hasta 500.
+- Usa hasta 10 componentes por ruta, incluido el archivo. Cada nombre admite hasta 200 caracteres y 255 bytes UTF-8. Renombra las rutas que solo difieran en mayúsculas o normalización Unicode.
 - **Tamaños predeterminados.** 20 MiB para el ZIP, 100 MiB en total tras la extracción y 20 MiB por archivo.
 - **Punto de entrada.** Ruta relativa a un archivo `.tex` dentro de la entrada. Por defecto se usa `main.tex` en la raíz.
 - **Seguridad.** Se desactivan el acceso al intérprete de comandos desde TeX (incluido `\write18`), la ejecución de órdenes externas y las conexiones de red externas.

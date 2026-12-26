@@ -31,13 +31,16 @@ export async function openAdminPage(
     viewport: { width: 390, height: 844 },
     ...options,
   });
-  await page.route(origin + "/**", async (route) => {
+  const pageOrigin = options.baseURL ? new URL(options.baseURL).origin : origin;
+  await page.route(pageOrigin + "/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path === "/auth/session")
       return route.fulfill({ json: { csrfToken: "fixture-csrf" } });
     if (path === "/admin/api/v1/me")
-      return route.fulfill({ json: { role: "owner", userId: "user_owner", displayLocale: locale } });
+      return route.fulfill({
+        json: { role: "owner", userId: "user_owner", displayLocale: locale },
+      });
     if (path.startsWith("/admin/api/v1/")) {
       if (request.method() === "POST")
         expect(request.headers()["x-csrf-token"]).toBe("fixture-csrf");

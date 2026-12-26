@@ -3,18 +3,33 @@ import { z } from "zod";
 import {
   createRenderTicketRequestSchema,
   createSourceTicketRequestSchema,
+  JobStatusSchema,
   hasNulCharacter,
   projectDisplayNameSchema,
+  projectRetentionQuerySchema,
+  projectRetentionUpdateSchema,
   projectFinalVersionUpdateSchema,
   projectIdSchema,
   projectRevisionIdSchema,
+  fontCheckSchema,
+  fontDiagnosisSchema,
+  fontExportSchema,
+  fontIdsSchema,
   renderEngineSchema,
   renderOutputsSchema,
   type RenderApiScope,
 } from "@latex-renderer/contracts";
-import { ProjectOperations } from "@latex-renderer/database";
+import {
+  ProjectOperations,
+  ProjectOutputRetention,
+  revisionFontIds,
+} from "@latex-renderer/database";
 import {
   downloadProjectSource,
+  checkFonts,
+  checkFontSelection,
+  fontStoreForRequest,
+  requireFontId,
   listSourceDownloads,
   readSourceDownload,
   jobArchiveResponse,
@@ -37,14 +52,19 @@ import type { InternalApiDependencies } from "./types.js";
 import { mountAuthoringRoutes } from "./authoring.js";
 
 const displayName = projectDisplayNameSchema;
-const originalFilename = z.string().trim().min(1).max(240).refine(
-  (value) =>
-    !value.includes("/") &&
-    !value.includes("\\") &&
-    value !== "." &&
-    value !== ".." &&
-    !hasNulCharacter(value),
-);
+const originalFilename = z
+  .string()
+  .trim()
+  .min(1)
+  .max(240)
+  .refine(
+    (value) =>
+      !value.includes("/") &&
+      !value.includes("\\") &&
+      value !== "." &&
+      value !== ".." &&
+      !hasNulCharacter(value),
+  );
 export const projectNameRequestSchema = z.strictObject({ displayName });
 export const attachProjectRevisionRequestSchema = z.strictObject({
   sourceId: z.string().regex(/^source_[a-f0-9]{32}$/),
@@ -53,6 +73,7 @@ export const attachProjectRevisionRequestSchema = z.strictObject({
   originalFilename,
   outputs: renderOutputsSchema,
   engine: renderEngineSchema.optional(),
+  fontIds: fontIdsSchema.optional(),
 });
 export const renderProjectRevisionRequestSchema = z.strictObject({
   outputs: renderOutputsSchema.unwrap().optional(),
@@ -67,7 +88,8 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
     service = new RenderTicketsService(deps),
     sources = new SourceTicketsService(deps),
     projects = new ProjectOperations(deps.database);
-  const projectId = projectIdSchema, revisionId = projectRevisionIdSchema;
+  const projectId = projectIdSchema,
+    revisionId = projectRevisionIdSchema;
   function actor(c: string | undefined, scope: RenderApiScope) {
     const identity = deps.apiKeys.authenticate(parseBearer(c), scope);
     if (
@@ -118,13 +140,145 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
       deps.maxUserStorageBytes,
     );
   }
+  r.post("/fonts/check", async (c) => {
+    const owner = actor(c.req.header("Authorization"), "render:fonts:read");
+    actor(c.req.header("Authorization"), "render:project:read");
+    fontStoreForRequest(deps, owner, "read");
+    const input = parse(
+      fontCheckSchema,
+      await c.req.json().catch(() => undefined),
+    );
+    return c.json(await checkFonts(deps, sourceStore(), owner, input));
+  });
+  function fontAuthorization(
+    header: string | undefined,
+    owner: ReturnType<typeof actor>,
+    pack: boolean,
+  ) {
+    const token = parseBearer(header);
+    return () => {
+      const current = deps.apiKeys.authenticate(token, "render:fonts:write", {
+        recordUsage: false,
+      });
+      if (pack)
+        deps.apiKeys.authenticate(token, "render:fonts:share", {
+          recordUsage: false,
+        });
+      if (
+        current.userId !== owner.userId ||
+        current.serviceAccountId !== owner.id
+      )
+        throw new AppError("FORBIDDEN", "Font is missing or unavailable", 403);
+    };
+  }
+  r.post("/fonts/import", async (c) => {
+    const header = c.req.header("Authorization");
+    const owner = actor(header, "render:fonts:share");
+    actor(header, "render:fonts:write");
+    const store = fontStoreForRequest(deps, owner, "upload");
+    return c.json(
+      await store.importPack(
+        owner.userId,
+        c.req.raw,
+        fontAuthorization(header, owner, true),
+      ),
+      201,
+    );
+  });
+  r.post("/fonts/export", async (c) => {
+    const owner = actor(c.req.header("Authorization"), "render:fonts:share");
+    actor(c.req.header("Authorization"), "render:fonts:write");
+    const input = parse(
+      fontExportSchema,
+      await c.req.json().catch(() => undefined),
+    );
+    return fontStoreForRequest(deps, owner, "write").exportPack(
+      owner.userId,
+      input.fontIds,
+      c.req.raw.signal,
+    );
+  });
+  r.post("/fonts/diagnose", async (c) => {
+    const owner = actor(c.req.header("Authorization"), "render:fonts:share");
+    actor(c.req.header("Authorization"), "render:fonts:write");
+    const input = parse(
+      fontDiagnosisSchema,
+      await c.req.json().catch(() => undefined),
+    );
+    return c.json(
+      await fontStoreForRequest(deps, owner, "write").diagnose(
+        owner.userId,
+        input.repair,
+      ),
+    );
+  });
+  r.get("/fonts", (c) => {
+    const owner = actor(c.req.header("Authorization"), "render:fonts:read");
+    return c.json(
+      fontStoreForRequest(deps, owner, "read").page(
+        owner.userId,
+        c.req.query("cursor"),
+        pageSize(c.req.query("pageSize"), { defaultSize: 20, maxSize: 50 }),
+      ),
+    );
+  });
+  r.get("/fonts/:id", (c) => {
+    const owner = actor(c.req.header("Authorization"), "render:fonts:read");
+    return c.json(
+      fontStoreForRequest(deps, owner, "read").inspect(
+        owner.userId,
+        requireFontId(c.req.param("id")),
+      ),
+    );
+  });
+  r.post("/fonts", async (c) => {
+    const header = c.req.header("Authorization");
+    const owner = actor(header, "render:fonts:write");
+    const store = fontStoreForRequest(deps, owner, "upload");
+    return c.json(
+      await store.uploadStream(
+        owner.userId,
+        c.req.raw,
+        fontAuthorization(header, owner, false),
+      ),
+      201,
+    );
+  });
+  for (const action of ["share", "disable", "delete"] as const) {
+    const method = action === "delete" ? "DELETE" : "POST";
+    r.on(
+      method,
+      action === "delete" ? "/fonts/:id" : "/fonts/:id/" + action,
+      (c) => {
+        const owner = actor(
+          c.req.header("Authorization"),
+          action === "share" ? "render:fonts:share" : "render:fonts:write",
+        );
+        const id = requireFontId(c.req.param("id") ?? "");
+        fontStoreForRequest(deps, owner, "write").change(
+          owner.userId,
+          id,
+          action,
+        );
+        return c.json({ id, action });
+      },
+    );
+  }
   mountAuthoringRoutes(r, deps, service, sourceStore, actor, resourceLimits);
   function sourceDownloadOwner(c: Context) {
     const token = parseBearer(c.req.header("Authorization"));
     return (options: { recordUsage: boolean }) => {
-      const identity = deps.apiKeys.authenticate(token, "render:read:own", options);
+      const identity = deps.apiKeys.authenticate(
+        token,
+        "render:read:own",
+        options,
+      );
       if (identity.keyKind !== "render")
-        throw new AppError("INSUFFICIENT_SCOPE", "A rendering API key is required", 403);
+        throw new AppError(
+          "INSUFFICIENT_SCOPE",
+          "A rendering API key is required",
+          403,
+        );
       return identity;
     };
   }
@@ -133,26 +287,36 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
     if (!/^source_[a-f0-9]{32}$/.test(sourceId))
       throw new AppError("INVALID_SOURCE_ID", "Source id is invalid", 400);
     if (deps.storageRoot === undefined)
-      throw new AppError("SOURCE_DOWNLOAD_UNAVAILABLE", "Source downloads are unavailable", 503);
+      throw new AppError(
+        "SOURCE_DOWNLOAD_UNAVAILABLE",
+        "Source downloads are unavailable",
+        503,
+      );
     return { sourceId, storageRoot: deps.storageRoot };
   }
   function sourceDownload(c: Context, kind: "archive" | "file") {
     const authorize = sourceDownloadOwner(c);
-    return sourceDownloadResponse({
-      database: deps.database,
-      limits: resourceLimits,
-      authorize,
-      ...sourceDownloadInput(c),
-      target: sourceDownloadTarget(kind, new URL(c.req.url).searchParams),
-      signal: c.req.raw.signal,
-    }, c.req.raw.method === "HEAD");
+    return sourceDownloadResponse(
+      {
+        database: deps.database,
+        limits: resourceLimits,
+        authorize,
+        ...sourceDownloadInput(c),
+        target: sourceDownloadTarget(kind, new URL(c.req.url).searchParams),
+        signal: c.req.raw.signal,
+      },
+      c.req.raw.method === "HEAD",
+    );
   }
   // The outputs of a finished Job, with its one-off Source on request. The key
   // needs the same scope and Job ownership as for a Job ticket.
   r.get("/jobs/:jobId/archive", async (c) => {
     const authorize = sourceDownloadOwner(c);
     const readJob = () =>
-      service.requireOwnedJob(authorize({ recordUsage: true }), c.req.param("jobId"));
+      service.requireOwnedJob(
+        authorize({ recordUsage: true }),
+        c.req.param("jobId"),
+      );
     authorize({ recordUsage: false });
     const includeSource = parse(
       z.strictObject({ includeSource: z.literal("true").optional() }),
@@ -160,7 +324,11 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
     ).includeSource;
     const { database, storageRoot, artifactRetentionHours } = deps;
     if (storageRoot === undefined)
-      throw new AppError("ARTIFACT_DOWNLOAD_UNAVAILABLE", "Output downloads are unavailable", 503);
+      throw new AppError(
+        "ARTIFACT_DOWNLOAD_UNAVAILABLE",
+        "Output downloads are unavailable",
+        503,
+      );
     const { signal } = c.req.raw;
     return jobArchiveResponse({
       database,
@@ -202,7 +370,11 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
     const { sourceId, storageRoot } = sourceDownloadInput(c);
     const offset = c.req.query("offset") ?? "0";
     if (!/^\d{1,9}$/.test(offset))
-      throw new AppError("INVALID_REQUEST", "Source file offset is invalid", 400);
+      throw new AppError(
+        "INVALID_REQUEST",
+        "Source file offset is invalid",
+        400,
+      );
     return c.json(
       await readSourceDownload(
         deps.database,
@@ -215,8 +387,23 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
       ),
     );
   });
-  r.get("/sources/downloads/:sourceId/archive", (c) => sourceDownload(c, "archive"));
+  r.get("/sources/downloads/:sourceId/archive", (c) =>
+    sourceDownload(c, "archive"),
+  );
   r.get("/sources/downloads/:sourceId/file", (c) => sourceDownload(c, "file"));
+  r.get("/jobs", (c) =>
+    c.json(
+      projects.history(
+        actor(c.req.header("Authorization"), "render:read:own"),
+        {
+          cursor: c.req.query("cursor"),
+          limit: pageSize(c.req.query("pageSize")),
+          status: parse(JobStatusSchema.optional(), c.req.query("status")),
+          retentionHours: deps.artifactRetentionHours,
+        },
+      ),
+    ),
+  );
   r.get("/projects", (c) =>
     c.json(
       projects.list(actor(c.req.header("Authorization"), "render:read:own"), {
@@ -227,11 +414,15 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
   );
   r.post("/projects", async (c) => {
     const owner = actor(c.req.header("Authorization"), "render:create"),
-      input = parse(
-        projectNameRequestSchema,
-        await c.req.json(),
-      );
-    return c.json(projects.create(owner, input.displayName), 201);
+      input = parse(projectNameRequestSchema, await c.req.json());
+    return c.json(
+      projects.create(
+        owner,
+        input.displayName,
+        c.req.header("Idempotency-Key"),
+      ),
+      201,
+    );
   });
   r.get("/projects/:id", (c) =>
     c.json(
@@ -248,10 +439,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
   r.patch("/projects/:id", async (c) => {
     const owner = actor(c.req.header("Authorization"), "render:create"),
       id = parse(projectId, c.req.param("id")),
-      input = parse(
-        projectNameRequestSchema,
-        await c.req.json(),
-      );
+      input = parse(projectNameRequestSchema, await c.req.json());
     projects.rename(owner, id, input.displayName);
     return c.json({ id, displayName: input.displayName });
   });
@@ -261,14 +449,54 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
     projects.delete(owner, id);
     return c.json({ id, deleted: true });
   });
-  r.get("/projects/:id/final-version", (c) => c.json(projects.finalVersion(
-    actor(c.req.header("Authorization"), "render:project:state:read"), parse(projectId, c.req.param("id")),
-  )));
-  r.patch("/projects/:id/final-version", async (c) => c.json(await projects.updateFinalVersion(
-    actor(c.req.header("Authorization"), "render:project:state:write"), parse(projectId, c.req.param("id")),
-    parse(projectFinalVersionUpdateSchema, await c.req.json().catch(() => undefined)),
-    deps.storageRoot, deps.artifactRetentionHours,
-  )));
+  const outputRetention = new ProjectOutputRetention(
+    deps.database,
+    deps.artifactRetentionHours,
+  );
+  r.get("/projects/:id/output-retention", (c) =>
+    c.json(
+      outputRetention.get(
+        actor(c.req.header("Authorization"), "render:project:state:read"),
+        parse(projectId, c.req.param("id")),
+        parse(projectRetentionQuerySchema, c.req.query()).cursor,
+      ),
+    ),
+  );
+  r.patch("/projects/:id/output-retention", async (c) =>
+    c.json(
+      await outputRetention.update(
+        actor(c.req.header("Authorization"), "render:project:state:write"),
+        parse(projectId, c.req.param("id")),
+        parse(
+          projectRetentionUpdateSchema,
+          await c.req.json().catch(() => undefined),
+        ),
+        deps.storageRoot,
+      ),
+    ),
+  );
+  r.get("/projects/:id/final-version", (c) =>
+    c.json(
+      projects.finalVersion(
+        actor(c.req.header("Authorization"), "render:project:state:read"),
+        parse(projectId, c.req.param("id")),
+      ),
+    ),
+  );
+  r.patch("/projects/:id/final-version", async (c) =>
+    c.json(
+      await projects.updateFinalVersion(
+        actor(c.req.header("Authorization"), "render:project:state:write"),
+        parse(projectId, c.req.param("id")),
+        parse(
+          projectFinalVersionUpdateSchema,
+          await c.req.json().catch(() => undefined),
+        ),
+        deps.storageRoot,
+        deps.artifactRetentionHours,
+      ),
+    ),
+  );
   r.get("/projects/:id/revisions/:revisionId/jobs", (c) =>
     c.json(
       projects.jobs(
@@ -352,7 +580,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
       id = parse(projectId, c.req.param("id")),
       input = parse(
         attachProjectRevisionRequestSchema,
-        await c.req.json(),
+        checkFontSelection(await c.req.json()),
       ),
       revision = projects.attachRevision(owner, {
         projectId: id,
@@ -362,6 +590,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
         originalFilename: input.originalFilename,
         outputs: input.outputs,
         engine: input.engine,
+        fontIds: input.fontIds,
       });
     return c.json(
       {
@@ -372,6 +601,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
         entrypoint: revision.entrypoint,
         outputs: projects.renderOutputs(revision),
         engine: revision.engine,
+        fontIds: revisionFontIds(deps.database, revision.id),
       },
       201,
     );
@@ -468,7 +698,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
         400,
       );
     const parsed = createRenderTicketRequestSchema(maxUploadBytes).safeParse(
-      await c.req.json(),
+      checkFontSelection(await c.req.json()),
     );
     if (!parsed.success)
       throw new AppError("INVALID_REQUEST", "Ticket request is invalid", 400);

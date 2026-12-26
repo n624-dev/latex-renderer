@@ -3,6 +3,14 @@ import type { PsiLimit } from "./psi-limit.mjs";
 export const defaultMaxUserActiveJobs: 20;
 export const defaultMaxServiceAccountActiveJobs: 5;
 export const defaultSourceOrphanRetentionMinutes: 60;
+export function isLegacyOrphanDefault(row: {
+  key: string;
+  value_json: string;
+  updated_by?: string;
+}): boolean;
+export function sourceOrphanRetentionMinutes(
+  environment?: NodeJS.ProcessEnv,
+): number;
 export const retentionSettingKeys: readonly [
   "artifact_retention_hours",
   "source_retention_hours",
@@ -32,10 +40,10 @@ export const runtimeSettingKeys: readonly [
 ];
 export type RuntimeSettingKey = (typeof runtimeSettingKeys)[number];
 export type PsiSettingKey =
-  | "renderer_memory_psi_limit_percent"
-  | "renderer_io_psi_limit_percent";
-export type RuntimeSettingValue<K extends RuntimeSettingKey = RuntimeSettingKey> =
-  K extends PsiSettingKey ? PsiLimit : number;
+  "renderer_memory_psi_limit_percent" | "renderer_io_psi_limit_percent";
+export type RuntimeSettingValue<
+  K extends RuntimeSettingKey = RuntimeSettingKey,
+> = K extends PsiSettingKey ? PsiLimit : number;
 interface RuntimeSettingLimits {
   maxQueueLength: number;
   maxUserStorageBytes: number;
@@ -53,7 +61,9 @@ export interface RuntimeSettingDefinition<V extends PsiLimit = number> {
   minimumEnabled?: number;
 }
 /** The host value of the automatic limit. Zero means off. */
-export function resourceShortageLimitMinutes(environment: NodeJS.ProcessEnv): number;
+export function resourceShortageLimitMinutes(
+  environment: NodeJS.ProcessEnv,
+): number;
 export function runtimeSettingDefinitions(
   limits: RuntimeSettingLimits,
   environment?: NodeJS.ProcessEnv,
@@ -70,10 +80,9 @@ export function resolveSettingDefinition<K extends RuntimeSettingKey>(
   definition: RuntimeSettingDefinition<RuntimeSettingValue<K>>,
   row?: { value_json: string },
 ): EffectiveRuntimeSetting<K>;
-export type EffectiveRuntimeSetting<K extends RuntimeSettingKey = RuntimeSettingKey> = Omit<
-  RuntimeSettingDefinition<RuntimeSettingValue<K>>,
-  "host"
-> & {
+export type EffectiveRuntimeSetting<
+  K extends RuntimeSettingKey = RuntimeSettingKey,
+> = Omit<RuntimeSettingDefinition<RuntimeSettingValue<K>>, "host"> & {
   key: K;
   value: RuntimeSettingValue<K>;
   source: "database" | "host" | "default";

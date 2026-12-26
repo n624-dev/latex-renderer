@@ -4,17 +4,17 @@ category: Własny serwer
 title: Aktualizacja serwera i powrót do poprzedniej wersji
 description: Jak zastosować wydanie stabilne, sprawdzić wynik i wybrać metodę odzyskiwania po awarii.
 navOrder: 68
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "6449d05d28ff"
-translatedFrom: "4fcaff18fd29"
+revision: "5a771fd00d42"
+translatedFrom: "a22060f56b6b"
 ---
 
 ## Przed aktualizacją {#更新する前に}
 
 | Co chcesz zmienić | Gdzie to zrobić |
 | --- | --- |
-| Aplikacja serwera | **Administracja → Aktualizacje** |
+| Aplikacja serwera | **Administracja → Aktualizacje oprogramowania** |
 | Wersja TeX Live lub języki | **Administracja → Środowisko TeX**. Zobacz [Zmiana środowiska TeX](/pl/docs/self-hosting/#tex環境の初期設定). |
 | Lokalny pakiet APT `n624-latex` | [Aktualizacja pakietu APT](/pl/docs/client/#apt-版の更新) |
 
@@ -51,13 +51,14 @@ Strona pokazuje **Nieudany krok** lub **Ostatni potwierdzony krok**, przyczynę,
 
 ## Zastosowanie wydania stabilnego {#正式版を適用する}
 
-1. Zaloguj się jako właściciel i otwórz **Administracja → Aktualizacje** (`/admin/updates/`).
-2. Przy każdej aktualizacji wpisz dokładną wersję docelową i wybierz **Sprawdź aktualizacje**. Wpisz ją ponownie tuż przed instalacją i sprawdź w oknie dialogowym.
-3. Wybierz **Pobierz, zweryfikuj i zaktualizuj**, wpisz powód zmiany i wybierz **Rozpocznij aktualizację**.
-4. Śledź kroki i czas, który upłynął, aż pojawi się stan **Zakończono pomyślnie**. **Identyfikator operacji** znajduje się w sekcji **Szczegółowy dziennik**.
+1. Zaloguj się jako właściciel i otwórz **Administracja → Aktualizacje oprogramowania** (`/admin/updates/`).
+2. Wybierz **Sprawdź aktualizacje**. Sprawdzanie tylko wyszukuje nowszą wersję. Odświeżenie listy może uruchomić automatyczną aktualizację.
+3. Wybierz proponowaną wersję lub użyj **Podaj wersję**, aby wpisać i sprawdzić dokładną wersję. Sprawdź cel, podaj powód i wybierz **Pobierz, zweryfikuj i zaktualizuj**.
+4. Śledź kroki i czas, który upłynął, aż pojawi się stan **Zakończono pomyślnie**. Identyfikator operacji znajduje się obok czasu trwania.
    - Jeśli aplikacja jest już aktualna, ale trzeba jeszcze zmienić aktualizator, sprawdź wynik tej samej operacji i szczegóły aktualizatora.
    - Operacja trwa także po zamknięciu przeglądarki. Jeśli podczas restartu pojawi się `502`, poczekaj na ponowne połączenie interfejsu. Do tego czasu strona pokazuje ostatni potwierdzony postęp.
    - Jeśli aktualizator wykonujący operację nie zapisuje jeszcze kroków, widoczne są tylko stan i dziennik. Aktualizacje i wycofania środowiska TeX w panelu administracyjnym pokazują postęp w ten sam sposób.
+   - Jeśli odpowiedź nie dotarła, widoczną operację mógł rozpocząć inny właściciel lub mechanizm automatycznej aktualizacji. Przed ponowną próbą sprawdź bieżącą wersję i dziennik.
 5. Zaloguj się w innej przeglądarce lub oknie prywatnym. Przekonwertuj typowy dokument, sprawdź pobieranie PDF oraz wersje aplikacji i aktualizatora.
 
 Polecenie `n624-latex admin update status --json` pokazuje w `toolchain.node` wersję Node.js używaną przez działający Updater oraz obsługiwane wersje główne. `toolchain.corepack` podaje zainstalowaną wersję Corepack albo `null`, jeśli nie można jej ustalić.

@@ -2,6 +2,7 @@ import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { ProjectRevisionChangeInput } from "@latex-renderer/contracts";
 import {
+  revisionFontIds,
   ProjectDocumentState,
   ProjectOperations,
   assertSourceWritable,
@@ -213,6 +214,7 @@ export class RemoteSourceRevisions {
         entrypoint: revision.entrypoint,
         outputs: this.database.projects.renderOutputs(revision),
         engine: revision.engine,
+        fontIds: revisionFontIds(this.database, revision.id),
         ...(revision.authoring_profile && {
           authoringProfile: revision.authoring_profile,
         }),
@@ -269,6 +271,7 @@ export class RemoteSourceRevisions {
             originalFilename: selected.revision.original_filename,
             outputs: this.database.projects.renderOutputs(selected.revision),
             engine: selected.revision.engine,
+            parentRevisionId: revisionId,
             authoringProfile: revisionConditions.authoringProfile,
           });
           documentState.recordRevisionChange(actor, {
@@ -361,7 +364,9 @@ export class RemoteSourceRevisions {
           archive,
           verified.paths,
           {
-            oneOffDownload: saveProjectRevision === undefined && source.one_off_download === 1,
+            oneOffDownload:
+              saveProjectRevision === undefined &&
+              source.one_off_download === 1,
             ...(saveProjectRevision && { onReady: saveProjectRevision }),
           },
         );

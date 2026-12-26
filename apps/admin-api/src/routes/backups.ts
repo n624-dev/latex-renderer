@@ -63,9 +63,7 @@ function controlQueue(size: number, waitMs: number, totalMs: number) {
     if (next) next();
     else running--;
   };
-  return async (
-    run: (timeoutMs: number) => Control,
-  ): Promise<object> => {
+  return async (run: (timeoutMs: number) => Control): Promise<object> => {
     const deadline = Date.now() + totalMs;
     if (running < size) running++;
     else if (waiting.length >= maxWaitingControls) throw unavailable();
@@ -98,11 +96,7 @@ function requestRetention(
   proposedPolicy?: z.infer<typeof limits>,
 ) {
   const options = { minFreeStorageBytes, proposedPolicy };
-  return requestBackup(
-    timeoutMs,
-    `retention ${JSON.stringify(options)}`,
-    true,
-  );
+  return requestBackup(timeoutMs, `retention ${JSON.stringify(options)}`, true);
 }
 
 function requestBackup(
@@ -156,8 +150,7 @@ function requestBackup(
   return { response, closed };
 }
 
-export function createBackupsRouter(deps: AdminDependencies): Hono {
-  const router = new Hono();
+export function createBackupControls(minFreeStorageBytes: number) {
   // latex-renderer-backup-control.socket refuses a fifth connection. At most
   // three are used here. Reads have their own queue, so slow reads never delay
   // a change.
@@ -168,10 +161,7 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
     changeWaitMs + controlTimeoutMs,
   );
   const reads = new Map<string, Promise<object>>();
-  const read = (
-    key: string,
-    request: (timeoutMs: number) => Control,
-  ) => {
+  const read = (key: string, request: (timeoutMs: number) => Control) => {
     const running = reads.get(key);
     if (running) return running;
     const result = readQueue(request).finally(() => {
@@ -194,11 +184,25 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
       reads.clear();
     }
   };
+  return {
+    change,
+    changeQueue,
+    status: () =>
+      read("status", (timeoutMs) => requestBackup(timeoutMs, "status")),
+    retention: (proposedPolicy?: z.infer<typeof limits>) =>
+      read(`retention ${JSON.stringify(proposedPolicy)}`, (timeoutMs) =>
+        requestRetention(timeoutMs, minFreeStorageBytes, proposedPolicy),
+      ),
+  };
+}
+
+export function createBackupsRouter(deps: AdminDependencies): Hono {
+  const router = new Hono();
+  const { change, changeQueue, status, retention } =
+    deps.backupControls ?? createBackupControls(deps.minFreeStorageBytes);
   router.get("/status", async (c) => {
     await requireOwnerActor(deps, c, "admin:system:read");
-    return c.json(
-      await read("status", (timeoutMs) => requestBackup(timeoutMs, "status")),
-    );
+    return c.json(await status());
   });
   for (const action of ["create", "verify"] as const) {
     router.post(`/${action}`, async (c) => {
@@ -227,11 +231,7 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
       query.length === 0
         ? undefined
         : parse(proposal, Object.fromEntries(query));
-    return c.json(
-      await read(`retention ${JSON.stringify(proposedPolicy)}`, (timeoutMs) =>
-        requestRetention(timeoutMs, deps.minFreeStorageBytes, proposedPolicy),
-      ),
-    );
+    return c.json(await retention(proposedPolicy));
   });
   router.post("/retention", async (c) => {
     const actor = await requireOwnerActor(deps, c, "admin:system:write");
@@ -291,16 +291,14 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
 
     const prune = await change((timeoutMs) =>
       requestBackup(timeoutMs, "prune", true),
-    ).catch(
-      (error: unknown) => {
-        if (
-          !(error instanceof AppError) ||
-          error.code !== "BACKUP_CONTROL_UNAVAILABLE"
-        )
-          throw error;
-        return { status: "failed", warnings: [error.code] };
-      },
-    );
+    ).catch((error: unknown) => {
+      if (
+        !(error instanceof AppError) ||
+        error.code !== "BACKUP_CONTROL_UNAVAILABLE"
+      )
+        throw error;
+      return { status: "failed", warnings: [error.code] };
+    });
     return c.json({ policy, prune });
   });
   return router;

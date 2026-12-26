@@ -4,13 +4,15 @@ category: Applicazione web
 title: Convertire documenti nel browser
 description: Crea un PDF da un file TeX o ZIP e consulta i risultati delle conversioni precedenti.
 navOrder: 12
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "f323521ef13a"
-translatedFrom: "b0d09a2dc271"
+revision: "0669839ffae9"
+translatedFrom: "1fdb94c4ef7e"
 ---
 
 ## Creare un PDF nel browser {#ブラウザでpdfへ変換}
+
+**Arresto di emergenza** — Le nuove richieste, le visualizzazioni e i download sono bloccati. I trasferimenti si interrompono. I lavori in corso tornano in coda finché un amministratore non riattiva il servizio. Anche dopo un breve arresto, le anteprime, le verifiche dei PDF e i test dei documenti tornano in coda.
 
 1. Apri l’[applicazione web](/app/) e accedi con il metodo indicato dall’amministratore.
 2. Seleziona i file o trascinali sulla pagina.
@@ -19,9 +21,16 @@ translatedFrom: "b0d09a2dc271"
    - Se selezioni solo file `.tex`, scegli se convertire ognuno come documento autonomo o tutti insieme come un unico documento. La conversione insieme è preselezionata quando tra i file c’è `main.tex`.
    - I file nascosti e i tipi non supportati di una cartella non vengono inviati. La pagina li elenca prima della conversione.
 3. Un `main.tex` al primo livello è il documento principale (il punto di ingresso). Se manca e ci sono più file `.tex`, scegli il documento principale.
+   - Prima del caricamento, il browser verifica se mancano file. Per ciascuno indica il file e la riga che lo richiamano. Scegli **Aggiungi file** per inserirlo nel percorso previsto oppure procedi con la conversione. Il controllo può ignorare i nomi generati con macro.
 4. Fai clic su **Converti in PDF**. Al termine, la pagina dei risultati mostra il PDF e le anteprime delle pagine.
 
+Scegli una cartella o uno ZIP e premi **Carica senza convertire** per salvare una Source temporanea senza creare progetti o lavori. Puoi filtrare la cronologia per stato.
+
+Il limite di tre processi include quelli con stato sconosciuto. Se ci sono documenti in attesa, scegli **Invia di nuovo** al ripristino della connessione. Il browser riprende a controllare i processi accettati.
+
 Per usare un motore diverso da LuaLaTeX, selezionalo in **Destinazione e opzioni di output → Motore**. L’[ambiente di rendering](/app/environment/) mostra i motori disponibili e le verifiche di PDF, SVG e posizioni degli SVG. pLaTeX e upLaTeX richiedono la collezione giapponese sul server.
+
+**[Font aggiuntivi](/app/fonts/)** — Indica versione, nome e testo completo della licenza al caricamento. Scegli i font nelle opzioni di conversione o al salvataggio di una revisione nell’editor. Solo gli amministratori possono condividerli. Serve LuaLaTeX o XeLaTeX. I font variabili richiedono LuaLaTeX. Fino a 16 file e 64 MiB in totale. Salva la revisione per usare i font nella prossima anteprima. I lavori esistenti mantengono questa versione. Disattivarla blocca le nuove conversioni. Non si può eliminare se un lavoro o una revisione la usa.
 
 ## Modificare un documento nel browser {#ブラウザーで文書を編集する}
 
@@ -30,7 +39,7 @@ Per usare un motore diverso da LuaLaTeX, selezionalo in **Destinazione e opzioni
 3. Attiva **Compilazione automatica** per aggiornare il PDF quando fai una pausa nella digitazione. Per aggiornarlo subito, fai clic su **Compila**.
 4. Fai clic su **Salva una versione** per conservare i sorgenti nella cronologia. Con **Modifica da questa revisione** puoi riprendere una versione salvata. Se esiste già una bozza, viene chiesta conferma prima di sostituirla.
 
-Apri **Gestisci file** per aggiungere o allegare file. In **Impostazioni** puoi cambiare il motore, la compilazione automatica e la lingua, oppure salvare una revisione. Il pulsante **⋯** nel riquadro PDF apre le opzioni di zoom e PNG.
+Usa **⋯** nel riquadro del codice per aggiungere file. Il menu **⋯** accanto al pulsante di compilazione consente di salvare una revisione e aprire le impostazioni. Il menu del PDF offre zoom e PNG.
 
 Se la compilazione fallisce, la bozza e l’ultimo PDF valido vengono conservati. Seleziona un errore con nome file e numero di riga per passare a quella riga. Sul cellulare puoi alternare **Codice**, **PDF** e **Errori**. Se il PDF tarda ad apparire, usa **PNG (anteprima leggera)**.
 
@@ -50,7 +59,18 @@ All’inizio viene generata solo l’anteprima PNG della prima pagina. Le altre 
 
 - La **[Cronologia](/app/history/)** mostra l’avanzamento e i file prodotti. Puoi riaprire la stessa pagina dei risultati dopo aver chiuso il browser.
 - In **[Progetti](/app/projects/)** trovi documenti e revisioni salvati. Per convertire sorgenti precedenti, apri la revisione e fai clic su **Converti di nuovo**.
+- Apri [Spazio](/app/storage/) nel menu account. Seleziona i risultati più grandi da eliminare. Salva prima gli input senza progetto.
 - Nell’**[Ambiente di rendering](/app/environment/)** puoi cercare i pacchetti LaTeX e i caratteri disponibili sul server.
+
+La cronologia si aggiorna automaticamente. PDF, anteprima e registro possono scadere separatamente. Le conversioni scadute restano fino alla scadenza della voce. Quelle eliminate spariscono. In caso di errore leggi il messaggio originale. Per le revisioni salvate, il link al file e alla riga apre l’editor.
+
+Apri una conversione nella cronologia. I dettagli indicano i tempi delle fasi e segnalano file e caratteri dichiarati dal documento. Il JSON contiene tutte le voci. Confronta due PDF dello stesso progetto. Metadati, testo estratto e immagini delle pagine sono verificati separatamente. I dati non verificati non contano come corrispondenze. Apri le pagine diverse in entrambe le anteprime.
+
+Il proprietario può vedere motivo e scadenza della conservazione nella conversione e nel progetto. Prima di salvare una modifica, verifica nell’anteprima quanti risultati scadranno subito.
+
+Apri il progetto per le nuove conversioni o i dettagli di un singolo risultato non protetto. In **Conservazione (ore)** inserisci un numero intero entro il limite oppure scegli **Eredita durata**. Il risultato eredita la durata del progetto. La pagina di archiviazione impedisce di eliminare versioni finali e risultati conservati separatamente.
+
+Dopo la scadenza del risultato, puoi riprovare dalla cronologia se i file originali e il processo sono ancora disponibili e hai ancora il permesso di eseguire la conversione.
 
 ## Scaricare una sorgente {#source-downloads}
 

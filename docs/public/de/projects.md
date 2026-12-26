@@ -4,10 +4,10 @@ category: Projekte
 title: TeX- und ZIP-Dateien vorbereiten
 description: Wählen Sie die zu sendenden Dateien, prüfen Sie die Grenzen und richten Sie Vorlagen und Literaturverzeichnisse für jeden Satzmotor ein.
 navOrder: 50
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "253be2ac1382"
-translatedFrom: "0d1af2c80d15"
+revision: "7b85a8073632"
+translatedFrom: "d3f1ea8ca9cd"
 ---
 
 ## Projektstruktur {#構成}
@@ -62,15 +62,47 @@ Das Dokument legt fest, wie das Literaturverzeichnis verarbeitet wird. Ein klass
 
 In der Webanwendung (`/app/`) umgewandelte Dokumente werden in Projekten gespeichert.
 
-- **Automatische Revisionen.** Jede neue Kombination aus Inhalt, Hauptdokument, Satzmotor und Ausgabeformaten wird als Projektrevision gespeichert. Frühere Revisionen bleiben im Verlauf.
+- **Automatische Revisionen.** Jede neue Kombination aus Inhalt, Hauptdokument, Satzmotor und Ausgabeformaten wird als Projektrevision gespeichert. Frühere Revisionen bleiben im Verlauf. Auch eine andere Schriftauswahl oder ein anderes Autorenprofil erzeugt eine neue Revision.
 - **Frühere Revision umwandeln.** Klicken Sie auf **Erneut umwandeln**, um das gespeicherte Dokument und den gespeicherten Satzmotor zu verwenden. Ändern Sie hier die Ausgabeformate, erscheint das Ergebnis im Umwandlungsverlauf derselben Revision.
 - **Freigabe und Löschung.** Webanwendung, CLI, HTTP-API und MCP teilen die Projekte und Revisionen eines Benutzers. Das Löschen eines Projekts blendet seinen Eintrag aus. Vorhandene Eingaben und Ausgaben werden gemäß der Aufbewahrungsfrist bereinigt. Für eine sofortige vollständige Löschung wenden Sie sich an die Administration. Von aktiven Revisionen referenzierte Quellen zählen zum Benutzerkontingent. Siehe [Gemeinsame Nutzung und Aufbewahrung](/de/docs/reference/#保存プロジェクトの共有-保持).
 
+Im Revisionsmenü (…) finden Sie Konvertierungen und wählen die Endfassung. Beim Löschen des Projekts geht der Entwurf verloren. Die ZIP der neuesten Revision enthält keine ungespeicherten Änderungen.
+
+**[Speicher und Revisionen verwalten](/app/storage/)** · Bei Bedarf ein Projekt wählen und alte Revisionen löschen. Revisionen verschwinden sofort und endgültig. Speicher wird nach Ablauf der Fristen und des Sicherungsschutzes frei.
+
+### Aufbewahrung der Ergebnisse ändern {#project-output-retention}
+
+`hours` legt die Dauer für neue Aufträge fest. `inherit` stellt den aktuellen Standard wieder her. Prüfen Sie bei `target` zuerst `plan.job`. Eine kürzere Frist kann den Auftrag sofort ablaufen lassen.
+
+```json
+{"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
+```
+
+Der Modus gilt für neue Aufträge. Bestehender Schutz bleibt bis zur Freigabe erhalten. Die Endfassung bleibt in jedem Modus. Fehler und Teilerfolge ersetzen den letzten Erfolg nicht. Nur aufbewahrte Ergebnisse kommen ins Backup. Protokolle und Vorschauen laufen getrennt ab.
+
+- `timed` — Befristet
+- `final` — Nur Endfassung (Standard)
+- `latest` — Von den erfolgreichen Aufträgen unter derselben Regel bleibt der zuletzt angenommene erhalten. Endet ein älterer Auftrag später, gilt seine ursprüngliche Frist. `immediate=true` — Bei einem neueren Erfolg wird das vorige Ergebnis zur Löschung vorgemerkt, außer bei einer Endfassung oder einer PDF-Prüfung.
+- `all` — Alle Erfolge
+- `individual` — Aktivieren Sie vor `pin` den Modus `individual`. `release` funktioniert in jedem Modus.
+
+Wenn die Administration die langfristige Aufbewahrung neuer Ergebnisse sperrt, bleibt der aktuelle Modus sichtbar. Sie können zu `timed` oder `final` wechseln und bestehende Aufbewahrungen aufheben.
+
+Auswirkungen prüfen und erklären. Erst nach Bestätigung mit `planHash` wiederholen. Bei Freigabe können Ergebnisse sofort ablaufen. `release-all` hebt alle zusätzlichen Schutzregeln auf. Die Endfassung bleibt geschützt.
+
+`{"change":"release-all"}` — Prüfen Sie vor dem Löschen des Projekts die Summen aller Seiten in `plan.releaseAll`. Sie sehen die Aufträge (`count`), die Bytes (`bytes`) und die sofort ablaufenden Aufträge (`expireNow`). Der Modus bleibt gleich. Bei Änderungen rufen Sie die Vorschau erneut auf.
+
+`GET` / `PATCH` — `/api/v1/projects/{projectId}/output-retention`, `/app/api/v1/projects/{id}/output-retention`.
+
+```json
+{"change":"pin","target":{"revisionId":"…","jobId":"…"}}
+```
+
 ### Endfassung eines Projekts {#project-final-version}
 
-Der Projektinhaber kann einen abgeschlossenen Auftrag einer bestimmten gespeicherten Revision als Endfassung markieren. Dazu muss seine veröffentlichte PDF-Datei noch verfügbar sein. Solange der Auftrag ausgewählt ist, bleiben die PDF-Datei und veröffentlichte SVG-Ausgaben ohne Ablauffrist erhalten. Heben Sie die Auswahl vor dem Löschen des Projekts oder des ausgewählten Auftrags auf. Beim Aufheben oder Ersetzen gilt für den vorherigen Auftrag wieder die ursprüngliche, möglicherweise bereits abgelaufene Frist.
+Der Projektinhaber kann einen abgeschlossenen Auftrag einer bestimmten gespeicherten Revision als Endfassung markieren. Dazu muss seine veröffentlichte PDF-Datei noch verfügbar sein. Solange der Auftrag ausgewählt ist, bleiben die PDF-Datei und veröffentlichte SVG-Ausgaben ohne Ablauffrist erhalten. Separate Speicherungen bleiben beim Wechsel der Endfassung bestehen. Heben Sie beide Schutzarten vor dem Löschen eines Auftrags oder Projekts oder einem erneuten SVG-Versuch auf.
 
-Wählen Sie auf der Projektseite der Web-App im Umwandlungsverlauf **Als Endfassung festlegen** oder zum Entfernen **Endfassung aufheben**. Vor dem Ersetzen oder Aufheben müssen Sie bestätigen, dass für die bisherigen Dateien wieder die ursprüngliche Frist gilt. In MCP lesen Sie die Auswahl mit `get_project_final_version` und ändern sie mit `update_project_final_version`. Änderungen über direktes Remote MCP und öffentliches MCP erfordern `mcp:delete`. Ein KI-Client muss die Folgen erklären und Ihre Bestätigung einholen, bevor er die Auswahl ersetzt oder aufhebt.
+Wählen Sie auf der Projektseite der Web-App im Umwandlungsverlauf **Als Endfassung festlegen** oder zum Entfernen **Endfassung aufheben**. Ohne weiteren Schutz gilt die ursprüngliche Frist. Abgelaufene Dateien können sofort gelöscht werden. In MCP lesen Sie die Auswahl mit `get_project_final_version` und ändern sie mit `update_project_final_version`. Änderungen über direktes Remote MCP und öffentliches MCP erfordern `mcp:delete`. Ein KI-Client muss die Folgen erklären und Ihre Bestätigung einholen, bevor er die Auswahl ersetzt oder aufhebt.
 
 Lesen Sie mit [`projects final`](/de/docs/cli/#project-final-version) den aktuellen Wert von `selectionRevision`. Übergeben Sie diesen Wert beim Ändern an `projects mark-final` und beim Aufheben an [`projects unmark-final`](/de/docs/cli/#project-final-version). Nur wenn die Auswahl noch nie geändert wurde, können Sie das Token beim Markieren weglassen.
 
@@ -87,6 +119,8 @@ Die Tabelle gilt für reguläre Aufträge einer gespeicherten Revision. Der Proj
 | Local MCP   | `render:read:own`           | Auftragstoken, das mit einem Schlüssel aus derselben Rotationskette wie der ursprüngliche Auftragsschlüssel erneuert wurde | Wie beim Status                     | Dieselbe Rotationskette. Abbruch und Löschung erfordern ein erneuertes Auftragstoken, eine Wiederholung erfordert `render:create`.                                                               |
 | HTTP-API    | `render:read:own`           | Gültiges Token für den betreffenden Auftrag                                                                                | Wie beim Status                     | Abbruch und Löschung erfordern ein gültiges Auftragstoken. Eine Wiederholung erfordert `render:create` und einen Schlüssel aus derselben Rotationskette wie der ursprüngliche Auftragsschlüssel. |
 
+Zum Abbrechen oder Löschen mit einem erneuerten Ticket braucht der Schlüssel auch `render:create`.
+
 Für die Erneuerung des Tokens über HTTP sind `render:read:own` und ein Schlüssel aus der Rotationskette des ursprünglichen Auftragsschlüssels erforderlich. Beim Erstellen eines Auftrags kann mit `render:create` ein Token ausgestellt werden. Bei einer regulären API-Schlüsselrotation nach Einführung der Rotationserfassung übernimmt der aktive Nachfolgeschlüssel den Zugriff im Rahmen seiner Berechtigungen. Der alte Schlüssel und seine Token werden ungültig. Unabhängig ausgestellte Schlüssel desselben Dienstkontos können mit Leseberechtigung den gemeinsamen Verlauf einsehen und mit Erstellungsberechtigung neue Aufträge aus gemeinsamen Revisionen erstellen. Aktionen für bestehende Aufträge bleiben der ursprünglichen Rotationskette vorbehalten. Ein Widerruf allein überträgt keinen Zugriff. Bei Rotationen vor Einführung der Erfassung werden ebenfalls keine Rechte vererbt.
 
 Auftragsstatus und Aufbewahrungsfrist der Ausgabedateien gelten weiterhin. Für Entwurfsvorschauen gelten eigene Leseregeln.
@@ -97,13 +131,13 @@ Auftragsstatus und Aufbewahrungsfrist der Ausgabedateien gelten weiterhin. Für 
 
 Neue Projekte beginnen mit einer leeren `main.tex`. Solange das Hauptdokument leer ist, können Sie mit einer Vorlage beginnen. Mit **Ab dieser Revision bearbeiten** setzen Sie eine gespeicherte Fassung fort. Gibt es bereits einen Entwurf, bestätigen Sie vorab dessen Ersetzung.
 
-Zum Kompilieren auf Anforderung deaktivieren Sie **Automatisch kompilieren** und klicken auf **Kompilieren**. Wählen Sie **Ausgaben der gespeicherten Version** und klicken Sie auf **Version speichern**, um Entwurf und Einstellungen zu behalten. Benötigen Sie SVG, öffnen Sie die gespeicherte Revision und klicken auf **Erneut umwandeln**.
+Zum Kompilieren auf Anforderung deaktivieren Sie **Automatisch kompilieren** und klicken auf **Kompilieren**. Wählen Sie **⋯** → **Version speichern** → **Ausgaben der gespeicherten Version** und klicken Sie auf **Version speichern**, um Entwurf und Einstellungen zu behalten. Benötigen Sie SVG, öffnen Sie die gespeicherte Revision und klicken auf **Erneut umwandeln**.
 Der Editor zeigt beim Arbeiten den Kompilierungsstatus und die Vorschau an.
 
 ## Vom Hochladen ausgeschlossene Dateien {#送信から除外されるもの}
 
-- **Automatische Ausschlüsse.** Die CLI überspringt `.git`, `.render` und LaTeX-Hilfsdateien wie `.aux`. Symbolische Links werden abgewiesen.
-- **Nicht unterstützte Dateien.** Verschieben Sie unnötige Ordner wie `node_modules` aus dem Projekt. Enthält ein zu sendender Ordner nicht unterstützte Erweiterungen, zeigt die CLI den Pfad an und bricht ab. Um eine Datei wie `README.md` im Projekt zu behalten, aber vom Hochladen auszunehmen, ergänzen Sie `.latexrenderignore` im Projektstamm um eine Zeile mit `README.md`. Der Server prüft dieselben Regeln für die Erweiterungen im ZIP.
+- **Automatische Ausschlüsse.** Die CLI überspringt `.git`, `node_modules`, `.n624-latex.json`, `.render` und LaTeX-Hilfsdateien wie `.aux`. Symbolische Links werden abgewiesen.
+- **Nicht unterstützte Dateien.** Enthält ein zu sendender Ordner nicht unterstützte Erweiterungen, zeigt die CLI den Pfad an und bricht ab. Um eine Datei wie `README.md` im Projekt zu behalten, aber vom Hochladen auszunehmen, ergänzen Sie `.latexrenderignore` im Projektstamm um eine Zeile mit `README.md`. Der Server prüft dieselben Regeln für die Erweiterungen im ZIP.
 - **Zulässige Erweiterungen** (Groß- und Kleinschreibung ist unerheblich)
   `.tex`, `.sty`, `.cls`, `.bib`, `.bst`, `.csv`, `.dat`, `.txt`, `.png`, `.jpg`, `.jpeg`, `.pdf`
   `.bst` sind BibTeX-Literaturstile und können in Unterordnern liegen. Hat ein eigener Stil eine nicht aufgeführte Erweiterung, fragen Sie die Administration, bevor Sie sie ändern.
@@ -111,6 +145,7 @@ Der Editor zeigt beim Arbeiten den Kompilierungsstatus und die Vorschau an.
 ## Grenzen {#制限}
 
 - **Dateianzahl.** Höchstens 500.
+- Ein Pfad darf einschließlich Datei 10 Teile haben. Je Name gelten höchstens 200 Zeichen und 255 UTF-8-Bytes. Benennen Sie Pfade um, die sich nur in Großschreibung oder Unicode-Normalisierung unterscheiden.
 - **Standardgrößen.** 20 MiB für das ZIP, 100 MiB insgesamt nach dem Entpacken und 20 MiB pro Datei.
 - **Einstiegspunkt.** Relativer Pfad zu einer `.tex` innerhalb der Quellen. Standard ist `main.tex` im Projektstamm.
 - **Sicherheit.** Shell-Zugriff aus TeX (einschließlich `\write18`), externe Befehle und externe Netzwerkverbindungen sind deaktiviert.

@@ -1,3 +1,9 @@
+import {
+  assertRenderActive,
+  renderInterrupted,
+  returnInterruptedJob,
+} from "./queue.js";
+import { renderFonts } from "./render-fonts.js";
 import console from "node:console";
 import { chmod, copyFile, lstat, mkdir, rename, rm } from "node:fs/promises";
 import { constants } from "node:fs";
@@ -53,6 +59,23 @@ export async function processJob(
   config: WorkerConfig,
   job: WorkerJobRow,
 ): Promise<void> {
+  try {
+    assertRenderActive(database, job.id);
+    await runAttempt(database, config, job);
+  } catch (error) {
+    if (
+      error instanceof RendererCleanupDeferred ||
+      !returnInterruptedJob(database, config.workerId, job)
+    )
+      throw error;
+  }
+}
+
+async function runAttempt(
+  database: RendererDatabase,
+  config: WorkerConfig,
+  job: WorkerJobRow,
+): Promise<void> {
   const subject = database.worker.subjectState(job.id);
   if (
     subject === undefined ||
@@ -62,6 +85,7 @@ export async function processJob(
     (subject.expires_at !== null && subject.expires_at <= nowIso())
   ) {
     database.transaction(() => {
+      assertRenderActive(database, job.id);
       const timestamp = nowIso();
       if (
         database.worker.transitionOwned(
@@ -165,6 +189,15 @@ export async function processJob(
       // apart from directories the build creates.
       const renderConfig: WorkerConfig = {
         ...config,
+        ...(job.hasFonts
+          ? {
+              renderFonts: await renderFonts(
+                database,
+                config.storageRoot,
+                job.id,
+              ),
+            }
+          : {}),
         outputSourceDirectories: await listSourceDirectories(rendererInput),
       };
       assertSourceDirectoriesFitOutput(
@@ -172,6 +205,7 @@ export async function processJob(
         job.entrypoint,
         job.engine,
       );
+      assertRenderActive(database, job.id);
       const startedAt = nowIso();
       const sourcePrepareMs = Math.round(performance.now() - prepareBegan);
       if (
@@ -197,10 +231,15 @@ export async function processJob(
       const seed =
         workCache && (await loadDraftWorkCache(database, config, workCache));
       const warm = seed === "loaded";
-      const appliedReproducibility = resolveRenderDate(database, job);
+      const date = resolveRenderDate(database, job);
+      const appliedReproducibility = date?.appliedReproducibility;
+      assertRenderActive(database, job.id);
       const spawned = spawnRenderer(
         appliedReproducibility
-          ? { ...renderConfig, reproducibilityEpoch: appliedReproducibility.epochSeconds }
+          ? {
+              ...renderConfig,
+              reproducibilityEpoch: appliedReproducibility.epochSeconds,
+            }
           : renderConfig,
         job.id,
         job.lease_generation,
@@ -220,6 +259,11 @@ export async function processJob(
       rendererState.spawned = spawned;
       const readTelemetry = observeRendererTelemetry(
         spawned.telemetry ?? spawned.process.stdout,
+        {
+          runtimeDigest: rendererRuntimeDigest(config.image),
+          sourceTreeReused: prepared.hit,
+          datePolicyVersion: date?.datePolicyVersion ?? null,
+        },
       );
       let stderr = "";
       spawned.process.stderr.setEncoding("utf8");
@@ -235,6 +279,11 @@ export async function processJob(
         if (monitoring) return;
         monitoring = true;
         monitorRun = (async () => {
+          if (renderInterrupted(database, job.id)) {
+            await dockerStop(spawned.containerName).catch(() => undefined);
+            if (!rendererClosed()) spawned.process.kill("SIGKILL");
+            return;
+          }
           if (
             deferFirstPreview &&
             supersedeAfter > 0 &&
@@ -247,9 +296,16 @@ export async function processJob(
               nowIso(),
             );
           if (!rendererClosed()) spawned.verifyOutput?.();
-          if (config.outputMonitored) await inspectOutputTree(renderConfig, staging);
+          if (config.outputMonitored)
+            await inspectOutputTree(renderConfig, staging);
           if (spawned.monitoredDirectory)
-            await inspectLiveScopedOutput(renderConfig, spawned.monitoredDirectory, () => spawned.process.exitCode !== null || spawned.process.signalCode !== null);
+            await inspectLiveScopedOutput(
+              renderConfig,
+              spawned.monitoredDirectory,
+              () =>
+                spawned.process.exitCode !== null ||
+                spawned.process.signalCode !== null,
+            );
           await monitorJob(database, config, job, spawned.containerName);
         })()
           .catch(async (error: unknown) => {
@@ -301,13 +357,19 @@ export async function processJob(
         clearTimeout(timeout);
       }
       await monitorRun;
-      const oomKills = containerOomKills(spawned.observation?.(), readTelemetry());
+      const oomKills = containerOomKills(
+        spawned.observation?.(),
+        readTelemetry(),
+      );
       if (oomKills !== undefined) config.observeContainerOomKills?.(oomKills);
       // A failed Docker CLI is not proof that its daemon container stopped.
       // Do this before cancel/finalization can release the durable Job lease.
       if (rendererState.uncertain || spawned.releaseOutput) {
         try {
-          await dockerStopVerified(spawned.containerName, !rendererState.uncertain);
+          await dockerStopVerified(
+            spawned.containerName,
+            !rendererState.uncertain,
+          );
           rendererState.uncertain = false;
           await spawned.releaseOutput?.();
         } catch (error) {
@@ -326,6 +388,7 @@ export async function processJob(
         runtime.lease_generation !== job.lease_generation
       )
         return;
+      assertRenderActive(database, job.id);
       if (monitorFailure !== undefined)
         throw monitorFailure instanceof Error
           ? monitorFailure
@@ -334,6 +397,9 @@ export async function processJob(
         runtime.cancel_requested_at !== null ||
         runtime.status === "canceled"
       ) {
+        // Keep the Draft lease until the attempt is gone. The cleanup below
+        // finalizes cancellation, including after a deferred cleanup retry.
+        if (deferFirstPreview) return;
         database.worker.markCanceled(
           job.id,
           config.workerId,
@@ -342,7 +408,8 @@ export async function processJob(
         );
         return;
       }
-      if (!rendererState.timedOut) assertRendererOutput(rendererOutput, exitCode, config);
+      if (!rendererState.timedOut)
+        assertRendererOutput(rendererOutput, exitCode, config);
       const result = classifyRenderResult(
         exitCode,
         rendererState.timedOut,
@@ -462,6 +529,7 @@ export async function processJob(
       attemptState.removed = true;
       await syncDirectory(dirname(attempt));
       committed = database.transaction(() => {
+        assertRenderActive(database, job.id);
         const finalRuntime = database.worker.runtimeState(job.id);
         if (finalRuntime === undefined)
           throw new Error("Renderer job disappeared during finalization");
@@ -475,6 +543,9 @@ export async function processJob(
           finalRuntime.cancel_requested_at !== null ||
           finalRuntime.status === "canceled"
         ) {
+          // No Draft artifacts were registered. Treat the renamed directory
+          // and its cache reservation as uncommitted until removed.
+          if (deferFirstPreview) return false;
           return (
             database.worker.markCanceled(
               job.id,
@@ -631,14 +702,22 @@ export async function processJob(
       if (!rendererClosed()) rendered.process.kill("SIGKILL");
     }
   }
-  if (needsOutputCleanup()) await rm(output, { recursive: true, force: true });
-  if (!attemptState.removed)
-    await rm(attempt, { recursive: true, force: true });
-  if (needsWorkCacheRelease())
-    database.drafts.releaseWorkCache(job.id, job.lease_generation);
-  releaseInput();
+  try {
+    if (needsOutputCleanup())
+      await rm(output, { recursive: true, force: true });
+    if (!attemptState.removed)
+      await rm(attempt, { recursive: true, force: true });
+    if (needsWorkCacheRelease())
+      database.drafts.releaseWorkCache(job.id, job.lease_generation);
+    releaseInput();
+  } catch (cause) {
+    throw new RendererCleanupDeferred("Attempt cleanup deferred", { cause });
+  }
   const finalState = database.worker.runtimeState(job.id);
-  if (finalState?.cancel_requested_at != null)
+  if (
+    finalState?.cancel_requested_at != null ||
+    finalState?.status === "canceled"
+  )
     database.worker.markCanceled(
       job.id,
       config.workerId,

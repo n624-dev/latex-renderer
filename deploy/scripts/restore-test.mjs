@@ -11,6 +11,7 @@ import {
   assertBackupDatabase,
   availableUnbackedArtifactSql,
   projectFinalArtifactRows,
+  fontBackupRows,
   projectSourceRows,
   projectSourceStorageKey,
   validateBackupArchive,
@@ -18,12 +19,28 @@ import {
 } from "./backup-boundary.mjs";
 import { verifyStorageFile } from "../../packages/database/src/storage-file.ts";
 
-const archive = process.argv[2];
-if (!archive) throw new Error("usage: restore-test.mjs BACKUP.tar.age");
-const identity = required("BACKUP_AGE_IDENTITY_FILE");
-const work = await mkdtemp(join(tmpdir(), "latex-restore-test-"));
+import { inheritedMutationStdio } from "./inherited-mutation-lock.mjs";
+import { isMainModule } from "./is-main-module.mjs";
 
-try {
+if (isMainModule(import.meta.url)) {
+  const archive = process.argv[2];
+  if (!archive) throw new Error("usage: restore-test.mjs BACKUP.tar.age");
+  const identity = required("BACKUP_AGE_IDENTITY_FILE");
+  const work = await mkdtemp(join(tmpdir(), "latex-restore-test-"));
+
+  try {
+    const { report } = await extractVerifiedBackup({ archive, identity, work });
+    console.log(JSON.stringify(report));
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+}
+export async function extractVerifiedBackup({
+  archive,
+  identity,
+  work,
+  beforeExtract,
+}) {
   const tarPath = join(work, "backup.tar");
   await run("/usr/bin/age", ["-d", "-i", identity, "-o", tarPath, archive]);
   const manifestPath = join(work, "manifest.json");
@@ -48,6 +65,7 @@ try {
   if (manifest.format !== 1 && manifest.format !== 2)
     throw new Error("Backup manifest format is unsupported");
   await validateBackupArchive(tarPath, manifest);
+  await beforeExtract?.(manifest);
   await run("/usr/bin/tar", [
     "-C",
     work,
@@ -83,11 +101,16 @@ try {
     )
       throw new Error("Backup schema version does not match the database");
     if (manifest.format === 2)
-      await verifyProjectSources(database, manifest.projectSources);
+      await verifyProjectSources(database, manifest.projectSources, work);
+    const fonts = fontBackupRows(database);
+    if (!isDeepStrictEqual(manifest.fonts ?? [], fonts))
+      throw new Error("Font manifest does not match the database");
+    for (const font of fonts)
+      await verifyStorageFile(work, font.storagePath, font, "Font backup");
     const artifacts = projectFinalArtifactRows(database);
     if (
       !isDeepStrictEqual(manifest.projectFinalArtifacts ?? [], artifacts) ||
-      (manifest.artifactsIncluded === true) !== (artifacts.length > 0)
+      (manifest.artifactsIncluded === true) !== artifacts.length > 0
     )
       throw new Error(
         "Project final artifact manifest does not match the database",
@@ -97,7 +120,7 @@ try {
       database
         .prepare(
           `SELECT 1 FROM artifacts a
-      WHERE ${availableUnbackedArtifactSql} LIMIT 1`,
+      WHERE ${availableUnbackedArtifactSql(database)} LIMIT 1`,
         )
         .get()
     )
@@ -114,8 +137,9 @@ try {
   } finally {
     database.close();
   }
-  console.log(
-    JSON.stringify({
+  return {
+    manifest,
+    report: {
       event: "restore_test.completed",
       application,
       migrations,
@@ -124,13 +148,11 @@ try {
       projectRevisionCount:
         manifest.format === 2 ? manifest.projectSources.revisions.length : 0,
       projectFinalArtifactCount: manifest.projectFinalArtifacts?.length ?? 0,
-    }),
-  );
-} finally {
-  await rm(work, { recursive: true, force: true });
+    },
+  };
 }
 
-async function verifyProjectSources(database, boundary) {
+async function verifyProjectSources(database, boundary, work) {
   if (
     boundary?.included !== true ||
     boundary.directory !== "project-sources" ||
@@ -182,7 +204,7 @@ async function sha256(path) {
 function run(command, args, stdout = "ignore") {
   return new Promise((resolvePromise, reject) => {
     const child = spawn(command, args, {
-      stdio: ["ignore", stdout, "pipe"],
+      stdio: inheritedMutationStdio(["ignore", stdout, "pipe"]),
       shell: false,
       env: { ...process.env, LC_ALL: "C" },
     });

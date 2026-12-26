@@ -7,6 +7,7 @@ import type { UploadCatalog } from "../upload-messages.js";
 // Defined by esbuild for every served entry, see ../app.ts.
 declare const __APP_BROWSER_PAGE__: AppBrowserPage | "all" | undefined;
 
+export type AppMessageValues = Readonly<Record<string, string | number>>;
 export interface AppBrowserConfig {
   messages: Readonly<Partial<Record<AppMessage, string>>>;
   upload?: UploadCatalog;
@@ -33,7 +34,7 @@ export function setAppMessages(messages: AppBrowserConfig["messages"]): void {
 
 export function appMessage(
   key: AppMessage,
-  values: Readonly<Record<string, string | number>> = {},
+  values: AppMessageValues = {},
 ): string {
   const template = appMessages[key];
   if (template === undefined) throw new Error(`Missing App message ${key}`);

@@ -121,6 +121,153 @@ function fixture() {
 }
 
 describe("shared saved Project operations", () => {
+  it("serializes Project creation and replays one credential's original result for 24 hours", async () => {
+    const {
+      database,
+      request,
+      tokens: [key, second, other],
+    } = fixture();
+    const nonce = "create-project-123456789";
+    const create = (displayName = "A", token = key, value = nonce) =>
+      request(token, "POST", "/projects", { displayName }, value);
+    const responses = await Promise.all([create(), create(), create()]);
+    const projects = await Promise.all(
+      responses.map(async (response) => {
+        expect(response.status).toBe(201);
+        return (await response.json()) as { id: string };
+      }),
+    );
+    expect(new Set(projects.map((p) => p.id)).size).toBe(1);
+    expect(database.projects.listOwnedPage("user_one").items).toHaveLength(1);
+    const receipt = database.raw
+      .prepare(
+        "SELECT created_at, expires_at, response_code FROM idempotency_records WHERE operation='project.create'",
+      )
+      .get();
+    expect(receipt?.response_code).toBe(201);
+    expect(
+      Date.parse(String(receipt?.expires_at)) -
+        Date.parse(String(receipt?.created_at)),
+    ).toBe(86400000);
+    const original = (await (await create()).json()) as { id: string };
+    expect(original).toEqual(projects[0]);
+    const conflict = await create("B");
+    expect(conflict.status).toBe(409);
+    expect(await conflict.json()).toMatchObject({
+      error: { code: "IDEMPOTENCY_CONFLICT" },
+    });
+    for (const invalid of ["short", "invalid key!!!!!!!!"]) {
+      const rejected = await create("A", key, invalid);
+      expect(rejected.status).toBe(400);
+      expect(await rejected.json()).toMatchObject({
+        error: { code: "INVALID_IDEMPOTENCY_KEY" },
+      });
+    }
+    expect(await (await create("A", second)).json()).not.toEqual(projects[0]);
+    expect(await (await create("A", other)).json()).not.toEqual(projects[0]);
+    const unkeyed = () =>
+      request(key, "POST", "/projects", { displayName: "A" });
+    expect(await (await unkeyed()).json()).not.toEqual(
+      await (await unkeyed()).json(),
+    );
+    expect(database.projects.listOwnedPage("user_one").items).toHaveLength(4);
+    expect(
+      (await request(key, "DELETE", "/projects/" + original.id)).status,
+    ).toBe(200);
+    const gone = await create();
+    expect(gone.status).toBe(410);
+    expect(await gone.json()).toMatchObject({
+      error: { code: "IDEMPOTENT_RESOURCE_GONE" },
+    });
+    expect(database.projects.listOwnedPage("user_one").items).toHaveLength(3);
+    database.raw.exec(
+      "UPDATE idempotency_records SET created_at='2020-01-01', expires_at='2020-01-02'",
+    );
+    const fresh = await create();
+    expect(fresh.status).toBe(201);
+    expect(await fresh.json()).not.toEqual(original);
+  });
+
+  it("pages through account Jobs with a status filter and a deleted cursor row", async () => {
+    const {
+      database,
+      request,
+      tokens: [key, second, other],
+      sourceId,
+    } = fixture();
+    const add = async (n: number) => {
+      const response = await request(
+        key,
+        "POST",
+        "/render-tickets",
+        { sourceId, entrypoint: "main.tex", outputs: ["pdf"] },
+        `job-history-test-${n}`,
+      );
+      expect(response.status).toBe(201);
+      const { jobId } = (await response.json()) as { jobId: string };
+      database.raw
+        .prepare("UPDATE jobs SET created_at=? WHERE id=?")
+        .run(`2026-01-01T00:00:0${n}.000Z`, jobId);
+      return jobId;
+    };
+    const first = await add(1),
+      skipped = await add(2),
+      last = await add(3);
+    database.raw
+      .prepare("UPDATE jobs SET status='failed' WHERE id=?")
+      .run(skipped);
+    const list = (token: string, query = "") =>
+      request(token, "GET", "/jobs" + query);
+    expect(await (await list(other)).json()).toMatchObject({ items: [] });
+    expect(await (await list(second, "?status=failed")).json()).toMatchObject({
+      items: [{ id: skipped, detailAccess: "different_connection" }],
+    });
+    expect((await list(key, "?status=unknown")).status).toBe(400);
+    expect((await list(key, "?cursor=bad")).status).toBe(400);
+    const path = "?pageSize=1&status=queued";
+    const page = (await (await list(key, path)).json()) as {
+      nextCursor: string;
+    };
+    expect(page).toMatchObject({
+      items: [{ id: last, detailAccess: "available", revisionId: null }],
+      hasMore: true,
+    });
+    await add(4);
+    database.raw
+      .prepare("UPDATE jobs SET deleted_at=created_at WHERE id=?")
+      .run(last);
+    expect(
+      await (
+        await list(key, path + "&cursor=" + encodeURIComponent(page.nextCursor))
+      ).json(),
+    ).toMatchObject({
+      items: [{ id: first }],
+      nextCursor: null,
+      hasMore: false,
+    });
+    database.raw
+      .prepare(
+        "UPDATE api_keys SET scopes_json=? WHERE service_account_id='service_0'",
+      )
+      .run(JSON.stringify(["render:create"]));
+    expect((await list(key)).status).toBe(403);
+    database.raw.exec(
+      "UPDATE api_keys SET revoked_at=created_at WHERE service_account_id='service_1'",
+    );
+    expect((await list(second)).status).toBe(401);
+    expect(
+      (
+        await request(
+          second,
+          "POST",
+          "/projects",
+          { displayName: "A" },
+          "create-project-123456789",
+        )
+      ).status,
+    ).toBe(401);
+  });
+
   it("shares one owner history across service accounts and preserves another owner's 404", async () => {
     const f = fixture(),
       token = f.tokens[0],
@@ -133,7 +280,14 @@ describe("shared saved Project operations", () => {
     const { id: projectId } = (await created.json()) as { id: string };
     const finalPath = `/projects/${projectId}/final-version`;
     expect((await f.request(token, "GET", finalPath)).status).toBe(403);
-    expect((await f.request(token, "PATCH", finalPath, { expectedSelectionRevision: null, target: null })).status).toBe(403);
+    expect(
+      (
+        await f.request(token, "PATCH", finalPath, {
+          expectedSelectionRevision: null,
+          target: null,
+        })
+      ).status,
+    ).toBe(403);
     const revisionInput = {
       sourceId: f.sourceId,
       entrypoint: "main.tex",
@@ -210,71 +364,74 @@ describe("shared saved Project operations", () => {
     ).toBe(404);
   });
 
-  it.each(["pdflatex", "xelatex", "platex", "uplatex"])("shares Source bytes and preserves %s in the revision, job and worker", async (engine) => {
-    const f = fixture(),
-      token = f.tokens[0];
-    const response = await f.request(token, "POST", "/projects", {
-      displayName: "Engine settings",
-    });
-    const { id } = (await response.json()) as { id: string };
-    const path = `/projects/${id}/revisions`;
-    const input = {
-      sourceId: f.sourceId,
-      entrypoint: "main.tex",
-      displayName: "Example",
-      originalFilename: "main.tex",
-    };
-    const attach = async (settings: Record<string, unknown>) => {
-      const result = await f.request(token, "POST", path, {
-        ...input,
-        ...settings,
+  it.each(["pdflatex", "xelatex", "platex", "uplatex"])(
+    "shares Source bytes and preserves %s in the revision, job and worker",
+    async (engine) => {
+      const f = fixture(),
+        token = f.tokens[0];
+      const response = await f.request(token, "POST", "/projects", {
+        displayName: "Engine settings",
       });
-      expect(result.status).toBe(201);
-      return (await result.json()) as {
-        id: string;
-        engine: string;
-        outputs: string[];
+      const { id } = (await response.json()) as { id: string };
+      const path = `/projects/${id}/revisions`;
+      const input = {
+        sourceId: f.sourceId,
+        entrypoint: "main.tex",
+        displayName: "Example",
+        originalFilename: "main.tex",
       };
-    };
-    const legacy = await attach({});
-    const selected = await attach({ engine });
-    const withSvg = await attach({
-      engine,
-      outputs: ["svg", "pdf"],
-    });
-    expect(legacy.engine).toBe("lualatex");
-    expect((await attach({ engine: "lualatex" })).id).toBe(legacy.id);
-    expect(selected.engine).toBe(engine);
-    expect(withSvg.outputs).toEqual(["pdf", "svg"]);
-    expect(new Set([legacy.id, selected.id, withSvg.id]).size).toBe(3);
-    expect(
-      (await attach({ engine, outputs: ["pdf", "svg"] })).id,
-    ).toBe(withSvg.id);
-    expect(
-      f.database.projects.revisions(id).map((revision) => revision.source_id),
-    ).toEqual(Array(3).fill(f.sourceId));
+      const attach = async (settings: Record<string, unknown>) => {
+        const result = await f.request(token, "POST", path, {
+          ...input,
+          ...settings,
+        });
+        expect(result.status).toBe(201);
+        return (await result.json()) as {
+          id: string;
+          engine: string;
+          outputs: string[];
+        };
+      };
+      const legacy = await attach({});
+      const selected = await attach({ engine });
+      const withSvg = await attach({
+        engine,
+        outputs: ["svg", "pdf"],
+      });
+      expect(legacy.engine).toBe("lualatex");
+      expect((await attach({ engine: "lualatex" })).id).toBe(legacy.id);
+      expect(selected.engine).toBe(engine);
+      expect(withSvg.outputs).toEqual(["pdf", "svg"]);
+      expect(new Set([legacy.id, selected.id, withSvg.id]).size).toBe(3);
+      expect((await attach({ engine, outputs: ["pdf", "svg"] })).id).toBe(
+        withSvg.id,
+      );
+      expect(
+        f.database.projects.revisions(id).map((revision) => revision.source_id),
+      ).toEqual(Array(3).fill(f.sourceId));
 
-    const rendered = await f.request(
-      token,
-      "POST",
-      `${path}/${selected.id}/render`,
-      {},
-      "engine-render-123456789",
-    );
-    expect(rendered.status).toBe(201);
-    const { jobId } = (await rendered.json()) as { jobId: string };
-    expect(f.database.jobs.get(jobId)).toMatchObject({
-      engine,
-      project_revision_id: selected.id,
-    });
-    expect(
-      f.database.worker.claimNext(
-        "worker-test",
-        new Date().toISOString(),
-        new Date(Date.now() + 60000).toISOString(),
-      )?.engine,
-    ).toBe(engine);
-  });
+      const rendered = await f.request(
+        token,
+        "POST",
+        `${path}/${selected.id}/render`,
+        {},
+        "engine-render-123456789",
+      );
+      expect(rendered.status).toBe(201);
+      const { jobId } = (await rendered.json()) as { jobId: string };
+      expect(f.database.jobs.get(jobId)).toMatchObject({
+        engine,
+        project_revision_id: selected.id,
+      });
+      expect(
+        f.database.worker.claimNext(
+          "worker-test",
+          new Date().toISOString(),
+          new Date(Date.now() + 60000).toISOString(),
+        )?.engine,
+      ).toBe(engine);
+    },
+  );
 
   it("keeps a versioned Draft owner-scoped and retains only its referenced Sources", () => {
     const f = fixture(),
@@ -360,7 +517,7 @@ describe("shared saved Project operations", () => {
     ).toBeUndefined();
   });
 
-  it("freezes draft inputs and replaces only the waiting preview for a Project", () => {
+  it("freezes draft inputs and replaces only the waiting preview for a Project", async () => {
     const f = fixture(),
       db = f.database;
     const actor = { userId: "user_one", type: "user", id: "user_one" };
@@ -391,6 +548,9 @@ describe("shared saved Project operations", () => {
       maxUserStorageBytes: 1024 ** 3,
     };
     const first = drafts.queuePreview(actor, project.id, 1, options);
+    expect(
+      await (await f.request(f.tokens[0], "GET", "/jobs")).json(),
+    ).toMatchObject({ items: [] });
     expect(drafts.queuePreview(actor, project.id, 1, options)).toMatchObject({
       jobId: first.jobId,
       reused: true,
@@ -417,6 +577,19 @@ describe("shared saved Project operations", () => {
       now,
     );
     expect(db.jobs.get(first.jobId)?.cancel_requested_at).toBeNull();
+    const alternate = drafts.queuePreview(actor, project.id, 1, {
+      ...options,
+      runtime: "sha256:" + "3".repeat(64),
+    });
+    expect(db.jobs.get(alternate.jobId)?.status).toBe("queued");
+    expect(drafts.queuePreview(actor, project.id, 1, options).jobId).toBe(
+      first.jobId,
+    );
+    expect(db.jobs.get(alternate.jobId)?.error_code).toBe("DRAFT_SUPERSEDED");
+    expect(db.drafts.renderInput(alternate.jobId)?.files).toEqual([]);
+    expect(
+      db.jobs.storageBreakdownForUser(actor.userId).reservedOutputBytes,
+    ).toBe(options.maxOutputBytes);
     const replacement = "source_" + "e".repeat(32);
     db.sources.insertReserved({
       id: replacement,
@@ -461,6 +634,11 @@ describe("shared saved Project operations", () => {
     ).toThrow("User storage quota is exhausted");
     expect(db.jobs.get(waiting.jobId)?.status).toBe("queued");
     const latest = drafts.queuePreview(actor, project.id, 3, options);
+    expect(db.jobs.countActiveForUser(actor.userId)).toBe(2);
+    expect(
+      db.jobs.storageBreakdownForUser(actor.userId).reservedOutputBytes,
+    ).toBe(2 * options.maxOutputBytes);
+    expect(db.projects.revisionCount(project.id)).toBe(1);
     expect(db.jobs.get(waiting.jobId)).toMatchObject({
       status: "canceled",
       error_code: "DRAFT_SUPERSEDED",
@@ -496,6 +674,9 @@ describe("shared saved Project operations", () => {
       .run(first.jobId);
     expect(db.drafts.renderInput(first.jobId)?.files).toEqual([]);
     const completed = db.worker.claimNext("another-worker", now, deadline);
+    expect(
+      db.jobs.storageBreakdownForUser(actor.userId).reservedOutputBytes,
+    ).toBe(options.maxOutputBytes);
     if (!completed) throw new Error("Fixture replacement claim missing");
     expect(completed).toMatchObject({
       id: latest.jobId,

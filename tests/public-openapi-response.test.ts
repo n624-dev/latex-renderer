@@ -12,7 +12,10 @@ import {
 import { rendererApiAuthoringTools } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { zipFiles } from "../packages/renderer-core/src/source-archive.js";
 import { openApiOperations } from "./helpers/http-route-contract.js";
-import { responseContract } from "./helpers/openapi-response.js";
+import {
+  checkFontResponses,
+  responseContract,
+} from "./helpers/openapi-response.js";
 import {
   pipelineDocument,
   sourcePipelineFixture,
@@ -36,7 +39,7 @@ it("validates the unauthenticated error on every protected Gateway operation", a
   )) {
     if (path === "/api/v1/health") continue;
     const url = path.replace(
-      /\{(project|revision|job|source)Id\}/g,
+      /\{(project|revision|job|source|font)Id\}/g,
       (_, kind: string) => `${kind}_${id}`,
     );
     const reply = await gateway.request(url, { method }, env);
@@ -113,11 +116,21 @@ it("validates real Gateway replies for health, Projects, Drafts, environment and
       gatewayResponse(operation, response, status),
     ).resolves.toMatchObject({ error: { code } });
   }
+  const history = "/api/v1/job-tickets/list";
+  await expect(
+    gatewayResponse(
+      "GET " + history,
+      await request("GET", history + "?status=queued"),
+      200,
+    ),
+  ).resolves.toMatchObject({ items: [], nextCursor: null, hasMore: false });
   const project = { displayName: "Response fixture" };
   const projectOperation = "POST /api/v1/projects";
+  const create = () =>
+    request("POST", "/api/v1/projects", project, "gateway-create-project");
   const created = (await gatewayResponse(
     projectOperation,
-    await request("POST", "/api/v1/projects", project),
+    await create(),
     201,
   )) as { id: string };
   const draftOperation = "GET /api/v1/projects/{projectId}/draft";
@@ -141,6 +154,16 @@ it("validates real Gateway replies for health, Projects, Drafts, environment and
       403,
     ),
   ).resolves.toMatchObject({ error: { code: "INSUFFICIENT_SCOPE" } });
+  await gatewayResponse(
+    "DELETE /api/v1/projects/{projectId}",
+    await request("DELETE", "/api/v1/projects/" + created.id),
+    200,
+  );
+  await expect(
+    gatewayResponse(projectOperation, await create(), 410),
+  ).resolves.toMatchObject({
+    error: { code: "IDEMPOTENT_RESOURCE_GONE" },
+  });
   const profiles = await request("GET", "/api/v1/environment/profiles");
   await gatewayResponse("GET /api/v1/environment/profiles", profiles, 200);
 });
@@ -306,8 +329,18 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
   })) as { id: string };
   const projectPath = `/api/v1/projects/${project.id}`;
   await check("GET", "/api/v1/projects", 200);
+  await check("GET", projectPath + "/output-retention", 200);
+  await check("PATCH", projectPath + "/output-retention", 200, {
+    change: "latest",
+  });
+  await check("PATCH", projectPath + "/output-retention", 200, {
+    change: "release-all",
+  });
   await check("GET", projectPath + "/final-version", 200);
-  await check("PATCH", projectPath + "/final-version", 200, { expectedSelectionRevision: null, target: null });
+  await check("PATCH", projectPath + "/final-version", 200, {
+    expectedSelectionRevision: null,
+    target: null,
+  });
   await check("PATCH", projectPath, 200, { displayName: "Renamed project" });
   const { id: revisionId } = (await check(
     "POST",
@@ -510,6 +543,10 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
     await transfer("GET", jobPath + "/previews/page-1.png", job.jobTicket),
     200,
   );
+  await expect(
+    check("GET", "/api/v1/job-tickets/list?status=succeeded&pageSize=1", 200),
+  ).resolves.toMatchObject({ items: [{ status: "succeeded" }] });
+  await check("GET", "/api/v1/job-tickets/list?status=invalid", 400);
   const inspection = "GET /api/v1/job-tickets/{jobId}/pdf-inspection";
   const inspectionPath = `/api/v1/job-tickets/${job.jobId}/pdf-inspection`;
   await gatewayResponse(inspection, await gateway("GET", inspectionPath), 400);
@@ -646,6 +683,13 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
     await transfer("DELETE", jobPath, job.jobTicket),
     202,
   );
+  f.database.raw.exec("UPDATE users SET role='admin' WHERE id='pipeline_user'");
+  await checkFontResponses(
+    gatewayResponse,
+    "/api/v1",
+    source.sourceId,
+    gateway,
+  );
   gatewayResponse.expectComplete([
     // Checked by the preceding test.
     "GET /api/v1/health",
@@ -668,7 +712,10 @@ function gatewayRequest(f: Awaited<ReturnType<typeof sourcePipelineFixture>>) {
     payload?: object,
     idempotency?: string,
   ) => {
-    const body = payload === undefined ? undefined : JSON.stringify(payload);
+    const body =
+      payload === undefined || payload instanceof Blob
+        ? payload
+        : JSON.stringify(payload);
     return gateway.request(
       path,
       {
@@ -679,8 +726,11 @@ function gatewayRequest(f: Awaited<ReturnType<typeof sourcePipelineFixture>>) {
           ...(body === undefined
             ? {}
             : {
-                "Content-Type": "application/json",
-                "Content-Length": String(Buffer.byteLength(body)),
+                "Content-Type":
+                  body instanceof Blob ? body.type : "application/json",
+                "Content-Length": String(
+                  body instanceof Blob ? body.size : Buffer.byteLength(body),
+                ),
               }),
         },
         ...(body === undefined ? {} : { body }),

@@ -1,7 +1,12 @@
+import { jobHistoryRetention } from "./artifact-availability.js";
+import { maintenanceMode } from "./maintenance.js";
+import { revisionFontIds, validateFontSelection } from "./font-selection.js";
 import { relative, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import {
   defaultRenderEngine,
+  renderIdempotencyKeyPattern,
+  type JobStatus,
   type AuthoringProfile,
   type RenderEngine,
   type RenderOutput,
@@ -21,9 +26,18 @@ import type {
   ProjectSummaryRow,
 } from "./repositories/projects.js";
 import type { RevisionJobSummary } from "./repositories/jobs.js";
+import {
+  draftOperationActor,
+  findOperationRequest,
+  operationRequest,
+  recordOperationRequest,
+} from "./operation-requests.js";
 import { ProjectDocumentState } from "./project-document-state.js";
 import { cleanupTerminalJobStatuses } from "./cleanup-backlog.js";
-import { artifactStoragePath, type ArtifactRow } from "./repositories/artifacts.js";
+import {
+  artifactStoragePath,
+  type ArtifactRow,
+} from "./repositories/artifacts.js";
 import { verifyStorageFile } from "./storage-file.js";
 
 export interface ProjectActor {
@@ -103,6 +117,42 @@ export class ProjectOperations {
     };
   }
 
+  history(
+    actor: ProjectActor,
+    options: {
+      cursor?: string | undefined;
+      limit?: number | undefined;
+      status?: JobStatus | undefined;
+      retentionHours?: number | undefined;
+    },
+  ) {
+    const page = this.database.jobs.listOwnedPage(actor.userId, {
+      ...options,
+      history: true,
+    });
+    const stages = this.database.outputStages.publicStates(
+      page.items.filter((job) => !job.history_expired_at).map((job) => job.id),
+    );
+    return {
+      ...page,
+      items: page.items.map((job) => ({
+        ...this.jobSummary(actor, job, stages),
+        status: jobHistoryRetention(
+          job,
+          stages.get(job.id),
+          options.retentionHours,
+          Boolean(job.is_final || job.kept_reason),
+        ).status,
+        // Cleanup keeps the summary but retires details for every connection.
+        ...(job.history_expired_at && { detailAccess: "expired" as const }),
+        documentName: job.revision_display_name ?? job.entrypoint,
+        projectId: job.project_id,
+        projectName: job.project_name,
+        revisionId: job.project_revision_id,
+      })),
+    };
+  }
+
   jobs(
     actor: ProjectActor,
     projectId: string,
@@ -127,11 +177,38 @@ export class ProjectOperations {
     };
   }
 
-  create(actor: ProjectActor, displayName: string): { id: string } {
-    const id = newId("project"),
-      timestamp = nowIso();
-    this.database.transaction(() => {
+  create(
+    actor: ProjectActor,
+    displayName: string,
+    key?: string,
+  ): { id: string } {
+    if (key !== undefined && !renderIdempotencyKeyPattern.test(key))
+      throw new AppError(
+        "INVALID_IDEMPOTENCY_KEY",
+        "Invalid Idempotency-Key",
+        400,
+      );
+    const request = operationRequest("project.create", key, { displayName });
+    const owner = draftOperationActor(actor);
+    return this.database.transaction(() => {
+      const timestamp = nowIso();
+      const previous = findOperationRequest(
+        this.database,
+        owner,
+        request,
+        timestamp,
+      );
+      if (previous) {
+        if (!this.database.projects.getOwned(previous, actor.userId))
+          throw new AppError(
+            "IDEMPOTENT_RESOURCE_GONE",
+            "Project no longer exists",
+            410,
+          );
+        return { id: previous };
+      }
       this.assertWritable();
+      const id = newId("project");
       this.database.projects.insert({
         id,
         ownerUserId: actor.userId,
@@ -146,8 +223,9 @@ export class ProjectOperations {
         targetId: id,
         result: "success",
       });
+      recordOperationRequest(this.database, owner, request, id, timestamp);
+      return { id };
     });
-    return { id };
   }
 
   rename(actor: ProjectActor, id: string, displayName: string): void {
@@ -178,8 +256,26 @@ export class ProjectOperations {
       this.assertWritable();
       if (this.database.projects.softDelete(id, actor.userId, nowIso()) !== 1)
         throw new AppError("PROJECT_NOT_FOUND", "Project does not exist", 404);
-      if (this.database.raw.prepare("SELECT 1 FROM project_final_versions WHERE project_id=?").get(id))
-        throw new AppError("PROJECT_HAS_FINAL_VERSION", "Clear the final version before deleting this Project", 409);
+      if (
+        this.database.raw
+          .prepare("SELECT 1 FROM project_final_versions WHERE project_id=?")
+          .get(id)
+      )
+        throw new AppError(
+          "PROJECT_HAS_FINAL_VERSION",
+          "Clear the final version before deleting this Project",
+          409,
+        );
+      if (
+        this.database.raw
+          .prepare("SELECT 1 FROM project_kept_jobs WHERE project_id=?")
+          .get(id)
+      )
+        throw new AppError(
+          "PROJECT_HAS_KEPT_OUTPUTS",
+          "Review and apply release-all before deleting this Project",
+          409,
+        );
       this.database.drafts.delete(id);
       new ProjectDocumentState(this.database).clearDeletedProjectContent(id);
       this.database.audit({
@@ -235,13 +331,15 @@ export class ProjectOperations {
               artifacts: rows.flatMap((row) =>
                 row.relative_path === null
                   ? []
-                  : [{
-                      relativePath: row.relative_path,
-                      type: row.type,
-                      size: row.size,
-                      sha256: row.sha256,
-                      generation: row.storage_generation ?? null,
-                    }],
+                  : [
+                      {
+                        relativePath: row.relative_path,
+                        type: row.type,
+                        size: row.size,
+                        sha256: row.sha256,
+                        generation: row.storage_generation ?? null,
+                      },
+                    ],
               ),
             },
     };
@@ -276,42 +374,13 @@ export class ProjectOperations {
     const artifacts =
       target === null
         ? []
-        : this.finalVersionCandidates(actor, projectId, target, retentionHours);
-    if (target !== null) {
-      if (storageRoot === undefined)
-        throw new AppError(
-          "AUTHORING_UNAVAILABLE",
-          "Artifact storage is unavailable",
-          503,
-        );
-      const root = resolve(storageRoot);
-      try {
-        for (const artifact of artifacts) {
-          const path = relative(root, artifactStoragePath(root, artifact));
-          if (artifact.type === "svg_manifest") {
-            const chunks: Buffer[] = [];
-            await verifyStorageFile(
-              root,
-              path,
-              artifact,
-              "Project final output",
-              (chunk) => {
-                chunks.push(chunk);
-              },
-            );
-            assertFinalSvgObjects(Buffer.concat(chunks), artifacts);
-          } else {
-            await verifyStorageFile(root, path, artifact, "Project final output");
-          }
-        }
-      } catch {
-        throw new AppError(
-          "FINAL_VERSION_UNAVAILABLE",
-          "A final output is incomplete, unavailable, or damaged in storage",
-          409,
-        );
-      }
-    }
+        : await this.verifyOutputs(
+            actor,
+            projectId,
+            target,
+            storageRoot,
+            retentionHours,
+          );
 
     return this.database.transaction(() => {
       this.assertWritable();
@@ -372,12 +441,67 @@ export class ProjectOperations {
     });
   }
 
-  private finalVersionCandidates(
+  async verifyOutputs(
+    actor: ProjectActor,
+    projectId: string,
+    target: NonNullable<ProjectFinalVersionUpdate["target"]>,
+    storageRoot: string | undefined,
+    retentionHours: number,
+  ): Promise<ArtifactRow[]> {
+    const artifacts = this.finalVersionCandidates(
+      actor,
+      projectId,
+      target,
+      retentionHours,
+    );
+    if (storageRoot === undefined)
+      throw new AppError(
+        "AUTHORING_UNAVAILABLE",
+        "Artifact storage is unavailable",
+        503,
+      );
+    const root = resolve(storageRoot);
+    try {
+      for (const artifact of artifacts) {
+        const path = relative(root, artifactStoragePath(root, artifact));
+        if (artifact.type === "svg_manifest") {
+          const chunks: Buffer[] = [];
+          await verifyStorageFile(
+            root,
+            path,
+            artifact,
+            "Project final output",
+            (chunk) => {
+              chunks.push(chunk);
+            },
+          );
+          assertFinalSvgObjects(Buffer.concat(chunks), artifacts);
+        } else {
+          await verifyStorageFile(root, path, artifact, "Project final output");
+        }
+      }
+    } catch {
+      throw new AppError(
+        "FINAL_VERSION_UNAVAILABLE",
+        "A final output is incomplete, unavailable, or damaged in storage",
+        409,
+      );
+    }
+    return artifacts;
+  }
+
+  finalVersionCandidates(
     actor: ProjectActor,
     projectId: string,
     target: NonNullable<ProjectFinalVersionUpdate["target"]>,
     retentionHours: number,
   ): ArtifactRow[] {
+    if (!this.database.settings.allowsProjectPinning(actor.userId))
+      throw new AppError(
+        "FORBIDDEN",
+        "Long-term output retention is disabled",
+        403,
+      );
     const { revision, source } = this.revision(
       actor,
       projectId,
@@ -476,6 +600,8 @@ export class ProjectOperations {
       outputs: readonly RenderOutput[];
       engine?: RenderEngine | undefined;
       authoringProfile?: AuthoringProfile | undefined;
+      fontIds?: readonly string[] | undefined;
+      parentRevisionId?: string | null | undefined;
     },
   ): ProjectRevisionRow {
     this.assertWritable();
@@ -510,6 +636,27 @@ export class ProjectOperations {
         422,
       );
     const engine = input.engine ?? defaultRenderEngine;
+    const parent = input.parentRevisionId;
+    if (
+      parent &&
+      this.database.projects.revisionOwned(parent, actor.userId)?.project_id !==
+        project.id
+    )
+      throw new AppError(
+        "PROJECT_REVISION_NOT_FOUND",
+        "Project revision does not exist",
+        404,
+      );
+    const inherit = !!parent && input.fontIds === undefined;
+    const fontIds =
+      input.fontIds ?? (parent ? revisionFontIds(this.database, parent) : []);
+    validateFontSelection(
+      this.database,
+      actor.userId,
+      engine,
+      fontIds,
+      inherit,
+    );
     let revision = this.database.projects.revisionForSource(
       input.projectId,
       input.sourceId,
@@ -517,6 +664,7 @@ export class ProjectOperations {
       engine,
       input.outputs,
       input.authoringProfile,
+      fontIds,
     );
     if (revision === undefined) {
       revision = this.database.projects.insertRevision({
@@ -529,8 +677,15 @@ export class ProjectOperations {
         engine,
         outputs: input.outputs,
         authoringProfile: input.authoringProfile,
+        fontIds,
         timestamp: nowIso(),
       });
+      for (const id of fontIds)
+        this.database.raw
+          .prepare(
+            "INSERT INTO revision_fonts(revision_id,font_id) VALUES (?,?)",
+          )
+          .run(revision.id, id);
       this.database.audit({
         actorType: actor.type,
         actorId: actor.id,
@@ -538,7 +693,11 @@ export class ProjectOperations {
         targetType: "project_revision",
         targetId: revision.id,
         result: "success",
-        metadata: { projectId: input.projectId, sourceId: input.sourceId },
+        metadata: {
+          projectId: input.projectId,
+          sourceId: input.sourceId,
+          fontIds,
+        },
       });
     }
     this.database.projects.touch(project.id, nowIso());
@@ -555,6 +714,7 @@ export class ProjectOperations {
       originalFilename: string;
       outputs: readonly RenderOutput[];
       engine?: RenderEngine | undefined;
+      fontIds?: readonly string[] | undefined;
     },
   ) {
     return this.database.transaction(() =>
@@ -567,10 +727,8 @@ export class ProjectOperations {
   }
 
   private assertWritable(): void {
-    const mode = this.database.settings.value<
-      "normal" | "reject-new-jobs" | "read-only" | "lockdown"
-    >("maintenance_mode", "normal");
-    if (mode === "read-only" || mode === "lockdown")
+    const mode = maintenanceMode(this.database);
+    if (mode !== "normal" && mode !== "reject-new-jobs")
       throw new AppError(
         "MAINTENANCE",
         "Saved Projects cannot be changed during maintenance",
@@ -616,6 +774,7 @@ export class ProjectOperations {
       originalFilename: revision.original_filename,
       entrypoint: revision.entrypoint,
       engine: revision.engine,
+      fontIds: revisionFontIds(this.database, revision.id),
       outputs: this.database.projects.renderOutputs(revision),
       ...(revision.authoring_profile && {
         authoringProfile: revision.authoring_profile,
@@ -637,11 +796,12 @@ export class ProjectOperations {
     stages: ReadonlyMap<string, JobStages>,
   ) {
     const reader = actor.jobReader;
-    const canReadDetails = actor.userId === job.user_id && (
-      reader === undefined ||
-      (reader.serviceAccountId === job.service_account_id &&
-        (reader.kind === "mcp" || reader.credentialOwnerId === job.credential_owner_id))
-    );
+    const canReadDetails =
+      actor.userId === job.user_id &&
+      (reader === undefined ||
+        (reader.serviceAccountId === job.service_account_id &&
+          (reader.kind === "mcp" ||
+            reader.credentialOwnerId === job.credential_owner_id)));
     return {
       id: job.id,
       status: job.status,
@@ -652,7 +812,9 @@ export class ProjectOperations {
       outputs: this.database.jobs.outputs(job),
       engine: job.engine,
       runtimeDigest: job.runtime_digest,
-      detailAccess: canReadDetails ? "available" as const : "different_connection" as const,
+      detailAccess: canReadDetails
+        ? ("available" as const)
+        : ("different_connection" as const),
       ...(stages.has(job.id) ? { stages: stages.get(job.id) } : {}),
     };
   }
@@ -682,5 +844,7 @@ function assertFinalSvgObjects(
     ) ||
     paths.size !== 0
   )
-    throw new Error("The SVG manifest does not match the published SVG objects");
+    throw new Error(
+      "The SVG manifest does not match the published SVG objects",
+    );
 }

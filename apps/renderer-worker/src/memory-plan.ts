@@ -46,7 +46,9 @@ export function memoryProfileKey(candidate: MemoryCandidate, image: string) {
           candidate.entrypoint,
           image,
           [...new Set(outputs)].sort(),
-          ...(candidate.engine === undefined || candidate.engine === "lualatex" ? [] : [candidate.engine]),
+          ...(candidate.engine === undefined || candidate.engine === "lualatex"
+            ? []
+            : [candidate.engine]),
         ]),
       )
       .digest("hex");

@@ -59,6 +59,42 @@ describe("user Web application API", () => {
     ).toBe(0);
   });
 
+  it("replays a Project creation once for the same user and name", async () => {
+    const { app, database } = setup();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const initial = Date.now();
+    const create = (displayName: string) =>
+      app.request("/app/api/v1/projects", {
+        method: "POST",
+        headers: {
+          ...mutation("user"),
+          "Idempotency-Key": "app-project-replay-01",
+        },
+        body: JSON.stringify({ displayName }),
+      });
+    const first = await conform("POST /projects", await create("Paper"), 201);
+    expect(await conform("POST /projects", await create("Paper"), 201)).toEqual(
+      first,
+    );
+    vi.setSystemTime(initial + 24 * 60 * 60 * 1000 - 1);
+    expect(await conform("POST /projects", await create("Paper"), 201)).toEqual(
+      first,
+    );
+    await expect(
+      conform("POST /projects", await create("Changed"), 409),
+    ).resolves.toMatchObject({
+      error: { code: "IDEMPOTENCY_CONFLICT" },
+    });
+    expect(database.projects.listOwnedPage("user_one").items).toHaveLength(1);
+    vi.setSystemTime(initial + 24 * 60 * 60 * 1000);
+    expect(
+      await conform("POST /projects", await create("Paper"), 201),
+    ).not.toEqual(first);
+  });
+
   it.each(["\u0000Leading", "Embedded\u0000Name"])(
     "rejects a Project display name containing NUL (%j) without changing stored names",
     async (displayName) => {
@@ -83,7 +119,11 @@ describe("user Web application API", () => {
       };
       const before = projectCount();
       await expect(
-        conform("POST /projects", await send("POST", "/projects", { displayName }), 400),
+        conform(
+          "POST /projects",
+          await send("POST", "/projects", { displayName }),
+          400,
+        ),
       ).resolves.toMatchObject({ error: { code: "INVALID_REQUEST" } });
       expect(projectCount()).toBe(before);
       await expect(
@@ -167,8 +207,10 @@ describe("user Web application API", () => {
     const content = Buffer.from("%PDF-test");
     const now = new Date().toISOString();
     database.raw
-      .prepare(`UPDATE jobs SET status='succeeded',completed_at=?,artifact_retention_hours=72,
-        auxiliary_retention_hours=72 WHERE id=?`)
+      .prepare(
+        `UPDATE jobs SET status='succeeded',completed_at=?,artifact_retention_hours=72,
+        auxiliary_retention_hours=72 WHERE id=?`,
+      )
       .run(new Date(Date.now() - 48 * 3_600_000).toISOString(), jobId);
     const row = {
       id: "artifact_range",
@@ -181,6 +223,62 @@ describe("user Web application API", () => {
       created_at: now,
     };
     database.artifacts.insert(row);
+    const readManifest = (user: "user" | "other", query = "") =>
+      app.request("/app/api/v1/jobs/" + jobId + "/manifest" + query, {
+        headers: assertion(user),
+      });
+    const manifestRoute = "GET /jobs/{id}/manifest";
+    await conform(manifestRoute, await readManifest("other"), 404);
+    database.raw.exec("UPDATE users SET role='admin' WHERE id='user_two'");
+    await conform(manifestRoute, await readManifest("other"), 404);
+    const otherTarget = { jobId, pdfSha256: row.sha256 };
+    await conform(
+      "POST /pdf-inspections/compare",
+      await app.request("/app/api/v1/pdf-inspections/compare", {
+        method: "POST",
+        headers: mutation("other"),
+        body: JSON.stringify({ before: otherTarget, after: otherTarget }),
+      }),
+      404,
+    );
+    database.raw.exec("UPDATE users SET role='user' WHERE id='user_two'");
+    await conform(manifestRoute, await readManifest("user", "?limit=51"), 400);
+    await expect(
+      conform(manifestRoute, await readManifest("user", "?limit=1"), 200),
+    ).resolves.toMatchObject({
+      production: {
+        projectId: id,
+        draftVersion: 1,
+        qualityReport: null,
+        missingStages: ["pdf"],
+        runtimeSelection: "unknown",
+      },
+      page: { offset: 0, limit: 1, nextOffset: null },
+      workerObservations: [],
+      canonicalPdf: { sha256: row.sha256, generation: 2 },
+    });
+    const target = { jobId, pdfSha256: row.sha256 };
+    const compare = (after: typeof target) =>
+      post(
+        "/pdf-inspections/compare",
+        JSON.stringify({ before: target, after }),
+      );
+    await conform(
+      "POST /pdf-inspections/compare",
+      await compare({ ...target, jobId: "job_" + "a".repeat(32) }),
+      404,
+    );
+    await expect(
+      conform("POST /pdf-inspections/compare", await compare(target), 200),
+    ).resolves.toMatchObject({
+      samePdfBytes: true,
+      executionComparison: {
+        before: null,
+        after: null,
+        regeneration: "not_checked",
+      },
+      visual: "not_checked",
+    });
     const path = artifactStoragePath(root, row);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, content);
@@ -353,6 +451,15 @@ describe("user Web application API", () => {
         headers: { ...mutation("user"), "Idempotency-Key": key },
         ...(body === undefined ? {} : { body }),
       });
+    const project = (await conform(
+      "POST /projects",
+      await post(
+        "/projects",
+        "project-replay-window",
+        JSON.stringify({ displayName: "Repeat" }),
+      ),
+      201,
+    )) as { id: string };
     const reserve = () =>
       post(
         "/source-tickets",
@@ -387,7 +494,6 @@ describe("user Web application API", () => {
       .run(fresh.sourceId);
     const projects = new ProjectOperations(database);
     const actor = { type: "user", id: "user_one", userId: "user_one" };
-    const project = projects.create(actor, "Replay window");
     const revision = projects.attachRevision(actor, {
       projectId: project.id,
       sourceId: fresh.sourceId,
@@ -499,6 +605,15 @@ describe("user Web application API", () => {
       (await read(base + "/file?path=main.tex&version=3")).json(),
     ).resolves.toMatchObject({ text: "" });
     expect(database.jobs.get(jobId)?.error_code).toBe("DRAFT_SUPERSEDED");
+    await expect(
+      (await read("/app/api/v1/jobs/" + jobId + "/manifest")).json(),
+    ).resolves.toMatchObject({
+      status: "canceled",
+      errorCode: "DRAFT_SUPERSEDED",
+      production: { missingStages: ["pdf"] },
+      canonicalPdf: null,
+      workerObservations: [],
+    });
     expect(database.projects.revisionCount(id)).toBe(1);
     expect(database.drafts.renderInput(jobId)?.files).toHaveLength(0);
   });
@@ -654,7 +769,9 @@ describe("user Web application API", () => {
     expect(source.status).toBe(201);
     const { sourceId } = (await source.json()) as { sourceId: string };
     database.raw
-      .prepare(`UPDATE sources SET status='ready',paths_json='["main.tex"]' WHERE id=?`)
+      .prepare(
+        `UPDATE sources SET status='ready',paths_json='["main.tex"]' WHERE id=?`,
+      )
       .run(sourceId);
     const render = await app.request("/app/api/v1/render-tickets", {
       method: "POST",
@@ -698,7 +815,8 @@ describe("user Web application API", () => {
     await expect(response.json()).resolves.toMatchObject({
       error: {
         code: "FINAL_VERSION_PROTECTED",
-        message: "Heben Sie die Auswahl der Endfassung des Projekts auf, bevor Sie diesen Auftrag löschen.",
+        message:
+          "Heben Sie die Auswahl der Endfassung des Projekts auf, bevor Sie diesen Auftrag löschen.",
       },
     });
     expect(database.jobs.get(jobId)?.status).toBe("succeeded");
@@ -736,6 +854,7 @@ describe("user Web application API", () => {
           projectId: project.id,
           displayName: "Original",
           originalFilename: "main.tex",
+          engine: "xelatex",
           outputs,
         }),
       });
@@ -797,7 +916,29 @@ describe("user Web application API", () => {
       expect(database.jobs.get(job.jobId)).toMatchObject({
         project_revision_id: first.revisionId,
         outputs_json: expected,
+        engine: "xelatex",
       });
+      if (index === 0) {
+        const retired = "sha256:" + "1".repeat(64);
+        const current = "sha256:" + "2".repeat(64);
+        const record = database.raw.prepare(
+          "UPDATE jobs SET runtime_digest=? WHERE id=?",
+        );
+        record.run(retired, first.jobId);
+        record.run(current, job.jobId);
+        const path = `/app/api/v1/jobs/${job.jobId}`;
+        const response = await app.request(path, {
+          headers: assertion("user"),
+        });
+        expect(await response.json()).toMatchObject({
+          engine: "xelatex",
+          runtimeDigest: current,
+          previousRuntimeDigest: retired,
+        });
+        expect(
+          (await app.request(path, { headers: assertion("other") })).status,
+        ).toBe(404);
+      }
     }
     expect(
       (
@@ -890,6 +1031,89 @@ describe("user Web application API", () => {
         })
       ).status,
     ).toBe(410);
+  });
+
+  it("shows a retryable one-off after automatic expiry until the owner removes its history", async () => {
+    const { app, database } = setup();
+    const userId = "user_one",
+      sourceId = "source_" + "a".repeat(32),
+      id = "job_" + "b".repeat(32);
+    const principal = database.webPrincipals.ensure(userId);
+    const now = new Date().toISOString();
+    database.raw
+      .prepare(
+        `INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at)
+      VALUES (?,?,1,?,?,'ready',?,?,?)`,
+      )
+      .run(
+        sourceId,
+        userId,
+        "a".repeat(64),
+        `sources/${sourceId}/source.zip`,
+        now,
+        now,
+        new Date(Date.now() + 3600000).toISOString(),
+      );
+    expect(
+      database.jobs.insertQueued({
+        id,
+        userId,
+        sourceId,
+        serviceAccountId: principal.service_account_id,
+        apiKeyId: principal.api_key_id,
+        rendererVersion: "test",
+        entrypoint: "main.tex",
+        timestamp: now,
+        reservedOutputBytes: 0,
+      }),
+    ).toBe(1);
+    database.raw
+      .prepare(
+        `UPDATE jobs SET status='deleted',deletion_status='deleted',
+      deleted_at=?,history_expired_at=?,outputs_expired=1 WHERE id=?`,
+      )
+      .run(now, now, id);
+    const path = "/app/api/v1/jobs";
+    const get = (url: string) =>
+      app.request(url, { headers: assertion("user") });
+    const expected = { id, status: "expired", canRetry: true, expiredAt: now };
+    expect(await (await get(path)).json()).toMatchObject({ items: [expected] });
+    expect(await (await get(`${path}/${id}`)).json()).toMatchObject({
+      ...expected,
+      hasOutputs: false,
+    });
+    const retry = (key: string) =>
+      app.request(`${path}/${id}/retry`, {
+        method: "POST",
+        headers: { ...mutation("user"), "Idempotency-Key": key },
+      });
+    expect(
+      await conform(
+        "POST /jobs/{id}/retry",
+        await retry("retry-after-cleanup"),
+        202,
+      ),
+    ).toMatchObject({ retryOfJobId: id });
+    expect(
+      (
+        await app.request(`${path}/${id}`, {
+          method: "DELETE",
+          headers: mutation("user"),
+        })
+      ).status,
+    ).toBe(204);
+    expect((await get(`${path}/${id}`)).status).toBe(404);
+    expect(database.jobs.findRetrySource(id)).toBeUndefined();
+    expect(
+      await conform(
+        "POST /jobs/{id}/retry",
+        await retry("retry-after-removal"),
+        409,
+      ),
+    ).toMatchObject({
+      error: { code: "JOB_NOT_RETRYABLE" },
+    });
+    expect(database.sources.getOwnedReady(sourceId, userId, now)).toBeDefined();
   });
 
   it("uses a fixed secretless principal and owns Projects, revisions, Jobs, and renewed tickets", async () => {
@@ -1238,7 +1462,18 @@ describe("user Web application API", () => {
     const exportedSource = entries.get("source.zip");
     if (!reportBytes || !manifestBytes || !exportedSource)
       throw new Error("Bundle is missing an expected entry");
-    expect(manifestBytes).toEqual(originalManifest);
+    // A newly linked report changes the production manifest digest.
+    expect(manifestBytes).not.toEqual(originalManifest);
+    expect(JSON.parse(manifestBytes.toString())).toMatchObject({
+      production: {
+        qualityReport: {
+          pdfSha256,
+          generation: 2,
+          inspectorVersion: inspection.inspector_version,
+          sha256: createHash("sha256").update(reportBytes).digest("hex"),
+        },
+      },
+    });
     expect(JSON.parse(reportBytes.toString())).toEqual(report);
     const manifest = JSON.parse(manifestBytes.toString()) as {
       entrypoint: string;
@@ -1255,7 +1490,11 @@ describe("user Web application API", () => {
 
     const reportDigest = `&reportSha256=${createHash("sha256").update(reportBytes).digest("hex")}`;
     const reportUrl = `${bundleUrl}${reportDigest}`;
-    const fullBundleUrl = `${manifestUrl}${reportDigest}`;
+    const fullBundleUrl =
+      bundleUrl +
+      "&manifestSha256=" +
+      createHash("sha256").update(manifestBytes).digest("hex") +
+      reportDigest;
     expect(await bundleEntries(await requestBundle(fullBundleUrl))).toEqual(
       entries,
     );
@@ -1341,7 +1580,7 @@ describe("user Web application API", () => {
     expect((await reader.read()).done).toBe(false);
     expect(leases.get()?.count).toBe(1);
     disconnect.abort();
-    await expect(reader.read()).rejects.toMatchObject({ code: "ABORT_ERR" });
+    await expect(reader.read()).rejects.toMatchObject({ name: "AbortError" });
     await vi.waitFor(() => expect(leases.get()?.count).toBe(0));
     expect(await bundleEntries(await requestBundle())).toEqual(unpinnedBundle);
     writeFileSync(pdfPath, Buffer.alloc(pdf.length));
@@ -1351,6 +1590,34 @@ describe("user Web application API", () => {
       .prepare("UPDATE jobs SET completed_at=? WHERE id=?")
       .run("2000-01-01T00:00:00Z", rendered.jobId);
     expect((await requestBundle()).status).toBe(410);
+    // A separate hold survives the timed deadline without selecting a final version.
+    database.raw
+      .prepare(
+        "INSERT INTO project_kept_jobs VALUES (?,?,'individual','test',?)",
+      )
+      .run(rendered.jobId, project.id, now);
+    const keptSummary = {
+      id: rendered.jobId,
+      status: "succeeded",
+      retentionExpiresAt: null,
+      expiredAt: null,
+    };
+    const keptDetail = await app.request("/app/api/v1/jobs/" + rendered.jobId, {
+      headers: assertion("user"),
+    });
+    expect(await keptDetail.json()).toMatchObject({
+      ...keptSummary,
+      isFinal: false,
+      hasOutputs: true,
+    });
+    const keptPage = await app.request("/app/api/v1/jobs?status=succeeded", {
+      headers: assertion("user"),
+    });
+    const keptItems = ((await keptPage.json()) as { items: unknown[] }).items;
+    expect(keptItems).toContainEqual(expect.objectContaining(keptSummary));
+    database.raw
+      .prepare("DELETE FROM project_kept_jobs WHERE job_id=?")
+      .run(rendered.jobId);
     database.raw
       .prepare("UPDATE jobs SET status='queued',completed_at=NULL WHERE id=?")
       .run(rendered.jobId);
@@ -1447,7 +1714,110 @@ describe("user Web application API", () => {
     ).toEqual(jobsBeforeDenial);
 
     const old = new Date(Date.now() - 31 * 86_400_000).toISOString();
+    const history = async (who = "user") =>
+      (await (
+        await fixture.app.request("/app/api/v1/jobs", {
+          headers: assertion(who),
+        })
+      ).json()) as { items: { id: string }[] };
+    const expiredDetail = (who = "user") =>
+      fixture.app.request(`/app/api/v1/jobs/${rerendered.jobId}`, {
+        headers: assertion(who),
+      });
+    const deadline = (hours: number) =>
+      new Date(Date.parse(old) + hours * 3600000).toISOString();
+    fixture.database.raw
+      .prepare(
+        "UPDATE jobs SET artifact_retention_hours=720,auxiliary_retention_hours=24,log_retention_hours=48 WHERE id=?",
+      )
+      .run(rerendered.jobId);
+    const recent = new Date(Date.now() - 72 * 3600000).toISOString();
+    setSucceeded.run(recent, recent, rerendered.jobId);
+    const recentDeadline = (hours: number) =>
+      new Date(Date.parse(recent) + hours * 3600000).toISOString();
+    expect(await (await expiredDetail()).json()).toMatchObject({
+      status: "succeeded",
+      expiredAt: null,
+      retentionExpiresAt: recentDeadline(720),
+      previewExpiresAt: recentDeadline(24),
+      logExpiresAt: recentDeadline(48),
+    });
     setSucceeded.run(old, old, rerendered.jobId);
+    database.raw
+      .prepare(
+        `INSERT INTO project_kept_jobs(job_id,project_id,reason,policy_id,kept_at)
+      VALUES (?,?,'individual','policy',?)`,
+      )
+      .run(rerendered.jobId, project.id, now);
+    const kept = {
+      id: rerendered.jobId,
+      status: "succeeded",
+      expiredAt: null,
+      retentionExpiresAt: null,
+    };
+    expect((await history()).items).toContainEqual(
+      expect.objectContaining(kept),
+    );
+    expect(await (await expiredDetail()).json()).toMatchObject({
+      ...kept,
+      isFinal: false,
+      logExpiresAt: deadline(48),
+    });
+    database.raw
+      .prepare("DELETE FROM project_kept_jobs WHERE job_id=?")
+      .run(rerendered.jobId);
+    const expected = {
+      id: rerendered.jobId,
+      status: "expired",
+      expiredAt: deadline(720),
+      canRetry: true,
+    };
+    expect(await history()).toHaveProperty(
+      "historyRetentionDays",
+      fixture.database.jobs.historyDays(),
+    );
+    expect((await history()).items).toContainEqual(
+      expect.objectContaining(expected),
+    );
+    expect(
+      await conform("GET /jobs/{id}", await expiredDetail(), 200),
+    ).toMatchObject({
+      ...expected,
+      previewExpiresAt: deadline(24),
+      logExpiresAt: deadline(48),
+      hasOutputs: false,
+    });
+    for (const status of ["expired", "succeeded"]) {
+      const page = await fixture.app.request(
+        "/app/api/v1/jobs?status=" + status,
+        { headers: assertion("user") },
+      );
+      const { items } = (await page.json()) as { items: { id: string }[] };
+      expect(items.some((item) => item.id === rerendered.jobId)).toBe(
+        status === "expired",
+      );
+    }
+    expect((await history("other")).items).toEqual([]);
+    expect((await expiredDetail("other")).status).toBe(404);
+    const revokePrincipal = fixture.database.raw.prepare(
+      "UPDATE api_keys SET revoked_at=? WHERE id=?",
+    );
+    revokePrincipal.run(now, principal.api_key_id);
+    const unavailable = { ...expected, canRetry: false };
+    expect((await history()).items).toContainEqual(
+      expect.objectContaining(unavailable),
+    );
+    expect(await (await expiredDetail()).json()).toMatchObject(unavailable);
+    expect(
+      (
+        await fixture.app.request(retryPath, {
+          method: "POST",
+          headers: { ...headers, ...retryHeaders },
+          body: "{}",
+        })
+      ).status,
+    ).toBe(403);
+    revokePrincipal.run(null, principal.api_key_id);
     const expired = await fixture.app.request(
       `/app/api/v1/jobs/${rerendered.jobId}/access-ticket`,
       { method: "POST", headers, body: "{}" },
@@ -1478,10 +1848,41 @@ describe("user Web application API", () => {
       "deleting",
     );
 
-    // Simulate a database affected by a legacy administrative operation.
-    const revokePrincipal = fixture.database.raw.prepare(
-      "UPDATE api_keys SET revoked_at=? WHERE id=?",
+    expect((await expiredDetail()).status).toBe(404);
+    const retired = fixture.database.raw.prepare(
+      "UPDATE jobs SET status='deleted',deletion_status='deleted',deleted_at=?,history_expired_at=? WHERE id=?",
     );
+    retired.run(now, null, rerendered.jobId);
+    expect((await expiredDetail()).status).toBe(404);
+    expect((await history()).items.map((row) => row.id)).not.toContain(
+      rerendered.jobId,
+    );
+    retired.run(now, deadline(720), rerendered.jobId);
+    expect((await history()).items).toContainEqual(
+      expect.objectContaining(unavailable),
+    );
+    expect(await (await expiredDetail()).json()).toMatchObject(unavailable);
+    expect(
+      (
+        await fixture.app.request(retryPath, {
+          method: "POST",
+          headers: { ...headers, ...retryHeaders },
+          body: "{}",
+        })
+      ).status,
+    ).toBe(409);
+    expect((await expiredDetail("other")).status).toBe(404);
+    expect(
+      (
+        await fixture.app.request(`/app/api/v1/jobs/${rerendered.jobId}`, {
+          method: "DELETE",
+          headers,
+        })
+      ).status,
+    ).toBe(204);
+    expect((await expiredDetail()).status).toBe(404);
+
+    // Simulate a database affected by a legacy administrative operation.
     revokePrincipal.run(now, principal.api_key_id);
     const revoked = await fixture.app.request(
       `/app/api/v1/jobs/${rendered.jobId}/access-ticket`,
@@ -1497,7 +1898,9 @@ describe("user Web application API", () => {
     setSucceeded.run(now, now, rendered.jobId);
     const transfer = await requestBundle();
     expect(transfer.status).toBe(200);
-    expect(database.artifacts.hasActiveTransfers(rendered.jobId, now)).toBe(true);
+    expect(database.artifacts.hasActiveTransfers(rendered.jobId, now)).toBe(
+      true,
+    );
     const pendingBeforeDeletion = database.cleanupBacklog().count;
     const removedJob = await app.request(`/app/api/v1/jobs/${rendered.jobId}`, {
       method: "DELETE",
@@ -1506,10 +1909,13 @@ describe("user Web application API", () => {
     expect(removedJob.status).toBe(204);
     expect(database.cleanupBacklog().count).toBe(pendingBeforeDeletion);
     expect((await requestBundle()).status).toBe(410);
-    const removedProject = await app.request(`/app/api/v1/projects/${project.id}`, {
-      method: "DELETE",
-      headers,
-    });
+    const removedProject = await app.request(
+      `/app/api/v1/projects/${project.id}`,
+      {
+        method: "DELETE",
+        headers,
+      },
+    );
     expect(removedProject.status).toBe(204);
     expect((await requestBundle()).status).toBe(404);
     const completed = await bundleEntries(transfer);
@@ -1518,7 +1924,9 @@ describe("user Web application API", () => {
     await vi.waitFor(() =>
       expect(database.cleanupBacklog().count).toBe(pendingBeforeDeletion + 1),
     );
-    expect((await app.request(downloadPath, { headers: assertion("user") })).status).toBe(404);
+    expect(
+      (await app.request(downloadPath, { headers: assertion("user") })).status,
+    ).toBe(404);
     const siblingDownload = await app.request(
       `/app/api/v1/projects/${secondProject.id}/revisions/${otherRevision.id}/source.zip`,
       { headers: assertion("user") },

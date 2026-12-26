@@ -12,6 +12,7 @@ import {
 import { createReadStream, renameSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
+  requestSignal,
   assertSourceWritable,
   registerReservedSourceBatch,
   sourceRetentionDeadline,
@@ -85,7 +86,11 @@ export class RemoteSourceUploads {
     const existing = nativeAttachment
       ? undefined
       : this.database.sources.findReady(
-          identity.userId, sha256, expectedBytes, nowIso(), { oneOffDownload: true },
+          identity.userId,
+          sha256,
+          expectedBytes,
+          nowIso(),
+          { oneOffDownload: true },
         );
     if (existing !== undefined)
       return {
@@ -113,7 +118,11 @@ export class RemoteSourceUploads {
     assertSourceWritable(this.database);
     const [first, ...rest] = inputs;
     if (!first || inputs.length < 2 || inputs.length > 10)
-      throw new AppError("SOURCE_UPLOAD_COUNT", "Supply between two and ten attachments", 400);
+      throw new AppError(
+        "SOURCE_UPLOAD_COUNT",
+        "Supply between two and ten attachments",
+        400,
+      );
     for (const input of inputs) this.validateUpload(input);
     return this.reserveUploads(identity.userId, first, rest, true);
   }
@@ -183,13 +192,19 @@ export class RemoteSourceUploads {
         assertSourceWritable(this.database);
         const now = nowIso();
         for (const { sourceId } of reservations)
-          this.database.sources.transitionBeforeExpiry(sourceId, ["reserved"], "uploading", now);
+          this.database.sources.transitionBeforeExpiry(
+            sourceId,
+            ["reserved"],
+            "uploading",
+            now,
+          );
       });
     } catch (error) {
       await Promise.allSettled(
         reservations.map(async ({ sourceId }, index) => {
           const path = paths[index];
-          if (path === undefined) throw new Error("Missing Source staging path");
+          if (path === undefined)
+            throw new Error("Missing Source staging path");
           await this.sources.discardUnpublished(sourceId, path);
         }),
       );
@@ -226,9 +241,17 @@ export class RemoteSourceUploads {
         "A complete, unexpired native attachment within the size limit is required",
         422,
       );
-    await assembleUploadChunks(this.sourceUploadChunkRoot(source), path, source.size);
-    if (await sha256File(path) !== source.sha256)
-      throw new AppError("SOURCE_UPLOAD_MISMATCH", "Attachment SHA-256 does not match", 422);
+    await assembleUploadChunks(
+      this.sourceUploadChunkRoot(source),
+      path,
+      source.size,
+    );
+    if ((await sha256File(path)) !== source.sha256)
+      throw new AppError(
+        "SOURCE_UPLOAD_MISMATCH",
+        "Attachment SHA-256 does not match",
+        422,
+      );
   }
 
   async discardStagedAttachment(identity: RemoteMcpIdentity, uploadId: string) {
@@ -685,7 +708,7 @@ export class RemoteSourceUploads {
         const directory = dirname(this.sources.sourcePath(leased));
         await rm(directory, { recursive: true, force: true });
         await syncRemovedAncestors(directory, this.storageRoot);
-        this.database.transaction(() => {
+        this.database.cleanupTransaction(() => {
           renewLease();
           this.database.sources.discardReservation(uploadId);
         });
@@ -788,6 +811,7 @@ async function assembleUploadChunks(
 ): Promise<string> {
   // A failed exclusive open must never unlink another writer's archive.
   const output = await open(archive, "wx", 0o660);
+  const signal = requestSignal();
   let offset = 0;
   try {
     try {
@@ -806,7 +830,7 @@ async function assembleUploadChunks(
             "Uploaded Source chunks do not match the durable offset",
             422,
           );
-        for await (const chunk of createReadStream(path)) {
+        for await (const chunk of createReadStream(path, { signal })) {
           await output.writeFile(chunk as Buffer);
         }
         offset += metadata.size;

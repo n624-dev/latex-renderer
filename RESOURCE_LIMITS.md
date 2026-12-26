@@ -54,7 +54,7 @@ MiB and KiB are binary units. The numeric fields carry bytes or counts. Browser 
 | Remote MCP                  | The fixed 8 MiB HTTP request ceiling includes JSON and base64 encoding. The `maxInlineArtifactBytes` capability is bounded by 16 MiB and `MAX_OUTPUT_BYTES`. Larger artifacts use the available download route.                                                                               |
 | Public MCP                  | `GATEWAY_MAX_BODY_BYTES` also counts the JSON and base64 on each request. `GATEWAY_MAX_RESPONSE_BYTES` and `GATEWAY_MAX_DOWNLOAD_BYTES` bound delivery separately. The [gateway example config](deploy/public-mcp/gateway.env.example) sets these to 8, 24 and 200 MiB respectively.          |
 
-A ZIP upload ends with `UPLOAD_TIMEOUT` (HTTP 408) when it transfers less than 64 KiB within a 30-second interval, or after five minutes in total. The reservation stays valid until it expires, so the client can upload again with the same ticket.
+The Renderer checks a ZIP upload every 30 seconds. Each interval must deliver at least the smaller of 64 KiB and one tenth of the declared size (rounded up to whole bytes). Insufficient progress or reaching five minutes returns `408 UPLOAD_TIMEOUT`. The reservation stays valid until it expires, so the client can upload again with the same ticket.
 
 ## Worker and admission limits
 

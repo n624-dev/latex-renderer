@@ -33,7 +33,9 @@ export async function verifySetupBootRecovery(release, work, image) {
   // Setup publishes the managed wrapper; its pid file is writable by the
   // unprivileged configuration check, unlike nginx's default /run/nginx.pid.
   const { wrapManagedIngressNginx } = await import(
-    pathToFileURL(join(release, "packages/server-setup-core/src/ingress-nginx.mjs"))
+    pathToFileURL(
+      join(release, "packages/server-setup-core/src/ingress-nginx.mjs"),
+    )
   );
   const gid = Number(run("/usr/bin/id", ["-g", "latex-renderer"]).trim());
   const workerUid = Number(
@@ -109,7 +111,9 @@ export async function verifySetupBootRecovery(release, work, image) {
     environment: serverSetupEnvironmentFile("initial", "", review, workerUid),
     certificate: await readFile(join(work, "cert.pem"), "utf8"),
     privateKey: await readFile(join(work, "key.pem"), "utf8"),
-    nginx: wrapManagedIngressNginx(renderServerIngressNginx(review.deployment.ingress)),
+    nginx: wrapManagedIngressNginx(
+      renderServerIngressNginx(review.deployment.ingress),
+    ),
     updateEnv: `UPDATE_DEPLOY_USER=${process.env.SUDO_USER}\n`,
   };
   const units = [
@@ -226,7 +230,9 @@ export async function verifySetupBootRecovery(release, work, image) {
     );
     assert.equal((await store.journal()).phase, "owner-ready");
     assert.deepEqual(await fingerprints(), before);
-    assert((await lstat("/run/latex-renderer-mutation/mutation.lock")).isFile());
+    assert(
+      (await lstat("/run/latex-renderer-mutation/mutation.lock")).isFile(),
+    );
     assert(
       (await lstat("/etc/systemd/system/latex-renderer-api.service")).isFile(),
     );
@@ -248,7 +254,9 @@ export async function verifySetupBootRecovery(release, work, image) {
         changed,
         workerUid,
       ),
-      nginx: wrapManagedIngressNginx(renderServerIngressNginx(changed.deployment.ingress)),
+      nginx: wrapManagedIngressNginx(
+        renderServerIngressNginx(changed.deployment.ingress),
+      ),
     };
     await store.saveJournal({
       ...journal,

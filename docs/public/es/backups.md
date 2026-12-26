@@ -4,27 +4,30 @@ category: Alojamiento propio
 title: Crear, verificar y restaurar copias de seguridad
 description: Compara copias periódicas y puntos de recuperación de actualizaciones, verifica un archivo y restaura datos.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "6fb746827338"
-translatedFrom: "5919926de283"
+revision: "84820bd44829"
+translatedFrom: "f1d099eddcad"
 ---
 
 ## Qué se guarda {#何が保存されるか}
 
+Las copias programadas incluyen los PDF y SVG originales conservados a largo plazo. Si eliminas los archivos activos, las copias existentes los mantienen hasta que caduquen.
+
 | Tipo | Contenido | Uso |
 | --- | --- | --- |
-| **Copia periódica** | Base de datos SQLite y ZIP de entrada referenciados por revisiones activas, borradores y vistas previas en curso | Proteger la base de datos, los proyectos y los documentos en edición |
+| **Copia periódica** | Base de datos SQLite y ZIP de entrada referenciados por revisiones activas, borradores y vistas previas en curso, PDF y SVG conservados a largo plazo en los proyectos | Proteger la base de datos, los proyectos y los documentos en edición |
 | **Punto de recuperación de actualización** | SQLite inmediatamente antes de actualizar, todo el almacenamiento de la aplicación e información de versión previa | Investigar fallos y restaurar el estado anterior |
 | **Copia separada de configuración del host** | Archivos como `/etc/latex-renderer/`, claves privadas, certificados TLS y estado de Akebi | Reconstruir el host tras una avería |
 
+- En la vista previa de la restauración, `finalFiles` cuenta cada archivo una sola vez.
 - Tras restaurar una copia periódica, abre el proyecto en el editor para regenerar su vista previa. Los resultados de trabajos temporales y las cachés de trabajo no se incluyen.
 - Protege por separado la configuración, los certificados y la clave de descifrado (identidad age). **Guarda las copias cifradas y la clave en ubicaciones seguras diferentes para evitar perder ambas en un único incidente.**
 
 ## Crear una copia manualmente {#手動で作成する}
 
-1. Inicia sesión como propietario y abre **Administración → Sistema → Copias de seguridad**.
-2. Pulsa **Crear copia de seguridad** y actualiza la página para ver el resultado del servicio. En **Última copia de seguridad local**, comprueba el nombre y la hora del archivo. **Espacio libre para copias de seguridad** muestra el espacio disponible en el destino.
+1. Inicia sesión como propietario y abre **[Administración → Copias de seguridad](/admin/backups/)**.
+2. Selecciona **Crear copia de seguridad** y confirma. El resultado aparece automáticamente. En **Última copia de seguridad local**, comprueba el nombre y la hora del archivo. **Espacio libre para copias de seguridad** muestra el espacio disponible en el destino.
 3. Pulsa **Verificar última copia** y, en **Última verificación**, comprueba el nombre del archivo y la hora. Se necesita la clave de descifrado en el servidor.
 
 ### Crear y verificar desde la línea de comandos {#コマンドで作成-検証する}
@@ -58,6 +61,8 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 ```
 
 La aparición de `restore_test.completed` indica que se ha completado la verificación. La prueba comprueba la coherencia de SQLite y los ZIP de entrada extraídos en espacio temporal. En las copias recientes, `application.version` y `application.commit` identifican la versión que creó la copia. En las antiguas con `application: null`, consulta en tus registros qué versión se usaba entonces. También puedes verificar una copia externa recuperándola desde su ubicación de almacenamiento.
+
+- `projectFinalArtifactCount` — PDF y SVG conservados a largo plazo en los proyectos
 
 ## v1.7.2 · Guardar una copia {#save-172}
 
@@ -106,12 +111,31 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Antes de la comprobación previa) · `sudo /
 
 ## Restaurar datos {#データを復旧する場合}
 
+**Restaurar una copia** · `sudo n624-latex server setup --cui`
+
+Usa solo un archivo local de una ubicación de confianza. El descifrado con `age` y la comprobación de integridad no demuestran quién lo creó.
+
+Se reemplazan la base de datos, las cuentas, los trabajos y las entradas. Se perderán los cambios posteriores y los archivos no incluidos. En el servidor, usa el nombre de una copia local de la misma versión. Revisa `lostOrChanged` y sustituye `ID` por el valor de `approval`. Tras una interrupción ejecuta `recover`. Revisa los accesos antes de quitar el bloqueo.
+
+`server restore` sustituye `storage/fonts/` por las fuentes registradas y verificadas de la misma copia que la base de datos. Si una copia anterior no contiene fuentes, la vista previa indica `restoreFonts: false` y se conservan las actuales.
+
+`BACKUP_INPUT_UNAVAILABLE` — Se canceló el trabajo porque la copia de seguridad no incluía los datos de entrada.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
+
 Se perderán los cambios posteriores a la copia. Esta versión no permite revertir solo la aplicación. Ensaya la restauración de datos en un host de prueba antes de realizarla en producción.
 
 1. **Identifica el destino y conserva el estado actual.** Localiza la copia y la versión de la aplicación compatible con su esquema. Guarda por separado la base de datos, el almacenamiento y la configuración actuales antes de intervenir en producción.
 2. **Detén los servicios.** Con el bloqueo administrativo compartido, detén todos los servicios y temporizadores que escriban en la base de datos o el almacenamiento para evitar conflictos con actualizaciones o limpieza.
 3. **Extrae y verifica.** Descifra y extrae el archivo en una carpeta privada vacía y comprueba su integridad. Si usas un punto de actualización, contrasta también `summary.json`, administrado por root, con el manifiesto interno.
-4. **Restaura un único punto temporal.** SQLite y el almacenamiento de entradas y resultados deben corresponder al **mismo punto de recuperación**. En una copia periódica, coloca cada ZIP en la ubicación `storage_key` verificada que indica la base de datos restaurada. Usa las versiones, los archivos de configuración, los propietarios y los permisos correspondientes.
-5. **Inicia y verifica.** Comprueba inicio de sesión, conversión de un proyecto guardado, descarga de resultados y creación de otra copia. Si la exportación de auditoría se detiene por una discrepancia de posición, sigue la [recuperación de registros de auditoría](/es/docs/reference/#監査ログの復旧).
+4. **Restaura un único punto temporal.** SQLite y el almacenamiento de entradas y resultados deben corresponder al **mismo punto de recuperación**. En una copia periódica, coloca cada ZIP en la ubicación `storage_key` verificada que indica la base de datos restaurada. Usa las versiones, los archivos de configuración, los propietarios y los permisos correspondientes. Restaura cada archivo de `projectFinalArtifacts` en su ruta verificada `storagePath` bajo la raíz del almacenamiento.
+5. **Restaura las fuentes registradas.** Restaura cada fuente de `manifest.fonts` en su ruta verificada `storagePath`, relativa a la raíz del almacenamiento. Usa el mismo propietario y los mismos permisos que para los demás archivos almacenados. Si la copia es antigua y no incluye fuentes, deja `storage/fonts/` intacto.
+6. **Inicia y verifica.** Comprueba inicio de sesión, conversión de un proyecto guardado, descarga de resultados y creación de otra copia. Si la exportación de auditoría se detiene por una discrepancia de posición, sigue la [recuperación de registros de auditoría](/es/docs/reference/#監査ログの復旧).
 
 Consulta el [formato y las comprobaciones de las copias operativas](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) y el [diseño de los puntos de recuperación de actualización](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

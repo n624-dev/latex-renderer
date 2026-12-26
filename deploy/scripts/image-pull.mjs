@@ -13,7 +13,9 @@ export function transientPullFailure(stderr) {
   const line = String(stderr).trimEnd().split(/\r?\n/).at(-1);
   // A registry address may contain any of these words.
   const message = line.replace(/https?:\/\/[^\s"]+/g, "");
-  return !final.test(message) && (transient.test(line) || serverError.test(line));
+  return (
+    !final.test(message) && (transient.test(line) || serverError.test(line))
+  );
 }
 
 /** Runs an image pull at most three times. `pull` reports stderr to its callback.
@@ -27,7 +29,9 @@ export async function retryImagePull(pull, { report, wait = delay } = {}) {
       });
     } catch (error) {
       if (attempt === 3 || !transientPullFailure(stderr)) throw error;
-      await report?.(`Retrying the image pull after a network failure (attempt ${attempt + 1}/3)\n`);
+      await report?.(
+        `Retrying the image pull after a network failure (attempt ${attempt + 1}/3)\n`,
+      );
       await wait(attempt * 5_000);
     }
   }

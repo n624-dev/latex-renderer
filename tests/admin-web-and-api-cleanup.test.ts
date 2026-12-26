@@ -108,8 +108,10 @@ describe("admin API cleanup", () => {
     );
     for (const [scope, label] of Object.entries(projectScopes)) {
       expect(apiKeyScopeSchema.parse(scope)).toBe(scope);
-      expect(adminScript).toContain(
-        `['${scope}', adminMessage("${label}"), false]`,
+      expect(adminScript).toMatch(
+        new RegExp(
+          String.raw`\[\s*["']${scope}["'],\s*adminMessage\(["']${label}["']\),\s*false,?\s*\]`,
+        ),
       );
       expect(
         createApiKeySchema.parse({ name: "project", scopes: [scope] }).scopes,
@@ -155,19 +157,25 @@ describe("admin API cleanup", () => {
       "Content-Type": "application/json",
     };
 
-    const enable = await app.request("/admin/api/v1/users/user_disabled/enable", {
-      method: "POST",
-      headers,
-      body: "{}",
-    });
+    const enable = await app.request(
+      "/admin/api/v1/users/user_disabled/enable",
+      {
+        method: "POST",
+        headers,
+        body: "{}",
+      },
+    );
     expect(enable.status).toBe(200);
     expect(database.users.get("user_disabled")?.status).toBe("active");
 
-    const unlock = await app.request("/admin/api/v1/users/user_disabled/unlock", {
-      method: "POST",
-      headers,
-      body: "{}",
-    });
+    const unlock = await app.request(
+      "/admin/api/v1/users/user_disabled/unlock",
+      {
+        method: "POST",
+        headers,
+        body: "{}",
+      },
+    );
     expect(unlock.status).toBe(404);
     expect(
       database.raw
@@ -751,38 +759,49 @@ describe("admin API cleanup", () => {
       totalPages: 0,
       items: [],
     });
-    const keys = await app.request("/admin/api/v1/system/ticket-keys", { headers });
+    const keys = await app.request("/admin/api/v1/system/ticket-keys", {
+      headers,
+    });
     await expect(keys.json()).resolves.toEqual({
       activeKid: "v2",
       verificationKids: ["v1"],
       minRevocationSeconds: 2100,
     });
-    const active = await app.request("/admin/api/v1/system/ticket-keys/v2/revoke", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        reason: "rotation",
-        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-      }),
-    });
+    const active = await app.request(
+      "/admin/api/v1/system/ticket-keys/v2/revoke",
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          reason: "rotation",
+          expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        }),
+      },
+    );
     expect(active.status).toBe(409);
-    const short = await app.request("/admin/api/v1/system/ticket-keys/v1/revoke", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        reason: "rotation",
-        expiresAt: new Date(Date.now() + 1_800_000).toISOString(),
-      }),
-    });
+    const short = await app.request(
+      "/admin/api/v1/system/ticket-keys/v1/revoke",
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          reason: "rotation",
+          expiresAt: new Date(Date.now() + 1_800_000).toISOString(),
+        }),
+      },
+    );
     expect(short.status).toBe(400);
-    const old = await app.request("/admin/api/v1/system/ticket-keys/v1/revoke", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        reason: "rotation",
-        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-      }),
-    });
+    const old = await app.request(
+      "/admin/api/v1/system/ticket-keys/v1/revoke",
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          reason: "rotation",
+          expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        }),
+      },
+    );
     expect(old.status).toBe(200);
   });
 });
@@ -998,29 +1017,23 @@ describe("public and administrative Web", () => {
         }),
       ).request("/status/", { headers })
     ).text();
-    expect(status).toContain("API：応答中");
-    expect(status).toContain("レンダリング処理：応答中");
-    expect(status).toContain("ダウンロード：応答中");
+    expect(status).toContain("すべて正常に稼働中");
+    for (const name of ["API", "レンダリング処理", "ダウンロード"])
+      expect(status).toContain(
+        `${name}</td><td role="cell" class="st"><span class="state" data-icon="success"><span>稼働中</span>`,
+      );
     expect(status).toContain("最終更新");
   });
 
-  it("provides light/dark themes using only neutral grayscale colors", async () => {
+  it("provides explicit light, dark and system themes", async () => {
     expect(styles).toContain(':root[data-theme="dark"]');
     expect(styles).toContain("prefers-color-scheme: dark");
     expect(readBrowserAsset("site")).toContain("latex-renderer-theme");
-    const colors = [...styles.matchAll(/#([\da-f]{6}|[\da-f]{3})\b/gi)];
-    expect(colors.length).toBeGreaterThan(30);
-    for (const match of colors) {
-      const hex = match[1];
-      if (hex === undefined) throw new Error("Missing CSS color");
-      const full = hex.length === 3 ? hex.replace(/./g, "$&$&") : hex;
-      expect(full.slice(0, 2), `neutral color #${hex}`).toBe(full.slice(2, 4));
-      expect(full.slice(2, 4), `neutral color #${hex}`).toBe(full.slice(4, 6));
-    }
-
+    expect(styles).toContain("--accent: #1f5f99");
+    expect(styles).toContain("--accent: #8dbbe8");
     const app = createWebApp(distribution);
     const admin = await (await app.request("/admin/users/")).text();
-    expect(admin).toContain("data-theme-toggle");
+    expect(admin).toContain("data-theme-set");
     expect(admin).toContain('id="logout"');
     expect(admin).not.toContain("/cdn-cgi/access/logout");
     expect(admin).not.toContain("owner / admin 専用");
@@ -1049,22 +1062,26 @@ describe("public and administrative Web", () => {
     expect(adminScript).toContain("formDialog");
     expect(adminScript).toContain("confirmDialog");
     expect(adminScript).toContain("credentialDialog");
-    expect(adminScript).toContain("showModal()");
+    expect(adminScript).toContain("openDialog(");
     expect(adminScript).toContain("renderScopes");
     expect(adminScript).toContain("adminScopes");
-    expect(adminScript).toContain("pageSize:'50'");
-    expect(adminScript).toContain("jobTerminal.has(job.status)&&job.source_id");
-    expect(adminScript).toContain(
-      "jobTerminal=new Set(['succeeded','failed','timeout','canceled','rejected','expired'])",
+    expect(adminScript).toMatch(
+      /new URLSearchParams\(\{\s*pageSize:\s*["']50["']\s*\}\)/,
     );
-    expect(adminScript).toContain("params.get('job')");
+    expect(adminScript).toMatch(
+      /jobTerminal\.has\(job\.status\)\s*&&\s*job\.source_id/,
+    );
+    expect(adminScript).toMatch(
+      /jobTerminal\s*=\s*new Set\(\[\s*["']succeeded["'],\s*["']failed["'],\s*["']timeout["'],\s*["']canceled["'],\s*["']rejected["'],\s*["']expired["'],?\s*\]\)/,
+    );
+    expect(adminScript).toMatch(/params\.get\(["']job["']\)/);
     expect(adminScript).toContain("await jobDetail(requested)");
     const markup = adminScript.replaceAll(String.raw`\"`, '"');
     expect(markup).toContain('name="actor"');
     expect(markup).toContain('name="target"');
     expect(markup).toContain('name="from"');
     expect(markup).toContain('name="to"');
-    expect(adminScript).toContain("watchAdminJob");
+    expect(adminScript).toContain("watchDaily");
     expect(adminScript).toContain('esc(adminMessage("previousPage"))');
     expect(adminScript).toContain('esc(adminMessage("nextPage"))');
     expect(adminScript).toMatch(

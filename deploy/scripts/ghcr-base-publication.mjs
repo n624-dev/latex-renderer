@@ -34,7 +34,9 @@ export const releasedAdvisoryIndex = JSON.stringify({
   schemaVersion: 2,
   mediaType: indexTypes[0],
   manifests: [],
-  annotations: { "org.opencontainers.image.description": "Released renderer advisory holds" },
+  annotations: {
+    "org.opencontainers.image.description": "Released renderer advisory holds",
+  },
 });
 export const releasedAdvisoryDigest = hash(releasedAdvisoryIndex);
 const architectures = ["amd64", "arm64"];
@@ -58,8 +60,11 @@ const maxRevision = 99;
 // YYYY-MM-DD names the first Base of a TeX Live snapshot. YYYY-MM-DD-rN (N >= 2)
 // names a later Base of the same snapshot with other build inputs.
 export function parseBaseTag(value) {
-  const match = /^(202[67]-\d{2}-\d{2})(?:-r([2-9]|[1-9]\d))?$/.exec(value ?? "");
-  if (!match) throw new Error("A supported canonical date or revision is required");
+  const match = /^(202[67]-\d{2}-\d{2})(?:-r([2-9]|[1-9]\d))?$/.exec(
+    value ?? "",
+  );
+  if (!match)
+    throw new Error("A supported canonical date or revision is required");
   return { date: dateTag(match[1]), revision: Number(match[2] ?? 1) };
 }
 
@@ -115,7 +120,8 @@ export function basePlatforms(manifest) {
 
 export async function baseDigestIdentities(digest, registry) {
   const root = await registry.manifest(digest);
-  if (root?.digest !== digest) throw new Error("Cannot verify advisory Base digest");
+  if (root?.digest !== digest)
+    throw new Error("Cannot verify advisory Base digest");
   if (imageTypes.includes(root.manifest.mediaType)) {
     const configDigest = root.manifest.config?.digest;
     if (!digestPattern.test(configDigest ?? ""))
@@ -123,40 +129,67 @@ export async function baseDigestIdentities(digest, registry) {
     return [configDigest];
   }
   const descriptors = Object.values(basePlatforms(root.manifest));
-  const identities = await Promise.all(descriptors.map(async (descriptor) => {
-    const child = await registry.manifest(descriptor.digest);
-    const configDigest = child?.manifest.config?.digest;
-    if (child?.digest !== descriptor.digest || child.size !== descriptor.size ||
-        child.manifest.mediaType !== descriptor.mediaType || !digestPattern.test(configDigest ?? ""))
-      throw new Error("Cannot verify advisory Base platform manifest");
-    return [descriptor.digest, configDigest];
-  }));
+  const identities = await Promise.all(
+    descriptors.map(async (descriptor) => {
+      const child = await registry.manifest(descriptor.digest);
+      const configDigest = child?.manifest.config?.digest;
+      if (
+        child?.digest !== descriptor.digest ||
+        child.size !== descriptor.size ||
+        child.manifest.mediaType !== descriptor.mediaType ||
+        !digestPattern.test(configDigest ?? "")
+      )
+        throw new Error("Cannot verify advisory Base platform manifest");
+      return [descriptor.digest, configDigest];
+    }),
+  );
   return [...new Set(identities.flat())].sort();
 }
 
-export async function nativeBaseIdentities(digest, arch, registry, { local = false } = {}) {
-  if (!architectures.includes(arch)) throw new Error("Unsupported native Base architecture");
+export async function nativeBaseIdentities(
+  digest,
+  arch,
+  registry,
+  { local = false } = {},
+) {
+  if (!architectures.includes(arch))
+    throw new Error("Unsupported native Base architecture");
   const root = await registry.manifest(digest);
-  if (root?.digest !== digest || root.manifest.schemaVersion !== 2) throw new Error("Cannot verify advisory Base digest");
+  if (root?.digest !== digest || root.manifest.schemaVersion !== 2)
+    throw new Error("Cannot verify advisory Base digest");
   const index = indexTypes.includes(root.manifest.mediaType);
   let selected;
   if (index && local) {
-    const candidates = root.manifest.manifests.filter(({ platform }) =>
-      platform?.os === "linux" && platform.architecture === arch &&
-      (!platform.variant || (arch === "arm64" && platform.variant === "v8")));
-    if (candidates.length !== 1) throw new Error("Cannot verify local Base platform");
+    const candidates = root.manifest.manifests.filter(
+      ({ platform }) =>
+        platform?.os === "linux" &&
+        platform.architecture === arch &&
+        (!platform.variant || (arch === "arm64" && platform.variant === "v8")),
+    );
+    if (candidates.length !== 1)
+      throw new Error("Cannot verify local Base platform");
     selected = descriptor(candidates[0]);
   } else if (index) {
     selected = basePlatforms(root.manifest)[arch];
   }
   const native = selected ? await registry.manifest(selected.digest) : root;
   const config = native?.manifest.config?.digest;
-  if (!native || native.manifest.schemaVersion !== 2 || !imageTypes.includes(native.manifest.mediaType) ||
-      !digestPattern.test(config ?? "") ||
-      (selected && (native.digest !== selected.digest || native.size !== selected.size ||
-        native.manifest.mediaType !== selected.mediaType)))
+  if (
+    !native ||
+    native.manifest.schemaVersion !== 2 ||
+    !imageTypes.includes(native.manifest.mediaType) ||
+    !digestPattern.test(config ?? "") ||
+    (selected &&
+      (native.digest !== selected.digest ||
+        native.size !== selected.size ||
+        native.manifest.mediaType !== selected.mediaType))
+  )
     throw new Error("Cannot verify advisory Base platform manifest");
-  return { ...(index ? { index: digest } : {}), manifest: native.digest, config };
+  return {
+    ...(index ? { index: digest } : {}),
+    manifest: native.digest,
+    config,
+  };
 }
 
 // Metadata only, with bounded bodies/timeouts. Only an actual manifest 404
@@ -209,11 +242,12 @@ export function registryClient({
     });
   }
   async function blob(digest, timeout = 30_000) {
-    const response = await request(`blobs/${digest}`, { redirect: "manual", timeout });
+    const response = await request(`blobs/${digest}`, {
+      redirect: "manual",
+      timeout,
+    });
     if (![302, 307].includes(response.status)) return response;
-    const location = new globalThis.URL(
-      response.headers.get("location") ?? "",
-    );
+    const location = new globalThis.URL(response.headers.get("location") ?? "");
     if (
       location.protocol !== "https:" ||
       location.hostname !== "pkg-containers.githubusercontent.com" ||
@@ -283,8 +317,11 @@ export function registryClient({
     async tags() {
       const names = [];
       for (let last; ;) {
-        const response = await request(`tags/list?n=1000${last ? `&last=${encodeURIComponent(last)}` : ""}`);
-        if (!response.ok) throw new Error(`Registry tag list failed: HTTP ${response.status}`);
+        const response = await request(
+          `tags/list?n=1000${last ? `&last=${encodeURIComponent(last)}` : ""}`,
+        );
+        if (!response.ok)
+          throw new Error(`Registry tag list failed: HTTP ${response.status}`);
         const page = JSON.parse(await boundedBody(response)).tags;
         if (!Array.isArray(page) || page.some((tag) => typeof tag !== "string"))
           throw new Error("Invalid registry tag list");
@@ -357,6 +394,14 @@ export function revisionPinStore(options) {
   return digestPinStore(revisionPinTagName, options);
 }
 
+// Daily has no suffix. Keep revisionPinStore strict for existing callers.
+function publicationPinStore(options) {
+  return {
+    ...revisionPinStore(options),
+    daily: digestPinStore((tag) => `ghcr-daily/${dateTag(tag)}`, options),
+  };
+}
+
 function digestPinStore(name, { token, commit, fetchImpl = globalThis.fetch }) {
   const tags = publicationTags({ token, commit, fetchImpl });
   return {
@@ -367,7 +412,8 @@ function digestPinStore(name, { token, commit, fetchImpl = globalThis.fetch }) {
       return digest;
     },
     claim(tag, digest) {
-      if (!digestPattern.test(digest)) throw new Error("Invalid period pin identity");
+      if (!digestPattern.test(digest))
+        throw new Error("Invalid period pin identity");
       return tags.claim(name(tag), digest);
     },
   };
@@ -375,27 +421,36 @@ function digestPinStore(name, { token, commit, fetchImpl = globalThis.fetch }) {
 
 // A re-run keeps the commit of its first attempt. Only the current main may
 // decide that a published date needs a Base with other inputs.
-export async function requireCurrentMain({ token, commit, fetchImpl = globalThis.fetch }) {
+export async function requireCurrentMain({
+  token,
+  commit,
+  fetchImpl = globalThis.fetch,
+}) {
   const head = await publicationTags({ token, commit, fetchImpl }).mainHead();
   if (head !== commit)
-    throw new Error(`A new Base revision requires the current main (${head}), but this run uses ${commit}. Start a new run on main`);
+    throw new Error(
+      `A new Base revision requires the current main (${head}), but this run uses ${commit}. Start a new run on main`,
+    );
 }
 
 function publicationTags({ token, commit, fetchImpl }) {
   const gitSha = /^[a-f0-9]{40}$/;
   function request(path, body) {
-    return fetchImpl(`https://api.github.com/repos/${pinRepository}/git/${path}`, {
-      method: body ? "POST" : "GET",
-      body: body ? JSON.stringify(body) : undefined,
-      headers: {
-        Accept: "application/vnd.github+json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        "Content-Type": "application/json",
-        "X-GitHub-Api-Version": "2022-11-28",
+    return fetchImpl(
+      `https://api.github.com/repos/${pinRepository}/git/${path}`,
+      {
+        method: body ? "POST" : "GET",
+        body: body ? JSON.stringify(body) : undefined,
+        headers: {
+          Accept: "application/vnd.github+json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          "Content-Type": "application/json",
+          "X-GitHub-Api-Version": "2022-11-28",
+        },
+        redirect: "error",
+        signal: globalThis.AbortSignal.timeout(30_000),
       },
-      redirect: "error",
-      signal: globalThis.AbortSignal.timeout(30_000),
-    });
+    );
   }
   async function mainHead() {
     const response = await request("ref/heads/main");
@@ -479,30 +534,55 @@ function publicationTags({ token, commit, fetchImpl }) {
 
 // Archive the original OCI bytes. The reviewed index digest authenticates the
 // index, and its descriptors authenticate each platform's manifest bytes.
-export function baseBindingArchive({ token, commit, fetchImpl = globalThis.fetch, readHistorical } = {}) {
+export function baseBindingArchive({
+  token,
+  commit,
+  fetchImpl = globalThis.fetch,
+  readHistorical,
+} = {}) {
   const tags = publicationTags({ token, commit, fetchImpl });
   function name(digest) {
-    if (!digestPattern.test(digest)) throw new Error("Invalid archived Base digest");
+    if (!digestPattern.test(digest))
+      throw new Error("Invalid archived Base digest");
     return `ghcr-base-bindings/${digest.slice(7)}`;
   }
   async function verify(digest, contents) {
     const bytes = JSON.parse(contents);
-    if (!Array.isArray(bytes) || ![1, 3].includes(bytes.length) || bytes.some((item) => typeof item !== "string") ||
-        hash(bytes[0]) !== digest)
+    if (
+      !Array.isArray(bytes) ||
+      ![1, 3].includes(bytes.length) ||
+      bytes.some((item) => typeof item !== "string") ||
+      hash(bytes[0]) !== digest
+    )
       throw new Error("Invalid archived Base manifest");
     const root = JSON.parse(bytes[0]);
-    if (root.schemaVersion !== 2 ||
-        !(bytes.length === 1 ? imageTypes : indexTypes).includes(root.mediaType))
+    if (
+      root.schemaVersion !== 2 ||
+      !(bytes.length === 1 ? imageTypes : indexTypes).includes(root.mediaType)
+    )
       throw new Error("Invalid archived Base manifest type");
-    const manifests = new Map(bytes.map((item) => {
-      const digest = hash(item);
-      return [digest, { digest, bytes: item, size: Buffer.byteLength(item), manifest: JSON.parse(item) }];
-    }));
-    return baseDigestIdentities(digest, { manifest: (reference) => manifests.get(reference) });
+    const manifests = new Map(
+      bytes.map((item) => {
+        const digest = hash(item);
+        return [
+          digest,
+          {
+            digest,
+            bytes: item,
+            size: Buffer.byteLength(item),
+            manifest: JSON.parse(item),
+          },
+        ];
+      }),
+    );
+    return baseDigestIdentities(digest, {
+      manifest: (reference) => manifests.get(reference),
+    });
   }
   return {
     async read(digest) {
-      const contents = await tags.read(name(digest)) ?? await readHistorical?.(digest);
+      const contents =
+        (await tags.read(name(digest))) ?? (await readHistorical?.(digest));
       return contents == null ? null : verify(digest, contents);
     },
     async save(manifestBytes, registry) {
@@ -512,9 +592,16 @@ export function baseBindingArchive({ token, commit, fetchImpl = globalThis.fetch
       let contents = existing;
       if (contents === null) {
         const root = JSON.parse(manifestBytes);
-        const platforms = imageTypes.includes(root.mediaType) ? [] : Object.values(basePlatforms(root));
-        const children = await Promise.all(platforms.map((item) => registry.manifest(item.digest)));
-        contents = JSON.stringify([manifestBytes, ...children.map((child) => child?.bytes)]);
+        const platforms = imageTypes.includes(root.mediaType)
+          ? []
+          : Object.values(basePlatforms(root));
+        const children = await Promise.all(
+          platforms.map((item) => registry.manifest(item.digest)),
+        );
+        contents = JSON.stringify([
+          manifestBytes,
+          ...children.map((child) => child?.bytes),
+        ]);
         await verify(digest, contents);
         contents = await tags.claim(tag, contents);
       }
@@ -522,7 +609,9 @@ export function baseBindingArchive({ token, commit, fetchImpl = globalThis.fetch
       // Backfill these even if the parent was archived by an older publisher.
       for (const child of JSON.parse(contents).slice(1)) {
         const id = hash(child);
-        const entry = await tags.read(name(id)) ?? await tags.claim(name(id), JSON.stringify([child]));
+        const entry =
+          (await tags.read(name(id))) ??
+          (await tags.claim(name(id), JSON.stringify([child])));
         await verify(id, entry);
       }
     },
@@ -530,29 +619,43 @@ export function baseBindingArchive({ token, commit, fetchImpl = globalThis.fetch
 }
 
 async function publishedInputs(found, registry) {
-  const inputs = new Set(await Promise.all(Object.values(basePlatforms(found.manifest)).map(async (platform) => {
-    const child = await registry.manifest(platform.digest);
-    if (child?.digest !== platform.digest || child.size !== platform.size)
-      throw new Error("Published native Base is missing");
-    const config = await registry.config(child.manifest.config?.digest);
-    return config.config?.Labels?.[baseInputsLabel];
-  })));
+  const inputs = new Set(
+    await Promise.all(
+      Object.values(basePlatforms(found.manifest)).map(async (platform) => {
+        const child = await registry.manifest(platform.digest);
+        if (child?.digest !== platform.digest || child.size !== platform.size)
+          throw new Error("Published native Base is missing");
+        const config = await registry.config(child.manifest.config?.digest);
+        return config.config?.Labels?.[baseInputsLabel];
+      }),
+    ),
+  );
   return inputs.size === 1 ? [...inputs][0] : null;
 }
 
 // Reuse the newest Base of this snapshot while its build inputs match. Other
 // inputs get the next free revision, and no published tag is rewritten.
 // authorizeRevision can refuse a new revision. Reuse does not need it.
-export async function planBase(date, registry = registryClient(), { inputs, pins, authorizeRevision } = {}) {
+export async function planBase(
+  date,
+  registry = registryClient(),
+  { inputs, pins, authorizeRevision, requireLabeledInputs = false } = {},
+) {
   dateTag(date);
-  if (inputs === undefined) return { ...await planTag(date, registry), tag: date };
-  if (!/^[a-f0-9]{64}$/.test(inputs)) throw new Error("Invalid Base build inputs");
+  if (inputs === undefined)
+    return { ...(await planTag(date, registry)), tag: date };
+  if (!/^[a-f0-9]{64}$/.test(inputs))
+    throw new Error("Invalid Base build inputs");
   let newest = await registry.manifest(date);
   let tag = date;
-  let used = Boolean(newest);
+  const recorded = await pins?.daily?.read(date);
+  if (recorded && newest && newest.digest !== recorded)
+    throw new Error(`${date} does not match its recorded Daily pin`);
+  let used = Boolean(newest || recorded);
   let next;
   for (let revision = 2; next === undefined; revision += 1) {
-    if (revision > maxRevision) throw new Error(`No Base revision is left for ${date}`);
+    if (revision > maxRevision)
+      throw new Error(`No Base revision is left for ${date}`);
     const candidate = `${date}-r${revision}`;
     const found = await registry.manifest(candidate);
     const pinned = await pins.read(candidate);
@@ -564,13 +667,24 @@ export async function planBase(date, registry = registryClient(), { inputs, pins
   }
   if (newest) {
     const published = indexTypes.includes(newest.manifest.mediaType)
-      ? await publishedInputs(newest, registry) : undefined;
+      ? await publishedInputs(newest, registry)
+      : undefined;
     // A Base from before input labels keeps its former date-only identity.
-    if (published === undefined || published === inputs)
-      return { ...await planTag(tag, registry), tag, inputs: published };
+    if (
+      (!requireLabeledInputs && published === undefined) ||
+      published === inputs
+    )
+      return { ...(await planTag(tag, registry)), tag, inputs: published };
   }
   if (used) await authorizeRevision?.();
-  return { mode: "create", digest: "", architectures, manifests: {}, tag: used ? next : date, inputs };
+  return {
+    mode: "create",
+    digest: "",
+    architectures,
+    manifests: {},
+    tag: used ? next : date,
+    inputs,
+  };
 }
 
 async function planTag(tag, registry) {
@@ -640,7 +754,10 @@ export async function nativeBaseDigest(
 
 function identity(expected) {
   dateTag(expected.date);
-  if (expected.tag !== undefined && parseBaseTag(expected.tag).date !== expected.date)
+  if (
+    expected.tag !== undefined &&
+    parseBaseTag(expected.tag).date !== expected.date
+  )
     throw new Error("Base tag does not match its snapshot");
   if (expected.inputs !== undefined && !/^[a-f0-9]{64}$/.test(expected.inputs))
     throw new Error("Invalid Base build inputs");
@@ -680,7 +797,8 @@ export function verifyBaseConfig(config, arch, expected) {
       expected.canonical ||
     labels["jp.n624.latex-renderer.texlive.installer-sha512"] !==
       expected.installer ||
-    (expected.inputs !== undefined && labels[baseInputsLabel] !== expected.inputs) ||
+    (expected.inputs !== undefined &&
+      labels[baseInputsLabel] !== expected.inputs) ||
     labels["jp.n624.latex-renderer.runtime-kind"] ||
     labels["jp.n624.latex-renderer.languages"]
   )
@@ -733,7 +851,8 @@ export async function publishBase(
     digest = hash(bytes);
   const tag = expected.tag ?? expected.date;
   const revision = isBaseRevisionTag(tag);
-  if (revision && !pins) throw new Error("A Base revision requires its pin store");
+  if (revision && !pins)
+    throw new Error("A Base revision requires its pin store");
   // All jobs use the same workflow concurrency group. A changed date tag is
   // never repaired/overwritten; require a fresh run and revalidation instead.
   const before = await registry.manifest(tag);
@@ -748,8 +867,15 @@ export async function publishBase(
         })
       )
         throw new Error("Immutable date changed since validation");
-    if (revision && await pins.read(tag) !== before.digest)
+    if (revision && (await pins.read(tag)) !== before.digest)
       throw new Error(`${tag} does not match its recorded revision pin`);
+    if (
+      !revision &&
+      pins?.daily &&
+      ((await pins.daily.read(tag)) ??
+        (await pins.daily.claim(tag, before.digest))) !== before.digest
+    )
+      throw new Error(`${tag} does not match its recorded Daily pin`);
     await archive?.save(before.bytes, registry);
     return before.digest;
   }
@@ -773,7 +899,8 @@ export async function publishBase(
       "Immutable date appeared during publication; retry validation",
     );
   await archive?.save(bytes, registry);
-  if (revision && await pins.claim(tag, digest) !== digest)
+  const assignments = revision ? pins : pins?.daily;
+  if (assignments && (await assignments.claim(tag, digest)) !== digest)
     throw new Error(`${tag} is already recorded for another Base`);
   await registry.put(tag, bytes);
   await confirmTag(tag, digest, registry, sleep);
@@ -944,14 +1071,20 @@ async function confirmTag(tag, digest, registry, pause, previous) {
     observed = (await registry.manifest(tag))?.digest;
     if (observed === digest) return;
     if (observed && observed !== previous)
-      throw new Error(`${tag} promotion digest not confirmed: expected ${digest}, found ${observed}`);
+      throw new Error(
+        `${tag} promotion digest not confirmed: expected ${digest}, found ${observed}`,
+      );
   }
-  throw new Error(`${tag} promotion digest not confirmed after 6 reads: expected ${digest}, found ${observed ?? "absent"}`);
+  throw new Error(
+    `${tag} promotion digest not confirmed after 6 reads: expected ${digest}, found ${observed ?? "absent"}`,
+  );
 }
 
 function requirePeriodPin(tag, digest, recorded) {
   if (!recorded)
-    throw new Error(`${tag} already exists without a period pin. Review its original publication and create the annotated Git tag at refs/tags/${periodPinTagName(tag)} before continuing`);
+    throw new Error(
+      `${tag} already exists without a period pin. Review its original publication and create the annotated Git tag at refs/tags/${periodPinTagName(tag)} before continuing`,
+    );
   if (recorded !== digest)
     throw new Error(`${tag} does not match its recorded period pin`);
 }
@@ -1031,10 +1164,17 @@ async function main() {
       throw new Error("Invalid source validation attempt");
     const plan = await planBase(argument, registryClient(), {
       inputs: expected.inputs,
-      pins: revisionPinStore({ token: process.env.GITHUB_TOKEN }),
+      pins: publicationPinStore({ token: process.env.GITHUB_TOKEN }),
+      requireLabeledInputs: Boolean(process.env.VERIFY_CVES),
       // A run that does not publish may also test other inputs from a branch.
-      authorizeRevision: process.env.PUBLISH_REQUESTED === "false" ? undefined
-        : () => requireCurrentMain({ token: process.env.GITHUB_TOKEN, commit: expected.commit }),
+      authorizeRevision:
+        process.env.PUBLISH_REQUESTED === "false"
+          ? undefined
+          : () =>
+              requireCurrentMain({
+                token: process.env.GITHUB_TOKEN,
+                commit: expected.commit,
+              }),
     });
     for (const [key, value] of Object.entries({
       mode: plan.mode,
@@ -1082,8 +1222,14 @@ async function main() {
         actor: process.env.GHCR_ACTOR,
         token: process.env.GHCR_TOKEN,
       }),
-      baseBindingArchive({ token: process.env.GHCR_TOKEN, commit: expected.commit }),
-      revisionPinStore({ token: process.env.GHCR_TOKEN, commit: expected.commit }),
+      baseBindingArchive({
+        token: process.env.GHCR_TOKEN,
+        commit: expected.commit,
+      }),
+      publicationPinStore({
+        token: process.env.GHCR_TOKEN,
+        commit: expected.commit,
+      }),
     );
     await appendFile(process.env.GITHUB_OUTPUT, `digest=${digest}\n`);
   } else if (verb === "promote") {

@@ -4,17 +4,17 @@ category: Kendi sunucunuzda barındırma
 title: Sunucuyu güncelleme veya önceki sürüme dönme
 description: Kararlı sürümü uygulayın, sonucu doğrulayın ve hata durumunda uygun kurtarma yolunu seçin.
 navOrder: 68
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "62571c4c80da"
-translatedFrom: "4fcaff18fd29"
+revision: "91b2cbd51d54"
+translatedFrom: "a22060f56b6b"
 ---
 
 ## Güncellemeden önce {#更新する前に}
 
 | Değiştirilecek öğe | Kullanılacak bölüm |
 | --- | --- |
-| Sunucu uygulaması | **Yönetim → Güncellemeler** |
+| Sunucu uygulaması | **Yönetim → Yazılım güncellemeleri** |
 | TeX Live sürümü veya dilleri | **Yönetim → TeX ortamı**. [TeX ortamını değiştirme](/tr/docs/self-hosting/#tex環境の初期設定) bölümüne bakın. |
 | Yerel APT paketi `n624-latex` | [APT paketini güncelleme](/tr/docs/client/#apt-版の更新) |
 
@@ -51,13 +51,14 @@ Sayfada **Başarısız adım** veya **Son doğrulanan adım**, neden, geçerli s
 
 ## Kararlı sürümü uygulama {#正式版を適用する}
 
-1. Sahip olarak giriş yapıp **Yönetim → Güncellemeler** (`/admin/updates/`) bölümünü açın.
-2. Her güncellemede hedef sürümü tam olarak girip **Güncellemeleri denetle** seçeneğini seçin. Uygulamadan hemen önce sürümü tekrar girin ve iletişim kutusunda doğrulayın.
-3. **İndir, doğrula ve güncelle** seçeneğini kullanın, değişiklik nedenini girip **Güncellemeyi başlat** seçeneğine tıklayın.
-4. Durum **Başarıyla tamamlandı** olana kadar adımları ve geçen süreyi izleyin. **İşlem kimliği**, **Ayrıntılı günlük** bölümündedir.
+1. Sahip olarak giriş yapıp **Yönetim → Yazılım güncellemeleri** (`/admin/updates/`) bölümünü açın.
+2. **Güncellemeleri denetle** seçeneğini kullanın. Denetim yalnızca yeni sürüm arar. Listeyi yenilemek otomatik güncellemeyi başlatabilir.
+3. Önerilen sürümü seçin veya **Sürüm belirt** ile tam sürümü girip kontrol edin. Hedefi doğrulayın, gerekçeyi yazın ve **İndir, doğrula ve güncelle** seçeneğini kullanın.
+4. Durum **Başarıyla tamamlandı** olana kadar adımları ve geçen süreyi izleyin. İşlem kimliği geçen sürenin yanında görünür.
    - Uygulama güncel olsa da güncelleyicinin değişmesi gerekiyorsa aynı işlemin sonucuna ve güncelleyici ayrıntılarına bakın.
    - Tarayıcıyı kapatsanız da işlem sürer. Yeniden başlatılırken `502` görürseniz arayüzün tekrar bağlanmasını bekleyin. O zamana kadar sayfa son doğrulanan ilerlemeyi gösterir.
    - İşlemi yürüten güncelleyici adımları henüz kaydetmiyorsa yalnızca durum ve günlük görünür. Yönetimdeki TeX ortamı güncellemeleri ve geri almaları da ilerlemeyi aynı şekilde gösterir.
+   - Yanıt kaybolduysa görünen işlemi başka bir sahip veya otomatik güncelleyici başlatmış olabilir. Yeniden denemeden önce geçerli sürümü ve işlem günlüğünü kontrol edin.
 5. Başka bir tarayıcıda veya gizli pencerede giriş yapın. Temsili bir belgeyi dönüştürün, PDF indirmesini ve uygulamayla güncelleyicinin sürümlerini kontrol edin.
 
 `n624-latex admin update status --json` komutu, `toolchain.node` alanında çalışan Updater’ın kullandığı Node.js sürümünü ve desteklenen ana sürümleri gösterir. `toolchain.corepack` yüklü Corepack sürümünü, belirlenemiyorsa `null` değerini gösterir.

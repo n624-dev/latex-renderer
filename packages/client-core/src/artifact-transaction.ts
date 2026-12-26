@@ -303,7 +303,9 @@ async function inspectRecovery(state: string, output: string, device: number) {
     current !== undefined && (await identity(output)) === value.next;
   if (current !== undefined && !rollback) {
     if ((await identity(output)) !== value.previous || saved !== undefined)
-      unsafe("Output directory changed during recovery; nothing was overwritten");
+      unsafe(
+        "Output directory changed during recovery; nothing was overwritten",
+      );
     return { root: output, rollback };
   }
   if (rollback && staged !== undefined)
@@ -329,7 +331,9 @@ async function recover(
   }
   if (pending.root && pending.root !== output) {
     if (await optionalOutputStat(output))
-      unsafe("Output directory changed during recovery; nothing was overwritten");
+      unsafe(
+        "Output directory changed during recovery; nothing was overwritten",
+      );
     await rename(pending.root, output);
     await sync(dirname(output));
   }
@@ -348,7 +352,10 @@ async function artifactDestination(requestedOutput: string, create: boolean) {
     if (!create) {
       // Publication creates the missing directories below this one.
       let ancestor = dirname(parent);
-      while (ancestor !== dirname(ancestor) && !(await optionalOutputStat(ancestor)))
+      while (
+        ancestor !== dirname(ancestor) &&
+        !(await optionalOutputStat(ancestor))
+      )
         ancestor = dirname(ancestor);
       await assertWritableDirectory(ancestor);
       return undefined;
@@ -407,7 +414,8 @@ export async function preflightArtifactSet(
     const recovery = stateInfo && (await directoryVersion(transaction, device));
     const stable = async () =>
       before === (await directoryVersion(output)) &&
-      (!stateInfo || recovery === (await directoryVersion(transaction, device)));
+      (!stateInfo ||
+        recovery === (await directoryVersion(transaction, device)));
     try {
       if (stateInfo) await stateRecords(state, false);
       const pending = stateInfo

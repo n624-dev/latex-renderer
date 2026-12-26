@@ -1,5 +1,14 @@
 import * as storage from "../packages/setup-core/src/credential-storage.js";
-import { chmod, lstat, mkdir, mkdtemp, readFile, rename, rm, symlink } from "node:fs/promises";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  symlink,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -247,8 +256,9 @@ it.skipIf(process.platform === "win32")(
           );
       for (const env of [base, { ...base, LATEX_RENDER_API_KEY: "" }]) {
         // With nothing saved, an empty value must not become a usable key.
-        await expect(clientConnections({ home, env }).resolve()).rejects
-          .toMatchObject({ code: "CREDENTIAL_NOT_FOUND" });
+        await expect(
+          clientConnections({ home, env }).resolve(),
+        ).rejects.toMatchObject({ code: "CREDENTIAL_NOT_FOUND" });
         await expect(credentialCheck(env)).resolves.toMatchObject({
           status: "warn",
           message: "Render API credential is not configured",
@@ -329,9 +339,10 @@ it.skipIf(process.platform === "win32")(
     try {
       await saveCredential(firstKey, options);
       await chmod(path, 0o644);
-      const rejected = () => expect(deleteCredential(options)).rejects.toMatchObject({
-        code: "CREDENTIAL_PERMISSIONS",
-      });
+      const rejected = () =>
+        expect(deleteCredential(options)).rejects.toMatchObject({
+          code: "CREDENTIAL_PERMISSIONS",
+        });
       await rejected();
       await chmod(path, 0o600);
       await rename(path, saved);
@@ -357,13 +368,15 @@ it.skipIf(process.platform === "win32").each([2, 3])(
     const store = clientConnections(options);
     const read = storage.readCredentialFile;
     let reads = 0;
-    const spy = vi.spyOn(storage, "readCredentialFile").mockImplementation(async (file) => {
-      if (++reads === changeAt) {
-        if (changeAt === 2) await deleteCredential(options);
-        else await saveCredential(otherKey, options);
-      }
-      return read(file);
-    });
+    const spy = vi
+      .spyOn(storage, "readCredentialFile")
+      .mockImplementation(async (file) => {
+        if (++reads === changeAt) {
+          if (changeAt === 2) await deleteCredential(options);
+          else await saveCredential(otherKey, options);
+        }
+        return read(file);
+      });
     try {
       await saveCredential(firstKey, options);
       await expect(store.migrate("work", PUBLIC_ORIGIN)).rejects.toMatchObject({

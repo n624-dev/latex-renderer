@@ -49,7 +49,9 @@ describe("public Gateway Bearer scheme", () => {
         },
       });
       expect(response.status).toBe(401);
-      expect(await response.json()).toMatchObject({ error: { requestId: "fixture" } });
+      expect(await response.json()).toMatchObject({
+        error: { requestId: "fixture" },
+      });
       expect(called).toBe(false);
     },
   );
@@ -58,7 +60,7 @@ describe("public Gateway Bearer scheme", () => {
 it.each([
   '{ "error": { "code": "X", "message": "Failed", "requestId": "original" } }',
   '{ "error": "invalid_request" }',
-  'unavailable',
+  "unavailable",
 ])("preserves other upstream error bodies byte for byte (%s)", async (body) => {
   const response = await proxyGatewayJson({
     request: new Request("https://gateway.example/api/v1/projects", {
@@ -67,10 +69,13 @@ it.each([
     upstreamPath: "/internal/v1/projects",
     requestId: "fixture",
     bodyRequired: false,
-    fetchUpstream: () => Promise.resolve(new Response(body, {
-      status: 400,
-      headers: { "Content-Type": "application/json" },
-    })),
+    fetchUpstream: () =>
+      Promise.resolve(
+        new Response(body, {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
   });
   expect(await response.text()).toBe(body);
 });

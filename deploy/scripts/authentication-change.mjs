@@ -79,6 +79,7 @@ const renderAdmissionUnits = [
   "latex-renderer-standalone-gateway.service",
 ];
 const operatorConsumers = {
+  managerBuilder: [workerUnit],
   memoryPsiLimitPercent: [workerUnit, "latex-renderer-admin-api.service"],
   ioPsiLimitPercent: [workerUnit, "latex-renderer-admin-api.service"],
   resourceShortageLimitMinutes: renderAdmissionUnits,
@@ -97,6 +98,7 @@ const operatorConsumers = {
   renderArtifactRetentionHours: renderAdmissionUnits,
   projectArtifactRetentionHours: renderAdmissionUnits,
   sourceRetentionHours: renderAdmissionUnits,
+  sourceOrphanRetentionMinutes: renderAdmissionUnits,
   previewRetentionHours: renderAdmissionUnits,
   logRetentionHours: renderAdmissionUnits,
   draftPreviewRetentionHours: renderAdmissionUnits,
@@ -118,21 +120,27 @@ export function serverSetupChangeUnits(before, after) {
 
   const previous = importServerSetupReview(before);
   const target = importServerSetupReview(after);
-  if (!sameServerSetupReview(
-    previous,
-    {
-      ...target,
-      backupSchedule: previous.backupSchedule ?? DEFAULT_BACKUP_SCHEDULE,
-      backupPreflight: previous.backupPreflight ?? DEFAULT_BACKUP_PREFLIGHT,
-      operator: previous.operator ?? {},
-    },
-    { snapshots: true },
-  ))
+  if (
+    !sameServerSetupReview(
+      previous,
+      {
+        ...target,
+        backupSchedule: previous.backupSchedule ?? DEFAULT_BACKUP_SCHEDULE,
+        backupPreflight: previous.backupPreflight ?? DEFAULT_BACKUP_PREFLIGHT,
+        operator: previous.operator ?? {},
+      },
+      { snapshots: true },
+    )
+  )
     return units;
 
   // Compare complete EnvironmentFiles so a removed override uses its default.
-  const previousPolicy = operatorSettingValues(previous.operator, { preserveUnset: true });
-  const targetPolicy = operatorSettingValues(target.operator, { preserveUnset: true });
+  const previousPolicy = operatorSettingValues(previous.operator, {
+    preserveUnset: true,
+  });
+  const targetPolicy = operatorSettingValues(target.operator, {
+    preserveUnset: true,
+  });
   const affected = new Set(
     Object.entries(operatorConsumers).flatMap(([name, consumers]) =>
       previousPolicy[name] === targetPolicy[name] ? [] : consumers,
@@ -290,11 +298,16 @@ export function serverSetupChangeReview(
     review.deployment.authentication,
   );
   const values = serverRuntimeReviewEnvironment(review.runtime);
-  const currentPolicy = operatorSettingValues(previous.operator, { preserveUnset: true });
+  const currentPolicy = operatorSettingValues(previous.operator, {
+    preserveUnset: true,
+  });
   const policyChanges = Object.fromEntries(
-    Object.entries(review.operator ?? {}).filter(([name, value]) => value !== currentPolicy[name]),
+    Object.entries(review.operator ?? {}).filter(
+      ([name, value]) => value !== currentPolicy[name],
+    ),
   );
-  for (const entry of operatorSettingsEnvironment(policyChanges)) values.set(...entry);
+  for (const entry of operatorSettingsEnvironment(policyChanges))
+    values.set(...entry);
   const previousPreflight = new Map(
     backupPreflightEnvironment({
       ...DEFAULT_BACKUP_PREFLIGHT,
@@ -467,7 +480,11 @@ function checkedJournal(value) {
         !Object.hasOwn(operator, name)
       )
         operator[name] = null;
-    const replay = serverSetupChangeReview(value.before, { ...after, operator }, true);
+    const replay = serverSetupChangeReview(
+      value.before,
+      { ...after, operator },
+      true,
+    );
     if (replay.after !== value.after)
       throw new Error("Invalid server setup recovery journal");
   }
@@ -1107,7 +1124,8 @@ async function applyReviewedEnvironment(
   // Read OIDC through the deployment review so hosts with managed ingress
   // settings can apply changes; the authentication-only import rejects them.
   const oidcOf = (contents) =>
-    importServerSetupDeploymentReview(contents).authentication.authentication.oidc;
+    importServerSetupDeploymentReview(contents).authentication.authentication
+      .oidc;
   const previousOidc = oidcOf(before);
   const targetOidc = oidcOf(after);
   if (targetOidc) {
@@ -1127,6 +1145,14 @@ async function applyReviewedEnvironment(
   }
   if (format === 2 && prepared.unchanged)
     return productionAuthenticationPlan(parseEnvironmentFile(before));
+  if (
+    format === 2 &&
+    importServerSetupReview(after).operator?.managerBuilder &&
+    !importServerSetupReview(before).operator?.managerBuilder
+  ) {
+    const { preflightBuilder } = await import("./runtime-builder.mjs");
+    await preflightBuilder();
+  }
   await store.initialize();
   units = typeof units === "function" ? units(before, after) : units;
   const reschedule = format === 2 && backupScheduleChanged(before, after);

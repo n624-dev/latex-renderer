@@ -85,12 +85,19 @@ describe("private HTTPS setup EnvironmentFile merge", () => {
           limits: { ...review.runtime.limits, maxLogBytes: 123456 },
         },
       };
-    const after = serverSetupEnvironmentFile("ingress", untrusted, modified, 1001);
+    const after = serverSetupEnvironmentFile(
+      "ingress",
+      untrusted,
+      modified,
+      1001,
+    );
     expect(after.match(/^MAX_LOG_BYTES=/gm)).toHaveLength(1);
     expect(after).toContain("MAX_LOG_BYTES=123456\n");
     expect(after).toContain("TICKET_SIGNING_KID=v7\n");
     expect(after).toContain("STANDALONE_TRUST_LOOPBACK_PROXY=false\n");
-    expect(importServerSetupReview(after).operator?.trustLoopbackProxy).toBe(false);
+    expect(importServerSetupReview(after).operator?.trustLoopbackProxy).toBe(
+      false,
+    );
   });
   it.each([
     "STANDALONE_TRUST_LOOPBACK_PROXY=tr\\ue",
@@ -108,33 +115,35 @@ describe("private HTTPS setup EnvironmentFile merge", () => {
     "rejects ambiguous loopback proxy trust in preview and no-op comparison (%j)",
     (line) => {
       const environment = before + line + "\n";
-      const error = /renderer\.env requires STANDALONE_TRUST_LOOPBACK_PROXY=true or STANDALONE_TRUST_LOOPBACK_PROXY=false/;
+      const error =
+        /renderer\.env requires STANDALONE_TRUST_LOOPBACK_PROXY=true or STANDALONE_TRUST_LOOPBACK_PROXY=false/;
       expect(() => importServerSetupReview(environment)).toThrow(error);
-      expect(() => installationSettingsUnchanged(
-        { environment },
-        { environment: before + "STANDALONE_TRUST_LOOPBACK_PROXY=false\n" },
-      )).toThrow(error);
+      expect(() =>
+        installationSettingsUnchanged(
+          { environment },
+          { environment: before + "STANDALONE_TRUST_LOOPBACK_PROXY=false\n" },
+        ),
+      ).toThrow(error);
     },
   );
   it("imports canonical trust after quoted and escaped operator values", () => {
-    const environment = before + [
-      'PRIVATE_QUOTED="prefix',
-      'PRIVATE_END=suffix"',
-      'PRIVATE_ESCAPED="quote: \\""',
-      "PRIVATE_BACKSLASH=ends-with-escaped-backslash\\\\",
-      "STANDALONE_TRUST_LOOPBACK_PROXY=true",
-      "",
-    ].join("\n");
-    expect(importServerSetupReview(environment).operator?.trustLoopbackProxy).toBe(true);
+    const environment =
+      before +
+      [
+        'PRIVATE_QUOTED="prefix',
+        'PRIVATE_END=suffix"',
+        'PRIVATE_ESCAPED="quote: \\""',
+        "PRIVATE_BACKSLASH=ends-with-escaped-backslash\\\\",
+        "STANDALONE_TRUST_LOOPBACK_PROXY=true",
+        "",
+      ].join("\n");
+    expect(
+      importServerSetupReview(environment).operator?.trustLoopbackProxy,
+    ).toBe(true);
   });
   it("limits fixed initialization defaults to a fresh installation", () => {
     const review = importServerSetupReview(before);
-    const after = serverSetupEnvironmentFile(
-      "initial",
-      before,
-      review,
-      1001,
-    );
+    const after = serverSetupEnvironmentFile("initial", before, review, 1001);
     expect(after).toContain("TICKET_SIGNING_KID=v1\n");
     expect(after).toContain("API_KEY_PEPPER_ID=v1\n");
     expect(after).toContain("DOCKER_HOST=unix:///run/user/1001/docker.sock\n");
@@ -144,46 +153,65 @@ describe("private HTTPS setup EnvironmentFile merge", () => {
       IMAGE_MANAGER_INITIAL_NORMAL_AUTO_UPDATE_MODE: "weekly",
       IMAGE_MANAGER_INITIAL_SECURITY_AUTO_UPDATE_ENABLED: "true",
     });
-    expect(installationSetupUnits("initial", review)).toContain("latex-renderer-image-refresh.timer");
-    expect(installationSetupUnits("ingress", review)).not.toContain("latex-renderer-image-refresh.timer");
-    expect(serverSetupEnvironmentFile("ingress", before, review, 1001))
-      .not.toContain("IMAGE_MANAGER_INITIAL_");
-    const olderPendingEnvironment = after.replace(/^IMAGE_MANAGER_INITIAL_.*\n/gm, "");
-    expect(serverSetupEnvironmentFile("initial", "", review, 1001, olderPendingEnvironment))
-      .toBe(olderPendingEnvironment);
-    expect(serverSetupEnvironmentFile("ingress", after, review, 1001))
-      .toContain("IMAGE_MANAGER_INITIAL_NORMAL_AUTO_UPDATE_MODE=weekly\n");
+    expect(installationSetupUnits("initial", review)).toContain(
+      "latex-renderer-image-refresh.timer",
+    );
+    expect(installationSetupUnits("ingress", review)).not.toContain(
+      "latex-renderer-image-refresh.timer",
+    );
+    expect(
+      serverSetupEnvironmentFile("ingress", before, review, 1001),
+    ).not.toContain("IMAGE_MANAGER_INITIAL_");
+    const olderPendingEnvironment = after.replace(
+      /^IMAGE_MANAGER_INITIAL_.*\n/gm,
+      "",
+    );
+    expect(
+      serverSetupEnvironmentFile(
+        "initial",
+        "",
+        review,
+        1001,
+        olderPendingEnvironment,
+      ),
+    ).toBe(olderPendingEnvironment);
+    expect(
+      serverSetupEnvironmentFile("ingress", after, review, 1001),
+    ).toContain("IMAGE_MANAGER_INITIAL_NORMAL_AUTO_UPDATE_MODE=weekly\n");
   });
   it.each([
     "学校アカウント – Compte de l’école",
     "Bob's SSO",
     'My "School" Account',
-  ])("writes the OIDC label %j so that the systemd EnvironmentFile model, Node's parseEnv and the setup parser read the same renderer.env", (label) => {
-    const review = patchServerSetupReview(
-      importServerSetupReview(oidcEnvironment),
-      { "authentication.oidc.displayName": label },
-      "existing",
-    );
-    const after = serverSetupEnvironmentFile("initial", "", review, 1001);
-    expect(after).toContain(`OIDC_DISPLAY_NAME=${label}\n`);
-    expect(
-      importServerSetupReview(after).deployment.authentication.authentication,
-    ).toMatchObject({ oidc: { displayName: label } });
-    // The line-based setup parser, Node and the systemd EnvironmentFile model
-    // agree on every assignment.
-    const lines = after.split("\n").filter(Boolean);
-    const assignments = Object.fromEntries(
-      lines.map((line) => [
-        line.slice(0, line.indexOf("=")),
-        line.slice(line.indexOf("=") + 1),
-      ]),
-    );
-    expect(parseEnv(after)).toEqual(assignments);
-    expect(systemdEnvironment(after)).toEqual(assignments);
-    expect(lines[lines.indexOf(`OIDC_DISPLAY_NAME=${label}`) + 1]).toMatch(
-      /^[A-Z][A-Z0-9_]*=/,
-    );
-  });
+  ])(
+    "writes the OIDC label %j so that the systemd EnvironmentFile model, Node's parseEnv and the setup parser read the same renderer.env",
+    (label) => {
+      const review = patchServerSetupReview(
+        importServerSetupReview(oidcEnvironment),
+        { "authentication.oidc.displayName": label },
+        "existing",
+      );
+      const after = serverSetupEnvironmentFile("initial", "", review, 1001);
+      expect(after).toContain(`OIDC_DISPLAY_NAME=${label}\n`);
+      expect(
+        importServerSetupReview(after).deployment.authentication.authentication,
+      ).toMatchObject({ oidc: { displayName: label } });
+      // The line-based setup parser, Node and the systemd EnvironmentFile model
+      // agree on every assignment.
+      const lines = after.split("\n").filter(Boolean);
+      const assignments = Object.fromEntries(
+        lines.map((line) => [
+          line.slice(0, line.indexOf("=")),
+          line.slice(line.indexOf("=") + 1),
+        ]),
+      );
+      expect(parseEnv(after)).toEqual(assignments);
+      expect(systemdEnvironment(after)).toEqual(assignments);
+      expect(lines[lines.indexOf(`OIDC_DISPLAY_NAME=${label}`) + 1]).toMatch(
+        /^[A-Z][A-Z0-9_]*=/,
+      );
+    },
+  );
   it.each([
     ['"School"', "starts with a quote"],
     ["`School", "starts with a quote"],
@@ -250,9 +278,9 @@ describe("private HTTPS setup EnvironmentFile merge", () => {
       "existing",
     );
     expect(together.operator).toMatchObject({ artifactRetentionHours: 48 });
-    expect(
-      together.deployment.authentication.authentication,
-    ).toMatchObject({ oidc: { displayName: "School 1" } });
+    expect(together.deployment.authentication.authentication).toMatchObject({
+      oidc: { displayName: "School 1" },
+    });
     const relabelled = patchServerSetupReview(
       installed,
       { "authentication.oidc.displayName": "School 1" },
@@ -290,33 +318,71 @@ describe("effective setup environment inventory", () => {
     const review = importServerSetupReview(before);
     const rows = (initial: boolean) =>
       setupEnvironmentInventory(review, {}, { initial }).filter((row) =>
-        ["normalAutoUpdateMode", "securityAutoUpdateEnabled"].includes(row.environment),
+        ["normalAutoUpdateMode", "securityAutoUpdateEnabled"].includes(
+          row.environment,
+        ),
       );
     expect(rows(true)).toMatchObject([
-      { environment: "normalAutoUpdateMode", default: "weekly", effective: "weekly", source: "initial setup" },
-      { environment: "securityAutoUpdateEnabled", default: true, effective: true, source: "initial setup" },
+      {
+        environment: "normalAutoUpdateMode",
+        default: "weekly",
+        effective: "weekly",
+        source: "initial setup",
+      },
+      {
+        environment: "securityAutoUpdateEnabled",
+        default: true,
+        effective: true,
+        source: "initial setup",
+      },
     ]);
     expect(rows(false)).toMatchObject([
-      { environment: "normalAutoUpdateMode", default: "weekly", effective: "manual", source: "unset" },
-      { environment: "securityAutoUpdateEnabled", default: true, effective: null, source: "unset" },
+      {
+        environment: "normalAutoUpdateMode",
+        default: "weekly",
+        effective: "manual",
+        source: "unset",
+      },
+      {
+        environment: "securityAutoUpdateEnabled",
+        default: true,
+        effective: null,
+        source: "unset",
+      },
     ]);
   });
 
   it("reads Image Manager state that holds a maximum-size signed advisory catalog", () => {
-    expect(imageUpdateStateMaxBytes).toBeGreaterThanOrEqual(4 * maxAdvisoryBytes);
+    expect(imageUpdateStateMaxBytes).toBeGreaterThanOrEqual(
+      4 * maxAdvisoryBytes,
+    );
   });
 
   it("reports saved policy and legacy Latest behavior independently of the fresh defaults", () => {
     const policies = (desired: Record<string, unknown>) =>
-      supplementalInventory({}, { imageUpdateState: { desired } }).filter((row) =>
-        ["normalAutoUpdateMode", "securityAutoUpdateEnabled"].includes(row.environment),
+      supplementalInventory({}, { imageUpdateState: { desired } }).filter(
+        (row) =>
+          ["normalAutoUpdateMode", "securityAutoUpdateEnabled"].includes(
+            row.environment,
+          ),
       );
-    expect(policies({ autoUpdate: true, selector: { mode: "latest" } })).toMatchObject([
+    expect(
+      policies({ autoUpdate: true, selector: { mode: "latest" } }),
+    ).toMatchObject([
       { effective: "daily", default: "weekly", source: "legacy autoUpdate" },
       { effective: null, default: true, source: "unset" },
     ]);
-    expect(policies({ normalAutoUpdateMode: "monthly", securityAutoUpdateEnabled: false })).toMatchObject([
-      { effective: "monthly", default: "weekly", source: "image-manager/state.json" },
+    expect(
+      policies({
+        normalAutoUpdateMode: "monthly",
+        securityAutoUpdateEnabled: false,
+      }),
+    ).toMatchObject([
+      {
+        effective: "monthly",
+        default: "weekly",
+        source: "image-manager/state.json",
+      },
       { effective: false, default: true, source: "image-manager/state.json" },
     ]);
   });
@@ -467,13 +533,25 @@ describe("effective setup environment inventory", () => {
   it("keeps, changes and resets the PSI limits without touching other settings", () => {
     const current = importServerSetupReview(before);
     expect(current.operator).not.toHaveProperty("memoryPsiLimitPercent");
-    const candidate = patchServerSetupReview(current, {
-      "operator.memoryPsiLimitPercent": "12.5",
-      "operator.ioPsiLimitPercent": "off",
-    }, "existing");
+    const candidate = patchServerSetupReview(
+      current,
+      {
+        "operator.memoryPsiLimitPercent": "12.5",
+        "operator.ioPsiLimitPercent": "off",
+      },
+      "existing",
+    );
     expect(setupSettingsDiff(current, candidate)).toEqual([
-      expect.objectContaining({ name: "operator.memoryPsiLimitPercent", before: 10, after: 12.5 }),
-      expect.objectContaining({ name: "operator.ioPsiLimitPercent", before: 50, after: "off" }),
+      expect.objectContaining({
+        name: "operator.memoryPsiLimitPercent",
+        before: 10,
+        after: 12.5,
+      }),
+      expect.objectContaining({
+        name: "operator.ioPsiLimitPercent",
+        before: 50,
+        after: "off",
+      }),
     ]);
     const { after } = serverSetupChangeReview(before, candidate);
     const kept = Object.fromEntries(
@@ -484,108 +562,214 @@ describe("effective setup environment inventory", () => {
       RENDERER_MEMORY_PSI_LIMIT_PERCENT: "12.5",
       RENDERER_IO_PSI_LIMIT_PERCENT: "off",
     });
-    for (const name of ["operator.memoryPsiLimitPercent", "operator.ioPsiLimitPercent"]) {
-      const single = patchServerSetupReview(current, { [name]: 20 }, "existing");
-      expect(serverSetupChangeUnits(before, serverSetupChangeReview(before, single).after), name)
-        .toEqual(expect.arrayContaining([
-          "latex-renderer-worker.service", "latex-renderer-admin-api.service",
-        ]));
+    for (const name of [
+      "operator.memoryPsiLimitPercent",
+      "operator.ioPsiLimitPercent",
+    ]) {
+      const single = patchServerSetupReview(
+        current,
+        { [name]: 20 },
+        "existing",
+      );
+      expect(
+        serverSetupChangeUnits(
+          before,
+          serverSetupChangeReview(before, single).after,
+        ),
+        name,
+      ).toEqual(
+        expect.arrayContaining([
+          "latex-renderer-worker.service",
+          "latex-renderer-admin-api.service",
+        ]),
+      );
     }
     // An unrelated change keeps explicit values.
-    const unrelated = patchServerSetupReview(importServerSetupReview(after), {
-      "operator.sourceTreeTtlSeconds": 600,
-    }, "existing");
-    expect(parseEnv(serverSetupChangeReview(after, unrelated).after)).toMatchObject({
-      RENDERER_MEMORY_PSI_LIMIT_PERCENT: "12.5", RENDERER_IO_PSI_LIMIT_PERCENT: "off",
+    const unrelated = patchServerSetupReview(
+      importServerSetupReview(after),
+      {
+        "operator.sourceTreeTtlSeconds": 600,
+      },
+      "existing",
+    );
+    expect(
+      parseEnv(serverSetupChangeReview(after, unrelated).after),
+    ).toMatchObject({
+      RENDERER_MEMORY_PSI_LIMIT_PERCENT: "12.5",
+      RENDERER_IO_PSI_LIMIT_PERCENT: "off",
     });
-    const reset = patchServerSetupReview(importServerSetupReview(after), {
-      "operator.memoryPsiLimitPercent": null, "operator.ioPsiLimitPercent": 50,
-    }, "existing");
-    expect(reset.operator).toMatchObject({ memoryPsiLimitPercent: 10, ioPsiLimitPercent: 50 });
+    const reset = patchServerSetupReview(
+      importServerSetupReview(after),
+      {
+        "operator.memoryPsiLimitPercent": null,
+        "operator.ioPsiLimitPercent": 50,
+      },
+      "existing",
+    );
+    expect(reset.operator).toMatchObject({
+      memoryPsiLimitPercent: 10,
+      ioPsiLimitPercent: 50,
+    });
     for (const value of [0, 100.1, "1.234", "none", "", true])
-      expect(() => patchServerSetupReview(current, {
-        "operator.memoryPsiLimitPercent": value,
-      }, "existing"), String(value)).toThrow();
-    expect(() => importServerSetupReview(before + "RENDERER_IO_PSI_LIMIT_PERCENT=200\n"))
-      .toThrow("RENDERER_IO_PSI_LIMIT_PERCENT");
-    expect(setupEnvironmentInventory(importServerSetupReview(after), {
-      overrides: { RENDERER_IO_PSI_LIMIT_PERCENT: 60 },
-      configuredEnvironment: Object.keys(parseEnv(after)),
-    })).toContainEqual(expect.objectContaining({
-      environment: "RENDERER_IO_PSI_LIMIT_PERCENT", default: 50, effective: 60,
-    }));
+      expect(
+        () =>
+          patchServerSetupReview(
+            current,
+            {
+              "operator.memoryPsiLimitPercent": value,
+            },
+            "existing",
+          ),
+        String(value),
+      ).toThrow();
+    expect(() =>
+      importServerSetupReview(before + "RENDERER_IO_PSI_LIMIT_PERCENT=200\n"),
+    ).toThrow("RENDERER_IO_PSI_LIMIT_PERCENT");
+    expect(
+      setupEnvironmentInventory(importServerSetupReview(after), {
+        overrides: { RENDERER_IO_PSI_LIMIT_PERCENT: 60 },
+        configuredEnvironment: Object.keys(parseEnv(after)),
+      }),
+    ).toContainEqual(
+      expect.objectContaining({
+        environment: "RENDERER_IO_PSI_LIMIT_PERCENT",
+        default: 50,
+        effective: 60,
+      }),
+    );
   });
 
   it("keeps the metrics output off until it is chosen", () => {
     const current = importServerSetupReview(before);
     expect(current.operator).not.toHaveProperty("metricsEnabled");
     const candidate = patchServerSetupReview(
-      current, { "operator.metricsEnabled": true }, "existing",
+      current,
+      { "operator.metricsEnabled": true },
+      "existing",
     );
     expect(setupSettingsDiff(current, candidate)).toEqual([
-      expect.objectContaining({ name: "operator.metricsEnabled", before: false, after: true }),
+      expect.objectContaining({
+        name: "operator.metricsEnabled",
+        before: false,
+        after: true,
+      }),
     ]);
     const { after } = serverSetupChangeReview(before, candidate);
     expect(parseEnv(after)).toMatchObject({ RENDERER_METRICS_ENABLED: "true" });
     const reset = patchServerSetupReview(
-      importServerSetupReview(after), { "operator.metricsEnabled": false }, "existing",
+      importServerSetupReview(after),
+      { "operator.metricsEnabled": false },
+      "existing",
     );
-    expect(parseEnv(serverSetupChangeReview(after, reset).after).RENDERER_METRICS_ENABLED)
-      .not.toBe("true");
+    expect(
+      parseEnv(serverSetupChangeReview(after, reset).after)
+        .RENDERER_METRICS_ENABLED,
+    ).not.toBe("true");
     // Like the services, only "true" turns it on.
-    expect(importServerSetupReview(before + "RENDERER_METRICS_ENABLED=yes\n").operator)
-      .toMatchObject({ metricsEnabled: false });
+    expect(
+      importServerSetupReview(before + "RENDERER_METRICS_ENABLED=yes\n")
+        .operator,
+    ).toMatchObject({ metricsEnabled: false });
   });
 
   it("keeps, changes and resets the automatic limit for new Jobs", () => {
     const name = "operator.resourceShortageLimitMinutes";
     const current = importServerSetupReview(before);
     expect(current.operator).not.toHaveProperty("resourceShortageLimitMinutes");
-    const candidate = patchServerSetupReview(current, { [name]: 30 }, "existing");
+    const candidate = patchServerSetupReview(
+      current,
+      { [name]: 30 },
+      "existing",
+    );
     expect(setupSettingsDiff(current, candidate)).toEqual([
       expect.objectContaining({ name, before: 0, after: 30 }),
     ]);
     const { after } = serverSetupChangeReview(before, candidate);
-    expect(parseEnv(after)).toMatchObject({ RESOURCE_SHORTAGE_LIMIT_MINUTES: "30" });
+    expect(parseEnv(after)).toMatchObject({
+      RESOURCE_SHORTAGE_LIMIT_MINUTES: "30",
+    });
     // Every process that adds Jobs reads the host value. The Worker only measures.
     const units = serverSetupChangeUnits(before, after);
-    expect(units).toEqual(expect.arrayContaining([
-      "latex-renderer-api.service", "latex-renderer-internal-api.service",
-      "latex-renderer-admin-api.service", "latex-renderer-remote-mcp.service",
-    ]));
+    expect(units).toEqual(
+      expect.arrayContaining([
+        "latex-renderer-api.service",
+        "latex-renderer-internal-api.service",
+        "latex-renderer-admin-api.service",
+        "latex-renderer-remote-mcp.service",
+      ]),
+    );
     expect(units).not.toContain("latex-renderer-worker.service");
-    const reset = patchServerSetupReview(importServerSetupReview(after), { [name]: null }, "existing");
+    const reset = patchServerSetupReview(
+      importServerSetupReview(after),
+      { [name]: null },
+      "existing",
+    );
     expect(reset.operator).toMatchObject({ resourceShortageLimitMinutes: 0 });
     for (const value of [-1, 4, 7.5, 1441, "off", true])
-      expect(() => patchServerSetupReview(current, { [name]: value }, "existing"), String(value)).toThrow();
-    expect(() => importServerSetupReview(before + "RESOURCE_SHORTAGE_LIMIT_MINUTES=4\n"))
-      .toThrow("RESOURCE_SHORTAGE_LIMIT_MINUTES");
+      expect(
+        () => patchServerSetupReview(current, { [name]: value }, "existing"),
+        String(value),
+      ).toThrow();
+    expect(() =>
+      importServerSetupReview(before + "RESOURCE_SHORTAGE_LIMIT_MINUTES=4\n"),
+    ).toThrow("RESOURCE_SHORTAGE_LIMIT_MINUTES");
   });
 
   it("shows inherited render retention and supports independent reset", () => {
     const current = importServerSetupReview(before);
-    const candidate = patchServerSetupReview(current, {
-      "operator.renderArtifactRetentionHours": 168,
-      "operator.projectArtifactRetentionHours": 720,
-      "operator.sourceRetentionHours": 336,
-    }, "existing");
+    const candidate = patchServerSetupReview(
+      current,
+      {
+        "operator.renderArtifactRetentionHours": 168,
+        "operator.projectArtifactRetentionHours": 720,
+        "operator.sourceRetentionHours": 336,
+        "operator.sourceOrphanRetentionMinutes": 75,
+      },
+      "existing",
+    );
     const { after } = serverSetupChangeReview(before, candidate);
     expect(parseEnv(after)).toMatchObject({
-      ARTIFACT_RETENTION_HOURS: "72", RENDER_ARTIFACT_RETENTION_HOURS: "168",
-      PROJECT_ARTIFACT_RETENTION_HOURS: "720", SOURCE_RETENTION_HOURS: "336",
+      ARTIFACT_RETENTION_HOURS: "72",
+      RENDER_ARTIFACT_RETENTION_HOURS: "168",
+      PROJECT_ARTIFACT_RETENTION_HOURS: "720",
+      SOURCE_RETENTION_HOURS: "336",
+      SOURCE_ORPHAN_RETENTION_MINUTES: "75",
     });
-    const reset = patchServerSetupReview(importServerSetupReview(after), {
-      "operator.sourceRetentionHours": null,
-    }, "existing");
+    const reset = patchServerSetupReview(
+      importServerSetupReview(after),
+      {
+        "operator.sourceRetentionHours": null,
+      },
+      "existing",
+    );
     const resetEnv = serverSetupChangeReview(after, reset).after;
     expect(parseEnv(resetEnv)).not.toHaveProperty("SOURCE_RETENTION_HOURS");
-    const inventory = setupEnvironmentInventory(importServerSetupReview(resetEnv), {
-      configuredEnvironment: Object.keys(parseEnv(resetEnv)),
-    });
-    expect(inventory).toEqual(expect.arrayContaining([
-      expect.objectContaining({ environment: "SOURCE_RETENTION_HOURS", default: 168, effective: 72, source: "ARTIFACT_RETENTION_HOURS" }),
-      expect.objectContaining({ environment: "PROJECT_ARTIFACT_RETENTION_HOURS", effective: 720, source: "renderer.env" }),
-    ]));
+    const inventory = setupEnvironmentInventory(
+      importServerSetupReview(resetEnv),
+      {
+        configuredEnvironment: Object.keys(parseEnv(resetEnv)),
+      },
+    );
+    expect(inventory).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          environment: "SOURCE_RETENTION_HOURS",
+          default: 168,
+          effective: 72,
+          source: "ARTIFACT_RETENTION_HOURS",
+        }),
+        expect.objectContaining({
+          environment: "SOURCE_ORPHAN_RETENTION_MINUTES",
+          effective: 75,
+          source: "renderer.env",
+        }),
+        expect.objectContaining({
+          environment: "PROJECT_ARTIFACT_RETENTION_HOURS",
+          effective: 720,
+          source: "renderer.env",
+        }),
+      ]),
+    );
   });
 
   it("restarts admission services when removing the host Draft override and preserves older reviews", () => {
@@ -622,18 +806,35 @@ describe("effective setup environment inventory", () => {
   it.each([
     ["operator.adminApiWriteEnabled", true, ["admin-api"]],
     ["operator.metricsEnabled", true, ["worker"]],
+    ["operator.managerBuilder", true, ["worker"]],
     ["operator.relayClockSkewMs", 3500, ["remote-mcp"]],
-    ["operator.artifactRetentionHours", 48, [
-      "api", "admin-api", "remote-mcp", "standalone-gateway", "internal-api", "worker",
-    ]],
-  ] as const)("restarts the startup consumers of %s", (name, value, services) => {
-    const current = importServerSetupReview(before);
-    const candidate = patchServerSetupReview(current, { [name]: value }, "existing");
-    const { after } = serverSetupChangeReview(before, candidate);
-    expect(serverSetupChangeUnits(before, after)).toEqual(
-      services.map((service) => `latex-renderer-${service}.service`),
-    );
-  });
+    [
+      "operator.artifactRetentionHours",
+      48,
+      [
+        "api",
+        "admin-api",
+        "remote-mcp",
+        "standalone-gateway",
+        "internal-api",
+        "worker",
+      ],
+    ],
+  ] as const)(
+    "restarts the startup consumers of %s",
+    (name, value, services) => {
+      const current = importServerSetupReview(before);
+      const candidate = patchServerSetupReview(
+        current,
+        { [name]: value },
+        "existing",
+      );
+      const { after } = serverSetupChangeReview(before, candidate);
+      expect(serverSetupChangeUnits(before, after)).toEqual(
+        services.map((service) => `latex-renderer-${service}.service`),
+      );
+    },
+  );
 
   it("restarts the worker when an EnvironmentFile snapshot clears a cache override", () => {
     const customized = before + "SOURCE_TREE_MAX_BYTES=134217728\n";
@@ -646,6 +847,8 @@ describe("effective setup environment inventory", () => {
     );
     const { after } = serverSetupChangeReview(customized, candidate);
     expect(serverSetupChangeUnits(customized, after)).toEqual(worker);
-    expect(serverSetupChangeUnits(customized, customized + "# comment\n")).toEqual([]);
+    expect(
+      serverSetupChangeUnits(customized, customized + "# comment\n"),
+    ).toEqual([]);
   });
 });

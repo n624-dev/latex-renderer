@@ -4,13 +4,28 @@ category: Komentorivityökalu
 title: Asiakirjojen muuntaminen ja tulosten lataaminen komentoriviltä
 description: Käännä TeX-tiedostoja päätteessä ja lataa PDF:t, lokit ja esikatselukuvat.
 navOrder: 30
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "21bd2d1e235f"
-translatedFrom: "3c611634d427"
+revision: "3211c458a5a0"
+translatedFrom: "92ec591135c7"
 ---
 
 Aja tiedoston `main.tex` sisältävässä kansiossa `n624-latex main.tex`, niin PDF tallentuu samaan kansioon. [Asenna komentorivityökalu](/fi/docs/client/) ja määritä yhteys ennen ensimmäistä käyttökertaa.
+
+Suorita päätteessä `n624-latex` ilman argumentteja tai käytä komentoa `n624-latex menu` (`latex-render menu`). Valitse numero. Esc tai Ctrl+C palaa takaisin tai sulkee valikon. Yhteys vaihtuu vain tämän istunnon ajaksi. Hylkää poistaminen tai korvaaminen painamalla Enter. Valikko ei avaudu, jos käytät valintaa `--json` tai ohjaat syötteen tai tulosteen muualle.
+
+Valitse luettelosta Project, versio, Job tai Source. **Näytä lisää** avaa seuraavan sivun. Suodata tilin työt tilan mukaan. Mukana ovat myös kertaluonteiset työt. Luonnosten esikatselut jäävät pois. Näet tiedostot valitsemalla kohdan Source. Viimeksi valittu tai luotu kohde näkyy ensimmäisenä, kunnes vaihdat yhteyttä.
+
+Voit lisätä puuttuvat tiedostot valikossa tai jatkaa. Jos tiedosto puuttuu, `--check-files` keskeyttää muunnoksen ennen lähetystä. Toista `--add-file` jokaiselle ilmoitetulle polulle. Vain lähetettävä kopio muuttuu.
+
+Tarkista poistaminen tai integraatiot asennusvalikossa ennen vahvistusta. Yhteydet, avaimet ja taidot säilyvät oletusarvoisesti.
+
+Kun muutat luonnosta tai vaatimuksia, valikko näyttää nykyisen version ja käyttää sitä. Jos versiot ovat ristiriidassa, vertaa kopioita ja yhdistä ne ennen uutta yritystä. Tarkista käännöksen tai koekäännöksen tila ja lataa tulokset tai katso virhe. Valitse siivottavat versiot ja tarkista, mitä poistetaan ja mitä säilytetään.
+
+```sh
+n624-latex main.tex --check-files
+n624-latex render . --check-files --add-file chapters/one.tex=../one.tex
+```
 
 ## Tunnistautuminen {#認証}
 
@@ -129,8 +144,10 @@ Lähdeluettelon käsittely riippuu asiakirjan paketeista ja asetuksista. Sisäll
 
 Käytä alikomentoa `render` ZIP-tiedoston muuntamiseen tai kaikkien tulosten, myös lokien, esikatselujen ja SVG-tiedostojen, lataamiseen.
 
+Käytä valitsinta `--engine xelatex` komennon `render` tai `projects save` kanssa. Oletus on LuaLaTeX. `projects render` käyttää tallennettua moottoria nykyisessä ympäristössä. `jobs get` näyttää arvon `runtimeDigest` ja muutoksen jälkeen myös arvon `previousRuntimeDigest`.
+
 ```sh
-n624-latex render [directory-or-zip] [--entrypoint main.tex] [--output .render] [--open] [--svg]
+n624-latex render [directory-or-zip] [--engine xelatex] [--entrypoint main.tex] [--output .render] [--open] [--svg]
 ```
 
 **Esimerkkejä**
@@ -159,7 +176,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 Voit myös tarkistaa, milloin lähetetty aineisto vanhenee, katsoa sen tiedostot ja tallentaa alkuperäisen ZIP-tiedoston tai yksittäisen tiedoston. Jos samanniminen tiedosto on jo olemassa, komento pysähtyy korvaamatta sitä. Käytä tallennetun projektin versiolle komentoa `projects source`.
 
 ```sh
-n624-latex source list
+n624-latex source list [--cursor <nextCursor>]
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -179,8 +196,8 @@ Hallitse ja käännä palvelimelle tallennettuja projekteja ja versioita komento
 
 ```sh
 n624-latex projects list
-n624-latex projects create <name>
-n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
+n624-latex projects create <name> [--idempotency-key <key>]
+n624-latex projects save <projectId> ./project --engine xelatex --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
 n624-latex projects source <projectId> <revisionId> --output .render
@@ -189,10 +206,71 @@ n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
 ```
 
+- **`create`** Jos vastausta ei tule, toista `projects create` 24 tunnin kuluessa samalla nimellä ja avaimella (`--idempotency-key`). Jos jätät avaimen pois, CLI luo sen ja näyttää sen yhteysvirheen sattuessa.
 - **`save`** valmistelee kansion tai ZIP-tiedoston syötteeksi ja tallentaa projektiin muuttumattoman version. Valitsimella `--svg` version alkuperäiset tulostusmuodot ovat PDF ja SVG.
 - **`render`** luo työn tallennetusta versiosta. Vain `--svg` ohittaa tallennetut tulostusasetukset. Jos lähetyksen vastaus katoaa, toista komento 24 tunnin kuluessa samoilla valitsimilla ja virheessä näkyvällä `--idempotency-key`-arvolla. Käytä uutta avainta, kun haluat uuden työn.
 - **`list`, `get` ja `jobs`** hyväksyvät valitsimen `--cursor` seuraavan sivun hakemiseen.
 - **`delete`** piilottaa projektin luettelosta. Olemassa olevia töitä ei poisteta heti.
+
+### Jaettu luonnos {#cli-draft}
+
+Käytä komennon `show` versiota. Lataa UTF-8-teksti uuteen tiedostoon, muokkaa sitä ja lähetä luonnoksen polut ja paikalliset tiedostot pareittain. Käytä palautettua versiota esikatseluun tai tallennukseen. Jos versiot ovat ristiriidassa, lataa erillinen kopio ja yhdistä muutokset ensin.
+
+`draft put` — Enintään 100 tiedostoa kerralla, 1 MiB tiedostoa kohti ja yhteensä 4 MiB.
+
+```sh
+n624-latex draft open <project-id>
+n624-latex draft show <project-id>
+n624-latex draft get <project-id> <version> main.tex --output local.tex
+n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
+n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]
+n624-latex draft save <project-id> <new-version> <name> [--idempotency-key <key>]
+```
+
+### Asiakirjan vaatimukset {#cli-requirements}
+
+Anna komennolle `edit` koko `conditions.entries`-taulukko ja versio (0 jos puuttuu). Anna komennolle `check` ympäristön tarkistuspyyntö.
+
+- `entries.json` — `[{"kind":"purpose","basis":"user_specified","text":"A4"}]`
+- `check.json` — `{"engine":"lualatex","requirements":[{"kind":"package","name":"amsmath"}]}`
+
+```sh
+n624-latex requirements show <project-id>
+n624-latex requirements edit <project-id> <version> entries.json --yes
+n624-latex requirements check ./check.json
+```
+
+### Ympäristön ominaisuudet, paketit ja fontit {#cli-renderer}
+
+```sh
+n624-latex renderer capabilities
+n624-latex renderer packages search <query> [--cursor <nextCursor>]
+n624-latex renderer packages check <name...>
+n624-latex renderer fonts search <query> [--cursor <nextCursor>]
+n624-latex renderer fonts check <name...>
+```
+
+### Muuta tulosten säilytysasetuksia {#project-output-retention}
+
+`hours` asettaa uusien töiden säilytysajan. `inherit` palauttaa nykyisen oletuksen. Tarkista `plan.job` ennen yksittäisen työn muuttamista kentällä `target`. Lyhennetty aika voi päättyä heti.
+
+[Näytä projektin tulosten säilytysasetukset](/fi/docs/projects/#project-output-retention). Tarkista ja selitä vaikutukset. Toista vasta vahvistuksen jälkeen käyttäen arvoa `--plan-hash`. Suojauksen poisto voi vanhentaa tulokset heti. `release-all` poistaa kaikki lisäsuojaukset. Lopullinen versio pysyy suojattuna. Ota `individual` käyttöön ennen toimintoa `pin`. Toiminto `release` toimii kaikissa tiloissa.
+
+```sh
+n624-latex projects retention <project-id> [nextCursor]
+n624-latex projects set-retention <project-id> <timed|final|all>
+n624-latex projects set-retention <project-id> hours --hours 48
+n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
+n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> latest [--immediate]
+n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
+n624-latex projects set-retention <project-id> individual
+n624-latex projects set-retention <project-id> individual --plan-hash <planHash>
+n624-latex projects set-retention <project-id> pin <revision-id> <job-id>
+n624-latex projects set-retention <project-id> release <revision-id> <job-id>
+n624-latex projects set-retention <project-id> release-all
+n624-latex projects set-retention <project-id> release-all --plan-hash <planHash>
+```
 
 ### Projektin lopullinen versio {#project-final-version}
 
@@ -224,17 +302,29 @@ n624-latex projects cleanup-status <project-id> <planHash>
 
 ## Töiden käsitteleminen {#ジョブ操作}
 
+Jobs-valikossa voit tarkastella tuotantotietoja. Kun vertailet PDF-tiedostoja, jätä SHA-256-kenttä tyhjäksi, jos haluat lukea arvon manifestista. Komento vaatii molemmat tiivisteet.
+
+`jobs list` · `render:read:own` · Seuraava sivu — `--cursor <nextCursor>` · `--page-size` 1–100 (oletus 50)
+
+Automaattisen siivouksen jälkeen työt näkyvät historiassa, kunnes merkinnän säilytysaika päättyy. Kun kenttien `status` ja `detailAccess` arvo on `expired`, tietoja ei voi avata.
+
 ```sh
+n624-latex jobs list --status failed --page-size 20 [--cursor <nextCursor>] --json
 n624-latex jobs get <jobId>
+n624-latex jobs manifest <jobId> --limit 25 --offset 0 --json
+n624-latex jobs compare <jobId1> <pdfSha2561> <jobId2> <pdfSha2562> --json
 n624-latex jobs cancel <jobId>
 n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
-n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --preview-page 2 5 --dpi 300 --output .render
 n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
+
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Tarkista syötteet, ehdot ja vaiheiden mittaukset. Määritä `--limit` ja anna seuraavalla sivulla `page.nextOffset` parametrin `--offset` arvoksi.
+- `jobs compare` (`render:pdf:inspect`) — Pyydä ensin kummankin PDF-tiedoston tarkistus ja odota molempia raportteja. Vertaa raportteja työn tunnuksen ja PDF-tiedoston SHA-256-tiivisteen avulla. Tarkista metatiedot, teksti ja sivukuvat erikseen. Pelkkä tiiviste ei takaa toistettavuutta. PDF ja SVG voivat erota toisistaan.
 
 - **Lataaminen ja odottaminen.** Nämä komennot uusivat lyhytikäisen tunnisteen API-avaimella. `jobs download` odottaa työn päättymistä ennen tallennettujen tulosten korvaamista. Jos odotus epäonnistuu tai keskeytyy, aiempi tulosjoukko säilyy. `delete` koskee vain päättyneitä töitä.
 - **Aineiston tallentaminen tulosten mukana.** `jobs download --include-source` tallentaa alkuperäisen aineiston ZIP-tiedoston nimellä `<sourceId>.zip` tulosten yhteyteen. Jos aineisto ei ole saatavilla, komento kertoo syyn eikä tallenna mitään.
@@ -273,3 +363,36 @@ n624-latex doctor --json
 ```
 
 Katso onnistumisten ja virheiden skeemat sekä paluuarvot kohdasta [komentorivityökalun JSON-muoto](/fi/docs/reference/#cliのjson形式).
+
+## Lisäfontit {#追加フォント}
+
+Ladatut fontit ovat yksityisiä. Vain ylläpitäjät voivat jakaa omia fonttejaan. Muut voivat lukea alkuperäisen tiedoston TeXillä. Jaa vain, jos edelleenjakelu on sallittu.
+
+```sh
+n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt
+n624-latex fonts list --page-size 20 --json
+n624-latex fonts show <id>
+n624-latex render ./project --engine xelatex --font <id>
+n624-latex projects save <projectId> ./project --engine lualatex --font <id>
+```
+
+`--font <id>` — Valitse tunnuksella. Voit toistaa valinnan. Lisäfontit vaativat LuaLaTeXin tai XeLaTeXin. Valitse enintään 16 fonttia (64 MiB).
+
+Saman perheen Regular ja Bold voivat olla eri tiedostoissa. Käytä eri tiedosto- ja tyylinimiä. Vahvuuden, kallistuksen tai leveyden on erottava. Valitse muuttuva fontti perheensä ainoaksi fontiksi.
+`fonts list --cursor <nextCursor>` · `fonts disable <id>` · `fonts delete <id> --yes` · `fonts share <id> --yes`.
+
+- `render:fonts:read` — Listaa fontit ja tarkastele tietoja
+- `render:fonts:write` — Lataa fontteja, poista käytöstä ja poista
+- `render:fonts:share` — Jaa kaikille (vain ylläpitäjät)
+
+- Tarkista tarvittavat fontit (`render:fonts:read` + `render:project:read`) · `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+- `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
+- Vain ylläpitäjille (`render:fonts:write` + `render:fonts:share`)
+  - Vie fonttipaketti · `fonts export pack.bin <id> [ids...]`
+  - Tuo fonttipaketti · `fonts import pack.bin`
+  - Tarkista fonttivarasto · `fonts diagnose` → `plan`
+  - Poista vanhentuneet lataukset · `fonts diagnose --repair <plan>`
+
+Tarkista, että lisenssi sallii palvelinkäytön, upottamisen ja jakamisen. Lähetä yksi tiedosto kerrallaan ilman arkistoa.
+
+Käytä muuttuviin fontteihin LuaLaTeXia. Värifontteja ei tueta. `fonts show <id>` → `engines`.

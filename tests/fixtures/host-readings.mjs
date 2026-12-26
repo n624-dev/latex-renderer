@@ -8,12 +8,19 @@ import process from "node:process";
 const directory = process.env.HOST_READINGS_DIRECTORY;
 const idle = "some avg10=0.00\nfull avg10=0.00 avg60=0.00\n";
 const files = new Map([
-  ["/proc/meminfo", ["meminfo", "MemTotal: 16777216 kB\nMemAvailable: 8388608 kB\nSwapTotal: 0 kB\n"]],
+  [
+    "/proc/meminfo",
+    [
+      "meminfo",
+      "MemTotal: 16777216 kB\nMemAvailable: 8388608 kB\nSwapTotal: 0 kB\n",
+    ],
+  ],
   ["/proc/pressure/memory", ["memory", idle]],
   ["/proc/pressure/io", ["io", idle]],
 ]);
 const stamp = "/var/lib/systemd/timers/stamp-latex-renderer-backup.timer";
-const missing = (path) => Object.assign(new Error(`ENOENT: ${path}`), { code: "ENOENT" });
+const missing = (path) =>
+  Object.assign(new Error(`ENOENT: ${path}`), { code: "ENOENT" });
 
 const { readFileSync, statSync } = fs;
 fs.readFileSync = (path, ...options) => {

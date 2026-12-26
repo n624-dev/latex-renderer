@@ -1,70 +1,93 @@
+import { required } from "../admin/view.js";
+import { formatEngine } from "../format.js";
+import { statusBadge } from "../status.js";
 import { type Fetcher, json } from "./api.js";
-import { showError, showInitialLoadError } from "./errors.js";
-import { escape } from "./html.js";
-import { appLanguage, appMessage } from "./messages.js";
+import { showError } from "./errors.js";
+import { escape, messageHtml as m } from "./html.js";
+import { appMessage } from "./messages.js";
+import { watchConversion, held } from "./conversion-refresh.js";
 
 export function installEnvironment(fetcher: Fetcher) {
   const summary = document.querySelector<HTMLElement>(
-    "#app-environment-summary",
+      "#app-environment-summary",
+    ),
+    limits = document.querySelector<HTMLElement>("#app-limits"),
+    form = document.querySelector<HTMLFormElement>("#app-environment-search"),
+    output = document.querySelector<HTMLElement>("#app-environment-results");
+  if (!summary || !limits || !form || !output) return;
+  let latest = 0;
+  const kind = required(form.querySelector("select"), "select"),
+    term = required(form.querySelector("input"), "input");
+  kind.onchange = () => {
+    latest++;
+    output.replaceChildren();
+    term.placeholder = kind.value === "packages" ? "tikz" : "Harano Aji";
+  };
+  watchConversion(
+    {
+      mode: "return",
+      event() {},
+      sources: [
+        {
+          url: "/app/api/v1/environment",
+          read: fetcher,
+          change(raw) {
+            const v = raw as {
+              texliveVersion: string;
+              engines: string[];
+              engineOutputs?: {
+                engine: string;
+                pdf: boolean;
+                svg: boolean;
+                placement: boolean;
+              }[];
+              shellEscape: boolean;
+              networkAccess: boolean;
+            };
+            if (held(summary) || held(limits)) return false;
+            const headers = ["PDF", "SVG", m("svgPlacement")];
+            const rows = v.engines
+              .map((engine) => {
+                const flags = v.engineOutputs?.find((r) => r.engine === engine);
+                return `<tr role="row"><th class="main" scope="row" role="rowheader">${escape(formatEngine(engine))}</th>${[flags?.pdf, flags?.svg, flags?.placement].map((verified, i) => `<td class="st" role="cell"><span class="phone-only small muted" aria-hidden="true">${headers[i]}</span>${statusBadge(verified ? "success" : "unconfirmed", appMessage(verified ? "verified" : "unverified"))}</td>`).join("")}</tr>`;
+              })
+              .join("");
+            summary.innerHTML = `<table class="list engine-table" role="table" aria-label="${m("verificationByEngine")}"><thead role="rowgroup"><tr role="row">${[m("engine"), ...headers].map((h) => `<th scope="col" role="columnheader">${h}</th>`).join("")}</tr></thead><tbody role="rowgroup">${rows}</tbody></table><p class="under muted">${m("verifiedHere")}</p>`;
+            required(limits.querySelector("dl"), "dl").innerHTML =
+              `<dt>TeX Live</dt><dd>${escape(v.texliveVersion)}</dd><dt>${m("shellEscape")}</dt><dd>${m(v.shellEscape ? "enabled" : "disabled")}${v.shellEscape ? "" : " (\\write18)"}</dd><dt>${m("networkAccess")}</dt><dd>${m(v.networkAccess ? "enabled" : "disabled")}</dd>`;
+            limits.hidden = false;
+          },
+        },
+      ],
+    },
+    summary,
   );
-  if (!summary) return;
-  void json(fetcher, "/app/api/v1/environment")
-    .then((raw) => {
-      const value = raw as {
-        texliveVersion: string;
-        engines: string[];
-        engineOutputs?: Array<{
-          engine: string;
-          pdf: boolean;
-          svg: boolean;
-          placement: boolean;
-        }>;
-        shellEscape: boolean;
-        networkAccess: boolean;
-      };
-      summary.innerHTML = `<h2>${escape(appMessage("currentEnvironment"))}</h2><dl class="details"><dt>TeX Live</dt><dd>${escape(value.texliveVersion)}</dd><dt>${escape(appMessage("engines"))}</dt><dd>${escape(value.engines.join(", "))}</dd><dt>${escape(appMessage("shellEscape"))}</dt><dd>${escape(appMessage(value.shellEscape ? "enabled" : "disabled"))}</dd><dt>${escape(appMessage("networkAccess"))}</dt><dd>${escape(appMessage(value.networkAccess ? "enabled" : "disabled"))}</dd></dl>`;
-      if (value.engineOutputs?.length) {
-        const features = value.engineOutputs
-          .map(
-            ({ engine, pdf, svg, placement }) =>
-              `<tr><th scope="row">${escape(engine)}</th>${[pdf, svg, placement].map((verified) => `<td>${escape(appMessage(verified ? "verified" : "unverified"))}</td>`).join("")}</tr>`,
-          )
-          .join("");
-        summary.insertAdjacentHTML(
-          "beforeend",
-          `<div class="table-wrap"><table><caption>${escape(appMessage("verificationByEngine"))}</caption><thead><tr><th>${escape(appMessage("engines"))}</th><th>PDF</th><th>SVG</th><th>${escape(appMessage("svgPlacement"))}</th></tr></thead><tbody>${features}</tbody></table></div>`,
-        );
-      }
-    })
-    .catch((error: unknown) => showInitialLoadError(summary, error));
-  for (const [kind, formId, outputId] of [
-    ["packages", "#app-package-search", "#app-package-results"],
-    ["fonts", "#app-font-search", "#app-font-results"],
-  ] as const) {
-    const form = document.querySelector<HTMLFormElement>(formId),
-      output = document.querySelector<HTMLElement>(outputId);
-    if (!form || !output) continue;
-    let latestSearch = 0;
-    form.onsubmit = (event) => {
-      event.preventDefault();
-      const search = ++latestSearch;
-      output.textContent = "";
-      const rawQuery = new FormData(form).get("query"),
-        query = typeof rawQuery === "string" ? rawQuery : "";
-      void json(
-        fetcher,
-        `/app/api/v1/environment/${kind}/search?query=${encodeURIComponent(query)}`,
-      )
-        .then((raw) => {
-          if (search !== latestSearch) return;
-          const value = raw as { matches: string[] };
-          output.textContent = value.matches.length
-            ? new Intl.ListFormat(appLanguage()).format(value.matches)
-            : appMessage("noMatchingItems");
-        })
-        .catch((error: unknown) => {
-          if (search === latestSearch) showError(error);
-        });
-    };
-  }
+  let searchFailed = false;
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const search = ++latest,
+      query = term.value;
+    // Keep an error from loading the environment itself.
+    if (searchFailed) document.querySelector("#app-error")?.replaceChildren();
+    searchFailed = false;
+    output.textContent = appMessage("loading");
+    void json(
+      fetcher,
+      `/app/api/v1/environment/${kind.value}/search?query=${encodeURIComponent(query)}`,
+    )
+      .then((raw) => {
+        if (search !== latest) return;
+        const { matches } = raw as { matches: string[] };
+        output.innerHTML = matches.length
+          ? `<p class="small muted">${escape(query)} · ${m(kind.value === "packages" ? "packages" : "fonts")} (${matches.length})</p><ul class="files mono">${matches.map((name) => `<li>${escape(name)}</li>`).join("")}</ul>`
+          : `<p><strong>${m("fileMissing", { file: query })}</strong></p><p class="muted small">${m("searchHint")}</p>`;
+      })
+      .catch((error: unknown) => {
+        if (search === latest) {
+          output.replaceChildren();
+          showError(error);
+          searchFailed = true;
+        }
+      });
+  };
 }

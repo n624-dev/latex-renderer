@@ -1,16 +1,30 @@
-import { AppError, nowIso } from "@latex-renderer/shared";
+import { AppError, newId, nowIso } from "@latex-renderer/shared";
 import type { MaintenanceMode } from "@latex-renderer/contracts";
-import { rendererOutputReportedState, rendererOutputStatus, type RendererOutputState } from "../../../../deploy/scripts/renderer-output-settings.mjs";
+import {
+  rendererOutputReportedState,
+  rendererOutputStatus,
+  type RendererOutputState,
+} from "../../../../deploy/scripts/renderer-output-settings.mjs";
 import {
   isWorkerHeartbeatFresh,
   isWorkerOutputUnavailable,
 } from "../../../../deploy/scripts/worker-health.mjs";
-import { parsePsiLimit, type PsiLimit } from "../../../../packages/server-setup-core/src/psi-limit.mjs";
-import { admissionStatus, type AdmissionSnapshot } from "../../../../deploy/scripts/host-resources.mjs";
+import {
+  parsePsiLimit,
+  type PsiLimit,
+} from "../../../../packages/server-setup-core/src/psi-limit.mjs";
+import {
+  admissionStatus,
+  type AdmissionSnapshot,
+} from "../../../../deploy/scripts/host-resources.mjs";
 import type { AdminActor, AdminDependencies } from "../types.js";
 import { createReverseProxyStatus } from "./reverse-proxy-status.js";
 import {
+  maintenanceMode,
   draftRetentionPolicyRevisionKey,
+  pinningKey,
+  userRetentionKeys,
+  type UserRetentionKey,
   resolveSettingDefinition,
   resourceShortageLimit,
   runtimeSettingDefinitions,
@@ -47,12 +61,20 @@ function effectiveConfigEntry<K extends RuntimeSettingKey>(
 
 function validateConfigValue(
   value: PsiLimit,
-  { minimum, maximum, minimumEnabled = 0, allowOff }: RuntimeSettingDefinition<PsiLimit>,
+  {
+    minimum,
+    maximum,
+    minimumEnabled = 0,
+    allowOff,
+  }: RuntimeSettingDefinition<PsiLimit>,
 ) {
   if (
     allowOff
       ? parsePsiLimit(value) !== value
-      : typeof value !== "number" || !Number.isSafeInteger(value) || value < minimum || value > maximum ||
+      : typeof value !== "number" ||
+        !Number.isSafeInteger(value) ||
+        value < minimum ||
+        value > maximum ||
         (value !== 0 && value < minimumEnabled)
   )
     throw new AppError(
@@ -70,7 +92,9 @@ function requireOwnerToRaiseLimit(
 ): void {
   // Turning a check off is less restrictive than every other value.
   const allowed = (limit: PsiLimit) =>
-    limit === "off" || (limit === 0 && minimumEnabled !== undefined) ? Infinity : limit;
+    limit === "off" || (limit === 0 && minimumEnabled !== undefined)
+      ? Infinity
+      : limit;
   if (allowed(value) > allowed(previous) && actor.role !== "owner")
     throw new AppError(
       "OWNER_REQUIRED",
@@ -95,24 +119,32 @@ export class AdminSystemService {
       this.deps.healthComponents?.() ?? null,
       this.deps.httpServices?.() ?? { managed: false, services: [] },
     ]);
-    const heartbeat = this.deps.database.settings.value<{ at?: string; stopping?: boolean; output?: RendererOutputState } | null>("worker_heartbeat", null);
-    const output = isWorkerHeartbeatFresh(heartbeat?.at) && heartbeat?.stopping !== true
-      ? heartbeat?.output : undefined;
+    const heartbeat = this.deps.database.settings.value<{
+      at?: string;
+      stopping?: boolean;
+      output?: RendererOutputState;
+    } | null>("worker_heartbeat", null);
+    const output =
+      isWorkerHeartbeatFresh(heartbeat?.at) && heartbeat?.stopping !== true
+        ? heartbeat?.output
+        : undefined;
     return {
       writeEnabled: this.deps.writeEnabled,
-      maintenance: this.deps.database.settings.value<MaintenanceMode>(
-        "maintenance_mode",
-        "normal",
-      ),
+      maintenance: maintenanceMode(this.deps.database),
       worker: rendering.mode,
       rendering: {
         ...rendering,
         queues: this.deps.database.worker.queueStatus(),
         admission: admissionStatus(
-          this.deps.database.settings.value<Partial<AdmissionSnapshot> | null>("worker_admission", null),
+          this.deps.database.settings.value<Partial<AdmissionSnapshot> | null>(
+            "worker_admission",
+            null,
+          ),
         ),
         shortageLimit: resourceShortageLimit(this.deps.database),
-        output: rendererOutputStatus(rendererOutputReportedState(process.env, output)),
+        output: rendererOutputStatus(
+          rendererOutputReportedState(process.env, output),
+        ),
       },
       jobs: this.deps.database.jobs.statusCounts(),
       cleanupBacklog: this.deps.database.cleanupBacklog(
@@ -168,8 +200,11 @@ export class AdminSystemService {
       isWorkerOutputUnavailable(heartbeat?.output);
     const reason = outputUnavailable ? "output_unavailable" : status?.reason;
     return {
-      operational: (status?.operational ?? (fresh && !outputUnavailable)) && mode === "running",
-      state: status?.state ?? (fresh && !outputUnavailable ? mode : "unavailable"),
+      operational:
+        (status?.operational ?? (fresh && !outputUnavailable)) &&
+        mode === "running",
+      state:
+        status?.state ?? (fresh && !outputUnavailable ? mode : "unavailable"),
       ...(reason && { reason }),
       mode,
       fresh,
@@ -177,18 +212,125 @@ export class AdminSystemService {
     };
   }
 
+  scopedRetention(
+    key: RuntimeSettingKey | typeof pinningKey,
+    userId: string | undefined,
+    value: PsiLimit | undefined,
+    write?: { actor: AdminActor; reason: string },
+  ) {
+    if (value === "off")
+      throw new AppError(
+        "CONFIG_OUT_OF_RANGE",
+        "Configuration value is outside its safe range",
+        400,
+      );
+    const setting = userRetentionKeys.find((name) => name === key);
+    if (!setting || (userId === undefined && setting !== pinningKey))
+      throw new AppError("INVALID_REQUEST", "Unsupported retention scope", 400);
+    const { database } = this.deps;
+    const run = () => {
+      const { settings } = database;
+      if (userId !== undefined && !database.users.get(userId))
+        throw new AppError("USER_NOT_FOUND", "User does not exist", 404);
+      const pinning = setting === pinningKey;
+      const inherited = pinning
+        ? userId === undefined
+          ? 1
+          : settings.value<number>(pinningKey, 1)
+        : this.serverHours(setting);
+      const override =
+        userId === undefined
+          ? settings.value<number | null>(pinningKey, null)
+          : (settings.userRetention(userId).get(setting) ?? null);
+      const currentValue = Math.min(inherited, override ?? inherited);
+      const proposedValue = value ?? inherited;
+      if (
+        typeof proposedValue !== "number" ||
+        !Number.isSafeInteger(proposedValue) ||
+        proposedValue < (pinning ? 0 : 1) ||
+        proposedValue > inherited
+      )
+        throw new AppError(
+          "CONFIG_OUT_OF_RANGE",
+          "Configuration value is outside its safe range",
+          400,
+        );
+      const preview = {
+        key,
+        userId: userId ?? null,
+        override,
+        currentValue,
+        proposedValue,
+        unit: pinning ? "flag" : "hours",
+        minimum: pinning ? 0 : 1,
+        maximum: inherited,
+        existingItemsChanged: 0,
+        ...(setting === "source_retention_hours" && {
+          sharedSourceDeadlineMayExtend: true,
+        }),
+      };
+      if (!write) return preview;
+      const { actor, reason } = write;
+      // Resetting a dormant ban while the server also bans pinning is a relaxation.
+      if (actor.role !== "owner" && pinning && (value ?? 1) > (override ?? 1))
+        throw new AppError(
+          "OWNER_REQUIRED",
+          "Only an owner can relax resource limits",
+          403,
+        );
+      if (userId !== undefined)
+        settings.setUserRetention(userId, setting, value);
+      else if (value === undefined) settings.delete(pinningKey);
+      else settings.upsert(pinningKey, value, actor.id, nowIso());
+      database.audit({
+        actorType: actor.type,
+        actorId: actor.id,
+        action:
+          value === undefined ? "system.config.reset" : "system.config_updated",
+        targetType: "system_setting",
+        targetId: key,
+        result: "success",
+        metadata: {
+          ...preview,
+          newOverride: value ?? null,
+          reason,
+          restartRequired: false,
+        },
+      });
+      return { ...preview, value: proposedValue, override: value ?? null };
+    };
+    return write ? database.transaction(run) : database.readSnapshot(run);
+  }
+
+  private serverHours(key: Exclude<UserRetentionKey, typeof pinningKey>) {
+    return effectiveConfigEntry(
+      key,
+      runtimeSettingDefinitions(this.deps)[key],
+      this.deps.database.settings.get(key),
+    ).value;
+  }
+
   previewRetention(key: RetentionSettingKey, value?: number) {
     const definitions = runtimeSettingDefinitions(this.deps);
     const definition = definitions[key];
     if (value !== undefined) validateConfigValue(value, definition);
     const rows = this.deps.database.settings.listMutable([
-      key, "artifact_retention_hours", "project_artifact_retention_hours",
+      key,
+      "artifact_retention_hours",
+      "project_artifact_retention_hours",
     ]);
     const configured = (setting: RetentionSettingKey) =>
-      effectiveConfigEntry(setting, definitions[setting], rows.find((row) => row.key === setting)).value;
+      effectiveConfigEntry(
+        setting,
+        definitions[setting],
+        rows.find((row) => row.key === setting),
+      ).value;
     const currentValue = configured(key);
     const proposedValue = value ?? definition.fallback;
-    const cappedHours = (artifactKey: "artifact_retention_hours" | "project_artifact_retention_hours") => {
+    const cappedHours = (
+      artifactKey:
+        "artifact_retention_hours" | "project_artifact_retention_hours",
+    ) => {
       const cap = configured(artifactKey);
       return {
         current: Math.min(currentValue, cap),
@@ -201,13 +343,17 @@ export class AdminSystemService {
       proposedValue,
       unit: definition.unit,
       existingItemsChanged: 0,
-      ...(key === "log_retention_hours" || key === "preview_retention_hours" ? {
-        effectiveHours: {
-          oneOff: cappedHours("artifact_retention_hours"),
-          project: cappedHours("project_artifact_retention_hours"),
-        },
-      } : {}),
-      ...(key === "source_retention_hours" ? { sharedSourceDeadlineMayExtend: true as const } : {}),
+      ...(key === "log_retention_hours" || key === "preview_retention_hours"
+        ? {
+            effectiveHours: {
+              oneOff: cappedHours("artifact_retention_hours"),
+              project: cappedHours("project_artifact_retention_hours"),
+            },
+          }
+        : {}),
+      ...(key === "source_retention_hours"
+        ? { sharedSourceDeadlineMayExtend: true as const }
+        : {}),
     };
   }
 
@@ -223,7 +369,9 @@ export class AdminSystemService {
     validateConfigValue(input.value, definition);
     this.deps.database.transaction(() => {
       const previous = effectiveConfigEntry(
-        input.key, definition, this.deps.database.settings.get(input.key),
+        input.key,
+        definition,
+        this.deps.database.settings.get(input.key),
       ).value;
       if (!definition.appliesToNewJobs)
         requireOwnerToRaiseLimit(actor, previous, input.value, definition);
@@ -233,7 +381,12 @@ export class AdminSystemService {
         actor.id,
         nowIso(),
       );
-      this.advanceDraftRetentionPolicy(input.key, previous, input.value, actor.id);
+      this.advanceDraftRetentionPolicy(
+        input.key,
+        previous,
+        input.value,
+        actor.id,
+      );
       this.auditConfigChange(actor, "system.config_updated", input.key, {
         oldValue: previous,
         newValue: input.value,
@@ -250,9 +403,14 @@ export class AdminSystemService {
     const { database } = this.deps;
     const definition = runtimeSettingDefinitions(this.deps)[key];
     return database.transaction(() => {
-      const previous = effectiveConfigEntry(key, definition, database.settings.get(key)).value;
+      const previous = effectiveConfigEntry(
+        key,
+        definition,
+        database.settings.get(key),
+      ).value;
       const entry = effectiveConfigEntry(key, definition);
-      if (!definition.appliesToNewJobs) requireOwnerToRaiseLimit(actor, previous, entry.value, definition);
+      if (!definition.appliesToNewJobs)
+        requireOwnerToRaiseLimit(actor, previous, entry.value, definition);
       database.settings.delete(key);
       this.advanceDraftRetentionPolicy(key, previous, entry.value, actor.id);
       this.auditConfigChange(actor, "system.config.reset", key, {
@@ -266,13 +424,18 @@ export class AdminSystemService {
   }
 
   private advanceDraftRetentionPolicy(
-    key: RuntimeSettingKey, previous: PsiLimit, next: PsiLimit, actorId: string,
+    key: RuntimeSettingKey,
+    previous: PsiLimit,
+    next: PsiLimit,
+    actorId: string,
   ): void {
-    if (previous === next || (
-      key !== "draft_preview_retention_hours" &&
-      key !== "draft_preview_keep_generations" &&
-      key !== "draft_preview_max_retained_bytes_per_project"
-    )) return;
+    if (
+      previous === next ||
+      (key !== "draft_preview_retention_hours" &&
+        key !== "draft_preview_keep_generations" &&
+        key !== "draft_preview_max_retained_bytes_per_project")
+    )
+      return;
     const { settings } = this.deps.database;
     settings.upsert(
       draftRetentionPolicyRevisionKey,
@@ -286,7 +449,12 @@ export class AdminSystemService {
     actor: AdminActor,
     action: "system.config_updated" | "system.config.reset",
     key: RuntimeSettingKey,
-    metadata: { oldValue: PsiLimit; newValue: PsiLimit; reason: string; existingItemsChanged?: number },
+    metadata: {
+      oldValue: PsiLimit;
+      newValue: PsiLimit;
+      reason: string;
+      existingItemsChanged?: number;
+    },
   ): void {
     this.deps.database.audit({
       actorType: actor.type,
@@ -319,6 +487,15 @@ export class AdminSystemService {
         actor.id,
         nowIso(),
       );
+      if (actual === "lockdown") {
+        this.deps.database.settings.upsert(
+          "lockdown_generation",
+          newId("stop"),
+          actor.id,
+          nowIso(),
+        );
+        this.deps.database.worker.interruptActive();
+      }
       this.deps.database.audit({
         actorType: actor.type,
         actorId: actor.id,

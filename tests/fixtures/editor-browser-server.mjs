@@ -106,6 +106,8 @@ export async function startEditorBrowserFixture({
     if (path === "/app/api/v1/me") return json({ isAdmin: false });
     if (path === "/app/api/v1/environment")
       return json({ engines: ["lualatex"] });
+    if (path === draftPath.slice(0, -6))
+      return json({ displayName: "Sample project", revisions: [] });
     if (path === draftPath) return json(draft());
     if (path === draftPath + "/file") {
       if (method === "GET")
@@ -124,7 +126,9 @@ export async function startEditorBrowserFixture({
         return json({
           latest: state.job,
           successful:
-            !renderFailure && state.job ? { ...state.job, pageCount: state.pages.length } : null,
+            !renderFailure && state.job
+              ? { ...state.job, pageCount: state.pages.length }
+              : null,
         });
       if (method === "POST") {
         const { version } = await request.json();
@@ -141,7 +145,10 @@ export async function startEditorBrowserFixture({
     if (path.startsWith("/app/api/v1/jobs/") && state.job) {
       const jobPath = `/app/api/v1/jobs/${state.job.jobId}`;
       if (path === jobPath)
-        return json({ status: state.job.status, pdfPageCount: state.pages.length });
+        return json({
+          status: state.job.status,
+          pdfPageCount: state.pages.length,
+        });
       if (path === jobPath + "/artifacts/errors.json")
         return json({
           errors: [

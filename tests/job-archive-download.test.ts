@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import fs from "node:fs";
+import { unlinkSync, writeFileSync } from "node:fs";
 import { readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { artifactStoragePath } from "@latex-renderer/database";
@@ -46,13 +46,24 @@ async function upload(f: Fixture, client = f.client) {
   );
   const path = join(f.root, "upload.zip");
   await writeFile(path, zip);
-  const info = await client.createSource(zip.length, sha256Hex(zip), "job-archive-source");
+  const info = await client.createSource(
+    zip.length,
+    sha256Hex(zip),
+    "job-archive-source",
+  );
   await client.uploadSource(info, path, zip.length);
   return { zip, id: info.sourceId };
 }
 
-async function queue(f: Fixture, sourceId: string, key: string, client = f.client) {
-  return (await client.createSourceJob(sourceId, "main.tex", key, ["pdf"], "xelatex")).jobId;
+async function queue(
+  f: Fixture,
+  sourceId: string,
+  key: string,
+  client = f.client,
+) {
+  return (
+    await client.createSourceJob(sourceId, "main.tex", key, ["pdf"], "xelatex")
+  ).jobId;
 }
 
 function url(jobId: string, includeSource = true) {
@@ -90,12 +101,19 @@ function createKey(
 
 function leases(f: Fixture) {
   const count = (table: string) =>
-    f.database.raw.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get()?.count;
+    f.database.raw.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get()
+      ?.count;
   return [count("source_download_leases"), count("artifact_download_leases")];
 }
-const idle = (f: Fixture) => vi.waitFor(() => expect(leases(f)).toEqual([0, 0]));
+const idle = (f: Fixture) =>
+  vi.waitFor(() => expect(leases(f)).toEqual([0, 0]));
 
-async function failure(f: Fixture, reply: Response, status: number, code: string) {
+async function failure(
+  f: Fixture,
+  reply: Response,
+  status: number,
+  code: string,
+) {
   await expect(contract(operation, reply, status)).resolves.toMatchObject({
     error: { code },
   });
@@ -104,8 +122,13 @@ async function failure(f: Fixture, reply: Response, status: number, code: string
 
 async function stored(f: Fixture, jobId: string) {
   const files = new Map<string, Buffer>();
-  for (const row of f.database.artifacts.listDownloadable(jobId, { retentionHours: 24 }))
-    files.set(row.relative_path, await readFile(artifactStoragePath(f.storage, row)));
+  for (const row of f.database.artifacts.listDownloadable(jobId, {
+    retentionHours: 24,
+  }))
+    files.set(
+      row.relative_path,
+      await readFile(artifactStoragePath(f.storage, row)),
+    );
   return files;
 }
 
@@ -124,21 +147,33 @@ it("returns the exact outputs, with the original Source only on request", async 
   );
   expect(plain.headers.get("Cache-Control")).toContain("no-store");
   expect(plain.headers.get("X-Accel-Buffering")).toBe("no");
-  expect(await readZipBytes(Buffer.from(await plain.arrayBuffer()))).toEqual(outputs);
+  expect(await readZipBytes(Buffer.from(await plain.arrayBuffer()))).toEqual(
+    outputs,
+  );
 
   // Through the Gateway Worker application as well.
   const edge = await gateway.request(
     url(jobId),
     { headers: { Authorization: `Bearer ${f.token}` } },
-    { INTERNAL_API: { fetch: (input, init) => f.internalFetch(new Request(input, init)) } },
+    {
+      INTERNAL_API: {
+        fetch: (input, init) => f.internalFetch(new Request(input, init)),
+      },
+    },
   );
   const body = await contract(operation, edge, 200);
   assert.ok(Buffer.isBuffer(body));
-  expect(await readZipBytes(body)).toEqual(new Map([["source.zip", zip], ...outputs]));
+  expect(await readZipBytes(body)).toEqual(
+    new Map([["source.zip", zip], ...outputs]),
+  );
 
   const destination = join(f.root, "job.zip");
-  await f.client.downloadJobArchive(jobId, destination, { includeSource: true });
-  expect((await readZipBytes(await readFile(destination))).get("source.zip")).toEqual(zip);
+  await f.client.downloadJobArchive(jobId, destination, {
+    includeSource: true,
+  });
+  expect(
+    (await readZipBytes(await readFile(destination))).get("source.zip"),
+  ).toEqual(zip);
   await idle(f);
 
   // A Job that failed keeps its log and Source together.
@@ -160,10 +195,13 @@ it("answers HEAD like the Source download routes and keeps no lease", async () =
   const path = url(jobId);
   const internal = (method: string) =>
     f.internalFetch(
-      new Request(`http://internal.invalid/internal/v1/jobs/${jobId}/archive?includeSource=true`, {
-        method,
-        headers: { Authorization: `Bearer ${f.token}` },
-      }),
+      new Request(
+        `http://internal.invalid/internal/v1/jobs/${jobId}/archive?includeSource=true`,
+        {
+          method,
+          headers: { Authorization: `Bearer ${f.token}` },
+        },
+      ),
     );
   const head = await internal("HEAD");
   expect(head.status).toBe(200);
@@ -184,7 +222,12 @@ it("gives a key no more than its Job tickets and Source downloads", async () => 
   const jobId = await queue(f, id, "job-archive-access-checks");
   await f.runNext();
   const foreign = await upload(f, f.outsider);
-  const foreignJob = await queue(f, foreign.id, "job-archive-foreign-job", f.outsider);
+  const foreignJob = await queue(
+    f,
+    foreign.id,
+    "job-archive-foreign-job",
+    f.outsider,
+  );
   await f.runNext();
   const sameUser = createKey(f, ["render:read:own"], "pipeline_account_1");
   const sameAccount = createKey(f, ["render:read:own"]);
@@ -192,7 +235,12 @@ it("gives a key no more than its Job tickets and Source downloads", async () => 
   const admin = createKey(f, ["admin:*"], undefined, "admin");
   for (const includeSource of [false, true]) {
     const path = url(jobId, includeSource);
-    await failure(f, await get(f, url(foreignJob, includeSource)), 404, "JOB_NOT_FOUND");
+    await failure(
+      f,
+      await get(f, url(foreignJob, includeSource)),
+      404,
+      "JOB_NOT_FOUND",
+    );
     for (const { token } of [sameUser, sameAccount]) {
       // The ticket route refuses the same keys.
       const ticket = await fetch(`${f.origin}/api/v1/job-tickets/${jobId}`, {
@@ -202,12 +250,20 @@ it("gives a key no more than its Job tickets and Source downloads", async () => 
       expect(ticket.status).toBe(404);
       await failure(f, await get(f, path, token), 404, "JOB_NOT_FOUND");
     }
-    await failure(f, await get(f, path, createOnly.token), 403, "INSUFFICIENT_SCOPE");
+    await failure(
+      f,
+      await get(f, path, createOnly.token),
+      403,
+      "INSUFFICIENT_SCOPE",
+    );
     await failure(f, await get(f, path, admin.token), 401, "UNAUTHORIZED");
     const direct = await f.internalFetch(
-      new Request(`http://internal.invalid${path.replace("/api/v1/job-tickets", "/internal/v1/jobs")}`, {
-        headers: { Authorization: `Bearer ${admin.token}` },
-      }),
+      new Request(
+        `http://internal.invalid${path.replace("/api/v1/job-tickets", "/internal/v1/jobs")}`,
+        {
+          headers: { Authorization: `Bearer ${admin.token}` },
+        },
+      ),
     );
     expect(direct.status).toBe(403);
     const { jobTicket } = await f.client.renewJobTicket(jobId);
@@ -228,19 +284,35 @@ it("rejects a key that is revoked before or while the files are checked", async 
   await f.runNext();
   const revoke = () =>
     f.database.raw
-      .prepare("UPDATE api_keys SET revoked_at=? WHERE service_account_id='pipeline_account_0'")
+      .prepare(
+        "UPDATE api_keys SET revoked_at=? WHERE service_account_id='pipeline_account_0'",
+      )
       .run(new Date().toISOString());
   for (const includeSource of [false, true]) {
     f.database.raw.prepare("UPDATE api_keys SET revoked_at=NULL").run();
-    const createLease = f.database.artifacts.createLease.bind(f.database.artifacts);
-    const spy = vi.spyOn(f.database.artifacts, "createLease").mockImplementationOnce((lease) => {
-      createLease(lease);
-      queueMicrotask(revoke);
-    });
-    await failure(f, await get(f, url(jobId, includeSource)), 401, "API_KEY_INACTIVE");
+    const createLease = f.database.artifacts.createLease.bind(
+      f.database.artifacts,
+    );
+    const spy = vi
+      .spyOn(f.database.artifacts, "createLease")
+      .mockImplementationOnce((lease) => {
+        createLease(lease);
+        queueMicrotask(revoke);
+      });
+    await failure(
+      f,
+      await get(f, url(jobId, includeSource)),
+      401,
+      "API_KEY_INACTIVE",
+    );
     expect(spy).toHaveBeenCalled();
     spy.mockRestore();
-    await failure(f, await get(f, url(jobId, includeSource)), 401, "API_KEY_INACTIVE");
+    await failure(
+      f,
+      await get(f, url(jobId, includeSource)),
+      401,
+      "API_KEY_INACTIVE",
+    );
   }
 });
 
@@ -270,26 +342,46 @@ it("fails before the first byte when the Source or an output is unavailable", as
   const changed = Buffer.from(original);
   changed[0] = (changed[0] ?? 0) ^ 1;
   await writeFile(output, changed);
-  await failure(f, await get(f, url(jobId, false)), 410, "ARTIFACT_NOT_AVAILABLE");
+  await failure(
+    f,
+    await get(f, url(jobId, false)),
+    410,
+    "ARTIFACT_NOT_AVAILABLE",
+  );
   await rename(output + ".held", output);
 
   const set = (column: string, value: string | number) =>
-    f.database.raw.prepare(`UPDATE sources SET ${column}=? WHERE id=?`).run(value, id);
+    f.database.raw
+      .prepare(`UPDATE sources SET ${column}=? WHERE id=?`)
+      .run(value, id);
   set("one_off_download", 0);
   await failure(f, await get(f, url(jobId)), 404, "SOURCE_NOT_FOUND");
   set("one_off_download", 1);
   set("status", "expired");
   await failure(f, await get(f, url(jobId)), 410, "SOURCE_EXPIRED");
   set("status", "ready");
-  f.database.raw.prepare("UPDATE jobs SET source_sha256=? WHERE id=?").run("0".repeat(64), jobId);
+  f.database.raw
+    .prepare("UPDATE jobs SET source_sha256=? WHERE id=?")
+    .run("0".repeat(64), jobId);
   await failure(f, await get(f, url(jobId)), 409, "SOURCE_DOWNLOAD_STALE");
-  f.database.raw.prepare("UPDATE jobs SET source_sha256=? WHERE id=?").run(sha256Hex(zip), jobId);
+  f.database.raw
+    .prepare("UPDATE jobs SET source_sha256=? WHERE id=?")
+    .run(sha256Hex(zip), jobId);
 
   const past = "2000-01-01T00:00:00.000Z";
-  f.database.raw.prepare("UPDATE jobs SET completed_at=? WHERE id=?").run(past, jobId);
-  f.database.raw.prepare("UPDATE job_output_stages SET pdf_completed_at=? WHERE job_id=?").run(past, jobId);
+  f.database.raw
+    .prepare("UPDATE jobs SET completed_at=? WHERE id=?")
+    .run(past, jobId);
+  f.database.raw
+    .prepare("UPDATE job_output_stages SET pdf_completed_at=? WHERE job_id=?")
+    .run(past, jobId);
   for (const includeSource of [false, true])
-    await failure(f, await get(f, url(jobId, includeSource)), 410, "ARTIFACT_NOT_AVAILABLE");
+    await failure(
+      f,
+      await get(f, url(jobId, includeSource)),
+      410,
+      "ARTIFACT_NOT_AVAILABLE",
+    );
 });
 
 it("applies the Source transfer limit and releases every lease on cancellation", async () => {
@@ -308,29 +400,49 @@ it("applies the Source transfer limit and releases every lease on cancellation",
   for (const reply of active) await reply.body?.cancel();
   await idle(f);
   const reply = await get(f, url(jobId));
-  expect((await readZipBytes(Buffer.from(await reply.arrayBuffer()))).get("source.zip")).toEqual(zip);
+  expect(
+    (await readZipBytes(Buffer.from(await reply.arrayBuffer()))).get(
+      "source.zip",
+    ),
+  ).toEqual(zip);
   await idle(f);
 });
 
-it("does not present an interrupted transfer as a complete ZIP", async () => {
-  const f = await setup();
-  const { id } = await upload(f);
-  const jobId = await queue(f, id, "job-archive-interrupted");
-  await f.runNext();
-  const row = f.database.artifacts.listDownloadable(jobId, { retentionHours: 24 })[0];
-  assert.ok(row);
-  const lost = artifactStoragePath(f.storage, row);
-  // An output that is lost after the check ends the transfer with an error.
-  // The ZIP writer may open it at any time, so lose it at that very moment.
-  const { createReadStream } = fs;
-  const open = vi.spyOn(fs, "createReadStream").mockImplementation((path, options) =>
-    createReadStream(path === lost ? join(f.root, "missing") : path, options));
-  onTestFinished(() => { open.mockRestore(); });
-  const reply = await get(f, url(jobId));
-  await expect(reply.arrayBuffer()).rejects.toThrow();
-  expect(open).toHaveBeenCalledWith(lost);
-  await idle(f);
+it.each(["replaced", "removed"])(
+  "aborts the ZIP when an output is %s after verification",
+  async (change) => {
+    const f = await setup();
+    const { id } = await upload(f);
+    const jobId = await queue(f, id, "job-archive-interrupted");
+    await f.runNext();
+    const row = f.database.artifacts
+      .listDownloadable(jobId, {
+        retentionHours: 24,
+      })
+      .find(({ type }) => type === "pdf");
+    assert.ok(row);
+    const path = artifactStoragePath(f.storage, row);
+    // Leases are renewed after the preflight and before starting the ZIP.
+    const renew = f.database.artifacts.renewLease.bind(f.database.artifacts);
+    const spy = vi
+      .spyOn(f.database.artifacts, "renewLease")
+      .mockImplementationOnce((...args) => {
+        unlinkSync(path);
+        if (change === "replaced") writeFileSync(path, Buffer.alloc(row.size));
+        return renew(...args);
+      });
+    onTestFinished(() => spy.mockRestore());
+    const reply = await get(f, url(jobId));
+    expect(reply.status).toBe(200);
+    await expect(reply.arrayBuffer()).rejects.toThrow();
+    expect(spy).toHaveBeenCalled();
+    await idle(f);
+  },
+);
 
+it("does not save an interrupted transfer as a complete ZIP", async () => {
+  const f = await setup();
+  const jobId = `job_${"a".repeat(32)}`;
   const destination = join(f.root, "partial.zip");
   const download = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
     new Response(
@@ -346,6 +458,12 @@ it("does not present an interrupted transfer as a complete ZIP", async () => {
   onTestFinished(() => {
     download.mockRestore();
   });
-  await expect(f.client.downloadJobArchive(jobId, destination)).rejects.toThrow();
-  expect((await readdir(dirname(destination))).filter((name) => name.startsWith("partial"))).toEqual([]);
+  await expect(
+    f.client.downloadJobArchive(jobId, destination),
+  ).rejects.toThrow();
+  expect(
+    (await readdir(dirname(destination))).filter((name) =>
+      name.startsWith("partial"),
+    ),
+  ).toEqual([]);
 });

@@ -1,7 +1,25 @@
 import type { DatabaseSync } from "node:sqlite";
-import { runtimeSettingKeys, type RuntimeSettingKey } from "../runtime-settings.js";
+import {
+  isLegacyOrphanDefault,
+  resolveSettingDefinition,
+  retentionSettingDefinitions,
+  runtimeSettingKeys,
+  type RuntimeSettingKey,
+} from "../runtime-settings.js";
 
-export const draftRetentionPolicyRevisionKey = "draft_retention_policy_revision";
+export const draftRetentionPolicyRevisionKey =
+  "draft_retention_policy_revision";
+
+export const pinningKey = "allow_project_artifact_pinning";
+export const userRetentionKeys = [
+  "artifact_retention_hours",
+  "source_retention_hours",
+  "project_artifact_retention_hours",
+  "preview_retention_hours",
+  "log_retention_hours",
+  pinningKey,
+] as const;
+export type UserRetentionKey = (typeof userRetentionKeys)[number];
 
 export interface SettingRow {
   key: string;
@@ -14,11 +32,12 @@ export class SettingsRepository {
   constructor(private readonly db: DatabaseSync) {}
 
   get(key: string): SettingRow | undefined {
-    return this.db
+    const row = this.db
       .prepare(
         "SELECT key,value_json,updated_by,updated_at FROM system_settings WHERE key=?",
       )
       .get(key) as unknown as SettingRow | undefined;
+    return row && isLegacyOrphanDefault(row) ? undefined : row;
   }
 
   value<T>(key: string, fallback: T): T {
@@ -26,12 +45,74 @@ export class SettingsRepository {
     return row === undefined ? fallback : (JSON.parse(row.value_json) as T);
   }
 
-  listMutable(keys: readonly RuntimeSettingKey[] = runtimeSettingKeys): SettingRow[] {
-    return this.db
+  allowsProjectPinning(userId: string): boolean {
+    return (
+      this.db
+        .prepare(
+          "SELECT allowed FROM project_pinning_permissions WHERE user_id=?",
+        )
+        .get(userId)?.allowed === 1
+    );
+  }
+
+  userRetention(userId: string) {
+    return new Map(
+      this.db
+        .prepare(
+          "SELECT key,value FROM user_retention_settings WHERE user_id=?",
+        )
+        .all(userId)
+        .map(({ key, value }) => [String(key), Number(value)] as const),
+    );
+  }
+
+  setUserRetention(userId: string, key: UserRetentionKey, value?: number) {
+    if (value === undefined)
+      this.db
+        .prepare(
+          "DELETE FROM user_retention_settings WHERE user_id=? AND key=?",
+        )
+        .run(userId, key);
+    else
+      this.db
+        .prepare(
+          `INSERT INTO user_retention_settings(user_id,key,value) VALUES(?,?,?)
+        ON CONFLICT(user_id,key) DO UPDATE SET value=excluded.value`,
+        )
+        .run(userId, key, value);
+  }
+
+  projectHours(userId: string, hours: number | null) {
+    const key = "project_artifact_retention_hours";
+    const server = resolveSettingDefinition(
+      key,
+      retentionSettingDefinitions(process.env)[key],
+      this.get(key),
+    );
+    const userHours = this.userRetention(userId).get(key);
+    const maximum = Math.min(server.value, userHours ?? server.value);
+    return {
+      maximum,
+      override: hours,
+      effective: Math.min(hours ?? maximum, maximum),
+      source:
+        hours !== null && hours <= maximum
+          ? ("project" as const)
+          : userHours !== undefined && userHours <= server.value
+            ? ("user" as const)
+            : server.source,
+    };
+  }
+
+  listMutable(
+    keys: readonly RuntimeSettingKey[] = runtimeSettingKeys,
+  ): SettingRow[] {
+    const rows = this.db
       .prepare(
         `SELECT key,value_json,updated_by,updated_at FROM system_settings WHERE key IN (${keys.map(() => "?").join(",")}) ORDER BY key`,
       )
       .all(...keys) as unknown as SettingRow[];
+    return rows.filter((row) => !isLegacyOrphanDefault(row));
   }
 
   upsert(

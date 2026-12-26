@@ -4,13 +4,28 @@ category: CLI
 title: Převod dokumentů a stažení výsledků v CLI
 description: Překládejte TeX v terminálu a stahujte PDF, protokoly a náhledy.
 navOrder: 30
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "e8d3550f976b"
-translatedFrom: "3c611634d427"
+revision: "4207d35b3caa"
+translatedFrom: "92ec591135c7"
 ---
 
 Ve složce obsahující `main.tex` spusťte `n624-latex main.tex` a PDF se uloží do stejné složky. Při prvním použití [nainstalujte CLI](/cs/docs/client/) a nastavte připojení.
+
+V terminálu spusťte `n624-latex` bez argumentů nebo použijte `n624-latex menu` (`latex-render menu`). Zadejte číslo. Esc nebo Ctrl+C vás vrátí zpět nebo zavře nabídku. Změna připojení platí jen pro tuto relaci. Klávesou Enter odmítnete smazání nebo nahrazení. S volbou `--json` ani při přesměrování vstupu nebo výstupu se nabídka neotevře.
+
+Vyberte ze seznamu Project, verzi, Job nebo Source. Volbou **Další** přejdete na další stránku. Filtrujte úlohy účtu podle stavu včetně jednorázových úloh. Náhledy konceptů se nezobrazují. Výběrem Source zobrazíte soubory. Naposledy vybraná nebo vytvořená položka je první až do změny připojení.
+
+V nabídce můžete přidat chybějící soubory nebo pokračovat. Pokud soubor chybí, `--check-files` zastaví převod před odesláním. Opakujte `--add-file` pro každou uvedenou cestu. Mění se pouze odesílaná kopie.
+
+Před potvrzením zkontrolujte odebrání nebo integrace v nabídce instalace. Připojení, klíče a dovednosti se ve výchozím nastavení zachovají.
+
+Při změně konceptu nebo požadavků nabídka zobrazí a použije aktuální verzi. Při konfliktu obě kopie před dalším pokusem porovnejte a slučte. Po vykreslení nebo zkoušce ověřte stav a stáhněte výsledky nebo zobrazte chybu. Při úklidu vyberte verze a ověřte, co se smaže a co zůstane.
+
+```sh
+n624-latex main.tex --check-files
+n624-latex render . --check-files --add-file chapters/one.tex=../one.tex
+```
 
 ## Přihlášení {#認証}
 
@@ -129,8 +144,10 @@ Zpracování bibliografie závisí na balíčcích a konfiguraci dokumentu. Zahr
 
 Podpříkaz `render` slouží k převodu ZIP nebo stažení sady výstupů včetně protokolů, náhledů a SVG.
 
+U příkazu `render` nebo `projects save` použijte `--engine xelatex`. Výchozí je LuaLaTeX. `projects render` použije uložený překladač v aktuálním prostředí. `jobs get` zobrazí `runtimeDigest` a při změně také `previousRuntimeDigest`.
+
 ```sh
-n624-latex render [directory-or-zip] [--entrypoint main.tex] [--output .render] [--open] [--svg]
+n624-latex render [directory-or-zip] [--engine xelatex] [--entrypoint main.tex] [--output .render] [--open] [--svg]
 ```
 
 **Příklady**
@@ -159,7 +176,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 Můžete také zjistit, kdy nahraný vstup vyprší, zobrazit jeho soubory a uložit původní ZIP nebo jediný soubor. Pokud soubor se stejným názvem už existuje, příkaz skončí a nepřepíše ho. Pro revizi uloženého projektu použijte `projects source`.
 
 ```sh
-n624-latex source list
+n624-latex source list [--cursor <nextCursor>]
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -179,8 +196,8 @@ Pomocí CLI můžete spravovat a opětovně překládat projekty a revize na ser
 
 ```sh
 n624-latex projects list
-n624-latex projects create <name>
-n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
+n624-latex projects create <name> [--idempotency-key <key>]
+n624-latex projects save <projectId> ./project --engine xelatex --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
 n624-latex projects source <projectId> <revisionId> --output .render
@@ -189,10 +206,71 @@ n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
 ```
 
+- **`create`** Pokud odpověď nedorazí, zopakujte `projects create` do 24 hodin se stejným názvem a klíčem `--idempotency-key`. Pokud klíč vynecháte, CLI ho vygeneruje a při chybě připojení zobrazí.
 - **`save`** připraví složku nebo ZIP jako vstup a uloží do projektu neměnnou revizi. S `--svg` jsou počátečními výstupy revize PDF a SVG.
 - **`render`** vytvoří úlohu z uložené revize. Nastavení výstupů přepisuje pouze `--svg`. Pokud se odpověď na odeslání ztratí, do 24 hodin zopakujte příkaz se stejnými volbami a s `--idempotency-key` uvedeným v chybě. Pro novou úlohu použijte nový klíč.
 - **`list`, `get` a `jobs`** přijímají pro další stránku `--cursor`.
 - **`delete`** skryje projekt ze seznamu. Existující úlohy se neodstraní okamžitě.
+
+### Sdílený koncept {#cli-draft}
+
+Použijte verzi z `show`. Stáhněte text UTF-8 do nového souboru, upravte ho a odešlete dvojice cest v konceptu a místních souborů. Vrácenou verzi použijte pro náhled nebo uložení. Při konfliktu stáhněte další kopii a nejprve změny slučte.
+
+`draft put` — Nejvýše 100 souborů na změnu, každý do 1 MiB a celkem 4 MiB.
+
+```sh
+n624-latex draft open <project-id>
+n624-latex draft show <project-id>
+n624-latex draft get <project-id> <version> main.tex --output local.tex
+n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
+n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]
+n624-latex draft save <project-id> <new-version> <name> [--idempotency-key <key>]
+```
+
+### Požadavky dokumentu {#cli-requirements}
+
+Pro `edit` zadejte celé pole `conditions.entries` a verzi (0, pokud chybí). Pro `check` zadejte požadavek na kontrolu prostředí.
+
+- `entries.json` — `[{"kind":"purpose","basis":"user_specified","text":"A4"}]`
+- `check.json` — `{"engine":"lualatex","requirements":[{"kind":"package","name":"amsmath"}]}`
+
+```sh
+n624-latex requirements show <project-id>
+n624-latex requirements edit <project-id> <version> entries.json --yes
+n624-latex requirements check ./check.json
+```
+
+### Možnosti, balíčky a písma prostředí {#cli-renderer}
+
+```sh
+n624-latex renderer capabilities
+n624-latex renderer packages search <query> [--cursor <nextCursor>]
+n624-latex renderer packages check <name...>
+n624-latex renderer fonts search <query> [--cursor <nextCursor>]
+n624-latex renderer fonts check <name...>
+```
+
+### Změnit uchování výstupů {#project-output-retention}
+
+`hours` nastaví dobu pro nové úlohy. `inherit` obnoví aktuální výchozí hodnotu. Při použití `target` před změnou úlohy zkontrolujte `plan.job`. Zkrácení může způsobit okamžité vypršení.
+
+[Zobrazit uchování výstupů projektu](/cs/docs/projects/#project-output-retention). Zkontrolujte a vysvětlete dopady. Až po potvrzení zopakujte s `--plan-hash`. Po zrušení ochrany může platnost ihned skončit. `release-all` zruší veškerou dodatečnou ochranu. Finální verze zůstane chráněná. Před použitím `pin` nastavte režim `individual`. Příkaz `release` funguje v každém režimu.
+
+```sh
+n624-latex projects retention <project-id> [nextCursor]
+n624-latex projects set-retention <project-id> <timed|final|all>
+n624-latex projects set-retention <project-id> hours --hours 48
+n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
+n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> latest [--immediate]
+n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
+n624-latex projects set-retention <project-id> individual
+n624-latex projects set-retention <project-id> individual --plan-hash <planHash>
+n624-latex projects set-retention <project-id> pin <revision-id> <job-id>
+n624-latex projects set-retention <project-id> release <revision-id> <job-id>
+n624-latex projects set-retention <project-id> release-all
+n624-latex projects set-retention <project-id> release-all --plan-hash <planHash>
+```
 
 ### Finální verze projektu {#project-final-version}
 
@@ -224,17 +302,29 @@ n624-latex projects cleanup-status <project-id> <planHash>
 
 ## Práce s úlohami {#ジョブ操作}
 
+V nabídce Jobs můžete zobrazit podrobnosti o vytvoření dokumentu. Při porovnávání PDF nechte pole SHA-256 prázdné pro načtení hodnoty z manifestu. Příkaz vyžaduje oba otisky.
+
+`jobs list` · `render:read:own` · Další stránka — `--cursor <nextCursor>` · `--page-size` 1–100 (výchozí hodnota 50)
+
+Po automatickém úklidu zůstávají úlohy v historii až do vypršení platnosti záznamu. Když mají `status` a `detailAccess` hodnotu `expired`, podrobnosti nejsou dostupné.
+
 ```sh
+n624-latex jobs list --status failed --page-size 20 [--cursor <nextCursor>] --json
 n624-latex jobs get <jobId>
+n624-latex jobs manifest <jobId> --limit 25 --offset 0 --json
+n624-latex jobs compare <jobId1> <pdfSha2561> <jobId2> <pdfSha2562> --json
 n624-latex jobs cancel <jobId>
 n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
-n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --preview-page 2 5 --dpi 300 --output .render
 n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
+
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Zkontrolujte vstupy, podmínky a měření jednotlivých fází. Nastavte `--limit` a pro další stránku předejte `page.nextOffset` jako `--offset`.
+- `jobs compare` (`render:pdf:inspect`) — Nejprve požádejte o kontrolu obou souborů PDF a počkejte na obě zprávy. Porovnejte obě zprávy podle ID úloh a SHA-256 souborů PDF. Zvlášť zkontrolujte metadata, text a obrazy stránek. Samotný otisk nezaručuje opakovatelnost. PDF a SVG se mohou lišit.
 
 - **Stažení a čekání.** Tyto příkazy používají klíč API pro obnovení krátkodobého tokenu. `jobs download` vyčká na konec úlohy, než nahradí uloženou sadu. Při selhání nebo přerušení čekání zůstane původní sada zachována. `delete` lze použít jen u dokončených úloh.
 - **Uložení vstupu spolu s výstupy.** `jobs download --include-source` uloží k výstupům také původní ZIP vstupu jako `<sourceId>.zip`. Pokud vstup není dostupný, příkaz uvede důvod a nic neuloží.
@@ -273,3 +363,36 @@ n624-latex doctor --json
 ```
 
 Schémata úspěchu a chyb a návratové kódy popisuje [formát JSON rozhraní CLI](/cs/docs/reference/#cliのjson形式).
+
+## Další písma {#追加フォント}
+
+Nahraná písma jsou soukromá. Jen správci mohou sdílet svá písma. Ostatní mohou číst originál přes TeX. Sdílejte jen písma s povoleným dalším šířením.
+
+```sh
+n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt
+n624-latex fonts list --page-size 20 --json
+n624-latex fonts show <id>
+n624-latex render ./project --engine xelatex --font <id>
+n624-latex projects save <projectId> ./project --engine lualatex --font <id>
+```
+
+`--font <id>` — Vyberte podle ID. Lze zadat opakovaně. Další písma vyžadují LuaLaTeX nebo XeLaTeX. Vyberte nejvýše 16 písem (64 MiB).
+
+V jedné rodině lze použít samostatné soubory Regular a Bold. Názvy souborů a stylů musí být různé. Musí se lišit tloušťka, sklon nebo šířka. Variabilní písmo vyberte jako jediné z dané rodiny.
+`fonts list --cursor <nextCursor>` · `fonts disable <id>` · `fonts delete <id> --yes` · `fonts share <id> --yes`.
+
+- `render:fonts:read` — Seznam a podrobnosti písem
+- `render:fonts:write` — Nahrávat, zakázat a mazat písma
+- `render:fonts:share` — Sdílet se všemi (jen správci)
+
+- Zkontrolovat potřebná písma (`render:fonts:read` + `render:project:read`) · `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+- `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
+- Pouze správci (`render:fonts:write` + `render:fonts:share`)
+  - Exportovat balíček písem · `fonts export pack.bin <id> [ids...]`
+  - Importovat balíček písem · `fonts import pack.bin`
+  - Zkontrolovat úložiště písem · `fonts diagnose` → `plan`
+  - Odstranit prošlá nahrávání · `fonts diagnose --repair <plan>`
+
+Ověřte, zda licence dovoluje použití na serveru, vložení a sdílení. Nahrávejte soubory jednotlivě bez archivu.
+
+Pro variabilní písma použijte LuaLaTeX. Barevná písma nejsou podporována. `fonts show <id>` → `engines`.

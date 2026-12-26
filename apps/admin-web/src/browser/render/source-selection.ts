@@ -1,19 +1,14 @@
-import {
-  SOURCE_FILE_EXTENSIONS,
-  type ResourceLimits,
-} from "@latex-renderer/shared/resource-limits";
+import { type ResourceLimits } from "@latex-renderer/shared/resource-limits";
 import type { SelectedSourceFile } from "./source-files.js";
 import { UploadDiagnostic } from "../upload-messages.js";
+
+import { isSupportedSourceFile } from "@latex-renderer/shared/source-preflight";
+export { isSupportedSourceFile };
 
 export interface SourceSelection {
   files: SelectedSourceFile[];
   /** Files and folders which stay on the user's device. */
   omitted: ReadonlySet<string>;
-}
-
-export function isSupportedSourceFile(name: string): boolean {
-  const dot = name.lastIndexOf(".");
-  return dot > 0 && SOURCE_FILE_EXTENSIONS.includes(name.slice(dot).toLowerCase());
 }
 
 const isHidden = (name: string) =>
@@ -30,10 +25,8 @@ class FolderSelection implements SourceSelection {
       this.files.push(selected);
       return;
     }
-    const hidden = segments.findIndex(
-      (segment, index) => index > 0 && isHidden(segment),
-    );
-    if (hidden > 0)
+    const hidden = segments.findIndex(isHidden);
+    if (hidden >= 0)
       this.omitted.add(
         segments.slice(0, hidden + 1).join("/") +
           (hidden < segments.length - 1 ? "/" : ""),
@@ -76,10 +69,12 @@ export async function droppedSourceFiles(
       if (!isCurrent()) return;
       selection.add({ path, file });
       if (selection.files.length > limits.maxFileCount)
-        throw UploadDiagnostic.create("fileCount", { limit: limits.maxFileCount });
+        throw UploadDiagnostic.create("fileCount", {
+          limit: limits.maxFileCount,
+        });
       continue;
     }
-    if (path.includes("/") && isHidden(entry.name)) {
+    if (isHidden(entry.name)) {
       selection.omitted.add(path + "/");
       continue;
     }

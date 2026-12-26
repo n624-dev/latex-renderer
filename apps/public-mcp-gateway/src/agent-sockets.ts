@@ -212,13 +212,24 @@ export function createGatewayAgentSockets(options: {
             ) {
               await drain();
               signal.throwIfAborted();
-              return attachments.read(transport.id, rpc, payload, signal, drain);
+              return attachments.read(
+                transport.id,
+                rpc,
+                payload,
+                signal,
+                drain,
+              );
             }
             if (kind !== "control" || agents.control(transport.id) !== channel)
               throw new Error("Agent control is unavailable");
             if (method === "pair.claim") {
-              const { code, localProfileId, clientLabel } = pairClaim.parse(payload);
-              const claim = options.pairing.claim(identity, localProfileId, code);
+              const { code, localProfileId, clientLabel } =
+                pairClaim.parse(payload);
+              const claim = options.pairing.claim(
+                identity,
+                localProfileId,
+                code,
+              );
               // Older Renderers expect the original strict response shape.
               if (!claim) return Promise.resolve(undefined);
               const { callbackHost, ...original } = claim;
@@ -226,8 +237,12 @@ export function createGatewayAgentSockets(options: {
               const files = fileChannel(transport.id);
               return Promise.resolve({
                 ...original,
-                ...(callbackHost ? { clientLabel: registeredClientLabel(callbackHost) } : {}),
-                ...(files && !files.productionDownloads ? { updateRequired: true } : {}),
+                ...(callbackHost
+                  ? { clientLabel: registeredClientLabel(callbackHost) }
+                  : {}),
+                ...(files && !files.productionDownloads
+                  ? { updateRequired: true }
+                  : {}),
               });
             }
             if (method === "pair.approve")
@@ -337,7 +352,9 @@ export function createGatewayAgentSockets(options: {
           ? {
               productionDownloads: true,
               sourceDownloads: true,
-              ...(fitsAttachment && { attachmentRelay: attachmentRelayVersion }),
+              ...(fitsAttachment && {
+                attachmentRelay: attachmentRelayVersion,
+              }),
             }
           : {}),
       }),
@@ -410,6 +427,12 @@ export function createGatewayAgentSockets(options: {
       result !== null &&
       "relayStatus" in result
     ) {
+      if (
+        result.relayStatus === 503 &&
+        "relayCode" in result &&
+        result.relayCode === "LOCKDOWN"
+      )
+        throw new DispatchFailure("LOCKDOWN");
       if (result.relayStatus === 401) {
         options.store.requireAgentReauthentication(authorization);
         throw new DispatchFailure("reauthentication_required");
@@ -450,7 +473,11 @@ export function createGatewayAgentSockets(options: {
         },
         AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)]),
       );
-      if (typeof result === "object" && result !== null && "relayStatus" in result) {
+      if (
+        typeof result === "object" &&
+        result !== null &&
+        "relayStatus" in result
+      ) {
         if (result.relayStatus === 400)
           throw new DispatchFailure("renderer_upgrade_required");
         if (result.relayStatus === 503)

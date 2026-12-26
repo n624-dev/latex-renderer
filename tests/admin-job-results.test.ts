@@ -35,7 +35,7 @@ afterEach(async () => {
 });
 
 describe("administrator Job results and Sources", () => {
-  it("rejects Jobs selected as final when bulk deletion starts and accepts other terminal Jobs", async () => {
+  it("reports both output protections during bulk deletion and accepts other terminal Jobs", async () => {
     const { app, database, headers } = await setup();
     const timestamp = new Date().toISOString();
     const projectId = `project_${"a".repeat(32)}`;
@@ -43,13 +43,14 @@ describe("administrator Job results and Sources", () => {
     const eligibleId = `job_${"b".repeat(32)}`;
     const activeId = `job_${"c".repeat(32)}`;
     const missingId = `job_${"d".repeat(32)}`;
+    const heldId = `job_${"e".repeat(32)}`;
     database.projects.insert({
       id: projectId,
       ownerUserId: "user_owner",
       displayName: "Final version",
       timestamp,
     });
-    for (const id of [finalId, eligibleId, activeId]) {
+    for (const id of [finalId, heldId, eligibleId, activeId]) {
       database.jobs.insertReserved({
         id,
         userId: "user_owner",
@@ -63,8 +64,13 @@ describe("administrator Job results and Sources", () => {
       });
     }
     database.raw
-      .prepare("UPDATE jobs SET status='succeeded' WHERE id IN (?,?)")
-      .run(finalId, eligibleId);
+      .prepare("UPDATE jobs SET status='succeeded' WHERE id IN (?,?,?)")
+      .run(finalId, eligibleId, heldId);
+    database.raw
+      .prepare(
+        "INSERT INTO project_kept_jobs(job_id, project_id, reason, policy_id, kept_at) VALUES (?, ?, 'individual', ?, ?)",
+      )
+      .run(heldId, projectId, "policy_test", timestamp);
 
     const transaction = database.transaction.bind(database);
     const startingDeletion = vi
@@ -87,20 +93,32 @@ describe("administrator Job results and Sources", () => {
           "X-CSRF-Token": "1",
         },
         body: JSON.stringify({
-          ids: [finalId, eligibleId, activeId, missingId, finalId],
+          ids: [finalId, eligibleId, activeId, missingId, finalId, heldId],
         }),
       });
-      const result = await adminResponse("POST /jobs/bulk-delete", response, 202);
+      const result = await adminResponse(
+        "POST /jobs/bulk-delete",
+        response,
+        202,
+      );
       expect(result).toEqual({
         accepted: [eligibleId],
         rejected: [
           {
             id: finalId,
             code: "FINAL_VERSION_PROTECTED",
-            message: "Heben Sie die Auswahl der Endfassung des Projekts auf, bevor Sie diesen Auftrag löschen.",
+            message:
+              "Heben Sie die Auswahl der Endfassung des Projekts auf, bevor Sie diesen Auftrag löschen.",
+          },
+          {
+            id: heldId,
+            code: "OUTPUTS_PROTECTED",
+            message:
+              "Geben Sie die gespeicherten Projektergebnisse frei, bevor Sie diesen Auftrag löschen.",
           },
         ],
       });
+      expect(database.jobs.get(heldId)?.deletion_status).toBe("retained");
     } finally {
       startingDeletion.mockRestore();
     }
@@ -114,7 +132,8 @@ describe("administrator Job results and Sources", () => {
     });
     expect(database.jobs.get(activeId)?.status).toBe("reserved");
     expect(
-      database.auditLogs.list()
+      database.auditLogs
+        .list()
         .filter(({ action }) => action === "render.deleted")
         .map(({ target_id }) => target_id),
     ).toEqual([eligibleId]);
@@ -321,7 +340,9 @@ describe("administrator Job results and Sources", () => {
       const path = new URL(request.url).pathname;
       requests.push(`${request.method} ${path}`);
       return Promise.resolve(
-        path.startsWith("/admin/") ? admin.fetch(request) : renderer.fetch(request),
+        path.startsWith("/admin/")
+          ? admin.fetch(request)
+          : renderer.fetch(request),
       );
     });
     const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
@@ -358,9 +379,9 @@ describe("administrator Job results and Sources", () => {
         .get();
     const expectUnavailable = () => {
       expect(stdout).not.toHaveBeenCalled();
-      expect(stderr.mock.calls.map(([line]) => String(line)).join("")).toContain(
-        '"code":"RENDER_ENGINE_UNAVAILABLE"',
-      );
+      expect(
+        stderr.mock.calls.map(([line]) => String(line)).join(""),
+      ).toContain('"code":"RENDER_ENGINE_UNAVAILABLE"');
     };
     try {
       for (const engine of ["platex", "uplatex"]) {
@@ -384,7 +405,14 @@ describe("administrator Job results and Sources", () => {
       expect(database.jobs.get(jobId)?.engine).toBe("platex");
       const sourceOnlyKey = "source-only-before-runtime-change";
       expect(
-        await run("create", input, "--key", "key_web", "--idempotency-key", sourceOnlyKey),
+        await run(
+          "create",
+          input,
+          "--key",
+          "key_web",
+          "--idempotency-key",
+          sourceOnlyKey,
+        ),
       ).toBe(0);
 
       admin = reducedAdmin;
@@ -393,14 +421,23 @@ describe("administrator Job results and Sources", () => {
       expectUnavailable();
       for (const engine of ["platex", "uplatex"]) {
         expect(
-          await run("render", sourceId, "--api-key-id", "key_web", "--engine", engine),
+          await run(
+            "render",
+            sourceId,
+            "--api-key-id",
+            "key_web",
+            "--engine",
+            engine,
+          ),
         ).toBe(1);
         expectUnavailable();
       }
       requests.length = 0;
       expect(await create("platex", acceptedKey)).toBe(0);
       expect(stdout.mock.calls.at(-1)?.[0]).toBe(receipt);
-      expect(requests.some((request) => request.startsWith("PUT "))).toBe(false);
+      expect(requests.some((request) => request.startsWith("PUT "))).toBe(
+        false,
+      );
       expect(counts()).toEqual({ sources: 1, jobs: 1 });
     } finally {
       stdout.mockRestore();
@@ -778,6 +815,7 @@ describe("administrator Job results and Sources", () => {
           entrypoint: "main.tex",
           outputs: request.outputs,
           engine: "xelatex",
+          fontIds: [],
           ...(hasRevision ? { projectRevisionId: project.revisionId } : {}),
         }),
       })),
@@ -919,13 +957,22 @@ describe("administrator Job results and Sources", () => {
 
   it("limits every new Job during a long shortage without touching accepted ones", async () => {
     const f = await registrationFixture();
-    const { database, sourceId, project, internal, remote, post, actor, identity } = f;
+    const {
+      database,
+      sourceId,
+      project,
+      internal,
+      remote,
+      post,
+      actor,
+      identity,
+    } = f;
     const { projectId, revisionId } = project;
     f.setFreeBytes(1);
     const shortage = { code: "RESOURCE_SHORTAGE", status: 503 };
     const limited = async (response: Response) => {
       expect(response.status).toBe(503);
-      const body = await response.json() as { error: object };
+      const body = (await response.json()) as { error: object };
       expect(body).toMatchObject({ error: { code: "RESOURCE_SHORTAGE" } });
       expect(body.error).not.toHaveProperty("details");
       // The time of the recovery is unknown.
@@ -933,73 +980,169 @@ describe("administrator Job results and Sources", () => {
     };
     const key = ["shortage", "test", "request"].join("-");
     const upload = { size: 1, sha256: hash(Buffer.from("x")) };
-    const ready = { sourceId, engine: "xelatex" as const, outputs: ["pdf", "svg"] as ("pdf" | "svg")[] };
+    const ready = {
+      sourceId,
+      engine: "xelatex" as const,
+      outputs: ["pdf", "svg"] as ("pdf" | "svg")[],
+    };
     // Each entry adds one Job through a different client path.
-    const http = (suffix: string): Record<string, () => Response | Promise<Response>> => ({
-      adminReserved: () => post("/admin/api/v1/jobs/render-tickets", `a-${key}${suffix}`, { ...upload, apiKeyId: actor.apiKeyId }),
-      adminReady: () => post("/admin/api/v1/jobs/render-tickets", `b-${key}${suffix}`, { ...ready, apiKeyId: actor.apiKeyId }),
-      webProject: () => post(`/app/api/v1/projects/${projectId}/revisions/${revisionId}/render`, `c-${key}${suffix}`),
+    const http = (
+      suffix: string,
+    ): Record<string, () => Response | Promise<Response>> => ({
+      adminReserved: () =>
+        post("/admin/api/v1/jobs/render-tickets", `a-${key}${suffix}`, {
+          ...upload,
+          apiKeyId: actor.apiKeyId,
+        }),
+      adminReady: () =>
+        post("/admin/api/v1/jobs/render-tickets", `b-${key}${suffix}`, {
+          ...ready,
+          apiKeyId: actor.apiKeyId,
+        }),
+      webProject: () =>
+        post(
+          `/app/api/v1/projects/${projectId}/revisions/${revisionId}/render`,
+          `c-${key}${suffix}`,
+        ),
     });
     const api = (suffix: string): Record<string, () => Promise<unknown>> => ({
       reserved: () => internal.create(actor, upload, `d-${key}${suffix}`),
-      ready: () => internal.create(actor, { ...ready, project }, `e-${key}${suffix}`),
-      remoteSource: () => remote.createRender(identity, { sourceId }, `f-${key}${suffix}`),
-      remoteProject: () => remote.renderProjectRevision(identity, projectId, revisionId, undefined, `g-${key}${suffix}`),
+      ready: () =>
+        internal.create(actor, { ...ready, project }, `e-${key}${suffix}`),
+      remoteSource: () =>
+        remote.createRender(identity, { sourceId }, `f-${key}${suffix}`),
+      remoteProject: () =>
+        remote.renderProjectRevision(
+          identity,
+          projectId,
+          revisionId,
+          undefined,
+          `g-${key}${suffix}`,
+        ),
     });
     const draft = (previewKey: string) =>
-      post(`/app/api/v1/projects/${projectId}/draft/preview`, previewKey, { version: 1 });
-    database.settings.upsert("max_service_account_active_jobs", 100, "test", new Date().toISOString());
+      post(`/app/api/v1/projects/${projectId}/draft/preview`, previewKey, {
+        version: 1,
+      });
+    database.settings.upsert(
+      "max_service_account_active_jobs",
+      100,
+      "test",
+      new Date().toISOString(),
+    );
 
-    for (const create of Object.values(http(""))) expect((await create()).status).toBe(201);
+    for (const create of Object.values(http("")))
+      expect((await create()).status).toBe(201);
     for (const create of Object.values(api(""))) await create();
-    const { jobId: draftId } = await (await draft(`draft-${key}`)).json() as { jobId: string };
-    const { jobId } = (await internal.create(actor, { ...ready, project }, `e-${key}`)).value;
-    const { id: remoteId } = await remote.createRender(identity, { sourceId }, `f-${key}`);
-    const { id: retried } = await remote.createRender(identity, { sourceId }, `r-${key}`);
-    database.raw.prepare("UPDATE jobs SET status='failed',render_status='failed' WHERE id=?").run(retried);
-    const counts = () => database.raw.prepare(
-      "SELECT (SELECT COUNT(*) FROM jobs) AS jobs, (SELECT COUNT(*) FROM sources) AS sources, (SELECT COUNT(*) FROM audit_logs) AS audits",
-    ).get();
-    const before = counts(), active = database.jobs.countActive();
+    const { jobId: draftId } = (await (await draft(`draft-${key}`)).json()) as {
+      jobId: string;
+    };
+    const { jobId } = (
+      await internal.create(actor, { ...ready, project }, `e-${key}`)
+    ).value;
+    const { id: remoteId } = await remote.createRender(
+      identity,
+      { sourceId },
+      `f-${key}`,
+    );
+    const { id: retried } = await remote.createRender(
+      identity,
+      { sourceId },
+      `r-${key}`,
+    );
+    database.raw
+      .prepare(
+        "UPDATE jobs SET status='failed',render_status='failed' WHERE id=?",
+      )
+      .run(retried);
+    const counts = () =>
+      database.raw
+        .prepare(
+          "SELECT (SELECT COUNT(*) FROM jobs) AS jobs, (SELECT COUNT(*) FROM sources) AS sources, (SELECT COUNT(*) FROM audit_logs) AS audits",
+        )
+        .get();
+    const before = counts(),
+      active = database.jobs.countActive();
 
     measuredShortage(database);
-    for (const create of Object.values(http("-new"))) await limited(await create());
+    for (const create of Object.values(http("-new")))
+      await limited(await create());
     for (const [name, create] of Object.entries(api("-new")))
       await expect(create(), name).rejects.toMatchObject(shortage);
     await expect(
-      remote.createRender(identity, { inlineSource: "\\documentclass{article}" }, `i-${key}`),
+      remote.createRender(
+        identity,
+        { inlineSource: "\\documentclass{article}" },
+        `i-${key}`,
+      ),
     ).rejects.toMatchObject(shortage);
     await limited(await post(`/admin/api/v1/jobs/${retried}/retry`, key));
-    await limited(await post(`/app/api/v1/jobs/${retried}/retry`, `web-${key}`));
-    expect(() => remote.retryRender(identity, retried, key)).toThrow(expect.objectContaining(shortage));
+    await limited(
+      await post(`/app/api/v1/jobs/${retried}/retry`, `web-${key}`),
+    );
+    expect(() => remote.retryRender(identity, retried, key)).toThrow(
+      expect.objectContaining(shortage),
+    );
     await limited(await post(`/admin/api/v1/jobs/${jobId}/retry-svg`, key));
-    expect(() => remote.retrySvgRender(identity, remoteId, key)).toThrow(expect.objectContaining(shortage));
+    expect(() => remote.retrySvgRender(identity, remoteId, key)).toThrow(
+      expect.objectContaining(shortage),
+    );
     expect(counts()).toEqual(before);
     expect(database.jobs.countActive()).toBe(active);
 
     // Replays and reused results are not new admissions.
-    for (const create of Object.values(http(""))) expect((await create()).status).toBe(200);
+    for (const create of Object.values(http("")))
+      expect((await create()).status).toBe(200);
     for (const create of Object.values(api(""))) await create();
-    await expect((await draft(`draft-${key}`)).json()).resolves.toMatchObject({ jobId: draftId });
-    await expect((await draft(`draft-reuse-${key}`)).json()).resolves.toMatchObject({ jobId: draftId, reused: true });
+    await expect((await draft(`draft-${key}`)).json()).resolves.toMatchObject({
+      jobId: draftId,
+    });
+    await expect(
+      (await draft(`draft-reuse-${key}`)).json(),
+    ).resolves.toMatchObject({ jobId: draftId, reused: true });
     expect(database.jobs.countActive()).toBe(active);
 
     // Saving a Draft continues, while a preview of its new version adds a Job.
     f.drafts.update(f.projectActor, projectId, { version: 1, files: [] });
-    await limited(await post(`/app/api/v1/projects/${projectId}/draft/preview`, `draft-new-${key}`, { version: 2 }));
-    expect(() => remote.queueSharedDraftPreview(identity, projectId, 2)).toThrow(expect.objectContaining(shortage));
+    await limited(
+      await post(
+        `/app/api/v1/projects/${projectId}/draft/preview`,
+        `draft-new-${key}`,
+        { version: 2 },
+      ),
+    );
+    expect(() =>
+      remote.queueSharedDraftPreview(identity, projectId, 2),
+    ).toThrow(expect.objectContaining(shortage));
     expect(database.jobs.get(draftId)?.status).toBe("queued");
-    await expect(internal.create(actor, { ...ready, project }, `e-${key}-new`)).rejects.toMatchObject(shortage);
+    await expect(
+      internal.create(actor, { ...ready, project }, `e-${key}-new`),
+    ).rejects.toMatchObject(shortage);
 
     // Accepted Jobs can still be read and canceled.
-    expect(remote.job({ ...identity, scopes: ["mcp:read"] }, remoteId)).toMatchObject({ status: "queued" });
-    expect((await post(`/admin/api/v1/jobs/${jobId}/cancel`, `cancel-${key}`)).status).toBe(202);
+    expect(
+      remote.job({ ...identity, scopes: ["mcp:read"] }, remoteId),
+    ).toMatchObject({ status: "queued" });
+    expect(
+      (await post(`/admin/api/v1/jobs/${jobId}/cancel`, `cancel-${key}`))
+        .status,
+    ).toBe(202);
     expect(database.jobs.get(jobId)?.status).toBe("canceled");
 
-    database.settings.upsert("worker_admission", {
-      state: "ready", reasons: [], checkedAt: new Date().toISOString(), shortageSince: null,
-    }, "system", new Date().toISOString());
-    expect((await post(`/admin/api/v1/jobs/${retried}/retry`, key)).status).toBe(202);
+    database.settings.upsert(
+      "worker_admission",
+      {
+        state: "ready",
+        reasons: [],
+        checkedAt: new Date().toISOString(),
+        shortageSince: null,
+      },
+      "system",
+      new Date().toISOString(),
+    );
+    expect(
+      (await post(`/admin/api/v1/jobs/${retried}/retry`, key)).status,
+    ).toBe(202);
   });
 
   it("defers storage admission for both legacy reservations until upload", async () => {
@@ -1334,9 +1477,12 @@ describe("administrator Job results and Sources", () => {
       entrypoint: "chapters/one.tex",
       engine: "platex",
     });
-    const queued = fixture.database.auditLogs.list().find(
-      (row) => row.action === "render.queued" && row.target_id === rendered.jobId,
-    );
+    const queued = fixture.database.auditLogs
+      .list()
+      .find(
+        (row) =>
+          row.action === "render.queued" && row.target_id === rendered.jobId,
+      );
     expect(queued?.metadata_json).toContain('"engine":"platex"');
     const reference = await fixture.app.request(
       `/admin/api/v1/sources/${reusable}/source-ref`,

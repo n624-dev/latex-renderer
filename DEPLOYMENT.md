@@ -36,8 +36,13 @@ on Debian 12 can check the database.
 Migration 049 removes NUL characters from stored user, Project, revision, API
 key and service account names.
 Migration 050 adds a separate table for PNG pages requested in other sizes.
+[Migration 051](MIGRATIONS.md#migration-051-expired-conversion-history) records automatic expiry separately from user deletion.
+Migration 052 records the emergency stop generation of previews, inspections and document probes.
+Migration 053 adds Project output retention. [Check the orphan Source setting and recovery point](MIGRATIONS.md#upgrading-from-schema-49).
+[Migration 054](MIGRATIONS.md#migration-054-retention-scopes) adds user and Project limits and Job review markers.
+Migration 055 adds the version and reference tables of the font store.
 Run the backup, restore test and migration preflight before deploying all
-application services and scheduled cleanup together. Verify schema 50 after
+application services and scheduled cleanup together. Verify schema 55 after
 startup. See the migration notes for
 [034](MIGRATIONS.md#migration-034-deleted-project-document-scrub),
 [035](MIGRATIONS.md#migration-035-render-manifest-input-hashes),
@@ -84,8 +89,12 @@ has stopped before releasing its input or taking the next preview.
 is zero. Keep it disabled until cold and warm builds have been compared on the
 intended immutable Runtime. The setting bounds logical seed bytes globally.
 Each user can consume up to half the budget and each project up to one eighth.
-There are at most 128 total entries, 32 per user, 4 per project, and 1MiB per
-entry. Seeds live with their successful preview, follow the preview lifetime
+There are at most 128 total entries, 32 per user and 4 per project.
+Each current entry holds a one-byte receipt for input media checks.
+TeX starts with an empty output directory. Filesystem blocks and database
+overhead cost more than the receipt itself. See the
+[comparison procedure](docs/renderer-io-performance.md).
+Receipts live with their successful preview, follow the preview lifetime
 and are never served as artifacts. The Worker skips new seeds when the budget
 is exhausted and runs a clean build when the cache misses.
 This cache is separate from the TeX Live CI mirror and needs no services.
@@ -156,9 +165,10 @@ sh deploy/scripts/smoke-test-renderer-authoring.sh "$runtime_image_id" tagged-ja
 
 Install that output as `authoring-profiles.json` in the renderer environment
 directory, with the same read access as `engines.json`. Run the command again
-after an update changes the Runtime or the bundled fixture. The Remote MCP only
-advertises the profile when the evidence matches its Runtime and bundled
-fixture. The fixture checks tagged structure and Japanese text extraction.
+after an update changes the Runtime or the bundled fixture. In particular,
+replace evidence from before the inline spacing correction in `tagged-ja`.
+Until the evidence matches both the Runtime and fixture, the profile is
+unverified. The fixture checks tagged structure and Japanese text extraction.
 Reading order and PDF/UA conformance require separate checks.
 Run the advanced regression separately on the same image with
 `sh deploy/scripts/smoke-test-renderer-authoring.sh "$runtime_image_id" tagged-ja-semantics`.
@@ -583,20 +593,25 @@ minutes by default. Set `IMAGE_MANAGER_BASE_EXPORT_TIMEOUT_MS` in
 
 Use either the administrator Web page at `/admin/tex-environment/` or
 `n624-latex admin`; both call the same transactional operation and persist the
-same desired state. In Web, choose the image selector, language collections,
-and automatic-update setting, then select **Apply**. Keep the operation page
-open until it reports success; closing the page does not cancel the server-side
-operation.
+same desired state. In the web interface, choose the image and language
+collections, then select **Apply**. Closing the page leaves the operation
+running. Check its result in the operation history.
+
+Change the update policy separately with the web controls or
+`n624-latex admin tex policy`. New installations start with weekly normal
+updates and security updates enabled. Pinning a date sets normal updates to
+manual. Signed security fixes can still apply while enabled.
 
 For CLI administration, inspect the available images and languages first:
 
 ```bash
 n624-latex admin tex status
 n624-latex admin tex images
+n624-latex admin tex history
 n624-latex admin tex languages --search japanese
 ```
 
-Follow the newest published Base and install English and Japanese support:
+Follow the newest published Base daily and install English and Japanese support:
 
 ```bash
 n624-latex admin tex apply \
@@ -608,7 +623,11 @@ n624-latex admin tex apply \
   --yes
 ```
 
-Pin an archive date instead:
+For a fixed TeX Live date, select a published build for the host architecture.
+For a Debian rebuild of the same date, use a selector such as
+`--image 2026-12-03-r2`. Check `current.debianSnapshot` in `tex status`.
+Only a plain date permits a local build of a missing Base. The
+[separate builder](docs/runtime-builder.md) requires a published Base.
 
 ```bash
 n624-latex admin tex apply \
@@ -616,7 +635,7 @@ n624-latex admin tex apply \
   --language collection-langenglish collection-langjapanese \
   --auto-update off \
   --rebuild-if-missing on \
-  --reason "Pin TeX Live for reproducible documents" \
+  --reason "Pin the TeX Live archive date" \
   --yes
 ```
 
@@ -624,8 +643,9 @@ For `latest`, Image Manager pulls the public GHCR package and persists its
 resolved digest. For a date, it pulls the matching dated GHCR tag when present.
 With `--rebuild-if-missing on`, it starts the long local archive build only
 after a successful registry listing proves that the dated tag is absent; a
-registry or network failure does not silently trigger that fallback. Weekly and
-digest selectors are pull-only. After the Base is resolved, the selected Runtime
+registry or network failure does not silently trigger that fallback. Rebuilds with a revision suffix, weekly
+(`weekly:YYYY-Www`), monthly (`monthly:YYYY-MM`) and digest selectors are
+pull-only. After the Base is resolved, the selected Runtime
 is always an exact local reuse or local build; no derived Runtime is downloaded
 from or uploaded to GHCR. Use the operation ID returned by `apply` to
 inspect a long-running change:
@@ -1243,12 +1263,13 @@ deploy/scripts/deploy-public-web-production.sh --rollback-version <version-id>
 
 `wrangler rollback` creates a new deployment of the selected version at 100%
 but does not change route associations. Use the exact previous version printed
-by the production deploy command. The VPS rollback is the safer first action
-when the failure mode or Worker version is uncertain.
+by the production deploy command. A public Worker rollback alone leaves the database and application in place.
+For an application rollback, check the [migration notes](MIGRATIONS.md) first.
+This release blocks application-only rollback. Stop admission and all writers,
+restore the verified pre-upgrade database and matching storage, then start
+the matching release and services.
 
-1. Restore the previous `/opt/latex-renderer/current` symlink.
-2. Restart the previous service units.
-3. Disable only the public Worker Routes and verify that the old VPS pages answer again:
+1. Disable only the public Worker Routes and verify that the old VPS pages answer again:
 
    ```bash
    node deploy/scripts/sync-public-worker-routes.mjs --disable
@@ -1260,10 +1281,7 @@ when the failure mode or Worker version is uncertain.
    `--disable` is the production-origin rollback switch. Reapply the verified
    routes with `--apply` after the incident is resolved.
 
-4. Restore the prior remote Tunnel and Access configuration.
-5. If rollback crosses Migration 007 through Migration 016, stop admission and every database writer and restore the pre-migration backup. Do not run an older release against schema 16 or manually rebuild live tables.
-
-Migration 006 changes the Job and artifact contracts, Migration 007 changes user and authentication contracts, and Migrations 008 through 016 add invariants that older Workers and APIs do not enforce. A public-Worker-only rollback does not require a database restore. Rolling the application back across these incompatible migrations requires its pre-migration backup unless a documented controlled non-production rebuild has been completed. Keep the backups until the rollback paths have been exercised.
+2. Restore the prior remote Tunnel and Access configuration.
 
 ## Health and logs
 

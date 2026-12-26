@@ -4,10 +4,10 @@ category: Beheer en ontwikkeling
 title: Naslag voor beheerders en ontwikkelaars
 description: Lees hoe de client resultaten opslaat en herstelt, hoe MCP-authenticatie werkt en hoe je versies migreert.
 navOrder: 90
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "9cd684af2665"
-translatedFrom: "e55c8399e38c"
+revision: "0d1ca7ba9f6e"
+translatedFrom: "1734118f29ea"
 ---
 
 ## Resultaten opslaan en herstellen {#成果物の保存-復旧の仕様}
@@ -210,7 +210,7 @@ Voer bij een upgrade vanaf v1.7.4 t/m v1.7.8 eerst de voorcontrole uit en werk d
 > - **Project verwijderen.** Zodra de verwijdering is vastgelegd, verdwijnt het project. Dezelfde transactie verwijdert het concept, wijzigingsbeschrijvingen, PDF-beoordelingsnotities en documentvoorwaarden waarnaar geen wijziging of beoordeling verwijst. De tekst van voorwaarden waarnaar wordt verwezen en revisie-, beoordelings- en auditgegevens blijven bewaard. Geplande opschoning verwerkt projecten die vóór migratie 034 zijn verwijderd op dezelfde manier, met maximaal 100 projecten per uitvoering.
 > - **Invoerbestanden en quotum.** ZIP-bestanden die actieve revisies, concepten of bewaarde taken gebruiken, kunnen na hun vervaltijd blijven bestaan. Na het verstrijken daarvan kan automatische opschoning een ZIP-bestand verwijderen zodra actieve verwijzingen en back-upbescherming vervallen. Als een beheerder om een toegestane verwijdering van invoer vraagt, verwijdert de opschoning het bestand. Projectmetadata vallen buiten het quotum. De invoergrootte telt mee totdat het bestand is verwijderd.
 > - **Databaserijen voor invoer.** Een rij komt standaard 30 dagen na bestandsverwijdering in aanmerking voor opschoning (`SOURCE_HISTORY_RETENTION_DAYS`). Per uitvoering worden maximaal 1.000 rijen verwijderd. Verwijzingen vanuit revisies van verwijderde projecten en geldige registraties voor herhaalde verzoeken houden de rij in stand. Rijen waarvan het bestand is verwijderd tellen niet mee voor het quotum.
-> - **Herstel.** Gebruikers kunnen het verwijderen van een project niet ongedaan maken. Geplande back-ups bevatten de database en ZIP-bestanden die nodig zijn voor actieve revisies, concepten en lopende voorvertoningen. Eerdere back-ups kunnen de data van het moment van vastleggen bevatten zolang die back-ups worden bewaard.
+> - **Herstel.** Gebruikers kunnen het verwijderen van een project niet ongedaan maken. Eerdere back-ups kunnen de data van het moment van vastleggen bevatten zolang die back-ups worden bewaard. [Back-ups maken, verifiëren en terugzetten](/nl/docs/backups/)
 
 ## Interfacetaal {#表示言語}
 

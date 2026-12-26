@@ -4,17 +4,17 @@ category: Hospedagem própria
 title: Atualizar o servidor ou voltar à versão anterior
 description: Aplique uma versão estável, confira o resultado e escolha uma forma de recuperação se a atualização falhar.
 navOrder: 68
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "d127aeb229d0"
-translatedFrom: "4fcaff18fd29"
+revision: "a2583842ddf8"
+translatedFrom: "a22060f56b6b"
 ---
 
 ## Antes de atualizar {#更新する前に}
 
 | O que você quer alterar | Onde alterar |
 | --- | --- |
-| Aplicação do servidor | **Administração → Atualizações** |
+| Aplicação do servidor | **Administração → Atualizações de software** |
 | Versão ou idiomas do TeX Live | **Administração → Ambiente TeX**. Consulte [Alterar o ambiente TeX](/pt/docs/self-hosting/#tex環境の初期設定). |
 | Pacote APT local `n624-latex` | [Atualizar o pacote APT](/pt/docs/client/#apt-版の更新) |
 
@@ -51,13 +51,14 @@ A página mostra **Etapa com falha** ou **Última etapa confirmada**, a causa, a
 
 ## Aplicar uma versão estável {#正式版を適用する}
 
-1. Entre como proprietário e abra **Administração → Atualizações** (`/admin/updates/`).
-2. Em cada atualização, digite a versão de destino exata e selecione **Verificar atualizações**. Digite a versão novamente logo antes de aplicar e confira na caixa de diálogo.
-3. Selecione **Baixar, verificar e atualizar**, informe o motivo da alteração e selecione **Iniciar atualização**.
-4. Acompanhe as etapas e o tempo decorrido até o estado ser **Concluído com êxito**. O **ID da operação** está em **Registo detalhado**.
+1. Entre como proprietário e abra **Administração → Atualizações de software** (`/admin/updates/`).
+2. Selecione **Verificar atualizações**. A verificação apenas procura uma versão mais recente. Atualizar a lista pode iniciar uma atualização automática.
+3. Escolha a versão sugerida ou use **Indicar versão** para introduzir e verificar a versão exata. Confira o destino, indique o motivo e selecione **Baixar, verificar e atualizar**.
+4. Acompanhe as etapas e o tempo decorrido até o estado ser **Concluído com êxito**. O ID da operação aparece junto ao tempo decorrido.
    - Se a aplicação já estiver atualizada, mas o atualizador precisar de uma atualização, confira o resultado da mesma operação e os detalhes do atualizador.
    - A operação continua mesmo se você fechar o navegador. Se aparecer `502` durante uma reinicialização, aguarde a reconexão da interface. Até lá, a página mantém o último progresso confirmado.
    - Se o atualizador que executa a operação ainda não registar as etapas, só aparecem o estado e o registo. As atualizações e reversões do ambiente TeX na administração mostram o progresso da mesma forma.
+   - Se a resposta se perdeu, outro proprietário ou o sistema de atualização automática pode ter iniciado a operação apresentada. Verifique a versão atual e o registo antes de tentar novamente.
 5. Entre em outro navegador ou janela privada. Converta um documento representativo, teste o download do PDF e confira as versões da aplicação e do atualizador.
 
 Execute `n624-latex admin update status --json` para ver em `toolchain.node` a versão do Node.js usada pelo Updater em execução e as versões principais compatíveis. `toolchain.corepack` mostra a versão instalada do Corepack, ou `null` quando não é possível determiná-la.

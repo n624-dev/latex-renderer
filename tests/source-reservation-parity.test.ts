@@ -183,7 +183,9 @@ it("shares the last reservation bytes with in-flight HTTP API and Web requests",
   const legacy = await checkGateway(operation, legacyResponse, 429);
   const legacyWeb = await send("web");
   expect(legacyWeb.status).toBe(429);
-  expect(withoutRequestId(await legacyWeb.json())).toEqual(withoutRequestId(legacy));
+  expect(withoutRequestId(await legacyWeb.json())).toEqual(
+    withoutRequestId(legacy),
+  );
   expect(legacy).toHaveProperty("error.details.storageQuota", {
     requestedBytes: 12,
     used: 12,
@@ -218,8 +220,12 @@ it("shares the last reservation bytes with in-flight HTTP API and Web requests",
               draftCacheBytes: 0,
             },
           },
-          storageUsage: expect.stringContaining("Quota usage is 12 of 12 bytes") as unknown,
-          storageGuidance: expect.stringContaining("Waiting alone will not free Source archives") as unknown,
+          storageUsage: expect.stringContaining(
+            "Quota usage is 12 of 12 bytes",
+          ) as unknown,
+          storageGuidance: expect.stringContaining(
+            "Waiting alone will not free Source archives",
+          ) as unknown,
         },
       },
     });
@@ -232,8 +238,12 @@ it("shares the last reservation bytes with in-flight HTTP API and Web requests",
         code: "USER_STORAGE_QUOTA",
         message: "ユーザーの保存容量を使い切りました。",
         details: {
-          storageUsage: expect.stringContaining("ソースアーカイブ 12") as unknown,
-          storageGuidance: expect.stringContaining("不要になった結果だけを削除") as unknown,
+          storageUsage: expect.stringContaining(
+            "ソースアーカイブ 12",
+          ) as unknown,
+          storageGuidance: expect.stringContaining(
+            "不要になった結果だけを削除",
+          ) as unknown,
         },
       },
     });
@@ -245,7 +255,12 @@ it("shares the last reservation bytes with in-flight HTTP API and Web requests",
     code: "USER_STORAGE_QUOTA",
     status: 429,
     message: "User storage quota is exhausted",
-    details: { requestedBytes: 12, used: 12, maximum: 12, visible: { sourceBytes: 12 } },
+    details: {
+      requestedBytes: 12,
+      used: 12,
+      maximum: 12,
+      visible: { sourceBytes: 12 },
+    },
   });
 });
 
@@ -560,7 +575,11 @@ function connect(
   );
   const beginRemote = ({ size, sha256 } = input) =>
     remote.beginSourceUpload(remoteIdentity, size, sha256);
-  const send = (surface: "http" | "web", language?: string, prefer?: string) => {
+  const send = (
+    surface: "http" | "web",
+    language?: string,
+    prefer?: string,
+  ) => {
     const options = {
       method: "POST",
       headers: {

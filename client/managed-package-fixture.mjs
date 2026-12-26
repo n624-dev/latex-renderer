@@ -179,7 +179,9 @@ export async function checkPackagedRender(directory, run) {
     assert.deepEqual(await readFile(join(directory, "main.pdf")), pdf);
     // Clients published before the limits endpoint skip the preflight.
     const operations =
-      requests[0] === "GET /api/v1/source-tickets" ? requests.slice(1) : requests;
+      requests[0] === "GET /api/v1/source-tickets"
+        ? requests.slice(1)
+        : requests;
     assert.deepEqual(operations, [
       "POST /api/v1/source-tickets",
       `PUT ${sourcePath}`,

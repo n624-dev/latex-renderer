@@ -1,5 +1,13 @@
 import { readFileSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, open, readdir, rename, rm } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  open,
+  readdir,
+  rename,
+  rm,
+} from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { Readable } from "node:stream";
 import { AppError } from "@latex-renderer/shared";
@@ -11,7 +19,12 @@ import {
   verifyRendererOutputQuota,
   type OutputEffectiveness,
 } from "../../../deploy/scripts/renderer-output-settings.mjs";
-import { PROJECT_LIMITS_DELAYED, verifyBtrfsOutputProfile, verifyScopedRendererStorage, type ScopedEffectiveness } from "../../../deploy/scripts/scoped-renderer-storage.mjs";
+import {
+  PROJECT_LIMITS_DELAYED,
+  verifyBtrfsOutputProfile,
+  verifyScopedRendererStorage,
+  type ScopedEffectiveness,
+} from "../../../deploy/scripts/scoped-renderer-storage.mjs";
 
 const outputPath = "/work/output";
 const exporter = readFileSync(
@@ -20,7 +33,9 @@ const exporter = readFileSync(
 );
 const headerBytes = 13;
 const mountFailureType = 3;
-export const rendererOutputMountFailure = String.fromCharCode(mountFailureType).padEnd(headerBytes, "\0");
+export const rendererOutputMountFailure = String.fromCharCode(
+  mountFailureType,
+).padEnd(headerBytes, "\0");
 const mountFailureHeader = Buffer.from(rendererOutputMountFailure);
 export class RendererOutputMountError extends Error {}
 
@@ -112,8 +127,11 @@ export function rendererOutputMount(config: WorkerConfig): string {
 }
 
 export function rendererStageOutputConfig(config: WorkerConfig): WorkerConfig {
-  if (!config.outputDisk ||
-      Math.ceil(config.maxOutputBytes / rendererOutputBlockSize) >= config.outputDisk.blocks)
+  if (
+    !config.outputDisk ||
+    Math.ceil(config.maxOutputBytes / rendererOutputBlockSize) >=
+      config.outputDisk.blocks
+  )
     return config;
   // Docker prepares a private hard-capped mount for the smaller stage. Its
   // memory allowance is included in the container limit.
@@ -129,7 +147,15 @@ export function rendererOutputCommand(
 ) {
   const { outputDisk } = config;
   if (outputDisk?.scoped)
-    return ["-c", renderScoped, "renderer", exporter, reset ? "reset" : "disk", outputDisk.scoped.magic, ...command];
+    return [
+      "-c",
+      renderScoped,
+      "renderer",
+      exporter,
+      reset ? "reset" : "disk",
+      outputDisk.scoped.magic,
+      ...command,
+    ];
   return [
     "-c",
     render,
@@ -142,26 +168,42 @@ export function rendererOutputCommand(
     String(outputDisk?.inodes ?? tmpfsOutputInodes(config)),
     exporter,
     reset ? "reset" : outputDisk === undefined ? "tmpfs" : "disk",
-    outputDisk === undefined ? "1021994" : outputDisk.filesystem === "xfs" ? "58465342" : "ef53",
+    outputDisk === undefined
+      ? "1021994"
+      : outputDisk.filesystem === "xfs"
+        ? "58465342"
+        : "ef53",
     ...command,
   ];
 }
 
 export function assertRendererOutputDisk(
   outputDisk: NonNullable<WorkerConfig["outputDisk"]>,
-  limits: Pick<WorkerConfig, "maxOutputBytes" | "maxOutputFileCount" | "seccompProfile">,
+  limits: Pick<
+    WorkerConfig,
+    "maxOutputBytes" | "maxOutputFileCount" | "seccompProfile"
+  >,
 ): OutputEffectiveness & Partial<ScopedEffectiveness & { filesystem: string }> {
   if (outputDisk.scoped) {
     verifyBtrfsOutputProfile(outputDisk.scoped, limits.seccompProfile);
-    return verifyScopedRendererStorage(outputDisk.scoped, limits.maxOutputBytes, limits.maxOutputFileCount);
+    return verifyScopedRendererStorage(
+      outputDisk.scoped,
+      limits.maxOutputBytes,
+      limits.maxOutputFileCount,
+    );
   }
   const pool = outputDisk.pool ?? rendererOutputPool;
-  const { byteLimitEffective, fileCountLimitEffective } = verifyRendererOutputQuota(pool, outputDisk);
+  const { byteLimitEffective, fileCountLimitEffective } =
+    verifyRendererOutputQuota(pool, outputDisk);
   if (!byteLimitEffective || !fileCountLimitEffective)
     throw new Error(
       "Renderer output volume is not mounted with the configured hard quotas",
     );
-  return { filesystem: outputDisk.filesystem ?? "ext4", byteLimitEffective, fileCountLimitEffective };
+  return {
+    filesystem: outputDisk.filesystem ?? "ext4",
+    byteLimitEffective,
+    fileCountLimitEffective,
+  };
 }
 
 /** The kernel keeps enforcing limits that were verified before. A slow read on
@@ -170,12 +212,15 @@ export function assertRendererOutputDisk(
 export const outputLimitDelayMs = 30_000;
 
 /** Like assertRendererOutputDisk, but undefined when a busy host delayed the read. */
-export function readOutputLimits(...args: Parameters<typeof assertRendererOutputDisk>) {
+export function readOutputLimits(
+  ...args: Parameters<typeof assertRendererOutputDisk>
+) {
   try {
     const current = assertRendererOutputDisk(...args);
     return current.limitsDelayed ? undefined : current;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === PROJECT_LIMITS_DELAYED) return undefined;
+    if ((error as NodeJS.ErrnoException).code === PROJECT_LIMITS_DELAYED)
+      return undefined;
     throw error;
   }
 }
@@ -280,7 +325,9 @@ export async function receiveRendererOutput(
     if (!(await input.hasData())) return false;
     const header = await input.take(headerBytes);
     if (header.equals(mountFailureHeader) && !(await input.hasData()))
-      throw new RendererOutputMountError("The renderer stage could not verify its output mount");
+      throw new RendererOutputMountError(
+        "The renderer stage could not verify its output mount",
+      );
     incoming = await mkdtemp(`${staging}.incoming-`);
     await extractRendererOutput(input, header, incoming, config);
     await chmod(incoming, 0o770);

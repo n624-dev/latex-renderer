@@ -15,6 +15,7 @@ import {
   renderServerIngressNginx,
 } from "../packages/server-setup-core/src/index.mjs";
 import {
+  ingressTlsHost,
   verifyIngressInterface,
   verifyProductionIngressTls,
 } from "../deploy/scripts/server-ingress.mjs";
@@ -43,6 +44,17 @@ const serialize = (values: ReadonlyMap<string, string>) =>
   [...values].map(([k, v]) => `${k}=${v}`).join("\n");
 
 describe("explicit server ingress and complete deployment review", () => {
+  it.each([
+    ["127.0.0.1", "127.0.0.1", undefined],
+    ["[::1]", "::1", undefined],
+    ["renderer.example", "renderer.example", "renderer.example"],
+  ])("uses a DNS name only for TLS SNI at %s", (address, host, servername) => {
+    expect(ingressTlsHost(new URL(`https://${address}:8443`))).toEqual({
+      host,
+      servername,
+    });
+  });
+
   it.each([
     local,
     lan,

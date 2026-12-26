@@ -6,6 +6,7 @@ import {
   nowIso,
 } from "@latex-renderer/shared";
 import {
+  pinnedFontIds,
   ProjectDraftOperations,
   SvgRetryOperations,
   sourceRequestExpiresAt,
@@ -13,11 +14,13 @@ import {
   registerReadyRender,
   registerReservedRender,
   registerWholeRenderRetry,
+  hasReadyRetrySource,
   requireReadyRenderSource,
   assertSourceWritable,
   createSourceReference,
   registerReservedSource,
   type JobRow,
+  type OwnedJobListRow,
   type RenderIdentityRow,
 } from "@latex-renderer/database";
 import {
@@ -151,7 +154,7 @@ export class AdminJobsService {
     if (row === undefined)
       throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
     const stages = this.deps.database.outputStages.publicState(id);
-    const final = this.deps.database.artifacts.isFinalJob(id);
+    const kept = this.deps.database.artifacts.hasKeptOutputs(id);
     const terminalAt = this.deps.database.outputStages.retentionStart(
         id,
         row.completed_at ?? row.updated_at,
@@ -161,7 +164,7 @@ export class AdminJobsService {
           ? retentionExpiresAt(this.deps, row, terminalAt)
           : null,
       available =
-        (final || (retention !== null && Date.parse(retention) > Date.now())) &&
+        (kept || (retention !== null && Date.parse(retention) > Date.now())) &&
         row.deletion_status === "retained" &&
         !["expired", "deleting", "deleted"].includes(row.status),
       artifacts = available
@@ -190,10 +193,13 @@ export class AdminJobsService {
             : null,
       };
     };
-    const { document: previewDocument, recovery, previewExpired } =
-      this.deps.database.previews.resultMetadata(id, {
-        retentionHours: this.deps.artifactRetentionHours ?? 24,
-      });
+    const {
+      document: previewDocument,
+      recovery,
+      previewExpired,
+    } = this.deps.database.previews.resultMetadata(id, {
+      retentionHours: this.deps.artifactRetentionHours ?? 24,
+    });
     const previewVariants = available
       ? this.deps.database.previews.variantDetails(
           id,
@@ -213,6 +219,7 @@ export class AdminJobsService {
       entrypoint: row.entrypoint,
       outputs: this.deps.database.jobs.outputs(row),
       ...this.deps.database.jobs.renderProvenance(row),
+      fontIds: pinnedFontIds(this.deps.database, row.id),
       created_at: row.created_at,
       updated_at: row.updated_at,
       queued_at: row.queued_at,
@@ -225,7 +232,7 @@ export class AdminJobsService {
               Date.parse(row.completed_at) - Date.parse(row.started_at),
             )
           : null,
-      retention_expires_at: final ? null : retention,
+      retention_expires_at: kept ? null : retention,
       artifacts_available: available,
       exit_code: row.exit_code,
       error_code: row.error_code,
@@ -313,6 +320,7 @@ export class AdminJobsService {
           apiKeyId: string;
           sourceId: string;
           entrypoint?: string | undefined;
+          fontIds?: readonly string[] | undefined;
           engine?: RenderEngine | undefined;
           outputs: RenderOutput[];
           project?:
@@ -671,6 +679,7 @@ export class AdminJobsService {
       apiKeyId: string;
       sourceId: string;
       entrypoint?: string | undefined;
+      fontIds?: readonly string[] | undefined;
       engine?: RenderEngine | undefined;
       outputs: RenderOutput[];
       project?:
@@ -725,6 +734,9 @@ export class AdminJobsService {
         .update(
           JSON.stringify({
             ...normalized,
+            fontIds: input.fontIds?.length
+              ? [...input.fontIds].sort()
+              : undefined,
             ...(engine === defaultRenderEngine ? {} : { engine }),
           }),
         )
@@ -789,6 +801,7 @@ export class AdminJobsService {
             apiKeyId: identity.api_key_id,
             actor,
             action: "render.queued",
+            fontIds: input.fontIds,
             sourceId: input.sourceId,
             entrypoint,
             outputs: input.outputs,
@@ -955,17 +968,31 @@ export class AdminJobsService {
     return { ...retried, access };
   }
 
-  canRetryOwnedJob(row: JobRow): boolean {
+  canRetryOwnedJob(
+    row: JobRow | OwnedJobListRow,
+    identities?: Map<string, boolean>,
+  ): boolean {
     if (!this.deps.writeEnabled || !this.deps.renderTickets || !row.source_id)
       return false;
-    const { jobs, sources } = this.deps.database;
+    const { database } = this.deps;
     const timestamp = nowIso();
-    return (
-      jobs.findRetrySource(row.id) !== undefined &&
-      sources.getOwnedReady(row.source_id, row.user_id, timestamp) !==
-        undefined &&
-      this.activeJobIdentity(row, "render:create", timestamp) !== undefined
-    );
+    if ("source_ready" in row) {
+      if (!row.retryable || !row.source_ready) return false;
+    } else {
+      const job = database.jobs.findRetrySource(row.id);
+      if (!job || !hasReadyRetrySource(database, job, timestamp)) return false;
+    }
+    const key = JSON.stringify([
+      row.user_id,
+      row.service_account_id,
+      row.api_key_id,
+    ]);
+    const cached = identities?.get(key);
+    if (cached !== undefined) return cached;
+    const allowed =
+      this.activeJobIdentity(row, "render:create", timestamp) !== undefined;
+    identities?.set(key, allowed);
+    return allowed;
   }
 
   async retry(
@@ -1337,12 +1364,15 @@ export class AdminJobsService {
       throw new AppError("JOB_UNAVAILABLE", "Job is no longer available", 410);
     if (
       RETAINED.has(row.status) &&
-      !this.deps.database.artifacts.isFinalJob(row.id) &&
+      !this.deps.database.artifacts.hasKeptOutputs(row.id) &&
       Date.parse(
         retentionExpiresAt(
           this.deps,
           row,
-          this.deps.database.outputStages.retentionStart(row.id, row.completed_at ?? row.updated_at),
+          this.deps.database.outputStages.retentionStart(
+            row.id,
+            row.completed_at ?? row.updated_at,
+          ),
         ),
       ) <= Date.now()
     )
@@ -1368,7 +1398,7 @@ export class AdminJobsService {
   }
 
   private activeJobIdentity(
-    row: JobRow,
+    row: JobRow | OwnedJobListRow,
     scope: "render:create" | "render:read:own",
     timestamp: string,
   ): (RenderIdentityRow & { authScope: JobTicketAuthScope }) | undefined {

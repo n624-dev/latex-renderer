@@ -114,6 +114,9 @@ in the repository root are the operator and architecture guides. Start with
 
 ### Basic check
 
+Run `pnpm format` to format TypeScript, JavaScript and CSS before submitting a
+change. Use `pnpm format:check` to run the CI formatting check without writing files.
+
 ```bash
 pnpm install --frozen-lockfile
 pnpm check
@@ -192,7 +195,8 @@ rebuild, so it needs fresh workspace output from the same checkout, for
 example straight after `pnpm check`. Use `pnpm test:browser` when the Web
 output is not fresh, such as after you edit Web sources.
 
-CI also runs the suite in WebKit with touch input in its `webkit-touch` job.
+CI runs the suite in Chromium, Firefox and WebKit with touch input, split into
+four parts per browser.
 Running it locally is recommended for UI changes, but not required. After
 `pnpm check`:
 
@@ -244,16 +248,17 @@ the release build and low-memory options.
 
 ### What CI runs
 
-After `pnpm install --frozen-lockfile`, these three commands reproduce the main
+After `pnpm install --frozen-lockfile`, these four commands reproduce the main
 checks of the `validate` job on your machine:
 
 ```bash
+pnpm format:check
 pnpm check
 pnpm test:browser:built
 pnpm verify:mcpb
 ```
 
-These three commands do not reproduce all of CI. CI also runs:
+These four commands do not reproduce all of CI. CI also runs:
 
 - the secret scans;
 - the Go native tests and the native LAN HTTPS process test. The Go step in CI

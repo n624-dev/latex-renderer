@@ -9,6 +9,8 @@ Identify what failed before changing the document. The Job status, the structure
 | A timeout, a resource limit or an abrupt exit      | Read the status, the message and the end of the log. An exit code such as 137 does not establish the cause on its own. Report what is known and what is open. |
 | A lost reply, or a Job that is still queued        | Query the accepted Job again. Replay a submission only with its original key and inputs.                                                                      |
 | A preview that is pending, busy or failed          | Request the same page of the same Job again when a retry is offered. A preview problem does not call for a new render.                                        |
+| `PREVIEW_VARIANT_LIMIT` | Reuse an existing size. Failed requests count for one hour. |
+| `OUTPUTS_PROTECTED` or `FINAL_VERSION_PROTECTED` | Check both output retention and the final version before deleting or retrying SVG. Explain possible immediate expiry and get confirmation before releasing either protection. |
 | A successful Job with warnings or an unwanted look | Use the [layout troubleshooting guide](layout-troubleshooting.md).                                                                                            |
 
 ## Correct a source error

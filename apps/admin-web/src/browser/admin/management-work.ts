@@ -1,3 +1,4 @@
+import { formatDate } from "../format.js";
 import type { WaitingWork } from "../../../../../deploy/scripts/management-work.mjs";
 import type { AdminMessage } from "../../admin-messages.js";
 import { resourceReasonMessages } from "./resource-status.js";
@@ -12,13 +13,21 @@ const workMessages: Readonly<Record<string, AdminMessage>> = {
 
 /** Lists scheduled management tasks that wait for the host load to fall. */
 export function managementWork(
-  { adminMessage: t, esc, table }: Pick<AdminView, "adminMessage" | "esc" | "table">,
+  {
+    adminMessage: t,
+    esc,
+    table,
+  }: Pick<AdminView, "adminMessage" | "esc" | "table">,
   items: readonly WaitingWork[],
 ): string {
   const time = (value: string) =>
-    new Date(value).toLocaleString(document.documentElement.lang || "en");
+    formatDate(value, document.documentElement.lang || "en");
   const reason = (value: string) =>
-    t(value === "management_work_active" ? "managementWorkActive" : resourceReasonMessages[value] ?? "unknown");
+    t(
+      value === "management_work_active"
+        ? "managementWorkActive"
+        : (resourceReasonMessages[value] ?? "unknown"),
+    );
   return `<p class="muted">${esc(t("managementWorkNote"))}</p>${table(items, [
     [t("managementWorkTask"), ({ work }) => t(workMessages[work] ?? "unknown")],
     [t("reason"), ({ reasons }) => reasons.map(reason).join(" ")],

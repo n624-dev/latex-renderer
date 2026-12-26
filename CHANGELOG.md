@@ -2,12 +2,136 @@
 
 ## Unreleased
 
-- **Upgraded from v1.7 using v1.8.x?** Check **Administration → Updates → Update policy** once. Earlier preflight versions left updates on notify only. Your current choice is unchanged. New preflights restore automatic updates after both the application and Updater succeed unless you save a policy or roll back manually.
+- Restore preview uses less memory on large databases. Backups cancel Jobs with missing inputs in the snapshot and keep Draft previews with their frozen inputs.
+- The Gateway rejects uploads that span an emergency stop, even if service resumes before the first access check returns.
+- Revision saves check inherited fonts against the selected engine. Fonts with format 1 name tables are accepted. Each API process can export two font packs at a time.
+- The web app hides disallowed output holds and still lets owners release existing ones. Worker alerts stay open during output failures.
+- Local MCP reports runtime font search, registered fonts and dependency checks separately. If a project creation reply is lost and the automatic retry is rejected, the CLI shows the original retry key in text and JSON.
 
+- App history offers retry after automatic cleanup of one-off outputs while the original Source, history and render access remain available. Protected-output errors include the localized guide link.
+
+- Guided restore now verifies and replaces registered fonts with the database and preserves the originals for recovery. Backups without font files leave existing fonts in place.
+- Draft downloads enforce the UTF-8 byte limit. Storage lists mark separately kept results as protected. Project owners can preview a duration in hours or inherit it for new conversions or one eligible result in the web app.
+- Emergency stop also closes the Admin batch conversion page and its setup requests. Administration, notifications, backups and updates remain available.
+- Read-only render keys can still renew Job tickets for status and downloads. Cancellation and deletion with renewed tickets also require `render:create`. Internal rendering routes reject Admin keys.
+- App history keeps protected outputs available past their original deadline and filters expired Jobs before pagination. Bulk deletion reports separate output holds in the selected language.
+- Update preflight checks the preview and retention schema. Backups drop Draft cache reservations. Cleanup skips missing files when calculating restored storage usage.
+- Open **Notifications** in the administration menu to review current and past update, TeX security, backup, storage, Worker and Updater problems, follow links to the affected services, and mark entries as seen for everyone. The menu counts unseen open entries. The Admin API, the admin terminal menu and `n624-latex admin notifications list` also show notifications. The terminal menu supports details and shared seen marks. Notifications stay on the server. Only owners see backup notices.
+- Returning to the editor during a draft check now triggers a follow-up check for edits from another tab. Unsaved text and the selection stay in place.
+- The editor labels PDF and PNG pages in all 18 languages, releases unused previews and requests the current page as PNG if PDF display fails. Browser timings separate draft saves from preview submission. After a TeX environment change, eligible users can generate PDF and SVG together in a new conversion while keeping the previous PDF (#358).
+- Corrected interface text across all 18 languages, including revision actions, storage and backup counts, setup guidance and attachment recovery in Remote MCP.
+- TeX environment details now show Debian pins, operation history, signed advisory severity and fix candidates. The publisher protects Daily assignments after cleanup, checks scan freshness again on retries and reports findings and failures in one repository issue (#528).
+- Local recovery checks the database version without upgrading it and blocks changes during update recovery. The terminal shows the Owner email, external subject and ticket revocation reason before confirmation. Completing terminal setup refreshes the managed launcher and clears the preparation journal.
+- Fixed a server setup issue that could leave the wizard hidden in Firefox and WebKit when opening the one-use link.
+- `sudo n624-latex server setup --cui` shows prerequisites and disk space before first setup and offers optional agent registration afterward. On installed hosts, check readiness and update recovery, manage the agent and run local account and key recovery. The admin menu shows TeX history with reasons and results.
+- On the server, preview and restore a verified scheduled backup with `server restore` or the existing setup terminal menu. Review the data loss and confirm the exact preview. Updates, configuration changes, agent changes and maintenance stay blocked through service restart. After an interruption run `sudo n624-latex server restore recover`. A successful restore leaves the server in lockdown.
+- Installed hosts can opt into [separate Runtime builds](docs/runtime-builder.md) with `operator.managerBuilder`. TeX status reports the configured builder and the builder of the active Runtime. The worker remains the default (#553).
+- Check local TeX references before conversion with the menu or `--check-files`. Use `--add-file` to include a missing file in the upload copy. The web app can also upload a folder or ZIP without creating a Project or Job.
+- The installation menu previews integration changes and removal before confirmation.
+- Account history in the API, CLI and MCP keeps expired Jobs until their history expires. After automatic cleanup, both `status` and `detailAccess` are `expired`. Explicitly deleted Jobs stay hidden.
+- Draft saves accept the same font IDs in any order on retry. Uploaded font filenames can use all 128 bytes including the extension.
+- Public MCP downloads wait for their own availability check before requesting another chunk on a busy agent connection.
+- Manage additional fonts in the web app from the account menu or rendering environment. Choose versions when converting files or saving an editor revision. Check the pinned versions in Job details and revision history (#526).
+- Check required fonts with `fonts check` or `search_fonts`. Review versions before selecting IDs. Administrators can import and export unsigned offline packs and run `fonts diagnose` before cleaning expired uploads (#531).
+- Upgrades keep the original unused Source setting row so installed preflight checks succeed. The host default applies unless an operator saved an override (#527).
+- Retry a one-off Job after automatic output cleanup while its Source and Job history remain available. Explicit deletion stays final (#527).
+- Administrators can limit retention by user and block new long-term holds. Project owners can preview a duration for future Jobs or a single existing result, then confirm the exact change through the API, CLI or MCP. Retention details include Project and account totals for long-term outputs (#527).
+- Scheduled backups and restore checks reject inconsistent links between retained outputs and their Project, revision, Job or Source (#527).
+- Source downloads now report lease loss even while the client has paused reading. Uploads wait for authorization before reading the request body.
+- The public MCP gateway returns connection-bound references for registered fonts. Use them in `fontIds` on the same connection.
+- Check eligible engines and face metadata with `fonts show`, the API or `search_fonts` with `collection=registered` and `fontId`. Refresh public MCP font IDs after upgrading. Use `--engine` on render and project save. New selections require LuaLaTeX for variable fonts and reject colour fonts. Uploads check for damaged files and changed permissions. Workers verify the mounted bytes before compiling (#526).
+- Manage private and shared fonts with `n624-latex fonts` or the API. Repeat `--font <id>` on render and project save to pin versions. Draft previews and successor revisions keep their base fonts. MCP can list and select fonts. Separate Regular, Bold and Italic files can share a family. Uploads share Source intake limits and time out after 90 seconds (#526).
+- Conversion details now show production records, a full JSON download and separate PDF metadata, text and page comparisons within a Project. Open a changed page in either result. Owners can review output deadlines, preview retention changes and confirm them from the web app (#375).
+- The guides and CLI help cover Project retention, PDF comparison, upload and preview limits, and recovery during upgrades. When protected outputs block deletion, the web app links to the relevant instructions. Final version confirmations account for separate holds.
+- Draft previews keep only the newest waiting request after Worker recovery and release unpublished cache reservations on cancellation or restart. Choose a TeX engine with `--engine` on `render` and `projects save`. Web Job details now report Runtime changes on reruns. CLI connection prompts are available in all 18 languages. The manual image benchmark compares cold and warm Draft previews on all five engines (#358).
+- MCP tool lists are smaller. Shared tools list all output fields and leave detailed checks on nested values to the server. Arguments, permissions and results stay the same.
+- The Jobs menu shows production details and compares two owned PDFs. Use `jobs manifest` for paged details or `jobs compare` with each Job ID followed by its PDF hash. App and MCP reads include paged resources, stage measurements, missing samples, and recorded execution conditions. A matching Runtime digest alone cannot establish reproducibility (#375).
+- Protected downloads now report a lost lease even when the reader is paused. A client disconnect during setup also cancels the download.
+- The web app, terminal menu and `jobs list` filter account history by displayed status before paging, including one-off renders and outputs past their deadline. `GET /api/v1/job-tickets/list` requires `render:read:own`. Jobs from another connection are labeled and keep their access restrictions. MCP accepts `account: true` on `get_project_revision_jobs`.
+- Project creation accepts an optional `Idempotency-Key` in the API, `--idempotency-key` in the CLI and `idempotencyKey` in MCP. Retry with the same name and key within 24 hours to recover the original ID. The CLI generates a key and reuses it after a dropped connection.
+- Project owners can keep the latest successful render, all successful renders, or selected Jobs through the web app, HTTP, CLI and MCP. Changes require a preview. Existing deadlines and final versions stay in place. Backups include retained PDF and SVG outputs (#527).
+- `latest` follows Job admission order even when renders finish out of order. Before deleting a Project, owners can use `release-all` to review the Job count, bytes and immediate expirations, then release all separate holds. The selected final version stays protected.
+- Emergency stop (`lockdown`) now blocks new requests, views and downloads across the web app, API, CLI and MCP. Transfers stop. Running renders, previews, PDF inspections and document probes return to the queue without using a retry, even after a brief stop. A failed availability check alone no longer interrupts transfers or shows a stop notice. Administrators can still sign in, review the audit log and lift the stop.
+- Run `n624-latex` or `latex-render` in a terminal to open the document menu. Both also accept `menu`. Choose Projects, revisions, Jobs and Sources from paged lists. Recent choices reset when you switch connections. Review current versions and cleanup plans before changes, then check render status, download results or view errors. Redirected and JSON commands stay noninteractive.
+- Both CLI names now support `draft`, `requirements` and `renderer`. Download shared Draft text to a new file, submit versioned edits, preview or save a revision, edit document conditions and check runtime requirements, packages and fonts.
 - Choose a later build of the same TeX Live date, such as `2026-12-03-r2`, when Debian packages needed an update. It works in the Admin date field, the admin CLI and the Admin API. The TeX environment page shows which build is active. The CLI also accepts `monthly:YYYY-MM` (#528).
 - `n624-latex admin tex history` lists recent TeX environment operations with their reason and result. The TeX state also shows the Debian snapshot (#528).
 - Published TeX images are checked for known Debian vulnerabilities before publication and every day while they are retained. The reports include findings without a fix (#528).
 - Changing to Weekly or Monthly keeps the active TeX image when the period image has the same TeX Live date but older Debian packages (#528).
+- The web app, the CLI and Local MCP check file names before they send a folder. Names that differ only in letter case or Unicode form, and names that the server does not accept, are reported with the file instead of after the upload (#390).
+- The web app stays more responsive while it prepares a large folder (#390).
+- The authoring guide has a new `troubleshooting` topic with before and after examples for gaps around formulas, blank areas, headings, lost references, figure labels, circuit diagrams and font settings. The `diagnostics` topic covers MCP connections as well as the CLI, and separates source errors from environment problems and pending previews (#363).
+- Render diagnostics keep every line of a multi-line LaTeX warning, and the input line that LaTeX adds at its end (#363).
+- The Japanese tagged PDF example no longer has extra spaces around inline formulas. If you installed `authoring-profiles.json`, run the `tagged-ja` check again. Until then the profile is shown as not checked (#363).
+- Closing a dialog no longer takes focus away if you have already moved on to another field, such as the editor.
+- The editor can repair a mismatched CSRF cookie after a rejected save. Background checks leave the browser session unchanged, including during batch ticket renewal.
+- Job ZIP downloads stop if an output changes during transfer. The CLI saves a revision ZIP in one step after checking for cancellation. Late requests for a recently closed Source transfer no longer reopen it.
+- The file check follows commands in `alltt`, recognizes files written by `VerbatimOut` and uses less memory for large examples.
+- Client setup translates connection notices when you change languages. Server setup checks certificates at IP addresses without sending the address as a TLS server name.
+- The editor retries a save after another tab renews the same account's session. The upload form identifies unsupported file paths before sending the files.
+- Chosen-size PNG downloads keep trying for up to 100 seconds when the preview queue is busy. They respect the server's requested wait.
+- Web and terminal setup warn when an audit entry could not be saved, including after a failed change. Applied settings stay in effect.
+- Conversion batches count Jobs with unknown status toward the three-Job limit. Send again resumes accepted Jobs, skips finished documents and starts waiting documents as slots open.
+- Hidden folders are listed as omitted even at the top level. Closing the PNG dialog cancels the save. The editor reports completed builds while you copy diagnostics. Storage points to the revision list when a deletion can no longer be confirmed.
+- After a successful retry or a refusal, choosing Convert again sends a new request even if you used Back. Project pages keep older revisions up to date as you load more. Administration refreshes user names on jobs after five minutes.
+- History offers retries for expired results only while the original input, Job and render permissions still allow them.
+- Administration can retry an interrupted batch request with the same key and resume monitoring after access returns. Canceling every document stops the shared upload. Canceled documents have a separate count.
+- Administration reuses the uploaded Source when retrying a reference request. After a lost software or TeX update reply, the page shows the latest operation and keeps the request unconfirmed. Actions return when the server is idle.
+- Administration rechecks open confirmations after sign-in, waits longer for backup reads and opens retention plans for review. Job lists show user names as they arrive.
+- Server setup shows the saved settings after installation or recovery and lets you retry loading the certificate authority’s terms.
+- Changing the language in server setup updates the review, tools, messages and backup plan without clearing inputs. Setup also shows the key retirement action for stopped and failed agents.
+- Returning to a conversion after its files expire or it is deleted now shows its status. History marks records deleted elsewhere even when more pages are available. It keeps older records in date order when they move onto the first page.
+- Replacing a relay key in server setup now starts the agent and enables it at boot, including after a stop or key retirement.
+- Sign-in explains session expiry after a previous sign-in in the same tab. Pages with unfinished work resume only for the same user and role (#616).
+- Conversion, editor and administration pages clear the loading message when the initial session check fails. Short links in navigation, sign-in and System have larger touch targets. Zoomed job lists use the available width and Backups keeps a single summary after pruning. Arrow keys wrap between the two conversion modes for multiple TeX files (#616).
+- Administration keeps up to 100 new rows until you show them, then offers a refresh if more arrive. Readers resume when you return with Back or Forward. Jobs waiting for host resources keep their longer polling interval. Updates, Settings, System and TeX retry temporary failures on opening (#616).
+- Administration resumes batch monitoring after sign-in and keeps checking other jobs if a ticket renewal times out. Rows that leave a list lose their actions. Open key rows show account renames, and failing services expand in place. Management dialogs block stale submissions. The TeX form follows saved changes and protects unsaved edits (#616).
+- The full-width project editor keeps save status visible, offers conflict review and local copies, and opens links to specific source lines. Use the menu beside Compile to save a revision (#616).
+- The public site compares installation options, groups guides by task and shows live service status. Sign-in shows the methods enabled by the server and explains when a session has expired (#616).
+- Projects now show one row per document and group revision actions in a menu. Open Storage from your account to review large results, protect revisions and preview what a cleanup would remove. Changes to the selection block deletion (#616).
+- Follow software, TeX and backup operations without reloading. Owners can refresh software candidates from Administration. This can start an installation if automatic updates are enabled. Check for updates only checks the version (#616).
+- Administration now keeps job and input file lists up to date while you work. Select jobs for bulk deletion or prepare a batch, issue a missing key in another tab and return without losing your files. If key issuance is uncertain, the dialog blocks a repeat and explains how to check the result (#616).
+- Conversion history updates automatically and keeps expired conversions until their records expire. Deleting a conversion removes it from history. Results show previews, warnings and the original TeX errors. Follow a file and line link to edit a saved revision (#616).
+- Server setup now guides first installation in five steps. Run `sudo n624-latex server setup --web` after installation to check live status, edit one group of settings, manage relay keys or review update recovery points. The wizard warns before it closes. Client setup and both connection approval flows have been updated (#616).
+- App and Admin JSON reads support private conditional refreshes. Background reads with `X-Background-Refresh: 1` leave the browser session idle deadline unchanged (#616).
+- Public, sign-in, app and administration pages share a new header, phone navigation and theme controls. Open Administration → Settings for configuration and Administration → Backups for owner-only backup operations. System still shows service health and maintenance.
+- The web app checks for missing files in your browser before upload. Add a file at the referenced path or continue converting with the current selection.
+- Concurrent uploads and Source edits wait for each other more reliably. An upload that stops making progress ends with `UPLOAD_TIMEOUT` after at most about a minute and can be retried, while slow uploads continue for up to five minutes (#588).
+- The document requirement check tells you when normal use of an installed package needs a program that the Renderer does not run. After a render, it can compare the required fonts with the font names in the finished PDF (#370).
+- The search in the guides reacts faster while you type. Screen readers announce only the number of pages found (#608).
+- The web app converts a document made of several files. Select or drop TeX files together with images, bibliographies and styles, or a whole folder. The page lists what is sent and asks for the main document when there is no `main.tex`. Several TeX files on their own can still be converted separately (#603).
+- A Project's final version can be viewed, set, replaced and cleared on the web project page and through MCP. Replacing or clearing it asks for confirmation first, because the earlier files return to their original expiry. Remote and public MCP connections need `mcp:delete` to change it (#527).
+- TeX syntax colors in the editor are readable in the dark theme too. Long logs and JSON details in the administration and the comparison of conflicting edits can be scrolled with the keyboard (#612).
+- The HTTP API lists your one-off Sources and shows the state, expiry and file list of each one (#525).
+- In the CLI, `source list`, `source get` and `source download` show and save your one-off Sources, `projects source` saves the ZIP of a saved revision, and `jobs download --include-source` saves the original Source and the outputs together, or nothing if one of them fails (#525).
+- In the web app, download a one-off Source and its results as one ZIP from the result page, and the Source ZIP of a saved revision from the project page (#525).
+- One HTTP API request returns the outputs of a finished Job as a ZIP, with its original one-off Source on request: `GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`. The render API key that owns the Job is enough (#525).
+- Save a PDF page as a PNG in the size you need: set the density, long edge, width or height in the web pages, the CLI, the HTTP API or the MCP tools. Pages stay at 150 DPI unless you choose a size, and the PDF is not recompiled (#544).
+- Apps connected through the hosted gateway can download your one-off Sources too, as the original ZIP or a single file. This needs an updated gateway, Renderer and agent (#525).
+- In the admin CLI, `auth logout` deletes the key stored on this computer and `--format text` prints readable tables. API keys can be issued with an expiry, the Jobs of a Source can be paged, PNG previews can be downloaded in a chosen size, and a retry can be sent again safely with `--idempotency-key` (#381).
+- `n624-latex server config` and `server auth` describe the options of each command with `--help` and print readable tables with `--format text`. `server config status` also shows service states, missing credentials, Owner readiness and overridden settings (#381).
+- The audit log records server settings that are changed or recovered with Setup Web, the terminal wizard or `server config apply`. Add a reason with `--reason` (#381).
+- In the CLI, `projects storage` shows what uses your storage, `projects protect` keeps a saved revision, and `projects plan-cleanup` and `projects cleanup` remove only the saved revisions that you select and confirm (#374).
+- A cleanup plan states how much storage stays because other revisions, Drafts or Jobs use the same Source. The cleanup result also names a Source download that is still running (#374).
+
+## 1.9.0-rc.3 - 2026-12-26
+
+Includes all changes of 1.9.0-rc.2.
+
+- Server setup commands no longer remove the database's empty write-ahead log while a service has it open. Changes saved afterwards could be lost if that service was killed or the server lost power.
+
+## 1.9.0-rc.2 - 2026-12-26
+
+Includes all changes of 1.9.0-rc.1.
+
+- Servers on v1.8.1 and v1.8.2 can update again. Version 1.9.0-rc.1 stopped with `Installed bootstrap v1 differs` and kept the previous version running. If you tried it, check that the server works, then [release the protected recovery point](docs/update-recovery.md) before applying a later version.
+
+## 1.9.0-rc.1 - 2026-12-26
+
+- **Upgraded from v1.7 using v1.8.x?** Check **Administration → Updates → Update policy** once. Earlier preflight versions left updates on notify only. Your current choice is unchanged. New preflights restore automatic updates after both the application and Updater succeed unless you save a policy or roll back manually.
+
+- New TeX images include the Debian 12 security and stability updates published up to 2026-12-24.
+- The official website now provides the public plugin and gateway privacy policy and terms of service in Japanese and English.
 - The hosted gateway now accepts more MCP apps, including Claude’s public OAuth client, when open registration for client metadata is enabled. Check the app and return destination before approving access. Switch between HTTPS and the outbound agent without changing accounts. ChatGPT attachments can now travel through the agent too.
 - Follow the new AI connections guide and updated MCP instructions in all 18 languages. Operators can use `n624-latex server ai` or its earlier name `server chatgpt`.
 - Start Local MCP with `n624-latex mcp`. Existing client installations can add the new launcher after an update.
@@ -41,31 +165,8 @@
 - If a backup blocks an update, the error now names a waiting scheduled backup and how to start it at once.
 - Updates start a public MCP agent again that had failed or was restarting, and keep an agent that you stopped by hand stopped (#614).
 - Optionally stop accepting new Jobs when the server has been too short of resources to start any Job for a set time. Accepted Jobs keep waiting. The limit is off by default and separate from maintenance modes (#541).
-- Concurrent uploads and Source edits wait for each other more reliably. An upload that stops making progress ends with `UPLOAD_TIMEOUT` after at most about a minute and can be retried, while slow uploads continue for up to five minutes (#588).
-- The document requirement check tells you when normal use of an installed package needs a program that the Renderer does not run. After a render, it can compare the required fonts with the font names in the finished PDF (#370).
-- The search in the guides reacts faster while you type. Screen readers announce only the number of pages found (#608).
-- The web app converts a document made of several files. Select or drop TeX files together with images, bibliographies and styles, or a whole folder. The page lists what is sent and asks for the main document when there is no `main.tex`. Several TeX files on their own can still be converted separately (#603).
-- The web app, the CLI and Local MCP check file names before they send a folder. Names that differ only in letter case or Unicode form, and names that the server does not accept, are reported with the file instead of after the upload (#390).
-- The web app stays more responsive while it prepares a large folder (#390).
-- A Project's final version can be viewed, set, replaced and cleared on the web project page and through MCP. Replacing or clearing it asks for confirmation first, because the earlier files return to their original expiry. Remote and public MCP connections need `mcp:delete` to change it (#527).
-- TeX syntax colors in the editor are readable in the dark theme too. Long logs and JSON details in the administration and the comparison of conflicting edits can be scrolled with the keyboard (#612).
-- The HTTP API lists your one-off Sources and shows the state, expiry and file list of each one (#525).
-- In the CLI, `source list`, `source get` and `source download` show and save your one-off Sources, `projects source` saves the ZIP of a saved revision, and `jobs download --include-source` saves the original Source and the outputs together, or nothing if one of them fails (#525).
-- In the web app, download a one-off Source and its results as one ZIP from the result page, and the Source ZIP of a saved revision from the project page (#525).
-- One HTTP API request returns the outputs of a finished Job as a ZIP, with its original one-off Source on request: `GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`. The render API key that owns the Job is enough (#525).
-- Save a PDF page as a PNG in the size you need: set the density, long edge, width or height in the web pages, the CLI, the HTTP API or the MCP tools. Pages stay at 150 DPI unless you choose a size, and the PDF is not recompiled (#544).
-- Apps connected through the hosted gateway can download your one-off Sources too, as the original ZIP or a single file. This needs an updated gateway, Renderer and agent (#525).
-- In the admin CLI, `auth logout` deletes the key stored on this computer and `--format text` prints readable tables. API keys can be issued with an expiry, the Jobs of a Source can be paged, PNG previews can be downloaded in a chosen size, and a retry can be sent again safely with `--idempotency-key` (#381).
-- `n624-latex server config` and `server auth` describe the options of each command with `--help` and print readable tables with `--format text`. `server config status` also shows service states, missing credentials, Owner readiness and overridden settings (#381).
-- The audit log records server settings that are changed or recovered with Setup Web, the terminal wizard or `server config apply`. Add a reason with `--reason` (#381).
-- In the CLI, `projects storage` shows what uses your storage, `projects protect` keeps a saved revision, and `projects plan-cleanup` and `projects cleanup` remove only the saved revisions that you select and confirm (#374).
-- A cleanup plan states how much storage stays because other revisions, Drafts or Jobs use the same Source. The cleanup result also names a Source download that is still running (#374).
-- The authoring guide has a new `troubleshooting` topic with before and after examples for gaps around formulas, blank areas, headings, lost references, figure labels, circuit diagrams and font settings. The `diagnostics` topic covers MCP connections as well as the CLI, and separates source errors from environment problems and pending previews (#363).
-- Render diagnostics keep every line of a multi-line LaTeX warning, and the input line that LaTeX adds at its end (#363).
-- The Japanese tagged PDF example no longer has extra spaces around inline formulas. If you installed `authoring-profiles.json`, run the `tagged-ja` check again. Until then the profile is shown as not checked (#363).
 - On a host with slow storage, a delayed check of the output limits no longer stops a render and starts it again. A changed limit still stops the render at once.
 - The operations matrix explains the three web screens and how to open them, uses the same column names in every table, and lists the configuration file key and the order of precedence for each setting.
-- New TeX images include the Debian 12 security and stability updates published up to 2026-12-24.
 
 ## 1.8.2 - 2026-12-25
 

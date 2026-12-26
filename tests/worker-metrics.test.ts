@@ -1,4 +1,11 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -70,13 +77,21 @@ describe("Worker counters", () => {
     const { jobDurationBounds, jobDurations } = metrics.read();
     expect(jobDurationBounds).toEqual([5, 15, 30, 60, 120, 300, 600, 1800]);
     expect(Object.keys(jobDurations)).toEqual([
-      "succeeded", "failed", "timeout", "canceled", "rejected",
+      "succeeded",
+      "failed",
+      "timeout",
+      "canceled",
+      "rejected",
     ]);
     expect(jobDurations.succeeded).toEqual({
-      buckets: [1, 1, 1, 2, 2, 2, 2, 2], sum: 50, count: 2,
+      buckets: [1, 1, 1, 2, 2, 2, 2, 2],
+      sum: 50,
+      count: 2,
     });
     expect(jobDurations.timeout).toEqual({
-      buckets: [0, 0, 0, 0, 0, 0, 0, 0], sum: 3600, count: 1,
+      buckets: [0, 0, 0, 0, 0, 0, 0, 0],
+      sum: 3600,
+      count: 1,
     });
     expect(jobDurations.failed).toMatchObject({ sum: 0, count: 0 });
   });
@@ -92,14 +107,20 @@ describe("Worker counters", () => {
 
     expect(containerOomKills(undefined, undefined)).toBeUndefined();
     expect(
-      containerOomKills({ oomKills: null } as never, {
-        runtimeBoundarySamples: { runtime_end: { oomKills: null } },
-      } as never),
+      containerOomKills(
+        { oomKills: null } as never,
+        {
+          runtimeBoundarySamples: { runtime_end: { oomKills: null } },
+        } as never,
+      ),
     ).toBeUndefined();
     expect(
-      containerOomKills({ oomKills: 0 } as never, {
-        runtimeBoundarySamples: { runtime_end: { oomKills: 2 } },
-      } as never),
+      containerOomKills(
+        { oomKills: 0 } as never,
+        {
+          runtimeBoundarySamples: { runtime_end: { oomKills: 2 } },
+        } as never,
+      ),
     ).toBe(2);
   });
 });
@@ -109,22 +130,36 @@ describe.skipIf(process.platform === "win32")("Worker heartbeat files", () => {
     const { database, healthFile, metricsFile } = fixture();
     const current: { engine?: ContainerEngineState } = {};
     const plain = startWorkerHeartbeat(
-      database, "worker_test", healthFile, undefined, () => current.engine,
+      database,
+      "worker_test",
+      healthFile,
+      undefined,
+      () => current.engine,
     );
     cleanups.push(plain);
     expect(record(healthFile)).not.toHaveProperty("engine");
     expect(() => statSync(metricsFile)).toThrow("ENOENT");
-    const engine = { state: "ready" as const, checkedAt: "2026-11-27T00:00:00.000Z" };
+    const engine = {
+      state: "ready" as const,
+      checkedAt: "2026-11-27T00:00:00.000Z",
+    };
     current.engine = engine;
     plain.refresh?.();
     expect(record(healthFile)).toMatchObject({ engine });
 
     const metrics = createWorkerMetrics(() => 0);
     const enabled = startWorkerHeartbeat(
-      database, "worker_test", healthFile, undefined, undefined, () => metrics.read(),
+      database,
+      "worker_test",
+      healthFile,
+      undefined,
+      undefined,
+      () => metrics.read(),
     );
     expect(record(metricsFile)).toMatchObject({
-      pid: process.pid, stopping: false, resourceWaitSeconds: 0,
+      pid: process.pid,
+      stopping: false,
+      resourceWaitSeconds: 0,
     });
     expect(statSync(metricsFile).mode & 0o777).toBe(0o640);
     expect(statSync(metricsFile).size).toBeLessThan(4096);
@@ -136,13 +171,22 @@ describe.skipIf(process.platform === "win32")("Worker heartbeat files", () => {
     const { database, healthFile } = fixture();
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const heartbeat = startWorkerHeartbeat(
-      database, "worker_test", healthFile, undefined, undefined,
-      () => { throw new Error("unavailable"); },
+      database,
+      "worker_test",
+      healthFile,
+      undefined,
+      undefined,
+      () => {
+        throw new Error("unavailable");
+      },
     );
     cleanups.push(heartbeat);
     rmSync(healthFile);
     heartbeat.refresh?.();
-    expect(record(healthFile)).toMatchObject({ pid: process.pid, stopping: false });
+    expect(record(healthFile)).toMatchObject({
+      pid: process.pid,
+      stopping: false,
+    });
     // One line for a lasting failure.
     expect(error.mock.calls).toEqual([
       [JSON.stringify({ event: "renderer_worker.metrics_failed" })],
@@ -150,52 +194,79 @@ describe.skipIf(process.platform === "win32")("Worker heartbeat files", () => {
   });
 });
 
-describe.skipIf(process.platform !== "linux")("passive responder contract", () => {
-  const python = (script: string, args: string[] = []) =>
-    execFileSync("python3", ["-I", "-B", "-c", `
+describe.skipIf(process.platform !== "linux")(
+  "passive responder contract",
+  () => {
+    const python = (script: string, args: string[] = []) =>
+      execFileSync(
+        "python3",
+        [
+          "-I",
+          "-B",
+          "-c",
+          `
 import importlib.util, json, sys
 spec = importlib.util.spec_from_file_location("health", "deploy/scripts/passive-health.py")
 health = importlib.util.module_from_spec(spec); spec.loader.exec_module(health)
-${script}`, ...args], { encoding: "utf8", timeout: 15_000 });
+${script}`,
+          ...args,
+        ],
+        { encoding: "utf8", timeout: 15_000 },
+      );
 
-  it("reads the counters and the measurement that the Worker stores", () => {
-    const { database, databasePath, healthFile, metricsFile } = fixture();
-    const metrics = createWorkerMetrics(() => 0, 1_700_000_000_000);
-    metrics.containerFinished(1);
-    metrics.jobFinished("failed", 20_000);
-    cleanups.push(startWorkerHeartbeat(
-      database, "worker_test", healthFile, undefined, undefined, () => metrics.read(),
-    ));
-    const text = python(
-      "print(health.metrics(sys.argv[1], lambda: health.read_worker_health(sys.argv[2])), end='')",
-      [databasePath, metricsFile],
-    );
-    expect(text.split("\n")).toEqual(expect.arrayContaining([
-      'renderer_metrics_source_current{source="worker"} 1',
-      "renderer_worker_start_time_seconds 1700000000",
-      "renderer_oom_total 1",
-      'renderer_job_duration_seconds_bucket{result="failed",le="15"} 0',
-      'renderer_job_duration_seconds_bucket{result="failed",le="30"} 1',
-      'renderer_job_duration_seconds_count{result="failed"} 1',
-    ]));
-    // A damaged file only removes its own values.
-    writeFileSync(metricsFile, "{");
-    expect(python(
-      "print(health.metrics(sys.argv[1], lambda: health.read_worker_health(sys.argv[2])), end='')",
-      [databasePath, metricsFile],
-    )).toContain('source="worker"} 0');
-  });
+    it("reads the counters and the measurement that the Worker stores", () => {
+      const { database, databasePath, healthFile, metricsFile } = fixture();
+      const metrics = createWorkerMetrics(() => 0, 1_700_000_000_000);
+      metrics.containerFinished(1);
+      metrics.jobFinished("failed", 20_000);
+      cleanups.push(
+        startWorkerHeartbeat(
+          database,
+          "worker_test",
+          healthFile,
+          undefined,
+          undefined,
+          () => metrics.read(),
+        ),
+      );
+      const text = python(
+        "print(health.metrics(sys.argv[1], lambda: health.read_worker_health(sys.argv[2])), end='')",
+        [databasePath, metricsFile],
+      );
+      expect(text.split("\n")).toEqual(
+        expect.arrayContaining([
+          'renderer_metrics_source_current{source="worker"} 1',
+          "renderer_worker_start_time_seconds 1700000000",
+          "renderer_oom_total 1",
+          'renderer_job_duration_seconds_bucket{result="failed",le="15"} 0',
+          'renderer_job_duration_seconds_bucket{result="failed",le="30"} 1',
+          'renderer_job_duration_seconds_count{result="failed"} 1',
+        ]),
+      );
+      // A damaged file only removes its own values.
+      writeFileSync(metricsFile, "{");
+      expect(
+        python(
+          "print(health.metrics(sys.argv[1], lambda: health.read_worker_health(sys.argv[2])), end='')",
+          [databasePath, metricsFile],
+        ),
+      ).toContain('source="worker"} 0');
+    });
 
-  it("uses the same reasons, age limit and default limits as the services", () => {
-    const reasons = JSON.parse(python("print(json.dumps(health.RESOURCE_REASONS))")) as string[];
-    expect([...reasons].sort()).toEqual([...hostResourceWaitReasons].sort());
-    const source = readFileSync("deploy/scripts/passive-health.py", "utf8");
-    expect(source).toContain(`<= ${admissionFreshMs / 1000}:`);
-    const [queueName, queueLimit] = SERVER_RUNTIME_LIMITS.maxQueueLength;
-    expect(source).toContain(`"${queueName}", "${queueLimit}"`);
-    const [storageName, storageMinimum] = SERVER_RUNTIME_LIMITS.minFreeStorageBytes;
-    expect(source).toContain(
-      `"${storageName}", str(${Number(storageMinimum) / 1024 ** 3} * 1024 ** 3)`,
-    );
-  });
-});
+    it("uses the same reasons, age limit and default limits as the services", () => {
+      const reasons = JSON.parse(
+        python("print(json.dumps(health.RESOURCE_REASONS))"),
+      ) as string[];
+      expect([...reasons].sort()).toEqual([...hostResourceWaitReasons].sort());
+      const source = readFileSync("deploy/scripts/passive-health.py", "utf8");
+      expect(source).toContain(`<= ${admissionFreshMs / 1000}:`);
+      const [queueName, queueLimit] = SERVER_RUNTIME_LIMITS.maxQueueLength;
+      expect(source).toContain(`"${queueName}", "${queueLimit}"`);
+      const [storageName, storageMinimum] =
+        SERVER_RUNTIME_LIMITS.minFreeStorageBytes;
+      expect(source).toContain(
+        `"${storageName}", str(${Number(storageMinimum) / 1024 ** 3} * 1024 ** 3)`,
+      );
+    });
+  },
+);

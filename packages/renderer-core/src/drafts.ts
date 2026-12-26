@@ -50,6 +50,7 @@ type ProjectRevisionRow = ReturnType<
   ProjectOperations["attachRevisionInTransaction"]
 >;
 type DraftSaveInput = {
+  fontIds?: readonly string[] | undefined;
   projectId: string;
   version: number;
   displayName: string;
@@ -368,14 +369,10 @@ export class RendererDrafts {
           if (blocked) return blocked;
           // Cleanup made room after the edit rolled back. Preserve the reason
           // that interrupted this edit and report the updated account usage.
-          return new DraftReplyQuotaError(
-            error.replyBytes,
-            true,
-            {
-              ...this.database.security.draftReplyStorageUsage(actor.userId),
-              reason: error.draftReplyQuota.reason,
-            },
-          );
+          return new DraftReplyQuotaError(error.replyBytes, true, {
+            ...this.database.security.draftReplyStorageUsage(actor.userId),
+            reason: error.draftReplyQuota.reason,
+          });
         });
         throw quotaError;
       }
@@ -467,17 +464,12 @@ export class RendererDrafts {
     );
     let draft:
       ReturnType<ProjectDraftOperations["startEmptyInTransaction"]> | undefined;
-    await this.sources.storeReadySource(
-      actor.userId,
-      archive,
-      [path],
-      {
-        oneOffDownload: false,
-        onReady: (sourceId) => {
-          draft = drafts.startEmptyInTransaction(actor, projectId, sourceId);
-        },
+    await this.sources.storeReadySource(actor.userId, archive, [path], {
+      oneOffDownload: false,
+      onReady: (sourceId) => {
+        draft = drafts.startEmptyInTransaction(actor, projectId, sourceId);
       },
-    );
+    });
     if (!draft) throw new Error("Draft initialization did not commit");
     return draft;
   }
@@ -558,20 +550,15 @@ export class RendererDrafts {
       this.sources.zipLimits(),
     );
     let updated: ReturnType<ProjectDraftOperations["update"]> | undefined;
-    await this.sources.storeReadySource(
-      actor.userId,
-      archive,
-      [target],
-      {
-        oneOffDownload: false,
-        onReady: (sourceId) => {
-          updated = drafts.updateInTransaction(actor, projectId, {
-            version,
-            files: [{ path: target, sourceId, sourcePath: target }],
-          });
-        },
+    await this.sources.storeReadySource(actor.userId, archive, [target], {
+      oneOffDownload: false,
+      onReady: (sourceId) => {
+        updated = drafts.updateInTransaction(actor, projectId, {
+          version,
+          files: [{ path: target, sourceId, sourcePath: target }],
+        });
       },
-    );
+    });
     if (updated === undefined) throw new Error("Draft update did not commit");
     return updated;
   }
@@ -768,16 +755,23 @@ export class RendererDrafts {
     changeDescription?: string,
     conditionsVersion?: number | null,
     idempotencyKey?: string,
+    fontIds?: readonly string[],
   ) {
     const input = {
       projectId,
       version,
       displayName,
+      // Omission inherits the base revision. An explicit empty set clears it.
+      fontIds: fontIds?.toSorted(),
       outputs,
       changeDescription,
       conditionsVersion,
     };
-    const request = operationRequest(draftRequestOperation.save, idempotencyKey, input);
+    const request = operationRequest(
+      draftRequestOperation.save,
+      idempotencyKey,
+      input,
+    );
     const requestActor = draftOperationActor(actor);
     const replay = (timestamp: string): ProjectRevisionRow | undefined => {
       const receipt = findOperationRequestRecord(
@@ -785,13 +779,17 @@ export class RendererDrafts {
         requestActor,
         request,
         timestamp,
+        // Older receipts hashed the exact caller order.
+        (_id, _response, hash) =>
+          hash === sha256Hex(JSON.stringify({ ...input, fontIds })),
       );
       if (receipt?.responseJson == null) return undefined;
       if (!this.database.projects.getOwned(projectId, actor.userId))
         throw new AppError("PROJECT_NOT_FOUND", "Project does not exist", 404);
       return JSON.parse(receipt.responseJson) as ProjectRevisionRow;
     };
-    const persist = () => this.persistDraftRevision(actor, input, request, replay);
+    const persist = () =>
+      this.persistDraftRevision(actor, input, request, replay);
     if (request === undefined) return persist();
 
     if (!this.database.projects.getOwned(projectId, actor.userId))
@@ -806,7 +804,8 @@ export class RendererDrafts {
       request.operation,
       request.keyHash,
     ]);
-    const saves = draftSavesInFlight.get(database) ?? new Map<string, DraftSaveInFlight>();
+    const saves =
+      draftSavesInFlight.get(database) ?? new Map<string, DraftSaveInFlight>();
     const inFlight = saves.get(key);
     if (inFlight !== undefined) {
       if (inFlight.requestHash !== request.requestHash)
@@ -835,7 +834,12 @@ export class RendererDrafts {
     replay: (timestamp: string) => ProjectRevisionRow | undefined,
   ): Promise<ProjectRevisionRow> {
     const {
-      projectId, version, displayName, outputs, changeDescription, conditionsVersion,
+      projectId,
+      version,
+      displayName,
+      outputs,
+      changeDescription,
+      conditionsVersion,
     } = input;
     assertSourceWritable(this.database);
     const drafts = new ProjectDraftOperations(
@@ -880,6 +884,8 @@ export class RendererDrafts {
         displayName,
         entrypoint: draft.entrypoint,
         engine: draft.engine,
+        parentRevisionId: current.base_revision_id,
+        fontIds: input.fontIds,
         originalFilename: draft.entrypoint.split("/").at(-1) ?? "source.zip",
         outputs: outputs ?? draft.outputs,
         authoringProfile: revisionConditions.authoringProfile,

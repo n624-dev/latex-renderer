@@ -203,3 +203,30 @@ Migration 50 adds a queue for PNG pages requested with another DPI or pixel
 size. It does not change default 150 DPI pages or existing records. Deploy the
 application, Worker and cleanup together. Restore the matching pre-upgrade
 database and storage to roll back.
+
+Migration 51 adds `jobs.history_expired_at` for automatically expired results.
+Existing deleted rows stay hidden. Deploy cleanup together with the application
+and restore the matching backup for a downgrade.
+
+Migration 52 records the emergency stop generation when
+the Worker claims a preview, PDF inspection or document probe. Existing rows
+start with the empty generation. To downgrade, restore the pre-upgrade
+database and storage together.
+
+The Project output retention migration records a policy only when an owner
+changes it. Existing Jobs, deadlines and settings are unchanged. Setup and
+the server recognize the original 60-minute unused Source default from
+migration 003 and preserve all operator overrides, including 60 minutes.
+Deploy the Worker, APIs, cleanup and backup together. Restore the matching
+pre-upgrade database and storage to roll back.
+
+Migration 54 adds retention scopes after the Project output policy tables.
+It preserves explicit settings and existing deadlines. Only one-off Jobs
+retired automatically by the updated cleanup script get a retry marker.
+Upgrade cleanup and the application together. Restore the matching
+pre-upgrade database and storage to downgrade.
+
+Migration 55 adds empty version and reference tables for the font store.
+Existing Jobs and revisions keep their original inputs. Deploy the Worker,
+application, backup, restore and cleanup scripts together. Restore the
+matching pre-upgrade database and storage to roll back.

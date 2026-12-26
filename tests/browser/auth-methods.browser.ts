@@ -1,7 +1,11 @@
 import { localizedAdminScript } from "../../apps/admin-web/src/assets/admin-script.js";
 import { styles as shippedStyles } from "../../apps/admin-web/src/assets/styles.js";
 import type { Browser, Page } from "playwright";
-import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
+import {
+  browserSettings,
+  launchTestBrowser,
+  newTestPage,
+} from "../helpers/browser-engine.js";
 import { routeWebFonts } from "../helpers/browser-web-fonts.js";
 import {
   afterAll,
@@ -61,6 +65,7 @@ async function fixture(options: FixtureOptions = {}) {
   if (!browser) throw new Error("Browser not started");
   const page = await newTestPage(browser);
   pages.push(page);
+  if (options.admin && options.configGate) await page.clock.install();
   const state = { config: options.config ?? dual, invalidJson: false };
   const errors: string[] = [],
     unexpected: string[] = [];
@@ -106,6 +111,8 @@ async function fixture(options: FixtureOptions = {}) {
           csrfToken: "fixture-csrf",
           authMode: options.sessionMode ?? "oidc",
         });
+    } else if (url.pathname === "/admin/api/v1/notifications") {
+      await respond({ items: [] });
     } else if (url.pathname === "/admin/api/v1/me") {
       await respond({
         userId: "user_owner",
@@ -125,7 +132,14 @@ async function fixture(options: FixtureOptions = {}) {
             status: "active",
             email: null,
             credential: { login_name: "member" },
-            identities: [{ id: "identity_member", provider: "oidc", issuer: "https://idp.example", subject: "member" }],
+            identities: [
+              {
+                id: "identity_member",
+                provider: "oidc",
+                issuer: "https://idp.example",
+                subject: "member",
+              },
+            ],
           },
         ],
         nextCursor: null,
@@ -275,7 +289,9 @@ describe("shipped login UI", () => {
           .locator("button:visible, a.button:visible")
           .all()) {
           const box = await button.boundingBox();
-          expect(box?.height).toBeGreaterThanOrEqual(44);
+          expect(box?.height).toBeGreaterThanOrEqual(
+            width <= 720 || browserSettings().hasTouch ? 44 : 36,
+          );
         }
         expect(f.errors).toEqual([]);
       }
@@ -306,7 +322,9 @@ describe("shipped login UI", () => {
       const buttonBounds = await submit.boundingBox();
       if (buttonBounds === null)
         throw new Error("Submit button has no visible bounds");
-      expect(buttonBounds.height).toBeGreaterThanOrEqual(44);
+      expect(buttonBounds.height).toBeGreaterThanOrEqual(
+        width <= 720 || browserSettings().hasTouch ? 44 : 36,
+      );
       expect(buttonBounds.y + buttonBounds.height).toBeLessThanOrEqual(600);
       await f.page.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
@@ -369,6 +387,24 @@ describe("shipped login UI", () => {
       expect(unexpected).toEqual([]);
     },
   );
+
+  it("distinguishes expired sessions from ordinary return links", async () => {
+    for (const expired of [true, false]) {
+      const { page } = await fixture({
+        query:
+          "?return_to=%2Fapp%2Fhistory%2F" + (expired ? "&reason=expired" : ""),
+      });
+      await ready(page);
+      expect(await page.locator("#login-expired").isVisible()).toBe(expired);
+      expect(await page.locator(".auth .links a").count()).toBe(4);
+      expect(await page.locator(".or").textContent()).toBe("または");
+      await page.locator("#external-login").click();
+      await page.waitForURL((url) => url.pathname === "/auth/oidc/start");
+      expect(new URL(page.url()).searchParams.get("return_to")).toBe(
+        "/app/history/",
+      );
+    }
+  });
 
   it("does not pre-render credentials before configuration is received", async () => {
     const configGate = gate();
@@ -531,15 +567,21 @@ describe("shipped login UI", () => {
 describe("shipped admin authentication controls", () => {
   it("waits for admin initialization when configuration takes more than one second", async () => {
     const configGate = gate();
-    const { page, errors, writes } = await fixture({ admin: true, configGate });
-    const timer = setTimeout(() => configGate.release(), 2_000);
+    const { page, errors, writes, configRequests } = await fixture({
+      admin: true,
+      configGate,
+    });
     try {
-      await expect.poll(() => page.locator("#user-create").isVisible()).toBe(true);
+      await expect.poll(() => configRequests).toEqual(["/auth/config"]);
+      await page.clock.fastForward(2_000);
+      configGate.release();
+      await expect
+        .poll(() => page.locator("#user-create").isVisible())
+        .toBe(true);
       expect(await page.locator("[data-u-password]").count()).toBe(1);
       expect(errors).toEqual([]);
       expect(writes).toEqual([]);
     } finally {
-      clearTimeout(timer);
       configGate.release();
     }
   });
@@ -656,7 +698,9 @@ describe("shipped admin authentication controls", () => {
       await ready(page, true);
       if (failure === "invalid-json") state.invalidJson = true;
       else state.config = { backend: "native", methods: [] };
-      await page.locator("#refresh").click();
+      await page
+        .locator("#refresh")
+        .evaluate((button: HTMLElement) => button.click());
       await waitFor(async () =>
         expect(await page.locator("#error").textContent()).not.toBe(""),
       );

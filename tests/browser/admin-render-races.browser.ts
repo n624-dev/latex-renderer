@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import type { Browser, Route } from "playwright";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import {
@@ -24,9 +23,7 @@ import { adminLabels } from "../../apps/admin-web/src/admin-messages.js";
 import { readBrowserAsset } from "../../apps/admin-web/src/browser-assets.js";
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
 import type { DisplayLocale } from "../../packages/shared/src/locale.js";
-import {
-  inspectZipCandidates,
-} from "../../apps/admin-web/src/browser/render/zip-inspection.js";
+import { inspectZipCandidates } from "../../apps/admin-web/src/browser/render/zip-inspection.js";
 import {
   zipSingleTex,
   zipStoredFiles,
@@ -55,14 +52,20 @@ afterAll(async () => {
 
 async function fixture(
   intercept: (route: Route) => Promise<boolean>,
-  { slowFile = false, locale = "ja" }: {
+  {
+    slowFile = false,
+    controlTime = false,
+    locale = "ja",
+  }: {
     slowFile?: boolean;
+    controlTime?: boolean;
     locale?: DisplayLocale;
   } = {},
 ) {
   const page = await newTestPage(browser);
   page.setDefaultTimeout(8_000);
   pages.push(page);
+  if (controlTime) await page.clock.install();
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   if (slowFile)
@@ -93,9 +96,11 @@ async function fixture(
       };
     });
   let next = 0;
-  await page.route("**/*", async (route) => {
+  await page.route(/^https?:\/\//, async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/admin/api/v1/notifications")
+      return route.fulfill({ json: { items: [] } });
     if (await intercept(route)) return;
     if (url.pathname === "/admin/render/")
       return route.fulfill({
@@ -114,6 +119,8 @@ async function fixture(
       });
     if (url.pathname === "/admin/assets/styles.css")
       return route.fulfill({ contentType: "text/css", body: styles });
+    if (url.pathname === "/admin/api/v1/me")
+      return route.fulfill({ json: { role: "owner", userId: "user_fixture" } });
     if (url.pathname === "/auth/session")
       return route.fulfill({ json: { csrfToken: "fixture-csrf" } });
     if (url.pathname === "/app/api/v1/environment")
@@ -190,40 +197,193 @@ async function prepare(page: (typeof pages)[number], names = ["main.tex"]) {
     mimeType: "application/zip",
     buffer: zip(names),
   });
-  await page.locator("#inspect-files").click();
   await page.locator("#render-target").selectOption("key_fixture");
   await expect.poll(() => page.locator("#start-render").isEnabled()).toBe(true);
 }
 
-it("shows the French ZIP limit in the admin alert and reports readiness after reselection", async () => {
+it("requires a verified account and retries the session before accepting a batch", async () => {
+  let profiles = 0,
+    targets = 0;
   const { page, errors } = await fixture(async (route) => {
-    if (!route.request().url().endsWith("/render-targets")) return false;
-    await route.fulfill({
-      json: {
-        items: [],
-        sourceLimits: {
-          maxUploadBytes: 10_000,
-          maxExtractedBytes: 1_234,
-          maxFileCount: 5,
-          maxZipEntries: 5,
-        },
-      },
-    });
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/render-targets")) targets++;
+    if (path !== "/admin/api/v1/me" || ++profiles > 1) return false;
+    await route.fulfill({ status: 503, json: {} });
     return true;
-  }, { locale: "fr" });
+  });
+  const t = adminLabels("ja");
+  await page
+    .locator("#render-error")
+    .filter({ hasText: t("couldNotSignIn") })
+    .waitFor();
+  expect(targets).toBe(0);
+  expect(await page.locator("#start-render").isDisabled()).toBe(true);
+  await page.getByRole("button", { name: t("refresh"), exact: true }).click();
+  await prepare(page);
+  expect(profiles).toBe(2);
+  expect(await page.locator("#render-error").textContent()).toBe("");
+  expect(errors).toEqual([]);
+});
+
+it("uses recovered render targets for inspection after the first read fails", async () => {
+  let reads = 0;
+  const { page, errors } = await fixture(async (route) => {
+    if (!route.request().url().endsWith("/render-targets") || ++reads > 1)
+      return false;
+    await route.fulfill({ status: 503, json: {} });
+    return true;
+  });
+  await expect
+    .poll(() => page.locator("#render-error").textContent())
+    .toContain("503");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page
+    .locator("#render-target option[value=key_fixture]")
+    .waitFor({ state: "attached" });
+  await prepare(page);
+  expect(await page.locator("#render-error").textContent()).toBe("");
+  expect(errors).toEqual([]);
+});
+
+it.each(["source-tickets", "render-tickets"])(
+  "replays only the lost %s request with its original key and body",
+  async (stage) => {
+    const attempts: { key: string | undefined; body: string | null }[] = [];
+    let sources = 0,
+      jobs = 0;
+    const { page, errors } = await fixture(async (route) => {
+      const request = route.request();
+      if (request.url().endsWith("/source-tickets")) sources++;
+      if (request.url().endsWith("/render-tickets")) jobs++;
+      if (!request.url().endsWith("/" + stage)) return false;
+      attempts.push({
+        key: request.headers()["idempotency-key"],
+        body: request.postData(),
+      });
+      if (attempts.length !== 1) return false;
+      await route.abort("connectionreset");
+      return true;
+    });
+    await prepare(page);
+    await page.locator("#render-svg").check();
+    await page.locator("#start-render").click();
+    const t = adminLabels("ja");
+    const retry = page.getByRole("button", {
+      name: t("retryWithTheSameInput"),
+    });
+    await retry.waitFor();
+    await page.evaluate(() => {
+      (document.querySelector("#render-svg") as HTMLInputElement).checked =
+        false;
+      (document.querySelector("#render-target") as HTMLSelectElement).value =
+        "";
+    });
+    await retry.click();
+    await expect
+      .poll(() => page.locator("#render-status").textContent())
+      .toBe(t("allProcessingFinished"));
+    expect(attempts[0]?.key).toBeTruthy();
+    expect(attempts).toEqual([attempts[0], attempts[0]]);
+    expect([sources, jobs]).toEqual(
+      stage === "source-tickets" ? [2, 1] : [1, 2],
+    );
+    expect(errors).toEqual([]);
+  },
+);
+
+it.each(["reserve", "upload"])(
+  "stops a shared Source at %s when all selected documents are canceled",
+  async (stage) => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let held = false,
+      uploads = 0,
+      jobs = 0;
+    const { page, errors } = await fixture(async (route) => {
+      const request = route.request();
+      if (request.url().endsWith("/render-tickets")) jobs++;
+      const put = request.method() === "PUT";
+      if (put) uploads++;
+      if (
+        stage === "reserve" ? request.url().endsWith("/source-tickets") : put
+      ) {
+        held = true;
+        await gate;
+        if (put) return true;
+      }
+      return false;
+    });
+    try {
+      await prepare(page, ["a.tex", "b.tex", "c.tex"]);
+      await page.locator("#render-selection input").last().uncheck();
+      await page.locator("#start-render").click();
+      await expect.poll(() => held).toBe(true);
+      await page.locator("#cancel-all-render").click();
+      await page.locator("#cancel-batch .danger").click();
+      if (stage === "reserve") release();
+      await expect
+        .poll(() => page.locator("#project-files").isEnabled())
+        .toBe(true);
+      expect(uploads).toBe(stage === "reserve" ? 0 : 1);
+      expect(jobs).toBe(0);
+      const totals = await page.locator("#render-batch-summary").textContent();
+      expect(totals).toContain(adminLabels("ja")("canceled") + " 2");
+      expect(totals).toContain(adminLabels("ja")("failed") + " 0");
+      expect(errors).toEqual([]);
+    } finally {
+      release();
+    }
+  },
+);
+
+it("finishes a batch without counting unselected ZIP entrypoints as processing", async () => {
+  const { page, errors } = await fixture(() => Promise.resolve(false));
+  await prepare(page, ["main.tex", "other.tex"]);
+  expect(await page.locator("#render-selection input:checked").count()).toBe(1);
+  await page.locator("#start-render").click();
+  const t = adminLabels("ja");
+  await expect
+    .poll(() => page.locator("#render-status").textContent())
+    .toBe(t("allProcessingFinished"));
+  expect(await page.locator("#render-items tr").count()).toBe(1);
+  expect(await page.locator("#render-batch-summary").textContent()).toContain(
+    t("processing") + " 0",
+  );
+  expect(errors).toEqual([]);
+});
+
+it("shows the French ZIP limit in the admin alert and reports readiness after reselection", async () => {
+  const { page, errors } = await fixture(
+    async (route) => {
+      if (!route.request().url().endsWith("/render-targets")) return false;
+      await route.fulfill({
+        json: {
+          items: [],
+          sourceLimits: {
+            maxUploadBytes: 10_000,
+            maxExtractedBytes: 1_234,
+            maxFileCount: 5,
+            maxZipEntries: 5,
+          },
+        },
+      });
+      return true;
+    },
+    { locale: "fr" },
+  );
   const files = page.locator("#project-files");
-  const inspect = page.locator("#inspect-files");
   const alert = page.getByRole("alert").and(page.locator("#render-error"));
   await files.setInputFiles({
     name: "too-large.zip",
     mimeType: "application/zip",
     buffer: zip(["main.tex"], "%".repeat(1_235)),
   });
-  await inspect.click();
   const limit = new Intl.NumberFormat("fr").format(1_234);
-  await expect.poll(() => alert.textContent()).toBe(
-    `Le contenu extrait du ZIP doit faire au plus ${limit} B.`,
-  );
+  await expect
+    .poll(() => alert.textContent())
+    .toBe(`Le contenu extrait du ZIP doit faire au plus ${limit} B.`);
   expect(await page.locator("#render-status").textContent()).toBe("");
   expect(await page.locator("#render-summary").isHidden()).toBe(true);
 
@@ -232,10 +392,9 @@ it("shows the French ZIP limit in the admin alert and reports readiness after re
     mimeType: "application/zip",
     buffer: zip(),
   });
-  await inspect.click();
-  await expect.poll(() => page.locator("#render-status").textContent()).toBe(
-    "Documents disponibles à la sélection (1)",
-  );
+  await expect
+    .poll(() => page.locator("#render-status").textContent())
+    .toBe("Documents disponibles à la sélection (1)");
   expect(await alert.textContent()).toBe("");
   expect(errors).toEqual([]);
 });
@@ -260,10 +419,14 @@ it("uses the Runtime's engines and submits the selected engine for every documen
       });
       return true;
     }
-    if (path.endsWith("/render-tickets")) submitted.push(request.postDataJSON());
+    if (path.endsWith("/render-tickets"))
+      submitted.push(request.postDataJSON());
     if (/^\/api\/v1\/jobs\/job_[a-f0-9]{32}$/.test(path)) {
       await route.fulfill({
-        json: { ...job(path.split("/").at(-1) ?? "", "succeeded"), engine: "xelatex" },
+        json: {
+          ...job(path.split("/").at(-1) ?? "", "succeeded"),
+          engine: "xelatex",
+        },
       });
       return true;
     }
@@ -274,9 +437,13 @@ it("uses the Runtime's engines and submits the selected engine for every documen
   await page.locator("#render-selection input").nth(1).check();
   const select = page.locator("#render-engine");
   await expect.poll(() => select.locator("option").count()).toBe(5);
-  expect(await select.locator("option").evaluateAll(
-    (options) => options.map((option) => (option as HTMLOptionElement).value),
-  )).toEqual(engines);
+  expect(
+    await select
+      .locator("option")
+      .evaluateAll((options) =>
+        options.map((option) => (option as HTMLOptionElement).value),
+      ),
+  ).toEqual(engines);
   expect(await select.inputValue()).toBe("lualatex");
   const svg = page.locator("#render-svg");
   await svg.check();
@@ -289,17 +456,21 @@ it("uses the Runtime's engines and submits the selected engine for every documen
   await select.selectOption("xelatex");
   await page.locator("#start-render").click();
   const rows = page.locator("#render-items tr");
-  await expect.poll(() => rows.getByText(/ · xelatex$/).count()).toBe(2);
+  await expect
+    .poll(() => rows.getByText("XeLaTeX", { exact: true }).count())
+    .toBe(2);
   expect(submitted).toHaveLength(2);
-  expect(submitted).toEqual(expect.arrayContaining(
-    ["main.tex", "report.tex"].map((entrypoint) => ({
-      apiKeyId: "key_fixture",
-      sourceId,
-      entrypoint,
-      engine: "xelatex",
-      outputs: ["pdf"],
-    })),
-  ));
+  expect(submitted).toEqual(
+    expect.arrayContaining(
+      ["main.tex", "report.tex"].map((entrypoint) => ({
+        apiKeyId: "key_fixture",
+        sourceId,
+        entrypoint,
+        engine: "xelatex",
+        outputs: ["pdf"],
+      })),
+    ),
+  );
   expect(errors).toEqual([]);
 });
 
@@ -308,21 +479,24 @@ it.each(["zip", "tex"])(
   async (extension) => {
     let uploads = 0;
     const reservations: Record<string, unknown>[] = [];
-    const f = await fixture(async (route) => {
-      if (route.request().method() === "PUT") {
-        uploads++;
-        await route.fulfill({ status: 204 });
-        return true;
-      }
-      if (
-        route.request().url().endsWith("/render-tickets") ||
-        route.request().url().endsWith("/source-tickets")
-      )
-        reservations.push(
-          route.request().postDataJSON() as Record<string, unknown>,
-        );
-      return false;
-    }, { slowFile: true });
+    const f = await fixture(
+      async (route) => {
+        if (route.request().method() === "PUT") {
+          uploads++;
+          await route.fulfill({ status: 204 });
+          return true;
+        }
+        if (
+          route.request().url().endsWith("/render-tickets") ||
+          route.request().url().endsWith("/source-tickets")
+        )
+          reservations.push(
+            route.request().postDataJSON() as Record<string, unknown>,
+          );
+        return false;
+      },
+      { slowFile: true },
+    );
     const a =
       extension === "zip" ? zip(["main.tex"], "Old A") : Buffer.from("Old A");
     const b =
@@ -335,7 +509,6 @@ it.each(["zip", "tex"])(
       mimeType: "application/octet-stream",
       buffer: a,
     });
-    await f.page.locator("#inspect-files").click();
     await f.page.waitForFunction(() =>
       Boolean(
         (globalThis as typeof globalThis & { releaseA?: () => void }).releaseA,
@@ -346,21 +519,35 @@ it.each(["zip", "tex"])(
       mimeType: "application/octet-stream",
       buffer: b,
     });
-    await f.page.locator("#inspect-files").click();
     await expect
       .poll(() => f.page.locator("#render-selection").innerText())
       .toContain(`B.${extension}`);
     await f.page.evaluate(() => {
-      const subtle = crypto.subtle, digest = subtle.digest.bind(subtle);
+      const subtle = crypto.subtle,
+        digest = subtle.digest.bind(subtle);
       subtle.digest = async (...args) => {
         const result = await digest(...args);
-        await new Promise((resolve) => setTimeout(resolve, 400));
+        await new Promise<void>((resolve) => {
+          document.body.addEventListener("release-digest", () => resolve(), {
+            once: true,
+          });
+          document.body.dataset.oldDigest = "pending";
+        });
         subtle.digest = digest;
         document.body.dataset.oldDigest = "complete";
         return result;
       };
       (globalThis as typeof globalThis & { releaseA: () => void }).releaseA();
     });
+    await f.page
+      .locator('body[data-old-digest="pending"]')
+      .waitFor({ state: "attached" });
+    expect(await f.page.locator("#render-selection").innerText()).toContain(
+      `B.${extension}`,
+    );
+    await f.page.evaluate(() =>
+      document.body.dispatchEvent(new Event("release-digest")),
+    );
     await expect
       .poll(() => f.page.locator("body").getAttribute("data-old-digest"))
       .toBe("complete");
@@ -390,43 +577,45 @@ it("queues the third Source upload and waits for Retry-After before retrying", a
   let reservations = 0;
   let firstUploadsHeld = true;
   const attempts: number[] = [];
-  let rejectedAt: number | undefined;
-  let retryDelay: number | undefined;
-  const { page, errors } = await fixture(async (route) => {
-    const request = route.request();
-    if (request.url().endsWith("/source-tickets")) {
-      const id = `source_${String(++reservations).padStart(32, "0")}`;
-      await route.fulfill({
-        json: {
-          sourceId: id,
-          uploadRequired: true,
-          uploadTicket: "fixture-source-upload-ticket",
-          uploadUrl: `${origin}/api/v1/sources/${id}/content`,
-          expiresAt: "2099-01-01T00:00:00Z",
-        },
-      });
+  let rejected = false;
+  const { page, errors } = await fixture(
+    async (route) => {
+      const request = route.request();
+      if (request.url().endsWith("/source-tickets")) {
+        const id = `source_${String(++reservations).padStart(32, "0")}`;
+        await route.fulfill({
+          json: {
+            sourceId: id,
+            uploadRequired: true,
+            uploadTicket: "fixture-source-upload-ticket",
+            uploadUrl: `${origin}/api/v1/sources/${id}/content`,
+            expiresAt: "2099-01-01T00:00:00Z",
+          },
+        });
+        return true;
+      }
+      if (request.method() !== "PUT") return false;
+      const upload = Number(
+        request.url().split("/").at(-2)?.slice("source_".length),
+      );
+      attempts.push(upload);
+      if (upload <= 2) await firstUploads;
+      if (upload === 3 && (firstUploadsHeld || !rejected)) {
+        rejected = true;
+        await route.fulfill({
+          status: 503,
+          headers: { "Retry-After": "2" },
+          json: {
+            error: { code: "ZIP_INTAKE_BUSY", message: "Retry shortly." },
+          },
+        });
+      } else await route.fulfill({ status: 204 });
       return true;
-    }
-    if (request.method() !== "PUT") return false;
-    const upload = Number(
-      request.url().split("/").at(-2)?.slice("source_".length),
-    );
-    attempts.push(upload);
-    if (upload <= 2) await firstUploads;
-    if (upload === 3 && (firstUploadsHeld || rejectedAt === undefined)) {
-      rejectedAt ??= performance.now();
-      await route.fulfill({
-        status: 503,
-        headers: { "Retry-After": "2" },
-        json: { error: { code: "ZIP_INTAKE_BUSY", message: "Retry shortly." } },
-      });
-    } else {
-      if (upload === 3 && rejectedAt !== undefined)
-        retryDelay = performance.now() - rejectedAt;
-      await route.fulfill({ status: 204 });
-    }
-    return true;
-  });
+    },
+    { controlTime: true },
+  );
+  // The page clock can advance independently of the test runner's clock.
+  const retryTimer = await holdLongTimers(page, 2_000);
   try {
     await page.locator("#project-files").setInputFiles(
       ["a", "b", "c"].map((name) => ({
@@ -435,22 +624,25 @@ it("queues the third Source upload and waits for Retry-After before retrying", a
         buffer: Buffer.from(`Document ${name}`),
       })),
     );
-    await page.locator("#inspect-files").click();
     await page.locator("#render-target").selectOption("key_fixture");
     await page.locator("#render-now").uncheck();
     await page.locator("#start-render").click();
-    await expect.poll(() => attempts.slice().sort()).toContain(2);
-    await delay(2_300);
+    await expect.poll(() => attempts.slice().sort()).toEqual([1, 2]);
+    await page.clock.fastForward(2_300);
     expect(attempts.slice().sort()).toEqual([1, 2]);
+    expect(await retryTimer.delays()).toEqual([]);
   } finally {
     firstUploadsHeld = false;
     releaseUploads();
   }
+  await expect.poll(retryTimer.delays).toEqual([2_000]);
+  expect(attempts.slice().sort()).toEqual([1, 2, 3]);
+  await retryTimer.endLast();
   await expect
     .poll(() => page.locator("#render-items a").count(), { timeout: 8_000 })
     .toBe(3);
   expect(attempts.slice().sort()).toEqual([1, 2, 3, 3]);
-  expect(retryDelay).toBeGreaterThanOrEqual(2_000);
+  expect(await retryTimer.delays()).toEqual([2_000]);
   expect(errors).toEqual([]);
 });
 
@@ -530,6 +722,7 @@ it.each(
       await f.page.locator("#start-render").click();
       await expect.poll(() => reserved).toBe(retry ? 2 : 1);
       await f.page.locator("#cancel-all-render").click();
+      await f.page.locator("#cancel-batch .danger").click();
       release();
       await expect.poll(() => canceled).toBe(1);
       if (cancelFailure) {
@@ -549,6 +742,11 @@ it.each(
         expect(await f.page.locator("#render-items").innerText()).toContain(
           adminLabels("ja")("canceled"),
         );
+        const totals = await f.page
+          .locator("#render-batch-summary")
+          .textContent();
+        expect(totals).toContain(adminLabels("ja")("canceled") + " 1");
+        expect(totals).toContain(adminLabels("ja")("failed") + " 0");
       }
       expect(uploads).toBe(0);
       expect(f.errors).toEqual([]);
@@ -580,15 +778,17 @@ it("shows a cancellation at once during a longer wait for resources", async () =
   await prepare(f.page);
   const timers = await holdLongTimers(f.page);
   await f.page.locator("#start-render").click();
-  await expect.poll(timers.delays).toHaveLength(1);
-  const [delay = 0] = await timers.delays();
+  const waits = async () => (await timers.delays()).filter((d) => d < 10000);
+  await expect.poll(waits).toHaveLength(1);
+  const [delay = 0] = await waits();
   expect(delay).toBeGreaterThanOrEqual(3_000);
   expect(delay).toBeLessThanOrEqual(5_000);
   await f.page.locator("#cancel-all-render").click();
+  await f.page.locator("#cancel-batch .danger").click();
   await expect
     .poll(() => f.page.locator("#render-status").textContent())
     .toBe("すべての処理が終了しました。");
-  expect(await timers.delays()).toHaveLength(1);
+  expect(await waits()).toHaveLength(1);
   expect(f.errors).toEqual([]);
 });
 
@@ -635,7 +835,13 @@ it("keeps monitoring a running Job when an inspection submit is forced", async (
   expect(f.errors).toEqual([]);
 });
 
-it("resumes an existing Job after reauthentication without creating another Job", async () => {
+it("resumes an existing Job after reauthentication without creating another Job", () =>
+  checkJobResume("sign-in"));
+
+it("resumes an existing Job manually after repeated renewal failures", () =>
+  checkJobResume("manual"));
+
+async function checkJobResume(mode: "sign-in" | "manual") {
   let authenticated = false,
     reservations = 0,
     renewals = 0;
@@ -656,7 +862,9 @@ it("resumes an existing Job after reauthentication without creating another Job"
     }
     if (path.endsWith("/access-ticket")) {
       renewals++;
-      if (!authenticated)
+      if (!authenticated && mode === "manual")
+        await route.fulfill({ status: 503, json: {} });
+      else if (!authenticated)
         await route.fulfill({
           status: 401,
           json: {
@@ -696,24 +904,47 @@ it("resumes an existing Job after reauthentication without creating another Job"
     return false;
   });
   await prepare(f.page);
+  const timers = await holdLongTimers(f.page);
   await f.page.locator("#start-render").click();
-  const resume = f.page.getByRole("button", { name: "監視を再開" });
-  await expect.poll(() => resume.isEnabled(), { timeout: 8_000 }).toBe(true);
+  const resume = f.page.getByRole("button", {
+    name: adminLabels("ja")("resumeMonitoring"),
+  });
+  if (mode === "manual") {
+    for (const attempt of [1, 2]) {
+      await expect
+        .poll(
+          async () =>
+            (await timers.delays()).filter((delay) => delay < 10_000).length,
+        )
+        .toBe(attempt);
+      await timers.endLast();
+    }
+    await expect.poll(() => resume.isEnabled()).toBe(true);
+    expect(renewals).toBe(3);
+  } else {
+    await f.page.locator('[data-connection="signed-out"] a').waitFor();
+    expect(renewals).toBe(1);
+  }
   expect(await f.page.locator("#render-status").textContent()).not.toBe(
     "すべての処理が終了しました。",
   );
   authenticated = true;
-  await resume.click();
+  if (mode === "manual") await resume.click();
+  else await f.page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect
     .poll(() => f.page.locator("#render-status").textContent())
-    .toBe("Jobの終了状態を確認しました。");
+    .toBe(
+      adminLabels("ja")(
+        mode === "manual" ? "jobFinalStateConfirmed" : "allProcessingFinished",
+      ),
+    );
   expect(await f.page.locator("#render-items").innerText()).toContain(
     adminLabels("ja")("succeeded"),
   );
   expect(reservations).toBe(1);
-  expect(renewals).toBe(5);
+  expect(renewals).toBe(mode === "manual" ? 5 : 2);
   expect(f.errors).toEqual([]);
-});
+}
 
 it.each([false, true])(
   "tracks both retried Job IDs without duplicate creation (second response lost: %s)",
@@ -782,8 +1013,10 @@ it.each([false, true])(
       await f.page.locator("#retry-failed-render").click();
     }
     await expect
-      .poll(() => f.page.locator("#render-items").innerText())
-      .toContain(jobId(11));
+      .poll(() =>
+        f.page.locator(`#render-items code[title="${jobId(11)}"]`).count(),
+      )
+      .toBe(1);
     await expect.poll(() => renewals).toBe(2);
     await expect
       .poll(() => f.page.locator("#project-files").isEnabled())
@@ -798,10 +1031,15 @@ it.each([false, true])(
 );
 
 it("requires a render key even with Render now cleared and no keys available", async () => {
+  let issued = false;
+  const reads: string[] = [];
   const mutations: string[] = [];
   const f = await fixture(async (route) => {
     const request = route.request();
+    if (request.headers()["x-background-refresh"])
+      reads.push(new URL(request.url()).pathname);
     if (request.url().endsWith("/render-targets")) {
+      if (issued) return false;
       await route.fulfill({ json: { items: [] } });
       return true;
     }
@@ -812,20 +1050,111 @@ it("requires a render key even with Render now cleared and no keys available", a
   await f.page.locator("#project-files").setInputFiles({
     name: "project.zip",
     mimeType: "application/zip",
-    buffer: zip(),
+    buffer: zip(["one.tex", "two.tex"]),
   });
-  await f.page.locator("#inspect-files").click();
   await f.page.locator("#render-summary").waitFor();
   await f.page.locator("#render-now").uncheck();
   expect(await f.page.locator("#render-target").isDisabled()).toBe(true);
   expect(await f.page.locator("#render-target").textContent()).toContain(
-    "利用できる描画キーがありません",
+    adminLabels("ja")("noSourceOwnerKeys"),
   );
   expect(await f.page.locator("#start-render").isDisabled()).toBe(true);
   await f.page.locator("#render-start").dispatchEvent("submit");
   expect(mutations).toEqual([]);
+  const link = f.page.locator("#no-key a");
+  expect(await link.getAttribute("target")).toBe("_blank");
+  expect(await link.getAttribute("href")).toBe("/admin/api-keys/");
+  const choices = f.page.locator("#render-selection input");
+  await choices.nth(0).uncheck();
+  await choices.nth(1).check();
+  issued = true;
+  await f.page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await f.page.locator("#render-target").selectOption("key_fixture");
+  expect(await choices.nth(0).isChecked()).toBe(false);
+  expect(await choices.nth(1).isChecked()).toBe(true);
+  expect(await f.page.locator("#render-now").isChecked()).toBe(false);
+  expect(reads).toEqual(["/admin/api/v1/jobs/render-targets"]);
+  expect(mutations).toEqual([]);
   expect(f.errors).toEqual([]);
 });
+
+it("reuses the Source reservation key when issuing a reference after a lost response", async () => {
+  const keys: (string | undefined)[] = [];
+  const { page, errors } = await fixture(async (route) => {
+    const request = route.request();
+    if (request.url().endsWith("/source-tickets")) {
+      keys.push(request.headers()["idempotency-key"]);
+      if (keys.length === 1) {
+        await route.abort("connectionreset");
+        return true;
+      }
+    }
+    if (!request.url().endsWith("/source-refs")) return false;
+    await route.fulfill({
+      json: {
+        sourceRef: "source_ref_" + "c".repeat(32),
+        expiresAt: "2099-01-01T00:00:00Z",
+      },
+    });
+    return true;
+  });
+  await prepare(page);
+  await page.locator("#render-start details summary").click();
+  const issue = page.locator("#create-source-ref");
+  await issue.click();
+  await expect
+    .poll(() => page.locator("#render-error").textContent())
+    .not.toBe("");
+  await issue.click();
+  await page.locator("dialog .key").waitFor();
+  expect(keys[0]).toBeTruthy();
+  expect(keys).toEqual([keys[0], keys[0]]);
+  expect(errors).toEqual([]);
+});
+
+it.each(["lost reply", "rate limit"])(
+  "retries only the reference for the uploaded Source after a %s",
+  async (failure) => {
+    let reservations = 0,
+      uploads = 0;
+    const references: unknown[] = [];
+    const { page, errors } = await fixture(async (route) => {
+      const request = route.request();
+      if (request.url().endsWith("/source-tickets")) reservations++;
+      if (request.method() === "PUT") uploads++;
+      if (!request.url().endsWith("/source-refs")) return false;
+      references.push(request.postDataJSON());
+      if (references.length === 1) {
+        if (failure === "lost reply") await route.abort("connectionreset");
+        else await route.fulfill({ status: 429, json: {} });
+      } else
+        await route.fulfill({
+          json: {
+            sourceRef: "source_ref_" + "c".repeat(32),
+            expiresAt: "2099-01-01T00:00:00Z",
+          },
+        });
+      return true;
+    });
+    await prepare(page, ["main.tex", "other.tex"]);
+    await page.locator("#render-start details summary").click();
+    const issue = page.locator("#create-source-ref");
+    await issue.click();
+    await page.locator("#render-error:not(:empty)").waitFor();
+    if (failure === "rate limit") {
+      // Different entrypoints in this ZIP still refer to the same Source.
+      const choices = page.locator("#render-selection input");
+      await choices.first().uncheck();
+      await choices.last().check();
+    }
+    await issue.click();
+    await page.locator("dialog .key").waitFor();
+    expect([reservations, uploads]).toEqual([1, 1]);
+    const expected = { apiKeyId: "key_fixture", sourceId };
+    expect(references).toEqual([expected, expected]);
+    expect(errors).toEqual([]);
+  },
+);
 
 it("keeps reference creation disabled when the engine capabilities arrive during issuance", async () => {
   let releaseCapabilities!: () => void;
@@ -850,7 +1179,9 @@ it("keeps reference creation disabled when the engine capabilities arrive during
     if (path.endsWith("/source-refs")) {
       references++;
       await issuance;
-      await route.fulfill({ json: { sourceRef, expiresAt: "2099-01-01T00:00:00Z" } });
+      await route.fulfill({
+        json: { sourceRef, expiresAt: "2099-01-01T00:00:00Z" },
+      });
       return true;
     }
     return false;
@@ -858,16 +1189,21 @@ it("keeps reference creation disabled when the engine capabilities arrive during
 
   try {
     await prepare(page);
+    await page.locator("#render-start details summary").click();
     const createRef = page.locator("#create-source-ref");
     await createRef.click();
     await expect.poll(() => references).toBe(1);
     expect(await createRef.isDisabled()).toBe(true);
     releaseCapabilities();
-    await page.locator('#render-engine option[value="xelatex"]').waitFor({ state: "attached" });
+    await page
+      .locator('#render-engine option[value="xelatex"]')
+      .waitFor({ state: "attached" });
     expect(await createRef.isDisabled()).toBe(true);
     await createRef.dispatchEvent("click");
     releaseIssuance();
-    await expect.poll(() => page.locator("#source-ref-output").textContent()).toContain(sourceRef);
+    await expect
+      .poll(() => page.locator("dialog .key").textContent())
+      .toContain(sourceRef);
     expect(await createRef.isEnabled()).toBe(true);
     expect(reservations).toBe(1);
     expect(references).toBe(1);
@@ -908,11 +1244,16 @@ it("registers a ZIP without a Job and later converts the stored Source with XeLa
       case "/admin/assets/admin.js":
         await route.fulfill({
           contentType: "application/javascript",
-          body: localizedAdminScript("ja", url.searchParams.get("page") === "sources" ? "sources" : "jobs"),
+          body: localizedAdminScript(
+            "ja",
+            url.searchParams.get("page") === "sources" ? "sources" : "jobs",
+          ),
         });
         return true;
       case "/admin/api/v1/me":
-        await route.fulfill({ json: { role: "admin", userId: "user_fixture" } });
+        await route.fulfill({
+          json: { role: "admin", userId: "user_fixture" },
+        });
         return true;
       case "/app/api/v1/environment":
         await route.fulfill({ json: { engines: ["lualatex", "xelatex"] } });
@@ -936,7 +1277,9 @@ it("registers a ZIP without a Job and later converts the stored Source with XeLa
         await route.fulfill({ json: ticket(1), status: 201 });
         return true;
       case `/admin/api/v1/jobs/${jobId(1)}`:
-        await route.fulfill({ json: { ...job(jobId(1), "succeeded"), retries: [] } });
+        await route.fulfill({
+          json: { ...job(jobId(1), "succeeded"), retries: [] },
+        });
         return true;
       default:
         return false;
@@ -950,7 +1293,6 @@ it("registers a ZIP without a Job and later converts the stored Source with XeLa
     mimeType: "application/zip",
     buffer: archive,
   });
-  await f.page.locator("#inspect-files").click();
   await f.page.locator("#render-summary").waitFor();
   const renderNow = f.page.locator("#render-now");
   expect(await renderNow.isChecked()).toBe(true);
@@ -962,7 +1304,7 @@ it("registers a ZIP without a Job and later converts the stored Source with XeLa
   await f.page.locator("#start-render").click();
   const link = f.page.locator(`a[href="/admin/sources/?source=${sourceId}"]`);
   await link.waitFor();
-  expect(await link.textContent()).toBe(sourceId);
+  expect(await link.textContent()).toBe(adminLabels("ja")("dailyOpenSource"));
   expect(requests).toEqual([
     {
       path: "/admin/api/v1/jobs/source-tickets",
@@ -1006,14 +1348,17 @@ it("registers a ZIP without a Job and later converts the stored Source with XeLa
 
 it("packages a folder and links to the Source and Job under the selected render key", async () => {
   let reservation: unknown, render: unknown;
-  const f = await fixture((route) => {
-    const request = route.request();
-    if (request.url().endsWith("/source-tickets"))
-      reservation = request.postDataJSON();
-    if (request.url().endsWith("/render-tickets"))
-      render = request.postDataJSON();
-    return Promise.resolve(false);
-  }, { slowFile: true });
+  const f = await fixture(
+    (route) => {
+      const request = route.request();
+      if (request.url().endsWith("/source-tickets"))
+        reservation = request.postDataJSON();
+      if (request.url().endsWith("/render-tickets"))
+        render = request.postDataJSON();
+      return Promise.resolve(false);
+    },
+    { slowFile: true },
+  );
   const folder = await mkdtemp(join(tmpdir(), "admin-web-source-"));
   try {
     for (const { path, bytes } of sourceArchiveBenchmarkFiles) {
@@ -1029,7 +1374,6 @@ it("packages a folder and links to the Source and Job under the selected render 
       };
     });
     await f.page.locator("#project-directory").setInputFiles(folder);
-    await f.page.locator("#inspect-files").click();
     await f.page
       .locator("#render-selection")
       .getByRole("checkbox", { name: new RegExp(sourceArchiveEntrypoint) })
@@ -1038,10 +1382,12 @@ it("packages a folder and links to the Source and Job under the selected render 
     expect(await f.page.locator("#render-now").isChecked()).toBe(true);
     await f.page.locator("#render-svg").check();
     await f.page.locator("#start-render").click();
-    await f.page.locator(`a[href="/admin/jobs/?job=${jobId(1)}"]`).waitFor();
+    await f.page
+      .locator(`a[href="/admin/jobs/?job=${jobId(1)}"]`)
+      .waitFor({ state: "attached" });
     await f.page
       .locator(`a[href="/admin/sources/?source=${sourceId}"]`)
-      .waitFor();
+      .waitFor({ state: "attached" });
     const [body] = await f.page.evaluate(
       () =>
         (globalThis as typeof globalThis & { uploadBodies: number[][] })
@@ -1082,10 +1428,13 @@ it.each([
   "blocks Source tickets when a reported zero-byte file is %s",
   async (condition, message) => {
     let reservations = 0;
-    const { page, errors } = await fixture((route) => {
-      if (route.request().url().endsWith("/source-tickets")) reservations++;
-      return Promise.resolve(false);
-    }, { locale: "en" });
+    const { page, errors } = await fixture(
+      (route) => {
+        if (route.request().url().endsWith("/source-tickets")) reservations++;
+        return Promise.resolve(false);
+      },
+      { locale: "en" },
+    );
     const folder = await mkdtemp(join(tmpdir(), "admin-web-zero-byte-"));
     try {
       await writeFile(join(folder, "main.tex"), "Fixture");
@@ -1114,7 +1463,6 @@ it.each([
       await page
         .locator("#render-target")
         .selectOption("key_fixture", { force: true });
-      await page.locator("#inspect-files").click();
       await expect
         .poll(() => page.locator("#render-error").textContent())
         .toBe(message);
@@ -1132,15 +1480,18 @@ it.each([
 it.each(["en", "ja"] as const)(
   "localizes render target loading failures and HTTP errors in %s",
   async (locale) => {
-    const { page, errors } = await fixture(async (route) => {
-      if (!route.request().url().endsWith("/render-targets")) return false;
-      await route.fulfill({
-        status: 503,
-        contentType: "text/plain",
-        body: "unavailable",
-      });
-      return true;
-    }, { locale });
+    const { page, errors } = await fixture(
+      async (route) => {
+        if (!route.request().url().endsWith("/render-targets")) return false;
+        await route.fulfill({
+          status: 503,
+          contentType: "text/plain",
+          body: "unavailable",
+        });
+        return true;
+      },
+      { locale },
+    );
     const t = adminLabels(locale);
     await expect
       .poll(() => page.locator("#render-target option").first().textContent())
@@ -1168,48 +1519,59 @@ it("logs out from the render page", async () => {
     }
     return false;
   });
-  await page.locator(".header-options summary").click();
-  await page.locator(".header-options button").last().click();
+  await page.locator(".top .menu > summary").click();
+  await page.locator("[data-session-logout]").last().click();
   await page.waitForURL(`${origin}/login/`);
   expect(logouts).toEqual(["fixture-csrf"]);
   expect(errors).toEqual([]);
 });
 
-it.each(["completes", "fails"])("keeps a document canceled when its Source reservation %s late", async (outcome) => {
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const { page, errors } = await fixture(async (route) => {
-    if (!route.request().url().endsWith("/source-tickets")) return false;
-    await held;
-    if (outcome === "completes") return false;
-    await route.fulfill({ status: 400, json: { error: { code: "INVALID_REQUEST", message: "Fixture" } } });
-    return true;
-  });
-  await prepare(page);
-  await page.locator("#start-render").click();
-  const row = page.locator("#render-items tr");
-  await row.getByRole("button").click();
-  await expect.poll(() => row.getByRole("button").count()).toBe(0);
-  const canceled = await row.innerText();
-  release();
-  await expect
-    .poll(() => page.locator("#render-status").textContent())
-    .toBe("すべての処理が終了しました。");
-  // The Source link is added, but the document keeps its canceled state.
-  expect(await row.locator("td").nth(1).innerText()).toBe(
-    canceled.split("\t")[1],
-  );
-  if (outcome === "completes") expect(errors).toEqual([]);
-});
+it.each(["completes", "fails"])(
+  "keeps a document canceled when its Source reservation %s late",
+  async (outcome) => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { page, errors } = await fixture(async (route) => {
+      if (!route.request().url().endsWith("/source-tickets")) return false;
+      await held;
+      if (outcome === "completes") return false;
+      await route.fulfill({
+        status: 400,
+        json: { error: { code: "INVALID_REQUEST", message: "Fixture" } },
+      });
+      return true;
+    });
+    await prepare(page);
+    await page.locator("#start-render").click();
+    const row = page.locator("#render-items tr");
+    await row.getByRole("button").click();
+    await expect.poll(() => row.getByRole("button").count()).toBe(0);
+    const state = row.locator("td").nth(1);
+    const stateText = async () =>
+      (await state.innerText()).replace(/\s+/g, " ").trim();
+    const canceled = await stateText();
+    release();
+    expect(canceled).toBe(adminLabels("ja")("canceledBeforeStart"));
+    await expect
+      .poll(() => page.locator("#render-status").textContent())
+      .toBe("すべての処理が終了しました。");
+    // The Source link is added, but the document keeps its canceled state.
+    expect(await stateText()).toBe(canceled);
+    if (outcome === "completes") expect(errors).toEqual([]);
+  },
+);
 
 it("downloads more than 100 successful PDFs together", async () => {
   const pdf = Buffer.from("%PDF-1.7 fixture"),
     names = Array.from({ length: 101 }, (_, index) => `doc-${index}.tex`);
   const { page, errors } = await fixture(async (route) => {
     const path = new URL(route.request().url()).pathname,
-      id = /^\/api\/v1\/jobs\/(job_[a-f0-9]{32})(\/artifacts\/result\.pdf)?$/.exec(path);
+      id =
+        /^\/api\/v1\/jobs\/(job_[a-f0-9]{32})(\/artifacts\/result\.pdf)?$/.exec(
+          path,
+        );
     if (!id?.[1]) return false;
     const downloadUrl = `/api/v1/jobs/${id[1]}/artifacts/result.pdf`;
     await route.fulfill(
@@ -1243,7 +1605,6 @@ it("downloads more than 100 successful PDFs together", async () => {
       ),
     ),
   });
-  await page.locator("#inspect-files").click();
   await page.locator("#render-target").selectOption("key_fixture");
   await page.locator("#render-selection input").last().waitFor();
   await page.evaluate(() => {
@@ -1255,7 +1616,9 @@ it("downloads more than 100 successful PDFs together", async () => {
   await expect.poll(() => page.locator("#start-render").isEnabled()).toBe(true);
   await page.locator("#start-render").click();
   await expect
-    .poll(() => page.locator("#render-status").textContent(), { timeout: 20_000 })
+    .poll(() => page.locator("#render-status").textContent(), {
+      timeout: 20_000,
+    })
     .toBe("すべての処理が終了しました。");
   const downloading = page.waitForEvent("download").catch(() => undefined);
   await page.locator("#download-successful-render").click();
@@ -1352,6 +1715,7 @@ it("shows the result of a Job that ended before its cancellation", async () => {
     .poll(() => state.innerText())
     .toBe(adminLabels("ja")("processing"));
   await page.locator("#cancel-all-render").click();
+  await page.locator("#cancel-batch .danger").click();
   await expect
     .poll(() => page.locator("#render-status").textContent())
     .toBe("すべての処理が終了しました。");
@@ -1379,6 +1743,7 @@ it("drops a Source reference that was requested for an earlier selection", async
   });
   try {
     await prepare(page);
+    await page.locator("#render-start details summary").click();
     const createRef = page.locator("#create-source-ref");
     await createRef.click();
     await expect.poll(() => references).toBe(1);
@@ -1394,27 +1759,29 @@ it("drops a Source reference that was requested for an earlier selection", async
 });
 
 it("leaves hidden and unsupported folder files out and limits the total size", async () => {
-  const { page, errors } = await fixture(async (route) => {
-    if (!route.request().url().endsWith("/render-targets")) return false;
-    await route.fulfill({
-      json: {
-        items: [],
-        sourceLimits: {
-          maxUploadBytes: 1_000,
-          maxExtractedBytes: 1_500,
-          maxFileCount: 5,
-          maxZipEntries: 5,
+  const { page, errors } = await fixture(
+    async (route) => {
+      if (!route.request().url().endsWith("/render-targets")) return false;
+      await route.fulfill({
+        json: {
+          items: [],
+          sourceLimits: {
+            maxUploadBytes: 1_000,
+            maxExtractedBytes: 1_500,
+            maxFileCount: 5,
+            maxZipEntries: 5,
+          },
         },
-      },
-    });
-    return true;
-  }, { locale: "en" });
+      });
+      return true;
+    },
+    { locale: "en" },
+  );
   const folder = await mkdtemp(join(tmpdir(), "admin-web-omitted-"));
   try {
     for (const name of ["main.tex", ".env", "figure.eps"])
       await writeFile(join(folder, name), "Fixture");
     await page.locator("#project-directory").setInputFiles(folder);
-    await page.locator("#inspect-files").click();
     const lists = page.locator("#render-selection details");
     await expect.poll(() => lists.count()).toBe(2);
     expect(await lists.nth(0).locator("li").allTextContents()).toEqual([
@@ -1441,7 +1808,6 @@ it("leaves hidden and unsupported folder files out and limits the total size", a
         buffer: Buffer.alloc(800, "%"),
       })),
     );
-    await page.locator("#inspect-files").click();
     await expect.poll(() => error.textContent()).toContain(message);
   }
   expect(errors).toEqual([]);

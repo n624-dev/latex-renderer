@@ -295,7 +295,9 @@ export function serverSetupReviewEnvironment(input, options) {
       ? [[BACKUP_SCHEDULE_KEY, model.backupSchedule]]
       : []),
     ...backupPreflightEnvironment(model.backupPreflight),
-    ...operatorSettingsEnvironment(model.operator).filter(([, value]) => value !== null),
+    ...operatorSettingsEnvironment(model.operator).filter(
+      ([, value]) => value !== null,
+    ),
   ]);
 }
 
@@ -317,12 +319,17 @@ export function sameServerSetupReview(
       format: review.format,
       runtime: review.runtime,
       idle: review.idle ?? inherited?.idle ?? validateServerIdleReview({}),
-      operator: operatorSettingValues({
-        ...inherited?.operator,
-        ...review.operator,
-      }, { preserveUnset: true }),
+      operator: operatorSettingValues(
+        {
+          ...inherited?.operator,
+          ...review.operator,
+        },
+        { preserveUnset: true },
+      ),
       backupSchedule:
-        review.backupSchedule ?? inherited?.backupSchedule ?? DEFAULT_BACKUP_SCHEDULE,
+        review.backupSchedule ??
+        inherited?.backupSchedule ??
+        DEFAULT_BACKUP_SCHEDULE,
       backupPreflight: {
         ...DEFAULT_BACKUP_PREFLIGHT,
         ...inherited?.backupPreflight,

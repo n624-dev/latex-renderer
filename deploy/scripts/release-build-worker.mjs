@@ -70,8 +70,13 @@ for (const path of [
   await mkdir(path, { recursive: true, mode: 0o700 });
 const cwd = buildSource;
 const corepack = process.env.LATEX_RENDERER_COREPACK;
-if (!corepack?.startsWith("/")) throw new Error("Expected the selected Corepack entry");
-run(process.execPath, [corepack, "enable", "--install-directory", pnpmBin, "pnpm"], { cwd, env });
+if (!corepack?.startsWith("/"))
+  throw new Error("Expected the selected Corepack entry");
+run(
+  process.execPath,
+  [corepack, "enable", "--install-directory", pnpmBin, "pnpm"],
+  { cwd, env },
+);
 let actualVersion;
 // The first call downloads pnpm, and Corepack does not retry a download.
 for (let attempt = 1; actualVersion === undefined; attempt += 1) {
@@ -83,7 +88,9 @@ for (let attempt = 1; actualVersion === undefined; attempt += 1) {
     }).trim();
   } catch (error) {
     if (attempt === 3) throw error;
-    console.error(`Preparing pnpm failed; trying again (attempt ${attempt + 1}/3)`);
+    console.error(
+      `Preparing pnpm failed; trying again (attempt ${attempt + 1}/3)`,
+    );
     await delay(attempt * 5_000);
   }
 }

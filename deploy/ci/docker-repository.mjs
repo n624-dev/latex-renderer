@@ -8,8 +8,10 @@ export async function configureDockerRepository(
 ) {
   const debianArchitecture = { x64: "amd64", arm64: "arm64" }[architecture];
   const release = await readFile("/etc/os-release", "utf8");
-  const debian = /^ID=debian$/m.test(release) && /^VERSION_CODENAME=trixie$/m.test(release);
-  const ubuntu = /^ID=(?:ubuntu|"ubuntu")$/m.test(release) &&
+  const debian =
+    /^ID=debian$/m.test(release) && /^VERSION_CODENAME=trixie$/m.test(release);
+  const ubuntu =
+    /^ID=(?:ubuntu|"ubuntu")$/m.test(release) &&
     /^VERSION_CODENAME=(?:noble|"noble")$/m.test(release);
   if ((!debian && !ubuntu) || !debianArchitecture)
     throw new Error(

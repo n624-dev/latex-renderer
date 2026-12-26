@@ -41,14 +41,18 @@ export interface HealthComponents {
 }
 export function readHealthComponents(): Promise<HealthComponents | null>;
 export function isWorkerHeartbeatFresh(at: unknown, now?: number): boolean;
-export function isWorkerOutputUnavailable(output?: RendererOutputState): boolean;
+export function isWorkerOutputUnavailable(
+  output?: RendererOutputState,
+): boolean;
 export interface WorkerHealth {
   operational: boolean;
   state: string;
   reason?: "activation_wait" | "service_failed" | "output_unavailable";
   output?: RendererOutputState;
 }
-export function readWorkerOutputState(path?: string): RendererOutputState | undefined;
+export function readWorkerOutputState(
+  path?: string,
+): RendererOutputState | undefined;
 export function readPassiveWorkerHealth(): Promise<WorkerHealth>;
 export function readWorkerHealth(options?: {
   path?: string;

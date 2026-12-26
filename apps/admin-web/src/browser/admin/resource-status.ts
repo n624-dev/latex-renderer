@@ -1,4 +1,9 @@
-import type { AdmissionStatus, PsiAssessment } from "../../../../../deploy/scripts/host-resources.mjs";
+import { statusBadge } from "../status.js";
+import { formatDate, formatBytes } from "../format.js";
+import type {
+  AdmissionStatus,
+  PsiAssessment,
+} from "../../../../../deploy/scripts/host-resources.mjs";
 import { resourceFindingText } from "../../../../../packages/server-setup-core/src/resource-finding-view.mjs";
 import type { AdminMessage } from "../../admin-messages.js";
 import type { AdminView } from "./view.js";
@@ -35,65 +40,129 @@ export function resourceStatus(
   shortageLimit?: ShortageLimit,
 ): string {
   const locale = document.documentElement.lang || "en";
-  if (!admission) return `<p class="muted">${esc(t("resourceNotMeasured"))}</p>`;
-  const mib = (bytes: number | null) =>
-    bytes === null ? t("unknown") : `${Math.floor(bytes / 1024 ** 2)} MiB`;
-  const time = (value: string) => new Date(value).toLocaleString(locale);
+  if (!admission)
+    return `<p class="muted">${esc(t("resourceNotMeasured"))}</p>`;
+  const amount = (bytes: number | null) =>
+    bytes === null ? t("unknown") : formatBytes(bytes);
+  const time = (value: string) => formatDate(value, locale);
   const duration = (seconds: number) => {
     const minutes = Math.floor(seconds / 60);
-    const [value, unit] = seconds < 60 ? [seconds, "second"] : minutes < 60 ? [minutes, "minute"] : [Math.floor(minutes / 60), "hour"];
+    const [value, unit] =
+      seconds < 60
+        ? [seconds, "second"]
+        : minutes < 60
+          ? [minutes, "minute"]
+          : [Math.floor(minutes / 60), "hour"];
     return new Intl.NumberFormat(locale, { style: "unit", unit }).format(value);
   };
   const result = (value: string) => t(resultMessages[value] ?? "unknown");
-  const join = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(" · ");
-  const pressure = ({ percent, limit, result: state, failingSince }: PsiAssessment) =>
-    join(
-      percent === null ? undefined : `${percent}%`,
-      limit !== "off" && t("resourceLimit", { value: `${limit}%` }),
-      result(state),
-      failingSince !== undefined && t("resourceFailingSince", { time: time(failingSince) }),
+  const join = (...parts: (string | false | undefined)[]) =>
+    parts.filter(Boolean).join(" · ");
+  function measurement(
+    label: string,
+    state: string,
+    current: string,
+    condition: string,
+    note = "",
+  ) {
+    const icon =
+      state === "met" && admission?.fresh
+        ? "success"
+        : state === "blocked" || state === "unavailable"
+          ? "warning"
+          : state === "off"
+            ? "disabled"
+            : "info";
+    return `<tr role="row"><td class="main" role="cell">${esc(label)}</td><td role="cell">${statusBadge(icon, result(state))}${note ? `<p>${esc(note)}</p>` : ""}</td><td class="num" role="cell">${esc(current)}</td><td class="num sub" role="cell">${esc(condition)}</td></tr>`;
+  }
+  function pressure(
+    label: string,
+    { percent, limit, result: state, failingSince }: PsiAssessment,
+  ) {
+    return measurement(
+      label,
+      state,
+      percent === null ? t("unknown") : `${percent}%`,
+      limit === "off"
+        ? t("resourceOff")
+        : t("resourceLimit", { value: `< ${limit}%` }),
+      failingSince
+        ? t("resourceFailingSince", { time: time(failingSince) })
+        : "",
     );
+  }
+  function capacity(
+    label: string,
+    entry: {
+      result: string;
+      availableBytes: number | null;
+      requiredBytes: number | null;
+    },
+  ) {
+    return measurement(
+      label,
+      entry.result,
+      amount(entry.availableBytes),
+      t("resourceRequired", { value: "≥ " + amount(entry.requiredBytes) }),
+    );
+  }
   const { memory, cgroup } = admission;
   const rows: [string, string][] = [
     [
       t("resourceCondition"),
-      admission.reasons.map((reason) => t(resourceReasonMessages[reason] ?? "unknown")).join(" ") || t("resourceReady"),
+      admission.reasons
+        .map((reason) => t(resourceReasonMessages[reason] ?? "unknown"))
+        .join(" ") || t("resourceReady"),
     ],
     ...(admission.waitSeconds === null
       ? []
-      : [[t("resourceWaitTime"), duration(admission.waitSeconds)] satisfies [string, string]]),
+      : [
+          [t("resourceWaitTime"), duration(admission.waitSeconds)] satisfies [
+            string,
+            string,
+          ],
+        ]),
     ...(shortageLimit === undefined
       ? []
-      : [[
-          t("shortageLimit"),
-          shortageLimit.minutes === 0
-            ? t("resourceOff")
-            : join(
-                t(shortageLimit.active ? "shortageLimitActive" : "shortageLimitInactive"),
-                t("resourceLimit", {
-                  value: new Intl.NumberFormat(locale, { style: "unit", unit: "minute" }).format(shortageLimit.minutes),
-                }),
-              ),
-        ] satisfies [string, string]]),
-    [t("resourceMeasuredAt"), join(time(admission.checkedAt), !admission.fresh && t("resourceNotCurrent"))],
+      : [
+          [
+            t("shortageLimit"),
+            shortageLimit.minutes === 0
+              ? t("resourceOff")
+              : join(
+                  t(
+                    shortageLimit.active
+                      ? "shortageLimitActive"
+                      : "shortageLimitInactive",
+                  ),
+                  t("resourceLimit", {
+                    value: new Intl.NumberFormat(locale, {
+                      style: "unit",
+                      unit: "minute",
+                    }).format(shortageLimit.minutes),
+                  }),
+                ),
+          ] satisfies [string, string],
+        ]),
     [
-      t("resourceAvailableMemory"),
-      join(mib(memory.availableBytes), t("resourceRequired", { value: mib(memory.requiredBytes) }), result(memory.result)),
+      t("resourceMeasuredAt"),
+      join(
+        time(admission.checkedAt),
+        !admission.fresh && t("resourceNotCurrent"),
+      ),
     ],
-    [t("resourceMemoryPsi"), pressure(admission.memoryPsi)],
-    [t("resourceIoPsi"), pressure(admission.ioPsi)],
-    [
-      t("resourceContainerLimit"),
-      cgroup.status === "unsupported"
-        ? t("resourceUnsupported")
-        : join(cgroup.limitBytes !== null && `${mib(cgroup.availableBytes)} / ${mib(cgroup.limitBytes)}`, result(cgroup.result)),
-    ],
-    ...admission.storage.map((entry): [string, string] => [
-      `${t("resourceFreeStorage")} (${entry.roles.join(", ")})`,
-      join(mib(entry.availableBytes), t("resourceRequired", { value: mib(entry.requiredBytes) }), result(entry.result)),
-    ]),
   ];
-  return `<dl class="details">${rows.map(([name, value]) => `<dt>${esc(name)}</dt><dd>${esc(value)}</dd>`).join("")}</dl>${admission.findings
-    .map((finding) => `<p class="notice warning">${esc(resourceFindingText(finding, t))}</p>`)
-    .join("")}`;
+  return `<table class="list stack" role="table"><thead role="rowgroup"><tr role="row">${(["target", "result", "currentValue", "resourceCondition"] as const).map((key) => `<th role="columnheader">${esc(t(key))}</th>`).join("")}</tr></thead><tbody role="rowgroup">
+    ${capacity(t("resourceAvailableMemory"), memory)}
+    ${pressure(t("resourceMemoryPsi"), admission.memoryPsi)}
+    ${pressure(t("resourceIoPsi"), admission.ioPsi)}
+    ${measurement(t("resourceContainerLimit"), cgroup.status === "unsupported" ? "unsupported" : cgroup.result, cgroup.limitBytes === null ? "—" : amount(cgroup.availableBytes), cgroup.limitBytes === null ? "—" : amount(cgroup.limitBytes))}
+    ${admission.storage.map((entry) => capacity(`${t("resourceFreeStorage")} (${entry.roles.join(", ")})`, entry)).join("")}
+    </tbody></table>
+    <dl class="kv">${rows.map(([name, value]) => `<dt>${esc(name)}</dt><dd>${esc(value)}</dd>`).join("")}</dl>${admission.findings
+      .map(
+        (finding) =>
+          `<p class="notice warning">${esc(resourceFindingText(finding, t))}</p>`,
+      )
+      .join("")}`;
 }

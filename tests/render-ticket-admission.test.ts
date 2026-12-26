@@ -23,7 +23,11 @@ import { createMcpOperations } from "../packages/mcp-core/src/index.js";
 import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
 import { TicketService } from "@latex-renderer/ticket";
 import { sha256Hex } from "@latex-renderer/shared";
-import { gatewayRoute, proxyGatewayJson } from "../packages/gateway-core/src/index.js";
+import {
+  gatewayRoute,
+  proxyGatewayJson,
+} from "../packages/gateway-core/src/index.js";
+import { localOperationAvailability } from "../apps/internal-api/src/local-operation-availability.js";
 import { AdminApiKeysService } from "../apps/admin-api/src/services/api-keys.js";
 import { createInternalApp } from "../apps/internal-api/src/app.js";
 import { RenderTicketsService } from "../apps/internal-api/src/services/render-tickets.js";
@@ -46,17 +50,30 @@ it("reads saved revision files only with the explicit scope and matching owner",
   const projectId = `project_${"1".repeat(32)}`;
   const revisionId = `revision_${"2".repeat(32)}`;
   const timestamp = new Date().toISOString();
-  f.database.projects.insert({ id: projectId, ownerUserId: "user", displayName: "Shared", timestamp });
+  f.database.projects.insert({
+    id: projectId,
+    ownerUserId: "user",
+    displayName: "Shared",
+    timestamp,
+  });
   f.database.projects.insertRevision({
-    id: revisionId, projectId, sourceId, displayName: "Revision",
-    originalFilename: "main.tex", entrypoint: "main.tex", timestamp,
+    id: revisionId,
+    projectId,
+    sourceId,
+    displayName: "Revision",
+    originalFilename: "main.tex",
+    entrypoint: "main.tex",
+    timestamp,
   });
   const sourceDirectory = join(storageRoot, "sources", sourceId);
   await mkdir(sourceDirectory, { recursive: true });
   const zip = new yazl.ZipFile();
   const contents = "日本語𝑥";
   zip.addBuffer(Buffer.from(contents), "main.tex");
-  const write = pipeline(zip.outputStream, createWriteStream(join(sourceDirectory, "source.zip")));
+  const write = pipeline(
+    zip.outputStream,
+    createWriteStream(join(sourceDirectory, "source.zip")),
+  );
   zip.end();
   await write;
   const archive = await readFile(join(sourceDirectory, "source.zip"));
@@ -65,17 +82,25 @@ it("reads saved revision files only with the explicit scope and matching owner",
     .prepare("UPDATE sources SET size=?, sha256=? WHERE id=?")
     .run(archive.length, sha256, sourceId);
 
-  f.database.raw.prepare(
-    `INSERT INTO users(id,access_subject,email,display_name,role,status,security_version,created_by,created_at,updated_at)
+  f.database.raw
+    .prepare(
+      `INSERT INTO users(id,access_subject,email,display_name,role,status,security_version,created_by,created_at,updated_at)
      VALUES ('other','other-subject','other@example.test','Other','user','active',1,'test',?,?)`,
-  ).run(timestamp, timestamp);
+    )
+    .run(timestamp, timestamp);
   f.database.serviceAccounts.insert({
-    id: "other-account", ownerUserId: "other", name: "Other",
-    clientType: "generic", timestamp,
+    id: "other-account",
+    ownerUserId: "other",
+    name: "Other",
+    clientType: "generic",
+    timestamp,
   });
   const endpoint = `/internal/v1/projects/${projectId}/revisions/${revisionId}/files`;
   const request = (token: string, query = "", method = "GET") =>
-    f.app.request(endpoint + query, { method, headers: { Authorization: `Bearer ${token}` } });
+    f.app.request(endpoint + query, {
+      method,
+      headers: { Authorization: `Bearer ${token}` },
+    });
   const base = insertKey(f, "service");
   const own = insertKey(f, "service", ["render:project:read"]);
   const other = insertKey(f, "other-account", ["render:project:read"]);
@@ -86,15 +111,27 @@ it("reads saved revision files only with the explicit scope and matching owner",
   expect(listed.status).toBe(200);
   expect(listed.headers.get("Cache-Control")).toContain("no-store");
   await expect(listed.json()).resolves.toMatchObject({
-    projectId, revisionId, sourceId,
-    items: [{ path: "main.tex", kind: "text", size: Buffer.byteLength(contents) }],
-    totalFiles: 1, nextOffset: null,
+    projectId,
+    revisionId,
+    sourceId,
+    items: [
+      { path: "main.tex", kind: "text", size: Buffer.byteLength(contents) },
+    ],
+    totalFiles: 1,
+    nextOffset: null,
   });
   const read = await request(own.token, "?path=main.tex&offset=3");
   expect(read.status).toBe(200);
   await expect(read.json()).resolves.toMatchObject({
-    projectId, revisionId, sourceId, path: "main.tex",
-    text: "𝑥", offset: 3, unit: "utf16", totalUnits: 5, nextOffset: null,
+    projectId,
+    revisionId,
+    sourceId,
+    path: "main.tex",
+    text: "𝑥",
+    offset: 3,
+    unit: "utf16",
+    totalUnits: 5,
+    nextOffset: null,
   });
   const zipPath = endpoint.replace(/files$/, "source.zip");
   const requestZip = (token: string) =>
@@ -105,7 +142,9 @@ it("reads saved revision files only with the explicit scope and matching owner",
   expect(downloaded.status).toBe(200);
   expect(downloaded.headers.get("Content-Type")).toBe("application/zip");
   expect(downloaded.headers.get("Content-Length")).toBe(String(archive.length));
-  expect(downloaded.headers.get("X-Source-Zip-Size")).toBe(String(archive.length));
+  expect(downloaded.headers.get("X-Source-Zip-Size")).toBe(
+    String(archive.length),
+  );
   expect(downloaded.headers.get("ETag")).toBe(`"${sha256}"`);
   expect(downloaded.headers.get("Content-Disposition")).toContain(
     `${revisionId}.zip`,
@@ -120,7 +159,12 @@ it("compares the same saved revision file through the Local Gateway and Remote s
   roots.push(storageRoot);
   const f = fixture({ maxStorage: 2 * 1024 * 1024, maxQueue: 20, storageRoot });
   const origin = "https://latex.example.com";
-  const remote = new RemoteRenderService(f.database, storageRoot, "test", origin);
+  const remote = new RemoteRenderService(
+    f.database,
+    storageRoot,
+    "test",
+    origin,
+  );
   const owner = { userId: "user", scopes: ["mcp:read", "mcp:render"] } as const;
   const projectId = remote.createProject(owner, "Diff Project").id;
   const path = "章 1.tex";
@@ -203,8 +247,13 @@ it("compares the same saved revision file through the Local Gateway and Remote s
     status: 403,
     code: "INSUFFICIENT_SCOPE",
   });
-  const unavailableRevision = { status: 404, code: "PROJECT_REVISION_NOT_FOUND" };
-  await expect(compare(otherKey.token)).rejects.toMatchObject(unavailableRevision);
+  const unavailableRevision = {
+    status: 404,
+    code: "PROJECT_REVISION_NOT_FOUND",
+  };
+  await expect(compare(otherKey.token)).rejects.toMatchObject(
+    unavailableRevision,
+  );
   await expect(
     compare(readKey.token, { ...input, after: { revisionId: unrelated } }),
   ).rejects.toMatchObject(unavailableRevision);
@@ -214,7 +263,9 @@ it("compares the same saved revision file through the Local Gateway and Remote s
     status: 404,
     code: "SOURCE_FILE_NOT_FOUND",
   });
-  await expect(compare(readKey.token, { ...input, offset: -1 })).rejects.toMatchObject({
+  await expect(
+    compare(readKey.token, { ...input, offset: -1 }),
+  ).rejects.toMatchObject({
     status: 400,
     code: "INVALID_REQUEST",
   });
@@ -304,6 +355,25 @@ it("enforces the state and cleanup scope split and reuses Project state and rete
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
+  const conflictReply = await f.app.request(
+    "/internal/v1/projects/" + projectId + "/output-retention",
+    {
+      method: "PATCH",
+      headers: {
+        Authorization: "Bearer " + stateWrite.token,
+        "Content-Type": "application/json",
+        "Accept-Language": "ja",
+      },
+      body: JSON.stringify({ change: "all", planHash: "0".repeat(64) }),
+    },
+  );
+  expect(conflictReply.status).toBe(409);
+  expect(await conflictReply.json()).toMatchObject({
+    error: {
+      code: "RETENTION_CHANGED",
+      message: "最新の保存計画を再確認してください。",
+    },
+  });
   const condition = {
     kind: "preserve",
     basis: "user_specified",
@@ -322,6 +392,8 @@ it("enforces the state and cleanup scope split and reuses Project state and rete
   const selection = { revisionIds: [oldRevision] };
   const protection = { revisionId: oldRevision, protected: true };
   const denied: [string, string, string, object?][] = [
+    [stateWrite.token, "GET", "/output-retention"],
+    [stateRead.token, "PATCH", "/output-retention", { change: "release-all" }],
     [stateWrite.token, "GET", "/document-state"],
     [stateRead.token, "PATCH", "/document-state/conditions", conditions],
     [render.token, "POST", "/document-state/adoption", adoption],
@@ -508,7 +580,8 @@ it("enforces the state and cleanup scope split and reuses Project state and rete
   const status = `/revision-cleanup/status?planHash=${confirmation.planHash}`;
   const readStatus = () => call(projectRead.token, "GET", status);
   await expect(readStatus()).resolves.toEqual({ cleanup: null });
-  f.database.raw.exec(`CREATE TRIGGER reject_cleanup_receipt BEFORE INSERT ON idempotency_records
+  f.database.raw
+    .exec(`CREATE TRIGGER reject_cleanup_receipt BEFORE INSERT ON idempotency_records
     BEGIN SELECT RAISE(ABORT, 'simulated receipt failure'); END`);
   expect((await apply()).status).toBe(500);
   expect(f.database.projects.revisionOwned(oldRevision, "user")).toBeDefined();
@@ -614,8 +687,10 @@ it("requires an authorized rendering key to disclose the effective ZIP limits", 
   expect(response.status).toBe(200);
   expect(response.headers.get("Cache-Control")).toContain("no-store");
   await expect(response.json()).resolves.toEqual({
-    maxUploadBytes: 20 * 1024 ** 2, maxExtractedBytes: 100 * 1024 ** 2,
-    maxFileCount: 500, maxZipEntries: 1000,
+    maxUploadBytes: 20 * 1024 ** 2,
+    maxExtractedBytes: 100 * 1024 ** 2,
+    maxFileCount: 500,
+    maxZipEntries: 1000,
   });
 });
 
@@ -625,138 +700,243 @@ it("opens, edits, previews and saves a draft across the Gateway with explicit sc
   const f = fixture({ maxStorage: 2 * 1024 * 1024, maxQueue: 20, storageRoot });
   const projectId = `project_${"3".repeat(32)}`;
   f.database.projects.insert({
-    id: projectId, ownerUserId: "user", displayName: "Draft", timestamp: new Date().toISOString(),
+    id: projectId,
+    ownerUserId: "user",
+    displayName: "Draft",
+    timestamp: new Date().toISOString(),
   });
   const base = insertKey(f, "service");
   const reader = insertKey(f, "service", ["render:draft:read"]);
   const writer = insertKey(f, "service", ["render:draft:write"]);
-  const previewKey = insertKey(f, "service", ["render:create", "render:draft:write"]);
+  const previewKey = insertKey(f, "service", [
+    "render:create",
+    "render:draft:write",
+  ]);
   const timestamp = new Date().toISOString();
   f.database.serviceAccounts.insert({
-    id: "web", ownerUserId: "user", name: "Web", clientType: "generic", timestamp,
+    id: "web",
+    ownerUserId: "user",
+    name: "Web",
+    clientType: "generic",
+    timestamp,
   });
   const web = insertKey(f, "web", ["render:create", "render:draft:write"]);
-  f.database.raw.prepare(
-    `INSERT INTO users(id,access_subject,email,display_name,role,status,security_version,created_by,created_at,updated_at)
+  f.database.raw
+    .prepare(
+      `INSERT INTO users(id,access_subject,email,display_name,role,status,security_version,created_by,created_at,updated_at)
      VALUES ('other','other-subject','other@example.test','Other','user','active',1,'test',?,?)`,
-  ).run(timestamp, timestamp);
+    )
+    .run(timestamp, timestamp);
   f.database.serviceAccounts.insert({
-    id: "other-account", ownerUserId: "other", name: "Other", clientType: "generic", timestamp,
+    id: "other-account",
+    ownerUserId: "other",
+    name: "Other",
+    clientType: "generic",
+    timestamp,
   });
-  const other = insertKey(f, "other-account", ["render:create", "render:read:own", "render:draft:write"]);
+  const other = insertKey(f, "other-account", [
+    "render:create",
+    "render:read:own",
+    "render:draft:write",
+  ]);
   const text = "% " + "shared draft ".repeat(350);
   async function call(token: string, suffix = "", data?: object) {
-    const url = new URL(`https://renderer.example.test/api/v1/projects/${projectId}/draft${suffix}`);
+    const url = new URL(
+      `https://renderer.example.test/api/v1/projects/${projectId}/draft${suffix}`,
+    );
     const body = data === undefined ? undefined : JSON.stringify(data);
     const method = body === undefined ? "GET" : "POST";
     const route = gatewayRoute(url.pathname, method);
     if (typeof route !== "object") throw new Error("Missing Gateway route");
     const response = await proxyGatewayJson({
-      ...route, requestId: "authoring-test",
+      ...route,
+      requestId: "authoring-test",
       request: new Request(url, {
         method,
         headers: {
           Authorization: `Bearer ${token}`,
-          ...(body === undefined ? {} : {
-            "Content-Type": "application/json", "Content-Length": String(Buffer.byteLength(body)),
-          }),
+          ...(body === undefined
+            ? {}
+            : {
+                "Content-Type": "application/json",
+                "Content-Length": String(Buffer.byteLength(body)),
+              }),
         },
         ...(body === undefined ? {} : { body }),
       }),
       fetchUpstream: async (target, init) => await f.app.request(target, init),
     });
     expect(response.headers.get("Cache-Control")).toContain("no-store");
-    return { status: response.status, value: await response.json() as unknown };
+    return {
+      status: response.status,
+      value: (await response.json()) as unknown,
+    };
   }
   await expect(call(base.token)).resolves.toMatchObject({ status: 403 });
   await expect(call(writer.token)).resolves.toMatchObject({ status: 403 });
-  await expect(call(reader.token)).resolves.toEqual({ status: 200, value: { draft: null } });
-  await expect(call(reader.token, "/open", {})).resolves.toMatchObject({ status: 403 });
+  await expect(call(reader.token)).resolves.toEqual({
+    status: 200,
+    value: { draft: null },
+  });
+  await expect(call(reader.token, "/open", {})).resolves.toMatchObject({
+    status: 403,
+  });
   const opened = await call(writer.token, "/open", {});
-  expect(opened).toMatchObject({ status: 200, value: { draft: { version: 1 } } });
+  expect(opened).toMatchObject({
+    status: 200,
+    value: { draft: { version: 1 } },
+  });
   const changes = {
-    version: 1, idempotencyKey: "draft-authoring-key-2026", files: [{ path: "main.tex", text }],
+    version: 1,
+    idempotencyKey: "draft-authoring-key-2026",
+    files: [{ path: "main.tex", text }],
   };
   const applied = await call(writer.token, "/changes", changes);
-  expect(applied).toMatchObject({ status: 200, value: { version: 2, changedPaths: ["main.tex"] } });
-  await expect(call(writer.token, "/changes", changes)).resolves.toEqual(applied);
-  await expect(call(writer.token, "/changes", { ...changes, idempotencyKey: "another-authoring-key-2026" }))
-    .resolves.toMatchObject({ status: 409, value: { error: { code: "DRAFT_VERSION_CONFLICT", currentVersion: 2 } } });
-  await expect(call(reader.token, "/file?version=2&path=main.tex"))
-    .resolves.toMatchObject({ status: 200, value: { text: text.slice(0, 4000), nextOffset: 4000 } });
+  expect(applied).toMatchObject({
+    status: 200,
+    value: { version: 2, changedPaths: ["main.tex"] },
+  });
+  await expect(call(writer.token, "/changes", changes)).resolves.toEqual(
+    applied,
+  );
+  await expect(
+    call(writer.token, "/changes", {
+      ...changes,
+      idempotencyKey: "another-authoring-key-2026",
+    }),
+  ).resolves.toMatchObject({
+    status: 409,
+    value: { error: { code: "DRAFT_VERSION_CONFLICT", currentVersion: 2 } },
+  });
+  await expect(
+    call(reader.token, "/file?version=2&path=main.tex"),
+  ).resolves.toMatchObject({
+    status: 200,
+    value: { text: text.slice(0, 4000), nextOffset: 4000 },
+  });
   const preview = { version: 2 };
-  await expect(call(writer.token, "/preview", preview)).resolves.toMatchObject({ status: 403 });
-  await expect(call(base.token, "/preview", preview)).resolves.toMatchObject({ status: 403 });
-  await expect(call(other.token, "/preview", preview)).resolves.toMatchObject({ status: 404 });
-  await expect(call(previewKey.token, "/preview", { version: 1 })).resolves.toMatchObject({ status: 409 });
+  await expect(call(writer.token, "/preview", preview)).resolves.toMatchObject({
+    status: 403,
+  });
+  await expect(call(base.token, "/preview", preview)).resolves.toMatchObject({
+    status: 403,
+  });
+  await expect(call(other.token, "/preview", preview)).resolves.toMatchObject({
+    status: 404,
+  });
+  await expect(
+    call(previewKey.token, "/preview", { version: 1 }),
+  ).resolves.toMatchObject({ status: 409 });
   const { jobId } = await f.service.createDraftPreview(
-    f.apiKeys.authenticate(web.token), projectId, preview.version,
+    f.apiKeys.authenticate(web.token),
+    projectId,
+    preview.version,
   );
   await expect(call(previewKey.token, "/preview", preview)).resolves.toEqual({
-    status: 200, value: { jobId, version: 2, reused: true },
+    status: 200,
+    value: { jobId, version: 2, reused: true },
   });
   expect(f.database.jobs.countActive()).toBe(1);
   const ticket = (token: string, id = jobId) =>
     f.app.request(`/internal/v1/jobs/${id}/ticket`, {
-      method: "POST", headers: { Authorization: `Bearer ${token}` },
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
     });
   expect((await ticket(base.token)).status).toBe(404);
   expect((await ticket(writer.token)).status).toBe(403);
   expect((await ticket(other.token)).status).toBe(404);
   const access = await ticket(previewKey.token);
   expect(access.status).toBe(200);
-  const grant = await access.json() as { jobTicket: string };
+  const grant = (await access.json()) as { jobTicket: string };
   for (const scope of ["status", "download"] as const)
-    await expect(f.tickets.verify(grant.jobTicket, scope, jobId)).resolves.toMatchObject({
-      api_key_id: previewKey.id, draft_preview: true,
+    await expect(
+      f.tickets.verify(grant.jobTicket, scope, jobId),
+    ).resolves.toMatchObject({
+      api_key_id: previewKey.id,
+      draft_preview: true,
     });
   for (const scope of ["cancel", "delete", "upload"] as const)
-    await expect(f.tickets.verify(grant.jobTicket, scope, jobId)).rejects.toMatchObject({
+    await expect(
+      f.tickets.verify(grant.jobTicket, scope, jobId),
+    ).rejects.toMatchObject({
       code: "TICKET_SCOPE_MISSING",
     });
-  f.database.raw.prepare("UPDATE api_keys SET scopes_json=? WHERE id=?")
+  f.database.raw
+    .prepare("UPDATE api_keys SET scopes_json=? WHERE id=?")
     .run(JSON.stringify(["render:create", "render:read:own"]), previewKey.id);
-  await expect(f.tickets.verify(grant.jobTicket, "download", jobId))
-    .rejects.toMatchObject({ code: "JOB_NOT_FOUND" });
+  await expect(
+    f.tickets.verify(grant.jobTicket, "download", jobId),
+  ).rejects.toMatchObject({ code: "JOB_NOT_FOUND" });
   expect((await ticket(previewKey.token)).status).toBe(404);
-  await expect(call(writer.token, "/save", { version: 2, displayName: "Reviewed" }))
-    .resolves.toMatchObject({ status: 200, value: { revision: { projectId, revisionNumber: 1 } } });
+  await expect(
+    call(writer.token, "/save", { version: 2, displayName: "Reviewed" }),
+  ).resolves.toMatchObject({
+    status: 200,
+    value: { revision: { projectId, revisionNumber: 1 } },
+  });
 });
 
 it("inspects only the exact PDF of a job owned by an explicitly authorized key", async () => {
   const storageRoot = await mkdtemp(join(tmpdir(), "render-pdf-quality-"));
   roots.push(storageRoot);
   const f = fixture({ maxStorage: 100, maxQueue: 20, storageRoot });
-  const owner = insertKey(f, "service", ["render:create", "render:pdf:inspect"]);
+  const owner = insertKey(f, "service", [
+    "render:create",
+    "render:pdf:inspect",
+  ]);
   const unrelated = insertKey(f, "service", ["render:pdf:inspect"]);
   const old = insertKey(f, "service");
-  const { jobId } = (await f.service.create(
-    f.apiKeys.authenticate(owner.token), { sourceId: readySource(f.database) }, "inspect-job-key-2026",
-  )).value;
+  const { jobId } = (
+    await f.service.create(
+      f.apiKeys.authenticate(owner.token),
+      { sourceId: readySource(f.database) },
+      "inspect-job-key-2026",
+    )
+  ).value;
   const timestamp = new Date().toISOString();
-  f.database.raw.prepare("UPDATE jobs SET status='succeeded',completed_at=? WHERE id=?")
+  f.database.raw
+    .prepare("UPDATE jobs SET status='succeeded',completed_at=? WHERE id=?")
     .run(timestamp, jobId);
   const sha256 = "a".repeat(64);
   f.database.artifacts.insert({
-    id: "pdf-fixture", job_id: jobId, type: "pdf", relative_path: "result.pdf",
-    storage_generation: null, size: 1, sha256, created_at: timestamp,
+    id: "pdf-fixture",
+    job_id: jobId,
+    type: "pdf",
+    relative_path: "result.pdf",
+    storage_generation: null,
+    size: 1,
+    sha256,
+    created_at: timestamp,
   });
   const path = `/internal/v1/jobs/${jobId}/pdf-inspection`;
   const request = (token: string, requestInspection = false, digest = sha256) =>
     f.app.request(requestInspection ? path : `${path}?pdfSha256=${digest}`, {
       method: requestInspection ? "POST" : "GET",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      ...(requestInspection ? { body: JSON.stringify({ pdfSha256: digest }) } : {}),
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      ...(requestInspection
+        ? { body: JSON.stringify({ pdfSha256: digest }) }
+        : {}),
     });
   expect((await request(old.token, true)).status).toBe(403);
   expect((await request(unrelated.token, true)).status).toBe(404);
   expect((await request(owner.token, true, "b".repeat(64))).status).toBe(409);
   const result = await request(owner.token, true);
   expect(result.status).toBe(200);
-  await expect(result.json()).resolves.toMatchObject({ jobId, pdfSha256: sha256, state: "queued" });
-  await expect((await request(owner.token)).json()).resolves.toMatchObject({ state: "queued" });
+  await expect(result.json()).resolves.toMatchObject({
+    jobId,
+    pdfSha256: sha256,
+    state: "queued",
+  });
+  await expect((await request(owner.token)).json()).resolves.toMatchObject({
+    state: "queued",
+  });
   expect(f.database.jobs.countActive()).toBe(0);
-  expect(f.database.raw.prepare("SELECT COUNT(*) count FROM pdf_inspections").get()).toEqual({ count: 1 });
+  expect(
+    f.database.raw.prepare("SELECT COUNT(*) count FROM pdf_inspections").get(),
+  ).toEqual({ count: 1 });
 });
 
 describe("render ticket admission", () => {
@@ -965,6 +1145,26 @@ describe("render ticket admission", () => {
     },
   );
 
+  it("keeps administrative wildcard keys out of ordinary history, creation and ticket renewal", async () => {
+    const f = fixture({ maxStorage: 100, maxQueue: 20 });
+    const key = insertKey(f, "service", ["admin:*"], "admin");
+    for (const [method, path] of [
+      ["GET", "jobs"],
+      ["GET", "projects"],
+      ["POST", "render-tickets"],
+      ["POST", "jobs/example/ticket"],
+    ] as const) {
+      const response = await f.app.request("/internal/v1/" + path, {
+        method,
+        headers: { Authorization: "Bearer " + key.token },
+      });
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({
+        error: { code: "INSUFFICIENT_SCOPE" },
+      });
+    }
+  });
+
   it("keeps a queued Job and its replay accessible only to the active successor of its original key", async () => {
     const f = fixture({ maxStorage: 100, maxQueue: 20 });
     const { database, service, tickets, apiKeys } = f;
@@ -982,23 +1182,57 @@ describe("render ticket admission", () => {
       timestamp,
     });
     const sameOwner = insertKey(f, "other-service");
-    database.projects.insert({ id: projectId, ownerUserId: "user", displayName: "Shared", timestamp });
+    database.projects.insert({
+      id: projectId,
+      ownerUserId: "user",
+      displayName: "Shared",
+      timestamp,
+    });
     database.projects.insertRevision({
-      id: revisionId, projectId, sourceId, displayName: "Revision",
-      originalFilename: "main.tex", entrypoint: "main.tex", timestamp,
+      id: revisionId,
+      projectId,
+      sourceId,
+      displayName: "Revision",
+      originalFilename: "main.tex",
+      entrypoint: "main.tex",
+      timestamp,
     });
     const input = { sourceId, project: { projectId, revisionId } };
     const idempotencyKey = "rotation-in-progress-123456789";
-    const created = await service.create(apiKeys.authenticate(original.token), input, idempotencyKey);
+    const created = await service.create(
+      apiKeys.authenticate(original.token),
+      input,
+      idempotencyKey,
+    );
     const { jobId, jobTicket } = created.value;
     expect(database.jobs.getVisible(jobId)?.status).toBe("queued");
     const actions = new AdminApiKeysService({ database, apiKeys });
-    const owner = { type: "user", id: "user", userId: "user", role: "owner" } as const;
+    const owner = {
+      type: "user",
+      id: "user",
+      userId: "user",
+      role: "owner",
+    } as const;
     const rotated = actions.rotate(owner, original.id);
-    const history = async (token: string) => {
-      const response = await f.app.request(`/internal/v1/projects/${projectId}/revisions/${revisionId}/jobs`, {
-        headers: { Authorization: `Bearer ${token}` },
+    for (const [token, detailAccess] of [
+      [independent.token, "different_connection"],
+      [sameOwner.token, "different_connection"],
+      [rotated.apiKey, "available"],
+    ] as const) {
+      const account = await f.app.request("/internal/v1/jobs?status=queued", {
+        headers: { Authorization: "Bearer " + token },
       });
+      expect(await account.json()).toMatchObject({
+        items: [{ id: jobId, detailAccess }],
+      });
+    }
+    const history = async (token: string) => {
+      const response = await f.app.request(
+        `/internal/v1/projects/${projectId}/revisions/${revisionId}/jobs`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
       expect(response.status).toBe(200);
       return (await response.json()) as unknown;
     };
@@ -1014,12 +1248,15 @@ describe("render ticket admission", () => {
       items: [{ id: jobId, detailAccess: "available" }],
     });
     expect(database.worker.subjectState(jobId)).toMatchObject({
-      user_status: "active", sa_status: "active", revoked_at: null,
+      user_status: "active",
+      sa_status: "active",
+      revoked_at: null,
     });
     expect(() => actions.rotate(owner, original.id)).toThrow();
     expect(() => apiKeys.authenticate(original.token)).toThrow(/revoked/);
-    await expect(tickets.verify(jobTicket, "status", jobId))
-      .rejects.toMatchObject({ code: "TICKET_SUBJECT_INACTIVE" });
+    await expect(
+      tickets.verify(jobTicket, "status", jobId),
+    ).rejects.toMatchObject({ code: "TICKET_SUBJECT_INACTIVE" });
     await expect(
       service.renewForApiKey(apiKeys.authenticate(independent.token), jobId),
     ).rejects.toMatchObject({ code: "JOB_NOT_FOUND" });
@@ -1039,23 +1276,29 @@ describe("render ticket admission", () => {
     const successor = apiKeys.authenticate(rotated.apiKey);
     const replayed = await service.create(successor, input, idempotencyKey);
     expect(replayed).toMatchObject({ status: 200, value: { jobId } });
-    await expect(tickets.verify(replayed.value.jobTicket, "status", jobId))
-      .resolves.toMatchObject({ api_key_id: rotated.id });
+    await expect(
+      tickets.verify(replayed.value.jobTicket, "status", jobId),
+    ).resolves.toMatchObject({ api_key_id: rotated.id });
 
     const latest = actions.rotate(owner, rotated.id);
     const access = await service.renewForApiKey(
       apiKeys.authenticate(latest.apiKey),
       jobId,
     );
-    await expect(tickets.verify(access.jobTicket, "download", jobId))
-      .resolves.toMatchObject({ api_key_id: latest.id });
-    await expect(tickets.verify(replayed.value.jobTicket, "status", jobId))
-      .rejects.toMatchObject({ code: "TICKET_SUBJECT_INACTIVE" });
+    await expect(
+      tickets.verify(access.jobTicket, "download", jobId),
+    ).resolves.toMatchObject({ api_key_id: latest.id });
+    await expect(
+      tickets.verify(replayed.value.jobTicket, "status", jobId),
+    ).rejects.toMatchObject({ code: "TICKET_SUBJECT_INACTIVE" });
     actions.revoke(owner, latest.id);
-    await expect(tickets.verify(access.jobTicket, "status", jobId))
-      .rejects.toMatchObject({ code: "TICKET_SUBJECT_INACTIVE" });
+    await expect(
+      tickets.verify(access.jobTicket, "status", jobId),
+    ).rejects.toMatchObject({ code: "TICKET_SUBJECT_INACTIVE" });
     expect(database.worker.subjectState(jobId)).toBeUndefined();
-    expect(database.apiKeys.activeJobIdentity(original.id, new Date().toISOString())).toBeUndefined();
+    expect(
+      database.apiKeys.activeJobIdentity(original.id, new Date().toISOString()),
+    ).toBeUndefined();
   });
 
   it("lets the successor manage existing Jobs through the CLI and Local MCP client paths", async () => {
@@ -1287,7 +1530,24 @@ describe("render ticket admission", () => {
     }
     updateScopes.run('["render:read:own"]', successor.id);
     expect(database.worker.subjectState(jobId)).toBeUndefined();
-    expect((await renew()).status).toBe(200);
+    const renewed = await renew();
+    expect(renewed.status).toBe(200);
+    const readOnly = ((await renewed.json()) as { jobTicket: string })
+      .jobTicket;
+    const tools = localOperationAvailability(["render:read:own"], true);
+    for (const operation of ["cancel", "delete"] as const) {
+      expect(tools[operation + "_render"]).toMatchObject({
+        status: "missing_scope",
+        missingScopes: ["render:create"],
+      });
+      for (const token of [jobTicket, readOnly])
+        await expect(
+          tickets.verify(token, operation, jobId),
+        ).rejects.toMatchObject({ code: "TICKET_SCOPE_MISSING", status: 403 });
+    }
+    await expect(
+      tickets.verify(readOnly, "download", jobId),
+    ).resolves.toMatchObject({ scopes: ["status", "download"] });
     updateScopes.run('["render:create","render:read:own"]', successor.id);
     expect(
       database.serviceAccounts.setStatus(
@@ -1776,7 +2036,9 @@ function fixture(options: {
     tickets,
     rendererPublicUrl: "https://latex.example.com",
     rendererVersion: "test",
-    ...(options.storageRoot === undefined ? {} : { storageRoot: options.storageRoot }),
+    ...(options.storageRoot === undefined
+      ? {}
+      : { storageRoot: options.storageRoot }),
     maxUploadBytes: 20 * 1024 * 1024,
     maxOutputBytes: options.maxOutput ?? 1,
     maxQueueLength: options.maxQueue,
@@ -1791,8 +2053,9 @@ function insertKey(
   f: ReturnType<typeof fixture>,
   serviceAccountId: string,
   scopes = ["render:create", "render:read:own"],
+  kind: "render" | "admin" = "render",
 ) {
-  const key = f.apiKeys.create("render");
+  const key = f.apiKeys.create(kind);
   f.database.apiKeys.insert({
     id: key.id,
     serviceAccountId,

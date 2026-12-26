@@ -244,7 +244,11 @@ export class ServerInstallStore {
   }
   async replace(entries, beforeRename) {
     for (const [name, contents] of Object.entries(entries))
-      await this.write(this.slot(name), contents, beforeRename && (() => beforeRename(name)));
+      await this.write(
+        this.slot(name),
+        contents,
+        beforeRename && (() => beforeRename(name)),
+      );
   }
   async assertCompatible(journal) {
     for (const [name, current] of Object.entries(

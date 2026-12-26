@@ -1,3 +1,7 @@
+import { installSessionHistory, finishSignOut } from "./login-link.js";
+import { installPublicStatus } from "./public-status.js";
+import { installMenus } from "./menus.js";
+import { loadAdminAccount } from "./account.js";
 import {
   matchDisplayLocale,
   resolveDisplayLocale,
@@ -50,7 +54,7 @@ function applyTheme(theme: Theme): void {
 
 function installTheme(initial: Theme, text: SiteCopy): void {
   const buttons = document.querySelectorAll<HTMLButtonElement>(
-    "[data-theme-toggle]",
+    "[data-theme-toggle], [data-theme-set]",
   );
   let theme = initial;
   const sync = () => {
@@ -61,6 +65,13 @@ function installTheme(initial: Theme, text: SiteCopy): void {
           ? text("themeDark", "ダーク")
           : text("themeSystem", "システム");
     for (const button of buttons) {
+      if (button.dataset.themeSet) {
+        button.setAttribute(
+          "aria-pressed",
+          String(theme === button.dataset.themeSet),
+        );
+        continue;
+      }
       button.textContent = text("themeLabel", "表示: {theme}").replace(
         "{theme}",
         label,
@@ -77,8 +88,15 @@ function installTheme(initial: Theme, text: SiteCopy): void {
   sync();
   for (const button of buttons) {
     button.addEventListener("click", () => {
+      const choice = button.dataset.themeSet;
       theme =
-        theme === "system" ? "light" : theme === "light" ? "dark" : "system";
+        choice === "light" || choice === "dark" || choice === "system"
+          ? choice
+          : theme === "system"
+            ? "light"
+            : theme === "light"
+              ? "dark"
+              : "system";
       try {
         localStorage.setItem(themeKey, theme);
       } catch {
@@ -124,7 +142,7 @@ function installLogout(text: SiteCopy): void {
       void (async () => {
         const session = await fetch("/auth/session", defaults);
         if (session.status === 401) {
-          location.replace("/login/");
+          finishSignOut();
           return;
         }
         if (!session.ok)
@@ -141,7 +159,7 @@ function installLogout(text: SiteCopy): void {
         });
         if (!response.ok)
           throw new Error(text("signOutError", "ログアウトできませんでした。"));
-        location.replace("/login/");
+        finishSignOut();
       })().catch((error: unknown) => {
         const message = document.querySelector("#session-error");
         if (message) {
@@ -244,7 +262,9 @@ function installDocsSearch(text: SiteCopy): void {
         return ((await response.json()) as SearchArticle[])
           .filter(
             ({ url }) =>
-              url.startsWith("/") && !url.startsWith("//") && !url.includes("\\"),
+              url.startsWith("/") &&
+              !url.startsWith("//") &&
+              !url.includes("\\"),
           )
           .map(prepare);
       })
@@ -321,6 +341,7 @@ function installDocsSearch(text: SiteCopy): void {
 }
 
 if (!navigateToPreferredLocale()) {
+  installSessionHistory();
   const theme = preferredTheme();
   applyTheme(theme);
   document.addEventListener("DOMContentLoaded", () => {
@@ -352,12 +373,22 @@ if (!navigateToPreferredLocale()) {
     const docsMenu = document.querySelector<HTMLDetailsElement>(".docs-menu");
     if (docsMenu) {
       const narrow = window.matchMedia("(max-width: 820px)");
+      const sidebar = docsMenu.closest(".docs-sidebar"),
+        layout = sidebar?.parentElement;
+      const phone = document.querySelector(".top .phone");
       const sync = () => {
+        if (sidebar && layout && phone) {
+          if (narrow.matches) phone.after(sidebar);
+          else layout.prepend(sidebar);
+        }
         docsMenu.open = !narrow.matches;
       };
       sync();
       narrow.addEventListener("change", sync);
     }
+    installMenus();
+    installPublicStatus();
+    if (document.querySelector("[data-admin-session]")) void loadAdminAccount();
     installTheme(theme, text);
     installLogout(text);
     installCodeCopy(text);

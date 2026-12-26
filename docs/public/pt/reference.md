@@ -4,10 +4,10 @@ category: Operações e desenvolvimento
 title: Referência de operações e desenvolvimento
 description: Consulte detalhes de armazenamento e recuperação do cliente, autenticação MCP e procedimentos de migração.
 navOrder: 90
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "93a54731a97c"
-translatedFrom: "e55c8399e38c"
+revision: "aa30df18a4b3"
+translatedFrom: "1734118f29ea"
 ---
 
 ## Armazenar e recuperar resultados {#成果物の保存-復旧の仕様}
@@ -210,7 +210,7 @@ Da v1.7.4 à v1.7.8, faça a verificação prévia e atualize primeiro o Updater
 > - **Exclusão de um projeto.** Quando a exclusão é confirmada, o projeto desaparece. A mesma transação remove o rascunho, as descrições das alterações, as notas de revisão de PDF e as condições do documento sem referência em alterações ou revisões. O texto das condições referenciadas e os registros de versões, revisões e auditoria são mantidos. Para projetos excluídos antes da migração 034, a limpeza programada aplica o mesmo processo a até 100 projetos por execução.
 > - **Arquivos de entrada e cota.** Os ZIPs usados por versões ativas, rascunhos ou trabalhos retidos podem continuar armazenados após o vencimento. Depois de vencidos, a limpeza automática pode remover os ZIPs quando acabarem as referências ativas e a proteção de backup. Quando um administrador solicita uma exclusão permitida da entrada, a limpeza remove o arquivo. Os metadados do projeto ficam fora da cota. O tamanho da entrada conta até a remoção do arquivo.
 > - **Linhas de entradas no banco de dados.** Por padrão, a linha fica elegível para limpeza 30 dias após a exclusão do arquivo (`SOURCE_HISTORY_RETENTION_DAYS`). A limpeza remove até 1.000 linhas por execução. Referências de versões de projetos excluídos ou de registros válidos para repetição de solicitações preservam a linha. Linhas cujos arquivos foram excluídos não consomem cota.
-> - **Recuperação.** Usuários não podem desfazer a exclusão de um projeto. Backups programados incluem o banco de dados e os ZIPs necessários para versões ativas, rascunhos e prévias em andamento. Backups anteriores podem conter os dados existentes no momento da criação enquanto essas cópias forem retidas.
+> - **Recuperação.** Usuários não podem desfazer a exclusão de um projeto. Backups anteriores podem conter os dados existentes no momento da criação enquanto essas cópias forem retidas. [Criar, verificar e restaurar backups](/pt/docs/backups/)
 
 ## Idioma da interface {#表示言語}
 

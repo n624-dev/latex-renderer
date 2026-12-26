@@ -4,10 +4,10 @@ category: Projekt
 title: Förbered TeX- och ZIP-filer
 description: Välj vilka filer som ska skickas, kontrollera gränserna och ställ in mallar och litteraturförteckningar för varje motor.
 navOrder: 50
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "d3e0bf1539f2"
-translatedFrom: "0d1af2c80d15"
+revision: "f4edbb119a8b"
+translatedFrom: "d3f1ea8ca9cd"
 ---
 
 ## Projektets struktur {#構成}
@@ -62,15 +62,47 @@ Dokumentet avgör hur litteraturförteckningen behandlas. En traditionell litter
 
 Dokument som konverteras i webbappen (`/app/`) sparas i projekt.
 
-- **Automatiska revisioner.** Varje ny kombination av innehåll, huvuddokument, motor och utdataformat sparas som en projektrevision. Äldre revisioner finns kvar i historiken.
+- **Automatiska revisioner.** Varje ny kombination av innehåll, huvuddokument, motor och utdataformat sparas som en projektrevision. Äldre revisioner finns kvar i historiken. En ändring av teckensnitt eller författarprofil skapar också en ny revision.
 - **Konvertera en tidigare revision.** Klicka på **Konvertera igen** för att använda det sparade dokumentet och dess motor. Om du väljer andra utdataformat här läggs resultatet till i samma revisions konverteringshistorik.
 - **Delning och borttagning.** Webbappen, CLI, HTTP-API:t och MCP delar användarens projekt och revisioner. När du tar bort ett projekt döljs posten. Befintliga in- och utdata rensas enligt lagringstiden. Kontakta administratören om du behöver fullständig omedelbar radering. Underlag som aktiva revisioner hänvisar till räknas mot användarens kvot. Se [Delning och lagring](/sv/docs/reference/#保存プロジェクトの共有-保持).
 
+Öppna revisionsmenyn (…) för att se konverteringar och välja slutversion. När projektet raderas försvinner utkastet. ZIP-filen för senaste revisionen saknar osparade ändringar.
+
+**[Lagring och revisionsrensning](/app/storage/)** · Välj vid behov ett projekt och radera gamla revisioner. Revisioner raderas direkt och permanent. Utrymme frigörs när lagringstid och säkerhetskopieringsskydd löpt ut.
+
+### Ändra hur resultat sparas {#project-output-retention}
+
+`hours` anger tiden för nya jobb. `inherit` återställer aktuellt standardvärde. Kontrollera `plan.job` innan du ändrar ett jobb med `target`. En kortare tid kan löpa ut direkt.
+
+```json
+{"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
+```
+
+Läget gäller nya jobb. Befintligt skydd gäller tills du tar bort det. Slutversionen sparas i alla lägen. Fel och delvis lyckade jobb ersätter inte det senaste lyckade jobbet. Bara skyddade resultat säkerhetskopieras. Loggar och förhandsvisningar har egna tidsgränser.
+
+- `timed` — Tidsbegränsat
+- `final` — Bara slutversionen (standard)
+- `latest` — Av lyckade jobb med samma regel sparas det som togs emot sist. Ett tidigare jobb som blir klart senare behåller sin ursprungliga tidsgräns. `immediate=true` — När ett nyare jobb lyckas köas det föregående resultatet för borttagning, utom för slutversioner och jobb med PDF-granskning.
+- `all` — Alla lyckade jobb
+- `individual` — Aktivera `individual` före `pin`. Du kan använda `release` i alla lägen.
+
+Om administratören blockerar ny långtidslagring visas fortfarande det aktuella läget. Du kan byta till `timed` eller `final` och avsluta befintlig långtidslagring.
+
+Granska och förklara följderna. Upprepa med `planHash` först efter bekräftelse. När skyddet tas bort kan resultat löpa ut direkt. `release-all` tar bort allt extra skydd. Slutversionen är fortfarande skyddad.
+
+`{"change":"release-all"}` — Kontrollera summorna för alla sidor i `plan.releaseAll` innan du tar bort projektet. Där visas antal jobb (`count`), antal byte (`bytes`) och antal jobb som löper ut direkt (`expireNow`). Läget ändras inte. Förhandsgranska igen om listan ändras.
+
+`GET` / `PATCH` — `/api/v1/projects/{projectId}/output-retention`, `/app/api/v1/projects/{id}/output-retention`.
+
+```json
+{"change":"pin","target":{"revisionId":"…","jobId":"…"}}
+```
+
 ### Slutversion av ett projekt {#project-final-version}
 
-Projektägaren kan markera ett avslutat jobb från en viss sparad revision som slutversion om den publicerade PDF-filen ännu är giltig. PDF-filen och publicerade SVG-resultat sparas utan tidsgräns så länge jobbet är valt. Ta bort valet innan du raderar projektet eller det valda jobbet. När valet tas bort eller ersätts får det tidigare jobbet tillbaka sin ursprungliga tidsgräns, som redan kan ha passerat.
+Projektägaren kan markera ett avslutat jobb från en viss sparad revision som slutversion om den publicerade PDF-filen ännu är giltig. PDF-filen och publicerade SVG-resultat sparas utan tidsgräns så länge jobbet är valt. Separat skydd finns kvar när du ändrar slutversionen. Ta bort båda skydden innan du tar bort ett jobb eller projekt eller försöker skapa SVG igen.
 
-På projektsidan i webbappen väljer du **Välj som slutversion** i konverteringshistoriken eller **Ta bort slutversion** för att ta bort valet. Innan valet ersätts eller tas bort måste du bekräfta att de tidigare filerna får tillbaka sin ursprungliga tidsgräns. I MCP läser du valet med `get_project_final_version` och ändrar det med `update_project_final_version`. Ändringar via direkt Remote MCP och offentlig MCP kräver `mcp:delete`. En AI-klient måste förklara effekten och få din bekräftelse innan den ersätter eller tar bort valet.
+På projektsidan i webbappen väljer du **Välj som slutversion** i konverteringshistoriken eller **Ta bort slutversion** för att ta bort valet. Utan annat skydd gäller den ursprungliga tidsgränsen igen. Filer vars tid gått ut kan raderas direkt. I MCP läser du valet med `get_project_final_version` och ändrar det med `update_project_final_version`. Ändringar via direkt Remote MCP och offentlig MCP kräver `mcp:delete`. En AI-klient måste förklara effekten och få din bekräftelse innan den ersätter eller tar bort valet.
 
 Läs `selectionRevision` med [`projects final`](/sv/docs/cli/#project-final-version). Skicka värdet till `projects mark-final` för att ändra valet eller till [`projects unmark-final`](/sv/docs/cli/#project-final-version) för att ta bort det. När du markerar ett jobb får du utelämna token bara om valet aldrig har ändrats.
 
@@ -87,6 +119,8 @@ Tabellen gäller vanliga jobb som är knutna till en sparad revision. Projektäg
 | Local MCP   | `render:read:own`     | Jobbtoken som förnyats med en nyckel i samma rotationskedja som jobbets ursprungliga nyckel | Samma krav som för status  | Samma rotationskedja. Avbrott och borttagning kräver en förnyad jobbtoken. Ett nytt försök kräver `render:create`.                                                                          |
 | HTTP-API    | `render:read:own`     | Giltig token för det aktuella jobbet                                                        | Samma krav som för status  | Avbrott och borttagning kräver en giltig jobbtoken. Ett nytt försök kräver `render:create` och en nyckel i samma rotationskedja som jobbets ursprungliga nyckel.                            |
 
+För att avbryta eller ta bort med en förnyad biljett behöver nyckeln även `render:create`.
+
 Förnyelse av jobbtoken via HTTP kräver `render:read:own` och en nyckel i samma rotationskedja som jobbets ursprungliga nyckel. När ett jobb skapas kan en token utfärdas med `render:create`. Vid en vanlig rotation av en API-nyckel efter att rotationsspårning införts övertar den aktiva efterföljande nyckeln åtkomsten inom ramen för sina behörigheter. Den gamla nyckeln och dess token slutar fungera. Oberoende utfärdade nycklar för samma tjänstekonto kan läsa den delade historiken med läsbehörighet och skapa nya jobb från delade revisioner med behörighet att skapa jobb. Åtgärder för befintliga jobb är förbehållna den ursprungliga rotationskedjan. En återkallelse i sig överför ingen åtkomst. Rotationer före införandet av spårningen överför inte heller någon åtkomst.
 
 Jobbets status och utdatafilernas lagringstid gäller fortfarande. Förhandsvisningar av utkast har egna läsregler.
@@ -97,13 +131,13 @@ Jobbets status och utdatafilernas lagringstid gäller fortfarande. Förhandsvisn
 
 Nya projekt öppnas med en tom `main.tex`. Så länge huvuddokumentet är tomt kan du börja från en mall. För att fortsätta från en sparad version, välj **Redigera från denna revision**. Bekräfta innan ett befintligt utkast ersätts.
 
-Om du bara vill kompilera vid behov, stäng av **Kompilera automatiskt** och klicka på **Kompilera**. Välj **Utdata för den sparade versionen** och klicka på **Spara en version** för att spara utkastet med inställningarna. För att få SVG öppnar du den sparade revisionen och väljer **Konvertera igen**.
+Om du bara vill kompilera vid behov, stäng av **Kompilera automatiskt** och klicka på **Kompilera**. Välj **⋯** → **Spara en version** → **Utdata för den sparade versionen** och klicka på **Spara en version** för att spara utkastet med inställningarna. För att få SVG öppnar du den sparade revisionen och väljer **Konvertera igen**.
 Redigeraren visar kompileringens status och förhandsvisningen medan du arbetar.
 
 ## Filer som inte skickas {#送信から除外されるもの}
 
-- **Automatisk uteslutning.** CLI hoppar över `.git`, `.render` och LaTeX-hjälpfiler som `.aux`. Symboliska länkar avvisas.
-- **Filer som inte stöds.** Flytta onödiga mappar som `node_modules` ut ur projektet. Om en mapp innehåller en fil med otillåtet tillägg skriver CLI ut sökvägen och avbryter. För att behålla ett projektinnehåll som `README.md` utan att skicka det, lägg till en rad med sökvägsmönstret i `.latexrenderignore` i projektroten: `README.md`. Servern kontrollerar samma filändelseregler i ZIP-arkivet.
+- **Automatisk uteslutning.** CLI hoppar över `.git`, `node_modules`, `.n624-latex.json`, `.render` och LaTeX-hjälpfiler som `.aux`. Symboliska länkar avvisas.
+- **Filer som inte stöds.** Om en mapp innehåller en fil med otillåtet tillägg skriver CLI ut sökvägen och avbryter. För att behålla ett projektinnehåll som `README.md` utan att skicka det, lägg till en rad med sökvägsmönstret i `.latexrenderignore` i projektroten: `README.md`. Servern kontrollerar samma filändelseregler i ZIP-arkivet.
 - **Tillåtna filändelser** (oberoende av skiftläge)
   `.tex`, `.sty`, `.cls`, `.bib`, `.bst`, `.csv`, `.dat`, `.txt`, `.png`, `.jpg`, `.jpeg`, `.pdf`
   `.bst`-filer innehåller bibliografistilar för BibTeX och får ligga i undermappar. Om en egen stil har en filändelse som saknas i listan, prata med administratören innan du byter den.
@@ -111,6 +145,7 @@ Redigeraren visar kompileringens status och förhandsvisningen medan du arbetar.
 ## Gränser {#制限}
 
 - **Antal filer.** Högst 500.
+- Använd högst 10 delar i sökvägen inklusive filnamnet. Varje namn får ha högst 200 tecken och 255 UTF-8-byte. Byt namn på sökvägar som bara skiljer sig i skiftläge eller Unicode-normalisering.
 - **Standardstorlekar.** 20 MiB för ZIP-arkivet, 100 MiB totalt efter uppackning och 20 MiB per fil.
 - **Startfil.** Relativ sökväg till en `.tex` i underlaget. Som standard används `main.tex` i roten.
 - **Säkerhet.** Skalåtkomst från TeX (inklusive `\write18`), externa kommandon och externa nätverksanslutningar är avstängda.

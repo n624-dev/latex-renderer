@@ -76,7 +76,9 @@ describe("request diagnostics", () => {
       `ordinary=${"a".repeat(43)}`,
       "x".repeat(128),
     ]) {
-      expect(requestIdOptions.generator({ req: { header: () => id } })).toBe(id);
+      expect(requestIdOptions.generator({ req: { header: () => id } })).toBe(
+        id,
+      );
     }
   });
 
@@ -195,8 +197,10 @@ describe.each([
     create: () => {
       const database = new RendererDatabase(":memory:");
       database.migrate();
-      vi.spyOn(database.raw, "prepare").mockImplementation(() => {
-        throw sensitiveError();
+      const prepare = database.raw.prepare.bind(database.raw);
+      vi.spyOn(database.raw, "prepare").mockImplementation((sql) => {
+        if (sql === "SELECT 1") throw sensitiveError();
+        return prepare(sql);
       });
       return createRendererApp({
         database,

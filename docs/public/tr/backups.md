@@ -4,27 +4,30 @@ category: Kendi sunucunuzda barındırma
 title: Yedek oluşturma, doğrulama ve geri yükleme
 description: Düzenli yedeklerle güncelleme kurtarma noktalarını karşılaştırın, arşivi doğrulayın ve verileri geri yükleyin.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "7b46966c3feb"
-translatedFrom: "5919926de283"
+revision: "158c6d6c8810"
+translatedFrom: "f1d099eddcad"
 ---
 
 ## Neler kaydedilir {#何が保存されるか}
 
+Zamanlanmış yedekler uzun süre saklanan özgün PDF ve SVG dosyalarını içerir. Çalışma dosyaları silinse de mevcut yedeklerde süre dolana kadar kalır.
+
 | Tür | İçerik | Amaç |
 | --- | --- | --- |
-| **Düzenli yedek** | SQLite veritabanı ve etkin revizyonların, taslakların veya oluşturulmakta olan önizlemelerin başvurduğu girdi ZIP’leri | Veritabanını, projeleri ve düzenlenen belgeleri koruma |
+| **Düzenli yedek** | SQLite veritabanı ve etkin revizyonların, taslakların veya oluşturulmakta olan önizlemelerin başvurduğu girdi ZIP’leri, projelerde süresiz saklanan PDF ve SVG dosyaları | Veritabanını, projeleri ve düzenlenen belgeleri koruma |
 | **Güncelleme kurtarma noktası** | Güncellemeden hemen önceki SQLite, tüm uygulama depolaması ve önceki sürüm bilgileri | Hataları inceleme ve önceki durumu geri yükleme |
 | **Ayrı ana makine yapılandırma yedeği** | `/etc/latex-renderer/` gibi dosyalar, özel anahtarlar, TLS sertifikaları ve Akebi durumu | Arıza sonrası ana makineyi yeniden kurma |
 
+- Geri yükleme önizlemesinde `finalFiles` her dosyayı yalnızca bir kez sayar.
 - Düzenli bir yedeği geri yükledikten sonra önizlemeyi yeniden oluşturmak için projeyi düzenleyicide açın. Geçici işlerin çıktıları ve çalışma önbellekleri yedeğe dahil edilmez.
 - Yapılandırmayı, sertifikaları ve şifre çözme anahtarını (age kimliği) ayrıca koruyun. **Aynı olayda ikisini birden kaybetmemek için şifrelenmiş yedekleri ve anahtarı ayrı güvenli yerlerde saklayın.**
 
 ## Elle yedek oluşturma {#手動で作成する}
 
-1. Sahip olarak giriş yapıp **Yönetim → Sistem → Yedeklemeler** bölümünü açın.
-2. **Yedekleme oluştur** düğmesine tıklayın ve hizmetin sonucunu görmek için sayfayı yenileyin. **En son yerel yedek** altında arşivin adını ve saatini denetleyin. **Yedekler için boş alan** hedefteki kullanılabilir alanı gösterir.
+1. Sahip olarak giriş yapıp **[Yönetim → Yedeklemeler](/admin/backups/)** bölümünü açın.
+2. **Yedekleme oluştur** seçeneğini kullanıp onaylayın. Sonuç otomatik olarak görünür. **En son yerel yedek** altında arşivin adını ve saatini denetleyin. **Yedekler için boş alan** hedefteki kullanılabilir alanı gösterir.
 3. **Son yedeklemeyi doğrula** düğmesine tıklayın ve **Son doğrulama** altında dosya adını ve saati denetleyin. Şifre çözme anahtarı sunucuda bulunmalıdır.
 
 ### Komut satırından oluşturma ve doğrulama {#コマンドで作成-検証する}
@@ -58,6 +61,8 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 ```
 
 `restore_test.completed` iletisi doğrulamanın bittiğini gösterir. Test, geçici alana çıkarılan SQLite ve girdi ZIP’lerinin tutarlılığını denetler. Yeni yedeklerde `application.version` ve `application.commit`, yedeği oluşturan sürümü gösterir. `application: null` içeren eski yedeklerde o sırada kullanılan sürümü kendi kayıtlarınızdan bulun. Harici bir yedeği de saklandığı yerden geri alarak doğrulayabilirsiniz.
+
+- `projectFinalArtifactCount` — projelerde süresiz saklanan PDF ve SVG dosyaları
 
 ## v1.7.2 · Kopyasını kaydet {#save-172}
 
@@ -106,12 +111,31 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Ön kontrolden önce) · `sudo /usr/local/bi
 
 ## Verileri geri yükleme {#データを復旧する場合}
 
+**Yedeği geri yükle** · `sudo n624-latex server setup --cui`
+
+Yalnızca güvenilir bir konumdan alınmış yerel bir arşiv kullanın. `age` ile şifreyi çözmek ve bütünlüğü doğrulamak, arşivi kimin oluşturduğunu kanıtlamaz.
+
+Veritabanı, hesaplar, işler ve girdiler değiştirilir. Sonraki değişiklikler ve yedekte olmayan dosyalar kaybolur. Sunucuda aynı sürüme ait yerel yedeğin adını girin. `lostOrChanged` alanını kontrol edip `ID` yerine `approval` değerini yazın. Kesinti sonrası `recover` çalıştırın. Kilidi kaldırmadan önce erişimi kontrol edin.
+
+`server restore`, `storage/fonts/` dizinini veritabanıyla aynı yedekteki doğrulanmış kayıtlı yazı tipleriyle değiştirir. Eski yedekte yazı tipi yoksa önizlemede `restoreFonts: false` görünür ve mevcut yazı tipleri korunur.
+
+`BACKUP_INPUT_UNAVAILABLE` — Girdisi yedekte bulunmadığı için iş iptal edildi.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
+
 Yedekten sonraki değişiklikler kaybolur. Bu sürümde yalnızca uygulamayı geri alamazsınız. Üretimden önce bir test makinesinde geri yüklemeyi deneyin.
 
 1. **Hedefi belirleyip mevcut durumu koruyun.** Arşivi ve şemasıyla uyumlu uygulama sürümünü belirleyin. Üretime müdahale etmeden önce mevcut veritabanını, depolamayı ve yapılandırmayı ayrıca saklayın.
 2. **Hizmetleri durdurun.** Güncelleme ve temizlikle çakışmayı önlemek için paylaşılan yönetim kilidi altında veritabanına veya depolamaya yazan tüm hizmet ve zamanlayıcıları durdurun.
 3. **Çıkarıp doğrulayın.** Arşivin şifresini çözün, boş ve özel bir klasöre çıkarıp bütünlüğünü doğrulayın. Güncelleme noktası kullanıyorsanız root tarafından yönetilen `summary.json` ile iç bildirimi de karşılaştırın.
-4. **Tek bir zamana geri dönün.** SQLite ile girdi ve çıktı depolaması **aynı kurtarma noktasından** olmalıdır. Düzenli yedekte her ZIP’i geri yüklenen veritabanının gösterdiği doğrulanmış `storage_key` konumuna yerleştirin. Uygun sürümleri, yapılandırma dosyalarını, sahipleri ve izinleri kullanın.
-5. **Başlatıp doğrulayın.** Girişi, kayıtlı proje dönüştürmeyi, çıktı indirmeyi ve yeni yedek almayı deneyin. Denetim dışa aktarımı konum uyuşmazlığıyla durursa [denetim günlüklerini kurtarma](/tr/docs/reference/#監査ログの復旧) adımlarını izleyin.
+4. **Tek bir zamana geri dönün.** SQLite ile girdi ve çıktı depolaması **aynı kurtarma noktasından** olmalıdır. Düzenli yedekte her ZIP’i geri yüklenen veritabanının gösterdiği doğrulanmış `storage_key` konumuna yerleştirin. Uygun sürümleri, yapılandırma dosyalarını, sahipleri ve izinleri kullanın. `projectFinalArtifacts` içindeki her dosyayı depolama köküne göre doğrulanan `storagePath` yoluna geri yükleyin.
+5. **Kayıtlı yazı tiplerini geri yükleyin.** `manifest.fonts` listesindeki her yazı tipini depolama köküne göre doğrulanmış `storagePath` yoluna geri yükleyin. Depolamadaki diğer dosyalarla aynı sahip ve izinleri ayarlayın. Yazı tipi içermeyen eski yedeklerde `storage/fonts/` dizinini değiştirmeyin.
+6. **Başlatıp doğrulayın.** Girişi, kayıtlı proje dönüştürmeyi, çıktı indirmeyi ve yeni yedek almayı deneyin. Denetim dışa aktarımı konum uyuşmazlığıyla durursa [denetim günlüklerini kurtarma](/tr/docs/reference/#監査ログの復旧) adımlarını izleyin.
 
 [İşletim yedeklerinin biçimi ve denetimleri](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) ile [güncelleme kurtarma noktalarının tasarımına](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md) bakın.

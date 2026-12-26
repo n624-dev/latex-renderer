@@ -12,6 +12,7 @@ import {
 import {
   acquireMutationLockOnHandle,
   applicationRuntimeGroup,
+  guardHostMutation,
   HOST_MUTATION_DIRECTORY,
   HOST_SOCKET_DIRECTORY,
   openHostMutationLockForPath,
@@ -59,12 +60,17 @@ export async function acquireDirectMutationLocks({
       } else primary = await acquireMutationLockOnHandle(handle);
     }
     if (compat && (legacyOnly || legacy)) {
-      const parent = await open(socketDirectory, constants.O_DIRECTORY | constants.O_NOFOLLOW);
+      const parent = await open(
+        socketDirectory,
+        constants.O_DIRECTORY | constants.O_NOFOLLOW,
+      );
       try {
         const info = await parent.stat({ bigint: true });
         const entry = join(socketDirectory, "mutation.lock");
-        if (!sameInode(info, await lstat(socketDirectory, { bigint: true })) ||
-            !sameInode(compat, await lstat(entry, { bigint: true })))
+        if (
+          !sameInode(info, await lstat(socketDirectory, { bigint: true })) ||
+          !sameInode(compat, await lstat(entry, { bigint: true }))
+        )
           throw new Error("Legacy mutation lock identity changed");
         // Pin the compatibility name for the entire driver, including retries.
         let adopted = false;
@@ -74,7 +80,12 @@ export async function acquireDirectMutationLocks({
           const held = (legacy ?? primary).fd;
           const lock = await openLegacyLock(socketDirectory, compat, rootUid);
           try {
-            if (!sameInode(await stat("/proc/self/fd/" + held, { bigint: true }), compat))
+            if (
+              !sameInode(
+                await stat("/proc/self/fd/" + held, { bigint: true }),
+                compat,
+              )
+            )
               throw new Error("Legacy mutation lock identity changed");
             await lock.chown(rootUid, gid);
             restrictMutationAccess(lock);
@@ -96,13 +107,16 @@ export async function acquireDirectMutationLocks({
         await parent.close();
       }
     }
-    return {
+    const locks = {
       primaryFd: primary.fd,
       legacyFd: legacy?.fd,
       async release() {
         await Promise.all([primary.release(), legacy?.release()]);
       },
     };
+    return directory === HOST_MUTATION_DIRECTORY
+      ? guardHostMutation(locks)
+      : locks;
   } catch (error) {
     await Promise.all([primary?.release(), legacy?.release()]);
     throw error;
@@ -110,16 +124,27 @@ export async function acquireDirectMutationLocks({
 }
 
 export async function deploymentStatus(directory = HOST_MUTATION_DIRECTORY) {
-  const file = join(dirname(directory), "latex-renderer-direct-deployment.json");
-  const record = await readFile(file, "utf8").then(JSON.parse).catch(() => null);
+  const file = join(
+    dirname(directory),
+    "latex-renderer-direct-deployment.json",
+  );
+  const record = await readFile(file, "utf8")
+    .then(JSON.parse)
+    .catch(() => null);
   if (!record) return { state: "unavailable" };
   if (record.phase === "finished") return { ...record, state: "finished" };
 
-  const stat = await readFile(`/proc/${record.pid}/stat`, "utf8").catch(() => "");
+  const stat = await readFile(`/proc/${record.pid}/stat`, "utf8").catch(
+    () => "",
+  );
   // Field 2 (comm) can contain spaces and parentheses. Start time is field 22.
   const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
-  const running = fields[19] === record.startTicks && !["Z", "X"].includes(fields[0]);
-  return { ...record, state: running ? "running" : "unfinished (no matching live driver)" };
+  const running =
+    fields[19] === record.startTicks && !["Z", "X"].includes(fields[0]);
+  return {
+    ...record,
+    state: running ? "running" : "unfinished (no matching live driver)",
+  };
 }
 
 export async function runWithDirectMutationLocks(program, args, paths) {
@@ -129,8 +154,11 @@ export async function runWithDirectMutationLocks(program, args, paths) {
   } catch (error) {
     if (error.code !== "MUTATION_LOCK_BUSY") throw error;
     const run = await deploymentStatus(paths?.directory);
-    const driver = run.state === "running" ? ` Direct deployment PID ${run.pid}.` : "";
-    console.error(`${error.message}${driver} Check with sudo /usr/local/bin/node deploy/scripts/direct-mutation-lock.mjs --status`);
+    const driver =
+      run.state === "running" ? ` Direct deployment PID ${run.pid}.` : "";
+    console.error(
+      `${error.message}${driver} Check with sudo /usr/local/bin/node deploy/scripts/direct-mutation-lock.mjs --status`,
+    );
     return 75;
   }
   const signals = ["SIGHUP", "SIGINT", "SIGTERM"];

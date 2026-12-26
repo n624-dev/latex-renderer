@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { browserSettings } from "./helpers/browser-engine.js";
 
 it("defaults to desktop Chromium without a silent cross-engine fallback", () => {
+  expect(browserSettings({ TEST_BROWSER: "firefox" }).engine).toBe("firefox");
   expect(browserSettings({})).toEqual({ engine: "chromium", hasTouch: false });
   expect(
     browserSettings({ TEST_BROWSER: "webkit", TEST_BROWSER_TOUCH: "1" }),

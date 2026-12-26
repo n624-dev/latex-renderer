@@ -3,38 +3,55 @@ import { adminApiScopes, renderApiScopes } from "@latex-renderer/contracts";
 import type { AdminActor, AdminDependencies } from "../types.js";
 
 export class AdminApiKeysService {
-  constructor(private readonly deps: Pick<AdminDependencies, "database" | "apiKeys">) {}
+  constructor(
+    private readonly deps: Pick<AdminDependencies, "database" | "apiKeys">,
+  ) {}
 
-  list(options: {
-    cursor?: string | undefined;
-    limit?: number | undefined;
-    query?: string | undefined;
-    serviceAccountId?: string | undefined;
-  } = {}) {
+  list(
+    options: {
+      cursor?: string | undefined;
+      limit?: number | undefined;
+      query?: string | undefined;
+      serviceAccountId?: string | undefined;
+    } = {},
+  ) {
     return this.deps.database.apiKeys.listPage(options);
   }
 
   get(id: string) {
     const row = this.deps.database.apiKeys.get(id);
-    if (row === undefined) throw new AppError("API_KEY_NOT_FOUND", "API key does not exist", 404);
+    if (row === undefined)
+      throw new AppError("API_KEY_NOT_FOUND", "API key does not exist", 404);
     return row;
   }
 
   create(
     actor: AdminActor,
     serviceAccountId: string,
-    input: { name: string; scopes: string[]; expiresAt?: string | null | undefined },
+    input: {
+      name: string;
+      scopes: string[];
+      expiresAt?: string | null | undefined;
+    },
   ): { id: string; prefix: string; apiKey: string } {
     const kind = keyKind(input.scopes);
     if (kind === "admin" && actor.role !== "owner") {
-      throw new AppError("OWNER_REQUIRED", "Only an owner can issue admin keys", 403);
+      throw new AppError(
+        "OWNER_REQUIRED",
+        "Only an owner can issue admin keys",
+        403,
+      );
     }
     if (kind === "admin") requireHeldScopes(actor, input.scopes);
     const generated = this.deps.apiKeys.create(kind);
     const timestamp = nowIso();
     this.deps.database.transaction(() => {
       if (!this.deps.database.serviceAccounts.activeExists(serviceAccountId)) {
-        throw new AppError("SERVICE_ACCOUNT_NOT_FOUND", "Active service account does not exist", 404);
+        throw new AppError(
+          "SERVICE_ACCOUNT_NOT_FOUND",
+          "Active service account does not exist",
+          404,
+        );
       }
       this.deps.database.apiKeys.insert({
         id: generated.id,
@@ -59,14 +76,22 @@ export class AdminApiKeysService {
         metadata: { prefix: generated.prefix, scopes: input.scopes },
       });
     });
-    return { id: generated.id, prefix: generated.prefix, apiKey: generated.token };
+    return {
+      id: generated.id,
+      prefix: generated.prefix,
+      apiKey: generated.token,
+    };
   }
 
   revoke(actor: AdminActor, id: string): void {
     this.deps.database.transaction(() => {
       const row = this.get(id);
       if (row.revoked_at !== null) {
-        throw new AppError("API_KEY_NOT_FOUND", "Active API key does not exist", 404);
+        throw new AppError(
+          "API_KEY_NOT_FOUND",
+          "Active API key does not exist",
+          404,
+        );
       }
       this.deps.database.apiKeys.revoke(id, nowIso());
       this.deps.database.audit({
@@ -80,10 +105,17 @@ export class AdminApiKeysService {
     });
   }
 
-  rotate(actor: AdminActor, id: string): { id: string; prefix: string; apiKey: string; replaces: string } {
+  rotate(
+    actor: AdminActor,
+    id: string,
+  ): { id: string; prefix: string; apiKey: string; replaces: string } {
     const old = this.get(id);
     if (old.revoked_at !== null) {
-      throw new AppError("API_KEY_NOT_FOUND", "Active API key does not exist", 404);
+      throw new AppError(
+        "API_KEY_NOT_FOUND",
+        "Active API key does not exist",
+        404,
+      );
     }
     const timestamp = nowIso();
     if (old.expires_at !== null && old.expires_at <= timestamp) {
@@ -94,8 +126,14 @@ export class AdminApiKeysService {
       );
     }
     const scopes = JSON.parse(old.scopes_json) as unknown;
-    if (!Array.isArray(scopes) || !scopes.every((scope): scope is string => typeof scope === "string")) {
-      throw new AppError("INVALID_SCOPE_DATA", "Stored API key scopes are invalid");
+    if (
+      !Array.isArray(scopes) ||
+      !scopes.every((scope): scope is string => typeof scope === "string")
+    ) {
+      throw new AppError(
+        "INVALID_SCOPE_DATA",
+        "Stored API key scopes are invalid",
+      );
     }
     const kind = old.kind;
     if (keyKind(scopes) !== kind) {
@@ -106,7 +144,11 @@ export class AdminApiKeysService {
       );
     }
     if (kind === "admin" && actor.role !== "owner") {
-      throw new AppError("OWNER_REQUIRED", "Only an owner can rotate admin keys", 403);
+      throw new AppError(
+        "OWNER_REQUIRED",
+        "Only an owner can rotate admin keys",
+        403,
+      );
     }
     if (kind === "admin") requireHeldScopes(actor, scopes);
 
@@ -114,7 +156,11 @@ export class AdminApiKeysService {
     this.deps.database.transaction(() => {
       const fresh = this.get(id);
       if (fresh.revoked_at !== null) {
-        throw new AppError("API_KEY_STATE_CONFLICT", "API key changed concurrently", 409);
+        throw new AppError(
+          "API_KEY_STATE_CONFLICT",
+          "API key changed concurrently",
+          409,
+        );
       }
       if (fresh.expires_at !== null && fresh.expires_at <= timestamp) {
         throw new AppError(
@@ -123,8 +169,16 @@ export class AdminApiKeysService {
           409,
         );
       }
-      if (!this.deps.database.serviceAccounts.activeExists(fresh.service_account_id))
-        throw new AppError("SERVICE_ACCOUNT_NOT_FOUND", "Active service account does not exist", 404);
+      if (
+        !this.deps.database.serviceAccounts.activeExists(
+          fresh.service_account_id,
+        )
+      )
+        throw new AppError(
+          "SERVICE_ACCOUNT_NOT_FOUND",
+          "Active service account does not exist",
+          404,
+        );
       this.deps.database.apiKeys.revoke(id, timestamp);
       this.deps.database.apiKeys.insert({
         id: generated.id,
@@ -140,7 +194,11 @@ export class AdminApiKeysService {
         createdBy: actor.id,
       });
       if (!this.deps.database.apiKeys.recordRotation(id, generated.id))
-        throw new AppError("API_KEY_STATE_CONFLICT", "API key could not be rotated", 409);
+        throw new AppError(
+          "API_KEY_STATE_CONFLICT",
+          "API key could not be rotated",
+          409,
+        );
       this.deps.database.audit({
         actorType: actor.type,
         actorId: actor.id,
@@ -151,7 +209,12 @@ export class AdminApiKeysService {
         metadata: { replaces: id, prefix: generated.prefix },
       });
     });
-    return { id: generated.id, prefix: generated.prefix, apiKey: generated.token, replaces: id };
+    return {
+      id: generated.id,
+      prefix: generated.prefix,
+      apiKey: generated.token,
+      replaces: id,
+    };
   }
 }
 
@@ -163,13 +226,37 @@ function requireHeldScopes(actor: AdminActor, scopes: readonly string[]): void {
   const held = actor.scopes ?? [];
   if (held.includes("admin:*") || scopes.every((scope) => held.includes(scope)))
     return;
-  throw new AppError("INSUFFICIENT_SCOPE", "API key lacks the required scope", 403);
+  throw new AppError(
+    "INSUFFICIENT_SCOPE",
+    "API key lacks the required scope",
+    403,
+  );
 }
 
-function keyKind(scopes:readonly string[]):"render"|"admin"{
-  if(scopes.length===0)throw new AppError("INVALID_SCOPES","At least one API key scope is required",400);
-  if(new Set(scopes).size!==scopes.length)throw new AppError("INVALID_SCOPES","API key scopes must be unique",400);
-  if(scopes.every((scope)=>renderApiScopes.includes(scope as typeof renderApiScopes[number])))return"render";
-  if(scopes.every((scope)=>adminApiScopes.includes(scope as typeof adminApiScopes[number])))return"admin";
-  throw new AppError("INVALID_SCOPES","API key scopes are unknown or mix render and admin permissions",400);
+function keyKind(scopes: readonly string[]): "render" | "admin" {
+  if (scopes.length === 0)
+    throw new AppError(
+      "INVALID_SCOPES",
+      "At least one API key scope is required",
+      400,
+    );
+  if (new Set(scopes).size !== scopes.length)
+    throw new AppError("INVALID_SCOPES", "API key scopes must be unique", 400);
+  if (
+    scopes.every((scope) =>
+      renderApiScopes.includes(scope as (typeof renderApiScopes)[number]),
+    )
+  )
+    return "render";
+  if (
+    scopes.every((scope) =>
+      adminApiScopes.includes(scope as (typeof adminApiScopes)[number]),
+    )
+  )
+    return "admin";
+  throw new AppError(
+    "INVALID_SCOPES",
+    "API key scopes are unknown or mix render and admin permissions",
+    400,
+  );
 }

@@ -1,5 +1,6 @@
 import { AppError, nowIso } from "@latex-renderer/shared";
 import {
+  pinnedFontIds,
   artifactHoursForJob,
   artifactRetentionExpiresAt,
   type ArtifactRow,
@@ -28,10 +29,13 @@ export class RendererJobsService {
       const item = artifactItem(id, artifact);
       (artifact.type === "preview" ? previews : artifacts).push(item);
     }
-    const { document: previewDocument, recovery, previewExpired } =
-      this.deps.database.previews.resultMetadata(id, {
-        retentionHours: this.deps.artifactRetentionHours,
-      });
+    const {
+      document: previewDocument,
+      recovery,
+      previewExpired,
+    } = this.deps.database.previews.resultMetadata(id, {
+      retentionHours: this.deps.artifactRetentionHours,
+    });
     const previewVariants = this.deps.database.previews.variantDetails(
       id,
       { retentionHours: this.deps.artifactRetentionHours },
@@ -42,6 +46,7 @@ export class RendererJobsService {
       status: row.status,
       sourceSize: row.source_size,
       sourceSha256: row.source_sha256,
+      fontIds: pinnedFontIds(this.deps.database, id),
       sourceId: row.source_id,
       entrypoint: row.entrypoint,
       outputs: this.deps.database.jobs.outputs(row),
@@ -50,17 +55,19 @@ export class RendererJobsService {
       updatedAt: row.updated_at,
       errorCode: row.error_code,
       errorMessage: row.error_message,
-      retentionExpiresAt: this.deps.database.artifacts.isFinalJob(id) ? null : retentionExpiresAt(
-        stages?.pdf.status === "succeeded" &&
-          !["deleting", "deleted"].includes(row.status)
-          ? "succeeded"
-          : row.status,
-        this.deps.database.outputStages.retentionStart(
-          id,
-          row.completed_at ?? row.updated_at,
-        ),
-        artifactHoursForJob(row, this.deps.artifactRetentionHours),
-      ),
+      retentionExpiresAt: this.deps.database.artifacts.hasKeptOutputs(id)
+        ? null
+        : retentionExpiresAt(
+            stages?.pdf.status === "succeeded" &&
+              !["deleting", "deleted"].includes(row.status)
+              ? "succeeded"
+              : row.status,
+            this.deps.database.outputStages.retentionStart(
+              id,
+              row.completed_at ?? row.updated_at,
+            ),
+            artifactHoursForJob(row, this.deps.artifactRetentionHours),
+          ),
       artifacts,
       previews,
       ...(previewVariants.length > 0 && { previewVariants }),

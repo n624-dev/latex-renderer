@@ -84,7 +84,11 @@ import { queueSetupRecoveryActivation } from "./setup-recovery-activation.mjs";
 import { prepareBackupSchedule } from "./backup-schedule.mjs";
 import { backupScheduleChanged } from "../../packages/server-setup-core/src/backup-schedule.mjs";
 import { withScopedContainerEngine } from "./on-demand-engine.mjs";
-import { runSetupRecoveryCommand, setupRuntimeEnvironment, setupRuntimeRecoveryArgs } from "./setup-runtime-recovery.mjs";
+import {
+  runSetupRecoveryCommand,
+  setupRuntimeEnvironment,
+  setupRuntimeRecoveryArgs,
+} from "./setup-runtime-recovery.mjs";
 import { runtimeEnvironment, runtimeMode } from "./runtime-mode.mjs";
 import {
   prepareApplicationDatabase,
@@ -269,11 +273,14 @@ export function serverSetupEnvironmentFile(
       ADMIN_UI_ENABLED: "true",
     }))
       if (!env.has(key)) env.set(key, value);
-    const imagePolicy = pendingEnvironment === undefined
-      ? freshImageUpdatePolicy
-      : installedImageUpdatePolicy(parseEnv(pendingEnvironment));
+    const imagePolicy =
+      pendingEnvironment === undefined
+        ? freshImageUpdatePolicy
+        : installedImageUpdatePolicy(parseEnv(pendingEnvironment));
     if (imagePolicy)
-      for (const [key, value] of Object.entries(initialImageUpdateEnvironment(imagePolicy)))
+      for (const [key, value] of Object.entries(
+        initialImageUpdateEnvironment(imagePolicy),
+      ))
         env.set(key, value);
   }
   if (previous) {
@@ -378,9 +385,16 @@ export async function prepareServerSetupDirectory(path, gid, mode, uid = 0) {
 export const supportsRecoveryRoot = true;
 export async function controlledServerSetupRelease(recoveryRoot) {
   const selected = dirname(dirname(import.meta.dirname));
-  const release = recoveryRoot ?? (selected.startsWith("/opt/latex-renderer/releases/")
-    ? selected : await realpath("/opt/latex-renderer/current"));
-  if (!/^\/opt\/latex-renderer\/releases\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(release))
+  const release =
+    recoveryRoot ??
+    (selected.startsWith("/opt/latex-renderer/releases/")
+      ? selected
+      : await realpath("/opt/latex-renderer/current"));
+  if (
+    !/^\/opt\/latex-renderer\/releases\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(
+      release,
+    )
+  )
     throw new Error("Verified prepared release required");
   for (const suffix of [
     "deploy/scripts/server-setup-owner.mjs",
@@ -778,23 +792,39 @@ function preflightInitialRuntime(release, image, confirm = false) {
 // Setup owns the mutation lock. Rebuilding would change the journaled image.
 function restoreRuntimeInventory(release, recoveryArgs) {
   try {
-    runSetupRecoveryCommand(recoveryArgs ? "/usr/bin/systemd-run" : "/bin/sh",
-      recoveryArgs ?? [`${release}/deploy/scripts/restore-managed-runtime.sh`, "--cold", "--defer-rebuild"], {
+    runSetupRecoveryCommand(
+      recoveryArgs ? "/usr/bin/systemd-run" : "/bin/sh",
+      recoveryArgs ?? [
+        `${release}/deploy/scripts/restore-managed-runtime.sh`,
+        "--cold",
+        "--defer-rebuild",
+      ],
+      {
         timeout: (recoveryArgs ? 7 : 5) * 60_000,
         killSignal: "SIGKILL",
         maxBuffer: 64 * 1024,
         stdio: ["ignore", "ignore", "pipe"],
-        env: recoveryArgs ? childEnvironment : { ...childEnvironment, ...setupRuntimeEnvironment(release) },
-      });
+        env: recoveryArgs
+          ? childEnvironment
+          : { ...childEnvironment, ...setupRuntimeEnvironment(release) },
+      },
+    );
   } catch (error) {
     const stderr = error.stderr?.toString().trim();
-    const detail = stderr?.match(/^\w*Error: .+$/m)?.[0] ?? stderr?.split("\n").at(-1);
-    const reason = resumeFailureReason(detail ? { code: error.code, stderr: detail } : error)
-      .replace(/(?:authorization|password|secret|token|credential|api[_-]?key)\s*[=:].*/i, "[withheld]");
+    const detail =
+      stderr?.match(/^\w*Error: .+$/m)?.[0] ?? stderr?.split("\n").at(-1);
+    const reason = resumeFailureReason(
+      detail ? { code: error.code, stderr: detail } : error,
+    ).replace(
+      /(?:authorization|password|secret|token|credential|api[_-]?key)\s*[=:].*/i,
+      "[withheld]",
+    );
     const message = `Runtime inventory restoration failed: ${reason}`;
     // Interactive setup shows this text, which contains no private values.
     throw Object.assign(new Error(message), {
-      code: error.code, status: error.status, setupDiagnostic: message,
+      code: error.code,
+      status: error.status,
+      setupDiagnostic: message,
     });
   }
 }
@@ -820,11 +850,18 @@ export async function createInitialServerSetupHost(
   account("latex-renderer-backup");
   const release = await controlledServerSetupRelease(recoveryRoot);
   const services = { source: release, run: systemctl };
-  const recoverRuntime = (values, action, image) => command(
-    "/usr/bin/systemd-run",
-    setupRuntimeRecoveryArgs(release, workerUid, runtimeMode(values), action, image),
-    (action === "replace" ? 67 : 7) * 60_000,
-  );
+  const recoverRuntime = (values, action, image) =>
+    command(
+      "/usr/bin/systemd-run",
+      setupRuntimeRecoveryArgs(
+        release,
+        workerUid,
+        runtimeMode(values),
+        action,
+        image,
+      ),
+      (action === "replace" ? 67 : 7) * 60_000,
+    );
   if (!readOnly) await prepareServerSetupDirectory(journalRoot, 0, 0o700);
   const file = (path, mode, maximum, group = gid) => ({
     path,
@@ -869,7 +906,8 @@ export async function createInitialServerSetupHost(
   }
   const adapter = {
     kind,
-    refreshTimers: kind === "ingress" ? refreshTimerGuard(systemctl) : undefined,
+    refreshTimers:
+      kind === "ingress" ? refreshTimerGuard(systemctl) : undefined,
     async validateReview(candidate) {
       if (await authenticationChangeStatus())
         throw Object.assign(new Error("Recover authentication first"), {
@@ -879,7 +917,9 @@ export async function createInitialServerSetupHost(
       const env = await store.read(store.slot("environment"));
       const current =
         kind === "ingress" && env ? importServerSetupReview(env) : undefined;
-      const review = validateServerSetupReview(candidate, { previous: current });
+      const review = validateServerSetupReview(candidate, {
+        previous: current,
+      });
       if (
         review.runtime.databasePath !== databasePath ||
         review.runtime.storageRoot !== "/var/lib/latex-renderer/storage" ||
@@ -1009,7 +1049,11 @@ export async function createInitialServerSetupHost(
           if (kind === "initial" && after) {
             preflightInitialRuntime(release, review.runtime.rendererImage);
             try {
-              preflightInitialRuntime(release, review.runtime.rendererImage, true);
+              preflightInitialRuntime(
+                release,
+                review.runtime.rendererImage,
+                true,
+              );
             } catch (error) {
               if (error.status !== 79) throw error;
               initialRuntimeRejection = error;
@@ -1223,8 +1267,7 @@ export async function createInitialServerSetupHost(
       // Persistent activation happens only AFTER health and durable commit.
       // A crash here keeps a committed journal and retries enable, not owner DB.
       if (kind === "initial")
-        for (const unit of units)
-          controlService("enable", unit, services);
+        for (const unit of units) controlService("enable", unit, services);
       const current = importServerSetupReview(
         await store.read(store.slot("environment")),
       );
@@ -1244,7 +1287,11 @@ export async function createInitialServerSetupHost(
     prepareServices: async (files, units, beforeStart) => {
       const source = release;
       const values = runtimeEnvironment(files.environment);
-      if (!beforeStart && kind === "ingress" && units?.includes("latex-renderer-worker.service"))
+      if (
+        !beforeStart &&
+        kind === "ingress" &&
+        units?.includes("latex-renderer-worker.service")
+      )
         prepareRendererOutputIfChanged(parseEnv(files.environment));
       if (managers.some((unit) => units?.includes(unit)))
         prepareIdleActivation(source, {
@@ -1264,9 +1311,21 @@ export async function createInitialServerSetupHost(
         } catch {
           // Forward recovery can publish renderer.env for the first time during
           // this boot. Compact startup has no Image Manager ExecStartPre.
-          if (bootRecovery) restoreRuntimeInventory(release,
-            setupRuntimeRecoveryArgs(release, workerUid, runtimeMode(values), "restore"));
-          else await withScopedContainerEngine(() => restoreRuntimeInventory(release), values);
+          if (bootRecovery)
+            restoreRuntimeInventory(
+              release,
+              setupRuntimeRecoveryArgs(
+                release,
+                workerUid,
+                runtimeMode(values),
+                "restore",
+              ),
+            );
+          else
+            await withScopedContainerEngine(
+              () => restoreRuntimeInventory(release),
+              values,
+            );
           await verifyInitialRuntime(files.environment);
         }
       }
@@ -1288,7 +1347,8 @@ export async function createInitialServerSetupHost(
           values: runtimeEnvironment(files.environment),
         });
     },
-    queueRecoveryActivation: () => queueSetupRecoveryActivation("ingress", execFileSync, release),
+    queueRecoveryActivation: () =>
+      queueSetupRecoveryActivation("ingress", execFileSync, release),
     operational: (unit) =>
       httpSocketUnit(unit)
         ? httpServiceStatus(unit, { run: systemctl }).operational
@@ -1492,16 +1552,27 @@ export async function createInitialServerSetupHost(
       const { runtime } = importServerSetupReview(files.environment);
       const values = runtimeEnvironment(files.environment);
       try {
-        if (bootRecovery) recoverRuntime(values, "confirm", runtime.rendererImage);
-        else await withScopedContainerEngine(() => {
-          command("/bin/sh", [`${release}/deploy/scripts/wait-rootless-docker.sh`], 5 * 60_000);
-          preflightInitialRuntime(release, runtime.rendererImage, true);
-        }, values);
+        if (bootRecovery)
+          recoverRuntime(values, "confirm", runtime.rendererImage);
+        else
+          await withScopedContainerEngine(() => {
+            command(
+              "/bin/sh",
+              [`${release}/deploy/scripts/wait-rootless-docker.sh`],
+              5 * 60_000,
+            );
+            preflightInitialRuntime(release, runtime.rendererImage, true);
+          }, values);
       } catch (error) {
         if (error.status === 79)
-          throw Object.assign(new Error("Signed advisories do not authorize the unpublished Runtime"), {
-            code: "AFFECTED_INITIAL_RUNTIME",
-          });
+          throw Object.assign(
+            new Error(
+              "Signed advisories do not authorize the unpublished Runtime",
+            ),
+            {
+              code: "AFFECTED_INITIAL_RUNTIME",
+            },
+          );
         throw error;
       }
     },
@@ -1511,19 +1582,31 @@ export async function createInitialServerSetupHost(
       const output = bootRecovery
         ? recoverRuntime(values, "replace", runtime.rendererImage)
         : await withScopedContainerEngine(() => {
-          command("/bin/sh", [`${release}/deploy/scripts/wait-rootless-docker.sh`], 5 * 60_000);
-          return command("/usr/local/bin/node", [
-            `${release}/deploy/scripts/image-manager.mjs`,
-            "--prepare-initial-runtime",
-            runtime.rendererImage,
-          ], 60 * 60_000, { ...childEnvironment, ...setupRuntimeEnvironment(release) });
-        }, values);
+            command(
+              "/bin/sh",
+              [`${release}/deploy/scripts/wait-rootless-docker.sh`],
+              5 * 60_000,
+            );
+            return command(
+              "/usr/local/bin/node",
+              [
+                `${release}/deploy/scripts/image-manager.mjs`,
+                "--prepare-initial-runtime",
+                runtime.rendererImage,
+              ],
+              60 * 60_000,
+              { ...childEnvironment, ...setupRuntimeEnvironment(release) },
+            );
+          }, values);
       const image = output.trim();
       if (!/^sha256:[a-f0-9]{64}$/.test(image))
         throw new Error("Invalid prepared TeX Runtime identity");
       return {
         ...files,
-        environment: files.environment.replace(/^RENDERER_IMAGE=.*$/m, `RENDERER_IMAGE=${image}`),
+        environment: files.environment.replace(
+          /^RENDERER_IMAGE=.*$/m,
+          `RENDERER_IMAGE=${image}`,
+        ),
       };
     },
     async validatePublished(files, beforeStart = false) {
@@ -1545,12 +1628,19 @@ export async function createInitialServerSetupHost(
         ]);
         if (!beforeStart) {
           try {
-            command("/usr/local/bin/node", [
-              `${release}/deploy/scripts/prepare-renderer-output.mjs`,
-              "--install-tools",
-            ], 240_000);
+            command(
+              "/usr/local/bin/node",
+              [
+                `${release}/deploy/scripts/prepare-renderer-output.mjs`,
+                "--install-tools",
+              ],
+              240_000,
+            );
           } catch (error) {
-            throw new Error("Renderer output preflight could not record the selected backend", { cause: error });
+            throw new Error(
+              "Renderer output preflight could not record the selected backend",
+              { cause: error },
+            );
           }
         }
       }
@@ -1644,10 +1734,15 @@ export async function createInitialServerSetupHost(
       );
     },
   };
+  // A file on disk alone cannot prove this installation committed.
+  let initialComplete = false;
   async function locked(operation) {
     const lock = await acquireMutationLock();
     try {
-      return await operation();
+      const result = await operation();
+      if (kind === "initial" && (result.installed || result.committed))
+        initialComplete = true;
+      return result;
     } finally {
       await lock.release();
     }
@@ -1674,7 +1769,11 @@ export async function createInitialServerSetupHost(
       envelope,
       pendingId: pending?.id ?? null,
       ...(kind === "initial"
-        ? { imageUpdatePolicy: installedImageUpdatePolicy(parseEnv(after.environment)) }
+        ? {
+            imageUpdatePolicy: installedImageUpdatePolicy(
+              parseEnv(after.environment),
+            ),
+          }
         : {}),
       ...(current
         ? {
@@ -1685,13 +1784,13 @@ export async function createInitialServerSetupHost(
       unchanged,
       units: unchanged
         ? []
-        : pending?.units ?? [
+        : (pending?.units ?? [
             ...adapter.units(candidate, before, after),
             ...(current?.deployment.ingress?.tlsProvider === "automatic" ||
             candidate.deployment.ingress.tlsProvider === "automatic"
               ? [lanUnit, lanTimer, lanRenew]
               : []),
-          ],
+          ]),
       credentialChanges: installationCredentialChanges(before, after),
       generatedConfigChanges: installationGeneratedConfigChanges(before, after),
     };
@@ -1702,59 +1801,67 @@ export async function createInitialServerSetupHost(
       await confirm(reviewed);
       if (!reviewed.unchanged)
         await prepareServerSetupDirectory(journalRoot, 0, 0o700);
-      const operation = () => applyInstallation(
-        store,
-        adapter,
-        reviewed.envelope,
-        credentials,
-        kind === "ingress"
-          ? async (before) => {
-              const current = importServerSetupReview(before.environment);
-              const overrides = await readSetupRuntimeOverrides(current);
-              if (
-                JSON.stringify(overrides) !== JSON.stringify(reviewed.overrides)
-              )
-                throw Object.assign(
-                  new Error("Ingress settings changed after review"),
-                  {
-                    code: "SETTINGS_CHANGED",
-                  },
-                );
-            }
-          : undefined,
-      );
+      const operation = () =>
+        applyInstallation(
+          store,
+          adapter,
+          reviewed.envelope,
+          credentials,
+          kind === "ingress"
+            ? async (before) => {
+                const current = importServerSetupReview(before.environment);
+                const overrides = await readSetupRuntimeOverrides(current);
+                if (
+                  JSON.stringify(overrides) !==
+                  JSON.stringify(reviewed.overrides)
+                )
+                  throw Object.assign(
+                    new Error("Ingress settings changed after review"),
+                    {
+                      code: "SETTINGS_CHANGED",
+                    },
+                  );
+              }
+            : undefined,
+        );
       // First-time setup records the Owner it creates.
       return kind === "ingress"
-        ? auditSetupChange({ scope: kind, candidate, reviewed, reason }, operation)
+        ? auditSetupChange(
+            { scope: kind, candidate, reviewed, reason },
+            operation,
+          )
         : operation();
     });
   return Object.freeze({
     scope:
       kind === "initial" ? "initial-prepared-host" : "ingress-prepared-host",
     current: async () => {
-      const pending = await store.journal();
+      const pending = initialComplete ? null : await store.journal();
       return pending
         ? importServerSetupReview(pending.after.environment)
-        : kind === "ingress"
+        : kind === "ingress" || initialComplete
           ? importServerSetupReview(await store.read(store.slot("environment")))
           : initialServerSetupDefaults(process.env.N624_INITIAL_RUNTIME);
     },
     settings: async () => {
-      const pending = kind === "initial" ? await store.journal() : null;
-      const contents = kind === "ingress"
+      const installed = kind === "ingress" || initialComplete;
+      const pending = installed ? null : await store.journal();
+      const contents = installed
         ? await store.read(store.slot("environment"))
-        : pending?.after.environment ?? null;
+        : (pending?.after.environment ?? null);
       return {
         inventory: await readSettingsInventory(contents, gid, {
-          initial: kind === "initial" && !pending,
+          initial: !installed && !pending,
         }),
-        ...(kind !== "ingress" || contents === null
+        ...(!installed || contents === null
           ? {}
           : {
               overrides: await readSetupRuntimeOverrides(
                 importServerSetupReview(contents),
               ),
-              configuredEnvironment: [...contents.matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map(([, key]) => key),
+              configuredEnvironment: [
+                ...contents.matchAll(/^([A-Z][A-Z0-9_]*)=/gm),
+              ].map(([, key]) => key),
             }),
       };
     },

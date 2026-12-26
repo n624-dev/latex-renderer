@@ -4,10 +4,10 @@ category: API
 title: Genel API
 description: HTTP üzerinden ZIP gönderin, dönüştürmenin durumunu sorgulayın ve PDF’yi indirin.
 navOrder: 70
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "47c7af137f14"
-translatedFrom: "c79f509c08fe"
+revision: "789e4130b5be"
+translatedFrom: "844a18847977"
 ---
 
 ## İş akışı {#利用の流れ}
@@ -35,7 +35,7 @@ Tüm kimlik bilgilerini HTTP `Authorization: Bearer <TOKEN>` üstbilgisinde gön
   - `render:draft:read` — Paylaşılan taslağın meta verilerini ve dosyalarını okuma.
   - `render:draft:write` — Paylaşılan taslakları açma, düzenleme ve kaydetme.
   - `render:pdf:inspect` — Bu anahtara ait işler için PDF denetimi isteme ve sonuçları okuma.
-- **Kısa ömürlü belirteçler (`uploadTicket` ve `jobTicket`).** ZIP yükleme, durum sorgulama, iptal, dosya indirme veya işi silme için kullanılır.
+- **Kısa ömürlü belirteçler (`uploadTicket` ve `jobTicket`).** ZIP yükleme, durum sorgulama, iptal, dosya indirme veya işi silme için kullanılır. Yenilenen biletle iptal veya silme için anahtarda `render:create` izni de gerekir.
 
 Belge durumunu okuma veya değiştirme ve revizyon temizliğini uygulama izinlerini anahtarı oluştururken açıkça seçin.
 
@@ -50,6 +50,7 @@ Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemler
 
 | Yöntem | Yol | Amaç |
 | --- | --- | --- |
+| `GET` | `/api/v1/job-tickets/list` | İş geçmişi (`render:read:own`) |
 | `GET` / `HEAD` | `/api/v1/health` | Gateway’in yanıt verip vermediğini denetleme. Kimlik doğrulama gerekmez. HEAD içerik döndürmez. |
 | `GET` | `/api/v1/source-tickets` | İşleme API anahtarıyla geçerli ZIP sınırlarını okuma |
 | `POST` | `/api/v1/source-tickets` | Girdi için yer ayırma veya aynı kullanıcının ZIP’ini yeniden kullanma |
@@ -65,7 +66,7 @@ Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemler
 | `GET` | `/api/v1/jobs/{jobId}` | İşin durumunu ve hatalarını alma |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Kuyruktaki veya çalışan işi iptal etme |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | PDF, günlük, yapılandırılmış hata veya SVG alma |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | `page-N.png` önizlemesini alma (`?dpi=300`) |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | `page-N.png` önizlemesini alma (`page-2.png?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | Tamamlanmış işi silinmek üzere işaretleme |
 | `GET` / `POST` | `/api/v1/projects` | Kayıtlı projeleri listeleme veya oluşturma |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Ayrıntı ve revizyon alma, projeyi yeniden adlandırma veya silme (kaydı gizleme) |
@@ -75,10 +76,25 @@ Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemler
 | `POST` | `/api/v1/projects/{projectId}/draft/changes` | Tam olarak belirtilen taslak sürümüne toplu değişiklik uygulama |
 | `POST` | `/api/v1/projects/{projectId}/draft/preview` | Belirtilen sürümün PDF önizlemesini oluşturma veya yeniden kullanma |
 | `POST` | `/api/v1/projects/{projectId}/draft/save` | Taslağı değişmez revizyon olarak kaydetme |
+
+### Ortam, yazı tipleri ve tanılama {#api-environment}
+
+| Yöntem | Yol | Amaç |
+| --- | --- | --- |
 | `GET` | `/api/v1/environment` | İşleme ortamını ve sınırları okuma |
 | `GET` | `/api/v1/environment/profiles` | Yazım profillerini ve doğrulama durumlarını okuma |
 | `POST` | `/api/v1/environment/packages/check` | Belirtilen paketlerin yüklü olup olmadığını denetleme |
 | `GET` | `/api/v1/environment/packages/search` | Paket adlarını arama |
+| `GET` | `/api/v1/fonts` | Yazı tiplerini listele (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/check` | Gerekli yazı tiplerini denetle (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/import` | Yazı tipi paketini içe aktar (Yalnızca yöneticiler · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/export` | Yazı tipi paketini dışa aktar (Yalnızca yöneticiler · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/diagnose` | Yazı tipi deposunu denetle (Yalnızca yöneticiler · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts` | Yazı tipi yükle (`render:fonts:write`) |
+| `GET` | `/api/v1/fonts/{fontId}` | Yazı tipi ayrıntılarını göster (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/{fontId}/share` | Herkesle paylaş (yalnızca yöneticiler) (`render:fonts:share`) |
+| `POST` | `/api/v1/fonts/{fontId}/disable` | Yazı tipini devre dışı bırak (`render:fonts:write`) |
+| `DELETE` | `/api/v1/fonts/{fontId}` | Yazı tipini sil (`render:fonts:write`) |
 | `POST` | `/api/v1/environment/fonts/check` | Belirtilen yazı tiplerinin yüklü olup olmadığını denetleme |
 | `GET` | `/api/v1/environment/fonts/search` | Yazı tipi adlarını arama |
 | `POST` | `/api/v1/environment/requirements/check` | Belge gereksinimlerini Runtime ile karşılaştırma |
@@ -89,6 +105,16 @@ Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemler
 | `GET` | `/api/v1/job-tickets/{jobId}/manifest` | İşin girdi, Runtime ve çıktı tanımlayıcılarını okuma |
 | `POST` | `/api/v1/pdf-inspections/compare` | İki PDF’nin denetim sonuçlarını karşılaştırma |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Belirtilen PDF’nin denetimini okuma veya isteme |
+
+Çalıştırma ayrıntıları için her iki istekte de `Prefer: render-production-v1` başlığını gönderin.
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — Girdileri, koşulları ve aşama ölçümlerini inceleyin. Sayıyı `limit` ile ayarlayın ve sonraki sayfa için `page.nextOffset` değerini `offset` olarak iletin.
+- `POST /api/v1/pdf-inspections/compare` — Önce her PDF için inceleme isteyin ve iki raporun da hazır olmasını bekleyin. İş kimlikleri ve PDF SHA-256 değerleriyle iki raporu karşılaştırın. Üst verileri, metni ve sayfa görüntülerini ayrı ayrı inceleyin. Özet değeri tek başına aynı sonucu garanti etmez. PDF ve SVG farklı olabilir.
+
+### Sürümler ve depolama {#api-revisions}
+
+| Yöntem | Yol | Amaç |
+| --- | --- | --- |
 | `POST` | `/api/v1/projects/{projectId}/revisions` | Hazır girdiyi değişmez revizyon olarak kaydetme |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | Revizyonun iş geçmişini alma |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/files` | Kayıtlı revizyonun dosyalarını listeleme veya `path` vererek metin okuma |
@@ -97,8 +123,10 @@ Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemler
 | `GET` | `/api/v1/projects/{projectId}/document-state` | Koşulları, benimsemeyi ve isteğe bağlı olarak revizyon değişiklik geçmişini okuma |
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Beklenen sürümde koşulları değiştirme |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Benimsenen revizyonu ayarlama veya kaldırma |
-| `GET` | `/api/v1/projects/{projectId}/final-version` | Kendi projenizin son sürümünü ve saklanan çıktıları okuma |
-| `PATCH` | `/api/v1/projects/{projectId}/final-version` | Tam olarak belirtilen son işi ayarlama, değiştirme veya kaldırma. Kaldırma, özgün sona erme zamanını geri getirir. |
+| `GET` | `/api/v1/projects/{projectId}/output-retention` | [Proje çıktılarının saklama ayarlarını göster](/tr/docs/projects/#project-output-retention) · `render:project:state:read` |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Önce etkisini inceleyip açıklayın. Onaydan sonra `planHash` ile tekrarlayın. Koruma kalkınca süre hemen dolabilir. `release-all` tüm ek korumaları kaldırır. Son sürüm korunur. · `render:project:state:write` |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | [Projenin son sürümü](/tr/docs/projects/#project-final-version) · `render:project:state:read` |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Projenin son sürümü](/tr/docs/projects/#project-final-version) · `render:project:state:write` |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Projenin PDF incelemelerini listeleme veya kaydetme |
 | `GET` | `/api/v1/projects/{projectId}/storage-usage` | Projenin depolama kullanımını, sahibin görebildiği Source başvurularını ve hesap kotasını okuma |
 | `POST` | `/api/v1/projects/{projectId}/revision-protection` | Kayıtlı revizyonun açık korumasını ayarlama veya kaldırma |
@@ -110,10 +138,17 @@ Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemler
 > [!DETAILS] Kayıtlı projeler ve bakım modları
 >
 > - **Paylaşılan taslak önizlemesi.** `render:create` ve `render:draft:write` izinleri olan bir API anahtarıyla `version` gönderin. Dönen `jobId` için belirteç alındığında aynı kullanıcı önizlemenin durumunu ve çıktılarını okuyabilir. Paylaşılan önizleme belirteçleri iptal etme veya silme izni vermez.
-> - **Proje parametreleri.** Listelerde, ayrıntılarda ve iş geçmişinde sayfalamak için `cursor` ve `pageSize` kullanın. Revizyon kaydederken (`POST .../revisions`) `sourceId`, `entrypoint` (bir `.tex` dosyasına göreli yol), `displayName`, `originalFilename` ve `outputs` gönderin. Proje, girdi ve giriş noktası eşleşiyorsa mevcut revizyon kullanılır. Revizyonu işleme (`POST .../render`) 16–200 karakterlik bir `Idempotency-Key` gerektirir. `outputs` verilmezse ilk ayarlar kullanılır.
+> - Listelerde `cursor` ve `pageSize` kullanın. Sürümü kaydetmek için `POST .../revisions` ile `sourceId`, `entrypoint`, `displayName` ve `originalFilename` gönderin. Bu işlem, `sourceId`, `entrypoint`, `engine`, `outputs` ve `fontIds` eşleşirse aynı projede yazım profili olmayan bir revizyonu yeniden kullanır. Revizyonu işleme (`POST .../render`) 16–200 karakterlik bir `Idempotency-Key` gerektirir. `outputs` verilmezse ilk ayarlar kullanılır.
 > - **Bakım kısıtları**
 >   - `reject-new-jobs` projeleri görüntülemeye, yeniden adlandırıp silmeye, revizyon kaydetmeye ve girdi hazırlamaya izin verir. Yeni işler reddedilir.
->   - `read-only` ve `lockdown` proje değişikliklerini, girdi için yer ayırmayı, yüklemeyi, revizyonları ve girdiye başvuruları reddeder. Önceden yer ayrılmış yüklemelerde yayımlanmadan önce mod yeniden denetlenir. Yeni mod yasaklıyorsa yükleme tamamlanmaz.
+>   - `read-only` — Okumaya izin verir. Proje değişiklikleri ve önceden ayrılmış yüklemeler dahil kaynak dosyalara yazma engellenir.
+>   - `lockdown` (`503 LOCKDOWN`) — Yeni istekler, görüntüleme ve indirme engellenir. Aktarımlar durur. Çalışan işler kuyruğa döner ve yönetici hizmeti yeniden başlatana kadar bekler. Kısa bir durdurmada bile önizlemeler, PDF kontrolleri ve belge testleri kuyruğa geri döner.
+
+`GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Tek seferlik işler dahil hesap işlerini duruma göre filtreleyin. Taslak önizlemeleri hariçtir. Sonraki sayfa — `status=failed&cursor=<nextCursor>`.
+
+Otomatik temizlikten sonra işler kayıt süresi dolana kadar geçmişte kalır. `status` ve `detailAccess` değerleri `expired` ise ayrıntılar açılamaz.
+
+**`POST /api/v1/projects`** `Idempotency-Key` başlığı isteğe bağlıdır. Proje kimliğini almak için aynı adı ve anahtarı 24 saat içinde tekrar gönderin. `409 IDEMPOTENCY_CONFLICT` (`displayName`) · `410 IDEMPOTENT_RESOURCE_GONE`.
 
 ## Tek seferlik render için oluşturulan kaynağı indirme {#単発sourceのダウンロード}
 
@@ -259,9 +294,11 @@ Content-Length: <ZIP size in bytes>
 
 ### Saklama ve devam eden indirmelerin korunması {#render-retention}
 
+Tek seferlik çıktılar otomatik olarak temizlendikten sonra Source ve iş geçmişi kullanılabildiği sürece işi tekrarlayabilirsiniz.
+
 Yeni işlerin çıktıları varsayılan olarak tek seferlik işlemlerde 7 gün, proje sürümlerinin işlenmesinde 30 gün sonra sona erer. Süre PDF'nin yayımlanmasıyla veya bu bilgi yoksa işin tamamlanması ya da son güncellemeyle başlar. Süre dolduğunda temizlenmeyi bekleyen dosyalar hâlâ bulunsa bile yeni indirme başlatılamaz. Bu kural web, API, işleyici ve Remote MCP için geçerlidir. Zamanında başlayan indirmeler, ZIP alımları ve MCP okumaları silinmeye karşı korumayı yalnızca veri aktarılırken yeniler. Koruma işlem bittiğinde veya bağlantı kesildiğinde bırakılır. Aktarım olağan dışı kesilirse son yenilemeden 5 dakika sonra sona erer. Yenileme başarısız olursa süresi dolmuş dosyalar yeniden açılmadan aktarım iptal edilir.
 
-Her yeni iş kabul edildiğinde saklama ayarlarını kaydeder. Değişiklikler yeni işler için geçerlidir. [Projenin son sürümü](/tr/docs/projects/#project-final-version), seçilen PDF’yi ve yayımlanmış SVG çıktılarını süresiz saklar. Seçim kaldırılır veya değiştirilirse önceki işin ilk son tarihi yeniden geçerli olur. Bu tarih geçmiş olabilir. Bkz. [yönetim saklama ayarları](/tr/docs/server-setup/#render-retention-controls).
+Her yeni iş kabul edildiğinde saklama ayarlarını kaydeder. Değişiklikler yeni işler için geçerlidir. [Projenin son sürümü](/tr/docs/projects/#project-final-version), seçilen PDF’yi ve yayımlanmış SVG çıktılarını süresiz saklar. [yönetim saklama ayarları](/tr/docs/server-setup/#render-retention-controls). Son sürümü değiştirdiğinizde ayrı korumalar devam eder. İşi veya projeyi silmeden ya da SVG’yi yeniden denemeden önce iki korumayı da kaldırın.
 
 ## Sık hatalar {#共通エラー}
 
@@ -278,6 +315,7 @@ HTTP API’leri hem başarılı hem de hatalı yanıtlarda bu başlığı dönd�
 | `400` | Geçersiz girdi, üstbilgi veya ZIP içeriği | Göndermeden önce verileri düzeltin |
 | `401` / `403` | Geçersiz, süresi dolmuş veya kapsamı yetersiz belirteç | Kimlik bilgilerini ve izinleri denetleyin |
 | `404` / `410` | İş veya dosya yok, başka anahtara ait ya da girdinin süresi dolmuş | Gerekirse yeni iş oluşturun |
+| `408` | `UPLOAD_TIMEOUT` | Yüklemeyi yeniden deneyin |
 | `409` | Uyuşmayan durum veya `Idempotency-Key` çakışması | Mevcut durumu sorgulayın |
 | `429` / `503` | Hız sınırı, yetersiz kapasite, dolu kuyruk veya bakım | Yeniden denemeden önce bekleyin |
 
@@ -423,3 +461,36 @@ Linux’ta Bash için bu uçtan uca örnek yer ayırır, `source.zip` yükler, 2
 >     data=data,
 > ).raise_for_status()
 > ```
+
+## Ek yazı tipleri {#追加フォント}
+
+Yüklenen yazı tipleri özeldir. Yalnızca yöneticiler kendi yazı tiplerini paylaşabilir. Başkaları TeX ile asıl dosyayı okuyabilir. Yalnızca yeniden dağıtıma izin veriliyorsa paylaşın.
+
+`GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
+
+`POST /api/v1/fonts` · `application/octet-stream` · TTF/OTF/TTC/OTC ≤ 32 MiB · `licenseText` ≤ 64 KiB.
+
+Uzantı dahil en fazla 128 baytlık bir ASCII dosya adı kullanın.
+Tek satır UTF-8 JSON, LF ve yazı tipi baytlarını gönderin. Content-Length için toplam boyutu kullanın.
+
+```json
+{"filename":"Example.ttf","version":"1.0","licenseName":"OFL","licenseText":"…"}
+```
+
+Source işlerken ve sürüm kaydederken `fontIds` kullanın. Düzenlemeler ve taslak önizlemeleri seçimi devralır. MCP ile yazı tipi yüklenemez. Ek yazı tipleri LuaLaTeX veya XeLaTeX gerektirir. En çok 16 yazı tipi seçin (64 MiB). `"fontIds": ["font_…"]`
+
+Taslağı kaydetmeyi yeniden denerken `fontIds` sırası önemli değildir. Yazı tiplerini devralmak için alanı atlayın veya seçimi temizlemek için `[]` gönderin.
+
+Aynı ailede Regular ve Bold için ayrı dosyalar kullanabilirsiniz. Dosya ve stil adları farklı olmalıdır. Kalınlık, eğim veya genişlik farklı olmalıdır. Değişken yazı tipini ailesinden tek başına seçin.
+
+Gerekli yazı tiplerini denetle · `POST /api/v1/fonts/check` · `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` / `{"projectId":"project_…","revisionId":"revision_…"}` → `items`, `candidates`, `unavailable`, `truncated`.
+
+`GET /api/v1/job-tickets/{jobId}/diagnostics` · `Prefer: diagnostics-fonts` → `diagnostics.missingFonts`.
+
+Yalnızca yöneticiler · `/fonts/export` `{"fontIds":["font_…"]}` → `application/octet-stream` → `/fonts/import` (≤ 16, 32 MiB). `/fonts/diagnose` `{}` → `plan` → `{"repair":"…"}` (Süresi dolan yüklemeleri temizle).
+
+Kaydederken devralınan yazı tiplerinin seçili motorla uyumu da denetlenir. Her işlem aynı anda iki paket dışa aktarabilir. `503 FONT_EXPORT_BUSY` yanıtını alırsanız yeniden denemeden önce `Retry-After` alanında belirtilen saniye kadar bekleyin.
+
+Lisansın sunucuda kullanıma, gömmeye ve paylaşıma izin verdiğini doğrulayın. Dosyaları arşivlemeden tek tek yükleyin.
+
+Değişken yazı tipleri için LuaLaTeX kullanın. Renkli yazı tipleri desteklenmez. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.

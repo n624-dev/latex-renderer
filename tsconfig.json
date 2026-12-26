@@ -5,6 +5,7 @@
     "allowJs": true,
     "paths": {
       "@latex-renderer/shared": ["./packages/shared/src/index.ts"],
+      "@latex-renderer/shared/retry": ["./packages/shared/src/retry.ts"],
       "@latex-renderer/shared/request-diagnostics": [
         "./packages/shared/src/request-diagnostics.ts"
       ],
@@ -41,8 +42,14 @@
       "@latex-renderer/shared/source-path": [
         "./packages/shared/src/source-path.ts"
       ],
+      "@latex-renderer/shared/tex-tokens": [
+        "./packages/shared/src/tex-tokens.ts"
+      ],
       "@latex-renderer/shared/source-zip": [
         "./packages/shared/src/source-zip.ts"
+      ],
+      "@latex-renderer/shared/source-preflight": [
+        "./packages/shared/src/source-preflight.ts"
       ],
       "@latex-renderer/shared/source-zip-node": [
         "./packages/shared/src/source-zip-node.ts"
@@ -84,6 +91,9 @@
       "@latex-renderer/log-parser": ["./packages/log-parser/src/index.ts"],
       "@latex-renderer/api-client": ["./packages/api-client/src/index.ts"],
       "@latex-renderer/client-core": ["./packages/client-core/src/index.ts"],
+      "@latex-renderer/client-core/browser-refresh": [
+        "./packages/client-core/src/browser-refresh.ts"
+      ],
       "@latex-renderer/client-core/status-interval": [
         "./packages/client-core/src/status-interval.ts"
       ],

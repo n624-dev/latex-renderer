@@ -1,7 +1,11 @@
 import { claimAuxiliaryWork } from "./auxiliary-work.js";
 import type { RendererDatabase } from "@latex-renderer/database";
 import { AppError, nowIso } from "@latex-renderer/shared";
-import { rendererOutputMemory, rendererRuntimeDigest, type WorkerConfig } from "./config.js";
+import {
+  rendererOutputMemory,
+  rendererRuntimeDigest,
+  type WorkerConfig,
+} from "./config.js";
 import {
   assertDockerIsolation,
   assertRendererAdmission,
@@ -10,7 +14,12 @@ import {
   RendererOutputProbeFailed,
   RendererOutputUnavailable,
 } from "./docker.js";
-import { rendererOutputLock, rendererOutputVolume, tmpfsOutputMemory, type RendererOutputBackend } from "../../../deploy/scripts/renderer-output-settings.mjs";
+import {
+  rendererOutputLock,
+  rendererOutputVolume,
+  tmpfsOutputMemory,
+  type RendererOutputBackend,
+} from "../../../deploy/scripts/renderer-output-settings.mjs";
 import { rendererStageOutputConfig } from "./renderer-output.js";
 import { recoverOutputPools } from "./output-recovery.js";
 import { setImmediate as nextTurn } from "node:timers/promises";
@@ -20,7 +29,11 @@ import { createWorkerMetrics } from "./metrics.js";
 import { workerOutputHealth } from "./output-health.js";
 import { processJob } from "./job-processor.js";
 import { createPeriodicLeaseRecovery } from "./periodic-recovery.js";
-import { claimNextJob, workerClaimsAllowed } from "./queue.js";
+import {
+  claimNextJob,
+  returnInterruptedJob,
+  workerClaimsAllowed,
+} from "./queue.js";
 import {
   createAdmissionPublisher,
   createWorkerResourceMonitor,
@@ -29,7 +42,11 @@ import {
   storageNeeds,
   type AdmissionState,
 } from "./admission.js";
-import { planRenderMemory, rememberRenderMemory, RENDER_MEMORY_MAX } from "./memory-plan.js";
+import {
+  planRenderMemory,
+  rememberRenderMemory,
+  RENDER_MEMORY_MAX,
+} from "./memory-plan.js";
 import { diagnosticWriter } from "../../../deploy/scripts/service-diagnostics.mjs";
 import { resourceSampleMaxAgeMs } from "../../../deploy/scripts/host-resources.mjs";
 import { workerHasDemand } from "../../../deploy/scripts/worker-demand.mjs";
@@ -49,13 +66,18 @@ import {
   recoverPdfInspections,
 } from "./pdf-inspection.js";
 import { processPreview, recoverPreviewRequests } from "./preview-processor.js";
-import { hasCommittedRuntime } from "./preview-runtime-policy.js";
+import {
+  hasCommittedRuntime,
+  verifyManagerAdmission,
+} from "./preview-runtime-policy.js";
 import {
   collectSourceTrees,
   recoverSourceTreeReaders,
 } from "./source-tree-cache.js";
 
-async function runtimeActivationPending(journal: string | undefined): Promise<boolean> {
+async function runtimeActivationPending(
+  journal: string | undefined,
+): Promise<boolean> {
   if (journal === undefined) return false;
   try {
     await lstat(journal);
@@ -161,29 +183,50 @@ export async function runWorker(
   const recordEngine = (state: ContainerEngineState["state"]) => {
     engine = { state, checkedAt: nowIso() };
   };
-  const metrics = config.metricsEnabled ? createWorkerMetrics(clock) : undefined;
-  if (metrics) config.observeContainerOomKills = (count) => metrics.containerFinished(count);
+  const metrics = config.metricsEnabled
+    ? createWorkerMetrics(clock)
+    : undefined;
+  if (metrics)
+    config.observeContainerOomKills = (count) =>
+      metrics.containerFinished(count);
   const stopHeartbeat = startWorkerHeartbeat(
-      database, config.workerId, config.healthFile, () => outputHealth.read(), () => engine,
+      database,
+      config.workerId,
+      config.healthFile,
+      () => outputHealth.read(),
+      () => engine,
       metrics && (() => metrics.read()),
     ),
     recoverExpiredLeases = createPeriodicLeaseRecovery(database, config);
   const outputMemory = rendererOutputMemory(config);
-  const minimumMemory = config.minimumAvailableMemoryBytes === undefined
-    ? undefined : config.minimumAvailableMemoryBytes + outputMemory;
-  const memoryCeiling = (config.maximumMemoryBytes ?? RENDER_MEMORY_MAX) + outputMemory;
-  const monitor = minimumMemory === undefined
-    ? undefined : createWorkerResourceMonitor(database, config, readHostResources);
-  const publishAdmission = createAdmissionPublisher(database, {
-    startMemoryBytes: minimumMemory ?? 0,
-    maximumMemoryBytes: memoryCeiling,
-    maximumSwapBytes: config.maximumSwapBytes ?? 0,
-    minFreeStorageBytes: config.minFreeStorageBytes ?? 0,
-  }, diagnostic);
+  const minimumMemory =
+    config.minimumAvailableMemoryBytes === undefined
+      ? undefined
+      : config.minimumAvailableMemoryBytes + outputMemory;
+  const memoryCeiling =
+    (config.maximumMemoryBytes ?? RENDER_MEMORY_MAX) + outputMemory;
+  const monitor =
+    minimumMemory === undefined
+      ? undefined
+      : createWorkerResourceMonitor(database, config, readHostResources);
+  const publishAdmission = createAdmissionPublisher(
+    database,
+    {
+      startMemoryBytes: minimumMemory ?? 0,
+      maximumMemoryBytes: memoryCeiling,
+      maximumSwapBytes: config.maximumSwapBytes ?? 0,
+      minFreeStorageBytes: config.minFreeStorageBytes ?? 0,
+    },
+    diagnostic,
+  );
   const storageNeed = storageNeeds(config);
-  const assessWork = (memoryBytes: number | undefined, storage: typeof storageNeed.render) =>
+  const assessWork = (
+    memoryBytes: number | undefined,
+    storage: typeof storageNeed.render,
+  ) =>
     monitor === undefined || memoryBytes === undefined
-      ? undefined : monitor.assess({ memoryBytes, storage });
+      ? undefined
+      : monitor.assess({ memoryBytes, storage });
   const admissionProbe: {
     image?: string | undefined;
     backend?: RendererOutputBackend | undefined;
@@ -194,12 +237,23 @@ export async function runWorker(
   let legacyDiskLease: InheritedMutationLock | undefined;
   const outputLease = async () => {
     if (admissionProbe.diskLease) return;
-    const primary = await acquireInheritedMutationLockForPath(rendererOutputLock, { directory: true }).catch((error: unknown) => {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT" || config.outputDisk || config.outputPools?.length) throw error;
+    const primary = await acquireInheritedMutationLockForPath(
+      rendererOutputLock,
+      { directory: true },
+    ).catch((error: unknown) => {
+      if (
+        (error as NodeJS.ErrnoException).code !== "ENOENT" ||
+        config.outputDisk ||
+        config.outputPools?.length
+      )
+        throw error;
     });
     if (!primary) return;
     try {
-      legacyDiskLease = await acquireInheritedMutationLockForPath(rendererOutputVolume, { directory: true }).catch((error: unknown) => {
+      legacyDiskLease = await acquireInheritedMutationLockForPath(
+        rendererOutputVolume,
+        { directory: true },
+      ).catch((error: unknown) => {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
         return undefined;
       });
@@ -217,18 +271,30 @@ export async function runWorker(
   };
   let diskFailures = 0;
   const hasAdmission = (image: string) => admissionProbe.image === image;
-  const retryDisk = (image: string, error: unknown, probingFallback = false) => {
-    const message = error instanceof Error ? error.message : "Renderer disk output is unavailable";
+  const retryDisk = (
+    image: string,
+    error: unknown,
+    probingFallback = false,
+  ) => {
+    const message =
+      error instanceof Error
+        ? error.message
+        : "Renderer disk output is unavailable";
     const mountFailure = error instanceof RendererOutputProbeFailed;
     const base = mountFailure ? 30_000 : 5_000;
     const backoff = Math.min(base * 2 ** diskFailures, 120_000);
     diskFailures = Math.min(diskFailures + 1, 5);
-    outputHealth.rejectMount(image, message, probingFallback ? Infinity : Date.now() + backoff);
+    outputHealth.rejectMount(
+      image,
+      message,
+      probingFallback ? Infinity : Date.now() + backoff,
+    );
     return backoff;
   };
   config.outputVerificationFailed = (message) => {
     admissionProbe.image = undefined;
-    if (config.outputDisk) retryDisk(config.image, new RendererOutputUnavailable(message));
+    if (config.outputDisk)
+      retryDisk(config.image, new RendererOutputUnavailable(message));
     else outputHealth.recordProbe(message);
     stopHeartbeat.refresh?.();
     diagnostic({ event: "renderer_worker.output_wait", message });
@@ -236,6 +302,7 @@ export async function runWorker(
   const assertEngine = async () => {
     try {
       await assertDockerIsolation(config);
+      await verifyManagerAdmission(config);
       recordEngine("ready");
     } catch (error) {
       recordEngine("failed");
@@ -246,12 +313,15 @@ export async function runWorker(
     const journal = config.runtimeActivationJournal;
     let activating = await runtimeActivationPending(journal);
     if (config.rendererEnvironmentFile !== undefined && !activating) {
-      const environment = await readFile(config.rendererEnvironmentFile, "utf8")
-        .catch(() => "");
+      const environment = await readFile(
+        config.rendererEnvironmentFile,
+        "utf8",
+      ).catch(() => "");
       activating = await runtimeActivationPending(journal);
       if (!activating) {
         const image = parseEnv(environment).RENDERER_IMAGE;
-        if (image === undefined || rendererRuntimeDigest(image) === null) return false;
+        if (image === undefined || rendererRuntimeDigest(image) === null)
+          return false;
         config.image = image;
       }
     }
@@ -274,8 +344,7 @@ export async function runWorker(
       admissionProbe.retryAt = 0;
       admissionProbe.backend = backend;
     }
-    if (hasAdmission(image) && !diskOutputNeedsReset(config))
-      return true;
+    if (hasAdmission(image) && !diskOutputNeedsReset(config)) return true;
     if (Date.now() < admissionProbe.retryAt) return false;
     admissionProbe.image = undefined;
     admissionProbe.pending = (async () => {
@@ -287,13 +356,20 @@ export async function runWorker(
         await assertEngine();
         await assertRendererAdmission({ ...config, image });
         if (config.outputDisk) {
-          const stage = rendererStageOutputConfig({ ...config, image, maxOutputBytes: Math.min(config.maxOutputBytes, 4 * 1024 ** 2) });
+          const stage = rendererStageOutputConfig({
+            ...config,
+            image,
+            maxOutputBytes: Math.min(config.maxOutputBytes, 4 * 1024 ** 2),
+          });
           if (stage.outputTmpfs) await assertRendererAdmission(stage);
         }
       } catch (error) {
         if (
           !config.outputDisk ||
-          !(error instanceof RendererOutputProbeFailed || error instanceof RendererOutputUnavailable)
+          !(
+            error instanceof RendererOutputProbeFailed ||
+            error instanceof RendererOutputUnavailable
+          )
         )
           throw error;
         const auto = config.outputState?.configuredMode === "auto";
@@ -316,7 +392,10 @@ export async function runWorker(
     })()
       .catch((error: unknown) => {
         admissionProbe.retryAt = Date.now() + 5000;
-        const message = error instanceof Error ? error.message : "Renderer admission probe failed";
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Renderer admission probe failed";
         outputHealth.recordProbe(message, admissionProbe.backend);
         stopHeartbeat.refresh?.();
         diagnostic({ event: "renderer_worker.output_wait", message });
@@ -352,7 +431,10 @@ export async function runWorker(
             await recoverOutput().catch((error: unknown) => {
               diagnostic({
                 event: "renderer_worker.output_cleanup_deferred",
-                message: error instanceof Error ? error.message : "Output cleanup was deferred",
+                message:
+                  error instanceof Error
+                    ? error.message
+                    : "Output cleanup was deferred",
               });
             });
           maintenanceHealthy = true;
@@ -369,10 +451,15 @@ export async function runWorker(
         nextSourceTreeCollection = Date.now() + 15 * 60_000;
         // A maintenance-only activation has no work to admit. Probing output
         // would start a container and wake the engine an idle host keeps asleep.
-        if (starting && (config.outputTmpfs || config.outputDisk) && !isShuttingDown() &&
-            !(maintenanceOnly && !workerHasDemand(database.raw)) &&
-            !awaitingRecovery.size && !database.pdfInspections.hasRunning() &&
-            !database.documentProbes.running())
+        if (
+          starting &&
+          (config.outputTmpfs || config.outputDisk) &&
+          !isShuttingDown() &&
+          !(maintenanceOnly && !workerHasDemand(database.raw)) &&
+          !awaitingRecovery.size &&
+          !database.pdfInspections.hasRunning() &&
+          !database.documentProbes.running()
+        )
           await canClaim();
       }
       if (Date.now() >= nextPreviewRecovery) {
@@ -430,7 +517,9 @@ export async function runWorker(
       if (isShuttingDown()) break;
       // Work that is about to start needs a current reading. While the host
       // holds every Job back, one reading serves several turns.
-      const sampled = monitor?.sample(hostState === "ready" ? 1000 : resourceSampleMaxAgeMs);
+      const sampled = monitor?.sample(
+        hostState === "ready" ? 1000 : resourceSampleMaxAgeMs,
+      );
       const host = assessWork(minimumMemory, storageNeed.render);
       const previousState = hostState;
       hostState = host?.state ?? "ready";
@@ -450,8 +539,10 @@ export async function runWorker(
           timestamp: nowIso(),
         });
       }
-      let candidates = hostState === "ready"
-        ? database.worker.admissionCandidates(admissionAfter) : [];
+      let candidates =
+        hostState === "ready"
+          ? database.worker.admissionCandidates(admissionAfter)
+          : [];
       if (!candidates.length && admissionAfter) {
         admissionAfter = undefined;
         if (hostState === "ready")
@@ -509,7 +600,8 @@ export async function runWorker(
           ? tmpfsOutputMemory(Math.min(config.maxOutputBytes, 10 * 1024 ** 2))
           : outputMemory;
         const allowed = (memoryBytes: number) =>
-          assessWork(memoryBytes + auxiliaryOutputMemory, storageNeed.auxiliary)?.state === "ready";
+          assessWork(memoryBytes + auxiliaryOutputMemory, storageNeed.auxiliary)
+            ?.state === "ready";
         return {
           allowPreview: allowed(384 * 1024 * 1024),
           allowProbe: allowed(minimumMemory - outputMemory),
@@ -534,7 +626,9 @@ export async function runWorker(
         workerHasDemand(database.raw, { includeMaintenance: false })
           ? await withHostRuntimeAdmission(config.hostRuntimeRoot, async () => {
               if (
-                (await runtimeActivationPending(config.runtimeActivationJournal)) &&
+                (await runtimeActivationPending(
+                  config.runtimeActivationJournal,
+                )) &&
                 !(await hasCommittedRuntime(config))
               )
                 return;
@@ -650,7 +744,12 @@ export async function runWorker(
       } catch (error) {
         if (error instanceof RendererCleanupDeferred) {
           if (error instanceof RendererOutputUnavailable)
-            database.worker.expireRecoveryClaim(job.id, config.workerId, job.lease_generation, nowIso());
+            database.worker.expireRecoveryClaim(
+              job.id,
+              config.workerId,
+              job.lease_generation,
+              nowIso(),
+            );
           else recordEngine("failed");
           awaitingRecovery.add(job.id);
           deferredJobMs.set(job.id, clock() - began);
@@ -663,6 +762,7 @@ export async function runWorker(
           );
           continue;
         }
+        if (returnInterruptedJob(database, config.workerId, job)) continue;
         const storageFull = isArtifactStorageFull(error);
         const message = storageFull
             ? "Renderer artifact storage is full"
@@ -697,6 +797,7 @@ export async function runWorker(
               : "RENDERER_FAILED",
           rejected ? "rejected" : "failed",
         );
+        if (returnInterruptedJob(database, config.workerId, job)) continue;
         console.error(
           JSON.stringify({
             event: "renderer_worker.job_failed",
@@ -716,6 +817,10 @@ export async function runWorker(
     stopHeartbeat();
     await admissionProbe.pending;
     delete config.outputLockFd;
-    try { await legacyDiskLease?.release(); } finally { await admissionProbe.diskLease?.release(); }
+    try {
+      await legacyDiskLease?.release();
+    } finally {
+      await admissionProbe.diskLease?.release();
+    }
   }
 }

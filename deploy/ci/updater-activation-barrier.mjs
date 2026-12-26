@@ -99,8 +99,11 @@ export async function verifyActivationCommitBarrier(slots, release) {
       `Activation barrier requires a clean candidate: ${JSON.stringify(before)}`,
     );
   const { envelope } = await slots.verify(before.candidate);
-  if (before.current === before.candidate || envelope.version !== release.version ||
-      envelope.commit !== release.commit)
+  if (
+    before.current === before.candidate ||
+    envelope.version !== release.version ||
+    envelope.commit !== release.commit
+  )
     throw new Error("Activation barrier requires the nominated release");
   // Keep the fixture in the controller's state directory so it can record
   // the timeout under the same permissions as its normal operation state.
@@ -143,11 +146,16 @@ export async function verifyActivationCommitBarrier(slots, release) {
     // Longer than the former 10-second cutover delay, with no helper lock held.
     // A slow host can start the gate late, so also wait for its first request
     // to time out.
-    const observed = () => readFile(timedOut, "utf8").catch((error) => {
-      if (error.code !== "ENOENT") throw error;
-      return null;
-    });
-    for (let elapsed = 0; elapsed < 14 || (elapsed < 60 && (await observed()) !== "timed-out"); elapsed++) {
+    const observed = () =>
+      readFile(timedOut, "utf8").catch((error) => {
+        if (error.code !== "ENOENT") throw error;
+        return null;
+      });
+    for (
+      let elapsed = 0;
+      elapsed < 14 || (elapsed < 60 && (await observed()) !== "timed-out");
+      elapsed++
+    ) {
       await setTimeout(1000);
       if (
         (await property(controller, "MainPID")) !== oldPid ||

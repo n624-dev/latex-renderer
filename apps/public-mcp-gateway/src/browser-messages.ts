@@ -85,7 +85,7 @@ export const browserMessages: Readonly<Record<DisplayLocale, Catalog>> = {
     switchMismatch: "연결 방식을 변경하려면 기존과 동일한 Renderer 인스턴스와 계정을 사용하세요.",
     switchPermissions: "새 연결에는 현재 연결보다 더 많은 권한을 부여할 수 없습니다.",
     switchRevocationPending: "연결 방식이 변경되었습니다. 게이트웨이가 이전 HTTPS 접근 권한 취소를 다시 시도합니다.",
-    connect: "LaTeX Renderer 연결", httpsUrl: "Renderer HTTPS URL", connectHttps: "HTTPS로 연결", useCode: "연결 코드 사용",
+    connect: "LaTeX Renderer 연결", httpsUrl: "Renderer HTTPS 주소", connectHttps: "HTTPS로 연결", useCode: "연결 코드 사용",
     cancel: "취소", connectPrivate: "비공개 Renderer에 연결", enterCode: "Renderer의 ‘AI 연동’에서 이 코드를 입력하세요.", checkApproval: "승인 상태 확인",
     installation: "설치 인스턴스", account: "계정", permissions: "권한", confirm: "연결 확인",
     waiting: "Renderer의 승인을 기다리는 중", busy: "잠시 후 다시 시도하세요",

@@ -50,52 +50,62 @@ describe("PNG sizes over HTTP", () => {
     ["Renderer", `/api/v1/jobs/${jobId}`],
     ["App", `/app/api/v1/jobs/${jobId}`],
     ["Admin", `/admin/api/v1/jobs/${jobId}`],
-  ] as const)("serves and lists each size separately through %s", async (kind, base) => {
-    const f = await fixture();
-    const get = f.get(kind);
-    const page = `${base}/previews/page-1.png`;
-    for (const url of [page, `${page}?dpi=150`])
-      expect(await (await get(url)).text()).toBe("default page");
-    const sized = await get(`${page}?dpi=300`);
-    expect(await sized.text()).toBe("sized page");
-    expect(sized.headers.get("x-artifact-sha256")).toBe(variant.sha256);
-    if (kind !== "Renderer")
-      expect(sized.headers.get("content-disposition")).toBe(
-        'inline; filename="page-1-dpi-300.png"',
-      );
+  ] as const)(
+    "serves and lists each size separately through %s",
+    async (kind, base) => {
+      const f = await fixture();
+      const get = f.get(kind);
+      const page = `${base}/previews/page-1.png`;
+      for (const url of [page, `${page}?dpi=150`])
+        expect(await (await get(url)).text()).toBe("default page");
+      const sized = await get(`${page}?dpi=300`);
+      expect(await sized.text()).toBe("sized page");
+      expect(sized.headers.get("x-artifact-sha256")).toBe(variant.sha256);
+      if (kind !== "Renderer")
+        expect(sized.headers.get("content-disposition")).toBe(
+          'inline; filename="page-1-dpi-300.png"',
+        );
 
-    for (const query of [
-      "dpi=0",
-      "dpi=",
-      "dpi=1.5",
-      "dpi=300&dpi=300",
-      "dpi=300&widthPx=100",
-      "longEdgePx=8193",
-      "heightPx=1e3",
-    ]) {
-      const rejected = await get(`${page}?${query}`);
-      expect(rejected.status).toBe(400);
-      expect(await rejected.json()).toMatchObject({
-        error: { code: "PREVIEW_RESOLUTION_INVALID" },
-      });
-    }
+      for (const query of [
+        "dpi=0",
+        "dpi=",
+        "dpi=1.5",
+        "dpi=300&dpi=300",
+        "dpi=300&widthPx=100",
+        "longEdgePx=8193",
+        "heightPx=1e3",
+      ]) {
+        const rejected = await get(`${page}?${query}`);
+        expect(rejected.status).toBe(400);
+        expect(await rejected.json()).toMatchObject({
+          error: { code: "PREVIEW_RESOLUTION_INVALID" },
+        });
+      }
 
-    const job = (await (await get(base)).json()) as Record<string, unknown>;
-    const listed = job[kind === "Admin" ? "preview_variants" : "previewVariants"];
-    expect(listed).toEqual([
-      { ...variant, createdAt: f.now, downloadUrl: `${page}?dpi=300` },
-    ]);
-    if (kind === "Renderer")
-      expect(jobResponseSchema.parse(job).previews.map((a) => a.relativePath)).toEqual([
-        "previews/page-1.png",
+      const job = (await (await get(base)).json()) as Record<string, unknown>;
+      const listed =
+        job[kind === "Admin" ? "preview_variants" : "previewVariants"];
+      expect(listed).toEqual([
+        { ...variant, createdAt: f.now, downloadUrl: `${page}?dpi=300` },
       ]);
-    expect(f.database.previews.get(jobId, 1, dpi300)?.status).toBe("succeeded");
-  });
+      if (kind === "Renderer")
+        expect(
+          jobResponseSchema.parse(job).previews.map((a) => a.relativePath),
+        ).toEqual(["previews/page-1.png"]);
+      expect(f.database.previews.get(jobId, 1, dpi300)?.status).toBe(
+        "succeeded",
+      );
+    },
+  );
 
   it("leaves the field out when no other size exists", async () => {
     const f = await fixture();
-    f.database.raw.prepare("DELETE FROM artifacts WHERE relative_path LIKE 'previews/dpi%'").run();
-    const job: unknown = await (await f.get("Renderer")(`/api/v1/jobs/${jobId}`)).json();
+    f.database.raw
+      .prepare("DELETE FROM artifacts WHERE relative_path LIKE 'previews/dpi%'")
+      .run();
+    const job: unknown = await (
+      await f.get("Renderer")(`/api/v1/jobs/${jobId}`)
+    ).json();
     expect(job).not.toHaveProperty("previewVariants");
   });
 
@@ -114,7 +124,13 @@ describe("PNG sizes over HTTP", () => {
     if (!job) throw new Error("Missing Job");
     const pages = (resolution?: PreviewResolution) =>
       requestRenderPreviewPages(
-        f.database, job, sha256(files["result.pdf"]), [1, 2], 24, 1024, resolution,
+        f.database,
+        job,
+        sha256(files["result.pdf"]),
+        [1, 2],
+        24,
+        1024,
+        resolution,
       );
     expect(pages(dpi300)).toMatchObject({
       resolution: dpi300,
@@ -160,7 +176,9 @@ describe("PNG sizes in clients", () => {
     expect(await readFile(sized, "utf8")).toBe("sized page");
     await downloadJobArtifacts(client, jobId, output);
     expect(await readFile(sized, "utf8")).toBe("sized page");
-    expect(await readFile(join(output, "previews/page-1.png"), "utf8")).toBe("default page");
+    expect(await readFile(join(output, "previews/page-1.png"), "utf8")).toBe(
+      "default page",
+    );
   });
 
   it("does not accept the default page from a server without other sizes", async () => {
@@ -171,7 +189,9 @@ describe("PNG sizes in clients", () => {
         previewResolution: { dpi: 300 },
       }),
     ).rejects.toMatchObject({ code: "PREVIEW_UNSUPPORTED" });
-    await expect(readFile(join(output, "result.pdf"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(join(output, "result.pdf"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
   });
 
   it.each([
@@ -180,13 +200,16 @@ describe("PNG sizes in clients", () => {
     { previewPages: [1], pdfOnly: true, previewResolution: { dpi: 300 } },
     { previewPages: [1], previewResolution: { dpi: 300, widthPx: 10 } },
     { previewPages: [1], previewResolution: { dpi: Number.NaN } },
-  ])("rejects an unusable combination before any request: %o", async (options) => {
-    const { client, output, fetcher } = await wire(true);
-    await expect(
-      downloadJobArtifacts(client, jobId, output, options),
-    ).rejects.toMatchObject({ code: "PREVIEW_RESOLUTION_INVALID" });
-    expect(fetcher).not.toHaveBeenCalled();
-  });
+  ])(
+    "rejects an unusable combination before any request: %o",
+    async (options) => {
+      const { client, output, fetcher } = await wire(true);
+      await expect(
+        downloadJobArtifacts(client, jobId, output, options),
+      ).rejects.toMatchObject({ code: "PREVIEW_RESOLUTION_INVALID" });
+      expect(fetcher).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("PNG sizes through the public relay", () => {
@@ -207,17 +230,29 @@ describe("PNG sizes through the public relay", () => {
       },
     ) as { result: { preview: { resourceUri: string } } };
     expect(targets).toEqual([
-      { kind: "artifact", jobId, path: variant.relativePath, sha256: variant.sha256 },
+      {
+        kind: "artifact",
+        jobId,
+        path: variant.relativePath,
+        sha256: variant.sha256,
+      },
     ]);
-    expect(references.resource(authorization, output.result.preview.resourceUri)).toBe(resourceUri);
+    expect(
+      references.resource(authorization, output.result.preview.resourceUri),
+    ).toBe(resourceUri);
   });
 
   it("accepts only published preview paths", () => {
     const accepted = (path: string) =>
       rendererRelayDownloadTargetSchema.safeParse({
-        kind: "artifact", jobId, path, sha256: variant.sha256,
+        kind: "artifact",
+        jobId,
+        path,
+        sha256: variant.sha256,
       }).success;
-    expect(accepted(previewRelativePath(100, { mode: "longEdgePx", value: 2048 }))).toBe(true);
+    expect(
+      accepted(previewRelativePath(100, { mode: "longEdgePx", value: 2048 })),
+    ).toBe(true);
     for (const path of [
       "previews/dpi-300/page-101.png",
       "previews/dpi-150/page-1.png",
@@ -233,7 +268,11 @@ async function wire(supported: boolean) {
   const root = await mkdtemp(join(tmpdir(), "preview-size-"));
   cleanups.push(() => rm(root, { recursive: true, force: true }));
   const base = `/api/v1/jobs/${jobId}`;
-  const item = (type: string, relativePath: keyof typeof files, downloadUrl: string) => ({
+  const item = (
+    type: string,
+    relativePath: keyof typeof files,
+    downloadUrl: string,
+  ) => ({
     type,
     relativePath,
     size: files[relativePath].length,
@@ -255,7 +294,9 @@ async function wire(supported: boolean) {
     errorMessage: null,
     retentionExpiresAt: null,
     artifacts: [item("pdf", "result.pdf", `${base}/artifacts/result.pdf`)],
-    previews: [item("preview", "previews/page-1.png", `${base}/previews/page-1.png`)],
+    previews: [
+      item("preview", "previews/page-1.png", `${base}/previews/page-1.png`),
+    ],
     previewPageCount: 1,
   };
   let prepared = false;
@@ -272,15 +313,16 @@ async function wire(supported: boolean) {
       return Promise.resolve(
         Response.json({
           ...job,
-          ...(supported && prepared && {
-            previewVariants: [
-              {
-                ...variant,
-                createdAt: job.createdAt,
-                downloadUrl: `${base}/previews/page-1.png?dpi=300`,
-              },
-            ],
-          }),
+          ...(supported &&
+            prepared && {
+              previewVariants: [
+                {
+                  ...variant,
+                  createdAt: job.createdAt,
+                  downloadUrl: `${base}/previews/page-1.png?dpi=300`,
+                },
+              ],
+            }),
         }),
       );
     const sized = supported && url.searchParams.get("dpi") === "300";
@@ -366,7 +408,11 @@ async function fixture() {
   } as unknown as AccessJwtVerifier;
   const admin = createAdminApp({
     database,
-    apiKeys: new ApiKeyService(database, new Map([["v1", Buffer.alloc(32, 1)]]), "v1"),
+    apiKeys: new ApiKeyService(
+      database,
+      new Map([["v1", Buffer.alloc(32, 1)]]),
+      "v1",
+    ),
     browserAuth: legacyTestBrowserAuth(database, access),
     deploymentMode: "cloudflare",
     publicOrigin: "https://latex.example.com",
@@ -408,7 +454,11 @@ async function fixture() {
     now,
     get: (kind: "Renderer" | "App" | "Admin") => async (path: string) =>
       kind === "Renderer"
-        ? renderer.request(path, { headers: { Authorization: `Bearer ${ticket}` } })
-        : admin.request(path, { headers: { "Cf-Access-Jwt-Assertion": "test" } }),
+        ? renderer.request(path, {
+            headers: { Authorization: `Bearer ${ticket}` },
+          })
+        : admin.request(path, {
+            headers: { "Cf-Access-Jwt-Assertion": "test" },
+          }),
   };
 }

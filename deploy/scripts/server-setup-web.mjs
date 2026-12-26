@@ -1,3 +1,6 @@
+import { readServerSetupReview } from "../../packages/server-setup-core/src/runtime-review.mjs";
+import { X509Certificate } from "node:crypto";
+import { readTag, matchesReadTag } from "./conditional-read.mjs";
 import { setupEnvironmentInventory } from "./server-settings-inventory.mjs";
 import { createServer } from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
@@ -114,7 +117,74 @@ export async function startServerSetupWeb(host, options = {}) {
   const idleMs = options.idleMs ?? 10 * 60_000;
   if (!Number.isSafeInteger(idleMs) || idleMs < 1000 || idleMs > lifetimeMs)
     throw new ServerSetupSessionError("INVALID_LIFETIME");
-  const session = createServerSetupSession(host, { lifetimeMs });
+  const absoluteUntil = performance.now() + lifetimeMs;
+  const { dashboard, openHost } = options;
+  const initial = host.scope === "initial-prepared-host";
+  let section,
+    failure,
+    reviews = 0,
+    changing = false;
+  // Keep raw host exceptions private. Only these established outcomes carry
+  // additional field or rollback information through the setup session.
+  function makeSession(adapter) {
+    const wrap =
+      (method) =>
+      async (...args) => {
+        failure = undefined;
+        try {
+          return await adapter[method](...args);
+        } catch (error) {
+          let e = error;
+          for (
+            let depth = 0;
+            e instanceof Error && depth < 8;
+            depth++, e = e.cause
+          ) {
+            if (
+              e.message ===
+              "INGRESS_APPLY_FAILED_PREVIOUS_CONFIGURATION_RESTORED"
+            )
+              failure = "RESTORED";
+            if (e.message === "Requested HTTPS listener is already occupied")
+              failure = "PORT_BUSY";
+            if (
+              e.message ===
+              "Selected ingress interface address is not assigned on this host"
+            )
+              failure = "ADDRESS_UNAVAILABLE";
+          }
+          throw error;
+        }
+      };
+    return createServerSetupSession(
+      { ...adapter, preview: wrap("preview"), apply: wrap("apply") },
+      { lifetimeMs },
+    );
+  }
+  let session = makeSession(host);
+  let completed = false,
+    previewToken,
+    previewOrigin;
+  function checkCertificate(pem, origin) {
+    if (typeof pem !== "string" || typeof origin !== "string") return;
+    try {
+      const cert = new X509Certificate(pem);
+      const hostname = new URL(origin).hostname.replace(/^\[|\]$/g, "");
+      if (
+        isIP(hostname)
+          ? cert.checkIP(hostname)
+          : cert.checkHost(hostname, {
+              subject: "never",
+              partialWildcards: false,
+              multiLabelWildcards: false,
+            })
+      )
+        return;
+    } catch {
+      return;
+    }
+    throw new ServerSetupSessionError("CERTIFICATE_MISMATCH");
+  }
   const backupRetention =
     host.scope === "initial-prepared-host"
       ? options.backupRetention
@@ -130,6 +200,7 @@ export async function startServerSetupWeb(host, options = {}) {
     retentionReady = false,
     closed = false,
     idle,
+    idleUntil,
     deadline;
   const sockets = new Set();
   const server = createServer((request, response) => {
@@ -166,13 +237,29 @@ export async function startServerSetupWeb(host, options = {}) {
   function touch() {
     clearTimeout(idle);
     if (applying || closed) return;
+    idleUntil = performance.now() + idleMs;
     idle = setTimeout(shutdown, idleMs);
     idle.unref();
   }
+  function timing(response) {
+    const now = performance.now();
+    response.setHeader(
+      "X-Setup-Lifetime-Ms",
+      Math.max(0, Math.floor(absoluteUntil - now)),
+    );
+    if (!applying || response.req?.url !== "/api/continue")
+      response.setHeader(
+        "X-Setup-Idle-Ms",
+        applying ? idleMs : Math.max(0, Math.floor(idleUntil - now)),
+      );
+  }
   function send(response, status, body, type = "application/json") {
+    if (exchanged && type === "application/json" && status !== 403)
+      timing(response);
     response.writeHead(status, {
       "Content-Type": `${type}; charset=utf-8`,
-      "Cache-Control": "no-store",
+      "Cache-Control":
+        type === "application/json" ? "private, no-store" : "no-store",
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "no-referrer",
       "Content-Security-Policy":
@@ -200,7 +287,12 @@ export async function startServerSetupWeb(host, options = {}) {
       const url = new URL(request.url, origin);
       if (url.origin !== origin || url.search || url.hash)
         throw new ServerSetupSessionError("FORBIDDEN");
-      if (request.method === "GET") {
+      const statusRead =
+        request.method === "GET" &&
+        ["/api/status", "/api/overview", "/api/backup-status"].includes(
+          url.pathname,
+        );
+      if (request.method === "GET" && !statusRead) {
         if (url.pathname === "/") {
           const locale = browserSetupLocale(request.headers["accept-language"]);
           send(response, 200, serverSetupHtml(locale), "text/html");
@@ -215,12 +307,28 @@ export async function startServerSetupWeb(host, options = {}) {
         send(response, 200, ...assets[url.pathname]);
         return;
       }
-      if (request.method !== "POST" || request.headers.origin !== origin)
+      if (
+        statusRead
+          ? request.headers.origin !== origin &&
+            !(
+              request.headers.origin === undefined &&
+              request.headers["sec-fetch-site"] === "same-origin"
+            )
+          : request.method !== "POST" || request.headers.origin !== origin
+      )
         throw new ServerSetupSessionError("FORBIDDEN");
       if (
         ![
           "/api/session",
           "/api/status",
+          "/api/continue",
+          "/api/overview",
+          "/api/section",
+          "/api/owners",
+          "/api/terms",
+          "/api/points",
+          "/api/action",
+          "/api/backup-status",
           "/api/network",
           "/api/preview",
           "/api/apply",
@@ -242,15 +350,17 @@ export async function startServerSetupWeb(host, options = {}) {
           !equal(request.headers["x-csrf-token"], csrf))
       )
         throw new ServerSetupSessionError("FORBIDDEN");
-      const body = await readBody(
-        request,
-        (host.scope === "initial-prepared-host" &&
-          url.pathname === "/api/apply") ||
-          (host.scope === "ingress-prepared-host" &&
-            url.pathname === "/api/preview")
-          ? 768 * 1024
-          : 128 * 1024,
-      );
+      const body = statusRead
+        ? {}
+        : await readBody(
+            request,
+            (host.scope === "initial-prepared-host" &&
+              url.pathname === "/api/apply") ||
+              (host.scope === "ingress-prepared-host" &&
+                url.pathname === "/api/preview")
+              ? 768 * 1024
+              : 128 * 1024,
+          );
       if (url.pathname === "/api/session") {
         record(body, ["bootstrap"]);
         if (
@@ -259,6 +369,12 @@ export async function startServerSetupWeb(host, options = {}) {
           !equal(body.bootstrap, bootstrap)
         ) {
           if (++failures >= 8) response.once("finish", shutdown);
+          if (equal(body.bootstrap, bootstrap)) {
+            send(response, 403, {
+              code: exchanged ? "URL_USED" : "SESSION_CLOSED",
+            });
+            return;
+          }
           throw new ServerSetupSessionError("FORBIDDEN");
         }
         exchanged = true;
@@ -266,22 +382,157 @@ export async function startServerSetupWeb(host, options = {}) {
         send(response, 200, { token: sessionToken, csrf });
         return;
       }
-      touch();
-      if (url.pathname === "/api/status") {
+      const background = request.headers["x-background-refresh"] === "1";
+      if (url.pathname === "/api/continue") {
         record(body, []);
+        if (!background) touch();
+        send(response, 200, { ok: true });
+        return;
+      }
+      if (closed || performance.now() >= absoluteUntil)
+        throw new ServerSetupSessionError("SESSION_CLOSED");
+      const path = url.pathname;
+      if (
+        !background &&
+        !statusRead &&
+        ![
+          "/api/terms",
+          "/api/overview",
+          "/api/owners",
+          "/api/points",
+          "/api/backup-status",
+        ].includes(path)
+      )
+        touch();
+      if (applying || changing)
+        throw new ServerSetupSessionError("SESSION_BUSY");
+      if (background && !statusRead && path !== "/api/status")
+        throw new ServerSetupSessionError("FORBIDDEN");
+      const installed = !initial || completed;
+      if (path === "/api/overview" || path === "/api/backup-status") {
+        record(body, []);
+        let snapshot;
+        if (path === "/api/backup-status") {
+          if (!retentionReady || !backupRetention)
+            throw new ServerSetupSessionError("FORBIDDEN");
+          snapshot = await backupRetention({});
+        } else {
+          if (!installed) throw new ServerSetupSessionError("FORBIDDEN");
+          const review = readServerSetupReview(await host.current());
+          snapshot = {
+            review,
+            ...(dashboard ? await dashboard.setupOverview(review) : {}),
+          };
+        }
+        const tag = readTag([sessionToken, path], JSON.stringify(snapshot));
+        response.setHeader("ETag", tag);
+        if (
+          statusRead &&
+          matchesReadTag(request.headers["if-none-match"], tag)
+        ) {
+          response.writeHead(304, { "Cache-Control": "private, no-store" });
+          response.end();
+        } else send(response, 200, snapshot);
+        return;
+      }
+      if (path === "/api/terms") {
+        record(body, ["provider", "issuerId"]);
+        const terms = options.terms ?? dashboard?.setupTerms;
+        if (!terms) throw new ServerSetupSessionError("NOT_FOUND");
+        const href = await terms(body.provider, body.issuerId);
+        send(response, 200, { href });
+        return;
+      }
+      if (path === "/api/section") {
+        record(body, ["section"]);
+        if (
+          !installed ||
+          !["network", "authentication", "idle", "runtime", "home"].includes(
+            body.section,
+          )
+        )
+          throw new ServerSetupSessionError("INVALID_REQUEST");
+        changing = true;
+        try {
+          const next = openHost ? await openHost(body.section) : host;
+          const replacement = makeSession(next);
+          session.close();
+          session = replacement;
+          previewToken = previewOrigin = failure = undefined;
+          host = next;
+          section = body.section;
+        } finally {
+          changing = false;
+        }
+      } else if (path === "/api/owners" || path === "/api/points") {
+        record(body, []);
+        if (
+          !installed ||
+          !dashboard ||
+          (path === "/api/owners" && section !== "authentication")
+        )
+          throw new ServerSetupSessionError("FORBIDDEN");
+        send(
+          response,
+          200,
+          path === "/api/owners"
+            ? await dashboard.setupOwners()
+            : await dashboard.setupPoints(),
+        );
+        return;
+      } else if (path === "/api/action") {
+        record(body, ["action", "value"]);
+        if (
+          !installed ||
+          !dashboard ||
+          typeof body.value !== "string" ||
+          ![
+            "register",
+            "rotate",
+            "start",
+            "stop",
+            "retire",
+            "acknowledge",
+          ].includes(body.action)
+        )
+          throw new ServerSetupSessionError("INVALID_REQUEST");
+        changing = true;
+        try {
+          await dashboard.setupAction(body.action, body.value);
+          send(response, 200, { ok: true });
+        } finally {
+          changing = false;
+        }
+        return;
+      }
+      if (path === "/api/status" || path === "/api/section") {
+        if (path === "/api/status") record(body, []);
         const state = await session.status();
         const { phase, scope, review } = state;
-        send(response, 200, {
+        const snapshot = {
           phase,
           scope,
+          ...(initial ? { prerequisites: options.prerequisites } : {}),
+          ...(dashboard ? { dashboard: true } : {}),
           review,
           reuseTls: canReuseWizardTls(state),
           fields: wizardSettings(state),
           inventory: setupEnvironmentInventory(review, state.settings, {
-            initial: scope === "initial-prepared-host",
+            initial: scope === "initial-prepared-host" && !completed,
           }),
           ...(backupRetention ? { backupRetention: true } : {}),
-        });
+        };
+        if (statusRead) {
+          const tag = readTag([sessionToken, scope], JSON.stringify(snapshot));
+          response.setHeader("ETag", tag);
+          if (matchesReadTag(request.headers["if-none-match"], tag)) {
+            timing(response);
+            response.writeHead(304, { "Cache-Control": "private, no-store" });
+            response.end();
+            return;
+          }
+        }
+        send(response, 200, snapshot);
       } else if (url.pathname === "/api/backup-retention") {
         if (!backupRetention || !retentionReady)
           throw new ServerSetupSessionError("FORBIDDEN");
@@ -313,8 +564,17 @@ export async function startServerSetupWeb(host, options = {}) {
           common: LAN_HTTPS_COMMON,
         });
       } else if (url.pathname === "/api/preview") {
+        if (++reviews > 128) throw new ServerSetupSessionError("REVIEW_LIMIT");
         const ingress = host.scope === "ingress-prepared-host";
         const credentials = ingress && Object.hasOwn(body ?? {}, "credentials");
+        if (credentials && body.credentials?.tls?.certificate)
+          checkCertificate(
+            body.credentials.tls.certificate,
+            body.patch?.publicOrigin ??
+              body.review?.deployment?.ingress?.publicOrigin ??
+              (await session.status()).review.deployment.authentication
+                .deployment.publicOrigin,
+          );
         if (Object.hasOwn(body ?? {}, "patch")) {
           const prepare = Object.hasOwn(body, "preparation");
           record(body, [
@@ -323,11 +583,26 @@ export async function startServerSetupWeb(host, options = {}) {
             ...(credentials ? ["credentials"] : []),
           ]);
           const state = await session.status();
+          if (section && section !== "home") {
+            const permitted = new Set(
+              wizardSettings(state)
+                .filter((field) => field.category === section && field.editable)
+                .map((field) => field.name),
+            );
+            if (
+              Object.keys(body.patch).some((name) => !permitted.has(name)) ||
+              (prepare && section !== "authentication")
+            )
+              throw new ServerSetupSessionError("INVALID_REQUEST");
+          }
           const checked = await session.preview(body.patch, {
             patch: true,
             preparation: body.preparation,
             ingressCredentials: body.credentials,
           });
+          previewToken = checked.confirmation;
+          previewOrigin =
+            checked.review.deployment.authentication.deployment.publicOrigin;
           send(response, 200, wizardConfirmation(state, checked));
         } else {
           record(body, credentials ? ["review", "credentials"] : ["review"]);
@@ -335,6 +610,9 @@ export async function startServerSetupWeb(host, options = {}) {
             body.review,
             { ingressCredentials: body.credentials },
           );
+          previewToken = confirmation;
+          previewOrigin =
+            review.deployment.authentication.deployment.publicOrigin;
           send(response, 200, { review, readiness, confirmation });
         }
       } else if (url.pathname === "/api/apply") {
@@ -345,6 +623,13 @@ export async function startServerSetupWeb(host, options = {}) {
             : ["confirmation"],
         );
         if (applying) throw new ServerSetupSessionError("SESSION_BUSY");
+        if (
+          initial &&
+          body.credentials?.tls?.certificate &&
+          typeof previewToken === "string" &&
+          equal(body.confirmation, previewToken)
+        )
+          checkCertificate(body.credentials.tls.certificate, previewOrigin);
         applying = true;
         clearTimeout(idle);
         try {
@@ -352,8 +637,9 @@ export async function startServerSetupWeb(host, options = {}) {
             body.confirmation,
             body.credentials,
           );
+          completed = true;
           if (backupRetention) retentionReady = true;
-          else response.once("finish", shutdown);
+          else if (initial) response.once("finish", shutdown);
           send(response, 200, result);
         } finally {
           applying = false;
@@ -369,8 +655,9 @@ export async function startServerSetupWeb(host, options = {}) {
         try {
           const result = await session.recover();
           if (result.phase === "complete") {
+            completed = true;
             if (backupRetention) retentionReady = true;
-            else response.once("finish", shutdown);
+            else if (initial) response.once("finish", shutdown);
           }
           send(response, 200, result);
         } finally {
@@ -385,10 +672,23 @@ export async function startServerSetupWeb(host, options = {}) {
         send(response, 200, { closed: true });
       }
     } catch (error) {
-      const code =
+      let code =
         error instanceof ServerSetupSessionError
           ? error.code
           : "REQUEST_FAILED";
+      if (
+        failure &&
+        [
+          "HOST_REVIEW_FAILED",
+          "APPLY_FAILED_RECOVERY_MAY_BE_REQUIRED",
+        ].includes(code)
+      )
+        code = failure;
+      const field = {
+        PORT_BUSY: "ingress.lanHttps.provider.port",
+        ADDRESS_UNAVAILABLE: "ingress.listenAddress",
+        CERTIFICATE_MISMATCH: "tls-certificate",
+      }[code];
       const status =
         code === "FORBIDDEN"
           ? 403
@@ -402,6 +702,11 @@ export async function startServerSetupWeb(host, options = {}) {
       if (!response.headersSent && !response.destroyed)
         send(response, status, {
           code,
+          ...(error instanceof ServerSetupSessionError &&
+          error.audit === "failed"
+            ? { audit: "failed" }
+            : {}),
+          ...(field ? { field } : {}),
           ...(error instanceof ServerSetupSessionError && error.detail
             ? { detail: error.detail }
             : {}),

@@ -83,15 +83,45 @@ async function openPage(locale: string) {
 }
 
 describe("Display language in the browser", () => {
+  it("keeps the phone menu usable with a keyboard and saves the chosen theme", async () => {
+    const page = await openPage("en");
+    try {
+      await page.setViewportSize({ width: 375, height: 440 });
+      await page.goto(origin + "/en/docs/web/");
+      const trigger = page.locator(".top .menu > summary");
+      await trigger.focus();
+      await page.keyboard.press("Enter");
+      const dark = page.locator('[data-theme-set="dark"]');
+      await dark.click();
+      expect(await dark.getAttribute("aria-pressed")).toBe("true");
+      await dark.focus();
+      await page.keyboard.press("Escape");
+      expect(
+        await trigger.evaluate((el) => el === document.activeElement),
+      ).toBe(true);
+      expect(await page.locator(".menu[open]").count()).toBe(0);
+      await page.reload();
+      expect(await page.locator("html").getAttribute("data-theme")).toBe(
+        "dark",
+      );
+      await trigger.click();
+      await page.locator('[data-theme-set="system"]').click();
+      expect(await page.locator("html").getAttribute("data-theme")).toBeNull();
+    } finally {
+      await page.close();
+    }
+  });
   it("switches guide language, follows legacy fragments and searches in the selected language", async () => {
     const page = await openPage("fr");
     try {
       await page.goto(origin + "/en/docs/web/#edit-a-project");
       expect(await page.locator("#edit-a-project").count()).toBe(1);
+      await page.locator(".top .menu > summary").click();
       await page.locator(".language-picker summary").click();
       await page.locator(".language-picker a[lang=fr]").click();
       expect(new URL(page.url()).pathname).toBe("/fr/docs/web/");
       expect(await page.locator("html").getAttribute("lang")).toBe("fr");
+      await page.locator(".top .menu > summary").click();
       await page.locator("#docs-search").fill("PDF");
       await page.locator("#docs-search-results a").first().waitFor();
       expect(
@@ -116,6 +146,7 @@ describe("Display language in the browser", () => {
       expect(await first.locator("html").getAttribute("lang")).toBe("en");
       await first.goto(origin + "/app/projects/");
       await first.getByText("No projects yet.", { exact: true }).waitFor();
+      await first.locator(".top .menu > summary").click();
       await first.locator(".language-picker summary").click();
       await first.locator(".language-picker a[lang=de]").click();
       await first.waitForFunction(
@@ -152,4 +183,108 @@ describe("Display language in the browser", () => {
       await second.close();
     }
   });
+});
+
+it("keeps public links, direct downloads and the way home usable on a phone", async () => {
+  const page = await openPage("de");
+  try {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.goto(origin + "/de/");
+    expect(await page.locator(".defs dt a").count()).toBe(4);
+    expect(await page.locator("main .primary").getAttribute("href")).toBe(
+      "/app/",
+    );
+    await page.locator('main a[href="/de/downloads/"]').click();
+    await page.waitForURL(origin + "/de/downloads/");
+    expect(await page.locator("tbody tr").count()).toBe(4);
+    expect(await page.locator('main a[href*="/mcpb/"]').count()).toBe(0);
+    await page.locator("main summary").click();
+    await page.locator('a[href="/downloads/client/uninstall.mjs"]').waitFor();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    const response = await page.goto(origin + "/missing/?locale=de");
+    expect(response?.status()).toBe(404);
+    await page.locator(".back-home a").click();
+    await page.waitForURL(origin + "/de/");
+  } finally {
+    await page.close();
+  }
+});
+
+it("retains selected service text and menu focus across changes, loss and recovery", async () => {
+  const page = await openPage("en");
+  try {
+    let rendering = true,
+      fail = false;
+    await page.route(origin + "/status/", (route) => {
+      if (route.request().headers()["x-background-refresh"] !== "1")
+        return route.fallback();
+      return fail
+        ? route.fulfill({ status: 503 })
+        : route.fulfill({
+            json: {
+              api: true,
+              apiIdle: false,
+              rendering,
+              downloads: true,
+              checkedAt: "2099-12-25T05:42:05Z",
+            },
+          });
+    });
+    const refresh = async () => {
+      const response = page.waitForResponse(
+        (r) => r.request().headers()["x-background-refresh"] === "1",
+      );
+      await page.evaluate(() =>
+        document.dispatchEvent(new Event("visibilitychange")),
+      );
+      await (await response).finished();
+    };
+    await page.goto(origin + "/status/?locale=en");
+    const title = page.locator(".lead-state strong");
+    await expect
+      .poll(() => title.textContent())
+      .toBe("All services operational");
+    await title.evaluate((el) => getSelection()?.selectAllChildren(el));
+    rendering = false;
+    await refresh();
+    expect(await page.evaluate(() => getSelection()?.toString())).toBe(
+      "All services operational",
+    );
+    await page.evaluate(() => getSelection()?.removeAllRanges());
+    const trigger = page.locator(".top .menu > summary");
+    await trigger.focus();
+    await trigger.press("Enter");
+    await refresh();
+    await expect
+      .poll(() => title.textContent())
+      .toBe("Conversion may be unavailable");
+    fail = true;
+    await refresh();
+    await page.locator(".livebar.stale").waitFor({ state: "attached" });
+    await refresh();
+    await expect
+      .poll(() => page.locator(".livebar").textContent())
+      .toContain("Connection lost");
+    expect(await title.textContent()).toBe("Conversion may be unavailable");
+    fail = false;
+    rendering = true;
+    await refresh();
+    await expect
+      .poll(() => page.locator(".livebar").textContent())
+      .toBe("Reconnected");
+    expect(await title.textContent()).toBe("All services operational");
+    expect(
+      await trigger.evaluate(
+        (el) =>
+          el === document.activeElement &&
+          el.parentElement?.hasAttribute("open"),
+      ),
+    ).toBe(true);
+  } finally {
+    await page.close();
+  }
 });

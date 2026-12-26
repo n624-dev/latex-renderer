@@ -31,7 +31,10 @@ export function standaloneEnvironment(template) {
 
 export function standaloneProxy(template) {
   return template
-    .replace(/^(\s*listen\s+)(80|443)(?=[\s;])/gm, (_, prefix, port) => `${prefix}127.0.0.1:${port}`)
+    .replace(
+      /^(\s*listen\s+)(80|443)(?=[\s;])/gm,
+      (_, prefix, port) => `${prefix}127.0.0.1:${port}`,
+    )
     .replace(
       "/etc/letsencrypt/live/latex.example.com/fullchain.pem",
       ciCertificate,

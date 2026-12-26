@@ -5,13 +5,23 @@ import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { httpSocketUnit } from "../deploy/scripts/http-services.mjs";
 
-it.skipIf(process.platform === "win32")("accepts a slow fixture command without restarting it", () => {
-  const result = spawnSync("/bin/sh", [
-    "-c", `exec "$1" -e "setTimeout(() => process.stdout.write('ready'), 5100)"`, "sh", process.execPath,
-  ], { encoding: "utf8", timeout: fixtureCommandTimeout });
-  expect(result.error).toBeUndefined();
-  expect(result.stdout).toBe("ready");
-});
+it.skipIf(process.platform === "win32")(
+  "accepts a slow fixture command without restarting it",
+  () => {
+    const result = spawnSync(
+      "/bin/sh",
+      [
+        "-c",
+        `exec "$1" -e "setTimeout(() => process.stdout.write('ready'), 5100)"`,
+        "sh",
+        process.execPath,
+      ],
+      { encoding: "utf8", timeout: fixtureCommandTimeout },
+    );
+    expect(result.error).toBeUndefined();
+    expect(result.stdout).toBe("ready");
+  },
+);
 
 describe("consumer dependency restart boundaries (no systemd mutation)", () => {
   it.each([false, true])(
@@ -74,7 +84,8 @@ describe("consumer dependency restart boundaries (no systemd mutation)", () => {
           /async function restartRendererConsumers\([^)]*\) \{[\s\S]*?\n\}/.exec(
             source,
           )?.[0];
-      if (!units || !body) throw new Error("Missing consumer restart implementation");
+      if (!units || !body)
+        throw new Error("Missing consumer restart implementation");
       let gateway = enabled,
         internal = true;
       const calls: string[][] = [];
@@ -197,7 +208,7 @@ it.skipIf(process.platform === "win32").each([false, true])(
         "[ true = true ]",
       )
       .replace(
-        "\"$LATEX_RENDERER_DEPLOY_NODE\" /opt/latex-renderer/current/deploy/lan-https/cli.mjs",
+        '"$LATEX_RENDERER_DEPLOY_NODE" /opt/latex-renderer/current/deploy/lan-https/cli.mjs',
         "node_fixture",
       );
     const result = spawnSync(
@@ -219,24 +230,40 @@ it.skipIf(process.platform === "win32").each([false, true])(
   },
 );
 
-it.skipIf(process.platform === "win32")("restores only a previously active custom-TLS ingress before public checks", async () => {
-  const source = await readFile("deploy/scripts/deploy-production-release.sh", "utf8");
-  const body = /^restore_lan_services\(\) \{[\s\S]*?^\}/m.exec(source)?.[0];
-  if (!body) throw new Error("Missing ingress restore function");
-  expect(source.indexOf("\nrestore_lan_services\n")).toBeLessThan(
-    source.indexOf("deployment_checkpoint client-archive-verification"),
-  );
-  for (const prior of ["true", "false"]) {
-    const result = spawnSync("/bin/sh", ["-eu", "-c", `
+it.skipIf(process.platform === "win32")(
+  "restores only a previously active custom-TLS ingress before public checks",
+  async () => {
+    const source = await readFile(
+      "deploy/scripts/deploy-production-release.sh",
+      "utf8",
+    );
+    const body = /^restore_lan_services\(\) \{[\s\S]*?^\}/m.exec(source)?.[0];
+    if (!body) throw new Error("Missing ingress restore function");
+    expect(source.indexOf("\nrestore_lan_services\n")).toBeLessThan(
+      source.indexOf("deployment_checkpoint client-archive-verification"),
+    );
+    for (const prior of ["true", "false"]) {
+      const result = spawnSync(
+        "/bin/sh",
+        [
+          "-eu",
+          "-c",
+          `
       ingress_was_active=${prior}
       lan_authority_active=false
       systemctl() { printf '%s\n' "$*"; }
       ${body.replace("[ -f /etc/latex-renderer/lan-https-client.json ]", "false")}
       restore_lan_services
-    `], { encoding: "utf8", timeout: fixtureCommandTimeout });
-    expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout.trim()).toBe(prior === "true"
-      ? "restart latex-renderer-ingress.service\nis-active --quiet latex-renderer-ingress.service"
-      : "");
-  }
-});
+    `,
+        ],
+        { encoding: "utf8", timeout: fixtureCommandTimeout },
+      );
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout.trim()).toBe(
+        prior === "true"
+          ? "restart latex-renderer-ingress.service\nis-active --quiet latex-renderer-ingress.service"
+          : "",
+      );
+    }
+  },
+);

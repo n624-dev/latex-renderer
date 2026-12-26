@@ -4,13 +4,28 @@ category: CLI
 title: Konvertera dokument och hämta resultat med CLI
 description: Kompilera TeX i terminalen och hämta PDF-filer, loggar och förhandsvisningar.
 navOrder: 30
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "742fb99a589f"
-translatedFrom: "3c611634d427"
+revision: "49d649f11147"
+translatedFrom: "92ec591135c7"
 ---
 
 I mappen med `main.tex` kör du `n624-latex main.tex` för att spara PDF-filen i samma mapp. Om du är ny användare, [installera CLI](/sv/docs/client/) och ställ in anslutningen.
+
+Kör `n624-latex` utan argument eller använd `n624-latex menu` (`latex-render menu`) i en terminal. Ange ett nummer. Esc eller Ctrl+C går tillbaka eller avslutar. Anslutningen ändras bara för denna session. Tryck på Enter för att avböja borttagning eller ersättning. Menyn öppnas inte med `--json` eller om indata eller utdata omdirigeras.
+
+Välj Project, version, Job eller Source i listan. **Visa fler** öppnar nästa sida. Filtrera kontots jobb efter status, även engångsjobb. Förhandsvisningar av utkast ingår inte. Välj en Source för att se filerna. Det du senast valde eller skapade visas först tills du byter anslutning.
+
+I menyn kan du lägga till saknade filer eller fortsätta. Om en fil saknas stoppar `--check-files` konverteringen före uppladdning. Upprepa `--add-file` för varje angiven sökväg. Endast kopian som skickas ändras.
+
+Granska borttagning eller integrationer i installationsmenyn innan du bekräftar. Anslutningar, nycklar och färdigheter sparas som standard.
+
+När du ändrar utkast eller krav visar och använder menyn den aktuella versionen. Vid konflikt jämför du båda kopiorna och slår ihop dem innan du försöker igen. Efter en rendering eller provkörning kan du kontrollera status och ladda ned resultaten eller visa felet. Vid rensning väljer du versioner och ser vad som tas bort och vad som behålls.
+
+```sh
+n624-latex main.tex --check-files
+n624-latex render . --check-files --add-file chapters/one.tex=../one.tex
+```
 
 ## Autentisering {#認証}
 
@@ -129,8 +144,10 @@ Bibliografihanteringen beror på dokumentets paket och inställningar. Ta med `.
 
 Använd underkommandot `render` för att konvertera ett ZIP-arkiv eller hämta alla resultat, inklusive loggar, förhandsvisningar och SVG.
 
+Använd `--engine xelatex` med `render` eller `projects save`. Standardvalet är LuaLaTeX. `projects render` använder den sparade motorn i den aktuella miljön. `jobs get` visar `runtimeDigest` och vid ändring även `previousRuntimeDigest`.
+
 ```sh
-n624-latex render [directory-or-zip] [--entrypoint main.tex] [--output .render] [--open] [--svg]
+n624-latex render [directory-or-zip] [--engine xelatex] [--entrypoint main.tex] [--output .render] [--open] [--svg]
 ```
 
 **Exempel**
@@ -159,7 +176,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 Du kan också se när ett uppladdat underlag upphör att gälla, lista dess filer och spara det ursprungliga ZIP-arkivet eller en enskild fil. Om det redan finns en fil med samma namn avbryts kommandot utan att ersätta den. Använd `projects source` för en revision av ett sparat projekt.
 
 ```sh
-n624-latex source list
+n624-latex source list [--cursor <nextCursor>]
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -179,8 +196,8 @@ Använd CLI för att hantera och kompilera om projekt och revisioner på servern
 
 ```sh
 n624-latex projects list
-n624-latex projects create <name>
-n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
+n624-latex projects create <name> [--idempotency-key <key>]
+n624-latex projects save <projectId> ./project --engine xelatex --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
 n624-latex projects source <projectId> <revisionId> --output .render
@@ -189,10 +206,71 @@ n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
 ```
 
+- **`create`** Om svaret uteblir, kör `projects create` igen inom 24 timmar med samma namn och nyckel (`--idempotency-key`). Utan nyckel skapar CLI en och visar den vid anslutningsfel.
 - **`save`** förbereder en mapp eller ett ZIP-arkiv som underlag och sparar en oföränderlig revision i projektet. Med `--svg` blir PDF och SVG revisionens ursprungliga utdataformat.
 - **`render`** skapar ett jobb från en sparad revision. Endast `--svg` skriver över utdatainställningarna. Om svaret på inskickningen går förlorat upprepar du kommandot inom 24 timmar med samma alternativ och det `--idempotency-key` som visas i felet. Använd en ny nyckel för att begära ett nytt jobb.
 - **`list`, `get` och `jobs`** tar emot `--cursor` för att hämta nästa sida.
 - **`delete`** döljer projektet i listan. Befintliga jobb raderas inte omedelbart.
+
+### Delat utkast {#cli-draft}
+
+Använd versionen från `show`. Hämta UTF-8-texten till en ny fil, redigera och skicka utkastets sökvägar och lokala filer parvis. Använd den returnerade versionen för att förhandsgranska eller spara. Vid konflikt hämtar du en separat kopia och slår ihop ändringarna först.
+
+`draft put` — Högst 100 filer per ändring, 1 MiB per fil och 4 MiB totalt.
+
+```sh
+n624-latex draft open <project-id>
+n624-latex draft show <project-id>
+n624-latex draft get <project-id> <version> main.tex --output local.tex
+n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
+n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]
+n624-latex draft save <project-id> <new-version> <name> [--idempotency-key <key>]
+```
+
+### Dokumentkrav {#cli-requirements}
+
+Ange hela listan `conditions.entries` och versionen (0 om den saknas) för `edit`. Ange en begäran om miljökontroll för `check`.
+
+- `entries.json` — `[{"kind":"purpose","basis":"user_specified","text":"A4"}]`
+- `check.json` — `{"engine":"lualatex","requirements":[{"kind":"package","name":"amsmath"}]}`
+
+```sh
+n624-latex requirements show <project-id>
+n624-latex requirements edit <project-id> <version> entries.json --yes
+n624-latex requirements check ./check.json
+```
+
+### Renderarens funktioner, paket och typsnitt {#cli-renderer}
+
+```sh
+n624-latex renderer capabilities
+n624-latex renderer packages search <query> [--cursor <nextCursor>]
+n624-latex renderer packages check <name...>
+n624-latex renderer fonts search <query> [--cursor <nextCursor>]
+n624-latex renderer fonts check <name...>
+```
+
+### Ändra hur resultat sparas {#project-output-retention}
+
+`hours` anger tiden för nya jobb. `inherit` återställer aktuellt standardvärde. Kontrollera `plan.job` innan du ändrar ett jobb med `target`. En kortare tid kan löpa ut direkt.
+
+[Visa hur projektresultat sparas](/sv/docs/projects/#project-output-retention). Granska och förklara följderna. Upprepa med `--plan-hash` först efter bekräftelse. När skyddet tas bort kan resultat löpa ut direkt. `release-all` tar bort allt extra skydd. Slutversionen är fortfarande skyddad. Aktivera `individual` före `pin`. Du kan använda `release` i alla lägen.
+
+```sh
+n624-latex projects retention <project-id> [nextCursor]
+n624-latex projects set-retention <project-id> <timed|final|all>
+n624-latex projects set-retention <project-id> hours --hours 48
+n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
+n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> latest [--immediate]
+n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
+n624-latex projects set-retention <project-id> individual
+n624-latex projects set-retention <project-id> individual --plan-hash <planHash>
+n624-latex projects set-retention <project-id> pin <revision-id> <job-id>
+n624-latex projects set-retention <project-id> release <revision-id> <job-id>
+n624-latex projects set-retention <project-id> release-all
+n624-latex projects set-retention <project-id> release-all --plan-hash <planHash>
+```
 
 ### Slutversion av ett projekt {#project-final-version}
 
@@ -224,17 +302,29 @@ n624-latex projects cleanup-status <project-id> <planHash>
 
 ## Hantera jobb {#ジョブ操作}
 
+I menyn Jobs kan du se produktionsuppgifter. När du jämför PDF-filer kan du lämna ett SHA-256-fält tomt för att läsa värdet från manifestet. Kommandot kräver båda värdena.
+
+`jobs list` · `render:read:own` · Nästa sida — `--cursor <nextCursor>` · `--page-size` 1–100 (standard 50)
+
+Efter automatisk rensning finns jobben kvar i historiken tills posten löper ut. När både `status` och `detailAccess` är `expired` kan du inte öppna detaljerna.
+
 ```sh
+n624-latex jobs list --status failed --page-size 20 [--cursor <nextCursor>] --json
 n624-latex jobs get <jobId>
+n624-latex jobs manifest <jobId> --limit 25 --offset 0 --json
+n624-latex jobs compare <jobId1> <pdfSha2561> <jobId2> <pdfSha2562> --json
 n624-latex jobs cancel <jobId>
 n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
-n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --preview-page 2 5 --dpi 300 --output .render
 n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
+
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Granska indata, villkor och mätvärden per steg. Ange `--limit` och använd `page.nextOffset` som `--offset` för nästa sida.
+- `jobs compare` (`render:pdf:inspect`) — Begär först en granskning av varje PDF och vänta på båda rapporterna. Jämför rapporterna med jobb-ID och PDF-filens SHA-256. Granska metadata, text och sidbilder var för sig. Enbart ett hashvärde garanterar inte att resultatet kan återskapas. PDF och SVG kan skilja sig åt.
 
 - **Hämta och vänta.** Kommandona använder API-nyckeln för att förnya en kortlivad token. `jobs download` väntar tills jobbet är klart innan den sparade filuppsättningen ersätts. Om väntan avbryts eller misslyckas behålls den tidigare uppsättningen. `delete` gäller bara slutförda jobb.
 - **Spara även underlaget.** `jobs download --include-source` sparar underlagets ursprungliga ZIP-arkiv som `<sourceId>.zip` tillsammans med resultaten. Om underlaget inte är tillgängligt anger kommandot orsaken och sparar ingenting.
@@ -273,3 +363,36 @@ n624-latex doctor --json
 ```
 
 Se [CLI:s JSON-format](/sv/docs/reference/#cliのjson形式) för scheman vid framgång och fel samt slutkoder.
+
+## Extra teckensnitt {#追加フォント}
+
+Uppladdade teckensnitt är privata. Endast administratörer kan dela sina egna. Andra kan läsa originalet via TeX. Dela bara om vidare spridning är tillåten.
+
+```sh
+n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt
+n624-latex fonts list --page-size 20 --json
+n624-latex fonts show <id>
+n624-latex render ./project --engine xelatex --font <id>
+n624-latex projects save <projectId> ./project --engine lualatex --font <id>
+```
+
+`--font <id>` — Välj med ID. Upprepa för fler. Extra teckensnitt kräver LuaLaTeX eller XeLaTeX. Välj högst 16 teckensnitt (64 MiB).
+
+Regular och Bold i samma familj kan ha separata filer. Använd unika filnamn och stilnamn. Vikt, lutning eller bredd måste skilja sig åt. Välj ett variabelt typsnitt som det enda i sin familj.
+`fonts list --cursor <nextCursor>` · `fonts disable <id>` · `fonts delete <id> --yes` · `fonts share <id> --yes`.
+
+- `render:fonts:read` — Lista och granska teckensnitt
+- `render:fonts:write` — Ladda upp, inaktivera och ta bort teckensnitt
+- `render:fonts:share` — Dela med alla (endast administratörer)
+
+- Kontrollera nödvändiga teckensnitt (`render:fonts:read` + `render:project:read`) · `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+- `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
+- Endast administratörer (`render:fonts:write` + `render:fonts:share`)
+  - Exportera teckensnittspaket · `fonts export pack.bin <id> [ids...]`
+  - Importera teckensnittspaket · `fonts import pack.bin`
+  - Kontrollera teckensnittslagring · `fonts diagnose` → `plan`
+  - Rensa utgångna uppladdningar · `fonts diagnose --repair <plan>`
+
+Kontrollera att licensen tillåter serveranvändning, inbäddning och delning. Ladda upp en fil i taget utan arkiv.
+
+Använd LuaLaTeX för variabla teckensnitt. Färgteckensnitt stöds inte. `fonts show <id>` → `engines`.

@@ -23,6 +23,15 @@ export interface NotScanned {
   architecture?: string;
   reason: string;
 }
+export function checkScanReceipts(receipts: unknown[], now?: number): string;
+export function activeExceptions(
+  input: unknown,
+  now?: number,
+): { id: string; statement: string; expired_at: string }[];
+export function verifyRemediation(
+  summary: ScanSummary,
+  requested?: string,
+): void;
 export function summarizeReport(report: unknown): ScanSummary;
 export function requireCurrentDatabase(version: unknown, now?: number): string;
 export function formatSummary(report: {
@@ -32,6 +41,7 @@ export function formatSummary(report: {
   notScanned: NotScanned[];
 }): string;
 export interface PublishedPlatform {
+  manifestDigest?: string;
   digest: string;
   tags: string[];
   architecture: string;

@@ -9,6 +9,8 @@ import {
   localMcpRenderManifestPreference,
   localMcpManifestResourcesPreference,
   localMcpManifestStageDatesPreference,
+  fontDiagnosticsPreference,
+  localMcpProductionPreference,
   localMcpDiagnosticsLogDigestPreference,
   localMcpSplitPdfComparisonPreference,
   localMcpPdfComparisonDatesPreference,
@@ -22,24 +24,27 @@ import {
   legacyProjectStorageUsage,
   mcpConnectionCapabilities,
   rendererApiAuthoringTools,
+  runtimeSearchInput,
   rendererApiAuthoringRoutes,
   rendererAuthoringRequestBytes,
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import {
   canRenderDraftPreview,
+  revisionFontIds,
   ProjectDocumentState,
   ProjectStorage,
   requestedPreviewResolution,
   type ProjectActor,
 } from "@latex-renderer/database";
 import {
-  compareJobPdfInspections,
+  compareOwnedJobPdfs,
   compareRenderedPdfFonts,
   inlineArtifactLimit,
   RendererArtifactReads,
   RendererDocumentEnvironment,
   DocumentRequirementInventory,
   RendererDrafts,
+  checkFontSelection,
   RendererEnvironment,
   RendererSavedSources,
   rendererCapabilities,
@@ -110,7 +115,10 @@ export function mountAuthoringRoutes(
         c,
         definitions.get_project_revision_diff.inputSchema,
       );
-      const savedSources = new RendererSavedSources(deps.database, sourceStore());
+      const savedSources = new RendererSavedSources(
+        deps.database,
+        sourceStore(),
+      );
       return c.json(await savedSources.getProjectRevisionDiff(owner, input));
     },
   );
@@ -191,14 +199,21 @@ export function mountAuthoringRoutes(
   router.get(`${projectPath}/storage-usage`, (c) => {
     const owner = actor(c, scopes.get_project_storage_usage);
     const { projectId } = parse(
-      definitions.get_project_storage_usage.inputSchema.omit({ storageDiagnostics: true }),
+      definitions.get_project_storage_usage.inputSchema.omit({
+        storageDiagnostics: true,
+      }),
       {
         ...c.req.query(),
         projectId: c.req.param("id"),
       },
     );
     const legacy = c.req.header("Prefer") !== storageDiagnosticsPreference;
-    const usage = storage.usage(owner, projectId, deps.maxUserStorageBytes, legacy);
+    const usage = storage.usage(
+      owner,
+      projectId,
+      deps.maxUserStorageBytes,
+      legacy,
+    );
     return c.json(legacy ? legacyProjectStorageUsage(usage) : usage);
   });
   router.post(`${projectPath}/revision-protection`, async (c) => {
@@ -233,7 +248,13 @@ export function mountAuthoringRoutes(
     const receipt = await withBackupSourceProtection(
       process.env.BACKUP_SOURCE_COORDINATION_DIR,
       (backupSources) =>
-        storage.applyCleanup(owner, projectId, revisionIds, planHash, backupSources),
+        storage.applyCleanup(
+          owner,
+          projectId,
+          revisionIds,
+          planHash,
+          backupSources,
+        ),
     );
     return c.json(cleanupReceiptForHttp(receipt, c.req.header("Prefer")));
   });
@@ -246,7 +267,9 @@ export function mountAuthoringRoutes(
     const { cleanup } = storage.cleanupStatus(owner, projectId, planHash);
     return c.json({
       cleanup:
-        cleanup === null ? null : cleanupReceiptForHttp(cleanup, c.req.header("Prefer")),
+        cleanup === null
+          ? null
+          : cleanupReceiptForHttp(cleanup, c.req.header("Prefer")),
     });
   });
   router.get(projectDraft, (c) => {
@@ -315,7 +338,9 @@ export function mountAuthoringRoutes(
       const owner = actor(c, scopes.apply_project_changes);
       const input = await projectInput(
         c,
-        definitions.apply_project_changes.inputSchema.omit({ storageDiagnostics: true }),
+        definitions.apply_project_changes.inputSchema.omit({
+          storageDiagnostics: true,
+        }),
       );
       return c.json(await drafts().applyProjectChanges(owner, input));
     },
@@ -359,6 +384,7 @@ export function mountAuthoringRoutes(
       input.description,
       input.conditionsVersion,
       input.idempotencyKey,
+      input.fontIds,
     );
     return c.json({
       revision: {
@@ -368,6 +394,7 @@ export function mountAuthoringRoutes(
         revisionNumber: revision.revision_number,
         entrypoint: revision.entrypoint,
         engine: revision.engine,
+        fontIds: revisionFontIds(deps.database, revision.id),
         outputs: deps.database.projects.renderOutputs(revision),
       },
     });
@@ -408,7 +435,8 @@ export function mountAuthoringRoutes(
   );
   router.get(routes.get_renderer_capabilities.suffix, async (c) => {
     const preference = c.req.header("Prefer");
-    const includeReport = preference === localMcpOperationAvailabilityPreference;
+    const includeReport =
+      preference === localMcpOperationAvailabilityPreference;
     const identity = renderKey(c, includeReport ? undefined : "render:create");
     parse(definitions.get_renderer_capabilities.inputSchema, c.req.query());
     // Older clients validate a strict response without connection details.
@@ -431,8 +459,11 @@ export function mountAuthoringRoutes(
       includeReport ? resourceLimits : undefined,
     );
     const operations = Object.entries(operationAvailability)
-      .filter(([name, availability]) =>
-        name !== "get_authoring_guide" && availability.status === "available",
+      .filter(
+        ([name, availability]) =>
+          name !== "get_authoring_guide" &&
+          Object.hasOwn(scopes, name) &&
+          availability.status === "available",
       )
       .map(([name]) => name);
     return c.json({
@@ -463,10 +494,7 @@ export function mountAuthoringRoutes(
   });
   router.get(routes.search_packages.suffix, async (c) => {
     renderKey(c, scopes.search_packages);
-    const { query, cursor } = parse(
-      definitions.search_packages.inputSchema,
-      c.req.query(),
-    );
+    const { query, cursor } = parse(runtimeSearchInput, c.req.query());
     return c.json({
       search: await environment.searchPackages(query, Number(cursor ?? "0")),
     });
@@ -478,10 +506,7 @@ export function mountAuthoringRoutes(
   });
   router.get(routes.search_fonts.suffix, async (c) => {
     renderKey(c, scopes.search_fonts);
-    const { query, cursor } = parse(
-      definitions.search_fonts.inputSchema,
-      c.req.query(),
-    );
+    const { query, cursor } = parse(runtimeSearchInput, c.req.query());
     return c.json({
       search: await environment.searchFonts(query, Number(cursor ?? "0")),
     });
@@ -489,10 +514,7 @@ export function mountAuthoringRoutes(
   router.post(routes.check_document_requirements.suffix, async (c) => {
     const identity = renderKey(c, scopes.check_document_requirements);
     const { engine, requirements, revision, authoringProfile, renderedPdf } =
-      parse(
-        definitions.check_document_requirements.inputSchema,
-        await json(c),
-      );
+      parse(definitions.check_document_requirements.inputSchema, await json(c));
     const renderedPdfFonts =
       renderedPdf &&
       compareRenderedPdfFonts(
@@ -517,7 +539,10 @@ export function mountAuthoringRoutes(
         revision,
         authoringProfile,
       );
-    const compared = { ...result, ...(renderedPdfFonts && { renderedPdfFonts }) };
+    const compared = {
+      ...result,
+      ...(renderedPdfFonts && { renderedPdfFonts }),
+    };
     const prefer = c.req.header("Prefer");
     if (prefer === localMcpExternalProcessingPreference)
       return c.json({ ...compared, checkerVersion, items });
@@ -568,7 +593,8 @@ export function mountAuthoringRoutes(
         ...("fontFaces" in evidence && {
           fontFaces: evidence.fontFaces.map((face) => ({
             ...face,
-            load: timedOut && input.engine === "lualatex" ? "timeout" : face.load,
+            load:
+              timedOut && input.engine === "lualatex" ? "timeout" : face.load,
             glyphs: face.glyphs.map(({ codePoint, outcome }) => ({
               codePoint,
               outcome,
@@ -618,12 +644,16 @@ export function mountAuthoringRoutes(
         "Render diagnostics are unavailable",
         503,
       );
-    const { logSha256, ...diagnostics } = await artifactReads.diagnostics(
-      job,
-      stage,
-      offset,
-      limit,
-    );
+    const { logSha256, missingFonts, ...diagnostics } =
+      await artifactReads.diagnostics(job, stage, offset, limit);
+    if (c.req.header("Prefer") === fontDiagnosticsPreference)
+      return c.json({
+        diagnostics: {
+          ...diagnostics,
+          logSha256,
+          missingFonts: missingFonts ?? [],
+        },
+      });
     // Earlier Local clients parse the original diagnostics object strictly.
     if (c.req.header("Prefer") === localMcpDiagnosticsLogDigestPreference)
       return c.json({ diagnostics: { ...diagnostics, logSha256 } });
@@ -656,23 +686,37 @@ export function mountAuthoringRoutes(
   });
   router.get(`${jobRoute}/manifest`, async (c) => {
     const identity = renderKey(c, scopes.get_render_manifest);
-    const { jobId } = parse(definitions.get_render_manifest.inputSchema, {
-      ...c.req.query(),
-      jobId: c.req.param("jobId"),
-    });
+    const { jobId, ...page } = parse(
+      definitions.get_render_manifest.inputSchema,
+      {
+        ...jobQuery(c, ["offset", "limit"]),
+        jobId: c.req.param("jobId"),
+      },
+    );
     const readJob = () => tickets.requireOwnedJob(identity, jobId);
     const publicOrigin = deps.publicOrigin ?? deps.rendererPublicUrl;
     // Older Local MCP clients validate the original response with a strict schema.
     const prefer = c.req.header("Prefer");
+    const productionEvidence =
+      prefer === localMcpProductionPreference ||
+      page.offset !== undefined ||
+      page.limit !== undefined;
     if (
+      !productionEvidence &&
       prefer !== localMcpRenderManifestPreference &&
       prefer !== localMcpManifestResourcesPreference &&
       prefer !== localMcpManifestStageDatesPreference
     )
       return c.json(
-        renderJobManifest(deps.database, readJob(), retentionHours, publicOrigin, {
-          extendedEvidence: false,
-        }),
+        renderJobManifest(
+          deps.database,
+          readJob(),
+          retentionHours,
+          publicOrigin,
+          {
+            extendedEvidence: false,
+          },
+        ),
       );
     return c.json(
       await readRenderJobManifest(
@@ -682,8 +726,13 @@ export function mountAuthoringRoutes(
         publicOrigin,
         manifestInventory,
         {
-          resourceEvidence: prefer !== localMcpRenderManifestPreference,
-          stageDateEvidence: prefer === localMcpManifestStageDatesPreference,
+          ...page,
+          productionEvidence,
+          resourceEvidence:
+            productionEvidence || prefer !== localMcpRenderManifestPreference,
+          stageDateEvidence:
+            productionEvidence ||
+            prefer === localMcpManifestStageDatesPreference,
         },
       ),
     );
@@ -743,28 +792,30 @@ export function mountAuthoringRoutes(
       definitions.compare_render_quality.inputSchema,
       await json(c),
     );
-    const left = tickets.requireOwnedJob(identity, before.jobId);
-    const right = tickets.requireOwnedJob(identity, after.jobId);
-    const readJob = (jobId: string) => (jobId === left.id ? left : right);
-    const sources = sourceStore();
-    const { pdfMetadata, pageInfo, appliedDateComparison, ...legacy } =
-      compareJobPdfInspections(
-        deps.database,
-        before,
-        after,
-        ({ jobId, pdfSha256 }) =>
-          inspectJobPdf(deps.database, jobId, pdfSha256, {
-            readJob: () => readJob(jobId),
-            sources,
-            retentionHours,
-            request: false,
-            forComparison: true,
-          }),
-        readJob,
-      );
+    const result = compareOwnedJobPdfs(deps.database, before, after, {
+      readJob: (jobId) => tickets.requireOwnedJob(identity, jobId),
+      sources: sourceStore(),
+      retentionHours,
+    });
     const prefer = c.req.header("Prefer");
-    if (prefer === localMcpPdfComparisonDatesPreference)
-      return c.json({ ...legacy, pdfMetadata, pageInfo, appliedDateComparison });
+    const {
+      pdfMetadata,
+      pageInfo,
+      appliedDateComparison,
+      executionComparison,
+      ...legacy
+    } = result;
+    if (
+      prefer === localMcpPdfComparisonDatesPreference ||
+      prefer === localMcpProductionPreference
+    )
+      return c.json({
+        ...legacy,
+        pdfMetadata,
+        pageInfo,
+        appliedDateComparison,
+        ...(prefer === localMcpProductionPreference && { executionComparison }),
+      });
     if (prefer === localMcpSplitPdfComparisonPreference)
       return c.json({ ...legacy, pdfMetadata, pageInfo });
     return c.json(legacy);
@@ -799,6 +850,7 @@ async function projectInput<T>(
   schema: z.ZodType<T>,
 ): Promise<T> {
   const input = await json(context);
+  if ("fontIds" in input) checkFontSelection(input);
   if (Object.hasOwn(input, "projectId"))
     throw new AppError(
       "INVALID_REQUEST",

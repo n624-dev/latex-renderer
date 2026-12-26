@@ -43,13 +43,32 @@ try {
   await access(join(work, "usr/bin/n624-latex"), constants.X_OK);
   await access(runtime, constants.X_OK);
   const contents = command("dpkg-deb", ["--contents", deb]).split("\n");
-  for (const tool of ["privileged-runtime.py", "install-github-cli.py", "updater-slot-entry.mjs",
-    "prepare-legacy-upgrade.py", "managed-release.mjs", "release-build-policy.mjs",
-    "github-cli.mjs", "upgrade-updater.sh", "upgrade-updater.mjs", "host-mutation-boot.mjs", "update-manager-helper-launcher.sh",
-    "updater-activation.mjs", "updater-transport.mjs", "mutation-lock.mjs"]) {
+  for (const tool of [
+    "privileged-runtime.py",
+    "install-github-cli.py",
+    "updater-slot-entry.mjs",
+    "prepare-legacy-upgrade.py",
+    "managed-release.mjs",
+    "server-host-commands.mjs",
+    "server-setup-preflight.mjs",
+    "release-build-policy.mjs",
+    "github-cli.mjs",
+    "upgrade-updater.sh",
+    "upgrade-updater.mjs",
+    "host-mutation-boot.mjs",
+    "update-manager-helper-launcher.sh",
+    "updater-activation.mjs",
+    "updater-transport.mjs",
+    "mutation-lock.mjs",
+  ]) {
     const mode = tool.endsWith(".py") ? "-rwxr-xr-x" : "-rw-r--r--";
     const path = `./usr/lib/n624-latex/server/deploy/scripts/${tool}`;
-    if (!contents.some((line) => line.startsWith(mode + " root/root ") && line.endsWith(" " + path)))
+    if (
+      !contents.some(
+        (line) =>
+          line.startsWith(mode + " root/root ") && line.endsWith(" " + path),
+      )
+    )
       throw new Error(`Expected root-owned host tool ${tool}`);
     const source = new URL(`../scripts/${tool}`, import.meta.url);
     if (!(await readFile(join(server, tool))).equals(await readFile(source)))
@@ -57,24 +76,53 @@ try {
   }
   command("/bin/sh", ["-n", join(server, "upgrade-updater.sh")]);
   const launcher = join(work, "usr/bin/n624-latex");
-  for (const args of [["upgrade", "latest"], ["upgrade"], ["recover", "extra"]]) {
-    const result = spawnSync(launcher, ["server", "updater-bootstrap", ...args]);
-    if (result.status !== 64) throw new Error("Expected explicit Updater bootstrap arguments");
+  for (const args of [
+    ["upgrade", "latest"],
+    ["upgrade"],
+    ["recover", "extra"],
+  ]) {
+    const result = spawnSync(launcher, [
+      "server",
+      "updater-bootstrap",
+      ...args,
+    ]);
+    if (result.status !== 64)
+      throw new Error("Expected explicit Updater bootstrap arguments");
   }
-  const policy = JSON.parse(await readFile(join(server, "preflight.json"), "utf8"));
-  if (Object.keys(policy.messages).length !== 17 ||
-      Object.values(policy.messages).some((entry) =>
-        !entry.policyPreflight || !entry.preflightNotifyOnly || !entry.preflightAutomatic))
+  const policy = JSON.parse(
+    await readFile(join(server, "preflight.json"), "utf8"),
+  );
+  if (
+    Object.keys(policy.messages).length !== 17 ||
+    Object.values(policy.messages).some(
+      (entry) =>
+        !entry.policyPreflight ||
+        !entry.preflightNotifyOnly ||
+        !entry.preflightAutomatic,
+    )
+  )
     throw new Error("Expected translated preflight policy messages");
-  if (policy.version !== version.value || !policy.units?.["latex-renderer-update-manager.service.d/zz-host-policy.conf"]
-      ?.includes("privileged-runtime.py updater-controller") || !/^[a-f0-9]{64}$/.test(
-        policy.verifier?.[arch === "amd64" ? "x86_64" : "aarch64"] ?? "",
-      ))
+  if (
+    policy.version !== version.value ||
+    !policy.units?.[
+      "latex-renderer-update-manager.service.d/zz-host-policy.conf"
+    ]?.includes("privileged-runtime.py updater-controller") ||
+    !/^[a-f0-9]{64}$/.test(
+      policy.verifier?.[arch === "amd64" ? "x86_64" : "aarch64"] ?? "",
+    )
+  )
     throw new Error("Expected the installed host preflight policy");
   command("/usr/bin/python3", [
-    "-I", "-B", "-S", "-c",
+    "-I",
+    "-B",
+    "-S",
+    "-c",
     "import sys; [compile(open(p,'rb').read(),p,'exec') for p in sys.argv[1:]]",
-    ...["privileged-runtime", "prepare-legacy-upgrade", "install-github-cli"].map(name => join(server, name + ".py")),
+    ...[
+      "privileged-runtime",
+      "prepare-legacy-upgrade",
+      "install-github-cli",
+    ].map((name) => join(server, name + ".py")),
   ]);
   // Check the 64-bit little-endian ELF header and e_machine field without
   // executing the bundled binary on a host of the other architecture.

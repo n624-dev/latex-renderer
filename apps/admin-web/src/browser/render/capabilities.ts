@@ -1,3 +1,4 @@
+import { formatEngine } from "../format.js";
 import type { RenderEngine } from "@latex-renderer/contracts";
 import {
   DEFAULT_RESOURCE_LIMITS,
@@ -41,7 +42,8 @@ export function populateRenderEngines(
   };
   const listed = new Set(Array.from(select.options, (option) => option.value));
   for (const engine of new Set(engines ?? [])) {
-    if (!listed.has(engine)) select.add(new Option(engine, engine));
+    if (!listed.has(engine))
+      select.add(new Option(formatEngine(engine), engine));
   }
   return new Map(engineOutputs?.map(({ engine, svg }) => [engine, svg]));
 }

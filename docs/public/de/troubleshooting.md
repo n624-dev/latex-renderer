@@ -4,10 +4,10 @@ category: Fehlerbehebung und Sicherheit
 title: Fehlerbehebung
 description: Finden Sie die Ursache von Problemen bei Anmeldung, Installation, Umwandlung und Download.
 navOrder: 60
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "fb4b0c1d3a8f"
-translatedFrom: "59b55b859db2"
+revision: "ba823f40b1ba"
+translatedFrom: "c7ee2d57b70d"
 ---
 
 ## Erste Prüfungen {#確認する順序}
@@ -15,6 +15,10 @@ translatedFrom: "59b55b859db2"
 1. **Prüfen Sie den [Dienststatus](/status/)** auf allgemeine Störungen oder Wartungsarbeiten.
 2. **Prüfen Sie den vorhandenen Auftrag.** Haben Sie die Umwandlung bereits gestartet, öffnen Sie denselben Auftrag im **Verlauf** oder führen Sie `n624-latex jobs get <jobId>` in der CLI aus.
 3. **Lesen Sie Diagnose und Protokoll.** Öffnen Sie im Web die Diagnose der Ergebnisseite. In der CLI finden Sie sie in `.render/errors.json` und im ausführlichen Protokoll `.render/compile.log`.
+
+Öffnen Sie [Benachrichtigungen](/admin/notifications/) im Verwaltungsmenü für offene Probleme und den Verlauf. Die Zahl gibt an, wie viele offene Meldungen ungelesen sind. Folgen Sie dem Link in der Meldung, um die Ursache zu prüfen. Wenn Sie sie für alle als gelesen markieren, bleibt das Problem offen.
+
+Administratoren können `n624-latex admin notifications list` ausführen oder im Menü `n624-latex admin` den Eintrag `notifications` wählen. `--all` zeigt auch den Verlauf. `n624-latex admin notifications get ID` zeigt Details. `n624-latex admin notifications seen ID --yes` markiert die Meldung für alle als gelesen. Nach Behebung schließt sie sich automatisch. Nur Eigentümer sehen Meldungen zu Sicherungen.
 
 ## Häufige Probleme {#代表的な問題}
 

@@ -1,3 +1,7 @@
+import { fontChoice } from "../browser/font-choice.js";
+import { loginLink } from "../browser/login-link.js";
+import type { SessionRecovery } from "../browser/session-recovery.js";
+import { installDialogTriggers, openDialog } from "../browser/dialogs.js";
 import { Compartment, EditorState, Text } from "@codemirror/state";
 import {
   EditorView,
@@ -16,8 +20,19 @@ import {
   displayLocales,
   matchDisplayLocale,
 } from "@latex-renderer/shared/locale";
-import { isHostResourceWait } from "@latex-renderer/client-core/status-interval";
-import { checkJobStatusNow, jobStatusWait } from "../browser/job-status-wait.js";
+import {
+  createStatusInterval,
+  isHostResourceWait,
+} from "@latex-renderer/client-core/status-interval";
+import {
+  startRefresh,
+  patchReadout,
+  type RefreshEvent,
+} from "@latex-renderer/client-core/browser-refresh";
+import { formatEngine, formatDate } from "../browser/format.js";
+import { texErrorHtml } from "../browser/errors.js";
+import { statusIcon } from "../browser/status.js";
+import { errorLines } from "./error-lines.js";
 import {
   formatEditorMessage,
   loadEditorCatalog,
@@ -35,6 +50,7 @@ import { editorTools } from "./tex-support.js";
 
 type Api = (url: string, init?: RequestInit) => Promise<unknown>;
 type Draft = {
+  updatedAt?: string;
   version: number;
   entrypoint: string;
   engine: RenderEngine;
@@ -48,11 +64,21 @@ type Job = {
   pdfPageCount?: number | null;
 };
 type Preview = { jobId: string; version: number };
+type SuccessfulPreview = { ticket: Preview; pageCount: number };
 type PreviewFormat = "pdf" | "png";
 type PreviewActivity = {
   latest: (Preview & { status: string }) | null;
   successful: (Preview & { pageCount: number | null }) | null;
 };
+const explanations = new Map<string, readonly [CatalogMessage, CatalogMessage]>(
+  [
+    ["Undefined control sequence.", ["undefinedCommand", "checkCommand"]],
+    ["Missing $ inserted.", ["missingMath", "checkMath"]],
+    ["Missing } inserted.", ["missingBrace", "checkBraces"]],
+    ["Extra }, or forgotten $.", ["extraBrace", "checkBraces"]],
+    ["LaTeX Error: Missing \\begin{document}.", ["missingStart", "checkStart"]],
+  ],
+);
 const settleMs = 1500;
 const maximumSaveRetries = 5;
 const previewLoadTimeoutMs = 12_000;
@@ -95,8 +121,10 @@ export async function installEditor(
   api: Api,
   accountLocale?: string,
   userId?: string,
+  resumeSession?: SessionRecovery,
 ): Promise<void> {
   const section = element("app-editor");
+  installDialogTriggers();
   const projectId = section.dataset.projectId;
   const recoveryStorage = unsavedFileStorage(userId, projectId);
   const language = element("editor-language", HTMLSelectElement);
@@ -125,26 +153,11 @@ export async function installEditor(
     const message = text(key, args);
     if (node.textContent !== message) node.textContent = message;
   };
-  const themeToggle = document.querySelector<HTMLButtonElement>(
-    "[data-theme-toggle]",
-  );
+  const heading = element("editor-title");
   const regionalWebFonts = JSON.parse(
     document.querySelector<HTMLMetaElement>('meta[name="regional-web-fonts"]')
       ?.content ?? "{}",
   ) as Partial<Record<string, string>>;
-  const displayTheme = () => {
-    if (!themeToggle) return;
-    const preference = document.documentElement.dataset.themePreference;
-    const theme = text(
-      preference === "light"
-        ? "themeLight"
-        : preference === "dark"
-          ? "themeDark"
-          : "themeSystem",
-    );
-    themeToggle.textContent = text("themeLabel", { theme });
-    themeToggle.setAttribute("aria-label", text("themeLabelAria", { theme }));
-  };
   const displayLanguage = () => {
     section.lang = locale;
     document.documentElement.lang = locale;
@@ -161,7 +174,7 @@ export async function installEditor(
       link.href = href;
       document.head.append(link);
     }
-    document.title = `${text("title")} | LaTeX Renderer`;
+    document.title = `${heading.textContent} | LaTeX Renderer`;
     for (const node of document.querySelectorAll<HTMLElement>(
       "[data-editor-message]",
     )) {
@@ -177,7 +190,6 @@ export async function installEditor(
         "aria-label",
         text(node.dataset.editorAria as EditorMessage),
       );
-    displayTheme();
   };
   displayLanguage();
   for (const option of displayLocales) {
@@ -188,7 +200,8 @@ export async function installEditor(
   }
   language.value = locale;
   const phrases = new Compartment();
-  const base = `/app/api/v1/projects/${encodeURIComponent(projectId ?? "")}/draft`;
+  const projectUrl = `/app/api/v1/projects/${encodeURIComponent(projectId ?? "")}`;
+  const base = projectUrl + "/draft";
   const scope = "/app/api/v1/jobs";
   const files = element("editor-files", HTMLSelectElement);
   const engines = element("editor-engine", HTMLSelectElement);
@@ -203,8 +216,14 @@ export async function installEditor(
   const removeFile = element("editor-remove-file", HTMLButtonElement);
   const entrypoint = element("editor-entrypoint", HTMLButtonElement);
   const revision = element("editor-save-revision", HTMLButtonElement);
-  const fileDialog = element("editor-file-dialog", HTMLDialogElement);
-  const settingsDialog = element("editor-settings-dialog", HTMLDialogElement);
+  const fileMenu = element("editor-file-menu", HTMLDetailsElement);
+  const notice = element("editor-message");
+  const banner = element("editor-banner");
+  const tree = element("editor-tree");
+  const markers = new Compartment();
+  const fontButton = element("editor-fonts", HTMLButtonElement);
+  const keep = element("editor-keep-dialog", HTMLDialogElement);
+  const revisionName = element("editor-revision-name", HTMLInputElement);
   const revisionOutputs = element("editor-revision-outputs", HTMLSelectElement);
   const saveStatus = element("editor-save-status");
   const retrySave = element("editor-retry-save", HTMLButtonElement);
@@ -238,24 +257,62 @@ export async function installEditor(
   const preview = new EditorPreview(
     canvas,
     {
+      page: element("editor-page"),
       previous: element("editor-prev", HTMLButtonElement),
       next: element("editor-next", HTMLButtonElement),
       download: element("editor-pdf", HTMLAnchorElement),
       error: element("editor-pdf-error"),
     },
-    (key) => text(key),
+    text,
     (page) => {
-      if (!lastSuccess) return;
-      switchToPng();
+      if (!shownPreview) return;
       void showResult(
-        lastSuccess,
+        shownPreview.result,
         AbortSignal.timeout(previewLoadTimeoutMs),
         page,
       );
     },
   );
-  const request = <T>(url: string, init?: RequestInit) =>
-    api(url, init) as Promise<T>;
+  const pageController = new AbortController();
+  let blocked = false;
+  const accessBlocked = () => blocked || pageController.signal.aborted;
+  let renewal: Promise<boolean> | undefined;
+  function refreshToken(recover: SessionRecovery) {
+    const { signal } = pageController;
+    return new Promise<boolean>((resolve) => {
+      const done = (verified: boolean) => {
+        signal.removeEventListener("abort", cancel);
+        check.stop();
+        resolve(verified);
+      };
+      const cancel = () => done(false);
+      const check = recover(() => done(true), cancel, true);
+      signal.addEventListener("abort", cancel, { once: true });
+      check.refresh();
+    }).finally(() => {
+      renewal = undefined;
+    });
+  }
+  async function request<T>(url: string, init?: RequestInit): Promise<T> {
+    try {
+      return (await api(url, init)) as T;
+    } catch (error) {
+      const failure = error as { code?: string; status?: number } | null;
+      // A sign-in in another tab can rotate the token. Replay only a
+      // rejected write, once, after verifying the original account.
+      if (
+        !init?.method ||
+        failure?.status !== 403 ||
+        failure.code !== "CSRF_TOKEN_REQUIRED" ||
+        !resumeSession ||
+        accessBlocked()
+      )
+        throw error;
+      renewal ??= refreshToken(resumeSession);
+      if (!(await renewal) || accessBlocked()) throw error;
+      return api(url, init) as Promise<T>;
+    }
+  }
   const write = <T>(url: string, method: string, data: unknown) =>
     request<T>(url, { method, body: JSON.stringify(data) });
   const uploadContent = (path: string, version: number, content: Blob) => {
@@ -271,44 +328,124 @@ export async function installEditor(
     });
   };
 
-  const revisionId = new URLSearchParams(location.search).get("revision");
-  let draft = await request<Draft | null>(base);
-  if (!draft) {
-    draft = await write<Draft>(base, "POST", revisionId ? { revisionId } : {});
-  } else if (revisionId && window.confirm(text("confirmReplace"))) {
-    draft = await write<Draft>(base + "/replace", "POST", {
-      revisionId,
-      version: draft.version,
+  function ask(
+    title: string,
+    action: EditorMessage,
+    label?: EditorMessage,
+    value = "",
+  ) {
+    const dialog = element("editor-question", HTMLDialogElement);
+    const field = element("editor-input", HTMLInputElement);
+    element("editor-question-title").textContent = title;
+    if (label) setText(element("editor-question-label"), label);
+    field.disabled = !label;
+    element("editor-question-field").hidden = !label;
+    field.value = value;
+    setText(element("editor-accept"), action);
+    dialog.returnValue = "";
+    element("editor-dismiss").onclick = () => dialog.close();
+    return new Promise<string | undefined>((resolve) => {
+      dialog.addEventListener(
+        "close",
+        () =>
+          resolve(
+            dialog.returnValue === "ok"
+              ? label
+                ? field.value
+                : "ok"
+              : undefined,
+          ),
+        { once: true },
+      );
+      openDialog(dialog, {
+        initial: label ? "#editor-input" : "#editor-dismiss",
+      });
     });
   }
-  if (revisionId) historyReplaceEditorUrl();
+  const query = new URLSearchParams(location.search);
+  const revisionId = query.get("revision");
+  const targetPath = query.get("file")?.replace(/^\.\//, "");
+  const rawLine = query.get("line") ?? "";
+  const targetLine = /^[1-9]\d*$/.test(rawLine) ? Number(rawLine) : 0;
+  const project = request<{
+    displayName: string;
+    revisions?: { id: string; createdAt: string }[];
+  }>(projectUrl).catch(() => undefined);
+  let draft = await request<Draft | null>(base);
+  let keptDraft = false;
+  if (!draft)
+    draft = await write<Draft>(base, "POST", revisionId ? { revisionId } : {});
+  else if (revisionId) {
+    if (await ask(text("confirmReplace"), "replace"))
+      draft = await write<Draft>(base + "/replace", "POST", {
+        revisionId,
+        version: draft.version,
+      });
+    else keptDraft = true;
+  }
+  if (revisionId || targetPath) historyReplaceEditorUrl();
+  void project.then((info) => {
+    if (!info?.displayName) return;
+    heading.title = heading.textContent = info.displayName;
+    document.title = info.displayName + " | LaTeX Renderer";
+    if (!revisionName.value && !keep.open)
+      revisionName.value = info.displayName;
+  });
   const supported = await request<{ engines: RenderEngine[] }>(
     "/app/api/v1/environment",
   );
   for (const engine of new Set([draft.engine, ...supported.engines]))
-    engines.add(new Option(engine, engine));
+    engines.add(new Option(formatEngine(engine), engine));
   const refreshDraftSettings = (value: Draft) => {
     if (
-      !Array.from(engines.options).some((option) => option.value === value.engine)
+      !Array.from(engines.options).some(
+        (option) => option.value === value.engine,
+      )
     )
-      engines.add(new Option(value.engine, value.engine));
+      engines.add(new Option(formatEngine(value.engine), value.engine));
     engines.value = value.engine;
     revisionOutputs.value = value.outputs?.includes("svg") ? "svg" : "pdf";
   };
   refreshDraftSettings(draft);
   engines.disabled = false;
-  const refreshFileList = (value: Draft) =>
-    files.replaceChildren(
-      ...value.files.map(
-        ({ path }) =>
-          new Option(
-            value.files.length > 1 && path === value.entrypoint
-              ? text("mainFile", { path })
-              : path,
-            path,
-          ),
-      ),
-    );
+  function selectFile(path: string) {
+    files.value = path;
+    element("editor-filename").textContent = path;
+    for (const button of tree.querySelectorAll("button")) {
+      if (button.value === path) button.setAttribute("aria-current", "true");
+      else button.removeAttribute("aria-current");
+    }
+  }
+  function refreshFileList(value: Draft) {
+    tree.replaceChildren();
+    files.replaceChildren();
+    let directory = "";
+    for (const { path } of value.files) {
+      const main = path === value.entrypoint;
+      files.add(new Option(main ? text("mainFile", { path }) : path, path));
+      const dir = path.slice(0, path.lastIndexOf("/") + 1);
+      if (dir && directory !== dir) {
+        const folder = document.createElement("div");
+        folder.textContent = dir.slice(0, -1);
+        tree.append(folder);
+      }
+      directory = dir;
+      const button = document.createElement("button");
+      button.className = dir ? "item nested" : "item";
+      button.value = button.title = path;
+      button.textContent = path.slice(dir.length);
+      if (main) {
+        const tag = document.createElement("small");
+        tag.textContent = text("main");
+        button.append(tag);
+      }
+      button.onclick = () => {
+        if (!changing && !files.disabled && selected !== path)
+          void openFile(path);
+      };
+      tree.append(button);
+    }
+  }
   refreshFileList(draft);
 
   let selected = "",
@@ -329,28 +466,133 @@ export async function installEditor(
         effects: phrases.reconfigure(EditorState.phrases.of(catalog.phrases)),
       });
   }
+  // Saving a revision can change the base fonts without changing the draft version.
+  let fontGeneration = 0,
+    submittedFonts = 0;
   let latest: Preview | undefined, watch: AbortController | undefined;
   let diagnosticsTicket: Preview | undefined;
   let shownVersion = 0;
-  let shownPreview: { jobId: string; format: PreviewFormat } | undefined;
+  let shownPreview:
+    { result: SuccessfulPreview; format: PreviewFormat } | undefined;
   let displayRequest: AbortController | undefined;
-  let lastSuccess: { ticket: Preview; pageCount: number } | undefined;
+  let lastSuccess: SuccessfulPreview | undefined;
   let renderPending = false;
   let changing = false;
   let alive = true;
   const isAlive = () => alive;
-  const pageController = new AbortController();
-  const themeObserver = new MutationObserver(displayTheme);
-  themeObserver.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ["data-theme-preference"],
+  let refresh: ReturnType<typeof startRefresh> | undefined;
+  let busy = false;
+  const cannotEdit = () => composing || changing || blocked || conflicted;
+  const activeJob = (id: string) => latest?.jobId === id && busy && !blocked;
+  let cancelTimer: number | undefined;
+  let diagnostics: StructuredErrors["errors"] = [];
+  let diagnosticLog = "";
+  let errorCount: number | undefined = 0;
+  // While the reader is copying text, keep only the latest pane update.
+  let pendingDiagnostics: (() => void) | undefined;
+  function updateDiagnostics(update: () => void) {
+    pendingDiagnostics = readingErrors() ? update : undefined;
+    if (!pendingDiagnostics) update();
+  }
+  function resumeDiagnostics() {
+    if (!pendingDiagnostics || readingErrors() || !isAlive()) return;
+    const apply = pendingDiagnostics;
+    pendingDiagnostics = undefined;
+    apply();
+  }
+  document.addEventListener("selectionchange", resumeDiagnostics, {
+    signal: pageController.signal,
   });
-  pageController.signal.addEventListener(
-    "abort",
-    () => themeObserver.disconnect(),
-    { once: true },
+  element("editor-errors").addEventListener(
+    "focusout",
+    () => queueMicrotask(resumeDiagnostics),
+    { signal: pageController.signal },
   );
 
+  function updateCount(count: number | undefined) {
+    errorCount = count;
+    const label = element("editor-count");
+    if (busy) {
+      setText(errorTab, "checking");
+      setText(label, "checkingErrors");
+      errorTab.dataset.icon = "processing";
+    } else {
+      errorTab.textContent =
+        text("errors") +
+        (count === undefined ? "" : " " + numbers.format(count));
+      if (!readingErrors())
+        label.textContent =
+          count === undefined ? text("errors") : text("errorCount", { count });
+      if (count) errorTab.dataset.icon = "failure";
+      else delete errorTab.dataset.icon;
+    }
+    translated.delete(errorTab);
+    translated.delete(label);
+  }
+  function setBusy(value: boolean) {
+    if (value === busy) return;
+    busy = value;
+    cancel.hidden = !value;
+    cancel.disabled = true;
+    clearTimeout(cancelTimer);
+    if (value) {
+      previewStatus.dataset.busy = "";
+      build.setAttribute("aria-disabled", "true");
+      setText(build, "running");
+      cancelTimer = window.setTimeout(() => {
+        cancel.disabled = blocked || renderPending;
+      }, 1000);
+    } else {
+      delete previewStatus.dataset.busy;
+      build.removeAttribute("aria-disabled");
+      setText(build, "compile");
+    }
+    updateCount(errorCount);
+    showVersion();
+  }
+  function resetDiagnostics() {
+    pendingDiagnostics = undefined;
+    diagnosticsTicket = undefined;
+    diagnostics = [];
+    diagnosticLog = "";
+    errorList.replaceChildren();
+    errorDetail.hidden = true;
+    updateCount(undefined);
+    markErrors();
+  }
+  function clear(node: HTMLElement) {
+    translated.delete(node);
+    node.textContent = "";
+    delete node.dataset.state;
+    delete node.dataset.icon;
+  }
+  function saved() {
+    setText(saveStatus, "saved");
+    saveStatus.dataset.icon = "success";
+    banner.hidden =
+      retrySave.hidden =
+      reviewConflict.hidden =
+      saveCopy.hidden =
+        true;
+  }
+  function saveFailure(error?: unknown) {
+    banner.hidden = false;
+    banner.className = conflicted ? "notice warn" : "notice bad";
+    banner.dataset.icon = saveStatus.dataset.icon = conflicted
+      ? "warning"
+      : "failure";
+    setText(saveStatus, conflicted ? "conflict" : "notSaved");
+    setText(
+      element("editor-failure"),
+      conflicted ? "conflictReason" : "saveFailed",
+    );
+    const reason = element("editor-reason");
+    if (conflicted) clear(reason);
+    else showError(error, reason);
+    if (conflicted) retrySave.hidden = true;
+    reviewConflict.hidden = !conflicted;
+    element("editor-retained").hidden = saveCopy.hidden = !changed();
+  }
   function showJobStatus(target: HTMLElement, status: string) {
     if (jobLabels.has(status)) setText(target, status as CatalogMessage);
     else {
@@ -361,15 +603,24 @@ export async function installEditor(
   }
 
   function showBuildStatus(status: string, jobId: string) {
-    showJobStatus(previewStatus, status);
-    for (const link of [detail, errorDetail]) {
-      link.href = `/app/jobs/${jobId}/`;
-      link.hidden = false;
-    }
-    if (building.has(status)) return;
-    errorTab.hidden = !buildFailures.has(status);
-    if (errorTab.hidden && layout.dataset.panel === "errors")
-      showPanel("source");
+    const running = building.has(status);
+    setBusy(running);
+    showJobStatus(previewStatus, running ? "running" : status);
+    previewStatus.dataset.icon = statusIcon(status);
+    detail.href = errorDetail.href = `/app/jobs/${encodeURIComponent(jobId)}/`;
+    detail.hidden = false;
+    updateDiagnostics(() => {
+      errorDetail.hidden = !buildFailures.has(status);
+      if (running) setText(diagnosticsStatus, "waitForResult");
+      else if (status === "succeeded") {
+        clear(diagnosticsStatus);
+        updateCount(0);
+      } else {
+        showJobStatus(diagnosticsStatus, status);
+        updateCount(undefined);
+      }
+    });
+    showVersion();
   }
 
   language.addEventListener("change", () => {
@@ -386,20 +637,24 @@ export async function installEditor(
       locale = selectedLocale;
       numbers = new Intl.NumberFormat(locale);
       displayLanguage();
+      preview.updateLabel();
       updateEditorPhrases();
       refreshFileList(current());
-      files.value = selected;
+      selectFile(selected);
+      updateCount(errorCount);
+      renderDiagnostics();
     })()
-      .catch((error: unknown) => showError(error, saveStatus))
+      .catch((error: unknown) => showError(error, notice))
       .finally(() => {
         language.value = locale;
-        language.disabled = false;
+        language.disabled = accessBlocked();
       });
   });
 
   function historyReplaceEditorUrl() {
     const url = new URL(location.href);
-    url.searchParams.delete("revision");
+    for (const key of ["revision", "file", "line"])
+      url.searchParams.delete(key);
     window.history.replaceState(null, "", url);
   }
 
@@ -436,20 +691,53 @@ export async function installEditor(
   }
 
   function showVersion() {
-    const stale = changed() || shownVersion !== current().version;
+    const stale =
+      fontGeneration !== submittedFonts ||
+      changed() ||
+      shownVersion !== current().version;
     if (shownVersion !== 0)
-      setText(previewVersion, stale ? "stalePdf" : "currentPdf", {
-        version: shownVersion,
-      });
+      setText(
+        previewVersion,
+        busy
+          ? "waitingPdf"
+          : previewStatus.dataset.state === "failed"
+            ? "previousPdf"
+            : stale
+              ? "stalePdf"
+              : "currentPdf",
+        {
+          version: shownVersion,
+        },
+      );
   }
 
   function showError(error: unknown, target: HTMLElement) {
+    const failure = error as { code?: string; status?: number } | null;
+    const status = failure?.status;
+    const renewed = failure?.code === "CSRF_TOKEN_REQUIRED";
+    if (status === 401 || status === 403)
+      connectionEvent({
+        state: status === 401 || renewed ? "signed-out" : "forbidden",
+        status,
+        lastSuccess: refresh?.lastSuccess,
+      });
     if (
       (error as { code?: string } | null)?.code === "DRAFT_VERSION_CONFLICT"
     ) {
-      setText(target, "conflict");
-      reviewConflict.hidden = false;
-    } else if (error instanceof Error) {
+      conflicted = true;
+      saveFailure();
+    } else if (
+      failure?.code === "FONT_ENGINE" ||
+      failure?.code === "FONT_LIMIT"
+    )
+      setText(target, "fontRequirement");
+    else if (failure?.code === "FONT_CONFLICT") setText(target, "fontConflict");
+    else if (
+      failure?.code === "FONT_DISABLED" ||
+      failure?.code === "FONT_NOT_FOUND"
+    )
+      setText(target, "fontUnavailable");
+    else if (error instanceof Error && !(error instanceof TypeError)) {
       translated.delete(target);
       delete target.dataset.state;
       target.textContent = error.message;
@@ -457,7 +745,7 @@ export async function installEditor(
   }
 
   async function save(): Promise<boolean> {
-    if (composing || conflicted) return false;
+    if (blocked || composing || conflicted) return false;
     if (saving) {
       if (!(await saving)) return false;
       return save();
@@ -470,7 +758,7 @@ export async function installEditor(
       return (await operation) && !changed();
     } finally {
       saving = undefined;
-      retrySave.disabled = false;
+      retrySave.disabled = accessBlocked();
     }
   }
 
@@ -478,20 +766,25 @@ export async function installEditor(
     const document = editor.state.doc;
     const text = editor.state.sliceDoc();
     const version = current().version;
+    saveStatus.dataset.icon = "processing";
     setText(saveStatus, "saving");
     try {
+      const started = performance.now();
       draft = await writeTextFile(selected, version, text);
+      measureEditor("save", started);
       savedDocument = document;
       resetSaveRetries();
       retrySave.hidden = true;
       if (changed()) {
+        banner.hidden = saveCopy.hidden = true;
+        saveStatus.dataset.icon = "waiting";
+        setText(saveStatus, "unsaved");
         rememberUnsaved();
         schedule();
         return true;
       }
       if (isAlive()) recoveryStorage.clear();
-      setText(saveStatus, "saved");
-      saveCopy.hidden = true;
+      saved();
       showVersion();
       return true;
     } catch (error) {
@@ -513,8 +806,7 @@ export async function installEditor(
         schedule();
       }
       retrySave.hidden = !retryable || !changed();
-      saveCopy.hidden = !changed();
-      showError(error, saveStatus);
+      saveFailure(error);
       return false;
     }
   }
@@ -545,7 +837,10 @@ export async function installEditor(
     recovery?: UnsavedFile,
     prefetchedText?: string,
   ) {
-    if (files.disabled && selected) return false;
+    if (composing || blocked || (files.disabled && selected)) {
+      files.value = selected;
+      return false;
+    }
     const previous = selected;
     const previousEditor = editor;
     const previousDom = previousEditor?.contentDOM;
@@ -553,16 +848,18 @@ export async function installEditor(
     files.disabled = true;
     if (previousDom) previousDom.contentEditable = "false";
     try {
-      if (!(await save())) return false;
+      if (!(await save()) || changed()) return false;
       if (!editable.test(path)) {
         previousEditor?.destroy();
         editor = undefined;
         selected = path;
+        saved();
         setText(source, "attachment");
         return true;
       }
       const value =
         prefetchedText ?? (await readDraftFile(path, current().version));
+      if (changed() || !isAlive() || accessBlocked()) return false;
       previousEditor?.destroy();
       selected = path;
       translated.delete(source);
@@ -579,6 +876,7 @@ export async function installEditor(
               (recovery?.text ?? value).includes("\r\n") ? "\r\n" : "\n",
             ),
             lineNumbers(),
+            markers.of([]),
             highlightActiveLine(),
             history(),
             EditorView.lineWrapping,
@@ -592,6 +890,7 @@ export async function installEditor(
               compositionend: () => {
                 composing = false;
                 if (refreshEditorPhrases) queueMicrotask(updateEditorPhrases);
+                queueMicrotask(markErrors);
                 schedule();
               },
             }),
@@ -599,7 +898,15 @@ export async function installEditor(
               if (!update.docChanged) return;
               rememberUnsaved();
               resetSaveRetries();
-              setText(saveStatus, "unsaved");
+              if (!busy) clear(previewStatus);
+              if (!banner.hidden) {
+                saveCopy.hidden = element("editor-retained").hidden = false;
+              } else {
+                saveStatus.dataset.icon = "waiting";
+                setText(saveStatus, "unsaved");
+              }
+              if (diagnostics.length) setText(diagnosticsStatus, "staleErrors");
+              if (diagnostics.length) queueMicrotask(markErrors);
               updateTemplate();
               showVersion();
               schedule();
@@ -608,8 +915,7 @@ export async function installEditor(
         }),
       });
       savedDocument = editor.state.doc;
-      setText(saveStatus, "saved");
-      saveCopy.hidden = true;
+      saved();
       if (recovery) {
         if (recovery.text === value) {
           if (isAlive()) recoveryStorage.clear();
@@ -627,18 +933,19 @@ export async function installEditor(
           },
         });
         if (conflicted) {
-          setText(saveStatus, "conflict");
-          reviewConflict.hidden = saveCopy.hidden = false;
+          saveFailure();
         }
       }
       return true;
     } catch (error) {
       if (recovery) throw error;
-      showError(error, saveStatus);
+      showError(error, notice);
       return false;
     } finally {
       if (previousDom?.isConnected) previousDom.contentEditable = "true";
-      files.value = selected || previous;
+      selectFile(selected || previous);
+      markErrors();
+      search.disabled = !editor;
       files.disabled = false;
       actions.hidden = !editor;
       updateTemplate();
@@ -651,90 +958,186 @@ export async function installEditor(
 
   function schedule() {
     clearTimeout(timer);
-    if (!isAlive() || composing || conflicted || changing) return;
+    if (!isAlive() || cannotEdit()) return;
     const lastInput = performance.now();
     timer = window.setTimeout(() => {
       retryDelay = undefined;
-      if (auto.checked && !renderPending) {
+      if (auto.checked && !renderPending && !busy) {
         measureEditor("input-idle", lastInput);
         void compile();
       } else void save();
     }, retryDelay ?? settleMs);
   }
 
-  function observe(ticket: Preview) {
-    watch?.abort();
-    const controller = new AbortController();
-    watch = controller;
-    const signal = controller.signal;
-    const aborted = () => signal.aborted;
-    const waitForNextCheck = jobStatusWait(ticket.jobId);
-    let wait = 800;
-    const resume = () => {
-      if (document.hidden || aborted()) return;
-      document.removeEventListener("visibilitychange", resume);
-      void poll();
-    };
-    const poll = async () => {
-      if (aborted()) return;
-      if (document.hidden) {
-        document.addEventListener("visibilitychange", resume);
-        return;
+  const connectionText = element("editor-connection-label");
+  const login = element("editor-login", HTMLAnchorElement);
+  let connectionTimer: number | undefined;
+  function setAccess(enabled: boolean) {
+    for (const button of [
+      build,
+      revision,
+      fontButton,
+      engines,
+      language,
+      newFile,
+      renameFile,
+      removeFile,
+      entrypoint,
+      upload,
+      element("editor-attach", HTMLButtonElement),
+      retrySave,
+      reviewConflict,
+    ])
+      button.disabled = !enabled;
+    cancel.disabled = !enabled || !busy;
+    if (enabled) {
+      renameFile.disabled = !selected;
+      removeFile.disabled = !selected || selected === current().entrypoint;
+      entrypoint.disabled =
+        selected === current().entrypoint || !/\.tex$/i.test(selected);
+    }
+  }
+  let sessionCheck: ReturnType<SessionRecovery> | undefined;
+  function resume() {
+    if (login.hidden || !isAlive()) return;
+    blocked = false;
+    login.hidden = true;
+    setAccess(true);
+    clear(connectionText);
+    if (latest && busy) observe(latest);
+    else watchDraft();
+    if (changed()) schedule();
+  }
+  function connectionEvent(event: RefreshEvent) {
+    clearTimeout(connectionTimer);
+    if (event.state === "signed-out" || event.state === "forbidden") {
+      clearTimeout(timer);
+      refresh?.stop();
+      blocked = true;
+      setAccess(false);
+      sessionCheck?.stop();
+      login.hidden = event.state !== "signed-out";
+      if (!login.hidden) {
+        login.href = loginLink(event.status, "/app/");
+        sessionCheck = resumeSession?.(resume);
       }
-      let observed: Job | undefined;
-      try {
-        const job = await request<Job>(`${scope}/${ticket.jobId}`, {
-          signal,
-        });
-        if (aborted()) return;
-        showBuildStatus(job.status, ticket.jobId);
-        if (!building.has(job.status)) {
-          cancel.disabled = true;
-          if (job.status === "succeeded")
-            setText(diagnosticsStatus, "noErrors");
-          else showJobStatus(diagnosticsStatus, job.status);
-          if (
-            job.status === "succeeded" &&
-            ticket.version >=
-              Math.max(shownVersion, lastSuccess?.ticket.version ?? 0)
-          ) {
-            lastSuccess = { ticket, pageCount: job.pdfPageCount ?? 1 };
-            await showResult(lastSuccess, signal);
-          } else {
-            if (job.status === "failed") void showDiagnostics(ticket);
-            await reconcileSuccessfulPreview(signal);
-          }
-          return;
-        }
-        observed = job;
-        wait = isHostResourceWait(job) ? 800 : Math.min(wait + 500, 3500);
-      } catch (error) {
-        if (aborted()) return;
-        const status = (error as { status?: number } | null)?.status;
-        if (status === 404 || status === 410) {
-          cancel.disabled = true;
-          setText(previewStatus, "expired");
-          return;
-        }
-        if (status === 401 || status === 403) {
-          cancel.disabled = true;
-          showError(error, previewStatus);
-          return;
-        }
-        setText(previewStatus, "reconnect");
-        wait = Math.min(wait * 2, 10000);
-      }
-      await waitForNextCheck(observed, wait);
-      void poll();
-    };
-    signal.addEventListener(
-      "abort",
-      () => {
-        document.removeEventListener("visibilitychange", resume);
-      },
-      { once: true },
+      setText(connectionText, login.hidden ? "forbidden" : "signedOut");
+      return;
+    }
+    if (event.state === "stale") return;
+    if (event.state === "conflict") {
+      setText(connectionText, "conflictReason");
+      return;
+    }
+    if (event.state === "offline") {
+      setText(connectionText, "reconnect");
+      if (event.lastSuccess)
+        connectionText.append(
+          " · " + formatDate(new Date(event.lastSuccess).toISOString(), locale),
+        );
+    } else if (event.state === "recovered") {
+      setText(connectionText, "recovered");
+      connectionTimer = window.setTimeout(() => clear(connectionText), 3000);
+    } else clear(connectionText);
+  }
+  function watchDraft() {
+    refresh?.stop();
+    refresh = startRefresh({
+      mode: "return",
+      event: connectionEvent,
+      sources: [
+        {
+          url: base,
+          change(value) {
+            const remote = value as Draft | null;
+            if (!remote || remote.version <= current().version || conflicted)
+              return;
+            if (saving || changing || files.disabled) return false;
+            conflicted = true;
+            saveFailure();
+          },
+        },
+      ],
+    });
+  }
+  function readingErrors() {
+    const pane = element("editor-errors");
+    const selection = document.getSelection();
+    return (
+      pane.contains(document.activeElement) ||
+      (selection &&
+        !selection.isCollapsed &&
+        selection.containsNode(pane, true))
     );
-    void poll();
+  }
+  function observe(ticket: Preview) {
+    refresh?.stop();
+    watch?.abort();
+    watch = new AbortController();
+    const signal = watch.signal;
+    const interval = createStatusInterval();
+    let observed: Job | undefined;
+    function finish(job: Job) {
+      refresh?.stop();
+      if (connectionText.dataset.state === "reconnect")
+        connectionEvent({
+          state: "recovered",
+          status: 200,
+          lastSuccess: Date.now(),
+        });
+      else clear(connectionText);
+      showBuildStatus(job.status, ticket.jobId);
+      if (
+        job.status === "succeeded" &&
+        ticket.version >=
+          Math.max(shownVersion, lastSuccess?.ticket.version ?? 0)
+      ) {
+        lastSuccess = { ticket, pageCount: job.pdfPageCount ?? 1 };
+        void showResult(lastSuccess, signal);
+      } else {
+        if (job.status === "failed") void showDiagnostics(ticket);
+        void reconcileSuccessfulPreview(signal);
+      }
+      watchDraft();
+      if (
+        auto.checked &&
+        (fontGeneration !== submittedFonts ||
+          changed() ||
+          ticket.version !== current().version)
+      )
+        schedule();
+    }
+    refresh = startRefresh({
+      mode: "progress",
+      minimumDelay: () => interval(observed, 0),
+      event(event) {
+        if (event.status === 404 || event.status === 410)
+          finish({ id: ticket.jobId, status: "expired", errorCode: null });
+        else connectionEvent(event);
+      },
+      sources: [
+        {
+          url: scope + "/" + encodeURIComponent(ticket.jobId),
+          change(value) {
+            const job = value as Job;
+            if (typeof job.status !== "string")
+              throw new Error("Missing job status");
+            if (!building.has(job.status)) {
+              finish(job);
+              return;
+            }
+            observed = job;
+            const key = isHostResourceWait(job)
+              ? "resources"
+              : job.status === "running"
+                ? "waitForResult"
+                : (job.status as CatalogMessage);
+            if (!patchReadout(diagnosticsStatus, text(key))) return false;
+            setText(diagnosticsStatus, key);
+          },
+        },
+      ],
+    });
   }
 
   function showPanel(panel: string) {
@@ -752,7 +1155,7 @@ export async function installEditor(
   function successPending(): boolean {
     return (
       lastSuccess !== undefined &&
-      (shownPreview?.jobId !== lastSuccess.ticket.jobId ||
+      (shownPreview?.result.ticket.jobId !== lastSuccess.ticket.jobId ||
         shownPreview.format !== previewMode.value)
     );
   }
@@ -765,6 +1168,10 @@ export async function installEditor(
   async function reconcileSuccessfulPreview(signal: AbortSignal) {
     try {
       const { successful } = await request<PreviewActivity>(`${base}/preview`, {
+        headers: {
+          "X-Background-Refresh": "1",
+          "X-Requested-With": "XMLHttpRequest",
+        },
         signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
       });
       if (
@@ -787,76 +1194,174 @@ export async function installEditor(
     }
   }
 
-  async function showDiagnostics(ticket: Preview) {
-    diagnosticsTicket = ticket;
-    setText(diagnosticsStatus, "loadingErrors");
-    errorList.replaceChildren();
-    try {
-      const { errors: messages } = await request<StructuredErrors>(
-        `${scope}/${ticket.jobId}/artifacts/errors.json`,
-        {
-          signal: AbortSignal.any([
-            pageController.signal,
-            AbortSignal.timeout(10000),
-          ]),
-        },
-      );
-      if (diagnosticsTicket !== ticket) return;
-      for (const { file, line, message } of messages.slice(0, 200)) {
-        const path = file.replace(/^\.\//, "");
-        const row = document.createElement("li");
-        row.textContent = message;
+  function markErrors() {
+    if (!editor || composing) return;
+    const valid =
+      diagnosticsTicket?.version === current().version && !changed();
+    editor.dispatch({
+      effects: markers.reconfigure(
+        valid ? errorLines(editor.state.doc, selected, diagnostics) : [],
+      ),
+    });
+  }
+  function renderDiagnostics() {
+    if (!diagnosticsTicket) return;
+    const ticket = diagnosticsTicket;
+    const rows = diagnostics.map(({ file, line, message, logLine }) => {
+      const path = file.replace(/^\.\//, "");
+      const row = document.createElement("li");
+      row.className = "issue err";
+      const title = document.createElement("h3");
+      title.dataset.icon = "failure";
+      const known = explanations.get(message);
+      title.textContent = known ? text(known[0]) : message;
+      const body = document.createElement("div");
+      row.append(title, body);
+      if (line && line > 0 && Number.isSafeInteger(line)) {
+        const where = document.createElement("p");
+        where.className = "where";
+        const location = text("location", { path, line });
         if (
-          line !== null &&
-          line > 0 &&
           editable.test(path) &&
           current().files.some((file) => file.path === path)
         ) {
           const jump = document.createElement("button");
-          jump.type = "button";
-          jump.className = "secondary";
-          jump.textContent = `${path}:${line}`;
-          jump.addEventListener(
-            "click",
-            () => void jumpToError(ticket, path, line),
-          );
-          row.prepend(jump, " ");
-        }
-        errorList.append(row);
+          jump.className = "jump";
+          jump.textContent = location;
+          jump.onclick = () => void jumpToError(ticket, path, line);
+          where.append(jump);
+        } else where.textContent = location;
+        body.append(where);
       }
-      if (messages.length)
-        setText(diagnosticsStatus, "errorsForDraft", {
-          version: ticket.version,
-        });
-      else setText(diagnosticsStatus, "checkLog");
+      const context =
+        logLine && diagnosticLog ? texErrorHtml(diagnosticLog, logLine) : "";
+      if (context) {
+        body.insertAdjacentHTML("beforeend", context);
+        const hint = document.createElement("p");
+        hint.className = "small muted";
+        hint.textContent = text("stopped");
+        body.append(hint);
+      }
+      if (known) {
+        const help = document.createElement("p");
+        help.className = "help";
+        help.textContent = text(known[1]);
+        const original = document.createElement("p");
+        original.className = "orig";
+        const code = document.createElement("code");
+        code.textContent = message;
+        original.append(text("original") + " ", code);
+        body.append(help, original);
+      }
+      return row;
+    });
+    errorList.replaceChildren(...rows);
+  }
+  async function showDiagnostics(ticket: Preview, initial = false) {
+    diagnosticsTicket = ticket;
+    if (!readingErrors()) setText(diagnosticsStatus, "loadingErrors");
+    const signal = AbortSignal.any([
+      pageController.signal,
+      AbortSignal.timeout(10000),
+    ]);
+    const root = scope + "/" + encodeURIComponent(ticket.jobId) + "/artifacts/";
+    const headers = {
+      "X-Background-Refresh": "1",
+      "X-Requested-With": "XMLHttpRequest",
+    };
+    try {
+      const { errors } = await request<StructuredErrors>(root + "errors.json", {
+        signal,
+        headers,
+      });
+      const log = errors.some((e) => e.logLine)
+        ? await fetch(root + "compile.log", {
+            signal,
+            headers,
+            redirect: "error",
+            cache: "no-store",
+          })
+            .then((r) => (r.ok ? r.text() : ""))
+            .catch(() => "")
+        : "";
+      if (diagnosticsTicket !== ticket || !isAlive()) return;
+      diagnostics = errors.slice(0, 200);
+      diagnosticLog = log;
+      markErrors();
+      updateDiagnostics(() => {
+        errorDetail.hidden = false;
+        renderDiagnostics();
+        updateCount(errors.length || undefined);
+        if (!errors.length) setText(diagnosticsStatus, "checkLog");
+        else if (ticket.version !== current().version || changed())
+          setText(diagnosticsStatus, "staleErrors");
+        else clear(diagnosticsStatus);
+      });
+      const first = errors[0];
+      if (
+        initial &&
+        untouched &&
+        first?.line &&
+        !document.querySelector("dialog[open],details[open]") &&
+        document.getSelection()?.isCollapsed
+      ) {
+        await jumpToError(
+          ticket,
+          first.file.replace(/^\.\//, ""),
+          first.line,
+          false,
+        );
+      }
     } catch {
-      if (diagnosticsTicket === ticket) setText(diagnosticsStatus, "checkLog");
+      if (diagnosticsTicket === ticket && isAlive())
+        updateDiagnostics(() => {
+          errorDetail.hidden = false;
+          updateCount(undefined);
+          setText(diagnosticsStatus, "checkLog");
+        });
     }
   }
-
-  async function jumpToError(ticket: Preview, path: string, line: number) {
+  async function jumpToError(
+    ticket: { version: number },
+    path: string,
+    line: number,
+    focus = true,
+  ) {
+    if (
+      composing ||
+      changing ||
+      files.disabled ||
+      !Number.isSafeInteger(line) ||
+      line < 1 ||
+      !editable.test(path) ||
+      !current().files.some((file) => file.path === path)
+    )
+      return;
     if (ticket.version !== current().version || changed()) {
       setText(diagnosticsStatus, "staleErrors");
       return;
     }
     if (selected !== path && !(await openFile(path))) return;
     const file = editor;
-    if (!file || line > file.state.doc.lines) return;
+    if (
+      !file ||
+      line > file.state.doc.lines ||
+      changed() ||
+      cannotEdit() ||
+      selected !== path
+    )
+      return;
     const position = file.state.doc.line(line).from;
     showPanel("source");
-    file.dispatch({ selection: { anchor: position }, scrollIntoView: true });
-    file.focus();
-  }
-
-  /** Keep the open source usable after the PDF assets of its release are gone. */
-  function switchToPng() {
-    previewMode.value = "png";
-    setText(previewNotice, "previewReload");
-    previewNotice.hidden = false;
+    file.dispatch({
+      selection: { anchor: position },
+      effects: EditorView.scrollIntoView(position, { y: "center" }),
+    });
+    if (focus) file.focus();
   }
 
   async function showResult(
-    result: NonNullable<typeof lastSuccess>,
+    result: SuccessfulPreview,
     callerSignal: AbortSignal,
     page?: number,
   ) {
@@ -878,36 +1383,40 @@ export async function installEditor(
       path: (page: number) => `${job}/previews/page-${page}.png`,
     };
     let format: PreviewFormat = previewMode.value === "png" ? "png" : "pdf";
-    const started = performance.now();
-    let rendered =
-      format === "png"
-        ? await preview.showPng(png, signal, page)
-        : await preview.show(pdf, signal);
-    if (
-      !rendered &&
+    let started = performance.now();
+    // A page number is supplied when navigation in the displayed PDF failed.
+    const fallback =
       format === "pdf" &&
-      isCurrent() &&
-      (await preview.assetsMissing(
+      (page !== undefined || !(await preview.show(pdf, signal)));
+    if (!isCurrent()) return;
+    let retired = false;
+    if (fallback) {
+      retired = await preview.assetsMissing(
         AbortSignal.any([signal, AbortSignal.timeout(5000)]),
-      )) &&
-      isCurrent()
-    ) {
+      );
+      if (!isCurrent()) return;
       format = "png";
-      switchToPng();
-      rendered = await preview.showPng(png, signal);
+      started = performance.now();
     }
-    if (rendered && isCurrent()) {
-      if (format === "pdf") previewNotice.hidden = true;
+    if (format === "png" && !(await preview.showPng(png, signal, page))) return;
+    if (isCurrent()) {
+      if (fallback) {
+        // Keep the user's saved format for the next visit.
+        previewMode.value = "png";
+        setText(previewNotice, retired ? "previewReload" : "previewFallback");
+        previewNotice.hidden = false;
+      } else if (format === "pdf") previewNotice.hidden = true;
       measureEditor(`${format}-load-and-paint`, started);
       shownVersion = result.ticket.version;
-      shownPreview = { jobId: result.ticket.jobId, format };
+      shownPreview = { result, format };
       showVersion();
     }
   }
 
   async function compile(force = false) {
-    if (renderPending || composing || changing || !isAlive()) return;
-    const started = performance.now();
+    if (busy || blocked || renderPending || composing || changing || !isAlive())
+      return;
+
     renderPending = true;
     let submittedVersion: number | undefined;
     try {
@@ -918,22 +1427,40 @@ export async function installEditor(
         editor?.state.doc.length === 0
       )
         return;
-      if (!force && latest?.version === current().version) return;
+      if (
+        !force &&
+        fontGeneration === submittedFonts &&
+        latest?.version === current().version
+      )
+        return;
+      if (!force && readingErrors()) {
+        schedule();
+        return;
+      }
+      if (cannotEdit() || changed()) return;
       submittedVersion = current().version;
+      setBusy(true);
+      resetDiagnostics();
+      showJobStatus(previewStatus, "running");
+      previewStatus.dataset.icon = "processing";
+      setText(diagnosticsStatus, "waitForResult");
+      const started = performance.now();
+      const generation = fontGeneration;
       const ticket = await write<Preview>(`${base}/preview`, "POST", {
         version: submittedVersion,
       });
-      measureEditor("save-and-queue", started);
+      measureEditor("queue", started);
+      submittedFonts = generation;
       latest = ticket;
       if (!isAlive()) return;
-      diagnosticsTicket = undefined;
-      setText(diagnosticsStatus, "waitForResult");
-      errorList.replaceChildren();
-      cancel.disabled = false;
-      setText(previewStatus, "queued");
+      showBuildStatus("queued", ticket.jobId);
+      if (performance.now() - started >= 1000) cancel.disabled = blocked;
       observe(ticket);
     } catch (error) {
+      setBusy(false);
+      setText(diagnosticsStatus, "checkLog");
       showError(error, previewStatus);
+      previewStatus.dataset.icon = "failure";
     } finally {
       renderPending = false;
       if (
@@ -945,17 +1472,49 @@ export async function installEditor(
   }
 
   files.addEventListener("change", () => void openFile(files.value));
+  const picker = element("editor-revision-fonts", HTMLDetailsElement);
+  let fonts: ReturnType<typeof fontChoice> | undefined;
+  keep.addEventListener("close", () => {
+    if (keep.open) return;
+    picker.open = false;
+    fonts?.dispose();
+    fonts = undefined;
+  });
+  function chooseFonts(expanded: boolean) {
+    fonts?.dispose();
+    picker.open = false;
+    element("editor-fonts-summary").textContent = text("extraFonts");
+    fonts = fontChoice(picker, engines, api, text, async () => {
+      const value = await request<{
+        fontIds: string[];
+        fontEngines?: Record<string, string[]>;
+      }>(base + "?includeFonts=true");
+      if (!Array.isArray(value.fontIds)) throw new Error(text("fontLoadError"));
+      return value;
+    });
+    picker.open = expanded;
+  }
+  fontButton.onclick = () => {
+    chooseFonts(true);
+    openDialog(keep, {
+      trigger: fontButton,
+      initial: "#editor-revision-fonts summary",
+    });
+  };
   for (const trigger of section.querySelectorAll<HTMLButtonElement>(
     "[data-editor-dialog]",
   )) {
     const id = trigger.dataset.editorDialog;
     if (!id) continue;
     const dialog = element(id, HTMLDialogElement);
-    trigger.addEventListener("click", () => dialog.showModal());
+    trigger.addEventListener("click", () => {
+      if (dialog === keep) chooseFonts(false);
+      openDialog(dialog, { trigger });
+    });
   }
   search.addEventListener("click", () => {
     if (!editor) return;
-    fileDialog.close();
+    fileMenu.open = false;
     openSearchPanel(editor);
   });
   splitter.addEventListener("input", () => {
@@ -968,38 +1527,47 @@ export async function installEditor(
   panels.addEventListener("click", (event) => {
     if (!(event.target instanceof HTMLButtonElement)) return;
     const panel = event.target.dataset.panel;
-    if (panel)
-      showPanel(
-        panel === "errors" && layout.dataset.panel === panel ? "source" : panel,
-      );
+    if (panel) showPanel(panel);
   });
-  actions.addEventListener("mousedown", (event) => {
+  section.addEventListener("mousedown", (event) => {
     if (
-      event.target instanceof HTMLButtonElement &&
-      event.target.dataset.insert
+      event.target instanceof Element &&
+      event.target.closest("[data-insert]")
     )
       event.preventDefault();
   });
-  actions.addEventListener("click", (event) => {
-    if (
-      !(event.target instanceof HTMLButtonElement) ||
-      !event.target.dataset.insert ||
-      !editor ||
-      composing ||
-      changing ||
-      files.disabled
-    )
-      return;
-    fileDialog.close();
-    editor.dispatch(editor.state.replaceSelection(event.target.dataset.insert));
+  section.addEventListener("click", (event) => {
+    if (!(event.target instanceof Element)) return;
+    const button = event.target.closest("button");
+    if (!button) return;
+    if (button.dataset.forward) element(button.dataset.forward).click();
+    if (button.classList.contains("item")) {
+      const menu = button.closest("details");
+      if (menu) menu.open = false;
+    }
+    const value = button.dataset.insert;
+    if (!value || !editor || composing || changing || files.disabled) return;
+    const { from, to } = editor.state.selection.main;
+    if (value.length === 2) {
+      const insert =
+        value.charAt(0) + editor.state.sliceDoc(from, to) + value.charAt(1);
+      editor.dispatch({
+        changes: { from, to, insert },
+        selection: { anchor: from + 1, head: to + 1 },
+      });
+    } else editor.dispatch(editor.state.replaceSelection(value));
     editor.focus();
   });
+  element("editor-attach").onclick = () => upload.click();
   template.addEventListener("change", () => {
     const file = editor;
     const choice = template.value;
     template.value = "";
     if (
       !file ||
+      composing ||
+      changing ||
+      files.disabled ||
       file.state.doc.length !== 0 ||
       selected !== current().entrypoint
     )
@@ -1027,7 +1595,7 @@ export async function installEditor(
     file.focus();
   });
   const mutate = async (callback: () => Promise<void>) => {
-    if (changing || files.disabled) return;
+    if (cannotEdit() || files.disabled) return;
     changing = true;
     clearTimeout(timer);
     // Freeze the document while the selected file or its build settings change.
@@ -1039,7 +1607,7 @@ export async function installEditor(
     } catch (error) {
       conflicted =
         (error as { code?: string }).code === "DRAFT_VERSION_CONFLICT";
-      showError(error, saveStatus);
+      showError(error, notice);
     } finally {
       if (dom?.isConnected) dom.contentEditable = "true";
       changing = false;
@@ -1093,6 +1661,7 @@ export async function installEditor(
       reviewConflict.hidden = saveCopy.hidden = retrySave.hidden = true;
       resetSaveRetries();
       showVersion();
+      refresh?.refresh();
       schedule();
     },
     describe: setText,
@@ -1108,12 +1677,13 @@ export async function installEditor(
     });
     await reloadChangedFile(path);
   };
-  newFile.addEventListener("click", () => {
-    const path = window.prompt(text("fileName"));
+  newFile.addEventListener("click", () => void newFileAction());
+  async function newFileAction() {
+    const path = await ask(text("addFile"), "add", "fileName");
     if (!path || !editable.test(path)) return;
-    fileDialog.close();
+    fileMenu.open = false;
     if (current().files.some((file) => file.path === path)) {
-      setText(saveStatus, "existingFile");
+      setText(notice, "existingFile");
       return;
     }
     void mutate(async () => {
@@ -1124,33 +1694,45 @@ export async function installEditor(
       });
       await reloadChangedFile(path);
     });
-  });
-  upload.addEventListener("change", () => {
+  }
+  upload.addEventListener("change", () => void uploadAction());
+  async function uploadAction() {
     const file = upload.files?.item(0);
     upload.value = "";
     if (!file) return;
-    const path = window.prompt(text("attachmentPath"), file.name);
+    const path = await ask(
+      text("attachFile"),
+      "add",
+      "attachmentPath",
+      file.name,
+    );
     if (!path) return;
     if (
       current().files.some((item) => item.path === path) &&
-      !window.confirm(text("replaceFile", { path }))
+      !(await ask(text("replaceFile", { path }), "replace"))
     )
       return;
-    fileDialog.close();
+    fileMenu.open = false;
     void mutate(async () => {
       const content = file.slice(0, file.size, "application/octet-stream");
       draft = await uploadContent(path, current().version, content);
       await reloadChangedFile(path);
     });
-  });
-  renameFile.addEventListener("click", () => {
+  }
+  renameFile.addEventListener("click", () => void renameFileAction());
+  async function renameFileAction() {
     const from = current().files.find(({ path }) => path === selected);
     if (!from) return;
-    const path = window.prompt(text("newName"), selected);
+    const path = await ask(
+      text("renameFile"),
+      "renameFile",
+      "newName",
+      selected,
+    );
     if (!path || path === selected) return;
-    fileDialog.close();
+    fileMenu.open = false;
     if (current().files.some((file) => file.path === path)) {
-      setText(saveStatus, "existingFile");
+      setText(notice, "existingFile");
       return;
     }
     void mutate(async () => {
@@ -1167,37 +1749,50 @@ export async function installEditor(
         path,
       );
     });
-  });
-  removeFile.addEventListener("click", () => {
+  }
+  removeFile.addEventListener("click", () => void removeFileAction());
+  async function removeFileAction() {
     const path = selected;
     if (
       path === current().entrypoint ||
-      !window.confirm(text("confirmDelete", { path }))
+      !(await ask(text("confirmDelete", { path }), "deleteFile"))
     )
       return;
-    fileDialog.close();
+    fileMenu.open = false;
     void mutate(() =>
       patchFiles({ files: [{ path, remove: true }] }, current().entrypoint),
     );
-  });
+  }
   entrypoint.addEventListener("click", () => {
     const path = selected;
-    fileDialog.close();
+    fileMenu.open = false;
     void mutate(() => patchFiles({ entrypoint: path, files: [] }, path));
   });
-  revision.addEventListener("click", () => {
-    const displayName = window.prompt(text("revisionName"));
-    if (!displayName?.trim()) return;
-    settingsDialog.close();
+  element("editor-keep-cancel").onclick = () => keep.close();
+  element("editor-keep-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    void saveRevision();
+  });
+  async function saveRevision() {
+    const displayName = revisionName.value;
+    if (!displayName.trim()) return;
+    const choice = fonts;
+    if (choice && !(await choice.prepareSelection())) return;
+    if (!keep.open || choice !== fonts) return;
+    const selection = choice?.selection();
+    if (selection === null) return;
+    keep.close();
     void mutate(async () => {
       await write(`${base}/revisions`, "POST", {
+        ...selection,
         displayName: displayName.trim(),
         version: current().version,
         outputs: revisionOutputs.value === "svg" ? ["pdf", "svg"] : ["pdf"],
       });
-      setText(saveStatus, "revisionSaved");
+      if (selection && "fontIds" in selection) fontGeneration++;
+      setText(notice, "revisionSaved");
     });
-  });
+  }
   engines.addEventListener("change", () => {
     const engine = engines.value;
     engines.disabled = true;
@@ -1207,10 +1802,10 @@ export async function installEditor(
         engine,
         files: [],
       });
-      setText(saveStatus, "engineSaved");
+      setText(notice, "engineSaved");
     }).finally(() => {
       engines.value = current().engine;
-      engines.disabled = false;
+      engines.disabled = accessBlocked();
       updateTemplate();
     });
   });
@@ -1232,19 +1827,26 @@ export async function installEditor(
     { signal: pageController.signal },
   );
   zoom.addEventListener("change", () => {
+    const scale = element("editor-scale");
+    if (zoom.value) {
+      translated.delete(scale);
+      scale.textContent = zoom.value;
+    } else setText(scale, "fitWidth");
     canvas.style.width = zoom.value;
     canvas.dataset.zoomed = String(zoom.value !== "");
   });
   build.addEventListener("click", () => void compile(true));
   const cancelPreview = async () => {
-    if (!latest) return;
+    if (!latest || !busy || blocked || cancel.disabled) return;
     cancel.disabled = true;
+    const { jobId } = latest;
     try {
-      const { jobId } = latest;
       await write(`${scope}/${jobId}/cancel`, "POST", {});
-      checkJobStatusNow(jobId);
+      if (activeJob(jobId)) refresh?.refresh();
     } catch (error) {
-      showError(error, previewStatus);
+      if (!activeJob(jobId)) return;
+      cancel.disabled = false;
+      showError(error, notice);
     }
   };
   cancel.addEventListener("click", () => void cancelPreview());
@@ -1264,13 +1866,15 @@ export async function installEditor(
     { signal: pageController.signal },
   );
   addEventListener("beforeunload", (event) => {
-    if (changed()) event.preventDefault();
+    if (changed() || composing) event.preventDefault();
   });
   addEventListener("pagehide", (event) => {
     if (event.persisted) return;
     alive = false;
     pageController.abort();
+    sessionCheck?.stop();
     clearTimeout(timer);
+    refresh?.stop();
     watch?.abort();
     editor?.destroy();
     void preview.destroy();
@@ -1340,13 +1944,54 @@ export async function installEditor(
         resolve(false);
       });
     });
-    dialog.showModal();
+    openDialog(dialog, { locked: true });
     return decision;
   }
 
   const recovery = recoveryStorage.read();
-  if (!recovery || !(await recoverOnLoad(recovery)))
-    await openFile(current().entrypoint);
+  updateCount(0);
+  let untouched = !recovery && !targetPath;
+  const interacted = () => {
+    untouched = false;
+  };
+  for (const type of [
+    "pointerdown",
+    "keydown",
+    "input",
+    "wheel",
+    "touchstart",
+    "focusin",
+  ]) {
+    section.addEventListener(type, interacted, {
+      once: true,
+      capture: true,
+      passive: true,
+    });
+  }
+  if (!recovery || !(await recoverOnLoad(recovery))) {
+    const target =
+      targetPath &&
+      editable.test(targetPath) &&
+      current().files.some((file) => file.path === targetPath)
+        ? targetPath
+        : undefined;
+    await openFile(target ?? current().entrypoint);
+    if (target && Number.isSafeInteger(targetLine) && targetLine > 0) {
+      await jumpToError(current(), target, targetLine);
+      if (keptDraft) {
+        const revision = (await project)?.revisions?.find(
+          (item) => item.id === revisionId,
+        );
+        const updated = current().updatedAt;
+        if (
+          !updated ||
+          !revision ||
+          Date.parse(updated) > Date.parse(revision.createdAt)
+        )
+          setText(notice, "shifted");
+      }
+    }
+  }
   try {
     const activity = await request<PreviewActivity>(base + "/preview", {
       signal: pageController.signal,
@@ -1362,19 +2007,21 @@ export async function installEditor(
       latest = activity.latest;
       showBuildStatus(activity.latest.status, latest.jobId);
       if (building.has(activity.latest.status)) {
-        cancel.disabled = false;
         observe(latest);
       } else if (activity.latest.status === "failed")
-        void showDiagnostics(latest);
+        void showDiagnostics(latest, true);
       else if (buildFailures.has(activity.latest.status))
         showJobStatus(diagnosticsStatus, activity.latest.status);
     }
   } catch (error) {
     if (isAlive()) showError(error, previewStatus);
   }
+  if (accessBlocked()) return;
+  if (!refresh) watchDraft();
+  element("editor-attach", HTMLButtonElement).disabled = false;
   newFile.disabled = false;
   upload.disabled = false;
-  revision.disabled = false;
+  fontButton.disabled = revision.disabled = false;
   build.disabled = false;
   language.disabled = false;
   if (auto.checked) schedule();

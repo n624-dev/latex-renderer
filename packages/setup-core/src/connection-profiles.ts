@@ -94,7 +94,12 @@ export function rendererConnectionProfiles(legacy: CredentialFile) {
     await writePrivate(active, name + "\n");
   }
 
-  async function save(name: string, url: string, key: string, migrating = false): Promise<void> {
+  async function save(
+    name: string,
+    url: string,
+    key: string,
+    migrating = false,
+  ): Promise<void> {
     const target = path(name);
     const origin = credentialUrl(url).origin;
     if (!keyPattern.test(key))
@@ -134,8 +139,9 @@ export function rendererConnectionProfiles(legacy: CredentialFile) {
         await checkLegacy(key);
       } catch (error) {
         // Another writer can still change the profile between this comparison and rollback.
-        if (await readPrivate(target, legacy.platform) === content) {
-          if (existing) await writePrivate(target, JSON.stringify(existing) + "\n");
+        if ((await readPrivate(target, legacy.platform)) === content) {
+          if (existing)
+            await writePrivate(target, JSON.stringify(existing) + "\n");
           else await unlink(target);
         }
         throw error;
@@ -145,8 +151,12 @@ export function rendererConnectionProfiles(legacy: CredentialFile) {
   }
 
   async function checkLegacy(key: string) {
-    if (await readCredentialFile(legacy) !== key)
-      throw new AppError("CREDENTIAL_CHANGED", "The legacy credential changed. Try again.", 409);
+    if ((await readCredentialFile(legacy)) !== key)
+      throw new AppError(
+        "CREDENTIAL_CHANGED",
+        "The legacy credential changed. Try again.",
+        409,
+      );
   }
 
   async function legacyCredentialPath() {
@@ -181,9 +191,10 @@ export function rendererConnectionProfiles(legacy: CredentialFile) {
       const selected = explicit ?? legacy.env.LATEX_RENDER_PROFILE;
       const name = selected ?? (await defaultName()) ?? "default";
       const profile = await read(name);
-      const environmentOrigin = selected !== undefined && profile
-        ? undefined
-        : clientRendererOverride(legacy.env);
+      const environmentOrigin =
+        selected !== undefined && profile
+          ? undefined
+          : clientRendererOverride(legacy.env);
       const origin = credentialUrl(
         url ?? environmentOrigin ?? profile?.origin ?? PUBLIC_ORIGIN,
       ).origin;
@@ -222,7 +233,10 @@ export function rendererConnectionProfiles(legacy: CredentialFile) {
       }
       return connections;
     },
-    async logout(explicit?: string, mode: "profile" | "both" | "legacy" = "profile") {
+    async logout(
+      explicit?: string,
+      mode: "profile" | "both" | "legacy" = "profile",
+    ) {
       const result = {
         removed: false,
         profileRemoved: false,
@@ -231,15 +245,21 @@ export function rendererConnectionProfiles(legacy: CredentialFile) {
       };
       try {
         if (mode !== "legacy") {
-          const name = explicit ?? legacy.env.LATEX_RENDER_PROFILE ?? await defaultName();
+          const name =
+            explicit ??
+            legacy.env.LATEX_RENDER_PROFILE ??
+            (await defaultName());
           if (name) await remove(name, result);
         }
-        if (mode !== "profile") result.legacyRemoved = await deleteCredentialFile(legacy);
+        if (mode !== "profile")
+          result.legacyRemoved = await deleteCredentialFile(legacy);
         else result.legacyCredentialPath = await legacyCredentialPath();
         result.removed = true;
         return { result };
       } catch (error) {
-        result.legacyCredentialPath = await legacyCredentialPath().catch(() => null);
+        result.legacyCredentialPath = await legacyCredentialPath().catch(
+          () => null,
+        );
         return { result, error };
       }
     },

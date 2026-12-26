@@ -1,20 +1,34 @@
+import { sessionMatches } from "../session-recovery.js";
+import { loginLink, recordSignIn, finishSignOut } from "../login-link.js";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
+import { startRefresh } from "@latex-renderer/client-core/browser-refresh";
 import { readApiKeyReceipt } from "@latex-renderer/shared/api-key-receipt";
 import { matchDisplayLocale } from "@latex-renderer/shared/locale";
 import type { AdminMessage } from "../../admin-messages.js";
+import { installDialogTriggers } from "../dialogs.js";
+import { displayError } from "../errors.js";
+import { showAccount } from "../account.js";
 import { synchronizeDisplayLocale } from "../../browser-locale.js";
 import type { AdminBrowserPage } from "../../browser-pages.js";
 import { fillMessage } from "../message-template.js";
 import { storageDiagnosticMessage } from "../render/responses.js";
 import { createControls } from "./controls.js";
+import { registerAdminSession } from "./view.js";
 import { createDashboard } from "./dashboard.js";
 import { adminJobLabel, createJobs } from "./jobs.js";
+import { createNotifications } from "./notifications.js";
+import { watchNotificationCount } from "./notification-count.js";
 import { createKeys } from "./keys.js";
 import { createSystem } from "./system.js";
 import { createTex } from "./tex.js";
 import { createUpdates } from "./updates.js";
 import { createUsers } from "./users.js";
-import type { AdminIdentity, AdminInput, AdminRequestOptions, AdminView } from "./view.js";
+import type {
+  AdminIdentity,
+  AdminInput,
+  AdminRequestOptions,
+  AdminView,
+} from "./view.js";
 
 // esbuild substitutes the requested view so it can drop the other factories.
 declare const __ADMIN_BROWSER_PAGE__: AdminBrowserPage | undefined;
@@ -53,17 +67,23 @@ export function installAdmin(
   const updated = document.querySelector<HTMLElement>("#updated");
   if (!out || !err || !ok || !identity || !updated) return;
 
+  installDialogTriggers();
   const me: AdminIdentity = { role: "admin" };
   let csrfToken = "";
   let loadGeneration = 0;
+  let stopCount: (() => void) | undefined;
 
   const showError = (error: unknown) => {
-    err.textContent = error instanceof Error ? error.message : String(error);
+    displayError(err, error instanceof Error ? error.message : String(error));
   };
 
   async function request(
     path: string,
-    { allowUnconfirmedOperationReceipt, ...options }: AdminRequestOptions = {},
+    {
+      allowUnconfirmedOperationReceipt,
+      retryInitialRead,
+      ...options
+    }: AdminRequestOptions = {},
     receiptGuidance?: string,
   ): Promise<unknown> {
     const method = options.method ?? "GET";
@@ -76,7 +96,8 @@ export function installAdmin(
         throw new Error(adminMessage("reloadThePageToRefreshYour"));
       headers.set("X-CSRF-Token", csrfToken);
     }
-    const pending = fetch("/admin/api/v1" + path, {
+    const url = "/admin/api/v1" + path;
+    const pending = fetch(url, {
       credentials: "same-origin",
       cache: "no-store",
       ...options,
@@ -85,6 +106,67 @@ export function installAdmin(
     });
     if (receiptGuidance !== undefined)
       return readApiKeyReceipt(pending, readResponse, receiptGuidance);
+    if (retryInitialRead && method === "GET" && options.signal) {
+      const signal = options.signal;
+      const response = await pending.catch(() => null);
+      signal.throwIfAborted();
+      if (response && response.status < 500) {
+        try {
+          return await readResponse(response);
+        } catch (error) {
+          // The connection can also close while reading the body.
+          if (!(error instanceof TypeError) || !response.ok) throw error;
+          signal.throwIfAborted();
+        }
+      }
+      // Retry only the failed GET. The page starts its normal watcher once
+      // all the initial reads have completed.
+      return new Promise<unknown>((resolve, reject) => {
+        const reader = startRefresh({
+          mode: "return",
+          headers,
+          initialFailure: response?.ok ? null : response,
+          sources: [
+            {
+              url,
+              async read(path, init) {
+                const result = await fetch(path, init);
+                // Offline notifications are coalesced, so check every reply.
+                if (
+                  !init.signal?.aborted &&
+                  result.status >= 400 &&
+                  result.status < 500
+                ) {
+                  stopRetry();
+                  reject(
+                    new Error(
+                      adminMessage("theServerReturnedHttpStatus", {
+                        status: result.status,
+                      }),
+                    ),
+                  );
+                }
+                return result;
+              },
+              change(value) {
+                stopRetry();
+                resolve(value);
+              },
+            },
+          ],
+          event: () => showError(adminMessage("reconnectingToAdminApi")),
+        });
+        function stopRetry() {
+          reader.stop();
+          signal.removeEventListener("abort", abort);
+        }
+        function abort() {
+          reader.stop();
+          reject(new DOMException("Aborted", "AbortError"));
+        }
+        signal.addEventListener("abort", abort, { once: true });
+      });
+    }
     // The server may have accepted the operation before the connection failed.
     const response = await (allowUnconfirmedOperationReceipt
       ? pending.catch(() => null)
@@ -110,7 +192,14 @@ export function installAdmin(
     return value;
   }
 
-  const input: AdminInput = { adminMessage, out, err, ok, me, request };
+  const input: AdminInput = {
+    adminMessage,
+    out,
+    err,
+    ok,
+    me,
+    request,
+  };
   const controls = createControls({ ...input, refreshPage: () => load() });
   const context: AdminView = { ...input, ...controls };
   const keys =
@@ -138,6 +227,11 @@ export function installAdmin(
   if (keys) pages.keys = keys.keys;
   if (
     typeof __ADMIN_BROWSER_PAGE__ === "undefined" ||
+    __ADMIN_BROWSER_PAGE__ === "notifications"
+  )
+    pages.notifications = createNotifications(context);
+  if (
+    typeof __ADMIN_BROWSER_PAGE__ === "undefined" ||
     __ADMIN_BROWSER_PAGE__ === "jobs" ||
     __ADMIN_BROWSER_PAGE__ === "sources"
   )
@@ -155,6 +249,8 @@ export function installAdmin(
   if (updates) pages.updates = updates.updates;
   if (
     typeof __ADMIN_BROWSER_PAGE__ === "undefined" ||
+    __ADMIN_BROWSER_PAGE__ === "settings" ||
+    __ADMIN_BROWSER_PAGE__ === "backups" ||
     __ADMIN_BROWSER_PAGE__ === "system" ||
     __ADMIN_BROWSER_PAGE__ === "audit"
   )
@@ -162,6 +258,7 @@ export function installAdmin(
 
   const load = async () => {
     const generation = ++loadGeneration;
+    stopCount?.();
     updates?.suspendUpdateActions();
     controls.stopManagerWatch();
     keys?.invalidateKeys();
@@ -173,10 +270,7 @@ export function installAdmin(
       });
       if (generation !== loadGeneration) return;
       if (response.status === 401) {
-        location.replace(
-          "/login/?return_to=" +
-            encodeURIComponent(location.pathname + location.search),
-        );
+        location.replace(loginLink());
         return;
       }
       const session: unknown = await response.json();
@@ -184,7 +278,7 @@ export function installAdmin(
       const token = asRecord(session)?.csrfToken;
       if (!response.ok || typeof token !== "string" || !token)
         throw new Error(messageFrom(session, adminMessage("couldNotSignIn")));
-      csrfToken = token;
+
       const person = asRecord(await request("/me"));
       if (generation !== loadGeneration) return;
       if (
@@ -193,8 +287,21 @@ export function installAdmin(
         !person.userId
       )
         throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
+      if (
+        !sessionMatches({ role: person.role, userId: person.userId }, session)
+      )
+        throw new Error(adminMessage("couldNotSignIn"));
+      if (me.role === "owner" && person.role !== "owner") {
+        controls.closeAdminDialog();
+        out.textContent = "";
+      }
       me.role = person.role;
       me.userId = person.userId;
+      csrfToken = token;
+      recordSignIn();
+      registerAdminSession(me, (next) => {
+        csrfToken = next;
+      });
       me.displayName =
         typeof person.displayName === "string" ? person.displayName : "";
       me.displayLocale =
@@ -219,12 +326,8 @@ export function installAdmin(
         showError,
       );
       if (locale === false) return;
-      const role = adminMessage(
-        me.role === "owner" ? "owner" : "administrator",
-      );
-      identity.textContent = me.displayName
-        ? `${me.displayName} / ${role}`
-        : role;
+      showAccount(me);
+      stopCount = watchNotificationCount();
       const page =
         typeof __ADMIN_BROWSER_PAGE__ === "undefined"
           ? (document.body.dataset.page ?? "dashboard")
@@ -234,22 +337,32 @@ export function installAdmin(
         : pages.dashboard;
       await render?.();
       if (generation !== loadGeneration) return;
+      if (err.textContent === adminMessage("reconnectingToAdminApi"))
+        err.textContent = "";
       updated.textContent =
         adminMessage("refresh") +
         " " +
         new Date().toLocaleTimeString(document.documentElement.lang || "en");
     } catch (error) {
-      if (generation === loadGeneration) showError(error);
+      if (generation === loadGeneration) {
+        out.querySelector("[data-admin-loading]")?.remove();
+        controls.stopManagerWatch();
+        showError(error);
+      }
     }
   };
 
   const stop = () => {
     loadGeneration++;
+    stopCount?.();
     keys?.invalidateKeys();
     controls.stopManagerWatch();
     controls.closeAdminDialog();
   };
   addEventListener("pagehide", stop);
+  addEventListener("pageshow", (event) => {
+    if (event.persisted) void load();
+  });
   try {
     sessionStorage.removeItem("issued-key");
   } catch {
@@ -262,7 +375,7 @@ export function installAdmin(
       credentials: "same-origin",
       headers: { "X-CSRF-Token": csrfToken },
     })
-      .then(() => location.replace("/login/"))
+      .then(finishSignOut)
       .catch(showError);
   });
   document.querySelector("#refresh")?.addEventListener("click", () => {

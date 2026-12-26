@@ -1,0 +1,305 @@
+import { loginLink } from "../login-link.js";
+import { resumeControls } from "../session-recovery.js";
+import { required } from "../admin/view.js";
+import {
+  startRefresh,
+  patchReadout,
+  planRows,
+  type RefreshSource,
+  type RefreshEvent,
+} from "@latex-renderer/client-core/browser-refresh";
+import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
+import { clearCsrfToken, recoverSession, type Fetcher } from "./api.js";
+import { openDialog } from "../dialogs.js";
+import { displayError } from "../errors.js";
+import { formatDate, timeZoneLabel } from "../format.js";
+import { errorNodes, showInitialLoadError } from "./errors.js";
+import { escape, messageHtml as t } from "./html.js";
+import { appLanguage, appMessage } from "./messages.js";
+
+export interface Project {
+  id: string;
+  displayName: string;
+  revisionCount: number;
+  updatedAt: string;
+}
+export interface Revision {
+  id: string;
+  displayName: string;
+  revisionNumber: number;
+  createdAt: string;
+}
+export const revisionName = (revision: Revision) =>
+  appMessage("revisionRevisionName", {
+    revision: revision.revisionNumber,
+    name: revision.displayName,
+  });
+export const date = (value: string) => formatDate(value, appLanguage(), "list");
+export const zone = () =>
+  `<p class="tz">${t("projectZone", { zone: timeZoneLabel(appLanguage()) })}</p>`;
+export const menu = (title: string, actions: string) =>
+  `<details class="menu"><summary class="btn quiet icon" data-icon="more" aria-label="${escape(title)}"></summary><div>${actions}</div></details>`;
+export const table = (classes: string, headers: string[], id: string) =>
+  `<table class="list ${classes}" role="table"><thead role="rowgroup"><tr role="row">${headers.map((h) => `<th role="columnheader" scope="col">${h}</th>`).join("")}</tr></thead><tbody role="rowgroup" id="${id}"></tbody></table>`;
+
+export function projectDialog(
+  title: string,
+  content: string,
+  action?: string,
+  submit?: (form: HTMLFormElement) => Promise<void> | void,
+  options: { editing?: boolean; danger?: boolean; trigger?: HTMLElement } = {},
+) {
+  const dialog = document.createElement("dialog");
+  const titleId =
+    "project-dialog-" + String(document.querySelectorAll("dialog").length);
+  dialog.setAttribute("aria-labelledby", titleId);
+  dialog.innerHTML = `<form><h2 id="${titleId}">${escape(title)}</h2>${content}<div class="dialog-error" role="alert"></div><div class="foot"><button class="btn" type="button">${t("projectCancel")}</button>${action ? `<button class="btn ${options.danger ? "danger solid" : "primary"}" type="submit">${escape(action)}</button>` : ""}</div></form>`;
+  required(document.querySelector("main"), "main").append(dialog);
+  const form = required(dialog.querySelector("form"), "form"),
+    cancel = required(form.querySelector("button"), "button"),
+    confirm = form.querySelector<HTMLButtonElement>("[type=submit]");
+  cancel.onclick = () => dialog.close();
+  dialog.onclose = () => dialog.remove();
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    if (!submit || !confirm || confirm.disabled) return;
+    cancel.disabled = confirm.disabled = true;
+    dialog.oncancel = (e) => e.preventDefault();
+    void Promise.resolve()
+      .then(() => submit(form))
+      .then(() => dialog.close())
+      .catch((error: unknown) => {
+        dialog.oncancel = null;
+        cancel.disabled = false;
+        if (
+          options.editing &&
+          !dialog.dataset.changed &&
+          !confirm.dataset.access
+        )
+          confirm.disabled = false;
+        displayError(
+          required(form.querySelector(".dialog-error"), ".dialog-error"),
+          ...errorNodes(error),
+        );
+        cancel.focus();
+      });
+  };
+  openDialog(dialog, {
+    initial: options.editing ? "input" : "button",
+    ...(options.trigger ? { trigger: options.trigger } : {}),
+  });
+  return dialog;
+}
+export function invalidate(
+  dialog: HTMLDialogElement | null,
+  message = appMessage("cleanupChanged"),
+) {
+  if (!dialog?.open) return;
+  dialog.dataset.changed = "true";
+  for (const action of dialog.querySelectorAll<HTMLButtonElement>(
+    "[type=submit],[data-final-job]",
+  ))
+    action.disabled = true;
+  displayError(
+    required(dialog.querySelector(".dialog-error"), ".dialog-error"),
+    message,
+  );
+}
+
+export function watchProjects(
+  container: HTMLElement,
+  sources: RefreshSource[],
+  fetcher: Fetcher,
+) {
+  const bar = document.createElement("div");
+  bar.setAttribute("role", "status");
+  required(document.querySelector("main"), "main").append(bar);
+  let timer: number | undefined;
+  let controller: ReturnType<typeof startRefresh>;
+  let recovery: ReturnType<typeof recoverSession> | undefined;
+  function start() {
+    return startRefresh({
+      // Keep the live list so later revision pages and open details refresh too.
+      sources,
+      read: fetcher,
+      mode: "list",
+      headers: {
+        Prefer: storageDiagnosticsPreference,
+        "Accept-Language": appLanguage(),
+      },
+      event,
+    });
+  }
+  function event({ state, status, lastSuccess }: RefreshEvent) {
+    clearTimeout(timer);
+    if (state === "signed-out" || state === "forbidden") {
+      clearCsrfToken();
+      const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
+      if (dialog && !dialog.querySelector("input"))
+        invalidate(dialog, appMessage("projectSignIn"));
+      for (const button of document.querySelectorAll<HTMLButtonElement>(
+        "main button:not(dialog button),dialog [type=submit]",
+      )) {
+        if (!button.disabled) {
+          button.dataset.access = "blocked";
+          button.disabled = true;
+        }
+      }
+      bar.className = "livebar notice warn";
+      const login = document.createElement("a");
+      login.href = loginLink(status);
+      login.textContent = appMessage("projectSignIn");
+      if (
+        dialog ||
+        container.querySelector("input:checked,.output-retention[open]")
+      ) {
+        login.target = "_blank";
+        login.rel = "noopener";
+        dialog?.querySelector(".dialog-error")?.append(login.cloneNode(true));
+        if (state === "signed-out")
+          recovery = recoverSession(() => {
+            bar.replaceChildren();
+            bar.className = "";
+            dialog?.querySelector(".dialog-error a")?.remove();
+            resumeControls();
+            controller = start();
+          });
+      }
+      bar.replaceChildren(login);
+      return;
+    }
+    if (state === "conflict") {
+      bar.className = "livebar notice warn";
+      bar.textContent = appMessage("cleanupChanged");
+      return;
+    }
+    if (state === "stale" && lastSuccess) return;
+    if (!lastSuccess && state === "stale") {
+      showInitialLoadError(container, {
+        code: "HTTP_ERROR",
+        message: appMessage("theServerReturnedHttpStatus", { status }),
+      });
+    }
+    if (state === "fresh" || state === "recovered") {
+      if (
+        document
+          .querySelector("#app-error code")
+          ?.textContent.startsWith("HTTP_ERROR:")
+      )
+        document.querySelector("#app-error")?.replaceChildren();
+      bar.className = "livebar notice";
+      bar.textContent = appMessage("projectRecovered");
+      timer = window.setTimeout(() => {
+        bar.replaceChildren();
+        bar.className = "";
+      }, 4000);
+    } else {
+      bar.className = "livebar stale notice warn";
+      bar.textContent =
+        (lastSuccess
+          ? formatDate(new Date(lastSuccess).toISOString(), appLanguage())
+          : "") + appMessage("connectionLostReconnecting");
+    }
+  }
+  controller = start();
+  return {
+    stop: () => {
+      recovery?.stop();
+      controller.stop();
+      bar.remove();
+    },
+    refresh: () => controller.refresh(),
+  };
+}
+
+export function busy(element: Element) {
+  return (
+    element.contains(document.activeElement) ||
+    !!element.querySelector("details[open]") ||
+    (!!document.getSelection()?.containsNode(element, true) &&
+      !document.getSelection()?.isCollapsed)
+  );
+}
+
+/** Keep table and control nodes alive when only display values change. */
+export function rows<T extends { id: string }>(
+  body: HTMLTableSectionElement,
+  render: (item: T) => string,
+  patch: (row: HTMLTableRowElement, item: T, old: T) => boolean,
+) {
+  const current = new Map<string, T>();
+  const pending = document.createElement("button");
+  pending.className = "livebar btn only-btn";
+  pending.setAttribute("aria-live", "polite");
+  pending.hidden = true;
+  body.closest("table")?.after(pending);
+  function insert(items: T[], append = false) {
+    const fragment = document.createDocumentFragment();
+    for (const item of items) {
+      if (current.has(item.id)) continue;
+      const row = document.createElement("tr");
+      row.dataset.id = item.id;
+      row.setAttribute("role", "row");
+      row.innerHTML = render(item);
+      for (const cell of row.cells) cell.setAttribute("role", "cell");
+      current.set(item.id, item);
+      fragment.append(row);
+    }
+    if (append) body.append(fragment);
+    else body.prepend(fragment);
+  }
+  function apply(items: T[], complete: boolean) {
+    const changes = planRows([...current.keys()], items, {
+      atTop: window.scrollY === 0,
+      selected:
+        !!body.querySelector("input:checked") ||
+        !document.getSelection()?.isCollapsed,
+      focused: busy(body),
+      dialogOpen: !!document.querySelector("dialog[open]"),
+    });
+    if (!current.size) {
+      insert(items);
+      return true;
+    }
+    let applied = true;
+    const nodes = new Map([...body.rows].map((row) => [row.dataset.id, row]));
+    for (const { id, row: item } of changes.existing) {
+      const node = required(nodes.get(id), "value");
+      if (!item) {
+        if (!complete || node.dataset.deleted) continue;
+        if (busy(node) || node.querySelector("input:checked")) {
+          applied = false;
+          continue;
+        }
+        node.dataset.deleted = "true";
+        required(node.cells[0], "node.cells").colSpan = node.cells.length;
+        node.replaceChildren(required(node.cells[0], "node.cells"));
+        required(node.cells[0], "node.cells").textContent =
+          appMessage("deleted");
+        continue;
+      }
+      const previous = required(current.get(id), "value");
+      if (JSON.stringify(previous) === JSON.stringify(item)) continue;
+      if (patch(node, item, previous)) current.set(id, item);
+      else applied = false;
+    }
+    pending.hidden = !changes.pending.length;
+    if (!pending.hidden) {
+      pending.textContent = appMessage("projectNewRows", {
+        count: changes.pending.length,
+      });
+      pending.onclick = () => {
+        insert(changes.pending);
+        pending.hidden = true;
+        body.closest("table")?.scrollIntoView();
+      };
+    }
+    insert(changes.prepend);
+    return applied;
+  }
+  return { current, apply, insert };
+}
+export function readout(root: ParentNode, selector: string, value: string) {
+  const el = required(root.querySelector<HTMLElement>(selector), "value");
+  return el.textContent === value || patchReadout(el, value);
+}

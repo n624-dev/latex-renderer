@@ -52,6 +52,10 @@ on:
       - "tests/fixtures/svg/**"
       - "tests/fixtures/runtime-pdf-svg/**"
       - "tests/fixtures/runtime-biber/**"
+      - "tests/fixtures/managed-fonts/**"
+      - "tests/font-render.test.ts"
+      - "packages/renderer-core/src/font-*.ts"
+      - "packages/database/src/font-selection.ts"
       - "tests/fixtures/font-cache/**"
       - "tests/fixtures/source-pipeline-renderer.mjs"
       - "tests/helpers/authoring-examples.ts"
@@ -118,6 +122,7 @@ jobs:
       REQUESTED_DATE: ${{ inputs.texlive_date || 'latest' }}
       CI_ARCHITECTURE: ${{ matrix.architecture }}
       CI_FONT_CACHE_COMPARE: "1"
+      CI_FONT_MATRIX: ${{ github.event_name != 'pull_request' && '1' || '0' }}
       CI_RENDERER_IO_BENCHMARK: ${{ inputs.io_benchmark && '1' || '0' }}
       # Register the private distribution hostname with the runner's log
       # masker before any step can emit a snapshot URL.

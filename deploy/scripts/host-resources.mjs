@@ -1,4 +1,11 @@
-import { accessSync, constants, readFileSync, realpathSync, statSync, statfsSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  readFileSync,
+  realpathSync,
+  statSync,
+  statfsSync,
+} from "node:fs";
 import { dirname, resolve, sep } from "node:path";
 
 // Shared host resource checks for starting heavy work. Reading takes a few
@@ -43,7 +50,9 @@ function readPsi(path, readFile) {
       : { status: "failed" };
   }
   const percent = parsePsiFull(text);
-  return percent === undefined ? { status: "failed" } : { status: "ok", percent };
+  return percent === undefined
+    ? { status: "failed" }
+    : { status: "ok", percent };
 }
 
 function readMeminfo(proc, readFile) {
@@ -54,8 +63,12 @@ function readMeminfo(proc, readFile) {
     /* Unknown is not spare capacity. */
   }
   const bytes = (name) => {
-    const kib = wholeNumber(new RegExp(`^${name}:\\s+(\\d+) kB$`, "m").exec(text)?.[1]);
-    return kib === null || !Number.isSafeInteger(kib * 1024) ? null : kib * 1024;
+    const kib = wholeNumber(
+      new RegExp(`^${name}:\\s+(\\d+) kB$`, "m").exec(text)?.[1],
+    );
+    return kib === null || !Number.isSafeInteger(kib * 1024)
+      ? null
+      : kib * 1024;
   };
   return {
     availableBytes: bytes("MemAvailable"),
@@ -67,30 +80,47 @@ function readMeminfo(proc, readFile) {
 /** Memory limits above render containers. `parent` is the cgroup in which the
  * Worker has seen a verified render container. The visible root also contains
  * every container, so its limit applies before a container has been seen. */
-export function readContainerCgroup(parent, { root = "/sys/fs/cgroup", readFile = readText } = {}) {
+export function readContainerCgroup(
+  parent,
+  { root = "/sys/fs/cgroup", readFile = readText } = {},
+) {
   const empty = {
-    limitBytes: null, availableBytes: null, highBytes: null,
-    memoryPsiPercent: null, ioPsiPercent: null, oomKills: null,
+    limitBytes: null,
+    availableBytes: null,
+    highBytes: null,
+    memoryPsiPercent: null,
+    ioPsiPercent: null,
+    oomKills: null,
   };
   try {
     readFile(`${root}/cgroup.controllers`);
   } catch (error) {
-    return { status: error.code === "ENOENT" ? "unsupported" : "failed", ...empty };
+    return {
+      status: error.code === "ENOENT" ? "unsupported" : "failed",
+      ...empty,
+    };
   }
   const base = resolve(root);
   let known = false;
   if (parent !== undefined) {
     try {
-      known = (parent + sep).startsWith(base + sep) && realpathSync(parent) === parent;
+      known =
+        (parent + sep).startsWith(base + sep) &&
+        realpathSync(parent) === parent;
     } catch {
       /* The daemon's cgroup was replaced; wait for the next container. */
     }
   }
   const result = { status: known ? "ok" : "unidentified", ...empty };
   const smaller = (key, value) => {
-    if (value !== null) result[key] = result[key] === null ? value : Math.min(result[key], value);
+    if (value !== null)
+      result[key] = result[key] === null ? value : Math.min(result[key], value);
   };
-  for (let directory = known ? parent : base; ; directory = dirname(directory)) {
+  for (
+    let directory = known ? parent : base;
+    ;
+    directory = dirname(directory)
+  ) {
     const read = (name) => {
       try {
         return readFile(`${directory}/${name}`).trim();
@@ -118,17 +148,31 @@ export function readContainerCgroup(parent, { root = "/sys/fs/cgroup", readFile 
       // The kernel frees file cache and reclaimable slab on demand, so a cache
       // filled by earlier renders does not take room from the next one.
       const stat = read("memory.stat") ?? "";
-      const reclaimable = ["inactive_file", "active_file", "slab_reclaimable"].reduce(
-        (total, name) => total + (wholeNumber(new RegExp(`^${name} (\\d+)$`, "m").exec(stat)?.[1]) ?? 0),
+      const reclaimable = [
+        "inactive_file",
+        "active_file",
+        "slab_reclaimable",
+      ].reduce(
+        (total, name) =>
+          total +
+          (wholeNumber(new RegExp(`^${name} (\\d+)$`, "m").exec(stat)?.[1]) ??
+            0),
         0,
       );
       if (current === null) result.status = "failed";
-      else smaller("availableBytes", Math.max(0, maximum - Math.max(0, current - reclaimable)));
+      else
+        smaller(
+          "availableBytes",
+          Math.max(0, maximum - Math.max(0, current - reclaimable)),
+        );
     }
     if (known && directory === parent) {
-      result.memoryPsiPercent = parsePsiFull(read("memory.pressure") ?? "") ?? null;
+      result.memoryPsiPercent =
+        parsePsiFull(read("memory.pressure") ?? "") ?? null;
       result.ioPsiPercent = parsePsiFull(read("io.pressure") ?? "") ?? null;
-      result.oomKills = wholeNumber(/^oom_kill (\d+)$/m.exec(read("memory.events") ?? "")?.[1]);
+      result.oomKills = wholeNumber(
+        /^oom_kill (\d+)$/m.exec(read("memory.events") ?? "")?.[1],
+      );
     }
     if (directory === base) return result;
   }
@@ -136,7 +180,10 @@ export function readContainerCgroup(parent, { root = "/sys/fs/cgroup", readFile 
 
 /** Free space for each file system behind `locations`. Paths on the same file
  * system share one entry, so their space is not counted twice. */
-export function readStorage(locations, fs = { accessSync, statSync, statfsSync }) {
+export function readStorage(
+  locations,
+  fs = { accessSync, statSync, statfsSync },
+) {
   const entries = new Map();
   for (const { role, path, checkWritable } of locations) {
     let device, stats;
@@ -145,8 +192,12 @@ export function readStorage(locations, fs = { accessSync, statSync, statfsSync }
       stats = fs.statfsSync(path);
     } catch {
       entries.set(role, {
-        roles: [role], status: "failed", totalBytes: null, availableBytes: null,
-        availableInodes: null, writable: null,
+        roles: [role],
+        status: "failed",
+        totalBytes: null,
+        availableBytes: null,
+        availableInodes: null,
+        writable: null,
       });
       continue;
     }
@@ -190,7 +241,10 @@ export function readHostResources({
     memory: readMeminfo(proc, readFile),
     memoryPsi: readPsi(`${proc}/pressure/memory`, readFile),
     ioPsi: readPsi(`${proc}/pressure/io`, readFile),
-    cgroup: readContainerCgroup(containerParent, { root: cgroupRoot, readFile }),
+    cgroup: readContainerCgroup(containerParent, {
+      root: cgroupRoot,
+      readFile,
+    }),
     storage: readStorage(storage),
   };
 }
@@ -200,26 +254,45 @@ export function readHostResources({
  * `read` returns readHostResources(). `limits` returns the current PSI limits.
  * `previous` is the last stored assessment and only continues a known
  * measurement failure across a restart. */
-export function createResourceMonitor({ read, limits, now = Date.now, previous }) {
+export function createResourceMonitor({
+  read,
+  limits,
+  now = Date.now,
+  previous,
+}) {
   const pressure = Object.fromEntries(
     ["memoryPsi", "ioPsi"].map((key) => {
-      const since = previous?.[key]?.status === "failed" ? Date.parse(previous[key].failingSince) : NaN;
-      return [key, {
-        percent: null, measuredAt: null, blocked: false,
-        failingSince: since <= now() ? since : null,
-      }];
+      const since =
+        previous?.[key]?.status === "failed"
+          ? Date.parse(previous[key].failingSince)
+          : NaN;
+      return [
+        key,
+        {
+          percent: null,
+          measuredAt: null,
+          blocked: false,
+          failingSince: since <= now() ? since : null,
+        },
+      ];
     }),
   );
-  let reading, readAt = NaN;
+  let reading,
+    readAt = NaN;
 
   const sample = (maxAgeMs = resourceSampleMaxAgeMs) => {
-    const time = now(), age = time - readAt;
+    const time = now(),
+      age = time - readAt;
     if (age >= 0 && age < maxAgeMs) return false;
     reading = read();
     readAt = time;
     const current = limits();
-    for (const [key, limit] of [["memoryPsi", current.memory], ["ioPsi", current.io]]) {
-      const metric = reading[key], state = pressure[key];
+    for (const [key, limit] of [
+      ["memoryPsi", current.memory],
+      ["ioPsi", current.io],
+    ]) {
+      const metric = reading[key],
+        state = pressure[key];
       state.limit = limit;
       if (metric.status === "ok") {
         state.status = "ok";
@@ -234,25 +307,43 @@ export function createResourceMonitor({ read, limits, now = Date.now, previous }
         state.status = "failed";
         state.failingSince ??= time;
       }
-      state.blocked = limit !== "off" && state.percent !== null &&
+      state.blocked =
+        limit !== "off" &&
+        state.percent !== null &&
         state.percent >= (state.blocked ? limit * psiReleaseRatio : limit);
     }
     return true;
   };
 
   const assessPressure = (key, time) => {
-    const { percent, measuredAt, blocked, status, limit, failingSince } = pressure[key];
-    const usable = measuredAt !== null && time - measuredAt <= psiValueMaxAgeMs && time >= measuredAt;
+    const { percent, measuredAt, blocked, status, limit, failingSince } =
+      pressure[key];
+    const usable =
+      measuredAt !== null &&
+      time - measuredAt <= psiValueMaxAgeMs &&
+      time >= measuredAt;
     const result =
-      limit === "off" ? "off"
-      : status === "unsupported" ? "unsupported"
-      : usable ? (blocked ? "blocked" : "met")
-      : status === "failed" && time - failingSince > psiFailureHoldMs ? "unverified"
-      : "unknown";
+      limit === "off"
+        ? "off"
+        : status === "unsupported"
+          ? "unsupported"
+          : usable
+            ? blocked
+              ? "blocked"
+              : "met"
+            : status === "failed" && time - failingSince > psiFailureHoldMs
+              ? "unverified"
+              : "unknown";
     return {
-      result, status, percent, limit,
-      measuredAt: measuredAt === null ? null : new Date(measuredAt).toISOString(),
-      ...(failingSince !== null && { failingSince: new Date(failingSince).toISOString() }),
+      result,
+      status,
+      percent,
+      limit,
+      measuredAt:
+        measuredAt === null ? null : new Date(measuredAt).toISOString(),
+      ...(failingSince !== null && {
+        failingSince: new Date(failingSince).toISOString(),
+      }),
     };
   };
 
@@ -265,40 +356,68 @@ export function createResourceMonitor({ read, limits, now = Date.now, previous }
     const ioPsi = assessPressure("ioPsi", time);
     // A limit that can never cover the requirement is a configuration finding.
     // Waiting for it would hold work that has been able to start so far.
-    const cgroupBlocked = cgroup.availableBytes !== null &&
-      cgroup.limitBytes >= memoryBytes && cgroup.availableBytes < memoryBytes;
+    const cgroupBlocked =
+      cgroup.availableBytes !== null &&
+      cgroup.limitBytes >= memoryBytes &&
+      cgroup.availableBytes < memoryBytes;
     const storage = reading.storage.map((entry) => {
-      const requiredBytes = entry.roles.reduce((sum, role) => sum + (needs[role]?.bytes ?? 0), 0);
-      const requiredInodes = entry.roles.reduce((sum, role) => sum + (needs[role]?.inodes ?? 0), 0);
+      const requiredBytes = entry.roles.reduce(
+        (sum, role) => sum + (needs[role]?.bytes ?? 0),
+        0,
+      );
+      const requiredInodes = entry.roles.reduce(
+        (sum, role) => sum + (needs[role]?.inodes ?? 0),
+        0,
+      );
       const result =
-        entry.status !== "ok" ? "unverified"
-        : entry.writable === false ? "unavailable"
-        : entry.availableBytes < requiredBytes ||
-          (entry.availableInodes !== null && entry.availableInodes < requiredInodes) ? "blocked"
-        : "met";
+        entry.status !== "ok"
+          ? "unverified"
+          : entry.writable === false
+            ? "unavailable"
+            : entry.availableBytes < requiredBytes ||
+                (entry.availableInodes !== null &&
+                  entry.availableInodes < requiredInodes)
+              ? "blocked"
+              : "met";
       return { ...entry, result, requiredBytes, requiredInodes };
     });
     const reasons = [
       available === null && "metrics_unavailable",
-      ((available !== null && available < memoryBytes) || cgroupBlocked) && "memory_low",
+      ((available !== null && available < memoryBytes) || cgroupBlocked) &&
+        "memory_low",
       memoryPsi.result === "blocked" && "memory_pressure",
       ioPsi.result === "blocked" && "io_pressure",
-      storage.some(({ result }) => result === "unavailable") && "storage_unavailable",
+      storage.some(({ result }) => result === "unavailable") &&
+        "storage_unavailable",
       storage.some(({ result }) => result === "blocked") && "storage_low",
-      available !== null && [memoryPsi, ioPsi].some(({ result }) => result === "unknown") && "metrics_unavailable",
+      available !== null &&
+        [memoryPsi, ioPsi].some(({ result }) => result === "unknown") &&
+        "metrics_unavailable",
     ].filter(Boolean);
     return {
       state: reasons[0] ?? "ready",
       reasons,
       checkedAt: new Date(readAt).toISOString(),
       memory: {
-        result: available === null ? "unknown" : available < memoryBytes ? "blocked" : "met",
+        result:
+          available === null
+            ? "unknown"
+            : available < memoryBytes
+              ? "blocked"
+              : "met",
         ...memory,
         requiredBytes: memoryBytes,
       },
       memoryPsi,
       ioPsi,
-      cgroup: { result: cgroupBlocked ? "blocked" : cgroup.status === "ok" ? "met" : "unverified", ...cgroup },
+      cgroup: {
+        result: cgroupBlocked
+          ? "blocked"
+          : cgroup.status === "ok"
+            ? "met"
+            : "unverified",
+        ...cgroup,
+      },
       storage,
     };
   };
@@ -316,11 +435,31 @@ export function admissionStatus(snapshot, now = Date.now()) {
   const age = now - measured;
   const fresh = age >= 0 && age <= admissionFreshMs;
   const since = Date.parse(snapshot.blockedSince);
-  const { state, reasons, checkedAt, blockedSince, containerMemoryBytes,
-    memory, memoryPsi, ioPsi, cgroup, storage, findings } = snapshot;
+  const {
+    state,
+    reasons,
+    checkedAt,
+    blockedSince,
+    containerMemoryBytes,
+    memory,
+    memoryPsi,
+    ioPsi,
+    cgroup,
+    storage,
+    findings,
+  } = snapshot;
   return {
-    state, reasons, checkedAt, blockedSince, containerMemoryBytes,
-    memory, memoryPsi, ioPsi, cgroup, storage, findings,
+    state,
+    reasons,
+    checkedAt,
+    blockedSince,
+    containerMemoryBytes,
+    memory,
+    memoryPsi,
+    ioPsi,
+    cgroup,
+    storage,
+    findings,
     fresh,
     ageSeconds: Math.max(0, Math.floor(age / 1000)),
     waitSeconds: Number.isNaN(since)
@@ -332,25 +471,63 @@ export function admissionStatus(snapshot, now = Date.now()) {
 /** Settings that this host cannot satisfy ("blocking") or that carry a risk
  * ("warning"). Unknown host values produce no finding. Nothing is changed. */
 export function reviewResourceSettings(settings, host) {
-  const { startMemoryBytes, maximumMemoryBytes, maximumSwapBytes, minFreeStorageBytes, psi } = settings;
-  const above = (required, total) => typeof required === "number" && typeof total === "number" && required > total;
+  const {
+    startMemoryBytes,
+    maximumMemoryBytes,
+    maximumSwapBytes,
+    minFreeStorageBytes,
+    psi,
+  } = settings;
+  const above = (required, total) =>
+    typeof required === "number" &&
+    typeof total === "number" &&
+    required > total;
   const finding = (code, severity, requiredBytes, totalBytes) => ({
-    code, severity,
+    code,
+    severity,
     ...(requiredBytes === undefined ? {} : { requiredBytes, totalBytes }),
   });
   return [
     above(startMemoryBytes, host.totalBytes) &&
-      finding("start_memory_exceeds_host", "blocking", startMemoryBytes, host.totalBytes),
+      finding(
+        "start_memory_exceeds_host",
+        "blocking",
+        startMemoryBytes,
+        host.totalBytes,
+      ),
     above(startMemoryBytes, host.cgroupLimitBytes) &&
-      finding("start_memory_exceeds_cgroup", "warning", startMemoryBytes, host.cgroupLimitBytes),
+      finding(
+        "start_memory_exceeds_cgroup",
+        "warning",
+        startMemoryBytes,
+        host.cgroupLimitBytes,
+      ),
     above(maximumMemoryBytes, host.totalBytes) &&
-      finding("render_memory_exceeds_host", "warning", maximumMemoryBytes, host.totalBytes),
+      finding(
+        "render_memory_exceeds_host",
+        "warning",
+        maximumMemoryBytes,
+        host.totalBytes,
+      ),
     above(maximumMemoryBytes, startMemoryBytes) &&
-      finding("start_memory_below_render_limit", "warning", startMemoryBytes, maximumMemoryBytes),
-    maximumSwapBytes > 0 && host.swapTotalBytes === 0 && finding("swap_missing", "warning"),
+      finding(
+        "start_memory_below_render_limit",
+        "warning",
+        startMemoryBytes,
+        maximumMemoryBytes,
+      ),
+    maximumSwapBytes > 0 &&
+      host.swapTotalBytes === 0 &&
+      finding("swap_missing", "warning"),
     above(minFreeStorageBytes, host.storageTotalBytes) &&
-      finding("free_storage_exceeds_capacity", "blocking", minFreeStorageBytes, host.storageTotalBytes),
-    (psi.memory === "off" || psi.memory >= 50) && finding("memory_psi_relaxed", "warning"),
+      finding(
+        "free_storage_exceeds_capacity",
+        "blocking",
+        minFreeStorageBytes,
+        host.storageTotalBytes,
+      ),
+    (psi.memory === "off" || psi.memory >= 50) &&
+      finding("memory_psi_relaxed", "warning"),
     (psi.io === "off" || psi.io >= 90) && finding("io_psi_relaxed", "warning"),
   ].filter(Boolean);
 }

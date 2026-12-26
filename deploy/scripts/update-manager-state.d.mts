@@ -15,13 +15,21 @@ export function createUpdateManagerState<T extends object>(
   update(
     change:
       | Partial<T>
-      | ((current: Readonly<T>) => Partial<T> | null | Promise<Partial<T> | null>),
+      | ((
+          current: Readonly<T>,
+        ) => Partial<T> | null | Promise<Partial<T> | null>),
   ): Promise<T & { updatedAt: string }>;
 };
 
 export type ProgressStepStatus =
-  | "planned" | "running" | "succeeded" | "skipped"
-  | "not-run" | "failed" | "interrupted" | "unconfirmed";
+  | "planned"
+  | "running"
+  | "succeeded"
+  | "skipped"
+  | "not-run"
+  | "failed"
+  | "interrupted"
+  | "unconfirmed";
 export interface ProgressStep {
   id: string;
   status: ProgressStepStatus;
@@ -53,12 +61,19 @@ export function mergeHelperProgress(
   operationId: string,
   contents: string,
 ): boolean;
-export function dropUnreported(progress: OperationProgress | undefined, before?: string): void;
+export function dropUnreported(
+  progress: OperationProgress | undefined,
+  before?: string,
+): void;
 export function createHelperProgress(
   operationId: unknown,
   path: string,
   files: {
-    writeFileSync(path: string, contents: string, options: { mode: number }): void;
+    writeFileSync(
+      path: string,
+      contents: string,
+      options: { mode: number },
+    ): void;
     appendFileSync(path: string, contents: string): void;
     rmSync(path: string, options: { force: true }): void;
   },
@@ -67,7 +82,11 @@ export function createProgressFile(
   path: string,
   files: {
     readFile(path: string, encoding: "utf8"): Promise<string>;
-    writeFile(path: string, contents: string, options: { mode: number }): Promise<void>;
+    writeFile(
+      path: string,
+      contents: string,
+      options: { mode: number },
+    ): Promise<void>;
   },
 ): {
   save(id: string, progress: OperationProgress | undefined): Promise<void>;

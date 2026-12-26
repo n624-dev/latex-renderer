@@ -47,9 +47,7 @@ it("requires one correctly named candidate or transition archive", async () => {
     ".github/workflows/server-release.yml",
     "utf8",
   );
-  const source = workflow.match(
-    /server_asset\(\) \{([\s\S]*?)\n\s+\}/,
-  )?.[1];
+  const source = workflow.match(/server_asset\(\) \{([\s\S]*?)\n\s+\}/)?.[1];
   if (!source) throw new Error("Missing workflow archive check");
   for (const version of ["1.7.8", managedCandidate]) {
     const expected = draftAssetNames(version)[0];

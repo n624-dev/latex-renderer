@@ -57,7 +57,10 @@ export async function execute(
   renders: RemoteRenderService,
   limit: number,
   action: () => Promise<Record<string, unknown>>,
-  options?: { sourceResourceLinks?: boolean; storageDiagnostics?: "v2" | undefined },
+  options?: {
+    sourceResourceLinks?: boolean;
+    storageDiagnostics?: "v2" | undefined;
+  },
 ): Promise<CallToolResult> {
   try {
     renders.enforceRateLimit(identity.userId, operation, limit);
@@ -74,7 +77,13 @@ export async function execute(
       ),
     };
   } catch (error) {
-    return toolFailure(operation, identity, renders, error, options?.storageDiagnostics === "v2");
+    return toolFailure(
+      operation,
+      identity,
+      renders,
+      error,
+      options?.storageDiagnostics === "v2",
+    );
   }
 }
 
@@ -90,11 +99,7 @@ export async function executePreview(
     const resolution = requestedPreviewResolution(size),
       path = previewRelativePath(page, resolution);
     renders.enforceRateLimit(identity.userId, operation, 30);
-    const artifact = await renders.artifact(
-        identity,
-        id,
-        path,
-      ),
+    const artifact = await renders.artifact(identity, id, path),
       preview = {
         type: "preview",
         filename: previewFileName(page, resolution),
@@ -143,19 +148,28 @@ function toolFailure(
 ) {
   const safe = safeError(error),
     message =
-      operation === "import_source_attachment" && safe.code === "ATTACHMENT_EXPIRED"
+      operation === "import_source_attachment" &&
+      safe.code === "ATTACHMENT_EXPIRED"
         ? "sourceAttachmentExpired"
         : attachmentErrorMessages.get(safe.code),
     details = error instanceof AppError ? error.details : undefined,
-    quota = localizedStorageQuotaDetails(error, identity.locale, extendedStorageDiagnostics),
+    quota = localizedStorageQuotaDetails(
+      error,
+      identity.locale,
+      extendedStorageDiagnostics,
+    ),
     structuredError = {
       ...safe,
       ...(message ? { message: mcpText(identity.locale, message) } : {}),
-      ...(quota && {
+      ...((quota || safe.code.startsWith("FONT_")) && {
         message: localizedDiagnostic(safe.message, identity.locale),
       }),
-      ...(quota?.storageQuota && { details: { storageQuota: quota.storageQuota } }),
-      ...(quota?.draftReplyQuota && { details: { draftReplyQuota: quota.draftReplyQuota } }),
+      ...(quota?.storageQuota && {
+        details: { storageQuota: quota.storageQuota },
+      }),
+      ...(quota?.draftReplyQuota && {
+        details: { draftReplyQuota: quota.draftReplyQuota },
+      }),
       ...(typeof details?.retryAfterSeconds === "number"
         ? { retryAfterSeconds: details.retryAfterSeconds }
         : {}),
@@ -232,6 +246,7 @@ export async function executeCreateRender(
             entrypoint: input.entrypoint,
             outputs: input.outputs,
             engine: input.engine,
+            fontIds: input.fontIds,
             reproducibility: input.reproducibility,
           }
         : input.sourceId !== undefined
@@ -240,6 +255,7 @@ export async function executeCreateRender(
               entrypoint: input.entrypoint,
               outputs: input.outputs,
               engine: input.engine,
+              fontIds: input.fontIds,
               reproducibility: input.reproducibility,
             }
           : {
@@ -247,6 +263,7 @@ export async function executeCreateRender(
               entrypoint: input.entrypoint,
               outputs: input.outputs,
               engine: input.engine,
+              fontIds: input.fontIds,
               reproducibility: input.reproducibility,
             },
       input.idempotencyKey,
@@ -260,7 +277,11 @@ export async function executeRenderedPdfImage(
   id: string,
   pdfSha256: string,
   ...[mode, params, compareTo]:
-    | [mode: "crop", params: PdfCropRequest, compareTo?: JobPdfTarget | undefined]
+    | [
+        mode: "crop",
+        params: PdfCropRequest,
+        compareTo?: JobPdfTarget | undefined,
+      ]
     | [mode: "sheet", params: PdfSheetQuery]
 ): Promise<CallToolResult> {
   const operation = `get_render_preview_${mode}` as const;

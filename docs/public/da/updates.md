@@ -4,17 +4,17 @@ category: Egen server
 title: Opdater serveren, eller gå tilbage til en tidligere version
 description: Installér en stabil version, kontroller resultatet, og vælg en gendannelsesmetode ved fejl.
 navOrder: 68
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "767f2946b9e5"
-translatedFrom: "4fcaff18fd29"
+revision: "30477b83ae1e"
+translatedFrom: "a22060f56b6b"
 ---
 
 ## Før opdatering {#更新する前に}
 
 | Hvad vil du ændre? | Hvor? |
 | --- | --- |
-| Serverapplikationen | **Administration → Opdateringer** |
+| Serverapplikationen | **Administration → Softwareopdateringer** |
 | TeX Live-version eller sprog | **Administration → TeX-miljø**. Se [Skift TeX-miljø](/da/docs/self-hosting/#tex環境の初期設定). |
 | Lokal APT-pakke `n624-latex` | [Opdater APT-pakken](/da/docs/client/#apt-版の更新) |
 
@@ -51,13 +51,14 @@ Siden viser **Mislykket trin** eller **Senest bekræftede trin**, årsagen, den 
 
 ## Installér en stabil version {#正式版を適用する}
 
-1. Log ind som ejer, og åbn **Administration → Opdateringer** (`/admin/updates/`).
-2. Angiv den præcise målversion ved hver opdatering, og vælg **Søg efter opdateringer**. Indtast versionen igen lige før installationen, og kontrollér den i dialogboksen.
-3. Vælg **Hent, bekræft og opdater**, angiv årsagen til ændringen, og vælg **Start opdatering**.
-4. Følg trinnene og den forløbne tid, indtil status er **Fuldført**. **Handlings-ID'et** findes under **Detaljeret log**.
+1. Log ind som ejer, og åbn **Administration → Softwareopdateringer** (`/admin/updates/`).
+2. Vælg **Søg efter opdateringer**. Kontrol søger kun efter en nyere version. Opdatering af listen kan starte en automatisk opdatering.
+3. Vælg den foreslåede version, eller angiv og tjek en bestemt version med **Angiv version**. Tjek versionen, angiv en grund og vælg **Hent, bekræft og opdater**.
+4. Følg trinnene og den forløbne tid, indtil status er **Fuldført**. Handlings-id’et står ved den forløbne tid.
    - Hvis applikationen allerede er ajour, men opdateringsværktøjet mangler at blive opdateret, skal du se resultatet af samme handling og oplysningerne om opdateringsværktøjet.
    - Handlingen fortsætter, selvom du lukker browseren. Vises `502` under en genstart, så vent, til grænsefladen opretter forbindelse igen. Indtil forbindelsen er genoprettet, viser siden den senest bekræftede status.
    - Hvis opdateringsværktøjet, der udfører handlingen, endnu ikke registrerer trin, vises kun status og log. Opdateringer og tilbagerulninger af TeX-miljøet i administrationen viser forløbet på samme måde.
+   - Hvis svaret gik tabt, kan en anden ejer eller den automatiske opdatering have startet den viste handling. Kontrollér den aktuelle version og loggen, før du prøver igen.
 5. Log ind i en anden browser eller et privat vindue. Konvertér et repræsentativt dokument, test PDF-download, og kontroller applikationens og opdateringsværktøjets version.
 
 Kør `n624-latex admin update status --json` for i `toolchain.node` at se den Node.js-version, som den kørende Updater bruger, og de understøttede hovedversioner. `toolchain.corepack` viser den installerede Corepack-version eller `null`, hvis den ikke kan bestemmes.

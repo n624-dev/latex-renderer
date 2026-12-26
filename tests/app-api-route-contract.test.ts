@@ -313,7 +313,9 @@ describe("App API route contract", () => {
       physicalBytes: null,
     });
     expectLegacyStorageOutput("get_project_storage_usage", {
-      success: true, operation: "get_project_storage_usage", result,
+      success: true,
+      operation: "get_project_storage_usage",
+      result,
     });
     const extended = await app.request(path, {
       headers: { ...headers, Prefer: storageDiagnosticsPreference },
@@ -344,5 +346,134 @@ describe("App API route contract", () => {
       { headers },
     );
     await conform(operation, rejected, 404);
+    const write = {
+      Origin: origin,
+      Cookie: headers.Cookie + "; " + CSRF_COOKIE + "=" + session.csrfToken,
+      "X-CSRF-Token": session.csrfToken,
+      "Content-Type": "application/json",
+    };
+    const revisionId = "revision_" + "1".repeat(32),
+      revisionIds = [revisionId];
+    for (const [route, body] of Object.entries({
+      "revision-protection": { revisionId, protected: true },
+      "revision-cleanup/plan": { revisionIds },
+      "revision-cleanup/apply": { revisionIds, planHash: "0".repeat(64) },
+      ["revision-cleanup/status?planHash=" + "0".repeat(64)]: null,
+    })) {
+      const reply = await app.request(
+        `/app/api/v1/projects/${foreign.id}/${route}`,
+        body
+          ? { method: "POST", headers: write, body: JSON.stringify(body) }
+          : { headers },
+      );
+      expect(reply.status).toBe(404);
+    }
+    const summary = await app.request("/app/api/v1/storage-usage", { headers });
+    expect(await summary.text()).not.toContain(foreign.id);
+  });
+
+  it("checks the reviewed plan under the write lock and replays only the same cleanup", async () => {
+    if (!database) throw new Error("Missing database");
+    const db = database,
+      actor = { type: "user", userId, id: userId },
+      project = new ProjectOperations(db).create(actor, "Cleanup");
+    const timestamp = new Date().toISOString(),
+      sourceId = "source_" + "a".repeat(32);
+    db.sources.insertReserved({
+      id: sourceId,
+      ownerUserId: userId,
+      size: 123,
+      sha256: "a".repeat(64),
+      storageKey: "sources/" + sourceId + "/source.zip",
+      timestamp,
+      expiresAt: "2099-01-01T00:00:00.000Z",
+    });
+    db.raw
+      .prepare("UPDATE sources SET status='ready' WHERE id=?")
+      .run(sourceId);
+    const [first, second] = ["1", "2", "3"].map((n) => {
+      const id = "revision_" + n.repeat(32);
+      db.projects.insertRevision({
+        id,
+        projectId: project.id,
+        sourceId,
+        displayName: n,
+        originalFilename: "main.tex",
+        entrypoint: n + ".tex",
+        timestamp,
+      });
+      return id;
+    });
+    const path = "/app/api/v1/projects/" + project.id + "/revision-";
+    const headers = {
+      Origin: origin,
+      Cookie:
+        SESSION_COOKIE +
+        "=" +
+        session.token +
+        "; " +
+        CSRF_COOKIE +
+        "=" +
+        session.csrfToken,
+      "X-CSRF-Token": session.csrfToken,
+      "Content-Type": "application/json",
+    };
+    const post = (route: string, body: object) =>
+      app.request(path + route, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+      });
+    const revisionIds = [first, second];
+    for (const ids of [[], [first, first], Array(51).fill(first)])
+      expect((await post("cleanup/plan", { revisionIds: ids })).status).toBe(
+        400,
+      );
+    const plan = (await (
+      await post("cleanup/plan", { revisionIds })
+    ).json()) as { planHash: string };
+    expect(plan).toMatchObject({
+      estimatedSourceBytes: 0,
+      sharedSourceBytes: 123,
+    });
+    const apply = () =>
+      post("cleanup/apply", { revisionIds, planHash: plan.planHash });
+    const status = () =>
+      app.request(path + "cleanup/status?planHash=" + plan.planHash, {
+        headers,
+      });
+    expect(await (await status()).json()).toEqual({ cleanup: null });
+    expect(
+      (await post("protection", { revisionId: first, protected: true })).status,
+    ).toBe(200);
+    const conflict = await apply();
+    expect(conflict.status).toBe(409);
+    expect(await conflict.json()).toMatchObject({
+      error: {
+        code: "REVISION_CLEANUP_CHANGED",
+        cleanupRetention: {
+          retainedRevisions: [
+            { revisionId: first, reasons: ["protected"] },
+            { revisionId: second, reasons: ["plan_changed"] },
+          ],
+        },
+      },
+    });
+    expect(db.projects.revisionCount(project.id)).toBe(3);
+    await post("protection", { revisionId: first, protected: false });
+    const [a, b] = await Promise.all([apply(), apply()]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    const receipt: unknown = await a.json();
+    expect(await b.json()).toEqual(receipt);
+    expect(await (await status()).json()).toEqual({ cleanup: receipt });
+    expect(db.projects.revisionCount(project.id)).toBe(1);
+    expect(
+      (
+        await post("cleanup/apply", {
+          revisionIds: [first],
+          planHash: plan.planHash,
+        })
+      ).status,
+    ).toBe(409);
   });
 });

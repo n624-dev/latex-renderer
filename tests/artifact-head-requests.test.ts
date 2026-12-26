@@ -23,7 +23,10 @@ afterEach(async () => {
 
 const jobId = `job_${"a".repeat(32)}`;
 // Larger than one file read, so delivery takes more than a single chunk.
-const pdf = Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.alloc(256 * 1024, 7)]);
+const pdf = Buffer.concat([
+  Buffer.from("%PDF-1.7\n"),
+  Buffer.alloc(256 * 1024, 7),
+]);
 const log = Buffer.alloc(96 * 1024, "l");
 const preview = Buffer.alloc(80 * 1024, 3);
 const comparedHeaders = [

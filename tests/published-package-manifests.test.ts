@@ -72,7 +72,10 @@ it("runs PR and release Homebrew checks only on native Apple Silicon", async () 
   const native = reusable.jobs.native;
   const candidate = release.jobs.homebrew;
   for (const job of [native, candidate]) {
-    expect(job).toMatchObject({ "runs-on": "macos-15", "timeout-minutes": job === native ? 24 : 70 });
+    expect(job).toMatchObject({
+      "runs-on": "macos-15",
+      "timeout-minutes": job === native ? 24 : 70,
+    });
     expect(job).not.toHaveProperty("strategy");
   }
   expect(native?.name).toBe("Homebrew / arm64");

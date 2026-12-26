@@ -50,8 +50,10 @@ const draftReplyUsage =
 const draftReplyGuidance =
   "The server-wide Draft reply limit can also block requests. Expired replies are reclaimed automatically.";
 const draftReplyPressureGuidance = {
-  account: "Your account's Draft reply limit blocked this request. Expired replies are reclaimed automatically.",
-  server: "The server-wide Draft reply limit blocked this request. Expired replies are reclaimed automatically.",
+  account:
+    "Your account's Draft reply limit blocked this request. Expired replies are reclaimed automatically.",
+  server:
+    "The server-wide Draft reply limit blocked this request. Expired replies are reclaimed automatically.",
 };
 const visibleQuotaFields = [
   "sourceBytes",
@@ -78,12 +80,22 @@ export function localizedStorageQuotaDetails(
     if (typeof quota !== "object" || quota === null) return undefined;
     const { usedBytes, quotaBytes, reason } = quota as Record<string, unknown>;
     if (!byteCount(usedBytes) || !byteCount(quotaBytes)) return undefined;
-    const knownReason = reason === "account" || reason === "server" ? reason : undefined;
+    const knownReason =
+      reason === "account" || reason === "server" ? reason : undefined;
     return {
-      draftReplyQuota: { usedBytes, quotaBytes, ...(knownReason && { reason: knownReason }) },
-      storageUsage: interpolateBytes(draftReplyUsage, acceptLanguage, { usedBytes, quotaBytes }),
+      draftReplyQuota: {
+        usedBytes,
+        quotaBytes,
+        ...(knownReason && { reason: knownReason }),
+      },
+      storageUsage: interpolateBytes(draftReplyUsage, acceptLanguage, {
+        usedBytes,
+        quotaBytes,
+      }),
       storageGuidance: localizedDiagnostic(
-        knownReason ? draftReplyPressureGuidance[knownReason] : draftReplyGuidance,
+        knownReason
+          ? draftReplyPressureGuidance[knownReason]
+          : draftReplyGuidance,
         acceptLanguage,
       ),
     };
@@ -113,12 +125,17 @@ export function localizedStorageQuotaDetails(
     breakdown[field] = bytes;
   }
   const metadata = (visible as Record<string, unknown>).jobMetadataBytes;
-  const visibleUsage = extended && byteCount(metadata)
-    ? { ...breakdown, jobMetadataBytes: metadata }
-    : breakdown;
+  const visibleUsage =
+    extended && byteCount(metadata)
+      ? { ...breakdown, jobMetadataBytes: metadata }
+      : breakdown;
   const quotaOnly = extended ? quotaOnlyBytes(details.quotaOnly) : undefined;
   const storageQuota = {
-    requestedBytes, used, maximum, visible: visibleUsage, ...(quotaOnly && { quotaOnly }),
+    requestedBytes,
+    used,
+    maximum,
+    visible: visibleUsage,
+    ...(quotaOnly && { quotaOnly }),
   };
   const usage = interpolateBytes(
     extended && byteCount(metadata) ? quotaUsage : legacyQuotaUsage,
@@ -136,7 +153,10 @@ export function localizedStorageQuotaDetails(
 
 function quotaOnlyBytes(value: unknown) {
   if (typeof value !== "object" || value === null) return undefined;
-  const { retainedJobMetadataBytes, otherInternalBytes } = value as Record<string, unknown>;
+  const { retainedJobMetadataBytes, otherInternalBytes } = value as Record<
+    string,
+    unknown
+  >;
   if (byteCount(retainedJobMetadataBytes) && byteCount(otherInternalBytes))
     return { retainedJobMetadataBytes, otherInternalBytes };
 }

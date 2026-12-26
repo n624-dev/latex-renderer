@@ -4,10 +4,10 @@ category: Projects
 title: Prepare TeX files and ZIP archives
 description: Choose files to upload, check limits, and set up templates and bibliographies for each engine.
 navOrder: 50
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "7ac66fe7fb05"
-translatedFrom: "0d1af2c80d15"
+revision: "5807ca332f85"
+translatedFrom: "d3f1ea8ca9cd"
 ---
 
 ## Project layout {#構成}
@@ -62,15 +62,47 @@ The document chooses how its bibliography is processed. A traditional bibliograp
 
 The web app (`/app/`) saves converted documents in projects.
 
-- **Automatic revisions.** A new combination of content, main document, engine, and output formats creates a new revision in the project. Existing revisions remain in its history.
+- **Automatic revisions.** A new combination of content, main document, engine, and output formats creates a new revision in the project. Existing revisions remain in its history. Changing the font selection or authoring profile also creates a new revision.
 - **Compile a previous revision.** Choose **Convert again** to use the saved document and engine. Changing the output formats at this point adds a result to the same revision’s conversion history.
 - **Sharing and deletion.** The web app, CLI, HTTP API, and MCP share saved projects and revisions for the same user. Deleting a project removes its listing. Existing input and output files are cleaned up according to their retention periods. Ask an administrator if you need immediate complete deletion. Inputs referenced by active revisions count toward your storage quota. See [Project sharing and retention](/en/docs/reference/#保存プロジェクトの共有-保持).
 
+Open a revision’s menu (…) to view conversions and choose a final version. Deleting the project removes its draft. The latest revision ZIP excludes unsaved changes.
+
+**[Storage and revision cleanup](/app/storage/)** · Still short of space? Choose a project to remove old revisions. Revisions disappear immediately and cannot be restored. Space is released after expiry and backup protection end.
+
+### Change Project output retention {#project-output-retention}
+
+`hours` sets the lifetime for new Jobs. `inherit` restores the current default. With `target`, check `plan.job` before changing one Job. A shorter lifetime can expire it immediately.
+
+```json
+{"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
+```
+
+New Jobs use the selected mode. Existing holds stay until released. Final versions stay in every mode. A failed or partial render never replaces the last success. Only retained outputs enter backups. Logs and previews expire separately.
+
+- `timed` — Timed
+- `final` — Final only (default)
+- `latest` — Of the successful Jobs under the same policy, the most recently admitted Job is kept. An older Job that finishes later keeps its original deadline. `immediate=true` — When a newer Job succeeds, queue the previous result for deletion unless it is final or has a PDF review.
+- `all` — All successes
+- `individual` — Apply `individual` before using `pin`. You can `release` a hold in any mode.
+
+If an administrator blocks new long-term holds, the current mode stays visible. You can switch to `timed` or `final` and release existing holds.
+
+Preview first. Explain the effect and repeat with `planHash` only after confirmation. Release can expire outputs immediately. `release-all` removes all separate holds. The final version stays protected.
+
+`{"change":"release-all"}` — Before deleting a Project, check `plan.releaseAll`. Its totals cover every page. They include the number of Jobs (`count`), their output size (`bytes`) and how many expire immediately (`expireNow`). The mode stays the same. If the set changes, preview again.
+
+`GET` / `PATCH` — `/api/v1/projects/{projectId}/output-retention`, `/app/api/v1/projects/{id}/output-retention`.
+
+```json
+{"change":"pin","target":{"revisionId":"…","jobId":"…"}}
+```
+
 ### Project final version {#project-final-version}
 
-A Project owner can mark one finished Job from an exact saved revision. The Job must have an unexpired published PDF. The PDF and any published SVG outputs are kept without expiry while selected. Clear the selection before deleting the Project or the selected Job. Clearing or replacing it restores the previous Job’s original expiry, which may already have passed.
+A Project owner can mark one finished Job from an exact saved revision. The Job must have an unexpired published PDF. The PDF and any published SVG outputs are kept without expiry while selected. Separate holds survive a change of final version. Clear both protections before deleting a Job or Project or retrying SVG.
 
-On the web project page, choose **Set as final version** in the conversion history or **Clear final version** to remove the selection. Before a replacement or removal, the page asks you to confirm that the earlier files return to their original expiry. In MCP, read the selection with `get_project_final_version` and change it with `update_project_final_version`. Changes through direct Remote MCP and public MCP require `mcp:delete`. An AI client must explain the effect and get your confirmation before it replaces or clears the selection.
+On the web project page, choose **Set as final version** in the conversion history or **Clear final version** to remove the selection. Without other protection, the previous files return to their original expiry and may be deleted immediately. In MCP, read the selection with `get_project_final_version` and change it with `update_project_final_version`. Changes through direct Remote MCP and public MCP require `mcp:delete`. An AI client must explain the effect and get your confirmation before it replaces or clears the selection.
 
 Use [`projects final`](/en/docs/cli/#project-final-version) to read the current `selectionRevision`. Pass that token to `projects mark-final` when changing the selection or to [`projects unmark-final`](/en/docs/cli/#project-final-version) when clearing it. Omit the token when marking only if the Project’s selection has never changed.
 
@@ -87,6 +119,8 @@ This matrix applies to ordinary Jobs in a saved revision. The Project owner’s 
 | Local MCP  | `render:read:own`       | Job ticket renewed by the owning key lineage                   | Same as status             | The same key lineage, using a renewed Job ticket for cancel or delete and `render:create` for retry.                                          |
 | HTTP API   | `render:read:own`       | Valid Job ticket for that Job                                  | Same as status             | Valid Job ticket for cancel or delete. Retry requires `render:create` and the owning key lineage.                                             |
 
+To cancel or delete a Job with a renewed ticket, the key also needs `render:create`.
+
 HTTP ticket renewal requires `render:read:own` and the owning key lineage. Job creation can issue a ticket under `render:create`. A normal API key rotation after the rollout of rotation tracking transfers access to the active successor, subject to its scopes. The old key and its tickets stop working. Independent keys in the same service account can see shared history with the read scope and can use shared revisions to create new Jobs with the create scope. Existing Job operations stay with the original lineage. Revocation alone gives no successor access, and rotations before tracking was introduced give no inheritance.
 
 Job state and artifact retention still apply. Draft previews have separate read rules.
@@ -97,13 +131,13 @@ Open a saved project and choose **Edit TeX**. The editor saves changes as a draf
 
 A new project opens with an empty `main.tex`. While the main document is empty, you can start from a template. To work from a saved version, choose **Edit from this revision**. If you have a working draft, confirm before replacing it.
 
-To compile on demand, turn off **Auto compile** and choose **Compile**. Select **Outputs for the saved revision**, then **Save a revision** to save the current draft and settings. If you need SVGs, open the saved revision and choose **Convert again**.
+To compile on demand, turn off **Auto compile** and choose **Compile**. Select **⋯** → **Save a revision** → **Outputs for the saved revision**, then **Save a revision** to save the current draft and settings. If you need SVGs, open the saved revision and choose **Convert again**.
 The editor displays compilation progress and previews while you work.
 
 ## Files excluded from uploads {#送信から除外されるもの}
 
-- **Automatic exclusions.** The CLI excludes `.git`, `.render`, and LaTeX auxiliary files such as `.aux`. It rejects symbolic links.
-- **Unsupported files.** Move unneeded folders such as `node_modules` outside the project. If a directory upload contains an unsupported extension, the CLI shows the path and stops. To keep a file such as `README.md` in the project while excluding it from uploads, add `README.md` to `.latexrenderignore` in the project root. The server checks ZIP uploads against the same extension rules.
+- **Automatic exclusions.** The CLI excludes `.git`, `node_modules`, `.n624-latex.json`, `.render`, and LaTeX auxiliary files such as `.aux`. It rejects symbolic links.
+- **Unsupported files.** If a directory upload contains an unsupported extension, the CLI shows the path and stops. To keep a file such as `README.md` in the project while excluding it from uploads, add `README.md` to `.latexrenderignore` in the project root. The server checks ZIP uploads against the same extension rules.
 - **Supported extensions** (case-insensitive)
   `.tex`, `.sty`, `.cls`, `.bib`, `.bst`, `.csv`, `.dat`, `.txt`, `.png`, `.jpg`, `.jpeg`, `.pdf`
   A `.bst` file is a BibTeX bibliography style and may reside in a subfolder. If a custom style or other file has an unlisted extension, ask your administrator before changing the extension.
@@ -111,6 +145,7 @@ The editor displays compilation progress and previews while you work.
 ## Limits {#制限}
 
 - **File count.** Up to 500 files.
+- Paths allow 10 components including the file, each up to 200 characters and 255 UTF-8 bytes. Rename paths that differ only by case or Unicode normalization.
 - **Default size limits.** 20 MiB for the uploaded ZIP, 100 MiB total after extraction, and 20 MiB per file.
 - **Entrypoint.** A relative `.tex` path within the source. The default is `main.tex` in the root.
 - **Security.** Shell escape (including `\write18`), external command execution, and external network access are disabled.

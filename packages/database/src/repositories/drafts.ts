@@ -261,15 +261,18 @@ export class DraftsRepository {
     projectId: string,
     version: number,
     runtime: string | null,
+    fontIds: readonly string[] = [],
   ): string | undefined {
     const row = this.db
       .prepare(
         `SELECT j.id FROM job_draft_inputs d JOIN jobs j ON j.id=d.job_id
        WHERE d.project_id=? AND d.draft_version=? AND d.requested_runtime IS ?
+        AND (SELECT json_group_array(font_id ORDER BY font_id) FROM job_fonts WHERE job_id=j.id)=?
         AND j.status IN ('queued','validating','running') AND j.cancel_requested_at IS NULL
        ORDER BY j.created_at,j.id LIMIT 1`,
       )
-      .get(projectId, version, runtime) as { id: string } | undefined;
+      .get(projectId, version, runtime, JSON.stringify(fontIds)) as
+      { id: string } | undefined;
     return row?.id;
   }
 
@@ -319,6 +322,7 @@ export class DraftsRepository {
     entrypoint: string;
     engine: RenderEngine;
     manifestSha256: string;
+    fontIds: readonly string[];
     runtimeDigest: string;
     retentionHours: number;
   }): string | undefined {
@@ -328,31 +332,39 @@ export class DraftsRepository {
         JOIN artifacts a ON a.job_id=j.id AND a.relative_path='result.pdf'
         WHERE d.project_id=? AND j.user_id=? AND j.entrypoint=? AND j.engine=?
           AND j.source_sha256=? AND j.runtime_digest=? AND j.outputs_json='["pdf"]'
+          AND (SELECT json_group_array(font_id ORDER BY font_id) FROM job_fonts WHERE job_id=j.id)=?
           AND j.status='succeeded'
           AND ${ELIGIBLE_PREVIEW_OBSERVATION_SQL}
           AND ${ARTIFACT_AVAILABLE_SQL}
         ORDER BY j.completed_at DESC, j.id LIMIT 1`,
       )
       .get(
-        artifactAvailabilityParameters({ retentionHours: input.retentionHours }),
+        artifactAvailabilityParameters({
+          retentionHours: input.retentionHours,
+        }),
         input.projectId,
         input.userId,
         input.entrypoint,
         input.engine,
         input.manifestSha256,
         input.runtimeDigest,
+        JSON.stringify(input.fontIds),
       ) as { id: string } | undefined;
     return row?.id;
   }
 
-  supersedeQueued(projectId: string, timestamp: string): void {
+  supersedeQueued(
+    projectId: string,
+    timestamp: string,
+    keep: string | null = null,
+  ): void {
     this.db
       .prepare(
         `UPDATE jobs SET status='canceled',render_status='canceled',updated_at=?,completed_at=?,
         error_code='DRAFT_SUPERSEDED',error_message='A newer draft was queued'
-       WHERE status='queued' AND id IN (SELECT job_id FROM job_draft_inputs WHERE project_id=?)`,
+       WHERE status='queued' AND id IS NOT ? AND id IN (SELECT job_id FROM job_draft_inputs WHERE project_id=?)`,
       )
-      .run(timestamp, timestamp, projectId);
+      .run(timestamp, timestamp, keep, projectId);
   }
 
   requestOutdatedPreviewStop(
@@ -398,6 +410,16 @@ export class DraftsRepository {
       .run(jobId, projectId);
   }
 
+  renderInputIdentity(jobId: string) {
+    return this.db
+      .prepare(
+        "SELECT draft_version AS version,project_id AS projectId,requested_runtime AS runtime FROM job_draft_inputs WHERE job_id=?",
+      )
+      .get(jobId) as
+      | { version: number; projectId: string; runtime: string | null }
+      | undefined;
+  }
+
   renderInput(jobId: string):
     | {
         version: number;
@@ -406,13 +428,7 @@ export class DraftsRepository {
         files: DraftRenderFile[];
       }
     | undefined {
-    const row = this.db
-      .prepare(
-        "SELECT draft_version AS version,project_id AS projectId,requested_runtime AS runtime FROM job_draft_inputs WHERE job_id=?",
-      )
-      .get(jobId) as
-      | { version: number; projectId: string; runtime: string | null }
-      | undefined;
+    const row = this.renderInputIdentity(jobId);
     if (row === undefined) return undefined;
     const files = this.db
       .prepare(

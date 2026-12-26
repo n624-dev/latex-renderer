@@ -4,27 +4,30 @@ category: Vlastní server
 title: Vytváření, ověřování a obnova záloh
 description: Porovnejte pravidelné zálohy s body obnovení při aktualizaci, ověřte archiv a obnovte data.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "e1a4567ec5fb"
-translatedFrom: "5919926de283"
+revision: "fa529347dc34"
+translatedFrom: "f1d099eddcad"
 ---
 
 ## Co se zálohuje {#何が保存されるか}
 
+Plánované zálohy obsahují originály dlouhodobě uložených PDF a SVG. Po smazání pracovních souborů zůstanou kopie v existujících zálohách až do vypršení platnosti.
+
 | Typ | Obsah | Použití |
 | --- | --- | --- |
-| **Pravidelná záloha** | Databáze SQLite a vstupní ZIP odkazované aktivními revizemi, koncepty a právě vytvářenými náhledy | Ochrana databáze, projektů a rozpracovaných dokumentů |
+| **Pravidelná záloha** | Databáze SQLite a vstupní ZIP odkazované aktivními revizemi, koncepty a právě vytvářenými náhledy, soubory PDF a SVG uložené v projektech bez časového omezení | Ochrana databáze, projektů a rozpracovaných dokumentů |
 | **Bod obnovení aktualizace** | SQLite bezprostředně před aktualizací, celé úložiště aplikace a údaje o předchozích verzích | Vyšetření selhání a obnova předchozího stavu |
 | **Samostatná záloha konfigurace hostitele** | Soubory jako `/etc/latex-renderer/`, soukromé klíče, certifikáty TLS a stav Akebi | Obnova hostitele po poruše |
 
+- V náhledu obnovení započítá `finalFiles` každý soubor pouze jednou.
 - Po obnovení pravidelné zálohy otevřete projekt v editoru a vytvořte nový náhled. Výsledky dočasných úloh a pracovní mezipaměti nejsou součástí zálohy.
 - Zabezpečte samostatně konfiguraci, certifikáty a dešifrovací klíč (identitu age). **Šifrované zálohy a klíč uložte na oddělená bezpečná místa, aby při jedné události nedošlo ke ztrátě obou.**
 
 ## Ruční vytvoření zálohy {#手動で作成する}
 
-1. Přihlaste se jako vlastník a otevřete **Správa → Systém → Zálohy**.
-2. Klikněte na **Vytvořit zálohu** a obnovením stránky zkontrolujte výsledek služby. V části **Poslední místní záloha** ověřte název a čas archivu. **Volné místo pro zálohy** ukazuje volné místo v cíli záloh.
+1. Přihlaste se jako vlastník a otevřete **[Správa → Zálohy](/admin/backups/)**.
+2. Vyberte **Vytvořit zálohu** a potvrďte. Výsledek se zobrazí automaticky. V části **Poslední místní záloha** ověřte název a čas archivu. **Volné místo pro zálohy** ukazuje volné místo v cíli záloh.
 3. Klikněte na **Ověřit nejnovější zálohu** a v části **Poslední ověření** zkontrolujte název souboru a čas ověření. Na serveru je k tomu potřeba dešifrovací klíč.
 
 ### Vytvoření a ověření z příkazové řádky {#コマンドで作成-検証する}
@@ -58,6 +61,8 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 ```
 
 Zpráva `restore_test.completed` označuje dokončené ověření. Test kontroluje konzistenci SQLite a vstupních ZIP rozbalených v dočasném prostoru. U novějších záloh určují verzi, která zálohu vytvořila, hodnoty `application.version` a `application.commit`. U starších záloh s `application: null` zjistěte tehdy používanou verzi ze svých záznamů. Zálohu mimo server můžete ověřit také jejím stažením z úložiště.
+
+- `projectFinalArtifactCount` — soubory PDF a SVG uložené v projektech bez časového omezení
 
 ## v1.7.2 · Uložit kopii {#save-172}
 
@@ -106,12 +111,31 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Před vstupní kontrolou) · `sudo /usr/loca
 
 ## Obnova dat {#データを復旧する場合}
 
+**Obnovit zálohu** · `sudo n624-latex server setup --cui`
+
+Použijte pouze místní archiv z důvěryhodného umístění. Dešifrování pomocí `age` ani kontrola integrity neprokazují, kdo archiv vytvořil.
+
+Nahradí databázi, účty, úlohy a vstupy. Pozdější změny a soubory mimo zálohu se ztratí. Na serveru zadejte název místní zálohy ze stejné verze. Zkontrolujte `lostOrChanged` a místo `ID` zadejte hodnotu `approval`. Po přerušení spusťte `recover`. Před odemčením zkontrolujte přístup.
+
+`server restore` nahradí `storage/fonts/` ověřenými registrovanými písmy ze stejné zálohy jako databázi. U starší zálohy bez písem se v náhledu zobrazí `restoreFonts: false` a současná písma zůstanou zachována.
+
+`BACKUP_INPUT_UNAVAILABLE` — Úloha byla zrušena, protože záloha neobsahovala její vstup.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
+
 Změny provedené po záloze budou ztraceny. Tato verze neumožňuje návrat samotné aplikace. Než obnovíte data v produkci, vyzkoušejte postup na testovacím hostiteli.
 
 1. **Určete cílový stav a uchovejte současný.** Najděte zálohu a verzi aplikace kompatibilní s jejím schématem. Před zásahem v produkci uložte současnou databázi, úložiště a konfiguraci zvlášť.
 2. **Zastavte služby.** Pod společným zámkem správy zastavte všechny služby a časovače zapisující do databáze nebo úložiště, abyste vyloučili souběh s aktualizací či čištěním.
 3. **Rozbalte a ověřte.** Dešifrujte a rozbalte archiv do prázdné neveřejné složky a zkontrolujte integritu. U bodu aktualizace porovnejte také `summary.json` spravovaný rootem s vnitřním manifestem.
-4. **Obnovte data ze stejného okamžiku.** SQLite a úložiště vstupů i výsledků musí odpovídat **stejnému bodu obnovení**. U pravidelné zálohy umístěte každý ZIP na ověřené místo `storage_key` uvedené v obnovené databázi. Použijte odpovídající verze, konfigurační soubory, vlastníky a oprávnění.
-5. **Spusťte a ověřte.** Zkontrolujte přihlášení, převod uloženého projektu, stažení výsledků a vytvoření nové zálohy. Pokud se kvůli neshodě pozice zastaví export auditu, pokračujte podle [obnovy auditních protokolů](/cs/docs/reference/#監査ログの復旧).
+4. **Obnovte data ze stejného okamžiku.** SQLite a úložiště vstupů i výsledků musí odpovídat **stejnému bodu obnovení**. U pravidelné zálohy umístěte každý ZIP na ověřené místo `storage_key` uvedené v obnovené databázi. Použijte odpovídající verze, konfigurační soubory, vlastníky a oprávnění. Každý soubor z `projectFinalArtifacts` obnovte na ověřenou cestu `storagePath` od kořenového adresáře úložiště.
+5. **Obnovte registrovaná písma.** Každé písmo z `manifest.fonts` obnovte na ověřenou cestu `storagePath` vzhledem ke kořeni úložiště. Nastavte stejného vlastníka a oprávnění jako u ostatních souborů v úložišti. U starších záloh bez písem ponechte `storage/fonts/` beze změny.
+6. **Spusťte a ověřte.** Zkontrolujte přihlášení, převod uloženého projektu, stažení výsledků a vytvoření nové zálohy. Pokud se kvůli neshodě pozice zastaví export auditu, pokračujte podle [obnovy auditních protokolů](/cs/docs/reference/#監査ログの復旧).
 
 Viz [Formát a ověření provozních záloh](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) a [návrh bodů obnovení aktualizace](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

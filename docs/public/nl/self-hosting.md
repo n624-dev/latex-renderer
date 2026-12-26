@@ -4,10 +4,10 @@ category: Eigen server
 title: LaTeX Renderer op een eigen server beheren
 description: Kies een ondersteunde configuratie, bereid de host voor en installeer de dienst met updates en back-ups.
 navOrder: 63
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.2.0"
-revision: "6c740c205ae8"
-translatedFrom: "5593018946d8"
+revision: "a7ee1f1218f7"
+translatedFrom: "905c947f481a"
 ---
 
 ## Installatiemethoden {#現在の提供状況}
@@ -96,7 +96,7 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
   --name render-client --scope render:create render:read:own
 ```
 
-Open in `/admin/` **API-sleutels** en zoek de sleutel op naam en voorvoegsel. Controleer onder **Details** de sleutel-ID, het serviceaccount en de rechten. Klik in die rij op **Intrekken** en bevestig. Kies daarna **API-sleutel uitgeven**, het serviceaccount, het sleuteltype en de bedoelde rechten, vul een naam in en klik op **Uitgeven**. Neem het geheim over met **Kopiëren en sluiten** en bezorg het via een veilig kanaal.
+Open in `/admin/` **API-sleutels** en zoek de sleutel op naam en voorvoegsel. Controleer onder **Details** de sleutel-ID, het serviceaccount en de rechten. Klik in die rij op **Intrekken** en bevestig. Kies daarna **API-sleutel uitgeven**, het serviceaccount, het sleuteltype en de bedoelde rechten, vul een naam in en klik op **Uitgeven**. Kies **Kopiëren**, sla de sleutel veilig op en kies **Sluiten**. Je ziet de sleutel maar één keer. Verstuur hem via een veilig kanaal.
 
 ## Updates en terugzetten {#更新とロールバック}
 
@@ -200,10 +200,17 @@ De eerste installatie bereidt de compilatieomgeving voor. Open **Beheer → TeX-
 
 | Instelling | Aanbevolen waarde |
 | --- | --- |
-| Image | `latest` (kies voor een vaste datumtag een tag voor jouw architectuur) |
-| Languages | `collection-langenglish`, `collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off (standaard uitgeschakeld) |
+| Selectiemethode | `latest` (kies voor een vaste datumtag een tag voor jouw architectuur) |
+| Taal | `collection-langenglish`, `collection-langjapanese` |
+| Reguliere automatische updates | `weekly` |
+
+**Selectiemethode → Datum** · **Versie** `2026-12-03-r2` (`-r2`–`-r99`). Normale updates worden op handmatig gezet. Alleen bij een datum zonder achtervoegsel kan een ontbrekende image lokaal worden gebouwd. Deze optie staat standaard aan. Bij `operator.managerBuilder=true` is een gepubliceerde basisimage vereist.
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- `n624-latex admin tex status` · `current.debianSnapshot`
+- `n624-latex admin tex history` · `n624-latex admin tex operation <id>`
+
+Kies `daily`, `weekly`, `monthly` of `manual` voor gewone updates. Week- en maandtags blijven vast. Schakel beveiligingsupdates apart in om ondertekende oplossingen ook in de handmatige modus of bij een vastgezet image toe te staan. Bekijk de ernst en voorgestelde oplossingen met `n624-latex admin tex status` en de geschiedenis met `n624-latex admin tex history`.
 
 - Van het openbare GHCR-pakket wordt alleen het **basisimage** zonder talen gedownload en vastgezet op digest. De server bouwt een **runtime-image** met de gekozen talen en de huidige renderercode. Een lokaal image met dezelfde configuratie wordt hergebruikt. Runtime-images worden niet extern gepubliceerd.
 - Het bouwen gaat door als je de browser sluit. Controleer naderhand de actieve omgeving en talen in Beheer. Controleer bij downloadfouten HTTPS-toegang tot `ghcr.io` en de ondersteunde architecturen.

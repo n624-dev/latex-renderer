@@ -39,7 +39,11 @@ jobs:
       - name: Install checksum-pinned Trivy
         run: bash deploy/ci/install-trivy.sh
       - name: Scan the Debian packages of every retained Base
+        id: scan
         run: node deploy/ci/scan-base-vulnerabilities.mjs published "$RUNNER_TEMP/base-scan.json"
+      - name: Review Base findings
+        if: steps.scan.outputs.findings == 'true'
+        run: echo 'See the Base scan summary and report.'
       - name: Compare the pinned Debian image and APT snapshot with upstream
         if: ${{ !cancelled() }}
         run: node deploy/ci/debian-base-pair.mjs

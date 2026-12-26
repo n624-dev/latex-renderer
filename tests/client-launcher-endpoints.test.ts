@@ -118,7 +118,10 @@ describe("bundled client launchers", () => {
         mode: 0o755,
       });
       const setup = join(root, "setup.cjs");
-      await writeFile(setup, "exports.completeLauncherUpdate = async () => {};");
+      await writeFile(
+        setup,
+        "exports.completeLauncherUpdate = async () => {};",
+      );
       await build({
         entryPoints: ["client/cli.ts"],
         outfile: join(root, "app/latex-render.cjs"),
@@ -143,7 +146,10 @@ describe("bundled client launchers", () => {
 
   it.each([
     { args: ["main.tex"], message: "Run n624-latex setup to configure" },
-    { args: ["lualatex", "main.tex"], message: "Run n624-latex setup to configure" },
+    {
+      args: ["lualatex", "main.tex"],
+      message: "Run n624-latex setup to configure",
+    },
     { args: ["admin", "--help"], message: "Admin CLI" },
   ])("accepts $args from latex-render", async ({ args, message }) => {
     const home = await mkdtemp(join(tmpdir(), "client-alias-"));

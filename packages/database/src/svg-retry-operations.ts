@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { AppError, nowIso } from "@latex-renderer/shared";
-import { artifactAvailabilityCutoff, artifactHoursForJob } from "./artifact-availability.js";
+import {
+  artifactAvailabilityCutoff,
+  artifactHoursForJob,
+} from "./artifact-availability.js";
 import type { RendererDatabase } from "./index.js";
 import {
   assertRenderAdmission,
@@ -87,7 +90,17 @@ export class SvgRetryOperations {
         return { id: jobId, reused: true };
       }
       if (this.db.artifacts.isFinalJob(jobId))
-        throw new AppError("FINAL_VERSION_PROTECTED", "Clear the final version before retrying this Job's SVG stage", 409);
+        throw new AppError(
+          "FINAL_VERSION_PROTECTED",
+          "Clear the final version before retrying this Job's SVG stage",
+          409,
+        );
+      if (this.db.artifacts.hasKeptOutputs(jobId))
+        throw new AppError(
+          "OUTPUTS_PROTECTED",
+          "Release the retained Project outputs before retrying SVG",
+          409,
+        );
       const checkpoint = this.db.outputStages.checkpoint(jobId);
       const activeRuntime = this.limits.runtimeImage;
       if (

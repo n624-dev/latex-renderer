@@ -73,7 +73,10 @@ export async function recoverOutputPools(
     // Older workers used the same probe name but mounted the whole pool.
     await stop(legacyProbe);
     containers = await active([]);
-    if (containers.has(legacyProbe)) throw new Error("The previous renderer probe still owns its output mount");
+    if (containers.has(legacyProbe))
+      throw new Error(
+        "The previous renderer probe still owns its output mount",
+      );
   }
   const deadline = Date.now() + 15_000;
   for (const candidate of candidates) {

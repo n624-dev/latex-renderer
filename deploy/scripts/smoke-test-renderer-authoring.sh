@@ -44,6 +44,8 @@ TEX
       cp "$repo_root/integrations/latex-renderer/skills/latex-renderer/assets/$sample.tex" "$root/input/main.tex"
       ;;
   esac
+  # The read-only input is opened by the container's unprivileged user.
+  chmod 0644 "$root/input/main.tex"
   if [ "$sample" = japanese-tagged-semantics ]; then
     set -- --mount "type=bind,src=$repo_root/deploy/scripts/smoke-test-renderer-tagged-semantics.pl,dst=/work/tagged-semantics.pl,readonly" "$@"
   fi

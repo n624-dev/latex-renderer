@@ -4,10 +4,10 @@ category: Administracja i programowanie
 title: Dokumentacja dla administratorów i programistów
 description: Zapis i odzyskiwanie wyników klienta, uwierzytelnianie MCP i procedury migracji.
 navOrder: 90
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "165fcafa59ba"
-translatedFrom: "e55c8399e38c"
+revision: "417ff6077873"
+translatedFrom: "1734118f29ea"
 ---
 
 ## Zapis i odzyskiwanie wyników {#成果物の保存-復旧の仕様}
@@ -210,7 +210,7 @@ Przy aktualizacji z wersji od v1.7.4 do v1.7.8 najpierw wykonaj kontrolę wstęp
 > - **Usuwanie projektu.** Po zatwierdzeniu usunięcia projekt znika. W tej samej transakcji usuwane są szkic, opisy zmian, uwagi z przeglądów PDF oraz warunki dokumentu, do których nie odwołuje się żadna zmiana ani żaden przegląd. Tekst warunków, do których istnieją odwołania, oraz zapisy rewizji, przeglądów i audytu pozostają. W przypadku projektów usuniętych przed migracją 034 zaplanowane czyszczenie wykonuje tę samą operację dla maksymalnie 100 projektów na uruchomienie.
 > - **Pliki wejściowe i limit.** Pliki ZIP używane przez aktywne rewizje, szkice lub przechowywane zadania mogą pozostać po upływie ich ważności. Po wygaśnięciu automatyczne czyszczenie może usunąć ZIP, gdy wygasną aktywne odwołania i ochrona na potrzeby kopii zapasowej. Jeśli administrator zleci dozwolone usunięcie wejścia, czyszczenie usuwa plik. Metadane projektu są poza limitem. Rozmiar wejścia wlicza się do limitu do czasu usunięcia pliku.
 > - **Wiersze wejść w bazie danych.** Domyślnie wiersz kwalifikuje się do usunięcia 30 dni po usunięciu pliku (`SOURCE_HISTORY_RETENTION_DAYS`). Czyszczenie usuwa do 1000 wierszy na uruchomienie. Odwołania z rewizji usuniętych projektów lub z ważnych wpisów służących do ponawiania żądań zachowują wiersz. Wiersze z usuniętymi plikami nie obciążają limitu.
-> - **Odzyskiwanie.** Użytkownicy nie mogą cofnąć usunięcia projektu. Zaplanowane kopie zapasowe obejmują bazę danych i pliki ZIP potrzebne aktywnym rewizjom, szkicom i trwającym podglądom. Starsze kopie mogą przez cały okres przechowywania zawierać dane obecne w chwili ich wykonania.
+> - **Odzyskiwanie.** Użytkownicy nie mogą cofnąć usunięcia projektu. Starsze kopie mogą przez cały okres przechowywania zawierać dane obecne w chwili ich wykonania. [Tworzenie, weryfikowanie i odtwarzanie kopii zapasowych](/pl/docs/backups/)
 
 ## Język interfejsu {#表示言語}
 

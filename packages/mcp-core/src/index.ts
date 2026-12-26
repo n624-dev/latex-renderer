@@ -37,6 +37,7 @@ import {
   projectRevisionIdSchema,
   attachProjectRevisionResponseSchema,
   renderEngineSchema,
+  fontIdsSchema,
   renderOutputsSchema,
   renderRecoverySchema,
   jobStagesSchema,
@@ -98,6 +99,7 @@ export const renderProjectInputSchema = z
     entrypoint: z.string().min(1).default("main.tex"),
     outputs: renderOutputsSchema.optional(),
     engine: renderEngineSchema.optional(),
+    fontIds: fontIdsSchema.optional(),
     idempotencyKey: renderIdempotencyKeySchema,
   })
   .strict();
@@ -110,6 +112,7 @@ export const createRenderJobInputSchema = z
     entrypoint: z.string().min(1).default("main.tex"),
     outputs: renderOutputsSchema.optional(),
     engine: renderEngineSchema.optional(),
+    fontIds: fontIdsSchema.optional(),
     idempotencyKey: renderIdempotencyKeySchema,
   })
   .strict();
@@ -118,7 +121,10 @@ export const downloadArtifactsInputSchema = z
   .object({
     jobId: mcpJobIdSchema,
     outputDirectory: z.string().min(1).default(".render"),
-    previewPages: z.array(z.number().int().min(1).max(100)).max(maxLocalPreviewDownloadPages).optional(),
+    previewPages: z
+      .array(z.number().int().min(1).max(100))
+      .max(maxLocalPreviewDownloadPages)
+      .optional(),
     ...previewResolutionFields,
   })
   .strict();
@@ -153,6 +159,7 @@ export const attachProjectRevisionInputSchema = z
       .refine((value) => !hasNulCharacter(value)),
     outputs: renderOutputsSchema,
     engine: renderEngineSchema.optional(),
+    fontIds: fontIdsSchema.optional(),
   })
   .strict();
 const errorSchema = z
@@ -196,8 +203,16 @@ const jobSchema = z
     sourceId: z.string().nullable().optional(),
     entrypoint: z.string().optional(),
     engine: renderEngineSchema.optional(),
-    runtimeDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/).nullable().optional(),
-    previousRuntimeDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/).optional(),
+    fontIds: fontIdsSchema.optional(),
+    runtimeDigest: z
+      .string()
+      .regex(/^sha256:[a-f0-9]{64}$/)
+      .nullable()
+      .optional(),
+    previousRuntimeDigest: z
+      .string()
+      .regex(/^sha256:[a-f0-9]{64}$/)
+      .optional(),
     stages: jobStagesSchema.optional(),
   })
   .strict();
@@ -306,9 +321,11 @@ export const downloadSourceOutputSchema = projectOutput(
     outputDirectory: z.string(),
     untrustedNamesAndPaths: z.literal(true),
     deliveryModes: z.tuple([z.literal("local_file")]),
-    file: downloadRevisionSourceOutputSchema.shape.result.unwrap().shape.sourceZip.extend({
-      mimeType: z.enum(["application/zip", "application/octet-stream"]),
-    }),
+    file: downloadRevisionSourceOutputSchema.shape.result
+      .unwrap()
+      .shape.sourceZip.extend({
+        mimeType: z.enum(["application/zip", "application/octet-stream"]),
+      }),
   }),
 );
 
@@ -446,6 +463,7 @@ export interface McpOperations {
     engine?: RenderEngine,
     signal?: AbortSignal,
     idempotencyKey?: string,
+    fontIds?: string[],
   ): Promise<CreateRenderJobOutput>;
   renderProject(
     directory: string,
@@ -454,8 +472,12 @@ export interface McpOperations {
     engine?: RenderEngine,
     signal?: AbortSignal,
     idempotencyKey?: string,
+    fontIds?: string[],
   ): Promise<RenderProjectOutput>;
-  getRenderStatus(jobId: string, signal?: AbortSignal): Promise<GetRenderStatusOutput>;
+  getRenderStatus(
+    jobId: string,
+    signal?: AbortSignal,
+  ): Promise<GetRenderStatusOutput>;
   downloadRenderArtifacts(
     jobId: string,
     outputDirectory: string,
@@ -477,6 +499,9 @@ export interface McpOperations {
     projectId: string,
     options: { cursor?: string | undefined; pageSize?: number | undefined },
   ): Promise<GetProjectOutput>;
+  listJobs(
+    options: Parameters<RendererClient["listJobs"]>[0],
+  ): Promise<GetProjectRevisionJobsOutput>;
   getProjectRevisionJobs(
     projectId: string,
     revisionId: string,
@@ -489,7 +514,10 @@ export interface McpOperations {
   ): Promise<DownloadRevisionSourceOutput>;
   getProjectRevisionFile?: RendererClient["getProjectRevisionFile"];
   runAuthoringOperation?: RendererClient["runAuthoringOperation"];
-  createProject(displayName: string): Promise<CreateProjectOutput>;
+  createProject(
+    displayName: string,
+    idempotencyKey?: string,
+  ): Promise<CreateProjectOutput>;
   renameProject(
     projectId: string,
     displayName: string,
@@ -519,7 +547,8 @@ export function createMcpOperations(
   options: McpOperationsOptions = {},
 ): McpOperations {
   const roots = lazyAllowedRoots(options.allowedRoots);
-  const allowedRoots = async () => (await roots()).map(({ canonical }) => canonical);
+  const allowedRoots = async () =>
+    (await roots()).map(({ canonical }) => canonical);
   const renderTimeoutMs =
     options.renderTimeoutMs === undefined
       ? undefined
@@ -527,22 +556,35 @@ export function createMcpOperations(
   const client =
     options.clientFactory ??
     (async () => {
-      const { origin, apiKey } = await clientConnections().resolve(undefined, options.baseUrl);
+      const { origin, apiKey } = await clientConnections().resolve(
+        undefined,
+        options.baseUrl,
+      );
       return new RendererClient(origin, apiKey, {
         displayLocale: terminalDisplayLocale(process.env),
       });
     });
   return {
-    uploadSource: (path, requestSignal) => withClientOperationDeadline(async (signal) => {
-      const localPath = await resolveAllowedMcpPath(path, allowedRoots(), true);
-      return {
-        success: true,
-        operation: "upload_source",
-        result: {
-          source: await uploadProjectSource(await client(), localPath, { signal }),
+    uploadSource: (path, requestSignal) =>
+      withClientOperationDeadline(
+        async (signal) => {
+          const localPath = await resolveAllowedMcpPath(
+            path,
+            allowedRoots(),
+            true,
+          );
+          return {
+            success: true,
+            operation: "upload_source",
+            result: {
+              source: await uploadProjectSource(await client(), localPath, {
+                signal,
+              }),
+            },
+          };
         },
-      };
-    }, { signal: requestSignal }),
+        { signal: requestSignal },
+      ),
     createRenderJob: (
       sourceId,
       entrypoint,
@@ -550,6 +592,7 @@ export function createMcpOperations(
       engine,
       requestSignal,
       idempotencyKey,
+      fontIds,
     ) =>
       withClientOperationDeadline(
         async (signal) => ({
@@ -564,6 +607,7 @@ export function createMcpOperations(
                 {
                   ...(outputs === undefined ? {} : { outputs }),
                   engine,
+                  fontIds,
                   signal,
                   idempotencyKey,
                   sleep: options.statusRetrySleep,
@@ -581,90 +625,111 @@ export function createMcpOperations(
       engine,
       requestSignal,
       idempotencyKey,
+      fontIds,
     ) =>
-      withClientOperationDeadline(async (signal, remainingMs) => {
-      const localDirectory = await resolveAllowedMcpPath(
-        directory,
-        allowedRoots(),
-        true,
-      );
-      let recovery: { jobId: string; lastStatus: string | null } | undefined;
-      const rendered = await renderProject(await client(), localDirectory, {
-        entrypoint,
-        idempotencyKey,
-        signal,
-        remainingMs,
-        ...(outputs === undefined ? {} : { outputs }),
-        engine,
-        onEvent: (event) => {
-          if (event.type === "job.queued")
-            recovery = { jobId: event.jobId, lastStatus: null };
-          if (event.type === "job.status")
-            recovery = { jobId: event.jobId, lastStatus: event.status };
+      withClientOperationDeadline(
+        async (signal, remainingMs) => {
+          const localDirectory = await resolveAllowedMcpPath(
+            directory,
+            allowedRoots(),
+            true,
+          );
+          let recovery:
+            { jobId: string; lastStatus: string | null } | undefined;
+          const rendered = await renderProject(await client(), localDirectory, {
+            entrypoint,
+            idempotencyKey,
+            signal,
+            remainingMs,
+            ...(outputs === undefined ? {} : { outputs }),
+            engine,
+            fontIds,
+            onEvent: (event) => {
+              if (event.type === "job.queued")
+                recovery = { jobId: event.jobId, lastStatus: null };
+              if (event.type === "job.status")
+                recovery = { jobId: event.jobId, lastStatus: event.status };
+            },
+          }).catch((error: unknown) => {
+            if (acceptedJobRecovery(error) !== undefined) throw error;
+            if (recovery === undefined) throw error;
+            const normalized = safeError(error);
+            throw new AppError(
+              normalized.code,
+              normalized.message,
+              normalized.status,
+              recovery,
+            );
+          });
+          const result = {
+            job: summarizeJob(rendered.job),
+            source: rendered.source,
+            outputDirectory: rendered.outputDirectory,
+            artifacts: summarizeLocalArtifacts(rendered.artifacts),
+          };
+          if (rendered.job.status === "succeeded")
+            return { success: true, operation: "render_project", result };
+          return {
+            success: false,
+            operation: "render_project",
+            result,
+            error: {
+              code: rendered.job.errorCode ?? "RENDER_FAILED",
+              message: rendered.job.errorMessage ?? "Render did not succeed",
+              status: 422,
+            },
+          };
         },
-      }).catch((error: unknown) => {
-        if (acceptedJobRecovery(error) !== undefined) throw error;
-        if (recovery === undefined) throw error;
-        const normalized = safeError(error);
-        throw new AppError(
-          normalized.code,
-          normalized.message,
-          normalized.status,
-          recovery,
-        );
-      });
-      const result = {
-        job: summarizeJob(rendered.job),
-        source: rendered.source,
-        outputDirectory: rendered.outputDirectory,
-        artifacts: summarizeLocalArtifacts(rendered.artifacts),
-      };
-      if (rendered.job.status === "succeeded")
-        return { success: true, operation: "render_project", result };
-      return {
-        success: false,
-        operation: "render_project",
-        result,
-        error: {
-          code: rendered.job.errorCode ?? "RENDER_FAILED",
-          message: rendered.job.errorMessage ?? "Render did not succeed",
-          status: 422,
+        { signal: requestSignal, timeoutMs: renderTimeoutMs },
+      ),
+    getRenderStatus: (jobId, requestSignal) =>
+      withClientOperationDeadline(
+        async (signal) => ({
+          success: true,
+          operation: "get_render_status",
+          result: {
+            job: summarizeJob(await getJob(await client(), jobId, signal)),
+          },
+        }),
+        { signal: requestSignal },
+      ),
+    downloadRenderArtifacts: (
+      jobId,
+      outputDirectory,
+      previewPages,
+      requestSignal,
+      previewResolution,
+    ) =>
+      withClientOperationDeadline(
+        async (signal, remainingMs) => {
+          const localOutput = await resolveAllowedMcpPath(
+            outputDirectory,
+            allowedRoots(),
+            false,
+          );
+          const downloaded = await downloadJobArtifacts(
+            await client(),
+            jobId,
+            localOutput,
+            {
+              ...(previewPages === undefined ? {} : { previewPages }),
+              ...(previewResolution && { previewResolution }),
+              signal,
+              remainingMs,
+            },
+          );
+          return {
+            success: true,
+            operation: "download_render_artifacts",
+            result: {
+              job: summarizeJob(downloaded.job),
+              outputDirectory: downloaded.outputDirectory,
+              artifacts: summarizeLocalArtifacts(downloaded.artifacts),
+            },
+          };
         },
-      };
-    }, { signal: requestSignal, timeoutMs: renderTimeoutMs }),
-    getRenderStatus: (jobId, requestSignal) => withClientOperationDeadline(async (signal) => ({
-      success: true,
-      operation: "get_render_status",
-      result: { job: summarizeJob(await getJob(await client(), jobId, signal)) },
-    }), { signal: requestSignal }),
-    downloadRenderArtifacts: (jobId, outputDirectory, previewPages, requestSignal, previewResolution) =>
-      withClientOperationDeadline(async (signal, remainingMs) => {
-      const localOutput = await resolveAllowedMcpPath(
-        outputDirectory,
-        allowedRoots(),
-        false,
-      );
-      const downloaded = await downloadJobArtifacts(
-        await client(),
-        jobId,
-        localOutput,
-        {
-          ...(previewPages === undefined ? {} : { previewPages }),
-          ...(previewResolution && { previewResolution }),
-          signal,
-          remainingMs,
-        },
-      );
-      return {
-        success: true,
-        operation: "download_render_artifacts",
-        result: {
-          job: summarizeJob(downloaded.job),
-          outputDirectory: downloaded.outputDirectory,
-          artifacts: summarizeLocalArtifacts(downloaded.artifacts),
-        },
-      };
-    }, { signal: requestSignal, timeoutMs: renderTimeoutMs }),
+        { signal: requestSignal, timeoutMs: renderTimeoutMs },
+      ),
     cancelRender: async (jobId) => ({
       success: true,
       operation: "cancel_render",
@@ -685,6 +750,11 @@ export function createMcpOperations(
       operation: "get_project",
       result: { project: await (await client()).getProject(projectId, query) },
     }),
+    listJobs: async (query) => ({
+      success: true,
+      operation: "get_project_revision_jobs",
+      result: { page: await (await client()).listJobs(query) },
+    }),
     getProjectRevisionJobs: async (projectId, revisionId, query) => ({
       success: true,
       operation: "get_project_revision_jobs",
@@ -695,27 +765,46 @@ export function createMcpOperations(
       },
     }),
     listProjectRevisionFiles: (projectId, revisionId, options) =>
-      withClientOperationDeadline(async (signal) =>
-        (await client()).listProjectRevisionFiles(projectId, revisionId, { ...options, signal }),
-      { signal: options?.signal }),
+      withClientOperationDeadline(
+        async (signal) =>
+          (await client()).listProjectRevisionFiles(projectId, revisionId, {
+            ...options,
+            signal,
+          }),
+        { signal: options?.signal },
+      ),
     downloadSource: ({ outputDirectory, ...source }, requestSignal) =>
-      withClientOperationDeadline(async (signal) => {
-        const { root, output } = sourceDownloadOutput(outputDirectory, await roots());
-        return withSourceDownloadDestination(source, root, output, signal, async ({ path, filename, save }) => {
-          const metadata = await (await client()).downloadSource(source, save, { signal });
-          return {
-            success: true,
-            operation: "download_source",
-            result: {
-              sourceId: source.sourceId,
-              outputDirectory: output,
-              untrustedNamesAndPaths: true,
-              deliveryModes: ["local_file"],
-              file: { path, filename, ...metadata },
+      withClientOperationDeadline(
+        async (signal) => {
+          const { root, output } = sourceDownloadOutput(
+            outputDirectory,
+            await roots(),
+          );
+          return withSourceDownloadDestination(
+            source,
+            root,
+            output,
+            signal,
+            async ({ path, filename, save }) => {
+              const metadata = await (
+                await client()
+              ).downloadSource(source, save, { signal });
+              return {
+                success: true,
+                operation: "download_source",
+                result: {
+                  sourceId: source.sourceId,
+                  outputDirectory: output,
+                  untrustedNamesAndPaths: true,
+                  deliveryModes: ["local_file"],
+                  file: { path, filename, ...metadata },
+                },
+              };
             },
-          };
-        });
-      }, { signal: requestSignal }),
+          );
+        },
+        { signal: requestSignal },
+      ),
     downloadProjectRevisionSource: (
       { projectId, revisionId, outputDirectory },
       requestSignal,
@@ -754,17 +843,28 @@ export function createMcpOperations(
         { signal: requestSignal },
       ),
     getProjectRevisionFile: (projectId, revisionId, path, options) =>
-      withClientOperationDeadline(async (signal) =>
-        (await client()).getProjectRevisionFile(projectId, revisionId, path, { ...options, signal }),
-      { signal: options?.signal }),
+      withClientOperationDeadline(
+        async (signal) =>
+          (await client()).getProjectRevisionFile(projectId, revisionId, path, {
+            ...options,
+            signal,
+          }),
+        { signal: options?.signal },
+      ),
     runAuthoringOperation: (operation, input, options) =>
-      withClientOperationDeadline(async (signal) =>
-        (await client()).runAuthoringOperation(operation, input, { signal }),
-      { signal: options?.signal }),
-    createProject: async (displayName) => ({
+      withClientOperationDeadline(
+        async (signal) =>
+          (await client()).runAuthoringOperation(operation, input, { signal }),
+        { signal: options?.signal },
+      ),
+    createProject: async (displayName, idempotencyKey) => ({
       success: true,
       operation: "create_project",
-      result: { project: await (await client()).createProject(displayName) },
+      result: {
+        project: await (
+          await client()
+        ).createProject(displayName, idempotencyKey),
+      },
     }),
     renameProject: async (projectId, displayName) => ({
       success: true,
@@ -786,7 +886,12 @@ export function createMcpOperations(
       operation: "attach_project_revision",
       result: { revision: await (await client()).attachProjectRevision(input) },
     }),
-    renderProjectRevision: (projectId, revisionId, idempotencyKey, requestSignal) =>
+    renderProjectRevision: (
+      projectId,
+      revisionId,
+      idempotencyKey,
+      requestSignal,
+    ) =>
       withClientOperationDeadline(
         async (signal) => {
           const api = await client();
@@ -815,7 +920,13 @@ export function createMcpOperations(
   };
 }
 
-export function mcpFailure<T extends McpToolName | RendererApiAuthoringTool | "list_project_revision_files" | "get_project_revision_file">(
+export function mcpFailure<
+  T extends
+    | McpToolName
+    | RendererApiAuthoringTool
+    | "list_project_revision_files"
+    | "get_project_revision_file",
+>(
   operation: T,
   error: unknown,
 ): {
@@ -844,9 +955,11 @@ export function mcpFailure<T extends McpToolName | RendererApiAuthoringTool | "l
         details: {
           ...quota,
           storageGuidance: redactSecrets(quota.storageGuidance),
-          ...(quota.storageUsage === undefined ? {} : {
-            storageUsage: redactSecrets(quota.storageUsage),
-          }),
+          ...(quota.storageUsage === undefined
+            ? {}
+            : {
+                storageUsage: redactSecrets(quota.storageUsage),
+              }),
         },
       }),
     },
@@ -892,9 +1005,14 @@ function summarizeJob(job: JobResponse): z.infer<typeof jobSchema> {
     }),
     ...(job.sourceId === undefined ? {} : { sourceId: job.sourceId }),
     ...(job.entrypoint === undefined ? {} : { entrypoint: job.entrypoint }),
+    ...(job.fontIds && { fontIds: job.fontIds }),
     ...(job.engine === undefined ? {} : { engine: job.engine }),
-    ...(job.runtimeDigest === undefined ? {} : { runtimeDigest: job.runtimeDigest }),
-    ...(job.previousRuntimeDigest === undefined ? {} : { previousRuntimeDigest: job.previousRuntimeDigest }),
+    ...(job.runtimeDigest === undefined
+      ? {}
+      : { runtimeDigest: job.runtimeDigest }),
+    ...(job.previousRuntimeDigest === undefined
+      ? {}
+      : { previousRuntimeDigest: job.previousRuntimeDigest }),
     ...(job.stages === undefined
       ? {}
       : {
@@ -951,7 +1069,9 @@ interface AllowedRoot {
   canonical: string;
 }
 
-function resolveAllowedRoots(configured: readonly string[] | undefined): Promise<AllowedRoot[]> {
+function resolveAllowedRoots(
+  configured: readonly string[] | undefined,
+): Promise<AllowedRoot[]> {
   const roots =
     configured ??
     (process.env.LATEX_RENDER_ALLOWED_ROOTS ?? "")
@@ -959,10 +1079,12 @@ function resolveAllowedRoots(configured: readonly string[] | undefined): Promise
       .map((value) => value.trim())
       .filter((value) => value !== "");
   const selected = roots.length === 0 ? [process.cwd()] : roots;
-  return Promise.all(selected.map(async (root) => {
-    const configured = resolve(root);
-    return { configured, canonical: await realpath(configured) };
-  }));
+  return Promise.all(
+    selected.map(async (root) => {
+      const configured = resolve(root);
+      return { configured, canonical: await realpath(configured) };
+    }),
+  );
 }
 
 function lazyAllowedRoots(
@@ -974,13 +1096,23 @@ function lazyAllowedRoots(
 
 function sourceDownloadOutput(value: string, roots: readonly AllowedRoot[]) {
   const requested = resolve(value);
-  const match = roots.flatMap(({ configured, canonical }) =>
-    [configured, canonical].filter((alias) => containsPath(alias, requested))
-      .map((alias) => ({ alias, canonical })),
-  ).sort((a, b) => b.alias.length - a.alias.length)[0];
+  const match = roots
+    .flatMap(({ configured, canonical }) =>
+      [configured, canonical]
+        .filter((alias) => containsPath(alias, requested))
+        .map((alias) => ({ alias, canonical })),
+    )
+    .sort((a, b) => b.alias.length - a.alias.length)[0];
   if (match === undefined)
-    throw new AppError("OUTSIDE_ALLOWED_ROOT", "Local MCP path is outside LATEX_RENDER_ALLOWED_ROOTS", 403);
-  return { root: match.canonical, output: resolve(match.canonical, relative(match.alias, requested)) };
+    throw new AppError(
+      "OUTSIDE_ALLOWED_ROOT",
+      "Local MCP path is outside LATEX_RENDER_ALLOWED_ROOTS",
+      403,
+    );
+  return {
+    root: match.canonical,
+    output: resolve(match.canonical, relative(match.alias, requested)),
+  };
 }
 
 export async function resolveAllowedMcpPath(

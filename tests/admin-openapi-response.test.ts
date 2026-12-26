@@ -7,6 +7,7 @@ import { RendererDatabase } from "@latex-renderer/database";
 import { expect, it, onTestFinished, vi } from "vitest";
 import type { WaitingWork } from "../deploy/scripts/management-work.mjs";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
+import { Notifications } from "../apps/admin-api/src/services/notifications.js";
 import { ImageManagerClient } from "../apps/admin-api/src/services/image-manager.js";
 import { UpdateManagerClient } from "../apps/admin-api/src/services/update-manager.js";
 import {
@@ -186,19 +187,27 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
       return Promise.resolve(new Response(null, { status: 405 }));
     const headers = new Headers();
     if (url.pathname !== comparePath || failure !== "missing-marker") {
-      const target = url.pathname === sourceFilePath && failure === "rewritten-path"
-        ? sourceFilePath.replace(/file$/, "archive")
-        : url.pathname + (failure === "rewritten-query" ? "" : url.search);
-      const method = failure === "rewritten-method" && url.pathname === comparePath
-        ? "GET"
-        : init?.method ?? "GET";
-      headers.set(standaloneGatewayHeader, await standaloneGatewayMarker(method, target));
+      const target =
+        url.pathname === sourceFilePath && failure === "rewritten-path"
+          ? sourceFilePath.replace(/file$/, "archive")
+          : url.pathname + (failure === "rewritten-query" ? "" : url.search);
+      const method =
+        failure === "rewritten-method" && url.pathname === comparePath
+          ? "GET"
+          : (init?.method ?? "GET");
+      headers.set(
+        standaloneGatewayHeader,
+        await standaloneGatewayMarker(method, target),
+      );
     }
     if (url.pathname === forwardedPath)
       headers.set(gatewayForwardingHeader, "1");
     return Promise.resolve(
       new Response(null, {
-        status: url.pathname === comparePath && failure === "rate-limited" ? 429 : 401,
+        status:
+          url.pathname === comparePath && failure === "rate-limited"
+            ? 429
+            : 401,
         headers,
       }),
     );
@@ -207,22 +216,31 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   onTestFinished(() => {
     vi.unstubAllGlobals();
   });
-  const managementWork: WaitingWork[] = [{
-    work: "tex_update", reasons: ["io_pressure", "management_work_active"],
-    since: "2026-12-24T00:00:00.000Z", until: "2026-12-25T00:00:00.000Z", checkedAt: "2026-12-24T01:00:00.000Z",
-  }];
+  const managementWork: WaitingWork[] = [
+    {
+      work: "tex_update",
+      reasons: ["io_pressure", "management_work_active"],
+      since: "2026-12-24T00:00:00.000Z",
+      until: "2026-12-25T00:00:00.000Z",
+      checkedAt: "2026-12-24T01:00:00.000Z",
+    },
+  ];
   const app = createAdminApp({
-    healthComponents: () => Promise.resolve({
-      checkedAt: "2026-11-27T00:00:00.000Z",
-      api: { state: "idle" },
-      authentication: { state: "running" },
-      gateway: { state: "running" },
-      worker: { state: "unavailable", reason: "health_outdated" },
-      docker: { state: "ready", checkedAt: "2026-11-27T00:00:00.000Z" },
-      jobIntake: { state: "blocked", reasons: ["storage_low", "configuration"] },
-      renderStart: { state: "unavailable", reasons: ["worker_unavailable"] },
-      metrics: { enabled: false, access: "host-administrator" },
-    }),
+    healthComponents: () =>
+      Promise.resolve({
+        checkedAt: "2026-11-27T00:00:00.000Z",
+        api: { state: "idle" },
+        authentication: { state: "running" },
+        gateway: { state: "running" },
+        worker: { state: "unavailable", reason: "health_outdated" },
+        docker: { state: "ready", checkedAt: "2026-11-27T00:00:00.000Z" },
+        jobIntake: {
+          state: "blocked",
+          reasons: ["storage_low", "configuration"],
+        },
+        renderStart: { state: "unavailable", reasons: ["worker_unavailable"] },
+        metrics: { enabled: false, access: "host-administrator" },
+      }),
     managementWork: () => managementWork,
     database,
     apiKeys,
@@ -496,10 +514,16 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     "/sources/source_" + "0".repeat(32),
   );
 
-  await conform("GET /system/status", await call("GET", "/system/status", admin), 403);
+  await conform(
+    "GET /system/status",
+    await call("GET", "/system/status", admin),
+    403,
+  );
   expect(proxy).not.toHaveBeenCalled();
   let monotonicTime = 0;
-  const clock = vi.spyOn(performance, "now").mockImplementation(() => monotonicTime);
+  const clock = vi
+    .spyOn(performance, "now")
+    .mockImplementation(() => monotonicTime);
   onTestFinished(() => clock.mockRestore());
   const [outdatedStatus, concurrentStatus] = await Promise.all([
     check("GET", "/system/status", 200),
@@ -517,7 +541,10 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     /server setup --web --ingress.*deploy\/reverse-proxy\//,
   );
   expect(proxy.mock.calls.map(([url, init]) => [init?.method, url])).toEqual(
-    movedGatewayOperations.map(([method, path]) => [method, new URL(path, publicOrigin)]),
+    movedGatewayOperations.map(([method, path]) => [
+      method,
+      new URL(path, publicOrigin),
+    ]),
   );
   for (const [, init] of proxy.mock.calls) {
     expect(init).toMatchObject({
@@ -566,9 +593,17 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   });
   clock.mockRestore();
   await check("GET", "/system/config", 200);
-  const preview = await call("GET", "/system/config/preview?key=source_retention_hours&value=336", owner);
+  const preview = await call(
+    "GET",
+    "/system/config/preview?key=source_retention_hours&value=336",
+    owner,
+  );
   await conform("GET /system/config/preview", preview, 200);
-  const logPreview = await call("GET", "/system/config/preview?key=log_retention_hours&value=24", owner);
+  const logPreview = await call(
+    "GET",
+    "/system/config/preview?key=log_retention_hours&value=24",
+    owner,
+  );
   await conform("GET /system/config/preview", logPreview, 200);
   await check("PATCH", "/system/config", 200, {
     key: "max_queue_length",
@@ -600,7 +635,11 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     "/system/ticket-keys/old/revoke",
   );
 
-  for (const path of ["/updates/apply", "/tex-environment/apply", "/tex-environment/update-policy"]) {
+  for (const path of [
+    "/updates/apply",
+    "/tex-environment/apply",
+    "/tex-environment/update-policy",
+  ]) {
     await expect(
       conform("POST " + path, await call("POST", path, scopedAdmin, {}), 403),
     ).resolves.toMatchObject({ error: { code: "OWNER_REQUIRED" } });
@@ -632,7 +671,9 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   await check("GET", "/tex-environment/operations", 200);
   await check("POST", "/tex-environment/country", 200, { country: "JP" });
   await check("POST", "/tex-environment/update-policy", 200, {
-    normalAutoUpdateMode: "weekly", securityAutoUpdateEnabled: true, reason: "test",
+    normalAutoUpdateMode: "weekly",
+    securityAutoUpdateEnabled: true,
+    reason: "test",
   });
   await check(
     "GET",
@@ -669,6 +710,25 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   await check("POST", "/updates/refresh", 200, { reason: "test" });
   await check("POST", "/updates/apply", 202, { reason: "test" });
   await check("POST", "/updates/rollback", 202, { reason: "test" });
+  const notifications = new Notifications(database);
+  notifications.observe(notifications.beginPoll(), { storage_low: true });
+  const list = (await conform(
+    "GET /notifications",
+    await call("GET", "/notifications", owner),
+    200,
+  )) as { items: { id: string }[] };
+  if (!list.items[0]) throw new Error("Expected a storage notification");
+  const notice = `/notifications/${list.items[0].id}`;
+  await conform(
+    "GET /notifications/{id}",
+    await call("GET", notice, owner),
+    200,
+  );
+  await conform(
+    "POST /notifications/{id}/seen",
+    await call("POST", notice + "/seen", owner),
+    200,
+  );
   conform.expectComplete([
     // browser-auth-method-policy.test.ts
     "POST /users/{id}/password",

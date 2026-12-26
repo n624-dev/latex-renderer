@@ -4,17 +4,17 @@ category: Self-hosting
 title: Update or roll back the server
 description: Apply a stable release, verify the update, and choose a recovery or rollback procedure if it fails.
 navOrder: 68
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "b502908b4996"
-translatedFrom: "4fcaff18fd29"
+revision: "5899bacd3a78"
+translatedFrom: "a22060f56b6b"
 ---
 
 ## Before updating {#更新する前に}
 
 | What you want to change | Where to change it |
 | --- | --- |
-| Server application | **Administration → Updates** |
+| Server application | **Administration → Software updates** |
 | TeX Live version or languages | **Administration → TeX environment**. See [Configure the TeX environment](/en/docs/self-hosting/#tex環境の初期設定). |
 | Local `n624-latex` APT package | [Update the APT package](/en/docs/client/#apt-版の更新) |
 
@@ -51,13 +51,14 @@ The page shows **Failed step** or **Last confirmed step**, the cause, the curren
 
 ## Apply a stable release {#正式版を適用する}
 
-1. Sign in as an owner and open **Administration → Updates** (`/admin/updates/`).
-2. For each update, enter the exact target and select **Check for updates**. Re-enter that version immediately before applying and verify it in the dialog.
-3. Choose **Download, verify, and update**, enter the reason for the change, and choose **Start update**.
-4. Follow the steps and elapsed time until the status is **Completed successfully**. The **Operation ID** is under **Detailed log**.
+1. Sign in as an owner and open **Administration → Software updates** (`/admin/updates/`).
+2. Select **Check for updates**. Checking only looks for a newer version. Refreshing the list can start an automatic update.
+3. Choose the offered version or use **Specify a version** to enter and check the exact version. Verify the target, enter a reason and select **Download, verify, and update**.
+4. Follow the steps and elapsed time until the status is **Completed successfully**. The operation ID appears beside the elapsed time.
    - If the app has updated and the updater switchover is pending, check the results for the same operation and open the updater details.
    - Closing the browser does not stop the update. If a service restart briefly returns `502`, wait for the interface to reconnect automatically. Until it reconnects, the page keeps the last confirmed progress.
    - If the updater running the operation does not record steps yet, only the status and log appear. Updates and rollbacks under **Administration → TeX environment** show their progress in the same way.
+   - If the reply was lost, another owner or the automatic updater may have started the operation shown. Check the current version and log before retrying.
 5. Sign in from another browser or a private window. Compile a representative document, download the PDF, and check both the application and updater versions.
 
 Run `n624-latex admin update status --json` to inspect `toolchain.node`, which reports the Node.js version used by the running updater and the supported major versions. `toolchain.corepack` reports the installed Corepack version, or `null` when it cannot be determined.

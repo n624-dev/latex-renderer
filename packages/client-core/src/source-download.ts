@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { constants, createReadStream } from "node:fs";
+import { constants, createReadStream, linkSync } from "node:fs";
 import { copyFile, realpath, rm } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import type { Writable } from "node:stream";
@@ -10,7 +10,10 @@ import type {
 } from "@latex-renderer/contracts";
 import { AppError } from "@latex-renderer/shared";
 import { ensureSecureDirectory, optionalOutputStat } from "./output-safety.js";
-import { outputConflict, withSourceDownloadDestination } from "./source-download-destination.js";
+import {
+  outputConflict,
+  withSourceDownloadDestination,
+} from "./source-download-destination.js";
 
 interface SourceDownloadTransport {
   downloadSource(
@@ -43,7 +46,11 @@ export async function saveSourceDownload(
     join(root, ...names),
     options.signal,
     async ({ path, save }) => {
-      const { size, sha256 } = await client.downloadSource(source, save, options);
+      const { size, sha256 } = await client.downloadSource(
+        source,
+        save,
+        options,
+      );
       return { sourceId: source.sourceId, path, size, sha256 };
     },
   );
@@ -57,8 +64,7 @@ export async function saveJobSource(
   signal: AbortSignal,
 ) {
   const { sourceId, sourceSha256: sha256, sourceSize: size } = job;
-  if (!sourceId)
-    throw new AppError("SOURCE_NOT_FOUND", noJobSource, 404);
+  if (!sourceId) throw new AppError("SOURCE_NOT_FOUND", noJobSource, 404);
   const path = join(resolve(outputDirectory), `${sourceId}.zip`);
   const existing = await optionalOutputStat(path);
   // A repeated download finds the ZIP that the first one saved.
@@ -101,15 +107,33 @@ export async function saveRevisionSource(
   await ensureSecureDirectory(output);
   try {
     const saved = await client.downloadProjectRevisionSource(
-      projectId, revisionId, staged, { signal },
+      projectId,
+      revisionId,
+      staged,
+      { signal },
     );
-    // Unlike a rename, this never replaces a file created in the meantime.
-    await copyFile(staged, path, constants.COPYFILE_EXCL).catch(async (error: unknown) => {
+    // Publish the complete file exclusively, with no asynchronous gap
+    // between the cancellation check and the link.
+    signal.throwIfAborted();
+    try {
+      try {
+        linkSync(staged, path);
+      } catch (error) {
+        // Some file systems, such as exFAT, have no hard links.
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") throw error;
+        // A cancellation from here on is too late. Deleting the finished copy
+        // could remove a file that someone else has put there since.
+        await copyFile(staged, path, constants.COPYFILE_EXCL);
+      }
+    } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       const existing = await optionalOutputStat(path);
-      if (!existing?.isFile() || (await hashFile(path, signal)) !== saved.sha256)
+      if (
+        !existing?.isFile() ||
+        (await hashFile(path, signal)) !== saved.sha256
+      )
         throw outputConflict();
-    });
+    }
     return { path, ...saved };
   } finally {
     await rm(staged, { force: true });

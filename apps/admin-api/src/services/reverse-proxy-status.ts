@@ -65,7 +65,10 @@ export function createReverseProxyStatus(
       return Promise.resolve(completed.result);
     return (pending ??= probe()
       .then((result) => {
-        completed = { result, refreshAt: performance.now() + refreshIntervalMs };
+        completed = {
+          result,
+          refreshAt: performance.now() + refreshIntervalMs,
+        };
         return result;
       })
       .finally(() => {

@@ -1,11 +1,14 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { acquireMutationLockForPath } from "../deploy/scripts/mutation-lock.mjs";
+import {
+  acquireMutationLockForPath,
+  guardHostMutation,
+} from "../deploy/scripts/mutation-lock.mjs";
 import { acquireInheritedMutationLockForPath } from "../deploy/scripts/inherited-mutation-lock.mjs";
 
 function terminateFixture(pid: number) {
@@ -29,6 +32,37 @@ describe("shared mutation lock", () => {
       await rm(temporaryDirectory, { recursive: true, force: true });
     }
   });
+
+  it.skipIf(process.platform !== "linux")(
+    "releases denied mutation locks in both restore phases and admits changes after the receipt",
+    async () => {
+      const state = await mkdtemp(join(tmpdir(), "restore-admission-"));
+      temporaryDirectory = state;
+      const path = join(state, "mutation.lock");
+      const acquire = async () =>
+        guardHostMutation(
+          await acquireInheritedMutationLockForPath(path),
+          state,
+          true,
+        );
+      const pending = join(state, "pending.json");
+      const resume = join(state, "resume.json");
+      await writeFile(pending, "{}");
+      for (const journal of [pending, resume]) {
+        if (journal === resume) await rename(pending, resume);
+        await expect(acquire()).rejects.toMatchObject({
+          code: "MUTATION_LOCK_BUSY",
+          message:
+            "Finish backup restore with sudo n624-latex server restore recover",
+        });
+        // Recovery still has to acquire the very same exclusive lock.
+        const recovery = await acquireInheritedMutationLockForPath(path);
+        await recovery.release();
+      }
+      await rename(resume, join(state, "last.json"));
+      await (await acquire()).release();
+    },
+  );
 
   it.skipIf(process.platform !== "linux")(
     "keeps the inherited lock until the last real descendant exits after its owner is killed",
@@ -224,30 +258,38 @@ describe("shared mutation lock", () => {
   );
 });
 
-it.each(["directory", "file"])("resumes lock preparation after creating the %s", async (step) => {
-  const { chmod, mkdir, stat, writeFile } = await import("node:fs/promises");
-  const { prepareRuntimeMutationLockForPath, openHostMutationLockForPath, acquireMutationLockOnHandle } =
-    await import("../deploy/scripts/mutation-lock.mjs");
-  const root = await mkdtemp(join(tmpdir(), "mutation-retry-"));
-  const directory = join(root, "protected");
-  const path = join(directory, "mutation.lock");
-  const rootUid = (process.getuid?.() ?? 0);
-  const gid = (process.getgid?.() ?? 0);
-  try {
-    await mkdir(directory, { mode: 0o700 });
-    if (step === "file") {
-      await chmod(directory, 0o750);
-      await writeFile(path, "", { mode: 0o600 });
+it.each(["directory", "file"])(
+  "resumes lock preparation after creating the %s",
+  async (step) => {
+    const { chmod, mkdir, stat, writeFile } = await import("node:fs/promises");
+    const {
+      prepareRuntimeMutationLockForPath,
+      openHostMutationLockForPath,
+      acquireMutationLockOnHandle,
+    } = await import("../deploy/scripts/mutation-lock.mjs");
+    const root = await mkdtemp(join(tmpdir(), "mutation-retry-"));
+    const directory = join(root, "protected");
+    const path = join(directory, "mutation.lock");
+    const rootUid = process.getuid?.() ?? 0;
+    const gid = process.getgid?.() ?? 0;
+    try {
+      await mkdir(directory, { mode: 0o700 });
+      if (step === "file") {
+        await chmod(directory, 0o750);
+        await writeFile(path, "", { mode: 0o600 });
+      }
+      await prepareRuntimeMutationLockForPath(directory, { rootUid, gid });
+      expect((await stat(directory)).mode & 0o7777).toBe(0o750);
+      expect((await stat(path)).mode & 0o7777).toBe(0o440);
+      const selected = await openHostMutationLockForPath(directory, rootUid);
+      const { rename } = await import("node:fs/promises");
+      await rename(path, path + ".previous");
+      await prepareRuntimeMutationLockForPath(directory, { rootUid, gid });
+      await expect(acquireMutationLockOnHandle(selected)).rejects.toThrow(
+        /identity changed/,
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
     }
-    await prepareRuntimeMutationLockForPath(directory, { rootUid, gid });
-    expect((await stat(directory)).mode & 0o7777).toBe(0o750);
-    expect((await stat(path)).mode & 0o7777).toBe(0o440);
-    const selected = await openHostMutationLockForPath(directory, rootUid);
-    const { rename } = await import("node:fs/promises");
-    await rename(path, path + ".previous");
-    await prepareRuntimeMutationLockForPath(directory, { rootUid, gid });
-    await expect(acquireMutationLockOnHandle(selected)).rejects.toThrow(/identity changed/);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
+  },
+);

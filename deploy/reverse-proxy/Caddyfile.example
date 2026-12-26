@@ -15,7 +15,7 @@ latex.example.com {
   @static path_regexp static ^/((app/|admin/)?assets/|[a-z]{2}(-[A-Z]{2})?/assets/docs-search\.json$)
   encode @static zstd gzip
 
-  @gateway path /api/v1/health /api/v1/render-tickets /api/v1/source-tickets /api/v1/sources/downloads/* /api/v1/job-tickets/* /api/v1/projects /api/v1/projects/* /api/v1/environment /api/v1/environment/* /api/v1/pdf-inspections/compare
+  @gateway path /api/v1/health /api/v1/render-tickets /api/v1/source-tickets /api/v1/sources/downloads/* /api/v1/job-tickets/* /api/v1/fonts /api/v1/fonts/* /api/v1/projects /api/v1/projects/* /api/v1/environment /api/v1/environment/* /api/v1/pdf-inspections/compare
   reverse_proxy @gateway 127.0.0.1:3105 {
     transport http {
       dial_timeout 5s

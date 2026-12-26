@@ -113,7 +113,7 @@ export function adminArtifactsArchiveResponse(
       job === undefined ||
       job.deletion_status !== "retained" ||
       ["deleting", "deleted", "expired"].includes(job.status) ||
-      (!deps.database.artifacts.isFinalJob(jobId) &&
+      (!deps.database.artifacts.hasKeptOutputs(jobId) &&
         isPastRetention(
           deps,
           job,
@@ -182,27 +182,45 @@ export async function projectBundleResponse(
   projectId: string,
   revisionId: string,
   readJob: () => JobRow,
-  digests: { pdf: string; manifest: string | undefined; report: string | undefined },
+  digests: {
+    pdf: string;
+    manifest: string | undefined;
+    report: string | undefined;
+  },
   signal: AbortSignal,
 ): Promise<Response> {
   const { database, storageRoot } = deps;
   const retentionHours = deps.artifactRetentionHours ?? 24;
   const projects = new ProjectOperations(database);
   const readTarget = () => {
-    const { revision, source } = projects.revision(actor, projectId, revisionId);
+    const { revision, source } = projects.revision(
+      actor,
+      projectId,
+      revisionId,
+    );
     const job = readJob();
     assertRevisionJobMatch(job, revision, source);
-    const pdf = requireMatchingJobPdf(database, job.id, digests.pdf, retentionHours);
+    const pdf = requireMatchingJobPdf(
+      database,
+      job.id,
+      digests.pdf,
+      retentionHours,
+    );
     return { source, job, pdf };
   };
   const { source, job, pdf } = readTarget();
-  const manifestInventory = await new DocumentRequirementInventory(
+  const inventory = new DocumentRequirementInventory(
     deps.environmentRoot ?? "/var/lib/latex-renderer/environment",
     deps.rendererVersion,
-  ).reference(job.runtime_digest);
+  );
+  const manifestInventory = await inventory.reference(job.runtime_digest);
   const pdfUnavailable = () =>
     new AppError("PDF_UNAVAILABLE", "The canonical PDF is not available", 410);
-  const sourceFile = await openVerifiedProjectSource(storageRoot, source, signal);
+  const sourceFile = await openVerifiedProjectSource(
+    storageRoot,
+    source,
+    signal,
+  );
   let pdfFile: FileHandle | undefined;
   try {
     const file = await openVerifiedDownload(
@@ -222,7 +240,11 @@ export async function projectBundleResponse(
         retentionHours,
         deps.publicOrigin,
         // The export bundle is for reproduction, so it carries full evidence.
-        { inventory: manifestInventory, extendedEvidence: true },
+        {
+          inventory: manifestInventory,
+          configuredDigest: inventory.configuredDigest,
+          extendedEvidence: true,
+        },
       );
       const manifest = Buffer.from(JSON.stringify(evidence));
       const inspection = jobQualityReport(database, pdf);
@@ -288,7 +310,7 @@ export function adminArtifactResponse(
   if (
     variant === undefined &&
     webArtifactRoute(relativePath) !==
-    (preview ? relativePath : `artifacts/${name}`)
+      (preview ? relativePath : `artifacts/${name}`)
   )
     throw new AppError("ARTIFACT_NOT_FOUND", "Artifact does not exist", 404);
   const leased = deps.database.transaction(() => {
@@ -298,15 +320,17 @@ export function adminArtifactResponse(
       job.deletion_status !== "retained" ||
       ["deleting", "deleted", "expired"].includes(job.status) ||
       (isPastRetention(
-          deps,
-          job,
-          deps.database.outputStages.retentionStart(
-            jobId,
-            job.completed_at ?? job.updated_at,
-          ),
-          preview ? "preview" : name.endsWith("compile.log") ? "log" : undefined,
-        ) &&
-        !deps.database.artifacts.finalVersionArtifactPaths(jobId).includes(relativePath))
+        deps,
+        job,
+        deps.database.outputStages.retentionStart(
+          jobId,
+          job.completed_at ?? job.updated_at,
+        ),
+        preview ? "preview" : name.endsWith("compile.log") ? "log" : undefined,
+      ) &&
+        !deps.database.artifacts
+          .keptArtifactPaths(jobId)
+          .includes(relativePath))
     )
       throw new AppError(
         "ARTIFACT_NOT_AVAILABLE",
@@ -336,7 +360,9 @@ export function adminArtifactResponse(
         ? pdfByteRange(request?.range, row.size)
         : undefined;
     if (range === "unsatisfied") return { row, etag, range } as const;
-    const leaseId = metadataOnly ? undefined : leaseArtifact(deps.database, row);
+    const leaseId = metadataOnly
+      ? undefined
+      : leaseArtifact(deps.database, row);
     deps.database.audit({
       actorType: actor.type,
       actorId: actor.id,
@@ -447,6 +473,14 @@ export function retentionExpiresAt(
   );
 }
 
-function isPastRetention(deps: AdminDependencies, job: JobRow, terminalAt: string, auxiliary?: "preview" | "log"): boolean {
-  return Date.parse(retentionExpiresAt(deps, job, terminalAt, auxiliary)) <= Date.now();
+function isPastRetention(
+  deps: AdminDependencies,
+  job: JobRow,
+  terminalAt: string,
+  auxiliary?: "preview" | "log",
+): boolean {
+  return (
+    Date.parse(retentionExpiresAt(deps, job, terminalAt, auxiliary)) <=
+    Date.now()
+  );
 }

@@ -313,7 +313,15 @@ it.each([
           ]
         : scenario === "preparation-failure"
           ? ["sealed", "lock", "trees", "database", "release"]
-          : ["sealed", "lock", "trees", "database", "image-policy", "deploy", "release"],
+          : [
+              "sealed",
+              "lock",
+              "trees",
+              "database",
+              "image-policy",
+              "deploy",
+              "release",
+            ],
     );
   },
 );

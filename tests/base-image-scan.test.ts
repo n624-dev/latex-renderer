@@ -19,6 +19,9 @@ import {
   pinnedPair,
 } from "../deploy/ci/debian-base-pair.mjs";
 import {
+  activeExceptions,
+  checkScanReceipts,
+  verifyRemediation,
   debianLayers,
   extractPackages,
   formatSummary,
@@ -101,49 +104,161 @@ describe("Base vulnerability reports", () => {
     );
   });
 
-  it("scans only Debian packages of a new image", () => {
-    const root = temporaryDirectory();
-    const calls = join(root, "calls");
-    const answers = {
-      image: report([vulnerability("CVE-2026-1", "HIGH", "1.1")]),
-      version: { VulnerabilityDB: { UpdatedAt: new Date().toISOString() } },
-    };
-    for (const [name, answer] of Object.entries(answers))
-      writeFileSync(join(root, `${name}.json`), JSON.stringify(answer));
-    writeFileSync(
-      join(root, "trivy"),
-      `#!/bin/sh\nprintf '%s\\n' "$*" >> "${calls}"\ncat "${root}/$1.json"\n`,
-      { mode: 0o755 },
-    );
-    const output = join(root, "report.json");
-    execFileSync(
-      process.execPath,
-      [
-        "deploy/ci/scan-base-vulnerabilities.mjs",
-        "image",
-        output,
-        "example:base",
-        "2026-12-24 (amd64)",
-      ],
-      {
-        env: {
-          ...process.env,
-          PATH: `${root}:${process.env.PATH ?? ""}`,
-          GITHUB_ACTIONS: "true",
-          RUNNER_ENVIRONMENT: "github-hosted",
-          RUNNER_TEMP: root,
-          GITHUB_STEP_SUMMARY: join(root, "summary.md"),
+  it.each(["amd64", "arm64"])(
+    "scans only Debian packages of a new %s image",
+    (architecture) => {
+      const root = temporaryDirectory();
+      const calls = join(root, "calls");
+      writeFileSync(join(root, "docker"), `#!/bin/sh\necho ${digest(1)}\n`, {
+        mode: 0o755,
+      });
+      const answers = {
+        image: report([vulnerability("CVE-2026-1", "HIGH", "1.1")]),
+        version: { VulnerabilityDB: { UpdatedAt: new Date().toISOString() } },
+      };
+      for (const [name, answer] of Object.entries(answers))
+        writeFileSync(join(root, `${name}.json`), JSON.stringify(answer));
+      writeFileSync(
+        join(root, "trivy"),
+        `#!/bin/sh\nprintf '%s\\n' "$*" >> "${calls}"\ncat "${root}/$1.json"\n`,
+        { mode: 0o755 },
+      );
+      const output = join(root, "report.json");
+      const runScan = (
+        mode = "image",
+        image = "example:base",
+        name = `2026-12-24 (${architecture})`,
+      ) =>
+        execFileSync(
+          process.execPath,
+          [
+            "deploy/ci/scan-base-vulnerabilities.mjs",
+            mode,
+            output,
+            image,
+            name,
+          ],
+          {
+            env: {
+              ...process.env,
+              PATH: `${root}:${process.env.PATH ?? ""}`,
+              GITHUB_ACTIONS: "true",
+              RUNNER_ENVIRONMENT: "github-hosted",
+              RUNNER_TEMP: root,
+              CI_ARCHITECTURE: architecture,
+              GITHUB_OUTPUT: join(root, "outputs"),
+              GITHUB_STEP_SUMMARY: join(root, "summary.md"),
+            },
+            stdio: ["ignore", "pipe", "pipe"],
+          },
+        );
+      runScan();
+      const scan = readFileSync(calls, "utf8");
+      expect(scan).toContain("image --download-db-only");
+      expect(scan).toMatch(
+        /^image .*--pkg-types os .*--skip-db-update --image-src docker .*sha256:[a-f0-9]{64}$/m,
+      );
+      expect(readFileSync(join(root, "outputs"), "utf8")).toContain(
+        "findings=true",
+      );
+      expect(JSON.parse(readFileSync(output, "utf8"))).toMatchObject({
+        coverage: expect.stringMatching(/^Debian packages;/) as string,
+        groups: [
+          {
+            images: [`2026-12-24 (${architecture})`],
+            imageId: digest(1),
+            architecture,
+          },
+        ],
+        notScanned: [],
+      });
+      const receipt = join(root, architecture + ".json");
+      const sbom = join(root, "base.cdx.json");
+      writeFileSync(sbom, JSON.stringify({ bomFormat: "CycloneDX" }));
+      writeFileSync(
+        receipt,
+        JSON.stringify({ architecture, imageId: digest(2) }),
+      );
+      expect(() => runScan("bind", root, sbom)).toThrow();
+      writeFileSync(
+        receipt,
+        JSON.stringify({ architecture, imageId: digest(1) }),
+      );
+      runScan("bind", root, sbom);
+      const hashOf = (path: string) =>
+        "sha256:" +
+        createHash("sha256").update(readFileSync(path)).digest("hex");
+      expect(JSON.parse(readFileSync(receipt, "utf8"))).toMatchObject({
+        scan: {
+          imageId: digest(1),
+          databaseUpdatedAt: answers.version.VulnerabilityDB.UpdatedAt,
+          sbomDigest: hashOf(sbom),
+          reportDigest: hashOf(output),
         },
-        stdio: ["ignore", "pipe", "pipe"],
+      });
+      runScan("runtime", digest(1));
+      expect(readFileSync(output, "utf8")).toContain("Runtime " + digest(1));
+      writeFileSync(join(root, "image.json"), "{}");
+      expect(() => runScan()).toThrow();
+      expect(JSON.parse(readFileSync(output, "utf8"))).toMatchObject({
+        failure: "scan",
+      });
+      writeFileSync(join(root, "version.json"), "{}");
+      expect(() => runScan()).toThrow();
+      expect(JSON.parse(readFileSync(output, "utf8"))).toMatchObject({
+        failure: "database-age",
+      });
+      writeFileSync(join(root, "trivy"), "#!/bin/sh\nexit 1\n");
+      expect(() => runScan()).toThrow();
+      expect(JSON.parse(readFileSync(output, "utf8"))).toMatchObject({
+        failure: "database-download",
+      });
+    },
+  );
+
+  it("requires current scan evidence for both native images on a delayed retry", () => {
+    const now = Date.parse("2026-12-25T00:00:00Z");
+    const oldest = "2026-12-22T00:00:00.000Z";
+    const native = (architecture: string, updated: string) => ({
+      architecture,
+      imageId: digest(1),
+      scan: {
+        imageId: digest(1),
+        databaseUpdatedAt: updated,
+        scannedAt: "2026-12-24T11:00:00Z",
+        sbomDigest: digest(2),
+        reportDigest: digest(3),
       },
-    );
-    const [scan = ""] = readFileSync(calls, "utf8").split("\n");
-    expect(scan).toMatch(/^image .*--pkg-types os .*example:base$/);
-    expect(JSON.parse(readFileSync(output, "utf8"))).toMatchObject({
-      coverage: expect.stringMatching(/^Debian packages;/) as string,
-      groups: [{ images: ["2026-12-24 (amd64)"] }],
-      notScanned: [],
     });
+    const arm = native("arm64", oldest);
+    const amd = native("amd64", "2026-12-24T00:00:00Z");
+    expect(checkScanReceipts([arm, amd], now - 1)).toBe(oldest);
+    for (const receipts of [
+      [arm, arm],
+      [amd],
+      [amd, { ...arm, imageId: digest(9) }],
+    ])
+      expect(() => checkScanReceipts(receipts, now - 1)).toThrow("receipt");
+    expect(() => checkScanReceipts([arm, amd], now)).toThrow("out of date");
+  });
+
+  it("requires an explicit remediation to be absent even from suppressed findings", () => {
+    const id = "CVE-2026-1234";
+    const summary = summarizeReport(report([vulnerability(id, "LOW")]));
+    expect(() => verifyRemediation(summary)).not.toThrow();
+    expect(() => verifyRemediation(summary, "CVE-2026-5678")).not.toThrow();
+    expect(() => verifyRemediation(summary, id)).toThrow("still reported");
+    expect(() =>
+      verifyRemediation(
+        {
+          ...summary,
+          findings: [],
+          excluded: [{ id, package: "p", statement: "review" }],
+        },
+        id,
+      ),
+    ).toThrow("still reported");
+    expect(() => verifyRemediation(summary, " ")).toThrow("CVE");
   });
 
   it("separates an empty result from an image that was not scanned", () => {
@@ -168,7 +283,12 @@ describe("Base vulnerability reports", () => {
     expect(requireCurrentDatabase(version("2026-12-24T00:00:00Z"), now)).toBe(
       "2026-12-24T00:00:00Z",
     );
-    for (const value of [undefined, "2026-12-21T00:00:00Z", "invalid"])
+    for (const value of [
+      undefined,
+      "2026-12-21T00:00:00Z",
+      "2026-12-26T00:00:00Z",
+      "invalid",
+    ])
       expect(() => requireCurrentDatabase(version(value), now)).toThrow();
   });
 
@@ -178,6 +298,24 @@ describe("Base vulnerability reports", () => {
     ) as {
       vulnerabilities: { id: string; statement: string; expired_at: string }[];
     };
+    activeExceptions({ vulnerabilities });
+    const review = {
+      id: "CVE-2026-1234",
+      statement: "Verified that the affected feature is absent",
+      reviewed_at: "2026-01-01",
+      expired_at: "2026-04-01",
+    };
+    const current = (entry: unknown, now = "2026-03-31") =>
+      activeExceptions({ vulnerabilities: [entry] }, Date.parse(now));
+    expect(current(review)).toHaveLength(1);
+    expect(current(review, review.expired_at)).toEqual([]);
+    for (const change of [
+      { statement: " " },
+      { reviewed_at: undefined },
+      { expired_at: "2026-04-02" },
+      { expired_at: "2026-02-30" },
+    ])
+      expect(() => current({ ...review, ...change })).toThrow("exception");
     for (const item of vulnerabilities) {
       expect(item.id).toMatch(/^(CVE|GHSA|DSA|TEMP)-/);
       expect(item.statement.trim().length).toBeGreaterThan(20);
@@ -556,6 +694,39 @@ describe("scan workflow", () => {
       `TRIVY_VERSION: "${/^version=(.+)$/m.exec(installer)?.[1] ?? "missing"}"`,
     );
     expect(installer).toContain("sha256sum --strict --check -");
+  });
+
+  it("isolates the single review issue from both read-only scans and registry writes", () => {
+    const notice = readFileSync(
+      ".github/workflows/renderer-image-notice.yml",
+      "utf8",
+    );
+    // All three producers can finish while the first issue write is in flight.
+    expect(parse(notice)).toHaveProperty("concurrency", {
+      group: "renderer-image-notice",
+      "cancel-in-progress": false,
+      queue: "max",
+    });
+    expect(notice).toContain(
+      '-X POST "$repo/issues/$number/comments" -f body="$line"',
+    );
+    expect(notice).not.toMatch(/-X PATCH .*body=/);
+    expect(notice).toContain("head_repository.full_name == github.repository");
+    expect(notice).toContain("head_branch == 'main'");
+    expect(notice).toContain("state=all&creator=");
+    expect(notice).toContain("issues: write");
+    expect(notice).toContain("-f state=open");
+    expect(notice).not.toMatch(
+      /uses:|pull_request_target|download-artifact|contents: write|packages: write/,
+    );
+    for (const workflow of ["daily", "scan"]) {
+      const text = readFileSync(
+        `.github/workflows/renderer-image-${workflow}.yml`,
+        "utf8",
+      );
+      expect(text).toContain("- name: Review Base findings");
+      expect(text).not.toContain("issues: write");
+    }
   });
 
   it("runs daily with read access only", () => {

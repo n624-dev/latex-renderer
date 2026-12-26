@@ -24,9 +24,9 @@ describe("admin list cursor binding", () => {
   it("does not mix bound and unbound cursors", () => {
     const bound = encodePageCursor(position, "admin-api-keys"),
       unbound = encodePageCursor(position);
-    expect(() =>
-      decodePageCursor(bound, ["createdAt", "id"]),
-    ).toThrow(expect.objectContaining({ code: "INVALID_CURSOR" }));
+    expect(() => decodePageCursor(bound, ["createdAt", "id"])).toThrow(
+      expect.objectContaining({ code: "INVALID_CURSOR" }),
+    );
     expect(() =>
       decodePageCursor(unbound, ["createdAt", "id"], "admin-api-keys"),
     ).toThrow(expect.objectContaining({ code: "INVALID_CURSOR" }));

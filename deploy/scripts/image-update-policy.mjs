@@ -37,7 +37,10 @@ export function installedImageUpdatePolicy(environment) {
   };
 }
 
-export function imageUpdatePolicyNeedsInitialization(state, placeholder = false) {
+export function imageUpdatePolicyNeedsInitialization(
+  state,
+  placeholder = false,
+) {
   const desired = state?.desired;
   // Older Runtime preparation could write an empty state before setup committed.
   // A running installation or a saved choice takes precedence over setup.
@@ -48,7 +51,8 @@ export function imageUpdatePolicyNeedsInitialization(state, placeholder = false)
     desired?.normalAutoUpdateMode == null &&
     desired?.securityAutoUpdateEnabled == null &&
     !desired?.autoUpdate &&
-    (desired?.selector == null || (desired.selector.mode === "latest" && desired.selector.value == null))
+    (desired?.selector == null ||
+      (desired.selector.mode === "latest" && desired.selector.value == null))
   );
 }
 
@@ -75,7 +79,9 @@ const digestPinnedModes = ["monthly", "revision"];
 function pinRuntimeSelector(runtime) {
   if (!digestPinnedModes.includes(runtime?.selector?.mode)) return runtime;
   if (!digestPattern.test(runtime.baseDigest ?? ""))
-    throw new Error(`The ${runtime.selector.mode} TeX Runtime has no verified Base digest`);
+    throw new Error(
+      `The ${runtime.selector.mode} TeX Runtime has no verified Base digest`,
+    );
   // Older managers understand digest selectors and preserve period metadata.
   return {
     ...runtime,
@@ -99,7 +105,11 @@ export function normalizeImageSelectors(state) {
       throw new Error(
         `Saved ${desired.selector.mode} TeX selection has no verified Base digest`,
       );
-    desired = { ...desired, selector: selected.selector };
+    desired = {
+      ...desired,
+      periodSelector: desired.selector,
+      selector: selected.selector,
+    };
   }
   if (
     current === state.current &&
@@ -187,6 +197,7 @@ export async function restoreLegacyImageUpdatePolicy(
         ...state,
         desired: {
           ...desired,
+          periodSelector: undefined,
           normalAutoUpdateMode: legacyNormalUpdateMode(desired),
         },
       }
@@ -201,7 +212,10 @@ async function prepareImageUpdateState(stateRoot, path, recoveryReleaseId) {
     throw error;
   });
   if (!owner) {
-    if (recoveryReleaseId) throw new Error("Cannot record the recovery pause without Image Manager state");
+    if (recoveryReleaseId)
+      throw new Error(
+        "Cannot record the recovery pause without Image Manager state",
+      );
     return;
   }
   if (!owner.isFile()) throw new Error("Invalid Image Manager state file");
@@ -226,9 +240,11 @@ async function prepareImageUpdateState(stateRoot, path, recoveryReleaseId) {
     normalized.securityDowngradePause = {
       releaseId: recoveryReleaseId,
       pausedAt: new Date().toISOString(),
-      reason: "Signed-advisory protection and automatic TeX image refresh are paused while the recovery release is active.",
+      reason:
+        "Signed-advisory protection and automatic TeX image refresh are paused while the recovery release is active.",
     };
-    if (normalized.securityCatalog) normalized.securityCatalog.confirmedUntil = null;
+    if (normalized.securityCatalog)
+      normalized.securityCatalog.confirmedUntil = null;
     delete normalized.securityCheck;
     delete normalized.securityRetry;
   }
@@ -241,20 +257,27 @@ async function prepareImageUpdateState(stateRoot, path, recoveryReleaseId) {
   );
   if (recoveryReleaseId) {
     const { releaseId, pausedAt, reason } = normalized.securityDowngradePause;
-    console.log(`WARNING: ${reason} Recovery release ${releaseId}, recorded at ${pausedAt}. Avoid Check for the latest version, Apply, and TeX rollback while this release is active.`);
+    console.log(
+      `WARNING: ${reason} Recovery release ${releaseId}, recorded at ${pausedAt}. Avoid Check for the latest version, Apply, and TeX rollback while this release is active.`,
+    );
   }
 }
 
 if (isMainModule(import.meta.url)) {
-  const [command, rendererEnvironment, releaseId, ...extra] = process.argv.slice(2);
+  const [command, rendererEnvironment, releaseId, ...extra] =
+    process.argv.slice(2);
   const prepare = command === "--prepare-deployment" && releaseId === undefined;
-  const recovery = command === "--record-recovery-pause" && /^[A-Za-z0-9._-]+$/.test(releaseId ?? "");
+  const recovery =
+    command === "--record-recovery-pause" &&
+    /^[A-Za-z0-9._-]+$/.test(releaseId ?? "");
   if ((!prepare && !recovery) || !rendererEnvironment || extra.length)
     throw new Error(
       "usage: image-update-policy.mjs --prepare-deployment RENDERER_ENV or --record-recovery-pause RENDERER_ENV RELEASE_ID",
     );
   const environment = parseEnv(await readFile(rendererEnvironment, "utf8"));
-  const stateRoot = environment.IMAGE_MANAGER_STATE_ROOT ?? "/var/lib/latex-renderer-image-manager";
+  const stateRoot =
+    environment.IMAGE_MANAGER_STATE_ROOT ??
+    "/var/lib/latex-renderer-image-manager";
   await prepareImageUpdateState(
     stateRoot,
     environment.IMAGE_MANAGER_STATE_FILE ?? join(stateRoot, "state.json"),

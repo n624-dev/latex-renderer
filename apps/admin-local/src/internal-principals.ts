@@ -21,7 +21,7 @@ interface PrincipalRow {
 }
 
 function readPrincipals(
-  database: RendererDatabase,
+  database: Pick<RendererDatabase, "raw">,
   now: string,
   keyId: string | null = null,
 ) {
@@ -68,7 +68,7 @@ interface LegacyKey {
 }
 
 function readLegacyKeys(
-  database: RendererDatabase,
+  database: Pick<RendererDatabase, "raw">,
   keyId: string | null = null,
 ) {
   return database.raw
@@ -87,7 +87,9 @@ function readLegacyKeys(
     .all(keyId, keyId) as unknown as LegacyKey[];
 }
 
-export function diagnoseInternalPrincipals(database: RendererDatabase) {
+export function diagnoseInternalPrincipals(
+  database: Pick<RendererDatabase, "raw">,
+) {
   return {
     issues: readPrincipals(database, nowIso())
       .filter(

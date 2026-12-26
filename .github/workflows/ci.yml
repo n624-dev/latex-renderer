@@ -15,12 +15,17 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'merge_group' }}
 
 jobs:
-  webkit-touch:
+  browser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 70
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit, firefox]
+        shard: [1, 2, 3, 4]
     env:
-      TEST_BROWSER: webkit
-      TEST_BROWSER_TOUCH: "1"
+      TEST_BROWSER: ${{ matrix.engine }}
+      TEST_BROWSER_TOUCH: ${{ matrix.engine == 'webkit' && '1' || '0' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -36,14 +41,18 @@ jobs:
           pnpm --filter @latex-renderer/web... --filter @latex-renderer/setup-web... \
             --filter '@latex-renderer/admin-api^...' \
             --filter '@latex-renderer/remote-mcp^...' build
-      - name: Install WebKit and its disposable-runner prerequisites
+      - name: Install the browser and its disposable-runner prerequisites
         timeout-minutes: 30
         run: |
           bash deploy/ci/prepare-apt.sh browser
-          pnpm exec playwright install --with-deps webkit
-      - name: Verify shipped UI with WebKit and touch enabled
-        timeout-minutes: 20
-        run: pnpm test:browser:built
+          if [[ "$TEST_BROWSER" == chromium ]]; then
+            pnpm exec playwright install --with-deps --only-shell chromium
+          else
+            pnpm exec playwright install --with-deps "$TEST_BROWSER"
+          fi
+      - name: Verify shipped UI
+        timeout-minutes: 10
+        run: node deploy/ci/measure-phase.mjs browser -- pnpm test:browser:built --shard=${{ matrix.shard }}/4 --bail=1
 
   native-arm64:
     # Separate from renderer publication: exercise native Node/SQLite/CLI and
@@ -96,6 +105,15 @@ jobs:
         run: sh deploy/ci/check-apt-package.sh
 
   validate:
+    if: always()
+    needs: [checks, browser]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require validation and every browser shard
+        run: test "${{ needs.checks.result }}" = success && test "${{ needs.browser.result }}" = success
+
+  checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 105
     steps:
@@ -170,6 +188,8 @@ jobs:
         run: node deploy/ci/measure-phase.mjs build -- pnpm build:workspaces
       - name: Lint
         run: node deploy/ci/measure-phase.mjs lint -- pnpm lint
+      - name: Check formatting
+        run: pnpm format:check
       - name: Lint shell scripts and workflows
         timeout-minutes: 10
         run: bash deploy/ci/lint-scripts.sh
@@ -187,12 +207,6 @@ jobs:
         env:
           CI_BASE_INDEX_PROBE: "1"
         run: node deploy/ci/check-base-index.mjs
-      - name: Install Chromium for Web regression tests
-        timeout-minutes: 30
-        run: node deploy/ci/measure-phase.mjs chromium -- pnpm exec playwright install --with-deps --only-shell chromium
-      - name: Verify Web selection, batches, and authentication UI in Chromium
-        timeout-minutes: 25
-        run: node deploy/ci/measure-phase.mjs browser -- pnpm test:browser:built
       - name: Verify signed MCPB distribution
         run: node deploy/ci/measure-phase.mjs mcpb -- pnpm verify:mcpb
       - name: Verify packaged client deployment and bounded failure diagnostics

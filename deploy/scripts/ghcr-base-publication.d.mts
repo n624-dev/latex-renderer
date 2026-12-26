@@ -70,7 +70,10 @@ export function requireCurrentMain(options: {
 }): Promise<void>;
 export interface BaseBindingArchive {
   read(digest: string): Promise<string[] | null>;
-  save(manifestBytes: string, registry: Pick<Registry, "manifest">): Promise<void>;
+  save(
+    manifestBytes: string,
+    registry: Pick<Registry, "manifest">,
+  ): Promise<void>;
 }
 export function baseBindingArchive(options?: {
   readHistorical?: (digest: string) => string | null | Promise<string | null>;
@@ -80,7 +83,10 @@ export function baseBindingArchive(options?: {
 }): BaseBindingArchive;
 export const baseRepository: string;
 export const baseInputsLabel: string;
-export function parseBaseTag(value: unknown): { date: string; revision: number };
+export function parseBaseTag(value: unknown): {
+  date: string;
+  revision: number;
+};
 export function isBaseRevisionTag(value: unknown): boolean;
 export const advisoryKeepTagPattern: RegExp;
 export const releasedAdvisoryIndex: string;
@@ -112,7 +118,8 @@ export function planBase(
     | { inputs?: undefined }
     | {
         inputs: string;
-        pins: Pick<PeriodPins, "read">;
+        requireLabeledInputs?: boolean;
+        pins: Pick<PeriodPins, "read"> & { daily?: Pick<PeriodPins, "read"> };
         authorizeRevision?: () => Promise<void>;
       },
 ): Promise<{
@@ -134,7 +141,7 @@ export function publishBase(
   expected: Identity,
   registry?: Registry,
   archive?: BaseBindingArchive,
-  pins?: PeriodPins,
+  pins?: PeriodPins & { daily?: PeriodPins },
 ): Promise<string>;
 export function promoteBase(
   digest: string,

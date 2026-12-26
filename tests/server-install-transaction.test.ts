@@ -20,7 +20,10 @@ import { createServer } from "node:https";
 import { getCACertificates, setDefaultCACertificates } from "node:tls";
 import { Script } from "node:vm";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { refreshTimerGuard, resumeFailureReason } from "../deploy/scripts/http-services.mjs";
+import {
+  refreshTimerGuard,
+  resumeFailureReason,
+} from "../deploy/scripts/http-services.mjs";
 import { installationSetupUnits } from "../deploy/scripts/server-setup-units.mjs";
 import { ServerInstallStore } from "../deploy/scripts/server-install-store.mjs";
 import {
@@ -45,7 +48,10 @@ import {
   serverSetupDeploymentReviewEnvironment,
   type ServerSetupReview,
 } from "../packages/server-setup-core/src/index.mjs";
-import { runSetupRecoveryCommand, setupRuntimeEnvironment } from "../deploy/scripts/setup-runtime-recovery.mjs";
+import {
+  runSetupRecoveryCommand,
+  setupRuntimeEnvironment,
+} from "../deploy/scripts/setup-runtime-recovery.mjs";
 import { createSetupOwner } from "../deploy/scripts/server-setup-owner.mjs";
 import { readSetupRuntimeOverrides } from "../deploy/scripts/server-setup-state.mjs";
 import {
@@ -216,80 +222,131 @@ async function fixture(kind: "initial" | "ingress" = "initial", lan = false) {
   };
 }
 
-it.each([false, true])("gates first publication again after owner-ready recovery (boot=%s)", async (beforeStart) => {
-  const f = await fixture();
-  const checkpoint = vi.fn<NonNullable<InstallationHost["confirmInitialRuntime"]>>()
-    .mockRejectedValue(new Error("Signed advisory checkpoint unavailable"));
-  f.host.confirmInitialRuntime = checkpoint;
-  const review = await reviewInstallation(f.store, f.host, model());
-  await expect(applyInstallation(f.store, f.host, review, {})).rejects.toThrow("RECOVERY_REQUIRED");
-  expect(await f.store.journal()).toMatchObject({ phase: "owner-ready" });
-  expect(await f.store.read(f.store.slot("environment"))).toBeNull();
-  await expect(recoverInstallation(f.store, f.host, beforeStart)).rejects.toThrow("checkpoint unavailable");
-  expect(await f.store.read(f.store.slot("environment"))).toBeNull();
-  checkpoint.mockImplementation(() => {});
-  const recovered = await recoverInstallation(f.store, f.host, beforeStart);
-  expect(recovered.recovered).toBe(true);
-  expect(await f.store.read(f.store.slot("environment"))).not.toBeNull();
-  expect(checkpoint).toHaveBeenCalledTimes(3);
-  if (beforeStart) {
-    const service = await readFile("deploy/systemd/latex-renderer-authentication-recovery.service", "utf8");
-    expect(service).toContain("ReadWritePaths=-/var/lib/latex-renderer-image-manager");
-    checkpoint.mockRejectedValue(new Error("Expired after publication"));
-    await expect(recoverInstallation(f.store, f.host)).resolves.toMatchObject({ committed: true });
+it.each([false, true])(
+  "gates first publication again after owner-ready recovery (boot=%s)",
+  async (beforeStart) => {
+    const f = await fixture();
+    const checkpoint = vi
+      .fn<NonNullable<InstallationHost["confirmInitialRuntime"]>>()
+      .mockRejectedValue(new Error("Signed advisory checkpoint unavailable"));
+    f.host.confirmInitialRuntime = checkpoint;
+    const review = await reviewInstallation(f.store, f.host, model());
+    await expect(
+      applyInstallation(f.store, f.host, review, {}),
+    ).rejects.toThrow("RECOVERY_REQUIRED");
+    expect(await f.store.journal()).toMatchObject({ phase: "owner-ready" });
+    expect(await f.store.read(f.store.slot("environment"))).toBeNull();
+    await expect(
+      recoverInstallation(f.store, f.host, beforeStart),
+    ).rejects.toThrow("checkpoint unavailable");
+    expect(await f.store.read(f.store.slot("environment"))).toBeNull();
+    checkpoint.mockImplementation(() => {});
+    const recovered = await recoverInstallation(f.store, f.host, beforeStart);
+    expect(recovered.recovered).toBe(true);
+    expect(await f.store.read(f.store.slot("environment"))).not.toBeNull();
     expect(checkpoint).toHaveBeenCalledTimes(3);
-  }
-});
+    if (beforeStart) {
+      const service = await readFile(
+        "deploy/systemd/latex-renderer-authentication-recovery.service",
+        "utf8",
+      );
+      expect(service).toContain(
+        "ReadWritePaths=-/var/lib/latex-renderer-image-manager",
+      );
+      checkpoint.mockRejectedValue(new Error("Expired after publication"));
+      await expect(recoverInstallation(f.store, f.host)).resolves.toMatchObject(
+        { committed: true },
+      );
+      expect(checkpoint).toHaveBeenCalledTimes(3);
+    }
+  },
+);
 
-it.each([false, true])("durably replaces an affected unpublished Runtime without recreating the owner (boot=%s)", async (beforeStart) => {
-  const f = await fixture();
-  const affected = Object.assign(new Error("Affected by a newly signed advisory"), { code: "AFFECTED_INITIAL_RUNTIME" });
-  const review = await reviewInstallation(f.store, f.host, model());
-  const confirm = vi.fn<NonNullable<InstallationHost["confirmInitialRuntime"]>>((files) => {
-    if (files.environment === "new-environment") throw affected;
-  });
-  f.host.confirmInitialRuntime = confirm;
-  await expect(applyInstallation(f.store, f.host, review, {})).rejects.toThrow("RECOVERY_REQUIRED");
-  expect(await f.store.read(f.store.slot("environment"))).toBeNull();
-  const journal = await f.store.journal();
-  const replaceRuntime = vi.fn((files: InstallationFiles) => ({ ...files, environment: "fixed-environment" }));
-  f.host.replaceAffectedInitialRuntime = replaceRuntime;
-  confirm.mockImplementation(async (files) => {
-    if (files.environment === "new-environment") throw affected;
-    expect(await f.store.journal()).toMatchObject({
-      id: journal?.id, phase: "owner-ready", after: { environment: "fixed-environment" },
+it.each([false, true])(
+  "durably replaces an affected unpublished Runtime without recreating the owner (boot=%s)",
+  async (beforeStart) => {
+    const f = await fixture();
+    const affected = Object.assign(
+      new Error("Affected by a newly signed advisory"),
+      { code: "AFFECTED_INITIAL_RUNTIME" },
+    );
+    const review = await reviewInstallation(f.store, f.host, model());
+    const confirm = vi.fn<
+      NonNullable<InstallationHost["confirmInitialRuntime"]>
+    >((files) => {
+      if (files.environment === "new-environment") throw affected;
     });
-    throw new Error("Interrupted before publication");
-  });
-  await expect(recoverInstallation(f.store, f.host, beforeStart)).rejects.toThrow("Interrupted");
-  expect(await f.store.read(f.store.slot("environment"))).toBeNull();
-  confirm.mockImplementation(() => {});
-  await expect(recoverInstallation(f.store, f.host, beforeStart)).resolves.toMatchObject({ recovered: true });
-  expect(await f.store.read(f.store.slot("environment"))).toBe("fixed-environment");
-  expect(replaceRuntime).toHaveBeenCalledExactlyOnceWith(journal?.after);
-  expect(f.host.createOwner).toHaveBeenCalledOnce();
-});
+    f.host.confirmInitialRuntime = confirm;
+    await expect(
+      applyInstallation(f.store, f.host, review, {}),
+    ).rejects.toThrow("RECOVERY_REQUIRED");
+    expect(await f.store.read(f.store.slot("environment"))).toBeNull();
+    const journal = await f.store.journal();
+    const replaceRuntime = vi.fn((files: InstallationFiles) => ({
+      ...files,
+      environment: "fixed-environment",
+    }));
+    f.host.replaceAffectedInitialRuntime = replaceRuntime;
+    confirm.mockImplementation(async (files) => {
+      if (files.environment === "new-environment") throw affected;
+      expect(await f.store.journal()).toMatchObject({
+        id: journal?.id,
+        phase: "owner-ready",
+        after: { environment: "fixed-environment" },
+      });
+      throw new Error("Interrupted before publication");
+    });
+    await expect(
+      recoverInstallation(f.store, f.host, beforeStart),
+    ).rejects.toThrow("Interrupted");
+    expect(await f.store.read(f.store.slot("environment"))).toBeNull();
+    confirm.mockImplementation(() => {});
+    await expect(
+      recoverInstallation(f.store, f.host, beforeStart),
+    ).resolves.toMatchObject({ recovered: true });
+    expect(await f.store.read(f.store.slot("environment"))).toBe(
+      "fixed-environment",
+    );
+    expect(replaceRuntime).toHaveBeenCalledExactlyOnceWith(journal?.after);
+    expect(f.host.createOwner).toHaveBeenCalledOnce();
+  },
+);
 
 async function initialRuntimePreflightFixture() {
   const f = await fixture();
   const candidate = model();
   const image = candidate.runtime.rendererImage;
   const fixedImage = `sha256:${"b".repeat(64)}`;
-  const environment = serverSetupEnvironmentFile("initial", "", candidate, 1000);
+  const environment = serverSetupEnvironmentFile(
+    "initial",
+    "",
+    candidate,
+    1000,
+  );
   vi.mocked(f.host.files).mockReturnValue({
     ...(await f.store.snapshot(candidate)),
     environment,
   });
-  const envelope = await reviewInstallation(f.store, f.host, candidate, { readOnly: true });
+  const envelope = await reviewInstallation(f.store, f.host, candidate, {
+    readOnly: true,
+  });
 
-  const advisoryRejection = Object.assign(new Error("Target Base is affected by signed advisories"), { status: 79 });
+  const advisoryRejection = Object.assign(
+    new Error("Target Base is affected by signed advisories"),
+    { status: 79 },
+  );
   const inspectImage = vi.fn<(image: string) => void>();
   const confirmImage = vi.fn((candidateImage: string) => {
     if (candidateImage === image) throw advisoryRejection;
   });
-  const prepareImage = vi.fn<(image: string) => string>(() => `${fixedImage}\n`);
+  const prepareImage = vi.fn<(image: string) => string>(
+    () => `${fixedImage}\n`,
+  );
   const socket = vi.fn(() => ({ isSocket: () => true, uid: 1980 }));
-  const source = await readFile(new URL("../deploy/scripts/server-setup-initial-host.mjs", import.meta.url), "utf8");
+  const source = await readFile(
+    new URL("../deploy/scripts/server-setup-initial-host.mjs", import.meta.url),
+    "utf8",
+  );
   const section = (start: string, end: string) => {
     const from = source.indexOf(start);
     const to = source.indexOf(end, from);
@@ -313,9 +370,12 @@ async function initialRuntimePreflightFixture() {
     managers: [],
     maintenanceUnits: [],
     ingressUnit: "latex-renderer-ingress.service",
-    activeUnit: (unit: string) => unit === "latex-renderer-authentication-recovery.service",
-    systemctl: (_action: string, property: string) => property === "--property=LoadState"
-      ? "loaded" : "latex-renderer-authentication-recovery.service",
+    activeUnit: (unit: string) =>
+      unit === "latex-renderer-authentication-recovery.service",
+    systemctl: (_action: string, property: string) =>
+      property === "--property=LoadState"
+        ? "loaded"
+        : "latex-renderer-authentication-recovery.service",
     requireServerSetupRecoveryOrdering: vi.fn(),
     withScopedContainerEngine: (operation: () => unknown) => operation(),
     lstat: socket,
@@ -333,14 +393,17 @@ async function initialRuntimePreflightFixture() {
       _timeout: number,
       env: NodeJS.ProcessEnv,
     ) => {
-      if (path === "/usr/bin/ss" || script.endsWith("/wait-rootless-docker.sh")) return "";
+      if (path === "/usr/bin/ss" || script.endsWith("/wait-rootless-docker.sh"))
+        return "";
       if (image !== undefined) {
         expect(env.IMAGE_MANAGER_REPO_ROOT).toBe("/fixture-release");
         if (option === "--check-initial-image") return inspectImage(image);
         if (option === "--confirm-initial-image") return confirmImage(image);
         if (option === "--prepare-initial-runtime") return prepareImage(image);
       }
-      throw new Error(`Unexpected preflight command ${path} ${script} ${option}`);
+      throw new Error(
+        `Unexpected preflight command ${path} ${script} ${option}`,
+      );
     },
     verifyIngressInterface: vi.fn(),
     assertServerSetupSockets: vi.fn(),
@@ -349,24 +412,44 @@ async function initialRuntimePreflightFixture() {
     tickets: { directory: vi.fn() },
     prepareServerSetupDirectory: vi.fn(),
     preflightStagedInstallationIngress: vi.fn(),
-  }) as Pick<InstallationHost, "preflight" | "confirmInitialRuntime" | "replaceAffectedInitialRuntime">;
+  }) as Pick<
+    InstallationHost,
+    "preflight" | "confirmInitialRuntime" | "replaceAffectedInitialRuntime"
+  >;
   Object.assign(f.host, hooks);
   return {
-    ...f, envelope, image, fixedImage, advisoryRejection, inspectImage, confirmImage, prepareImage, socket,
+    ...f,
+    envelope,
+    image,
+    fixedImage,
+    advisoryRejection,
+    inspectImage,
+    confirmImage,
+    prepareImage,
+    socket,
   };
 }
 
 it("installs the verified signed fix when the selected first-install Runtime is affected during preflight", async () => {
   const f = await initialRuntimePreflightFixture();
   const saveJournal = vi.spyOn(f.store, "saveJournal");
-  await expect(applyInstallation(f.store, f.host, f.envelope, {})).resolves.toEqual({ installed: true });
+  await expect(
+    applyInstallation(f.store, f.host, f.envelope, {}),
+  ).resolves.toEqual({ installed: true });
   expect(f.inspectImage).toHaveBeenCalledExactlyOnceWith(f.image);
   expect(f.prepareImage).toHaveBeenCalledExactlyOnceWith(f.image);
-  expect(f.confirmImage.mock.calls).toEqual([[f.image], [f.fixedImage], [f.fixedImage]]);
+  expect(f.confirmImage.mock.calls).toEqual([
+    [f.image],
+    [f.fixedImage],
+    [f.fixedImage],
+  ]);
   const published = await f.store.read(f.store.slot("environment"));
   expect(published).toContain(`RENDERER_IMAGE=${f.fixedImage}\n`);
   const [firstSave] = saveJournal.mock.calls;
-  expect(firstSave?.[0]).toMatchObject({ phase: "pending", after: { environment: published } });
+  expect(firstSave?.[0]).toMatchObject({
+    phase: "pending",
+    after: { environment: published },
+  });
   expect(await f.store.journal()).toBeNull();
 });
 
@@ -381,58 +464,90 @@ it("commits the signed fix when a pending first-install journal predates the adv
     await save(journal);
     throw crash;
   });
-  await expect(applyInstallation(f.store, f.host, f.envelope, {})).rejects.toBe(crash);
+  await expect(applyInstallation(f.store, f.host, f.envelope, {})).rejects.toBe(
+    crash,
+  );
   const pending = await f.store.journal();
   expect(pending).toMatchObject({ phase: "pending" });
   expect(JSON.stringify(pending?.after)).toContain(f.image);
 
   f.confirmImage.mockImplementation(affected);
-  await expect(applyInstallation(f.store, f.host, f.envelope, {})).resolves.toEqual({ installed: true });
-  expect(await f.store.read(f.store.slot("environment"))).toContain(`RENDERER_IMAGE=${f.fixedImage}\n`);
+  await expect(
+    applyInstallation(f.store, f.host, f.envelope, {}),
+  ).resolves.toEqual({ installed: true });
+  expect(await f.store.read(f.store.slot("environment"))).toContain(
+    `RENDERER_IMAGE=${f.fixedImage}\n`,
+  );
   expect(await f.store.journal()).toBeNull();
 });
 
-it.each(["no signed fix", "fix verification failed"])("preserves status 79 and its error before journaling when %s", async (failure) => {
-  const cause = new Error(failure);
-  const f = await initialRuntimePreflightFixture();
-  if (failure === "no signed fix") {
-    f.prepareImage.mockImplementationOnce(() => { throw cause; });
-  } else {
-    f.confirmImage.mockImplementation((image) => {
-      throw image === f.image ? f.advisoryRejection : cause;
+it.each(["no signed fix", "fix verification failed"])(
+  "preserves status 79 and its error before journaling when %s",
+  async (failure) => {
+    const cause = new Error(failure);
+    const f = await initialRuntimePreflightFixture();
+    if (failure === "no signed fix") {
+      f.prepareImage.mockImplementationOnce(() => {
+        throw cause;
+      });
+    } else {
+      f.confirmImage.mockImplementation((image) => {
+        throw image === f.image ? f.advisoryRejection : cause;
+      });
+    }
+    await expect(
+      applyInstallation(f.store, f.host, f.envelope, {}),
+    ).rejects.toBe(f.advisoryRejection);
+    expect(f.advisoryRejection).toMatchObject({
+      status: 79,
+      message: "Target Base is affected by signed advisories",
+      cause,
     });
-  }
-  await expect(applyInstallation(f.store, f.host, f.envelope, {})).rejects.toBe(f.advisoryRejection);
-  expect(f.advisoryRejection).toMatchObject({ status: 79, message: "Target Base is affected by signed advisories", cause });
-  expect(f.prepareImage).toHaveBeenCalledExactlyOnceWith(f.image);
-  expect(await f.store.journal()).toBeNull();
-  expect(await f.store.read(f.store.slot("environment"))).toBeNull();
-  expect(f.host.createOwner).not.toHaveBeenCalled();
-});
+    expect(f.prepareImage).toHaveBeenCalledExactlyOnceWith(f.image);
+    expect(await f.store.journal()).toBeNull();
+    expect(await f.store.read(f.store.slot("environment"))).toBeNull();
+    expect(f.host.createOwner).not.toHaveBeenCalled();
+  },
+);
 
-it.each(["invalid image", "unverified checkpoint", "missing Docker"])("keeps %s fatal during first-install preflight", async (failure) => {
-  const f = await initialRuntimePreflightFixture();
-  const error = Object.assign(new Error(failure), { status: failure === "invalid image" ? 64 : 1 });
-  const check = failure === "invalid image" ? f.inspectImage :
-    failure === "unverified checkpoint" ? f.confirmImage : f.socket;
-  check.mockImplementationOnce(() => { throw error; });
-  await expect(applyInstallation(f.store, f.host, f.envelope, {})).rejects.toBe(error);
-  expect(f.prepareImage).not.toHaveBeenCalled();
-  expect(await f.store.journal()).toBeNull();
-  expect(await f.store.read(f.store.slot("environment"))).toBeNull();
-  expect(f.host.createOwner).not.toHaveBeenCalled();
-});
+it.each(["invalid image", "unverified checkpoint", "missing Docker"])(
+  "keeps %s fatal during first-install preflight",
+  async (failure) => {
+    const f = await initialRuntimePreflightFixture();
+    const error = Object.assign(new Error(failure), {
+      status: failure === "invalid image" ? 64 : 1,
+    });
+    const check =
+      failure === "invalid image"
+        ? f.inspectImage
+        : failure === "unverified checkpoint"
+          ? f.confirmImage
+          : f.socket;
+    check.mockImplementationOnce(() => {
+      throw error;
+    });
+    await expect(
+      applyInstallation(f.store, f.host, f.envelope, {}),
+    ).rejects.toBe(error);
+    expect(f.prepareImage).not.toHaveBeenCalled();
+    expect(await f.store.journal()).toBeNull();
+    expect(await f.store.read(f.store.slot("environment"))).toBeNull();
+    expect(f.host.createOwner).not.toHaveBeenCalled();
+  },
+);
 
-it.each(["classic", "compact"])("rejects a local image without TeX before journaling, then restores %s inventory during initial apply and recovery", async (mode) => {
-  const f = await fixture();
-  const release = join(f.root, "release");
-  const scripts = join(release, "deploy", "scripts");
-  const inventory = join(f.root, "inventory");
-  await mkdir(scripts, { recursive: true });
-  await symlink(process.execPath, join(scripts, "node"));
-  await writeFile(
-    join(scripts, "runuser"),
-    `#!/bin/sh
+it.each(["classic", "compact"])(
+  "rejects a local image without TeX before journaling, then restores %s inventory during initial apply and recovery",
+  async (mode) => {
+    const f = await fixture();
+    const release = join(f.root, "release");
+    const scripts = join(release, "deploy", "scripts");
+    const inventory = join(f.root, "inventory");
+    await mkdir(scripts, { recursive: true });
+    await symlink(process.execPath, join(scripts, "node"));
+    await writeFile(
+      join(scripts, "runuser"),
+      `#!/bin/sh
 set -eu
 [ "$PATH" = /usr/local/bin:/usr/bin:/bin ]
 [ "$LANG" = C.UTF-8 ]
@@ -448,20 +563,20 @@ case "$1:$2" in
   *) exit 1 ;;
 esac
 `,
-    { mode: 0o700 },
-  );
-  const restore = await readFile(
-    new URL("../deploy/scripts/restore-managed-runtime.sh", import.meta.url),
-    "utf8",
-  );
-  // Relocate privileged paths and ownership changes on an unprivileged test host.
-  // Leave the production PATH intact, with the runuser fixture outside it.
-  await writeFile(
-    join(scripts, "restore-managed-runtime.sh"),
-    restore
-      .replace(
-        "set -eu",
-        () => `set -eu
+      { mode: 0o700 },
+    );
+    const restore = await readFile(
+      new URL("../deploy/scripts/restore-managed-runtime.sh", import.meta.url),
+      "utf8",
+    );
+    // Relocate privileged paths and ownership changes on an unprivileged test host.
+    // Leave the production PATH intact, with the runuser fixture outside it.
+    await writeFile(
+      join(scripts, "restore-managed-runtime.sh"),
+      restore
+        .replace(
+          "set -eu",
+          () => `set -eu
 scripts=$(dirname "$0")
 fixture_root="$scripts/../../.."
 export RESTORE_PID=$$
@@ -474,12 +589,14 @@ id() { if [ "$#" -eq 1 ]; then echo 0; else echo 1980; fi; }
 chown() { :; }
 runuser() { return 127; }
 getent() { echo 'latex-render-worker:x:1980:1980::/home/latex-render-worker:/bin/sh'; }`,
-      )
-      .replaceAll("/usr/local/bin/node", '"$scripts/node"')
-      .replaceAll("/usr/sbin/runuser", '"$scripts/runuser"')
-      .replaceAll("-o root -g latex-renderer ", ""),
-  );
-  await writeFile(join(scripts, "image-manager.mjs"), `
+        )
+        .replaceAll("/usr/local/bin/node", '"$scripts/node"')
+        .replaceAll("/usr/sbin/runuser", '"$scripts/runuser"')
+        .replaceAll("-o root -g latex-renderer ", ""),
+    );
+    await writeFile(
+      join(scripts, "image-manager.mjs"),
+      `
 import { mkdirSync, writeFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 import { readFileSync } from "node:fs";
@@ -503,19 +620,23 @@ mkdirSync(root, { recursive: true, mode: 0o750 });
 for (const [name, value] of [["packages", "amsmath"], ["fonts", "Noto"], ["runtime-image", RENDERER_IMAGE]])
   writeFileSync(root + "/" + name + ".txt", value + "\\n", { mode: 0o640 });
 console.log(RENDERER_IMAGE);
-`);
-  const source = await readFile(
-    new URL("../deploy/scripts/server-setup-initial-host.mjs", import.meta.url),
-    "utf8",
-  );
-  const section = (start: string, end: string) => {
-    const from = source.indexOf(start);
-    const to = source.indexOf(end, from);
-    assert(from >= 0 && to > from);
-    return source.slice(from, to);
-  };
-  const runtime = new Script(
-    `(() => {
+`,
+    );
+    const source = await readFile(
+      new URL(
+        "../deploy/scripts/server-setup-initial-host.mjs",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const section = (start: string, end: string) => {
+      const from = source.indexOf(start);
+      const to = source.indexOf(end, from);
+      assert(from >= 0 && to > from);
+      return source.slice(from, to);
+    };
+    const runtime = new Script(
+      `(() => {
       ${section("const childEnvironment =", "/** Private replacement")}
       ${section("function command(", "const systemctl =")}
       ${section("function preflightInitialRuntime(", "/** Fresh application setup")}
@@ -524,123 +645,144 @@ console.log(RENDERER_IMAGE);
         preflightInitialRuntime,
       };
     })()`,
-  ).runInNewContext({
-    runSetupRecoveryCommand,
-    Error,
-    resumeFailureReason,
-    setupRuntimeEnvironment,
-    kind: "initial",
-    managers: [],
-    prepareHttpActivation: vi.fn(),
-    release,
-    runtimeEnvironment,
-    runtimeMode,
-    verifyInitialRuntime: async (contents: string) => {
-      await requireInitialRuntimeInventory(
-        inventory,
-        importServerSetupReview(contents).runtime.rendererImage,
-        { uid: f.uid, gid: process.getgid?.() ?? 0 },
-      );
-    },
-  }) as {
-    prepareServices: NonNullable<InstallationHost["prepareServices"]>;
-    activateEngine: NonNullable<InstallationHost["activateEngine"]>;
-    preflightInitialRuntime: (release: string, image: string) => void;
-  };
-  f.host.prepareServices = runtime.prepareServices;
-  f.host.activateEngine = runtime.activateEngine;
-  f.host.preflight = (candidate, _before, after) => {
-    if (after)
-      runtime.preflightInitialRuntime(release, candidate.runtime.rendererImage);
-  };
-  const candidate = importServerSetupReview(
-    serverSetupEnvironmentFile("initial", "", model(), 1000) +
-      `RENDERER_RUNTIME_MODE=${mode}\nHTTP_IDLE_ENABLED=true\nWORKER_IDLE_ENABLED=true\n`,
-  );
-  expect(candidate.idle?.runtimeMode).toBe(mode);
-  const environment = serverSetupEnvironmentFile(
-    "initial",
-    "",
-    candidate,
-    1000,
-  );
-  vi.mocked(f.host.files).mockReturnValue({
-    ...(await f.store.snapshot(candidate)),
-    environment,
-  });
-  vi.mocked(f.host.health).mockRejectedValueOnce(
-    new Error("interrupted health"),
-  );
-  const envelope = await reviewInstallation(f.store, f.host, candidate, {
-    readOnly: true,
-  });
-  const noTeX = join(scripts, "no-tex");
-  await writeFile(noTeX, "");
-  await expect(
-    applyInstallation(f.store, f.host, envelope, {}),
-  ).rejects.toMatchObject({ status: 76 });
-  expect(await f.store.journal()).toBeNull();
-  expect(f.host.stop).not.toHaveBeenCalled();
-  expect(f.host.ensureSecrets).not.toHaveBeenCalled();
-  expect(f.host.createOwner).not.toHaveBeenCalled();
-  await expect(lstat(inventory)).rejects.toMatchObject({ code: "ENOENT" });
-  await rm(noTeX);
-  await writeFile(join(f.root, "environment"), "fail");
-  const failed = await Promise.resolve(runtime.activateEngine({ environment }, [])).catch((error: unknown) => error);
-  assert(failed instanceof Error);
-  expect(failed.message).toMatch(/inventory restoration.*Docker refused inventory run/i);
-  expect(failed.message).not.toMatch(/private|x{32}|[\r\n]/);
-  expect(failed.message.length).toBeLessThan(300);
-  await rm(join(f.root, "environment"));
-  await expect(
-    applyInstallation(f.store, f.host, envelope, {}),
-  ).rejects.toThrow("INSTALLATION_FAILED_RECOVERY_REQUIRED");
-  expect(await readFile(join(f.root, "environment"), "utf8")).toBe(environment);
-  expect(f.host.health).toHaveBeenCalledOnce();
-  expect(await readFile(join(inventory, "runtime-image.txt"), "utf8")).toBe(
-    candidate.runtime.rendererImage + "\n",
-  );
-  await rm(inventory, { recursive: true });
+    ).runInNewContext({
+      runSetupRecoveryCommand,
+      Error,
+      resumeFailureReason,
+      setupRuntimeEnvironment,
+      kind: "initial",
+      managers: [],
+      prepareHttpActivation: vi.fn(),
+      release,
+      runtimeEnvironment,
+      runtimeMode,
+      verifyInitialRuntime: async (contents: string) => {
+        await requireInitialRuntimeInventory(
+          inventory,
+          importServerSetupReview(contents).runtime.rendererImage,
+          { uid: f.uid, gid: process.getgid?.() ?? 0 },
+        );
+      },
+    }) as {
+      prepareServices: NonNullable<InstallationHost["prepareServices"]>;
+      activateEngine: NonNullable<InstallationHost["activateEngine"]>;
+      preflightInitialRuntime: (release: string, image: string) => void;
+    };
+    f.host.prepareServices = runtime.prepareServices;
+    f.host.activateEngine = runtime.activateEngine;
+    f.host.preflight = (candidate, _before, after) => {
+      if (after)
+        runtime.preflightInitialRuntime(
+          release,
+          candidate.runtime.rendererImage,
+        );
+    };
+    const candidate = importServerSetupReview(
+      serverSetupEnvironmentFile("initial", "", model(), 1000) +
+        `RENDERER_RUNTIME_MODE=${mode}\nHTTP_IDLE_ENABLED=true\nWORKER_IDLE_ENABLED=true\n`,
+    );
+    expect(candidate.idle?.runtimeMode).toBe(mode);
+    const environment = serverSetupEnvironmentFile(
+      "initial",
+      "",
+      candidate,
+      1000,
+    );
+    vi.mocked(f.host.files).mockReturnValue({
+      ...(await f.store.snapshot(candidate)),
+      environment,
+    });
+    vi.mocked(f.host.health).mockRejectedValueOnce(
+      new Error("interrupted health"),
+    );
+    const envelope = await reviewInstallation(f.store, f.host, candidate, {
+      readOnly: true,
+    });
+    const noTeX = join(scripts, "no-tex");
+    await writeFile(noTeX, "");
+    await expect(
+      applyInstallation(f.store, f.host, envelope, {}),
+    ).rejects.toMatchObject({ status: 76 });
+    expect(await f.store.journal()).toBeNull();
+    expect(f.host.stop).not.toHaveBeenCalled();
+    expect(f.host.ensureSecrets).not.toHaveBeenCalled();
+    expect(f.host.createOwner).not.toHaveBeenCalled();
+    await expect(lstat(inventory)).rejects.toMatchObject({ code: "ENOENT" });
+    await rm(noTeX);
+    await writeFile(join(f.root, "environment"), "fail");
+    const failed = await Promise.resolve(
+      runtime.activateEngine({ environment }, []),
+    ).catch((error: unknown) => error);
+    assert(failed instanceof Error);
+    expect(failed.message).toMatch(
+      /inventory restoration.*Docker refused inventory run/i,
+    );
+    expect(failed.message).not.toMatch(/private|x{32}|[\r\n]/);
+    expect(failed.message.length).toBeLessThan(300);
+    await rm(join(f.root, "environment"));
+    await expect(
+      applyInstallation(f.store, f.host, envelope, {}),
+    ).rejects.toThrow("INSTALLATION_FAILED_RECOVERY_REQUIRED");
+    expect(await readFile(join(f.root, "environment"), "utf8")).toBe(
+      environment,
+    );
+    expect(f.host.health).toHaveBeenCalledOnce();
+    expect(await readFile(join(inventory, "runtime-image.txt"), "utf8")).toBe(
+      candidate.runtime.rendererImage + "\n",
+    );
+    await rm(inventory, { recursive: true });
 
-  await expect(recoverInstallation(f.store, f.host)).resolves.toEqual({
-    recovered: true,
-    committed: true,
-  });
-  expect(await readFile(join(inventory, "runtime-image.txt"), "utf8")).toBe(
-    candidate.runtime.rendererImage + "\n",
-  );
-  expect(f.host.createOwner).toHaveBeenCalledOnce();
-  expect(await f.store.journal()).toBeNull();
-});
+    await expect(recoverInstallation(f.store, f.host)).resolves.toEqual({
+      recovered: true,
+      committed: true,
+    });
+    expect(await readFile(join(inventory, "runtime-image.txt"), "utf8")).toBe(
+      candidate.runtime.rendererImage + "\n",
+    );
+    expect(f.host.createOwner).toHaveBeenCalledOnce();
+    expect(await f.store.journal()).toBeNull();
+  },
+);
 
-it.each(["full review", "apply"] as const)("uses the installed EnvironmentFile for Ingress preflight during %s", async (phase) => {
-  const f = await fixture("ingress");
-  const env =
-    serverSetupEnvironmentFile("initial", "", model(), 1001) +
-    "JOB_HISTORY_RETENTION_DAYS=36501\n";
-  await f.store.write(f.store.slot("environment"), env);
-  const installed = importServerSetupReview(env);
-  const nextEnv = env.replaceAll("https://localhost", "https://localhost:8443");
-  const candidate = importServerSetupReview(nextEnv);
-  const before = await f.store.snapshot(candidate);
-  const after = { ...before, environment: nextEnv };
-  vi.mocked(f.host.files).mockReturnValue(after);
+it.each(["full review", "apply"] as const)(
+  "uses the installed EnvironmentFile for Ingress preflight during %s",
+  async (phase) => {
+    const f = await fixture("ingress");
+    const env =
+      serverSetupEnvironmentFile("initial", "", model(), 1001) +
+      "JOB_HISTORY_RETENTION_DAYS=36501\n";
+    await f.store.write(f.store.slot("environment"), env);
+    const installed = importServerSetupReview(env);
+    const nextEnv = env.replaceAll(
+      "https://localhost",
+      "https://localhost:8443",
+    );
+    const candidate = importServerSetupReview(nextEnv);
+    const before = await f.store.snapshot(candidate);
+    const after = { ...before, environment: nextEnv };
+    vi.mocked(f.host.files).mockReturnValue(after);
 
-  const source = await readFile(
-    new URL("../deploy/scripts/server-setup-initial-host.mjs", import.meta.url),
-    "utf8",
-  );
-  const start = source.indexOf("    async preflight(review, before, after) {");
-  const end = source.indexOf("    validateCredentials:", start);
-  assert(start >= 0 && end > start);
-  const oidc = vi.fn(checkServerSetupOidc);
-  const recovery = vi.fn();
-  const sockets = vi.fn<typeof assertServerSetupSockets>();
-  const databasePath = join(f.root, "renderer.sqlite3");
-  new DatabaseSync(databasePath).close();
-  // Exercise the production method without running privileged host operations.
-  const preflight = new Script(`({${source.slice(start, end)}}).preflight`)
-    .runInNewContext({
+    const source = await readFile(
+      new URL(
+        "../deploy/scripts/server-setup-initial-host.mjs",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const start = source.indexOf(
+      "    async preflight(review, before, after) {",
+    );
+    const end = source.indexOf("    validateCredentials:", start);
+    assert(start >= 0 && end > start);
+    const oidc = vi.fn(checkServerSetupOidc);
+    const recovery = vi.fn();
+    const sockets = vi.fn<typeof assertServerSetupSockets>();
+    const databasePath = join(f.root, "renderer.sqlite3");
+    new DatabaseSync(databasePath).close();
+    // Exercise the production method without running privileged host operations.
+    const preflight = new Script(
+      `({${source.slice(start, end)}}).preflight`,
+    ).runInNewContext({
       kind: "ingress",
       store: f.store,
       importServerSetupReview,
@@ -676,29 +818,43 @@ it.each(["full review", "apply"] as const)("uses the installed EnvironmentFile f
       checkIngressHttpsHealth: vi.fn(),
       preflightIngressRecovery: recovery,
     }) as InstallationHost["preflight"];
-  const runPreflight = vi.fn(preflight);
-  f.host.preflight = runPreflight;
+    const runPreflight = vi.fn(preflight);
+    f.host.preflight = runPreflight;
 
-  const envelope = await reviewInstallation(f.store, f.host, candidate, {
-    readOnly: phase === "apply",
-  });
-  if (phase === "apply") {
-    await expect(applyInstallation(f.store, f.host, envelope, {}))
-      .resolves.toEqual({ installed: true });
-    expect(runPreflight).toHaveBeenCalledExactlyOnceWith(candidate, before, after);
-    expect(recovery).toHaveBeenCalledExactlyOnceWith(
-      before, after, expect.any(Function), expect.any(Function), expect.any(Function),
+    const envelope = await reviewInstallation(f.store, f.host, candidate, {
+      readOnly: phase === "apply",
+    });
+    if (phase === "apply") {
+      await expect(
+        applyInstallation(f.store, f.host, envelope, {}),
+      ).resolves.toEqual({ installed: true });
+      expect(runPreflight).toHaveBeenCalledExactlyOnceWith(
+        candidate,
+        before,
+        after,
+      );
+      expect(recovery).toHaveBeenCalledExactlyOnceWith(
+        before,
+        after,
+        expect.any(Function),
+        expect.any(Function),
+        expect.any(Function),
+      );
+      expect(await f.store.read(f.store.slot("environment"))).toBe(nextEnv);
+    } else {
+      expect(runPreflight).toHaveBeenCalledExactlyOnceWith(candidate);
+      expect(recovery).not.toHaveBeenCalled();
+    }
+    expect(oidc).toHaveBeenCalledExactlyOnceWith(candidate, {
+      previous: installed,
+    });
+    expect(sockets).toHaveBeenCalledExactlyOnceWith(
+      "",
+      candidate.deployment.ingress,
+      expect.objectContaining({ checkIngressPort: true }),
     );
-    expect(await f.store.read(f.store.slot("environment"))).toBe(nextEnv);
-  } else {
-    expect(runPreflight).toHaveBeenCalledExactlyOnceWith(candidate);
-    expect(recovery).not.toHaveBeenCalled();
-  }
-  expect(oidc).toHaveBeenCalledExactlyOnceWith(candidate, { previous: installed });
-  expect(sockets).toHaveBeenCalledExactlyOnceWith(
-    "", candidate.deployment.ingress, expect.objectContaining({ checkIngressPort: true }),
-  );
-});
+  },
+);
 
 it("skips Ingress apply before preflight when only reviewed default bytes differ", async () => {
   const f = await fixture("ingress");
@@ -763,44 +919,44 @@ it.each([
     value: false,
     expectedLine: "STANDALONE_TRUST_LOOPBACK_PROXY=false\n",
   },
-])("publishes an Ingress apply whose only change $label", async ({
-  setting, previousLine, value, expectedLine,
-}) => {
-  const f = await fixture("ingress");
-  const previous =
-    serverSetupEnvironmentFile("initial", "", model(), 1001) +
-    previousLine;
-  await f.store.write(f.store.slot("environment"), previous);
-  const current = importServerSetupReview(previous);
-  const candidate = patchServerSetupReview(
-    current,
-    { [setting]: value },
-    "ingress",
-  );
-  const files = await f.store.snapshot(candidate);
-  const after = serverSetupEnvironmentFile(
-    "ingress",
-    previous,
-    candidate,
-    1001,
-  );
-  vi.mocked(f.host.files).mockReturnValue({ ...files, environment: after });
-  f.host.unchanged = installationSettingsUnchanged;
-  expect(
-    installationSettingsUnchanged(files, { ...files, environment: after }),
-  ).toBe(false);
-  const envelope = await reviewInstallation(f.store, f.host, candidate, {
-    readOnly: true,
-  });
-  await expect(
-    applyInstallation(f.store, f.host, envelope, {}),
-  ).resolves.toEqual({ installed: true });
-  expect(await f.store.read(f.store.slot("environment"))).toBe(after);
-  expect(after).not.toContain(previousLine);
-  if (expectedLine !== null) expect(after).toContain(expectedLine);
-  else expect(after).not.toContain("DRAFT_PREVIEW_RETENTION_HOURS=");
-  expect(await f.store.journal()).toBeNull();
-});
+])(
+  "publishes an Ingress apply whose only change $label",
+  async ({ setting, previousLine, value, expectedLine }) => {
+    const f = await fixture("ingress");
+    const previous =
+      serverSetupEnvironmentFile("initial", "", model(), 1001) + previousLine;
+    await f.store.write(f.store.slot("environment"), previous);
+    const current = importServerSetupReview(previous);
+    const candidate = patchServerSetupReview(
+      current,
+      { [setting]: value },
+      "ingress",
+    );
+    const files = await f.store.snapshot(candidate);
+    const after = serverSetupEnvironmentFile(
+      "ingress",
+      previous,
+      candidate,
+      1001,
+    );
+    vi.mocked(f.host.files).mockReturnValue({ ...files, environment: after });
+    f.host.unchanged = installationSettingsUnchanged;
+    expect(
+      installationSettingsUnchanged(files, { ...files, environment: after }),
+    ).toBe(false);
+    const envelope = await reviewInstallation(f.store, f.host, candidate, {
+      readOnly: true,
+    });
+    await expect(
+      applyInstallation(f.store, f.host, envelope, {}),
+    ).resolves.toEqual({ installed: true });
+    expect(await f.store.read(f.store.slot("environment"))).toBe(after);
+    expect(after).not.toContain(previousLine);
+    if (expectedLine !== null) expect(after).toContain(expectedLine);
+    else expect(after).not.toContain("DRAFT_PREVIEW_RETENTION_HOURS=");
+    expect(await f.store.journal()).toBeNull();
+  },
+);
 
 it.each([
   { slot: "nginx", drift: null },
@@ -1735,9 +1891,13 @@ it("holds Ingress boot rollback open until the queued activation is operational"
 it("leaves no journal when inspecting a refresh timer fails before any change", async () => {
   const f = await fixture("ingress");
   f.host.units = () => ["latex-renderer-image-manager.service"];
-  f.host.refreshTimers = refreshTimerGuard(() => { throw new Error("state query failed"); }, f.root);
+  f.host.refreshTimers = refreshTimerGuard(() => {
+    throw new Error("state query failed");
+  }, f.root);
   const envelope = await reviewInstallation(f.store, f.host, model());
-  await expect(applyInstallation(f.store, f.host, envelope, {})).rejects.toThrow("state query failed");
+  await expect(
+    applyInstallation(f.store, f.host, envelope, {}),
+  ).rejects.toThrow("state query failed");
   expect(await f.store.journal()).toBeNull();
   expect(f.host.stop).not.toHaveBeenCalled();
 });
@@ -1747,11 +1907,15 @@ it("keeps the journal of an earlier attempt when inspecting a refresh timer fail
   f.host.units = () => ["latex-renderer-image-manager.service"];
   const envelope = await reviewInstallation(f.store, f.host, model());
   const save = f.store.saveJournal.bind(f.store);
-  const interrupted = vi.spyOn(f.store, "saveJournal").mockImplementationOnce(async (journal) => {
-    await save(journal);
-    throw new Error("interrupted");
-  });
-  await expect(applyInstallation(f.store, f.host, envelope, {})).rejects.toThrow("interrupted");
+  const interrupted = vi
+    .spyOn(f.store, "saveJournal")
+    .mockImplementationOnce(async (journal) => {
+      await save(journal);
+      throw new Error("interrupted");
+    });
+  await expect(
+    applyInstallation(f.store, f.host, envelope, {}),
+  ).rejects.toThrow("interrupted");
   interrupted.mockRestore();
   const earlier = await f.store.journal();
   expect(earlier).not.toBeNull();
@@ -1760,7 +1924,9 @@ it("keeps the journal of an earlier attempt when inspecting a refresh timer fail
     return "";
   }, f.root);
   const retry = await reviewInstallation(f.store, f.host, model());
-  await expect(applyInstallation(f.store, f.host, retry, {})).rejects.toThrow("state query failed");
+  await expect(applyInstallation(f.store, f.host, retry, {})).rejects.toThrow(
+    "state query failed",
+  );
   expect(await f.store.journal()).toEqual(earlier);
 });
 
@@ -1769,19 +1935,26 @@ it("reports a committed Ingress repair when recovery finishes timer restoration"
   const timer = "latex-renderer-image-refresh.timer";
   f.host.units = () => ["latex-renderer-image-manager.service"];
   let running = true;
-  const start = vi.fn().mockImplementationOnce(() => { throw new Error("timer failed"); });
+  const start = vi.fn().mockImplementationOnce(() => {
+    throw new Error("timer failed");
+  });
   f.host.refreshTimers = refreshTimerGuard((action, ...args) => {
     if (args.at(-1) !== timer) return "LoadState=not-found\n";
-    if (action === "show") return `LoadState=loaded\nActiveState=${running ? "active" : "inactive"}\n`;
+    if (action === "show")
+      return `LoadState=loaded\nActiveState=${running ? "active" : "inactive"}\n`;
     if (action === "start") start();
     running = action === "start";
     return "";
   }, f.root);
   const envelope = await reviewInstallation(f.store, f.host, model());
-  await expect(applyInstallation(f.store, f.host, envelope, {})).resolves.toEqual({ installed: true });
+  await expect(
+    applyInstallation(f.store, f.host, envelope, {}),
+  ).resolves.toEqual({ installed: true });
   expect(start).toHaveBeenCalledTimes(2);
   expect(running).toBe(true);
-  expect(await f.store.read(f.store.slot("environment"))).toBe("new-environment");
+  expect(await f.store.read(f.store.slot("environment"))).toBe(
+    "new-environment",
+  );
   expect(await f.store.journal()).toBeNull();
 });
 
@@ -1815,7 +1988,8 @@ it("restores Ingress idle policy and runtime settings together on rollback", asy
   let running = true;
   f.host.refreshTimers = refreshTimerGuard((action, ...args) => {
     if (args.at(-1) !== timer) return "LoadState=not-found\n";
-    if (action === "show") return `LoadState=loaded\nActiveState=${running ? "active" : "inactive"}\n`;
+    if (action === "show")
+      return `LoadState=loaded\nActiveState=${running ? "active" : "inactive"}\n`;
     timerActions.push(action);
     running = action === "start";
     return "";
@@ -2303,8 +2477,7 @@ describe("durable prepared-host installation", () => {
         "CREATE TABLE system_settings (key TEXT PRIMARY KEY, value_json TEXT)",
       );
       const current = model();
-      const overrides = () =>
-        readSetupRuntimeOverrides(current, path);
+      const overrides = () => readSetupRuntimeOverrides(current, path);
       const envelope = await reviewInstallation(f.store, f.host, current, {
         readOnly: true,
       });

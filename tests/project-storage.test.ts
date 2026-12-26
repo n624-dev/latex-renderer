@@ -136,6 +136,31 @@ it("counts archives once while identifying owner-visible revisions and Drafts th
   ).toEqual(result);
 });
 
+it("lists only inputs outside live projects as unassigned", () => {
+  const projects = new ProjectOperations(db);
+  const storage = new ProjectStorage(db);
+  const live = projects.create(actor, "Live").id;
+  const removed = projects.create(actor, "Removed").id;
+  const attached = addSource("1", 10);
+  const free = addSource("2", 5);
+  const formerlyAttached = addSource("3", 7);
+  addRevision(live, attached, 1);
+  addRevision(removed, formerlyAttached, 2);
+  projects.delete(actor, removed);
+  db.raw.exec("UPDATE sources SET one_off_download=1");
+  const page = db.sources.listOneOffDownloads(actor.userId, timestamp, {
+    limit: 10,
+    exclude: storage.projectSourceIds(actor),
+  });
+  expect(page.items.map(({ id }) => id).sort()).toEqual([
+    free,
+    formerlyAttached,
+  ]);
+  expect(storage.account(actor, 1000, 0, undefined, 10).unassigned.count).toBe(
+    page.items.length,
+  );
+});
+
 it("attributes direct and pinned Job inputs, including an archive only held by a preview", () => {
   const projects = new ProjectOperations(db);
   const projectId = projects.create(actor, "Preview inputs").id;
@@ -204,7 +229,9 @@ it("attributes direct and pinned Job inputs, including an archive only held by a
     ],
   });
   db.raw
-    .prepare("UPDATE jobs SET status='succeeded',lease_owner='worker' WHERE id=?")
+    .prepare(
+      "UPDATE jobs SET status='succeeded',lease_owner='worker' WHERE id=?",
+    )
     .run(preview);
   expect(storage.usage(actor, projectId, 1000).project.sourceCount).toBe(2);
 
@@ -343,7 +370,10 @@ it("separates artifact and reservation bytes while preserving account quota acco
     clientType: "ci",
     timestamp,
   });
-  db.raw.prepare("UPDATE service_accounts SET purpose='production-smoke' WHERE id=?")
+  db.raw
+    .prepare(
+      "UPDATE service_accounts SET purpose='production-smoke' WHERE id=?",
+    )
     .run(smokeServiceAccountId);
   db.apiKeys.insert({
     id: smokeKeyId,
@@ -358,21 +388,31 @@ it("separates artifact and reservation bytes while preserving account quota acco
     createdBy: "test",
   });
   insertJob("smoke", "deleted", 0, 0, revision, sourceId);
-  db.raw.prepare("UPDATE jobs SET service_account_id=?,api_key_id=?,input_file_hashes_json=? WHERE id='smoke'")
-    .run(smokeServiceAccountId, smokeKeyId, manifest);
   db.raw
     .prepare(
-      "INSERT INTO job_preview_documents VALUES (?,'pdf',?,2,'test',?)",
+      "UPDATE jobs SET service_account_id=?,api_key_id=?,input_file_hashes_json=? WHERE id='smoke'",
     )
+    .run(smokeServiceAccountId, smokeKeyId, manifest);
+  db.raw
+    .prepare("INSERT INTO job_preview_documents VALUES (?,'pdf',?,2,'test',?)")
     .run(completedJob, "1".repeat(64), timestamp);
   db.raw
     .prepare(
       `INSERT INTO job_preview_requests(job_id,page,status,reserved_bytes,created_at,updated_at)
     VALUES (?,1,'running',5,?,?),(?,2,'queued',0,?,?)`,
     )
-    .run(completedJob, timestamp, timestamp, completedJob, timestamp, timestamp);
+    .run(
+      completedJob,
+      timestamp,
+      timestamp,
+      completedJob,
+      timestamp,
+      timestamp,
+    );
   db.raw
-    .prepare("INSERT INTO source_trees VALUES ('tree','identity',?,?,'ready',9,'{}',?,?,?)")
+    .prepare(
+      "INSERT INTO source_trees VALUES ('tree','identity',?,?,'ready',9,'{}',?,?,?)",
+    )
     .run(sourceId, actor.userId, timestamp, timestamp, timestamp);
   db.raw
     .prepare(
@@ -380,7 +420,10 @@ it("separates artifact and reservation bytes while preserving account quota acco
        VALUES (?,1,?,?,?,6)`,
     )
     .run(draftJob, project, actor.userId, "1".repeat(64));
-  const replyJson = JSON.stringify({ projectId: project, changedPaths: ["章".repeat(1500)] });
+  const replyJson = JSON.stringify({
+    projectId: project,
+    changedPaths: ["章".repeat(1500)],
+  });
   db.transaction(() => {
     for (const [userId, responseJson] of [
       [actor.userId, "{}"],
@@ -412,17 +455,27 @@ it("separates artifact and reservation bytes while preserving account quota acco
   };
   const enforced = db.jobs.storageBreakdownForUser(actor.userId);
   const chargedJobBytes =
-    enforced.outputBytes + enforced.reservedOutputBytes +
-    enforced.legacyJobSourceBytes + enforced.jobMetadataBytes;
+    enforced.outputBytes +
+    enforced.reservedOutputBytes +
+    enforced.legacyJobSourceBytes +
+    enforced.jobMetadataBytes;
   const chargedBytes =
-    enforced.sourceBytes + chargedJobBytes + enforced.previewReservationBytes +
-    enforced.sourceTreeBytes + enforced.draftCacheBytes;
+    enforced.sourceBytes +
+    chargedJobBytes +
+    enforced.previewReservationBytes +
+    enforced.sourceTreeBytes +
+    enforced.draftCacheBytes;
   expect(enforced.jobMetadataBytes).toBe(enforcedMetadataBytes);
   expect(enforced.jobAndReservationBytes).toBe(chargedJobBytes);
   expect(chargedBytes).toBe(106 + enforcedMetadataBytes);
   expect(chargedBytes).toBe(db.jobs.storageUsageForUser(actor.userId));
 
-  db.settings.upsert("max_user_storage_bytes", chargedBytes, actor.id, timestamp);
+  db.settings.upsert(
+    "max_user_storage_bytes",
+    chargedBytes,
+    actor.id,
+    timestamp,
+  );
   expect(() => assertUserStorageQuota(db, actor.userId, 1000, 0)).not.toThrow();
   expect(() => assertUserStorageQuota(db, actor.userId, 1000, 1)).toThrow(
     expect.objectContaining({
@@ -430,7 +483,9 @@ it("separates artifact and reservation bytes while preserving account quota acco
       details: expect.objectContaining({
         used: chargedBytes,
         quotaOnly,
-        visible: expect.objectContaining({ jobMetadataBytes: visibleMetadataBytes }) as unknown,
+        visible: expect.objectContaining({
+          jobMetadataBytes: visibleMetadataBytes,
+        }) as unknown,
       }) as unknown,
     }),
   );
@@ -439,13 +494,22 @@ it("separates artifact and reservation bytes while preserving account quota acco
   const usageWithLegacyTotals = storage.usage(actor, project, 1000, true);
   const unprojected = {
     ...usageWithLegacyTotals,
-    user: { ...usageWithLegacyTotals.user, retainedJobMetadataBytes: enforced.retainedJobMetadataBytes },
+    user: {
+      ...usageWithLegacyTotals.user,
+      retainedJobMetadataBytes: enforced.retainedJobMetadataBytes,
+    },
   };
   const legacy = legacyProjectStorageUsage(unprojected);
   expectLegacyStorageOutput("get_project_storage_usage", {
-    success: true, operation: "get_project_storage_usage", result: legacy,
+    success: true,
+    operation: "get_project_storage_usage",
+    result: legacy,
   });
-  expect(legacy.project).toMatchObject({ outputBytes: 40, reservedOutputBytes: 18, previewReservationBytes: 5 });
+  expect(legacy.project).toMatchObject({
+    outputBytes: 40,
+    reservedOutputBytes: 18,
+    previewReservationBytes: 5,
+  });
   expect(legacy.project).not.toHaveProperty("jobMetadataBytes");
   // v1.7.4 sums the metadata of visible Jobs regardless of status.
   const legacyJobBytes = 54 + 18 + 4 + legacyMetadataBytes;
@@ -490,12 +554,19 @@ it("separates artifact and reservation bytes while preserving account quota acco
   });
   const visible = result.user;
   expect(
-    visible.sourceBytes + visible.outputBytes + visible.reservedOutputBytes +
-    visible.legacyJobSourceBytes + visible.jobMetadataBytes +
-    visible.previewReservationBytes + visible.draftCacheBytes,
+    visible.sourceBytes +
+      visible.outputBytes +
+      visible.reservedOutputBytes +
+      visible.legacyJobSourceBytes +
+      visible.jobMetadataBytes +
+      visible.previewReservationBytes +
+      visible.draftCacheBytes,
   ).toBe(visible.totalBytes);
-  expect(visible.totalBytes + visible.quotaOnly.retainedJobMetadataBytes +
-    visible.quotaOnly.otherInternalBytes).toBe(visible.quotaUsedBytes);
+  expect(
+    visible.totalBytes +
+      visible.quotaOnly.retainedJobMetadataBytes +
+      visible.quotaOnly.otherInternalBytes,
+  ).toBe(visible.quotaUsedBytes);
 });
 
 it("invalidates a cleanup plan when a retaining revision changes without changing the count", () => {
@@ -631,15 +702,19 @@ it("reports an archive that is still being downloaded after its revision is remo
   const source = addSource("1", 10);
   const selection = [addRevision(project, source, 1)];
   addRevision(project, addSource("2", 20), 2);
-  db.raw.prepare("UPDATE sources SET expires_at=? WHERE id=?").run(timestamp, source);
   db.raw
-    .prepare("INSERT INTO source_download_leases(id,source_id,expires_at) VALUES (?,?,?)")
+    .prepare("UPDATE sources SET expires_at=? WHERE id=?")
+    .run(timestamp, source);
+  db.raw
+    .prepare(
+      "INSERT INTO source_download_leases(id,source_id,expires_at) VALUES (?,?,?)",
+    )
     .run("lease_active", source, "2099-01-01T00:00:00.000Z");
   const { planHash } = storage.cleanupPlan(actor, project, selection);
 
-  expect(storage.applyCleanup(actor, project, selection, planHash).retainedSources).toEqual([
-    { sourceId: source, reasons: ["download_lease"] },
-  ]);
+  expect(
+    storage.applyCleanup(actor, project, selection, planHash).retainedSources,
+  ).toEqual([{ sourceId: source, reasons: ["download_lease"] }]);
   expect(db.sources.markDeleting(source, new Date().toISOString())).toBe(0);
 });
 
@@ -660,7 +735,9 @@ it.each(["succeeded", "failed", "timeout", "canceled", "rejected"])(
       timestamp,
       reservedOutputBytes: 30,
     });
-    const set = db.raw.prepare("UPDATE jobs SET status=?,output_size=? WHERE id=?");
+    const set = db.raw.prepare(
+      "UPDATE jobs SET status=?,output_size=? WHERE id=?",
+    );
     const admit = (bytes: number) => () => {
       assertUserStorageQuota(db, actor.userId, 100, bytes);
     };

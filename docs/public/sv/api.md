@@ -4,10 +4,10 @@ category: API
 title: Publikt API
 description: Skicka ett ZIP-arkiv via HTTP, kontrollera konverteringen och hämta PDF-filen.
 navOrder: 70
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "d76ddf295fb8"
-translatedFrom: "c79f509c08fe"
+revision: "eb70e2a98073"
+translatedFrom: "844a18847977"
 ---
 
 ## Arbetsgång {#利用の流れ}
@@ -35,7 +35,7 @@ Skicka alla åtkomstuppgifter i HTTP-huvudet `Authorization: Bearer <TOKEN>`.
   - `render:draft:read` — Läsa det delade utkastets metadata och filer.
   - `render:draft:write` — Öppna, redigera och spara delade utkast.
   - `render:pdf:inspect` — Begära och läsa PDF-kontroller för jobb som ägs av nyckeln.
-- **Kortlivade token (`uploadTicket` och `jobTicket`).** För att ladda upp ZIP, kontrollera status, avbryta, hämta filer eller ta bort ett jobb.
+- **Kortlivade token (`uploadTicket` och `jobTicket`).** För att ladda upp ZIP, kontrollera status, avbryta, hämta filer eller ta bort ett jobb. För att avbryta eller ta bort med en förnyad biljett behöver nyckeln även `render:create`.
 
 Välj uttryckligen behörigheterna för att läsa eller ändra dokumentets tillstånd och för att rensa revisioner när nyckeln utfärdas.
 
@@ -50,6 +50,7 @@ Nycklar som utfärdats separat får `404` för dessa åtgärder, även om de hö
 
 | Metod | Sökväg | Syfte |
 | --- | --- | --- |
+| `GET` | `/api/v1/job-tickets/list` | Jobbhistorik (`render:read:own`) |
 | `GET` / `HEAD` | `/api/v1/health` | Kontrollera om gatewayen svarar. Kräver ingen autentisering. HEAD returnerar inget innehåll. |
 | `GET` | `/api/v1/source-tickets` | Läs aktuella ZIP-gränser med en API-nyckel för rendering |
 | `POST` | `/api/v1/source-tickets` | Reservera underlag eller återanvänd samma användares ZIP |
@@ -65,7 +66,7 @@ Nycklar som utfärdats separat får `404` för dessa åtgärder, även om de hö
 | `GET` | `/api/v1/jobs/{jobId}` | Hämta jobbstatus och fel |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Avbryt ett jobb i kö eller under körning |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | Hämta PDF, loggar, strukturerade fel eller SVG |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Hämta en förhandsvisning `page-N.png` (`?dpi=300`) |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Hämta en förhandsvisning `page-N.png` (`page-2.png?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | Markera ett slutfört jobb för borttagning |
 | `GET` / `POST` | `/api/v1/projects` | Lista eller skapa sparade projekt |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Visa detaljer och revisioner, byt namn på eller ta bort projektet (dölj posten) |
@@ -75,10 +76,25 @@ Nycklar som utfärdats separat får `404` för dessa åtgärder, även om de hö
 | `POST` | `/api/v1/projects/{projectId}/draft/changes` | Tillämpa en uppsättning ändringar på exakt den angivna utkastversionen |
 | `POST` | `/api/v1/projects/{projectId}/draft/preview` | Skapa eller återanvänd en PDF-förhandsvisning av den angivna versionen |
 | `POST` | `/api/v1/projects/{projectId}/draft/save` | Spara ett utkast som en oföränderlig revision |
+
+### Miljö, teckensnitt och diagnostik {#api-environment}
+
+| Metod | Sökväg | Syfte |
+| --- | --- | --- |
 | `GET` | `/api/v1/environment` | Läs renderingsmiljön och gränserna |
 | `GET` | `/api/v1/environment/profiles` | Läs skrivprofiler och deras kontrollstatus |
 | `POST` | `/api/v1/environment/packages/check` | Kontrollera om de angivna paketen är installerade |
 | `GET` | `/api/v1/environment/packages/search` | Sök efter paketnamn |
+| `GET` | `/api/v1/fonts` | Lista teckensnitt (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/check` | Kontrollera nödvändiga teckensnitt (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/import` | Importera teckensnittspaket (Endast administratörer · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/export` | Exportera teckensnittspaket (Endast administratörer · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/diagnose` | Kontrollera teckensnittslagring (Endast administratörer · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts` | Ladda upp teckensnitt (`render:fonts:write`) |
+| `GET` | `/api/v1/fonts/{fontId}` | Visa detaljer om teckensnitt (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/{fontId}/share` | Dela med alla (endast administratörer) (`render:fonts:share`) |
+| `POST` | `/api/v1/fonts/{fontId}/disable` | Inaktivera teckensnitt (`render:fonts:write`) |
+| `DELETE` | `/api/v1/fonts/{fontId}` | Ta bort teckensnitt (`render:fonts:write`) |
 | `POST` | `/api/v1/environment/fonts/check` | Kontrollera om de angivna typsnitten är installerade |
 | `GET` | `/api/v1/environment/fonts/search` | Sök efter typsnittsnamn |
 | `POST` | `/api/v1/environment/requirements/check` | Jämför dokumentets krav med Runtime |
@@ -89,6 +105,16 @@ Nycklar som utfärdats separat får `404` för dessa åtgärder, även om de hö
 | `GET` | `/api/v1/job-tickets/{jobId}/manifest` | Läs identifierarna för jobbets underlag, Runtime och resultat |
 | `POST` | `/api/v1/pdf-inspections/compare` | Jämför kontrollresultaten för två PDF-filer |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Läs eller begär kontroll av den angivna PDF-filen |
+
+Skicka rubriken `Prefer: render-production-v1` i båda anropen för att få information om körningen.
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — Granska indata, villkor och mätvärden per steg. Ange `limit` och använd `page.nextOffset` som `offset` för nästa sida.
+- `POST /api/v1/pdf-inspections/compare` — Begär först en granskning av varje PDF och vänta på båda rapporterna. Jämför rapporterna med jobb-ID och PDF-filens SHA-256. Granska metadata, text och sidbilder var för sig. Enbart ett hashvärde garanterar inte att resultatet kan återskapas. PDF och SVG kan skilja sig åt.
+
+### Revisioner och lagring {#api-revisions}
+
+| Metod | Sökväg | Syfte |
+| --- | --- | --- |
 | `POST` | `/api/v1/projects/{projectId}/revisions` | Spara ett färdigt underlag som oföränderlig revision |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | Hämta jobbhistoriken för en revision |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/files` | Lista filerna i en sparad revision eller läs text genom att ange `path` |
@@ -97,8 +123,10 @@ Nycklar som utfärdats separat får `404` för dessa åtgärder, även om de hö
 | `GET` | `/api/v1/projects/{projectId}/document-state` | Läs villkor, antagande och vid behov revisionernas ändringshistorik |
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Ersätt villkoren vid förväntad version |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Ange eller ta bort den antagna revisionen |
-| `GET` | `/api/v1/projects/{projectId}/final-version` | Läs slutversionen av ditt eget projekt och bevarade resultat |
-| `PATCH` | `/api/v1/projects/{projectId}/final-version` | Ange, ersätt eller ta bort exakt det angivna slutjobbet. När det tas bort gäller den ursprungliga giltighetstiden igen. |
+| `GET` | `/api/v1/projects/{projectId}/output-retention` | [Visa hur projektresultat sparas](/sv/docs/projects/#project-output-retention) · `render:project:state:read` |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Granska och förklara följderna. Upprepa med `planHash` först efter bekräftelse. När skyddet tas bort kan resultat löpa ut direkt. `release-all` tar bort allt extra skydd. Slutversionen är fortfarande skyddad. · `render:project:state:write` |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | [Slutversion av ett projekt](/sv/docs/projects/#project-final-version) · `render:project:state:read` |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Slutversion av ett projekt](/sv/docs/projects/#project-final-version) · `render:project:state:write` |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Lista eller registrera projektets PDF-granskningar |
 | `GET` | `/api/v1/projects/{projectId}/storage-usage` | Läs projektets lagringsanvändning, Source-referenser som ägaren kan se och kontots kvot |
 | `POST` | `/api/v1/projects/{projectId}/revision-protection` | Ange eller ta bort uttryckligt skydd för en sparad revision |
@@ -110,10 +138,17 @@ Nycklar som utfärdats separat får `404` för dessa åtgärder, även om de hö
 > [!DETAILS] Sparade projekt och underhållslägen
 >
 > - **Förhandsvisning av delat utkast.** Skicka `version` med en API-nyckel som har `render:create` och `render:draft:write`. När token för returnerat `jobId` hämtas kan samma användare läsa förhandsvisningens status och resultat. Token för delade förhandsvisningar ger inte behörighet att avbryta eller ta bort.
-> - **Projektparametrar.** Använd `cursor` och `pageSize` för att bläddra i listor, detaljer och jobbhistorik. För att spara en revision (`POST .../revisions`) skickar du `sourceId`, `entrypoint` (relativ sökväg till en `.tex`), `displayName`, `originalFilename` och `outputs`. Revisionen återanvänds om projekt, underlag och startfil matchar. Rendering av en revision (`POST .../render`) kräver `Idempotency-Key` med 16–200 tecken. Utelämnas `outputs` används de ursprungliga inställningarna.
+> - Använd `cursor` och `pageSize` för listor. Skicka `sourceId`, `entrypoint`, `displayName` och `originalFilename` till `POST .../revisions` för att spara en revision. Åtgärden återanvänder en revision i samma projekt utan författarprofil om `sourceId`, `entrypoint`, `engine`, `outputs` och `fontIds` stämmer överens. Rendering av en revision (`POST .../render`) kräver `Idempotency-Key` med 16–200 tecken. Utelämnas `outputs` används de ursprungliga inställningarna.
 > - **Begränsningar vid underhåll**
 >   - `reject-new-jobs` tillåter att visa, byta namn på och ta bort projekt, spara revisioner och förbereda underlag. Nya jobb avvisas.
->   - `read-only` och `lockdown` avvisar projektändringar samt reservationer, uppladdningar, ändringar och referenser till underlag. För redan reserverade uppladdningar kontrolleras läget igen före publicering. Uppladdningen slutförs inte om det nya läget förbjuder det.
+>   - `read-only` — Läsning är tillåten. Projektändringar och skrivning till källfiler blockeras, även för redan reserverade uppladdningar.
+>   - `lockdown` (`503 LOCKDOWN`) — Nya förfrågningar, visningar och nedladdningar blockeras. Överföringar avbryts. Pågående jobb återgår till kön tills en administratör häver stoppet. Även vid ett kort stopp återgår förhandsvisningar, PDF-kontroller och dokumenttester till kön.
+
+`GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filtrera kontots jobb efter status, även engångsjobb. Förhandsvisningar av utkast ingår inte. Nästa sida — `status=failed&cursor=<nextCursor>`.
+
+Efter automatisk rensning finns jobben kvar i historiken tills posten löper ut. När både `status` och `detailAccess` är `expired` kan du inte öppna detaljerna.
+
+**`POST /api/v1/projects`** Rubriken `Idempotency-Key` är valfri. Skicka samma namn och nyckel igen inom 24 timmar för att hämta projektets ID. `409 IDEMPOTENCY_CONFLICT` (`displayName`) · `410 IDEMPOTENT_RESOURCE_GONE`.
 
 ## Hämta underlag för en fristående rendering {#単発sourceのダウンロード}
 
@@ -259,9 +294,11 @@ Content-Length: <ZIP size in bytes>
 
 ### Lagring och skydd för pågående hämtningar {#render-retention}
 
+Efter automatisk rensning av engångsresultat kan du köra jobbet igen så länge Source och jobbhistoriken finns kvar.
+
 Resultat från nya jobb sparas som standard i 7 dagar för engångsrendering och 30 dagar för rendering av projektrevisioner. Tiden räknas från PDF-publiceringen eller från jobbets slut eller senaste uppdatering. Efter utgången går det inte att påbörja en hämtning även om filer väntar på rensning. Det gäller webb, API, renderaren och Remote MCP. Hämtningar, återläsning av ZIP och MCP-läsningar som startats i tid förnyar ett skydd mot radering endast under dataöverföringen. Det släpps vid avslut eller frånkoppling. Vid onormalt avbrott går det ut 5 minuter efter senaste förnyelsen. Om förnyelsen misslyckas avbryts överföringen utan att utgångna filer återaktiveras.
 
-Varje nytt jobb sparar lagringsinställningarna när det tas emot. Ändringar gäller nya jobb. PDF-filen och publicerade SVG-resultat från en [slutversion av ett projekt](/sv/docs/projects/#project-final-version) sparas utan tidsgräns. Om valet tas bort eller ersätts återgår det förra jobbet till sin ursprungliga tidsgräns, som redan kan ha passerat. Se [lagringsinställningar i administrationen](/sv/docs/server-setup/#render-retention-controls).
+Varje nytt jobb sparar lagringsinställningarna när det tas emot. Ändringar gäller nya jobb. PDF-filen och publicerade SVG-resultat från en [slutversion av ett projekt](/sv/docs/projects/#project-final-version) sparas utan tidsgräns. Se [lagringsinställningar i administrationen](/sv/docs/server-setup/#render-retention-controls). Separat skydd finns kvar när du ändrar slutversionen. Ta bort båda skydden innan du tar bort ett jobb eller projekt eller försöker skapa SVG igen.
 
 ## Vanliga fel {#共通エラー}
 
@@ -278,6 +315,7 @@ HTTP-API:erna returnerar svarshuvudet både när begäran lyckas och när den mi
 | `400` | Ogiltiga indata, HTTP-huvuden eller ZIP-innehåll | Rätta data före omsändning |
 | `401` / `403` | Ogiltig eller utgången token eller otillräcklig behörighet | Kontrollera inloggningsuppgifter och rättigheter |
 | `404` / `410` | Jobbet eller filen saknas, tillhör en annan nyckel eller underlaget har gått ut | Skapa ett nytt jobb vid behov |
+| `408` | `UPLOAD_TIMEOUT` | Försök ladda upp igen |
 | `409` | Oförenligt tillstånd eller konflikt med `Idempotency-Key` | Kontrollera aktuell status |
 | `429` / `503` | Frekvensgräns, kapacitetsbrist, full kö eller underhåll | Vänta före nästa försök |
 
@@ -423,3 +461,36 @@ Om jobbet fortfarande pågår efter 60 frågor kan du använda visat `jobId` fö
 >     data=data,
 > ).raise_for_status()
 > ```
+
+## Extra teckensnitt {#追加フォント}
+
+Uppladdade teckensnitt är privata. Endast administratörer kan dela sina egna. Andra kan läsa originalet via TeX. Dela bara om vidare spridning är tillåten.
+
+`GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
+
+`POST /api/v1/fonts` · `application/octet-stream` · TTF/OTF/TTC/OTC ≤ 32 MiB · `licenseText` ≤ 64 KiB.
+
+Använd ett filnamn i ASCII på högst 128 byte inklusive filändelsen.
+Skicka en JSON-rad i UTF-8, LF och teckensnittets byte. Ange den totala storleken i Content-Length.
+
+```json
+{"filename":"Example.ttf","version":"1.0","licenseName":"OFL","licenseText":"…"}
+```
+
+Ange `fontIds` när du renderar en Source och sparar en version. Redigeringar och utkastets förhandsvisning ärver valet. MCP tillåter inte uppladdning av teckensnitt. Extra teckensnitt kräver LuaLaTeX eller XeLaTeX. Välj högst 16 teckensnitt (64 MiB). `"fontIds": ["font_…"]`
+
+När du försöker spara ett utkast igen spelar ordningen i `fontIds` ingen roll. Utelämna fältet för att ärva teckensnitten eller skicka `[]` för att rensa urvalet.
+
+Regular och Bold i samma familj kan ha separata filer. Använd unika filnamn och stilnamn. Vikt, lutning eller bredd måste skilja sig åt. Välj ett variabelt typsnitt som det enda i sin familj.
+
+Kontrollera nödvändiga teckensnitt · `POST /api/v1/fonts/check` · `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` / `{"projectId":"project_…","revisionId":"revision_…"}` → `items`, `candidates`, `unavailable`, `truncated`.
+
+`GET /api/v1/job-tickets/{jobId}/diagnostics` · `Prefer: diagnostics-fonts` → `diagnostics.missingFonts`.
+
+Endast administratörer · `/fonts/export` `{"fontIds":["font_…"]}` → `application/octet-stream` → `/fonts/import` (≤ 16, 32 MiB). `/fonts/diagnose` `{}` → `plan` → `{"repair":"…"}` (Rensa utgångna uppladdningar).
+
+När du sparar kontrolleras också att ärvda teckensnitt fungerar med den valda motorn. Varje process kan exportera två paket åt gången. `503 FONT_EXPORT_BUSY` innebär att du ska vänta det antal sekunder som anges i `Retry-After` innan du försöker igen.
+
+Kontrollera att licensen tillåter serveranvändning, inbäddning och delning. Ladda upp en fil i taget utan arkiv.
+
+Använd LuaLaTeX för variabla teckensnitt. Färgteckensnitt stöds inte. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.

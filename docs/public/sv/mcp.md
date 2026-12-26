@@ -4,10 +4,10 @@ category: AI och MCP
 title: Anslut ChatGPT eller Claude
 description: Anslut Remote MCP via OAuth eller arbeta direkt med lokala filer via Local MCP.
 navOrder: 45
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "69f27a5a1463"
-translatedFrom: "fcd9bd6df4fd"
+revision: "6f77d959a3c3"
+translatedFrom: "97ce9f174373"
 ---
 
 ## Anslut via Remote MCP {#通常はremote-mcpを使う}
@@ -79,7 +79,7 @@ Skicka dokumentets text till assistenten för att generera PDF och SVG, diagnost
 > | Versioner | `list_project_revision_files`, `get_project_revision_file`, `get_project_revision_diff`, `get_project_revision_downloads` |
 > | Utkast | `get_project_draft`, `open_project_draft`, `get_project_draft_file`, `apply_project_changes`, `render_project_draft`, `save_project_draft` |
 > | Krav och granskningar | `get_project_document_state`, `update_project_document_conditions`, `adopt_project_revision`, `record_project_pdf_review`, `list_project_pdf_reviews` |
-> | Versionshantering | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status`, `get_project_final_version`, `update_project_final_version` |
+> | Versionshantering | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status`, `get_project_output_retention`, `update_project_output_retention` (`mcp:delete`), `get_project_final_version`, `update_project_final_version` (`mcp:delete`) |
 > | Uppladdningar och aktiverade bilagor | `get_source_upload_status`, `import_source_attachment`, `get_source_attachment_status` |
 > | Direkt kontroll (endast testkonton) | `verify_attachment_delivery_origin` |
 > | Granskning      | `get_render_diagnostics`, `read_render_log`, `get_render_artifacts`, `get_render_manifest` |
@@ -102,7 +102,14 @@ Skicka dokumentets text till assistenten för att generera PDF och SVG, diagnost
 > - `check_document_requirements` med `inspectEntrypoint` visar statiska kandidater och `unknown` med radnummer. Upprepa `probe_document_requirements` oförändrat. Resultaten (`incompatible_engine`, `missing_import`, `not_checked`) beror på miljö, motor, indata och `checkerVersion`. Försök senare vid `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT`. Kombinerade teckenföljder kontrolleras inte. Local MCP använder `Prefer: document-requirements-evidence` och godtar äldre svar.
 > - `externalProcessing` visar utifrån paketets dokumentation om normal användning kräver shell escape eller ett annat program som tjänsten inte kör (`depends_on_use`). Det beror på vilka alternativ och kommandon som används, inte på installationen. Paket som inte har undersökts har `not_checked`. När kvalitetsrapporten är klar jämför `renderedPdf` (`jobId`, `pdfSha256`) de typsnitt som krävs med namnen i den färdiga PDF-filen i `renderedPdfFonts`. Med `postScriptName` kan ett typsnitt som saknas anges som `not_listed`. Kontrollera den slutliga kvaliteten på sidorna. I Local MCP kräver jämförelsen även behörigheten `render:pdf:inspect`.
 > - `get_render_preview_sheet` visar upp till fyra sidor. `locate_render_source` mäter i punkter från övre vänstra hörnet före rotation och beskärning. `compare_render_quality` jämför upp till tolv sidor. LuaLaTeX använder via `reproducibility` starttiden för varje körning (`latest`) eller fast UTC-tid (`fixed`). Jobb som skapades före det här alternativet använder tidpunkten då de togs emot, även när bara SVG körs om. Se `workerObservations[].appliedReproducibility` i manifestet.
+> - `get_render_manifest` — Granska indata, villkor och mätvärden per steg. Ange `limit` och använd `page.nextOffset` som `offset` för nästa sida. Enbart ett hashvärde garanterar inte att resultatet kan återskapas. PDF och SVG kan skilja sig åt.
 > - **Gränser och fel.** När verktygets minutgräns överskrids returneras `REMOTE_MCP_RATE_LIMIT` (status `429`) med sekunder till nästa försök i både `structuredContent` och vanligt `content`. Andra användares jobb och underlag behandlas som om de inte finns.
+
+`get_project_revision_jobs` · `{"account":true,"status":"failed","pageSize":20}` — Filtrera kontots jobb efter status, även engångsjobb. Förhandsvisningar av utkast ingår inte. `pageSize` 1–50 · `nextCursor` → `cursor`
+
+Efter automatisk rensning finns jobben kvar i historiken tills posten löper ut. När både `status` och `detailAccess` är `expired` kan du inte öppna detaljerna.
+
+`create_project` · `idempotencyKey` — Om svaret uteblir, försök igen inom 24 timmar med samma namn och nyckel.
 
 ### Behörigheter per anslutning {#接続方式ごとの操作と権限}
 
@@ -159,8 +166,10 @@ Läs `get_authoring_guide` · `local`. Kontrollera diagnostik och alla sidor (`g
 | `protect_project_revision` | Ändra skydd (`render:create`) |
 | `apply_project_revision_cleanup` | Ta bort bekräftade referenser och logga åtgärden. Kontrollera varför data finns kvar. Upprepa urval och `planHash` inom 24 timmar (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Kontrollera borttagningar med `projectId` och `planHash` inom 24 timmar (`render:project:read`) |
+| `get_project_output_retention` | [Visa hur projektresultat sparas](/sv/docs/projects/#project-output-retention) · `render:project:state:read` |
+| `update_project_output_retention` | `hours` anger tiden för nya jobb. `inherit` återställer aktuellt standardvärde. Kontrollera `plan.job` innan du ändrar ett jobb med `target`. En kortare tid kan löpa ut direkt. Granska och förklara följderna. Upprepa med `planHash` först efter bekräftelse. När skyddet tas bort kan resultat löpa ut direkt. `release-all` tar bort allt extra skydd. Slutversionen är fortfarande skyddad. · `render:project:state:write` |
 | `get_project_final_version` | Läs slutversionen och `selectionRevision` (`render:project:state:read`) |
-| `update_project_final_version` | Välj, ersätt eller ta bort slutversionen efter användarens bekräftelse. Tidigare filer får tillbaka sin ursprungliga tidsgräns och kan raderas (`render:project:state:write`) |
+| `update_project_final_version` | [Slutversion av ett projekt](/sv/docs/projects/#project-final-version) · `render:project:state:write` |
 | `get_project_draft` / `get_project_draft_file` | Läs delat utkast (`render:draft:read`) |
 | `open_project_draft` / `apply_project_changes` / `save_project_draft` | Öppna, ändra och spara utkast (`render:draft:write`) |
 | `render_project_draft` | Förhandsvisa det delade utkastet (`render:create` + `render:draft:write`) |
@@ -177,15 +186,15 @@ Läs `get_authoring_guide` · `local`. Kontrollera diagnostik och alla sidor (`g
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | Beskär eller sammanställ PDF-förhandsvisningar, slå upp positioner med SyncTeX eller jämför inspektionsrapporter (`render:pdf:inspect`) |
 | `download_render_artifacts`                                                                                | Hämta PDF, SVG, loggar och strukturerade fel (`render:read:own`) |
 | `download_source` | Sparar underlag för en fristående rendering som `<sourceId>.zip` eller sparar en enskild fil med `path`, med den relativa mappstrukturen kvar under `outputDirectory` (normalt `.render`). Kontrollerar storlek och SHA-256 och returnerar `OUTPUT_CONFLICT` om målet redan finns. Kräver `render:read:own` och en Renderer som låter dig hämta underlag. |
-| `cancel_render`                                                                                            | Avbryt ett aktivt jobb                                                                                                                  |
-| `delete_render`                                                                                            | Ta bort ett slutfört jobb                                                                                                               |
+| `cancel_render`                                                                                            | Avbryt ett aktivt jobb · `render:read:own` + `render:create` |
+| `delete_render`                                                                                            | Ta bort ett slutfört jobb · `render:read:own` + `render:create` |
 
 > [!DETAILS] Regler för verktygen i Local MCP
 >
 > - **Ett eller flera dokument.** För ett enda dokument sköter `render_project` hela flödet. Standardvärdet för `entrypoint` är `main.tex` och för `outputs` är det `["pdf"]`. Ange `["pdf","svg"]` för att även få SVG. Om användaren anger flera huvuddokument, anropa `upload_source` en gång och återanvänd returnerat `sourceId` vid ett anrop till `create_render_job` per dokument. Kompilera inte på eget initiativ alla `.tex` i mappen.
 > - **Sparade projekt.** Efter `upload_source` använder du `attach_project_revision` för att spara en revision. Det går att kombinera med tillfälliga `render_project`-åtgärder utan att spara ett projekt.
 > - **Förhandsvisningar.** `download_render_artifacts` sparar normalt bara befintliga PNG-filer. För ytterligare sidor, ange till exempel `outputDirectory: "<job-output-directory>", previewPages: [2, 5]`. Alla sidor genereras inte automatiskt. Misslyckas väntan behålls redan sparade lokala filer.
-> - **Svar.** Varje verktyg publicerar ett `outputSchema` med ett objekt på högsta nivån. Det returnerar maskinläsbart `structuredContent` (bland annat status, underlags- och jobb-ID, sökvägar och strukturerade fel) samt ett kort TextContent för äldre klienter.
+> - **Svar.** Varje verktyg publicerar ett `outputSchema` med ett objekt på högsta nivån. Det returnerar maskinläsbart `structuredContent` (bland annat status, underlags- och jobb-ID, sökvägar och strukturerade fel) samt ett kort TextContent för äldre klienter. För att hålla listan kort visar schemat bara vissa begränsningar för kapslade fält. Servern kontrollerar alla begränsningar.
 > - **Destruktiva åtgärder.** Anropa `cancel_render` och `delete_render` bara på användarens uttryckliga begäran.
 
 ## Inloggningsuppgifter för Local MCP {#local-mcpの資格情報}
@@ -200,3 +209,27 @@ Läs `get_authoring_guide` · `local`. Kontrollera diagnostik och alla sidor (`g
 - Bekräfta varje destruktiv åtgärd och stäng av onödiga verktyg i klienten, exempelvis under Search and tools i Claude.
 - Koppla från via klientens anslutningsinställningar. Upptäcks återanvändning av en förnyelsetoken återkallas hela auktoriseringen.
 - Ange bara jobb-ID och felkod när du ber om hjälp. Dela inte källor, PDF-filer, token eller oredigerade loggar.
+
+## Extra teckensnitt {#追加フォント}
+
+I Local MCP visar `operationAvailability` om du kan söka i körmiljön (`search_fonts`), visa listan och detaljerna för registrerade teckensnitt (`search_fonts.registered`) och kontrollera beroenden (`search_fonts.check`). Anropa `search_fonts` i alla tre fallen.
+
+Använd collection=registered utan query för att lista ID:n för fontIds. `search_fonts` → `{"collection":"registered"}` (Local `render:fonts:read`, Remote `mcp:read`). Använd referenser från samma anslutning i `fontIds` på den offentliga gatewayen.
+
+Ange `fontIds` när du renderar en Source och sparar en version. Redigeringar och utkastets förhandsvisning ärver valet. MCP tillåter inte uppladdning av teckensnitt. Extra teckensnitt kräver LuaLaTeX eller XeLaTeX. Välj högst 16 teckensnitt (64 MiB).
+
+När du försöker spara ett utkast igen spelar ordningen i `fontIds` ingen roll. Utelämna fältet för att ärva teckensnitten eller skicka `[]` för att rensa urvalet.
+
+Regular och Bold i samma familj kan ha separata filer. Använd unika filnamn och stilnamn. Vikt, lutning eller bredd måste skilja sig åt. Välj ett variabelt typsnitt som det enda i sin familj.
+
+- Local — `create_render_job`, `render_project`
+- Remote — `create_render`
+- Local / Remote — `attach_project_revision`, `save_project_draft`
+
+Kontrollera nödvändiga teckensnitt · `search_fonts` → `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` / `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` → `report` (Local `render:fonts:read` + `render:project:read`, Remote `mcp:read`).
+
+`get_render_diagnostics` → `diagnostics.missingFonts`.
+
+Ange ID från samma anslutning i `fontId` för mer information. `search_fonts` → `{"collection":"registered","fontId":"…"}`
+
+Använd LuaLaTeX för variabla teckensnitt. Färgteckensnitt stöds inte.

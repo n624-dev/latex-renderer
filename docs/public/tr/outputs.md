@@ -4,10 +4,10 @@ category: Web ve CLI
 title: PDF, PNG ve SVG alma
 description: PDF’yi kaydedin, sayfa görüntülerini indirin ve denklemlerle TikZ çizimlerini SVG olarak dışa aktarın veya yeniden çıkarın.
 navOrder: 55
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.5.0"
-revision: "e073f7c7b2ff"
-translatedFrom: "591789b053c4"
+revision: "6e28a410b409"
+translatedFrom: "dd06b3f4aaa9"
 ---
 
 ## PDF açma ve kaydetme {#pdf-を開く-保存する}
@@ -20,6 +20,8 @@ n624-latex jobs download <jobId> --pdf-only --output .render
 ```
 
 ## Sayfa görüntülerini alma {#ページ画像を取得する}
+
+Düzenleyici PDF’yi gösteremezse yalnızca açık sayfanın PNG görüntüsünü ister.
 
 Sayfaların tamamını görüntü olarak almak için PNG önizlemelerini kullanın. Başlangıçta yalnızca 1. sayfa oluşturulur. Diğerleri istek üzerine hazırlanır. Sayfa hazırlanıyorsa bekleyin veya aynı sayfayı tekrar açın. Bu sırada tamamlanmış PDF’yi indirebilirsiniz.
 
@@ -40,7 +42,7 @@ PNG dosyaları varsayılan olarak 150 DPI’dır. Başka bir boyut için yalnız
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
 
-En fazla 1.200 DPI veya kenar başına 8.192 px istenebilir. Bir görüntü en fazla 16 milyon piksel ve 10 MiB olabilir. Bu, A4 için yaklaşık 400 DPI’dır. Daha büyük istekler hata döndürür, hiçbir zaman daha küçük bir görüntü döndürmez. PDF yeniden derlenmez.
+En fazla 1.200 DPI veya kenar başına 8.192 px istenebilir. Bir görüntü en fazla 16 milyon piksel ve 10 MiB olabilir. Bu, A4 için yaklaşık 400 DPI’dır. Daha büyük istekler hata döndürür, hiçbir zaman daha küçük bir görüntü döndürmez. PDF yeniden derlenmez. Sayfa başına 8, iş başına toplam 200 özel boyut seçebilirsiniz. Başarısız istekler bir saat boyunca sayılır. `PREVIEW_VARIANT_LIMIT` için mevcut bir boyutu seçin.
 
 ## Denklemleri ve TikZ’yi SVG olarak kaydetme {#数式と-tikz-を-svg-で保存する}
 
@@ -67,6 +69,6 @@ n624-latex jobs retry-svg <jobId> --output .render
 **Koşullar ve deneme sınırı**
 - Özgün kaynaklar ve nihai PDF mevcut olduğu, sunucunun TeX ortamı değişmediği sürece ilk deneme dahil **en fazla 8 deneme** yapılabilir. Yeni denemeler dosyaların saklanma süresini uzatmaz.
 - Sorun sürerse sonuç sayfasındaki veya `.render/svg/errors.json` içindeki tanılamayı inceleyin.
-- `SVG_RUNTIME_CHANGED` görünürse veya eski bir işte yeniden deneme düğmesi kullanılamıyorsa [özgün belgeden veya kayıtlı revizyondan yeni bir dönüştürme başlatın](/tr/docs/web/#以前の文書や結果を開く).
+- TeX ortamı değişirse (`SVG_RUNTIME_CHANGED`) web uygulamasında yeni bir işle PDF ve SVG oluşturun. Önceki PDF hâlâ indirilebilir. Bu seçenek yoksa [özgün belgeden veya kayıtlı revizyondan yeni bir dönüştürme başlatın](/tr/docs/web/#以前の文書や結果を開く).
 
 Ayrıca [HTTP API üzerinden indirme ve yeniden deneme](/tr/docs/api/#pdfの先行公開とsvgの再試行) ile [çıktı işleme belirtimine](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-output-stages.md) bakın.

@@ -2,39 +2,138 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 export { openStorageFile as openBackupFile } from "../../packages/database/src/storage-file.ts";
 
-const finalOutputPath = /^jobs\/job_[a-f0-9]{32}\/(?:output|outputs\/[1-9][0-9]*)\/(?:result\.pdf|svg\/(?:manifest\.json|objects\/(?:math|tikz)-[0-9]{6}\.svg))$/;
-const backupFilePath = /^(?:manifest\.json|renderer\.sqlite3|project-sources\/source_[a-f0-9]{32}\/source\.zip)$/;
+const finalOutputPath =
+  /^jobs\/job_[a-f0-9]{32}\/(?:output|outputs\/[1-9][0-9]*)\/(?:result\.pdf|svg\/(?:manifest\.json|objects\/(?:math|tikz)-[0-9]{6}\.svg))$/;
+const backupFilePath =
+  /^(?:manifest\.json|renderer\.sqlite3|fonts\/[a-f0-9]{64}|project-sources\/source_[a-f0-9]{32}\/source\.zip)$/;
 const maxArchiveEntries = 1_000_000;
 
-export const availableUnbackedArtifactSql = `a.storage_available=1 AND NOT EXISTS (
-  SELECT 1 FROM project_final_output_matches f WHERE f.job_id=a.job_id AND f.id=a.id
-)`;
+function hasKeptJobs(database) {
+  return database
+    .prepare("SELECT 1 FROM sqlite_schema WHERE name='project_kept_jobs'")
+    .get();
+}
+
+export function availableUnbackedArtifactSql(database) {
+  return `a.storage_available=1 AND NOT EXISTS (
+    SELECT 1 FROM project_final_output_matches f WHERE f.job_id=a.job_id AND f.id=a.id
+  )${
+    hasKeptJobs(database)
+      ? ` AND NOT EXISTS (
+    SELECT 1 FROM project_kept_output_matches k WHERE k.job_id=a.job_id AND k.id=a.id
+  )`
+      : ""
+  }`;
+}
+
+export function fontBackupRows(database) {
+  if (
+    !database
+      .prepare(
+        "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='font_versions'",
+      )
+      .get()
+  )
+    return [];
+  return database
+    .prepare(
+      `SELECT DISTINCT sha256,size FROM font_versions
+    WHERE state IN ('ready','disabled') ORDER BY sha256`,
+    )
+    .all()
+    .map(({ sha256, size }) => {
+      if (
+        typeof sha256 !== "string" ||
+        !/^[a-f0-9]{64}$/.test(sha256) ||
+        !Number.isSafeInteger(size) ||
+        size <= 0
+      )
+        throw new Error("Font backup metadata is invalid");
+      return { sha256, size, storagePath: `fonts/${sha256}` };
+    });
+}
 
 export function projectFinalArtifactRows(database) {
-  if (!database.prepare("SELECT 1 FROM sqlite_schema WHERE name='project_final_versions'").get()) return [];
-  const invalid = database.prepare(`SELECT f.project_id FROM project_final_versions f
-    WHERE NOT EXISTS (SELECT 1 FROM project_final_version_artifacts s
-      WHERE s.project_id=f.project_id AND s.type='pdf' AND s.relative_path='result.pdf')
+  if (
+    !database
+      .prepare(
+        "SELECT 1 FROM sqlite_schema WHERE name='project_final_versions'",
+      )
+      .get()
+  )
+    return [];
+  const finals = retainedRows(database, false);
+  if (!hasKeptJobs(database)) return finals;
+  // Validate both snapshots, but copy and charge a shared generation once.
+  const finalJobs = new Set(finals.map(({ jobId }) => jobId));
+  return finals.concat(
+    retainedRows(database, true).filter(({ jobId }) => !finalJobs.has(jobId)),
+  );
+}
+
+function retainedRows(database, kept) {
+  const jobs = kept ? "project_kept_jobs" : "project_final_versions";
+  const files = kept
+    ? "project_kept_artifacts"
+    : "project_final_version_artifacts";
+  const matches = kept
+    ? "project_kept_output_matches"
+    : "project_final_output_matches";
+  const link = kept ? "s.job_id=f.job_id" : "s.project_id=f.project_id";
+  const invalid = database
+    .prepare(
+      `SELECT f.project_id FROM ${jobs} f
+    WHERE NOT EXISTS (
+      SELECT 1 FROM jobs j JOIN project_revisions r ON r.id=j.project_revision_id
+      JOIN projects p ON p.id=r.project_id JOIN sources src ON src.id=r.source_id
+      WHERE j.id=f.job_id AND p.id=f.project_id AND p.deleted_at IS NULL
+        AND j.user_id=p.owner_user_id AND src.owner_user_id=j.user_id
+        AND j.source_id=src.id AND j.source_sha256=src.sha256 AND j.source_size=src.size
+        AND src.status='ready' AND j.entrypoint=r.entrypoint AND j.engine=r.engine
+        AND j.deletion_status='retained')
+    OR NOT EXISTS (SELECT 1 FROM ${files} s
+      WHERE ${link} AND s.type='pdf' AND s.relative_path='result.pdf')
     OR EXISTS (SELECT 1 FROM project_final_output_candidates a WHERE a.job_id=f.job_id
-      AND NOT EXISTS (SELECT 1 FROM project_final_version_artifacts s
-        WHERE s.project_id=f.project_id AND s.relative_path=a.relative_path))
-    LIMIT 1`).get();
-  if (invalid) throw new Error("Project final artifact selection is incomplete or changed");
-  return database.prepare(`SELECT f.project_id AS projectId,j.project_revision_id AS revisionId,j.source_id AS sourceId,
+      AND NOT EXISTS (SELECT 1 FROM ${files} s
+        WHERE ${link} AND s.relative_path=a.relative_path))
+    LIMIT 1`,
+    )
+    .get();
+  if (invalid)
+    throw new Error(
+      "Project final artifact selection is incomplete or changed",
+    );
+  return database
+    .prepare(
+      `SELECT f.project_id AS projectId,j.project_revision_id AS revisionId,j.source_id AS sourceId,
     f.job_id AS jobId,s.storage_generation AS generation,s.relative_path AS relativePath,s.size,s.sha256,m.id AS matchedId
-    FROM project_final_versions f LEFT JOIN jobs j ON j.id=f.job_id
-    JOIN project_final_version_artifacts s ON s.project_id=f.project_id
-    LEFT JOIN project_final_output_matches m ON m.project_id=s.project_id AND m.relative_path=s.relative_path
-    ORDER BY f.project_id,s.relative_path`).all().map(({ matchedId, ...row }) => {
-    if (matchedId === null || row.revisionId === null || row.sourceId === null)
-      throw new Error("Project final artifact selection is incomplete or changed");
-    const output = row.generation === null ? "output" : `outputs/${row.generation}`;
-    const storagePath = `jobs/${row.jobId}/${output}/${row.relativePath}`;
-    if (!finalOutputPath.test(storagePath) || !Number.isSafeInteger(row.size) || row.size < 0 ||
-        !/^[a-f0-9]{64}$/.test(row.sha256))
-      throw new Error("Project final artifact metadata is invalid");
-    return { ...row, storagePath };
-  });
+    FROM ${jobs} f LEFT JOIN jobs j ON j.id=f.job_id
+    JOIN ${files} s ON ${link}
+    LEFT JOIN ${matches} m ON m.project_id=f.project_id AND m.job_id=f.job_id AND m.relative_path=s.relative_path
+    ORDER BY f.project_id,f.job_id,s.relative_path`,
+    )
+    .all()
+    .map(({ matchedId, ...row }) => {
+      if (
+        matchedId === null ||
+        row.revisionId === null ||
+        row.sourceId === null
+      )
+        throw new Error(
+          "Project final artifact selection is incomplete or changed",
+        );
+      const output =
+        row.generation === null ? "output" : `outputs/${row.generation}`;
+      const storagePath = `jobs/${row.jobId}/${output}/${row.relativePath}`;
+      if (
+        !finalOutputPath.test(storagePath) ||
+        !Number.isSafeInteger(row.size) ||
+        row.size < 0 ||
+        !/^[a-f0-9]{64}$/.test(row.sha256)
+      )
+        throw new Error("Project final artifact metadata is invalid");
+      return { ...row, storagePath };
+    });
 }
 
 // integrity_check does not check references: both are required, including for
@@ -49,28 +148,40 @@ export function assertBackupDatabase(database) {
 
 export function readBackupApplicationIdentity(manifest) {
   if (manifest == null) return null;
-  const { version, commit, rendererRuntimeFingerprint, rendererRuntimeIdentity } = manifest;
+  const {
+    version,
+    commit,
+    rendererRuntimeFingerprint,
+    rendererRuntimeIdentity,
+  } = manifest;
   if (
     typeof version !== "string" ||
     !/^\d+\.\d+\.\d+(?:-rc\.[1-9]\d*)?$/.test(version) ||
-    typeof commit !== "string" || !/^[a-f0-9]{40}$/.test(commit) ||
-    typeof rendererRuntimeFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(rendererRuntimeFingerprint)
-  ) throw new Error("Invalid backup application release identity");
-  if (rendererRuntimeIdentity !== undefined &&
-      (rendererRuntimeIdentity?.schemaVersion !== 2 ||
-       typeof rendererRuntimeIdentity.fingerprint !== "string" ||
-       !/^[a-f0-9]{64}$/.test(rendererRuntimeIdentity.fingerprint)))
+    typeof commit !== "string" ||
+    !/^[a-f0-9]{40}$/.test(commit) ||
+    typeof rendererRuntimeFingerprint !== "string" ||
+    !/^[a-f0-9]{64}$/.test(rendererRuntimeFingerprint)
+  )
+    throw new Error("Invalid backup application release identity");
+  if (
+    rendererRuntimeIdentity !== undefined &&
+    (rendererRuntimeIdentity?.schemaVersion !== 2 ||
+      typeof rendererRuntimeIdentity.fingerprint !== "string" ||
+      !/^[a-f0-9]{64}$/.test(rendererRuntimeIdentity.fingerprint))
+  )
     throw new Error("Invalid backup Runtime identity");
   return {
     version,
     commit,
     rendererRuntimeFingerprint,
-    ...(rendererRuntimeIdentity === undefined ? {} : {
-      rendererRuntimeIdentity: {
-        schemaVersion: rendererRuntimeIdentity.schemaVersion,
-        fingerprint: rendererRuntimeIdentity.fingerprint,
-      },
-    }),
+    ...(rendererRuntimeIdentity === undefined
+      ? {}
+      : {
+          rendererRuntimeIdentity: {
+            schemaVersion: rendererRuntimeIdentity.schemaVersion,
+            fingerprint: rendererRuntimeIdentity.fingerprint,
+          },
+        }),
   };
 }
 
@@ -97,14 +208,22 @@ function expectedBackupEntries(manifest) {
   const files = new Map([["manifest.json", null]]);
   const directories = new Set();
   const add = (path, size) => {
-    if (typeof path !== "string" ||
-        (!backupFilePath.test(path) && !finalOutputPath.test(path)) ||
-        files.has(path) || !Number.isSafeInteger(size) || size < 0)
+    if (
+      typeof path !== "string" ||
+      (!backupFilePath.test(path) && !finalOutputPath.test(path)) ||
+      files.has(path) ||
+      !Number.isSafeInteger(size) ||
+      size < 0
+    )
       throw new Error("Backup manifest file entries are invalid");
     files.set(path, size);
     // A directory entry is optional, but it must be an ancestor of a
     // recorded file. Siblings with many SVGs share the same directory budget.
-    for (let end = path.lastIndexOf("/"); end !== -1; end = path.lastIndexOf("/", end - 1)) {
+    for (
+      let end = path.lastIndexOf("/");
+      end !== -1;
+      end = path.lastIndexOf("/", end - 1)
+    ) {
       const directory = path.slice(0, end + 1);
       if (directories.has(directory)) break;
       directories.add(directory);
@@ -119,6 +238,9 @@ function expectedBackupEntries(manifest) {
     for (const source of manifest.projectSources.sources)
       add(source?.relativePath, source?.size);
   }
+  const fonts = manifest.fonts ?? [];
+  if (!Array.isArray(fonts)) throw new Error("Font backup manifest is invalid");
+  for (const font of fonts) add(font?.storagePath, font?.size);
   const artifacts = manifest.projectFinalArtifacts ?? [];
   if (!Array.isArray(artifacts))
     throw new Error("Project final artifact manifest is invalid");
@@ -164,8 +286,7 @@ export async function validateBackupArchive(path, manifest) {
             );
           const [, type, bytes, entry] = fields;
           const size = Number(bytes);
-          if (type === "d" && size === 0 && directories.delete(entry))
-            continue;
+          if (type === "d" && size === 0 && directories.delete(entry)) continue;
           if (
             type === "-" &&
             Number.isSafeInteger(size) &&
@@ -190,7 +311,42 @@ export async function validateBackupArchive(path, manifest) {
   }
 }
 
-export function projectSourceRows(database) {
+// Only run on private copies. A Draft preview reads its frozen files instead
+// of jobs.source_id. Terminal transitions release those files via the same
+// triggers used by the Worker, so collect the archive inventory afterwards.
+export function reconcileSnapshotJobs(database, at) {
+  database.exec("BEGIN");
+  database.exec(`
+    UPDATE jobs SET lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL
+    WHERE lease_owner IS NOT NULL AND status='canceled'
+  `);
+  const cancel = `UPDATE jobs AS j SET status='canceled',render_status='canceled',
+    error_code='BACKUP_INPUT_UNAVAILABLE',error_message='Job input was not backed up',
+    completed_at=:at,updated_at=:at,lease_owner=NULL,lease_expires_at=NULL,
+    heartbeat_at=NULL,reserved_output_bytes=0,output_size=0
+    WHERE status IN ('reserved','uploading','queued','validating','running')`;
+  database
+    .prepare(
+      `${cancel} AND source_id IS NULL AND NOT (
+    status IN ('queued','validating','running')
+    AND EXISTS (SELECT 1 FROM job_draft_input_files f
+      WHERE f.job_id=j.id AND f.path=j.entrypoint)
+    AND NOT EXISTS (SELECT 1 FROM job_draft_input_files f
+      LEFT JOIN sources s ON s.id=f.source_id
+      WHERE f.job_id=j.id AND (s.owner_user_id IS NOT j.user_id OR s.status<>'ready'))
+  )`,
+    )
+    .run({ at });
+  database
+    .prepare(
+      `${cancel} AND source_id IS NOT NULL
+    AND source_id NOT IN (${projectSourceIds(database)})`,
+    )
+    .run({ at });
+  database.exec("COMMIT");
+}
+
+function projectSourceIds(database) {
   const hasDrafts =
     database
       .prepare(
@@ -203,10 +359,7 @@ export function projectSourceRows(database) {
         "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='job_draft_input_files'",
       )
       .get() !== undefined;
-  return database
-    .prepare(
-      `SELECT s.id,s.storage_key,s.size,s.sha256 FROM sources s WHERE s.id IN (
-       SELECT r.source_id FROM project_revisions r JOIN projects p ON p.id=r.project_id
+  return `SELECT r.source_id FROM project_revisions r JOIN projects p ON p.id=r.project_id
        WHERE p.deleted_at IS NULL
        ${
          hasDrafts
@@ -221,7 +374,14 @@ export function projectSourceRows(database) {
        SELECT f.source_id FROM job_draft_input_files f JOIN jobs j ON j.id=f.job_id
        WHERE j.status IN ('queued','validating','running') OR j.lease_owner IS NOT NULL`
            : ""
-       }
+       }`;
+}
+
+export function projectSourceRows(database) {
+  return database
+    .prepare(
+      `SELECT s.id,s.storage_key,s.size,s.sha256 FROM sources s WHERE s.id IN (
+       ${projectSourceIds(database)}
      ) ORDER BY s.id`,
     )
     .all();

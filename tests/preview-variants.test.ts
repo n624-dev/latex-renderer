@@ -16,6 +16,8 @@ import {
   artifactStoragePath,
   waitForPreview,
 } from "@latex-renderer/database";
+import { latestDatabaseMigration } from "../packages/database/src/migrations.js";
+import { applyMigrationsThrough } from "./fixtures/database-migrations.js";
 import {
   pipelineDocument,
   sourcePipelineFixture,
@@ -68,19 +70,31 @@ async function fixture() {
     const output = { image: png(500, 707), geometry: "500 707\n", exitCode: 0 };
     const run = vi
       .spyOn(stage, "runRendererStage")
-      .mockImplementation(async (_db, _config, _job, _input, directory, options) => {
-        const path = options.variant?.arguments[3];
-        if (path === undefined) throw new Error("Expected a sized page");
-        if (output.exitCode === 0) {
-          await fs.mkdir(join(directory, path, ".."), { recursive: true });
-          await fs.writeFile(join(directory, path), output.image);
-          await fs.writeFile(join(directory, "geometry"), output.geometry);
-        }
-        return { exitCode: output.exitCode, timedOut: false, stderr: "" };
-      });
-    const request = (resolution?: PreviewResolution, page = 1, at = new Date()) =>
+      .mockImplementation(
+        async (_db, _config, _job, _input, directory, options) => {
+          const path = options.variant?.arguments[3];
+          if (path === undefined) throw new Error("Expected a sized page");
+          if (output.exitCode === 0) {
+            await fs.mkdir(join(directory, path, ".."), { recursive: true });
+            await fs.writeFile(join(directory, path), output.image);
+            await fs.writeFile(join(directory, "geometry"), output.geometry);
+          }
+          return { exitCode: output.exitCode, timedOut: false, stderr: "" };
+        },
+      );
+    const request = (
+      resolution?: PreviewResolution,
+      page = 1,
+      at = new Date(),
+    ) =>
       f.database.transaction(() =>
-        f.database.previews.request(job.id, page, at.toISOString(), {}, resolution),
+        f.database.previews.request(
+          job.id,
+          page,
+          at.toISOString(),
+          {},
+          resolution,
+        ),
       );
     const claim = () => {
       const row = f.database.transaction(() =>
@@ -100,7 +114,10 @@ describe("PNG size input", () => {
   it("treats 150 DPI as the default and accepts one valid mode", () => {
     expect(normalizePreviewResolution({})).toBeUndefined();
     expect(normalizePreviewResolution({ dpi: 150 })).toBeUndefined();
-    expect(normalizePreviewResolution({ dpi: 1200 })).toEqual({ mode: "dpi", value: 1200 });
+    expect(normalizePreviewResolution({ dpi: 1200 })).toEqual({
+      mode: "dpi",
+      value: 1200,
+    });
     expect(normalizePreviewResolution({ longEdgePx: 8192 })).toEqual({
       mode: "longEdgePx",
       value: 8192,
@@ -132,13 +149,17 @@ describe("PNG size input", () => {
     ["dpi=300.0", null],
     ["widthPx=99999999999999999999", null],
   ])("reads the query %j strictly", (query, expected) => {
-    expect(previewResolutionFromQuery(new URLSearchParams(query))).toEqual(expected);
+    expect(previewResolutionFromQuery(new URLSearchParams(query))).toEqual(
+      expected,
+    );
   });
 
   it("maps every size to one path and reads only that path", () => {
     for (const mode of ["dpi", "longEdgePx", "widthPx", "heightPx"] as const) {
       const resolution = { mode, value: 1080 };
-      expect(parsePreviewVariantPath(previewRelativePath(12, resolution))).toEqual({
+      expect(
+        parsePreviewVariantPath(previewRelativePath(12, resolution)),
+      ).toEqual({
         page: 12,
         resolution,
       });
@@ -165,13 +186,18 @@ describe("requests for other PNG sizes", () => {
       f.request(width500);
       f.request(dpi300);
       const row = f.claim();
-      expect(row).toMatchObject({ resolution_mode: "widthPx", resolution_value: 500 });
+      expect(row).toMatchObject({
+        resolution_mode: "widthPx",
+        resolution_value: 500,
+      });
       await processPreview(f.database, f.config, row);
       expect(f.database.previews.get(f.job.id, 1, width500)).toMatchObject({
         status: "succeeded",
         reserved_bytes: 0,
       });
-      expect(f.database.previews.get(f.job.id, 1, dpi300)?.status).toBe("queued");
+      expect(f.database.previews.get(f.job.id, 1, dpi300)?.status).toBe(
+        "queued",
+      );
       const [variant, ...rest] = f.database.previews.variants(f.job.id);
       expect(rest).toEqual([]);
       expect(variant).toMatchObject({
@@ -188,12 +214,22 @@ describe("requests for other PNG sizes", () => {
       expect(f.database.jobs.get(f.job.id)?.output_size).toBe(size + 33);
       expect(f.database.artifacts.listDownloadable(f.job.id)).toEqual(before);
       expect(
-        (await waitForPreview(f.database, f.job.id, 1, {}, { resolution: width500 })).id,
+        (
+          await waitForPreview(
+            f.database,
+            f.job.id,
+            1,
+            {},
+            { resolution: width500 },
+          )
+        ).id,
       ).toBe(variant.artifact.id);
-      expect((await waitForPreview(f.database, f.job.id, 1)).relative_path).toMatch(
-        /^previews\/page-0*1\.png$/,
-      );
-      expect(f.database.artifacts.getDownloadable(f.job.id, "result.pdf")).toEqual(f.pdf);
+      expect(
+        (await waitForPreview(f.database, f.job.id, 1)).relative_path,
+      ).toMatch(/^previews\/page-0*1\.png$/);
+      expect(
+        f.database.artifacts.getDownloadable(f.job.id, "result.pdf"),
+      ).toEqual(f.pdf);
     } finally {
       await f.close();
     }
@@ -221,7 +257,9 @@ describe("requests for other PNG sizes", () => {
       });
       expect(f.database.previews.variants(f.job.id)).toEqual([]);
       expect(f.database.jobs.get(f.job.id)?.status).toBe("succeeded");
-      expect((await waitForPreview(f.database, f.job.id, 1)).type).toBe("preview");
+      expect((await waitForPreview(f.database, f.job.id, 1)).type).toBe(
+        "preview",
+      );
     } finally {
       await f.close();
     }
@@ -260,8 +298,12 @@ describe("requests for other PNG sizes", () => {
       f.request(width500, 2);
       f.request(undefined, 1);
       f.request(width500, 1, new Date(Date.now() + 2 * 60 * 60 * 1000));
-      expect(f.database.previews.get(f.job.id, 1, { mode: "widthPx", value: 1 })).toBeUndefined();
-      expect(f.database.previews.get(f.job.id, 1, width500)?.status).toBe("queued");
+      expect(
+        f.database.previews.get(f.job.id, 1, { mode: "widthPx", value: 1 }),
+      ).toBeUndefined();
+      expect(f.database.previews.get(f.job.id, 1, width500)?.status).toBe(
+        "queued",
+      );
     } finally {
       await f.close();
     }
@@ -273,7 +315,8 @@ describe("requests for other PNG sizes", () => {
       f.database.raw
         .prepare("DELETE FROM artifacts WHERE type='preview' AND job_id=?")
         .run(f.job.id);
-      for (let value = 1; value <= 6; value++) f.request({ mode: "heightPx", value });
+      for (let value = 1; value <= 6; value++)
+        f.request({ mode: "heightPx", value });
       expect(() => f.request({ mode: "heightPx", value: 7 })).toThrow(
         expect.objectContaining({ code: "PREVIEW_QUEUE_FULL" }),
       );
@@ -295,7 +338,9 @@ describe("requests for other PNG sizes", () => {
       f.database.previews.reserve(row, f.config.workerId, 1000, 2 ** 40);
       expect(f.database.previews.busy()).toBe(true);
       expect(
-        f.database.jobs.storageUsageForUser(f.database.jobs.get(f.job.id)?.user_id ?? ""),
+        f.database.jobs.storageUsageForUser(
+          f.database.jobs.get(f.job.id)?.user_id ?? "",
+        ),
       ).toBeGreaterThanOrEqual(1000);
       f.database.raw.exec(
         "UPDATE job_preview_variants SET lease_expires_at='2000-01-01T00:00:00.000Z'",
@@ -323,7 +368,8 @@ describe.skipIf(process.platform !== "linux")("conversion program", () => {
   ) {
     const root = await fs.mkdtemp(join(tmpdir(), "preview-variant-"));
     try {
-      for (const name of ["bin", "pdf", "output", "tmp"]) await fs.mkdir(join(root, name));
+      for (const name of ["bin", "pdf", "output", "tmp"])
+        await fs.mkdir(join(root, name));
       await fs.writeFile(join(root, "pdf/result.pdf"), "%PDF-");
       await fs.writeFile(
         join(root, "bin/pdfinfo"),
@@ -353,7 +399,8 @@ describe.skipIf(process.platform !== "linux")("conversion program", () => {
           env: { PATH: `${join(root, "bin")}:/usr/bin:/bin` },
         },
       );
-      const read = (name: string) => fs.readFile(join(root, name), "utf8").catch(() => null);
+      const read = (name: string) =>
+        fs.readFile(join(root, name), "utf8").catch(() => null);
       return {
         status: result.status,
         geometry: (await read("output/geometry"))?.trim(),
@@ -367,27 +414,67 @@ describe.skipIf(process.platform !== "linux")("conversion program", () => {
 
   it.each([
     [{ box: a4 }, dpi300, "2481 3508", "-r 300"],
-    [{ box: a4 }, { mode: "longEdgePx", value: 2048 }, "1449 2048", "-scale-to-x 1449 -scale-to-y 2048"],
-    [{ box: a4, rotation: 90 }, { mode: "widthPx", value: 1920 }, "1920 1358", "-scale-to-x 1358 -scale-to-y 1920"],
-    [{ box: a4, rotation: 270 }, { mode: "heightPx", value: 1080 }, "1528 1080", "-scale-to-x 1080 -scale-to-y 1528"],
-    [{ box: a4, rotation: 180 }, { mode: "heightPx", value: 1080 }, "764 1080", "-scale-to-x 764 -scale-to-y 1080"],
-    [{ box: "0.00 0.00 500.00 500.00" }, { mode: "longEdgePx", value: 576 }, "576 576", "-scale-to-x 576 -scale-to-y 576"],
-    [{ box: "10.00 20.00 1210.00 40.00" }, { mode: "widthPx", value: 1 }, "1 1", "-scale-to-x 1 -scale-to-y 1"],
-  ] as const)("computes the size of %j for %j", async (page, resolution, geometry, options) => {
-    expect(await convert(page, resolution)).toEqual({ status: 0, geometry, options });
-  });
+    [
+      { box: a4 },
+      { mode: "longEdgePx", value: 2048 },
+      "1449 2048",
+      "-scale-to-x 1449 -scale-to-y 2048",
+    ],
+    [
+      { box: a4, rotation: 90 },
+      { mode: "widthPx", value: 1920 },
+      "1920 1358",
+      "-scale-to-x 1358 -scale-to-y 1920",
+    ],
+    [
+      { box: a4, rotation: 270 },
+      { mode: "heightPx", value: 1080 },
+      "1528 1080",
+      "-scale-to-x 1080 -scale-to-y 1528",
+    ],
+    [
+      { box: a4, rotation: 180 },
+      { mode: "heightPx", value: 1080 },
+      "764 1080",
+      "-scale-to-x 764 -scale-to-y 1080",
+    ],
+    [
+      { box: "0.00 0.00 500.00 500.00" },
+      { mode: "longEdgePx", value: 576 },
+      "576 576",
+      "-scale-to-x 576 -scale-to-y 576",
+    ],
+    [
+      { box: "10.00 20.00 1210.00 40.00" },
+      { mode: "widthPx", value: 1 },
+      "1 1",
+      "-scale-to-x 1 -scale-to-y 1",
+    ],
+  ] as const)(
+    "computes the size of %j for %j",
+    async (page, resolution, geometry, options) => {
+      expect(await convert(page, resolution)).toEqual({
+        status: 0,
+        geometry,
+        options,
+      });
+    },
+  );
 
   it.each([
     [{ box: a4 }, { mode: "dpi", value: 600 }],
     [{ box: "0.00 0.00 1200.00 20.00" }, { mode: "heightPx", value: 200 }],
     [{ box: "0.00 0.00 14400.00 14400.00" }, { mode: "dpi", value: 1200 }],
-  ] as const)("refuses %j at %j before converting", async (page, resolution) => {
-    expect(await convert(page, resolution)).toEqual({
-      status: 75,
-      geometry: undefined,
-      options: undefined,
-    });
-  });
+  ] as const)(
+    "refuses %j at %j before converting",
+    async (page, resolution) => {
+      expect(await convert(page, resolution)).toEqual({
+        status: 75,
+        geometry: undefined,
+        options: undefined,
+      });
+    },
+  );
 });
 
 it("adds the table without changing existing page requests", async () => {
@@ -395,22 +482,33 @@ it("adds the table without changing existing page requests", async () => {
   try {
     const path = join(root, "renderer.sqlite3");
     const old = new RendererDatabase(path);
-    old.migrate();
-    old.raw.exec(
-      "DROP TABLE job_preview_variants; DELETE FROM schema_migrations WHERE version=50; PRAGMA foreign_keys=OFF;" +
-        "INSERT INTO job_preview_requests(job_id,page,status,created_at,updated_at) VALUES ('job',2,'succeeded','a','b')",
-    );
-    old.close();
+    try {
+      applyMigrationsThrough(old, 49);
+      old.raw.exec(
+        "PRAGMA foreign_keys=OFF;" +
+          "INSERT INTO job_preview_requests(job_id,page,status,created_at,updated_at) VALUES ('job',2,'succeeded','a','b')",
+      );
+    } finally {
+      old.close();
+    }
     const upgraded = new RendererDatabase(path);
     try {
       upgraded.migrate();
       expect(
-        upgraded.raw.prepare("SELECT page,status FROM job_preview_requests").all(),
+        upgraded.raw
+          .prepare("SELECT page,status FROM job_preview_requests")
+          .all(),
       ).toEqual([{ page: 2, status: "succeeded" }]);
       expect(upgraded.previews.get("job", 2, dpi300)).toBeUndefined();
       expect(
-        upgraded.raw.prepare("SELECT MAX(version) AS version FROM schema_migrations").get(),
-      ).toEqual({ version: 50 });
+        upgraded.raw
+          .prepare("SELECT version FROM schema_migrations ORDER BY version")
+          .all(),
+      ).toEqual(
+        Array.from({ length: latestDatabaseMigration }, (_, index) => ({
+          version: index + 1,
+        })),
+      );
     } finally {
       upgraded.close();
     }

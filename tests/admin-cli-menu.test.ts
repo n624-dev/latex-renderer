@@ -1,6 +1,12 @@
+import { Readable } from "node:stream";
 import { createRequire } from "node:module";
 import { expect, it, vi } from "vitest";
-import { loadRenderEngines, program } from "../apps/admin-cli/src/index.js";
+import * as menu from "../apps/admin-cli/src/menu.js";
+import {
+  loadRenderEngines,
+  program,
+  runAdminCli,
+} from "../apps/admin-cli/src/index.js";
 import { chooseAdminInvocation } from "../apps/admin-cli/src/menu.js";
 
 type MenuCommand = Parameters<typeof chooseAdminInvocation>[0];
@@ -27,7 +33,9 @@ it("offers only the verified Runtime engines and rejects unlisted menu choices",
     (command) => command.name() === "sources",
   );
   if (!sources) throw new Error("Missing sources command");
-  const render = sources.commands.find((command) => command.name() === "render");
+  const render = sources.commands.find(
+    (command) => command.name() === "render",
+  );
   if (!render) throw new Error("Missing render command");
   const io = terminal([
     String(program.commands.indexOf(sources) + 1),
@@ -289,7 +297,9 @@ it.each(["=value", "-value", "--", "--json"])(
 );
 
 it("runs backup retention status, preview and confirmed limits from the menu", async () => {
-  const backup = program.commands.find((command) => command.name() === "backup");
+  const backup = program.commands.find(
+    (command) => command.name() === "backup",
+  );
   const retention = backup?.commands.find(
     (command) => command.name() === "retention",
   );
@@ -339,7 +349,13 @@ it("runs backup retention status, preview and confirmed limits from the menu", a
     };
   };
   try {
-    const status = await runMenu([openBackup, openRetention, runRetention, "n", "y"]);
+    const status = await runMenu([
+      openBackup,
+      openRetention,
+      runRetention,
+      "n",
+      "y",
+    ]);
     expect(status.io.write).toHaveBeenCalledWith(
       `  ${runRetention}. Run this command  ${retention.description()}\n`,
     );
@@ -455,13 +471,19 @@ it("places parent options after their command and keeps leaf-only menus unchange
     .description("Show the group")
     .option("--limit <count>")
     .action(groupRun);
-  group.command("leaf").argument("<name>").requiredOption("--yes").action(leafRun);
+  group
+    .command("leaf")
+    .argument("<name>")
+    .requiredOption("--yes")
+    .action(leafRun);
   const plain = new Command();
   plain.command("group").command("leaf").action(leafRun);
 
   const io = terminal(["1", "1", "--name", "", "5", "y"]);
   const invocation = await chooseAdminInvocation(program, io, false);
-  expect(io.write).toHaveBeenCalledWith("  2. Run this command  Show the group\n");
+  expect(io.write).toHaveBeenCalledWith(
+    "  2. Run this command  Show the group\n",
+  );
   expect(io.write).toHaveBeenCalledWith("Enter a value.\n");
   expect(invocation?.args).toEqual([
     "group",
@@ -474,7 +496,11 @@ it("places parent options after their command and keeps leaf-only menus unchange
   if (invocation === undefined)
     throw new Error("Expected a selected operation");
   await program.parseAsync(invocation.args, { from: "user" });
-  expect(leafRun).toHaveBeenCalledWith("--name", { yes: true }, expect.anything());
+  expect(leafRun).toHaveBeenCalledWith(
+    "--name",
+    { yes: true },
+    expect.anything(),
+  );
   expect(groupRun).not.toHaveBeenCalled();
   expect(group.opts()).toEqual({ limit: "5" });
 
@@ -490,7 +516,10 @@ it("places parent options after their command and keeps leaf-only menus unchange
 it("passes a parent's list option once per value so the subcommand name stays intact", async () => {
   const program = new Command();
   const leafRun = vi.fn();
-  const group = program.command("group").option("--tag <tags...>").action(vi.fn());
+  const group = program
+    .command("group")
+    .option("--tag <tags...>")
+    .action(vi.fn());
   group.command("leaf").action(leafRun);
   const io = terminal(["1", "1", 'a "b c"', "y"]);
 
@@ -506,10 +535,7 @@ it("passes a parent's list option once per value so the subcommand name stays in
 it("offers a parent with positional arguments only through its subcommands", async () => {
   const program = new Command();
   const leafRun = vi.fn();
-  const group = program
-    .command("group")
-    .argument("[name]")
-    .action(vi.fn());
+  const group = program.command("group").argument("[name]").action(vi.fn());
   group.command("leaf").action(leafRun);
   const io = terminal(["1", "2", "1", "y"]);
 
@@ -522,8 +548,12 @@ it("offers a parent with positional arguments only through its subcommands", asy
 });
 
 it("runs the system configuration overview from the menu", async () => {
-  const system = program.commands.find((command) => command.name() === "system");
-  const config = system?.commands.find((command) => command.name() === "config");
+  const system = program.commands.find(
+    (command) => command.name() === "system",
+  );
+  const config = system?.commands.find(
+    (command) => command.name() === "config",
+  );
   if (!system || !config) throw new Error("Missing system config command");
   const origin = "https://menu.example.test";
   const fetch = vi.fn<typeof globalThis.fetch>(() =>
@@ -596,4 +626,135 @@ it("asks for every parent option but lets one with a default stay blank", async 
   await program.parseAsync(invocation.args, { from: "user" });
   expect(leafRun).toHaveBeenCalledOnce();
   expect(group.opts()).toEqual({ format: "text", limit: "5", verbose: true });
+});
+
+it("selects TeX history from the registered command and cancels before dispatch", async () => {
+  const tex = program.commands.find((command) => command.name() === "tex");
+  if (!tex) throw new Error("Missing TeX menu");
+  const choices = [
+    String(program.commands.indexOf(tex) + 1),
+    String(
+      tex.commands.findIndex((command) => command.name() === "history") + 1,
+    ),
+  ];
+  const io = terminal([...choices, "yes"]);
+  expect(await chooseAdminInvocation(program, io, false)).toEqual({
+    args: ["tex", "history"],
+  });
+  expect(io.write).toHaveBeenCalledWith(expect.stringContaining("history"));
+  expect(
+    await chooseAdminInvocation(program, terminal([...choices, ""]), false),
+  ).toBeUndefined();
+});
+
+it("uses the history endpoint without root, limits terminal fields and preserves JSON", async () => {
+  const origin = "https://menu.example.test";
+  const secret = "fixture-private-value";
+  const body = {
+    items: [
+      {
+        id: "imgop_one",
+        type: "apply",
+        startedAt: "2026-12-19T00:00:00Z",
+        updateReason: "security",
+        status: "failed",
+        log: secret,
+      },
+    ],
+  };
+  const fetch = vi.fn<typeof globalThis.fetch>(() =>
+    Promise.resolve(Response.json(body)),
+  );
+  vi.stubEnv("LATEX_RENDER_BASE_URL", origin);
+  vi.stubEnv("LATEX_RENDER_TRUSTED_ADMIN_ORIGINS", origin);
+  vi.stubEnv("LATEX_RENDER_ADMIN_API_KEY", secret);
+  vi.stubEnv("CF_ACCESS_CLIENT_ID", "");
+  vi.stubEnv("CF_ACCESS_CLIENT_SECRET", "");
+  vi.stubGlobal("fetch", fetch);
+  const original = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
+  const columns = Object.getOwnPropertyDescriptor(process.stdout, "columns");
+  const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+  const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  const open = vi
+    .spyOn(menu, "openAdminMenu")
+    .mockResolvedValue({ args: ["tex", "history"] });
+  const cli = ["node", "admin"];
+  const input = Object.assign(Readable.from([]), { isTTY: true });
+  try {
+    Object.defineProperty(process.stdout, "isTTY", {
+      value: true,
+      configurable: true,
+    });
+    Object.defineProperty(process.stdout, "columns", {
+      value: 20,
+      configurable: true,
+    });
+    expect(await runAdminCli(cli, input)).toBe(0);
+    expect(fetch).toHaveBeenCalledWith(
+      new URL("/admin/api/v1/tex-environment/operations", origin),
+      expect.objectContaining({ method: "GET" }),
+    );
+    const printed = stdout.mock.calls.map(([value]) => String(value)).join("");
+    expect(printed).toContain("updateReason: security");
+    expect(printed).toContain("status: failed");
+    expect(printed).not.toContain(secret);
+    fetch.mockResolvedValueOnce(
+      Response.json({ error: { message: secret } }, { status: 403 }),
+    );
+    expect(await runAdminCli(cli, input)).not.toBe(0);
+    expect(JSON.stringify(stderr.mock.calls)).not.toContain(secret);
+    stdout.mockClear();
+    expect(
+      await runAdminCli(
+        [...cli, "tex", "history", "--json"],
+        Readable.from([]),
+      ),
+    ).toBe(0);
+    expect(
+      JSON.parse(stdout.mock.calls.map(([value]) => String(value)).join("")),
+    ).toEqual(body);
+    expect(open).toHaveBeenCalledTimes(2);
+  } finally {
+    for (const [key, descriptor] of [
+      ["isTTY", original],
+      ["columns", columns],
+    ] as const) {
+      if (descriptor) Object.defineProperty(process.stdout, key, descriptor);
+      else Reflect.deleteProperty(process.stdout, key);
+    }
+    open.mockRestore();
+    stdout.mockRestore();
+    stderr.mockRestore();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
+
+it("lists open notifications, reads details and confirms a shared seen mark", async () => {
+  const index = program.commands.findIndex(
+    (child) => child.name() === "notifications",
+  );
+  const group = program.commands[index];
+  if (!group) throw new Error("Missing notifications menu");
+  const choose = (action: string, ...answers: string[]) => {
+    const item = group.commands.findIndex((child) => child.name() === action);
+    return chooseAdminInvocation(
+      program,
+      terminal([String(index + 1), String(item + 1), ...answers]),
+      false,
+    );
+  };
+  expect(await choose("list", "n", "y")).toEqual({
+    args: ["notifications", "list"],
+  });
+  expect(await choose("list", "y", "y", "y")).toEqual({
+    args: ["notifications", "list", "--all"],
+  });
+  expect(await choose("get", "fixture", "y")).toEqual({
+    args: ["notifications", "get", "--", "fixture"],
+  });
+  expect(await choose("seen", "fixture", "n")).toBeUndefined();
+  expect(await choose("seen", "fixture", "y")).toEqual({
+    args: ["notifications", "seen", "--yes", "--", "fixture"],
+  });
 });

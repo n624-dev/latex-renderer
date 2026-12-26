@@ -13,6 +13,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { gatewayForwardingHeader } from "@latex-renderer/shared";
 import { expect, it, onTestFinished, vi } from "vitest";
 import yazl from "yazl";
+import { normalDatabase } from "./helpers/normal-database.js";
 import { createRendererApp } from "../apps/renderer-api/src/app.js";
 import { createRendererHttpServer } from "../apps/renderer-api/src/http-server.js";
 import { createAppApiFixture, mutation } from "./helpers/app-api.js";
@@ -128,7 +129,7 @@ it("accepts a paced ZIP upload past the previous request deadline", async () => 
 
 it("returns 408 and closes the connection while a forwarded body is still trickling in", async () => {
   const forward = gatewayFetch();
-  const app = createRendererApp({} as never, true);
+  const app = createRendererApp({ database: normalDatabase() } as never, true);
   const origin = await listen(createRendererHttpServer(app.fetch));
   const guard = AbortSignal.timeout(10_000);
   const client = request(origin + checkPath, {
@@ -175,7 +176,7 @@ it("quietly cancels a forwarded body read when the client disconnects", async ()
   onTestFinished(() => {
     logError.mockRestore();
   });
-  const app = createRendererApp({} as never, true);
+  const app = createRendererApp({ database: normalDatabase() } as never, true);
   const handle = vi.fn(app.fetch);
   const origin = await listen(createRendererHttpServer(handle));
   const client = request(origin + checkPath, {
@@ -195,7 +196,7 @@ it("quietly cancels a forwarded body read when the client disconnects", async ()
 
 it("forwards a complete small body with its original bytes", async () => {
   const forward = gatewayFetch();
-  const app = createRendererApp({} as never, true);
+  const app = createRendererApp({ database: normalDatabase() } as never, true);
   const origin = await listen(createRendererHttpServer(app.fetch));
   const body = JSON.stringify({ packages: ["amsmath"] });
   const client = request(origin + checkPath, {
@@ -213,7 +214,9 @@ it("forwards a complete small body with its original bytes", async () => {
   expect(forward).toHaveBeenCalledOnce();
   const upstream = forward.mock.lastCall?.[0];
   assert(upstream instanceof Request);
-  expect(upstream.headers.get("X-Request-Id")).toBe(response.headers["x-request-id"]);
+  expect(upstream.headers.get("X-Request-Id")).toBe(
+    response.headers["x-request-id"],
+  );
   expect(upstream.headers.get("Content-Length")).toBe(
     String(Buffer.byteLength(body)),
   );
@@ -225,7 +228,7 @@ it("streams a forwarded response past the request deadline and reuses the connec
   const writer = writable.getWriter();
   const forward = gatewayFetch();
   forward.mockResolvedValueOnce(new Response(readable));
-  const app = createRendererApp({} as never, true);
+  const app = createRendererApp({ database: normalDatabase() } as never, true);
   const server = createRendererHttpServer(app.fetch);
   server.headersTimeout = 200;
   server.requestTimeout = 300;

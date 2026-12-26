@@ -37,6 +37,10 @@ export interface ProjectRevisionRow {
   created_at: string;
 }
 
+// Part of the identity of a revision. Its pins are in revision_fonts.
+const fontSelection = (ids: readonly string[] = []) =>
+  [...ids].sort().join(",");
+
 export interface ProjectSummaryRow extends ProjectRow {
   revision_count: number;
   latest_revision_id: string | null;
@@ -274,12 +278,13 @@ export class ProjectsRepository {
     engine: RenderEngine,
     outputs: readonly RenderOutput[],
     authoringProfile?: AuthoringProfile,
+    fontIds?: readonly string[],
   ): ProjectRevisionRow | undefined {
     return this.db
       .prepare(
         `SELECT * FROM project_revisions
          WHERE project_id=? AND source_id=? AND entrypoint=? AND engine=? AND outputs_json=?
-         AND authoring_profile IS ?`,
+         AND authoring_profile IS ? AND font_selection=?`,
       )
       .get(
         projectId,
@@ -288,6 +293,7 @@ export class ProjectsRepository {
         engine,
         revisionOutputsJson(outputs),
         authoringProfile ?? null,
+        fontSelection(fontIds),
       ) as unknown as ProjectRevisionRow | undefined;
   }
 
@@ -296,8 +302,7 @@ export class ProjectsRepository {
     const row = this.db
       .prepare("SELECT authoring_profile FROM project_revisions WHERE id=?")
       .get(revisionId) as
-      | Pick<ProjectRevisionRow, "authoring_profile">
-      | undefined;
+      Pick<ProjectRevisionRow, "authoring_profile"> | undefined;
     return row?.authoring_profile ?? undefined;
   }
 
@@ -311,6 +316,7 @@ export class ProjectsRepository {
     engine?: RenderEngine;
     outputs?: readonly RenderOutput[];
     authoringProfile?: AuthoringProfile | undefined;
+    fontIds?: readonly string[] | undefined;
     timestamp: string;
   }): ProjectRevisionRow {
     assertStorableName(input.displayName);
@@ -327,8 +333,8 @@ export class ProjectsRepository {
     this.db
       .prepare(
         `INSERT INTO project_revisions
-        (id,project_id,source_id,revision_number,display_name,original_filename,entrypoint,engine,outputs_json,created_at,authoring_profile)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+        (id,project_id,source_id,revision_number,display_name,original_filename,entrypoint,engine,outputs_json,created_at,authoring_profile,font_selection)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
       .run(
         input.id,
@@ -342,6 +348,7 @@ export class ProjectsRepository {
         outputsJson,
         input.timestamp,
         input.authoringProfile ?? null,
+        fontSelection(input.fontIds),
       );
     return {
       id: input.id,

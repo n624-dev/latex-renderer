@@ -218,8 +218,14 @@ describe.skipIf(process.platform !== "linux")(
       const unit = "deploy/systemd/latex-renderer-update-manager.service";
       const policy = "deploy/release-policy.json";
       const manifest = ".latex-renderer-release.json";
-      const read = async (root: string, name: string): Promise<Record<string, unknown>> =>
-        JSON.parse(await readFile(join(root, name), "utf8")) as Record<string, unknown>;
+      const read = async (
+        root: string,
+        name: string,
+      ): Promise<Record<string, unknown>> =>
+        JSON.parse(await readFile(join(root, name), "utf8")) as Record<
+          string,
+          unknown
+        >;
       const baselineRoot = join(dirname(f.source), "baseline");
       for (const path of [installer, unit]) {
         for (const root of [baselineRoot, f.source]) {
@@ -227,18 +233,35 @@ describe.skipIf(process.platform !== "linux")(
           await writeFile(join(root, path), basename(root));
         }
       }
-      const original = { ...await read(f.source, manifest), rollbackCompatible: false };
+      const original = {
+        ...(await read(f.source, manifest)),
+        rollbackCompatible: false,
+      };
       await writeFile(join(f.source, manifest), JSON.stringify(original));
-      await writeFile(join(f.source, policy), JSON.stringify({ rollbackCompatible: false }));
-      await writeFile(join(f.source, "deploy/updater-files.json"), JSON.stringify([
-        installer, "deploy/scripts/deploy-production-release.sh",
-      ]));
+      await writeFile(
+        join(f.source, policy),
+        JSON.stringify({ rollbackCompatible: false }),
+      );
+      await writeFile(
+        join(f.source, "deploy/updater-files.json"),
+        JSON.stringify([
+          installer,
+          "deploy/scripts/deploy-production-release.sh",
+        ]),
+      );
       await recordTrustedBuild(f.source, {
-        archiveSha256: "a".repeat(64), buildOutputTreeSha256: "b".repeat(64), signerSha256: null,
+        archiveSha256: "a".repeat(64),
+        buildOutputTreeSha256: "b".repeat(64),
+        signerSha256: null,
       });
       await publishRelease(f);
       const publishedRoot = join(f.releasesRoot, f.releaseId);
-      const options = { publishedRoot, journalRoot: f.journalRoot, candidate: resolve("."), root: dirname(f.source) };
+      const options = {
+        publishedRoot,
+        journalRoot: f.journalRoot,
+        candidate: resolve("."),
+        root: dirname(f.source),
+      };
       const from = await publishRollbackFixture(options);
       const target = await publishRollbackFixture({ ...options, baselineRoot });
       expect(from).not.toBe(target);
@@ -248,9 +271,14 @@ describe.skipIf(process.platform !== "linux")(
         expect(metadata.rollbackCompatible).toBe(true);
         expect((await read(root, policy)).rollbackCompatible).toBe(true);
         for (const path of [installer, unit])
-          expect(await readFile(join(root, path), "utf8")).toBe(root === from ? "source" : "baseline");
+          expect(await readFile(join(root, path), "utf8")).toBe(
+            root === from ? "source" : "baseline",
+          );
         expect(await read(root, ".latex-renderer-updater.json")).toEqual(
-          await updaterEnvelope(root, { version: fixtureVersion, commit: String(metadata.commit) }),
+          await updaterEnvelope(root, {
+            version: fixtureVersion,
+            commit: String(metadata.commit),
+          }),
         );
         await assertRollbackPublication(root, id, process.getuid?.());
         await assertTrustedBuild(root, id);

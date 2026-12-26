@@ -4,10 +4,10 @@ category: Egen server
 title: Driv LaTeX Renderer på en egen server
 description: Välj en konfiguration som stöds, förbered värden och installera tjänsten med uppdateringar och säkerhetskopiering.
 navOrder: 63
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.2.0"
-revision: "797875af466e"
-translatedFrom: "5593018946d8"
+revision: "ba80ad05bbda"
+translatedFrom: "905c947f481a"
 ---
 
 ## Installationsalternativ {#現在の提供状況}
@@ -96,7 +96,7 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
   --name render-client --scope render:create render:read:own
 ```
 
-Öppna **API-nycklar** i `/admin/` och leta upp nyckeln efter namn och prefix. Kontrollera nyckelns id, tjänstkonto och behörigheter under **Detaljer**. Klicka på **Återkalla** på den raden och bekräfta. Välj sedan **Utfärda API-nyckel**, tjänstkonto, nyckeltyp och avsedda behörigheter, ange ett namn och klicka på **Utfärda**. Hämta hemligheten med **Kopiera och stäng** och överlämna den via en säker kanal.
+Öppna **API-nycklar** i `/admin/` och leta upp nyckeln efter namn och prefix. Kontrollera nyckelns id, tjänstkonto och behörigheter under **Detaljer**. Klicka på **Återkalla** på den raden och bekräfta. Välj sedan **Utfärda API-nyckel**, tjänstkonto, nyckeltyp och avsedda behörigheter, ange ett namn och klicka på **Utfärda**. Välj **Kopiera**, spara nyckeln säkert och välj **Stäng**. Nyckeln visas bara en gång. Skicka den via en säker kanal.
 
 ## Uppdatering och återgång {#更新とロールバック}
 
@@ -200,10 +200,17 @@ Den första konfigurationen förbereder kompileringsmiljön. För att lägga til
 
 | Inställning | Rekommenderat värde |
 | --- | --- |
-| Image | `latest` (välj en tagg för din arkitektur vid användning av fast datumtagg) |
-| Languages | `collection-langenglish`, `collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off (avstängt som standard) |
+| Urvalsmetod | `latest` (välj en tagg för din arkitektur vid användning av fast datumtagg) |
+| Språk | `collection-langenglish`, `collection-langjapanese` |
+| Vanliga automatiska uppdateringar | `weekly` |
+
+**Urvalsmetod → Datum** · **Version** `2026-12-03-r2` (`-r2`–`-r99`). Vanliga uppdateringar ändras till manuella. Endast ett datum utan suffix tillåter att en saknad avbild byggs lokalt. Alternativet är aktiverat som standard. Med `operator.managerBuilder=true` krävs en publicerad basavbildning.
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- `n624-latex admin tex status` · `current.debianSnapshot`
+- `n624-latex admin tex history` · `n624-latex admin tex operation <id>`
+
+Välj `daily`, `weekly`, `monthly` eller `manual` för vanliga uppdateringar. Vecko- och månadstaggar är fasta. Om du aktiverar säkerhetsuppdateringar separat kan signerade rättningar även tillämpas i manuellt läge eller för en låst avbildning. Se allvarlighetsgrad och föreslagna rättningar med `n624-latex admin tex status` och historik med `n624-latex admin tex history`.
 
 - Från det publika GHCR-paketet hämtas bara **basavbilden** utan språk, låst till sin kontrollsumma. Servern bygger en **körningsavbild** med de valda språken och aktuell renderarkod. En lokal avbild med samma konfiguration återanvänds. Körningsavbilder publiceras inte externt.
 - Bygget fortsätter om webbläsaren stängs. Kontrollera sedan aktiv miljö och språk i administrationen. Om hämtningen misslyckas, kontrollera HTTPS-åtkomst till `ghcr.io` och arkitekturstöd.

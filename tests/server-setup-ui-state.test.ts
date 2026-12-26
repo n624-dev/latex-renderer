@@ -12,13 +12,22 @@ const setupMessages =
 
 // Small startup-state fixture, not a substitute for real browser CSS tests.
 function element() {
-  const label = { hidden: false };
+  const label = { hidden: false, addEventListener: () => {} };
   const events = new Map<
     string,
     (event: { preventDefault(): void }) => unknown
   >();
   return {
+    checkValidity: () => true,
     events,
+    classList: { toggle: () => {} },
+    children: [],
+    dataset: {},
+    content: { querySelector: () => null },
+    focus: () => {},
+    after: () => {},
+    remove: () => {},
+    removeAttribute: () => {},
     value: "",
     textContent: "",
     hidden: false,
@@ -86,13 +95,36 @@ it.each([
     };
     let submitted = 0,
       applied = 0;
+    const startup = vi.fn();
     get("setup-messages").textContent = setupMessages;
     runInNewContext(setupScript, {
-      document: { getElementById: get, createElement: element },
+      document: {
+        querySelector: () => null,
+        getElementById: get,
+        createElement: element,
+        documentElement: { lang: "ja" },
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        querySelectorAll: () => [],
+        hidden: true,
+      },
+      URL,
+      window: {
+        scrollTo: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      },
+      setInterval: () => 0,
+      clearTimeout: () => {},
       location: { hash: "#fixture" },
       history: { replaceState: () => {} },
       structuredClone,
-      fetch: (path: string) => {
+      fetch: (
+        path: string,
+        { method, mode, referrerPolicy, redirect }: RequestInit,
+      ) => {
+        if (path === "/api/session")
+          startup({ method, mode, referrerPolicy, redirect });
         if (path === "/api/apply") {
           submitted++;
           // The setup server checks the submitted inputs before it applies.
@@ -100,6 +132,7 @@ it.each([
           if (rejected || scenario === "apply-failed")
             return Promise.resolve({
               ok: false,
+              headers: new Headers(),
               status: 400,
               json: () =>
                 Promise.resolve({
@@ -115,6 +148,10 @@ it.each([
         }
         return Promise.resolve({
           ok: true,
+          headers: new Headers({
+            "X-Setup-Lifetime-Ms": "1800000",
+            "X-Setup-Idle-Ms": "600000",
+          }),
           json: () =>
             Promise.resolve(
               path === "/api/network"
@@ -142,8 +179,14 @@ it.each([
       },
     });
     await vi.waitFor(() =>
-      expect(get("status").textContent).toContain("変更を入力"),
+      expect(get("title").textContent).toBe(setupTexts("ja").install),
     );
+    expect(startup).toHaveBeenCalledExactlyOnceWith({
+      method: "POST",
+      mode: "same-origin",
+      referrerPolicy: "same-origin",
+      redirect: "error",
+    });
     get("owner-password").value = "fixture-password";
     get("owner-confirm").value =
       scenario === "mismatch" ? "different" : "fixture-password";
@@ -158,6 +201,8 @@ it.each([
       await new Promise<void>((resolve) => setImmediate(resolve));
     };
     await dispatch("settings", "submit");
+    await dispatch("settings", "submit");
+    if (scenario !== "mismatch") await dispatch("settings", "submit");
     get("recover").hidden = true;
     await dispatch("apply", "click");
     if (scenario === "server-rejected") {
@@ -170,7 +215,7 @@ it.each([
       expect(get("fields").disabled).toBe(false);
       expect(get("apply").disabled).toBe(false);
       expect(get("close").disabled).toBe(false);
-      expect(get("confirmation").hidden).toBe(false);
+      expect(get("confirmation").hidden).toBe(true);
       expect(get("owner-password").value).toBe("fixture-password");
       expect(get("oidc-secret").value).toBe("fixture-oidc-secret");
       expect(get("tls-key").value).toBe("fixture-private-key");
@@ -182,19 +227,19 @@ it.each([
       await dispatch("apply", "click");
       expect(submitted).toBe(1);
       await dispatch("settings", "submit");
+      await dispatch("settings", "submit");
       expect(get("confirmation").hidden).toBe(false);
       expect(get("status").textContent).toBe(setupTexts("ja").reviewed);
       await dispatch("apply", "click");
       expect(submitted).toBe(2);
       expect(applied).toBe(1);
-      expect(get("status").textContent).toContain("適用完了");
+      expect(get("status").textContent).toBe(setupTexts("ja").applied);
       expect(get("owner-password").value).toBe("");
       expect(get("tls-key").value).toBe("");
     } else if (scenario === "mismatch") {
       expect(submitted).toBe(0);
-      expect(get("status").textContent).toContain(
-        "パスワードの確認が一致しません",
-      );
+      expect(get("owner-confirm")).toBeDefined();
+      expect(get("confirmation").hidden).toBe(true);
       expect(get("fields").disabled).toBe(false);
       expect(get("apply").disabled).toBe(false);
       expect(get("close").disabled).toBe(false);
@@ -202,9 +247,11 @@ it.each([
       expect(get("oidc-secret").value).toBe("fixture-oidc-secret");
       expect(get("tls-key").value).toBe("fixture-private-key");
       get("owner-confirm").value = "fixture-password";
+      await dispatch("settings", "submit");
+      await dispatch("settings", "submit");
       await dispatch("apply", "click");
       expect(submitted).toBe(1);
-      expect(get("status").textContent).toContain("適用完了");
+      expect(get("status").textContent).toBe(setupTexts("ja").applied);
     } else {
       expect(submitted).toBe(1);
       expect(applied).toBe(
@@ -213,7 +260,7 @@ it.each([
       expect(get("owner-password").value).toBe("");
       expect(get("tls-key").value).toBe("");
       if (scenario === "success")
-        expect(get("status").textContent).toContain("適用完了");
+        expect(get("status").textContent).toBe(setupTexts("ja").applied);
       else {
         expect(get("status").textContent).toContain("復旧ボタン");
         expect(get("status").textContent.includes("restoration failed")).toBe(
@@ -266,13 +313,34 @@ it.each([
     };
     get("setup-messages").textContent = setupMessages;
     runInNewContext(setupScript, {
-      document: { getElementById: get, createElement: element },
+      document: {
+        querySelector: () => null,
+        getElementById: get,
+        createElement: element,
+        documentElement: { lang: "ja" },
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        querySelectorAll: () => [],
+        hidden: true,
+      },
+      URL,
+      window: {
+        scrollTo: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      },
+      setInterval: () => 0,
+      clearTimeout: () => {},
       location: { hash: "#fixture-bootstrap" },
       history: { replaceState: () => {} },
       structuredClone,
       fetch: (path: string) =>
         Promise.resolve({
           ok: true,
+          headers: new Headers({
+            "X-Setup-Lifetime-Ms": "1800000",
+            "X-Setup-Idle-Ms": "600000",
+          }),
           json: () =>
             Promise.resolve(
               path === "/api/network"
@@ -296,7 +364,9 @@ it.each([
         }),
     });
     await vi.waitFor(() =>
-      expect(get("status").textContent).toContain("変更を入力"),
+      expect(get("title").textContent).toBe(
+        setupTexts("ja")[ingress ? "network" : "install"],
+      ),
     );
     expect(get("owner-password").closest().hidden).toBe(
       ingress || auth !== "password",

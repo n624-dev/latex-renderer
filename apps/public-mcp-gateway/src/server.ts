@@ -14,7 +14,11 @@ function required(name: string): string {
   return value;
 }
 
-function integer(name: string, max = Number.MAX_SAFE_INTEGER, fallback?: number): number {
+function integer(
+  name: string,
+  max = Number.MAX_SAFE_INTEGER,
+  fallback?: number,
+): number {
   const value = Number(process.env[name] ?? fallback ?? required(name));
   if (!Number.isSafeInteger(value) || value < 1 || value > max)
     throw new Error(`${name} must be a valid integer`);
@@ -50,13 +54,33 @@ const limits = {
   maxSockets: integer("GATEWAY_MAX_AGENT_SOCKETS"),
   concurrency: integer("GATEWAY_MAX_OPERATIONS"),
   registrations: integer("GATEWAY_MAX_REGISTRATIONS"),
-  pendingPerPeer: integer("GATEWAY_MAX_PENDING_PER_IP", Number.MAX_SAFE_INTEGER, 8),
+  pendingPerPeer: integer(
+    "GATEWAY_MAX_PENDING_PER_IP",
+    Number.MAX_SAFE_INTEGER,
+    8,
+  ),
   timeoutMs: integer("GATEWAY_TIMEOUT_MS", maxTimerMs, 60_000),
-  pairingLifetimeMs: integer("GATEWAY_PAIRING_LIFETIME_MS", maxTimerMs, pairingLifetimeMs),
-  downloadLinkLifetimeMs: integer("GATEWAY_DOWNLOAD_LINK_LIFETIME_MS", maxTimerMs, downloadLinkLifetimeMs),
+  pairingLifetimeMs: integer(
+    "GATEWAY_PAIRING_LIFETIME_MS",
+    maxTimerMs,
+    pairingLifetimeMs,
+  ),
+  downloadLinkLifetimeMs: integer(
+    "GATEWAY_DOWNLOAD_LINK_LIFETIME_MS",
+    maxTimerMs,
+    downloadLinkLifetimeMs,
+  ),
   attempts: {
-    perTransport: integer("GATEWAY_PAIR_ATTEMPTS_PER_TRANSPORT", Number.MAX_SAFE_INTEGER, 10),
-    perInstance: integer("GATEWAY_PAIR_ATTEMPTS_PER_INSTANCE", Number.MAX_SAFE_INTEGER, 10),
+    perTransport: integer(
+      "GATEWAY_PAIR_ATTEMPTS_PER_TRANSPORT",
+      Number.MAX_SAFE_INTEGER,
+      10,
+    ),
+    perInstance: integer(
+      "GATEWAY_PAIR_ATTEMPTS_PER_INSTANCE",
+      Number.MAX_SAFE_INTEGER,
+      10,
+    ),
     total: integer("GATEWAY_PAIR_ATTEMPTS_TOTAL", Number.MAX_SAFE_INTEGER, 100),
   },
 };
@@ -66,7 +90,11 @@ const allowRegistration = createPeerRateLimiter({
   maxPeers: limits.pending,
 });
 const allowAuthorization = createPeerRateLimiter({
-  perMinute: integer("GATEWAY_AUTHORIZATIONS_PER_IP_MINUTE", Number.MAX_SAFE_INTEGER, 30),
+  perMinute: integer(
+    "GATEWAY_AUTHORIZATIONS_PER_IP_MINUTE",
+    Number.MAX_SAFE_INTEGER,
+    30,
+  ),
   maxPeers: 4096,
 });
 const gateway = createGateway({
@@ -88,7 +116,12 @@ const gateway = createGateway({
   legacyPins: clients.legacyPins,
   blockedHosts: clients.blockedHosts,
   auditClient: (host) =>
-    console.info(JSON.stringify({ event: "public_mcp_gateway.oauth_consent", clientHost: host })),
+    console.info(
+      JSON.stringify({
+        event: "public_mcp_gateway.oauth_consent",
+        clientHost: host,
+      }),
+    ),
   dcrRedirectUris: clients.dcrRedirectUris,
   cimdClients: clients.cimdClients,
   allowRegistration,

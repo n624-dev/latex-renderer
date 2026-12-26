@@ -12,12 +12,18 @@ import { GatewayAgentPairing } from "../apps/public-mcp-gateway/src/agent-pairin
 import { createBrowserConsent } from "../apps/public-mcp-gateway/src/browser-consent.js";
 import { HttpsCredentialKeys } from "../apps/public-mcp-gateway/src/https-credential-keys.js";
 import { browserMessages } from "../apps/public-mcp-gateway/src/browser-messages.js";
-import { HttpsResponseError, type HttpsJsonClient } from "../apps/public-mcp-gateway/src/https-json.js";
+import {
+  HttpsResponseError,
+  type HttpsJsonClient,
+} from "../apps/public-mcp-gateway/src/https-json.js";
 import { GatewayOAuthTokens } from "../apps/public-mcp-gateway/src/oauth-tokens.js";
 import { RelayReferences } from "../apps/public-mcp-gateway/src/relay-references.js";
 import { SqliteConnectionStore } from "../apps/public-mcp-gateway/src/sqlite-connections.js";
 import { createHttpsDispatch } from "../apps/public-mcp-gateway/src/https-dispatch.js";
-import { RendererDispatch, type DispatchTransport } from "../apps/public-mcp-gateway/src/renderer-dispatch.js";
+import {
+  RendererDispatch,
+  type DispatchTransport,
+} from "../apps/public-mcp-gateway/src/renderer-dispatch.js";
 import { publicGatewayTokenPair } from "./helpers/public-mcp.js";
 
 const gateway = "https://gateway.example.com";
@@ -85,7 +91,9 @@ function fixture(renew = true) {
   const registration = "renderer-new-client";
   let codeChallenge: string | null = null;
   function rendererResponse({
-    url, body, bearer,
+    url,
+    body,
+    bearer,
   }: Parameters<HttpsJsonClient>[0]): unknown {
     expect(url.origin).toBe(renderer);
     switch (url.pathname) {
@@ -197,7 +205,14 @@ function fixture(renew = true) {
     clock,
     120_000,
   );
-  const https = createHttpsDispatch({ store, keys, request, clock, timeoutMs: 1000, maxResponseBytes: 8192 });
+  const https = createHttpsDispatch({
+    store,
+    keys,
+    request,
+    clock,
+    timeoutMs: 1000,
+    maxResponseBytes: 8192,
+  });
   const revokeHttps = vi.fn(https.revoke);
   const browser = createBrowserConsent({
     tokens,
@@ -209,7 +224,8 @@ function fixture(renew = true) {
     capacityPerPeer: 2,
     timeoutMs: 1000,
     maxMetadataBytes: 8192,
-    pairing, revokeHttps,
+    pairing,
+    revokeHttps,
     verifyAgentGrant: () => Promise.resolve(true),
     agentOnline: () => false,
     deliverAgentRevocations: () => Promise.resolve(),
@@ -225,7 +241,12 @@ function fixture(renew = true) {
       new Request(manage, {
         method: "POST",
         headers: { Cookie: cookie, Origin: origin },
-        body: new URLSearchParams({ id: authorization.id, action, flow, renderer: resource }),
+        body: new URLSearchParams({
+          id: authorization.id,
+          action,
+          flow,
+          renderer: resource,
+        }),
       }),
     );
   async function start() {
@@ -257,7 +278,12 @@ function fixture(renew = true) {
     return { url, cookie, flowCookie, flow };
   }
   return {
-    pair, pairing, instance, references, revokeHttps, callbackFor,
+    pair,
+    pairing,
+    instance,
+    references,
+    revokeHttps,
+    callbackFor,
     authorization,
     browser,
     clock,
@@ -281,50 +307,65 @@ function fixture(renew = true) {
 }
 
 describe("renewing an HTTPS connection", () => {
-  it.each(displayLocales)("renders consent and managed status in %s", async (locale) => {
-    using f = fixture();
-    f.store.recordHttpsContact(f.authorization.transportId, f.clock(), true);
-    const headers = {
-      Cookie: f.manageCookie,
-      "Accept-Language": `xx-YY, ${locale};q=0.8, *;q=0.1`,
-    };
-    const consent = await f.browser.showConsent(new Request(`${gateway}/oauth/authorize`, { headers }), {
-      clientId: "https://client.example.com/client.json",
-      redirectUri: "http://127.0.0.1:4000/callback",
-      resource: `${gateway}/mcp`,
-      codeChallenge: "a".repeat(43),
-      state: null,
-      scopes,
-    }, { clientIdHost: "client.example.com", declaredName: "Fixture" });
-    const index = await f.browser.handle(new Request(manage, { headers }));
-    for (const page of [consent, index]) {
-      expect(page?.status).toBe(200);
-      expect(page?.headers.get("Content-Language")).toBe(locale);
-      expect(page?.headers.get("Vary")).toContain("Accept-Language");
-      const html = await page?.text();
-      expect(html).toContain(`<html lang="${locale}">`);
-      if (page === consent) {
-        // The client hosts, the declared name and the local-app notice are all present.
-        expect(html).toContain("<strong>client.example.com</strong>");
-        expect(html).toContain("<strong>127.0.0.1:4000</strong>");
-        expect(html).toMatch(/<small>[^<]+ · Fixture<\/small>/);
-        expect(html).toMatch(/<\/p><p><strong>[^<]{20,}<\/strong><\/p><form/);
+  it.each(displayLocales)(
+    "renders consent and managed status in %s",
+    async (locale) => {
+      using f = fixture();
+      f.store.recordHttpsContact(f.authorization.transportId, f.clock(), true);
+      const headers = {
+        Cookie: f.manageCookie,
+        "Accept-Language": `xx-YY, ${locale};q=0.8, *;q=0.1`,
+      };
+      const consent = await f.browser.showConsent(
+        new Request(`${gateway}/oauth/authorize`, { headers }),
+        {
+          clientId: "https://client.example.com/client.json",
+          redirectUri: "http://127.0.0.1:4000/callback",
+          resource: `${gateway}/mcp`,
+          codeChallenge: "a".repeat(43),
+          state: null,
+          scopes,
+        },
+        { clientIdHost: "client.example.com", declaredName: "Fixture" },
+      );
+      const index = await f.browser.handle(new Request(manage, { headers }));
+      for (const page of [consent, index]) {
+        expect(page?.status).toBe(200);
+        expect(page?.headers.get("Content-Language")).toBe(locale);
+        expect(page?.headers.get("Vary")).toContain("Accept-Language");
+        const html = await page?.text();
+        expect(html).toContain(`<html lang="${locale}">`);
+        if (page === consent) {
+          // The client hosts, the declared name and the local-app notice are all present.
+          expect(html).toContain("<strong>client.example.com</strong>");
+          expect(html).toContain("<strong>127.0.0.1:4000</strong>");
+          expect(html).toMatch(/<dt>[^<]+<\/dt><dd>Fixture<\/dd>/);
+          expect(html).toMatch(
+            /<\/dl><p><strong>[^<]{20,}<\/strong><\/p><form/,
+          );
+        }
+        if (locale !== "en") {
+          expect(html).not.toMatch(
+            /Connect with HTTPS|View connections|Under maintenance|Sign in again/,
+          );
+          expect(html).not.toMatch(
+            /Requested by|After approval|Name given by|on this computer/,
+          );
+        }
       }
-      if (locale !== "en") {
-        expect(html).not.toMatch(/Connect with HTTPS|View connections|Under maintenance|Sign in again/);
-        expect(html).not.toMatch(/Requested by|After approval|Name given by|on this computer/);
-      }
-    }
-  });
+    },
+  );
 
   it("shows verification guidance when relay identity is unavailable", async () => {
     using f = fixture();
     f.localKeys.identityConfigured = false;
     for (const locale of displayLocales) {
       const { url, cookie } = await f.start();
-      const result = await f.browser.handle(new Request(url, {
-        headers: { Cookie: cookie, "Accept-Language": locale },
-      }));
+      const result = await f.browser.handle(
+        new Request(url, {
+          headers: { Cookie: cookie, "Accept-Language": locale },
+        }),
+      );
       expect(result?.status).toBe(400);
       const html = await result?.text();
       expect(html).toContain(browserMessages[locale].rendererNotVerified);
@@ -337,9 +378,11 @@ describe("renewing an HTTPS connection", () => {
     using f = fixture();
     const { url, cookie } = await f.start();
     f.localKeys.legacy = true;
-    const result = await f.browser.handle(new Request(url, {
-      headers: { Cookie: cookie, "Accept-Language": "ja" },
-    }));
+    const result = await f.browser.handle(
+      new Request(url, {
+        headers: { Cookie: cookie, "Accept-Language": "ja" },
+      }),
+    );
     expect(result?.status).toBe(400);
     expect(await result?.text()).toContain("更新が必要です");
     expect(f.tokens.authenticate(f.token)).toBeUndefined();
@@ -347,21 +390,30 @@ describe("renewing an HTTPS connection", () => {
 
   it("shows localized maintenance and recovery alongside the independent sign-in state", async () => {
     using f = fixture();
-    const index = () => f.browser.handle(new Request(manage, {
-      headers: { Cookie: f.manageCookie, "Accept-Language": "ja-JP" },
-    }));
+    const index = () =>
+      f.browser.handle(
+        new Request(manage, {
+          headers: { Cookie: f.manageCookie, "Accept-Language": "ja-JP" },
+        }),
+      );
     f.store.recordHttpsContact(f.authorization.transportId, f.clock(), true);
-    expect(await (await index())?.text()).toContain("再ログイン · メンテナンス中 · HTTPS");
+    expect(await (await index())?.text()).toContain(
+      "再ログイン · メンテナンス中 · HTTPS",
+    );
     f.advance(1000);
     f.store.recordHttpsContact(f.authorization.transportId, f.clock(), false);
     const normal = await (await index())?.text();
     expect(normal).toContain("再ログイン · HTTPS");
     expect(normal).not.toContain("メンテナンス中");
-    const invalidCallback = await f.browser.handle(new Request(callback, {
-      headers: { "Accept-Language": "fr-CA" },
-    }));
+    const invalidCallback = await f.browser.handle(
+      new Request(callback, {
+        headers: { "Accept-Language": "fr-CA" },
+      }),
+    );
     expect(invalidCallback?.status).toBe(400);
-    expect(await invalidCallback?.text()).toContain("La demande de connexion a expiré");
+    expect(await invalidCallback?.text()).toContain(
+      "La demande de connexion a expiré",
+    );
   });
 
   it("requires both browser proofs and preserves the original grant, profile and expiry", async () => {
@@ -406,7 +458,9 @@ describe("renewing an HTTPS connection", () => {
     const updated = await f.browser.handle(
       new Request(manage, { headers: { Cookie: f.manageCookie } }),
     );
-    expect(await updated?.text()).toContain(`Last successful contact <time datetime="${contact}"`);
+    expect(await updated?.text()).toContain(
+      `Last successful contact <time datetime="${contact}"`,
+    );
     expect(
       (await f.post("confirm-reauthentication", cookie, flow))?.status,
     ).toBe(400);
@@ -463,7 +517,9 @@ describe("renewing an HTTPS connection", () => {
         localGrantId: "original-grant",
       });
       expect(f.tokens.authenticate(f.token)).toBeUndefined();
-      expect(f.store.transport(f.authorization.transportId)?.lastContactAt).toBeNull();
+      expect(
+        f.store.transport(f.authorization.transportId)?.lastContactAt,
+      ).toBeNull();
     },
   );
 });
@@ -472,7 +528,10 @@ function switchFixture() {
   const f = fixture(false);
   const agent = {
     instanceId: f.instance.id,
-    transportId: f.store.addTransport(f.instance.id, { kind: "agent", publicKey: "agent-key" }).id,
+    transportId: f.store.addTransport(f.instance.id, {
+      kind: "agent",
+      publicKey: "agent-key",
+    }).id,
     publicKey: "agent-key",
   };
 
@@ -487,8 +546,12 @@ function switchFixture() {
     return { response, flowCookie, flow, cookie, html, send };
   }
 
-  async function approve(localGrantId = "agent-grant", localProfileId = "local-user",
-    channel = agent, approved: readonly RendererMcpScope[] = scopes) {
+  async function approve(
+    localGrantId = "agent-grant",
+    localProfileId = "local-user",
+    channel = agent,
+    approved: readonly RendererMcpScope[] = scopes,
+  ) {
     const session = await begin();
     const code = /class="code">([0-9]{8})/.exec(session.html ?? "")?.[1] ?? "";
     const claim = f.pairing.claim(channel, localProfileId, code);
@@ -496,7 +559,11 @@ function switchFixture() {
     expect(claim.callbackHost).toBe("client.example.com");
     expect(claim.scopes).toEqual(scopes);
     const accepted = f.pairing.approve(channel, {
-      id: claim.id, nonce: claim.nonce, localGrantId, localProfileId, scopes: approved,
+      id: claim.id,
+      nonce: claim.nonce,
+      localGrantId,
+      localProfileId,
+      scopes: approved,
     });
     return { ...session, accepted };
   }
@@ -518,32 +585,47 @@ function switchFixture() {
 }
 
 describe("changing the connection method", () => {
-  it.each(["switch", "disconnect", "forget"])("retains agent revocation past public expiry on %s", async (action) => {
-    using f = switchFixture();
-    await f.toAgent();
-    if (action === "switch") {
-      const s = await f.toHttps();
-      await f.readCallback(s.url, s.cookie);
-      expect((await s.send("confirm"))?.status).toBe(303);
-    } else {
-      if (action === "forget") f.advance(600_001);
-      f.store.disconnect(f.authorization.id, f.clock(), action === "forget");
-    }
-    f.advance(86400_000);
-    f.store.pruneExpiredCredentials(f.clock());
-    expect(f.store.pendingAgentRevocations(f.agent.transportId, f.clock())).toEqual(["agent-grant"]);
-    f.advance(30 * 86400_000);
-    expect(f.store.pendingAgentRevocations(f.agent.transportId, f.clock())).toEqual([]);
-  });
+  it.each(["switch", "disconnect", "forget"])(
+    "retains agent revocation past public expiry on %s",
+    async (action) => {
+      using f = switchFixture();
+      await f.toAgent();
+      if (action === "switch") {
+        const s = await f.toHttps();
+        await f.readCallback(s.url, s.cookie);
+        expect((await s.send("confirm"))?.status).toBe(303);
+      } else {
+        if (action === "forget") f.advance(600_001);
+        f.store.disconnect(f.authorization.id, f.clock(), action === "forget");
+      }
+      f.advance(86400_000);
+      f.store.pruneExpiredCredentials(f.clock());
+      expect(
+        f.store.pendingAgentRevocations(f.agent.transportId, f.clock()),
+      ).toEqual(["agent-grant"]);
+      f.advance(30 * 86400_000);
+      expect(
+        f.store.pendingAgentRevocations(f.agent.transportId, f.clock()),
+      ).toEqual([]);
+    },
+  );
 
   it("counts every unfinished flow toward the caller's share", async () => {
     using f = switchFixture();
     const open = async (peer: string, action = "switch") =>
-      (await f.browser.handle(new Request(manage, {
-        method: "POST",
-        headers: { Cookie: f.manageCookie, Origin: gateway, "X-Real-IP": peer },
-        body: new URLSearchParams({ id: f.authorization.id, action }),
-      })))?.status;
+      (
+        await f.browser.handle(
+          new Request(manage, {
+            method: "POST",
+            headers: {
+              Cookie: f.manageCookie,
+              Origin: gateway,
+              "X-Real-IP": peer,
+            },
+            body: new URLSearchParams({ id: f.authorization.id, action }),
+          }),
+        )
+      )?.status;
     expect(await open("192.0.2.1")).toBe(200);
     expect(await open("192.0.2.1")).toBe(200);
     expect(await open("192.0.2.1")).toBe(503);
@@ -555,54 +637,78 @@ describe("changing the connection method", () => {
   it("replays an explicit scope refresh with the remaining permissions", async () => {
     using f = switchFixture();
     const refresh = (scope: string, token = f.pair.refresh_token) =>
-      f.tokens.refresh("test-client", new URLSearchParams({
-        resource: f.tokens.resource, refresh_token: token, scope,
-      }));
+      f.tokens.refresh(
+        "test-client",
+        new URLSearchParams({
+          resource: f.tokens.resource,
+          refresh_token: token,
+          scope,
+        }),
+      );
     const previous = refresh(scopes.join(" "));
     const s = await f.approve("grant", "local-user", f.agent, ["mcp:read"]);
     await s.send("status");
     expect((await s.send("confirm"))?.status).toBe(303);
     expect(refresh(scopes.join(" "))).toMatchObject({
-      access_token: previous.access_token, refresh_token: previous.refresh_token, scope: "mcp:read",
+      access_token: previous.access_token,
+      refresh_token: previous.refresh_token,
+      scope: "mcp:read",
     });
     expect(() => refresh("mcp:render")).toThrow();
     expect(() => refresh(scopes.join(" "), previous.refresh_token)).toThrow();
-    expect(f.store.pendingAgentRevocations(f.agent.transportId, f.clock())).toEqual([]);
+    expect(
+      f.store.pendingAgentRevocations(f.agent.transportId, f.clock()),
+    ).toEqual([]);
     f.advance(30_001);
     expect(() => refresh(scopes.join(" "))).toThrow();
     expect(f.tokens.authenticate(previous.access_token)).toBeUndefined();
-    expect(f.store.pendingAgentRevocations(f.agent.transportId, f.clock())).toEqual(["grant"]);
+    expect(
+      f.store.pendingAgentRevocations(f.agent.transportId, f.clock()),
+    ).toEqual(["grant"]);
   });
 
-  it.each([true, false])("tries direct revocation if staging fails (delivered %s)", async (delivered) => {
-    using f = switchFixture();
-    using report = vi.spyOn(console, "error").mockImplementation(() => {});
-    const original = await f.toAgent();
-    const s = await f.toHttps();
-    vi.spyOn(f.store, "stageHttpsRevocation").mockImplementationOnce(() => {
-      throw new Error("Staging unavailable");
-    });
-    const request = f.request.getMockImplementation();
-    if (!request) throw new Error("Missing Renderer fixture");
-    f.request.mockImplementation((input) =>
-      !delivered && input.url.pathname === rendererRelayRevokePath
-        ? Promise.reject(new Error("Delivery interrupted")) : request(input));
-    expect((await f.readCallback(s.url, s.cookie))?.status).toBe(400);
-    expect(f.tokens.authenticate(f.token)).toEqual(original);
-    expect(f.request.mock.calls.at(-1)?.[0]).toMatchObject({
-      url: new URL(rendererRelayRevokePath, renderer), bearer: "new-access",
-    });
-    expect(report).toHaveBeenCalledTimes(delivered ? 0 : 1);
-    expect(JSON.stringify(report.mock.calls)).not.toContain("new-access");
-  });
+  it.each([true, false])(
+    "tries direct revocation if staging fails (delivered %s)",
+    async (delivered) => {
+      using f = switchFixture();
+      using report = vi.spyOn(console, "error").mockImplementation(() => {});
+      const original = await f.toAgent();
+      const s = await f.toHttps();
+      vi.spyOn(f.store, "stageHttpsRevocation").mockImplementationOnce(() => {
+        throw new Error("Staging unavailable");
+      });
+      const request = f.request.getMockImplementation();
+      if (!request) throw new Error("Missing Renderer fixture");
+      f.request.mockImplementation((input) =>
+        !delivered && input.url.pathname === rendererRelayRevokePath
+          ? Promise.reject(new Error("Delivery interrupted"))
+          : request(input),
+      );
+      expect((await f.readCallback(s.url, s.cookie))?.status).toBe(400);
+      expect(f.tokens.authenticate(f.token)).toEqual(original);
+      expect(f.request.mock.calls.at(-1)?.[0]).toMatchObject({
+        url: new URL(rendererRelayRevokePath, renderer),
+        bearer: "new-access",
+      });
+      expect(report).toHaveBeenCalledTimes(delivered ? 0 : 1);
+      expect(JSON.stringify(report.mock.calls)).not.toContain("new-access");
+    },
+  );
 
   it("shows registered hosts when the connection has no saved callback", async () => {
     using f = switchFixture();
     const s = await f.approve();
-    vi.spyOn(f.store, "authorizationClient").mockReturnValue({ id: "test-client" });
+    vi.spyOn(f.store, "authorizationClient").mockReturnValue({
+      id: "test-client",
+    });
     vi.spyOn(f.store, "dcrClient").mockReturnValue({
-      id: "test-client", clientName: "Client",
-      redirectUris: ["https://one.example.com/a", "https://one.example.com/b", "https://two.example.com/c"],
+      id: "test-client",
+      clientName: "Client",
+      redirectUris: [
+        "https://one.example.com/a",
+        "https://one.example.com/b",
+        "https://two.example.com/c",
+      ],
     });
     const review = await (await s.send("status"))?.text();
     expect(review).toContain("one.example.com, two.example.com");
@@ -614,46 +720,99 @@ describe("changing the connection method", () => {
     const original = f.authorization;
     const job = f.references.seal(original, "job", "job-original");
     let interrupt = () => {};
-    const https = vi.fn<DispatchTransport>(() => new Promise((_resolve, reject) => {
-      interrupt = () => reject(new Error("Reply interrupted"));
-    }));
+    const https = vi.fn<DispatchTransport>(
+      () =>
+        new Promise((_resolve, reject) => {
+          interrupt = () => reject(new Error("Reply interrupted"));
+        }),
+    );
     const agent = vi.fn<DispatchTransport>().mockResolvedValue("complete");
-    const dispatch = new RendererDispatch(f.store, { https, agent }, 2, f.clock);
+    const dispatch = new RendererDispatch(
+      f.store,
+      { https, agent },
+      2,
+      f.clock,
+    );
     const signal = new AbortController().signal;
-    const write = { method: "tools/call", name: "create_render", arguments: {} } as const;
+    const write = {
+      method: "tools/call",
+      name: "create_render",
+      arguments: {},
+    } as const;
     const operation = dispatch.call(original, write, signal);
 
-    const index = await f.browser.handle(new Request(manage, { headers: { Cookie: f.manageCookie } }));
+    const index = await f.browser.handle(
+      new Request(manage, { headers: { Cookie: f.manageCookie } }),
+    );
     expect(await index?.text()).toContain(browserMessages.en.changeMethod);
-    const session = await f.approve("new-agent", "local-user", f.agent, ["mcp:read"]);
+    const session = await f.approve("new-agent", "local-user", f.agent, [
+      "mcp:read",
+    ]);
     expect(session.accepted).toBe(true);
     expect((await session.send("confirm"))?.status).toBe(400);
     const review = await (await session.send("status"))?.text();
-    for (const value of ["renderer.example.com", "client.example.com", "HTTPS → Agent", "local-user", browserMessages.en.readScope])
+    for (const value of [
+      "renderer.example.com",
+      "client.example.com",
+      "HTTPS → Agent",
+      "local-user",
+      browserMessages.en.readScope,
+    ])
       expect(review).toContain(value);
     expect(review).not.toContain(browserMessages.en.renderScope);
     expect(f.tokens.authenticate(f.token)).toEqual(original);
-    expect(f.store.pendingAgentRevocations(f.agent.transportId, f.clock())).toEqual([]);
+    expect(
+      f.store.pendingAgentRevocations(f.agent.transportId, f.clock()),
+    ).toEqual([]);
     expect(f.revokeHttps).not.toHaveBeenCalled();
-    const refresh = () => f.tokens.refresh("test-client", new URLSearchParams({
-      resource: f.tokens.resource, refresh_token: f.pair.refresh_token,
-    }));
+    const refresh = () =>
+      f.tokens.refresh(
+        "test-client",
+        new URLSearchParams({
+          resource: f.tokens.resource,
+          refresh_token: f.pair.refresh_token,
+        }),
+      );
     const previous = refresh();
     expect((await session.send("confirm"))?.status).toBe(303);
     expect((await session.send("confirm"))?.status).toBe(400);
     expect(f.request.mock.calls.at(-1)?.[0].bearer).toBe("original-access");
     expect(f.store.httpsCredentials(original.id, f.clock())).toBeUndefined();
-    const updated = { ...original, transportId: f.agent.transportId, localGrantId: "new-agent", scopes: ["mcp:read"] };
+    const updated = {
+      ...original,
+      transportId: f.agent.transportId,
+      localGrantId: "new-agent",
+      scopes: ["mcp:read"],
+    };
     expect(f.tokens.authenticate(f.token)).toEqual(updated);
     expect(f.tokens.authenticate(previous.access_token)).toEqual(updated);
-    expect(refresh()).toMatchObject({ refresh_token: previous.refresh_token, scope: "mcp:read" });
-    expect(f.references.open(f.store.authorization(original.id) ?? original, "job", job)).toBe("job-original");
+    expect(refresh()).toMatchObject({
+      refresh_token: previous.refresh_token,
+      scope: "mcp:read",
+    });
+    expect(
+      f.references.open(
+        f.store.authorization(original.id) ?? original,
+        "job",
+        job,
+      ),
+    ).toBe("job-original");
     interrupt();
     await expect(operation).rejects.toMatchObject({ code: "outcome_unknown" });
-    await expect(dispatch.call(original, write, signal)).rejects.toMatchObject({ code: "insufficient_scope" });
+    await expect(dispatch.call(original, write, signal)).rejects.toMatchObject({
+      code: "insufficient_scope",
+    });
     expect(https).toHaveBeenCalledOnce();
     expect(agent).not.toHaveBeenCalled();
-    await dispatch.call(original, { method: "tools/call", name: "get_render_status", arguments: { jobId: "job-original" } }, signal);
+    await dispatch.call(
+      original,
+      {
+        method: "tools/call",
+        name: "get_render_status",
+        arguments: { jobId: "job-original" },
+      },
+      signal,
+    );
     expect(agent).toHaveBeenCalledOnce();
     expect(agent.mock.calls[0]?.[0].authorization).toEqual(updated);
   });
@@ -669,68 +828,104 @@ describe("changing the connection method", () => {
     expect(await review?.text()).toContain("Agent → HTTPS");
     expect((await f.readCallback(s.url, s.cookie))?.status).toBe(400);
     expect(f.tokens.authenticate(f.token)).toEqual(original);
-    expect(f.store.httpsCredentials(f.authorization.id, f.clock())).toBeUndefined();
+    expect(
+      f.store.httpsCredentials(f.authorization.id, f.clock()),
+    ).toBeUndefined();
     expect((await s.send("confirm"))?.status).toBe(303);
-    expect(f.store.pendingAgentRevocations(f.agent.transportId, f.clock())).toEqual(["agent-grant"]);
+    expect(
+      f.store.pendingAgentRevocations(f.agent.transportId, f.clock()),
+    ).toEqual(["agent-grant"]);
     expect(f.tokens.authenticate(f.token)).toMatchObject({
-      id: f.authorization.id, profileId: f.profile.id, instanceId: f.instance.id,
-      localGrantId: "new-grant", scopes: ["mcp:read"], expiresAt: f.authorization.expiresAt,
+      id: f.authorization.id,
+      profileId: f.profile.id,
+      instanceId: f.instance.id,
+      localGrantId: "new-grant",
+      scopes: ["mcp:read"],
+      expiresAt: f.authorization.expiresAt,
     });
     const stored = f.store.httpsCredentials(f.authorization.id, f.clock());
-    expect(f.keys.open(f.authorization.id, stored?.envelope ?? "").accessToken).toBe("new-access");
+    expect(
+      f.keys.open(f.authorization.id, stored?.envelope ?? "").accessToken,
+    ).toBe("new-access");
     expect(f.store.dueHttpsRevocations(f.clock() + 120_000)).toEqual([]);
     expect(f.store.transport(f.agent.transportId)?.disabledAt).toBeNull();
-    expect(f.store.revokeAgentGrant(f.agent.transportId, "agent-grant", f.clock())).toBe(false);
+    expect(
+      f.store.revokeAgentGrant(f.agent.transportId, "agent-grant", f.clock()),
+    ).toBe(false);
     expect(f.tokens.authenticate(f.token)?.localGrantId).toBe("new-grant");
   });
 
-  it.each(["profile", "instance", "permissions"] as const)("refuses an agent approval with different %s", async (change) => {
-    using f = switchFixture();
-    const channel = { ...f.agent };
-    if (change === "instance") {
-      f.store.putVerifiedInstance({ id: "other", publicKey: "other-key" });
-      channel.instanceId = "other";
-      channel.publicKey = "other-agent";
-      channel.transportId = f.store.addTransport("other", { kind: "agent", publicKey: channel.publicKey }).id;
-    }
-    const s = await f.approve("unused", change === "profile" ? "other" : "local-user",
-      channel, change === "permissions" ? [...scopes, "mcp:cancel"] : scopes);
-    const response = await s.send("status");
-    expect(response?.status).toBe(409);
-    expect(await response?.text()).toContain(change === "permissions"
-      ? browserMessages.en.switchPermissions : browserMessages.en.switchMismatch);
-    expect(f.tokens.authenticate(f.token)).toEqual(f.authorization);
-    expect(f.revokeHttps).not.toHaveBeenCalled();
-    if (s.accepted)
-      expect(f.store.pendingAgentRevocations(channel.transportId, f.clock())).toEqual(["unused"]);
-  });
-
-  it.each(["account", "key", "scope", "verification", "expiry", "cancel"] as const)(
-    "retires unused HTTPS credentials after %s", async (change) => {
+  it.each(["profile", "instance", "permissions"] as const)(
+    "refuses an agent approval with different %s",
+    async (change) => {
       using f = switchFixture();
-      const original = await f.toAgent();
-      const s = await f.toHttps();
-      if (change === "account") f.localKeys.account = "other-user";
-      if (change === "key") f.localKeys.key = generateKeyPairSync("ed25519");
-      if (change === "scope") f.localKeys.scope += " mcp:cancel";
-      if (change === "verification") f.localKeys.identityConfigured = false;
-      const review = await f.readCallback(s.url, s.cookie);
-      if (change === "expiry" || change === "cancel") {
-        expect(review?.status).toBe(200);
-        if (change === "cancel") expect((await s.send("cancel"))?.status).toBe(303);
-        f.advance(120_000);
-        await f.browser.cleanup(f.clock());
-      } else {
-        expect(review?.status).toBe(change === "verification" ? 400 : 409);
-        if (change === "scope") expect(await review?.text()).toContain(browserMessages.en.switchPermissions);
+      const channel = { ...f.agent };
+      if (change === "instance") {
+        f.store.putVerifiedInstance({ id: "other", publicKey: "other-key" });
+        channel.instanceId = "other";
+        channel.publicKey = "other-agent";
+        channel.transportId = f.store.addTransport("other", {
+          kind: "agent",
+          publicKey: channel.publicKey,
+        }).id;
       }
-      expect((await s.send("confirm"))?.status).toBe(400);
-      expect(f.tokens.authenticate(f.token)).toEqual(original);
-      expect(f.request.mock.calls.at(-1)?.[0].bearer).toBe("new-access");
-      expect(f.revokeHttps).toHaveBeenCalledTimes(2);
-      expect(f.store.dueHttpsRevocations(f.clock())).toEqual([]);
+      const s = await f.approve(
+        "unused",
+        change === "profile" ? "other" : "local-user",
+        channel,
+        change === "permissions" ? [...scopes, "mcp:cancel"] : scopes,
+      );
+      const response = await s.send("status");
+      expect(response?.status).toBe(409);
+      expect(await response?.text()).toContain(
+        change === "permissions"
+          ? browserMessages.en.switchPermissions
+          : browserMessages.en.switchMismatch,
+      );
+      expect(f.tokens.authenticate(f.token)).toEqual(f.authorization);
+      expect(f.revokeHttps).not.toHaveBeenCalled();
+      if (s.accepted)
+        expect(
+          f.store.pendingAgentRevocations(channel.transportId, f.clock()),
+        ).toEqual(["unused"]);
     },
   );
+
+  it.each([
+    "account",
+    "key",
+    "scope",
+    "verification",
+    "expiry",
+    "cancel",
+  ] as const)("retires unused HTTPS credentials after %s", async (change) => {
+    using f = switchFixture();
+    const original = await f.toAgent();
+    const s = await f.toHttps();
+    if (change === "account") f.localKeys.account = "other-user";
+    if (change === "key") f.localKeys.key = generateKeyPairSync("ed25519");
+    if (change === "scope") f.localKeys.scope += " mcp:cancel";
+    if (change === "verification") f.localKeys.identityConfigured = false;
+    const review = await f.readCallback(s.url, s.cookie);
+    if (change === "expiry" || change === "cancel") {
+      expect(review?.status).toBe(200);
+      if (change === "cancel")
+        expect((await s.send("cancel"))?.status).toBe(303);
+      f.advance(120_000);
+      await f.browser.cleanup(f.clock());
+    } else {
+      expect(review?.status).toBe(change === "verification" ? 400 : 409);
+      if (change === "scope")
+        expect(await review?.text()).toContain(
+          browserMessages.en.switchPermissions,
+        );
+    }
+    expect((await s.send("confirm"))?.status).toBe(400);
+    expect(f.tokens.authenticate(f.token)).toEqual(original);
+    expect(f.request.mock.calls.at(-1)?.[0].bearer).toBe("new-access");
+    expect(f.revokeHttps).toHaveBeenCalledTimes(2);
+    expect(f.store.dueHttpsRevocations(f.clock())).toEqual([]);
+  });
 
   it("retires the credentials of an abandoned HTTPS switch when it expires", async () => {
     using f = switchFixture();
@@ -746,7 +941,8 @@ describe("changing the connection method", () => {
     expect(f.revokeHttps).toHaveBeenCalledTimes(2);
     await f.revokeHttps.mock.results[1]?.value;
     expect(f.request.mock.calls.at(-1)?.[0]).toMatchObject({
-      url: new URL(rendererRelayRevokePath, renderer), bearer: "new-access",
+      url: new URL(rendererRelayRevokePath, renderer),
+      bearer: "new-access",
     });
   });
 
@@ -754,36 +950,56 @@ describe("changing the connection method", () => {
     using f = switchFixture();
     const other = "https://other.example.com";
     expect((await f.post("switch", ""))?.status).toBe(404);
-    expect((await f.post("switch", f.manageCookie, "", other))?.status).toBe(403);
+    expect((await f.post("switch", f.manageCookie, "", other))?.status).toBe(
+      403,
+    );
     const first = await f.approve("one");
     const second = await f.approve("two");
-    for (const s of [first, second]) expect((await s.send("status"))?.status).toBe(200);
-    expect((await f.post("switch-confirm", first.cookie, first.flow, other))?.status).toBe(403);
-    expect((await f.post("switch-confirm", first.flowCookie, first.flow))?.status).toBe(404);
-    expect((await f.post("switch-confirm", second.cookie, first.flow))?.status).toBe(400);
+    for (const s of [first, second])
+      expect((await s.send("status"))?.status).toBe(200);
+    expect(
+      (await f.post("switch-confirm", first.cookie, first.flow, other))?.status,
+    ).toBe(403);
+    expect(
+      (await f.post("switch-confirm", first.flowCookie, first.flow))?.status,
+    ).toBe(404);
+    expect(
+      (await f.post("switch-confirm", second.cookie, first.flow))?.status,
+    ).toBe(400);
     expect(f.tokens.authenticate(f.token)).toEqual(f.authorization);
-    const responses = await Promise.all([first.send("confirm"), second.send("confirm")]);
+    const responses = await Promise.all([
+      first.send("confirm"),
+      second.send("confirm"),
+    ]);
     expect(responses.map((r) => r?.status).sort()).toEqual([303, 409]);
     expect(f.revokeHttps).toHaveBeenCalledOnce();
-    expect(f.store.pendingAgentRevocations(f.agent.transportId, f.clock())).toEqual([
+    expect(
+      f.store.pendingAgentRevocations(f.agent.transportId, f.clock()),
+    ).toEqual([
       f.tokens.authenticate(f.token)?.localGrantId === "one" ? "two" : "one",
     ]);
   });
 
-  it.each(["code", "claim", "approval", "review"])("expires an interrupted pairing after %s", async (step) => {
-    using f = switchFixture();
-    const approved = step === "approval" || step === "review";
-    const s = approved ? await f.approve() : await f.begin();
-    const code = /class="code">([0-9]{8})/.exec(s.html ?? "")?.[1] ?? "";
-    if (step === "claim") expect(f.pairing.claim(f.agent, "local-user", code)).toBeDefined();
-    if (step === "review") expect((await s.send("status"))?.status).toBe(200);
-    f.advance(120_000);
-    f.store.pruneExpiredCredentials(f.clock());
-    expect(f.pairing.claim(f.agent, "local-user", code)).toBeUndefined();
-    expect((await s.send("confirm"))?.status).toBe(400);
-    expect(f.tokens.authenticate(f.token)).toEqual(f.authorization);
-    expect(f.store.pendingAgentRevocations(f.agent.transportId, f.clock())).toEqual(approved ? ["agent-grant"] : []);
-  });
+  it.each(["code", "claim", "approval", "review"])(
+    "expires an interrupted pairing after %s",
+    async (step) => {
+      using f = switchFixture();
+      const approved = step === "approval" || step === "review";
+      const s = approved ? await f.approve() : await f.begin();
+      const code = /class="code">([0-9]{8})/.exec(s.html ?? "")?.[1] ?? "";
+      if (step === "claim")
+        expect(f.pairing.claim(f.agent, "local-user", code)).toBeDefined();
+      if (step === "review") expect((await s.send("status"))?.status).toBe(200);
+      f.advance(120_000);
+      f.store.pruneExpiredCredentials(f.clock());
+      expect(f.pairing.claim(f.agent, "local-user", code)).toBeUndefined();
+      expect((await s.send("confirm"))?.status).toBe(400);
+      expect(f.tokens.authenticate(f.token)).toEqual(f.authorization);
+      expect(
+        f.store.pendingAgentRevocations(f.agent.transportId, f.clock()),
+      ).toEqual(approved ? ["agent-grant"] : []);
+    },
+  );
 
   it("rolls back a partial commit and allows the same confirmation to finish once", async () => {
     using f = switchFixture();
@@ -793,10 +1009,16 @@ describe("changing the connection method", () => {
     vi.spyOn(f.store, "recordHttpsContact").mockImplementationOnce(() => {
       throw new Error("Contact write interrupted");
     });
-    await expect(s.send("confirm")).rejects.toThrow("Contact write interrupted");
+    await expect(s.send("confirm")).rejects.toThrow(
+      "Contact write interrupted",
+    );
     expect(f.tokens.authenticate(f.token)).toEqual(original);
-    expect(f.store.pendingAgentRevocations(f.agent.transportId, f.clock())).toEqual([]);
-    expect(f.store.httpsCredentials(f.authorization.id, f.clock())).toBeUndefined();
+    expect(
+      f.store.pendingAgentRevocations(f.agent.transportId, f.clock()),
+    ).toEqual([]);
+    expect(
+      f.store.httpsCredentials(f.authorization.id, f.clock()),
+    ).toBeUndefined();
     expect((await s.send("confirm"))?.status).toBe(303);
     expect((await s.send("confirm"))?.status).toBe(400);
     expect(f.tokens.authenticate(f.token)?.localGrantId).toBe("new-grant");
@@ -818,7 +1040,11 @@ describe("changing the connection method", () => {
     const s = await f.toHttps();
     f.advance(120_000);
     expect((await f.readCallback(s.url, s.cookie))?.status).toBe(400);
-    expect(f.request.mock.calls.some(([call]) => call.url.pathname === "/oauth/token")).toBe(false);
+    expect(
+      f.request.mock.calls.some(
+        ([call]) => call.url.pathname === "/oauth/token",
+      ),
+    ).toBe(false);
     expect(f.tokens.authenticate(f.token)).toEqual(original);
   });
 
@@ -827,16 +1053,26 @@ describe("changing the connection method", () => {
     using report = vi.spyOn(console, "error").mockImplementation(() => {});
     const id = f.authorization.id;
     const previous = f.keys.seal(id, {
-      clientId: "previous", accessToken: "expired", refreshToken: "previous-refresh",
-      expiresAt: f.clock(), scopes: [...scopes],
+      clientId: "previous",
+      accessToken: "expired",
+      refreshToken: "previous-refresh",
+      expiresAt: f.clock(),
+      scopes: [...scopes],
     });
-    expect(f.store.replaceHttpsCredentials(id, previous, 1, f.clock())).toBe(true);
+    expect(f.store.replaceHttpsCredentials(id, previous, 1, f.clock())).toBe(
+      true,
+    );
     const session = await f.approve();
     await session.send("status");
-    f.request.mockResolvedValueOnce({
-      token_type: "Bearer", access_token: "rotated", refresh_token: "rotated-refresh",
-      expires_in: 600, scope: scopes.join(" "),
-    }).mockRejectedValueOnce(new Error("Delivery interrupted"));
+    f.request
+      .mockResolvedValueOnce({
+        token_type: "Bearer",
+        access_token: "rotated",
+        refresh_token: "rotated-refresh",
+        expires_in: 600,
+        scope: scopes.join(" "),
+      })
+      .mockRejectedValueOnce(new Error("Delivery interrupted"));
     await session.send("confirm");
     expect(report).toHaveBeenCalledOnce();
     expect(f.store.httpsCredentials(id, f.clock())).toBeUndefined();
@@ -846,7 +1082,10 @@ describe("changing the connection method", () => {
     await f.browser.cleanup(f.clock());
     expect(f.request.mock.calls.at(-1)?.[0].bearer).toBe("rotated");
     expect(f.store.dueHttpsRevocations(f.clock())).toEqual([]);
-    expect(f.keys.open(id, f.store.httpsCredentials(id, f.clock())?.envelope ?? "").accessToken).toBe("new-access");
+    expect(
+      f.keys.open(id, f.store.httpsCredentials(id, f.clock())?.envelope ?? "")
+        .accessToken,
+    ).toBe("new-access");
   });
 
   it("retries an interrupted HTTPS revocation after the route has changed", async () => {
@@ -856,9 +1095,13 @@ describe("changing the connection method", () => {
     await session.send("status");
     f.revokeHttps.mockRejectedValueOnce(new Error("Delivery interrupted"));
     const response = await session.send("confirm");
-    expect(await response?.text()).toContain(browserMessages.en.switchRevocationPending);
+    expect(await response?.text()).toContain(
+      browserMessages.en.switchRevocationPending,
+    );
     expect(report).toHaveBeenCalledOnce();
-    expect(f.tokens.authenticate(f.token)?.transportId).toBe(f.agent.transportId);
+    expect(f.tokens.authenticate(f.token)?.transportId).toBe(
+      f.agent.transportId,
+    );
     expect(f.store.dueHttpsRevocations(f.clock())).toHaveLength(1);
     await f.browser.cleanup(f.clock());
     expect(f.request.mock.calls.at(-1)?.[0].bearer).toBe("original-access");

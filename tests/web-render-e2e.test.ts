@@ -16,12 +16,8 @@ import {
   resourceWaitLabel,
   type BrowserJobArtifact,
 } from "../apps/admin-web/src/browser/render/job-status.js";
-import type {
-  RenderFetch,
-} from "../apps/admin-web/src/browser/render/responses.js";
-import {
-  inspectZip,
-} from "../apps/admin-web/src/browser/render/zip-inspection.js";
+import type { RenderFetch } from "../apps/admin-web/src/browser/render/responses.js";
+import { inspectZip } from "../apps/admin-web/src/browser/render/zip-inspection.js";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -35,14 +31,17 @@ describe("Web render sample ZIP E2E", () => {
         longWait: false,
       }),
     };
-    const english = (key: HostResourceWaitMessage) => hostResourceWaitEnglish[key];
+    const english = (key: HostResourceWaitMessage) =>
+      hostResourceWaitEnglish[key];
     expect(resourceWaitLabel(job, english, "en")).toBe(
       " — Waiting for server resources because free memory is low. The Job starts automatically when resources are available. You can cancel it if it is no longer needed.",
     );
-    expect(resourceWaitLabel({ ...job, status: "running" }, english, "en")).toBe("");
-    expect(resourceWaitLabel({ ...job, errorMessage: null }, english, "en")).toBe(
-      " — Waiting for server resources.",
-    );
+    expect(
+      resourceWaitLabel({ ...job, status: "running" }, english, "en"),
+    ).toBe("");
+    expect(
+      resourceWaitLabel({ ...job, errorMessage: null }, english, "en"),
+    ).toBe(" — Waiting for server resources.");
     expect(
       resourceWaitLabel({ ...job, errorMessage: "Custom wait" }, english, "en"),
     ).toBe(" — Waiting for server resources: Custom wait");

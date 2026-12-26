@@ -9,8 +9,12 @@ import type {
 } from "@latex-renderer/database";
 import type { TicketService } from "@latex-renderer/ticket";
 import type { WaitingWork } from "../../../deploy/scripts/management-work.mjs";
-import type { HealthComponents, WorkerHealth } from "../../../deploy/scripts/worker-health.mjs";
+import type {
+  HealthComponents,
+  WorkerHealth,
+} from "../../../deploy/scripts/worker-health.mjs";
 import type { ImageManagerClient } from "./services/image-manager.js";
+import type { createBackupControls } from "./routes/backups.js";
 import type { UpdateManagerClient } from "./services/update-manager.js";
 
 export interface AppActor {
@@ -32,6 +36,8 @@ export interface HttpServices {
 }
 
 export interface AdminDependencies extends RenderStorageLimits {
+  backupControls?: ReturnType<typeof createBackupControls>;
+  refreshNotifications?: () => Promise<void>;
   workerStatus?: () => WorkerHealth | Promise<WorkerHealth>;
   healthComponents?: () => Promise<HealthComponents | null>;
   httpServices?: () => HttpServices | Promise<HttpServices>;

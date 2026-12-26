@@ -4,13 +4,28 @@ category: CLI
 title: Konverter dokumenter og last ned resultater med CLI
 description: Kompiler TeX i terminalen og hent PDF-filer, logger og forhåndsvisninger.
 navOrder: 30
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "2c1abfa54669"
-translatedFrom: "3c611634d427"
+revision: "a6f056427601"
+translatedFrom: "92ec591135c7"
 ---
 
 I mappen med `main.tex` kjører du `n624-latex main.tex` for å lagre PDF-filen i samme mappe. Ved første gangs bruk, [installer CLI](/no/docs/client/) og sett opp tilkoblingen.
+
+Kjør `n624-latex` uten argumenter eller bruk `n624-latex menu` (`latex-render menu`) i en terminal. Skriv inn et nummer. Esc eller Ctrl+C går tilbake eller avslutter. Tilkoblingen endres bare for denne økten. Trykk Enter for å avvise sletting eller erstatning. Menyen åpnes ikke med `--json` eller hvis inn- eller utdata omdirigeres.
+
+Velg Project, versjon, Job eller Source fra listen. **Vis flere** åpner neste side. Filtrer kontoens jobber etter status, inkludert engangsjobber. Forhåndsvisninger av utkast er utelatt. Velg en Source for å se filene. Det du sist valgte eller opprettet, vises først til du bytter tilkobling.
+
+I menyen kan du legge til manglende filer eller fortsette. Hvis en fil mangler, stopper `--check-files` før opplasting. Gjenta `--add-file` for hver angitte bane. Bare kopien som sendes, endres.
+
+Se over fjerning eller integrasjoner i installasjonsmenyen før du bekrefter. Tilkoblinger, nøkler og ferdigheter beholdes som standard.
+
+Når du endrer et utkast eller krav, viser og bruker menyen gjeldende versjon. Ved konflikt må du sammenligne og slå sammen begge kopiene før du prøver igjen. Etter en gjengivelse eller prøvekjøring kan du sjekke status og laste ned resultatene eller se feilen. Ved opprydding velger du versjoner og sjekker hva som slettes og beholdes.
+
+```sh
+n624-latex main.tex --check-files
+n624-latex render . --check-files --add-file chapters/one.tex=../one.tex
+```
 
 ## Autentisering {#認証}
 
@@ -129,8 +144,10 @@ Behandling av bibliografi avhenger av pakkene og dokumentoppsettet. Ta med `.bib
 
 Bruk underkommandoen `render` for å konvertere en ZIP eller hente hele resultatsettet med logger, forhåndsvisninger og SVG.
 
+Bruk `--engine xelatex` med `render` eller `projects save`. Standardvalget er LuaLaTeX. `projects render` bruker den lagrede motoren i gjeldende miljø. `jobs get` viser `runtimeDigest` og ved endring også `previousRuntimeDigest`.
+
 ```sh
-n624-latex render [directory-or-zip] [--entrypoint main.tex] [--output .render] [--open] [--svg]
+n624-latex render [directory-or-zip] [--engine xelatex] [--entrypoint main.tex] [--output .render] [--open] [--svg]
 ```
 
 **Eksempler**
@@ -159,7 +176,7 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 Du kan også se når opplastede inndata utløper, vise filene og lagre den opprinnelige ZIP-filen eller én enkelt fil. Hvis det allerede finnes en fil med samme navn, stopper kommandoen uten å erstatte den. Bruk `projects source` for en revisjon av et lagret prosjekt.
 
 ```sh
-n624-latex source list
+n624-latex source list [--cursor <nextCursor>]
 n624-latex source get <sourceId>
 n624-latex source download <sourceId> --output .render/source
 n624-latex source download <sourceId> --file main.tex --output .render/source
@@ -179,8 +196,8 @@ Bruk CLI til å administrere og kompilere prosjekter og revisjoner på serveren 
 
 ```sh
 n624-latex projects list
-n624-latex projects create <name>
-n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
+n624-latex projects create <name> [--idempotency-key <key>]
+n624-latex projects save <projectId> ./project --engine xelatex --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
 n624-latex projects source <projectId> <revisionId> --output .render
@@ -189,10 +206,71 @@ n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
 ```
 
+- **`create`** Hvis svaret uteblir, kjør `projects create` på nytt innen 24 timer med samme navn og nøkkel (`--idempotency-key`). Uten nøkkel lager CLI en og viser den ved tilkoblingsfeil.
 - **`save`** klargjør en mappe eller ZIP som inndata og lagrer en uforanderlig revisjon i prosjektet. Med `--svg` blir revisjonens opprinnelige utdata PDF og SVG.
 - **`render`** oppretter en jobb fra en lagret revisjon. Bare `--svg` overstyrer utdatainnstillingene. Hvis svaret på innsendingen går tapt, gjentar du kommandoen innen 24 timer med de samme valgene og verdien for `--idempotency-key` som vises i feilen. Bruk en ny nøkkel for å be om en ny jobb.
 - **`list`, `get` og `jobs`** godtar `--cursor` for å hente neste side.
 - **`delete`** skjuler prosjektet i listen. Eksisterende jobber slettes ikke med en gang.
+
+### Delt utkast {#cli-draft}
+
+Bruk versjonen fra `show`. Last ned UTF-8-teksten til en ny fil, rediger den og send stier i utkastet og lokale filer parvis. Bruk den returnerte versjonen til forhåndsvisning eller lagring. Ved konflikt laster du ned en egen kopi og slår sammen endringene først.
+
+`draft put` — Høyst 100 filer per endring, 1 MiB per fil og 4 MiB totalt.
+
+```sh
+n624-latex draft open <project-id>
+n624-latex draft show <project-id>
+n624-latex draft get <project-id> <version> main.tex --output local.tex
+n624-latex draft put <project-id> <version> main.tex local.tex --yes [--idempotency-key <key>]
+n624-latex draft render <project-id> <new-version> [--idempotency-key <key>]
+n624-latex draft save <project-id> <new-version> <name> [--idempotency-key <key>]
+```
+
+### Dokumentkrav {#cli-requirements}
+
+For `edit` angir du hele listen `conditions.entries` og versjonen (0 hvis den mangler). For `check` angir du en forespørsel om miljøkontroll.
+
+- `entries.json` — `[{"kind":"purpose","basis":"user_specified","text":"A4"}]`
+- `check.json` — `{"engine":"lualatex","requirements":[{"kind":"package","name":"amsmath"}]}`
+
+```sh
+n624-latex requirements show <project-id>
+n624-latex requirements edit <project-id> <version> entries.json --yes
+n624-latex requirements check ./check.json
+```
+
+### Funksjoner, pakker og skrifter i miljøet {#cli-renderer}
+
+```sh
+n624-latex renderer capabilities
+n624-latex renderer packages search <query> [--cursor <nextCursor>]
+n624-latex renderer packages check <name...>
+n624-latex renderer fonts search <query> [--cursor <nextCursor>]
+n624-latex renderer fonts check <name...>
+```
+
+### Endre hvordan resultater lagres {#project-output-retention}
+
+`hours` angir tiden for nye jobber. `inherit` gjenoppretter gjeldende standard. Sjekk `plan.job` før du endrer én jobb med `target`. En kortere frist kan utløpe med en gang.
+
+[Vis hvordan prosjektresultater lagres](/no/docs/projects/#project-output-retention). Se gjennom og forklar konsekvensene. Gjenta med `--plan-hash` først etter bekreftelse. Resultater kan utløpe straks beskyttelsen fjernes. `release-all` fjerner all ekstra beskyttelse. Sluttversjonen er fortsatt beskyttet. Aktiver `individual` før `pin`. Du kan bruke `release` i alle moduser.
+
+```sh
+n624-latex projects retention <project-id> [nextCursor]
+n624-latex projects set-retention <project-id> <timed|final|all>
+n624-latex projects set-retention <project-id> hours --hours 48
+n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
+n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> latest [--immediate]
+n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
+n624-latex projects set-retention <project-id> individual
+n624-latex projects set-retention <project-id> individual --plan-hash <planHash>
+n624-latex projects set-retention <project-id> pin <revision-id> <job-id>
+n624-latex projects set-retention <project-id> release <revision-id> <job-id>
+n624-latex projects set-retention <project-id> release-all
+n624-latex projects set-retention <project-id> release-all --plan-hash <planHash>
+```
 
 ### Sluttversjon av et prosjekt {#project-final-version}
 
@@ -224,17 +302,29 @@ n624-latex projects cleanup-status <project-id> <planHash>
 
 ## Behandle jobber {#ジョブ操作}
 
+I Jobs-menyen kan du se produksjonsdetaljer. Når du sammenligner PDF-filer, kan du la et SHA-256-felt stå tomt for å lese verdien fra manifestet. Kommandoen krever begge verdiene.
+
+`jobs list` · `render:read:own` · Neste side — `--cursor <nextCursor>` · `--page-size` 1–100 (standard 50)
+
+Etter automatisk opprydding blir jobbene i loggen til oppføringen utløper. Når både `status` og `detailAccess` er `expired`, er detaljene utilgjengelige.
+
 ```sh
+n624-latex jobs list --status failed --page-size 20 [--cursor <nextCursor>] --json
 n624-latex jobs get <jobId>
+n624-latex jobs manifest <jobId> --limit 25 --offset 0 --json
+n624-latex jobs compare <jobId1> <pdfSha2561> <jobId2> <pdfSha2562> --json
 n624-latex jobs cancel <jobId>
 n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
-n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --preview-page 2 5 --dpi 300 --output .render
 n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
+
+- `jobs manifest` (`render:read:own`, `--limit` 1–50, `--offset` 0–1000000) — Se inndata, vilkår og målinger per trinn. Angi `--limit` og bruk `page.nextOffset` som `--offset` for neste side.
+- `jobs compare` (`render:pdf:inspect`) — Be først om en kontroll av hver PDF og vent på begge rapportene. Sammenlign rapportene med jobb-ID og PDF-filens SHA-256. Sjekk metadata, tekst og sidebilder hver for seg. En hashverdi alene garanterer ikke at resultatet kan gjenskapes. PDF og SVG kan være ulike.
 
 - **Last ned og vent.** Disse kommandoene bruker API-nøkkelen til å fornye et kortlivet token. `jobs download` venter på at jobben blir ferdig før det lagrede settet erstattes. Hvis ventingen mislykkes eller avbrytes, beholdes forrige sett. `delete` gjelder bare avsluttede jobber.
 - **Lagre også inndataene.** `jobs download --include-source` lagrer den opprinnelige ZIP-filen med inndata som `<sourceId>.zip` sammen med resultatene. Hvis inndataene ikke er tilgjengelige, oppgir kommandoen årsaken og lagrer ingenting.
@@ -273,3 +363,36 @@ n624-latex doctor --json
 ```
 
 Se [JSON-formatet for CLI](/no/docs/reference/#cliのjson形式) for skjemaene for vellykkede svar og feil samt avslutningskodene.
+
+## Ekstra skrifter {#追加フォント}
+
+Opplastede skrifter er private. Bare administratorer kan dele sine egne skrifter. Andre kan lese originalen via TeX. Del bare hvis videre distribusjon er tillatt.
+
+```sh
+n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt
+n624-latex fonts list --page-size 20 --json
+n624-latex fonts show <id>
+n624-latex render ./project --engine xelatex --font <id>
+n624-latex projects save <projectId> ./project --engine lualatex --font <id>
+```
+
+`--font <id>` — Velg etter ID. Gjenta for flere. Ekstra skrifter krever LuaLaTeX eller XeLaTeX. Velg opptil 16 skrifter (64 MiB).
+
+Regular og Bold i samme familie kan ha egne filer. Bruk unike filnavn og stilnavn. Vekt, helling eller bredde må være forskjellig. Velg en variabel skrift som den eneste i familien.
+`fonts list --cursor <nextCursor>` · `fonts disable <id>` · `fonts delete <id> --yes` · `fonts share <id> --yes`.
+
+- `render:fonts:read` — Vis og undersøk skrifter
+- `render:fonts:write` — Last opp, deaktiver og slett skrifter
+- `render:fonts:share` — Del med alle (kun administratorer)
+
+- Kontroller nødvendige skrifter (`render:fonts:read` + `render:project:read`) · `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+- `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
+- Kun administratorer (`render:fonts:write` + `render:fonts:share`)
+  - Eksporter skriftpakke · `fonts export pack.bin <id> [ids...]`
+  - Importer skriftpakke · `fonts import pack.bin`
+  - Kontroller skriftlageret · `fonts diagnose` → `plan`
+  - Fjern utløpte opplastinger · `fonts diagnose --repair <plan>`
+
+Sjekk at lisensen tillater bruk på serveren, innebygging og deling. Last opp én fil om gangen uten arkiv.
+
+Bruk LuaLaTeX for variable skrifter. Fargeskrifter støttes ikke. `fonts show <id>` → `engines`.

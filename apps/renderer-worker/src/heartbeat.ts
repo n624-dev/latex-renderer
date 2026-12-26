@@ -80,8 +80,11 @@ export function startWorkerHeartbeat(
   const timer = setInterval(refresh, 10_000);
   timer.unref();
 
-  return Object.assign(() => {
-    clearInterval(timer);
-    heartbeat(true);
-  }, { refresh });
+  return Object.assign(
+    () => {
+      clearInterval(timer);
+      heartbeat(true);
+    },
+    { refresh },
+  );
 }

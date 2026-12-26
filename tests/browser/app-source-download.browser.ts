@@ -13,7 +13,11 @@ import {
   CSRF_COOKIE,
   SESSION_COOKIE,
 } from "@latex-renderer/auth";
-import { artifactStoragePath, RendererDatabase, type ArtifactRow } from "@latex-renderer/database";
+import {
+  artifactStoragePath,
+  RendererDatabase,
+  type ArtifactRow,
+} from "@latex-renderer/database";
 import {
   DEFAULT_RESOURCE_LIMITS,
   newId,
@@ -30,7 +34,10 @@ import type { ClientDistribution } from "../../apps/admin-web/src/client-distrib
 import { createRendererApp } from "../../apps/renderer-api/src/app.js";
 import { readZipBytes } from "../fixtures/zip-text-files.mjs";
 import { ingressTlsFixture } from "../fixtures/server-ingress.js";
-import { browserSettings, launchTestBrowser } from "../helpers/browser-engine.js";
+import {
+  browserSettings,
+  launchTestBrowser,
+} from "../helpers/browser-engine.js";
 import { readFixtureBody } from "../helpers/fixture-http.js";
 
 const web = createWebApp({ archive: new Uint8Array() } as ClientDistribution);
@@ -219,6 +226,7 @@ async function fixture(
         sameSite: "Strict",
       },
     ]);
+    context.setDefaultTimeout(5000);
     return context.newPage();
   }
 
@@ -297,7 +305,15 @@ async function fixture(
     database.artifacts.insert(artifact);
   }
 
-  return { database, origin, openPage, source, failedJob, log, contentDispositions };
+  return {
+    database,
+    origin,
+    openPage,
+    source,
+    failedJob,
+    log,
+    contentDispositions,
+  };
 }
 
 async function downloaded(link: Locator, filename: string, bytes: Buffer) {
@@ -305,12 +321,18 @@ async function downloaded(link: Locator, filename: string, bytes: Buffer) {
     link.page().waitForEvent("download"),
     link.click(),
   ]);
-  // Linux WebKit's bundled libsoup replaces spaces in suggested filenames.
+  // The engines sanitize suggested names after decoding Content-Disposition.
+  // Check the original header and file bytes separately.
+  const { engine } = browserSettings();
   const expectedFilename =
-    browserSettings().engine === "webkit" && process.platform === "linux"
+    engine === "webkit" && process.platform === "linux"
       ? filename.replaceAll(" ", "_")
-      : filename;
-  expect(download.suggestedFilename().normalize()).toBe(expectedFilename.normalize());
+      : engine === "firefox"
+        ? filename.replaceAll("%", "_")
+        : filename;
+  expect(download.suggestedFilename().normalize()).toBe(
+    expectedFilename.normalize(),
+  );
   expect(await readFile(await download.path())).toEqual(bytes);
   await download.delete();
   return download.url();
@@ -348,7 +370,9 @@ it("downloads the original ZIP and nested files from a failed one-off result and
   expect(Date.parse(retainedUntil)).toBeGreaterThan(Date.now());
   const details = await page.request.get(origin + input.apiPath);
   expect(details.status()).toBe(200);
-  await expect(details.json()).resolves.toMatchObject({ expiresAt: retainedUntil });
+  await expect(details.json()).resolves.toMatchObject({
+    expiresAt: retainedUntil,
+  });
   const zipName = `${input.id}.zip`;
   const zipUrl = await downloaded(zip, zipName, input.zip);
   expect(contentDispositions.get(zipUrl)).toBe(
@@ -371,7 +395,7 @@ it("downloads the original ZIP and nested files from a failed one-off result and
   expect(head.headers()["content-disposition"]).toBe(chapter.disposition);
   for (const file of [chapter, image]) {
     const url = await downloaded(
-      page.getByRole("link", { name: `Download ${file.path}` }),
+      page.getByRole("link", { name: `Save: ${file.path}` }),
       file.path.slice(file.path.lastIndexOf("/") + 1),
       file.bytes,
     );
@@ -387,15 +411,22 @@ it("downloads the original ZIP and nested files from a failed one-off result and
 });
 
 it("downloads a Source with its results and the Source ZIP of a saved revision", async () => {
-  const { database, origin, openPage, source, failedJob, log } = await fixture();
+  const { database, origin, openPage, source, failedJob, log } =
+    await fixture();
   const page = await openPage(userId);
   const input = await source([tex]);
   const jobPath = failedJob(input);
   const logBytes = Buffer.from("! Undefined control sequence.\n");
   await log(jobPath, logBytes);
   await page.goto(origin + jobPath);
-  const both = page.getByRole("link", { name: "Download Source and results as ZIP" });
-  const [download] = await Promise.all([page.waitForEvent("download"), both.click()]);
+  await page.locator("#app-job-detail details.menu > summary").click();
+  const both = page.getByRole("link", {
+    name: "Download Source and results as ZIP",
+  });
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    both.click(),
+  ]);
   const files = await readZipBytes(await readFile(await download.path()));
   expect(files.get("source.zip")).toEqual(input.zip);
   expect(files.get("compile.log")).toEqual(logBytes);
@@ -405,24 +436,39 @@ it("downloads a Source with its results and the Source ZIP of a saved revision",
   const id = /job_[a-f0-9]{32}/.exec(jobPath)?.[0] ?? "";
   database.raw.prepare("UPDATE jobs SET status='timeout' WHERE id=?").run(id);
   await page.reload();
+  await page.locator("#app-job-detail details.menu > summary").click();
   await both.waitFor();
-  expect((await page.request.head(origin + String(await both.getAttribute("href")))).status()).toBe(200);
+  expect(
+    (
+      await page.request.head(origin + String(await both.getAttribute("href")))
+    ).status(),
+  ).toBe(200);
   const empty = failedJob(input);
   await page.goto(origin + empty);
   await page.getByRole("link", { name: zipLabel }).waitFor();
   expect(await both.isVisible()).toBe(false);
   await page.goto(origin + jobPath);
+  await page.locator("#app-job-detail details.menu > summary").click();
   await both.waitFor();
 
   // Edited in a Project, so only the revision offers this Source.
-  database.raw.prepare("UPDATE sources SET one_off_download=0 WHERE id=?").run(input.id);
+  database.raw
+    .prepare("UPDATE sources SET one_off_download=0 WHERE id=?")
+    .run(input.id);
   await page.reload();
-  await page.getByText("This source is not eligible for one-off downloads.").waitFor();
+  await page
+    .getByText("This source is not eligible for one-off downloads.")
+    .waitFor();
   expect(await both.count()).toBe(0);
   const projectId = newId("project");
   const revisionId = newId("revision");
   const timestamp = new Date().toISOString();
-  database.projects.insert({ id: projectId, ownerUserId: userId, displayName: "Saved", timestamp });
+  database.projects.insert({
+    id: projectId,
+    ownerUserId: userId,
+    displayName: "Saved",
+    timestamp,
+  });
   database.projects.insertRevision({
     id: revisionId,
     projectId,
@@ -433,6 +479,7 @@ it("downloads a Source with its results and the Source ZIP of a saved revision",
     timestamp,
   });
   await page.goto(`${origin}/app/projects/${projectId}/`);
+  await page.locator("#revisions summary").click();
   await downloaded(
     page.getByRole("link", { name: zipLabel }),
     `${revisionId}.zip`,
@@ -445,14 +492,14 @@ it("shows a single file for a standalone Source and localizes its unavailable re
   const page = await openPage(userId, "ja");
   const input = await source([tex]);
   await page.goto(origin + input.path);
-  await page.getByRole("heading", { name: "ソースの詳細" }).waitFor();
-  await page.getByText(/^ソースファイルの有効期限は .+ です。$/).waitFor();
+  await page.getByRole("heading", { name: "入力ファイル" }).waitFor();
+  await page.getByText(/^.+まで保存$/).waitFor();
   await downloaded(
-    page.getByRole("link", { name: "main.tex をダウンロード" }),
+    page.getByRole("link", { name: "保存: main.tex" }),
     "main.tex",
     tex.bytes,
   );
-  const zip = page.getByRole("link", { name: "Source ZIPをダウンロード" });
+  const zip = page.getByRole("link", { name: "ZIPで保存" });
   database.raw
     .prepare("UPDATE sources SET expires_at=? WHERE id=?")
     .run(oldDeadline, input.id);
@@ -460,7 +507,7 @@ it("shows a single file for a standalone Source and localizes its unavailable re
   await zip.click();
   await page.waitForURL(origin + input.path + "?download=expired");
   await page
-    .getByText("ソースファイルの有効期限が切れました。", { exact: true })
+    .getByText("入力ファイルの保存期限が切れました", { exact: true })
     .waitFor();
   expect(await zip.count()).toBe(0);
   database.sources.transition(
@@ -471,7 +518,7 @@ it("shows a single file for a standalone Source and localizes its unavailable re
   );
   await page.goto(origin + input.path);
   await page
-    .getByText("ソースファイルは削除済み、または削除中です。", { exact: true })
+    .getByText("入力ファイルは削除済み、または削除中です。", { exact: true })
     .waitFor();
   expect(await zip.count()).toBe(0);
   const ineligible = await source([tex]);
@@ -501,8 +548,12 @@ it("requires browser authentication and hides a foreign Source from an administr
   for (const suffix of ["", "/archive", "/file?path=main.tex"]) {
     // The replies differ only in the ID that identifies each request.
     const headers = { "X-Request-Id": "foreign-source" };
-    const foreign = await visitor.request.get(origin + input.apiPath + suffix, { headers });
-    const missing = await visitor.request.get(origin + unknownPath + suffix, { headers });
+    const foreign = await visitor.request.get(origin + input.apiPath + suffix, {
+      headers,
+    });
+    const missing = await visitor.request.get(origin + unknownPath + suffix, {
+      headers,
+    });
     expect(foreign.status()).toBe(404);
     expect(await foreign.json()).toEqual(await missing.json());
   }
@@ -583,7 +634,7 @@ it("downloads individual files from both pages for a Source backfilled by migrat
   await page.getByRole("link", { name: "Source details" }).click();
   await page.waitForURL(`${origin}/app/sources/${sourceId}/`);
   await downloaded(
-    page.getByRole("link", { name: `Download ${chapter.path}` }),
+    page.getByRole("link", { name: `Save: ${chapter.path}` }),
     "intro.tex",
     chapter.bytes,
   );
@@ -597,7 +648,9 @@ it.each(["missing", "changed"] as const)(
     const page = await openPage(userId);
     const input = await source([tex]);
     const zip = page.getByRole("link", { name: zipLabel });
-    const file = page.getByRole("link", { name: "Download main.tex" });
+    const file = page.getByRole("link", {
+      name: /^(?:Save:|Download) main\.tex$/,
+    });
     const problem = page
       .getByRole("status")
       .filter({ hasText: unavailableMessage });
@@ -636,13 +689,11 @@ it.each(["projects", "render-tickets"])(
       });
     });
     await page.goto(`${origin}/app/`);
-    await page
-      .locator("#app-files")
-      .setInputFiles({
-        name: tex.path,
-        mimeType: "text/x-tex",
-        buffer: tex.bytes,
-      });
+    await page.locator("#app-files").setInputFiles({
+      name: tex.path,
+      mimeType: "text/x-tex",
+      buffer: tex.bytes,
+    });
     await page.locator("#app-render-start").click();
     const card = page.locator(".render-result-card");
     await card

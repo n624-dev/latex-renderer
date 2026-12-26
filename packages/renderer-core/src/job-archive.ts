@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { normalize, sep } from "node:path";
 import { addAbortSignal, Readable } from "node:stream";
 import {
@@ -12,7 +13,7 @@ import {
 } from "@latex-renderer/database";
 import { AppError, newId, nowIso } from "@latex-renderer/shared";
 import yazl from "yazl";
-import { openVerifiedDownload } from "./project-source.js";
+import { openSizedDownload, openVerifiedDownload } from "./project-source.js";
 import type { openSourceDownload } from "./source-download.js";
 
 type OpenedSource = Awaited<ReturnType<typeof openSourceDownload>>;
@@ -35,7 +36,8 @@ export async function jobArchiveResponse(input: {
   retentionHours: number;
   /** Authenticates and authorizes. Called again before the first byte. */
   readJob: () => JobRow;
-  openSource?: ((sourceId: string, sha256: string) => Promise<OpenedSource>) | undefined;
+  openSource?:
+    ((sourceId: string, sha256: string) => Promise<OpenedSource>) | undefined;
   signal: AbortSignal;
   head?: boolean;
 }): Promise<Response> {
@@ -53,7 +55,11 @@ export async function jobArchiveResponse(input: {
     ];
     if (rows.length === 0) throw outputsUnavailable();
     for (const row of rows) assertStoredArtifactPath(row.relative_path);
-    return { job, rows, leases: rows.map((row) => leaseArtifact(database, row)) };
+    return {
+      job,
+      rows,
+      leases: rows.map((row) => leaseArtifact(database, row)),
+    };
   });
   let source: OpenedSource | undefined;
   let handedOff = false;
@@ -105,7 +111,8 @@ export async function jobArchiveResponse(input: {
         503,
       );
     const filename = `${job.id}-artifacts.zip`;
-    if (input.head) return new Response(null, { headers: archiveHeaders(filename) });
+    if (input.head)
+      return new Response(null, { headers: archiveHeaders(filename) });
     const response = artifactArchiveResponse(
       database,
       filename,
@@ -155,7 +162,7 @@ function requireJobOutputs(
   );
   if (
     Date.parse(expiresAt) <= Date.now() &&
-    !database.artifacts.isFinalJob(job.id)
+    !database.artifacts.hasKeptOutputs(job.id)
   )
     throw outputsUnavailable();
 }
@@ -176,7 +183,10 @@ function sourceUnavailable() {
   );
 }
 
-export function leaseArtifact(database: RendererDatabase, row: ArtifactRow): string {
+export function leaseArtifact(
+  database: RendererDatabase,
+  row: ArtifactRow,
+): string {
   const id = newId("download");
   database.artifacts.createLease({
     id,
@@ -204,10 +214,54 @@ export function addArtifacts(
   storageRoot: string,
   rows: readonly ArtifactRow[],
 ) {
-  for (const row of rows)
-    archive.addFile(artifactStoragePath(storageRoot, row), row.relative_path, {
-      compress: false,
-    });
+  const controller = new AbortController();
+  archive.outputStream.once("close", () => controller.abort());
+  for (const row of rows) {
+    const path = artifactStoragePath(storageRoot, row);
+    archive.addReadStreamLazy(
+      row.relative_path,
+      { compress: false, size: row.size, mtime: new Date(row.created_at) },
+      (ready) => {
+        const { signal } = controller;
+        const stream = Readable.from(artifactBytes(path, row, signal), {
+          objectMode: false,
+          signal,
+        });
+        stream.once("error", (error) => archive.emit("error", error));
+        ready(null, stream);
+      },
+    );
+  }
+}
+
+// Preflight closes each file. Check the bytes actually handed to the ZIP
+// writer before it can finish this entry and move on to the next file.
+async function* artifactBytes(
+  path: string,
+  row: ArtifactRow,
+  signal: AbortSignal,
+) {
+  const { file } = await openSizedDownload(
+    path,
+    row.size,
+    signal,
+    outputsUnavailable,
+  );
+  const hash = createHash("sha256");
+  let size = 0;
+  try {
+    const input = file.createReadStream({ signal });
+    for await (const chunk of input as AsyncIterable<Buffer>) {
+      size += chunk.length;
+      if (size > row.size) throw outputsUnavailable();
+      hash.update(chunk);
+      yield chunk;
+    }
+    if (size !== row.size || hash.digest("hex") !== row.sha256)
+      throw outputsUnavailable();
+  } finally {
+    await file.close();
+  }
 }
 
 export function artifactArchiveResponse(
@@ -224,8 +278,7 @@ export function artifactArchiveResponse(
     leases,
     output,
   );
-  // yazl emits file stat/read failures on ZipFile, not just outputStream.
-  // Install handlers before addFile/end and propagate failure to the response.
+  // Propagate ZIP and entry failures to the response before it can finish.
   archive.on("error", (error: Error) => {
     output.destroy(error);
     cleanup();
@@ -241,7 +294,9 @@ export function artifactArchiveResponse(
     throw error;
   }
   // Pull chunks so canceling cannot race a pending Node 'data' event.
-  const chunks = output[Symbol.asyncIterator]() as AsyncIterableIterator<Uint8Array>;
+  const chunks = output[
+    Symbol.asyncIterator
+  ]() as AsyncIterableIterator<Uint8Array>;
   let canceled = false;
   const responseBody = new ReadableStream<Uint8Array>(
     {

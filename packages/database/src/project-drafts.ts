@@ -1,4 +1,9 @@
 import {
+  pinRenderFonts,
+  revisionFontIds,
+  validateFontSelection,
+} from "./font-selection.js";
+import {
   defaultRenderEngine,
   renderEngineSchema,
   renderOutputsSchema,
@@ -279,12 +284,21 @@ export class ProjectDraftOperations {
           "The draft has changed since it was loaded",
           409,
         );
+      const fontIds = row.base_revision_id
+        ? revisionFontIds(this.db, row.base_revision_id)
+        : [];
+      validateFontSelection(this.db, actor.userId, row.engine, fontIds);
       const existing = this.db.drafts.pendingRender(
         projectId,
         version,
         options.runtime,
+        fontIds,
       );
-      if (existing !== undefined) return accept(existing, true);
+      if (existing !== undefined) {
+        // Switching back to the running Runtime makes the other waiter stale.
+        this.db.drafts.supersedeQueued(projectId, timestamp, existing);
+        return accept(existing, true);
+      }
       const files = this.db.drafts.files(projectId);
       this.checkPaths(
         files.map(({ path }) => path),
@@ -301,6 +315,7 @@ export class ProjectDraftOperations {
           entrypoint: row.entrypoint,
           engine: row.engine,
           manifestSha256,
+          fontIds,
           runtimeDigest,
           retentionHours: options.retentionHours ?? 24,
         });
@@ -329,6 +344,12 @@ export class ProjectDraftOperations {
         engine: row.engine,
         timestamp,
         reservedOutputBytes: options.maxOutputBytes,
+      });
+      pinRenderFonts(this.db, {
+        id: jobId,
+        userId: actor.userId,
+        engine: row.engine,
+        fontIds,
       });
       this.db.drafts.attachRender(jobId, projectId, version, options.runtime);
       this.db.audit({
