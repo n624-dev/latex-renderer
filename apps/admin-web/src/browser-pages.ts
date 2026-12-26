@@ -8,6 +8,8 @@ export const adminPageRoutes = {
   "/admin/tex-environment/": "tex",
   "/admin/updates/": "updates",
   "/admin/system/": "system",
+  "/admin/settings/": "settings",
+  "/admin/backups/": "backups",
   "/admin/audit-logs/": "audit",
 } as const;
 
@@ -20,6 +22,7 @@ export const appBrowserPages = [
   "history",
   "source",
   "projects",
+  "storage",
   "environment",
   "editor",
 ] as const;

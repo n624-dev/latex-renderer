@@ -4,6 +4,7 @@
   "local": "references/workflow.md",
   "planning": "references/document-planning.md",
   "layout": "references/latex-rules.md",
+  "troubleshooting": "references/layout-troubleshooting.md",
   "quality": "references/quality-review.md",
   "diagnostics": "references/error-handling.md",
   "security": "references/security.md",

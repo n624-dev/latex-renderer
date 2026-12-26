@@ -1,17 +1,18 @@
 import {
   chromium,
+  firefox,
   webkit,
   type Browser,
   type BrowserContextOptions,
 } from "playwright";
 
 export function browserSettings(environment = process.env): {
-  engine: "chromium" | "webkit";
+  engine: "chromium" | "webkit" | "firefox";
   hasTouch: boolean;
 } {
   const engine = environment.TEST_BROWSER ?? "chromium";
-  if (engine !== "chromium" && engine !== "webkit")
-    throw new Error("TEST_BROWSER must be chromium or webkit");
+  if (engine !== "chromium" && engine !== "webkit" && engine !== "firefox")
+    throw new Error("TEST_BROWSER must be chromium, firefox or webkit");
   const touch = environment.TEST_BROWSER_TOUCH ?? "0";
   if (touch !== "0" && touch !== "1")
     throw new Error("TEST_BROWSER_TOUCH must be 0 or 1");
@@ -19,12 +20,26 @@ export function browserSettings(environment = process.env): {
 }
 
 export function launchTestBrowser(): Promise<Browser> {
-  return { chromium, webkit }[browserSettings().engine].launch();
+  return { chromium, webkit, firefox }[browserSettings().engine].launch();
 }
 
-export function newTestPage(
+export async function newTestPage(
   browser: Browser,
   options: BrowserContextOptions = {},
 ) {
-  return browser.newPage({ hasTouch: browserSettings().hasTouch, ...options });
+  const page = await browser.newPage({
+    hasTouch: browserSettings().hasTouch,
+    ...options,
+  });
+  // Leave time for diagnostics and cleanup before Vitest cancels the test.
+  page.setDefaultTimeout(5000);
+  return page;
+}
+
+export function holdResponse() {
+  let release = () => {};
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { wait, release };
 }

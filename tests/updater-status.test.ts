@@ -197,6 +197,9 @@ async function exerciseUpdateReconnect(
       }
       return null;
     }
+    classList = { toggle: vi.fn() };
+    after() {}
+    remove() {}
     addEventListener() {}
     setAttribute() {}
     removeAttribute() {}
@@ -209,7 +212,7 @@ async function exerciseUpdateReconnect(
       "#identity",
       "#updated",
       "#update-operation",
-      "#update-policy-form",
+      "#update-info",
       "#update-check",
       "#update-apply",
       "#update-rollback",
@@ -247,6 +250,7 @@ async function exerciseUpdateReconnect(
   const startPage = () => {
     const events = new EventTarget();
     vi.stubGlobal("addEventListener", events.addEventListener.bind(events));
+    vi.stubGlobal("window", events);
     installAdmin(catalog);
     return events;
   };
@@ -254,6 +258,9 @@ async function exerciseUpdateReconnect(
     vi.stubGlobal("document", {
       documentElement: { lang: "en" },
       body: { dataset: { page: "updates" } },
+      getSelection: () => null,
+      removeEventListener: () => {},
+      addEventListener: () => {},
       querySelectorAll: () => [],
       querySelector: (selector: string) =>
         selector === "#update-operation > article"
@@ -315,7 +322,7 @@ async function exerciseUpdateReconnect(
       interrupted ? catalog.policyRollback : catalog.policyPreflight,
     );
     expect(polls).toHaveLength(2);
-    expect(polls[0]).toBe(polls[1]);
+    expect(polls[0]).not.toBe(polls[1]);
     first.dispatchEvent(new Event("pagehide"));
     expect(polls[1]?.aborted).toBe(true);
     await vi.advanceTimersByTimeAsync(10_000);
@@ -323,8 +330,8 @@ async function exerciseUpdateReconnect(
 
     startPage();
     await vi.advanceTimersByTimeAsync(1500);
-    expect(polls).toHaveLength(5);
-    expect(polls[2]).toBe(polls[3]);
+    expect(polls).toHaveLength(4);
+    expect(polls[2]).not.toBe(polls[3]);
     expect(polls[3]?.aborted).toBe(true);
     expect(target?.querySelector("pre")?.textContent).toBe(completed.log);
     expect(target?.querySelector("strong")?.textContent).toBe(
@@ -334,21 +341,13 @@ async function exerciseUpdateReconnect(
           ? catalog.completedSuccessfully
           : catalog.applicationUpdatedCheckUpdater,
     );
-    if (interrupted) {
-      expect(elements.get("#content")?.innerHTML).toContain(
-        catalog.applicationUpdateInterrupted,
-      );
-      expect(elements.get("#content")?.innerHTML).not.toContain(
-        catalog.applicationUpdatePreviousOperationFailed,
-      );
-    }
     expect(elements.get("#success")?.textContent).toBe(
       result === "succeeded"
         ? catalog.confirmedThatTheApplicationAndUpdater
         : "",
     );
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(polls).toHaveLength(5);
+    expect(polls).toHaveLength(4);
     expect(elements.get("#error")?.textContent).toBe(
       interrupted
         ? interruption

@@ -7,3 +7,10 @@ export function setupResourceFindings(
   overrides?: Readonly<Record<string, PsiLimit | null>>,
   read?: typeof readHostResources,
 ): ResourceFinding[];
+export function setupReviewWarnings(
+  shadowed: readonly { name: string }[],
+  review: ServerSetupReview,
+  overrides?: Readonly<Record<string, PsiLimit | null>>,
+  read?: typeof readHostResources,
+): ({ code: string } & Record<string, unknown>)[];
+export function setupExternalSteps(review: ServerSetupReview): string[];

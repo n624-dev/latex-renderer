@@ -59,6 +59,7 @@ const writers = [
 const maintenance = ["backup", "cleanup", "audit-export"].map(
   (name) => `latex-renderer-${name}.service`,
 );
+export { timers, writers, maintenance, rawSystemctl, restoreUnits };
 const units = [...timers, ...writers, "latex-renderer-status.socket"];
 function validateJournal(value) {
   if (
@@ -130,6 +131,18 @@ async function privateJson(path) {
       "Recovery configuration/journal is not private root-owned data",
     );
   return JSON.parse(await readFile(path, "utf8"));
+}
+// Project only the public point ID. Reading the dashboard must not hash archives.
+export async function pendingUpdatePoint() {
+  try {
+    const journal = validateJournal(
+      await privateJson(join(root, "operation.json")),
+    );
+    return { id: journal.pointId };
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
 }
 async function storeForHost() {
   let settings = {};

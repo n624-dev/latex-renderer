@@ -44,8 +44,11 @@ paths:
       x-admin-cli: { reason: Browser identity bootstrap }
       summary: Return the authenticated administrator
       description: Requires an administrator session or an admin API key with `admin:users:read`.
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
           description: "Administrator identity"
           content: { application/json: { schema: { type: object, required: [userId, displayName, role], properties: { userId: { type: string }, displayName: { type: string }, role: { $ref: "#/components/schemas/Role" }, displayLocale: { type: string } } } } }
         "401": { $ref: "#/components/responses/Error" }
@@ -57,11 +60,15 @@ paths:
       summary: List users
       description: Requires an administrator session or an admin API key with `admin:users:read`.
       parameters:
+        - { $ref: "#/components/parameters/IfNoneMatch" }
+        - { $ref: "#/components/parameters/BackgroundRefresh" }
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/Query"
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
           description: "Users"
           content: { application/json: { schema: { type: object, required: [items, nextCursor, hasMore, total], properties: { items: { type: array, items: { $ref: "#/components/schemas/User" } }, nextCursor: { type: [string, "null"] }, hasMore: { type: boolean }, total: { type: integer, minimum: 0 } } } } }
         "400": { $ref: "#/components/responses/Error" }
@@ -88,8 +95,10 @@ paths:
       x-admin-cli: [users get]
       summary: Get a user
       description: Requires an administrator session or an admin API key with `admin:users:read`.
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
-        "200": { description: "User", content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: "User", content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
         default: { $ref: "#/components/responses/Error" }
     patch:
       x-admin-cli: [users update]
@@ -188,11 +197,15 @@ paths:
       summary: List service accounts
       description: Requires an administrator session or an admin API key with `admin:service-accounts:read`.
       parameters:
+        - { $ref: "#/components/parameters/IfNoneMatch" }
+        - { $ref: "#/components/parameters/BackgroundRefresh" }
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/Query"
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
           description: "Service accounts"
           content: { application/json: { schema: { type: object, required: [items, nextCursor, hasMore, total], properties: { items: { type: array, items: { $ref: "#/components/schemas/ServiceAccount" } }, nextCursor: { type: [string, "null"] }, hasMore: { type: boolean }, total: { type: integer, minimum: 0 } } } } }
         "400": { $ref: "#/components/responses/Error" }
@@ -218,8 +231,10 @@ paths:
       x-admin-cli: [service-accounts get]
       summary: Get a service account
       description: Requires an administrator session or an admin API key with `admin:service-accounts:read`.
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
-        "200": { description: "Service account", content: { application/json: { schema: { $ref: "#/components/schemas/ServiceAccount" } } } }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: "Service account", content: { application/json: { schema: { $ref: "#/components/schemas/ServiceAccount" } } } }
         default: { $ref: "#/components/responses/Error" }
     patch:
       x-admin-cli: [service-accounts update]
@@ -279,12 +294,16 @@ paths:
       summary: List API keys without secrets
       description: Requires an administrator session or an admin API key with `admin:api-keys:read`.
       parameters:
+        - { $ref: "#/components/parameters/IfNoneMatch" }
+        - { $ref: "#/components/parameters/BackgroundRefresh" }
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/Query"
         - { in: query, name: serviceAccountId, description: Only keys of this service account, schema: { type: string } }
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
           description: "API keys"
           content: { application/json: { schema: { type: object, required: [items, nextCursor, hasMore], properties: { items: { type: array, items: { $ref: "#/components/schemas/ApiKey" } }, nextCursor: { type: [string, "null"] }, hasMore: { type: boolean }, total: { type: integer, minimum: 0 } } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -293,9 +312,10 @@ paths:
       x-admin-cli: [api-keys get]
       summary: Get API key metadata
       description: Requires an administrator session or an admin API key with `admin:api-keys:read`.
-      parameters: [{ $ref: "#/components/parameters/Id" }]
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/Id" }]
       responses:
-        "200": { description: "API key metadata", content: { application/json: { schema: { $ref: "#/components/schemas/ApiKey" } } } }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: "API key metadata", content: { application/json: { schema: { $ref: "#/components/schemas/ApiKey" } } } }
         default: { $ref: "#/components/responses/Error" }
   /api-keys/{id}/revoke:
     post:
@@ -324,12 +344,15 @@ paths:
       summary: List render jobs
       description: Requires an administrator session or an admin API key with `admin:jobs:read`.
       parameters:
+        - { $ref: "#/components/parameters/IfNoneMatch" }
+        - { $ref: "#/components/parameters/BackgroundRefresh" }
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/PageSize"
         - { in: query, name: query, schema: { type: string } }
         - { in: query, name: status, schema: { type: string } }
         - { in: query, name: sourceId, schema: { type: string } }
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200": { $ref: "#/components/responses/AdminPage" }
         "400": { $ref: "#/components/responses/Error", description: "Invalid cursor or page size" }
         "403": { $ref: "#/components/responses/Error" }
@@ -339,8 +362,11 @@ paths:
       x-admin-cli: [jobs render-targets, sources create]
       summary: List active render identities available to administrators
       description: Requires an administrator session or an admin API key with `admin:jobs:write`. Returns identifiers and labels only. API key secrets and hashes are never returned.
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
           description: Eligible active service accounts and render API keys
           content:
             application/json:
@@ -358,8 +384,11 @@ paths:
       x-admin-cli: [jobs render-capabilities]
       summary: List supported TeX engines and verified outputs for the current Runtime
       description: Requires an administrator session or an admin API key with `admin:jobs:write`. If the Runtime inventory cannot be verified, the server reports LuaLaTeX with unknown verification and omits per-engine output support.
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
           description: Engine capabilities used by the administrator render workflow
           content:
             application/json:
@@ -402,7 +431,7 @@ paths:
         "410": { $ref: "#/components/responses/Error", description: "Original upload reservation expired" }
         "422": { $ref: "#/components/responses/Error", description: "Invalid or missing entrypoint" }
         "429": { $ref: "#/components/responses/Error", description: "Render quota exceeded" }
-        "503": { $ref: "#/components/responses/Error", description: "Rendering temporarily unavailable" }
+        "503": { $ref: "#/components/responses/Error", description: "Rendering temporarily unavailable or LOCKDOWN during an emergency stop" }
         default: { $ref: "#/components/responses/Error" }
   /jobs/source-tickets:
     post:
@@ -425,7 +454,7 @@ paths:
         "409": { $ref: "#/components/responses/Error", description: "Render identity or engine unavailable, or reservation conflict" }
         "410": { $ref: "#/components/responses/Error", description: "Original Source expired or its upload reservation is no longer usable" }
         "429": { $ref: "#/components/responses/Error", description: "Storage quota exceeded" }
-        "503": { $ref: "#/components/responses/Error", description: "Source writes temporarily unavailable" }
+        "503": { $ref: "#/components/responses/Error", description: "Source writes temporarily unavailable or LOCKDOWN during an emergency stop" }
         default: { $ref: "#/components/responses/Error" }
   /jobs/source-refs:
     post:
@@ -450,7 +479,7 @@ paths:
         "403": { $ref: "#/components/responses/Error", description: "Insufficient privileges" }
         "409": { $ref: "#/components/responses/Error", description: "The selected identity is unavailable or has no matching ready Source" }
         "400": { $ref: "#/components/responses/Error", description: "Invalid request body" }
-        "503": { $ref: "#/components/responses/Error", description: "Source writes temporarily unavailable" }
+        "503": { $ref: "#/components/responses/Error", description: "Source writes temporarily unavailable or LOCKDOWN during an emergency stop" }
         default: { $ref: "#/components/responses/Error" }
   /jobs/bulk-delete:
     post:
@@ -492,8 +521,11 @@ paths:
       x-admin-cli: [jobs get]
       summary: Get a render job
       description: Requires an administrator session or an admin API key with `admin:jobs:read`.
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
           description: Job with its status, artifacts and previews
           content:
             application/json:
@@ -502,8 +534,12 @@ paths:
                   - $ref: "#/components/schemas/AdminResourceSummary"
                   - required: [artifacts, previews]
                     properties:
+                      engine: { $ref: "#/components/schemas/AdminRenderEngine" }
+                      runtimeDigest: { type: [string, "null"], pattern: "^sha256:[a-f0-9]{64}$" }
+                      previousRuntimeDigest: { type: string, pattern: "^sha256:[a-f0-9]{64}$", description: Original Job or previous run of the same saved revision when the Runtime changed. }
                       artifacts: { type: array, items: { type: object } }
                       previews: { type: array, items: { type: object } }
+                      preview_variants: { type: array, items: { $ref: "#/components/schemas/PreviewVariant" } }
         "404": { $ref: "#/components/responses/Error", description: "Job not found" }
         default: { $ref: "#/components/responses/Error" }
     delete:
@@ -543,7 +579,7 @@ paths:
     post:
       x-admin-cli: [jobs retry]
       summary: Retry a terminal job
-      description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`. A new retry returns 202 and an idempotent replay returns 200.
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:jobs:write`. A new retry returns 202 and an idempotent replay returns 200. After automatic one-off output cleanup, whole-Job retry remains available while the original Source and Job history are retained. Explicitly deleted Jobs and ambiguous older deletion records are excluded.
       parameters:
         - $ref: "#/components/parameters/BrowserCsrf"
         - $ref: "#/components/parameters/Id"
@@ -556,7 +592,7 @@ paths:
         "409": { $ref: "#/components/responses/Error", description: "Job cannot be retried or the idempotency key conflicts" }
         "410": { $ref: "#/components/responses/Error", description: "Original Source or the idempotent Retry Job is unavailable" }
         "429": { $ref: "#/components/responses/Error", description: "Render quota exceeded" }
-        "503": { $ref: "#/components/responses/Error", description: "Rendering temporarily unavailable" }
+        "503": { $ref: "#/components/responses/Error", description: "Rendering temporarily unavailable or LOCKDOWN during an emergency stop" }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/access-ticket:
     post:
@@ -571,7 +607,7 @@ paths:
         "403": { $ref: "#/components/responses/Error", description: "Insufficient privileges or the Job identity was revoked" }
         "404": { $ref: "#/components/responses/Error", description: "Job not found" }
         "410": { $ref: "#/components/responses/Error", description: "Job is unavailable or its artifact retention has expired" }
-        "503": { $ref: "#/components/responses/Error", description: "Ticket signing unavailable" }
+        "503": { $ref: "#/components/responses/Error", description: "Ticket signing unavailable or LOCKDOWN during an emergency stop" }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/retry-svg:
     post:
@@ -597,7 +633,7 @@ paths:
         "403": { $ref: "#/components/responses/Error", description: "Insufficient privileges" }
         "404": { $ref: "#/components/responses/Error", description: "Job not found" }
         "409": { $ref: "#/components/responses/Error", description: "Job cannot be retried or the idempotency key conflicts" }
-        "503": { $ref: "#/components/responses/Error", description: "Rendering temporarily unavailable" }
+        "503": { $ref: "#/components/responses/Error", description: "Rendering temporarily unavailable or LOCKDOWN during an emergency stop" }
         "429": { $ref: "#/components/responses/Error", description: "Render quota exceeded" }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/artifacts/{path}:
@@ -630,6 +666,7 @@ paths:
               application/json: { schema: { type: string, format: binary } },
               text/plain: { schema: { type: string, format: binary } },
             }
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "410": { $ref: "#/components/responses/Error", description: "Job or artifact is no longer available" }
         "404": { $ref: "#/components/responses/Error", description: "Artifact path is invalid or artifact is missing" }
         default: { $ref: "#/components/responses/Error" }
@@ -646,6 +683,7 @@ paths:
           content:
             application/zip: { schema: { type: string, format: binary } }
         "404": { $ref: "#/components/responses/Error", description: "No downloadable artifacts exist" }
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "410": { $ref: "#/components/responses/Error", description: "Job or artifact is no longer available" }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/previews/{name}:
@@ -660,13 +698,17 @@ paths:
           required: true
           description: Page number from 1 to 100.
           schema: { type: string, pattern: "^page-[0-9]{1,3}\\.png$" }
+        - $ref: "#/components/parameters/PreviewDpi"
+        - $ref: "#/components/parameters/PreviewLongEdgePx"
+        - $ref: "#/components/parameters/PreviewWidthPx"
+        - $ref: "#/components/parameters/PreviewHeightPx"
       responses:
         "200":
           description: Integrity-labelled PNG stream
           content: { image/png: { schema: { type: string, format: binary } } }
         "404": { $ref: "#/components/responses/Error", description: "PDF or page unavailable" }
         "503":
-          description: Preview pending or bounded queue unavailable
+          description: LOCKDOWN during an emergency stop, preview pending or bounded queue unavailable
           headers:
             Retry-After: { schema: { type: integer, minimum: 1 } }
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
@@ -679,11 +721,14 @@ paths:
       summary: List retained Sources with jobCount and latestJob for each Source
       description: Requires an administrator session or an admin API key with `admin:jobs:read`.
       parameters:
+        - { $ref: "#/components/parameters/IfNoneMatch" }
+        - { $ref: "#/components/parameters/BackgroundRefresh" }
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/PageSize"
         - { in: query, name: query, schema: { type: string } }
         - { in: query, name: status, schema: { type: string } }
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200": { $ref: "#/components/responses/AdminPage" }
         "400": { $ref: "#/components/responses/Error", description: "Invalid cursor or page size" }
         "403": { $ref: "#/components/responses/Error" }
@@ -696,10 +741,14 @@ paths:
       summary: Get Source paths, entrypoints, retention, and related Jobs
       description: Requires an administrator session or an admin API key with `admin:jobs:read`.
       parameters:
+        - { $ref: "#/components/parameters/IfNoneMatch" }
+        - { $ref: "#/components/parameters/BackgroundRefresh" }
         - $ref: "#/components/parameters/Cursor"
         - $ref: "#/components/parameters/PageSize"
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
           description: Source with a cursor-paginated page of related Jobs
           content:
             application/json:
@@ -743,7 +792,7 @@ paths:
         "409": { $ref: "#/components/responses/Error", description: "Source, render identity, or engine unavailable, or idempotency key conflicts" }
         "422": { $ref: "#/components/responses/Error", description: "Invalid or missing entrypoint" }
         "429": { $ref: "#/components/responses/Error", description: "Render quota exceeded" }
-        "503": { $ref: "#/components/responses/Error", description: "Rendering temporarily unavailable" }
+        "503": { $ref: "#/components/responses/Error", description: "Rendering temporarily unavailable or LOCKDOWN during an emergency stop" }
         default: { $ref: "#/components/responses/Error" }
   /sources/{id}/source-ref:
     post:
@@ -762,15 +811,18 @@ paths:
         "201": { $ref: "#/components/responses/AdminSourceReference" }
         "400": { $ref: "#/components/responses/Error", description: "Invalid request body" }
         "409": { $ref: "#/components/responses/Error", description: "Render identity unavailable or Source is not ready for that identity" }
-        "503": { $ref: "#/components/responses/Error", description: "Source writes temporarily unavailable" }
+        "503": { $ref: "#/components/responses/Error", description: "Source writes temporarily unavailable or LOCKDOWN during an emergency stop" }
         default: { $ref: "#/components/responses/Error" }
   /tex-environment/state:
     get:
       x-admin-cli: [tex status]
       summary: Read persisted desired, current, previous, and active TeX image state
       description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*).
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
           description: "TeX environment state"
           content:
             application/json:
@@ -787,7 +839,9 @@ paths:
                     allOf:
                       - $ref: "#/components/schemas/TexAffectedImageWarning"
                       - required: [runtimeImageId, retryAt]
-                  current: { type: [object, "null"], properties: { securityUpdate: { $ref: "#/components/schemas/TexSecurityUpdate" } } }
+                  current: { type: [object, "null"], properties: { securityUpdate: { $ref: "#/components/schemas/TexSecurityUpdate" }, debianSnapshot: { type: string, pattern: "^\\d{8}T\\d{6}Z$" }, debianImageDigest: { type: string, pattern: "^sha256:[a-f0-9]{64}$" } } }
+                  replacementWithheld: { type: boolean, description: Replacement blocked by security policy or an older snapshot or paused for downgrade }
+                  operationFailed: { type: boolean, description: Last operation failed or activation recovery is pending }
                   securityDowngradePause: { $ref: "#/components/schemas/TexSecurityDowngradePause" }
                   lastSecurityDowngradeCheck: { $ref: "#/components/schemas/TexSecurityDowngradeCheck" }
         "503": { $ref: "#/components/responses/Error", description: "Image Manager is not configured or unavailable" }
@@ -795,10 +849,13 @@ paths:
   /tex-environment/images:
     get:
       x-admin-cli: [tex images]
-      summary: List available Daily, Weekly, and Monthly GHCR image selectors
+      summary: List available Daily, revision, Weekly, and Monthly GHCR image selectors
       description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*).
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
           description: Available image tags or degraded registryUnavailable response
           content:
             application/json:
@@ -807,6 +864,7 @@ paths:
                 required: [daily]
                 properties:
                   daily: { type: array, items: { type: string } }
+                  revisions: { type: array, description: "Later Bases of a TeX Live date, newest first. Older managers omit this list.", items: { type: string } }
                   weekly: { type: array, items: { type: string } }
                   monthly: { type: array, items: { type: string } }
         "503": { $ref: "#/components/responses/Error", description: "Image Manager is not configured or unavailable" }
@@ -816,8 +874,11 @@ paths:
       x-admin-cli: [tex languages, tex apply]
       summary: List TeX Live language collections in the shared country-aware order
       description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*). The server uses its detected country or the persisted country override for ordering only; no language is automatically selected. If live catalog discovery fails, the response sets catalogUnavailable=true and returns persisted choices only.
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
           description: "Language catalog with detected/effective country and selection state"
           content: { application/json: { schema: { type: object, required: [effectiveCountry, catalogUnavailable, items],
              properties: { detectedCountry: { type: [string, "null"] }, countryOverride: { type: [string, "null"] },
@@ -891,14 +952,32 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
+  /tex-environment/operations:
+    get:
+      x-admin-cli: [tex history]
+      summary: List the last 50 retained image operations, newest first
+      description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*). Log output is available from the single operation route.
+      responses:
+        "200":
+          description: Retained operations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/ManagerOperation" } }
+        "503": { $ref: "#/components/responses/Error", description: "Image Manager is not configured or unavailable" }
+        default: { $ref: "#/components/responses/Error" }
   /tex-environment/operations/{id}:
     get:
       x-admin-cli: [tex operation, tex apply, tex rollback, tex revalidate, tex cleanup, tex refresh]
       summary: Read image operation progress and retained log output
       description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*).
-      parameters: [{ $ref: "#/components/parameters/Id" }]
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/Id" }]
       responses:
-        "200": { description: "Operation state and log", content: { application/json: { schema: { $ref: "#/components/schemas/ManagerOperation" } } } }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: "Operation state and log", content: { application/json: { schema: { $ref: "#/components/schemas/ManagerOperation" } } } }
         "404": { $ref: "#/components/responses/Error", description: "Operation not found" }
         default: { $ref: "#/components/responses/Error" }
   /tex-environment/inventory/{kind}:
@@ -907,6 +986,8 @@ paths:
       summary: Search the current runtime package or font inventory
       description: Requires admin:tex-environment:read (or emergency compatibility scope admin:*).
       parameters:
+        - { $ref: "#/components/parameters/IfNoneMatch" }
+        - { $ref: "#/components/parameters/BackgroundRefresh" }
         - in: path
           name: kind
           required: true
@@ -915,7 +996,8 @@ paths:
           name: q
           schema: { type: string, maxLength: 200 }
       responses:
-        "200": { description: "Matching inventory entries", content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { type: string } } } } } } }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: "Matching inventory entries", content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { type: string } } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /tex-environment/rollback:
     post:
@@ -986,8 +1068,10 @@ paths:
         A non-null persistenceError explains why the Update Manager requires
         recovery before accepting further changes.
         The optional toolchain field reports the Updater's Node.js version and the installed Corepack version when the package metadata is available.
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
-        "200": { description: "Application update state", content: { application/json: { schema: { type: object, required: [activeOperationId], properties: { activeOperationId: { type: [string, "null"] } } } } } }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: "Application update state", content: { application/json: { schema: { type: object, required: [activeOperationId], properties: { activeOperationId: { type: [string, "null"] } } } } } }
         "503": { $ref: "#/components/responses/Error", description: "Update Manager is not configured or unavailable" }
         "504": { $ref: "#/components/responses/Error", description: Update Manager request timed out }
         default: { $ref: "#/components/responses/Error" }
@@ -1090,9 +1174,10 @@ paths:
         report status=unconfirmed with recovery details in error. Legacy and
         historical records are explicitly unconfirmed. Activation waits at most
         ten minutes before needs-attention.
-      parameters: [{ $ref: "#/components/parameters/Id" }]
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/Id" }]
       responses:
-        "200": { description: "Application update operation and log", content: { application/json: { schema: { $ref: "#/components/schemas/ManagerOperation" } } } }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: "Application update operation and log", content: { application/json: { schema: { $ref: "#/components/schemas/ManagerOperation" } } } }
         "404": { $ref: "#/components/responses/Error", description: "Operation not found" }
         default: { $ref: "#/components/responses/Error" }
   /system/status:
@@ -1114,8 +1199,11 @@ paths:
         any moved Gateway operation through the Renderer, or REVERSE_PROXY_UNKNOWN
         when routing could not be verified. It is null when every moved operation
         is confirmed to reach the Gateway directly or for Cloudflare deployments.
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
           description: "Status"
           content: { application/json: { schema: { type: object, required: [writeEnabled, maintenance, worker, rendering,
              jobs, cleanupBacklog, httpServices, health, managementWork, reverseProxyWarning], properties: { writeEnabled: { type: boolean }, maintenance: { type: string },
@@ -1128,8 +1216,11 @@ paths:
       x-admin-cli: [system config]
       summary: Read effective limits and their configuration sources
       description: Requires an administrator session or an admin API key with `admin:system:read`. SQLite overrides take precedence over host values. The response includes stored overrides in items and resolved limits in effective.
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
           description: "Configuration"
           content: { application/json: { schema: { type: object, required: [items, effective], properties: { items: { type: array, items: { type: object } }, effective: { type: array, items: { $ref: "#/components/schemas/EffectiveSystemConfigEntry" } } } } } }
         "409": { $ref: "#/components/responses/Error", description: "A stored limit is invalid" }
@@ -1137,7 +1228,7 @@ paths:
     patch:
       x-admin-cli: [system config set]
       summary: Update a mutable limit
-      description: Requires an administrator session with CSRF protection or an admin API key with `admin:system:write`. Only an owner can raise a limit, except that admins can change retention for newly admitted Jobs within the host policy. Retention overrides apply at Job admission. Successful changes require a reason and are audited.
+      description: Requires an administrator session with CSRF protection or an admin API key with `admin:system:write`. Only an owner can raise a limit, except that admins can change retention for newly admitted Jobs within the host policy. Retention overrides apply at Job admission. Use userId to limit a user within the server settings. Only an owner can lift a pinning ban. Successful changes require a reason and are audited.
       requestBody:
         required: true
         content:
@@ -1154,14 +1245,22 @@ paths:
       summary: Preview an override or reset of a new-Job retention setting
       description: >-
         Requires admin:system:read. Omit value to preview a reset.
+        Supply userId for a per-user hour limit or pinning permission. A user cannot exceed
+        the server value. The flag allow_project_artifact_pinning accepts 0 or 1 and defaults
+        to 1. A ban blocks new automatic, individual and final selections and preserves existing holds.
         Saving the change applies the proposed policy to future admissions.
         A future one-off render that reuses an existing Source may extend its
         deadline to the later of its current deadline and the new Job's Source deadline.
       parameters:
+        - { $ref: "#/components/parameters/IfNoneMatch" }
+        - { $ref: "#/components/parameters/BackgroundRefresh" }
         - { in: query, name: key, required: true, schema: { $ref: "#/components/schemas/RetentionSettingKey" } }
+        - { in: query, name: userId, schema: { $ref: "#/components/schemas/RetentionUserId" } }
         - { in: query, name: value, schema: { type: integer, minimum: 0 } }
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
           description: Configured values, applicable caps, and immediate count of changed existing items
           content:
             application/json:
@@ -1175,7 +1274,9 @@ paths:
       description: >-
         Requires admin:system:write. Only an owner can reset a limit to a
         higher value. Retention for newly admitted Jobs can be reset by admins within the host policy.
-        Returns the effective entry as in GET /system/config,
+        For a userId or allow_project_artifact_pinning, returns the scoped preview
+        with the inherited value and a null override. Only an owner can lift a ban.
+        Other keys return the effective entry as in GET /system/config,
         including when the override is already absent. Successful requests
         are recorded in the audit log.
       requestBody:
@@ -1189,7 +1290,9 @@ paths:
           content:
             application/json:
               schema:
-                { $ref: "#/components/schemas/EffectiveSystemConfigEntry" }
+                anyOf:
+                  - { $ref: "#/components/schemas/EffectiveSystemConfigEntry" }
+                  - { $ref: "#/components/schemas/RetentionPreview" }
         "400": { $ref: "#/components/responses/Error", description: "Invalid request body" }
         "403": { $ref: "#/components/responses/Error", description: "Missing write scope or owner permission" }
         "409": { $ref: "#/components/responses/Error", description: "The current limit is invalid" }
@@ -1198,7 +1301,14 @@ paths:
     post:
       x-admin-cli: [maintenance enable]
       summary: Enable maintenance mode
-      description: Requires an administrator session with CSRF protection or an admin API key with `admin:system:write`.
+      description: >-
+        Requires an administrator session with CSRF protection or an admin API key with `admin:system:write`.
+        In lockdown all ordinary requests, including reads, ticket issuance, previews and
+        downloads, return 503 LOCKDOWN. Transfers stop. Even a brief stop returns running
+        renders, previews, PDF inspections and document probes to the queue after verified
+        cleanup without spending a retry. Sign-in, audit logs, maintenance controls and health
+        checks remain available. The operator reason is recorded in the audit log.
+        Both lighter modes allow reads and queued renders. Only reject-new-jobs allows Source writes.
       requestBody:
         required: true
         content:
@@ -1210,7 +1320,7 @@ paths:
   /system/maintenance/disable:
     post:
       x-admin-cli: [maintenance disable]
-      summary: Disable maintenance mode
+      summary: Disable maintenance mode and release interrupted renders for scheduling
       description: Requires an administrator session with CSRF protection or an admin API key with `admin:system:write`.
       responses:
         "200": { description: "Mode updated", content: { application/json: { schema: { type: object, required: [mode], properties: { mode: { const: normal } } } } } }
@@ -1220,8 +1330,11 @@ paths:
       x-admin-cli: [ticket-keys list]
       summary: List active and verification-only ticket signing key identifiers
       description: Requires an administrator session or an admin API key with `admin:system:read`.
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
           description: "Key identifiers and the minimum revocation duration"
           content: { application/json: { schema: { type: object, required: [activeKid, verificationKids, minRevocationSeconds], properties: { activeKid: { type: string }, verificationKids: { type: array, items: { type: string } }, minRevocationSeconds: { type: integer, minimum: 0 } } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -1277,13 +1390,80 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
+  /notifications:
+    get:
+      x-admin-cli: [notifications list]
+      summary: List open administrator notifications, including seen entries
+      description: >-
+        Requires an administrator session or admin:system:read. Keys only receive application and Updater events with the update read scope as well,
+        and image and security events with the TeX environment read scope. Only owners can see backup events.
+        Stored observations may lag live state. See the individual status endpoints for details.
+      parameters:
+        - $ref: "#/components/parameters/IfNoneMatch"
+        - $ref: "#/components/parameters/BackgroundRefresh"
+        - in: query
+          name: all
+          schema: { type: boolean, default: false }
+          description: Include the retained closed entries.
+      responses:
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
+          description: Visible notifications in order of most recent opening or closure
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/AdminNotification" } }
+        "400": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /notifications/{id}:
+    get:
+      x-admin-cli: [notifications get]
+      summary: Read one notification without changing its seen state
+      description: Requires an administrator session or admin:system:read. Entries hidden from the list are reported as missing.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/IfNoneMatch"
+        - $ref: "#/components/parameters/BackgroundRefresh"
+      responses:
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
+          description: Stored notification
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminNotification" }
+        "404": { $ref: "#/components/responses/Error", description: Missing or hidden notification }
+        default: { $ref: "#/components/responses/Error" }
+  /notifications/{id}/seen:
+    post:
+      x-admin-cli: [notifications seen]
+      summary: Mark a notification seen for all administrators
+      description: Requires visibility in the list plus browser CSRF protection or admin:system:write. Repeated calls preserve the first seen time. This does not resolve the condition.
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/BrowserCsrf"
+      responses:
+        "200":
+          description: Updated notification
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminNotification" }
+        "404": { $ref: "#/components/responses/Error", description: Missing or hidden notification }
+        default: { $ref: "#/components/responses/Error" }
   /backups/status:
     get:
       x-admin-cli: [backup status]
       summary: Get the encrypted backup and verification status
       description: Requires an owner session or an owner's admin API key with `admin:system:read`.
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
           description: Current backup status
           content:
             application/json:
@@ -1329,6 +1509,8 @@ paths:
       summary: Get local backup retention status or preview proposed limits
       description: Requires an owner session or an owner's admin API key with `admin:system:read`. Supply all three query parameters together to preview a policy. This request leaves the saved policy and archives untouched.
       parameters:
+        - { $ref: "#/components/parameters/IfNoneMatch" }
+        - { $ref: "#/components/parameters/BackgroundRefresh" }
         - in: query
           name: maxAgeDays
           schema: { type: integer, minimum: 1, maximum: 9007199254740991 }
@@ -1339,7 +1521,9 @@ paths:
           name: maxTotalBytes
           schema: { type: integer, minimum: 0, maximum: 9007199254740991 }
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
           description: Current retention status and the requested preview
           content:
             application/json:
@@ -1391,6 +1575,8 @@ paths:
       summary: Search and page audit log entries
       description: Requires an administrator session or an admin API key with `admin:audit:read`.
       parameters:
+        - { $ref: "#/components/parameters/IfNoneMatch" }
+        - { $ref: "#/components/parameters/BackgroundRefresh" }
         - {
             in: query,
             name: page,
@@ -1408,7 +1594,9 @@ paths:
         - { in: query, name: from, schema: { type: string, format: date-time } }
         - { in: query, name: to, schema: { type: string, format: date-time } }
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
           description: "Audit log page with items, page, pageSize, total, and totalPages"
           content: { application/json: { schema: { type: object, required: [items, page, pageSize, total, totalPages],
              properties: { items: { type: array, items: { type: object, required: [action, result], properties: { action: { type: string },
@@ -1418,7 +1606,22 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 components:
+  headers:
+    ReadTag:
+      required: true
+      description: Private weak validator scoped to this URL, caller and permissions. Keep only in page memory. Derived clocks may advance without changing the tag.
+      schema: { type: string }
   parameters:
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      description: Send the ETag of the last successful read to check for changes.
+      schema: { type: string }
+    BackgroundRefresh:
+      name: X-Background-Refresh
+      in: header
+      description: Automatic read. Does not extend the browser session idle deadline. All normal checks apply.
+      schema: { type: string, enum: ["1"] }
     BrowserCsrf:
       in: header
       name: X-CSRF-Token
@@ -1429,6 +1632,26 @@ components:
       name: Idempotency-Key
       required: true
       schema: { type: string, minLength: 16, maxLength: 200 }
+    PreviewDpi:
+      in: query
+      name: dpi
+      description: PNG density in DPI. The default is 150, and 150 selects the same file as no parameter. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      schema: { type: integer, minimum: 1, maximum: 1200 }
+    PreviewLongEdgePx:
+      in: query
+      name: longEdgePx
+      description: Length of the longer side of the displayed page in pixels. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      schema: { type: integer, minimum: 1, maximum: 8192 }
+    PreviewWidthPx:
+      in: query
+      name: widthPx
+      description: Width of the displayed page in pixels. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      schema: { type: integer, minimum: 1, maximum: 8192 }
+    PreviewHeightPx:
+      in: query
+      name: heightPx
+      description: Height of the displayed page in pixels. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      schema: { type: integer, minimum: 1, maximum: 8192 }
     Id:
       in: path
       name: id
@@ -1448,6 +1671,9 @@ components:
       name: query
       schema: { type: string, maxLength: 500 }
   responses:
+    NotModified:
+      description: Authorized read is unchanged. No body. Reuse the last value in page memory.
+      headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
     Error:
       description: Admin request failed
       headers:
@@ -1467,6 +1693,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/ManagerOperation" }
     AdminPage:
+      headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
       description: Cursor-paginated items and total matching count
       content:
         application/json:
@@ -1537,6 +1764,25 @@ components:
               id: { type: string }
               retryOfJobId: { type: string }
   schemas:
+    PreviewVariant:
+      type: object
+      required:
+        [page, resolution, pixelWidth, pixelHeight, relativePath, size, sha256, createdAt, downloadUrl]
+      properties:
+        page: { type: integer, minimum: 1, maximum: 100 }
+        resolution:
+          type: object
+          required: [mode, value]
+          properties:
+            mode: { type: string, enum: [dpi, longEdgePx, widthPx, heightPx] }
+            value: { type: integer, minimum: 1 }
+        pixelWidth: { type: integer, minimum: 1 }
+        pixelHeight: { type: integer, minimum: 1 }
+        relativePath: { type: string }
+        size: { type: integer, minimum: 0 }
+        sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+        createdAt: { type: string, format: date-time }
+        downloadUrl: { type: string }
     ReverseProxyWarning:
       oneOf:
         - type: "null"
@@ -1580,6 +1826,7 @@ components:
         finishedAt: { type: [string, "null"], format: date-time }
         error: { type: [string, "null"] }
         log: { type: string }
+        updateReason: { type: string, enum: [manual, normal, security, reconcile, rollback], description: "Why the operation selected its Base. Absent when no replacement was attempted." }
         progress: { $ref: "#/components/schemas/ManagerOperationProgress" }
         securityUpdate: { $ref: "#/components/schemas/TexSecurityUpdate" }
         activeSecurityUpdate: { $ref: "#/components/schemas/TexSecurityUpdate" }
@@ -1678,6 +1925,19 @@ components:
             enum: [active, activating, deactivating, failed, inactive, unknown],
           }
         result: { type: string }
+    AdminNotification:
+      type: object
+      additionalProperties: false
+      required: [id, cause, severity, openedAt, seenAt, closedAt]
+      properties:
+        id: { type: string, format: uuid }
+        cause:
+          type: string
+          enum: [update_failed, update_withheld, image_failed, image_withheld, security_fix_missing, security_check_failed, backup_failed, backup_stale, storage_low, worker_unavailable, updater_unavailable]
+        severity: { type: string, enum: [warning, critical] }
+        openedAt: { type: string, format: date-time }
+        seenAt: { type: [string, "null"], format: date-time }
+        closedAt: { type: [string, "null"], format: date-time }
     BackupStatus:
       type: object
       required: [backup, verification, latestVerification]
@@ -1892,6 +2152,9 @@ components:
                 "render:draft:read",
                 "render:draft:write",
                 "render:pdf:inspect",
+                "render:fonts:read",
+                "render:fonts:write",
+                "render:fonts:share",
                 "admin:users:read",
                 "admin:users:write",
                 "admin:service-accounts:read",
@@ -1936,6 +2199,11 @@ components:
           properties:
             mode: { type: string, const: monthly }
             value: { type: string, pattern: "^\\d{4}-(0[1-9]|1[0-2])$" }
+        - type: object
+          required: [mode, value]
+          properties:
+            mode: { type: string, const: revision }
+            value: { type: string, pattern: "^\\d{4}-\\d{2}-\\d{2}-r(?:[2-9]|[1-9][0-9])$" }
         - type: object
           required: [mode, value]
           properties:
@@ -2149,11 +2417,20 @@ components:
       oneOf:
         - { type: string, enum: [max_queue_length, max_user_storage_bytes, max_user_active_jobs, max_service_account_active_jobs, source_orphan_retention_minutes, renderer_memory_psi_limit_percent, renderer_io_psi_limit_percent, resource_shortage_limit_minutes] }
         - { $ref: "#/components/schemas/RetentionSettingKey" }
+    RetentionUserId:
+      type: string
+      pattern: "^[A-Za-z0-9_-]{1,128}$"
+      description: Optional scope for artifact, Project artifact, Source, preview and log hours or pinning permission.
     RetentionPreview:
       type: object
       required: [key, currentValue, proposedValue, unit, existingItemsChanged]
       properties:
         key: { $ref: "#/components/schemas/RetentionSettingKey" }
+        userId: { type: [string, "null"] }
+        override: { type: [integer, "null"] }
+        minimum: { type: integer }
+        maximum: { type: integer }
+        value: { type: integer, description: Effective value after a scoped write. }
         currentValue: { type: integer, description: Current configured value for new admissions }
         proposedValue: { type: integer, description: Proposed configured value for new admissions }
         unit: { type: string }
@@ -2177,12 +2454,13 @@ components:
         proposed: { type: integer }
     RetentionSettingKey:
       type: string
-      enum: [artifact_retention_hours, source_retention_hours, project_artifact_retention_hours, preview_retention_hours, log_retention_hours, draft_preview_retention_hours, draft_preview_keep_generations, draft_preview_max_retained_bytes_per_project, job_history_retention_days]
+      enum: [allow_project_artifact_pinning, artifact_retention_hours, source_retention_hours, project_artifact_retention_hours, preview_retention_hours, log_retention_hours, draft_preview_retention_hours, draft_preview_keep_generations, draft_preview_max_retained_bytes_per_project, job_history_retention_days]
     UpdateSystemConfigRequest:
       type: object
       additionalProperties: false
       required: [key, value, reason]
       properties:
+        userId: { $ref: "#/components/schemas/RetentionUserId" }
         key: { $ref: "#/components/schemas/RuntimeSettingKey" }
         value: { $ref: "#/components/schemas/RuntimeSettingValue" }
         reason: { $ref: "#/components/schemas/AdminMutationReason" }
@@ -2191,7 +2469,7 @@ components:
           value: { const: 0 }
       then:
         properties:
-          key: { enum: [resource_shortage_limit_minutes, draft_preview_keep_generations, draft_preview_max_retained_bytes_per_project] }
+          key: { enum: [allow_project_artifact_pinning, resource_shortage_limit_minutes, draft_preview_keep_generations, draft_preview_max_retained_bytes_per_project] }
       else:
         if:
           properties:
@@ -2210,6 +2488,7 @@ components:
       additionalProperties: false
       required: [key, reason]
       properties:
+        userId: { $ref: "#/components/schemas/RetentionUserId" }
         key: { $ref: "#/components/schemas/RuntimeSettingKey" }
         reason: { $ref: "#/components/schemas/AdminMutationReason" }
     RuntimeSettingValue:

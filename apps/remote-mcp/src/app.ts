@@ -1,3 +1,4 @@
+import { maintenanceMode, ordinaryRequest } from "@latex-renderer/database";
 import {
   consentIdBytes,
   oauthCsrfCookie as OAUTH_CSRF_COOKIE,
@@ -140,6 +141,18 @@ export function createRemoteMcpApp(
   app.use("*", (c, next) =>
     withMcpDiagnostics(c.get("requestId"), "mcp_request", next),
   );
+  app.use("*", async (c, next) => {
+    // Revocations only remove access and must not accumulate on agent reconnect.
+    if (
+      [
+        "/health",
+        rendererRelayRevokePath,
+        rendererRelayAgentRevokePath,
+      ].includes(c.req.path)
+    )
+      return next();
+    await ordinaryRequest(deps.database, c, c.get("requestId"), next);
+  });
   app.use("*", async (c, next) => {
     await next();
     const route = c.req.path;
@@ -466,7 +479,9 @@ export function createRemoteMcpApp(
         redirect.searchParams.set("state", request.state);
       return c.redirect(redirect.toString(), 303);
     }
-    const redirect = deps.oauth.authorize(userId, request);
+    const redirect = deps.database.transaction(() =>
+      deps.oauth.authorize(userId, request),
+    );
     oauthStage("consent_approved", c.get("requestId"));
     return c.redirect(redirect.toString(), 303);
   });
@@ -633,7 +648,8 @@ export function createRemoteMcpApp(
           "Invalid download request",
           400,
         );
-      const { instanceId, grant, target, offset, limit } = parsed.data;
+      const { instanceId, grant, target, offset, limit, transfer } =
+        parsed.data;
       if (
         instanceId !== instance.id ||
         grant !== access.grantId ||
@@ -644,7 +660,7 @@ export function createRemoteMcpApp(
           "Renderer relay grant is not authorized",
           403,
         );
-      const result = await download(access, target, offset, limit);
+      const result = await download(access, target, offset, limit, transfer);
       return c.json(result, 200, {
         [rendererRelayMaintenanceHeader]: relayMaintenance(),
       });
@@ -744,12 +760,7 @@ export function createRemoteMcpApp(
   return app;
 
   function relayMaintenance(): "active" | "normal" {
-    return deps.database.settings.value<string>(
-      "maintenance_mode",
-      "normal",
-    ) === "normal"
-      ? "normal"
-      : "active";
+    return maintenanceMode(deps.database) === "normal" ? "normal" : "active";
   }
 }
 
@@ -903,6 +914,7 @@ function consentContentSecurityPolicy(redirectUri: string): string {
   return [
     "default-src 'none'",
     "style-src 'self'",
+    "img-src 'self'",
     "base-uri 'none'",
     `form-action ${formAction.join(" ")}`,
     "frame-ancestors 'none'",
@@ -933,7 +945,7 @@ function consentPage(
   const heading = escapeHtml(
     text.request.replace("{clientName}", () => clientName),
   );
-  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(text.title)} | LaTeX Renderer</title><link rel="stylesheet" href="/assets/styles.css"></head><body><header class="site-header"><strong><a href="/">LaTeX Renderer</a></strong></header><main><div class="hero"><h1>${escapeHtml(text.authorize)}</h1><p>${heading}</p></div><section class="card"><h2>${escapeHtml(text.actions)}</h2><ul>${scopes}</ul><p class="muted">${escapeHtml(text.ownership)}</p><details><summary>${escapeHtml(text.identifiers)}</summary><ul>${request.scopes.map((scope) => `<li><code>${escapeHtml(scope)}</code></li>`).join("")}</ul></details><form class="actions" method="post" action="/oauth/authorize">${Object.entries(
+  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(text.title)} | LaTeX Renderer</title><link rel="stylesheet" href="/assets/styles.css"></head><body><header class="top"><a class="brand" href="/">LaTeX Renderer</a></header><main class="auth"><div class="stack"><h1>${escapeHtml(text.authorize)}</h1><p>${heading}</p><h2>${escapeHtml(text.actions)}</h2><ul>${scopes}</ul><p class="muted">${escapeHtml(text.ownership)}</p><details><summary>${escapeHtml(text.identifiers)}</summary><ul>${request.scopes.map((scope) => `<li><code>${escapeHtml(scope)}</code></li>`).join("")}</ul></details><form class="actions" method="post" action="/oauth/authorize">${Object.entries(
     fields,
   )
     .filter((entry): entry is [string, string] => entry[1] !== undefined)
@@ -943,7 +955,7 @@ function consentPage(
     )
     .join(
       "",
-    )}<button type="submit" name="decision" value="approve">${escapeHtml(text.approve)}</button><button class="secondary" type="submit" name="decision" value="deny">${escapeHtml(text.deny)}</button></form></section></main></body></html>`;
+    )}<div class="actions"><button type="submit" name="decision" value="deny">${escapeHtml(text.deny)}</button><button class="primary" type="submit" name="decision" value="approve">${escapeHtml(text.approve)}</button></div></form></div></main></body></html>`;
 }
 
 function scopeDescription(

@@ -1,11 +1,14 @@
 import { z } from "zod";
 import { documentProbeFontFaceSchema } from "./document-probe-fonts.js";
 import { maxPreviewSheetPages } from "./renderer-mcp.js";
+import { previewVariantSchema } from "./preview-resolution.js";
 import { authoringProfileSchema } from "./accessibility.js";
 
 export * from "./accessibility.js";
 export * from "./document-probe-fonts.js";
+export * from "./preview-resolution.js";
 export * from "./renderer-mcp.js";
+export * from "./render-production.js";
 export * from "./renderer-relay.js";
 
 export const draftReplyQuotaUsageSchema = z.object({
@@ -223,6 +226,10 @@ export const recorderResourcesSchema = z.strictObject({
     .max(96),
 });
 export type RendererStageTelemetry = {
+  conditions?: z.infer<
+    typeof import("./render-production.js").stageConditionsSchema
+  >;
+  telemetryTruncated?: boolean;
   runtimePhaseSeconds: z.infer<typeof runtimePhaseSecondsSchema>;
   appliedReproducibility?: RecordedDateProfile;
   runtimeBoundarySamples?: z.infer<typeof runtimeBoundarySamplesSchema>;
@@ -230,12 +237,111 @@ export type RendererStageTelemetry = {
   containerLimits?: z.infer<typeof rendererContainerLimitsSchema>;
   recorderResources?: z.infer<typeof recorderResourcesSchema>;
 };
+export const fontIdSchema = z.string().regex(/^font_[a-f0-9]{32}$/);
+export const fontIdsSchema = z.array(fontIdSchema).max(16);
+export const fontDeclarationSchema = z.strictObject({
+  filename: z.string().max(128),
+  version: z.string().max(256),
+  licenseName: z.string().max(256),
+  licenseText: z.string().max(65536),
+});
+export const fontSummarySchema = z.object({
+  id: fontIdSchema,
+  filename: z.string(),
+  version: z.string(),
+  licenseName: z.string(),
+  scope: z.enum(["private", "shared"]),
+  state: z.enum(["ready", "disabled"]),
+  size: z.number().int().positive(),
+  family: z.string(),
+});
+export const fontPageSchema = z.object({
+  items: z.array(fontSummarySchema),
+  hasMore: z.boolean(),
+  nextCursor: z.string().nullable(),
+});
+// Structural eligibility only. The Worker still checks the selected Runtime.
+export function fontEngines(
+  faces: readonly { variable?: boolean; colorTables?: readonly string[] }[],
+): RenderEngine[] | undefined {
+  if (faces.some((face) => face.colorTables?.length)) return [];
+  // Preserve pre-upgrade admission without claiming unchecked capabilities.
+  if (faces.some((face) => face.colorTables === undefined)) return undefined;
+  return faces.some((face) => face.variable)
+    ? ["lualatex"]
+    : ["lualatex", "xelatex"];
+}
+
+export const fontDetailSchema = fontSummarySchema
+  .omit({ family: true })
+  .extend({
+    licenseText: z.string(),
+    engines: z.array(renderEngineSchema).optional(),
+    origin: z.string(),
+    sha256: z.string(),
+    createdAt: z.string(),
+    faces: z.array(
+      z.object({
+        index: z.number(),
+        family: z.string(),
+        style: z.string(),
+        postScriptName: z.string(),
+        legacyFamily: z.string().optional(),
+        width: z.number().int().optional(),
+        slant: z.enum(["upright", "italic", "oblique"]).optional(),
+        variable: z.boolean().optional(),
+        axes: z
+          .array(
+            z.object({
+              tag: z.string(),
+              min: z.number(),
+              default: z.number(),
+              max: z.number(),
+            }),
+          )
+          .optional(),
+        colorTables: z.array(z.string()).optional(),
+        math: z.boolean().optional(),
+        verticalMetrics: z.boolean().optional(),
+        version: z.string(),
+        weight: z.number(),
+        fsType: z.number(),
+        outlines: z.enum(["truetype", "cff"]),
+      }),
+    ),
+  });
+
+// Keep the original text matches usable for older MCP clients.
+export function registeredFontSearch(
+  page: Pick<z.infer<typeof fontPageSchema>, "items" | "nextCursor">,
+) {
+  return {
+    query: "registered",
+    matches: page.items.map(({ id, family, state }) =>
+      [id, family, state].join(" "),
+    ),
+    nextCursor: page.nextCursor,
+  };
+}
+
+export function registeredFontDetail(font: z.infer<typeof fontDetailSchema>) {
+  return {
+    query: "registered",
+    matches: font.faces.map(({ index, postScriptName }) =>
+      [index, postScriptName].join(" "),
+    ),
+    font,
+    nextCursor: null,
+  };
+}
+
 export const sourceRenderTicketRequestSchema = z
   .object({
     sourceId: z.string().regex(/^source_[a-f0-9]{32}$/),
     entrypoint: z.string().min(1).max(2048).optional(),
     outputs: renderOutputsSchema,
     engine: renderEngineSchema.optional(),
+    fontIds: fontIdsSchema.optional(),
   })
   .strict();
 export const svgRetryTicketRequestSchema = z
@@ -293,6 +399,198 @@ export const projectIdSchema = z.string().regex(/^project_[a-f0-9]{32}$/);
 export const projectRevisionIdSchema = z
   .string()
   .regex(/^revision_[a-f0-9]{32}$/);
+export const fontPackManifestSchema = z.strictObject({
+  format: z.literal("font-pack-v1"),
+  files: z
+    .array(
+      fontDeclarationSchema.extend({
+        size: z
+          .int()
+          .positive()
+          .max(32 * 1024 ** 2),
+        sha256: z.string().regex(/^[a-f0-9]{64}$/),
+      }),
+    )
+    .min(1)
+    .max(16),
+});
+export const fontCheckSchema = z.union([
+  z.strictObject({
+    sourceId: z.string().regex(/^source_[a-f0-9]{32}$/),
+    entrypoint: z.string().min(1).max(240),
+    engine: renderEngineSchema,
+    fontIds: fontIdsSchema.optional(),
+  }),
+  z.strictObject({
+    projectId: projectIdSchema,
+    revisionId: projectRevisionIdSchema,
+  }),
+]);
+export type FontCheck = z.infer<typeof fontCheckSchema>;
+export const fontReportSchema = z.object({
+  engine: renderEngineSchema,
+  truncated: z.boolean(),
+  unavailable: fontIdsSchema,
+  selectionIssues: z.array(
+    z.object({
+      id: fontIdSchema,
+      reason: z.enum([
+        "disabled",
+        "missing_or_inaccessible",
+        "missing_or_damaged",
+        "size_limit",
+        "unsupported_engine",
+      ]),
+    }),
+  ),
+  candidates: z.array(
+    z.object({
+      id: fontIdSchema,
+      origin: z.string(),
+      version: z.string(),
+      sha256: z.string(),
+      filename: z.string(),
+      licenseName: z.string(),
+      scope: z.string(),
+      state: z.string(),
+      face: fontDetailSchema.shape.faces.element,
+      selected: z.boolean(),
+    }),
+  ),
+  items: z.array(
+    z.object({
+      faceIndex: z.int().optional(),
+      encoding: z.string().optional(),
+      path: z.string(),
+      line: z.number(),
+      command: z.string(),
+      name: z.string().nullable(),
+      runtime: z.enum(["installed", "not_found", "not_checked"]),
+      candidates: z.array(z.int()),
+      status: z.enum([
+        "available",
+        "missing",
+        "ambiguous",
+        "no_permission",
+        "unsupported_engine",
+        "not_checked",
+      ]),
+    }),
+  ),
+});
+export function fontSearchResult(report: z.infer<typeof fontReportSchema>) {
+  return {
+    report,
+    search: {
+      query: "check",
+      matches: report.items
+        .slice(0, 50)
+        .map((item) => [item.name ?? item.command, item.status].join(" ")),
+      nextCursor: null,
+    },
+  };
+}
+
+export const fontExportSchema = z.strictObject({
+  fontIds: fontIdsSchema
+    .min(1)
+    .refine((ids) => new Set(ids).size === ids.length),
+});
+export const fontDiagnosisSchema = z.strictObject({
+  repair: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+});
+const outputMode = z.enum(["timed", "final", "latest", "all", "individual"]);
+export const projectRetentionQuerySchema = z.strictObject({
+  cursor: jobIdSchema.optional(),
+});
+export const projectRetentionUpdateSchema = z.strictObject({
+  change: z.enum([
+    ...outputMode.options,
+    "pin",
+    "release",
+    "release-all",
+    "hours",
+    "inherit",
+  ]),
+  hours: z.number().int().min(1).max(876000).optional(),
+  immediate: z.boolean().optional(),
+  target: z
+    .strictObject({ revisionId: projectRevisionIdSchema, jobId: jobIdSchema })
+    .optional(),
+  planHash: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+});
+const retainedJob = z.object({
+  jobId: jobIdSchema,
+  revisionId: projectRevisionIdSchema,
+  sourceId: z.string(),
+  reason: z.enum(["latest", "all", "individual", "final"]),
+  final: z.boolean(),
+  bytes: z.number(),
+  originalExpiresAt: z.iso.datetime(),
+  keptAt: z.iso.datetime(),
+});
+export const projectRetentionSchema = z.object({
+  projectId: projectIdSchema,
+  mode: outputMode,
+  immediate: z.boolean(),
+  pinningAllowed: z.boolean().optional(),
+  retainedBytes: z
+    .object({ project: z.int().nonnegative(), user: z.int().nonnegative() })
+    .optional(),
+  hours: z
+    .object({
+      effective: z.number().int(),
+      maximum: z.number().int(),
+      override: z.number().int().nullable(),
+      source: z.enum(["project", "user", "database", "host", "default"]),
+    })
+    .optional(),
+  keptJobs: z.array(retainedJob),
+  nextCursor: jobIdSchema.nullable(),
+  plan: z
+    .object({
+      planHash: z.string(),
+      change: projectRetentionUpdateSchema.shape.change,
+      proposedHours: z.number().int().optional(),
+      job: z
+        .object({
+          jobId: jobIdSchema,
+          revisionId: projectRevisionIdSchema,
+          sourceId: z.string(),
+          currentHours: z.number().int(),
+          overridden: z.boolean(),
+          currentExpiresAt: z.iso.datetime(),
+          proposedExpiresAt: z.iso.datetime(),
+          expiresNow: z.boolean(),
+          artifactCount: z.number().int(),
+          bytes: z.number().int(),
+          estimatedReleaseBytes: z.number().int(),
+        })
+        .optional(),
+      immediate: z.boolean(),
+      target: retainedJob.omit({ keptAt: true }).nullable(),
+      expiresOnRelease: z.boolean(),
+      releaseAll: z
+        .object({
+          count: z.number().int().nonnegative(),
+          bytes: z.number().int().nonnegative(),
+          expireNow: z.number().int().nonnegative(),
+        })
+        .optional(),
+    })
+    .nullable(),
+});
+export type ProjectRetention = z.infer<typeof projectRetentionSchema>;
+export type ProjectRetentionUpdate = z.infer<
+  typeof projectRetentionUpdateSchema
+>;
+
 export const projectFinalVersionUpdateSchema = z.strictObject({
   expectedSelectionRevision: z
     .string()
@@ -333,6 +631,7 @@ export type ProjectFinalVersionUpdate = z.infer<
 export const renderIdempotencyKeyPattern =
   /^[A-Za-z0-9][A-Za-z0-9._:-]{15,199}$/;
 export const renderRecoverySchema = z.object({
+  projectCreation: z.literal(true).optional(),
   jobId: jobIdSchema
     .optional()
     .describe("Use this Job ID to look up its current server status."),
@@ -611,6 +910,7 @@ export const projectRevisionSummarySchema = z
     entrypoint: z.string(),
     outputs: z.array(renderOutputSchema),
     engine: renderEngineSchema.optional(),
+    fontIds: fontIdsSchema.optional(),
     authoringProfile: authoringProfileSchema.optional(),
     createdAt: z.string(),
     jobs: z.array(projectJobSummarySchema),
@@ -661,6 +961,7 @@ export const attachProjectRevisionResponseSchema = z.object({
   entrypoint: z.string(),
   outputs: z.array(renderOutputSchema),
   engine: renderEngineSchema.optional(),
+  fontIds: fontIdsSchema.optional(),
   authoringProfile: authoringProfileSchema.optional(),
 });
 export type ProjectPage = z.infer<typeof projectPageSchema>;
@@ -715,6 +1016,7 @@ export const previewRecoverySchema = z.object({
 export type PreviewRecovery = z.infer<typeof previewRecoverySchema>;
 
 export const jobResponseSchema = z.object({
+  fontIds: fontIdsSchema.optional(),
   id: z.string(),
   status: JobStatusSchema,
   sourceSize: z.number().int().nonnegative(),
@@ -739,6 +1041,8 @@ export const jobResponseSchema = z.object({
   retentionExpiresAt: z.iso.datetime().nullable().default(null),
   artifacts: z.array(jobArtifactSchema).default([]),
   previews: z.array(jobArtifactSchema).default([]),
+  // Generated pages with another DPI or pixel size. `previews` holds only 150 DPI pages.
+  previewVariants: z.array(previewVariantSchema).optional(),
   previewPageCount: z.number().int().min(1).max(100).optional(),
   previewRecovery: previewRecoverySchema
     .extend({ retryUrl: z.string().startsWith("/api/v1/jobs/").nullable() })
@@ -807,6 +1111,9 @@ export const renderApiScopes = [
   "render:draft:read",
   "render:draft:write",
   "render:pdf:inspect",
+  "render:fonts:read",
+  "render:fonts:write",
+  "render:fonts:share",
 ] as const;
 export type RenderApiScope = (typeof renderApiScopes)[number];
 export const sourceLimitsSchema = z.object({

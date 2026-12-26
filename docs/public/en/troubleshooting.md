@@ -4,10 +4,10 @@ category: Troubleshooting and security
 title: Troubleshooting
 description: Diagnose problems with sign-in, installation, conversion, and downloads.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "6fad61265861"
-translatedFrom: "e5ae8bbeddd2"
+revision: "a3d624d74180"
+translatedFrom: "a5c2ee9b8203"
 ---
 
 ## Where to start {#確認する順序}
@@ -15,6 +15,8 @@ translatedFrom: "e5ae8bbeddd2"
 1. **Check [service status](/status/)** for outages or scheduled maintenance.
 2. **Check the existing job.** If you already started a conversion, open the same job in **History** or run `n624-latex jobs get <jobId>`.
 3. **Read the diagnostics and log.** In the web app, open **Diagnostics** on the results page. In the CLI, check `.render/errors.json` and the detailed log at `.render/compile.log`.
+
+Administrators can run `n624-latex admin notifications list` or choose `notifications` in the `n624-latex admin` menu. Add `--all` for history. `n624-latex admin notifications get ID` shows one entry. `n624-latex admin notifications seen ID --yes` marks it seen for everyone. It closes after recovery. Only owners see backup alerts.
 
 ## Common problems {#代表的な問題}
 
@@ -47,7 +49,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **The destination is in use or the CLI reports `OUTPUT_BUSY`.**
   Close any viewer that has the output PDF open, or wait for another process writing to the same folder to finish. Then download again.
 - **The result has expired or storage is full.**
-  Recompile expired results from a saved revision or local files. If you have reached your personal quota, delete finished jobs you no longer need. Contact your administrator if the server reports that its disk is full.
+  Recompile expired results from a saved revision or local files. If you have reached your personal quota, delete finished jobs you no longer need. Contact your administrator if the server reports that its disk is full. You can also [plan and remove saved revisions](/en/docs/cli/#revision-cleanup) that you no longer need.
 
 ## Render output storage on a self-hosted server {#output-storage}
 

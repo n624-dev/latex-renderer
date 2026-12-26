@@ -136,6 +136,31 @@ it("counts archives once while identifying owner-visible revisions and Drafts th
   ).toEqual(result);
 });
 
+it("lists only inputs outside live projects as unassigned", () => {
+  const projects = new ProjectOperations(db);
+  const storage = new ProjectStorage(db);
+  const live = projects.create(actor, "Live").id;
+  const removed = projects.create(actor, "Removed").id;
+  const attached = addSource("1", 10);
+  const free = addSource("2", 5);
+  const formerlyAttached = addSource("3", 7);
+  addRevision(live, attached, 1);
+  addRevision(removed, formerlyAttached, 2);
+  projects.delete(actor, removed);
+  db.raw.exec("UPDATE sources SET one_off_download=1");
+  const page = db.sources.listOneOffDownloads(actor.userId, timestamp, {
+    limit: 10,
+    exclude: storage.projectSourceIds(actor),
+  });
+  expect(page.items.map(({ id }) => id).sort()).toEqual([
+    free,
+    formerlyAttached,
+  ]);
+  expect(storage.account(actor, 1000, 0, undefined, 10).unassigned.count).toBe(
+    page.items.length,
+  );
+});
+
 it("attributes direct and pinned Job inputs, including an archive only held by a preview", () => {
   const projects = new ProjectOperations(db);
   const projectId = projects.create(actor, "Preview inputs").id;
@@ -670,3 +695,64 @@ it("rolls back a mixed selection when protection changes or a delete fails", () 
   expect(db.projects.latestRevision(project)?.id).toBe(latest);
   expect(db.raw.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
 });
+
+it("reports an archive that is still being downloaded after its revision is removed", () => {
+  const project = new ProjectOperations(db).create(actor, "Target").id;
+  const storage = new ProjectStorage(db);
+  const source = addSource("1", 10);
+  const selection = [addRevision(project, source, 1)];
+  addRevision(project, addSource("2", 20), 2);
+  db.raw
+    .prepare("UPDATE sources SET expires_at=? WHERE id=?")
+    .run(timestamp, source);
+  db.raw
+    .prepare(
+      "INSERT INTO source_download_leases(id,source_id,expires_at) VALUES (?,?,?)",
+    )
+    .run("lease_active", source, "2099-01-01T00:00:00.000Z");
+  const { planHash } = storage.cleanupPlan(actor, project, selection);
+
+  expect(
+    storage.applyCleanup(actor, project, selection, planHash).retainedSources,
+  ).toEqual([{ sourceId: source, reasons: ["download_lease"] }]);
+  expect(db.sources.markDeleting(source, new Date().toISOString())).toBe(0);
+});
+
+it.each(["succeeded", "failed", "timeout", "canceled", "rejected"])(
+  "holds the output reservation until a Job is %s and admits exactly the released bytes",
+  (outcome) => {
+    const principal = db.webPrincipals.ensure(actor.userId);
+    const id = `job_${"4".repeat(32)}`;
+    db.jobs.insertReserved({
+      id,
+      userId: actor.userId,
+      serviceAccountId: principal.service_account_id,
+      apiKeyId: principal.api_key_id,
+      rendererVersion: "test",
+      sourceSize: 10,
+      sourceSha256: "1".repeat(64),
+      sourceId: addSource("1", 10),
+      timestamp,
+      reservedOutputBytes: 30,
+    });
+    const set = db.raw.prepare(
+      "UPDATE jobs SET status=?,output_size=? WHERE id=?",
+    );
+    const admit = (bytes: number) => () => {
+      assertUserStorageQuota(db, actor.userId, 100, bytes);
+    };
+    for (const [status, output, free] of [
+      ["queued", null, 60],
+      ["running", 5, 60],
+      [outcome, 5, 85],
+      // A retry reserves the output again.
+      ["queued", null, 60],
+    ] as const) {
+      set.run(status, output, id);
+      expect(admit(free), status).not.toThrow();
+      expect(admit(free + 1), status).toThrow(
+        expect.objectContaining({ code: "USER_STORAGE_QUOTA" }),
+      );
+    }
+  },
+);

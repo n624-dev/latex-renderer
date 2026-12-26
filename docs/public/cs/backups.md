@@ -4,13 +4,15 @@ category: Vlastní server
 title: Vytváření, ověřování a obnova záloh
 description: Porovnejte pravidelné zálohy s body obnovení při aktualizaci, ověřte archiv a obnovte data.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "e1a4567ec5fb"
-translatedFrom: "5919926de283"
+revision: "590f46dc6824"
+translatedFrom: "489ccd13fd39"
 ---
 
 ## Co se zálohuje {#何が保存されるか}
+
+Plánované zálohy obsahují originály dlouhodobě uložených PDF a SVG. Po smazání pracovních souborů zůstanou kopie v existujících zálohách až do vypršení platnosti.
 
 | Typ | Obsah | Použití |
 | --- | --- | --- |
@@ -18,13 +20,14 @@ translatedFrom: "5919926de283"
 | **Bod obnovení aktualizace** | SQLite bezprostředně před aktualizací, celé úložiště aplikace a údaje o předchozích verzích | Vyšetření selhání a obnova předchozího stavu |
 | **Samostatná záloha konfigurace hostitele** | Soubory jako `/etc/latex-renderer/`, soukromé klíče, certifikáty TLS a stav Akebi | Obnova hostitele po poruše |
 
+- Plánované zálohy zahrnují i soubory PDF a SVG uchovávané v projektech. V náhledu obnovení započítá `finalFiles` každý soubor pouze jednou.
 - Po obnovení pravidelné zálohy otevřete projekt v editoru a vytvořte nový náhled. Výsledky dočasných úloh a pracovní mezipaměti nejsou součástí zálohy.
 - Zabezpečte samostatně konfiguraci, certifikáty a dešifrovací klíč (identitu age). **Šifrované zálohy a klíč uložte na oddělená bezpečná místa, aby při jedné události nedošlo ke ztrátě obou.**
 
 ## Ruční vytvoření zálohy {#手動で作成する}
 
-1. Přihlaste se jako vlastník a otevřete **Správa → Systém → Zálohy**.
-2. Klikněte na **Vytvořit zálohu** a obnovením stránky zkontrolujte výsledek služby. V části **Poslední místní záloha** ověřte název a čas archivu. **Volné místo pro zálohy** ukazuje volné místo v cíli záloh.
+1. Přihlaste se jako vlastník a otevřete **[Správa → Zálohy](/admin/backups/)**.
+2. Vyberte **Vytvořit zálohu** a potvrďte. Výsledek se zobrazí automaticky. V části **Poslední místní záloha** ověřte název a čas archivu. **Volné místo pro zálohy** ukazuje volné místo v cíli záloh.
 3. Klikněte na **Ověřit nejnovější zálohu** a v části **Poslední ověření** zkontrolujte název souboru a čas ověření. Na serveru je k tomu potřeba dešifrovací klíč.
 
 ### Vytvoření a ověření z příkazové řádky {#コマンドで作成-検証する}
@@ -105,6 +108,18 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Před vstupní kontrolou) · `sudo /usr/loca
 `acknowledge` dokončí kontrolu a při splnění podmínek obnoví provoz služeb. Při obnově dat nechte bod chráněný a pokračujte následujícím postupem.
 
 ## Obnova dat {#データを復旧する場合}
+
+**Obnovit zálohu** · `sudo n624-latex server setup --cui`
+
+Nahradí databázi, účty, úlohy a vstupy. Pozdější změny a soubory mimo zálohu se ztratí. Na serveru zadejte název místní zálohy ze stejné verze. Zkontrolujte `lostOrChanged` a místo `ID` zadejte hodnotu `approval`. Po přerušení spusťte `recover`. Před odemčením zkontrolujte přístup.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
 
 Změny provedené po záloze budou ztraceny. Tato verze neumožňuje návrat samotné aplikace. Než obnovíte data v produkci, vyzkoušejte postup na testovacím hostiteli.
 

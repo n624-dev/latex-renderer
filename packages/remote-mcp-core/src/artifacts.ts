@@ -1,10 +1,14 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import {
+  parsePreviewVariantPath,
+  previewRelativePath,
   staleExportDescriptor,
   type JobPdfTarget,
+  type ManifestPage,
   type PdfCropRequest,
   type PdfInspectionInput,
+  type PreviewResolution,
   type RendererRelayDownloadTarget,
 } from "@latex-renderer/contracts";
 import {
@@ -15,7 +19,8 @@ import {
   RendererArtifactReads,
   artifactMimeType,
   assertRevisionJobMatch,
-  compareJobPdfInspections,
+  compareOwnedJobPdfs,
+  compareRenderedPdfFonts,
   inspectJobPdf,
   jobQualityReport,
   previewPage,
@@ -31,6 +36,7 @@ import {
   type RenderLogReadOptions,
   type RendererSavedSources,
   type RendererSourceStore,
+  type DocumentRequirement,
   type DocumentRequirementInventory,
 } from "@latex-renderer/renderer-core";
 import { AppError, nowIso, sha256Hex } from "@latex-renderer/shared";
@@ -69,7 +75,11 @@ export class RemoteArtifacts {
     );
   }
 
-  renderManifest(identity: RemoteMcpIdentity, jobId: string) {
+  renderManifest(
+    identity: RemoteMcpIdentity,
+    jobId: string,
+    page: ManifestPage = {},
+  ) {
     requireScope(identity.scopes, "mcp:read");
     return readRenderJobManifest(
       this.database,
@@ -77,6 +87,7 @@ export class RemoteArtifacts {
       this.artifactRetentionHours,
       this.publicOrigin,
       this.manifestInventory,
+      page,
     );
   }
 
@@ -91,11 +102,11 @@ export class RemoteArtifacts {
       this.publicOrigin,
       now,
     );
-    const finalPaths = new Set(
-      this.database.artifacts.finalVersionArtifactPaths(row.id),
+    const keptPaths = new Set(
+      this.database.artifacts.keptArtifactPaths(row.id),
     );
     const ordinaryExpiry =
-      finalPaths.size === 0
+      keptPaths.size === 0
         ? job.retentionExpiresAt
         : renderArtifactExpiry(this.database, row, this.artifactRetentionHours);
     const auxiliaryExpiry =
@@ -116,7 +127,7 @@ export class RemoteArtifacts {
             ),
           };
     const artifactExpiry = (type: string, path: string) => {
-      if (finalPaths.has(path)) return null;
+      if (keptPaths.has(path)) return null;
       return type === "preview" || type === "log"
         ? (auxiliaryExpiry?.[type] ?? null)
         : ordinaryExpiry;
@@ -234,19 +245,26 @@ export class RemoteArtifacts {
     before: { jobId: string; pdfSha256: string },
     after: { jobId: string; pdfSha256: string },
   ) {
-    const { readJob, ...options } = this.pdfInspectionOptions(identity);
-    return compareJobPdfInspections(
+    return compareOwnedJobPdfs(
       this.database,
       before,
       after,
-      ({ jobId, pdfSha256 }) =>
-        inspectJobPdf(this.database, jobId, pdfSha256, {
-          ...options,
-          readJob: () => readJob(jobId),
-          request: false,
-          forComparison: true,
-        }),
-      (jobId) => assertReadableJob(this.database, identity.userId, jobId),
+      this.pdfInspectionOptions(identity),
+    );
+  }
+
+  comparePdfFonts(
+    identity: RemoteMcpIdentity,
+    { jobId, pdfSha256 }: JobPdfTarget,
+    requirements: readonly DocumentRequirement[],
+  ) {
+    const { readJob, retentionHours } = this.pdfInspectionOptions(identity);
+    return compareRenderedPdfFonts(
+      this.database,
+      readJob(jobId),
+      pdfSha256,
+      retentionHours,
+      requirements,
     );
   }
 
@@ -282,6 +300,7 @@ export class RemoteArtifacts {
     jobId: string,
     pdfSha256: string,
     requested: number[],
+    resolution?: PreviewResolution,
   ) {
     requireScope(identity.scopes, "mcp:read");
     const job = assertReadableJob(this.database, identity.userId, jobId);
@@ -292,7 +311,31 @@ export class RemoteArtifacts {
       requested,
       this.artifactRetentionHours,
       this.maxInlineArtifactBytes,
+      resolution,
     );
+  }
+
+  /** Recorded size and reference of a published page in another size than 150 DPI. */
+  previewVariant(
+    identity: RemoteMcpIdentity,
+    jobId: string,
+    page: number,
+    resolution: PreviewResolution,
+  ) {
+    requireScope(identity.scopes, "mcp:read");
+    assertReadableJob(this.database, identity.userId, jobId);
+    const path = previewRelativePath(page, resolution);
+    const variant = this.database.previews
+      .variants(jobId, { retentionHours: this.artifactRetentionHours })
+      .find(({ artifact }) => artifact.relative_path === path);
+    if (variant === undefined)
+      throw new AppError("ARTIFACT_NOT_FOUND", "Artifact does not exist", 404);
+    return {
+      resolution,
+      pixelWidth: variant.pixelWidth,
+      pixelHeight: variant.pixelHeight,
+      resourceUri: resourceUri(jobId, path),
+    };
   }
 
   async artifact(
@@ -327,6 +370,15 @@ export class RemoteArtifacts {
           retentionHours: this.artifactRetentionHours,
         }));
     }
+    const variant = parsePreviewVariantPath(relativePath);
+    if (variant && artifact === undefined)
+      artifact = await waitForPreview(
+        this.database,
+        jobId,
+        variant.page,
+        { retentionHours: this.artifactRetentionHours },
+        { resolution: variant.resolution },
+      );
     if (artifact === undefined)
       throw new AppError("ARTIFACT_NOT_FOUND", "Artifact does not exist", 404);
     return this.artifactReads.content(artifact);
@@ -334,7 +386,7 @@ export class RemoteArtifacts {
 
   async relayDownload(
     identity: RemoteMcpIdentity,
-    target: RendererRelayDownloadTarget,
+    target: Exclude<RendererRelayDownloadTarget, { kind: "one_off_source" }>,
     offset: number,
     limit: number,
   ) {
@@ -538,7 +590,7 @@ export class RemoteArtifacts {
     const pdfPublished =
       this.database.outputStages.checkpoint(jobId)?.pdf_status === "succeeded";
     const expiresAt =
-      !this.database.artifacts.isFinalJob(jobId) &&
+      !this.database.artifacts.hasKeptOutputs(jobId) &&
       (pdf || pdfPublished || job.completed_at !== null)
         ? renderArtifactExpiry(this.database, job, this.artifactRetentionHours)
         : null;

@@ -1,8 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 import { projectLinkedJobIdsSql, userJobSql } from "../user-visible.js";
 import { readySourceSql } from "../source-lifecycle.js";
+import { previewQueueSql } from "../preview-queue.js";
 import { jobCredentialId } from "../job-credentials.js";
-import { jobIsFinalSql } from "../artifact-availability.js";
+import {
+  jobHasKeptOutputsSql,
+  jobIsFinalSql,
+} from "../artifact-availability.js";
 import {
   draftRetentionPolicyRevisionKey,
   SettingsRepository,
@@ -67,29 +71,35 @@ export interface JobRow {
   deletion_attempts: number;
   deletion_error: string | null;
   deletion_next_attempt_at: string | null;
+  history_expired_at?: string | null;
+  job_history_retention_days?: number | null;
   artifact_retention_hours?: number | null;
   auxiliary_retention_hours?: number | null;
   log_retention_hours?: number | null;
 }
 
-export interface OwnedJobListRow extends Pick<
-  JobRow,
-  | "id"
-  | "user_id"
-  | "service_account_id"
-  | "status"
-  | "source_size"
-  | "created_at"
-  | "updated_at"
-  | "error_code"
-  | "source_id"
-  | "entrypoint"
-  | "engine"
-  | "project_revision_id"
-> {
+export interface OwnedJobListRow
+  extends
+    RevisionJobSummary,
+    Pick<
+      JobRow,
+      | "source_size"
+      | "source_id"
+      | "entrypoint"
+      | "project_revision_id"
+      | "api_key_id"
+      | "completed_at"
+      | "artifact_retention_hours"
+      | "history_expired_at"
+      | "job_history_retention_days"
+    > {
   project_id: string | null;
   project_name: string | null;
   revision_display_name: string | null;
+  is_final: number;
+  retryable: number;
+  kept_reason: "latest" | "all" | "individual" | null;
+  source_ready: number;
 }
 
 export type RevisionJobSummary = Pick<
@@ -136,8 +146,14 @@ export type AdminJobListRow = Pick<
 >;
 
 const ACTIVE = "'reserved','uploading','queued','validating','running'";
+// Only automatic cleanup of a one-off render leaves a retryable recipe.
+// This exception never grants access to old artifacts or SVG retries.
+const expiredOneOffSql = `j.outputs_expired=1 AND j.project_revision_id IS NULL
+  AND j.status IN ('deleting','deleted') AND j.deletion_status IN ('deleting','deleted')`;
 const TERMINAL =
   "'succeeded','failed','timeout','canceled','rejected','expired'";
+const retryableJobSql = `((j.status IN (${TERMINAL}) AND (j.deletion_status='retained' OR j.outputs_expired=1))
+  OR (${expiredOneOffSql}))`;
 
 function serializeInputFileHashes(
   inputFiles: RenderManifestInputFiles,
@@ -177,17 +193,29 @@ export class JobsRepository {
       ).value;
   }
 
-  private newJobRetention(projectRevisionId?: string | null) {
+  private newJobRetention(userId: string, projectRevisionId?: string | null) {
     const value = this.retentionValues();
+    const user = new SettingsRepository(this.db).userRetention(userId);
+    const hours = (key: (typeof retentionSettingKeys)[number]) =>
+      Math.min(value(key), user.get(key) ?? Infinity);
+    let outputs = hours("artifact_retention_hours");
+    if (projectRevisionId != null) {
+      const project = this.db
+        .prepare(
+          `SELECT p.output_retention_hours hours FROM projects p
+        JOIN project_revisions r ON p.id=r.project_id WHERE r.id=? AND p.owner_user_id=?`,
+        )
+        .get(projectRevisionId, userId);
+      outputs = Math.min(
+        hours("project_artifact_retention_hours"),
+        Number(project?.hours ?? Infinity),
+      );
+    }
     return [
-      value(
-        projectRevisionId == null
-          ? "artifact_retention_hours"
-          : "project_artifact_retention_hours",
-      ),
-      value("preview_retention_hours"),
-      projectRevisionId == null ? value("source_retention_hours") : null,
-      value("log_retention_hours"),
+      outputs,
+      hours("preview_retention_hours"),
+      projectRevisionId == null ? hours("source_retention_hours") : null,
+      hours("log_retention_hours"),
       value("job_history_retention_days"),
     ];
   }
@@ -386,6 +414,7 @@ export class JobsRepository {
     id: string,
     userId: string,
     serviceAccountId: string,
+    forWholeRetry = false,
   ): JobRow | undefined {
     return this.db
       .prepare(
@@ -393,8 +422,9 @@ export class JobsRepository {
       created_at,updated_at,queued_at,started_at,completed_at,exit_code,error_code,error_message,output_size,
       cancel_requested_at,retry_of_job_id,lease_owner,lease_expires_at,heartbeat_at,lease_generation,deleted_at,source_id,entrypoint,project_revision_id,outputs_json,engine,runtime_digest,reserved_output_bytes,
       render_status,deletion_status,deletion_attempts,deletion_error,deletion_next_attempt_at,
-      artifact_retention_hours,auxiliary_retention_hours,log_retention_hours FROM jobs
-      WHERE id=? AND user_id=? AND service_account_id=? AND deleted_at IS NULL`,
+      artifact_retention_hours,auxiliary_retention_hours,log_retention_hours FROM jobs j
+      WHERE id=? AND user_id=? AND service_account_id=?
+        AND (deleted_at IS NULL${forWholeRetry ? ` OR (${expiredOneOffSql})` : ""})`,
       )
       .get(id, userId, serviceAccountId) as unknown as JobRow | undefined;
   }
@@ -486,12 +516,14 @@ export class JobsRepository {
       jobs.legacyJobSourceBytes +
       jobs.jobMetadataBytes;
     const trees = visibleOnly
-      ? { bytes: 0 }
+      ? { bytes: 0, fontBytes: 0 }
       : (this.db
           .prepare(
-            "SELECT COALESCE(SUM(reserved_bytes),0) AS bytes FROM source_trees WHERE owner_user_id=?",
+            `SELECT COALESCE(SUM(reserved_bytes),0) AS bytes,
+              (SELECT COALESCE(SUM(charged_bytes),0) FROM font_versions WHERE owner_user_id=:id) AS fontBytes
+              FROM source_trees WHERE owner_user_id=:id`,
           )
-          .get(id) as { bytes: number });
+          .get({ id }) as { bytes: number; fontBytes: number });
     const draftWork = this.db
       .prepare(
         "SELECT COALESCE(SUM(bytes),0) AS bytes FROM draft_work_cache WHERE user_id=?",
@@ -506,6 +538,7 @@ export class JobsRepository {
       retainedJobMetadataBytes,
       totalBytes:
         sourceBytes +
+        trees.fontBytes +
         jobBytes +
         jobs.previewReservationBytes +
         trees.bytes +
@@ -569,7 +602,7 @@ export class JobsRepository {
         FROM job_rows j
       ), preview_usage AS (
         SELECT COALESCE(SUM(p.reserved_bytes),0) AS previewReservationBytes
-        FROM job_rows j ${join} job_preview_requests p ON p.job_id=j.id
+        FROM job_rows j ${join} ${previewQueueSql} p ON p.job_id=j.id
         WHERE p.status='running'
       ), source_map_usage AS (
         SELECT COALESCE(SUM(CASE WHEN ${metadataCondition} THEN octet_length(m.paths_json) END),0) AS sourceMapPathsBytes,
@@ -633,12 +666,19 @@ export class JobsRepository {
     return Number(
       this.db
         .prepare(
-          `UPDATE jobs AS j SET render_status=status,status='deleting',deletion_status='pending',
+          `UPDATE jobs AS j SET history_expired_at=NULL,outputs_expired=0,render_status=status,status='deleting',deletion_status='pending',
            deletion_attempts=0,deletion_error=NULL,deletion_next_attempt_at=NULL,updated_at=?
-           WHERE id=? AND status IN (${TERMINAL}) AND NOT ${jobIsFinalSql}`,
+           WHERE id=? AND status IN (${TERMINAL}) AND NOT ${jobHasKeptOutputsSql}`,
         )
         .run(timestamp, id).changes,
     );
+  }
+
+  keptReason(id: string) {
+    const row = this.db
+      .prepare("SELECT reason FROM project_kept_jobs WHERE job_id=?")
+      .get(id);
+    return (row?.reason ?? null) as OwnedJobListRow["kept_reason"];
   }
 
   deletionProtection(id: string) {
@@ -650,6 +690,12 @@ export class JobsRepository {
       return {
         code: "FINAL_VERSION_PROTECTED",
         message: "Clear the Project's final version before deleting this Job",
+      } as const;
+    if (this.keptReason(id))
+      return {
+        code: "OUTPUTS_PROTECTED",
+        message:
+          "Release the retained Project outputs before deleting this Job",
       } as const;
     return undefined;
   }
@@ -692,7 +738,7 @@ export class JobsRepository {
         JSON.stringify(input.outputs ?? ["pdf"]),
         input.engine ?? defaultRenderEngine,
         input.reservedOutputBytes,
-        ...this.newJobRetention(input.projectRevisionId),
+        ...this.newJobRetention(input.userId, input.projectRevisionId),
       );
   }
 
@@ -735,7 +781,7 @@ export class JobsRepository {
           JSON.stringify(input.outputs ?? ["pdf"]),
           input.engine ?? defaultRenderEngine,
           input.reservedOutputBytes,
-          ...this.newJobRetention(input.projectRevisionId),
+          ...this.newJobRetention(input.userId, input.projectRevisionId),
           input.sourceId,
           input.userId,
           input.timestamp,
@@ -818,7 +864,10 @@ export class JobsRepository {
         input.source.outputs_json,
         input.source.engine,
         input.reservedOutputBytes,
-        ...this.newJobRetention(input.source.project_revision_id),
+        ...this.newJobRetention(
+          input.source.user_id,
+          input.source.project_revision_id,
+        ),
       );
     const profile = this.reproducibility(input.source.id);
     if (profile)
@@ -1044,7 +1093,7 @@ export class JobsRepository {
   findRetrySource(id: string): JobRow | undefined {
     return this.db
       .prepare(
-        `SELECT * FROM jobs WHERE id=? AND ${userJobSql()} AND status IN (${TERMINAL})`,
+        `SELECT * FROM jobs j WHERE j.id=? AND ${userJobSql("j")} AND ${retryableJobSql}`,
       )
       .get(id) as unknown as JobRow | undefined;
   }
@@ -1063,33 +1112,79 @@ export class JobsRepository {
       .all(userId, limit) as unknown as JobRow[];
   }
 
+  historyDays() {
+    return this.retentionValues()("job_history_retention_days");
+  }
+
+  // An explicit history deletion also retires the retry recipe. Keep physical
+  // cleanup state, retry deadlines and Source references intact.
+  hideExpired(id: string, userId: string) {
+    return this.db
+      .prepare(
+        `UPDATE jobs SET history_expired_at=NULL,outputs_expired=0
+      WHERE id=? AND user_id=? AND history_expired_at IS NOT NULL`,
+      )
+      .run(id, userId).changes;
+  }
+
   /** User-facing job history with the Project/Revision resolved in one query. */
   listOwnedPage(
     userId: string,
-    options: { cursor?: string | undefined; limit?: number | undefined } = {},
+    options: {
+      cursor?: string | undefined;
+      limit?: number | undefined;
+      status?: JobStatus | undefined;
+      history?: boolean;
+      projectId?: string | undefined;
+    } = {},
   ): Page<OwnedJobListRow> {
     const limit = options.limit ?? 50,
       cursor = decodePageCursor(options.cursor, ["createdAt", "id"]),
-      condition = cursor
-        ? " AND (j.created_at < ? OR (j.created_at = ? AND j.id < ?))"
-        : "",
-      params: Array<string | number> = cursor
-        ? [userId, cursor.createdAt, cursor.createdAt, cursor.id, limit + 1]
-        : [userId, limit + 1],
+      condition =
+        (options.status
+          ? " AND (CASE WHEN j.history_expired_at IS NULL THEN j.status ELSE 'expired' END)=?"
+          : "") +
+        (options.projectId ? " AND p.id=?" : "") +
+        (cursor
+          ? " AND (j.created_at < ? OR (j.created_at = ? AND j.id < ?))"
+          : ""),
+      params = [
+        userId,
+        ...(options.status ? [options.status] : []),
+        ...(options.projectId ? [options.projectId] : []),
+        ...(cursor ? [cursor.createdAt, cursor.createdAt, cursor.id] : []),
+        limit + 1,
+      ],
       rows = this.db
         .prepare(
           `SELECT j.id,j.user_id,j.service_account_id,j.status,j.source_size,j.created_at,j.updated_at,
              j.error_code,j.source_id,j.entrypoint,j.engine,j.project_revision_id,
+             j.retry_of_job_id,j.outputs_json,j.runtime_digest,
+             (SELECT ${jobCredentialId("k")} FROM api_keys k WHERE k.id=j.api_key_id) AS credential_owner_id,
+             j.api_key_id,j.completed_at,j.artifact_retention_hours,j.history_expired_at,j.job_history_retention_days,
+             ${jobIsFinalSql} AS is_final,
+             ${retryableJobSql} AS retryable,
+             (SELECT reason FROM project_kept_jobs WHERE job_id=j.id) AS kept_reason,
+             EXISTS(SELECT 1 FROM sources s WHERE s.id=j.source_id AND s.owner_user_id=j.user_id
+               AND (j.outputs_expired=0 OR (s.sha256=j.source_sha256 AND s.size=j.source_size))
+               AND s.purpose='user' AND ${readySourceSql("s")}) AS source_ready,
              p.id AS project_id,p.display_name AS project_name,
              r.display_name AS revision_display_name
            FROM jobs j
            LEFT JOIN project_revisions r ON r.id=j.project_revision_id
-           LEFT JOIN projects p ON p.id=r.project_id AND p.deleted_at IS NULL
-           WHERE j.user_id=? AND ${userJobSql("j")} AND j.deleted_at IS NULL
+           LEFT JOIN projects p ON p.id=r.project_id AND p.owner_user_id=j.user_id AND p.deleted_at IS NULL
+           WHERE j.user_id=? AND ${userJobSql("j")} AND ${
+             options.history
+               ? "((j.deletion_status='retained' AND j.status NOT IN ('deleted','deleting') AND j.deleted_at IS NULL) OR j.history_expired_at IS NOT NULL)"
+               : "j.deleted_at IS NULL"
+           }
              AND NOT EXISTS (SELECT 1 FROM job_draft_inputs d WHERE d.job_id=j.id)${condition}
            ORDER BY j.created_at DESC,j.id DESC LIMIT ?`,
         )
-        .all(...params) as unknown as OwnedJobListRow[];
+        .all(
+          new Date().toISOString(),
+          ...params,
+        ) as unknown as OwnedJobListRow[];
     const hasMore = rows.length > limit;
     if (hasMore) rows.pop();
     const last = rows.at(-1);

@@ -1,0 +1,53 @@
+name: renderer-image-scan
+
+# Scan every retained public Base again with the current vulnerability database.
+# Tags that share a digest, and digests that share a Debian package set, are
+# scanned once. The job only reads public registry data.
+on:
+  schedule:
+    # 11:23 JST, after the daily publication normally ends.
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/renderer-image-scan.yml
+      - deploy/ci/install-trivy.sh
+      - deploy/ci/scan-base-vulnerabilities.mjs
+      - deploy/ci/debian-base-pair.mjs
+      - renderer/Dockerfile
+      - renderer/Dockerfile.base
+      - deploy/security/renderer-base.trivyignore.yaml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: renderer-image-scan-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  published:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "26.13.0"
+      - name: Install checksum-pinned Trivy
+        run: bash deploy/ci/install-trivy.sh
+      - name: Scan the Debian packages of every retained Base
+        run: node deploy/ci/scan-base-vulnerabilities.mjs published "$RUNNER_TEMP/base-scan.json"
+      - name: Compare the pinned Debian image and APT snapshot with upstream
+        if: ${{ !cancelled() }}
+        run: node deploy/ci/debian-base-pair.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # The report also lists images that could not be scanned.
+        if: ${{ !cancelled() }}
+        with:
+          name: renderer-base-scan
+          path: ${{ runner.temp }}/base-scan.json
+          retention-days: 30
+          if-no-files-found: error

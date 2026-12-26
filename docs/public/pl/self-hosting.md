@@ -4,10 +4,10 @@ category: Własny serwer
 title: Uruchomienie LaTeX Renderer na własnym serwerze
 description: Wybierz obsługiwaną konfigurację, przygotuj host i zainstaluj usługę z aktualizacjami i kopiami zapasowymi.
 navOrder: 63
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.2.0"
-revision: "d02133dc5b6d"
-translatedFrom: "5593018946d8"
+revision: "90879e8bc121"
+translatedFrom: "1dc566373d49"
 ---
 
 ## Metody instalacji {#現在の提供状況}
@@ -96,7 +96,7 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
   --name render-client --scope render:create render:read:own
 ```
 
-W `/admin/` otwórz **Klucze API** i znajdź klucz po nazwie i prefiksie. W **Szczegóły** sprawdź identyfikator klucza, konto usługi i uprawnienia. W tym wierszu kliknij **Unieważnij** i potwierdź. Następnie wybierz **Wydaj klucz API**, konto usługi, typ klucza i odpowiednie uprawnienia, wpisz nazwę i kliknij **Wydaj**. Pobierz sekret przyciskiem **Kopiuj i zamknij** i przekaż go bezpiecznym kanałem.
+W `/admin/` otwórz **Klucze API** i znajdź klucz po nazwie i prefiksie. W **Szczegóły** sprawdź identyfikator klucza, konto usługi i uprawnienia. W tym wierszu kliknij **Unieważnij** i potwierdź. Następnie wybierz **Wydaj klucz API**, konto usługi, typ klucza i odpowiednie uprawnienia, wpisz nazwę i kliknij **Wydaj**. Kliknij **Kopiuj**, zapisz klucz w bezpiecznym miejscu i kliknij **Zamknij**. Klucz pojawi się tylko raz. Przekaż go bezpiecznym kanałem.
 
 ## Aktualizacje i wycofywanie {#更新とロールバック}
 

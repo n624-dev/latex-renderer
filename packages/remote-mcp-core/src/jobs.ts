@@ -45,6 +45,7 @@ import {
 import type { RemoteSourceIngest } from "./source-ingest.js";
 
 export type RenderInput = {
+  fontIds?: readonly string[] | undefined;
   entrypoint?: string | undefined;
   outputs?: Array<"pdf" | "svg"> | undefined;
   engine?: RenderEngine | undefined;
@@ -125,6 +126,7 @@ export class RemoteJobs {
         entrypoint: input.entrypoint,
         outputs: input.outputs,
         engine: input.engine,
+        fontIds: input.fontIds?.length ? [...input.fontIds].sort() : undefined,
         reproducibility: input.reproducibility,
       },
     );
@@ -198,6 +200,7 @@ export class RemoteJobs {
         entrypoint,
         outputs,
         engine,
+        fontIds: input.fontIds,
         project: "project" in input ? input.project : undefined,
         timestamp,
       });
@@ -238,6 +241,7 @@ export class RemoteJobs {
           readJob: (id) =>
             assertOwnedJob(this.database, identity.userId, id, {
               provisionPrincipal: false,
+              forWholeRetry: id === jobId,
             }),
           limits: this.registrationLimits,
         },

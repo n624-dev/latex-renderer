@@ -1,3 +1,8 @@
+import { randomUUID } from "node:crypto";
+import {
+  attachmentDisposition,
+  lockdownResponse,
+} from "@latex-renderer/shared";
 import { HttpsResponseError } from "./https-json.js";
 import {
   rendererRelayDownloadChunkSchema,
@@ -13,8 +18,12 @@ import {
   type ConnectionStore,
   type ConnectionTransport,
 } from "./connections.js";
-import { RelayReferences, isRecord } from "./relay-references.js";
-import { DispatchFailure } from "./renderer-dispatch.js";
+import {
+  RelayReferences,
+  isRecord,
+  maxPublicReferenceLength,
+} from "./relay-references.js";
+import { DispatchFailure, type RendererDispatch } from "./renderer-dispatch.js";
 
 export const downloadLinkLifetimeMs = 10 * 60_000;
 export interface BrowserDownloadLink {
@@ -28,6 +37,10 @@ const browserPrefix = "/oauth/downloads/";
 
 export function downloadMimeType(target: RendererRelayDownloadTarget) {
   if (target.kind === "source") return "application/zip";
+  if (target.kind === "one_off_source")
+    return target.path === undefined
+      ? "application/zip"
+      : "application/octet-stream";
   if (target.kind === "production") return "application/json";
   return target.path === "result.pdf" ? "application/pdf" : "image/png";
 }
@@ -42,6 +55,7 @@ export function createDownloads(options: {
     request: Request,
     authorizationId: string,
   ) => ConnectionAuthorization | undefined;
+  dispatch?: RendererDispatch;
   lifetimeMs?: number;
   clock?: () => number;
   pull: (
@@ -67,6 +81,8 @@ export function createDownloads(options: {
       downloadPurpose(auth, browser),
       JSON.stringify({ target, expires }),
     );
+    // A very long Source path does not fit a link. The whole ZIP still does.
+    if (ticket.length > maxPublicReferenceLength) return undefined;
     return {
       url: new URL(
         `${browser ? browserPrefix : prefix}${auth.id}/${ticket}`,
@@ -113,9 +129,27 @@ export function createDownloads(options: {
     if (active >= options.capacity) return response(503);
     active++;
     let released = false;
+    const transfer = new AbortController();
+    const signal = AbortSignal.any([request.signal, transfer.signal]);
+    const stream: {
+      stopped: boolean;
+      output?: ReadableStreamDefaultController<Uint8Array>;
+    } = { stopped: false };
+    const watch = options.dispatch?.watch(auth, signal, () => {
+      stream.stopped = true;
+      release();
+      stream.output?.error(new Error("Renderer download stopped"));
+    });
+    // The Renderer holds one Source lease for all chunks of this transfer.
+    const transferId =
+      target.kind === "one_off_source" ? randomUUID() : undefined;
+    let transferStarted = false;
     const release = () => {
       if (released) return;
       released = true;
+      transfer.abort();
+      watch?.close();
+      if (transferStarted) void closeTransfer();
       active--;
       request.signal.removeEventListener("abort", release);
       clearTimeout(expiryTimer);
@@ -126,9 +160,21 @@ export function createDownloads(options: {
     ).unref();
     request.signal.addEventListener("abort", release, { once: true });
 
-    async function pull(offset: number, limit: number) {
-      if (released || !auth || expires <= now())
-        throw new DispatchFailure("connection_revoked");
+    async function closeTransfer() {
+      try {
+        await requestChunk(0, 0, new AbortController().signal, true);
+      } catch {
+        // The Renderer ends an idle transfer by itself.
+      }
+    }
+
+    async function requestChunk(
+      offset: number,
+      limit: number,
+      signal: AbortSignal,
+      close = false,
+    ) {
+      if (!auth) throw new DispatchFailure("connection_revoked");
       const current = options.store.authorization(auth.id),
         transport = current && options.store.transport(current.transportId);
       if (
@@ -142,8 +188,8 @@ export function createDownloads(options: {
         current.profileId !== auth.profileId
       )
         throw new DispatchFailure("connection_revoked");
-      request.signal.throwIfAborted();
-      const result = await options.pull(
+      signal.throwIfAborted();
+      return options.pull(
         current,
         transport,
         {
@@ -153,9 +199,25 @@ export function createDownloads(options: {
           target,
           offset,
           limit,
+          ...(transferId === undefined
+            ? {}
+            : { transfer: { id: transferId, ...(close ? { close } : {}) } }),
         },
-        request.signal,
+        signal,
       );
+    }
+
+    async function pull(offset: number, limit: number) {
+      if (released || expires <= now())
+        throw new DispatchFailure("connection_revoked");
+      transferStarted = transferId !== undefined;
+      const result = await requestChunk(offset, limit, signal);
+      if (
+        isRecord(result) &&
+        result.relayStatus === 503 &&
+        result.relayCode === "LOCKDOWN"
+      )
+        throw new DispatchFailure("LOCKDOWN");
       if (isRecord(result) && typeof result.relayStatus === "number")
         throw new HttpsResponseError(result.relayStatus);
       const chunk = rendererRelayDownloadChunkSchema.parse(result);
@@ -170,7 +232,9 @@ export function createDownloads(options: {
     }
 
     try {
+      await watch?.check();
       const information = await pull(0, 0);
+      signal.throwIfAborted();
       const etag = `"sha256-${target.sha256}"`;
       const range = request.headers.get("Range"),
         ifRange = request.headers.get("If-Range");
@@ -194,10 +258,16 @@ export function createDownloads(options: {
         target.kind === "production"
           ? target.filename
           : `latex-renderer.${suffix}`;
+      const sourceFile =
+        target.kind === "one_off_source"
+          ? target.path?.split("/").at(-1)
+          : undefined;
       const headers = {
         ...protectedHeaders,
         "Content-Type": information.mimeType,
-        "Content-Disposition": `attachment; filename="${filename}"`,
+        "Content-Disposition": sourceFile
+          ? attachmentDisposition(sourceFile)
+          : `attachment; filename="${filename}"`,
         "Content-Length": String(span.to - span.from + 1),
         "Accept-Ranges": "bytes",
         ETag: etag,
@@ -215,6 +285,9 @@ export function createDownloads(options: {
       let offset = span.from;
       return new Response(
         new ReadableStream<Uint8Array>({
+          start(controller) {
+            stream.output = controller;
+          },
           async pull(controller) {
             try {
               const length = Math.min(chunkBytes, span.to - offset + 1);
@@ -226,9 +299,13 @@ export function createDownloads(options: {
                 bytes.toString("base64") !== chunk.data
               )
                 throw new Error("Incomplete renderer download");
+              if (offset + length > span.to) await watch?.check();
+              signal.throwIfAborted();
               controller.enqueue(bytes);
               offset += bytes.length;
               if (offset > span.to) {
+                // The Renderer ends a transfer that reached the last byte.
+                if (offset === information.size) transferStarted = false;
                 release();
                 controller.close();
               }
@@ -247,7 +324,18 @@ export function createDownloads(options: {
     } catch (error) {
       release();
       if (
-        target.kind === "production" &&
+        stream.stopped ||
+        (error instanceof DispatchFailure && error.code === "LOCKDOWN")
+      )
+        return lockdownResponse();
+      if (
+        target.kind === "one_off_source" &&
+        error instanceof HttpsResponseError &&
+        (error.status === 410 || error.status === 429)
+      )
+        return response(error.status);
+      if (
+        (target.kind === "production" || target.kind === "one_off_source") &&
         error instanceof HttpsResponseError &&
         error.status === 409
       )

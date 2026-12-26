@@ -22,7 +22,7 @@ export async function pruneRecoveredStageAttempt(
       ? job.lease_generation * 2
       : job.lease_generation,
     generations = checkpoint
-      ? [pdfGeneration, pdfGeneration + 1]
+      ? [job.lease_generation, pdfGeneration, pdfGeneration + 1]
       : [pdfGeneration];
   if (pdfGeneration <= 0 || !generations.every(Number.isSafeInteger))
     throw new Error("Unsafe recovered stage generation");
@@ -74,6 +74,7 @@ export async function pruneRecoveredStageAttempt(
     throw new Error("Unexpected mount in recovered Job");
   const targets = [
     join(root, "attempts", String(job.lease_generation)),
+    join(root, "attempts", `${job.lease_generation}-failure`),
     ...generations
       .filter((g) => !references.has(g))
       .map((g) => join(root, "outputs", String(g))),
@@ -109,6 +110,10 @@ export async function pruneRecoveredStageAttempt(
     if (!stillOwned()) return;
     await rm(path, { recursive: true, force: true });
   }
+  // A crash between reserving the receipt and committing the PDF leaves
+  // accounting behind even after the attempt and output have been removed.
+  if (!checkpoint && !references.has(job.lease_generation) && stillOwned())
+    db.drafts.releaseWorkCache(job.id, job.lease_generation);
 }
 
 function code(error: unknown): unknown {

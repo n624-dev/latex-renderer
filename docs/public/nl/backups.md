@@ -4,13 +4,15 @@ category: Eigen server
 title: Back-ups maken, verifiëren en terugzetten
 description: Vergelijk periodieke back-ups en herstelpunten bij updates, verifieer een archief en herstel je gegevens.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "07ce0b779b99"
-translatedFrom: "5919926de283"
+revision: "613f61a524cf"
+translatedFrom: "489ccd13fd39"
 ---
 
 ## Wat wordt bewaard? {#何が保存されるか}
+
+Geplande back-ups bevatten de originele PDF- en SVG-bestanden die langdurig worden bewaard. Na verwijdering blijven ze in bestaande back-ups staan tot die verlopen.
 
 | Type | Inhoud | Doel |
 | --- | --- | --- |
@@ -18,13 +20,14 @@ translatedFrom: "5919926de283"
 | **Herstelpunt vóór een update** | SQLite vlak vóór de update, de volledige applicatieopslag en de vorige versiegegevens | Storingen onderzoeken en de vorige toestand herstellen |
 | **Aparte back-up van de hostconfiguratie** | Bestanden zoals `/etc/latex-renderer/`, privésleutels, TLS-certificaten en de Akebi-status | De host opnieuw opbouwen na een storing |
 
+- Geplande back-ups bevatten ook de PDF- en SVG-bestanden die projecten bewaren. In het herstelvoorbeeld telt `finalFiles` elk bestand één keer.
 - Open na het terugzetten van een periodieke back-up het project in de editor om het voorbeeld opnieuw te genereren. Resultaten van tijdelijke taken en werkcaches zitten niet in de back-up.
 - Bescherm configuratie, certificaten en de ontsleutelingssleutel (age-identiteit) afzonderlijk. **Bewaar de versleutelde back-ups en de sleutel op verschillende veilige locaties, zodat je ze niet door hetzelfde incident kwijtraakt.**
 
 ## Handmatig een back-up maken {#手動で作成する}
 
-1. Meld je aan als eigenaar en open **Beheer → Systeem → Back-ups**.
-2. Klik op **Back-up maken** en vernieuw de pagina om het resultaat van de service te bekijken. Controleer onder **Meest recente lokale back-up** de naam en tijd van het archief. **Vrije ruimte voor back-ups** toont de vrije ruimte op de bestemming.
+1. Meld je aan als eigenaar en open **[Beheer → Back-ups](/admin/backups/)**.
+2. Kies **Back-up maken** en bevestig. Het resultaat verschijnt automatisch. Controleer onder **Meest recente lokale back-up** de naam en tijd van het archief. **Vrije ruimte voor back-ups** toont de vrije ruimte op de bestemming.
 3. Klik op **Nieuwste back-up verifiëren** en controleer onder **Laatste verificatie** de bestandsnaam en tijd. De decryptiesleutel moet op de server aanwezig zijn.
 
 ### Back-ups maken en verifiëren via de opdrachtregel {#コマンドで作成-検証する}
@@ -105,6 +108,18 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Vóór de voorafgaande controle) · `sudo /u
 `acknowledge` voltooit de beoordeling en hervat de diensten als aan de voorwaarden is voldaan. Wil je gegevens herstellen, houd het herstelpunt dan beschermd en volg de procedure hieronder.
 
 ## Gegevens herstellen {#データを復旧する場合}
+
+**Back-up terugzetten** · `sudo n624-latex server setup --cui`
+
+Vervangt de database, accounts, taken en invoer. Latere wijzigingen en bestanden buiten de back-up gaan verloren. Gebruik op de server de naam van een lokale back-up van dezelfde versie. Controleer `lostOrChanged` en vervang `ID` door de waarde van `approval`. Voer na onderbreking `recover` uit. Controleer de toegang voordat u de blokkering opheft.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
 
 Wijzigingen sinds de back-up gaan verloren. Bij deze release kun je de toepassing niet afzonderlijk terugzetten. Oefen het gegevensherstel op een testhost voordat je productiegegevens terugzet.
 

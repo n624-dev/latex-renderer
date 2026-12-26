@@ -14,10 +14,16 @@ import {
 import type {
   DocumentProbe,
   JobPdfTarget,
+  ManifestPage,
   PdfInspectionInput,
   PdfCropRequest,
+  PreviewResolution,
+  RendererRelayDownloadRequest,
   RendererRelayDownloadTarget,
+  JobStatus,
   ProjectDocumentCondition,
+  ProjectFinalVersionUpdate,
+  ProjectRetentionUpdate,
   RenderEngine,
   RenderReproducibility,
   SourceDownloadTarget,
@@ -37,6 +43,8 @@ import {
   RendererDrafts,
   RendererSavedSources,
   type DraftChangeBatch,
+  checkFonts,
+  RendererFontStore,
   RendererSourceStore,
   openSourceDownload,
 } from "@latex-renderer/renderer-core";
@@ -64,6 +72,7 @@ import {
   RemoteSourceRevisions,
   type ProjectFileEditInput,
 } from "./source-revisions.js";
+import { SourceTransfers } from "./source-transfers.js";
 import {
   RemoteSourceUploads,
   type RemoteSourceUpload,
@@ -80,6 +89,12 @@ export class RemoteRenderService {
   private readonly projects: RemoteProjects;
   private readonly jobs: RemoteJobs;
   private readonly artifacts: RemoteArtifacts;
+  private readonly sourceTransfers = new SourceTransfers();
+  private readonly inspectFonts: (
+    actor: ReturnType<typeof projectActor>,
+    input: Parameters<typeof checkFonts>[3],
+  ) => ReturnType<typeof checkFonts>;
+  private readonly fonts: RendererFontStore;
   readonly draftFiles: RendererDrafts;
 
   constructor(
@@ -104,12 +119,25 @@ export class RemoteRenderService {
       storageRoot,
     };
     this.maxInlineArtifactBytes = inlineArtifactLimit(maxOutputBytes);
+    this.fonts = new RendererFontStore(
+      database,
+      storageRoot,
+      maxUserStorageBytes,
+      storageAdmission.minFreeStorageBytes ?? 0,
+    );
     const sourceStore = new RendererSourceStore(
       database,
       storageRoot,
       resourceLimits,
       maxUserStorageBytes,
     );
+    this.inspectFonts = (actor, input) =>
+      checkFonts(
+        { database, environmentRoot, rendererVersion },
+        sourceStore,
+        actor,
+        input,
+      );
     const savedSources = new RendererSavedSources(database, sourceStore);
     this.draftFiles = new RendererDrafts(database, sourceStore);
     this.sources = new RemoteSourceIngest(
@@ -143,6 +171,7 @@ export class RemoteRenderService {
       savedSources,
       maxUserStorageBytes,
       artifactRetentionHours,
+      storageRoot,
     );
     this.jobs = new RemoteJobs(
       database,
@@ -401,6 +430,38 @@ export class RemoteRenderService {
     );
   }
 
+  projectOutputRetention(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    cursor?: string,
+  ) {
+    return this.projects.projectOutputRetention(identity, projectId, cursor);
+  }
+
+  updateProjectOutputRetention(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    input: ProjectRetentionUpdate,
+  ) {
+    return this.projects.updateProjectOutputRetention(
+      identity,
+      projectId,
+      input,
+    );
+  }
+
+  projectFinalVersion(identity: RemoteMcpIdentity, projectId: string) {
+    return this.projects.projectFinalVersion(identity, projectId);
+  }
+
+  updateProjectFinalVersion(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    update: ProjectFinalVersionUpdate,
+  ) {
+    return this.projects.updateProjectFinalVersion(identity, projectId, update);
+  }
+
   planRevisionCleanup(
     identity: RemoteMcpIdentity,
     projectId: string,
@@ -535,6 +596,7 @@ export class RemoteRenderService {
     description?: string,
     conditionsVersion?: number | null,
     idempotencyKey?: string,
+    fontIds?: readonly string[],
   ) {
     return this.projects.persistSharedDraft(
       identity,
@@ -544,6 +606,7 @@ export class RemoteRenderService {
       description,
       conditionsVersion,
       idempotencyKey,
+      fontIds,
     );
   }
 
@@ -601,6 +664,17 @@ export class RemoteRenderService {
     return this.projects.getProjectRevisionDiff(identity, input);
   }
 
+  listJobs(
+    identity: RemoteMcpIdentity,
+    options: {
+      cursor?: string | undefined;
+      limit?: number | undefined;
+      status?: JobStatus | undefined;
+    },
+  ) {
+    return this.projects.listJobs(identity, options);
+  }
+
   projectRevisionJobs(
     identity: RemoteMcpIdentity,
     projectId: string,
@@ -615,8 +689,12 @@ export class RemoteRenderService {
     );
   }
 
-  createProject(identity: RemoteMcpIdentity, displayName: string) {
-    return this.projects.createProject(identity, displayName);
+  createProject(
+    identity: RemoteMcpIdentity,
+    displayName: string,
+    idempotencyKey?: string,
+  ) {
+    return this.projects.createProject(identity, displayName, idempotencyKey);
   }
 
   renameProject(
@@ -641,6 +719,7 @@ export class RemoteRenderService {
       originalFilename: string;
       outputs: Array<"pdf" | "svg">;
       engine?: RenderEngine | undefined;
+      fontIds?: readonly string[] | undefined;
     },
   ) {
     return this.projects.attachProjectRevision(identity, input);
@@ -852,8 +931,12 @@ export class RemoteRenderService {
     return this.jobs.delete(identity, jobId);
   }
 
-  renderManifest(identity: RemoteMcpIdentity, jobId: string) {
-    return this.artifacts.renderManifest(identity, jobId);
+  renderManifest(
+    identity: RemoteMcpIdentity,
+    jobId: string,
+    page: ManifestPage = {},
+  ) {
+    return this.artifacts.renderManifest(identity, jobId, page);
   }
 
   diagnostics(
@@ -916,8 +999,19 @@ export class RemoteRenderService {
     jobId: string,
     pdfSha256: string,
     requested: number[],
+    resolution?: PreviewResolution,
   ) {
-    return this.artifacts.previewPages(identity, jobId, pdfSha256, requested);
+    return this.artifacts.previewPages(
+      identity,
+      jobId,
+      pdfSha256,
+      requested,
+      resolution,
+    );
+  }
+
+  previewVariant(...args: Parameters<RemoteArtifacts["previewVariant"]>) {
+    return this.artifacts.previewVariant(...args);
   }
 
   artifact(
@@ -933,8 +1027,60 @@ export class RemoteRenderService {
     target: RendererRelayDownloadTarget,
     offset: number,
     limit: number,
+    transfer?: RendererRelayDownloadRequest["transfer"],
   ) {
+    if (target.kind === "one_off_source")
+      return this.relaySourceDownload(
+        identity,
+        target,
+        offset,
+        limit,
+        transfer,
+      );
     return this.artifacts.relayDownload(identity, target, offset, limit);
+  }
+
+  private async relaySourceDownload(
+    identity: RemoteMcpIdentity,
+    {
+      sourceId,
+      path,
+      sha256,
+    }: Extract<RendererRelayDownloadTarget, { kind: "one_off_source" }>,
+    offset: number,
+    limit: number,
+    transfer: RendererRelayDownloadRequest["transfer"],
+  ) {
+    requireScope(identity.scopes, "mcp:read");
+    if (!transfer)
+      throw new AppError(
+        "INVALID_RELAY_REQUEST",
+        "Invalid download request",
+        400,
+      );
+    const key = JSON.stringify([
+      identity.userId,
+      transfer.id,
+      sourceId,
+      path,
+      sha256,
+    ]);
+    const mimeType =
+      path === undefined
+        ? ("application/zip" as const)
+        : ("application/octet-stream" as const);
+    if (transfer.close) {
+      await this.sourceTransfers.close(key);
+      return { sha256, size: 0, offset: 0, mimeType, data: "" };
+    }
+    enforceRateLimit(this.database, identity.userId, "relay_download", 500);
+    const { size, bytes } = await this.sourceTransfers.read(
+      key,
+      offset,
+      limit,
+      (signal) => this.openSource(identity, { sourceId, path }, signal, sha256),
+    );
+    return { sha256, size, offset, mimeType, data: bytes.toString("base64") };
   }
 
   projectDelivery(
@@ -990,15 +1136,20 @@ export class RemoteRenderService {
     authoringProfile?: Parameters<
       RendererDocumentEnvironment["documentRequirements"]
     >[4],
+    renderedPdf?: JobPdfTarget,
   ) {
     requireScope(identity.scopes, "mcp:read");
-    return this.documents.documentRequirements(
+    const renderedPdfFonts =
+      renderedPdf &&
+      this.artifacts.comparePdfFonts(identity, renderedPdf, requirements);
+    const result = await this.documents.documentRequirements(
       projectActor(identity),
       engine,
       requirements,
       revision,
       authoringProfile,
     );
+    return { ...result, ...(renderedPdfFonts && { renderedPdfFonts }) };
   }
 
   documentProbe(identity: RemoteMcpIdentity, input: DocumentProbe) {
@@ -1029,6 +1180,29 @@ export class RemoteRenderService {
   ): Promise<Array<{ name: string; available: boolean }>> {
     requireScope(identity.scopes, "mcp:read");
     return this.environment.checkFonts(names);
+  }
+
+  fontDependencies(
+    identity: RemoteMcpIdentity,
+    input: Parameters<typeof checkFonts>[3],
+  ) {
+    requireScope(identity.scopes, "mcp:read");
+    return this.inspectFonts(projectActor(identity), input);
+  }
+
+  registeredFonts(
+    identity: RemoteMcpIdentity,
+    cursor?: string,
+    fontId?: string,
+    pageSize?: number,
+  ) {
+    requireScope(identity.scopes, "mcp:read");
+    return this.fonts.registeredFonts(
+      identity.userId,
+      cursor,
+      fontId,
+      pageSize,
+    );
   }
 
   async searchFonts(

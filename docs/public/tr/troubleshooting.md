@@ -4,10 +4,10 @@ category: Sorun giderme ve güvenlik
 title: Sorun giderme
 description: Giriş, kurulum, dönüştürme ve indirme sorunlarının nedenlerini belirleyin.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "abf25e428ec6"
-translatedFrom: "e5ae8bbeddd2"
+revision: "f7b90533c555"
+translatedFrom: "a5c2ee9b8203"
 ---
 
 ## Nereden başlamalı {#確認する順序}
@@ -15,6 +15,8 @@ translatedFrom: "e5ae8bbeddd2"
 1. Genel bir olay veya bakım olup olmadığını görmek için **[hizmet durumunu](/status/) kontrol edin**.
 2. **Mevcut işi kontrol edin.** Dönüştürmeyi başlattıysanız **Geçmiş** bölümünde aynı işi açın veya CLI’de `n624-latex jobs get <jobId>` çalıştırın.
 3. **Tanılamayı ve günlüğü inceleyin.** Web’de sonuç sayfasındaki tanılamayı açın. CLI’de `.render/errors.json` ile ayrıntılı `.render/compile.log` günlüğüne bakın.
+
+Yöneticiler `n624-latex admin notifications list` komutunu çalıştırabilir veya `n624-latex admin` menüsünden `notifications` seçebilir. Geçmiş için `--all` ekleyin. `n624-latex admin notifications get ID` ayrıntıları gösterir. `n624-latex admin notifications seen ID --yes` bildirimi herkes için okundu olarak işaretler. Sorun giderildiğinde bildirim kapanır. Yedek uyarılarını yalnızca sahipler görebilir.
 
 ## Sık karşılaşılan sorunlar {#代表的な問題}
 
@@ -47,7 +49,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **Hedef kullanımda veya `OUTPUT_BUSY` görünüyor.**
   Çıktı PDF’sini açık tutan görüntüleyiciyi kapatın ya da klasöre yazan işlemin bitmesini bekleyip yeniden indirin.
 - **Sonucun süresi dolmuş veya depolama alanı yetersiz.**
-  Süresi dolan sonuç için kayıtlı revizyonu ya da yerel dosyaları yeniden dönüştürün. Kotanıza ulaştıysanız gereksiz tamamlanmış işleri silin. Sunucu diski doluysa yöneticiye bildirin.
+  Süresi dolan sonuç için kayıtlı revizyonu ya da yerel dosyaları yeniden dönüştürün. Kotanıza ulaştıysanız gereksiz tamamlanmış işleri silin. Sunucu diski doluysa yöneticiye bildirin. Artık gerekmeyen kayıtlı revizyonları da [planlayıp silebilirsiniz](/tr/docs/cli/#revision-cleanup).
 
 ## Kendi sunucunuzda işleme çıktısı depolaması {#output-storage}
 

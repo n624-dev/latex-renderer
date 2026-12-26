@@ -28,6 +28,7 @@ import {
   availableUnbackedArtifactSql,
   openBackupFile,
   projectFinalArtifactRows,
+  fontBackupRows,
   projectSourceRows,
   projectSourceStorageKey,
   readBackupApplicationIdentity,
@@ -203,6 +204,7 @@ async function createBackup(createOnly) {
         const copy = new DatabaseSync(snapshot, { readOnly: true });
         try {
           return {
+            fonts: fontBackupRows(copy),
             sources: projectSourceRows(copy),
             artifacts: projectFinalArtifactRows(copy),
           };
@@ -210,12 +212,13 @@ async function createBackup(createOnly) {
           copy.close();
         }
       },
-      ({ sources, artifacts }) => [
+      ({ sources, artifacts, fonts }) => [
+        ...fonts.map(({ sha256 }) => `font_${sha256}`),
         ...sources.map(({ id }) => id),
         ...artifacts.map(({ jobId }) => jobId),
       ],
     );
-    const { sources, artifacts } = protection.files;
+    const { sources, artifacts, fonts } = protection.files;
     let projectBoundary;
     let schemaVersion;
     try {
@@ -232,7 +235,7 @@ async function createBackup(createOnly) {
         const snapshotBytes = BigInt((await stat(snapshot)).size);
         const remaining = estimateArchiveBytes(
           snapshotBytes,
-          [...sources, ...artifacts],
+          [...sources, ...artifacts, ...fonts],
           revisions.length,
         );
         // The capacity probe already reflects the space used by the snapshot.
@@ -247,6 +250,16 @@ async function createBackup(createOnly) {
           work,
           storageRoot,
         );
+        if (fonts.length) await mkdir(join(work, "fonts"), { mode: 0o700 });
+        for (const { storagePath, size, sha256 } of fonts)
+          await copyVerifiedRegularFile(
+            storagePath,
+            join(work, storagePath),
+            size,
+            sha256,
+            () => openBackupFile(storageRoot, storagePath),
+            "Font",
+          );
         await copyProjectFinalArtifacts(artifacts, work, storageRoot);
       } finally {
         snapshotDatabase.close();
@@ -266,6 +279,7 @@ async function createBackup(createOnly) {
         sha256: digest,
       },
       artifactsIncluded: artifacts.length > 0,
+      ...(fonts.length ? { fonts } : {}),
       projectFinalArtifacts: artifacts,
       application: readBackupApplicationIdentity(
         await readFile(".latex-renderer-release.json", "utf8").then(
@@ -293,6 +307,7 @@ async function createBackup(createOnly) {
     const tarPath = join(work, `latex-renderer-${stamp}.tar`);
     const entries = ["renderer.sqlite3", "manifest.json"];
     if (projectBoundary.sources.length > 0) entries.push("project-sources");
+    if (fonts.length) entries.push("fonts");
     if (artifacts.length > 0) entries.push("jobs");
     await run("tar", ["-C", work, "-cf", tarPath, ...entries]);
     // Do not publish a backup that the shared restore boundary cannot inspect.
@@ -344,6 +359,12 @@ async function createBackup(createOnly) {
 }
 
 function reconcileSnapshotOutputs(database) {
+  // Schemas before migration 50 do not have pages with other PNG sizes.
+  const variants = database
+    .prepare(
+      "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='job_preview_variants'",
+    )
+    .get();
   database.exec(`
     BEGIN;
     -- Preview files and work directories are omitted. Release their row
@@ -352,9 +373,10 @@ function reconcileSnapshotOutputs(database) {
       WHERE artifact_id IN (SELECT id FROM artifacts WHERE type='preview');
     DELETE FROM artifacts WHERE type='preview';
     DELETE FROM job_preview_requests;
+    ${variants ? "DELETE FROM job_preview_variants;" : ""}
 
     UPDATE artifacts AS a SET storage_available=0
-      WHERE ${availableUnbackedArtifactSql};
+      WHERE ${availableUnbackedArtifactSql(database)};
     DELETE FROM pdf_source_maps WHERE artifact_id IN (
       SELECT id FROM artifacts WHERE storage_available=0
     );
@@ -384,6 +406,7 @@ function estimateLiveBackupBytes() {
   try {
     database.exec("PRAGMA busy_timeout=30000; BEGIN");
     const files = [
+      ...fontBackupRows(database),
       ...projectSourceRows(database),
       ...projectFinalArtifactRows(database),
     ];

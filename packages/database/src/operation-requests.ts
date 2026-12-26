@@ -27,6 +27,7 @@ export type OperationRequest = {
     | (typeof draftRequestOperation)[keyof typeof draftRequestOperation]
     | "remote_mcp.create_render"
     | "remote_mcp.retry_render"
+    | "project.create"
     | "render.retry"
     | "remote_mcp.render_project_revision"
     | "remote_mcp.apply_project_changes"
@@ -139,7 +140,7 @@ export function recordOperationRequest(
     actorId: actor.id,
     ...request,
     resourceId,
-    responseCode: 202,
+    responseCode: request.operation === "project.create" ? 201 : 202,
     responseJson: response === undefined ? null : JSON.stringify(response),
     draftOwnerUserId: actor.userId,
     createdAt: timestamp,

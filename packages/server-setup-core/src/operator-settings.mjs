@@ -116,6 +116,14 @@ export const OPERATOR_SETTINGS = Object.freeze({
     720,
     "Artifact lifetime for newly admitted Project revision render jobs.",
   ),
+  sourceOrphanRetentionMinutes: integer(
+    "SOURCE_ORPHAN_RETENTION_MINUTES",
+    60,
+    "minutes",
+    "Initial lifetime of a new unused Source.",
+    5,
+    1440,
+  ),
   sourceRetentionHours: renderRetention(
     "SOURCE_RETENTION_HOURS",
     168,

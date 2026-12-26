@@ -7,6 +7,7 @@ import {
 } from "@latex-renderer/contracts";
 import { AppError } from "@latex-renderer/shared";
 import {
+  pinningKey,
   retentionSettingKeys,
   runtimeSettingKeys,
 } from "@latex-renderer/database";
@@ -16,7 +17,11 @@ import type { AdminDependencies } from "../types.js";
 import { parse, readJson } from "./helpers.js";
 
 export const resetSystemConfigRequestSchema = z.strictObject({
-  key: z.enum(runtimeSettingKeys),
+  key: z.enum([...runtimeSettingKeys, pinningKey]),
+  userId: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,128}$/)
+    .optional(),
   reason: adminMutationReasonSchema,
 });
 export const updateSystemConfigRequestSchema = resetSystemConfigRequestSchema
@@ -29,12 +34,14 @@ export const updateSystemConfigRequestSchema = resetSystemConfigRequestSchema
       ? value !== 0
       : Number.isInteger(value) &&
         (value !== 0 ||
+          key === pinningKey ||
           key === "draft_preview_keep_generations" ||
           key === "resource_shortage_limit_minutes" ||
           key === "draft_preview_max_retained_bytes_per_project"),
   );
 const previewRetentionQuery = z.strictObject({
-  key: z.enum(retentionSettingKeys),
+  key: z.enum([...retentionSettingKeys, pinningKey]),
+  userId: resetSystemConfigRequestSchema.shape.userId,
   value: z
     .string()
     .regex(/^[0-9]+$/)
@@ -67,7 +74,9 @@ export function createSystemRouter(deps: AdminDependencies): Hono {
   });
   r.get("/config/preview", async (c) => {
     await requireActor(deps, c, "admin:system:read");
-    const { key, value } = parse(previewRetentionQuery, c.req.query());
+    const { key, value, userId } = parse(previewRetentionQuery, c.req.query());
+    if (userId !== undefined || key === pinningKey)
+      return c.json(service.scopedRetention(key, userId, value));
     return c.json(service.previewRetention(key, value));
   });
   r.get("/ticket-keys", async (c) => {
@@ -77,13 +86,27 @@ export function createSystemRouter(deps: AdminDependencies): Hono {
   r.patch("/config", async (c) => {
     const actor = await requireActor(deps, c, "admin:system:write"),
       input = parse(updateSystemConfigRequestSchema, await readJson(c));
-    service.updateConfig(actor, input);
+    if (input.userId !== undefined || input.key === pinningKey)
+      return c.json(
+        service.scopedRetention(input.key, input.userId, input.value, {
+          actor,
+          reason: input.reason,
+        }),
+      );
+    service.updateConfig(actor, { ...input, key: input.key });
     return c.json({ key: input.key, value: input.value });
   });
   r.post("/config/reset", async (c) => {
     const actor = await requireActor(deps, c, "admin:system:write");
     const input = parse(resetSystemConfigRequestSchema, await readJson(c));
-    return c.json(service.resetConfig(actor, input));
+    if (input.userId !== undefined || input.key === pinningKey)
+      return c.json(
+        service.scopedRetention(input.key, input.userId, undefined, {
+          actor,
+          reason: input.reason,
+        }),
+      );
+    return c.json(service.resetConfig(actor, { ...input, key: input.key }));
   });
   r.post("/maintenance/:action", async (c) => {
     const actor = await requireActor(deps, c, "admin:system:write"),

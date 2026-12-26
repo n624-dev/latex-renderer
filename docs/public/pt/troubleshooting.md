@@ -4,10 +4,10 @@ category: Solução de problemas e segurança
 title: Solução de problemas
 description: Diagnostique falhas de login, instalação, conversão e download.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "1984f03e0c6f"
-translatedFrom: "e5ae8bbeddd2"
+revision: "3a9b8aedfc28"
+translatedFrom: "a5c2ee9b8203"
 ---
 
 ## Por onde começar {#確認する順序}
@@ -15,6 +15,8 @@ translatedFrom: "e5ae8bbeddd2"
 1. **Consulte o [estado do serviço](/status/)** para verificar se há incidente geral ou manutenção.
 2. **Confira o trabalho existente.** Se já iniciou uma conversão, abra o mesmo trabalho no **Histórico** ou execute `n624-latex jobs get <jobId>` na CLI.
 3. **Consulte os diagnósticos e o registro.** Na web, abra os diagnósticos na página de resultados. Na CLI, consulte `.render/errors.json` e o registro detalhado `.render/compile.log`.
+
+Administradores podem executar `n624-latex admin notifications list` ou escolher `notifications` no menu `n624-latex admin`. Adicione `--all` para ver o histórico. `n624-latex admin notifications get ID` mostra os detalhes. `n624-latex admin notifications seen ID --yes` marca a notificação como lida para todos. Ela é encerrada após a recuperação. Só os proprietários veem alertas de backup.
 
 ## Problemas frequentes {#代表的な問題}
 
@@ -47,7 +49,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **O destino está em uso ou aparece `OUTPUT_BUSY`.**
   Feche o visualizador que está com o PDF de saída aberto ou aguarde a conclusão do processo que grava nesse diretório. Depois, tente baixar novamente.
 - **Resultado expirado ou armazenamento insuficiente.**
-  Para um resultado expirado, converta outra vez a revisão salva ou os arquivos locais. Se atingir sua cota, exclua trabalhos concluídos que já não sejam necessários. Se o disco do servidor estiver cheio, avise o administrador.
+  Para um resultado expirado, converta outra vez a revisão salva ou os arquivos locais. Se atingir sua cota, exclua trabalhos concluídos que já não sejam necessários. Se o disco do servidor estiver cheio, avise o administrador. Você também pode [planejar e remover revisões salvas](/pt/docs/cli/#revision-cleanup) que não são mais necessárias.
 
 ## Armazenamento da saída de renderização em um servidor próprio {#output-storage}
 

@@ -17,13 +17,20 @@ export function retainedPreviewRuntimeIds(databasePath) {
         .get()
     )
       return new Set();
+    // Schemas before migration 50 do not have pages with other PNG sizes.
+    const variants = db
+      .prepare(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='job_preview_variants'",
+      )
+      .get();
     const result = new Set();
     for (const row of db
       .prepare(
         `SELECT DISTINCT d.runtime_image FROM job_preview_documents d
       WHERE EXISTS (SELECT 1 FROM artifacts a WHERE a.id=d.pdf_artifact_id AND a.job_id=d.job_id
         AND a.relative_path='result.pdf' AND a.type='pdf' AND a.sha256=d.pdf_sha256)
-      OR EXISTS (SELECT 1 FROM job_preview_requests r WHERE r.job_id=d.job_id AND r.status='running')`,
+      OR EXISTS (SELECT 1 FROM job_preview_requests r WHERE r.job_id=d.job_id AND r.status='running')
+      ${variants ? "OR EXISTS (SELECT 1 FROM job_preview_variants r WHERE r.job_id=d.job_id AND r.status='running')" : ""}`,
       )
       .iterate()) {
       if (

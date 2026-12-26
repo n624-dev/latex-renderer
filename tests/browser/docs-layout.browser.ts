@@ -42,6 +42,7 @@ it.each([320, 390, 768, 821, 960, 1100, 1200])(
         await menu.evaluate((element) => (element as HTMLDetailsElement).open),
       ).toBe(width > 820);
       if (width <= 820) {
+        await page.locator(".top .menu > summary").click();
         await menu.locator("summary").click();
         expect(await menu.locator('a[href="/docs/web/"]').isVisible()).toBe(
           true,
@@ -162,7 +163,7 @@ it("keeps dense API examples usable and searchable on a small screen", async () 
     const toc = page.locator(".docs-toc");
     const curl = toc.getByRole("link", { name: "curlの例" });
     expect(await curl.isVisible()).toBe(false);
-    await toc.getByText("ページ内目次", { exact: true }).click();
+    await toc.getByText("このページの内容", { exact: true }).click();
     await curl.click();
 
     const example = page.locator(".docs-details").filter({
@@ -196,12 +197,162 @@ it("keeps dense API examples usable and searchable on a small screen", async () 
       codeFocusable: true,
     });
 
+    await page.locator(".top .menu > summary").click();
     await page
       .getByRole("searchbox", { name: "ガイド内を検索" })
       .fill("CLI インストール");
     const firstResult = page.locator("#docs-search-results a").first();
     expect(await firstResult.getAttribute("href")).toBe("/docs/client/");
   } finally {
+    await page.close();
+  }
+});
+
+type SearchProbe = { queries: string[]; normalizations: string[] };
+
+it("searches after a pause and announces only the result count", async () => {
+  if (!browser) throw new Error("Browser not started");
+  const page = await newTestPage(browser);
+  const article = (title: string) => ({
+    title,
+    description: `About ${title}`,
+    category: "Guides",
+    url: `/docs/${title.toLowerCase()}/`,
+    headings: [{ text: `${title} heading` }],
+    text: `Shared text ${title}`,
+  });
+  const index = ["Alpha", "Beta", "Gamma"].map(article);
+  let releaseIndex: (() => void) | undefined;
+  const indexReady = new Promise<void>((resolve) => {
+    releaseIndex = resolve;
+  });
+  try {
+    await page.addInitScript(() => {
+      // eslint-disable-next-line @typescript-eslint/unbound-method
+      const original = String.prototype.normalize;
+      const probe = window as unknown as SearchProbe;
+      probe.queries = [];
+      probe.normalizations = [];
+      for (const eventName of ["input", "compositionend"])
+        document.addEventListener(
+          eventName,
+          (event) => {
+            if (
+              event.target instanceof HTMLInputElement &&
+              event.target.id === "docs-search"
+            )
+              probe.queries.push(event.target.value);
+          },
+          true,
+        );
+      String.prototype.normalize = function (this: string, form?: string) {
+        if (form === "NFKC") probe.normalizations.push(this.valueOf());
+        return Reflect.apply(original, this, [form]);
+      };
+    });
+    await page.route("https://renderer.invalid/**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/assets/site.js")
+        return route.fulfill({
+          contentType: "text/javascript",
+          body: readBrowserAsset("site"),
+        });
+      if (path === "/assets/styles.css")
+        return route.fulfill({ contentType: "text/css", body: styles });
+      if (path === "/en/assets/docs-search.json") {
+        await indexReady;
+        return route.fulfill({ json: index });
+      }
+      return route.fulfill({
+        contentType: "text/html",
+        body: renderPublicDoc("index", "en"),
+      });
+    });
+    await routeWebFonts(page, "https://renderer.invalid");
+    await page.clock.install();
+    await page.goto("https://renderer.invalid/en/docs/");
+    await page.clock.pauseAt(Date.now() + 3_600_000);
+    if (!(await page.locator("#docs-search").isVisible()))
+      await page.locator(".top .menu > summary").click();
+    const search = page.locator("#docs-search");
+    const status = page
+      .getByRole("status")
+      .and(page.locator("#docs-search-status"));
+    const links = page.locator("#docs-search-results a");
+    expect(
+      await page
+        .locator("#docs-search-results")
+        .evaluate(
+          (node) => node.closest("[aria-live], [role=status]") === null,
+        ),
+    ).toBe(true);
+
+    // The first search waits for the index and must not replace the second.
+    const requested = page.waitForRequest(/docs-search\.json/);
+    await search.fill("alpha");
+    await page.clock.runFor(150);
+    await requested;
+    await search.fill("beta");
+    releaseIndex?.();
+    await page.clock.runFor(150);
+    await expect
+      .poll(() => links.allTextContents())
+      .toEqual(["Beta — About Beta"]);
+    expect(await status.textContent()).toBe("Pages shown: 1");
+
+    // Engines differ in the events sent by fill. Each search event should
+    // normalize its query once, without revisiting any article.
+    await page.evaluate(() => {
+      const probe = window as unknown as SearchProbe;
+      probe.queries.length = 0;
+      probe.normalizations.length = 0;
+    });
+    await search.press("End");
+    await search.pressSequentially(" text");
+    await page.clock.runFor(149);
+    expect(await links.count()).toBe(1);
+    await search.fill("shared");
+    await page.clock.runFor(149);
+    expect(await links.count()).toBe(1);
+    await page.clock.runFor(1);
+    await expect.poll(() => links.count()).toBe(3);
+    expect(await status.textContent()).toBe("Pages shown: 3");
+    const { queries, normalizations } = await page.evaluate(() => {
+      const probe = window as unknown as SearchProbe;
+      return { queries: probe.queries, normalizations: probe.normalizations };
+    });
+    expect(queries.slice(0, 5)).toEqual([
+      "beta ",
+      "beta t",
+      "beta te",
+      "beta tex",
+      "beta text",
+    ]);
+    expect(queries.at(-1)).toBe("shared");
+    expect(normalizations).toEqual(queries);
+
+    // Text which an IME has not confirmed is not announced.
+    await search.evaluate((node: HTMLInputElement) => {
+      node.value = "gamma";
+      node.dispatchEvent(
+        new InputEvent("input", { bubbles: true, isComposing: true }),
+      );
+    });
+    await page.clock.runFor(150);
+    await expect.poll(() => links.count()).toBe(1);
+    expect(await status.textContent()).toBe("");
+    await search.dispatchEvent("compositionend");
+    await page.clock.runFor(150);
+    await expect.poll(() => status.textContent()).toBe("Pages shown: 1");
+
+    await search.fill("missing");
+    await page.clock.runFor(150);
+    await expect.poll(() => status.textContent()).toBe("No matching pages.");
+    expect(await links.count()).toBe(0);
+    await search.fill("");
+    expect(await status.textContent()).toBe("");
+  } finally {
+    releaseIndex?.();
     await page.close();
   }
 });

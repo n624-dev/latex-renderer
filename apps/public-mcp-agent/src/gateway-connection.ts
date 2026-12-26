@@ -306,6 +306,11 @@ export class AgentGatewayConnection {
               frame.productionDownloads === true
                 ? { productionDownloads: true as const }
                 : {}),
+              ...(kind === "files" &&
+              "sourceDownloads" in frame &&
+              frame.sourceDownloads === true
+                ? { sourceDownloads: true as const }
+                : {}),
             } as const;
             const signature = sign(
               null,

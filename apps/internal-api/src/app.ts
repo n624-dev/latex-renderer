@@ -1,3 +1,4 @@
+import { lockdownGeneration, ordinaryRequest } from "@latex-renderer/database";
 import { requestIdOptions } from "@latex-renderer/contracts/request-id";
 import { routePath } from "hono/route";
 import { cleanupRecovery } from "@latex-renderer/contracts/renderer-mcp-definitions";
@@ -39,8 +40,24 @@ export function createInternalApp(deps: InternalApiDependencies): Hono {
     c.header("Expires", "0");
     await next();
   });
+  app.use("*", async (c, next) => {
+    if (c.req.path === "/health") return next();
+    await ordinaryRequest(deps.database, c, c.get("requestId"), next);
+  });
   app.route("/internal/v1", createInternalV1Router(deps));
-  app.get("/health", (c) => c.json({ status: "ok" }));
+  app.get("/health", (c) => {
+    // A slow Gateway intake can check access without changing liveness.
+    if (c.req.method === "HEAD") {
+      const generation = lockdownGeneration(deps.database);
+      c.header(
+        "X-Renderer-Access",
+        generation === undefined ? "stopped" : "open",
+      );
+      if (generation !== undefined)
+        c.header("X-Renderer-Generation", generation || "initial");
+    }
+    return c.json({ status: "ok" });
+  });
   app.onError((error, c) => {
     const { code, message, status } = safeError(error);
     console.error(
@@ -51,6 +68,16 @@ export function createInternalApp(deps: InternalApiDependencies): Hono {
         ...errorLogFields(error, c.get("requestId")),
       }),
     );
+    if (
+      (status === 429 || status === 503) &&
+      c.req.path.startsWith("/internal/v1/fonts")
+    ) {
+      const retry =
+        error instanceof AppError
+          ? error.details?.retryAfterSeconds
+          : undefined;
+      c.header("Retry-After", String(typeof retry === "number" ? retry : 2));
+    }
     const currentVersion =
       error instanceof AppError &&
       (code === "DRAFT_VERSION_CONFLICT" ||
@@ -71,6 +98,9 @@ export function createInternalApp(deps: InternalApiDependencies): Hono {
         error: {
           code,
           message:
+            c.req.path.startsWith("/internal/v1/fonts") ||
+            code.startsWith("FONT_") ||
+            code === "INVALID_FONT" ||
             code === "USER_STORAGE_QUOTA" ||
             (extended && isDraftReplyQuotaErrorCode(code))
               ? localizedDiagnostic(message, language)

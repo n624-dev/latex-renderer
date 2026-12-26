@@ -12,7 +12,7 @@ hold. Dates use the registry retention calendar in UTC.
 Retention deletes GHCR versions by digest once all their tags and references
 allow deletion. A digest pin is usable for as long as the registry retains that
 version. Local Runtime, the TeX Live CI mirror and VPS backups have their own
-retention policies.
+retention policies. A revision tag stays for 14 days from its publication.
 
 Project Base deletion uses the `registry-maintenance` job under the advisory
 publication lock. Its dedicated classic token needs package Admin for the
@@ -77,6 +77,69 @@ transfer, receipt verification, failed-run cleanup and migration boundaries.
 Signed ARM host update/recovery acceptance is a separate mandatory release gate;
 passing the app's native unit tests alone does not certify an ARM deployment.
 
+## Base revisions
+
+`YYYY-MM-DD` names the first Base of a TeX Live snapshot. When the same snapshot
+needs other build inputs, such as newer Debian packages, the daily workflow
+publishes `YYYY-MM-DD-r2`, then `-r3`. It never rewrites a published tag, and
+the current Weekly and Monthly tags keep their Base.
+
+The build inputs are the Base Dockerfile with its Debian image digest and APT
+snapshot, the Debian installer, the two TeX Live helpers and the profile
+generator. `deploy/ci/base-build-inputs.mjs` hashes them into the image label
+`jp.n624.latex-renderer.base-inputs-sha256`. Matching inputs reuse the newest
+published Base of that snapshot. A Base without the label keeps its former
+date-only identity and is reused as before, so a fix for such a snapshot needs
+a newer TeX Live date. Each Base also records its Debian image digest, APT
+snapshot and source commit as labels.
+
+The Git tag `ghcr-revision/<tag>` records the digest before the GHCR tag is
+written. The number stays taken after retention removes the image or a
+publication stops halfway. A digest that differs from its record stops the
+workflow.
+
+Only runs on `main` publish. A dispatch from another branch needs
+`publish=false`. When a publishing run plans a new revision, its commit must
+also be the current head of `main`, so a re-run of an old run cannot replace
+newer inputs. Start a new run instead. A merge after the planning step does not
+affect the run, and **Re-run failed jobs** keeps the finished plan. A re-run that
+reuses a published Base works with any `main` commit.
+
+To publish an urgent Debian fix without waiting for the next daily run, merge
+the reviewed pin update, then dispatch `renderer-image-daily` on `main` with
+`texlive_date=latest` and `publish=true`. Every native validation, scan and
+anonymous pull still applies before `latest` advances.
+
+## Vulnerability scans
+
+The daily workflow scans each native Base before it creates the publication
+receipt. The report lists every severity, including findings without a fix.
+Findings do not stop a publication. A failed scan, an unrecognized package
+database or a vulnerability database older than 72 hours does, because the
+result would be unknown.
+
+`renderer-image-scan` checks every retained public Base again each day at
+02:23 UTC. It downloads only the two Debian layers, verifies their digests and
+scans tags with the same digest, and digests with the same packages, once. The
+job summary and a 30-day artifact hold the counts, findings, image digests,
+scan time and database time. An image that cannot be read, recognized or scanned
+is listed there as not scanned. The other images are still scanned, and the job
+fails after it has written the report.
+
+Both scans cover Debian packages only. They do not cover TeX Live packages or
+the application dependencies in them, such as JAR files. Compare the TeX Live
+snapshot with upstream announcements separately, and never read a report
+without findings as proof that TeX Live is unaffected.
+
+Record a reviewed exception in `deploy/security/renderer-base.trivyignore.yaml`
+with `id`, `statement` (the reason) and `expired_at`. The finding returns after
+that date. Reports count and list excluded findings.
+
+The same workflow compares the pinned Debian image and APT snapshot with
+upstream and shows the matching new pair in its summary. Update both pins in
+both renderer Dockerfiles in one change, including when Dependabot proposes
+only the image digest. The workflow never edits the pins.
+
 ## Server image update policy
 
 The Image Manager's authenticated loopback API accepts
@@ -115,7 +178,20 @@ publication. A refresh resolves the selected tag to a registry digest before
 pulling. It keeps the active Base when a period image has an older snapshot,
 and skips activation when the resolved digest and local Runtime are current.
 An explicit normal mode keeps the active Base during application reconciliation.
+A period image with the same TeX Live date is also skipped when its Debian
+snapshot is older, so changing to Weekly does not undo a newer revision.
+
+Select a revision with `{"mode":"revision","value":"2026-12-03-r2"}`,
+`n624-latex admin tex apply --image 2026-12-03-r2`, or the date field in Admin.
+The manager checks the tag against its Git record and saves the selection by
+digest, which older managers can also read. A revision has no local rebuild,
+because its Debian packages belong to the published Base.
+
 `GET /v1/state` reports the saved policy and its effective normal refresh mode.
+`current.debianSnapshot` and, for newer Bases, `current.debianImageDigest`
+identify the Debian content. `GET /v1/operations` and
+`n624-latex admin tex history` list the last 50 retained operations with their
+reason (`manual`, `normal`, `security`, `reconcile` or `rollback`) and result.
 `desired.selector` records the saved manual selection, while `current` records
 the applied selector, Base digest and update reason.
 
@@ -137,6 +213,10 @@ has the following fields.
 | `publishedAt`, `expiresAt` | UTC ISO timestamps with milliseconds. A fix can be offered for up to 90 days after publication. |
 | `supersedes` | Optional IDs of earlier entries replaced by this entry. List those entries first and include their CVEs. |
 | `withdrawsAffectedScope` | Optional subset of `supersedes`. Use only when the review approves dropping part of an earlier entry's affected scope. Without this field, each superseded digest list or snapshot range must be fully covered. |
+
+A `snapshotRange` covers every revision of its dates except the fixed digest.
+Use `digests` for a snapshot with revisions, so that a later revision which
+keeps the fix is not listed as affected.
 
 Include every previously published entry unchanged. Append a new advisory to
 extend, correct or replace earlier evidence. When a fixed Base passes the

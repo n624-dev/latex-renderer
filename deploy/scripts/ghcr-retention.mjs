@@ -2,6 +2,7 @@
 import {
   baseBindingArchive,
   baseRepository,
+  isBaseRevisionTag,
   periodPinStore,
   registryClient,
   releasedAdvisoryDigest,
@@ -509,6 +510,10 @@ export async function runGhcrRetention({
           versionAge === null ||
           versionAge <= onDemandRetentionDays
         );
+      // A revision can be published long after its snapshot date. Keep it for
+      // the Daily window, counted from its publication.
+      if (isBaseRevisionTag(tag))
+        return versionAge === null || versionAge <= 14;
       // Latest and unknown tags protect the version as well.
       const expiry = periodTagExpiry(tag);
       return !expiry || today < expiry;

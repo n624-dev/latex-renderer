@@ -1,3 +1,4 @@
+import { maintenanceMode } from "./maintenance.js";
 import { statfsSync } from "node:fs";
 import { AppError } from "@latex-renderer/shared";
 import type { RendererDatabase } from "./index.js";
@@ -48,7 +49,7 @@ function availableStorageBytes(storageRoot: string): number {
 export function assertRenderAvailable(
   db: Pick<RendererDatabase, "settings">,
 ): void {
-  if (db.settings.value<string>("maintenance_mode", "normal") !== "normal")
+  if (maintenanceMode(db) !== "normal")
     throw new AppError(
       "MAINTENANCE",
       "New jobs are temporarily unavailable",

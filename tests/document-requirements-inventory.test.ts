@@ -21,6 +21,7 @@ const scannedFont =
   "font\tExample Sans,例の書体\tBold,太字\t41-43 65e5 20000-20002\n";
 const rawEntries =
   "distribution\tluatexja\npackage\tluatexja-fontspec\nclass\tltjsarticle\n" +
+  "metric\tcmr10.tfm\nnfss\tot1cmr.fd\n" +
   listedFonts +
   scannedFont;
 
@@ -51,6 +52,8 @@ async function collect(
     `,
     find: String.raw`
       case "$*" in
+        *'*.tfm'*) scan=metrics; printf 'metric\tcmr10.tfm\n' ;;
+        *'*.fd'*) scan=nfss; printf 'nfss\tot1cmr.fd\n' ;;
         *'*.sty'*) scan=packages; printf 'package\tluatexja-fontspec.sty\n' ;;
         *'*.cls'*) scan=classes; printf 'class\tltjsarticle.cls\n' ;;
         *) scan=fonts; printf '/texmf/Example Bold.otf\000' ;;

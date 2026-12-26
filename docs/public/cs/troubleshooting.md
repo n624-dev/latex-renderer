@@ -4,10 +4,10 @@ category: Řešení potíží a zabezpečení
 title: Řešení potíží
 description: Najděte příčinu chyb přihlášení, instalace, převodu a stahování.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "acf1f46808a7"
-translatedFrom: "e5ae8bbeddd2"
+revision: "65decdaee0a7"
+translatedFrom: "a5c2ee9b8203"
 ---
 
 ## Kde začít {#確認する順序}
@@ -15,6 +15,8 @@ translatedFrom: "e5ae8bbeddd2"
 1. **Zkontrolujte [stav služby](/status/)**, zda není hlášen výpadek nebo údržba.
 2. **Zkontrolujte existující úlohu.** Pokud převod již začal, otevřete tutéž úlohu v **Historie** nebo v CLI spusťte `n624-latex jobs get <jobId>`.
 3. **Přečtěte si diagnostiku a protokol.** Na webu otevřete diagnostiku na stránce výsledku. V CLI zkontrolujte `.render/errors.json` a podrobný protokol `.render/compile.log`.
+
+Správci mohou spustit `n624-latex admin notifications list` nebo vybrat `notifications` v nabídce `n624-latex admin`. Pro historii přidejte `--all`. `n624-latex admin notifications get ID` zobrazí podrobnosti. `n624-latex admin notifications seen ID --yes` označí oznámení všem jako přečtené. Po odstranění problému se oznámení zavře. Upozornění na zálohy vidí jen vlastníci.
 
 ## Časté potíže {#代表的な問題}
 
@@ -47,7 +49,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **Cíl je obsazený nebo se zobrazuje `OUTPUT_BUSY`.**
   Zavřete prohlížeč s otevřeným výstupním PDF nebo vyčkejte na dokončení procesu zapisujícího do stejné složky a opakujte stažení.
 - **Výsledek vypršel nebo došlo místo.**
-  Po vypršení platnosti převeďte znovu uloženou revizi nebo místní soubory. Pokud jste vyčerpali kvótu, smažte nepotřebné dokončené úlohy. Je-li plný disk serveru, obraťte se na správce.
+  Po vypršení platnosti převeďte znovu uloženou revizi nebo místní soubory. Pokud jste vyčerpali kvótu, smažte nepotřebné dokončené úlohy. Je-li plný disk serveru, obraťte se na správce. Nepotřebné uložené revize můžete také [naplánovat a odstranit](/cs/docs/cli/#revision-cleanup).
 
 ## Úložiště výstupů vykreslování na vlastním serveru {#output-storage}
 

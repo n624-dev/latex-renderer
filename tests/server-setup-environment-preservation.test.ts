@@ -723,6 +723,7 @@ describe("effective setup environment inventory", () => {
         "operator.renderArtifactRetentionHours": 168,
         "operator.projectArtifactRetentionHours": 720,
         "operator.sourceRetentionHours": 336,
+        "operator.sourceOrphanRetentionMinutes": 75,
       },
       "existing",
     );
@@ -732,6 +733,7 @@ describe("effective setup environment inventory", () => {
       RENDER_ARTIFACT_RETENTION_HOURS: "168",
       PROJECT_ARTIFACT_RETENTION_HOURS: "720",
       SOURCE_RETENTION_HOURS: "336",
+      SOURCE_ORPHAN_RETENTION_MINUTES: "75",
     });
     const reset = patchServerSetupReview(
       importServerSetupReview(after),
@@ -755,6 +757,11 @@ describe("effective setup environment inventory", () => {
           default: 168,
           effective: 72,
           source: "ARTIFACT_RETENTION_HOURS",
+        }),
+        expect.objectContaining({
+          environment: "SOURCE_ORPHAN_RETENTION_MINUTES",
+          effective: 75,
+          source: "renderer.env",
         }),
         expect.objectContaining({
           environment: "PROJECT_ARTIFACT_RETENTION_HOURS",

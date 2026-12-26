@@ -1,3 +1,6 @@
+import { installPreferences } from "./preferences.js";
+import { openDialog, installDialogTriggers, statusIcon } from "./ui.mjs";
+import { decorate } from "./icons.js";
 import type { SkillTarget } from "@latex-renderer/setup-core";
 import type { SetupMessage } from "./messages.js";
 
@@ -30,6 +33,11 @@ function installSetup(): void {
   const setupDiagnostic = (value: string) =>
     Object.hasOwn(diagnostics, value) ? (diagnostics[value] ?? value) : value;
   const byId = (id: string) => document.getElementById(id);
+  const required = (id: string) => {
+    const item = byId(id);
+    if (!item) throw new Error("Missing setup element " + id);
+    return item;
+  };
   const onClick = (id: string, action: () => Promise<void>) => {
     byId(id)?.addEventListener("click", () => {
       void action();
@@ -54,6 +62,7 @@ function installSetup(): void {
   )
     return;
 
+  installDialogTriggers();
   let sessionToken = "";
   let csrfToken = "";
   let busy = false;
@@ -77,6 +86,7 @@ function installSetup(): void {
       queued: setupMessage("queued"),
       running: setupMessage("processing"),
     };
+    if (target === result) required("result-details").hidden = false;
     const message = document.createElement("p");
     const details = asRecord(value);
     const job = asRecord(details?.job);
@@ -85,14 +95,25 @@ function installSetup(): void {
     const failure = details?.message;
     message.textContent =
       details?.success === false
-        ? setupMessage("failurePrefix") +
-          (typeof failure === "string" && failure
-            ? failure
-            : setupMessage("operationFailed"))
+        ? typeof failure === "string" && failure
+          ? failure
+          : setupMessage("operationFailed")
         : (typeof state === "string" && labels[state]) ||
           setupMessage("operationCompleted");
+    if (state === "healthy") message.textContent = setupMessage("ready");
+    message.className = "lead";
+    message.dataset.icon =
+      details?.success === false
+        ? "failure"
+        : state === "healthy"
+          ? "success"
+          : state === "degraded"
+            ? "warning"
+            : statusIcon(String(state));
+    decorate(message, message.dataset.icon);
     summary.append(message);
     if (typeof details?.legacyFilePath === "string") {
+      required("legacy").hidden = false;
       const notice = document.createElement("p");
       notice.textContent =
         setupMessage("legacyRemains") + " (" + details.legacyFilePath + ")";
@@ -107,7 +128,15 @@ function installSetup(): void {
       ? report.checks
       : [];
     if (checks.length) {
-      const list = document.createElement("ul");
+      const list = document.createElement("table");
+      const head = list.createTHead().insertRow();
+      for (const key of ["diagnosticCheck", "statusAndDiagnostics"] as const) {
+        const th = document.createElement("th");
+        th.scope = "col";
+        th.textContent = setupMessage(key);
+        head.append(th);
+      }
+      const body = list.createTBody();
       const names: Readonly<Record<string, string>> = {
         installation: setupMessage("installation"),
         client: setupMessage("client"),
@@ -119,19 +148,26 @@ function installSetup(): void {
       for (const rawCheck of checks) {
         const check = asRecord(rawCheck);
         if (!check) continue;
-        const item = document.createElement("li");
+        const row = body.insertRow();
+        const item = document.createElement("span");
         const name =
           names[String(check.id).split(".")[0] ?? ""] ||
           setupMessage("diagnosticCheck");
+        row.insertCell().textContent = name;
+        row.insertCell().append(item);
+        item.dataset.icon =
+          check.status === "pass"
+            ? "success"
+            : check.status === "fail"
+              ? "failure"
+              : "warning";
         item.textContent =
-          name +
-          ": " +
           ((typeof check.status === "string" && labels[check.status]) ||
             setupMessage("unverified")) +
           (check.status === "pass" && check.id !== "credential"
             ? ""
             : " — " + setupDiagnostic(String(check.message)));
-        list.append(item);
+        decorate(item, item.dataset.icon);
       }
       summary.append(list);
     }
@@ -180,9 +216,10 @@ function installSetup(): void {
       "X-CSRF-Token": csrfToken,
     });
     return readResult(response, (message) =>
-      setupDiagnostic(message || "Request failed"),
+      setupDiagnostic(message || setupMessage("operationFailed")),
     );
   };
+  let initialized = false;
   const refresh = async () => {
     const [setup, doctor] = await Promise.all([
       api("/api/status"),
@@ -190,17 +227,20 @@ function installSetup(): void {
     ]);
     const state = asRecord(asRecord(setup)?.state);
     if (
+      !initialized &&
       skillTarget &&
       typeof state?.skillTarget === "string" &&
       integrationTargets.has(state.skillTarget)
     )
       skillTarget.value = state.skillTarget;
     if (
+      !initialized &&
       mcpTarget &&
       typeof state?.mcpTarget === "string" &&
       integrationTargets.has(state.mcpTarget)
     )
       mcpTarget.value = state.mcpTarget;
+    initialized = true;
     show(status, { setup, doctor });
   };
   const run = async (operation: () => Promise<unknown>) => {
@@ -214,7 +254,10 @@ function installSetup(): void {
     } catch (error) {
       show(errorTarget, {
         success: false,
-        message: error instanceof Error ? error.message : "Unknown error",
+        message:
+          error instanceof Error
+            ? error.message
+            : setupMessage("operationFailed"),
       });
     } finally {
       setBusy(false);
@@ -229,21 +272,22 @@ function installSetup(): void {
     const session = asRecord(
       await readResult(
         response,
-        (message) => message || "Session bootstrap failed",
+        (message) => message || setupMessage("tokenMissing"),
       ),
     );
     if (
       typeof session?.sessionToken !== "string" ||
       typeof session.csrfToken !== "string"
     )
-      throw new Error("Session bootstrap failed");
+      throw new Error(setupMessage("tokenMissing"));
     sessionToken = session.sessionToken;
     csrfToken = session.csrfToken;
-    connection.textContent = setupMessage("browserSetup");
-    await refresh();
+    connection.hidden = true;
+    required("controls").hidden = false;
+    await checkStatus();
   };
 
-  onClick("refresh", async () => {
+  const checkStatus = async () => {
     if (busy) return;
     setBusy(true);
     try {
@@ -251,12 +295,16 @@ function installSetup(): void {
     } catch (error) {
       show(status, {
         success: false,
-        message: error instanceof Error ? error.message : "Unknown error",
+        message:
+          error instanceof Error
+            ? error.message
+            : setupMessage("operationFailed"),
       });
     } finally {
       setBusy(false);
     }
-  });
+  };
+  onClick("refresh", checkStatus);
   onClick("save-key", () =>
     run(async () => {
       const value = await api("/api/auth", { apiKey: apiKey.value });
@@ -264,10 +312,37 @@ function installSetup(): void {
       return value;
     }),
   );
-  onClick("remove-key", () => run(() => api("/api/auth/logout")));
-  onClick("remove-legacy", () =>
-    run(() => api("/api/auth/logout", { target: "legacy" })),
-  );
+  const dialog = byId("remove") as HTMLDialogElement;
+  for (const legacy of [false, true]) {
+    const trigger = required(legacy ? "remove-legacy" : "remove-key");
+    trigger.addEventListener("click", () => {
+      const label = setupMessage(legacy ? "deleteLegacy" : "delete");
+      required("remove-title").textContent = setupMessage(
+        legacy ? "deleteLegacyQuestion" : "deleteProfileQuestion",
+      );
+      required("impact").textContent = setupMessage(
+        legacy ? "legacyRemains" : "removeImpact",
+      );
+      required("confirm").textContent = label;
+      dialog.returnValue = "";
+      dialog.addEventListener(
+        "close",
+        () => {
+          if (dialog.returnValue === "confirm")
+            void run(async () => {
+              const response = await api(
+                "/api/auth/logout",
+                legacy ? { target: "legacy" } : {},
+              );
+              if (legacy) required("legacy").hidden = true;
+              return response;
+            });
+        },
+        { once: true },
+      );
+      openDialog(dialog, { trigger });
+    });
+  }
   if (skillTarget && mcpTarget) {
     const targets = () => ({
       skillTarget: skillTarget.value,
@@ -276,19 +351,49 @@ function installSetup(): void {
     onClick("repair", () => run(() => api("/api/repair", targets())));
     onClick("update", () => run(() => api("/api/update", targets())));
   }
-  onClick("sample", () => run(() => api("/api/sample-render")));
+  onClick("sample", () =>
+    run(() => {
+      resultSummary.textContent = setupMessage("processing");
+      resultSummary.dataset.icon = "processing";
+      decorate(resultSummary, "processing");
+      required("result-details").hidden = true;
+      return api("/api/sample-render").finally(() => {
+        delete resultSummary.dataset.icon;
+      });
+    }),
+  );
   onClick("close", async () => {
     try {
       await api("/api/close");
     } finally {
-      document.body.textContent = setupMessage("closed");
+      apiKey.value = sessionToken = csrfToken = "";
+      required("controls").remove();
+      required("close").remove();
+      connection.hidden = false;
+      connection.textContent = setupMessage("closed");
     }
   });
-  void bootstrap().catch((error: unknown) => {
+  installPreferences(messages, (page) => {
+    const copy = JSON.parse(
+      page.querySelector<HTMLMetaElement>(
+        'meta[name="latex-renderer-setup-copy"]',
+      )?.content ?? "{}",
+    ) as SetupCopy;
+    Object.assign(messages, copy.messages);
+    Object.assign(diagnostics, copy.diagnostics);
+    if (initialized && sessionToken)
+      for (const target of [status, result]) {
+        if (target.textContent) show(target, JSON.parse(target.textContent));
+      }
+  });
+  void bootstrap().catch(() => {
     connection.classList.add("error");
-    connection.textContent =
-      error instanceof Error ? error.message : "Session bootstrap failed";
+    connection.textContent = setupMessage("tokenMissing");
     setBusy(true);
+    const cmd = document.createElement("code");
+    cmd.textContent = "n624-latex setup --gui";
+    connection.after(cmd);
+    required("close").hidden = true;
   });
 }
 

@@ -4,10 +4,10 @@ category: API
 title: Offentlig API
 description: Send et ZIP-arkiv via HTTP, kontroller konverteringsstatusen og last ned PDF-filen.
 navOrder: 70
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "55e302b4c24f"
-translatedFrom: "070c91d5af01"
+revision: "636849d6c350"
+translatedFrom: "87688deb4b33"
 ---
 
 ## Arbeidsflyt {#利用の流れ}
@@ -50,19 +50,23 @@ Nøkler som er utstedt hver for seg, får `404` for disse handlingene, også nå
 
 | Metode | Sti | Formål |
 | --- | --- | --- |
+| `GET` | `/api/v1/job-tickets/list` | Jobbhistorikk (`render:read:own`) |
 | `GET` / `HEAD` | `/api/v1/health` | Kontrollere om gatewayen svarer. Krever ikke autentisering. HEAD returnerer ikke noe innhold. |
 | `GET` | `/api/v1/source-tickets` | Lese gjeldende ZIP-grenser med en API-nøkkel for rendering |
 | `POST` | `/api/v1/source-tickets` | Reservere inndata eller gjenbruke en ZIP fra samme bruker |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Laste opp og kontrollere ZIP-inndata |
+| `GET` | `/api/v1/sources/downloads/list` | List opp inndata til enkeltstående konverteringer, nyeste først (`cursor`, `pageSize`) |
+| `GET` | `/api/v1/sources/downloads/{sourceId}` | Hent status, utløpstid og filliste for inndata til en enkeltstående konvertering |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Last ned den opprinnelige ZIP-filen med inndata til en enkeltstående konvertering |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Last ned de opprinnelige bytene til en fil angitt med `path` |
 | `POST` | `/api/v1/render-tickets` | Opprette jobb fra inndata, prøve SVG på nytt eller reservere opplasting for én jobb |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Utstede et nytt `jobTicket` for egen jobb |
+| `GET` | `/api/v1/job-tickets/{jobId}/archive` | Hent resultatene fra en avsluttet jobb som én ZIP-fil (med inndata ved `includeSource=true`) |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Laste opp ZIP direkte i den eldre flyten for én jobb |
 | `GET` | `/api/v1/jobs/{jobId}` | Hente status og feil for jobben |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Avbryte en jobb i kø eller under kjøring |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | Hente PDF, logger, strukturerte feil eller SVG |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Hente en forhåndsvisning `page-N.png` |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Hente en forhåndsvisning `page-N.png` (`?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | Merke en avsluttet jobb for sletting |
 | `GET` / `POST` | `/api/v1/projects` | Liste opp eller opprette lagrede prosjekter |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Lese detaljer og revisjoner, endre navn eller slette prosjektet (skjule oppføringen) |
@@ -76,6 +80,16 @@ Nøkler som er utstedt hver for seg, får `404` for disse handlingene, også nå
 | `GET` | `/api/v1/environment/profiles` | Lese forfatterprofiler og verifiseringsstatusen deres |
 | `POST` | `/api/v1/environment/packages/check` | Kontrollere om de angitte pakkene er installert |
 | `GET` | `/api/v1/environment/packages/search` | Søke etter pakkenavn |
+| `GET` | `/api/v1/fonts` | Vis skrifter (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/check` | Kontroller nødvendige skrifter (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/import` | Importer skriftpakke (Kun administratorer · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/export` | Eksporter skriftpakke (Kun administratorer · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/diagnose` | Kontroller skriftlageret (Kun administratorer · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts` | Last opp skrift (`render:fonts:write`) |
+| `GET` | `/api/v1/fonts/{fontId}` | Vis skriftdetaljer (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/{fontId}/share` | Del med alle (kun administratorer) (`render:fonts:share`) |
+| `POST` | `/api/v1/fonts/{fontId}/disable` | Deaktiver skrift (`render:fonts:write`) |
+| `DELETE` | `/api/v1/fonts/{fontId}` | Slett skrift (`render:fonts:write`) |
 | `POST` | `/api/v1/environment/fonts/check` | Kontrollere om de angitte skriftene er installert |
 | `GET` | `/api/v1/environment/fonts/search` | Søke etter skriftnavn |
 | `POST` | `/api/v1/environment/requirements/check` | Sammenligne dokumentets krav med Runtime |
@@ -94,6 +108,8 @@ Nøkler som er utstedt hver for seg, får `404` for disse handlingene, også nå
 | `GET` | `/api/v1/projects/{projectId}/document-state` | Lese vilkår, godkjenning og eventuelt endringshistorikken for revisjoner |
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Erstatte vilkårene ved forventet versjon |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Angi eller fjerne godkjent revisjon |
+| `GET` | `/api/v1/projects/{projectId}/output-retention` | [Vis hvordan prosjektresultater lagres](/no/docs/projects/#project-output-retention) · `render:project:state:read` |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Se gjennom og forklar konsekvensene. Gjenta med `planHash` først etter bekreftelse. Resultater kan utløpe straks beskyttelsen fjernes. `release-all` fjerner all ekstra beskyttelse. Sluttversjonen er fortsatt beskyttet. · `render:project:state:write` |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | Lese sluttversjonen av ditt eget prosjekt og bevarte utdata |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | Angi, erstatte eller fjerne den nøyaktige sluttjobben. Når den fjernes, gjelder den opprinnelige utløpstiden igjen. |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Vise eller registrere PDF-gjennomganger for prosjektet |
@@ -104,13 +120,23 @@ Nøkler som er utstedt hver for seg, får `404` for disse handlingene, også nå
 | `GET` | `/api/v1/projects/{projectId}/revision-cleanup/status` | Oppgi `planHash` som spørringsparameter for å se hvilke revisjoner som ble fjernet, innen 24 timer etter oppryddingen. Et manglende eller utløpt resultat returnerer `{"cleanup":null}`. |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/source.zip` | Laste ned nøyaktig den lagrede Source-ZIP-en |
 
+`Prefer: render-production-v1`
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — Se inndata, vilkår og målinger per trinn. Angi `limit` og bruk `page.nextOffset` som `offset` for neste side.
+- `POST /api/v1/pdf-inspections/compare` — Sammenlign rapportene med jobb-ID og PDF-filens SHA-256. Sjekk metadata, tekst og sidebilder hver for seg. En hashverdi alene garanterer ikke at resultatet kan gjenskapes. PDF og SVG kan være ulike.
+
 > [!DETAILS] Lagrede prosjekter og vedlikeholdsmoduser
 >
 > - **Forhåndsvisning av delt utkast.** Send `version` med en API-nøkkel som har `render:create` og `render:draft:write`. Når tokenet for returnert `jobId` hentes, kan samme bruker lese status og utdata for forhåndsvisningen. Token for delte forhåndsvisninger gir ikke tilgang til å avbryte eller slette.
 > - **Prosjektparametere.** Bruk `cursor` og `pageSize` til sideinndeling i lister, detaljer og jobbhistorikk. For å lagre en revisjon (`POST .../revisions`) sender du `sourceId`, `entrypoint` (relativ sti til en `.tex`), `displayName`, `originalFilename` og `outputs`. Revisjonen gjenbrukes ved samsvar i prosjekt, inndata og startfil. Rendering av en revisjon (`POST .../render`) krever `Idempotency-Key` på 16–200 tegn. Utelater du `outputs`, brukes de opprinnelige innstillingene.
 > - **Begrensninger ved vedlikehold**
 >   - `reject-new-jobs` tillater visning, endring av navn og sletting av prosjekter, lagring av revisjoner og klargjøring av inndata. Nye jobber avvises.
->   - `read-only` og `lockdown` avviser endringer i prosjekter og reservasjon, opplasting, endring og referanser til inndata. Ved en allerede reservert opplasting sjekkes modusen på nytt før publisering. Opplastingen fullføres ikke hvis ny modus forbyr det.
+>   - `read-only` — Lesing er tillatt. Prosjektendringer og skriving til kildefiler blokkeres, også for tidligere reserverte opplastinger.
+>   - `lockdown` (`503 LOCKDOWN`) — Nye forespørsler, visninger og nedlastinger blokkeres. Overføringer avbrytes. Pågående jobber går tilbake til køen til en administrator opphever stoppen. Selv ved en kort stopp går forhåndsvisninger, PDF-kontroller og dokumenttester tilbake i køen.
+
+`GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filtrer kontoens jobber etter status, inkludert engangsjobber. Forhåndsvisninger av utkast er utelatt. Neste side — `cursor=nextCursor`.
+
+`POST /api/v1/projects` · `Idempotency-Key` — Hvis svaret uteblir, prøv igjen innen 24 timer med samme navn og nøkkel. `409 IDEMPOTENCY_CONFLICT` (`displayName`).
 
 ## Last ned inndata til en enkeltstående konvertering {#単発sourceのダウンロード}
 
@@ -121,6 +147,8 @@ Bruk en konverteringsnøkkel med `render:read:own` og inndata-ID-en fra en reser
 For én fil URL-koder du hele den relative stien i ZIP-filen som verdien til spørringsparameteren `path`. Behold skrivemåten med store og små bokstaver. Begge rutene returnerer et vedlegg med en SHA-256-`Content-Digest`, en heksadesimal SHA-256-`ETag` i anførselstegn og `X-Source-Download-Size` i byte. ZIP-filen kan lastes opp igjen.
 
 `404` betyr at inndataene er ukjente eller utilgjengelige, eller at filen mangler. `409 SOURCE_NOT_READY` betyr at opplastingen ikke er fullført. `410` skiller mellom `SOURCE_EXPIRED`, `SOURCE_DELETED` og `SOURCE_ARCHIVE_UNAVAILABLE` (arkivet mangler eller bestod ikke integritetskontrollen). `429 SOURCE_DOWNLOAD_LIMIT` betyr at eieren eller tjenesten har nådd grensen for samtidige nedlastinger. Prøv igjen når en overføring er ferdig.
+
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` returnerer resultatene fra en avsluttet jobb og de opprinnelige inndataene (`source.zip`) i én ZIP-fil. Du trenger bare API-nøkkelen for rendering som eier jobben, med `render:read:own`. `jobTicket` er ikke nødvendig. Uten `includeSource` inneholder ZIP-filen bare resultatene. Den omfatter resultater som fortsatt er lagret; forhåndsvisninger og logger kan utløpe før PDF-en. Alle filer kontrolleres før overføringen starter, og hele forespørselen mislykkes hvis en av dem ikke er tilgjengelig. En jobb som kjører, gir `409 JOB_NOT_FINISHED`, og resultater som ikke er tilgjengelige, gir `410 ARTIFACT_NOT_AVAILABLE`. Hvis forbindelsen brytes for tidlig, er ZIP-filen ufullstendig. Forkast den og prøv igjen.
 
 ## Opprett en jobb {#ジョブ作成}
 
@@ -253,6 +281,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Under sletting, slettet eller utløpt | Opprett en ny jobb ved behov |
 
 ### Lagring og beskyttelse av aktive nedlastinger {#render-retention}
+
+Etter automatisk opprydding av engangsresultater kan du kjøre jobben på nytt så lenge Source og jobbhistorikken finnes.
 
 Resultater fra nye jobber utløper som standard etter 7 dager for engangsgjengivelse og 30 dager for gjengivelse av prosjektrevisjoner. Fristen regnes fra publisering av PDF, eller fra fullføring eller siste oppdatering av jobben. Etter utløp kan ingen nedlasting startes selv om filer fortsatt venter på opprydding. Dette gjelder nettapp, API, renderer og Remote MCP. Nedlastinger, henting av ZIP og MCP-lesinger som starter i tide, fornyer beskyttelsen mot sletting bare mens data overføres. Den frigjøres ved fullføring eller frakobling. Ved unormalt avbrudd utløper den 5 minutter etter siste fornyelse. Mislykkes fornyelsen, avbrytes overføringen uten å gjøre utløpte filer tilgjengelige igjen.
 
@@ -418,3 +448,30 @@ Hvis jobben fortsatt pågår etter 60 forespørsler, bruk den viste `jobId` til 
 >     data=data,
 > ).raise_for_status()
 > ```
+
+## Ekstra skrifter {#追加フォント}
+
+Opplastede skrifter er private. Bare administratorer kan dele sine egne skrifter. Andre kan lese originalen via TeX. Del bare hvis videre distribusjon er tillatt.
+
+`GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
+
+`POST /api/v1/fonts` · `application/octet-stream` · TTF/OTF/TTC/OTC ≤ 32 MiB · `licenseText` ≤ 64 KiB.
+Send én JSON-linje i UTF-8, LF og skriftens byte. Oppgi total størrelse i Content-Length.
+
+```json
+{"filename":"Example.ttf","version":"1.0","licenseName":"OFL","licenseText":"…"}
+```
+
+Bruk `fontIds` når du gjengir en Source og lagrer en versjon. Redigeringer og forhåndsvisning av utkast arver valget. MCP tillater ikke opplasting av skrifter. Ekstra skrifter krever LuaLaTeX eller XeLaTeX. Velg opptil 16 skrifter (64 MiB). `"fontIds": ["font_…"]`
+
+Regular og Bold i samme familie kan ha egne filer. Bruk unike filnavn og stilnavn. Vekt, helling eller bredde må være forskjellig. Velg en variabel skrift som den eneste i familien.
+
+Kontroller nødvendige skrifter · `POST /api/v1/fonts/check` · `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` / `{"projectId":"project_…","revisionId":"revision_…"}` → `items`, `candidates`, `unavailable`, `truncated`.
+
+`GET /api/v1/job-tickets/{jobId}/diagnostics` · `Prefer: diagnostics-fonts` → `diagnostics.missingFonts`.
+
+Kun administratorer · `/fonts/export` `{"fontIds":["font_…"]}` → `application/octet-stream` → `/fonts/import` (≤ 16, 32 MiB). `/fonts/diagnose` `{}` → `plan` → `{"repair":"…"}` (Fjern utløpte opplastinger).
+
+Sjekk at lisensen tillater bruk på serveren, innebygging og deling. Last opp én fil om gangen uten arkiv.
+
+Bruk LuaLaTeX for variable skrifter. Fargeskrifter støttes ikke. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.

@@ -1,12 +1,11 @@
-import {
-  installRenderWorkflow,
-  responseError,
-} from "../assets/render-script.js";
+import { sessionMatches } from "./session-recovery.js";
+import { loginLink, recordSignIn } from "./login-link.js";
+import { loadAdminAccount } from "./account.js";
 import type { AdminRenderMessage } from "../assets/admin-render-messages.js";
-import {
-  uploadMessages,
-  type UploadCatalog,
-} from "../assets/upload-messages.js";
+import { installRenderWorkflow } from "./admin-render/workflow.js";
+import { fillMessage } from "./message-template.js";
+import { responseError } from "./render/responses.js";
+import { uploadMessages, type UploadCatalog } from "./upload-messages.js";
 
 interface RenderConfig {
   messages: Readonly<Record<AdminRenderMessage, string>>;
@@ -19,9 +18,7 @@ async function startRenderPage(config: RenderConfig): Promise<void> {
     cache: "no-store",
   });
   if (response.status === 401) {
-    location.replace(
-      `/login/?return_to=${encodeURIComponent(location.pathname + location.search)}`,
-    );
+    location.replace(loginLink());
     return;
   }
   if (!response.ok) throw await responseError(response);
@@ -30,17 +27,18 @@ async function startRenderPage(config: RenderConfig): Promise<void> {
     typeof session !== "object" ||
     session === null ||
     !("csrfToken" in session) ||
-    typeof session.csrfToken !== "string"
+    typeof session.csrfToken !== "string" ||
+    !session.csrfToken
   )
+    throw new Error(config.messages.couldNotSignIn);
+  recordSignIn();
+  const me = await loadAdminAccount();
+  if (me && !sessionMatches(me, session))
     throw new Error(config.messages.couldNotSignIn);
   installRenderWorkflow(
     session.csrfToken,
-    (key, values = {}) =>
-      config.messages[key].replaceAll(
-        /\{([a-zA-Z][a-zA-Z0-9]*)\}/g,
-        (match, name: string) =>
-          Object.hasOwn(values, name) ? String(values[name]) : match,
-      ),
+    me,
+    (key, values = {}) => fillMessage(config.messages[key], values),
     uploadMessages(config.upload, document.documentElement.lang || "en"),
   );
 }

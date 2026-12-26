@@ -42,7 +42,8 @@ import { responseContract } from "./helpers/openapi-response.js";
 import type { OperationProgress } from "../deploy/scripts/update-manager-state.mjs";
 
 const it = baseIt.skipIf(process.platform !== "linux");
-const conform = responseContract("admin");
+// The administration API adds the tag to the replies of this manager.
+const conform = responseContract("admin", ["ETag"]);
 const repo = resolve(".");
 const manager = join(repo, "deploy/scripts/image-manager.mjs");
 const preload = new URL("./fixtures/image-manager-host.mjs", import.meta.url)
@@ -1442,6 +1443,26 @@ it("records the real steps of successful, unchanged, failed and restored TeX ope
       200,
     )) as Operation;
     expect(saved.progress?.steps).toEqual(restored.progress?.steps);
+
+    // An unreadable record must not hide the other operations.
+    await writeFile(
+      join(f.stateRoot, "operations", "imgop_9999999999999_broken.json"),
+      "{",
+    );
+    const history = (await conform(
+      "GET /tex-environment/operations",
+      await request("/v1/operations"),
+      200,
+    )) as { items: (Operation & { updateReason?: string })[] };
+    expect(
+      history.items.map(({ id, updateReason }) => [id, updateReason]),
+    ).toEqual([
+      [restored.id, "manual"],
+      [failed.id, "manual"],
+      [rollback.id, "rollback"],
+      [unchanged.id, undefined],
+    ]);
+    expect(history.items.every((item) => !("log" in item))).toBe(true);
   });
 }, 30_000);
 
@@ -2245,6 +2266,9 @@ it.each([false, true])(
       const withheld = await operation(request, "refresh");
       expect(withheld.status).toBe("failed");
       expect(withheld.error).toContain("no verified fixed Base yet");
+      expect(await (await request("/v1/state")).json()).toMatchObject({
+        operationFailed: true,
+      });
       expect(await readFile(f.envPath, "utf8")).toBe(`RENDERER_IMAGE=${legacy}
 `);
       expect(await f.state()).toMatchObject({
@@ -2925,6 +2949,10 @@ it("persists an affected-only warning and applies a verified fix from a later sc
     expect(checked.status, checked.error).toBe("succeeded");
     expect(checked.log).toContain("WARNING: Running an affected image");
     expect(checked.log).toContain("no verified fixed Base yet");
+    expect(await (await request("/v1/state")).json()).toMatchObject({
+      replacementWithheld: true,
+      operationFailed: false,
+    });
     expect(checked).not.toHaveProperty("securityUpdate");
     const blocked = await operation(request, "reconcile");
     expect(blocked.error).toContain(
@@ -2989,6 +3017,10 @@ it("persists an affected-only warning and applies a verified fix from a later sc
     );
     const refreshed = await operation(request, "refresh", { scheduled: true });
     expect(refreshed.status, refreshed.log).toBe("succeeded");
+    expect(await (await request("/v1/state")).json()).toMatchObject({
+      replacementWithheld: false,
+      operationFailed: false,
+    });
     expect(
       await request("/v1/state").then((response) => response.json()),
     ).not.toHaveProperty("runningAffectedImage");

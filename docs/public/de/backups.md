@@ -4,13 +4,15 @@ category: Selbsthosting
 title: Backups erstellen, prüfen und wiederherstellen
 description: Unterscheiden Sie regelmäßige Backups von Update-Wiederherstellungspunkten, prüfen Sie ein Archiv und stellen Sie Daten wieder her.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "3978ba0ca6cc"
-translatedFrom: "5919926de283"
+revision: "5f1f75e3be12"
+translatedFrom: "489ccd13fd39"
 ---
 
 ## Gesicherte Inhalte {#何が保存されるか}
+
+Geplante Sicherungen enthalten langfristig gespeicherte PDF- und SVG-Originale. Gelöschte Dateien bleiben bis zum Ablauf in bestehenden Sicherungen.
 
 | Art | Inhalt | Zweck |
 | --- | --- | --- |
@@ -18,13 +20,14 @@ translatedFrom: "5919926de283"
 | **Update-Wiederherstellungspunkt** | SQLite unmittelbar vor dem Update, gesamter Anwendungsspeicher und frühere Versionsinformationen | Fehler untersuchen und den vorherigen Zustand wiederherstellen |
 | **Separate Sicherung der Hostkonfiguration** | Dateien wie `/etc/latex-renderer/`, private Schlüssel, TLS-Zertifikate und Akebi-Zustand | Host nach einem Ausfall wiederherstellen |
 
+- Geplante Sicherungen enthalten auch die in Projekten aufbewahrten PDF- und SVG-Ausgaben. In der Vorschau der Wiederherstellung zählt `finalFiles` jede Datei nur einmal.
 - Öffnen Sie ein Projekt nach dem Zurückspielen eines regelmäßigen Backups im Editor, um seine Vorschau neu zu erzeugen. Ausgaben temporärer Aufträge und Arbeits-Caches sind nicht enthalten.
 - Sichern Sie Konfiguration, Zertifikate und Entschlüsselungsschlüssel (age-Identität) separat. **Bewahren Sie verschlüsselte Backups und Schlüssel an verschiedenen sicheren Orten auf, damit sie nicht durch denselben Vorfall verloren gehen.**
 
 ## Backup manuell erstellen {#手動で作成する}
 
-1. Melden Sie sich als Eigentümer an und öffnen Sie **Verwaltung → System → Backups**.
-2. Klicken Sie auf **Backup erstellen** und laden Sie die Seite neu, um das Ergebnis des Dienstes zu prüfen. Kontrollieren Sie unter **Neueste lokale Sicherung** Archivname und Zeitpunkt. **Freier Speicherplatz für Sicherungen** zeigt den freien Platz am Sicherungsziel.
+1. Melden Sie sich als Eigentümer an und öffnen Sie **[Verwaltung → Backups](/admin/backups/)**.
+2. Wählen Sie **Backup erstellen** und bestätigen Sie. Das Ergebnis erscheint automatisch. Kontrollieren Sie unter **Neueste lokale Sicherung** Archivname und Zeitpunkt. **Freier Speicherplatz für Sicherungen** zeigt den freien Platz am Sicherungsziel.
 3. Klicken Sie auf **Neuestes Backup prüfen** und kontrollieren Sie unter **Letzte Prüfung** Dateiname und Prüfzeitpunkt. Der Entschlüsselungsschlüssel muss auf dem Server vorliegen.
 
 ### Über die Kommandozeile erstellen und prüfen {#コマンドで作成-検証する}
@@ -105,6 +108,18 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Vor der Vorabprüfung) · `sudo /usr/local/b
 `acknowledge` beendet die Prüfung und nimmt die Dienste bei erfüllten Voraussetzungen wieder in Betrieb. Möchten Sie Daten wiederherstellen, lassen Sie den Punkt geschützt und fahren Sie wie folgt fort.
 
 ## Daten wiederherstellen {#データを復旧する場合}
+
+**Sicherung wiederherstellen** · `sudo n624-latex server setup --cui`
+
+Ersetzt Datenbank, Konten, Aufträge und Eingaben. Spätere Änderungen und nicht gesicherte Dateien gehen verloren. Auf dem Server den Namen einer lokalen Sicherung derselben Version angeben. `lostOrChanged` prüfen und `ID` durch den Wert von `approval` ersetzen. Nach Unterbrechung `recover` ausführen. Vor dem Entsperren Zugriffsrechte prüfen.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
 
 Änderungen seit dem Backup gehen verloren. Bei dieser Version lässt sich die Anwendung allein nicht zurücksetzen. Erproben Sie die Datenwiederherstellung vor dem Produktionseinsatz auf einem Testhost.
 

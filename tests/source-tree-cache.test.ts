@@ -21,6 +21,7 @@ import {
   recoverSourceTreeReaders,
 } from "../apps/renderer-worker/src/source-tree-cache.js";
 import * as docker from "../apps/renderer-worker/src/docker.js";
+import { recoverStaleLeases } from "../apps/renderer-worker/src/recovery.js";
 import {
   identifyDraftWorkCache,
   loadDraftWorkCache,
@@ -37,6 +38,7 @@ import { sha256Hex } from "../packages/shared/src/index.js";
 import {
   ProjectDraftOperations,
   ProjectOperations,
+  RendererDatabase,
   type SourceTreeRow,
 } from "@latex-renderer/database";
 afterEach(() => vi.restoreAllMocks());
@@ -94,6 +96,141 @@ async function fixture() {
   }
 }
 describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)", () => {
+  it.skipIf(process.platform !== "linux")(
+    "recovers an unpublished receipt and keeps only the newest waiting Draft after restart",
+    async () => {
+      const f = await fixture();
+      const inspect = vi
+        .spyOn(docker, "runDocker")
+        .mockRejectedValueOnce(new Error("daemon unavailable"))
+        .mockResolvedValue("");
+      try {
+        const actor = {
+          userId: identity.userId,
+          type: "user",
+          id: identity.userId,
+        };
+        const project = new ProjectOperations(f.database).create(
+          actor,
+          "Recovery",
+        );
+        const draft = await f.renders.startSharedDraft(identity, project.id);
+        const { jobId } = f.renders.queueSharedDraftPreview(
+          identity,
+          project.id,
+          draft.version,
+        );
+        const time = "2000-01-01T00:00:00.000Z";
+        const job = defined(f.database.worker.claimNext("old", time, time));
+        expect(job.id).toBe(jobId);
+        f.database.worker.transitionOwned(
+          jobId,
+          "old",
+          job.lease_generation,
+          ["validating"],
+          "running",
+          time,
+        );
+        const output = join(
+          f.storage,
+          "jobs",
+          jobId,
+          "outputs",
+          String(job.lease_generation),
+        );
+        const staging = join(
+          f.storage,
+          "jobs",
+          jobId,
+          "attempts",
+          String(job.lease_generation),
+          "staging",
+        );
+        await mkdir(output, { recursive: true });
+        await mkdir(staging, { recursive: true });
+        await writeFile(join(staging, ".input-checks"), "1");
+        await writeFile(join(output, "result.pdf"), "uncommitted");
+        const key = {
+          userId: identity.userId,
+          projectId: project.id,
+          version: draft.version,
+          key: "a".repeat(64),
+        };
+        f.config.draftWorkCacheBytes = 1024;
+        expect(
+          await storeDraftWorkCache(
+            f.database,
+            f.config,
+            key,
+            job,
+            staging,
+            output,
+          ),
+        ).toBe(true);
+        const edit = await f.renders.draftFiles.saveDraftText(
+          actor,
+          project.id,
+          draft.version,
+          "main.tex",
+          pipelineDocument(),
+        );
+        const latest = f.renders.queueSharedDraftPreview(
+          identity,
+          project.id,
+          edit.version,
+        );
+        const restarted = new RendererDatabase(f.config.databasePath);
+        try {
+          const usage = () =>
+            restarted.jobs.storageBreakdownForUser(identity.userId);
+          await recoverStaleLeases(restarted, f.config);
+          expect(usage().draftCacheBytes).toBe(1);
+          expect(await readFile(join(output, "result.pdf"), "utf8")).toBe(
+            "uncommitted",
+          );
+          expect(restarted.drafts.renderInput(jobId)?.files).toHaveLength(1);
+          expect(restarted.worker.claimNext("new", time, time)).toBeUndefined();
+          expect(
+            await loadDraftWorkCache(restarted, f.config, {
+              ...key,
+              version: edit.version,
+            }),
+          ).toBe("seed_unavailable");
+          restarted.raw
+            .prepare("UPDATE jobs SET lease_expires_at=? WHERE id=?")
+            .run(time, jobId);
+          await recoverStaleLeases(restarted, f.config);
+          expect(inspect).toHaveBeenCalledTimes(2);
+          expect(restarted.jobs.get(jobId)).toMatchObject({
+            status: "canceled",
+            error_code: "DRAFT_SUPERSEDED",
+            lease_owner: null,
+          });
+          expect(restarted.drafts.renderInput(jobId)?.files).toEqual([]);
+          expect(
+            restarted.artifacts.getDownloadable(jobId, "result.pdf"),
+          ).toBeUndefined();
+          for (const path of [output, staging])
+            await expect(lstat(path)).rejects.toMatchObject({ code: "ENOENT" });
+          expect(usage()).toMatchObject({
+            draftCacheBytes: 0,
+            reservedOutputBytes: defined(restarted.jobs.get(latest.jobId))
+              .reserved_output_bytes,
+          });
+          expect(restarted.worker.claimNext("new", time, time)?.id).toBe(
+            latest.jobId,
+          );
+          expect(restarted.projects.revisionCount(project.id)).toBe(0);
+        } finally {
+          restarted.close();
+        }
+      } finally {
+        inspect.mockRestore();
+        await f.close();
+      }
+    },
+  );
+
   it("seeds only committed owner-bound Draft builds and falls back after a preamble, Runtime or file change", async () => {
     const f = await fixture();
     try {

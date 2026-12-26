@@ -15,6 +15,7 @@ n624-latex auth login --api-key-stdin
 n624-latex render /path/to/project
 n624-latex jobs get job_...
 n624-latex jobs download job_... --output .render
+n624-latex jobs download job_... --preview-page 2 --dpi 300 --output .render
 ```
 
 `n624-latex auth status` shows the effective connection origin and the credential source, including the saved profile name, the environment variable `LATEX_RENDER_API_KEY`, or an indication that no credential is configured. The same information is available with `--json`.
@@ -46,6 +47,18 @@ the previous Job's original expiry and may make its outputs immediately
 unavailable. Clear the selection before deleting the Project or Job. Use
 `--json` for structured output. The rendering key needs `render:project:state:read`
 to inspect the selection and `render:project:state:write` to change it.
+
+### Storage and revision cleanup
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects plan-cleanup <project-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> --plan-hash <planHash> --yes
+```
+
+A plan removes nothing. Cleanup accepts only the planned selection and refuses it
+if a reference or protection has changed. Use `projects protect` to keep a saved
+revision and `projects cleanup-status` to read the result again within 24 hours.
 
 For the complete and current command reference, setup/repair flow, JSON contract, and artifact layout, use [`docs/public/cli.md`](docs/public/cli.md).
 

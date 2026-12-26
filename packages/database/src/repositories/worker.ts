@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { SQLInputValue } from "node:sqlite";
 import type { JobStatus, RenderEngine } from "@latex-renderer/contracts";
 import { nowIso } from "@latex-renderer/shared";
+import { previewQueueSql } from "../preview-queue.js";
 import { sameJobCredential } from "../job-credentials.js";
 
 export interface WorkerJobRow {
@@ -16,6 +17,7 @@ export interface WorkerJobRow {
   outputs_json: string;
   lease_generation: number;
   queueWaitMs?: number | null;
+  hasFonts?: true;
 }
 export interface WorkerSubjectState {
   user_status: string;
@@ -73,12 +75,30 @@ const queuedDraftCanStart = `NOT EXISTS (
 export class WorkerRepository {
   constructor(private readonly db: DatabaseSync) {}
 
+  // Keep ownership until the daemon has stopped and the attempt is clean.
+  // The marker survives both a quick lift and a recovery lease takeover.
+  interruptActive(): void {
+    this.db
+      .prepare(
+        "UPDATE jobs SET error_code='LOCKDOWN' WHERE status IN ('validating','running') AND lease_owner IS NOT NULL",
+      )
+      .run();
+  }
+
+  interrupted(jobId: string): boolean {
+    return (
+      this.db
+        .prepare("SELECT 1 FROM jobs WHERE id=? AND error_code='LOCKDOWN'")
+        .get(jobId) !== undefined
+    );
+  }
+
   queueStatus(timestamp = nowIso()): WorkerQueueStatus {
     const rows = this.db
       .prepare(
         `SELECT 'render' AS kind, COUNT(*) AS depth, MIN(queued_at) AS since FROM jobs WHERE status='queued'
          UNION ALL SELECT 'pdfInspection', COUNT(*), MIN(${inspectionQueuedAt}) FROM pdf_inspections WHERE ${inspectionQueue}
-         UNION ALL SELECT 'preview', COUNT(*), MIN(created_at) FROM job_preview_requests WHERE ${previewQueue}
+         UNION ALL SELECT 'preview', COUNT(*), MIN(created_at) FROM ${previewQueueSql} WHERE ${previewQueue}
          UNION ALL SELECT 'documentProbe', COUNT(*), MIN(requested_at) FROM document_probes WHERE ${probeQueue}`,
       )
       .all({ now: timestamp }) as {
@@ -112,6 +132,7 @@ export class WorkerRepository {
       .prepare(
         `SELECT 'inspection' AS kind, MIN(${inspectionQueuedAt}) AS since FROM pdf_inspections WHERE :allowPreview AND ${inspectionQueue}
          UNION ALL SELECT 'preview', MIN(created_at) FROM job_preview_requests WHERE :allowPreview AND ${previewQueue}
+         UNION ALL SELECT 'preview', MIN(created_at) FROM job_preview_variants WHERE :allowPreview AND ${previewQueue}
          UNION ALL SELECT 'probe', MIN(requested_at) FROM document_probes WHERE :allowProbe AND ${probeQueue}
          ORDER BY since, kind`,
       )
@@ -148,14 +169,16 @@ export class WorkerRepository {
     if (
       this.db
         .prepare(
-          "SELECT 1 FROM job_preview_requests WHERE status='running' LIMIT 1",
+          `SELECT 1 FROM ${previewQueueSql} WHERE status='running' LIMIT 1`,
         )
         .get() !== undefined
     )
       return undefined;
     const job = this.db
       .prepare(
-        `SELECT j.id,j.source_size,j.source_sha256,j.status,j.source_id,j.entrypoint,j.engine,j.outputs_json,j.lease_generation,j.queued_at,s.storage_key AS source_storage_key
+        `SELECT j.id,j.source_size,j.source_sha256,j.status,j.source_id,j.entrypoint,j.engine,j.outputs_json,j.lease_generation,j.queued_at,s.storage_key AS source_storage_key,
+        (EXISTS(SELECT 1 FROM job_fonts WHERE job_id=j.id) OR
+         EXISTS(SELECT 1 FROM project_revisions WHERE id=j.project_revision_id AND font_selection<>'')) AS has_fonts
       FROM jobs j LEFT JOIN sources s ON s.id=j.source_id WHERE j.status='queued' AND ${queuedDraftCanStart} AND (? IS NULL OR j.queued_at<=?) AND (? IS NULL OR j.id=?) ORDER BY j.queued_at,j.id LIMIT 1`,
       )
       .get(
@@ -163,9 +186,11 @@ export class WorkerRepository {
         queuedBefore ?? null,
         expectedJobId ?? null,
         expectedJobId ?? null,
-      ) as (WorkerJobRow & { queued_at: string | null }) | undefined;
+      ) as
+      | (WorkerJobRow & { queued_at: string | null; has_fonts: number })
+      | undefined;
     if (job === undefined) return undefined;
-    const { queued_at, ...claimed } = job;
+    const { queued_at, has_fonts, ...claimed } = job;
     const wait =
       queued_at === null ? NaN : Date.parse(now) - Date.parse(queued_at);
     const changed = this.db
@@ -177,6 +202,7 @@ export class WorkerRepository {
     return changed.changes === 1
       ? {
           ...claimed,
+          ...(has_fonts ? { hasFonts: true as const } : {}),
           lease_generation: job.lease_generation + 1,
           queueWaitMs: Number.isSafeInteger(wait) && wait >= 0 ? wait : null,
         }
@@ -311,7 +337,8 @@ export class WorkerRepository {
     return Number(
       this.db
         .prepare(
-          `UPDATE jobs SET status='canceled',render_status='canceled',completed_at=COALESCE(completed_at,?),updated_at=?,output_size=COALESCE(?,output_size),lease_owner=NULL,lease_expires_at=NULL
+          `UPDATE jobs SET status='canceled',render_status='canceled',
+          error_code=CASE WHEN error_code='LOCKDOWN' THEN NULL ELSE error_code END,completed_at=COALESCE(completed_at,?),updated_at=?,output_size=COALESCE(?,output_size),lease_owner=NULL,lease_expires_at=NULL
          WHERE id=? AND lease_owner=? AND lease_generation=?
          AND status IN ('validating','running','canceled')`,
         )
@@ -465,14 +492,29 @@ export class WorkerRepository {
     leaseGeneration: number,
     now: string,
   ): number {
+    // A preview may have acquired a newer waiter while the Worker was down.
+    // Decide under the same lease fence, including a Runtime-only replacement
+    // of the same Draft version. Terminal status releases the frozen inputs.
     return Number(
       this.db
         .prepare(
-          `UPDATE jobs SET status='queued',updated_at=?,lease_owner=NULL,lease_expires_at=NULL
-         WHERE id=? AND lease_owner=? AND lease_generation=?
+          `UPDATE jobs SET status=CASE WHEN superseded THEN 'canceled' ELSE 'queued' END,
+         render_status=CASE WHEN superseded THEN 'canceled' ELSE render_status END,
+         completed_at=CASE WHEN superseded THEN :now ELSE completed_at END,
+         updated_at=:now,lease_owner=NULL,lease_expires_at=NULL,
+         heartbeat_at=NULL,started_at=NULL,runtime_digest=NULL,
+         error_code=CASE WHEN superseded THEN 'DRAFT_SUPERSEDED' END,
+         error_message=CASE WHEN superseded THEN 'A newer draft was queued' END
+         FROM (SELECT EXISTS (
+           SELECT 1 FROM job_draft_inputs active
+           JOIN job_draft_inputs waiting ON waiting.project_id=active.project_id
+           JOIN jobs next ON next.id=waiting.job_id
+           WHERE active.job_id=:jobId AND next.status='queued'
+         ) AS superseded)
+         WHERE id=:jobId AND lease_owner=:recoveryOwner AND lease_generation=:leaseGeneration
          AND status IN ('validating','running')`,
         )
-        .run(now, jobId, recoveryOwner, leaseGeneration).changes,
+        .run({ now, jobId, recoveryOwner, leaseGeneration }).changes,
     );
   }
 }

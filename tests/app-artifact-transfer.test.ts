@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { fetchWithIdleLimit } from "../apps/admin-web/src/assets/app-script.js";
+import { fetchWithIdleLimit } from "../apps/admin-web/src/browser/app/artifact-download.js";
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

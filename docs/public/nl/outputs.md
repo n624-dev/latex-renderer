@@ -4,10 +4,10 @@ category: Web en CLI
 title: PDF, PNG en SVG downloaden
 description: Sla de PDF op, download afbeeldingen van pagina's en exporteer formules en TikZ-tekeningen als SVG of herhaal de extractie.
 navOrder: 55
-updated: "2026-11-25"
+updated: "2026-12-25"
 since: "v1.5.0"
-revision: "3de8369a2a43"
-translatedFrom: "e97403b09546"
+revision: "37e6dc8e6e39"
+translatedFrom: "591789b053c4"
 ---
 
 ## Een PDF openen en opslaan {#pdf-を開く-保存する}
@@ -29,6 +29,18 @@ Gebruik PNG-voorbeelden wanneer je afbeeldingen van hele pagina's nodig hebt. In
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
 ```
+
+PNG's hebben standaard 150 DPI. Geef voor een ander formaat precies één waarde op: resolutie (DPI), lange zijde, breedte of hoogte.
+
+- **Webapp.** Open op de resultatenpagina **Opslaan als PNG in een ander formaat**, vul de waarde in en kies **PNG opslaan**.
+- **CLI.** Voeg aan `--preview-page` de optie `--dpi` of een van `--long-edge-px`, `--width-px`, `--height-px` toe. Het voorbeeld slaat bestanden op zoals `.render/previews/dpi-300/page-2.png`.
+- **HTTP-API en MCP.** Geef een van de parameters `dpi`, `longEdgePx`, `widthPx`, `heightPx` op wanneer je een paginavoorbeeld opvraagt.
+
+```sh
+n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
+```
+
+Maximaal 1.200 DPI of 8.192 px per zijde is mogelijk. Een afbeelding mag hoogstens 16 miljoen pixels en 10 MiB groot zijn, bij A4 ongeveer 400 DPI. Een grotere aanvraag geeft een fout, nooit een kleinere afbeelding. De PDF wordt niet opnieuw gecompileerd.
 
 ## Formules en TikZ opslaan als SVG {#数式と-tikz-を-svg-で保存する}
 

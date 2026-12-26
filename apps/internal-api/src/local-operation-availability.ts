@@ -54,6 +54,10 @@ export const localOperationScopes = {
   list_project_pdf_reviews: "render:project:state:read",
   update_project_document_conditions: "render:project:state:write",
   adopt_project_revision: "render:project:state:write",
+  get_project_output_retention: "render:project:state:read",
+  get_project_final_version: "render:project:state:read",
+  update_project_output_retention: "render:project:state:write",
+  update_project_final_version: "render:project:state:write",
   record_project_pdf_review: "render:project:state:write",
   get_project_draft: "render:draft:read",
   get_project_draft_file: "render:draft:read",
@@ -140,9 +144,16 @@ export function localOperationAvailability(
     const scope = localOperationScopes[tool];
     const required =
       scope === null ? [] : typeof scope === "string" ? [scope] : scope;
-    const missingScopes =
+    // Registered search uses the font read grant independently of Runtime search.
+    const registeredSearch =
+      tool === "search_fonts" &&
+      hasStorage &&
+      keyScopes.includes("render:fonts:read");
+    const previewRead =
       draftPreview &&
-      (tool === "get_render_status" || tool === "download_render_artifacts")
+      (tool === "get_render_status" || tool === "download_render_artifacts");
+    const missingScopes =
+      registeredSearch || previewRead
         ? []
         : required.filter(
             (grant) =>

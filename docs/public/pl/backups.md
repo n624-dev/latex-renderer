@@ -4,13 +4,15 @@ category: Własny serwer
 title: Tworzenie, weryfikowanie i odtwarzanie kopii zapasowych
 description: Czym różnią się kopie okresowe od punktów odzyskiwania aktualizacji, jak zweryfikować archiwum i odtworzyć dane.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "000237daacab"
-translatedFrom: "5919926de283"
+revision: "afd89f8e6bb7"
+translatedFrom: "489ccd13fd39"
 ---
 
 ## Zawartość kopii {#何が保存されるか}
+
+Zaplanowane kopie zapasowe zawierają oryginalne pliki PDF i SVG przechowywane długoterminowo. Po usunięciu plików roboczych pozostają one w istniejących kopiach do czasu ich wygaśnięcia.
 
 | Rodzaj | Zawartość | Zastosowanie |
 | --- | --- | --- |
@@ -18,13 +20,14 @@ translatedFrom: "5919926de283"
 | **Punkt odzyskiwania aktualizacji** | SQLite tuż przed aktualizacją, cały magazyn aplikacji i informacje o wcześniejszych wersjach | Badanie awarii i odtwarzanie poprzedniego stanu |
 | **Osobna kopia konfiguracji hosta** | Pliki takie jak `/etc/latex-renderer/`, klucze prywatne, certyfikaty TLS i stan Akebi | Odbudowa hosta po awarii |
 
+- Zaplanowane kopie zapasowe obejmują też pliki PDF i SVG zachowane w projektach. W podglądzie przywracania `finalFiles` zlicza każdy plik tylko raz.
 - Po odtworzeniu kopii okresowej otwórz projekt w edytorze, aby ponownie wygenerować podgląd. Wyniki zadań tymczasowych oraz robocze pamięci podręczne nie wchodzą w skład kopii.
 - Zabezpiecz osobno konfigurację, certyfikaty i klucz deszyfrujący (tożsamość age). **Przechowuj zaszyfrowane kopie i klucz w różnych bezpiecznych miejscach, by jedno zdarzenie nie pozbawiło Cię obu.**
 
 ## Ręczne tworzenie kopii {#手動で作成する}
 
-1. Zaloguj się jako właściciel i otwórz **Administracja → System → Kopie zapasowe**.
-2. Kliknij **Utwórz kopię zapasową** i odśwież stronę, aby sprawdzić wynik usługi. W sekcji **Najnowsza lokalna kopia zapasowa** sprawdź nazwę i czas archiwum. **Wolne miejsce na kopie zapasowe** pokazuje wolne miejsce w lokalizacji docelowej.
+1. Zaloguj się jako właściciel i otwórz **[Administracja → Kopie zapasowe](/admin/backups/)**.
+2. Wybierz **Utwórz kopię zapasową** i potwierdź. Wynik pojawi się automatycznie. W sekcji **Najnowsza lokalna kopia zapasowa** sprawdź nazwę i czas archiwum. **Wolne miejsce na kopie zapasowe** pokazuje wolne miejsce w lokalizacji docelowej.
 3. Kliknij **Zweryfikuj najnowszą kopię** i w sekcji **Ostatnia weryfikacja** sprawdź nazwę pliku oraz czas. Na serwerze musi być dostępny klucz deszyfrujący.
 
 ### Tworzenie i sprawdzanie kopii z wiersza poleceń {#コマンドで作成-検証する}
@@ -105,6 +108,18 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Przed kontrolą wstępną) · `sudo /usr/loc
 `acknowledge` kończy przegląd i wznawia usługi, gdy są spełnione warunki. Jeśli zamierzasz odtworzyć dane, pozostaw ochronę punktu i przejdź dalej.
 
 ## Odtwarzanie danych {#データを復旧する場合}
+
+**Przywróć kopię zapasową** · `sudo n624-latex server setup --cui`
+
+Zastępuje bazę danych, konta, zadania i dane wejściowe. Późniejsze zmiany i pliki spoza kopii zostaną utracone. Na serwerze podaj nazwę lokalnej kopii z tej samej wersji. Sprawdź `lostOrChanged` i zastąp `ID` wartością `approval`. Po przerwaniu uruchom `recover`. Sprawdź dostęp przed zdjęciem blokady.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
 
 Zmiany wprowadzone po wykonaniu kopii zostaną utracone. W tej wersji nie można cofnąć aktualizacji samej aplikacji. Przećwicz odtwarzanie na hoście testowym przed wykonaniem go w środowisku produkcyjnym.
 

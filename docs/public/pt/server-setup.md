@@ -4,10 +4,10 @@ category: Hospedagem própria
 title: Assistente de configuração do servidor
 description: Configure autenticação, HTTPS e limites de execução em um servidor preparado usando um navegador ou terminal.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "89027807b597"
-translatedFrom: "ff7dac802cb8"
+revision: "eaec207b163c"
+translatedFrom: "da38937c2d97"
 ---
 
 ## Escolher o procedimento {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "ff7dac802cb8"
 Para uma nova instalação, [prepare o servidor](/pt/docs/self-hosting/#準備するもの) e abra o assistente em um **navegador**. Em instalações existentes, o mesmo assistente permite alterar o login e os limites de execução.
 
 - Execute `sudo /usr/bin/n624-latex server setup --plan` no servidor para verificar os pacotes necessários e o espaço livre. Resolva as pendências indicadas e repita a verificação.
-- Para alterar uma instalação existente com HTTPS dedicado ou HTTPS na LAN (Akebi), acrescente `--ingress` ao comando de inicialização.
+- A configuração inicial tem cinco etapas. Após a instalação, verifique o estado na visão geral e aplique um grupo de configurações de cada vez. Use `--ingress` para abrir diretamente Rede e HTTPS. As verificações automáticas não prolongam a sessão. Ela termina após 10 minutos de inatividade ou 30 minutos no total.
 - Se o Docker informar que faltam módulos do kernel em um host mínimo, siga as instruções e tente novamente. Por exemplo, se exigir `nf_tables`, um administrador deve executar `sudo modprobe nf_tables`.
 
 ## Abrir no navegador {#ブラウザで開く}
@@ -137,7 +137,14 @@ A [página Sistema](/admin/system/) mostra se o limite está ativo. Só um propr
 
 ### Retenção de resultados e fontes {#render-retention-controls}
 
-Em [Sistema na administração](/admin/system/), confira os valores atuais e visualize o impacto das mudanças. Também é possível usar `n624-latex admin system config preview <key> [value]`. Configure separadamente a retenção dos resultados avulsos, dos resultados de projetos e das fontes avulsas. Cada novo trabalho registra esses valores na admissão. As prévias de rascunhos também registram as configurações de retenção no momento da aceitação. A prévia de alterações na administração informa que nenhum item existente será alterado, incluindo as prévias de rascunhos e o histórico de trabalhos. Na limpeza de registros antigos sem valor registrado, vale o padrão do host. Consulte a [retenção dos resultados e a proteção dos downloads](/pt/docs/api/#render-retention).
+Use `--user` para definir um limite por usuário dentro do limite do servidor. Com `allow_project_artifact_pinning` em 0, novas retenções de longo prazo são bloqueadas. As atuais permanecem. Só um proprietário pode retirar o bloqueio.
+
+```sh
+n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
+n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+```
+
+Em [Definições na administração](/admin/settings/), confira os valores atuais e visualize o impacto das mudanças. Também é possível usar `n624-latex admin system config preview <key> [value]`. Configure separadamente a retenção dos resultados avulsos, dos resultados de projetos e das fontes avulsas. Cada novo trabalho registra esses valores na admissão. As prévias de rascunhos também registram as configurações de retenção no momento da aceitação. Aplica-se aos novos trabalhos aceitos. Na limpeza de registros antigos sem valor registrado, vale o padrão do host. Consulte a [retenção dos resultados e a proteção dos downloads](/pt/docs/api/#render-retention).
 
 ### Versões anteriores e instalações manuais {#旧版-手動配置の場合}
 

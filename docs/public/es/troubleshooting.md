@@ -4,10 +4,10 @@ category: Solución de problemas y seguridad
 title: Solución de problemas
 description: Diagnostica fallos de inicio de sesión, instalación, conversión y descarga.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "a5c57449a36b"
-translatedFrom: "e5ae8bbeddd2"
+revision: "72b9c5e9dc23"
+translatedFrom: "a5c2ee9b8203"
 ---
 
 ## Por dónde empezar {#確認する順序}
@@ -15,6 +15,8 @@ translatedFrom: "e5ae8bbeddd2"
 1. **Consulta el [estado del servicio](/status/)** para comprobar si hay una incidencia general o un mantenimiento.
 2. **Comprueba el trabajo existente.** Si ya iniciaste una conversión, abre el mismo trabajo en **Historial** o ejecuta `n624-latex jobs get <jobId>` en la CLI.
 3. **Revisa los diagnósticos y el registro.** En la web, abre los diagnósticos de la página de resultados. En la CLI, consulta `.render/errors.json` y el registro detallado `.render/compile.log`.
+
+Los administradores pueden ejecutar `n624-latex admin notifications list` o elegir `notifications` en el menú `n624-latex admin`. Añade `--all` para ver el historial. `n624-latex admin notifications get ID` muestra los detalles. `n624-latex admin notifications seen ID --yes` marca la notificación como leída para todos. Se cierra al resolverse el problema. Solo los propietarios ven los avisos de copias de seguridad.
 
 ## Problemas frecuentes {#代表的な問題}
 
@@ -47,7 +49,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **El destino está en uso o aparece `OUTPUT_BUSY`.**
   Cierra el visor que tenga abierto el PDF de salida o espera a que termine el proceso que escribe en esa carpeta y vuelve a descargar.
 - **Resultado caducado o almacenamiento insuficiente.**
-  Para un resultado caducado, vuelve a convertir la revisión guardada o los archivos locales. Si alcanzaste tu cuota, elimina trabajos terminados que ya no necesites. Si el disco del servidor está lleno, avisa al administrador.
+  Para un resultado caducado, vuelve a convertir la revisión guardada o los archivos locales. Si alcanzaste tu cuota, elimina trabajos terminados que ya no necesites. Si el disco del servidor está lleno, avisa al administrador. También puedes [planificar y eliminar revisiones guardadas](/es/docs/cli/#revision-cleanup) que ya no necesites.
 
 ## Almacenamiento de la salida de renderizado en un servidor propio {#output-storage}
 

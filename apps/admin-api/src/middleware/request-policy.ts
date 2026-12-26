@@ -1,3 +1,4 @@
+import { conditionalRead } from "./conditional-read.js";
 import type { Hono } from "hono";
 import { AppError } from "@latex-renderer/shared";
 import type { AdminDependencies } from "../types.js";
@@ -26,7 +27,7 @@ export function installRequestPolicy(app: Hono, deps: AdminDependencies): void {
           "Access-Control-Allow-Origin": origin,
           "Access-Control-Allow-Credentials": "true",
           "Access-Control-Allow-Headers":
-            "Content-Type,X-CSRF-Token,Authorization,Idempotency-Key,Prefer,X-Request-Id",
+            "Content-Type,X-CSRF-Token,Authorization,Idempotency-Key,Prefer,X-Request-Id,If-None-Match,X-Background-Refresh,X-Requested-With",
           "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE,OPTIONS",
           Vary: "Origin",
         },
@@ -47,10 +48,14 @@ export function installRequestPolicy(app: Hono, deps: AdminDependencies): void {
     if (origin !== undefined) {
       c.header("Access-Control-Allow-Origin", origin);
       c.header("Access-Control-Allow-Credentials", "true");
-      c.header("Access-Control-Expose-Headers", "X-Request-Id");
+      c.header(
+        "Access-Control-Expose-Headers",
+        "X-Request-Id,ETag,Retry-After",
+      );
       c.header("Vary", "Origin");
     }
   });
+  app.use("*", conditionalRead(deps.writeEnabled));
 }
 
 export function isMutation(method: string): boolean {

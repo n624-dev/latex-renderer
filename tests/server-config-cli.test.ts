@@ -41,7 +41,7 @@ import { installationSnapshotDigest } from "../deploy/scripts/server-install-tra
 import {
   RendererDatabase,
   resolveRuntimeSetting,
-} from "@latex-renderer/database";
+} from "../packages/database/src/index.js";
 import { httpIdleConfiguration } from "../deploy/scripts/http-idle-server.mjs";
 import { managerIdleConfiguration } from "../deploy/scripts/runtime-mode.mjs";
 import { workerIdleConfiguration } from "../deploy/scripts/worker-demand.mjs";
@@ -357,6 +357,26 @@ describe("shared typed setup settings", () => {
       ).toMatchObject({ lanHttps: { termsAccepted: true } });
     },
   );
+
+  it("excludes only the original orphan seed from Setup overrides", async () => {
+    const path = join(await directory(), "renderer.sqlite3");
+    const database = new RendererDatabase(path);
+    try {
+      database.migrate();
+      const review = initialServerSetupDefaults();
+      const read = async () =>
+        (await readSetupRuntimeOverrides(review, path))
+          .SOURCE_ORPHAN_RETENTION_MINUTES;
+      expect(await read()).toBeUndefined();
+      const key = "source_orphan_retention_minutes";
+      database.settings.upsert(key, 60, "owner", "saved");
+      expect(await read()).toBe(60);
+      database.settings.delete(key);
+      expect(await read()).toBeUndefined();
+    } finally {
+      database.close();
+    }
+  });
 
   it("reads effective DB overrides from verified source with the same resolver as the app", async () => {
     const path = join(await directory(), "renderer.sqlite3");
@@ -714,6 +734,33 @@ describe("non-interactive approval and secret channels", () => {
       ),
     ).toBe(2);
     expect(inspect).toHaveBeenCalledOnce();
+    for (const [name, hours] of [
+      ["operator.sourceRetentionHours", 336],
+      ["operator.renderArtifactRetentionHours", 48],
+      ["operator.projectArtifactRetentionHours", 960],
+    ] as const) {
+      expect(
+        wizardSettings({ scope: "existing-prepared-host", review: current }),
+      ).toContainEqual(
+        expect.objectContaining({
+          name,
+          editable: true,
+          unit: "hours",
+          minimum: 1,
+        }),
+      );
+      expect(await run("--set", `${name}=${hours}`)).toBe(0);
+      expect(output.mock.lastCall?.[0]).toMatchObject({
+        diff: [{ name, after: hours }],
+      });
+      expect(await run("--set", `${name}=0`)).toBe(2);
+    }
+    expect(await run("--set", "operator.sourceOrphanRetentionMinutes=75")).toBe(
+      0,
+    );
+    expect(await run("--set", "operator.sourceOrphanRetentionMinutes=4")).toBe(
+      2,
+    );
     expect(await run("--set", "operator.artifactRetentionHours=12")).toBe(0);
     expect(output.mock.lastCall?.[0]).toMatchObject({
       diff: [

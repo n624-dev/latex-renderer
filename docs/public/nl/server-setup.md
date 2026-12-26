@@ -4,10 +4,10 @@ category: Eigen server
 title: De installatiewizard voor de server
 description: Stel authenticatie, HTTPS en uitvoeringslimieten in op een voorbereide server via de browser of terminal.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "96622783214b"
-translatedFrom: "ff7dac802cb8"
+revision: "047f173b9e23"
+translatedFrom: "da38937c2d97"
 ---
 
 ## Een werkwijze kiezen {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "ff7dac802cb8"
 [Bereid de server voor](/nl/docs/self-hosting/#準備するもの) bij een nieuwe installatie en open de wizard in een **browser**. Bij een bestaande installatie kun je met dezelfde wizard de aanmeldmethode en uitvoeringslimieten wijzigen.
 
 - Voer `sudo /usr/bin/n624-latex server setup --plan` uit op de server om de vereiste pakketten en vrije ruimte te controleren. Verhelp gemelde tekorten en herhaal de controle.
-- Voeg `--ingress` toe aan de startopdracht als je een bestaande installatie met eigen HTTPS of HTTPS op het LAN (Akebi) wilt wijzigen.
+- De eerste installatie bestaat uit vijf stappen. Bekijk daarna de status in het overzicht en pas één groep instellingen tegelijk toe. Met `--ingress` opent u Netwerk en HTTPS rechtstreeks. Automatische controles verlengen de sessie niet. Deze eindigt na 10 minuten inactiviteit of 30 minuten in totaal.
 - Meldt Docker op een minimale host dat er kernelmodules ontbreken, volg dan de aanwijzingen en probeer het opnieuw. Is bijvoorbeeld `nf_tables` vereist, dan moet een beheerder `sudo modprobe nf_tables` uitvoeren.
 
 ## Openen in een browser {#ブラウザで開く}
@@ -137,7 +137,14 @@ De [pagina Systeem](/admin/system/) laat zien of de limiet actief is. Alleen een
 
 ### Bewaartermijnen voor resultaten en bronnen {#render-retention-controls}
 
-Via [Systeem in het beheergedeelte](/admin/system/) kun je de huidige instellingen en het effect van wijzigingen bekijken. Via de CLI kan dat met `n624-latex admin system config preview <key> [value]`. Stel de bewaartermijn apart in voor losse resultaten, projectresultaten en losse bronnen. Bij acceptatie worden de geldende bewaartermijnen vastgelegd voor nieuwe opdrachten en voorvertoningen van concepten. Het wijzigingsoverzicht in het beheergedeelte toont nul gewijzigde bestaande items, inclusief voorvertoningen van concepten en taakgeschiedenis. Bij het opruimen van oudere items zonder vastgelegde waarde geldt de standaardwaarde van de host. Zie [bewaartermijnen en bescherming van downloads](/nl/docs/api/#render-retention).
+Gebruik `--user` voor een gebruikerslimiet binnen de serverlimiet. Met `allow_project_artifact_pinning` op 0 blokkeer je nieuwe langdurige opslag. Bestaande opslag blijft behouden. Alleen een eigenaar kan dit opheffen.
+
+```sh
+n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
+n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+```
+
+Via [Instellingen in het beheergedeelte](/admin/settings/) kun je de huidige instellingen en het effect van wijzigingen bekijken. Via de CLI kan dat met `n624-latex admin system config preview <key> [value]`. Stel de bewaartermijn apart in voor losse resultaten, projectresultaten en losse bronnen. Bij acceptatie worden de geldende bewaartermijnen vastgelegd voor nieuwe opdrachten en voorvertoningen van concepten. Geldt voor nieuw geaccepteerde taken. Bij het opruimen van oudere items zonder vastgelegde waarde geldt de standaardwaarde van de host. Zie [bewaartermijnen en bescherming van downloads](/nl/docs/api/#render-retention).
 
 ### Eerdere versies en handmatige installaties {#旧版-手動配置の場合}
 

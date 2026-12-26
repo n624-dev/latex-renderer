@@ -401,11 +401,16 @@ export async function runServerSetupCui(host, io) {
             t("recoverInterruptedSetup"),
             t("quitMenu"),
             t("environmentInventory"),
+            ...(!initial && !ingress ? [t("restoreMenu")] : []),
           ],
           t("selectCategory"),
         );
         if (selected === -1 || selected === categories.length + 2)
           return { applied: false };
+        if (selected === categories.length + 4 && !initial && !ingress) {
+          const { restoreMenu } = await import("./restore-command.mjs");
+          return await restoreMenu(io);
+        }
         if (selected === categories.length + 3) {
           const inventory = setupEnvironmentInventory(
             state.review,

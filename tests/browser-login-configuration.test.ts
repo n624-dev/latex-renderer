@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { normalizeBrowserLoginConfiguration as normalize } from "../apps/admin-web/src/assets/auth-configuration.js";
+import { normalizeBrowserLoginConfiguration as normalize } from "../apps/admin-web/src/browser/auth-configuration.js";
 
 const password = { id: "password" };
 const oidc = { id: "oidc", displayName: "School Account" };

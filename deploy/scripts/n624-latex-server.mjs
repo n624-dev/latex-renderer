@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { isMainModule } from "./is-main-module.mjs";
 import { serverArchive } from "./release-build-policy.mjs";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -23,6 +24,7 @@ import { text } from "node:stream/consumers";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { parseArgs } from "node:util";
 import { acquireInheritedMutationLockForPath } from "./inherited-mutation-lock.mjs";
+import { withHostMutationLock } from "./mutation-lock.mjs";
 import { selectSetupVersion } from "./n624-setup-version.mjs";
 import {
   readRendererOutputState,
@@ -152,7 +154,7 @@ async function installedRelease() {
   return path;
 }
 
-async function freshPreflight() {
+export async function freshPreflight(report) {
   const os = await readFile("/etc/os-release", "utf8");
   const id = /^ID="?([a-z]+)"?$/m.exec(os)?.[1];
   const version = /^VERSION_ID="?([0-9.]+)"?$/m.exec(os)?.[1];
@@ -168,8 +170,14 @@ async function freshPreflight() {
     !(await optional("/run/systemd/system"))
   )
     throw new Error("Server setup requires systemd on amd64 or arm64");
+  if (report)
+    Object.assign(report, {
+      os: id + " " + version + " (" + process.arch + ")",
+      systemd: true,
+    });
   for (const path of ["/opt", "/var/lib"]) {
     const { bsize, bavail } = await statfs(path, { bigint: true });
+    if (report) report[path] = Number(bsize * bavail);
     if (bsize * bavail < 5n * 1024n ** 3n)
       throw new Error(`Server setup requires at least 5 GiB free on ${path}`);
   }
@@ -188,6 +196,10 @@ async function freshPreflight() {
       }
       await controlled(path);
     }
+  }
+  if (report) {
+    report.Docker = !missing.some((name) => name.startsWith("Docker"));
+    report.Nginx = !missing.includes("Nginx");
   }
   return missing;
 }
@@ -698,7 +710,7 @@ async function main() {
     return;
   }
   const usage =
-    "Usage: n624-latex server setup [--web|--cui] [--ingress|--candidate vX.Y.Z-rc.N] [--plan] | server ai --help | server config --help | server auth --help | server recovery status | server recovery acknowledge POINT_ID";
+    "Usage: n624-latex server setup [--web|--cui] [--ingress|--candidate vX.Y.Z-rc.N] [--plan] | server ai --help | server config --help | server auth --help | server restore --help | server recovery status | server recovery acknowledge POINT_ID";
   const ai = args[0] === "ai" || args[0] === "chatgpt";
   const aiUsage =
     "Usage: n624-latex server ai --skip | --status | --stop | --retire-key | --connect GATEWAY_HTTPS_ORIGIN [--rotate-agent-key]";
@@ -716,7 +728,8 @@ async function main() {
   if (args[0] === "config" || args[0] === "auth") {
     process.exitCode = await runServerConfigCommand(args, configContext, {
       input: process.stdin,
-      output: (value) => process.stdout.write(JSON.stringify(value) + "\n"),
+      output: (value, text) =>
+        process.stdout.write(text ?? JSON.stringify(value) + "\n"),
     });
     return;
   }
@@ -724,6 +737,15 @@ async function main() {
     throw new Error(
       "Run server commands from the system installation with sudo on Debian or Ubuntu",
     );
+  if (args[0] === "restore") {
+    if (!(await installedRelease()))
+      throw new Error("Complete Renderer setup first.");
+    const { restoreCommand } = await import("./restore-command.mjs");
+    process.exitCode = await restoreCommand(args.slice(1), (message) =>
+      console.log(message),
+    );
+    return;
+  }
   if (
     args[0] === "recovery" &&
     ((args.length === 2 && args[1] === "status") ||
@@ -754,32 +776,31 @@ async function main() {
       ]);
       return;
     }
-    if (args.length === 2 && action === "--stop") {
-      run("/usr/bin/systemctl", ["disable", "--now", unit]);
-      return;
-    }
-    if (args.length === 2 && action === "--retire-key") {
-      const release = await installedRelease();
-      if (!release) throw new Error("Complete Renderer setup first.");
-      await setupCommand(["setup", "agent", release, action]);
-      run("/usr/bin/systemctl", ["disable", "--now", unit]);
-      return;
-    }
+    const stop = args.length === 2 && action === "--stop";
+    const retire = args.length === 2 && action === "--retire-key";
     const origin = args[2];
     const rotate = args.length === 4 && args[3] === "--rotate-agent-key";
-    if ((args.length !== 3 && !rotate) || args[1] !== "--connect" || !origin)
+    if (
+      !stop &&
+      !retire &&
+      ((args.length !== 3 && !rotate) || action !== "--connect" || !origin)
+    )
       throw new Error(aiUsage);
-    const release = await installedRelease();
-    if (!release) throw new Error("Complete Renderer setup first.");
-    await setupCommand([
-      "setup",
-      "agent",
-      release,
-      "--connect",
-      origin,
-      ...(rotate ? ["--rotate-agent-key"] : []),
-    ]);
-    return;
+    return withHostMutationLock(async () => {
+      if (!stop) {
+        const release = await installedRelease();
+        if (!release) throw new Error("Complete Renderer setup first.");
+        await setupCommand([
+          "setup",
+          "agent",
+          release,
+          action,
+          ...(retire ? [] : [origin]),
+          ...(rotate ? ["--rotate-agent-key"] : []),
+        ]);
+      }
+      if (stop || retire) run("/usr/bin/systemctl", ["disable", "--now", unit]);
+    });
   }
   if (args[0] !== "setup") throw new Error(usage);
   const { values, tokens } = parseArgs({
@@ -926,7 +947,10 @@ async function main() {
   }
   const env = {
     ...environment,
+    LC_MESSAGES: process.env.LC_MESSAGES ?? "C",
     UPDATE_DEPLOY_USER: process.env.SUDO_USER ?? "",
+    // Only for the audit log.
+    SUDO_UID: process.env.SUDO_UID ?? "",
   };
   if (scope === "--initial" && !pending)
     env.N624_INITIAL_RUNTIME = await prepareInitialApplication(release, {
@@ -936,12 +960,13 @@ async function main() {
   await finishSetup(release);
 }
 
-try {
-  await main();
-} catch (error) {
-  console.error(`n624-latex: ${error.message}`);
-  process.exitCode =
-    Number.isInteger(error.status) && error.status > 0 && error.status <= 255
-      ? error.status
-      : 1;
-}
+if (isMainModule(import.meta.url))
+  try {
+    await main();
+  } catch (error) {
+    console.error(`n624-latex: ${error.message}`);
+    process.exitCode =
+      Number.isInteger(error.status) && error.status > 0 && error.status <= 255
+        ? error.status
+        : 1;
+  }

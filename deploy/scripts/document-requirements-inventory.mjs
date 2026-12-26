@@ -180,6 +180,8 @@ export async function collectDocumentRequirementsInventory(
         sed 's/\.sty$//' "$matches"
         find /opt/texlive/2026/texmf-dist/tex -type f -name '*.cls' -printf 'class\t%f\n' > "$matches"
         sed 's/\.cls$//' "$matches"
+        find /opt/texlive/2026/texmf-dist/fonts -type f -name '*.tfm' -printf 'metric\t%f\n'
+        find /opt/texlive/2026/texmf-dist/tex -type f -name '*.fd' -printf 'nfss\t%f\n'
         fc-list --format 'font\t%{family}\t%{style}\t%{charset}\n'
         find /opt/texlive/2026/texmf-dist/fonts -type f \( -name '*.otf' -o -name '*.ttf' \) -print0 > "$matches"
         xargs -0 -r fc-scan --format 'font\t%{family}\t%{style}\t%{charset}\n' < "$matches"

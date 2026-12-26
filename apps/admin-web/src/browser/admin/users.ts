@@ -1,10 +1,22 @@
-import { normalizeBrowserLoginConfiguration } from "../../assets/auth-configuration.js";
-import type {
-  ApiKeyRow,
-  LinkedIdentity,
-  Page,
-  ServiceAccountRow,
-  UserRow,
+import { statusBadge } from "../status.js";
+import {
+  dailyHeader,
+  dailyList,
+  searchForm,
+  watchDaily,
+  rowMenu,
+  listDate,
+  menuButton,
+  identityCheck,
+  blockDialog,
+} from "./view.js";
+import { normalizeBrowserLoginConfiguration } from "../auth-configuration.js";
+import type { ApiKeyRow, LinkedIdentity, UserRow } from "./list-responses.js";
+import {
+  isApiKeyRow,
+  isServiceAccountRow,
+  isUserRow,
+  readPage,
 } from "./list-responses.js";
 import type { AdminView } from "./view.js";
 import { formText, requireElement, required } from "./view.js";
@@ -25,12 +37,12 @@ export function createUsers({
   nextPage,
   out,
   request,
-  section,
-  table,
+
   userDetails,
 }: AdminView) {
   async function users() {
     out.replaceChildren();
+    dailyHeader(out);
     const response = await fetch("/auth/config", {
       credentials: "same-origin",
       cache: "no-store",
@@ -62,61 +74,145 @@ export function createUsers({
     if (query) api.set("query", query);
     const cursor = params.get("cursor");
     if (cursor) api.set("cursor", cursor);
-    const d = (await request(
-      "/users" + (api.size ? "?" + api.toString() : ""),
-    )) as Page<UserRow>;
-    out.innerHTML = section(
-      adminMessage("users"),
-      '<div class="actions"><button id="user-create">' +
-        esc(adminMessage("createUser")) +
-        "</button></div>" +
-        table(
-          d.items,
-          [
-            [adminMessage("email"), (x) => x.email ?? "—"],
-            [adminMessage("displayName"), "display_name"],
-            [adminMessage("role"), (x) => displayLabel(x.role)],
-            [adminMessage("status"), (x) => displayLabel(x.status)],
-            [adminMessage("authentication"), (x) => linkageLabel(x)],
-            [adminMessage("lastSignIn"), (x) => fmt(x.last_login_at)],
-          ],
-          (x) =>
-            '<button class="secondary" data-u-detail="' +
-            esc(x.id) +
-            ('">' +
-              esc(adminMessage("details")) +
-              '</button><details class="row-options"><summary>' +
-              esc(adminMessage("moreActions")) +
-              '</summary><div class="actions"><button class="secondary" data-u-edit="') +
-            esc(x.id) +
-            ('">' + esc(adminMessage("edit")) + "</button>") +
-            (x.role !== "owner" || me.role === "owner"
-              ? '<button class="' +
-                (x.status === "active" ? "danger" : "secondary") +
-                '" data-u-status="' +
-                esc(x.id) +
-                '" data-active="' +
-                String(x.status === "active") +
-                '">' +
-                (x.status === "active"
-                  ? adminMessage("disable")
-                  : adminMessage("enable")) +
-                "</button>"
-              : "") +
-            (me.role === "owner" && x.identities?.length
-              ? '<button class="danger" data-u-unlink="' +
-                esc(x.id) +
-                ('">' + esc(adminMessage("unlinkExternalSignIn")) + "</button>")
-              : "") +
-            (me.role === "owner" && passwordEnabled
-              ? '<button class="secondary" data-u-password="' +
-                esc(x.id) +
-                ('">' + esc(adminMessage("changePassword")) + "</button>")
-              : "") +
-            "</div></details>",
-        ) +
-        nextPage(d.nextCursor),
+    const d = readPage(
+      await request("/users" + (api.size ? "?" + api.toString() : "")),
+      isUserRow,
+      adminMessage("theServerReturnedAnInvalidResponse"),
     );
+    dailyHeader(
+      out,
+      `<button class="primary" data-primary id="user-create">${esc(adminMessage("createUser"))}</button>`,
+    );
+    const list = dailyList(
+      adminMessage,
+      d.items,
+      [
+        [
+          adminMessage("displayName"),
+          "main",
+          (x) =>
+            esc(x.display_name) +
+            (x.id === me.userId
+              ? ` <small>${esc(adminMessage("dailySelf"))}</small>`
+              : ""),
+        ],
+        [
+          adminMessage("status"),
+          "",
+          (x) => statusBadge(x.status, displayLabel(x.status)),
+        ],
+        [adminMessage("role"), "sub", (x) => esc(displayLabel(x.role))],
+        [
+          adminMessage("email"),
+          "sub",
+          (x) => esc(x.email || adminMessage("emailNotSet")),
+        ],
+        [
+          adminMessage("authentication"),
+          "sub hide",
+          (x) => esc(linkageLabel(x)),
+        ],
+        [
+          adminMessage("lastSignIn"),
+          "sub when num",
+          (x) =>
+            esc(
+              x.last_login_at
+                ? listDate(x.last_login_at)
+                : adminMessage("dailyNever"),
+            ),
+        ],
+        [
+          adminMessage("actions"),
+          "act",
+          (x) => {
+            const active = x.status === "active";
+            return rowMenu(
+              adminMessage,
+              x.display_name,
+              menuButton("u-detail", x.id, adminMessage("details")) +
+                (x.role === "owner" && me.role !== "owner"
+                  ? ""
+                  : menuButton("u-edit", x.id, adminMessage("edit") + "…") +
+                    (me.role === "owner" && passwordEnabled
+                      ? menuButton(
+                          "u-password",
+                          x.id,
+                          adminMessage("changePassword") + "…",
+                        )
+                      : "") +
+                    (me.role === "owner" && x.identities?.length
+                      ? menuButton(
+                          "u-unlink",
+                          x.id,
+                          adminMessage("unlinkExternalSignIn") + "…",
+                          true,
+                        )
+                      : "") +
+                    "<hr>" +
+                    menuButton(
+                      "u-status",
+                      x.id,
+                      adminMessage(active ? "disable" : "enable") + "…",
+                      active,
+                      `data-active="${active}"`,
+                    )),
+            );
+          },
+        ],
+      ],
+      {
+        empty: query
+          ? adminMessage("dailyNoUsers", { query })
+          : adminMessage("noData"),
+      },
+    );
+    out.innerHTML =
+      searchForm(
+        adminMessage,
+        "users",
+        query,
+        adminMessage("displayName") + " / " + adminMessage("email"),
+      ) +
+      list.html +
+      nextPage(d.nextCursor);
+    watchDaily(out, adminMessage, {
+      mode: "return",
+      sources: [
+        identityCheck(me),
+        {
+          url: "/auth/config",
+          change(value) {
+            if (
+              JSON.stringify(normalizeBrowserLoginConfiguration(value)) ===
+              JSON.stringify(config)
+            )
+              return;
+            const dialog =
+              document.querySelector<HTMLDialogElement>("dialog[open]");
+            if (dialog) {
+              blockDialog(dialog, adminMessage("dailyChanged"));
+              return false;
+            }
+            requireElement<HTMLButtonElement>(document, "#refresh").click();
+          },
+        },
+        {
+          url: "/admin/api/v1/users" + (api.size ? "?" + api.toString() : ""),
+          change(value) {
+            const page = readPage(
+              value,
+              isUserRow,
+              adminMessage("theServerReturnedAnInvalidResponse"),
+            );
+            return list.update(
+              page.items,
+              !query && !cursor && !page.nextCursor && !d.nextCursor,
+            );
+          },
+        },
+      ],
+    });
     requireElement<HTMLButtonElement>(document, "#user-create").onclick =
       () => {
         const authFields = (type: string) =>
@@ -303,7 +399,8 @@ export function createUsers({
             ? adminMessage("confirmRoleChange", {
                 oldRole: displayLabel(x.role),
                 newRole: displayLabel(role.value),
-              })
+              }) +
+              (x.role === "owner" ? " " + adminMessage("dailyLastOwner") : "")
             : "";
         };
         role.onchange = syncRole;
@@ -323,17 +420,25 @@ export function createUsers({
             : adminMessage("enable");
       confirmDialog({
         title: adminMessage("userAccountAction", { action: verb }),
-        description: x.display_name + " / " + String(x.email),
+        description: x.display_name + " / " + (x.email ?? x.id),
         summary:
           (self
             ? '<div class="notice warning"><strong>' +
               esc(adminMessage("youAreDisablingYourOwnAccount")) +
               "</strong> " +
+              (x.role === "owner" ? esc(adminMessage("dailyLastOwner")) : "") +
+              " " +
               esc(adminMessage("youWillLoseAccessToThis")) +
               "</div>"
-            : "") +
+            : action === "disable" && x.role === "owner"
+              ? `<div class="notice warning">${esc(adminMessage("dailyLastOwner"))}</div>`
+              : "") +
           "<p>" +
-          esc(adminMessage("confirmUserAction", { action: verb })) +
+          esc(
+            action === "disable"
+              ? adminMessage("dailyDisable")
+              : adminMessage("confirmUserAction", { action: verb }),
+          ) +
           "</p>",
         submitLabel: verb,
         danger: action === "disable",
@@ -460,8 +565,12 @@ export function createUsers({
           ('"></label><label>' +
             esc(adminMessage("newPassword")) +
             '<input name="password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"></label><label class="wide">' +
-            esc(adminMessage("reason")) +
-            '<input name="reason" required maxlength="500"></label>'),
+            esc(adminMessage("reasonForThisActionSavedIn")) +
+            '<input name="reason" required maxlength="500"><small>' +
+            esc(adminMessage("doNotEnterSecretsOrApi")) +
+            "</small></label><p>" +
+            esc(adminMessage("dailySignOut")) +
+            "</p>"),
         submitLabel: adminMessage("change"),
         danger: true,
         successMessage: adminMessage("passwordAndSessionsUpdated"),
@@ -486,9 +595,11 @@ export function createUsers({
     do {
       const query = new URLSearchParams({ serviceAccountId, pageSize: "100" });
       if (cursor) query.set("cursor", cursor);
-      const page = (await request(
-        "/api-keys?" + query.toString(),
-      )) as Page<ApiKeyRow>;
+      const page = readPage(
+        await request("/api-keys?" + query.toString()),
+        isApiKeyRow,
+        adminMessage("theServerReturnedAnInvalidResponse"),
+      );
       if (page.items.some((key) => key.service_account_id !== serviceAccountId))
         throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
       keys.push(...page.items);
@@ -507,13 +618,23 @@ export function createUsers({
       accountApi = new URLSearchParams();
     const cursor = params.get("cursor");
     if (cursor) accountApi.set("cursor", cursor);
-    const [a, u] = await Promise.all([
+    const [accountPage, userPage] = await Promise.all([
       request(
         "/service-accounts" +
           (accountApi.size ? "?" + accountApi.toString() : ""),
-      ) as Promise<Page<ServiceAccountRow>>,
-      request("/users") as Promise<Page<UserRow>>,
+      ),
+      request("/users"),
     ]);
+    const a = readPage(
+        accountPage,
+        isServiceAccountRow,
+        adminMessage("theServerReturnedAnInvalidResponse"),
+      ),
+      u = readPage(
+        userPage,
+        isUserRow,
+        adminMessage("theServerReturnedAnInvalidResponse"),
+      );
     const owners = new Map(u.items.map((x) => [x.id, x]));
     // Owners outside the first user page are read individually; a missing owner keeps the details fallback.
     const missingOwners = [
@@ -538,7 +659,7 @@ export function createUsers({
             '<option value="' +
             esc(x.id) +
             '">' +
-            esc(x.display_name + " (" + String(x.email) + ")") +
+            esc(x.display_name + (x.email ? " (" + x.email + ")" : "")) +
             "</option>",
         )
         .join(""),
@@ -563,59 +684,89 @@ export function createUsers({
               "</option>",
           )
           .join("");
-    out.innerHTML = section(
-      adminMessage("serviceAccounts"),
-      '<div class="actions"><button id="account-create">' +
-        esc(adminMessage("createServiceAccount")) +
-        "</button></div>" +
-        table(
-          a.items,
-          [
-            [adminMessage("name"), "name"],
-            [adminMessage("type"), (x) => displayLabel(x.client_type)],
-            [
-              adminMessage("owner"),
-              (x) =>
-                owners.get(x.owner_user_id)?.display_name ||
-                adminMessage("seeDetails"),
-            ],
-            [adminMessage("status"), (x) => displayLabel(x.status)],
-          ],
-          (x) =>
-            '<button class="secondary" data-a-detail="' +
-            esc(x.id) +
-            ('">' +
-              esc(adminMessage("details")) +
-              '</button><details class="row-options"><summary>' +
-              esc(adminMessage("moreActions")) +
-              '</summary><div class="actions"><button class="secondary" data-a-edit="') +
-            esc(x.id) +
-            ('">' +
-              esc(adminMessage("edit")) +
-              '</button><a class="button secondary" href="/admin/api-keys/?account=') +
-            encodeURIComponent(x.id) +
-            ('">' +
-              esc(adminMessage("addApiKey")) +
-              '</a><button class="secondary" data-a-status="') +
-            esc(x.id) +
-            '" data-active="' +
-            String(x.status === "active") +
-            '">' +
-            (x.status === "active"
-              ? adminMessage("disable")
-              : adminMessage("enable")) +
-            "</button>" +
-            (x.status === "active"
-              ? '<button class="danger" data-a-delete="' +
-                esc(x.id) +
-                ('">' +
-                  esc(adminMessage("disableAccountAndRevokeAllKeys")) +
-                  "</button>")
-              : "") +
-            "</div></details>",
-        ) +
-        nextPage(a.nextCursor),
+    dailyHeader(
+      out,
+      `<button class="primary" data-primary id="account-create">${esc(adminMessage("createServiceAccount"))}</button>`,
     );
+    const list = dailyList(
+      adminMessage,
+      a.items,
+      [
+        [adminMessage("name"), "main", (x) => esc(x.name)],
+        [
+          adminMessage("status"),
+          "",
+          (x) => statusBadge(x.status, displayLabel(x.status)),
+        ],
+        [
+          adminMessage("type"),
+          "sub r1",
+          (x) => esc(displayLabel(x.client_type)),
+        ],
+        [
+          adminMessage("owner"),
+          "sub",
+          (x) =>
+            esc(owners.get(x.owner_user_id)?.display_name || x.owner_user_id),
+        ],
+        [
+          adminMessage("actions"),
+          "act",
+          (x) => {
+            const active = x.status === "active";
+            return rowMenu(
+              adminMessage,
+              x.name,
+              menuButton("a-detail", x.id, adminMessage("details")) +
+                menuButton("a-edit", x.id, adminMessage("edit") + "…") +
+                (active
+                  ? `<a class="item" href="/admin/api-keys/?account=${encodeURIComponent(x.id)}">${esc(adminMessage("addApiKey"))}</a>`
+                  : "") +
+                "<hr>" +
+                menuButton(
+                  "a-status",
+                  x.id,
+                  adminMessage(active ? "disable" : "enable") + "…",
+                  active,
+                  `data-active="${active}"`,
+                ) +
+                (active
+                  ? menuButton(
+                      "a-delete",
+                      x.id,
+                      adminMessage("disableAccountAndRevokeAllKeys") + "…",
+                      true,
+                    )
+                  : ""),
+            );
+          },
+        ],
+      ],
+      { dates: false, empty: adminMessage("dailyNoAccounts") },
+    );
+    out.innerHTML = list.html + nextPage(a.nextCursor);
+    watchDaily(out, adminMessage, {
+      mode: "return",
+      sources: [
+        identityCheck(me),
+        {
+          url:
+            "/admin/api/v1/service-accounts" +
+            (accountApi.size ? "?" + accountApi.toString() : ""),
+          change(value) {
+            const page = readPage(
+              value,
+              isServiceAccountRow,
+              adminMessage("theServerReturnedAnInvalidResponse"),
+            );
+            return list.update(
+              page.items,
+              !cursor && !page.nextCursor && !a.nextCursor,
+            );
+          },
+        },
+      ],
+    });
     requireElement<HTMLButtonElement>(document, "#account-create").onclick =
       () => {
         const dialog = formDialog({
@@ -660,8 +811,9 @@ export function createUsers({
             });
           },
         });
-        const isLoading = bindPagedChoices<UserRow>(dialog, {
+        const isLoading = bindPagedChoices(dialog, {
           endpoint: "/users",
+          isItem: isUserRow,
           initialCursor: u.nextCursor,
           prefix: "owner",
           select: requireElement<HTMLSelectElement>(
@@ -679,7 +831,11 @@ export function createUsers({
         "service account row",
       );
       details(
-        { ...x, apiKeys: await accountKeys(x.id) },
+        {
+          ...x,
+          owner: owners.get(x.owner_user_id)?.display_name,
+          apiKeys: await accountKeys(x.id),
+        },
         adminMessage("serviceAccountDetails"),
       );
     });
@@ -743,21 +899,39 @@ export function createUsers({
           a.items.find((v) => v.id === b.dataset.aDelete),
           "service account row",
         ),
-        count = (await accountKeys(x.id)).filter(
+        activeKeys = (await accountKeys(x.id)).filter(
           (v) => v.revoked_at === null,
-        ).length;
+        ),
+        count = activeKeys.length,
+        last = activeKeys
+          .map((key) => key.last_used_at ?? "")
+          .sort()
+          .at(-1);
       confirmDialog({
         title: adminMessage("disableAccountAndRevokeAllKeys"),
         description: x.name + " / " + x.id,
         summary:
           '<div class="notice warning"><strong>' +
           esc(adminMessage("revokeAllServiceAccountKeys", { count })) +
-          "</strong></div>",
+          "</strong></div><p>" +
+          esc(adminMessage("lastUsed")) +
+          " · " +
+          esc(fmt(last)) +
+          "</p>",
         submitLabel: adminMessage("disableAccountAndRevokeAllKeys"),
         danger: true,
         successMessage: adminMessage("accountDisabledAndKeysRevoked"),
-        onSubmit: () =>
-          request("/service-accounts/" + x.id, { method: "DELETE" }),
+        onSubmit: async () => {
+          const current = (await accountKeys(x.id)).filter(
+            (key) => key.revoked_at === null,
+          );
+          if (
+            JSON.stringify(current.map((key) => key.id)) !==
+            JSON.stringify(activeKeys.map((key) => key.id))
+          )
+            throw new Error(adminMessage("dailyChanged"));
+          return request("/service-accounts/" + x.id, { method: "DELETE" });
+        },
       });
     });
   }

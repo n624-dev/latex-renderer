@@ -1,3 +1,4 @@
+import { cliCatalog } from "../apps/cli/src/messages.js";
 import { readdir, readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { AppError } from "@latex-renderer/shared";
@@ -22,6 +23,21 @@ import { appCatalog } from "../apps/admin-web/src/app-messages.js";
 const parameters = (value: string) => value.match(/\{\w+\}/g)?.sort() ?? [];
 
 describe("display locale", () => {
+  it("checks all CLI keys and substitutions without filling gaps from English", () => {
+    const expected = cliCatalog("en");
+    for (const locale of displayLocales) {
+      const catalog = cliCatalog(locale);
+      expect(Object.keys(catalog).sort()).toEqual(Object.keys(expected).sort());
+      for (const key of Object.keys(expected) as (keyof typeof expected)[]) {
+        expect(catalog[key].trim()).not.toBe("");
+        expect(parameters(catalog[key]), `${locale} ${key}`).toEqual(
+          parameters(expected[key]),
+        );
+      }
+      if (locale !== "en")
+        expect(catalog.connectionMenu).not.toBe(expected.connectionMenu);
+    }
+  });
   it.each(displayLocales.filter((locale) => locale !== "en"))(
     "localizes final-version protections and their guide label in %s",
     (locale) => {

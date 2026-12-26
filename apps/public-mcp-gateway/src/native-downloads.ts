@@ -64,9 +64,11 @@ export function withNativeDownloads(
           name:
             target.kind === "source"
               ? "source.zip"
-              : target.kind === "production"
-                ? target.filename
-                : target.path.slice(target.path.lastIndexOf("/") + 1),
+              : target.kind === "one_off_source"
+                ? (target.path?.split("/").at(-1) ?? "source.zip")
+                : target.kind === "production"
+                  ? target.filename
+                  : target.path.slice(target.path.lastIndexOf("/") + 1),
           mimeType,
           size,
           digest: {
@@ -107,7 +109,7 @@ export function withNativeDownloads(
         content: [
           {
             type: "text" as const,
-            text: `Offering ${downloads.map(({ name }) => name).join(", ")} for download.`,
+            text: `Offering ${downloads.map(({ name }) => (/^[\w.-]+$/.test(name) ? name : JSON.stringify(name))).join(", ")} for download.`,
           },
           ...result.content,
         ],

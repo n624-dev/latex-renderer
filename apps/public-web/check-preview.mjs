@@ -96,7 +96,7 @@ async function assertPreview(baseUrl) {
     "/ja/downloads/",
     200,
     "text/html",
-    "Debian・Ubuntu に APT でインストール",
+    "コマンドラインをインストール",
   );
   await assertAsset("/docs/cli/", 200, "text/html", "レンダリング");
   await assertAsset("/fr/docs/cli/", 200, "text/html", '<html lang="fr">');

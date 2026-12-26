@@ -4,13 +4,15 @@ category: Oma palvelin
 title: Varmuuskopioiden luominen, tarkistaminen ja palauttaminen
 description: Vertaile ajastettuja varmuuskopioita ja päivitysten palautuspisteitä, tarkista arkisto ja palauta tiedot.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "5e31df999eaf"
-translatedFrom: "5919926de283"
+revision: "2bde0b7438f3"
+translatedFrom: "489ccd13fd39"
 ---
 
 ## Varmuuskopion sisältö {#何が保存されるか}
+
+Ajastetut varmuuskopiot sisältävät pitkäaikaissäilytyksessä olevat alkuperäiset PDF- ja SVG-tiedostot. Poistetut tiedostot säilyvät aiemmissa varmuuskopioissa niiden voimassaolon päättymiseen asti.
 
 | Tyyppi | Sisältö | Käyttötarkoitus |
 | --- | --- | --- |
@@ -18,13 +20,14 @@ translatedFrom: "5919926de283"
 | **Päivityksen palautuspiste** | SQLite juuri ennen päivitystä, sovelluksen koko tallennustila ja aiemmat versiotiedot | Virheiden selvittäminen ja aiemman tilan palauttaminen |
 | **Erillinen isäntäkoneen asetusten kopio** | Tiedostot kuten `/etc/latex-renderer/`, yksityiset avaimet, TLS-varmenteet ja Akebin tila | Isäntäkoneen rakentaminen uudelleen vian jälkeen |
 
+- Ajastetut varmuuskopiot sisältävät myös projekteissa säilytettävät PDF- ja SVG-tiedostot. Palautuksen esikatselussa `finalFiles` laskee kunkin tiedoston vain kerran.
 - Kun olet palauttanut ajastetun varmuuskopion, avaa projekti editorissa luodaksesi esikatselun uudelleen. Väliaikaisten töiden tuloksia ja työvälimuisteja ei varmuuskopioida.
 - Suojaa asetukset, varmenteet ja salauksen purkuavain (age-identiteetti) erikseen. **Säilytä salatut varmuuskopiot ja purkuavain eri turvallisissa paikoissa, jotta yksittäinen vahinko ei tuhoa molempia.**
 
 ## Varmuuskopion luominen käsin {#手動で作成する}
 
-1. Kirjaudu omistajana ja avaa **Hallinta → Järjestelmä → Varmuuskopiot**.
-2. Valitse **Luo varmuuskopio** ja päivitä sivu nähdäksesi palvelun tuloksen. Tarkista arkiston nimi ja ajankohta kohdasta **Uusin paikallinen varmuuskopio**. **Varmuuskopioiden vapaa tila** näyttää tallennuskohteen vapaan tilan.
+1. Kirjaudu omistajana ja avaa **[Hallinta → Varmuuskopiot](/admin/backups/)**.
+2. Valitse **Luo varmuuskopio** ja vahvista. Tulos näkyy automaattisesti. Tarkista arkiston nimi ja ajankohta kohdasta **Uusin paikallinen varmuuskopio**. **Varmuuskopioiden vapaa tila** näyttää tallennuskohteen vapaan tilan.
 3. Valitse **Tarkista uusin varmuuskopio** ja tarkista tiedostonimi ja ajankohta kohdasta **Viimeisin tarkistus**. Palvelimella täytyy olla purkuavain.
 
 ### Luominen ja tarkistaminen komentoriviltä {#コマンドで作成-検証する}
@@ -105,6 +108,18 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Ennen ennakkotarkistusta) · `sudo /usr/loca
 `acknowledge` päättää tarkistuksen ja jatkaa palvelujen toimintaa, jos tarvittavat ehdot täyttyvät. Jos palautat tietoja, jätä piste suojatuksi ja jatka seuraavaan kohtaan.
 
 ## Tietojen palauttaminen {#データを復旧する場合}
+
+**Palauta varmuuskopio** · `sudo n624-latex server setup --cui`
+
+Korvaa tietokannan, tilit, työt ja syötteet. Myöhemmät muutokset ja kopion ulkopuoliset tiedostot menetetään. Anna palvelimella saman version paikallisen varmuuskopion nimi. Tarkista `lostOrChanged` ja korvaa `ID` kentän `approval` arvolla. Suorita keskeytyksen jälkeen `recover`. Tarkista käyttöoikeudet ennen lukituksen poistoa.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
 
 Kopioinnin jälkeiset muutokset menetetään. Tässä versiossa pelkkää sovellusta ei voi palauttaa. Harjoittele tietojen palauttamista testikoneella ennen tuotantopalautusta.
 

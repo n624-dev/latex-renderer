@@ -4,13 +4,19 @@ category: CLI
 title: CLI로 변환하고 결과 받기
 description: 터미널에서 TeX를 컴파일하고 PDF, 로그 및 미리 보기를 받습니다.
 navOrder: 30
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "3d81f4f884b8"
-translatedFrom: "d54355b9417a"
+revision: "a384c9d5ce2f"
+translatedFrom: "919bc134d8dc"
 ---
 
 `main.tex`가 있는 폴더에서 `n624-latex main.tex`을 실행하면 같은 폴더에 PDF가 저장됩니다. 처음이라면 [CLI 설치](/ko/docs/client/)에 따라 연결을 설정하세요.
+
+터미널에서 `n624-latex` 명령을 인수 없이 실행하거나 `n624-latex menu` (`latex-render menu`) 명령을 실행하세요. 번호를 입력해 선택하고 Esc 또는 Ctrl+C로 돌아가거나 종료합니다. 연결 변경은 이번 세션에만 적용됩니다. 삭제나 교체를 확인할 때 Enter를 누르면 취소됩니다. `--json` 옵션을 사용하거나 입력 또는 출력을 리디렉션하면 메뉴가 열리지 않습니다.
+
+목록에서 Project, 저장본, Job 또는 Source를 고르세요. **더 보기**로 다음 페이지를 엽니다. 일회성 렌더링을 포함한 계정 작업을 상태별로 볼 수 있습니다. 초안 미리보기는 제외됩니다. Source를 고르면 파일을 볼 수 있습니다. 최근 선택하거나 새로 만든 항목이 먼저 나오며 연결을 바꾸면 선택 기록이 지워집니다.
+
+초안이나 문서 요구 사항을 변경할 때 메뉴에 표시된 현재 버전을 사용합니다. 충돌하면 두 사본을 비교하고 병합한 후 다시 시도하세요. 렌더링이나 시험 렌더링 후에는 상태를 확인하고 결과를 다운로드하거나 오류를 볼 수 있습니다. 정리할 때는 저장본을 고르고 삭제할 항목과 유지할 항목을 확인하세요.
 
 ## 인증 {#認証}
 
@@ -129,8 +135,10 @@ Git에 공유하면 다른 기기에서도 같은 엔진을 선택합니다.
 
 로그, 미리 보기, SVG 등 결과 전체를 받거나 ZIP을 지정하려면 `render` 하위 명령을 사용합니다.
 
+`render` 또는 `projects save`에 `--engine xelatex`를 지정하세요. 기본값은 LuaLaTeX입니다. `projects render`는 현재 환경에서 저장된 엔진을 사용합니다. `jobs get`은 `runtimeDigest`를 표시하며 환경이 바뀌면 `previousRuntimeDigest`도 표시합니다.
+
 ```sh
-n624-latex render [directory-or-zip] [--entrypoint main.tex] [--output .render] [--open] [--svg]
+n624-latex render [directory-or-zip] [--engine xelatex] [--entrypoint main.tex] [--output .render] [--open] [--svg]
 ```
 
 **실행 예**
@@ -156,6 +164,15 @@ n624-latex render --source source_... --entrypoint reports/a.tex --output .rende
 n624-latex render --source source_... --entrypoint reports/b.tex --output .render/b
 ```
 
+업로드한 소스의 만료 시각과 파일 목록을 확인하고 원본 ZIP이나 파일 하나를 저장할 수도 있습니다. 같은 이름의 파일이 있으면 덮어쓰지 않고 종료합니다. 저장된 프로젝트의 버전은 `projects source`로 저장하세요.
+
+```sh
+n624-latex source list
+n624-latex source get <sourceId>
+n624-latex source download <sourceId> --output .render/source
+n624-latex source download <sourceId> --file main.tex --output .render/source
+```
+
 > [!DETAILS] 출력 정리, 제외 및 중복 업로드 생략
 >
 > - 출력 전용 디렉터리를 사용하세요. 클라이언트는 업로드 또는 작업 제출 전과 저장 시에 출력 위치를 확인합니다. 다른 파일의 내용을 복사하고 디렉터리 전체를 교체합니다. inode가 바뀌므로 파일 감시를 다시 시작하세요. 하드 링크가 여러 개인 파일은 허용되지 않습니다. POSIX에서는 교체 후 디렉터리 권한이 0700으로 설정됩니다. 파일 시스템이 지원하면 파일 타임스탬프를 복원하지만 정밀도가 낮아질 수 있습니다.
@@ -168,12 +185,15 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 CLI에서 저장된 프로젝트와 버전을 관리하고 다시 변환할 수 있습니다. 같은 사용자의 웹, API, MCP 및 다른 API 키에서도 공유합니다. 임시 `render`이나 `source upload`에는 저장 프로젝트가 필요하지 않습니다.
 
+`projects create <name> --idempotency-key <key>` — 응답이 없으면 24시간 이내에 같은 이름과 키로 다시 시도하세요.
+
 ```sh
 n624-latex projects list
 n624-latex projects create <name>
-n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
+n624-latex projects save <projectId> ./project --engine xelatex --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
+n624-latex projects source <projectId> <revisionId> --output .render
 n624-latex projects render <projectId> <revisionId>
 n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
@@ -183,6 +203,61 @@ n624-latex projects delete <projectId> --yes
 - `render`는 저장된 버전에서 작업을 생성합니다. `--svg`를 지정한 경우에만 저장된 출력 설정을 재정의합니다. 제출 응답을 받지 못했다면 24시간 안에 같은 옵션과 오류에 표시된 `--idempotency-key`로 명령을 반복하세요. 새 작업을 요청할 때는 새 키를 사용합니다.
 - `list`, `get`, `jobs`는 `--cursor`로 다음 페이지를 가져올 수 있습니다.
 - `delete`는 목록에서 프로젝트를 숨깁니다. 기존 작업이 즉시 완전히 삭제되지는 않습니다.
+
+### 공유 초안 {#cli-draft}
+
+`show`의 버전을 사용하세요. UTF-8 본문을 새 파일에 내려받아 편집하고 초안 경로와 로컬 파일을 쌍으로 보냅니다. 반환된 버전으로 미리 보거나 저장하세요. 충돌 시 별도 사본을 받아 먼저 병합하세요.
+
+```sh
+n624-latex draft open <project-id>
+n624-latex draft show <project-id>
+n624-latex draft get <project-id> <version> main.tex --output local.tex
+n624-latex draft put <project-id> <version> main.tex local.tex --yes
+n624-latex draft render <project-id> <new-version>
+n624-latex draft save <project-id> <new-version> <name>
+```
+
+### 문서 요구 사항 {#cli-requirements}
+
+`edit`에는 전체 `conditions.entries` 배열과 버전(미설정 시 0)을, `check`에는 실행 환경 확인 요청을 전달하세요.
+
+- `entries.json` — `[{"kind":"purpose","basis":"user_specified","text":"A4"}]`
+- `check.json` — `{"engine":"lualatex","requirements":[{"kind":"package","name":"amsmath"}]}`
+
+```sh
+n624-latex requirements show <project-id>
+n624-latex requirements edit <project-id> <version> entries.json --yes
+n624-latex requirements check ./check.json
+```
+
+### 렌더러 기능, 패키지 및 글꼴 {#cli-renderer}
+
+```sh
+n624-latex renderer capabilities
+n624-latex renderer packages search <query>
+n624-latex renderer packages check <name>
+n624-latex renderer fonts search <query>
+n624-latex renderer fonts check <name>
+```
+
+### 결과 보관 설정 변경 {#project-output-retention}
+
+`hours`로 새 작업의 보관 시간을 설정하고 `inherit`로 현재 기본값을 복원합니다. `target`으로 작업 하나를 변경하기 전에 `plan.job`을 확인하세요. 시간을 줄이면 즉시 만료될 수 있습니다.
+
+[프로젝트 결과 보관 설정 보기](/ko/docs/projects/#project-output-retention). 먼저 영향을 설명하고 확인을 받은 뒤 `--plan-hash`를 넣어 다시 보내세요. 보관을 해제하면 즉시 만료될 수 있습니다. `release-all`은 별도 보관을 모두 해제합니다. 최종본은 계속 보호됩니다.
+
+```sh
+n624-latex projects retention <project-id>
+n624-latex projects set-retention <project-id> hours --hours 48
+n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
+n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> latest [--immediate]
+n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
+n624-latex projects set-retention <project-id> pin <revision-id> <job-id>
+n624-latex projects set-retention <project-id> release <revision-id> <job-id>
+n624-latex projects set-retention <project-id> release-all
+n624-latex projects set-retention <project-id> release-all --plan-hash <planHash>
+```
 
 ### 프로젝트 최종 버전 {#project-final-version}
 
@@ -195,20 +270,47 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 
 [프로젝트 최종 버전](/ko/docs/projects/#project-final-version)
 
-## 작업 관리 {#ジョブ操作}
+### 저장 용량 확인 및 버전 정리 {#revision-cleanup}
 
 ```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** 는 소스, 결과물, 예약 용량과 각 소스를 사용하는 버전, 초안, 작업 및 계정 한도를 표시합니다. 실제 디스크 사용량은 측정하지 않습니다.
+- **`plan-cleanup`** 은 선택한 버전을 확인만 하고 아무것도 삭제하지 않습니다. `reasons` 가 비어 있으면 삭제할 수 있습니다. `estimatedSourceBytes` 는 나중에 확보할 수 있는 용량입니다. `sharedSourceBytes` 는 다른 버전, 초안 또는 작업이 같은 소스를 사용하므로 남는 용량입니다.
+- **유지되는 버전.** 최신 버전, 채택한 버전, `protect` 로 보호한 버전, PDF 확인 기록이 있는 버전, 초안의 시작 버전, 작업 기록에 아직 연결된 버전은 삭제할 수 없습니다.
+- **`cleanup`** 에는 계획과 같은 버전과 `planHash` 가 필요합니다. 그 사이 참조나 보호 상태가 바뀌었으면 아무것도 삭제하지 않고 이유를 표시합니다. 파일 용량은 보관 기간과 백업 보호가 끝난 뒤 확보됩니다. `cleanup-status` 로 24시간 동안 결과를 확인할 수 있습니다.
+- **권한.** 확인과 계획에는 `render:project:read`, `cleanup` 에는 `render:project:delete`, 보호 변경에는 `render:create` 가 필요합니다.
+
+## 작업 관리 {#ジョブ操作}
+
+`jobs list` · `render:read:own` · 다음 페이지 — `--cursor <nextCursor>`
+
+```sh
+n624-latex jobs list --status failed --page-size 20 --json
 n624-latex jobs get <jobId>
+n624-latex jobs manifest <jobId> --limit 25 --offset 0 --json
+n624-latex jobs compare <jobId1> <pdfSha2561> <jobId2> <pdfSha2562> --json
 n624-latex jobs cancel <jobId>
 n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
+- `jobs manifest` (`render:read:own`) — 입력, 조건, 단계별 측정값을 확인합니다. `--limit`로 개수를 지정하고 다음 페이지에서는 `page.nextOffset`을 `--offset`에 전달하세요.
+- `jobs compare` (`render:pdf:inspect`) — 작업 ID와 PDF SHA-256으로 두 검사 결과를 지정하고 메타데이터, 본문, 페이지 이미지를 따로 비교합니다. 해시만으로는 재현을 보장할 수 없습니다. PDF와 SVG는 다를 수 있습니다.
+
 - **다운로드와 대기.** 작업 명령은 API 키로 단기 토큰을 갱신합니다. `jobs download`는 완료까지 기다렸다가 결과 파일을 교체합니다. 대기 중 중단되거나 실패하면 기존 파일을 보존합니다. `delete`는 종료된 작업에만 적용됩니다.
+- **소스도 함께 저장.** `jobs download --include-source`는 출력 파일과 함께 원본 소스 ZIP을 `<sourceId>.zip`으로 저장합니다. 소스를 가져올 수 없으면 이유를 표시하고 아무것도 저장하지 않습니다.
 - **전체 작업 재시도.** `jobs retry`는 종료된 작업의 소스, 기본 파일, 엔진, 출력 형식으로 새 작업을 대기열에 추가합니다. 소스가 남아 있어야 하며, 해당 작업의 유효한 렌더링 키(교체 후 이어진 키 포함)에 `render:create` 권한이 있어야 합니다. 24시간 안에 같은 작업 ID와 `--idempotency-key`를 반복하면 같은 새 작업을 다시 받습니다. 키는 ASCII 문자, 숫자, `.`, `_`, `:`, `-`로 된 16~200자이며 문자나 숫자로 시작합니다. 키를 생략하면 CLI가 생성하고, 제출을 확인할 수 없을 때 오류에 표시합니다. `--json` 결과에는 `jobId`, `retryOfJobId`와 현재 `status`가 포함됩니다. 종료 코드 `0`은 접수 또는 재전송 성공, `1`은 CLI 또는 API 오류, `130`은 제출 중 Ctrl+C를 뜻합니다. 완료 여부는 새 ID로 `jobs get`을 실행해 확인합니다.
 - **작업 제한 시간.** 업로드, 렌더링, 다운로드를 합쳐 30분의 제한 시간이 적용됩니다. 서버는 접수한 작업을 그 이후에도 계속 처리할 수 있습니다. 같은 작업 ID로 `jobs get` 또는 `jobs download`를 실행해 이어서 진행하세요.
 - **PNG 추가 다운로드.** 처음에는 1페이지만 생성합니다. 일반 다운로드는 이미 생성된 PNG만 받습니다. `--preview-page 2 5`처럼 지정하면 해당 페이지를 생성하고 크기와 SHA-256을 검증한 뒤 저장합니다. PDF를 다시 컴파일하거나 보관 기한을 늘리지 않습니다.
@@ -244,3 +346,36 @@ n624-latex doctor --json
 ```
 
 성공·실패 시의 스키마와 종료 코드는 [CLI JSON 형식](/ko/docs/reference/#cliのjson形式)을 참고하세요.
+
+## 추가 글꼴 {#追加フォント}
+
+처음에는 본인만 사용할 수 있습니다. 관리자만 자신의 글꼴을 공유할 수 있습니다. 다른 사용자가 TeX로 원본을 읽을 수 있으므로 재배포가 허용된 글꼴만 공유하세요.
+
+```sh
+n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt
+n624-latex fonts list --page-size 20 --json
+n624-latex fonts show <id>
+n624-latex render ./project --engine xelatex --font <id>
+n624-latex projects save <projectId> ./project --engine lualatex --font <id>
+```
+
+`--font <id>` — ID로 글꼴을 선택합니다. 여러 번 지정할 수 있습니다. 추가 글꼴에는 LuaLaTeX 또는 XeLaTeX가 필요합니다. 글꼴을 최대 16개까지 선택하세요 (64 MiB).
+
+같은 글꼴 모음의 Regular와 Bold를 별도 파일로 쓸 수 있습니다. 파일 이름과 스타일 이름이 달라야 하며 굵기, 기울기 또는 너비도 달라야 합니다. 가변 글꼴은 같은 글꼴 모음에서 단독으로 선택하세요.
+`fonts list --cursor <nextCursor>` · `fonts disable <id>` · `fonts delete <id> --yes` · `fonts share <id> --yes`.
+
+- `render:fonts:read` — 글꼴 목록과 세부 정보 보기
+- `render:fonts:write` — 글꼴 업로드, 비활성화 및 삭제
+- `render:fonts:share` — 모두와 공유(관리자 전용)
+
+- 글꼴 의존성 확인 (`render:fonts:read` + `render:project:read`) · `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+- `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
+- 관리자 전용 (`render:fonts:write` + `render:fonts:share`)
+  - 글꼴 팩 내보내기 · `fonts export pack.bin <id> [ids...]`
+  - 글꼴 팩 가져오기 · `fonts import pack.bin`
+  - 글꼴 저장소 확인 · `fonts diagnose` → `plan`
+  - 만료된 업로드 정리 · `fonts diagnose --repair <plan>`
+
+서버 사용, 임베딩, 공유가 허용되는지 확인하세요. 압축하지 않고 한 파일씩 올리세요.
+
+가변 글꼴에는 LuaLaTeX를 사용하세요. 컬러 글꼴은 지원하지 않습니다. `fonts show <id>` → `engines`.

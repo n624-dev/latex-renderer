@@ -1,0 +1,4 @@
+# Reviewed exceptions for the published TeX Base vulnerability scan. Give each
+# entry an id, the reason in statement, and expired_at so it is reviewed again.
+# The scan report still lists excluded findings.
+vulnerabilities: []

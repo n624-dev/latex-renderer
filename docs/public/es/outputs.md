@@ -4,10 +4,10 @@ category: Web y CLI
 title: Obtener PDF, PNG y SVG
 description: Guarda el PDF, descarga imágenes de páginas y exporta o vuelve a extraer las ecuaciones y los diagramas TikZ en SVG.
 navOrder: 55
-updated: "2026-11-25"
+updated: "2026-12-25"
 since: "v1.5.0"
-revision: "887637d20129"
-translatedFrom: "e97403b09546"
+revision: "0bd821766e00"
+translatedFrom: "591789b053c4"
 ---
 
 ## Abrir y guardar un PDF {#pdf-を開く-保存する}
@@ -29,6 +29,18 @@ Usa las vistas previas PNG cuando necesites imágenes de páginas completas. Ini
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
 ```
+
+Los PNG tienen 150 DPI de forma predeterminada. Para otro tamaño, indica un solo valor: resolución (DPI), lado largo, ancho o alto.
+
+- **Aplicación web.** En la página de resultados, abre **Guardar como PNG con otro tamaño**, introduce el valor y pulsa **Guardar PNG**.
+- **CLI.** Añade a `--preview-page` la opción `--dpi` o una de `--long-edge-px`, `--width-px`, `--height-px`. El ejemplo guarda archivos como `.render/previews/dpi-300/page-2.png`.
+- **API HTTP y MCP.** Indica uno de los parámetros `dpi`, `longEdgePx`, `widthPx`, `heightPx` al solicitar la vista previa de una página.
+
+```sh
+n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
+```
+
+Se admiten hasta 1200 DPI u 8192 px por lado. Una imagen puede tener hasta 16 millones de píxeles y 10 MiB, unos 400 DPI en A4. Una solicitud mayor devuelve un error, nunca una imagen más pequeña. El PDF no se vuelve a compilar.
 
 ## Guardar ecuaciones y TikZ como SVG {#数式と-tikz-を-svg-で保存する}
 

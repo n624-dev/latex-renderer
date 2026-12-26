@@ -4,10 +4,10 @@ category: Własny serwer
 title: Aktualizacja serwera i powrót do poprzedniej wersji
 description: Jak zastosować wydanie stabilne, sprawdzić wynik i wybrać metodę odzyskiwania po awarii.
 navOrder: 68
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "6449d05d28ff"
-translatedFrom: "4fcaff18fd29"
+revision: "231643b78163"
+translatedFrom: "f201c4271af2"
 ---
 
 ## Przed aktualizacją {#更新する前に}
@@ -51,10 +51,10 @@ Strona pokazuje **Nieudany krok** lub **Ostatni potwierdzony krok**, przyczynę,
 
 ## Zastosowanie wydania stabilnego {#正式版を適用する}
 
-1. Zaloguj się jako właściciel i otwórz **Administracja → Aktualizacje** (`/admin/updates/`).
-2. Przy każdej aktualizacji wpisz dokładną wersję docelową i wybierz **Sprawdź aktualizacje**. Wpisz ją ponownie tuż przed instalacją i sprawdź w oknie dialogowym.
-3. Wybierz **Pobierz, zweryfikuj i zaktualizuj**, wpisz powód zmiany i wybierz **Rozpocznij aktualizację**.
-4. Śledź kroki i czas, który upłynął, aż pojawi się stan **Zakończono pomyślnie**. **Identyfikator operacji** znajduje się w sekcji **Szczegółowy dziennik**.
+1. Zaloguj się jako właściciel i otwórz **Administracja → Aktualizacje oprogramowania** (`/admin/updates/`).
+2. Wybierz **Sprawdź aktualizacje**. Sprawdzanie tylko wyszukuje nowszą wersję. Odświeżenie listy może uruchomić automatyczną aktualizację.
+3. Wybierz proponowaną wersję lub użyj **Podaj wersję**, aby wpisać i sprawdzić dokładną wersję. Sprawdź cel, podaj powód i wybierz **Pobierz, zweryfikuj i zaktualizuj**.
+4. Śledź kroki i czas, który upłynął, aż pojawi się stan **Zakończono pomyślnie**. Identyfikator operacji znajduje się obok czasu trwania.
    - Jeśli aplikacja jest już aktualna, ale trzeba jeszcze zmienić aktualizator, sprawdź wynik tej samej operacji i szczegóły aktualizatora.
    - Operacja trwa także po zamknięciu przeglądarki. Jeśli podczas restartu pojawi się `502`, poczekaj na ponowne połączenie interfejsu. Do tego czasu strona pokazuje ostatni potwierdzony postęp.
    - Jeśli aktualizator wykonujący operację nie zapisuje jeszcze kroków, widoczne są tylko stan i dziennik. Aktualizacje i wycofania środowiska TeX w panelu administracyjnym pokazują postęp w ten sam sposób.

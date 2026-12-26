@@ -7,6 +7,7 @@ import { RendererDatabase } from "@latex-renderer/database";
 import { expect, it, onTestFinished, vi } from "vitest";
 import type { WaitingWork } from "../deploy/scripts/management-work.mjs";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
+import { Notifications } from "../apps/admin-api/src/services/notifications.js";
 import { ImageManagerClient } from "../apps/admin-api/src/services/image-manager.js";
 import { UpdateManagerClient } from "../apps/admin-api/src/services/update-manager.js";
 import {
@@ -133,6 +134,9 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     items: ["test"],
     total: 1,
     truncated: false,
+  });
+  vi.spyOn(imageManager, "operations").mockResolvedValue({
+    items: [{ ...operation, updateReason: "manual" }],
   });
   vi.spyOn(imageManager, "operation").mockResolvedValue({
     ...operation,
@@ -664,6 +668,7 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
     undefined,
     "/tex-environment/inventory/fonts",
   );
+  await check("GET", "/tex-environment/operations", 200);
   await check("POST", "/tex-environment/country", 200, { country: "JP" });
   await check("POST", "/tex-environment/update-policy", 200, {
     normalAutoUpdateMode: "weekly",
@@ -705,6 +710,25 @@ it("validates authenticated Admin response schemas and enforces scopes and owner
   await check("POST", "/updates/refresh", 200, { reason: "test" });
   await check("POST", "/updates/apply", 202, { reason: "test" });
   await check("POST", "/updates/rollback", 202, { reason: "test" });
+  const notifications = new Notifications(database);
+  notifications.observe(notifications.beginPoll(), { storage_low: true });
+  const list = (await conform(
+    "GET /notifications",
+    await call("GET", "/notifications", owner),
+    200,
+  )) as { items: { id: string }[] };
+  if (!list.items[0]) throw new Error("Expected a storage notification");
+  const notice = `/notifications/${list.items[0].id}`;
+  await conform(
+    "GET /notifications/{id}",
+    await call("GET", notice, owner),
+    200,
+  );
+  await conform(
+    "POST /notifications/{id}/seen",
+    await call("POST", notice + "/seen", owner),
+    200,
+  );
   conform.expectComplete([
     // browser-auth-method-policy.test.ts
     "POST /users/{id}/password",

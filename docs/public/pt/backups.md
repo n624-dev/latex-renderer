@@ -4,13 +4,15 @@ category: Hospedagem própria
 title: Criar, verificar e restaurar backups
 description: Conheça as diferenças entre backups periódicos e pontos de recuperação de atualizações, verifique um arquivo e restaure os dados.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "04694cb22dea"
-translatedFrom: "5919926de283"
+revision: "eee0fc074f4c"
+translatedFrom: "489ccd13fd39"
 ---
 
 ## O que é salvo {#何が保存されるか}
+
+Os backups agendados incluem os PDF e SVG originais mantidos a longo prazo. Após a exclusão dos arquivos ativos, as cópias existentes os mantêm até expirar.
 
 | Tipo | Conteúdo | Finalidade |
 | --- | --- | --- |
@@ -18,13 +20,14 @@ translatedFrom: "5919926de283"
 | **Ponto de recuperação de atualização** | SQLite imediatamente antes da atualização, todo o armazenamento da aplicação e informações sobre a versão anterior | Investigar falhas e restaurar o estado anterior |
 | **Backup separado da configuração do host** | Arquivos como `/etc/latex-renderer/`, chaves privadas, certificados TLS e estado do Akebi | Reconstruir o host após uma falha |
 
+- Os backups agendados também incluem os arquivos PDF e SVG mantidos nos projetos. Na prévia da restauração, `finalFiles` conta cada arquivo apenas uma vez.
 - Depois de restaurar um backup periódico, abra o projeto no editor para gerar a prévia novamente. Os resultados de trabalhos temporários e os caches de trabalho ficam fora do backup.
 - Proteja separadamente as configurações, os certificados e a chave de descriptografia (identidade age). **Guarde os backups criptografados e a chave em locais seguros diferentes para evitar perder ambos em um único incidente.**
 
 ## Criar um backup manual {#手動で作成する}
 
-1. Entre como proprietário e abra **Administração → Sistema → Backups**.
-2. Clique em **Criar backup** e atualize a página para ver o resultado do serviço. Em **Última cópia de segurança local**, confira o nome e a hora do arquivo. **Espaço livre para cópias de segurança** mostra o espaço disponível no destino.
+1. Entre como proprietário e abra **[Administração → Backups](/admin/backups/)**.
+2. Selecione **Criar backup** e confirme. O resultado aparece automaticamente. Em **Última cópia de segurança local**, confira o nome e a hora do arquivo. **Espaço livre para cópias de segurança** mostra o espaço disponível no destino.
 3. Clique em **Verificar backup mais recente** e, em **Última verificação**, confira o nome do arquivo e a hora. A chave de descriptografia precisa estar no servidor.
 
 ### Criar e verificar pela linha de comando {#コマンドで作成-検証する}
@@ -105,6 +108,18 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Antes da verificação prévia) · `sudo /us
 `acknowledge` encerra a análise e retoma os serviços se as condições forem atendidas. Para restaurar dados, mantenha o ponto protegido e siga o procedimento abaixo.
 
 ## Restaurar dados {#データを復旧する場合}
+
+**Restaurar backup** · `sudo n624-latex server setup --cui`
+
+Substitui o banco de dados, as contas, as tarefas e as entradas. Alterações posteriores e arquivos fora do backup serão perdidos. No servidor, use o nome de um backup local da mesma versão. Confira `lostOrChanged` e substitua `ID` pelo valor de `approval`. Após interrupção, execute `recover`. Confira os acessos antes de desbloquear.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
 
 As alterações posteriores ao backup serão perdidas. Esta versão não permite reverter apenas a aplicação. Ensaie a restauração dos dados em um host de teste antes de executá-la em produção.
 

@@ -97,6 +97,7 @@ const operatorConsumers = {
   renderArtifactRetentionHours: renderAdmissionUnits,
   projectArtifactRetentionHours: renderAdmissionUnits,
   sourceRetentionHours: renderAdmissionUnits,
+  sourceOrphanRetentionMinutes: renderAdmissionUnits,
   previewRetentionHours: renderAdmissionUnits,
   logRetentionHours: renderAdmissionUnits,
   draftPreviewRetentionHours: renderAdmissionUnits,

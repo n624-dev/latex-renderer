@@ -4,13 +4,15 @@ category: Egen server
 title: Skapa, verifiera och återställ säkerhetskopior
 description: Jämför regelbundna säkerhetskopior och återställningspunkter vid uppdatering, verifiera ett arkiv och återställ data.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "594b20ff4bc1"
-translatedFrom: "5919926de283"
+revision: "333333714547"
+translatedFrom: "489ccd13fd39"
 ---
 
 ## Vad ingår? {#何が保存されるか}
+
+Schemalagda säkerhetskopior innehåller långtidslagrade PDF- och SVG-original. Raderade filer finns kvar i befintliga säkerhetskopior tills de löper ut.
 
 | Typ | Innehåll | Användning |
 | --- | --- | --- |
@@ -18,13 +20,14 @@ translatedFrom: "5919926de283"
 | **Återställningspunkt vid uppdatering** | SQLite omedelbart före uppdateringen, all applikationslagring och föregående versionsinformation | Undersöka fel och återställa tidigare tillstånd |
 | **Separat kopia av värdens konfiguration** | Filer som `/etc/latex-renderer/`, privata nycklar, TLS-certifikat och Akebis tillstånd | Återskapa värden efter ett haveri |
 
+- Schemalagda säkerhetskopior innehåller även de PDF- och SVG-filer som projekten sparar. I förhandsgranskningen av återställningen räknar `finalFiles` varje fil en gång.
 - Öppna projektet i redigeraren efter återställning av en regelbunden kopia för att skapa förhandsvisningen på nytt. Tillfälliga jobbresultat och arbetscachar ingår inte.
 - Skydda konfiguration, certifikat och dekrypteringsnyckel (age-identiteten) separat. **Förvara krypterade kopior och nyckeln på olika säkra platser så att en enskild händelse inte förstör båda.**
 
 ## Skapa en säkerhetskopia manuellt {#手動で作成する}
 
-1. Logga in som ägare och öppna **Administration → System → Säkerhetskopior**.
-2. Klicka på **Skapa säkerhetskopia** och läs in sidan på nytt för att se tjänstens resultat. Kontrollera arkivets namn och tidpunkt under **Senaste lokala säkerhetskopia**. **Ledigt utrymme för säkerhetskopior** visar ledigt utrymme på målplatsen.
+1. Logga in som ägare och öppna **[Administration → Säkerhetskopior](/admin/backups/)**.
+2. Välj **Skapa säkerhetskopia** och bekräfta. Resultatet visas automatiskt. Kontrollera arkivets namn och tidpunkt under **Senaste lokala säkerhetskopia**. **Ledigt utrymme för säkerhetskopior** visar ledigt utrymme på målplatsen.
 3. Klicka på **Verifiera senaste säkerhetskopian** och kontrollera filnamn och tidpunkt under **Senaste verifiering**. Dekrypteringsnyckeln måste finnas på servern.
 
 ### Skapa och verifiera från kommandoraden {#コマンドで作成-検証する}
@@ -105,6 +108,18 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Före förhandskontrollen) · `sudo /usr/loc
 `acknowledge` avslutar granskningen och återupptar tjänsterna om villkoren är uppfyllda. Ska du återställa data, behåll punktens skydd och fortsätt enligt följande.
 
 ## Återställ data {#データを復旧する場合}
+
+**Återställ säkerhetskopia** · `sudo n624-latex server setup --cui`
+
+Ersätter databas, konton, jobb och indata. Senare ändringar och filer utanför kopian går förlorade. Ange namnet på en lokal kopia från samma version på servern. Kontrollera `lostOrChanged` och ersätt `ID` med värdet för `approval`. Kör `recover` efter avbrott. Kontrollera åtkomsten innan du låser upp.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
 
 Ändringar som gjorts efter kopian går förlorade. I den här versionen går det inte att återställa enbart programmet. Öva dataåterställningen på en testvärd innan du utför den i produktion.
 

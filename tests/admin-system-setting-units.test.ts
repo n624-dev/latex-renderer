@@ -8,6 +8,16 @@ import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
 import { createControls } from "../apps/admin-web/src/browser/admin/controls.js";
 import { createSystem } from "../apps/admin-web/src/browser/admin/system.js";
 
+import { formatDate } from "../apps/admin-web/src/browser/format.js";
+vi.mock(
+  "../apps/admin-web/src/browser/admin/management-refresh.js",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../apps/admin-web/src/browser/admin/management-refresh.js")
+    >()),
+    managementRefresh: () => ({ watch: vi.fn() }),
+  }),
+);
 afterEach(() => vi.unstubAllGlobals());
 
 const mib = 1024 ** 2;
@@ -25,7 +35,13 @@ async function renderSettings(database: RendererDatabase, status: object = {}) {
     querySelector: (selector: string) =>
       selector === "#system-json" ? systemJson : null,
   } as unknown as HTMLElement;
-  const actions = new Map<string, (button: HTMLElement) => unknown>();
+  class SettingButton {
+    constructor(readonly dataset: { config: string }) {}
+    closest() {
+      return this;
+    }
+  }
+  vi.stubGlobal("Element", SettingButton);
   const dialogs: { fields?: string }[] = [];
   const input = {
     adminMessage: createAdminMessage(adminCatalog("en")),
@@ -51,18 +67,17 @@ async function renderSettings(database: RendererDatabase, status: object = {}) {
     ...input,
     ...createControls({ ...input, refreshPage: () => Promise.resolve() }),
     locale: "en",
-    bindAction: (selector: string, fn: (button: HTMLElement) => unknown) => {
-      actions.set(selector, fn);
-    },
+
     formDialog: (options: { fields?: string }) => {
       dialogs.push(options);
-      return {} as HTMLDialogElement;
+      return { querySelector: () => null } as unknown as HTMLDialogElement;
     },
     jobLabel: String,
   };
-  await createSystem(view as never).system();
+  const pages = createSystem(view as never);
+  await (Object.keys(status).length ? pages.system() : pages.settings());
   const edit = (key: string) => {
-    actions.get("[data-config]")?.({ dataset: { config: key } } as never);
+    out.onclick?.({ target: new SettingButton({ config: key }) } as never);
     return dialogs.at(-1)?.fields ?? "";
   };
   return { effective, html: out.innerHTML, edit };
@@ -91,7 +106,7 @@ it("shows why scheduled management work waits and when the wait ends", async () 
       "disk I/O pressure is high. Another management task is running.",
     );
     for (const time of [since, until])
-      expect(html).toContain(new Date(time).toLocaleString("en"));
+      expect(html).toContain(formatDate(time, "en"));
     expect(
       (await renderSettings(database, { managementWork: [] })).html,
     ).not.toContain("management work");
@@ -106,6 +121,7 @@ describe("admin system setting units", () => {
     try {
       database.migrate();
       const { effective, html, edit } = await renderSettings(database);
+      expect(html.match(/data-config=/g)).toHaveLength(17);
       const bytes = effective.filter((entry) => entry.unit === "bytes");
       expect(bytes.map((entry) => entry.key)).toEqual(
         expect.arrayContaining([

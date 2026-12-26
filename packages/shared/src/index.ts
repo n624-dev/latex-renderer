@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { PUBLIC_ORIGIN } from "./version.js";
 
 export * from "./version.js";
+export * from "./content-disposition.js";
 export * from "./pagination.js";
 export * from "./resource-limits.js";
 export * from "./standalone-proxy.js";
@@ -126,6 +127,24 @@ export function loadResourceLimits(
 
 export type ActorType =
   "user" | "service_account" | "admin_key" | "local" | "system";
+
+export const lockdownError = {
+  code: "LOCKDOWN",
+  message: "Service temporarily stopped for maintenance.",
+} as const;
+
+export function lockdownResponse(requestId?: string): Response {
+  return Response.json(
+    { error: { ...lockdownError, requestId } },
+    {
+      status: 503,
+      headers: {
+        "Cache-Control": "private, no-store",
+        "X-Renderer-Error": lockdownError.code,
+      },
+    },
+  );
+}
 
 export class AppError extends Error {
   constructor(

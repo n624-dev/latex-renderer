@@ -1,0 +1,416 @@
+import type { Browser, Request } from "playwright";
+import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
+import { createWebApp } from "../../apps/admin-web/src/app.js";
+import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
+import { appCatalog } from "../../apps/admin-web/src/app-messages.js";
+import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
+
+const origin = "https://renderer.invalid",
+  projectId = "project_" + "a".repeat(32),
+  revisionId = "revision_" + "b".repeat(32);
+const web = createWebApp({ archive: new Uint8Array() } as ClientDistribution);
+const text = appCatalog("en");
+let browser: Browser;
+beforeAll(async () => {
+  browser = await launchTestBrowser();
+});
+afterAll(async () => {
+  await browser.close();
+});
+
+const timestamp = "2026-01-01T12:00:00.000Z";
+const revision = {
+  id: revisionId,
+  displayName: "Paper",
+  revisionNumber: 1,
+  createdAt: timestamp,
+  jobs: [],
+  originalFilename: "paper.tex",
+  jobsNextCursor: null,
+};
+const project = {
+  id: projectId,
+  displayName: "Research",
+  updatedAt: timestamp,
+  revisionCount: 1,
+  revisions: [revision],
+  revisionsNextCursor: null,
+  reservationCount: 1,
+};
+const entry = {
+  revisionId,
+  sourceId: "source_" + "c".repeat(32),
+  sourceBytes: 2048,
+  reasons: [],
+};
+const usage = {
+  quotaBytes: 5000,
+  quotaUsedBytes: 4096,
+  outputReservationBytes: 1024,
+  sourceBytes: 2048,
+  outputBytes: 1024,
+  reservedOutputBytes: 1024,
+  reservationCount: 1,
+};
+const planHash = "a".repeat(64);
+const receipt = {
+  removed: [revisionId],
+  estimatedSourceBytes: 2048,
+  retainedSources: [
+    { sourceId: entry.sourceId, reasons: ["backup_protection"] },
+  ],
+};
+
+async function fixture(
+  path: string,
+  respond: (request: Request, url: URL) => unknown,
+) {
+  const page = await newTestPage(browser, {
+    viewport: { width: 390, height: 800 },
+    locale: "en",
+  });
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  onTestFinished(async () => {
+    await page.close();
+    expect(errors).toEqual([]);
+  });
+  await page.route("**/*", async (route) => {
+    const request = route.request(),
+      url = new URL(request.url()),
+      name = url.pathname;
+    if (name === "/auth/session")
+      return route.fulfill({ json: { csrfToken: "csrf" } });
+    if (name === "/app/api/v1/me")
+      return route.fulfill({ json: { isAdmin: false } });
+    if (name.startsWith("/app/api/")) {
+      if (
+        request.method() !== "GET" &&
+        request.headers()["x-csrf-token"] !== "csrf"
+      )
+        errors.push("CSRF");
+      if (name === "/app/api/v1/storage-usage")
+        return route.fulfill({
+          json: {
+            ...usage,
+            ...(url.searchParams.get("inputs") === "true"
+              ? {
+                  inputs: {
+                    items: [
+                      {
+                        id: entry.sourceId,
+                        size: 2048,
+                        availability: "ready",
+                        createdAt: timestamp,
+                        expiresAt: timestamp,
+                      },
+                    ],
+                    nextCursor: null,
+                  },
+                }
+              : {}),
+            items: [{ ...project, sourceBytes: 2048 }],
+            nextCursor: null,
+            unassigned: { count: 0, bytes: 0 },
+          },
+        });
+      if (name.endsWith("/storage-usage"))
+        return route.fulfill({
+          json: {
+            user: usage,
+            project: {
+              ...usage,
+              jobMetadataBytes: 0,
+              previewReservationBytes: 0,
+            },
+            measuredAt: timestamp,
+          },
+        });
+      const data = await respond(request, url);
+      if (data === "lost") return route.abort();
+      if (data === "changed")
+        return route.fulfill({
+          status: 409,
+          json: {
+            error: {
+              code: "REVISION_CLEANUP_CHANGED",
+              cleanupRetention: {
+                retainedRevisions: [{ revisionId, reasons: ["protected"] }],
+              },
+            },
+          },
+        });
+      if (data === null) return route.fulfill({ status: 204 });
+      return route.fulfill({ json: data });
+    }
+    const response = await web.request(url.href, {
+      headers: { "Accept-Language": "en" },
+    });
+    return route.fulfill({
+      status: response.status,
+      headers: Object.fromEntries(response.headers),
+      body: Buffer.from(await response.arrayBuffer()),
+    });
+  });
+  await page.goto(origin + path);
+  return page;
+}
+it("reviews exact results and one-off inputs, excludes final files and keeps failed rows", async () => {
+  const deletes: string[] = [];
+  const page = await fixture("/app/storage/", (request, url) => {
+    if (request.method() === "DELETE") {
+      deletes.push(url.pathname);
+      return deletes.length === 1 ? null : "changed";
+    }
+    expect(url.searchParams.get("sort")).toBe("size");
+    return {
+      items: [1, 2, 3]
+        .map((i) => ({
+          id: "job_" + String(i).repeat(32),
+          entrypoint: String(i) + ".tex",
+          createdAt: timestamp,
+          outputBytes: 1024,
+          isFinal: i === 3,
+          projectId: i === 1 ? null : projectId,
+          projectName: i === 1 ? null : "Research",
+          sourceExpiresAt: timestamp,
+        }))
+        .filter((item) => !deletes[0]?.endsWith(item.id)),
+      nextCursor: null,
+    };
+  });
+  await page.locator("progress.full").waitFor();
+  const boxes = page.locator("#storage-rows input");
+  expect(await boxes.nth(2).isDisabled()).toBe(true);
+  await boxes.first().check();
+  await boxes.nth(1).check();
+  await page.locator(".sum button").click();
+  const dialog = page.locator("dialog[open]");
+  expect(await dialog.innerText()).toContain("2 KiB");
+  expect(await dialog.innerText()).toContain(
+    text.storageLoseTex.replace("{count}", "1"),
+  );
+  expect(await dialog.locator("button:focus").innerText()).toBe(
+    text.projectCancel,
+  );
+  await page.keyboard.press("Escape");
+  expect(deletes).toEqual([]);
+  await page.locator(".sum button").click();
+  await dialog.locator("[type=submit]").click();
+  await expect.poll(() => deletes.length).toBe(2);
+  await dialog.waitFor({ state: "hidden" });
+  expect(await boxes.count()).toBe(2);
+  expect(await boxes.first().isChecked()).toBe(true);
+});
+it.each(["success", "changed", "lost"])(
+  "reviews revisions before apply and reports %s",
+  async (mode) => {
+    const calls: string[] = [];
+    let protectedRevision = true;
+    const page = await fixture(
+      "/app/projects/" + projectId + "/storage/",
+      (request, url) => {
+        if (url.pathname.endsWith("/revision-protection")) {
+          protectedRevision = (request.postDataJSON() as { protected: boolean })
+            .protected;
+          return {};
+        }
+        if (url.pathname.endsWith("/plan")) {
+          calls.push("plan");
+          expect(request.postDataJSON()).toEqual({ revisionIds: [revisionId] });
+          return {
+            entries: [entry],
+            estimatedSourceBytes: 2048,
+            sharedSourceBytes: 0,
+            planHash,
+          };
+        }
+        if (url.pathname.endsWith("/apply")) {
+          calls.push("apply");
+          expect(request.postDataJSON()).toEqual({
+            revisionIds: [revisionId],
+            planHash,
+          });
+          return mode === "success" ? receipt : mode;
+        }
+        if (url.pathname.endsWith("/status")) {
+          calls.push("status");
+          expect(url.searchParams.get("planHash")).toBe(planHash);
+          return { cleanup: receipt };
+        }
+        return {
+          ...project,
+          cleanupEntries: [
+            { ...entry, reasons: protectedRevision ? ["protected"] : [] },
+          ],
+        };
+      },
+    );
+    await page.locator(".reasons summary").click();
+    const box = page.locator("#storage-rows input");
+    await box.waitFor();
+    expect(await box.isDisabled()).toBe(true);
+    await page.locator("td summary").click();
+    await page.locator("[data-protect]").click();
+    await box.check();
+    expect(await page.locator(".reasons").getAttribute("open")).not.toBeNull();
+    await page.locator(".sum button").click();
+    await page.locator("dialog[open]").waitFor();
+    expect(calls).toEqual(["plan"]);
+    await page.keyboard.press("Escape");
+    await page.locator(".sum button").click();
+    await page.locator("dialog[open] [type=submit]").click();
+    await page
+      .getByText(
+        mode === "changed"
+          ? text.cleanupChanged
+          : text.storageDone.replace("{count}", "1"),
+      )
+      .waitFor();
+    expect(await page.locator("#app-storage").innerText()).toContain(
+      mode === "changed" ? text.keepProtected : text.storageBackup,
+    );
+    expect(calls).toEqual([
+      "plan",
+      "plan",
+      "apply",
+      ...(mode === "lost" ? ["status"] : []),
+    ]);
+  },
+);
+it("creates once on double submit, preserves input and shows the new project", async () => {
+  let writes = 0;
+  const page = await fixture("/app/projects/", (request) => {
+    if (request.method() === "POST") {
+      writes++;
+      return { id: projectId };
+    }
+    return { items: writes ? [project] : [], nextCursor: null };
+  });
+  await page.getByText(text.noProjectsYet).waitFor();
+  await page.locator("#app-new-project").click();
+  await page.locator("dialog input").fill(project.displayName);
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  expect(await page.locator("dialog input").inputValue()).toBe(
+    project.displayName,
+  );
+  await page.locator("dialog form").evaluate((form) => {
+    const f = form as HTMLFormElement;
+    f.requestSubmit();
+    f.requestSubmit();
+  });
+  await page.locator("#app-projects tbody tr").waitFor();
+  expect(writes).toBe(1);
+});
+it("retains per-job output formats and submits the selected SVG option", async () => {
+  let body: unknown;
+  const page = await fixture("/app/projects/" + projectId + "/", (request) => {
+    if (request.method() === "POST") {
+      body = request.postDataJSON();
+      return "changed";
+    }
+    if (request.url().endsWith("/final-version"))
+      return { selectionRevision: null, finalVersion: null };
+    return {
+      ...project,
+      revisions: [
+        {
+          ...revision,
+          jobs: [
+            {
+              id: "job_" + "1".repeat(32),
+              status: "succeeded",
+              outputs: ["pdf", "svg"],
+              createdAt: timestamp,
+            },
+          ],
+        },
+      ],
+    };
+  });
+  await page.locator("#revisions summary").click();
+  await page.locator("[data-history]").click();
+  expect(await page.locator("dialog").innerText()).toContain("PDF＋SVG");
+  await page.keyboard.press("Escape");
+  await page.locator("#revisions summary").click();
+  await page.locator('[data-rerender="svg"]').click();
+  await expect.poll(() => body).toEqual({ outputs: ["pdf", "svg"] });
+});
+
+it("links to the owner’s input download page from Storage", async () => {
+  const page = await fixture("/app/storage/", () => ({
+    items: [],
+    nextCursor: null,
+  }));
+  await page.locator('a[href="?inputs=true"]').click();
+  await page
+    .locator(`#inputs a[href="/app/sources/${entry.sourceId}/"]`)
+    .waitFor();
+});
+it("keeps a checked result and disables confirmation if it becomes final", async () => {
+  let final = false;
+  const page = await fixture("/app/storage/", (request) => {
+    expect(request.method()).toBe("GET");
+    return {
+      items: [
+        {
+          id: "job_" + "a".repeat(32),
+          entrypoint: "paper.tex",
+          createdAt: timestamp,
+          outputBytes: 300,
+          isFinal: final,
+          projectId,
+          projectName: project.displayName,
+        },
+      ],
+      nextCursor: null,
+    };
+  });
+  const box = page.locator("#storage-rows input");
+  await box.check();
+  await page.locator(".sum button").click();
+  final = true;
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await page.locator("dialog[open] [type=submit]:disabled").waitFor();
+  expect(await box.isChecked()).toBe(true);
+  await page.keyboard.press("Escape");
+  expect(await page.locator(".sum button").isDisabled()).toBe(true);
+  await box.uncheck();
+  expect(await box.isDisabled()).toBe(true);
+});
+
+it("keeps an edited name when the project changes and offers the latest ZIP before deletion", async () => {
+  let name = project.displayName;
+  const page = await fixture(
+    "/app/projects/" + projectId + "/",
+    (request, url) => {
+      expect(request.method()).toBe("GET");
+      if (url.pathname.endsWith("/final-version"))
+        return { selectionRevision: null, finalVersion: null };
+      return { ...project, displayName: name, latestRevision: revision };
+    },
+  );
+  const more = page.locator(".head summary"),
+    dialog = page.locator("dialog[open]");
+  await more.click();
+  await page.locator("[data-rename]").click();
+  await dialog.locator("input").fill("Unsaved title");
+  name = "Changed elsewhere";
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await dialog.locator("[type=submit]:disabled").waitFor();
+  expect(await dialog.locator("input").inputValue()).toBe("Unsaved title");
+  await page.keyboard.press("Escape");
+  await more.click();
+  await page.locator("[data-delete]").click();
+  expect(await dialog.innerText()).toContain(name);
+  expect(await dialog.locator("a[download]").getAttribute("href")).toBe(
+    `/app/api/v1/projects/${projectId}/revisions/${revisionId}/source.zip`,
+  );
+  await page.keyboard.press("Escape");
+});

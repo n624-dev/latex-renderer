@@ -4,10 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: Sunucu kurulum sihirbazı
 description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalıştırma sınırlarını tarayıcıdan veya terminalden ayarlayın.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "2c4b28760083"
-translatedFrom: "ff7dac802cb8"
+revision: "f961825e01da"
+translatedFrom: "da38937c2d97"
 ---
 
 ## Yöntem seçimi {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "ff7dac802cb8"
 Yeni bir kurulum için [sunucuyu hazırlayın](/tr/docs/self-hosting/#準備するもの) ve sihirbazı bir **tarayıcıda** açın. Mevcut kurulumda aynı sihirbazla oturum açma yöntemini ve çalıştırma sınırlarını değiştirebilirsiniz.
 
 - Gerekli paketleri ve boş alanı denetlemek için sunucuda `sudo /usr/bin/n624-latex server setup --plan` çalıştırın. Bildirilen eksikleri giderip denetimi tekrarlayın.
-- Ayrılmış HTTPS veya LAN’da HTTPS (Akebi) kullanan mevcut kurulumu değiştirirken başlatma komutuna `--ingress` ekleyin.
+- İlk kurulum beş adımdan oluşur. Kurulumdan sonra genel bakışta durumu kontrol edin ve ayarları birer grup halinde uygulayın. Ağ ve HTTPS ayarlarını doğrudan açmak için `--ingress` kullanın. Otomatik kontroller oturumu uzatmaz. 10 dakika işlem yapılmazsa veya toplam 30 dakika geçerse oturum kapanır.
 - Asgari kurulumlu bir makinede Docker eksik çekirdek modülleri bildirirse yönergeleri izleyip yeniden deneyin. Örneğin `nf_tables` gerekiyorsa bir yönetici `sudo modprobe nf_tables` çalıştırmalıdır.
 
 ## Tarayıcıda açma {#ブラウザで開く}
@@ -137,7 +137,14 @@ Sınırlama etkinken yeni işler, yeni taslak önizlemeleri ve yeniden denemeler
 
 ### Çıktıların ve kaynakların saklanması {#render-retention-controls}
 
-Geçerli ayarları ve değişikliklerin etkisini [yönetimdeki Sistem sayfasından](/admin/system/) veya `n624-latex admin system config preview <key> [value]` komutuyla inceleyin. Tek seferlik çıktılar, proje çıktıları ve tek seferlik kaynaklar için ayrı saklama süreleri belirleyin. Yeni işler bu değerleri kabul sırasında kaydeder. Taslak önizlemelerinde de saklama ayarları kabul sırasında kaydedilir. Yönetimdeki değişiklik önizlemesi, taslak önizlemeleri ve iş geçmişi de dâhil olmak üzere etkilenen mevcut öğe sayısını sıfır olarak gösterir. Saklama değeri kaydedilmemiş eski kayıtlar temizlenirken sunucunun varsayılan değeri kullanılır. [saklama ve devam eden indirmelerin korunması](/tr/docs/api/#render-retention).
+Sunucu sınırını aşmadan kullanıcı sınırı koymak için `--user` kullanın. `allow_project_artifact_pinning` değerini 0 yapmak yeni uzun süreli saklamaları engeller. Mevcut kayıtlar korunur. Engeli yalnızca sahip kaldırabilir.
+
+```sh
+n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
+n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+```
+
+Geçerli ayarları ve değişikliklerin etkisini [yönetimdeki Ayarlar sayfasında](/admin/settings/) veya `n624-latex admin system config preview <key> [value]` komutuyla inceleyin. Tek seferlik çıktılar, proje çıktıları ve tek seferlik kaynaklar için ayrı saklama süreleri belirleyin. Yeni işler bu değerleri kabul sırasında kaydeder. Taslak önizlemelerinde de saklama ayarları kabul sırasında kaydedilir. Yeni kabul edilen işler için geçerlidir. Saklama değeri kaydedilmemiş eski kayıtlar temizlenirken sunucunun varsayılan değeri kullanılır. [saklama ve devam eden indirmelerin korunması](/tr/docs/api/#render-retention).
 
 ### Eski sürümler ve elle kurulum {#旧版-手動配置の場合}
 

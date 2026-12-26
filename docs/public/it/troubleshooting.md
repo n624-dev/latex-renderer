@@ -4,10 +4,10 @@ category: Risoluzione dei problemi e sicurezza
 title: Risoluzione dei problemi
 description: Individua le cause dei problemi di accesso, installazione, conversione e download.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "a7621c7e767d"
-translatedFrom: "e5ae8bbeddd2"
+revision: "95f5298156fe"
+translatedFrom: "a5c2ee9b8203"
 ---
 
 ## Da dove iniziare {#確認する順序}
@@ -15,6 +15,8 @@ translatedFrom: "e5ae8bbeddd2"
 1. **Consulta lo [stato del servizio](/status/)** per verificare se è in corso un incidente generale o una manutenzione.
 2. **Verifica il processo esistente.** Se hai già avviato una conversione, apri lo stesso processo nella **Cronologia** o esegui `n624-latex jobs get <jobId>` con la CLI.
 3. **Consulta la diagnostica e il log.** Sul web apri la diagnostica nella pagina dei risultati. Nella CLI consulta `.render/errors.json` e il log dettagliato `.render/compile.log`.
+
+Gli amministratori possono eseguire `n624-latex admin notifications list` o scegliere `notifications` nel menu `n624-latex admin`. Aggiungi `--all` per la cronologia. `n624-latex admin notifications get ID` mostra i dettagli. `n624-latex admin notifications seen ID --yes` contrassegna la notifica come letta per tutti. La notifica si chiude dopo il ripristino. Solo i proprietari vedono gli avvisi sui backup.
 
 ## Problemi frequenti {#代表的な問題}
 
@@ -47,7 +49,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **La destinazione è occupata o compare `OUTPUT_BUSY`.**
   Chiudi il visualizzatore che tiene aperto il PDF di output o attendi la fine del processo che scrive nella cartella, quindi ripeti il download.
 - **Risultato scaduto o spazio insufficiente.**
-  Per un risultato scaduto, converti nuovamente la revisione salvata o i file locali. Se hai raggiunto la quota, elimina i processi completati che non servono più. Se il disco del server è pieno, informa l’amministratore.
+  Per un risultato scaduto, converti nuovamente la revisione salvata o i file locali. Se hai raggiunto la quota, elimina i processi completati che non servono più. Se il disco del server è pieno, informa l’amministratore. Puoi anche [pianificare e rimuovere le revisioni salvate](/it/docs/cli/#revision-cleanup) che non servono più.
 
 ## Archiviazione dell’output di rendering su un server self-hosted {#output-storage}
 

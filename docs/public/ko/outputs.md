@@ -4,10 +4,10 @@ category: 웹 및 CLI
 title: PDF, PNG, SVG 받기
 description: PDF와 페이지 이미지를 저장하고 수식 및 TikZ 그림을 SVG로 추출하거나 다시 시도합니다.
 navOrder: 55
-updated: "2026-11-25"
+updated: "2026-12-25"
 since: "v1.5.0"
-revision: "55d7ba37dafa"
-translatedFrom: "e97403b09546"
+revision: "92e073dd5ef5"
+translatedFrom: "591789b053c4"
 ---
 
 ## PDF 열기와 저장 {#pdf-を開く-保存する}
@@ -29,6 +29,18 @@ n624-latex jobs download <jobId> --pdf-only --output .render
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
 ```
+
+PNG의 기본 해상도는 150 DPI입니다. 다른 크기가 필요하면 해상도(DPI), 긴 변, 너비, 높이 중 하나만 지정합니다.
+
+- **웹 앱.** 결과 화면에서 **다른 크기의 PNG로 저장**을 열고 값을 입력한 뒤 **PNG 저장**을 선택합니다.
+- **CLI.** `--preview-page`와 함께 `--dpi` 또는 `--long-edge-px`, `--width-px`, `--height-px` 중 하나를 지정합니다. 다음 예제에서는 `.render/previews/dpi-300/page-2.png`와 같은 이름으로 저장됩니다.
+- **HTTP API와 MCP.** 페이지 미리 보기를 요청할 때 `dpi`, `longEdgePx`, `widthPx`, `heightPx` 중 하나를 지정합니다.
+
+```sh
+n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
+```
+
+최대 1,200 DPI 또는 한 변 8,192 px까지 지정할 수 있습니다. 이미지는 1,600만 화소와 10 MiB까지이며 A4에서는 약 400 DPI입니다. 한도를 넘으면 오류가 반환되며 더 작은 이미지로 바뀌지 않습니다. PDF는 다시 컴파일하지 않습니다.
 
 ## 수식과 TikZ 그림을 SVG로 저장하기 {#数式と-tikz-を-svg-で保存する}
 

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import {
   cp,
@@ -169,6 +169,7 @@ describe("Remote MCP HTTP server", () => {
     });
     const catalog = assertCompleteWireCatalog(result);
     expect(catalog.toolCount).toBe(Object.keys(rendererMcpToolPolicies).length);
+    expect(catalog.schemaCount).toBe(catalog.toolCount * 2);
     const scopesByTool = Object.fromEntries(
       (result.tools ?? []).map(({ name, _meta }) => [
         name,
@@ -203,7 +204,8 @@ describe("Remote MCP HTTP server", () => {
         Object.keys(rendererMcpToolPolicies).sort(),
       );
       expect(result).not.toHaveProperty("nextCursor");
-      expect(Buffer.byteLength(wire)).toBeLessThan(256 * 1024);
+      // Leave room for a few more tools before the delivery limit.
+      expect(Buffer.byteLength(wire)).toBeLessThan(240 * 1024);
     },
   );
 
@@ -1736,15 +1738,17 @@ describe("Remote MCP HTTP server", () => {
       expect(consent.status).toBe(200);
       expect(consent.headers.get("Cache-Control")).toContain("no-transform");
       expect(consent.headers.get("Content-Security-Policy")).toBe(
-        `default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'self' https:${loopbackSource}; frame-ancestors 'none'`,
+        `default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self' https:${loopbackSource}; frame-ancestors 'none'`,
       );
-      // The page loads only its same-origin stylesheet and posts to itself.
+      // The page uses a text brand, loads only its stylesheet and posts to itself.
       const html = await consent.text();
-      expect(html).toContain(
-        '<link rel="stylesheet" href="/assets/styles.css">',
-      );
+      expect(html).toContain('<a class="brand" href="/">LaTeX Renderer</a>');
       expect(html).toContain('method="post" action="/oauth/authorize"');
-      expect(html).not.toMatch(/<script|<style|<img|<base|style="/);
+      expect(html).not.toMatch(/<img\b/i);
+      expect(html.match(/<link\b[^>]*>/gi)).toEqual([
+        '<link rel="stylesheet" href="/assets/styles.css">',
+      ]);
+      expect(html).not.toMatch(/<script|<style|<base|style="/);
 
       const setCookie = consent.headers.get("Set-Cookie") as string,
         csrf = /oauth_csrf_([A-Za-z0-9_-]{32})=/.exec(setCookie)?.[1] as string,
@@ -1829,7 +1833,7 @@ describe("Remote MCP HTTP server", () => {
       const consentHtml = await consent.text();
       expect(consentHtml).toContain("Generic MCP compatibility");
       expect(consentHtml).toContain('href="/assets/styles.css"');
-      expect(consentHtml).toContain('class="site-header"');
+      expect(consentHtml).toContain('class="top"');
       expect(consentHtml).not.toContain("<style");
       const setCookie = consent.headers.get("Set-Cookie") as string,
         csrf = /oauth_csrf_([A-Za-z0-9_-]{32})=/.exec(setCookie)?.[1] as string,
@@ -2226,6 +2230,10 @@ describe("Remote MCP HTTP server", () => {
         "plan_project_revision_cleanup",
         "apply_project_revision_cleanup",
         "get_project_revision_cleanup_status",
+        "get_project_output_retention",
+        "update_project_output_retention",
+        "get_project_final_version",
+        "update_project_final_version",
         "get_project_draft",
         "open_project_draft",
         "get_project_draft_file",
@@ -2637,10 +2645,14 @@ describe("Remote MCP HTTP server", () => {
           1000,
       );
       expect(
-        (await invoke(2, "get_render_manifest", { jobId })).result
-          .structuredContent,
+        (await invoke(2, "get_render_manifest", { jobId, offset: 0, limit: 1 }))
+          .result.structuredContent,
       ).toMatchObject({
-        result: { reproducibility: { mode, epochSeconds: originalEpoch } },
+        result: {
+          page: { offset: 0, limit: 1, nextOffset: null },
+          production: { regeneration: "not_checked" },
+          reproducibility: { mode, epochSeconds: originalEpoch },
+        },
       });
       await invoke(3, "cancel_render", { jobId });
 
@@ -2937,6 +2949,17 @@ describe("Remote MCP HTTP server", () => {
         detailAccess: "different_connection",
       }) as unknown,
     ]) as unknown;
+    const account = await call(31, "get_project_revision_jobs", {
+      account: true,
+    });
+    expect(structuredResult(account)).toMatchObject({ page: { items: jobs } });
+    const create = {
+      displayName: "Repeat",
+      idempotencyKey: "test-project-key-1234",
+    };
+    expect(structuredResult(await call(32, "create_project", create))).toEqual(
+      structuredResult(await call(33, "create_project", create)),
+    );
     const history = await call(3, "get_project_revision_jobs", {
       projectId,
       revisionId,
@@ -3269,8 +3292,14 @@ describe("Remote MCP HTTP server", () => {
     });
 
     const selection = { revisionIds: [first.id] };
-    const original = structuredResult(
-      await call(4, "plan_project_revision_cleanup", selection),
+    const originalReply = await call(
+      4,
+      "plan_project_revision_cleanup",
+      selection,
+    );
+    const original = structuredResult(originalReply);
+    expect(JSON.stringify(originalReply.result.content)).toContain(
+      "Source bytes that other references keep: 0.",
     );
     expect(original.estimatedSourceBytes).toBeGreaterThan(0);
     await call(5, "adopt_project_revision", {
@@ -4990,6 +5019,62 @@ describe("Remote MCP HTTP server", () => {
     ).toBeUndefined();
   });
 
+  it("reads local styles and Japanese paths and explains unreadable saved files without changing the Project", async () => {
+    const f = await createFixture();
+    const { call, projectId, revisionId } = await draftProject(
+      f,
+      "\\input{章/本文}",
+      [
+        { path: "章/本文.tex", text: "本文" },
+        { path: "local.cls", text: "class" },
+        { path: "legacy.tex", base64: "g/8=" },
+        { path: "figure.png", base64: TEST_PNG.toString("base64") },
+      ],
+    );
+    const counts = () =>
+      ["sources", "project_revisions", "project_drafts", "jobs"].map((table) =>
+        f.database.raw.prepare(`SELECT count(*) AS n FROM ${table}`).get(),
+      );
+    const before = counts();
+    const read = (path: string) =>
+      call("get_project_revision_file", { revisionId, path });
+    expect(
+      structuredResult(
+        await call("list_project_revision_files", { revisionId }),
+      ),
+    ).toMatchObject({ totalFiles: 5, nextOffset: null });
+    expect(structuredResult(await read("章/本文.tex"))).toMatchObject({
+      revisionId,
+      text: "本文",
+      nextOffset: null,
+    });
+    expect(structuredResult(await read("local.cls"))).toMatchObject({
+      text: "class",
+    });
+    for (const [path, code] of [
+      ["legacy.tex", "SOURCE_FILE_ENCODING"],
+      ["figure.png", "SOURCE_FILE_BINARY"],
+      ["missing.tex", "SOURCE_FILE_NOT_FOUND"],
+    ] as const)
+      expect(await read(path), path).toHaveProperty(
+        "result.structuredContent.error.code",
+        code,
+      );
+    expect(await read("../main.tex")).toHaveProperty(
+      "result.structuredContent.success",
+      false,
+    );
+    await expect(
+      f.renders.getProjectRevisionFile(
+        { userId: "user_other", scopes: ["mcp:read"] },
+        projectId,
+        revisionId,
+        "main.tex",
+      ),
+    ).rejects.toMatchObject({ code: "PROJECT_REVISION_NOT_FOUND" });
+    expect(counts()).toEqual(before);
+  });
+
   it("pages a saved revision file diff and marks binary and missing sides", async () => {
     const f = await createFixture();
     const { call, identity, projectId, revisionId } = await draftProject(
@@ -5633,6 +5718,71 @@ describe("Remote MCP HTTP server", () => {
       data: Buffer.from("%PDF").toString("base64"),
       size: TEST_PDF.length,
     });
+    const source = await f.renders.createSource(
+      { userId: user.id, scopes: ["mcp:render"] },
+      [{ path: "main.tex", text: "One-off" }],
+    );
+    const httpsToken = issueAccessToken(f.oauth, "user_test", "mcp:read");
+    const httpsProof = await post(
+      rendererRelayPublicIdentityPath,
+      { nonce: "B".repeat(43) },
+      { Authorization: `Bearer ${httpsToken}` },
+    );
+    const { grant: httpsGrant } = (await httpsProof.json()) as {
+      grant: string;
+    };
+    const oneOff = {
+      kind: "one_off_source",
+      sourceId: source.id,
+      path: "main.tex",
+      sha256: createHash("sha256").update("One-off").digest("hex"),
+    };
+    const viaHttps = (input: object) =>
+      post(
+        rendererRelayDownloadPath,
+        {
+          ...binding,
+          grant: httpsGrant,
+          target: oneOff,
+          offset: 0,
+          limit: 0,
+          ...input,
+        },
+        { Authorization: `Bearer ${httpsToken}` },
+      );
+    expect((await viaHttps({})).status).toBe(400);
+    expect(
+      (await viaHttps({ target, transfer: { id: randomUUID() } })).status,
+    ).toBe(400);
+    const transfer = { id: randomUUID() };
+    expect(await (await viaHttps({ transfer })).json()).toMatchObject({
+      size: 7,
+      data: "",
+    });
+    expect(await (await viaHttps({ transfer, limit: 7 })).json()).toMatchObject(
+      { data: Buffer.from("One-off").toString("base64") },
+    );
+    const unfinished = { id: randomUUID() };
+    expect((await viaHttps({ transfer: unfinished })).status).toBe(200);
+    expect(
+      (await viaHttps({ transfer: { ...unfinished, close: true } })).status,
+    ).toBe(200);
+    expect(
+      f.database.raw
+        .prepare("SELECT COUNT(*) AS count FROM source_download_leases")
+        .get(),
+    ).toEqual({ count: 0 });
+    expect((await viaHttps({ transfer: unfinished, limit: 7 })).status).toBe(
+      503,
+    );
+    expect(
+      (
+        await viaHttps({
+          transfer,
+          target: { ...oneOff, sha256: "0".repeat(64) },
+        })
+      ).status,
+    ).toBe(409);
     expect(
       (await postLocal(rendererRelayAgentRevokePath, { grant })).status,
     ).toBe(200);
@@ -8105,6 +8255,102 @@ describe("Remote MCP HTTP server", () => {
     }
   });
 
+  it("returns the requested PNG size with its recorded dimensions and resource", async () => {
+    const f = await createFixture(),
+      token = issueAccessToken(f.oauth),
+      jobId = await seedCompletedRemoteJob(f, "succeeded"),
+      sized = Buffer.concat([TEST_PNG, Buffer.from("sized")]),
+      now = new Date().toISOString(),
+      pdf = f.database.artifacts.getDownloadable(jobId, "result.pdf");
+    if (!pdf) throw new Error("Missing PDF");
+    f.database.previews.register({
+      job_id: jobId,
+      pdf_artifact_id: pdf.id,
+      pdf_sha256: pdf.sha256,
+      page_count: 1,
+      runtime_image: "test-runtime",
+      created_at: now,
+    });
+    await mkdir(
+      join(f.storage, "jobs", jobId, "output", "previews", "width-640"),
+    );
+    await seedRemoteArtifact(
+      f,
+      jobId,
+      "preview",
+      "previews/width-640/page-1.png",
+      sized,
+    );
+    f.database.raw
+      .prepare(
+        `INSERT INTO job_preview_variants(job_id,page,resolution_mode,resolution_value,status,pixel_width,pixel_height,created_at,updated_at)
+         VALUES (?,1,'widthPx',640,'succeeded',640,905,?,?)`,
+      )
+      .run(jobId, now, now);
+
+    const single = await callTool(f.app, token, 1, "get_render_preview", {
+      jobId,
+      widthPx: 640,
+    });
+    const resourceUri = `latex-renderer://jobs/${jobId}/artifact/previews%2Fwidth-640%2Fpage-1.png`;
+    expect(structuredObject(single, "preview")).toMatchObject({
+      filename: "page-1-width-640.png",
+      size: sized.length,
+      resolution: { mode: "widthPx", value: 640 },
+      pixelWidth: 640,
+      pixelHeight: 905,
+      resourceUri,
+    });
+    expect(single.result.content?.[1]).toMatchObject({
+      data: sized.toString("base64"),
+    });
+    const read = await mcpRequest(f.app, token, {
+      jsonrpc: "2.0",
+      id: 2,
+      method: "resources/read",
+      params: { uri: resourceUri },
+    });
+    expect(read.result.contents?.[0]?.blob).toBe(sized.toString("base64"));
+
+    const pages = await callTool(f.app, token, 3, "get_render_preview_pages", {
+      jobId,
+      pdfSha256: pdf.sha256,
+      pages: [1],
+      widthPx: 640,
+    });
+    expect(structuredResult(pages)).toMatchObject({
+      resolution: { mode: "widthPx", value: 640 },
+      pages: [
+        {
+          page: 1,
+          state: "ready",
+          pixelWidth: 640,
+          pixelHeight: 905,
+          resourceUri,
+        },
+      ],
+    });
+    const defaults = await callTool(f.app, token, 4, "get_render_preview", {
+      jobId,
+      dpi: 150,
+    });
+    expect(structuredObject(defaults, "preview")).not.toHaveProperty(
+      "resolution",
+    );
+    expect(defaults.result.content?.[1]).toMatchObject({
+      data: TEST_PNG.toString("base64"),
+    });
+    const conflicting = await callTool(f.app, token, 5, "get_render_preview", {
+      jobId,
+      dpi: 300,
+      widthPx: 640,
+    });
+    expect(conflicting.result.structuredContent).toMatchObject({
+      success: false,
+      error: { code: "PREVIEW_RESOLUTION_INVALID" },
+    });
+  });
+
   it("does not expose SVG resources to a different MCP owner", async () => {
     const fixture = await createFixture(),
       jobId = await seedCompletedRemoteJob(fixture, "succeeded"),
@@ -9380,6 +9626,43 @@ describe("Remote MCP HTTP server", () => {
     expect(f.database.jobs.countActive()).toBe(count);
   });
 
+  it("reports external programs and compares required fonts only with a finished inspection", async () => {
+    const f = await createFixture();
+    const token = issueAccessToken(f.oauth);
+    const jobId = await seedCompletedRemoteJob(f, "succeeded");
+    const check = async (pdfSha256: string) =>
+      (
+        await callTool(f.app, token, 1, "check_document_requirements", {
+          engine: "lualatex",
+          requirements: [
+            { kind: "package", name: "minted" },
+            { kind: "font", name: "Fixture", postScriptName: "Fixture-Bold" },
+          ],
+          renderedPdf: { jobId, pdfSha256 },
+        })
+      ).result;
+    const result = await check(digest(TEST_PDF));
+    expect(result.structuredContent).toMatchObject({
+      result: {
+        items: [{ externalProcessing: { state: "depends_on_use" } }, {}],
+        renderedPdfFonts: {
+          jobId,
+          status: "not_checked",
+          items: [
+            { state: "not_checked", reason: "quality_report_not_available" },
+          ],
+          finalQuality: "not_checked",
+        },
+      },
+    });
+    const text = JSON.stringify(result.content);
+    expect(text).toContain("Depends on the options and commands in use.");
+    expect(text).toContain("not_checked (quality_report_not_available)");
+    expect((await check("0".repeat(64))).structuredContent).toMatchObject({
+      error: { code: "PDF_CHECKSUM_MISMATCH" },
+    });
+  });
+
   it("continues each saved PDF observation beyond the inline limits", async () => {
     const f = await createFixture();
     const token = issueAccessToken(f.oauth);
@@ -10388,6 +10671,22 @@ describe("Remote MCP HTTP server", () => {
     ).rejects.toMatchObject({ code: "USER_STORAGE_QUOTA", status: 429 });
   });
 
+  it("uses the host orphan deadline for new unused Sources", async () => {
+    vi.stubEnv("SOURCE_ORPHAN_RETENTION_MINUTES", "75");
+    const fixture = await createFixture();
+    const before = Date.now();
+    const source = await fixture.renders.createSource(
+      { userId: "user_test", scopes: ["mcp:render"] },
+      [{ path: "main.tex", text: "Host retention" }],
+    );
+    expect(Date.parse(source.expiresAt)).toBeGreaterThanOrEqual(
+      before + 75 * 60_000,
+    );
+    expect(Date.parse(source.expiresAt)).toBeLessThanOrEqual(
+      Date.now() + 75 * 60_000,
+    );
+  });
+
   it("applies the live Source retention setting without a restart", async () => {
     const fixture = await createFixture(),
       before = Date.now();
@@ -10765,7 +11064,9 @@ function remoteFixtureServices(
 async function draftProject(
   f: Awaited<ReturnType<typeof createFixture>>,
   text: string | Buffer,
-  additionalFiles: { path: string; text: string }[] = [],
+  additionalFiles: Parameters<
+    Awaited<ReturnType<typeof createFixture>>["renders"]["createSource"]
+  >[1] = [],
 ) {
   const identity = {
     userId: "user_test",

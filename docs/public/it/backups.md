@@ -4,13 +4,15 @@ category: Hosting in proprio
 title: Creare, verificare e ripristinare i backup
 description: Confronta backup periodici e punti di recupero degli aggiornamenti, verifica un archivio e ripristina i dati.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "790f7d82257c"
-translatedFrom: "5919926de283"
+revision: "835004ed49ad"
+translatedFrom: "489ccd13fd39"
 ---
 
 ## Che cosa viene salvato {#何が保存されるか}
+
+I backup pianificati includono i PDF e gli SVG originali conservati a lungo termine. Se elimini i file attivi, i backup esistenti li conservano fino alla scadenza.
 
 | Tipo | Contenuto | Scopo |
 | --- | --- | --- |
@@ -18,13 +20,14 @@ translatedFrom: "5919926de283"
 | **Punto di recupero per l’aggiornamento** | SQLite immediatamente prima dell’aggiornamento, intero spazio di archiviazione dell’applicazione e informazioni sulla versione precedente | Indagare sugli errori e ripristinare lo stato precedente |
 | **Backup separato della configurazione dell’host** | File come `/etc/latex-renderer/`, chiavi private, certificati TLS e stato di Akebi | Ricostruire l’host dopo un guasto |
 
+- I backup pianificati includono anche i file PDF e SVG conservati nei progetti. Nell’anteprima del ripristino, `finalFiles` conta ogni file una sola volta.
 - Dopo avere ripristinato un backup periodico, apri il progetto nell’editor per rigenerare l’anteprima. Gli output dei processi temporanei e le cache di lavoro sono esclusi.
 - Proteggi separatamente configurazioni, certificati e chiave di decifratura (identità age). **Conserva i backup cifrati e la chiave in luoghi sicuri diversi per evitare di perderli entrambi in un unico incidente.**
 
 ## Creare manualmente un backup {#手動で作成する}
 
-1. Accedi come proprietario e apri **Amministrazione → Sistema → Backup**.
-2. Fai clic su **Crea backup** e aggiorna la pagina per vedere l’esito del servizio. In **Ultimo backup locale** controlla nome e ora dell’archivio. **Spazio libero per i backup** mostra lo spazio disponibile nella destinazione.
+1. Accedi come proprietario e apri **[Amministrazione → Backup](/admin/backups/)**.
+2. Scegli **Crea backup** e conferma. Il risultato appare automaticamente. In **Ultimo backup locale** controlla nome e ora dell’archivio. **Spazio libero per i backup** mostra lo spazio disponibile nella destinazione.
 3. Fai clic su **Verifica ultimo backup** e in **Ultima verifica** controlla nome del file e ora. La chiave di decifratura deve essere presente sul server.
 
 ### Creare e verificare dalla riga di comando {#コマンドで作成-検証する}
@@ -105,6 +108,18 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Prima del controllo preliminare) · `sudo /u
 `acknowledge` chiude la verifica e riattiva i servizi se sono soddisfatte le condizioni necessarie. Per ripristinare i dati, mantieni protetto il punto e segui la procedura successiva.
 
 ## Ripristinare i dati {#データを復旧する場合}
+
+**Ripristina un backup** · `sudo n624-latex server setup --cui`
+
+Sostituisce database, account, lavori e file di input. Le modifiche successive e i file esclusi dal backup andranno persi. Sul server indica il nome di un backup locale della stessa versione. Controlla `lostOrChanged` e sostituisci `ID` con il valore di `approval`. Dopo un’interruzione esegui `recover`. Verifica gli accessi prima dello sblocco.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
 
 Le modifiche successive al backup andranno perse. Questa versione non consente di ripristinare la sola applicazione. Prova il recupero dei dati su un host di test prima di intervenire in produzione.
 

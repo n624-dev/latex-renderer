@@ -4,13 +4,15 @@ category: Self-hosting
 title: Create, verify, and restore backups
 description: Compare scheduled backups with update recovery points, verify an archive, and restore data.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "0e1a938f18ee"
-translatedFrom: "5919926de283"
+revision: "18ad0c96b70d"
+translatedFrom: "489ccd13fd39"
 ---
 
 ## What each backup contains {#何が保存されるか}
+
+Scheduled backups include the original PDF and SVG files kept long term. Deleting live files leaves existing backups intact until they expire.
 
 | Type                                   | Contents                                                                                        | Main use                                                         |
 | -------------------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
@@ -18,13 +20,14 @@ translatedFrom: "5919926de283"
 | **Update recovery point**              | Pre-update SQLite database, all application storage, and pre-update version information         | Investigate failed updates and restore the pre-update state      |
 | **Separate host configuration backup** | Configuration such as `/etc/latex-renderer/`, private keys, TLS certificates, and Akebi state   | Rebuild the host after server failure                            |
 
+- Scheduled backups also include PDF and SVG outputs kept by projects. The restore preview counts each file once in `finalFiles`.
 - After restoring a scheduled backup, open each project in the editor to regenerate its preview. Scheduled backups exclude temporary job artifacts and working caches.
 - Back up host settings, certificates, and the backup decryption key (age identity) separately. **Keep encrypted backups and their decryption keys in separate, secure locations so a single failure cannot destroy both.**
 
 ## Create a backup manually {#手動で作成する}
 
-1. Sign in as an owner and open **Administration → System → Backups**.
-2. Choose **Create backup** and refresh the page to check the service result. Under **Latest local backup**, check the archive name and time. **Free space on backup filesystem** shows the space available at the backup destination.
+1. Sign in as an owner and open **[Administration → Backups](/admin/backups/)**.
+2. Select **Create backup** and confirm. The result appears automatically. Under **Latest local backup**, check the archive name and time. **Free space on backup filesystem** shows the space available at the backup destination.
 3. Choose **Verify latest backup**. Under **Last verification**, check the file name and verification time. Verification requires the decryption key on the server.
 
 ### Create and verify a backup from the command line {#コマンドで作成-検証する}
@@ -105,6 +108,18 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Before preflight) · `sudo /usr/local/bin/no
 `acknowledge` ends the recovery review and resumes services when conditions allow. If you need to restore data, keep the recovery point protected and follow the steps below.
 
 ## Restore data {#データを復旧する場合}
+
+**Restore a backup** · `sudo n624-latex server setup --cui`
+
+Replaces the database, accounts, jobs and sources. Newer changes and files outside the backup will be lost. On the server, use the local backup name and the same release. Review `lostOrChanged` before copying `approval` into `ID`. After interruption run `recover`. Check access before lifting lockdown.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
 
 Changes made since the backup will be lost. This release does not allow application-only rollback. Before restoring data in production, rehearse the procedure on a test host.
 

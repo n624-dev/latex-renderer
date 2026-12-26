@@ -101,7 +101,10 @@ it.each([
       if (!address || typeof address === "string")
         throw new Error("Missing local port");
       const callback = `http://${host}:${address.port}/callback`;
-      const page = await newTestPage(browser, { ignoreHTTPSErrors: true });
+      const page = await newTestPage(browser, {
+        ignoreHTTPSErrors: true,
+        javaScriptEnabled: false,
+      });
       await page.goto(
         origin +
           "/oauth/authorize?" +

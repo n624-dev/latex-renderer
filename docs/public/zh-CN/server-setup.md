@@ -4,10 +4,10 @@ category: 自托管
 title: 服务器设置向导
 description: 从浏览器或终端为已准备好的服务器配置身份验证、HTTPS 和运行限制。
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "66001a32ff1d"
-translatedFrom: "ff7dac802cb8"
+revision: "0ed3593430b9"
+translatedFrom: "da38937c2d97"
 ---
 
 ## 选择设置方式 {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "ff7dac802cb8"
 首次搭建时，请先[准备服务器](/zh-CN/docs/self-hosting/#準備するもの)，再用**浏览器**打开向导。已有服务器也可通过同一向导更改登录方式和运行限制。
 
 - 在服务器上运行 `sudo /usr/bin/n624-latex server setup --plan`，检查所需软件包和可用磁盘空间。补齐缺少的项目后再运行一次。
-- 要修改现有的专用 HTTPS 或 LAN HTTPS（Akebi），请在启动命令中添加 `--ingress`。
+- 首次安装分为五步。安装后，在概览中查看状态，每次应用一组设置。使用 `--ingress` 可直接打开“网络和 HTTPS”。自动检查不会延长会话。连续 10 分钟没有操作或启动满 30 分钟后，会话将关闭。
 - 如果精简系统上的 Docker 提示缺少内核模块，请按提示准备后重试。例如，若需要 `nf_tables`，管理员可运行 `sudo modprobe nf_tables`。
 
 ## 在浏览器中打开 {#ブラウザで開く}
@@ -137,7 +137,14 @@ n624-latex admin system config reset resource_shortage_limit_minutes --reason "R
 
 ### 渲染结果和源文件保留 {#render-retention-controls}
 
-在[管理端的系统页面](/admin/system/)查看当前设置和更改影响，也可以使用 `n624-latex admin system config preview <key> [value]`。单次渲染结果、项目渲染结果和单次源文件的保留时长可分别设置，新任务在受理时记录这些值。草稿预览也会在受理时记录保留设置。管理端的变更预览显示受影响的现有条目为 0，包括已有的草稿预览和作业历史记录。清理未记录保留设置的旧条目时，使用主机的默认值。请参阅[输出保留期与下载保护](/zh-CN/docs/api/#render-retention)。
+用 `--user` 在服务器上限内设置用户限制。将 `allow_project_artifact_pinning` 设为 0 可禁止新增长期保留。现有保留不变。只有所有者能解除禁令。
+
+```sh
+n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
+n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+```
+
+在[管理端的设置页面](/admin/settings/)查看当前设置和更改影响，也可以使用 `n624-latex admin system config preview <key> [value]`。单次渲染结果、项目渲染结果和单次源文件的保留时长可分别设置，新任务在受理时记录这些值。草稿预览也会在受理时记录保留设置。适用于新接收的任务。清理未记录保留设置的旧条目时，使用主机的默认值。请参阅[输出保留期与下载保护](/zh-CN/docs/api/#render-retention)。
 
 ### 旧版本和手动部署 {#旧版-手動配置の場合}
 

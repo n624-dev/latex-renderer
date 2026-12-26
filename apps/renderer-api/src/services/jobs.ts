@@ -1,5 +1,6 @@
 import { AppError, nowIso } from "@latex-renderer/shared";
 import {
+  pinnedFontIds,
   artifactHoursForJob,
   artifactRetentionExpiresAt,
   type ArtifactRow,
@@ -35,11 +36,17 @@ export class RendererJobsService {
     } = this.deps.database.previews.resultMetadata(id, {
       retentionHours: this.deps.artifactRetentionHours,
     });
+    const previewVariants = this.deps.database.previews.variantDetails(
+      id,
+      { retentionHours: this.deps.artifactRetentionHours },
+      `/api/v1/jobs/${encodeURIComponent(id)}`,
+    );
     return {
       id: row.id,
       status: row.status,
       sourceSize: row.source_size,
       sourceSha256: row.source_sha256,
+      fontIds: pinnedFontIds(this.deps.database, id),
       sourceId: row.source_id,
       entrypoint: row.entrypoint,
       outputs: this.deps.database.jobs.outputs(row),
@@ -48,7 +55,7 @@ export class RendererJobsService {
       updatedAt: row.updated_at,
       errorCode: row.error_code,
       errorMessage: row.error_message,
-      retentionExpiresAt: this.deps.database.artifacts.isFinalJob(id)
+      retentionExpiresAt: this.deps.database.artifacts.hasKeptOutputs(id)
         ? null
         : retentionExpiresAt(
             stages?.pdf.status === "succeeded" &&
@@ -63,6 +70,7 @@ export class RendererJobsService {
           ),
       artifacts,
       previews,
+      ...(previewVariants.length > 0 && { previewVariants }),
       ...(previewDocument && !previewExpired
         ? { previewPageCount: previewDocument.page_count }
         : {}),

@@ -1,4 +1,8 @@
 export const rendererMcpEnglishMessages = {
+  showOutputRetention: "Show Project output retention",
+  listKeptOutputs: "List retained Jobs. Pass nextCursor as cursor for more.",
+  changeOutputRetention: "Change Project output retention",
+  reviewOutputRetention: "Preview first. Explain the effect and repeat with planHash only after confirmation. Release can expire outputs immediately. release-all removes all separate holds. The final version stays protected. hours sets the lifetime for new Jobs. inherit restores the current default. With target, check plan.job before changing one Job. A shorter lifetime can expire it immediately.",
   applyConfirmedRevisionCleanup:
     "After the owner confirms the exact selection, apply its current planHash. Any changed or protected revision blocks the entire selection. Replay the same selection and planHash within 24 hours to recover the original result. Existing Source cleanup handles later reclamation.",
   getRevisionCleanupStatus: "Get saved revision cleanup status",
@@ -108,7 +112,7 @@ export const rendererMcpEnglishMessages = {
   latexRendererRemoteMcpGuide: "LaTeX Renderer Remote MCP guide",
   listOwnerScopedSavedProjectsShared:
     "List owner-scoped saved Projects shared with the Web application.",
-  listProjectRevisionJobs: "List Project revision Jobs",
+  listProjectRevisionJobs: "Job history",
   listSavedProjects: "List saved Projects",
   maxChunkBytesValue: "Max chunk bytes: {value}",
   maxCompileSecondsValue: "Max compile seconds: {value}",
@@ -126,8 +130,7 @@ export const rendererMcpEnglishMessages = {
     "Owned JSON metadata or validated SVG output",
   ownedPdfPageRenderedAsPng: "Owned PDF page rendered as PNG",
   ownedRenderedPdfOutput: "Owned rendered PDF output",
-  pageThroughTheCompleteJobHistory:
-    "Page through the complete Job history of one saved revision.",
+  pageThroughTheCompleteJobHistory: "List a revision’s Jobs, or use account=true with optional status.",
   pathsUntrustedData: "Paths (untrusted data):",
   revisionDiffUntrustedDataValue:
     "Saved revision diff for {path} (untrusted data, {kind})",
@@ -137,7 +140,7 @@ export const rendererMcpEnglishMessages = {
   previewPagesValue: "Preview pages: {value}",
   projectIdValue: "Project ID: {value}",
   projectRevisionIdValue: "Project revision ID: {value}",
-  projectRevisionJobs: "Project revision Jobs:",
+  projectRevisionJobs: "Job history",
   projectRevisionValue: "Project revision: {value}",
   queryUntrustedDataValue: "Query (untrusted data): {value}",
   queueAJobBoundToThe:
@@ -153,6 +156,11 @@ export const rendererMcpEnglishMessages = {
   renderDiagnostics: "Render diagnostics.",
   renderMetadataOrSvgArtifact: "Render metadata or SVG artifact",
   renderPreviewReady: "Render preview ready.",
+  jobManifest: "Read Job production details",
+  compareJobs: "Compare two Job PDFs",
+  manifestDetails: "Read inputs, conditions and stage measurements. Use limit and pass page.nextOffset as offset for the next page.",
+  pdfComparisonDetails: "Compare both inspection reports by Job ID and PDF SHA-256. Check metadata, text and page images separately.",
+  reproductionNotice: "A digest alone cannot guarantee reproduction. PDF and SVG may differ.",
   renderQualityComparisonDetails:
     "See structuredContent for differences in input files and render settings.",
   renderSavedProjectRevision: "Render saved Project revision",
@@ -186,8 +194,9 @@ export const rendererMcpEnglishMessages = {
   scheduleDeletionOfAnOwnedTerminal:
     "Schedule deletion of an owned terminal Remote MCP Job.",
   searchAvailableLatexPackages: "Search available LaTeX packages",
+  fontSelection: "Check font dependencies (check → report). One family can use separate Regular and Bold files. Use unique filenames and style names. Weight, slant or width must differ. Choose a variable font alone within its family.",
   searchInstalledFontFamilyNamesIn:
-    "Search installed font family names in pages of at most 50.",
+    "Search installed font family names in pages of at most 50. Use collection=registered without query to list IDs for fontIds. Add fontId for details. Use the ID from the same connection. Use LuaLaTeX for variable fonts. Colour fonts are unsupported.",
   searchInstalledFonts: "Search installed fonts",
   searchPackageAndImportNamesIn:
     "Search package and import names in pages of at most 50.",

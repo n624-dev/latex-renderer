@@ -258,7 +258,13 @@ async function measureArchive(load, project, root, producer, count) {
 
 async function archiveGenerator(load, producer, project, destination) {
   if (producer === "web") {
-    const web = await load("apps/admin-web", "assets/render-script");
+    // Older revisions keep the archive code in one large module.
+    const web = await load("apps/admin-web", "browser/render/zip-writer").catch(
+      (error) => {
+        if (error.code !== "ERR_MODULE_NOT_FOUND") throw error;
+        return load("apps/admin-web", "assets/render-script");
+      },
+    );
     const inputs = files.map(({ path, bytes }) => ({ name: path, bytes }));
     if (web.zipSourceFiles === undefined)
       return () => web.zipStoredFiles(inputs, zipLimits.maxFiles);

@@ -4,20 +4,24 @@ category: Nettapp
 title: Konverter dokumenter i nettleseren
 description: Lag en PDF av en TeX-fil eller et ZIP-arkiv og se resultater fra tidligere konverteringer.
 navOrder: 12
-updated: "2026-12-05"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "29ff75c68f9e"
-translatedFrom: "9e0ef43afa5c"
+revision: "5bcd85879456"
+translatedFrom: "f4b6b644efb9"
 ---
 
 ## Lag en PDF i nettleseren {#ブラウザでpdfへ変換}
 
+**Nødstopp** — Nye forespørsler, visninger og nedlastinger blokkeres. Overføringer avbrytes. Pågående jobber går tilbake til køen til en administrator opphever stoppen. Selv ved en kort stopp går forhåndsvisninger, PDF-kontroller og dokumenttester tilbake i køen.
+
 1. Åpne [nettappen](/app/) og logg inn med metoden administratoren har oppgitt.
 2. Velg filer eller dra dem inn på siden.
    - Består dokumentet av én fil, velger du `.tex` direkte.
-   - Inneholder dokumentet bilder, bibliografi eller flere `.tex`-filer (for eksempel via `\input`), legg dokumentet og de tilhørende filene i en `.zip`. Se [Støttede filer og ZIP-struktur](/no/docs/projects/).
-   - Velger du flere separate `.tex`-filer, konverteres hver fil som et eget dokument.
-3. Hvis ZIP-arkivet inneholder flere `.tex`-filer og en meny vises, velger du hoveddokumentet som startfil.
+   - Inneholder dokumentet bilder, bibliografi eller flere `.tex`-filer (for eksempel via `\input`), velger du alle filene samlet eller mappen under **Prosjektmappe**. Du kan også dra dem inn på siden eller bruke én `.zip`. Se [Støttede filer og ZIP-struktur](/no/docs/projects/).
+   - Velger du bare `.tex`-filer, bestemmer du om hver fil konverteres som et eget dokument eller alle samlet som ett dokument. Samlet konvertering er forhåndsvalgt når `main.tex` er med.
+   - Skjulte filer og filtyper som ikke støttes, sendes ikke fra en mappe. Siden viser dem før konverteringen.
+3. En `main.tex` på øverste nivå er hoveddokumentet (startfilen). Hvis den mangler og det finnes flere `.tex`-filer, velger du hoveddokumentet.
+   - Før opplasting sjekker nettleseren om det mangler filer. Hvis en fil mangler, ser du hvilken fil og linje som viser til den. Velg **Legg til fil** for å legge den på forventet sti, eller konverter likevel. Kontrollen kan overse navn som er laget med makroer.
 4. Klikk på **Konverter til PDF**. Når konverteringen er ferdig, viser resultatsiden PDF-filen og forhåndsvisningene.
 
 Hvis du vil bruke en annen motor enn LuaLaTeX, velger du den under **Mål og utdatavalg → Motor**. I [renderingsmiljøet](/app/environment/) ser du hvilke motorer som finnes, og om PDF, SVG og SVG-plassering er verifisert. pLaTeX og upLaTeX krever den japanske språksamlingen på serveren.
@@ -29,7 +33,7 @@ Hvis du vil bruke en annen motor enn LuaLaTeX, velger du den under **Mål og utd
 3. Slå på **Kompiler automatisk** for å oppdatere PDF-filen når du tar en pause i skrivingen. Klikk på **Kompiler** for å oppdatere med en gang.
 4. Klikk på **Lagre en versjon** for å beholde inndataene i historikken. Med **Rediger fra denne revisjonen** kan du fortsette fra en lagret versjon. Hvis det finnes et utkast fra før, blir du bedt om å bekrefte før det erstattes.
 
-Åpne **Behandle filer** for å legge til eller legge ved filer. Under **Innstillinger** kan du endre motor, automatisk kompilering og visningsspråk eller lagre en versjon. Knappen **⋯** i PDF-panelet åpner alternativer for zoom og PNG.
+Legg til filer via **⋯** i kodepanelet. I menyen **⋯** ved siden av kompileringsknappen kan du lagre en versjon og åpne innstillingene. Velg zoom og PNG i visningsmenyen for PDF.
 
 Hvis kompileringen mislykkes, beholdes utkastet og den siste vellykkede PDF-filen. Velg en feilmelding med filnavn og linjenummer for å gå til linjen. På mobil kan du veksle mellom **Kode**, **PDF** og **Feil**. Bruk **PNG (lett forhåndsvisning)** hvis PDF-filen bruker lang tid på å lastes.
 
@@ -49,11 +53,20 @@ Til å begynne med lages bare PNG-forhåndsvisningen av den første siden. Øvri
 
 - **[Historikk](/app/history/)** viser fremdrift og resultatfiler. Du kan gå tilbake til den samme resultatsiden etter at du har lukket nettleseren.
 - **[Prosjekter](/app/projects/)** viser lagrede dokumenter og revisjoner. For å bruke tidligere inndata åpner du revisjonen og klikker på **Konverter på nytt**.
+- Åpne [Lagringsplass](/app/storage/) i kontomenyen. Velg store resultater som skal slettes. Lagre inndata uten prosjekt først.
 - Under **[Renderingsmiljø](/app/environment/)** kan du søke etter LaTeX-pakker og skrifter som finnes på serveren.
+
+Historikken oppdateres automatisk. PDF, forhåndsvisning og logg kan utløpe hver for seg. Utløpte konverteringer vises til oppføringen utløper. Slettede konverteringer forsvinner. Les den opprinnelige meldingen ved feil. For lagrede versjoner åpner lenken med fil og linje redigeringsverktøyet.
+
+Åpne en konvertering i historikken. Produksjonsdetaljene viser tiden per trinn og merker filer og skrifter som dokumentet oppgir. JSON-filen inneholder alle oppføringene. Sammenlign to PDF-er fra samme prosjekt. Metadata, uthentet tekst og sidebilder sjekkes hver for seg. Ukontrollerte deler regnes ikke som like. Åpne sider med forskjeller i begge forhåndsvisningene.
+
+Eieren kan se årsak og utløpsdato i konverteringen og prosjektet. Sjekk i forhåndsvisningen hvor mange resultater som utløper med én gang, før du lagrer endringen.
 
 ## Last ned inndata {#source-downloads}
 
 Logg inn som eier av inndataene. Åpne inndatadetaljene fra resultatet for en enkeltstående jobb, eller gå til `/app/sources/<sourceId>/` hvis du kjenner ID-en. Siden viser om inndataene er tilgjengelige. Der kan du laste ned den opprinnelige ZIP-filen eller en enkeltfil mens inndataene beholdes og kan lastes ned.
+
+**Last ned kilde og resultater som ZIP** i resultatet for en enkeltstående jobb samler den opprinnelige `source.zip` og de tilgjengelige resultatene i én ZIP-fil. Last ned kilde-ZIP for en lagret revisjon fra prosjektsiden.
 
 ## Offentlig og privat informasjon {#公開される情報}
 

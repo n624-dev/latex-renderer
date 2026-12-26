@@ -2544,6 +2544,7 @@ def selected_slot(pins):
 
 
 MUTATION_PATH = "/run/latex-renderer-mutation/mutation.lock"
+RESTORE_STATE = "/var/lib/latex-renderer-restore"
 
 
 def exclude(fd, path):
@@ -2642,7 +2643,22 @@ def activation_preparation(mutation):
     return True
 
 
+def require_restore_complete():
+    for journal in ("pending.json", "resume.json"):
+        try:
+            os.lstat(os.path.join(RESTORE_STATE, journal))
+        except FileNotFoundError:
+            continue
+        raise GenerationBusy("Finish backup restore with sudo n624-latex server restore recover")
+
+
 def admission_locks(stack, args):
+    # These dispatches do not take the updater lock below. Leave server
+    # restore and the existing terminal wizard available for recovery.
+    if (args[:1] in (["backup"], ["update-preflight"]) or args[:2] == ["setup", "agent"]
+            or args[:2] == ["legacy-unit", "run-update-refresh"]):
+        require_restore_complete()
+
     # All installed mutators take mutation, then helper (if used), then pins.
     # Clean boot recovery and controller readiness do not require admission.
     helper = args[:1] in (["updater-helper"], ["recovery-point"])
@@ -2673,6 +2689,7 @@ def admission_locks(stack, args):
                  ["updater-recover"], ["updater-helper"], ["recovery-point"])
             and os.path.lexists(APP + "/updater/host-policy-bootstrap.json")):
         raise GenerationBusy("Finish Updater bootstrap first.")
+    require_restore_complete()
     if not helper:
         return (mutation,)
     serial = lock_helper(stack, APP + "/update-staging/update-helper.lock", grp.getgrnam("latex-renderer").gr_gid)
@@ -2886,9 +2903,11 @@ def launch_setup(pins, operation, expected, args):
         scripts = "deploy/scripts/"
         settings = {}
         allowed = ["TERM"]
+        if re.fullmatch(r"[A-Za-z0-9_.@-]{1,64}", os.environ.get("LC_MESSAGES", "")):
+            allowed.append("LC_MESSAGES")
         image = r"sha256:[a-f0-9]{64}"
         match operation, args:
-            case "server", [verb, *_] if verb in ("setup", "ai", "chatgpt", "config", "auth"):
+            case "server", [verb, *_] if verb in ("setup", "ai", "chatgpt", "config", "auth", "restore"):
                 entry = scripts + "n624-latex-server.mjs"
                 allowed += ["SUDO_USER", "SUDO_UID"]
                 args = caller_file_options(args)
@@ -2905,9 +2924,10 @@ def launch_setup(pins, operation, expected, args):
             case "wizard", [frontend, scope] if (frontend in ("--web", "--cui") and
                                                 scope in ("--existing", "--initial", "--ingress")):
                 entry = scripts + "server-setup.mjs"
-                allowed += ["UPDATE_DEPLOY_USER", "N624_INITIAL_RUNTIME"]
+                allowed += ["UPDATE_DEPLOY_USER", "N624_INITIAL_RUNTIME", "SUDO_UID"]
             case "existing", [verb] if verb in ("--inspect", "--setup-apply", "--recover"):
                 entry = scripts + "server-setup.mjs"
+                allowed += ["SUDO_UID"]
                 args = ["--existing-operation", verb]
             case "image", [] | [_] if not args or re.fullmatch(image, args[0]):
                 entry = scripts + "image-manager.mjs"

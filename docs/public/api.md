@@ -4,9 +4,9 @@ category: API
 title: 公開API
 description: HTTP リクエストで ZIP を送り、変換の状態を確認して PDF を取得します。
 navOrder: 70
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "070c91d5af01"
+revision: "87688deb4b33"
 ---
 
 ## 利用の流れ
@@ -50,19 +50,23 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 
 | メソッド                   | パス                                                         | 用途                                                                                           |
 | -------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `GET` | `/api/v1/job-tickets/list` | ジョブ履歴 (`render:read:own`) |
 | `GET` / `HEAD`             | `/api/v1/health`                                             | Gateway の応答を確認（認証不要。HEAD は本文なし）                                              |
 | `GET`                      | `/api/v1/source-tickets`                                     | 描画用APIキーで現在のZIP上限を取得                                                             |
 | `POST`                     | `/api/v1/source-tickets`                                     | Source を予約、または同一ユーザー内で既存 ZIP を再利用                                         |
 | `PUT`                      | `/api/v1/sources/{sourceId}/content`                         | Source ZIP を検証してアップロード                                                              |
+| `GET` | `/api/v1/sources/downloads/list` | 単発 Source を新しい順に一覧（`cursor`、`pageSize`） |
+| `GET` | `/api/v1/sources/downloads/{sourceId}` | 単発 Source の状態、有効期限、ファイル一覧を取得 |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | 単発 Source の原本 ZIP を取得 |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/file` | `path` を指定し、個別ファイルを原本バイトで取得 |
 | `POST`                     | `/api/v1/render-tickets`                                     | 既存 Source から Job 作成、SVG 再試行、または 1 ジョブ従来フローの予約                         |
 | `POST`                     | `/api/v1/job-tickets/{jobId}`                                | 所有ジョブの操作用 `jobTicket` を再発行                                                        |
+| `GET` | `/api/v1/job-tickets/{jobId}/archive` | 終了したジョブの成果物を 1 つの ZIP で取得（`includeSource=true` で Source も追加） |
 | `PUT`                      | `/api/v1/jobs/{jobId}/source`                                | 1 ジョブ従来フローで ZIP を直接アップロード                                                    |
 | `GET`                      | `/api/v1/jobs/{jobId}`                                       | ジョブの状態とエラー情報を取得                                                                 |
 | `POST`                     | `/api/v1/jobs/{jobId}/cancel`                                | 待機中または処理中のジョブを中止                                                               |
 | `GET`                      | `/api/v1/jobs/{jobId}/artifacts/{path}`                      | PDF、ログ、構造化エラー、SVG を取得                                                            |
-| `GET`                      | `/api/v1/jobs/{jobId}/previews/{page}`                       | `page-N.png` のページプレビューを取得                                                          |
+| `GET`                      | `/api/v1/jobs/{jobId}/previews/{page}`                       | `page-N.png` のページプレビューを取得（`?dpi=300` など）                                           |
 | `DELETE`                   | `/api/v1/jobs/{jobId}`                                       | 終了済みジョブを削除対象へ移行                                                                 |
 | `GET` / `POST`             | `/api/v1/projects`                                           | 保存 Project の一覧取得 / 新規作成                                                             |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}`                               | Project の詳細・改訂履歴 / 改名 / 削除（非表示化）                                             |
@@ -76,6 +80,16 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 | `GET`                      | `/api/v1/environment/profiles`                               | 制作プロファイルと確認状況を取得                                                               |
 | `POST`                     | `/api/v1/environment/packages/check`                         | 指定したパッケージの有無を確認                                                                 |
 | `GET`                      | `/api/v1/environment/packages/search`                        | パッケージ名を検索                                                                             |
+| `GET` | `/api/v1/fonts` | フォント一覧 (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/check` | 必要なフォントを確認 (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/import` | フォントパックを取り込む (管理者のみ · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/export` | フォントパックを書き出す (管理者のみ · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/diagnose` | フォントの保存状態を確認 (管理者のみ · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts` | フォントを登録 (`render:fonts:write`) |
+| `GET` | `/api/v1/fonts/{fontId}` | フォントの詳細を表示 (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/{fontId}/share` | 全員と共有（管理者のみ） (`render:fonts:share`) |
+| `POST` | `/api/v1/fonts/{fontId}/disable` | フォントを無効化 (`render:fonts:write`) |
+| `DELETE` | `/api/v1/fonts/{fontId}` | フォントを削除 (`render:fonts:write`) |
 | `POST`                     | `/api/v1/environment/fonts/check`                            | 指定したフォントの有無を確認                                                                   |
 | `GET`                      | `/api/v1/environment/fonts/search`                           | フォント名を検索                                                                               |
 | `POST`                     | `/api/v1/environment/requirements/check`                     | 文書要件をRuntimeの構成と照合                                                                  |
@@ -94,6 +108,8 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 | `GET`                      | `/api/v1/projects/{projectId}/document-state`                | 文書条件、採用版、指定した保存版の変更履歴を取得 |
 | `PATCH`                    | `/api/v1/projects/{projectId}/document-state/conditions`     | 指定版の文書条件を更新 |
 | `POST`                     | `/api/v1/projects/{projectId}/document-state/adoption`       | 採用版を設定または解除 |
+| `GET` | `/api/v1/projects/{projectId}/output-retention` | [プロジェクトの成果物の保持設定を表示](/docs/projects/#project-output-retention) · `render:project:state:read` |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | 先に影響を確認し、了承を得てから `planHash` を付けて再送します。解除するとすぐに期限切れになる場合があります。 `release-all` で保存指定を一括解除します。最終版は保護されます。 · `render:project:state:write` |
 | `GET`                      | `/api/v1/projects/{projectId}/final-version`                 | 所有するProjectの最終版と保持される成果物を取得 |
 | `PATCH`                    | `/api/v1/projects/{projectId}/final-version`                 | 最終版のJobを指定・変更・解除。解除したJobには元の期限を適用 |
 | `GET` / `POST`             | `/api/v1/projects/{projectId}/pdf-reviews`                   | Project の PDF 確認記録を一覧表示または追加 |
@@ -104,13 +120,23 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 | `GET`                      | `/api/v1/projects/{projectId}/revision-cleanup/status`       | クエリの `planHash` を使って整理後24時間、削除した保存版を確認。結果がない場合や期限切れの場合は `{"cleanup":null}` |
 | `GET`                      | `/api/v1/projects/{projectId}/revisions/{revisionId}/source.zip` | 指定した保存版の Source ZIP を取得 |
 
+`Prefer: render-production-v1`
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — 入力・条件・工程の計測値を確認します。`limit` で件数を指定し、次のページでは `page.nextOffset` を `offset` に渡します。
+- `POST /api/v1/pdf-inspections/compare` — ジョブIDとPDFのSHA-256で両方の検査結果を指定し、メタデータ・本文・ページ画像を別々に比較します。 ダイジェストだけでは再現を保証できません。PDFとSVGは異なる場合があります。
+
 > [!DETAILS] 保存 Project API と保守モード時の挙動を表示
 >
 > - **共有下書きの試し描画**：`render:create` と `render:draft:write` を付けたAPIキーで `version` を送ります。返された `jobId` のチケットを取得すると、同じ利用者のプレビューの状態と成果物を読めます。共有プレビュー用のチケットに取消・削除権限はありません。
 > - **保存 Project のパラメータ**：一覧・詳細・Job 履歴は `cursor` と `pageSize` でページングします。改訂保存（`POST .../revisions`）には `sourceId`、`entrypoint`（相対 `.tex` パス）、`displayName`、`originalFilename`、`outputs` を送り、同一 Project・Source・entrypoint なら既存改訂を再利用します。改訂のレンダリング（`POST .../render`）には `Idempotency-Key`（16〜200 文字）が必須で、`outputs` 省略時はその改訂の初回設定を使います。
 > - **保守モード時の制限**：
 >   - `reject-new-jobs`：Project の閲覧・改名・削除・改訂保存と Source 準備は可能ですが、新規 Job 作成は拒否されます。
->   - `read-only` / `lockdown`：Project 変更に加え、Source の予約・アップロード・改訂・参照作成もすべて拒否されます（予約済みアップロードも公開直前に保守モードを再確認し、変更されていれば完成扱いにしません）。
+>   - `read-only` — 閲覧は可能です。プロジェクトの変更やソースの書き込みは、予約済みのアップロードも含めて拒否されます。
+>   - `lockdown` (`503 LOCKDOWN`) — 新しいリクエスト、閲覧、ダウンロードを拒否し、転送を中断します。実行中の変換は待ち行列に戻り、管理者が解除するまで待機します。短時間の停止でも、プレビュー生成、PDF 検査、文書の動作確認は待ち行列に戻ります。
+
+`GET /api/v1/job-tickets/list?status=failed&pageSize=20` — 単発を含むアカウントのジョブを状態で絞り込めます。下書きのプレビューは除きます。 次のページ — `cursor=nextCursor`.
+
+`POST /api/v1/projects` · `Idempotency-Key` — 応答が届かないときは、24時間以内に同じ名前とキーで再送します。 `409 IDEMPOTENCY_CONFLICT` (`displayName`).
 
 ## 単発 Source のダウンロード {#単発sourceのダウンロード}
 
@@ -121,6 +147,8 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 個別ファイルは ZIP 内の相対パスを、大文字小文字や Unicode 表記を維持したまま `path` クエリ値として URL エンコードします。両方のレスポンスは添付ファイルとして返り、`Content-Digest` に SHA-256、`ETag` に引用符付きの SHA-256 の16進表記、`X-Source-Download-Size` にバイト数を含みます。ZIP はそのまま再アップロードできます。
 
 存在しない Source、権限外の Source、存在しないファイルは `404` です。アップロード未完了は `409 SOURCE_NOT_READY`、期限切れ・削除・原本の欠落または整合性エラーは、それぞれ `410 SOURCE_EXPIRED`・`SOURCE_DELETED`・`SOURCE_ARCHIVE_UNAVAILABLE` です。所有者またはサービスの同時ダウンロード上限に達すると `429 SOURCE_DOWNLOAD_LIMIT` が返ります。転送の終了後に再試行してください。
+
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` は、終了したジョブの成果物と元の Source（`source.zip`）を 1 つの ZIP で返します。ジョブを所有する描画用 API キーと `render:read:own` だけで使え、`jobTicket` は不要です。`includeSource` を省くと成果物だけになります。保存期限内の成果物が対象で、プレビューとログは PDF より先に期限が切れることがあります。すべてのファイルを確認してから送信を始め、1 つでも取得できない場合は全体がエラーになります。実行中のジョブは `409 JOB_NOT_FINISHED`、成果物を取得できない場合は `410 ARTIFACT_NOT_AVAILABLE` です。接続が途中で切れた ZIP は不完全なので、破棄してやり直してください。
 
 ## ジョブ作成
 
@@ -262,6 +290,8 @@ Content-Length: <ZIPサイズ>
 | `deleting` / `deleted` / `expired`  | 削除中・削除済み・期限切れ | 必要なら再作成             |
 
 ### 成果物の保持期限とダウンロード中の保護 {#render-retention}
+
+単発ジョブの成果物が自動削除された後も、Source とジョブ履歴が残っていれば再実行できます。
 
 新規 Job の成果物は、PDF の公開時刻（未記録の場合は完了時刻、旧 Job の完了時刻も未記録なら更新時刻）から単発は既定 7 日、Project 保存版は既定 30 日で失効します。期限を過ぎると、cleanup 待ちで実ファイルが残っていても新規取得はできません（Web・API・Renderer・Remote MCP 共通）。期限内に開始されたダウンロード・ZIP 取得・MCP 読み取りは転送中のみ削除防止の予約を自動更新し、終了・切断時に解放します（異常終了時は最終更新から 5 分で失効。予約更新に失敗した転送は中止され、期限切れ成果物を復活させることはありません）。
 
@@ -425,3 +455,30 @@ Linux の Bash で、`source.zip` があるフォルダから予約・送信・2
 >     data=data,
 > ).raise_for_status()
 > ```
+
+## 追加フォント
+
+登録直後は本人用です。管理者だけが自分のフォントを共有できます。他の利用者が TeX から原本を読めるため、再配布できるものだけを共有してください。
+
+`GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
+
+`POST /api/v1/fonts` · `application/octet-stream` · TTF/OTF/TTC/OTC ≤ 32 MiB · `licenseText` ≤ 64 KiB.
+UTF-8 の JSON 1行、LF、フォントの原本の順に送り、Content-Length に全体のバイト数を指定します。
+
+```json
+{"filename":"Example.ttf","version":"1.0","licenseName":"OFL","licenseText":"…"}
+```
+
+Source の描画と保存版の作成に `fontIds` を指定します。編集や下書きのプレビューは元の保存版の指定を引き継ぎます。MCP からは登録できません。 追加フォントにはLuaLaTeXまたはXeLaTeXが必要です. フォントは16件まで選べます (64 MiB). `"fontIds": ["font_…"]`
+
+同じファミリーの Regular と Bold を別ファイルで使えます。ファイル名とスタイル名を分け、太さ・傾き・幅のいずれかが異なるものを選んでください。可変フォントは同じファミリーの他の書体と併用できません。
+
+必要なフォントを確認 · `POST /api/v1/fonts/check` · `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` / `{"projectId":"project_…","revisionId":"revision_…"}` → `items`, `candidates`, `unavailable`, `truncated`.
+
+`GET /api/v1/job-tickets/{jobId}/diagnostics` · `Prefer: diagnostics-fonts` → `diagnostics.missingFonts`.
+
+管理者のみ · `/fonts/export` `{"fontIds":["font_…"]}` → `application/octet-stream` → `/fonts/import` (≤ 16, 32 MiB). `/fonts/diagnose` `{}` → `plan` → `{"repair":"…"}` (期限切れの登録を清掃).
+
+サーバー利用、埋め込み、共有の許諾を確認し、圧縮せずに1ファイルずつ登録します。
+
+可変フォントには LuaLaTeX を使います。カラーフォントは未対応です。 `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.

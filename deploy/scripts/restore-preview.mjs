@@ -1,0 +1,448 @@
+import { createHash, randomBytes } from "node:crypto";
+import { lstat, mkdir, rename, rm, realpath } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { isDeepStrictEqual } from "node:util";
+import { readSetupDatabase } from "./server-setup-state.mjs";
+import { archivePattern } from "./backup-retention.mjs";
+import {
+  assertBackupDatabase,
+  projectSourceRows,
+  projectSourceStorageKey,
+  readBackupApplicationIdentity,
+} from "./backup-boundary.mjs";
+import { extractVerifiedBackup } from "./restore-test.mjs";
+import { copyBounded, digest, mounts, tree } from "./update-recovery.mjs";
+import { readFreeFilesystemBytes } from "./disk-space.mjs";
+import { verifyStorageFile } from "../../packages/database/src/storage-file.ts";
+import {
+  syncArtifactTree,
+  syncDirectory,
+  syncFile,
+} from "./durable-storage.mjs";
+
+// Keep the rollback boundary fixed. Archive or database names never
+// determine what is moved out of the live installation.
+const dbName = "renderer.sqlite3";
+export const targets = [
+  dbName + "-wal",
+  dbName + "-shm",
+  dbName,
+  "storage/sources",
+  "storage/jobs",
+];
+export const replacements = targets.slice(2);
+const hash = (value) =>
+  createHash("sha256").update(JSON.stringify(value)).digest("hex");
+export function requireRestore(condition, code = "RESTORE_INVALID") {
+  if (!condition) throw Object.assign(new Error(code), { code });
+}
+export async function optional(path) {
+  return lstat(path).catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+    return null;
+  });
+}
+
+async function capacity(host, bytes) {
+  const free = await (host.free ?? readFreeFilesystemBytes)(host.data);
+  requireRestore(
+    Number.isSafeInteger(bytes) && free >= BigInt(bytes) + BigInt(host.reserve),
+    "RESTORE_SPACE",
+  );
+  return String(free);
+}
+
+async function layout(host) {
+  const device = (await lstat(dirname(host.state))).dev;
+  const mounted = await mounts();
+  for (const path of [host.data, join(host.data, "storage")]) {
+    const info = await lstat(path);
+    requireRestore(
+      info.isDirectory() &&
+        info.dev === device &&
+        (await realpath(path)) === path,
+    );
+  }
+  requireRestore(!(await optional(join(host.data, dbName + "-journal"))));
+  const original = [];
+  for (const target of targets) {
+    const path = join(host.data, target);
+    const info = await optional(path);
+    if (!info) continue;
+    requireRestore(
+      info.dev === device &&
+        !mounted.includes(path) &&
+        (target.startsWith("storage/")
+          ? info.isDirectory()
+          : info.isFile() && info.nlink === 1),
+    );
+    original.push(target);
+  }
+  requireRestore(original.includes(dbName));
+  return original;
+}
+
+function mode(db, schema = "main") {
+  const value = db
+    .prepare(
+      "SELECT value_json FROM " +
+        schema +
+        ".system_settings WHERE key='maintenance_mode'",
+    )
+    .get()?.value_json;
+  const result = JSON.parse(value);
+  requireRestore(
+    ["normal", "reject-new-jobs", "read-only", "lockdown"].includes(result),
+  );
+  return result;
+}
+function checkSchema(db, schema, version) {
+  const versions = db
+    .prepare(
+      "SELECT version FROM " + schema + ".schema_migrations ORDER BY version",
+    )
+    .all();
+  requireRestore(
+    version > 0 &&
+      versions.length === version &&
+      versions.every((row, i) => row.version === i + 1),
+    "RESTORE_VERSION",
+  );
+  return db
+    .prepare(
+      "SELECT type,name,tbl_name,sql FROM " +
+        schema +
+        ".sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name",
+    )
+    .all();
+}
+
+function compare(current, backup, version, createdAt) {
+  const db = new DatabaseSync(current);
+  try {
+    db.exec("PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY");
+    assertBackupDatabase(db);
+    db.prepare("ATTACH DATABASE ? AS saved").run(backup);
+    const tables = checkSchema(db, "main", version);
+    requireRestore(
+      isDeepStrictEqual(tables, checkSchema(db, "saved", version)) &&
+        db.prepare("PRAGMA user_version").get().user_version ===
+          db.prepare("PRAGMA saved.user_version").get().user_version,
+      "RESTORE_VERSION",
+    );
+    const lostOrChanged = {},
+      newer = {};
+    for (const { name, type } of tables) {
+      if (type !== "table") continue;
+      requireRestore(/^[a-zA-Z0-9_]+$/.test(name));
+      const columns = db
+        .prepare("SELECT name FROM pragma_table_info(?)")
+        .all(name)
+        .map((row) => row.name);
+      const times = ["created_at", "updated_at", "marked_at", "kept_at"].filter(
+        (column) => columns.includes(column),
+      );
+      const later = times.length
+        ? times.map((column) => column + ">$stamp").join(" OR ")
+        : "0";
+      const summary = db.prepare(
+        `SELECT COUNT(*) AS count, COUNT(*) FILTER (WHERE ${later}) AS recent FROM (SELECT * FROM main."${name}" EXCEPT SELECT * FROM saved."${name}")`,
+      );
+      const { count, recent } = times.length
+        ? summary.get({ $stamp: createdAt })
+        : summary.get();
+      if (count) lostOrChanged[name] = count;
+      if (recent) newer[name] = recent;
+    }
+    return {
+      lostOrChanged,
+      newer,
+      currentMode: mode(db),
+      backupMode: mode(db, "saved"),
+    };
+  } finally {
+    db.close();
+  }
+}
+
+// SQLite may create sidecars even for a read-only connection. Snapshot the
+// database and WAL into a private directory and let SQLite replay only there.
+async function databaseFiles(host) {
+  const files = [];
+  for (const name of [dbName, dbName + "-wal"]) {
+    const info = await optional(join(host.data, name));
+    if (info) {
+      requireRestore(info.isFile() && info.nlink === 1);
+      files.push({
+        name,
+        size: info.size,
+        ino: info.ino,
+        ctime: info.ctimeMs,
+        mtime: info.mtimeMs,
+      });
+    }
+  }
+  requireRestore(files[0]?.name === dbName);
+  return files;
+}
+
+export async function inspectCurrent(host, work, backup, createdAt) {
+  const original = await layout(host);
+  const files = await databaseFiles(host);
+  await capacity(host, 2 * files.reduce((sum, file) => sum + file.size, 0));
+  const copy = join(work, "live");
+  await mkdir(copy);
+  try {
+    for (const file of files)
+      await copyBounded(
+        join(host.data, file.name),
+        join(copy, file.name),
+        file.size,
+      );
+    requireRestore(
+      isDeepStrictEqual(files, await databaseFiles(host)),
+      "RESTORE_CHANGED",
+    );
+    const current = join(copy, dbName);
+    const change = compare(current, backup, host.version, createdAt);
+    const storage = {};
+    for (const name of original.filter((name) => name.startsWith("storage/"))) {
+      const { files, bytes, directories } = await tree(
+        join(host.data, name),
+        1000000,
+      );
+      storage[name] = {
+        files: files.length,
+        bytes,
+        identity: hash([files, directories]),
+      };
+    }
+    // Last close checkpoints the private WAL. Closing the live services can
+    // checkpoint identical pages, so the presence of a WAL is not an edit.
+    const fingerprint = hash([await digest(current), storage]);
+    return { original, fingerprint, change, storage };
+  } finally {
+    await rm(copy, { recursive: true, force: true });
+  }
+}
+
+function inputs(path) {
+  const db = new DatabaseSync(path);
+  try {
+    db.exec("PRAGMA trusted_schema=OFF");
+    for (const table of ["project_revisions", "project_draft_files"]) {
+      requireRestore(
+        !db
+          .prepare(
+            `SELECT 1 FROM ${table} r JOIN projects p ON p.id=r.project_id LEFT JOIN sources s ON s.id=r.source_id WHERE p.deleted_at IS NULL AND (s.id IS NULL OR s.owner_user_id<>p.owner_user_id OR s.status<>'ready') LIMIT 1`,
+          )
+          .get(),
+      );
+    }
+    requireRestore(
+      db
+        .prepare(
+          "SELECT 1 FROM users WHERE status='active' AND role='owner' LIMIT 1",
+        )
+        .get(),
+    );
+    requireRestore(
+      !db
+        .prepare(
+          `SELECT 1 FROM (
+   SELECT project_id,job_id FROM project_final_versions
+   UNION ALL
+   SELECT project_id,job_id FROM project_kept_jobs
+ ) f
+ JOIN jobs j ON j.id=f.job_id JOIN projects p ON p.id=f.project_id
+ LEFT JOIN project_revisions r ON r.id=j.project_revision_id
+ WHERE p.deleted_at IS NOT NULL OR r.id IS NULL OR r.project_id<>f.project_id
+ OR j.user_id<>p.owner_user_id OR j.source_id IS NOT r.source_id LIMIT 1`,
+        )
+        .get(),
+    );
+    const sources = projectSourceRows(db);
+    const ids = new Set(sources.map((row) => row.id));
+    for (const row of db
+      .prepare(
+        "SELECT source_id FROM jobs WHERE status IN ('reserved','uploading','queued','validating','running') OR lease_owner IS NOT NULL",
+      )
+      .iterate())
+      requireRestore(ids.has(row.source_id));
+    return sources.map((row) => ({
+      ...row,
+      storagePath: projectSourceStorageKey(row),
+    }));
+  } finally {
+    db.close();
+  }
+}
+
+export async function previewRestore(host, name, work, previous) {
+  requireRestore(typeof name === "string" && archivePattern.test(name));
+  const archive = join(host.backups, name);
+  const info = await lstat(archive);
+  requireRestore(
+    info.isFile() &&
+      info.nlink === 1 &&
+      info.size > 0 &&
+      (await realpath(archive)) === archive,
+  );
+  await layout(host);
+  const files = await databaseFiles(host);
+  const live = files.reduce((sum, file) => sum + file.size, 0);
+  let requiredBytes = 4 * info.size + 2 * live + 16 * 1024 ** 2;
+  const freeBytes = await capacity(host, requiredBytes);
+  const encrypted = join(work, "input.age");
+  await copyBounded(archive, encrypted, info.size);
+  const { sha256 } = await digest(encrypted);
+  const { manifest, report } = await extractVerifiedBackup({
+    archive: encrypted,
+    identity: host.identity,
+    work,
+    async beforeExtract(m) {
+      requireRestore(
+        m.format === 2 &&
+          m.database.name === dbName &&
+          new Date(m.createdAt).toISOString() === m.createdAt,
+      );
+      requireRestore(
+        m.databaseSchemaVersion === host.version &&
+          host.release &&
+          isDeepStrictEqual(
+            readBackupApplicationIdentity(m.application),
+            host.release,
+          ),
+        "RESTORE_VERSION",
+      );
+      const entries = [
+        ...m.projectSources.sources,
+        ...(m.projectFinalArtifacts ?? []),
+      ];
+      const remaining =
+        2 * live +
+        m.database.size +
+        entries.reduce((sum, file) => sum + file.size + 24576, 0);
+      requiredBytes = Math.max(requiredBytes, 2 * info.size + remaining);
+      await capacity(host, remaining);
+    },
+  });
+  const backup = join(work, dbName);
+  const { change, fingerprint, storage } = await inspectCurrent(
+    host,
+    work,
+    backup,
+    manifest.createdAt,
+  );
+  const sources = inputs(backup);
+  const plan = {
+    archive: name,
+    sha256,
+    createdAt: manifest.createdAt,
+    application: report.application,
+    schema: host.version,
+    replace: targets,
+    projectInputs: sources.length,
+    finalFiles: report.projectFinalArtifactCount,
+    currentFiles: Object.fromEntries(
+      Object.entries(storage).map(([key, { files, bytes }]) => [
+        key,
+        { files, bytes },
+      ]),
+    ),
+    ...change,
+    restoredMode: "lockdown",
+  };
+  // Free space is checked on each run, not included in the approval. Even
+  // writing the approval to disk can change the available block count.
+  const approval = hash([
+    plan,
+    fingerprint,
+    previous,
+    host.data,
+    host.backups,
+    host.reserve,
+  ]);
+  return {
+    preview: {
+      ...plan,
+      requiredBytes,
+      freeBytes,
+      reserveBytes: host.reserve,
+      approval,
+    },
+    fingerprint,
+    backup,
+    sources,
+    artifacts: manifest.projectFinalArtifacts ?? [],
+  };
+}
+
+export async function stageRestore(host, work, candidate) {
+  const { backup, sources, artifacts } = candidate;
+  const storage = join(work, "storage");
+  await mkdir(storage);
+  await mkdir(join(storage, "sources"));
+  if (await optional(join(work, "jobs")))
+    await rename(join(work, "jobs"), join(storage, "jobs"));
+  else await mkdir(join(storage, "jobs"));
+  for (const source of sources) {
+    const path = join(storage, source.storagePath);
+    await mkdir(dirname(path), { recursive: true });
+    await rename(join(work, "project-sources", source.id, "source.zip"), path);
+  }
+  const db = new DatabaseSync(backup);
+  try {
+    db.exec("PRAGMA trusted_schema=OFF; BEGIN");
+    const setting = db.prepare(
+      "INSERT OR REPLACE INTO system_settings(key,value_json,updated_by,updated_at) VALUES(?,?,'host-restore',?)",
+    );
+    const now = new Date().toISOString();
+    setting.run("maintenance_mode", JSON.stringify("lockdown"), now);
+    setting.run(
+      "lockdown_generation",
+      JSON.stringify("stop_" + randomBytes(16).toString("hex")),
+      now,
+    );
+    db.exec("COMMIT");
+    assertBackupDatabase(db);
+  } finally {
+    db.close();
+  }
+  requireRestore(
+    !(await optional(backup + "-wal")) &&
+      !(await optional(backup + "-journal")),
+  );
+  const files = [...sources, ...artifacts];
+  const expected = await digest(backup);
+  await host.prepare(backup, storage);
+  await syncFile(backup);
+  for (const name of ["jobs", "sources"])
+    await syncDirectory(join(storage, name));
+  await syncArtifactTree(
+    storage,
+    files.map((file) => file.storagePath),
+  );
+  await syncDirectory(work);
+  await capacity(host, 0);
+  return { files, expected };
+}
+
+export async function verifyInstalled(host, { files, expected }) {
+  const backup = join(host.data, dbName);
+  requireRestore(isDeepStrictEqual(await digest(backup), expected));
+  readSetupDatabase(backup, (db) => {
+    checkSchema(db, "main", host.version);
+    requireRestore(mode(db) === "lockdown");
+  });
+  for (const file of files)
+    await verifyStorageFile(
+      join(host.data, "storage"),
+      file.storagePath,
+      file,
+      "Restore",
+    );
+  for (const suffix of ["-wal", "-shm", "-journal"])
+    requireRestore(!(await optional(backup + suffix)));
+}

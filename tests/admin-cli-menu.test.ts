@@ -621,3 +621,32 @@ it("asks for every parent option but lets one with a default stay blank", async 
   expect(leafRun).toHaveBeenCalledOnce();
   expect(group.opts()).toEqual({ format: "text", limit: "5", verbose: true });
 });
+
+it("lists open notifications, reads details and confirms a shared seen mark", async () => {
+  const index = program.commands.findIndex(
+    (child) => child.name() === "notifications",
+  );
+  const group = program.commands[index];
+  if (!group) throw new Error("Missing notifications menu");
+  const choose = (action: string, ...answers: string[]) => {
+    const item = group.commands.findIndex((child) => child.name() === action);
+    return chooseAdminInvocation(
+      program,
+      terminal([String(index + 1), String(item + 1), ...answers]),
+      false,
+    );
+  };
+  expect(await choose("list", "n", "y")).toEqual({
+    args: ["notifications", "list"],
+  });
+  expect(await choose("list", "y", "y", "y")).toEqual({
+    args: ["notifications", "list", "--all"],
+  });
+  expect(await choose("get", "fixture", "y")).toEqual({
+    args: ["notifications", "get", "--", "fixture"],
+  });
+  expect(await choose("seen", "fixture", "n")).toBeUndefined();
+  expect(await choose("seen", "fixture", "y")).toEqual({
+    args: ["notifications", "seen", "--yes", "--", "fixture"],
+  });
+});

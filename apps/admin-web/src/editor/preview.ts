@@ -6,6 +6,7 @@ import type {
 
 const assets = new URL("./pdf/", import.meta.url).href;
 type Controls = {
+  page: HTMLElement;
   previous: HTMLButtonElement;
   next: HTMLButtonElement;
   download: HTMLAnchorElement;
@@ -203,7 +204,11 @@ export class EditorPreview {
           signal,
           redirect: "error",
         });
-        if (response.status === 503 && attempt < 2) {
+        if (
+          response.status === 503 &&
+          response.headers.get("X-Renderer-Error") !== "LOCKDOWN" &&
+          attempt < 2
+        ) {
           await response.body?.cancel();
           await new Promise((resolve) => setTimeout(resolve, 2000));
           if (signal.aborted || generation !== this.generation) return false;
@@ -297,6 +302,7 @@ export class EditorPreview {
 
   private updateButtons() {
     const count = this.document?.numPages ?? this.png?.pageCount ?? 0;
+    this.controls.page.textContent = count ? `${this.page} / ${count}` : "";
     this.controls.previous.disabled =
       this.pendingDisplay !== undefined || this.page < 2;
     this.controls.next.disabled =

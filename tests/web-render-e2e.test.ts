@@ -9,13 +9,15 @@ import {
   createAdminRenderTicket,
   fetchRenderArtifact,
   fetchRenderJob,
-  inspectZip,
-  sha256Hex,
   uploadRenderZip,
+} from "../apps/admin-web/src/browser/admin-render/api.js";
+import { sha256Hex } from "../apps/admin-web/src/browser/render/bytes.js";
+import {
   resourceWaitLabel,
   type BrowserJobArtifact,
-  type RenderFetch,
-} from "../apps/admin-web/src/assets/render-script.js";
+} from "../apps/admin-web/src/browser/render/job-status.js";
+import type { RenderFetch } from "../apps/admin-web/src/browser/render/responses.js";
+import { inspectZip } from "../apps/admin-web/src/browser/render/zip-inspection.js";
 
 afterEach(() => vi.restoreAllMocks());
 

@@ -4,10 +4,10 @@ category: Hospedagem própria
 title: Atualizar o servidor ou voltar à versão anterior
 description: Aplique uma versão estável, confira o resultado e escolha uma forma de recuperação se a atualização falhar.
 navOrder: 68
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "d127aeb229d0"
-translatedFrom: "4fcaff18fd29"
+revision: "977861da8031"
+translatedFrom: "f201c4271af2"
 ---
 
 ## Antes de atualizar {#更新する前に}
@@ -51,10 +51,10 @@ A página mostra **Etapa com falha** ou **Última etapa confirmada**, a causa, a
 
 ## Aplicar uma versão estável {#正式版を適用する}
 
-1. Entre como proprietário e abra **Administração → Atualizações** (`/admin/updates/`).
-2. Em cada atualização, digite a versão de destino exata e selecione **Verificar atualizações**. Digite a versão novamente logo antes de aplicar e confira na caixa de diálogo.
-3. Selecione **Baixar, verificar e atualizar**, informe o motivo da alteração e selecione **Iniciar atualização**.
-4. Acompanhe as etapas e o tempo decorrido até o estado ser **Concluído com êxito**. O **ID da operação** está em **Registo detalhado**.
+1. Entre como proprietário e abra **Administração → Atualizações de software** (`/admin/updates/`).
+2. Selecione **Verificar atualizações**. A verificação apenas procura uma versão mais recente. Atualizar a lista pode iniciar uma atualização automática.
+3. Escolha a versão sugerida ou use **Indicar versão** para introduzir e verificar a versão exata. Confira o destino, indique o motivo e selecione **Baixar, verificar e atualizar**.
+4. Acompanhe as etapas e o tempo decorrido até o estado ser **Concluído com êxito**. O ID da operação aparece junto ao tempo decorrido.
    - Se a aplicação já estiver atualizada, mas o atualizador precisar de uma atualização, confira o resultado da mesma operação e os detalhes do atualizador.
    - A operação continua mesmo se você fechar o navegador. Se aparecer `502` durante uma reinicialização, aguarde a reconexão da interface. Até lá, a página mantém o último progresso confirmado.
    - Se o atualizador que executa a operação ainda não registar as etapas, só aparecem o estado e o registo. As atualizações e reversões do ambiente TeX na administração mostram o progresso da mesma forma.

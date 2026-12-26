@@ -4,13 +4,15 @@ category: Alojamiento propio
 title: Crear, verificar y restaurar copias de seguridad
 description: Compara copias periódicas y puntos de recuperación de actualizaciones, verifica un archivo y restaura datos.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "6fb746827338"
-translatedFrom: "5919926de283"
+revision: "21f86c871807"
+translatedFrom: "489ccd13fd39"
 ---
 
 ## Qué se guarda {#何が保存されるか}
+
+Las copias programadas incluyen los PDF y SVG originales conservados a largo plazo. Si eliminas los archivos activos, las copias existentes los mantienen hasta que caduquen.
 
 | Tipo | Contenido | Uso |
 | --- | --- | --- |
@@ -18,13 +20,14 @@ translatedFrom: "5919926de283"
 | **Punto de recuperación de actualización** | SQLite inmediatamente antes de actualizar, todo el almacenamiento de la aplicación e información de versión previa | Investigar fallos y restaurar el estado anterior |
 | **Copia separada de configuración del host** | Archivos como `/etc/latex-renderer/`, claves privadas, certificados TLS y estado de Akebi | Reconstruir el host tras una avería |
 
+- Las copias de seguridad programadas también incluyen los archivos PDF y SVG que conservan los proyectos. En la vista previa de la restauración, `finalFiles` cuenta cada archivo una sola vez.
 - Tras restaurar una copia periódica, abre el proyecto en el editor para regenerar su vista previa. Los resultados de trabajos temporales y las cachés de trabajo no se incluyen.
 - Protege por separado la configuración, los certificados y la clave de descifrado (identidad age). **Guarda las copias cifradas y la clave en ubicaciones seguras diferentes para evitar perder ambas en un único incidente.**
 
 ## Crear una copia manualmente {#手動で作成する}
 
-1. Inicia sesión como propietario y abre **Administración → Sistema → Copias de seguridad**.
-2. Pulsa **Crear copia de seguridad** y actualiza la página para ver el resultado del servicio. En **Última copia de seguridad local**, comprueba el nombre y la hora del archivo. **Espacio libre para copias de seguridad** muestra el espacio disponible en el destino.
+1. Inicia sesión como propietario y abre **[Administración → Copias de seguridad](/admin/backups/)**.
+2. Selecciona **Crear copia de seguridad** y confirma. El resultado aparece automáticamente. En **Última copia de seguridad local**, comprueba el nombre y la hora del archivo. **Espacio libre para copias de seguridad** muestra el espacio disponible en el destino.
 3. Pulsa **Verificar última copia** y, en **Última verificación**, comprueba el nombre del archivo y la hora. Se necesita la clave de descifrado en el servidor.
 
 ### Crear y verificar desde la línea de comandos {#コマンドで作成-検証する}
@@ -105,6 +108,18 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Antes de la comprobación previa) · `sudo /
 `acknowledge` termina la revisión y reanuda los servicios si se cumplen las condiciones. Si vas a restaurar datos, conserva el punto protegido y continúa con el siguiente procedimiento.
 
 ## Restaurar datos {#データを復旧する場合}
+
+**Restaurar una copia** · `sudo n624-latex server setup --cui`
+
+Se reemplazan la base de datos, las cuentas, los trabajos y las entradas. Se perderán los cambios posteriores y los archivos no incluidos. En el servidor, usa el nombre de una copia local de la misma versión. Revisa `lostOrChanged` y sustituye `ID` por el valor de `approval`. Tras una interrupción ejecuta `recover`. Revisa los accesos antes de quitar el bloqueo.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
 
 Se perderán los cambios posteriores a la copia. Esta versión no permite revertir solo la aplicación. Ensaya la restauración de datos en un host de prueba antes de realizarla en producción.
 

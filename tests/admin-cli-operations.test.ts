@@ -171,6 +171,7 @@ it("downloads only from the authenticated Job endpoint and preserves existing lo
   }
 });
 
+// Starts the CLI for every case, which takes most of 30 seconds on a busy host.
 it("uses the existing authenticated routes for jobs, backups, audit filtering and runtime settings", async () => {
   const recoveredKey = { id: "key_committed" };
   let committedKey: typeof recoveredKey | undefined;
@@ -493,7 +494,7 @@ it("uses the existing authenticated routes for jobs, backups, audit filtering an
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
-}, 30_000);
+}, 120_000);
 
 it("previews and confirms backup retention through the admin API", async () => {
   const requests: {
@@ -674,7 +675,7 @@ it("previews and confirms backup retention through the admin API", async () => {
       "Retention policy saved. Pruning failed.",
     ) as unknown,
   });
-}, 30_000);
+}, 120_000);
 
 it("registers a ZIP or directory and renders through the existing Source route when requested", async () => {
   const sourceId = `source_${"a".repeat(32)}`;

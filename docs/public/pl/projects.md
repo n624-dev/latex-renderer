@@ -4,16 +4,16 @@ category: Projekty
 title: Przygotowanie plików TeX i ZIP
 description: Wybierz pliki do wysłania, sprawdź limity i skonfiguruj szablony oraz bibliografię dla każdego silnika.
 navOrder: 50
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "577ad918df46"
-translatedFrom: "bbec825625fd"
+revision: "186f3136ee02"
+translatedFrom: "ae32d11aa34b"
 ---
 
 ## Struktura projektu {#構成}
 
 - **Dokument jednoplikowy.** Prześlij `.tex` bezpośrednio w aplikacji internetowej lub wykonaj `n624-latex main.tex` w CLI.
-- **Dokument z ilustracjami, bibliografią lub kilkoma plikami źródłowymi.** Zbierz wszystko w **jednym archiwum ZIP**, zachowując ścieżki względne. W CLI można też wskazać katalog.
+- **Dokument z ilustracjami, bibliografią lub kilkoma plikami źródłowymi.** Zachowaj ścieżki względne. W aplikacji internetowej wybierz pliki razem lub cały folder. Możesz też zebrać wszystko w **jednym archiwum ZIP**. W CLI można bezpośrednio wskazać katalog.
 - **Tworzenie ZIP.** Zaznacz do spakowania zawartość katalogu, np. `main.tex` i `images/`. Jeśli spakujesz katalog nadrzędny, podczas konwersji musisz podać ścieżkę wejściową w rodzaju `project/main.tex`.
 
 ```text
@@ -66,9 +66,41 @@ Dokumenty konwertowane w aplikacji internetowej (`/app/`) są zapisywane w proje
 - **Konwersja wcześniejszej rewizji.** Kliknij **Konwertuj ponownie**, aby użyć zapisanego dokumentu i silnika. Jeśli na tym etapie zmienisz format wyjściowy, wynik trafi do historii konwersji tej samej rewizji.
 - **Współdzielenie i usuwanie.** Aplikacja internetowa, CLI, API HTTP i MCP korzystają ze wspólnych projektów i rewizji użytkownika. Usunięcie projektu ukrywa jego wpis. Istniejące źródła i wyniki są usuwane zgodnie z okresem przechowywania. Aby usunąć je natychmiast i w całości, skontaktuj się z administratorem. Źródła wskazywane przez aktywne rewizje wliczają się do limitu użytkownika. Zobacz [Współdzielenie i przechowywanie](/pl/docs/reference/#保存プロジェクトの共有-保持).
 
+W menu wersji (…) znajdziesz konwersje i wybierzesz wersję końcową. Usunięcie projektu usuwa szkic. ZIP najnowszej wersji pomija niezapisane zmiany.
+
+**[Miejsce i porządkowanie wersji](/app/storage/)** · W razie potrzeby wybierz projekt i usuń stare wersje. Wersje znikną natychmiast i trwale. Miejsce zwolni się po upływie terminu i ochrony kopii.
+
+### Zmień zasady przechowywania wyników {#project-output-retention}
+
+`hours` ustawia czas dla nowych zadań. `inherit` przywraca bieżącą wartość domyślną. Przy użyciu `target` sprawdź `plan.job` przed zmianą zadania. Skrócenie czasu może spowodować natychmiastowe wygaśnięcie.
+
+```json
+{"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
+```
+
+Tryb dotyczy nowych zadań. Dotychczasowa ochrona trwa do jej zdjęcia. Wersja końcowa pozostaje w każdym trybie. Błąd ani częściowy sukces nie zastępują ostatniego sukcesu. Kopia zapasowa obejmuje tylko chronione wyniki. Dzienniki i podglądy wygasają osobno.
+
+- `timed` — Na czas
+- `final` — Tylko wersja końcowa (domyślnie)
+- `latest` — Spośród udanych zadań objętych tą samą regułą zachowane zostaje ostatnie przyjęte. Wcześniejsze zadanie ukończone później zachowuje pierwotny termin. `immediate=true` — Usuń ostatni wynik, gdy zadanie przyjęte później zakończy się sukcesem.
+- `all` — Wszystkie sukcesy
+- `individual` — Wybór przez `pin` / `release`
+
+Sprawdź i wyjaśnij skutki. Powtórz z `planHash` dopiero po potwierdzeniu. Po zdjęciu ochrony wyniki mogą od razu wygasnąć. `release-all` usuwa wszystkie dodatkowe zabezpieczenia. Wersja końcowa pozostaje chroniona.
+
+`{"change":"release-all"}` — Przed usunięciem projektu sprawdź w `plan.releaseAll` sumy ze wszystkich stron. Zobaczysz liczbę zadań (`count`), liczbę bajtów (`bytes`) i liczbę zadań wygasających natychmiast (`expireNow`). Tryb pozostaje bez zmian. Jeśli lista się zmieni, ponów podgląd.
+
+`GET` / `PATCH` — `/api/v1/projects/{projectId}/output-retention`, `/app/api/v1/projects/{id}/output-retention`.
+
+```json
+{"change":"pin","target":{"revisionId":"…","jobId":"…"}}
+```
+
 ### Wersja końcowa projektu {#project-final-version}
 
 Właściciel może oznaczyć ukończone zadanie konkretnej zapisanej rewizji jako wersję końcową, jeśli jego opublikowany PDF nadal jest dostępny. PDF i opublikowane pliki SVG są przechowywane bezterminowo, dopóki zadanie jest wybrane. Cofnij wybór przed usunięciem projektu lub wybranego zadania. Cofnięcie lub zmiana wyboru przywraca pierwotny termin poprzedniego zadania, który mógł już upłynąć.
+
+Na stronie projektu w aplikacji internetowej wybierz **Ustaw jako wersję końcową** w historii konwersji albo **Cofnij wersję końcową**, aby usunąć wybór. Przed zastąpieniem lub cofnięciem strona prosi o potwierdzenie, że wcześniejsze pliki wrócą do pierwotnego terminu. W MCP odczytaj wybór za pomocą `get_project_final_version`, a zmień go za pomocą `update_project_final_version`. Zmiany przez bezpośredni Remote MCP i publiczny MCP wymagają `mcp:delete`. Klient AI musi wyjaśnić skutek i uzyskać Twoje potwierdzenie, zanim zastąpi lub cofnie wybór.
 
 Odczytaj `selectionRevision` za pomocą [`projects final`](/pl/docs/cli/#project-final-version). Przekaż tę wartość do `projects mark-final`, aby zmienić wybór, lub do [`projects unmark-final`](/pl/docs/cli/#project-final-version), aby go cofnąć. Podczas oznaczania możesz pominąć token tylko wtedy, gdy wybór nigdy się nie zmienił.
 
@@ -95,7 +127,7 @@ Otwórz zapisany projekt i wybierz **Edytuj TeX**. Zmiany są zapisywane w szkic
 
 Nowe projekty otwierają się z pustym plikiem `main.tex`. Dopóki główny dokument jest pusty, możesz zacząć od szablonu. Wybierz **Edytuj od tej rewizji**, aby kontynuować od zapisanej wersji. Jeśli szkic już istnieje, potwierdź jego zastąpienie.
 
-Aby kompilować tylko na żądanie, wyłącz **Automatyczna kompilacja** i używaj **Kompiluj**. Wybierz **Wyniki zapisanej wersji** i kliknij **Zapisz wersję**, aby zachować szkic z jego ustawieniami. Jeśli potrzebujesz SVG, otwórz zapisaną rewizję i kliknij **Konwertuj ponownie**.
+Aby kompilować tylko na żądanie, wyłącz **Automatyczna kompilacja** i używaj **Kompiluj**. Wybierz **⋯** → **Zapisz wersję** → **Wyniki zapisanej wersji** i kliknij **Zapisz wersję**, aby zachować szkic z jego ustawieniami. Jeśli potrzebujesz SVG, otwórz zapisaną rewizję i kliknij **Konwertuj ponownie**.
 Podczas pracy edytor pokazuje stan kompilacji i podgląd.
 
 ## Pliki wykluczone z wysyłania {#送信から除外されるもの}

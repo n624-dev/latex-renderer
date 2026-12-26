@@ -380,7 +380,16 @@ describe("generation-selected artifact delivery", () => {
     "migrates existing artifact rows without moving old data (%s)",
     async (mode) => {
       const f = await fixture(null);
-      f.database.raw.exec(`DROP VIEW project_final_output_matches;
+      const retainedObjects = f.database.raw
+        .prepare(
+          `SELECT sql FROM sqlite_schema WHERE name IN
+        ('keep_successful_project_outputs','record_kept_artifacts','project_kept_output_matches')`,
+        )
+        .all();
+      f.database.raw.exec(`DROP TRIGGER keep_successful_project_outputs;
+        DROP TRIGGER record_kept_artifacts;
+        DROP VIEW project_kept_output_matches;
+        DROP VIEW project_final_output_matches;
         DROP VIEW project_final_output_candidates;
         DROP TABLE project_final_version_artifacts;
         DROP TABLE project_final_versions;
@@ -398,6 +407,7 @@ describe("generation-selected artifact delivery", () => {
           ),
         );
       f.database.migrate();
+      for (const { sql } of retainedObjects) f.database.raw.exec(String(sql));
       const row = f.database.artifacts.getDownloadable(jobId, "compile.log");
       if (row === undefined) throw new Error("Migrated artifact is missing");
       expect(row.storage_generation).toBeNull();

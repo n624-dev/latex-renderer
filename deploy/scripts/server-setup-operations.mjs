@@ -34,7 +34,7 @@ import {
   validateSetupOwnerRequest,
 } from "../../packages/server-setup-core/src/index.mjs";
 import { ServerInstallStore } from "./server-install-store.mjs";
-import { acquireMutationLock } from "./mutation-lock.mjs";
+import { withHostMutationLock } from "./mutation-lock.mjs";
 import { prepareServerSetupMutationLock } from "./server-setup-prepare.mjs";
 import {
   readSetupDatabase,
@@ -52,6 +52,8 @@ import { ServerSetupSecrets } from "./server-setup-secrets.mjs";
 import { applicationDatabaseIdentity } from "./application-database-file.mjs";
 import { backupTimer } from "./backup-schedule.mjs";
 import { backupScheduleChanged } from "../../packages/server-setup-core/src/backup-schedule.mjs";
+import { auditSetupChange, auditSetupRecovery } from "./server-setup-audit.mjs";
+import { readSetupDiagnostics } from "./server-setup-diagnostics.mjs";
 import { setupInitialBackupRetention } from "./server-setup-backup.mjs";
 import { setupOutputStatus } from "./server-setup-wizard.mjs";
 
@@ -114,15 +116,6 @@ export async function requireSetupIdle({ allowInitialRetry = false } = {}) {
     );
 }
 
-async function withLock(operation) {
-  const lock = await acquireMutationLock();
-  try {
-    return await operation();
-  } finally {
-    await lock.release();
-  }
-}
-
 export async function recoverSetupOperation() {
   const { installation, authentication } = await setupOperationStatus();
   if (installation) {
@@ -130,11 +123,17 @@ export async function recoverSetupOperation() {
     return (await createInitialServerSetupHost("auto")).recover();
   }
   if (authentication)
-    return withLock(async () => {
+    return withHostMutationLock(async () => {
       const { store, host } = createAuthenticationChangeHost(
         authentication.format === 2,
       );
-      return { recovered: await recoverAuthenticationChange(store, host) };
+      return auditSetupRecovery(
+        authentication.format === 3 ? "owner" : "existing",
+        async () => ({
+          recovered: await recoverAuthenticationChange(store, host),
+        }),
+        { committed: authentication.phase === "committed" },
+      );
     });
   return { recovered: false };
 }
@@ -179,7 +178,9 @@ export async function setupBackupRetention(request) {
       ),
     );
   };
-  return request?.create || request?.confirmation ? withLock(run) : run();
+  return request?.create || request?.confirmation
+    ? withHostMutationLock(run)
+    : run();
 }
 
 export async function setupApprovalKey() {
@@ -205,6 +206,10 @@ function ownerReady(review) {
     if (error.code === "OWNER_NOT_READY") return false;
     throw error;
   }
+}
+
+export function setupDiagnostics() {
+  return readSetupDiagnostics({ readHost: readSetupHost, ownerReady });
 }
 
 function oidcProvider(review) {
@@ -260,9 +265,10 @@ export async function applySetupOperation(
   credentials,
   confirm,
   release,
+  { reason } = {},
 ) {
   if (scope === "existing")
-    return withLock(async () => {
+    return withHostMutationLock(async () => {
       await requireSetupIdle();
       if ((await controlledServerSetupRelease()) !== release)
         throw Object.assign(new Error("Release changed"), {
@@ -271,19 +277,29 @@ export async function applySetupOperation(
       const { host, store } = createAuthenticationChangeHost();
       const reviewed = await reviewExisting(candidate, store);
       await confirm(reviewed);
-      await applyServerSetupChange(store, host, reviewed.binding.envelope);
-      return { unchanged: reviewed.unchanged };
+      return auditSetupChange(
+        { scope, candidate, reviewed, reason },
+        async () => {
+          await applyServerSetupChange(store, host, reviewed.binding.envelope);
+          return { unchanged: reviewed.unchanged };
+        },
+      );
     });
   if (scope === "initial") await prepareServerSetupMutationLock();
   const host = await createInitialServerSetupHost(scope, { readOnly: true });
-  return host.applyConfirmed(candidate, credentials, async (reviewed) => {
-    await requireSetupIdle({ allowInitialRetry: scope === "initial" });
-    if ((await controlledServerSetupRelease()) !== release)
-      throw Object.assign(new Error("Release changed"), {
-        code: "STALE_APPROVAL",
-      });
-    await confirm(installationReview(reviewed));
-  });
+  return host.applyConfirmed(
+    candidate,
+    credentials,
+    async (reviewed) => {
+      await requireSetupIdle({ allowInitialRetry: scope === "initial" });
+      if ((await controlledServerSetupRelease()) !== release)
+        throw Object.assign(new Error("Release changed"), {
+          code: "STALE_APPROVAL",
+        });
+      await confirm(installationReview(reviewed));
+    },
+    { reason },
+  );
 }
 
 // The existing-host UI composes the same two reviewed operations as the CLI.
@@ -533,7 +549,7 @@ export async function prepareSetupOwner(candidate, request, confirm, release) {
     requireOwnerPreparation(reviewed, request);
     return reviewed;
   }
-  return withLock(async () => {
+  return withHostMutationLock(async () => {
     await requireSetupIdle();
     if ((await controlledServerSetupRelease()) !== release)
       throw Object.assign(new Error("Release changed"), {

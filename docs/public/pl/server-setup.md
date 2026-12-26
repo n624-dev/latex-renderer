@@ -4,10 +4,10 @@ category: Własny serwer
 title: Kreator konfiguracji serwera
 description: Skonfiguruj uwierzytelnianie, HTTPS i limity wykonania na przygotowanym serwerze w przeglądarce lub terminalu.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "b13de562d39a"
-translatedFrom: "ff7dac802cb8"
+revision: "ed0ad6e323f8"
+translatedFrom: "da38937c2d97"
 ---
 
 ## Wybór procedury {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "ff7dac802cb8"
 Przy pierwszej instalacji [przygotuj serwer](/pl/docs/self-hosting/#準備するもの) i otwórz kreator w **przeglądarce**. W działającej instalacji ten sam kreator pozwala zmienić sposób logowania i limity wykonania.
 
 - Uruchom `sudo /usr/bin/n624-latex server setup --plan` na serwerze, aby sprawdzić wymagane pakiety i wolne miejsce. Uzupełnij zgłoszone braki i powtórz sprawdzanie.
-- Aby zmienić istniejącą instalację z dedykowanym HTTPS lub HTTPS w sieci LAN (Akebi), dodaj `--ingress` do polecenia uruchamiającego.
+- Pierwsza konfiguracja ma pięć etapów. Po instalacji sprawdź stan w podsumowaniu i stosuj po jednej grupie ustawień. Opcja `--ingress` otwiera bezpośrednio ustawienia sieci i HTTPS. Automatyczne kontrole nie przedłużają sesji. Kończy się ona po 10 minutach bezczynności lub po 30 minutach od rozpoczęcia.
 - Jeśli na minimalnym hoście Docker zgłosi brak modułów jądra, wykonaj podane instrukcje i spróbuj ponownie. Na przykład jeśli brakuje `nf_tables`, administrator powinien uruchomić `sudo modprobe nf_tables`.
 
 ## Uruchomienie w przeglądarce {#ブラウザで開く}
@@ -137,7 +137,14 @@ Gdy ograniczenie jest aktywne, nowe zadania, nowe podglądy wersji roboczych i p
 
 ### Przechowywanie wyników i wejść {#render-retention-controls}
 
-W [sekcji System panelu administracyjnego](/admin/system/) sprawdź bieżące ustawienia i wpływ zmian. W terminalu użyj `n624-latex admin system config preview <key> [value]`. Ustaw osobne okresy dla jednorazowych wyników, wyników projektów i jednorazowych wejść. Nowe zadania zapisują je przy przyjęciu. Ustawienia są też zapisywane przy przyjęciu podglądu szkicu. Panel administracyjny pokazuje w podglądzie zmian, że liczba zmienionych istniejących pozycji wynosi zero, również w przypadku podglądów szkiców i historii zadań. Przy czyszczeniu starszych pozycji bez zapisanej wartości obowiązuje wartość domyślna hosta. Zobacz [przechowywanie i ochronę trwających pobrań](/pl/docs/api/#render-retention).
+Użyj `--user`, aby ustawić limit użytkownika w granicach limitu serwera. Ustawienie `allow_project_artifact_pinning` na 0 blokuje nowe zapisy długoterminowe. Dotychczasowe pozostają. Tylko właściciel może znieść blokadę.
+
+```sh
+n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
+n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+```
+
+W [sekcji Ustawienia panelu administracyjnego](/admin/settings/) sprawdź bieżące ustawienia i wpływ zmian. W terminalu użyj `n624-latex admin system config preview <key> [value]`. Ustaw osobne okresy dla jednorazowych wyników, wyników projektów i jednorazowych wejść. Nowe zadania zapisują je przy przyjęciu. Ustawienia są też zapisywane przy przyjęciu podglądu szkicu. Dotyczy nowo przyjętych zadań. Przy czyszczeniu starszych pozycji bez zapisanej wartości obowiązuje wartość domyślna hosta. Zobacz [przechowywanie i ochronę trwających pobrań](/pl/docs/api/#render-retention).
 
 ### Starsze wersje i instalacje ręczne {#旧版-手動配置の場合}
 

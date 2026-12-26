@@ -4,13 +4,15 @@ category: Egen server
 title: Opret, verificer og gendan sikkerhedskopier
 description: Sammenlign periodiske sikkerhedskopier og gendannelsespunkter ved opdatering, verificer et arkiv, og gendan data.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "18117a163176"
-translatedFrom: "5919926de283"
+revision: "002ddecad1ad"
+translatedFrom: "489ccd13fd39"
 ---
 
 ## Hvad gemmes? {#何が保存されるか}
+
+Planlagte sikkerhedskopier indeholder langtidsopbevarede PDF- og SVG-originaler. Slettede filer findes i eksisterende sikkerhedskopier, indtil de udløber.
 
 | Type | Indhold | Formål |
 | --- | --- | --- |
@@ -18,13 +20,14 @@ translatedFrom: "5919926de283"
 | **Gendannelsespunkt før opdatering** | SQLite umiddelbart før opdateringen, hele applikationslageret og tidligere versionsoplysninger | Undersøge fejl og gendanne den tidligere tilstand |
 | **Særskilt kopi af værtskonfigurationen** | Filer som `/etc/latex-renderer/`, private nøgler, TLS-certifikater og Akebi-tilstand | Genopbygge værten efter nedbrud |
 
+- Planlagte sikkerhedskopier indeholder også de PDF- og SVG-filer, som projekterne gemmer. I forhåndsvisningen af gendannelsen tæller `finalFiles` hver fil én gang.
 - Når du har gendannet en periodisk kopi, kan du åbne projektet i editoren og gendanne forhåndsvisningen. Midlertidige jobresultater og arbejdscacher er ikke med.
 - Beskyt konfigurationen, certifikaterne og dekrypteringsnøglen (age-identiteten) separat. **Opbevar krypterede kopier og nøglen på forskellige sikre steder, så en enkelt hændelse ikke ødelægger begge.**
 
 ## Opret en sikkerhedskopi manuelt {#手動で作成する}
 
-1. Log ind som ejer, og åbn **Administration → System → Sikkerhedskopier**.
-2. Klik på **Opret sikkerhedskopi**, og genindlæs siden for at se tjenestens resultat. Kontroller arkivets navn og tidspunkt under **Seneste lokale sikkerhedskopi**. **Ledig plads til sikkerhedskopier** viser den ledige plads på destinationen.
+1. Log ind som ejer, og åbn **[Administration → Sikkerhedskopier](/admin/backups/)**.
+2. Vælg **Opret sikkerhedskopi** og bekræft. Resultatet vises automatisk. Kontroller arkivets navn og tidspunkt under **Seneste lokale sikkerhedskopi**. **Ledig plads til sikkerhedskopier** viser den ledige plads på destinationen.
 3. Klik på **Bekræft seneste sikkerhedskopi**, og kontroller filnavn og tidspunkt under **Seneste kontrol**. Dekrypteringsnøglen skal findes på serveren.
 
 ### Opret og verificer fra kommandolinjen {#コマンドで作成-検証する}
@@ -105,6 +108,18 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Før forhåndskontrollen) · `sudo /usr/loca
 `acknowledge` afslutter gennemgangen og genoptager tjenesterne, hvis betingelserne er opfyldt. Skal du gendanne data, så behold punktet beskyttet, og følg næste fremgangsmåde.
 
 ## Gendan data {#データを復旧する場合}
+
+**Gendan sikkerhedskopi** · `sudo n624-latex server setup --cui`
+
+Erstatter database, konti, job og input. Senere ændringer og filer uden for kopien går tabt. Angiv navnet på en lokal kopi fra samme version på serveren. Tjek `lostOrChanged`, og erstat `ID` med værdien af `approval`. Kør `recover` efter afbrydelse. Kontrollér adgang før oplåsning.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
 
 Ændringer efter sikkerhedskopien går tabt. I denne version kan du ikke nøjes med at rulle programmet tilbage. Afprøv gendannelsen på en testvært før brug i produktion.
 

@@ -1,7 +1,12 @@
+import { cleanupRecovery } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import { routePath } from "hono/route";
 import { OidcProviderError } from "@latex-renderer/auth";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
-import { publicPreviewErrorDetails, safeError } from "@latex-renderer/shared";
+import {
+  AppError,
+  publicPreviewErrorDetails,
+  safeError,
+} from "@latex-renderer/shared";
 import {
   errorBodyRequestId,
   errorLogFields,
@@ -17,6 +22,14 @@ export function handleAdminError(error: Error, c: Context): Response {
   const safe = safeError(error);
   const language = c.req.header("Accept-Language");
   const extended = c.req.header("Prefer") === storageDiagnosticsPreference;
+  if (
+    (safe.status === 429 || safe.status === 503) &&
+    c.req.path.startsWith("/app/api/v1/fonts")
+  ) {
+    const retry =
+      error instanceof AppError ? error.details?.retryAfterSeconds : undefined;
+    c.header("Retry-After", String(typeof retry === "number" ? retry : 2));
+  }
   if (safe.status === 503 && safe.code.startsWith("PREVIEW_"))
     c.header("Retry-After", "2");
   // Fixed categories only: no provider URL, response content or credential.
@@ -44,6 +57,12 @@ export function handleAdminError(error: Error, c: Context): Response {
         message: localizedDiagnostic(safe.message, language),
         details: localizedStorageQuotaDetails(error, language, extended),
         ...publicPreviewErrorDetails(error),
+        ...cleanupRecovery(
+          safe.code,
+          error instanceof AppError
+            ? error.details?.cleanupRetention
+            : undefined,
+        ),
         ...errorBodyRequestId(c.get("requestId")),
       },
     },

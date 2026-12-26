@@ -1,6 +1,6 @@
 {
   "name": "@latex-renderer/shared",
-  "version": "1.9.0-rc.2",
+  "version": "1.9.0-rc.1",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -66,6 +66,14 @@
     "./relay-rpc": {
       "types": "./dist/relay-rpc.d.ts",
       "import": "./dist/relay-rpc.js"
+    },
+    "./source-path": {
+      "types": "./dist/source-path.d.ts",
+      "import": "./dist/source-path.js"
+    },
+    "./tex-tokens": {
+      "types": "./dist/tex-tokens.d.ts",
+      "import": "./dist/tex-tokens.js"
     },
     "./source-zip": {
       "types": "./dist/source-zip.d.ts",

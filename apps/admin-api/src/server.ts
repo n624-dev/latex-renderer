@@ -23,12 +23,11 @@ import {
   positiveIntegerEnvironment,
   validPortEnvironment,
 } from "@latex-renderer/shared";
-import { createAdminApp } from "./app.js";
+import { createAdminApp, type AdminDependencies } from "./app.js";
+import { createBackupControls } from "./routes/backups.js";
+import { createNotificationMonitor } from "./services/notification-monitor.js";
 import { ImageManagerClient } from "./services/image-manager.js";
-import {
-  recordPolicyEvents,
-  UpdateManagerClient,
-} from "./services/update-manager.js";
+import { UpdateManagerClient } from "./services/update-manager.js";
 
 function required(name: string): string {
   const value = process.env[name];
@@ -79,7 +78,7 @@ const updateManager =
         readFileSync(updateManagerTokenPath, "utf8").trim(),
       )
     : undefined;
-const app = createAdminApp({
+const deps: AdminDependencies = {
   httpServices: readHttpServicesSnapshot,
   managementWork: () =>
     waitingWork({ imageStateDirectory: process.env.IMAGE_MANAGER_STATE_ROOT }),
@@ -142,23 +141,14 @@ const app = createAdminApp({
     rendererPublicUrl:
       process.env.RENDERER_PUBLIC_URL ?? authentication.publicOrigin,
   },
-});
+};
+deps.backupControls = createBackupControls(deps.minFreeStorageBytes);
+const monitor = createNotificationMonitor(deps);
+const app = createAdminApp({ ...deps, refreshNotifications: monitor.refresh });
 const activity = createHttpActivity();
 // Catch up on each start and occasionally while running. In compact mode both
 // services sleep, and each read wakes the controller, so keep the interval long.
-let policyTimer: ReturnType<typeof setTimeout> | undefined;
-let closing = false;
-async function syncPolicyAudit() {
-  if (!updateManager) return;
-  try {
-    const state = await updateManager.state();
-    if (!closing) recordPolicyEvents(database, state);
-  } catch {
-    console.warn("Could not sync update policy audit events. Will retry.");
-  }
-  if (!closing)
-    policyTimer = setTimeout(() => void syncPolicyAudit(), 60 * 60_000).unref();
-}
+let monitorTimer: ReturnType<typeof setInterval> | undefined;
 startHttpService(
   createAdaptorServer({
     fetch: activity.track(app.fetch),
@@ -170,12 +160,16 @@ startHttpService(
     name: "admin_api",
     busyUntil: () => authentication.browserAuth.idleBlockedUntil(),
     onIdle: () => {
-      closing = true;
-      clearTimeout(policyTimer);
+      monitor.stop();
+      clearInterval(monitorTimer);
       database.close();
     },
     onListening: (info) => {
-      void syncPolicyAudit();
+      void monitor.refresh();
+      monitorTimer = setInterval(
+        () => void monitor.refresh(),
+        60 * 60_000,
+      ).unref();
       console.log(
         JSON.stringify({
           event: "admin_api.started",

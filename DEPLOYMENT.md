@@ -35,8 +35,14 @@ Migration 048 recreates the source-map cleanup index so the `sqlite3` command
 on Debian 12 can check the database.
 Migration 049 removes NUL characters from stored user, Project, revision, API
 key and service account names.
+Migration 050 adds a separate table for PNG pages requested in other sizes.
+[Migration 051](MIGRATIONS.md#migration-051-expired-conversion-history) records automatic expiry separately from user deletion.
+Migration 052 records the emergency stop generation of previews and inspections.
+Migration 053 adds the Project output retention policy.
+[Migration 054](MIGRATIONS.md#migration-054-retention-scopes) adds user and Project limits and Job review markers.
+Migration 055 adds the version and reference tables of the font store.
 Run the backup, restore test and migration preflight before deploying all
-application services and scheduled cleanup together. Verify schema 49 after
+application services and scheduled cleanup together. Verify schema 55 after
 startup. See the migration notes for
 [034](MIGRATIONS.md#migration-034-deleted-project-document-scrub),
 [035](MIGRATIONS.md#migration-035-render-manifest-input-hashes),
@@ -83,8 +89,12 @@ has stopped before releasing its input or taking the next preview.
 is zero. Keep it disabled until cold and warm builds have been compared on the
 intended immutable Runtime. The setting bounds logical seed bytes globally.
 Each user can consume up to half the budget and each project up to one eighth.
-There are at most 128 total entries, 32 per user, 4 per project, and 1MiB per
-entry. Seeds live with their successful preview, follow the preview lifetime
+There are at most 128 total entries, 32 per user and 4 per project.
+Each current entry holds a one-byte receipt for input media checks.
+TeX starts with an empty output directory. Filesystem blocks and database
+overhead cost more than the receipt itself. See the
+[comparison procedure](docs/renderer-io-performance.md).
+Receipts live with their successful preview, follow the preview lifetime
 and are never served as artifacts. The Worker skips new seeds when the budget
 is exhausted and runs a clean build when the cache misses.
 This cache is separate from the TeX Live CI mirror and needs no services.
@@ -154,7 +164,8 @@ sh deploy/scripts/smoke-test-renderer-authoring.sh "$runtime_image_id" tagged-ja
 ```
 
 Install that output as `authoring-profiles.json` in the renderer environment
-directory, with the same read access as `engines.json`. The Remote MCP only
+directory, with the same read access as `engines.json`. Run the command again
+after an update changes the Runtime or the bundled fixture. The Remote MCP only
 advertises the profile when the evidence matches its Runtime and bundled
 fixture. The fixture checks tagged structure and Japanese text extraction.
 Reading order and PDF/UA conformance require separate checks.

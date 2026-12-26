@@ -1,0 +1,153 @@
+import { formatDate } from "../format.js";
+import type { AppMessage } from "../../app-messages.js";
+import { type Fetcher, json } from "./api.js";
+import { escape, messageHtml as m } from "./html.js";
+import { appLanguage, appMessage } from "./messages.js";
+import { held, watchConversion } from "./conversion-refresh.js";
+import { patchReadout } from "@latex-renderer/client-core/browser-refresh";
+
+const unavailable = {
+  expired: "sourceDownloadExpired",
+  deleted: "sourceDownloadDeleted",
+  not_eligible: "sourceDownloadNotEligible",
+  not_ready: "filesAreNotReadyYetWait",
+  unavailable: "sourceDownloadUnavailable",
+} as const satisfies Record<string, AppMessage>;
+
+export function loadSourceDownloads(
+  fetcher: Fetcher,
+  panel: HTMLElement,
+  sourceId: string | null,
+  resultPage = false,
+  onReady?: (archive: string | null) => void,
+  revisionZip?: string,
+) {
+  const status =
+    panel.querySelector<HTMLElement>('[role="status"]') ??
+    panel.appendChild(document.createElement("p"));
+  status.setAttribute("role", "status");
+  status.className = "small muted";
+  if (resultPage)
+    status.insertAdjacentHTML("beforebegin", `<h2>${m("inputs")}</h2>`);
+  const body = panel.appendChild(document.createElement("div")),
+    actions = panel.querySelector<HTMLElement>(".head .actions");
+  const saved = revisionZip
+    ? `<a class="btn" href="${escape(revisionZip)}" download>${m("inputZip")}</a>`
+    : "";
+  if (!sourceId || !/^source_[a-f0-9]{32}$/.test(sourceId)) {
+    if (saved) body.innerHTML = saved;
+    else status.textContent = appMessage("sourceDownloadNotEligible");
+    return;
+  }
+  const base = "/app/api/v1/sources/" + sourceId;
+  const failure = resultPage
+    ? null
+    : new URLSearchParams(location.search).get("download");
+  const permanent =
+    failure === "expired" || failure === "deleted" || failure === "unavailable"
+      ? failure
+      : null;
+  const detail = resultPage
+    ? `<a class="btn quiet" href="/app/sources/${sourceId}/">${m("inputDetails")}</a>`
+    : "";
+  let previous = "";
+  status.textContent = appMessage("loading");
+  function apply(raw: unknown) {
+    const source = raw as {
+      availability: "ready" | keyof typeof unavailable;
+      expiresAt: string | null;
+      paths: string[];
+    };
+    const availability = permanent ?? source.availability;
+    const signature = JSON.stringify([availability, source.paths]);
+    const ready = availability === "ready";
+    const text = ready
+      ? source.expiresAt === null
+        ? appMessage("sourceDownloadRetained")
+        : appMessage("sourceDownloadExpiresAt", {
+            date: formatDate(source.expiresAt, appLanguage()),
+          })
+      : appMessage(unavailable[availability]);
+    if (
+      signature !== previous &&
+      previous &&
+      (held(body) || (actions && held(actions)))
+    )
+      return false;
+    if (!patchReadout(status, text)) return false;
+    if (previous === signature) return;
+    previous = signature;
+    actions?.replaceChildren();
+    onReady?.(ready ? base + "/archive" : null);
+    if (availability === "not_eligible" && saved) {
+      status.textContent = "";
+      body.innerHTML = saved;
+      return;
+    }
+    if (!ready) {
+      status.className = "notice";
+      status.dataset.icon = "warning";
+      body.innerHTML = resultPage
+        ? detail
+        : `<a class="btn primary" href="/app/">${m("convertToPdf")}</a>`;
+      return;
+    }
+    status.className = "small muted";
+    delete status.dataset.icon;
+    const zip = `<a class="btn ${resultPage ? "" : "primary"}" href="${base}/archive">${m("inputZip")}</a>`;
+    const files = source.paths
+      .map((path) => {
+        const url = base + "/file?path=" + encodeURIComponent(path);
+        const name = m("downloadSourceFile", { path });
+        return resultPage
+          ? `<li><a aria-label="${name}" href="${url}">${escape(path)}</a></li>`
+          : `<tr role="row"><td role="cell" class="main mono">${escape(path)}</td><td role="cell" class="act"><a class="btn quiet wide" aria-label="${name}" href="${url}">${m("saveFile")}</a></td></tr>`;
+      })
+      .join("");
+    if (actions) actions.innerHTML = zip;
+    body.innerHTML = resultPage
+      ? `<ul class="dl">${files}</ul><div class="actions">${zip}${detail}</div>`
+      : `${failure === "failed" ? `<p class="notice" data-icon="failure" role="alert">${m("sourceDownloadUnavailable")}</p>` : ""}<table class="list set" role="table"><thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">${m("file")}</th><th role="columnheader"><span class="sr">${m("actions")}</span></th></tr></thead><tbody role="rowgroup">${files}</tbody></table>`;
+  }
+  if (!resultPage) {
+    const from = document.referrer ? new URL(document.referrer) : null;
+    if (
+      from?.origin === location.origin &&
+      /^\/app\/jobs\/job_[a-f0-9]{32}\/$/.test(from.pathname)
+    )
+      panel
+        .querySelector("h1")
+        ?.insertAdjacentHTML(
+          "beforebegin",
+          `<a class="crumb" data-icon="back" href="${from.pathname}">${m("conversionResult")}</a>`,
+        );
+    const controller = watchConversion({
+      mode: "list",
+      sources: [{ url: base, read: fetcher, change: apply }],
+      event(e) {
+        if (!e.lastSuccess)
+          status.textContent = appMessage("sourceDownloadUnavailable");
+        if (e.status === 404) {
+          controller.stop();
+          apply({ availability: "unavailable" });
+        }
+      },
+    });
+    return controller.refresh;
+  }
+  let pending: AbortController | undefined;
+  const refresh = async () => {
+    pending?.abort();
+    pending = new AbortController();
+    const { signal } = pending;
+    try {
+      const raw = await json(fetcher, base, { signal });
+      if (!signal.aborted) apply(raw);
+    } catch {
+      if (!signal.aborted && !previous)
+        status.textContent = appMessage("sourceDownloadUnavailable");
+    }
+  };
+  void refresh();
+  return refresh;
+}

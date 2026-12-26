@@ -15,7 +15,7 @@ import {
 } from "./docker.js";
 
 const attemptName =
-  /^latex-render-(?:job_[a-f0-9]{32}(?:-p[1-9][0-9]{0,2})?|inspect_[a-f0-9]{32}-inspect|probe_[a-f0-9]{32}|output-probe)-g[0-9]+$/;
+  /^latex-render-(?:job_[a-f0-9]{32}(?:-p[1-9][0-9]{0,2}(?:v[1-9][0-9]*)?)?|inspect_[a-f0-9]{32}-inspect|probe_[a-f0-9]{32}|output-probe)-g[0-9]+$/;
 
 export async function recoverOutputPools(
   config: WorkerConfig,

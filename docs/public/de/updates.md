@@ -4,10 +4,10 @@ category: Selbsthosting
 title: Server aktualisieren oder zur vorherigen Version zurückkehren
 description: Installieren Sie eine stabile Version, prüfen Sie das Ergebnis und wählen Sie bei Fehlern einen Wiederherstellungsweg.
 navOrder: 68
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "03a5dee511ac"
-translatedFrom: "4fcaff18fd29"
+revision: "39da8295aeb2"
+translatedFrom: "f201c4271af2"
 ---
 
 ## Vor der Aktualisierung {#更新する前に}
@@ -51,10 +51,10 @@ Die Seite zeigt **Fehlgeschlagener Schritt** oder **Letzter bestätigter Schritt
 
 ## Stabile Version installieren {#正式版を適用する}
 
-1. Melden Sie sich als Eigentümer an und öffnen Sie **Verwaltung → Updates** (`/admin/updates/`).
-2. Geben Sie bei jedem Update die genaue Zielversion ein und wählen Sie **Nach Updates suchen**. Geben Sie die Version unmittelbar vor der Installation erneut ein und prüfen Sie sie im Dialog.
-3. Wählen Sie **Laden, prüfen und aktualisieren**, geben Sie einen Änderungsgrund an und wählen Sie **Aktualisierung starten**.
-4. Verfolgen Sie die Schritte und die verstrichene Zeit, bis der Status **Erfolgreich abgeschlossen** lautet. Die **Vorgangs-ID** steht unter **Ausführliches Protokoll**.
+1. Melden Sie sich als Eigentümer an und öffnen Sie **Verwaltung → Softwareupdates** (`/admin/updates/`).
+2. Wählen Sie **Nach Updates suchen**. Die Prüfung sucht nur nach einer neueren Version. Das Neuladen der Liste kann ein automatisches Update starten.
+3. Wählen Sie die angebotene Version oder geben Sie über **Version angeben** die genaue Version ein und prüfen Sie sie. Kontrollieren Sie das Ziel, nennen Sie den Grund und wählen Sie **Laden, prüfen und aktualisieren**.
+4. Verfolgen Sie die Schritte und die verstrichene Zeit, bis der Status **Erfolgreich abgeschlossen** lautet. Die Vorgangs-ID steht neben der verstrichenen Zeit.
    - Ist die Anwendung bereits aktuell, aber der Updater muss aktualisiert werden, prüfen Sie das Ergebnis desselben Vorgangs und die Updater-Details.
    - Der Vorgang läuft auch nach dem Schließen des Browsers weiter. Erscheint beim Neustart `502`, warten Sie auf die erneute Verbindung der Oberfläche. Bis zur erneuten Verbindung zeigt die Seite den zuletzt bestätigten Stand.
    - Wenn der ausführende Updater noch keine Schritte aufzeichnet, erscheinen nur Status und Protokoll. Aktualisierungen und Rücksetzungen der TeX-Umgebung in der Verwaltung zeigen ihren Fortschritt auf dieselbe Weise.

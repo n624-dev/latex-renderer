@@ -1,8 +1,12 @@
 import type { ContentBlock } from "@modelcontextprotocol/server";
+import { projectFinalVersionSchema } from "@latex-renderer/contracts";
 import {
+  projectFinalVersionText,
   renderDiagnosticsSchema,
   renderLogSchema,
   renderLogText,
+  revisionCleanupPlanSchema,
+  sharedSourceBytes,
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { mcpText } from "./mcp-messages.js";
@@ -128,15 +132,18 @@ export function modelReadableContent(
       return textContent([
         `Revision ${stringField(result, "revisionId")}, explicit protection: ${String(result.protected === true)}.`,
       ]);
-    case "plan_project_revision_cleanup":
+    case "plan_project_revision_cleanup": {
+      const { entries, estimatedSourceBytes, planHash } =
+        revisionCleanupPlanSchema.parse(result);
       return textContent([
-        `Plan hash: ${stringField(result, "planHash")}. Estimated Source bytes eligible for later cleanup: ${numberField(result, "estimatedSourceBytes")}.`,
+        `Plan hash: ${planHash}. Estimated Source bytes eligible for later cleanup: ${estimatedSourceBytes}. Source bytes that other references keep: ${sharedSourceBytes(entries)}.`,
         "The latest, adopted, explicitly protected, reviewed and Draft-origin revisions are kept. linked_job means a Job history record still references the revision, even if its artifacts are gone. Shared Source archives can remain after a revision is removed.",
-        ...recordArray(result.entries).map(
-          (item) =>
-            `${stringField(item, "revisionId")}: ${stringArray(item.reasons).join(", ") || "eligible"}.`,
+        ...entries.map(
+          ({ revisionId, reasons }) =>
+            `${revisionId}: ${reasons.join(", ") || "eligible"}.`,
         ),
       ]);
+    }
     case "get_project_revision_cleanup_status":
     case "apply_project_revision_cleanup": {
       if (result.cleanup === null)
@@ -155,6 +162,17 @@ export function modelReadableContent(
         ...cleanupRetentionLines(cleanup),
       ]);
     }
+    case "get_project_output_retention":
+    case "update_project_output_retention":
+      return textContent([JSON.stringify(result)]);
+    case "get_project_final_version":
+    case "update_project_final_version":
+      return textContent(
+        projectFinalVersionText(
+          projectFinalVersionSchema.parse(result),
+          operation === "update_project_final_version",
+        ).split("\n"),
+      );
     case "get_project_draft":
     case "open_project_draft": {
       if (result.draft === null)
@@ -543,7 +561,7 @@ export function modelReadableContent(
       return textContent([
         `Job ${stringField(result, "jobId")}; state ${stringField(result, "status")}; engine ${stringField(result, "engine")}.`,
         `Input SHA-256 ${stringField(result, "inputSha256")} (${stringField(result, "inputKind")}); Runtime ${nullableString(result.runtimeDigest) ?? "unknown"}; PDF SHA-256 ${nullableString(result.pdfSha256) ?? "unavailable"}.`,
-        "PDF/SVG equality: not checked. See structuredContent for artifact IDs and recorded timestamps.",
+        mcpText(locale, "reproductionNotice"),
       ]);
     case "get_render_diagnostics":
       return diagnosticsContent(
@@ -665,6 +683,7 @@ export function modelReadableContent(
           (item) =>
             `${stringField(item, "kind")} ${quoted(stringField(item, "name"))}: ${stringField(item, "state")} (${stringField(item, "evidence")}).`,
         ),
+        ...documentRequirementNotes(result),
         ...recordArray(source.unknownRequirements).map(
           (item) =>
             `Entrypoint line ${numberField(item, "line")} has an unknown requirement from ${stringField(item, "command")} (${stringField(item, "reason")}).`,
@@ -690,6 +709,29 @@ export function modelReadableContent(
         `Accepted: ${String(result.accepted === true)}`,
       ]);
   }
+}
+
+function documentRequirementNotes(result: Record<string, unknown>) {
+  const comparison = recordField(result, "renderedPdfFonts");
+  return [
+    ...recordArray(result.items).flatMap((item) => {
+      const external = recordField(item, "externalProcessing");
+      return external.state === "depends_on_use"
+        ? [
+            `package ${quoted(stringField(item, "name"))}: normal use needs ${stringField(external, "program")}, which this Renderer does not run. Depends on the options and commands in use. ${nullableString(external.supportedUse) ?? "No alternative has been checked."} See ${stringField(external, "documentation")}.`,
+          ]
+        : [];
+    }),
+    ...recordArray(comparison.items).map(
+      (item) =>
+        `Finished PDF, font ${quoted(nullableString(item.postScriptName) ?? stringField(item, "name"))}: ${stringField(item, "state")}${typeof item.reason === "string" ? ` (${item.reason})` : ""}.`,
+    ),
+    ...(typeof comparison.status === "string"
+      ? [
+          "The font comparison covers names in the PDF only. Check the pages for the final quality.",
+        ]
+      : []),
+  ];
 }
 
 function pageContinuation(

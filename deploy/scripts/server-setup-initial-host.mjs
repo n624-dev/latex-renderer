@@ -39,6 +39,7 @@ import {
 } from "node:fs/promises";
 import { constants } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { auditSetupChange, auditSetupRecovery } from "./server-setup-audit.mjs";
 import { runServerSetupChild } from "./server-setup-child.mjs";
 import {
   validateServerSetupReview,
@@ -1733,10 +1734,15 @@ export async function createInitialServerSetupHost(
       );
     },
   };
+  // A file on disk alone cannot prove this installation committed.
+  let initialComplete = false;
   async function locked(operation) {
     const lock = await acquireMutationLock();
     try {
-      return await operation();
+      const result = await operation();
+      if (kind === "initial" && (result.installed || result.committed))
+        initialComplete = true;
+      return result;
     } finally {
       await lock.release();
     }
@@ -1789,56 +1795,65 @@ export async function createInitialServerSetupHost(
       generatedConfigChanges: installationGeneratedConfigChanges(before, after),
     };
   }
-  const applyConfirmed = (candidate, credentials, confirm) =>
+  const applyConfirmed = (candidate, credentials, confirm, { reason } = {}) =>
     locked(async () => {
       const reviewed = await inspect(candidate, credentials);
       await confirm(reviewed);
       if (!reviewed.unchanged)
         await prepareServerSetupDirectory(journalRoot, 0, 0o700);
-      return applyInstallation(
-        store,
-        adapter,
-        reviewed.envelope,
-        credentials,
-        kind === "ingress"
-          ? async (before) => {
-              const current = importServerSetupReview(before.environment);
-              const overrides = await readSetupRuntimeOverrides(current);
-              if (
-                JSON.stringify(overrides) !== JSON.stringify(reviewed.overrides)
-              )
-                throw Object.assign(
-                  new Error("Ingress settings changed after review"),
-                  {
-                    code: "SETTINGS_CHANGED",
-                  },
-                );
-            }
-          : undefined,
-      );
+      const operation = () =>
+        applyInstallation(
+          store,
+          adapter,
+          reviewed.envelope,
+          credentials,
+          kind === "ingress"
+            ? async (before) => {
+                const current = importServerSetupReview(before.environment);
+                const overrides = await readSetupRuntimeOverrides(current);
+                if (
+                  JSON.stringify(overrides) !==
+                  JSON.stringify(reviewed.overrides)
+                )
+                  throw Object.assign(
+                    new Error("Ingress settings changed after review"),
+                    {
+                      code: "SETTINGS_CHANGED",
+                    },
+                  );
+              }
+            : undefined,
+        );
+      // First-time setup records the Owner it creates.
+      return kind === "ingress"
+        ? auditSetupChange(
+            { scope: kind, candidate, reviewed, reason },
+            operation,
+          )
+        : operation();
     });
   return Object.freeze({
     scope:
       kind === "initial" ? "initial-prepared-host" : "ingress-prepared-host",
     current: async () => {
-      const pending = await store.journal();
+      const pending = initialComplete ? null : await store.journal();
       return pending
         ? importServerSetupReview(pending.after.environment)
-        : kind === "ingress"
+        : kind === "ingress" || initialComplete
           ? importServerSetupReview(await store.read(store.slot("environment")))
           : initialServerSetupDefaults(process.env.N624_INITIAL_RUNTIME);
     },
     settings: async () => {
-      const pending = kind === "initial" ? await store.journal() : null;
-      const contents =
-        kind === "ingress"
-          ? await store.read(store.slot("environment"))
-          : (pending?.after.environment ?? null);
+      const installed = kind === "ingress" || initialComplete;
+      const pending = installed ? null : await store.journal();
+      const contents = installed
+        ? await store.read(store.slot("environment"))
+        : (pending?.after.environment ?? null);
       return {
         inventory: await readSettingsInventory(contents, gid, {
-          initial: kind === "initial" && !pending,
+          initial: !installed && !pending,
         }),
-        ...(kind !== "ingress" || contents === null
+        ...(!installed || contents === null
           ? {}
           : {
               overrides: await readSetupRuntimeOverrides(
@@ -1881,8 +1896,13 @@ export async function createInitialServerSetupHost(
     applyConfirmed,
     recover: async (beforeStart = false, activationOnly = false) => {
       try {
+        const operation = () =>
+          recoverInstallation(store, adapter, beforeStart, activationOnly);
+        // Boot recovery runs before the application and does not write to it.
         return await locked(() =>
-          recoverInstallation(store, adapter, beforeStart, activationOnly),
+          kind === "ingress" && !beforeStart && !activationOnly
+            ? auditSetupRecovery(kind, operation)
+            : operation(),
         );
       } catch (error) {
         // Reactivating a failed boot guard during initial apply must not acquire

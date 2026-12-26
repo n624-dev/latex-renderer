@@ -16,10 +16,13 @@ const encodedReference = new RegExp(`^${relayReferencePrefix}[A-Za-z0-9_-]+$`);
 // all continuation cursors.
 const cursorMapProperty = /^nextCursors$/;
 const resourceProperty = /resourceUri$/i;
+// The relay operation accepts resource URIs up to this length.
+const maxSourceResourceUriLength = 2048;
 // Every Renderer database ID is newId(prefix): a lowercase prefix and 32 hex
 // digits. A field named `id` seals any such value, whatever the entity.
 const localId = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*_[a-f0-9]{32}$/;
 const entityIds = {
+  font: /^font_[a-f0-9]{32}$/,
   job: /^job_[a-f0-9]{32}$/,
   project: /^project_[a-f0-9]{32}$/,
   revision: /^revision_[a-f0-9]{32}$/,
@@ -28,6 +31,8 @@ const entityIds = {
   probe: /^probe_[a-f0-9]{32}$/,
   inspection: /^inspect_[a-f0-9]{32}$/,
   artifact: /^artifact_[a-f0-9]{32}$/,
+  // The state of a Project's final version selection.
+  final: /^final_[a-f0-9]{32}$/,
   any: localId,
 } as const;
 export type RelayEntity = keyof typeof entityIds;
@@ -44,14 +49,14 @@ export type RelayReferenceField =
 // Id, Ids, Ref or Refs holds IDs of that entity: the established names in
 // any letter case, and other names when a camel-case entity word ends them.
 const entityWord =
-  "job|project|revision|source|upload|probe|inspection|artifact";
+  "font|job|project|revision|source|upload|probe|inspection|artifact";
 const listedEntityProperty = new RegExp(
   `^(?:${entityWord}|projectRevision|baseRevision|parentRevision|adoptedRevision|expectedRevision|latestRevision|draftOriginRevision|originRevision|originalSource|previousJob)(?:Ids?|Refs?)$`,
   "i",
 );
 const listedEntity = new RegExp(`(${entityWord})(?:Ids?|Refs?)$`, "i");
 const camelEntityProperty =
-  /[a-z0-9](Job|Project|Revision|Source|Upload|Probe|Inspection|Artifact)(?:Ids?|Refs?)$/;
+  /[a-z0-9](Font|Job|Project|Revision|Source|Upload|Probe|Inspection|Artifact)(?:Ids?|Refs?)$/;
 const namedEntityProperties: Readonly<
   Record<string, { entity: RelayEntity; matchingOnly: boolean }>
 > = {
@@ -59,6 +64,9 @@ const namedEntityProperties: Readonly<
   retryOf: { entity: "job", matchingOnly: false },
   revisionOf: { entity: "source", matchingOnly: true },
   removed: { entity: "revision", matchingOnly: true },
+  unavailable: { entity: "font", matchingOnly: true },
+  selectionRevision: { entity: "final", matchingOnly: false },
+  expectedSelectionRevision: { entity: "final", matchingOnly: false },
 };
 
 /**
@@ -205,6 +213,13 @@ export class RelayReferences {
         value.startsWith("latex-renderer://jobs/")
       )
         return resourcePrefix + this.seal(authorization, "resource", value);
+      if (
+        resourceProperty.test(key) &&
+        value.startsWith("latex-renderer://sources/")
+      )
+        return value.length > maxSourceResourceUriLength
+          ? undefined
+          : resourcePrefix + this.seal(authorization, "resource", value);
       if (key === "downloadUrl" || key === "webResultUrl") return undefined;
       const field = relayReferenceField(key);
       if (
@@ -219,12 +234,36 @@ export class RelayReferences {
     const source = output.result,
       result = transformed.result;
     if (!isRecord(source) || !isRecord(result)) return transformed;
+    // Registered lists predate structured details. Only the first token of
+    // each list entry is an ID. Never interpret the family or license text.
+    const search = result.search;
+    if (
+      output.operation === "search_fonts" &&
+      isRecord(search) &&
+      search.query === "registered" &&
+      Array.isArray(search.matches)
+    ) {
+      search.matches = search.matches.map((line: unknown) =>
+        typeof line === "string"
+          ? line.replace(/^font_[a-f0-9]{32}(?= )/, (id) =>
+              this.seal(authorization, "object", id),
+            )
+          : line,
+      );
+    }
     const attach = (record: unknown, target: unknown) => {
       if (!isRecord(record)) return;
       const parsed = rendererRelayDownloadTargetSchema.safeParse(target);
       const url = parsed.success ? download(parsed.data, record) : undefined;
       if (url) record.downloadUrl = url;
     };
+    if (isRecord(source.sourceDownload))
+      attach(result.sourceDownload, {
+        kind: "one_off_source",
+        sourceId: source.sourceDownload.sourceId,
+        path: source.sourceDownload.path,
+        sha256: source.sourceDownload.sha256,
+      });
     if (isRecord(source.sourceZip))
       attach(result.sourceZip, {
         kind: "source",
@@ -257,7 +296,7 @@ export class RelayReferences {
       typeof source.preview.resourceUri === "string"
     ) {
       const id =
-        /^latex-renderer:\/\/jobs\/(job_[a-f0-9]{32})\/preview\/[1-9][0-9]*$/.exec(
+        /^latex-renderer:\/\/jobs\/(job_[a-f0-9]{32})\/(?:preview\/[1-9][0-9]*|artifact\/previews%2F[a-z]+(?:-[a-z]+)?-[1-9][0-9]*%2Fpage-[1-9][0-9]*\.png)$/.exec(
           source.preview.resourceUri,
         )?.[1];
       if (id)

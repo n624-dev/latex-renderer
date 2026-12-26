@@ -135,6 +135,9 @@
   "deploy/scripts/release-publication.mjs": [
     ["execFileSync", "\"/usr/bin/python3\"", "[ \"-I\", \"-B\", \"-S\", \"/usr/local/libexec/privileged-runtime.py\", \"check-release\", name, ]"]
   ],
+  "deploy/scripts/restore-host.mjs": [
+    ["execFileSync", "\"/bin/sh\"", "[ join(import.meta.dirname, \"configure-renderer-storage-acl.sh\"), storage, join(config, \"renderer.env\"), ]"]
+  ],
   "deploy/scripts/restore-test.mjs": [
     ["run", "\"/usr/bin/age\"", "[\"-d\", \"-i\", identity, \"-o\", tarPath, archive]"],
     ["run", "\"/usr/bin/tar\"", "[\"-xOf\", tarPath, \"--occurrence=1\", \"manifest.json\"]"],

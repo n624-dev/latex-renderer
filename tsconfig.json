@@ -38,6 +38,12 @@
       "@latex-renderer/shared/relay-rpc": [
         "./packages/shared/src/relay-rpc.ts"
       ],
+      "@latex-renderer/shared/source-path": [
+        "./packages/shared/src/source-path.ts"
+      ],
+      "@latex-renderer/shared/tex-tokens": [
+        "./packages/shared/src/tex-tokens.ts"
+      ],
       "@latex-renderer/shared/source-zip": [
         "./packages/shared/src/source-zip.ts"
       ],
@@ -60,6 +66,9 @@
       "@latex-renderer/contracts/host-resource-wait": [
         "./packages/contracts/src/host-resource-wait.ts"
       ],
+      "@latex-renderer/contracts/preview-resolution-limits": [
+        "./packages/contracts/src/preview-resolution-limits.ts"
+      ],
       "@latex-renderer/contracts/renderer-mcp-definitions": [
         "./packages/contracts/src/renderer-mcp-definitions.ts"
       ],
@@ -78,6 +87,9 @@
       "@latex-renderer/log-parser": ["./packages/log-parser/src/index.ts"],
       "@latex-renderer/api-client": ["./packages/api-client/src/index.ts"],
       "@latex-renderer/client-core": ["./packages/client-core/src/index.ts"],
+      "@latex-renderer/client-core/browser-refresh": [
+        "./packages/client-core/src/browser-refresh.ts"
+      ],
       "@latex-renderer/client-core/status-interval": [
         "./packages/client-core/src/status-interval.ts"
       ],

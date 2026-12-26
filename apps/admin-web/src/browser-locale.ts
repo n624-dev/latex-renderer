@@ -16,6 +16,9 @@ function synchronizeDisplayLocale(
   for (const link of document.querySelectorAll<HTMLAnchorElement>(
     ".language-picker a[lang]",
   )) {
+    const destination = new URL(location.href);
+    destination.searchParams.set("locale", link.lang);
+    link.href = destination.href;
     link.onclick = (event) => {
       const choice = displayLocales.find((item) => item === link.lang);
       if (

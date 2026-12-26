@@ -1,3 +1,4 @@
+import { withBackupSourceProtection } from "../../../../deploy/scripts/backup-source-protection.mjs";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
@@ -6,20 +7,36 @@ import {
   resolveDisplayLocale,
 } from "@latex-renderer/shared/locale";
 import {
+  RendererArtifactReads,
   RendererDrafts,
   RendererEnvironment,
+  DocumentRequirementInventory,
+  readRenderJobManifest,
+  compareOwnedJobPdfs,
   RendererSourceStore,
   describeSourceDownload,
+  listSourceDownloads,
   downloadProjectSource,
+  checkFonts,
+  checkFontSelection,
+  fontStoreForRequest,
+  requireFontId,
   inlineArtifactLimit,
+  openSourceDownload,
   sourceDownloadResponse,
   sourceDownloadTarget,
 } from "@latex-renderer/renderer-core";
 import {
+  maintenanceMode,
+  artifactHoursForJob,
+  artifactRetentionExpiresAt,
+  pinnedFontIds,
   ProjectDraftOperations,
   ProjectDocumentState,
   ProjectOperations,
+  ProjectOutputRetention,
   ProjectStorage,
+  requestedPreviewResolution,
   type JobRow,
   type OwnedJobListRow,
 } from "@latex-renderer/database";
@@ -27,18 +44,29 @@ import {
   createLegacyRenderTicketRequestSchema,
   createProjectDraftUpdateRequestSchema,
   projectDraftOpenRequestSchema,
+  JobStatusSchema,
   hasNulCharacter,
   projectDisplayNameSchema,
   projectDocumentConditionsSchema,
+  projectRetentionQuerySchema,
+  projectRetentionUpdateSchema,
   projectFinalVersionUpdateSchema,
   projectIdSchema as projectId,
   projectRevisionChangeSchema,
   projectRevisionIdSchema,
+  fontCheckSchema,
+  fontDiagnosisSchema,
+  fontExportSchema,
+  fontIdsSchema,
   renderEngineSchema,
   renderOutputsSchema,
   storageDiagnosticsPreference,
 } from "@latex-renderer/contracts";
-import { legacyProjectStorageUsage } from "@latex-renderer/contracts/renderer-mcp-definitions";
+import {
+  rendererApiAuthoringTools,
+  sharedSourceBytes,
+  legacyProjectStorageUsage,
+} from "@latex-renderer/contracts/renderer-mcp-definitions";
 import {
   AppError,
   DEFAULT_RESOURCE_LIMITS,
@@ -58,6 +86,17 @@ import { AppProjectsService } from "../services/app-projects.js";
 import type { AdminDependencies, AppActor } from "../types.js";
 import { parse, readJson } from "./helpers.js";
 
+const definitions = rendererApiAuthoringTools();
+export const appProtectionSchema =
+  definitions.protect_project_revision.inputSchema.omit({ projectId: true });
+export const appCleanupPlanSchema =
+  definitions.plan_project_revision_cleanup.inputSchema.omit({
+    projectId: true,
+  });
+export const appCleanupApplySchema =
+  definitions.apply_project_revision_cleanup.inputSchema.omit({
+    projectId: true,
+  });
 const jobId = z.string().regex(/^job_[a-f0-9]{32}$/),
   artifactSha256 = z
     .string()
@@ -93,6 +132,7 @@ export const appRenderTicketRequestSchema = z.strictObject({
   originalFilename: filename,
   outputs: renderOutputsSchema,
   engine: renderEngineSchema.optional(),
+  fontIds: fontIdsSchema.optional(),
 });
 export const appConditionsRequestSchema = z.strictObject({
   expectedVersion: z.number().int().nonnegative(),
@@ -117,6 +157,7 @@ export const appDraftSaveRequestSchema = appDraftVersionRequestSchema.extend({
   displayName,
   ...appRevisionRenderRequestSchema.shape,
   ...projectRevisionChangeSchema.shape,
+  fontIds: fontIdsSchema.optional(),
 });
 
 export function createAppV1Router(deps: AdminDependencies): Hono {
@@ -124,14 +165,16 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
     jobs = new AdminJobsService(deps),
     projects = new AppProjectsService(deps),
     sourceLimits = effectiveResourceLimits(deps),
-    draftFiles = new RendererDrafts(
+    sources = new RendererSourceStore(
       deps.database,
-      new RendererSourceStore(
-        deps.database,
-        deps.storageRoot,
-        sourceLimits,
-        deps.maxUserStorageBytes,
-      ),
+      deps.storageRoot,
+      sourceLimits,
+      deps.maxUserStorageBytes,
+    ),
+    draftFiles = new RendererDrafts(deps.database, sources),
+    manifestInventory = new DocumentRequirementInventory(
+      deps.environmentRoot ?? "/var/lib/latex-renderer/environment",
+      deps.rendererVersion,
     ),
     environment = new RendererEnvironment(
       deps.environmentRoot ?? "/var/lib/latex-renderer/environment",
@@ -151,6 +194,76 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       deps.maxUploadBytes ?? DEFAULT_RESOURCE_LIMITS.maxUploadBytes,
     );
 
+  router.post("/fonts/check", async (c) => {
+    const owner = await requireAppActor(deps, c);
+    fontStoreForRequest(deps, owner, "read");
+    const input = parse(fontCheckSchema, await readJson(c));
+    return c.json(await checkFonts(deps, sources, owner, input));
+  });
+  router.post("/fonts/import", async (c) => {
+    const owner = await requireAppActor(deps, c);
+    const store = fontStoreForRequest(deps, owner, "upload");
+    return c.json(await store.importPack(owner.userId, c.req.raw), 201);
+  });
+  router.post("/fonts/export", async (c) => {
+    const owner = await requireAppActor(deps, c);
+    const input = parse(fontExportSchema, await readJson(c));
+    return fontStoreForRequest(deps, owner, "write").exportPack(
+      owner.userId,
+      input.fontIds,
+    );
+  });
+  router.post("/fonts/diagnose", async (c) => {
+    const owner = await requireAppActor(deps, c);
+    const input = parse(fontDiagnosisSchema, await readJson(c));
+    return c.json(
+      await fontStoreForRequest(deps, owner, "write").diagnose(
+        owner.userId,
+        input.repair,
+      ),
+    );
+  });
+  router.get("/fonts", async (c) => {
+    const owner = await requireAppActor(deps, c);
+    return c.json(
+      fontStoreForRequest(deps, owner, "read").page(
+        owner.userId,
+        c.req.query("cursor"),
+        pageSize(c.req.query("pageSize"), { defaultSize: 20, maxSize: 50 }),
+      ),
+    );
+  });
+  router.get("/fonts/:id", async (c) => {
+    const owner = await requireAppActor(deps, c);
+    return c.json(
+      fontStoreForRequest(deps, owner, "read").inspect(
+        owner.userId,
+        requireFontId(c.req.param("id")),
+      ),
+    );
+  });
+  router.post("/fonts", async (c) => {
+    const owner = await requireAppActor(deps, c);
+    const store = fontStoreForRequest(deps, owner, "upload");
+    return c.json(await store.uploadStream(owner.userId, c.req.raw), 201);
+  });
+  for (const action of ["share", "disable", "delete"] as const) {
+    const method = action === "delete" ? "DELETE" : "POST";
+    router.on(
+      method,
+      action === "delete" ? "/fonts/:id" : "/fonts/:id/" + action,
+      async (c) => {
+        const owner = await requireAppActor(deps, c);
+        const id = requireFontId(c.req.param("id") ?? "");
+        fontStoreForRequest(deps, owner, "write").change(
+          owner.userId,
+          id,
+          action,
+        );
+        return c.json({ id, action });
+      },
+    );
+  }
   router.get("/me", async (c) => {
     const actor = await requireAppActor(deps, c),
       user = deps.database.users.get(actor.userId),
@@ -174,10 +287,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
     const actor = await requireAppActor(deps, c),
       input = parse(appLocaleRequestSchema, await readJson(c));
     deps.database.transaction(() => {
-      const maintenance = deps.database.settings.value<string>(
-        "maintenance_mode",
-        "normal",
-      );
+      const maintenance = maintenanceMode(deps.database);
       if (maintenance !== "normal" && maintenance !== "reject-new-jobs")
         throw new AppError(
           "MAINTENANCE",
@@ -194,28 +304,69 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
     return c.json({ displayLocale: input.locale });
   });
 
+  const storage = new ProjectStorage(deps.database);
+  router.get("/storage-usage", async (c) => {
+    const actor = await requireAppActor(deps, c);
+    const limit = pageSize(c.req.query("pageSize"), { maxSize: 50 });
+    const account = storage.account(
+      actor,
+      deps.maxUserStorageBytes,
+      deps.maxOutputBytes,
+      c.req.query("cursor"),
+      limit,
+    );
+    return c.json(
+      c.req.query("inputs") === "true"
+        ? {
+            ...account,
+            inputs: listSourceDownloads(deps.database, actor, {
+              cursor: c.req.query("inputCursor"),
+              limit,
+              exclude: storage.projectSourceIds(actor),
+            }),
+          }
+        : account,
+    );
+  });
   router.get("/jobs", async (c) => {
     const actor = await requireAppActor(deps, c);
+    if (c.req.query("sort") === "size")
+      return c.json(
+        storage.results(
+          actor,
+          c.req.query("cursor"),
+          pageSize(c.req.query("pageSize"), { maxSize: 50 }),
+        ),
+      );
     const limit = pageSize(c.req.query("pageSize")),
       page = deps.database.jobs.listOwnedPage(actor.userId, {
+        status: parse(JobStatusSchema.optional(), c.req.query("status")),
+        history: true,
+        projectId: parse(projectId.optional(), c.req.query("projectId")),
         cursor: c.req.query("cursor"),
         limit,
       });
     const stages = deps.database.outputStages.publicStates(
       page.items.map((job) => job.id),
     );
+    // Jobs on the same page commonly share a Web principal. Never reuse
+    // an authorization check across requests.
+    const retryIdentities = new Map<string, boolean>();
     return c.json({
       ...page,
-      items: page.items.map((row) => jobSummary(deps, row, stages)),
+      historyRetentionDays: deps.database.jobs.historyDays(),
+      items: page.items.map((row) =>
+        jobSummary(deps, jobs, row, stages, retryIdentities),
+      ),
     });
   });
   router.get("/jobs/:id", async (c) => {
     const actor = await requireAppActor(deps, c),
       id = parse(jobId, c.req.param("id"));
     const job = assertOwnedJob(deps, actor, id);
-    const { document, recovery } = deps.database.previews.resultMetadata(id, {
-      retentionHours: deps.artifactRetentionHours ?? 24,
-    });
+    if (!inHistory(job))
+      throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
+    const summary = jobSummary(deps, jobs, job);
     const original = job.retry_of_job_id
       ? deps.database.jobs.getVisible(job.retry_of_job_id)
       : undefined;
@@ -227,11 +378,34 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
           true,
         )
       : undefined;
-    return c.json({
-      ...jobSummary(deps, job),
+    const ownerSummary = {
+      ...summary,
+      fontIds: pinnedFontIds(deps.database, id),
       sourceId: source?.id ?? null,
-      canRetry: jobs.canRetryOwnedJob(job),
-      retryOfJobId: original?.user_id === actor.userId ? original.id : null,
+      retryOfJobId:
+        original?.user_id === actor.userId && inHistory(original)
+          ? original.id
+          : null,
+    };
+    if (summary.status === "expired")
+      return c.json({ ...ownerSummary, hasOutputs: false, pdfPageCount: null });
+    const { document, recovery } = deps.database.previews.resultMetadata(id, {
+      retentionHours: deps.artifactRetentionHours ?? 24,
+    });
+    const previewVariants = deps.database.previews.variantDetails(
+      id,
+      { retentionHours: deps.artifactRetentionHours ?? 24 },
+      `/app/api/v1/jobs/${encodeURIComponent(id)}`,
+    );
+    return c.json({
+      ...ownerSummary,
+      ...deps.database.jobs.renderProvenance(job),
+      ...(previewVariants.length > 0 && { previewVariants }),
+      hasOutputs:
+        previewVariants.length > 0 ||
+        deps.database.artifacts.listDownloadable(id, {
+          retentionHours: deps.artifactRetentionHours ?? 24,
+        }).length > 0,
       pdfPageCount:
         document?.page_count ??
         deps.database.previews.document(id)?.page_count ??
@@ -246,16 +420,98 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       }),
     });
   });
+  const artifactReads = new RendererArtifactReads(
+    deps.database,
+    deps.storageRoot,
+    deps.artifactRetentionHours ?? 24,
+    inlineArtifactLimit(deps.maxOutputBytes),
+    false,
+  );
+  router.get("/jobs/:id/diagnostics", async (c) => {
+    const actor = await requireAppActor(deps, c);
+    const job = assertOwnedJob(deps, actor, parse(jobId, c.req.param("id")));
+    return c.json({
+      diagnostics: await artifactReads.diagnostics(job, undefined, 0, 25),
+    });
+  });
+
+  router.get("/jobs/:id/manifest", async (c) => {
+    const actor = await requireAppActor(deps, c);
+    const query: Record<string, unknown> = c.req.query();
+    for (const key of ["offset", "limit"])
+      if (query[key] !== undefined)
+        query[key] = Number(
+          parse(z.string().max(16).regex(/^\d+$/), query[key]),
+        );
+    const { jobId, ...page } = parse(
+      definitions.get_render_manifest.inputSchema,
+      { ...query, jobId: c.req.param("id") },
+    );
+    return c.json(
+      await readRenderJobManifest(
+        deps.database,
+        () => assertOwnedJob(deps, actor, jobId),
+        deps.artifactRetentionHours ?? 24,
+        deps.publicOrigin,
+        manifestInventory,
+        page,
+      ),
+    );
+  });
+  router.post("/pdf-inspections/compare", async (c) => {
+    const actor = await requireAppActor(deps, c);
+    const { before, after } = parse(
+      definitions.compare_render_quality.inputSchema,
+      await readJson(c),
+    );
+    return c.json(
+      compareOwnedJobPdfs(deps.database, before, after, {
+        readJob: (id) => assertOwnedJob(deps, actor, id),
+        sources,
+        retentionHours: deps.artifactRetentionHours ?? 24,
+      }),
+    );
+  });
   router.get("/jobs/:id/archive", async (c) => {
     const actor = await requireAppActor(deps, c),
-      id = parse(jobId, c.req.param("id"));
-    assertOwnedJob(deps, actor, id);
-    return adminArtifactsArchiveResponse(
-      deps,
-      actor,
-      id,
-      c.req.method === "HEAD",
-    );
+      id = parse(jobId, c.req.param("id")),
+      head = c.req.method === "HEAD";
+    const job = assertOwnedJob(deps, actor, id);
+    if (
+      parse(z.literal("true").optional(), c.req.query("includeSource")) ===
+      undefined
+    )
+      return adminArtifactsArchiveResponse(deps, actor, id, head);
+    assertSameSiteDownload(c);
+    if (!job.source_id)
+      throw new AppError("SOURCE_NOT_FOUND", "Source does not exist", 404);
+    let source: Awaited<ReturnType<typeof openSourceDownload>> | undefined;
+    try {
+      source = await openSourceDownload({
+        ...sourceDownloadInput(c, actor, job.source_id),
+        target: { kind: "archive" },
+        expectedSha256: job.source_sha256,
+      });
+      const response = adminArtifactsArchiveResponse(
+        deps,
+        actor,
+        id,
+        head,
+        source,
+      );
+      if (head) source.stream.destroy();
+      return response;
+    } catch (error) {
+      if (!source) return sourceDownloadFailure(c, job.source_id, error);
+      source.stream.destroy();
+      // The outputs failed. The Job page shows whether they have expired.
+      if (
+        error instanceof AppError &&
+        c.req.header("Sec-Fetch-Mode") === "navigate"
+      )
+        return c.redirect(`/app/jobs/${id}/`, 303);
+      throw error;
+    }
   });
   router.post("/jobs/:id/access-ticket", async (c) => {
     const actor = await requireAppActor(deps, c),
@@ -293,6 +549,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       c.req.raw.signal,
       parse(artifactSha256, c.req.query("sha256")),
       c.req.method === "HEAD",
+      requestedPreviewResolution(new URL(c.req.url).searchParams),
     );
   });
   router.post("/jobs/:id/cancel", async (c) => {
@@ -323,8 +580,21 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   router.delete("/jobs/:id", async (c) => {
     const actor = await requireAppActor(deps, c),
       id = parse(jobId, c.req.param("id"));
-    assertOwnedJob(deps, actor, id);
-    jobs.delete(actor, id);
+    const row = assertOwnedJob(deps, actor, id);
+    if (row.history_expired_at) {
+      deps.database.transaction(() => {
+        if (!deps.database.jobs.hideExpired(id, actor.userId))
+          throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
+        deps.database.audit({
+          actorType: actor.type,
+          actorId: actor.id,
+          action: "render.deleted",
+          targetType: "job",
+          targetId: id,
+          result: "requested",
+        });
+      });
+    } else jobs.delete(actor, id);
     return c.body(null, 204);
   });
 
@@ -352,7 +622,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
     return actor;
   }
 
-  async function downloadSource(c: Context, kind: "archive" | "file") {
+  function assertSameSiteDownload(c: Context) {
     const fetchSite = c.req.header("Sec-Fetch-Site");
     if (
       fetchSite !== undefined &&
@@ -364,45 +634,57 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
         "Cross-site request is not allowed",
         403,
       );
+  }
+  function sourceDownloadInput(c: Context, actor: AppActor, id: string) {
+    return {
+      database: deps.database,
+      storageRoot: deps.storageRoot,
+      limits: sourceLimits,
+      authorize: () => authorizeSourceOwner(actor),
+      reauthenticate: () => requireAppActor(deps, c),
+      sourceId: id,
+      signal: c.req.raw.signal,
+    };
+  }
+
+  async function downloadSource(c: Context, kind: "archive" | "file") {
+    assertSameSiteDownload(c);
     const id = parse(sourceId, c.req.param("id"));
     try {
       const actor = await requireAppActor(deps, c);
       return await sourceDownloadResponse(
         {
-          database: deps.database,
-          storageRoot: deps.storageRoot,
-          limits: sourceLimits,
-          authorize: () => authorizeSourceOwner(actor),
-          reauthenticate: () => requireAppActor(deps, c),
-          sourceId: id,
+          ...sourceDownloadInput(c, actor, id),
           target: sourceDownloadTarget(kind, new URL(c.req.url).searchParams),
-          signal: c.req.raw.signal,
         },
         c.req.raw.method === "HEAD",
       );
     } catch (error) {
-      // Keep the native download and let Source detail explain a stale link.
-      if (
-        error instanceof AppError &&
-        c.req.header("Sec-Fetch-Mode") === "navigate"
-      ) {
-        let reason = "failed";
-        switch (error.code) {
-          case "SOURCE_EXPIRED":
-            reason = "expired";
-            break;
-          case "SOURCE_DELETED":
-            reason = "deleted";
-            break;
-          case "SOURCE_ARCHIVE_UNAVAILABLE":
-          case "SOURCE_ARCHIVE_SIZE":
-            reason = "unavailable";
-            break;
-        }
-        return c.redirect(`/app/sources/${id}/?download=${reason}`, 303);
-      }
-      throw error;
+      return sourceDownloadFailure(c, id, error);
     }
+  }
+  // Keep the native download and let Source detail explain a stale link.
+  function sourceDownloadFailure(c: Context, id: string, error: unknown) {
+    if (
+      error instanceof AppError &&
+      c.req.header("Sec-Fetch-Mode") === "navigate"
+    ) {
+      let reason = "failed";
+      switch (error.code) {
+        case "SOURCE_EXPIRED":
+          reason = "expired";
+          break;
+        case "SOURCE_DELETED":
+          reason = "deleted";
+          break;
+        case "SOURCE_ARCHIVE_UNAVAILABLE":
+        case "SOURCE_ARCHIVE_SIZE":
+          reason = "unavailable";
+          break;
+      }
+      return c.redirect(`/app/sources/${id}/?download=${reason}`, 303);
+    }
+    throw error;
   }
   router.get("/sources/:id/archive", (c) => downloadSource(c, "archive"));
   router.get("/sources/:id/file", (c) => downloadSource(c, "file"));
@@ -422,7 +704,10 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   router.post("/render-tickets", async (c) => {
     const actor = await requireAppActor(deps, c),
       key = idempotencyKey(c.req.header("Idempotency-Key")),
-      input = parse(appRenderTicketRequestSchema, await readJson(c));
+      input = parse(
+        appRenderTicketRequestSchema,
+        checkFontSelection(await readJson(c)),
+      );
     const principal = ensureWebPrincipal(deps, actor),
       entrypoint = validateEntrypointPath(input.entrypoint),
       result = await jobs.createRender(
@@ -433,6 +718,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
           entrypoint,
           outputs: input.outputs,
           engine: input.engine,
+          fontIds: input.fontIds,
           project: {
             projectId: input.projectId,
             displayName: input.displayName,
@@ -474,14 +760,35 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   router.post("/projects", async (c) => {
     const actor = await requireAppActor(deps, c),
       input = parse(appProjectNameRequestSchema, await readJson(c));
-    return c.json(projects.create(actor, input.displayName), 201);
+    return c.json(
+      projects.create(
+        actor,
+        input.displayName,
+        c.req.header("Idempotency-Key"),
+      ),
+      201,
+    );
   });
   router.get("/projects/:id", async (c) => {
     const actor = await requireAppActor(deps, c);
+    const id = parse(projectId, c.req.param("id")),
+      cleanup = c.req.query("cleanup") === "true";
+    const options = {
+      cursor: c.req.query("cursor"),
+      limit: pageSize(c.req.query("pageSize"), { maxSize: cleanup ? 50 : 100 }),
+    };
+    if (!cleanup) return c.json(projects.get(actor, id, options));
     return c.json(
-      projects.get(actor, parse(projectId, c.req.param("id")), {
-        cursor: c.req.query("cursor"),
-        limit: pageSize(c.req.query("pageSize")),
+      deps.database.readSnapshot(() => {
+        const project = projects.get(actor, id, options);
+        const ids = project.revisions.map((revision) => revision.id);
+        return {
+          ...project,
+          reservationCount: storage.reservations(actor, id),
+          cleanupEntries: ids.length
+            ? storage.cleanupPlan(actor, id, ids).entries
+            : [],
+        };
       }),
     );
   });
@@ -495,6 +802,29 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
     );
   });
   const finalVersions = new ProjectOperations(deps.database);
+  const outputRetention = new ProjectOutputRetention(
+    deps.database,
+    deps.artifactRetentionHours,
+  );
+  router.get("/projects/:id/output-retention", async (c) =>
+    c.json(
+      outputRetention.get(
+        await requireAppActor(deps, c),
+        parse(projectId, c.req.param("id")),
+        parse(projectRetentionQuerySchema, c.req.query()).cursor,
+      ),
+    ),
+  );
+  router.patch("/projects/:id/output-retention", async (c) =>
+    c.json(
+      await outputRetention.update(
+        await requireAppActor(deps, c),
+        parse(projectId, c.req.param("id")),
+        parse(projectRetentionUpdateSchema, await readJson(c)),
+        deps.storageRoot,
+      ),
+    ),
+  );
   router.get("/projects/:id/final-version", async (c) =>
     c.json(
       finalVersions.finalVersion(
@@ -524,6 +854,65 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       legacy,
     );
     return c.json(legacy ? legacyProjectStorageUsage(usage) : usage);
+  });
+  router.post("/projects/:id/revision-protection", async (c) => {
+    const actor = await requireAppActor(deps, c),
+      id = parse(projectId, c.req.param("id"));
+    const input = parse(appProtectionSchema, await readJson(c));
+    return c.json(
+      storage.protect(actor, id, input.revisionId, input.protected),
+    );
+  });
+  router.post("/projects/:id/revision-cleanup/plan", async (c) => {
+    const actor = await requireAppActor(deps, c),
+      id = parse(projectId, c.req.param("id"));
+    const { revisionIds } = parse(appCleanupPlanSchema, await readJson(c));
+    const plan = deps.database.readSnapshot(() =>
+      storage.cleanupPlan(actor, id, revisionIds),
+    );
+    return c.json({
+      ...plan,
+      sharedSourceBytes: sharedSourceBytes(plan.entries),
+    });
+  });
+  router.post("/projects/:id/revision-cleanup/apply", async (c) => {
+    const actor = await requireAppActor(deps, c),
+      id = parse(projectId, c.req.param("id"));
+    const { revisionIds, planHash } = parse(
+      appCleanupApplySchema,
+      await readJson(c),
+    );
+    try {
+      return c.json(
+        await withBackupSourceProtection(
+          process.env.BACKUP_SOURCE_COORDINATION_DIR,
+          (sources) =>
+            storage.applyCleanup(actor, id, revisionIds, planHash, sources),
+        ),
+      );
+    } catch (error) {
+      // A concurrent cleanup may already have removed part of the selection.
+      if (
+        error instanceof AppError &&
+        error.code === "PROJECT_REVISION_NOT_FOUND"
+      )
+        throw new AppError(
+          "REVISION_CLEANUP_CHANGED",
+          "Revision selection changed",
+          409,
+        );
+      throw error;
+    }
+  });
+  router.get("/projects/:id/revision-cleanup/status", async (c) => {
+    const actor = await requireAppActor(deps, c);
+    const input = parse(
+      definitions.get_project_revision_cleanup_status.inputSchema,
+      { ...c.req.query(), projectId: c.req.param("id") },
+    );
+    return c.json(
+      storage.cleanupStatus(actor, input.projectId, input.planHash),
+    );
   });
   router.patch("/projects/:id/document-state/conditions", async (c) => {
     const actor = await requireAppActor(deps, c);
@@ -720,7 +1109,10 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   router.post("/projects/:id/draft/revisions", async (c) => {
     const actor = await requireAppActor(deps, c),
       id = parse(projectId, c.req.param("id")),
-      input = parse(appDraftSaveRequestSchema, await readJson(c));
+      input = parse(
+        appDraftSaveRequestSchema,
+        checkFontSelection(await readJson(c)),
+      );
     const revision = await draftFiles.saveDraftRevision(
       actor,
       id,
@@ -730,6 +1122,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       input.description,
       input.conditionsVersion,
       c.req.header("Idempotency-Key"),
+      input.fontIds,
     );
     return c.json({ revisionId: revision.id });
   });
@@ -863,10 +1256,22 @@ function assertOwnedJob(deps: AdminDependencies, actor: AppActor, id: string) {
   return row;
 }
 
+function inHistory(row: JobRow) {
+  return (
+    Boolean(row.history_expired_at) ||
+    (row.deleted_at === null &&
+      row.deletion_status === "retained" &&
+      row.status !== "deleted" &&
+      row.status !== "deleting")
+  );
+}
+
 function jobSummary(
   deps: AdminDependencies,
+  jobs: AdminJobsService,
   row: JobRow | OwnedJobListRow,
   states?: ReadonlyMap<string, import("@latex-renderer/contracts").JobStages>,
+  retryIdentities?: Map<string, boolean>,
 ) {
   const stages =
     states === undefined
@@ -884,16 +1289,79 @@ function jobSummary(
       !joined && revision
         ? deps.database.projects.getOwned(revision.project_id, row.user_id)
         : undefined;
+  const terminal = [
+    "succeeded",
+    "failed",
+    "canceled",
+    "timeout",
+    "rejected",
+    "expired",
+  ].includes(row.status);
+  const start =
+    stages?.pdf.status === "succeeded"
+      ? (stages.pdf.completedAt ?? row.completed_at ?? row.updated_at)
+      : terminal
+        ? (row.completed_at ?? row.updated_at)
+        : null;
+  const deadline = (kind?: "preview" | "log") =>
+    start
+      ? artifactRetentionExpiresAt(
+          start,
+          artifactHoursForJob(row, deps.artifactRetentionHours, kind),
+        )
+      : null;
+  const isFinal = joined
+    ? Boolean(row.is_final)
+    : deps.database.artifacts.isFinalJob(row.id);
+  const keptReason = joined
+    ? row.kept_reason
+    : deps.database.jobs.keptReason(row.id);
+  const retentionExpiresAt =
+    isFinal || keptReason ? null : (row.history_expired_at ?? deadline());
+  const expiredAt =
+    row.history_expired_at ??
+    (terminal &&
+    retentionExpiresAt &&
+    Date.parse(retentionExpiresAt) <= Date.now()
+      ? retentionExpiresAt
+      : null);
+  const status = expiredAt ? "expired" : row.status;
+  const projectId = joined ? row.project_id : (project?.id ?? null);
+  const canRetry =
+    status === "expired" && projectId
+      ? Boolean(
+          deps.writeEnabled &&
+          deps.renderTickets &&
+          (joined
+            ? row.source_ready
+            : revision &&
+              deps.database.sources.getOwnedReady(
+                revision.source_id,
+                row.user_id,
+                new Date().toISOString(),
+              )),
+        )
+      : jobs.canRetryOwnedJob(row, retryIdentities);
   return {
     id: row.id,
-    status: row.status,
+    status,
+    expiredAt,
+    retentionExpiresAt,
+    ...(keptReason && { keptReason }),
+    ...((!joined || isFinal) && { isFinal }),
+    canRetry,
+    historyRetentionDays: row.job_history_retention_days ?? null,
+    ...(!joined && {
+      previewExpiresAt: deadline("preview"),
+      logExpiresAt: deadline("log"),
+    }),
     documentName: joined
       ? (row.revision_display_name ?? row.entrypoint)
       : (revision?.display_name ?? row.entrypoint),
     projectName: joined
       ? (row.project_name ?? null)
       : (project?.display_name ?? null),
-    projectId: joined ? (row.project_id ?? null) : (project?.id ?? null),
+    projectId,
     revisionId: joined
       ? (row.project_revision_id ?? null)
       : (revision?.id ?? null),

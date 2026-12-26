@@ -6,7 +6,7 @@ import { localizedAdminRenderScript } from "../../apps/admin-web/src/assets/admi
 import { adminRenderPage } from "../../apps/admin-web/src/templates-admin.js";
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
 import { readBrowserAsset } from "../../apps/admin-web/src/browser-assets.js";
-import { zipStoredFiles } from "../../apps/admin-web/src/assets/render-script.js";
+import { zipStoredFiles } from "../../apps/admin-web/src/browser/render/zip-writer.js";
 
 // Exercise the browser asset built for distribution.
 const origin = "https://renderer.invalid";
@@ -58,6 +58,10 @@ it.each([true, false])(
         return route.fulfill({
           contentType: "application/javascript",
           body: localizedAdminRenderScript("ja"),
+        });
+      if (url.pathname === "/admin/api/v1/me")
+        return route.fulfill({
+          json: { role: "owner", userId: "user_fixture" },
         });
       if (url.pathname === "/auth/session")
         return route.fulfill({ json: { csrfToken: "fixture-csrf" } });
@@ -142,7 +146,6 @@ it.each([true, false])(
         ),
       ),
     });
-    await page.locator("#inspect-files").click();
     await page.locator("#render-target").selectOption("key_fixture");
     await expect
       .poll(() => page.locator("#start-render").isEnabled())

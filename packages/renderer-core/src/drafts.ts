@@ -50,6 +50,7 @@ type ProjectRevisionRow = ReturnType<
   ProjectOperations["attachRevisionInTransaction"]
 >;
 type DraftSaveInput = {
+  fontIds?: readonly string[] | undefined;
   projectId: string;
   version: number;
   displayName: string;
@@ -754,11 +755,13 @@ export class RendererDrafts {
     changeDescription?: string,
     conditionsVersion?: number | null,
     idempotencyKey?: string,
+    fontIds?: readonly string[],
   ) {
     const input = {
       projectId,
       version,
       displayName,
+      fontIds,
       outputs,
       changeDescription,
       conditionsVersion,
@@ -877,6 +880,8 @@ export class RendererDrafts {
         displayName,
         entrypoint: draft.entrypoint,
         engine: draft.engine,
+        parentRevisionId: current.base_revision_id,
+        fontIds: input.fontIds,
         originalFilename: draft.entrypoint.split("/").at(-1) ?? "source.zip",
         outputs: outputs ?? draft.outputs,
         authoringProfile: revisionConditions.authoringProfile,

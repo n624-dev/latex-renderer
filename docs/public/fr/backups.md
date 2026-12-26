@@ -4,13 +4,15 @@ category: Auto-hébergement
 title: Créer, vérifier et restaurer des sauvegardes
 description: Distinguez sauvegardes périodiques et points de récupération avant mise à jour, vérifiez une archive et restaurez les données.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "e007218048fd"
-translatedFrom: "5919926de283"
+revision: "9395f912e31f"
+translatedFrom: "489ccd13fd39"
 ---
 
 ## Contenu des sauvegardes {#何が保存されるか}
+
+Les sauvegardes planifiées incluent les PDF et SVG originaux conservés à long terme. Si vous supprimez les fichiers actifs, les sauvegardes existantes les conservent jusqu’à leur expiration.
 
 | Type | Contenu | Usage |
 | --- | --- | --- |
@@ -18,13 +20,14 @@ translatedFrom: "5919926de283"
 | **Point de récupération avant mise à jour** | SQLite juste avant la mise à jour, stockage complet de l’application et informations sur la version précédente | Enquêter sur un échec et restaurer l’état antérieur |
 | **Sauvegarde distincte de la configuration de l’hôte** | Fichiers tels que `/etc/latex-renderer/`, clés privées, certificats TLS et état d’Akebi | Reconstruire l’hôte après une panne |
 
+- Les sauvegardes planifiées incluent aussi les fichiers PDF et SVG conservés par les projets. Dans l’aperçu de la restauration, `finalFiles` compte chaque fichier une seule fois.
 - Après restauration d’une sauvegarde périodique, ouvrez le projet dans l’éditeur pour régénérer son aperçu. Les sorties des tâches temporaires et les caches de travail sont exclus.
 - Protégez séparément la configuration, les certificats et la clé de déchiffrement (identité age). **Conservez les sauvegardes chiffrées et la clé dans des emplacements sûrs et distincts pour éviter qu’un seul incident n’entraîne leur perte simultanée.**
 
 ## Créer une sauvegarde manuellement {#手動で作成する}
 
-1. Connectez-vous en tant que propriétaire et ouvrez **Administration → Système → Sauvegardes**.
-2. Cliquez sur **Créer une sauvegarde**, puis actualisez la page pour consulter le résultat du service. Sous **Dernière sauvegarde locale**, vérifiez le nom et l’heure de l’archive. **Espace libre pour les sauvegardes** indique l’espace disponible à destination.
+1. Connectez-vous en tant que propriétaire et ouvrez **[Administration → Sauvegardes](/admin/backups/)**.
+2. Choisissez **Créer une sauvegarde** et confirmez. Le résultat s’affiche automatiquement. Sous **Dernière sauvegarde locale**, vérifiez le nom et l’heure de l’archive. **Espace libre pour les sauvegardes** indique l’espace disponible à destination.
 3. Cliquez sur **Vérifier la dernière sauvegarde** et vérifiez le nom du fichier et l’heure sous **Dernière vérification**. La clé de déchiffrement doit être présente sur le serveur.
 
 ### Créer et vérifier depuis la ligne de commande {#コマンドで作成-検証する}
@@ -105,6 +108,18 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Avant le contrôle préalable) · `sudo /usr
 `acknowledge` clôt l’examen et redémarre les services si les conditions sont remplies. Pour restaurer les données, gardez le point protégé et suivez la procédure ci-dessous.
 
 ## Restaurer les données {#データを復旧する場合}
+
+**Restaurer une sauvegarde** · `sudo n624-latex server setup --cui`
+
+Remplace la base, les comptes, les tâches et les entrées. Les modifications ultérieures et les fichiers hors sauvegarde seront perdus. Sur le serveur, indiquez le nom d’une sauvegarde locale de la même version. Vérifiez `lostOrChanged` et remplacez `ID` par la valeur de `approval`. Après interruption, lancez `recover`. Vérifiez les accès avant de lever le blocage.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
 
 Les modifications apportées depuis la sauvegarde seront perdues. Cette version ne permet pas de rétablir uniquement l’application. Répétez la restauration sur un hôte de test avant de l’appliquer en production.
 

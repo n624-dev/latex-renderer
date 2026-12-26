@@ -114,6 +114,8 @@ export async function createPreparedServerSetupHost() {
             ...(process.env.NODE_USE_SYSTEM_CA === "1"
               ? { NODE_USE_SYSTEM_CA: "1" }
               : {}),
+            // Only for the audit log.
+            ...(process.env.SUDO_UID ? { SUDO_UID: process.env.SUDO_UID } : {}),
           },
         },
       );
@@ -212,8 +214,13 @@ async function main() {
   if (webOptions.acknowledgePlaintextLan && !webOptions.listenAddress)
     throw new Error("LAN acknowledgement requires explicit address");
   if (scope === "--initial") await prepareServerApplication();
-  const host =
-    scope === "--existing"
+  const recoveringRestore =
+    mode === "--cui" &&
+    scope === "--existing" &&
+    (await (await import("./restore-host.mjs")).restorePending());
+  const host = recoveringRestore
+    ? null
+    : scope === "--existing"
       ? await createPreparedServerSetupHost()
       : await createInitialServerSetupHost(
           scope === "--initial" ? "initial" : "ingress",
@@ -268,6 +275,10 @@ async function main() {
         },
         print: (message) => process.stdout.write(`${message}\n`),
       };
+      if (recoveringRestore) {
+        const { restoreMenu } = await import("./restore-command.mjs");
+        return await restoreMenu(io);
+      }
       const result = await runServerSetupCui(host, io);
       if (scope === "--initial" && result.applied)
         await runSetupBackupCui(setupBackupRetention, io);
@@ -280,7 +291,22 @@ async function main() {
       process.stdout.write(
         "WARNING: temporary plaintext HTTP on a trusted LAN exposes bootstrap credentials to that network. Prefer SSH forwarding. Never use an untrusted/public network.\n",
       );
+    const dashboard = await import("./server-setup-dashboard.mjs");
+    const prerequisites = {};
+    if (scope === "--initial") {
+      const { freshPreflight } = await import("./n624-latex-server.mjs");
+      // Recheck after provisioning. A resumed installation may be short of space.
+      await freshPreflight(prerequisites).catch(() => {
+        prerequisites.incomplete = true;
+      });
+    }
     const web = await startServerSetupWeb(host, {
+      dashboard,
+      prerequisites,
+      openHost: (section) =>
+        section === "network"
+          ? createInitialServerSetupHost("ingress", { readOnly: true })
+          : createPreparedServerSetupHost(),
       ...webOptions,
       ...(scope === "--initial"
         ? { backupRetention: setupBackupRetention }

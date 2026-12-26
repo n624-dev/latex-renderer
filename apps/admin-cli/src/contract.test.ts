@@ -1,6 +1,13 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { createServer, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -147,6 +154,11 @@ const cases: Record<string, Case | null> = {
     result: { stored: true },
     stdin: loginKey,
   },
+  "auth logout": {
+    args: "",
+    requests: [],
+    result: { removed: true, environmentKey: true },
+  },
   users: null,
   "users list": api(
     "GET /users?pageSize=20&cursor=opaque",
@@ -211,7 +223,7 @@ const cases: Record<string, Case | null> = {
   "api-keys get": api("GET /api-keys/key_fixture", "key_fixture"),
   "api-keys create": api(
     "POST /service-accounts/account_fixture/api-keys",
-    "--service-account account_fixture --name Example --scope render:create",
+    "--service-account account_fixture --name Example --scope render:create --expires-at 2030-01-01T00:00:00Z",
     oneTime,
   ),
   "api-keys revoke": api(
@@ -246,7 +258,10 @@ const cases: Record<string, Case | null> = {
   "jobs retry": api(`POST /jobs/${job}/retry`, `${job} --yes`),
   sources: null,
   "sources list": api("GET /sources?status=ready", "--status ready"),
-  "sources get": api(`GET /sources/${source}`, source),
+  "sources get": api(
+    `GET /sources/${source}?pageSize=20&cursor=opaque`,
+    `${source} --page-size 20 --cursor opaque`,
+  ),
   "sources create": {
     args: `${input} --key key_fixture --yes`,
     requests: ["GET /jobs/render-targets", "POST /jobs/source-tickets"],
@@ -307,6 +322,13 @@ const cases: Record<string, Case | null> = {
     `max_queue_length ${reason}`,
   ),
   backup: null,
+  notifications: null,
+  "notifications list": api("GET /notifications?all=true", "--all"),
+  "notifications get": api("GET /notifications/fixture", "fixture"),
+  "notifications seen": api(
+    "POST /notifications/fixture/seen",
+    "fixture --yes",
+  ),
   "backup status": api("GET /backups/status"),
   "backup create": api("POST /backups/create"),
   "backup verify": api("POST /backups/verify"),
@@ -335,6 +357,7 @@ const cases: Record<string, Case | null> = {
     "POST /tex-environment/update-policy",
     `--normal monthly --security off ${reason}`,
   ),
+  "tex history": api("GET /tex-environment/operations"),
   "tex operation": api(
     `GET /tex-environment/operations/${tex}`,
     tex,
@@ -447,7 +470,8 @@ async function fixture(
   const server = createServer((req, res) => {
     req.resume();
     const path = req.url?.replace(/^\/admin\/api\/v1/, "") ?? "";
-    const call = `${req.method ?? ""} ${path}`;
+    const key = req.headers["idempotency-key"];
+    const call = `${req.method ?? ""} ${path}${typeof key === "string" && key.endsWith("-fixture") ? ` ${key}` : ""}`;
     requests.push(call);
     if (
       [
@@ -455,6 +479,7 @@ async function fixture(
         "POST /tex-environment/apply",
         "POST /tex-environment/rollback",
         "PATCH /system/config",
+        "POST /system/config/reset",
       ].includes(call)
     ) {
       let body = "";
@@ -584,6 +609,16 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
       expect(command.description(), path).not.toBe("");
       expect(help, path).toContain(command.description());
       expect(help, path).toContain("Example: n624-latex admin");
+      if (
+        [
+          "system config preview",
+          "system config set",
+          "system config reset",
+        ].includes(path)
+      )
+        expect(help, path).toContain("--user <id>");
+      if (path === "maintenance enable")
+        expect(help, path).toContain("lockdown");
       for (const option of command.options.filter((item) => item.mandatory))
         expect(help, path).toContain(option.flags);
       if (command.options.some((item) => item.mandatory))
@@ -616,6 +651,10 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
         expect(texBodies.splice(0)).toEqual([
           { key: "max_queue_length", value: 40, reason: "Maintenance" },
         ]);
+      if (path === "system config reset")
+        expect(texBodies.splice(0)).toEqual([
+          { key: "max_queue_length", reason: "Maintenance" },
+        ]);
       if (path === "tex policy")
         expect(texBodies.splice(0)).toEqual([
           {
@@ -624,7 +663,7 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
             reason: "Maintenance",
           },
         ]);
-      if (path === "tex apply")
+      if (path === "tex apply") {
         expect(texBodies.splice(0)).toEqual([
           {
             selector: { mode: "latest", value: null },
@@ -635,6 +674,38 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
             reason: "Maintenance",
           },
         ]);
+        for (const [image, mode, value] of [
+          ["2026-12-03", "date", "2026-12-03"],
+          ["2026-12-03-r2", "revision", "2026-12-03-r2"],
+          ["weekly:2026-W49", "weekly", "2026-W49"],
+          ["monthly:2026-12", "monthly", "2026-12"],
+        ] as const) {
+          const applied = await invoke([
+            ...names,
+            "--image",
+            image,
+            ...args.slice(2),
+            "--json",
+          ]);
+          expect(applied.code, applied.stderr).toBe(0);
+          expect(texBodies.splice(0)).toMatchObject([
+            { selector: { mode, value } },
+          ]);
+        }
+        for (const image of ["2026-12-03-r1", "monthly:2026-13"]) {
+          const rejected = await invoke([
+            ...names,
+            "--image",
+            image,
+            ...args.slice(2),
+            "--json",
+          ]);
+          expect(JSON.parse(rejected.stderr)).toMatchObject({
+            error: { code: "INVALID_IMAGE_SELECTOR" },
+          });
+        }
+        requests.splice(0);
+      }
       if (path === "tex rollback")
         expect(texBodies.splice(0)).toEqual([
           { overrideSecurityUpdate: true, reason: "Maintenance" },
@@ -664,6 +735,18 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
         ]);
       } else expect(invoked.stderr, path).toBe("");
     }
+    const stop = await invoke([
+      "maintenance",
+      "enable",
+      "--mode",
+      "lockdown",
+      "--reason",
+      "Maintenance",
+      "--yes",
+    ]);
+    expect(stop.code, stop.stderr).toBe(0);
+    expect(stop.stdout).toContain("lockdown");
+    expect(requests.splice(0)).toEqual(["POST /system/maintenance/enable"]);
     const preview = await invoke([
       "system",
       "config",
@@ -682,6 +765,62 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
     expect(requests.splice(0)).toEqual([retentionPreviewRequest]);
     expect(await readFile(destination, "utf8")).toBe("fixture PDF");
   });
+});
+
+it("sends the user scope for a retention preview, update and reset", async () => {
+  await fixture(
+    async (env, _path, requests, bodies) => {
+      const args = [
+        "source_retention_hours",
+        "36",
+        "--user",
+        "user_1",
+        "--json",
+      ];
+      expect(
+        (await run(["system", "config", "preview", ...args], env)).code,
+      ).toBe(0);
+      expect(
+        (
+          await run(
+            ["system", "config", "set", ...args, "--reason", "review", "--yes"],
+            env,
+          )
+        ).code,
+      ).toBe(0);
+      const reset = await run(
+        [
+          "system",
+          "config",
+          "reset",
+          "source_retention_hours",
+          "--user",
+          "user_1",
+          "--reason",
+          "review",
+          "--yes",
+          "--json",
+        ],
+        env,
+      );
+      expect(reset.code, reset.stderr).toBe(0);
+      expect(requests).toEqual([
+        "GET /system/config/preview?key=source_retention_hours&value=36&userId=user_1",
+        "PATCH /system/config",
+        "POST /system/config/reset",
+      ]);
+      expect(bodies).toEqual([
+        {
+          key: "source_retention_hours",
+          value: 36,
+          userId: "user_1",
+          reason: "review",
+        },
+        { key: "source_retention_hours", userId: "user_1", reason: "review" },
+      ]);
+    },
+    (_call, res) => send(res, { ...retentionPreview, userId: "user_1" }),
+  );
 });
 
 it("shows localized configured and capped retention durations", async () => {
@@ -943,5 +1082,123 @@ it("does not resubmit an update when the acceptance reply is lost", async () => 
       expect(requests).toEqual(["POST /updates/apply"]);
     },
     (_call, res) => res.destroy(),
+  );
+});
+
+it("sends the retry key and the requested PNG size", async () => {
+  await fixture(async (env, directory, requests) => {
+    const retry = await run(
+      ["jobs", "retry", job, "--idempotency-key", "retry-fixture", "--yes"],
+      env,
+    );
+    expect(retry.code, retry.stderr).toBe(0);
+    const svg = await run(
+      ["jobs", "retry-svg", job, "--idempotency-key", "svg-fixture", "--yes"],
+      env,
+    );
+    expect(svg.code, svg.stderr).toBe(0);
+    const preview = ["jobs", "download", job, "--output"];
+    const page = await run(
+      [
+        ...preview,
+        join(directory, "page.png"),
+        "--artifact",
+        "previews/page-1.png",
+        "--long-edge-px",
+        "2400",
+      ],
+      env,
+    );
+    expect(page.code, page.stderr).toBe(0);
+    expect(requests).toEqual([
+      `POST /jobs/${job}/retry retry-fixture`,
+      `POST /jobs/${job}/retry-svg svg-fixture`,
+      `GET /jobs/${job}/previews/page-1.png?longEdgePx=2400`,
+    ]);
+    for (const extra of [
+      ["--dpi", "300"],
+      ["--artifact", "result.pdf", "--dpi", "300"],
+      ["--artifact", "previews/custom/subdir.png", "--dpi", "300"],
+      ["--artifact", "previews/page-1.png", "--dpi", "300", "--width-px", "10"],
+      ["--artifact", "previews/page-1.png", "--dpi", "0"],
+    ]) {
+      const rejected = await run(
+        [...preview, join(directory, "no.png"), ...extra, "--json"],
+        env,
+      );
+      expect(rejected.code).toBe(1);
+      expect(JSON.parse(rejected.stderr)).toMatchObject({
+        error: { code: "INVALID_OPTION" },
+      });
+    }
+    expect(requests).toHaveLength(3);
+  });
+});
+
+it("forgets the stored key on this computer without a request", async () => {
+  await fixture(async (env, directory, requests) => {
+    const local = { ...env, LATEX_RENDER_ADMIN_API_KEY: "" };
+    const stored = join(
+      directory,
+      "latex-renderer",
+      process.platform === "win32"
+        ? "admin-credential.bin"
+        : "admin-credential",
+    );
+    expect(
+      (await run(["auth", "login", "--api-key-stdin"], local, loginKey)).code,
+    ).toBe(0);
+    await expect(access(stored)).resolves.toBeUndefined();
+    expect(await run(["auth", "logout"], local)).toEqual({
+      code: 0,
+      stdout: "Admin credential removed.\n",
+      stderr: "",
+    });
+    await expect(access(stored)).rejects.toThrow();
+    expect(await run(["auth", "logout", "--json"], local)).toMatchObject({
+      code: 0,
+      stdout:
+        JSON.stringify({ removed: false, environmentKey: false }, null, 2) +
+        "\n",
+    });
+    expect((await run(["auth", "logout"], env)).stderr).toContain(
+      "LATEX_RENDER_ADMIN_API_KEY is still set",
+    );
+    expect(requests).toEqual([]);
+  });
+}, 30_000);
+
+it("prints readable text only on request and keeps server text from controlling the terminal", async () => {
+  await fixture(
+    async (env) => {
+      expect(
+        (await run(["users", "list", "--format", "text"], env)).stdout,
+      ).toBe(
+        "items:\n" +
+          "  id  name        roles\n" +
+          '  a   日本 x      ["user"]\n' +
+          "  b   Ann forged  -\n" +
+          "nextCursor: -\n",
+      );
+      const json = await run(["users", "list"], env);
+      expect(JSON.parse(json.stdout)).toHaveProperty("items");
+      expect(
+        (await run(["users", "list", "--format", "json"], env)).stdout,
+      ).toBe(json.stdout);
+      const both = await run(
+        ["users", "list", "--json", "--format", "text"],
+        env,
+      );
+      expect(both.code).toBe(1);
+      expect(both.stdout).toBe("");
+    },
+    (_call, res) =>
+      send(res, {
+        items: [
+          { id: "a", name: "日本\u001b[31m x", roles: ["user"] },
+          { id: "b", name: "Ann\nforged\u202e" },
+        ],
+        nextCursor: null,
+      }),
   );
 });

@@ -5,6 +5,7 @@ import {
 } from "@codemirror/autocomplete";
 import {
   defaultHighlightStyle,
+  HighlightStyle,
   StreamLanguage,
   syntaxHighlighting,
 } from "@codemirror/language";
@@ -48,9 +49,27 @@ const commands = [
   "maketitle",
 ].map((command) => ({ label: `\\${command}`, type: "keyword" }));
 
+// Map the legacy TeX mode's token colours to the current theme.
+const syntaxColors: Readonly<Record<string, string>> = {
+  "#708": "var(--code-command)",
+  "#219": "var(--code-brace)",
+  "#164": "var(--code-math)",
+  "#085": "var(--code-command)",
+  "#256": "var(--code-command)",
+  "#940": "var(--code-comment)",
+  "#f00": "var(--danger)",
+};
+const texHighlightStyle = HighlightStyle.define(
+  defaultHighlightStyle.specs.map((spec) =>
+    typeof spec.color === "string"
+      ? { ...spec, color: syntaxColors[spec.color] ?? "var(--text)" }
+      : spec,
+  ),
+);
+
 const texEditing: Extension = [
   tex,
-  syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+  syntaxHighlighting(texHighlightStyle, { fallback: true }),
   EditorState.languageData.of(() => [
     { closeBrackets: { brackets: ["(", "[", "{"] } },
   ]),

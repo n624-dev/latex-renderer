@@ -4,13 +4,15 @@ category: Kendi sunucunuzda barındırma
 title: Yedek oluşturma, doğrulama ve geri yükleme
 description: Düzenli yedeklerle güncelleme kurtarma noktalarını karşılaştırın, arşivi doğrulayın ve verileri geri yükleyin.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "7b46966c3feb"
-translatedFrom: "5919926de283"
+revision: "b4b3b4e777c3"
+translatedFrom: "489ccd13fd39"
 ---
 
 ## Neler kaydedilir {#何が保存されるか}
+
+Zamanlanmış yedekler uzun süre saklanan özgün PDF ve SVG dosyalarını içerir. Çalışma dosyaları silinse de mevcut yedeklerde süre dolana kadar kalır.
 
 | Tür | İçerik | Amaç |
 | --- | --- | --- |
@@ -18,13 +20,14 @@ translatedFrom: "5919926de283"
 | **Güncelleme kurtarma noktası** | Güncellemeden hemen önceki SQLite, tüm uygulama depolaması ve önceki sürüm bilgileri | Hataları inceleme ve önceki durumu geri yükleme |
 | **Ayrı ana makine yapılandırma yedeği** | `/etc/latex-renderer/` gibi dosyalar, özel anahtarlar, TLS sertifikaları ve Akebi durumu | Arıza sonrası ana makineyi yeniden kurma |
 
+- Zamanlanmış yedekler projelerde saklanan PDF ve SVG dosyalarını da içerir. Geri yükleme önizlemesinde `finalFiles` her dosyayı yalnızca bir kez sayar.
 - Düzenli bir yedeği geri yükledikten sonra önizlemeyi yeniden oluşturmak için projeyi düzenleyicide açın. Geçici işlerin çıktıları ve çalışma önbellekleri yedeğe dahil edilmez.
 - Yapılandırmayı, sertifikaları ve şifre çözme anahtarını (age kimliği) ayrıca koruyun. **Aynı olayda ikisini birden kaybetmemek için şifrelenmiş yedekleri ve anahtarı ayrı güvenli yerlerde saklayın.**
 
 ## Elle yedek oluşturma {#手動で作成する}
 
-1. Sahip olarak giriş yapıp **Yönetim → Sistem → Yedeklemeler** bölümünü açın.
-2. **Yedekleme oluştur** düğmesine tıklayın ve hizmetin sonucunu görmek için sayfayı yenileyin. **En son yerel yedek** altında arşivin adını ve saatini denetleyin. **Yedekler için boş alan** hedefteki kullanılabilir alanı gösterir.
+1. Sahip olarak giriş yapıp **[Yönetim → Yedeklemeler](/admin/backups/)** bölümünü açın.
+2. **Yedekleme oluştur** seçeneğini kullanıp onaylayın. Sonuç otomatik olarak görünür. **En son yerel yedek** altında arşivin adını ve saatini denetleyin. **Yedekler için boş alan** hedefteki kullanılabilir alanı gösterir.
 3. **Son yedeklemeyi doğrula** düğmesine tıklayın ve **Son doğrulama** altında dosya adını ve saati denetleyin. Şifre çözme anahtarı sunucuda bulunmalıdır.
 
 ### Komut satırından oluşturma ve doğrulama {#コマンドで作成-検証する}
@@ -105,6 +108,18 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Ön kontrolden önce) · `sudo /usr/local/bi
 `acknowledge` incelemeyi tamamlar ve koşullar karşılanıyorsa hizmetleri sürdürür. Verileri geri yükleyecekseniz noktayı korumalı bırakıp aşağıdaki işleme geçin.
 
 ## Verileri geri yükleme {#データを復旧する場合}
+
+**Yedeği geri yükle** · `sudo n624-latex server setup --cui`
+
+Veritabanı, hesaplar, işler ve girdiler değiştirilir. Sonraki değişiklikler ve yedekte olmayan dosyalar kaybolur. Sunucuda aynı sürüme ait yerel yedeğin adını girin. `lostOrChanged` alanını kontrol edip `ID` yerine `approval` değerini yazın. Kesinti sonrası `recover` çalıştırın. Kilidi kaldırmadan önce erişimi kontrol edin.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
 
 Yedekten sonraki değişiklikler kaybolur. Bu sürümde yalnızca uygulamayı geri alamazsınız. Üretimden önce bir test makinesinde geri yüklemeyi deneyin.
 

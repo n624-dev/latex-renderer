@@ -1,4 +1,4 @@
-import { AppError, nowIso } from "@latex-renderer/shared";
+import { AppError, newId, nowIso } from "@latex-renderer/shared";
 import type { MaintenanceMode } from "@latex-renderer/contracts";
 import {
   rendererOutputReportedState,
@@ -20,7 +20,11 @@ import {
 import type { AdminActor, AdminDependencies } from "../types.js";
 import { createReverseProxyStatus } from "./reverse-proxy-status.js";
 import {
+  maintenanceMode,
   draftRetentionPolicyRevisionKey,
+  pinningKey,
+  userRetentionKeys,
+  type UserRetentionKey,
   resolveSettingDefinition,
   resourceShortageLimit,
   runtimeSettingDefinitions,
@@ -126,10 +130,7 @@ export class AdminSystemService {
         : undefined;
     return {
       writeEnabled: this.deps.writeEnabled,
-      maintenance: this.deps.database.settings.value<MaintenanceMode>(
-        "maintenance_mode",
-        "normal",
-      ),
+      maintenance: maintenanceMode(this.deps.database),
       worker: rendering.mode,
       rendering: {
         ...rendering,
@@ -209,6 +210,104 @@ export class AdminSystemService {
       fresh,
       lastHeartbeatAt: heartbeat?.at ?? null,
     };
+  }
+
+  scopedRetention(
+    key: RuntimeSettingKey | typeof pinningKey,
+    userId: string | undefined,
+    value: PsiLimit | undefined,
+    write?: { actor: AdminActor; reason: string },
+  ) {
+    if (value === "off")
+      throw new AppError(
+        "CONFIG_OUT_OF_RANGE",
+        "Configuration value is outside its safe range",
+        400,
+      );
+    const setting = userRetentionKeys.find((name) => name === key);
+    if (!setting || (userId === undefined && setting !== pinningKey))
+      throw new AppError("INVALID_REQUEST", "Unsupported retention scope", 400);
+    const { database } = this.deps;
+    const run = () => {
+      const { settings } = database;
+      if (userId !== undefined && !database.users.get(userId))
+        throw new AppError("USER_NOT_FOUND", "User does not exist", 404);
+      const pinning = setting === pinningKey;
+      const inherited = pinning
+        ? userId === undefined
+          ? 1
+          : settings.value<number>(pinningKey, 1)
+        : this.serverHours(setting);
+      const override =
+        userId === undefined
+          ? settings.value<number | null>(pinningKey, null)
+          : (settings.userRetention(userId).get(setting) ?? null);
+      const currentValue = Math.min(inherited, override ?? inherited);
+      const proposedValue = value ?? inherited;
+      if (
+        typeof proposedValue !== "number" ||
+        !Number.isSafeInteger(proposedValue) ||
+        proposedValue < (pinning ? 0 : 1) ||
+        proposedValue > inherited
+      )
+        throw new AppError(
+          "CONFIG_OUT_OF_RANGE",
+          "Configuration value is outside its safe range",
+          400,
+        );
+      const preview = {
+        key,
+        userId: userId ?? null,
+        override,
+        currentValue,
+        proposedValue,
+        unit: pinning ? "flag" : "hours",
+        minimum: pinning ? 0 : 1,
+        maximum: inherited,
+        existingItemsChanged: 0,
+        ...(setting === "source_retention_hours" && {
+          sharedSourceDeadlineMayExtend: true,
+        }),
+      };
+      if (!write) return preview;
+      const { actor, reason } = write;
+      // Resetting a dormant ban while the server also bans pinning is a relaxation.
+      if (actor.role !== "owner" && pinning && (value ?? 1) > (override ?? 1))
+        throw new AppError(
+          "OWNER_REQUIRED",
+          "Only an owner can relax resource limits",
+          403,
+        );
+      if (userId !== undefined)
+        settings.setUserRetention(userId, setting, value);
+      else if (value === undefined) settings.delete(pinningKey);
+      else settings.upsert(pinningKey, value, actor.id, nowIso());
+      database.audit({
+        actorType: actor.type,
+        actorId: actor.id,
+        action:
+          value === undefined ? "system.config.reset" : "system.config_updated",
+        targetType: "system_setting",
+        targetId: key,
+        result: "success",
+        metadata: {
+          ...preview,
+          newOverride: value ?? null,
+          reason,
+          restartRequired: false,
+        },
+      });
+      return { ...preview, value: proposedValue, override: value ?? null };
+    };
+    return write ? database.transaction(run) : database.readSnapshot(run);
+  }
+
+  private serverHours(key: Exclude<UserRetentionKey, typeof pinningKey>) {
+    return effectiveConfigEntry(
+      key,
+      runtimeSettingDefinitions(this.deps)[key],
+      this.deps.database.settings.get(key),
+    ).value;
   }
 
   previewRetention(key: RetentionSettingKey, value?: number) {
@@ -388,6 +487,15 @@ export class AdminSystemService {
         actor.id,
         nowIso(),
       );
+      if (actual === "lockdown") {
+        this.deps.database.settings.upsert(
+          "lockdown_generation",
+          newId("stop"),
+          actor.id,
+          nowIso(),
+        );
+        this.deps.database.worker.interruptActive();
+      }
       this.deps.database.audit({
         actorType: actor.type,
         actorId: actor.id,

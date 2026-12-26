@@ -70,6 +70,8 @@ const jobArtifactHoursSql =
   "COALESCE(j.artifact_retention_hours,:artifactLegacyHours)";
 export const jobArtifactExpirySql = `unixepoch(${jobArtifactStartSql},'subsec')+${jobArtifactHoursSql}*3600`;
 export const jobIsFinalSql = `EXISTS(SELECT 1 FROM project_final_versions f WHERE f.job_id=j.id)`;
+export const jobHasKeptOutputsSql = `(${jobIsFinalSql}
+  OR EXISTS(SELECT 1 FROM project_kept_jobs k WHERE k.job_id=j.id))`;
 export const artifactExpirySql = `unixepoch(${jobArtifactStartSql},'subsec')+MIN(
   ${jobArtifactHoursSql},COALESCE(CASE a.type
     WHEN 'log' THEN COALESCE(j.log_retention_hours,j.auxiliary_retention_hours)
@@ -87,5 +89,6 @@ export const ARTIFACT_AVAILABLE_SQL = `
   AND a.storage_available=1
   AND (j.status IN ('succeeded','failed','timeout','canceled','rejected') OR
    (j.status IN ('queued','validating','running') AND EXISTS(SELECT 1 FROM job_output_stages p WHERE p.job_id=j.id AND p.pdf_status='succeeded')))
-  AND (${artifactExpirySql}>:artifactNow OR EXISTS(SELECT 1 FROM project_final_output_matches f WHERE f.job_id=a.job_id AND f.id=a.id))
+  AND (${artifactExpirySql}>:artifactNow OR EXISTS(SELECT 1 FROM project_final_output_matches f WHERE f.job_id=a.job_id AND f.id=a.id)
+    OR EXISTS(SELECT 1 FROM project_kept_output_matches k WHERE k.job_id=a.job_id AND k.id=a.id))
   AND ${ARTIFACT_CURRENT_GENERATION_SQL}`;

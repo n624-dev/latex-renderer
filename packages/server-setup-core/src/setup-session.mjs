@@ -74,10 +74,10 @@ export function createServerSetupSession(host, options = {}) {
     }
     if (phase === "closed") throw new ServerSetupSessionError("SESSION_CLOSED");
   }
-  async function exclusive(operation) {
+  async function exclusive(operation, { readOnly = false } = {}) {
     alive();
     if (busy) throw new ServerSetupSessionError("SESSION_BUSY");
-    if (phase === "complete")
+    if (phase === "complete" && !readOnly)
       throw new ServerSetupSessionError("SESSION_COMPLETE");
     busy = true;
     try {
@@ -90,16 +90,21 @@ export function createServerSetupSession(host, options = {}) {
     async status() {
       alive();
       if (busy) throw new ServerSetupSessionError("SESSION_BUSY");
-      // Load once, and let preview/apply recheck the current host. The installed
-      // model contains only non-secret fields admitted by format 4.
-      if (installed === null) {
-        await exclusive(async () => {
-          try {
-            installed = readServerSetupReview(await host.current());
-          } catch {
-            throw new ServerSetupSessionError("HOST_UNAVAILABLE");
-          }
-        });
+      // Keep the editing baseline stable. The backup steps need the committed
+      // host instead of the initial defaults or a pending recovery journal.
+      const afterInstall =
+        phase === "complete" && scope === "initial-prepared-host";
+      if (installed === null || afterInstall) {
+        await exclusive(
+          async () => {
+            try {
+              installed = readServerSetupReview(await host.current());
+            } catch {
+              throw new ServerSetupSessionError("HOST_UNAVAILABLE");
+            }
+          },
+          { readOnly: afterInstall },
+        );
       }
       return {
         phase,

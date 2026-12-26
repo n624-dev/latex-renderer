@@ -1,9 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
+import { parsePreviewVariantPath } from "@latex-renderer/contracts";
 import {
   ARTIFACT_AVAILABLE_SQL,
   ARTIFACT_CURRENT_GENERATION_SQL,
   artifactAvailabilityParameters,
+  jobHasKeptOutputsSql,
   type ArtifactAvailability,
 } from "../artifact-availability.js";
 import { JobsRepository } from "./jobs.js";
@@ -51,6 +53,13 @@ export function artifactStoragePath(
   );
 }
 
+function isPreviewVariant(row: Pick<ArtifactRow, "type" | "relative_path">) {
+  return (
+    row.type === "preview" &&
+    parsePreviewVariantPath(row.relative_path) !== undefined
+  );
+}
+
 export class ArtifactsRepository {
   constructor(private readonly db: DatabaseSync) {}
 
@@ -58,6 +67,14 @@ export class ArtifactsRepository {
     return (
       this.db
         .prepare("SELECT 1 FROM project_final_versions WHERE job_id=?")
+        .get(jobId) !== undefined
+    );
+  }
+
+  hasKeptOutputs(jobId: string): boolean {
+    return (
+      this.db
+        .prepare(`SELECT 1 FROM jobs j WHERE id=? AND ${jobHasKeptOutputsSql}`)
         .get(jobId) !== undefined
     );
   }
@@ -70,6 +87,16 @@ export class ArtifactsRepository {
        WHERE f.job_id=?`,
       )
       .all(jobId) as { relative_path: string }[];
+    return rows.map(({ relative_path }) => relative_path);
+  }
+
+  keptArtifactPaths(jobId: string): string[] {
+    const rows = this.db
+      .prepare(
+        `SELECT relative_path FROM project_final_output_matches WHERE job_id=?
+       UNION SELECT relative_path FROM project_kept_output_matches WHERE job_id=?`,
+      )
+      .all(jobId, jobId) as { relative_path: string }[];
     return rows.map(({ relative_path }) => relative_path);
   }
 
@@ -197,22 +224,56 @@ export class ArtifactsRepository {
   }
 
   recordedPdf(jobId: string): ArtifactRow | undefined {
+    return this.recordedArtifact(jobId, "pdf", "result.pdf");
+  }
+
+  recordedSvgManifest(jobId: string): ArtifactRow | undefined {
+    return this.recordedArtifact(jobId, "svg_manifest", "svg/manifest.json");
+  }
+
+  private recordedArtifact(
+    jobId: string,
+    type: string,
+    relativePath: string,
+  ): ArtifactRow | undefined {
     return this.db
       .prepare(
-        "SELECT * FROM artifacts WHERE job_id=? AND type='pdf' AND relative_path='result.pdf'",
+        "SELECT * FROM artifacts WHERE job_id=? AND type=? AND relative_path=?",
       )
-      .get(jobId) as ArtifactRow | undefined;
+      .get(jobId, type, relativePath) as ArtifactRow | undefined;
   }
 
   listRecorded(jobId: string): ArtifactRow[] {
-    return this.db
-      .prepare("SELECT * FROM artifacts WHERE job_id=? ORDER BY relative_path")
-      .all(jobId) as unknown as ArtifactRow[];
+    return (
+      this.db
+        .prepare(
+          "SELECT * FROM artifacts WHERE job_id=? ORDER BY relative_path",
+        )
+        .all(jobId) as unknown as ArtifactRow[]
+    ).filter((row) => !isPreviewVariant(row));
   }
 
+  /** Pages with another size than 150 DPI are left out: clients read
+   * `previews/page-N.png` rows as the pages of the PDF. */
   listDownloadable(
     jobId: string,
     policy: ArtifactAvailability = {},
+  ): ArtifactRow[] {
+    return this.listAvailable(jobId, policy).filter(
+      (row) => !isPreviewVariant(row),
+    );
+  }
+
+  listPreviewVariants(
+    jobId: string,
+    policy: ArtifactAvailability = {},
+  ): ArtifactRow[] {
+    return this.listAvailable(jobId, policy).filter(isPreviewVariant);
+  }
+
+  private listAvailable(
+    jobId: string,
+    policy: ArtifactAvailability,
   ): ArtifactRow[] {
     return this.db
       .prepare(

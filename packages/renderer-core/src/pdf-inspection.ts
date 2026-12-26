@@ -24,6 +24,7 @@ import {
   type PageCursor,
 } from "@latex-renderer/shared";
 import { validateSourceFilePath } from "@latex-renderer/zip-validation";
+import type { DocumentRequirement } from "./document-requirements.js";
 import type { RendererSourceStore } from "./source-store.js";
 
 export function jobQualityReport(database: RendererDatabase, pdf: ArtifactRow) {
@@ -36,7 +37,11 @@ export function jobQualityReport(database: RendererDatabase, pdf: ArtifactRow) {
   );
   return report?.result_json == null
     ? null
-    : { json: report.result_json, expiresAt: report.expires_at };
+    : {
+        json: report.result_json,
+        expiresAt: report.expires_at,
+        inspectorVersion: report.inspector_version,
+      };
 }
 
 export function requireMatchingJobPdf(
@@ -67,6 +72,7 @@ type StoredReport = {
   version?: number;
   continuations?: Record<string, unknown[]>;
   checks?: Record<string, TextObservation>;
+  coverage?: { totalPages?: number | null };
   tagStructure?: unknown;
 };
 type TextObservation = { text: string | null; truncated: boolean };
@@ -84,25 +90,31 @@ function fullTextObservation(report: StoredReport, name: string) {
   };
 }
 
-/** Names printed for fonts in the exact canonical PDF. PDF names cannot
- * establish which file TeX read or which package supplied it. */
-export function observedPdfFonts(
-  database: RendererDatabase,
-  pdf: ArtifactRow | undefined,
-) {
-  const json = pdf && jobQualityReport(database, pdf)?.json;
-  const report = json ? (JSON.parse(json) as StoredReport) : null;
+function pdfFontLines(report: StoredReport | null) {
   const sample = report && fullTextObservation(report, "font-info");
   const lines = sample?.text?.split("\n");
   const heading = lines?.shift();
   const rule = lines?.shift();
   const width = /^(-+) /.exec(rule ?? "")?.[1]?.length;
-  if (!pdf || !lines || !heading?.startsWith("name ") || !width)
-    return { status: "unknown" as const };
-
+  if (!sample || !lines || !heading?.startsWith("name ") || !width)
+    return undefined;
   // A partial final line may contain only the beginning of a font name.
-  if (sample?.truncated && lines.at(-1) !== "") lines.pop();
-  let truncated = sample?.truncated ?? false;
+  if (sample.truncated && lines.at(-1) !== "") lines.pop();
+  return { lines, width, truncated: sample.truncated };
+}
+
+/** Names printed for fonts in the exact canonical PDF. PDF names cannot
+ * establish which file TeX read or which package supplied it. */
+export function observedPdfFonts(
+  pdf: ArtifactRow | undefined,
+  json: string | undefined,
+) {
+  const report = json ? (JSON.parse(json) as StoredReport) : null;
+  const listing = pdfFontLines(report);
+  if (!pdf || !listing) return { status: "unknown" as const };
+
+  const { lines, width } = listing;
+  let truncated = listing.truncated;
   const names = new Set<string>();
   for (const line of lines) {
     if (!line.trim()) continue;
@@ -135,6 +147,123 @@ export function observedPdfFonts(
       state: "used_in_pdf" as const,
       sourceFile: "unknown" as const,
     })),
+  };
+}
+
+// A name without spaces ends at the first space, even when it overflows the
+// name column. The remaining columns have to match completely.
+const pdfFontRow =
+  /^(\S+) +(Type 1|Type 1C|Type 1C \(OT\)|Type 3|TrueType|TrueType \(OT\)|CID Type 0|CID Type 0C|CID Type 0C \(OT\)|CID TrueType|CID TrueType \(OT\)) +(\S+) +(yes|no) +(?:yes|no) +(?:yes|no) +\d+ +\d+ *$/;
+export function parsePdfFontRow(line: string) {
+  const [, printed, type, encoding, embedded] = pdfFontRow.exec(line) ?? [];
+  if (!printed || !type || !encoding) return undefined;
+  let name = printed.replace(/^[A-Z]{6}\+/, "");
+  // Composite fonts can append the CMap name to the PostScript name.
+  if (type.startsWith("CID ") && name.endsWith(`-${encoding}`))
+    name = name.slice(0, -encoding.length - 1);
+  return {
+    name:
+      type !== "Type 3" && /^[A-Za-z0-9][!-~]{0,199}$/.test(name) ? name : null,
+    embedded: embedded === "yes",
+  };
+}
+
+const looseFontName = (name: string) =>
+  name.toLowerCase().replace(/[\s_,-]/g, "");
+
+/** Compares required fonts with the fonts listed for one finished PDF. The
+ * result covers names only. It never confirms how the PDF looks. */
+export function compareRenderedPdfFonts(
+  database: RendererDatabase,
+  job: JobRow,
+  pdfSha256: string,
+  retentionHours: number,
+  requirements: readonly DocumentRequirement[],
+) {
+  const pdf = requireMatchingJobPdf(
+    database,
+    job.id,
+    pdfSha256,
+    retentionHours,
+  );
+  const json = jobQualityReport(database, pdf)?.json;
+  const report = json ? (JSON.parse(json) as StoredReport | null) : null;
+  const listing = pdfFontLines(report);
+  const names = new Set<string>();
+  // The report lists fonts for the first 100 pages.
+  const pages = report?.coverage?.totalPages;
+  let incomplete = !listing || listing.truncated || !pages || pages > 100;
+  let unnamed = false;
+  for (const line of listing?.lines ?? []) {
+    if (!line.trim()) continue;
+    const row = parsePdfFontRow(line);
+    if (!row) {
+      incomplete = true;
+      continue;
+    }
+    const { name } = row;
+    if (!name) {
+      unnamed = true;
+      continue;
+    }
+    names.add(name);
+  }
+  const compare = ({
+    name,
+    style,
+    postScriptName,
+  }: DocumentRequirement & { kind: "font" }) => {
+    const wanted = (
+      postScriptName === undefined
+        ? style === undefined
+          ? [name, `${name} Regular`]
+          : [`${name} ${style}`]
+        : [postScriptName]
+    ).map(looseFontName);
+    const similar = [...names].filter((font) =>
+      wanted.includes(looseFontName(font)),
+    );
+    const matchedFonts =
+      postScriptName === undefined
+        ? similar
+        : similar.filter((font) => font === postScriptName);
+    const reason = !listing
+      ? ("quality_report_not_available" as const)
+      : matchedFonts.length
+        ? null
+        : similar.length
+          ? ("similar_font_name" as const)
+          : incomplete
+            ? ("incomplete_font_list" as const)
+            : unnamed
+              ? ("type3_or_unnamed_font" as const)
+              : // A family name does not determine the names of its faces.
+                postScriptName === undefined
+                ? ("postscript_name_required" as const)
+                : null;
+    return {
+      name,
+      ...(style !== undefined && { style }),
+      ...(postScriptName !== undefined && { postScriptName }),
+      state: matchedFonts.length
+        ? ("listed" as const)
+        : reason
+          ? ("not_checked" as const)
+          : ("not_listed" as const),
+      matchedFonts,
+      reason,
+    };
+  };
+  return {
+    jobId: job.id,
+    pdfSha256: pdf.sha256,
+    status: listing ? ("compared" as const) : ("not_checked" as const),
+    observedFonts: [...names].slice(0, 96),
+    truncated: incomplete || names.size > 96,
+    items: requirements.flatMap((item) =>
+      item.kind === "font" ? [compare(item)] : [],
+    ),
+    finalQuality: "not_checked" as const,
   };
 }
 
@@ -420,6 +549,33 @@ export function requestJobPdfCropPair(
   }));
 }
 
+export function compareOwnedJobPdfs(
+  database: RendererDatabase,
+  before: JobPdfTarget,
+  after: JobPdfTarget,
+  options: Pick<PdfInspectionOptions, "sources" | "retentionHours"> & {
+    readJob: (jobId: string) => JobRow;
+  },
+) {
+  // Check both owners before revealing either PDF's availability.
+  const left = options.readJob(before.jobId),
+    right = options.readJob(after.jobId);
+  const readJob = (id: string) => (id === left.id ? left : right);
+  return compareJobPdfInspections(
+    database,
+    before,
+    after,
+    ({ jobId, pdfSha256 }) =>
+      inspectJobPdf(database, jobId, pdfSha256, {
+        ...options,
+        readJob: () => readJob(jobId),
+        request: false,
+        forComparison: true,
+      }),
+    readJob,
+  );
+}
+
 export function compareJobPdfInspections(
   database: RendererDatabase,
   before: { jobId: string; pdfSha256: string },
@@ -461,10 +617,9 @@ export function compareJobPdfInspections(
   const pageRasters = (checks: ReturnType<typeof observations>) => {
     const sample = checks["page-rasters"];
     if (sample?.text == null || sample.truncated) return [];
-    return sample.text
-      .trim()
-      .split("\n")
-      .filter((hash) => /^[a-f0-9]{64}$/.test(hash));
+    const hashes = sample.text.trim().split("\n");
+    // A malformed row cannot be dropped without shifting physical page numbers.
+    return hashes.every((hash) => /^[a-f0-9]{64}$/.test(hash)) ? hashes : [];
   };
   const leftPages = pageRasters(leftChecks),
     rightPages = pageRasters(rightChecks);
@@ -478,10 +633,23 @@ export function compareJobPdfInspections(
   ).filter((page) => leftPages[page - 1] !== rightPages[page - 1]);
   const leftJob = readJob(before.jobId);
   const rightJob = readJob(after.jobId);
+  const conditions = (inspection: typeof left) =>
+    database.jobs
+      .stageObservations(inspection.jobId)
+      .find(
+        (record) =>
+          record.stage === "pdf" && record.generation === inspection.generation,
+      )?.telemetry?.conditions ?? null;
   return {
     before: { ...before, revisionId: left.revisionId, state: left.state },
     after: { ...after, revisionId: right.revisionId, state: right.state },
     samePdfBytes: left.pdfSha256 === right.pdfSha256,
+    executionComparison: {
+      before: conditions(left),
+      after: conditions(right),
+      rasterSettings: rasterVersion,
+      regeneration: "not_checked" as const,
+    },
     extractedText: compare("extracted-text"),
     fontInventory: compare("font-info"),
     pageInfoAndMetadata: compare("page-info"),

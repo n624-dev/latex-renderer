@@ -4,13 +4,15 @@ category: Egen server
 title: Opprett, kontroller og gjenopprett sikkerhetskopier
 description: Sammenlign regelmessige sikkerhetskopier med gjenopprettingspunkter ved oppdatering, kontroller et arkiv og gjenopprett data.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "5d2fddeb7f35"
-translatedFrom: "5919926de283"
+revision: "beb7809d0b65"
+translatedFrom: "489ccd13fd39"
 ---
 
 ## Hva tas det kopi av? {#何が保存されるか}
+
+Planlagte sikkerhetskopier inneholder langtidslagrede PDF- og SVG-originaler. Slettede filer blir i eksisterende sikkerhetskopier til de utløper.
 
 | Type | Innhold | Bruksområde |
 | --- | --- | --- |
@@ -18,13 +20,14 @@ translatedFrom: "5919926de283"
 | **Gjenopprettingspunkt for oppdatering** | SQLite rett før oppdatering, hele applikasjonslageret og tidligere versjonsinformasjon | Undersøke feil og gjenopprette tidligere tilstand |
 | **Separat kopi av vertsoppsett** | Filer som `/etc/latex-renderer/`, private nøkler, TLS-sertifikater og Akebi-tilstand | Bygge opp verten etter havari |
 
+- Planlagte sikkerhetskopier inneholder også PDF- og SVG-filene som prosjektene beholder. I forhåndsvisningen av gjenopprettingen teller `finalFiles` hver fil én gang.
 - Etter gjenoppretting fra en regelmessig kopi kan du åpne prosjektet i redigeringsverktøyet og opprette forhåndsvisningen på nytt. Resultater fra midlertidige jobber og arbeidsbuffere er ikke med.
 - Sikre oppsett, sertifikater og dekrypteringsnøkkelen (age-identiteten) separat. **Oppbevar krypterte kopier og nøkkelen på forskjellige sikre steder, slik at én hendelse ikke ødelegger begge.**
 
 ## Opprett en sikkerhetskopi manuelt {#手動で作成する}
 
-1. Logg inn som eier og åpne **Administrasjon → System → Sikkerhetskopier**.
-2. Klikk på **Opprett sikkerhetskopi**, og last siden på nytt for å se resultatet fra tjenesten. Kontroller arkivets navn og tidspunkt under **Siste lokale sikkerhetskopi**. **Ledig plass til sikkerhetskopier** viser ledig plass på målet.
+1. Logg inn som eier og åpne **[Administrasjon → Sikkerhetskopier](/admin/backups/)**.
+2. Velg **Opprett sikkerhetskopi** og bekreft. Resultatet vises automatisk. Kontroller arkivets navn og tidspunkt under **Siste lokale sikkerhetskopi**. **Ledig plass til sikkerhetskopier** viser ledig plass på målet.
 3. Klikk på **Bekreft nyeste sikkerhetskopi**, og kontroller filnavn og tidspunkt under **Siste verifisering**. Dekrypteringsnøkkelen må finnes på serveren.
 
 ### Opprett og kontroller fra kommandolinjen {#コマンドで作成-検証する}
@@ -105,6 +108,18 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Før forhåndskontrollen) · `sudo /usr/loca
 `acknowledge` avslutter gjennomgangen og gjenopptar tjenestene hvis vilkårene er oppfylt. Skal du gjenopprette data, la punktet være beskyttet og fortsett med neste fremgangsmåte.
 
 ## Gjenopprett data {#データを復旧する場合}
+
+**Gjenopprett sikkerhetskopi** · `sudo n624-latex server setup --cui`
+
+Erstatter database, kontoer, jobber og inndata. Senere endringer og filer utenfor kopien går tapt. Oppgi navnet på en lokal kopi fra samme versjon på serveren. Sjekk `lostOrChanged` og erstatt `ID` med verdien av `approval`. Kjør `recover` etter avbrudd. Sjekk tilgang før du låser opp.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
 
 Endringer etter sikkerhetskopien går tapt. I denne versjonen kan du ikke rulle tilbake bare programmet. Prøv gjenopprettingen på en testvert før du utfører den i produksjon.
 

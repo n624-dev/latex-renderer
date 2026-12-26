@@ -4,10 +4,10 @@ category: Egen server
 title: Opdater serveren, eller gå tilbage til en tidligere version
 description: Installér en stabil version, kontroller resultatet, og vælg en gendannelsesmetode ved fejl.
 navOrder: 68
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "767f2946b9e5"
-translatedFrom: "4fcaff18fd29"
+revision: "8e1a8ea4bd99"
+translatedFrom: "f201c4271af2"
 ---
 
 ## Før opdatering {#更新する前に}
@@ -51,10 +51,10 @@ Siden viser **Mislykket trin** eller **Senest bekræftede trin**, årsagen, den 
 
 ## Installér en stabil version {#正式版を適用する}
 
-1. Log ind som ejer, og åbn **Administration → Opdateringer** (`/admin/updates/`).
-2. Angiv den præcise målversion ved hver opdatering, og vælg **Søg efter opdateringer**. Indtast versionen igen lige før installationen, og kontrollér den i dialogboksen.
-3. Vælg **Hent, bekræft og opdater**, angiv årsagen til ændringen, og vælg **Start opdatering**.
-4. Følg trinnene og den forløbne tid, indtil status er **Fuldført**. **Handlings-ID'et** findes under **Detaljeret log**.
+1. Log ind som ejer, og åbn **Administration → Softwareopdateringer** (`/admin/updates/`).
+2. Vælg **Søg efter opdateringer**. Kontrol søger kun efter en nyere version. Opdatering af listen kan starte en automatisk opdatering.
+3. Vælg den foreslåede version, eller angiv og tjek en bestemt version med **Angiv version**. Tjek versionen, angiv en grund og vælg **Hent, bekræft og opdater**.
+4. Følg trinnene og den forløbne tid, indtil status er **Fuldført**. Handlings-id’et står ved den forløbne tid.
    - Hvis applikationen allerede er ajour, men opdateringsværktøjet mangler at blive opdateret, skal du se resultatet af samme handling og oplysningerne om opdateringsværktøjet.
    - Handlingen fortsætter, selvom du lukker browseren. Vises `502` under en genstart, så vent, til grænsefladen opretter forbindelse igen. Indtil forbindelsen er genoprettet, viser siden den senest bekræftede status.
    - Hvis opdateringsværktøjet, der udfører handlingen, endnu ikke registrerer trin, vises kun status og log. Opdateringer og tilbagerulninger af TeX-miljøet i administrationen viser forløbet på samme måde.

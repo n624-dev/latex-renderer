@@ -1,20 +1,11 @@
-import { japaneseAdminMessage } from "./helpers/admin-message.js";
-import { Script } from "node:vm";
-import ts from "typescript";
-import { escapeHtml } from "../apps/admin-web/src/templates-shared.js";
-import { expect, it, vi } from "vitest";
-import { jobViewSource as part5 } from "./helpers/admin-ui-source.js";
+import { afterEach, expect, it, vi } from "vitest";
+import { createJobs } from "../apps/admin-web/src/browser/admin/jobs.js";
+import type { AdminView } from "../apps/admin-web/src/browser/admin/view.js";
+import { adminView, documentWith } from "./helpers/admin-view.js";
+
+afterEach(() => vi.unstubAllGlobals());
 
 it("opens the new administrator Job using the retry route's id response", async () => {
-  const file = ts.createSourceFile("jobs.js", part5, ts.ScriptTarget.Latest);
-  const source = file.statements
-    .find(
-      (node) =>
-        ts.isFunctionDeclaration(node) &&
-        node.name?.text === "bindJobMutations",
-    )
-    ?.getText(file);
-  if (!source) throw new Error("Missing Job mutation handler");
   type RetryDialog = {
     reload: boolean;
     onSubmit: () => Promise<unknown>;
@@ -22,29 +13,32 @@ it("opens the new administrator Job using the retry route's id response", async 
   };
   const dialogs: RetryDialog[] = [];
   const response = { id: "job_new", retryOfJobId: "job_original" },
-    request = vi.fn().mockResolvedValue(response),
+    request = vi.fn((path: string) =>
+      Promise.resolve(path === "/jobs" ? { items: [] } : response),
+    ),
     assign = vi.fn();
-  new Script(source + "\nbindJobMutations();").runInNewContext({
-    adminMessage: japaneseAdminMessage,
-    esc: escapeHtml,
-    bindSvgRetryMutations() {},
-    bindAction(selector: string, handler: (button: unknown) => void) {
-      if (selector === "[data-j-retry]")
-        handler({ dataset: { jRetry: "job_original" } });
-    },
-    confirmDialog(value: RetryDialog) {
-      dialogs.push(value);
-    },
-    request,
-    crypto: { randomUUID: () => "fixture-idempotency-key" },
-    location: { assign },
-    encodeURIComponent,
-  });
+  vi.stubGlobal("location", { search: "", assign });
+  vi.stubGlobal("crypto", { randomUUID: () => "fixture-idempotency-key" });
+  vi.stubGlobal(
+    "document",
+    documentWith(() => ({ onsubmit: null })),
+  );
+  await createJobs(
+    adminView(request, {
+      bindAction(selector, handler) {
+        if (selector === "[data-j-retry]")
+          handler({ dataset: { jRetry: "job_original" } } as never);
+      },
+      confirmDialog: ((value: RetryDialog) => {
+        dialogs.push(value);
+      }) as unknown as AdminView["confirmDialog"],
+    }),
+  ).jobs();
   const dialog = dialogs[0];
   if (!dialog) throw new Error("Missing retry confirmation");
   expect(dialog.reload).toBe(false);
   const result = await dialog.onSubmit();
-  expect(request).toHaveBeenCalledWith("/jobs/job_original/retry", {
+  expect(request).toHaveBeenLastCalledWith("/jobs/job_original/retry", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

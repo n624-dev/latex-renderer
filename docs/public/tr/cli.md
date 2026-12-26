@@ -4,13 +4,19 @@ category: CLI
 title: CLI ile belge dönüştürme ve sonuçları indirme
 description: Terminalde TeX derleyip PDF, günlük ve önizlemeleri indirin.
 navOrder: 30
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "785cd0cbe9b1"
-translatedFrom: "d54355b9417a"
+revision: "463682a76407"
+translatedFrom: "919bc134d8dc"
 ---
 
 `main.tex` dosyasının bulunduğu klasörde `n624-latex main.tex` çalıştırarak PDF’yi aynı klasöre kaydedin. İlk kullanımda [CLI’yi kurun](/tr/docs/client/) ve bağlantıyı yapılandırın.
+
+Terminalde `n624-latex` komutunu bağımsız değişken olmadan çalıştırın veya `n624-latex menu` (`latex-render menu`) kullanın. Bir numara girin. Esc veya Ctrl+C ile geri dönün ya da çıkın. Bağlantı yalnız bu oturum için değişir. Silme veya değiştirmeyi reddetmek için Enter tuşuna basın. `--json` kullanıldığında ya da giriş veya çıkış yönlendirildiğinde menü açılmaz.
+
+Listeden Project, sürüm, Job veya Source seçin. **Daha fazla** ile sonraki sayfaya geçin. Tek seferlik işler dahil hesap işlerini duruma göre filtreleyin. Taslak önizlemeleri hariçtir. Dosyaları görmek için Source seçin. Bağlantıyı değiştirene kadar son seçtiğiniz veya oluşturduğunuz öğe ilk sırada yer alır.
+
+Taslak veya gereksinim değişikliklerinde menü geçerli sürümü gösterir ve kullanır. Çakışma olursa yeniden denemeden önce iki kopyayı karşılaştırıp birleştirin. Derleme veya deneme sonrasında durumu kontrol edip sonuçları indirin ya da hatayı görüntüleyin. Temizlik için sürümleri seçip nelerin silineceğini ve nelerin kalacağını kontrol edin.
 
 ## Kimlik doğrulama {#認証}
 
@@ -129,8 +135,10 @@ Kaynakça işleme belgenin paketlerine ve ayarlarına bağlıdır. `.bib` ve öz
 
 ZIP dönüştürmek veya günlükler, önizlemeler ve SVG’ler dahil çıktı kümesini indirmek için `render` alt komutunu kullanın.
 
+`render` veya `projects save` ile `--engine xelatex` kullanın. Varsayılan motor LuaLaTeX’tir. `projects render` kayıtlı motoru mevcut ortamda çalıştırır. `jobs get` çıktısında `runtimeDigest` ve ortam değiştiyse `previousRuntimeDigest` görünür.
+
 ```sh
-n624-latex render [directory-or-zip] [--entrypoint main.tex] [--output .render] [--open] [--svg]
+n624-latex render [directory-or-zip] [--engine xelatex] [--entrypoint main.tex] [--output .render] [--open] [--svg]
 ```
 
 **Örnekler**
@@ -156,6 +164,15 @@ n624-latex render --source source_... --entrypoint reports/a.tex --output .rende
 n624-latex render --source source_... --entrypoint reports/b.tex --output .render/b
 ```
 
+Yüklenen bir girdinin ne zaman silineceğini ve dosyalarını görebilir, özgün ZIP’i veya tek bir dosyayı kaydedebilirsiniz. Aynı adda bir dosya varsa komut onu değiştirmeden durur. Kayıtlı bir projenin revizyonu için `projects source` komutunu kullanın.
+
+```sh
+n624-latex source list
+n624-latex source get <sourceId>
+n624-latex source download <sourceId> --output .render/source
+n624-latex source download <sourceId> --file main.tex --output .render/source
+```
+
 > [!DETAILS] Hedef temizliği, dışlanan dosyalar ve yinelenen yüklemeler
 >
 > - Çıktılar için ayrı bir dizin kullanın. İstemci, dosyaları yüklemeden veya işi göndermeden önce ve kaydederken hedefi denetler. Diğer dosyaların içeriğini kopyalar ve dizinin tamamını değiştirir. inode numaraları değiştiği için dosya izlemeyi yeniden başlatın. Birden fazla sabit bağlantısı olan dosyalar kabul edilmez. POSIX sistemlerinde yeni dizinlerin izinleri 0700 olarak ayarlanır. Dosya sistemi destekliyorsa istemci dosyaların zaman damgalarını geri yükler, ancak hassasiyet azalabilir.
@@ -168,12 +185,15 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 CLI ile sunucudaki projeleri ve revizyonları yönetip yeniden derleyebilirsiniz. Web, API, MCP ve aynı kullanıcının diğer anahtarları projeleri paylaşır. Geçici `render` ve `source upload` işlemleri için proje kaydetmek gerekmez.
 
+`projects create <name> --idempotency-key <key>` — Yanıt gelmezse 24 saat içinde aynı ad ve anahtarla tekrar deneyin.
+
 ```sh
 n624-latex projects list
 n624-latex projects create <name>
-n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
+n624-latex projects save <projectId> ./project --engine xelatex --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
+n624-latex projects source <projectId> <revisionId> --output .render
 n624-latex projects render <projectId> <revisionId>
 n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
@@ -183,6 +203,61 @@ n624-latex projects delete <projectId> --yes
 - **`render`** kayıtlı bir revizyondan iş oluşturur. Yalnızca `--svg` çıktı ayarlarını geçersiz kılar. Gönderim yanıtı kaybolursa komutu 24 saat içinde aynı seçeneklerle ve hatada gösterilen `--idempotency-key` değeriyle yineleyin. Yeni bir iş istemek için yeni bir anahtar kullanın.
 - **`list`, `get` ve `jobs`** sonraki sayfayı almak için `--cursor` kabul eder.
 - **`delete`** projeyi listeden gizler. Mevcut işler hemen silinmez.
+
+### Paylaşılan taslak {#cli-draft}
+
+`show` sürümünü kullanın. UTF-8 metni yeni bir dosyaya indirip düzenleyin. Taslak yolunu ve yerel dosyayı çiftler halinde gönderin. Dönen sürümü önizleyin veya kaydedin. Çakışmada ayrı bir kopya indirip önce değişiklikleri birleştirin.
+
+```sh
+n624-latex draft open <project-id>
+n624-latex draft show <project-id>
+n624-latex draft get <project-id> <version> main.tex --output local.tex
+n624-latex draft put <project-id> <version> main.tex local.tex --yes
+n624-latex draft render <project-id> <new-version>
+n624-latex draft save <project-id> <new-version> <name>
+```
+
+### Belge gereksinimleri {#cli-requirements}
+
+`edit` için tüm `conditions.entries` dizisini ve sürümünü (yoksa 0), `check` için ortam denetimi isteğini verin.
+
+- `entries.json` — `[{"kind":"purpose","basis":"user_specified","text":"A4"}]`
+- `check.json` — `{"engine":"lualatex","requirements":[{"kind":"package","name":"amsmath"}]}`
+
+```sh
+n624-latex requirements show <project-id>
+n624-latex requirements edit <project-id> <version> entries.json --yes
+n624-latex requirements check ./check.json
+```
+
+### İşleyici özellikleri, paketler ve yazı tipleri {#cli-renderer}
+
+```sh
+n624-latex renderer capabilities
+n624-latex renderer packages search <query>
+n624-latex renderer packages check <name>
+n624-latex renderer fonts search <query>
+n624-latex renderer fonts check <name>
+```
+
+### Çıktı saklama ayarlarını değiştir {#project-output-retention}
+
+`hours` yeni işlerin süresini ayarlar. `inherit` geçerli varsayılana döner. `target` ile tek bir işi değiştirmeden önce `plan.job` değerini kontrol edin. Süreyi kısaltmak işi hemen sona erdirebilir.
+
+[Proje çıktılarının saklama ayarlarını göster](/tr/docs/projects/#project-output-retention). Önce etkisini inceleyip açıklayın. Onaydan sonra `--plan-hash` ile tekrarlayın. Koruma kalkınca süre hemen dolabilir. `release-all` tüm ek korumaları kaldırır. Son sürüm korunur.
+
+```sh
+n624-latex projects retention <project-id>
+n624-latex projects set-retention <project-id> hours --hours 48
+n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
+n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> latest [--immediate]
+n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
+n624-latex projects set-retention <project-id> pin <revision-id> <job-id>
+n624-latex projects set-retention <project-id> release <revision-id> <job-id>
+n624-latex projects set-retention <project-id> release-all
+n624-latex projects set-retention <project-id> release-all --plan-hash <planHash>
+```
 
 ### Projenin son sürümü {#project-final-version}
 
@@ -195,20 +270,47 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 
 [Projenin son sürümü](/tr/docs/projects/#project-final-version)
 
-## İş işlemleri {#ジョブ操作}
+### Depolamayı denetleme ve revizyonları temizleme {#revision-cleanup}
 
 ```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** kaynakların, çıktıların ve ayrılmış alanın boyutunu, her kaynağı kullanan revizyonları, taslakları ve işleri ve hesap sınırınızı gösterir. Gerçek disk kullanımını ölçmez.
+- **`plan-cleanup`** seçilen revizyonları yalnızca denetler, hiçbir şeyi silmez. `reasons` alanı boş olan revizyon silinebilir. `estimatedSourceBytes` daha sonra boşaltılabilecek alandır. `sharedSourceBytes` ise aynı kaynakları başka revizyonlar, taslaklar veya işler kullandığı için kalır.
+- **Korunan revizyonlar.** En son ve benimsenen revizyon, `protect` ile korunan revizyonlar, kayıtlı PDF incelemesi olanlar, bir taslağın başlangıç revizyonu ve iş geçmişine hâlâ bağlı olanlar silinemez.
+- **`cleanup`** plandaki revizyonların aynısını ve planın `planHash` değerini ister. O zamandan beri başvurular veya koruma değiştiyse hiçbir şeyi silmez ve nedenleri gösterir. Alan, saklama süresi ve yedek koruması bittikten sonra boşalır. `cleanup-status` sonucu 24 saat boyunca gösterir.
+- **İzinler.** Denetleme ve planlama için `render:project:read`, `cleanup` için `render:project:delete`, korumayı değiştirmek için `render:create` gerekir.
+
+## İş işlemleri {#ジョブ操作}
+
+`jobs list` · `render:read:own` · Sonraki sayfa — `--cursor <nextCursor>`
+
+```sh
+n624-latex jobs list --status failed --page-size 20 --json
 n624-latex jobs get <jobId>
+n624-latex jobs manifest <jobId> --limit 25 --offset 0 --json
+n624-latex jobs compare <jobId1> <pdfSha2561> <jobId2> <pdfSha2562> --json
 n624-latex jobs cancel <jobId>
 n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
+- `jobs manifest` (`render:read:own`) — Girdileri, koşulları ve aşama ölçümlerini inceleyin. Sayıyı `--limit` ile ayarlayın ve sonraki sayfa için `page.nextOffset` değerini `--offset` olarak iletin.
+- `jobs compare` (`render:pdf:inspect`) — İş kimlikleri ve PDF SHA-256 değerleriyle iki raporu karşılaştırın. Üst verileri, metni ve sayfa görüntülerini ayrı ayrı inceleyin. Özet değeri tek başına aynı sonucu garanti etmez. PDF ve SVG farklı olabilir.
+
 - **İndirme ve bekleme.** Bu komutlar kısa ömürlü bir belirteci API anahtarıyla yeniler. `jobs download` kaydedilmiş kümeyi değiştirmeden önce iş bitene kadar bekler. Bekleme hatayla biter veya kesilirse önceki küme korunur. `delete` yalnızca tamamlanmış işler için geçerlidir.
+- **Girdiyi de kaydetme.** `jobs download --include-source`, çıktıların yanına özgün girdi ZIP’ini `<sourceId>.zip` adıyla kaydeder. Girdi kullanılamıyorsa komut nedenini bildirir ve hiçbir şey kaydetmez.
 - **İşin tamamını yeniden deneme.** `jobs retry`, biten işin girdisi, ana dosyası, motoru ve çıktılarıyla kuyruğa yeni bir iş ekler. Girdinin hâlâ saklanıyor olması ve işin etkin işleme anahtarının (yenileme sonrası yerine geçen anahtar dahil) `render:create` iznine sahip olması gerekir. Aynı iş kimliğini ve `--idempotency-key` değerini 24 saat içinde yinelerseniz aynı yeni işi geri alırsınız. Anahtarlar 16–200 ASCII harf, rakam, `.`, `_`, `:` veya `-` içerir ve harf ya da rakamla başlar. Anahtarı belirtmezseniz CLI bir tane üretir ve gönderimi doğrulayamadığında hatada gösterir. `--json` ile sonuçta `jobId`, `retryOfJobId` ve güncel `status` bulunur. Çıkış kodu `0` kabulü veya başarılı yinelemeyi, `1` bir CLI ya da API hatasını, `130` gönderim sırasında Ctrl+C kullanıldığını gösterir. İşin bittiğini yeni kimlikle `jobs get` kullanarak denetleyin.
 - **İşlem süresi sınırı.** Yükleme, işleme ve indirme için toplam 30 dakikalık bir sınır vardır. Sunucu kabul edilen bir işi bundan sonra da işlemeyi sürdürebilir. Aynı iş kimliğiyle `jobs get` veya `jobs download` kullanarak devam edin.
 - **Ek PNG önizlemeleri alma.** Başlangıçta yalnızca ilk sayfa üretilir. Normal indirme zaten üretilmiş PNG’leri alır. Örneğin `--preview-page 2 5` ile seçili sayfaları üretin, boyut ve SHA-256 değerlerini doğrulayın ve kaydedin. PDF yeniden derlenmez ve saklama süresi uzamaz.
@@ -244,3 +346,36 @@ n624-latex doctor --json
 ```
 
 Başarı ve hata şemaları ile çıkış kodları için [CLI JSON biçimine](/tr/docs/reference/#cliのjson形式) bakın.
+
+## Ek yazı tipleri {#追加フォント}
+
+Yüklenen yazı tipleri özeldir. Yalnızca yöneticiler kendi yazı tiplerini paylaşabilir. Başkaları TeX ile asıl dosyayı okuyabilir. Yalnızca yeniden dağıtıma izin veriliyorsa paylaşın.
+
+```sh
+n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt
+n624-latex fonts list --page-size 20 --json
+n624-latex fonts show <id>
+n624-latex render ./project --engine xelatex --font <id>
+n624-latex projects save <projectId> ./project --engine lualatex --font <id>
+```
+
+`--font <id>` — Kimliğe göre seçin. Birden çok kez kullanabilirsiniz. Ek yazı tipleri LuaLaTeX veya XeLaTeX gerektirir. En çok 16 yazı tipi seçin (64 MiB).
+
+Aynı ailede Regular ve Bold için ayrı dosyalar kullanabilirsiniz. Dosya ve stil adları farklı olmalıdır. Kalınlık, eğim veya genişlik farklı olmalıdır. Değişken yazı tipini ailesinden tek başına seçin.
+`fonts list --cursor <nextCursor>` · `fonts disable <id>` · `fonts delete <id> --yes` · `fonts share <id> --yes`.
+
+- `render:fonts:read` — Yazı tiplerini listele ve incele
+- `render:fonts:write` — Yazı tipi yükle, devre dışı bırak ve sil
+- `render:fonts:share` — Herkesle paylaş (yalnızca yöneticiler)
+
+- Gerekli yazı tiplerini denetle (`render:fonts:read` + `render:project:read`) · `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+- `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
+- Yalnızca yöneticiler (`render:fonts:write` + `render:fonts:share`)
+  - Yazı tipi paketini dışa aktar · `fonts export pack.bin <id> [ids...]`
+  - Yazı tipi paketini içe aktar · `fonts import pack.bin`
+  - Yazı tipi deposunu denetle · `fonts diagnose` → `plan`
+  - Süresi dolan yüklemeleri temizle · `fonts diagnose --repair <plan>`
+
+Lisansın sunucuda kullanıma, gömmeye ve paylaşıma izin verdiğini doğrulayın. Dosyaları arşivlemeden tek tek yükleyin.
+
+Değişken yazı tipleri için LuaLaTeX kullanın. Renkli yazı tipleri desteklenmez. `fonts show <id>` → `engines`.
