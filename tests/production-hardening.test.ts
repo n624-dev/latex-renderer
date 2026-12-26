@@ -520,7 +520,8 @@ describe("production hardening", () => {
   it("separates Cloudflare Access redirects from local OAuth browser authentication", () => {
     const smoke = read("deploy/scripts/smoke-test-public-worker-boundary.sh");
     expect(smoke).toContain("LATEX_RENDER_REMOTE_MCP_LOCAL_ORIGIN");
-    expect(smoke).toContain("302|403)");
+    expect(smoke).toContain("302|401|403)");
+    expect(smoke).toContain('if [ "$public_status" = "401" ]; then');
     expect(smoke).toContain('"$remote_mcp_local_origin/oauth/authorize"');
     expect(smoke).toContain("A browser login is required");
     expect(smoke).toContain("Origin is not allowed");
