@@ -1,3 +1,4 @@
+import { consentStyle } from "./consent-style.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
@@ -259,7 +260,13 @@ export function createLocalRelay(
     const messages = aiMessages[locale];
     const text = (key: keyof typeof messages) => html(messages[key]);
     const response = (content: string, status = 200) =>
-      page(locale, content, status);
+      page(
+        locale,
+        content === text("requestExpired")
+          ? `<p>${content}</p><p>${text("restartConnection")}</p>`
+          : content,
+        status,
+      );
     const identity = (label?: string | null) => {
       if (!label) return `<p>${text("unknownClient")}</p>`;
       for (const key of ["requestedBy", "returnsTo"] as const) {
@@ -279,7 +286,7 @@ export function createLocalRelay(
         .map((grant) =>
           form(
             csrf,
-            `${identity(grant.clientLabel)}${permissions(grant.scopes)}<input type="hidden" name="grant" value="${grant.id}"><button name="action" value="revoke">${text("disconnect")}</button>`,
+            `${identity(grant.clientLabel)}${permissions(grant.scopes)}<input type="hidden" name="grant" value="${grant.id}"><details><summary>${text("disconnect")}…</summary><p>${text("disconnectImpact")}</p><button name="action" value="revoke">${text("disconnect")}</button></details>`,
           ),
         )
         .join("");
@@ -341,7 +348,7 @@ export function createLocalRelay(
         ? `<label><input name="allow_cancel" type="checkbox" value="1"> ${text("allowCancel")}</label>`
         : "";
       return response(
-        `${identity(clientLabel(claim.data))}${update}${permissions(scopes)}${form(csrfCookie, `<input type="hidden" name="claim" value="${html(claim.data.id)}">${cancellation}<button name="action" value="approve">${text("approve")}</button>`)}`,
+        `${identity(clientLabel(claim.data))}${update}${permissions(scopes)}${form(csrfCookie, `<input type="hidden" name="claim" value="${html(claim.data.id)}">${cancellation}<a href="${localApprovalPath}">${text("cancelApproval")}</a><button name="action" value="approve">${text("approve")}</button>`)}`,
       );
     }
     if (action === "approve") {
@@ -453,7 +460,7 @@ function page(
 ): Response {
   const title = html(aiMessages[locale].connections);
   return new Response(
-    `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><main><h1>${title}</h1>${content}</main></html>`,
+    `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><style>${consentStyle}</style><header>LaTeX Renderer</header><main><h1>${title}</h1>${content}</main></html>`,
     {
       status,
       headers: {
@@ -461,8 +468,7 @@ function page(
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
         "Referrer-Policy": "same-origin",
-        "Content-Security-Policy":
-          "default-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
+        "Content-Security-Policy": `default-src 'none'; style-src 'sha256-${createHash("sha256").update(consentStyle).digest("base64")}'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'`,
       },
     },
   );

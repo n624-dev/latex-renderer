@@ -149,7 +149,11 @@ export async function describeSourceDownload(
 export function listSourceDownloads(
   database: RendererDatabase,
   owner: SourceDownloadOwner,
-  options: { cursor?: string | undefined; limit: number },
+  options: {
+    cursor?: string | undefined;
+    limit: number;
+    exclude?: readonly string[];
+  },
 ): SourceDownloadPage {
   const page = database.sources.listOneOffDownloads(
     owner.userId,

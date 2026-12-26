@@ -6,8 +6,8 @@ description: Skonfiguruj uwierzytelnianie, HTTPS i limity wykonania na przygotow
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "0c2d18643910"
-translatedFrom: "03999d3d62eb"
+revision: "12e559f8ecfc"
+translatedFrom: "ad0b9e525434"
 ---
 
 ## Wybór procedury {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "03999d3d62eb"
 Przy pierwszej instalacji [przygotuj serwer](/pl/docs/self-hosting/#準備するもの) i otwórz kreator w **przeglądarce**. W działającej instalacji ten sam kreator pozwala zmienić sposób logowania i limity wykonania.
 
 - Uruchom `sudo /usr/bin/n624-latex server setup --plan` na serwerze, aby sprawdzić wymagane pakiety i wolne miejsce. Uzupełnij zgłoszone braki i powtórz sprawdzanie.
-- Aby zmienić istniejącą instalację z dedykowanym HTTPS lub HTTPS w sieci LAN (Akebi), dodaj `--ingress` do polecenia uruchamiającego.
+- Pierwsza konfiguracja ma pięć etapów. Po instalacji sprawdź stan w podsumowaniu i stosuj po jednej grupie ustawień. Opcja `--ingress` otwiera bezpośrednio ustawienia sieci i HTTPS. Automatyczne kontrole nie przedłużają sesji. Kończy się ona po 10 minutach bezczynności lub po 30 minutach od rozpoczęcia.
 - Jeśli na minimalnym hoście Docker zgłosi brak modułów jądra, wykonaj podane instrukcje i spróbuj ponownie. Na przykład jeśli brakuje `nf_tables`, administrator powinien uruchomić `sudo modprobe nf_tables`.
 
 ## Uruchomienie w przeglądarce {#ブラウザで開く}

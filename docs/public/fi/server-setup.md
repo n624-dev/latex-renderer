@@ -6,8 +6,8 @@ description: Määritä tunnistautuminen, HTTPS ja suoritusrajat valmistellulla 
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "ea21df80b1a9"
-translatedFrom: "03999d3d62eb"
+revision: "86335f12a6a7"
+translatedFrom: "ad0b9e525434"
 ---
 
 ## Menetelmän valitseminen {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "03999d3d62eb"
 Uutta asennusta varten [valmistele palvelin](/fi/docs/self-hosting/#準備するもの) ja avaa ohjattu määritys **selaimessa**. Samalla työkalulla voit muuttaa käytössä olevan palvelimen kirjautumista ja suoritusrajoja.
 
 - Tarkista vaadittavat paketit ja vapaa levytila ajamalla palvelimella `sudo /usr/bin/n624-latex server setup --plan`. Korjaa ilmoitetut puutteet ja toista tarkistus.
-- Kun muutat käytössä olevaa erillistä HTTPS-palvelua tai lähiverkon HTTPS-palvelua (Akebi), lisää käynnistyskomentoon `--ingress`.
+- Ensiasennuksessa on viisi vaihetta. Tarkista sen jälkeen tila yleisnäkymästä ja ota käyttöön yksi asetusryhmä kerrallaan. Valinta `--ingress` avaa verkko- ja HTTPS-asetukset suoraan. Automaattiset tarkistukset eivät pidennä istuntoa. Se päättyy 10 minuutin käyttämättömyyden jälkeen tai viimeistään 30 minuutissa.
 - Jos Docker ilmoittaa suppeassa palvelinasennuksessa puuttuvista ydinmoduuleista, noudata ohjetta ja yritä uudelleen. Jos esimerkiksi `nf_tables` vaaditaan, ylläpitäjän tulee ajaa `sudo modprobe nf_tables`.
 
 ## Avaaminen selaimessa {#ブラウザで開く}

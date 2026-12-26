@@ -136,6 +136,31 @@ it("counts archives once while identifying owner-visible revisions and Drafts th
   ).toEqual(result);
 });
 
+it("lists only inputs outside live projects as unassigned", () => {
+  const projects = new ProjectOperations(db);
+  const storage = new ProjectStorage(db);
+  const live = projects.create(actor, "Live").id;
+  const removed = projects.create(actor, "Removed").id;
+  const attached = addSource("1", 10);
+  const free = addSource("2", 5);
+  const formerlyAttached = addSource("3", 7);
+  addRevision(live, attached, 1);
+  addRevision(removed, formerlyAttached, 2);
+  projects.delete(actor, removed);
+  db.raw.exec("UPDATE sources SET one_off_download=1");
+  const page = db.sources.listOneOffDownloads(actor.userId, timestamp, {
+    limit: 10,
+    exclude: storage.projectSourceIds(actor),
+  });
+  expect(page.items.map(({ id }) => id).sort()).toEqual([
+    free,
+    formerlyAttached,
+  ]);
+  expect(storage.account(actor, 1000, 0, undefined, 10).unassigned.count).toBe(
+    page.items.length,
+  );
+});
+
 it("attributes direct and pinned Job inputs, including an archive only held by a preview", () => {
   const projects = new ProjectOperations(db);
   const projectId = projects.create(actor, "Preview inputs").id;

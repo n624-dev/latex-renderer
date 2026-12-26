@@ -6,7 +6,10 @@ import {
   iconNames,
   publicIcons,
 } from "../apps/admin-web/src/assets/icons.js";
-import { disclosureIcon as client } from "../packages/setup-web/src/icons.js";
+import {
+  disclosureIcon as client,
+  setupIcons,
+} from "../packages/setup-web/src/icons.js";
 const server =
   readFileSync("deploy/scripts/server-setup-assets.mjs", "utf8").split(
     "`",
@@ -34,6 +37,10 @@ it("pins the approved Lucide 1.89.0 subset and licence, including offline copies
   );
   expect(server).toBe(read("chevron-right.svg"));
   expect(client).toBe(server);
+  for (const [meaning, svg] of Object.entries(setupIcons))
+    expect(svg).toBe(
+      read(iconNames[meaning as keyof typeof iconNames] + ".svg"),
+    );
   expect(icon("menu")).toContain('aria-hidden="true"');
   expect(
     publicIcons.find(
@@ -60,6 +67,9 @@ it("keeps hand-drawn SVG out of controls", () => {
   );
   for (const path of [...paths, "deploy/scripts/server-setup-assets.mjs"]) {
     let source = readFileSync(path, "utf8").replace(server, "");
+    if (path === "packages/setup-web/src/icons.ts")
+      for (const svg of Object.values(setupIcons))
+        source = source.replace(svg, "");
     if (path.endsWith("/assets/icons.ts"))
       source = source.replace(
         '.replace("<svg", \'<svg aria-hidden="true"\')',

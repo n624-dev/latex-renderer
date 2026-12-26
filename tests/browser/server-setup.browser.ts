@@ -67,7 +67,10 @@ async function fixture(
     preview = vi.fn((review: ServerSetupReview) => ({ review }));
   const web = await startServerSetupWeb(
     supplied ?? { current: model, preview, apply },
-    options,
+    {
+      terms: () => Promise.resolve("https://ca.example.test/terms"),
+      ...options,
+    },
   );
   const page = await newTestPage(browser, {
     locale: "ja-JP",
@@ -79,16 +82,28 @@ async function fixture(
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(web.bootstrapUrl);
-  await page.waitForFunction(() =>
-    document.getElementById("status")?.textContent.includes("変更を入力"),
-  );
+  if (
+    supplied?.scope === "initial-prepared-host" ||
+    supplied?.scope === "ingress-prepared-host"
+  ) {
+    await page.locator("#network-settings").waitFor();
+  } else {
+    await page.locator("#open-runtime").click();
+    await page.locator("#runtime-settings").waitFor();
+  }
+
   return { apply, preview, web, page, errors };
 }
 
 describe("real server-settings Web flow", () => {
   it("reviews an explicit unavailable output mode in Japanese (mocked host)", async () => {
     const f = await fixture();
-    const mode = f.page.getByRole("combobox", { name: "出力ストレージ方式" });
+    await f.page
+      .locator('[data-group="outputGroup"]')
+      .evaluate((d: HTMLDetailsElement) => {
+        d.open = true;
+      });
+    const mode = f.page.getByRole("combobox", { name: "出力方式" });
     expect(await mode.inputValue()).toBe("auto");
     await mode.selectOption("zfs-quota");
     await f.page
@@ -119,7 +134,11 @@ describe("real server-settings Web flow", () => {
       apply: vi.fn(),
     });
     const source = page.locator('[id="setting-operator.sourceRetentionHours"]');
-    await source.locator("xpath=ancestor::details").locator("summary").click();
+    await source
+      .locator("xpath=ancestor::details")
+      .evaluate((d: HTMLDetailsElement) => {
+        d.open = true;
+      });
     expect(await source.inputValue()).toBe("336");
     await source.fill("");
     await page
@@ -134,6 +153,12 @@ describe("real server-settings Web flow", () => {
 
   it("reviews distinct MiB memory limits, a backup preset and destination reserve", async () => {
     const f = await fixture();
+    for (const group of ["backups", "memoryGroup"])
+      await f.page
+        .locator(`[data-group="${group}"]`)
+        .evaluate((d: HTMLDetailsElement) => {
+          d.open = true;
+        });
     const schedule = f.page.locator("#setting-backupSchedule");
     expect(await schedule.inputValue()).toBe("daily");
     expect(await schedule.locator("option").allTextContents()).toEqual([
@@ -145,21 +170,28 @@ describe("real server-settings Web flow", () => {
     const reserve = f.page.locator(
       "[id='setting-backupPreflight.destinationReserveBytes']",
     );
-    await reserve.locator("xpath=ancestor::details").locator("summary").click();
+    await reserve
+      .locator("xpath=ancestor::details")
+      .evaluate((d: HTMLDetailsElement) => {
+        d.open = true;
+      });
     expect(await reserve.inputValue()).toBe("0");
     await reserve.fill("65536");
     await f.page
       .getByRole("spinbutton", {
-        name: "開始に必要な空きRAM（MiB）",
+        name: "開始に必要な空きメモリ（MiB）",
         exact: true,
       })
       .fill("500");
     await f.page
-      .getByRole("spinbutton", { name: "実行RAMの上限（MiB）", exact: true })
+      .getByRole("spinbutton", {
+        name: "1件が使えるメモリの上限（MiB）",
+        exact: true,
+      })
       .fill("2048");
     await f.page
       .getByRole("spinbutton", {
-        name: "追加swapの上限（MiB・0は無効）",
+        name: "追加のスワップの上限（MiB）",
         exact: true,
       })
       .fill("1024");
@@ -212,12 +244,14 @@ describe("real server-settings Web flow", () => {
         preview: (candidate) => ({ candidate }),
         apply: () => {},
       });
+      expect(await f.page.locator("#tls-key").isVisible()).toBe(!cloudflare);
+      await f.page.locator("#review").click();
       expect(await f.page.locator("#owner-subject").isVisible()).toBe(true);
       expect(await f.page.locator("#owner-password").isVisible()).toBe(false);
       expect(await f.page.locator("#oidc-secret").isVisible()).toBe(
         !cloudflare,
       );
-      expect(await f.page.locator("#tls-key").isVisible()).toBe(!cloudflare);
+
       expect(f.errors).toEqual([]);
     },
   );
@@ -231,12 +265,15 @@ describe("real server-settings Web flow", () => {
         preview: (review) => ({ review }),
         apply: () => {},
       });
+      expect(await f.page.locator("#tls-key").isVisible()).toBe(true);
+      if (scope === "initial-prepared-host")
+        await f.page.locator("#review").click();
       expect(await f.page.locator("#owner-login").isVisible()).toBe(
         scope === "initial-prepared-host",
       );
       expect(await f.page.locator("#owner-subject").isVisible()).toBe(false);
       expect(await f.page.locator("#oidc-secret").isVisible()).toBe(false);
-      expect(await f.page.locator("#tls-key").isVisible()).toBe(true);
+
       expect(await f.page.locator("#confirmation").isVisible()).toBe(false);
       expect(await f.page.locator("#credentials-heading").textContent()).toBe(
         scope === "initial-prepared-host" ? "管理者と認証情報" : "HTTPS証明書",
@@ -252,7 +289,7 @@ describe("real server-settings Web flow", () => {
       document.documentElement.style.zoom = "2";
     });
     const limit = f.page.getByRole("spinbutton", {
-      name: "待機ジョブ数",
+      name: "最大キュー長",
       exact: true,
     });
     await limit.fill("42");
@@ -302,10 +339,10 @@ describe("real server-settings Web flow", () => {
     expect(f.apply).not.toHaveBeenCalled();
     expect(f.errors).toEqual([]);
   });
-  it("edits, reviews and applies the exact candidate, then shuts down the bootstrap", async () => {
+  it("edits, reviews and applies the exact candidate, then returns to the overview", async () => {
     const f = await fixture();
     await f.page
-      .getByRole("spinbutton", { name: "待機ジョブ数", exact: true })
+      .getByRole("spinbutton", { name: "最大キュー長", exact: true })
       .fill("42");
     await f.page
       .getByRole("button", { name: "変更内容を確認", exact: true })
@@ -319,9 +356,12 @@ describe("real server-settings Web flow", () => {
       .getByRole("button", { name: "この内容で適用する", exact: true })
       .click();
     await f.page.waitForFunction(() =>
-      document.getElementById("status")?.textContent.startsWith("適用完了"),
+      document
+        .getElementById("status")
+        ?.textContent.startsWith("変更を適用しました"),
     );
-    await f.web.closed;
+    await f.page.locator("#home").click();
+    await f.page.locator("#overview").waitFor();
     expect(f.apply).toHaveBeenCalledTimes(1);
     expect(f.errors).toEqual([]);
   });
@@ -333,8 +373,9 @@ describe("real server-settings Web flow", () => {
     await f.page.waitForFunction(
       () => !document.getElementById("confirmation")?.hidden,
     );
+    await f.page.locator("#edit").click();
     await f.page
-      .getByRole("spinbutton", { name: "待機ジョブ数", exact: true })
+      .getByRole("spinbutton", { name: "最大キュー長", exact: true })
       .fill("43");
     expect(await f.page.locator("#confirmation").isVisible()).toBe(false);
     expect(f.apply).not.toHaveBeenCalled();
@@ -384,6 +425,9 @@ describe("real server-settings Web flow", () => {
         preview: (candidate) => ({ candidate }),
         apply,
       });
+      await f.page.locator("#tls-certificate").fill(tls.certificate.toString());
+      await f.page.locator("#tls-key").fill(tls.key.toString());
+      await f.page.locator("#review").click();
       await f.page.locator("#owner-name").fill("Owner");
       await f.page.locator("#deployment-user").fill("ubuntu");
       await f.page.locator("#owner-login").fill("owner");
@@ -393,8 +437,8 @@ describe("real server-settings Web flow", () => {
       await f.page
         .locator("#owner-confirm")
         .fill("long-private-fixture-passphrase");
-      await f.page.locator("#tls-certificate").fill(tls.certificate.toString());
-      await f.page.locator("#tls-key").fill(tls.key.toString());
+      await f.page.locator("#review").click();
+
       await f.page
         .getByRole("button", { name: "変更内容を確認", exact: true })
         .click();
@@ -408,10 +452,12 @@ describe("real server-settings Web flow", () => {
         ),
       ).toBe(true);
       await f.page
-        .getByRole("button", { name: "この内容で適用する", exact: true })
+        .getByRole("button", { name: "この内容で導入する", exact: true })
         .click();
       await f.page.waitForFunction(() =>
-        document.getElementById("status")?.textContent.startsWith("適用完了"),
+        document
+          .getElementById("status")
+          ?.textContent.startsWith("変更を適用しました"),
       );
       await f.web.closed;
       expect(appliedLogin).toBe("owner");
@@ -452,6 +498,10 @@ describe("real server-settings Web flow", () => {
       apply,
       recover,
     });
+    await page
+      .locator('[id="setting-publicOrigin"]')
+      .fill("https://renderer.example.test");
+    await page.locator("#review").click();
     const subject = page.locator("#owner-subject");
     const secret = page.locator("#oidc-secret");
     const credentials = async () => {
@@ -477,11 +527,10 @@ describe("real server-settings Web flow", () => {
       expect(await subject.inputValue()).toBe("");
       expect(await secret.inputValue()).toBe("");
     }
-    await page
-      .locator('[id="setting-publicOrigin"]')
-      .fill("https://renderer.example.test");
+
     await page.locator("#owner-name").fill("Owner");
     await page.locator("#deployment-user").fill("ubuntu");
+    await page.locator("#review").click();
     await page
       .getByRole("button", { name: "変更内容を確認", exact: true })
       .click();
@@ -489,6 +538,7 @@ describe("real server-settings Web flow", () => {
     await page.locator("#apply").click();
     expect(apply).not.toHaveBeenCalled();
     await credentials();
+    await page.locator("#review").click();
     await page
       .getByRole("button", { name: "変更内容を確認", exact: true })
       .click();
@@ -497,6 +547,7 @@ describe("real server-settings Web flow", () => {
     await page.locator("#recover").waitFor({ state: "visible" });
     expect(apply).toHaveBeenCalledOnce();
     await page.locator("#recover").click();
+    await page.locator("#confirm").click();
     await page.waitForFunction(
       () => !document.querySelector<HTMLFieldSetElement>("#fields")?.disabled,
     );
@@ -514,6 +565,7 @@ describe("real server-settings Web flow", () => {
       },
       recover,
     });
+    await f.page.locator('[id="setting-runtime.maxQueueLength"]').fill("42");
     await f.page
       .getByRole("button", { name: "変更内容を確認", exact: true })
       .click();
@@ -530,10 +582,12 @@ describe("real server-settings Web flow", () => {
     await f.page
       .getByRole("button", { name: "中断した設定を復旧する", exact: true })
       .click();
+    await f.page.locator("#confirm").click();
     await f.page.waitForFunction(() =>
-      document.getElementById("status")?.textContent.startsWith("復旧完了"),
+      document.getElementById("status")?.textContent.startsWith("復旧"),
     );
-    await f.web.closed;
+    await f.page.locator("#home").click();
+    await f.page.locator("#overview").waitFor();
     expect(recover).toHaveBeenCalledOnce();
     expect(f.errors).toEqual([]);
   });
@@ -584,6 +638,9 @@ it("reviews a mobile LAN interface and custom local-ACME provider without PEM or
   await f.page.locator("#lan-issuer").fill("ca");
   await f.page.locator("#lan-issuer").dispatchEvent("change");
   await f.page.locator("#lan-terms").check();
+  expect(await f.page.locator(".terms a").getAttribute("href")).toBe(
+    "https://ca.example.test/terms",
+  );
   expect(await f.page.locator("#tls-key").isVisible()).toBe(false);
   await f.page
     .getByRole("button", { name: "変更内容を確認", exact: true })
@@ -596,6 +653,7 @@ it("reviews a mobile LAN interface and custom local-ACME provider without PEM or
     publicOrigin: "https://192-168-1-50.lan.example.test",
     lanHttps: { issuerId: "ca", termsAccepted: true },
   });
+  await f.page.locator("#edit").click();
   await f.page.locator("#lan-invitation").fill("A".repeat(43));
   await f.page.locator("#lan-server").fill("https://other.example.test");
   expect(await f.page.locator("#lan-invitation").inputValue()).toBe("");
@@ -691,6 +749,9 @@ it.each(["success", "before preparation", "after preparation"] as const)(
     const web = ownerFixture();
     const f = await fixture(false, web.host);
     const page = f.page;
+    await page.locator("#home").click();
+    await page.locator("#open-authentication").click();
+    await page.locator("#authentication-settings").waitFor();
     expect(await page.locator("textarea:visible").count()).toBe(0);
     expect(
       await page
@@ -796,7 +857,7 @@ it("shows the Admin override and keeps it outside the settings apply", async () 
     }),
   });
   const queue = f.page.getByRole("spinbutton", {
-    name: "待機ジョブ数",
+    name: "最大キュー長",
     exact: true,
   });
   const item = queue.locator("../..");
@@ -805,7 +866,7 @@ it("shows the Admin override and keeps it outside the settings apply", async () 
     "admin system config reset max_queue_length",
   );
   await queue.fill("42");
-  const inventory = f.page.getByText("環境設定の実効値", { exact: true });
+  const inventory = f.page.getByText("設定の実効値の一覧", { exact: true });
   await inventory.click();
   expect(await inventory.locator("..").textContent()).toContain(
     "MAX_QUEUE_LENGTH (renderer.env) · 35 · SQLite",
@@ -813,7 +874,11 @@ it("shows the Admin override and keeps it outside the settings apply", async () 
   const history = f.page.locator(
     "[id='setting-operator.jobHistoryRetentionDays']",
   );
-  await history.locator("xpath=ancestor::details").locator("summary").click();
+  await history
+    .locator("xpath=ancestor::details")
+    .evaluate((d: HTMLDetailsElement) => {
+      d.open = true;
+    });
   await history.fill("25");
   await f.page
     .getByRole("button", { name: "変更内容を確認", exact: true })
@@ -842,7 +907,9 @@ it("shows the fresh image policy in the Web and CUI settings inventories", async
     apply: vi.fn(),
   };
   const { page } = await fixture(false, host);
-  const inventory = page.getByText("環境設定の実効値", { exact: true });
+  await page.locator("#review").click();
+  await page.locator("#review").click();
+  const inventory = page.getByText("設定の実効値の一覧", { exact: true });
   await inventory.click();
   const rows = inventory.locator("..").getByRole("listitem");
   expect(
@@ -887,6 +954,7 @@ it("configures Cloudflare and conditional provider details from the initial form
   const field = (name: string) => f.page.locator(`[id="setting-${name}"]`);
   await field("deploymentMode").selectOption("cloudflare");
   await field("publicOrigin").fill("https://cloud.example.test");
+  await f.page.locator("#review").click();
   await f.page.locator("#setup-auth").selectOption("both");
   expect(await field("authentication.oidc.issuer").isVisible()).toBe(true);
   expect(await f.page.locator("#owner-password").isVisible()).toBe(true);
@@ -902,8 +970,13 @@ it("configures Cloudflare and conditional provider details from the initial form
   );
   await field("authentication.adminAudience").fill("a".repeat(64));
   await field("authentication.remoteMcpAudience").fill("b".repeat(64));
+  await f.page.locator("#review").click();
   await field("idle.runtimeMode").selectOption("compact");
-  await f.page.locator("#idle-settings details summary").click();
+  await f.page
+    .locator("#idle-settings details")
+    .evaluate((d: HTMLDetailsElement) => {
+      d.open = true;
+    });
   await field("idle.workerEnabled").check();
   await f.page
     .getByRole("button", { name: "変更内容を確認", exact: true })
@@ -953,8 +1026,10 @@ it("changes an Ingress runtime setting while reusing installed custom TLS", asyn
     preview: (review) => ({ review }),
     apply,
   });
+  await f.page.locator("#home").click();
+  await f.page.locator("#open-runtime").click();
   await f.page
-    .getByRole("spinbutton", { name: "待機ジョブ数", exact: true })
+    .getByRole("spinbutton", { name: "最大キュー長", exact: true })
     .fill("42");
   await f.page
     .getByRole("button", { name: "変更内容を確認", exact: true })
@@ -964,7 +1039,7 @@ it("changes an Ingress runtime setting while reusing installed custom TLS", asyn
     setupTexts("ja").reuseTlsImpact,
   );
   await f.page.locator("#apply").click();
-  await f.web.closed;
+  await f.page.locator("#home").waitFor();
   expect(apply).toHaveBeenCalledWith(
     {
       review: {
@@ -1068,6 +1143,9 @@ it.each([
       prepare,
     });
     const { page } = await fixture(false, host);
+    await page.locator("#home").click();
+    await page.locator("#open-authentication").click();
+    await page.locator("#authentication-settings").waitFor();
     await page
       .locator(`[id="setting-authentication.oidc.${setting}"]`)
       .fill(value);
@@ -1151,18 +1229,21 @@ it("carries the managed image through setup and reviews retention after Web appl
     });
   });
   const { page, web } = await fixture(false, host, { backupRetention });
-  expect(
-    await page.getByText("環境設定の実効値", { exact: true }).isVisible(),
-  ).toBe(true);
-  await page.locator("#network-settings details").evaluate((details) => {
-    (details as HTMLDetailsElement).open = true;
-  });
-  await page.locator("#setting-rendererImage").fill("managed");
+
+  await page.locator("#review").click();
   await page.locator("#owner-name").fill("Owner");
   await page.locator("#owner-login").fill("owner");
   await page.locator("#owner-password").fill("fixture-owner-password");
   await page.locator("#owner-confirm").fill("fixture-owner-password");
   await page.locator("#deployment-user").fill("deploy");
+  await page.locator("#review").click();
+  await page.locator("#environment").waitFor();
+  await page
+    .locator('[data-group="memoryGroup"]')
+    .evaluate((d: HTMLDetailsElement) => {
+      d.open = true;
+    });
+  await page.locator("#setting-rendererImage").fill("managed");
   await page
     .getByRole("button", { name: "変更内容を確認", exact: true })
     .click();
@@ -1181,12 +1262,14 @@ it("carries the managed image through setup and reviews retention after Web appl
   expect(await page.locator("#backup-confirm").isHidden()).toBe(true);
   await page.locator("#backup-preview").click();
   await page.locator("#backup-confirm").click();
+  await page.locator("#confirm").click();
   await page.locator("#backup-retention").waitFor({ state: "hidden" });
   expect(backupRetention).toHaveBeenLastCalledWith({
     policy: { ...policy, maxAgeDays: 8 },
     confirmation: previewToken,
   });
   await page.locator("#close").click();
+  await page.locator("#confirm").click();
   await web.closed;
 
   const lines: string[] = [];
@@ -1237,11 +1320,13 @@ it("offers retention after Web recovery completes initial installation", async (
   );
   expect(backupRetention).not.toHaveBeenCalled();
   await page.locator("#recover").click();
+  await page.locator("#confirm").click();
   await page
     .getByText(setupText("ja")("RETENTION_ALREADY_CONFIGURED"))
     .waitFor();
   expect(backupRetention).toHaveBeenCalledExactlyOnceWith({});
   await page.locator("#close").click();
+  await page.locator("#confirm").click();
   await web.closed;
 });
 
@@ -1309,15 +1394,21 @@ it.each([
 
     const web = ingressFixture();
     const { page, errors } = await fixture(false, web.host);
+    if (runtime || trustLoopback) {
+      await page.locator("#home").click();
+      await page.locator("#open-runtime").click();
+    }
     if (runtime)
       await page
-        .getByRole("spinbutton", { name: "待機ジョブ数", exact: true })
+        .getByRole("spinbutton", { name: "最大キュー長", exact: true })
         .fill("42");
     if (trustLoopback) {
       await page
-        .locator("#limits")
-        .getByText(setupText("ja")("advancedSettings"), { exact: true })
-        .click();
+        .locator('[data-group="serviceGroup"]')
+        .evaluate((d: HTMLDetailsElement) => {
+          d.open = true;
+        });
+
       await page.locator('[id="setting-operator.trustLoopbackProxy"]').check();
     }
     if (scenario === "automatic default") {
@@ -1358,13 +1449,18 @@ it.each([
     );
     expect(summary?.includes(japanese("nginx"))).toBe(generated.length > 0);
     expect(summary).toContain("STANDALONE_TRUST_LOOPBACK_PROXY");
-    const applied = page.waitForResponse((r) => r.url().endsWith("/api/apply"));
-    await page.locator("#apply").click();
-    expect((await applied).ok()).toBe(!stale);
-    if (stale)
-      expect(await page.locator("#status").textContent()).toBe(
-        japanese("SETTINGS_CHANGED"),
+    if (unchanged) expect(await page.locator("#apply").isHidden()).toBe(true);
+    else {
+      const applied = page.waitForResponse((r) =>
+        r.url().endsWith("/api/apply"),
       );
+      await page.locator("#apply").click();
+      expect((await applied).ok()).toBe(!stale);
+      if (stale)
+        expect(await page.locator("#status").textContent()).toBe(
+          japanese("SETTINGS_CHANGED"),
+        );
+    }
     expect(errors).toEqual([]);
 
     const cui = ingressFixture();
@@ -1434,10 +1530,13 @@ it.each([
     const expectedCredentials = changes.length
       ? { lanInvitation: invitation }
       : {};
-    expect(web.inspect).toHaveBeenCalledTimes(2);
-    expect(cui.inspect.mock.calls).toEqual(web.inspect.mock.calls);
+    expect(web.inspect).toHaveBeenCalledTimes(unchanged ? 1 : 2);
+    expect(cui.inspect.mock.calls[0]).toEqual(web.inspect.mock.calls[0]);
+    if (!unchanged)
+      expect(cui.inspect.mock.calls[1]).toEqual(web.inspect.mock.calls[1]);
     expect(web.inspect.mock.calls[0]?.[1]).toEqual(expectedCredentials);
-    expect(web.inspect.mock.calls[1]).toEqual(web.inspect.mock.calls[0]);
+    if (!unchanged)
+      expect(web.inspect.mock.calls[1]).toEqual(web.inspect.mock.calls[0]);
     expect(web.mutate).toHaveBeenCalledTimes(unchanged || stale ? 0 : 1);
     expect(cui.mutate).toHaveBeenCalledTimes(unchanged || stale ? 0 : 1);
     if (scenario === "automatic default" || scenario === "explicit Keyless")
@@ -1477,6 +1576,7 @@ it.each(["#lan-server", "#lan-issuer"])(
       );
     await page.locator("#lan-invitation").fill("B".repeat(43));
     await page.locator("#recover").click();
+    await page.locator("#confirm").click();
     await page.waitForFunction(
       (message) => document.querySelector("#status")?.textContent === message,
       setupTexts("ja").reviewRecovery,
@@ -1489,3 +1589,128 @@ it.each(["#lan-server", "#lan-issuer"])(
     expect(preview).toHaveBeenCalledWith(current, {});
   },
 );
+
+it("keeps the open status details and entered limits on background reads", async () => {
+  let active = true;
+  const dashboard = {
+    setupOverview: () =>
+      Promise.resolve({
+        diagnostics: {
+          services: [
+            {
+              service: "worker.service",
+              state: active ? "running" : "unavailable",
+            },
+          ],
+        },
+      }),
+    setupOwners: () => Promise.resolve([]),
+    setupTerms: () => Promise.resolve(""),
+    setupAction: async () => {},
+    setupPoints: () => Promise.resolve({}),
+  };
+  const { page, errors } = await fixture(false, undefined, {
+    dashboard,
+    idleMs: 90_000,
+  });
+  await page.locator("#expiry").waitFor();
+  const queue = page.getByRole("spinbutton", {
+    name: "最大キュー長",
+    exact: true,
+  });
+  await queue.fill("47");
+  await page.locator("header summary").click();
+  await page.locator("header select").selectOption("de");
+  await page.locator("html[lang=de]").waitFor();
+  expect(
+    await page.locator('[id="setting-runtime.maxQueueLength"]').inputValue(),
+  ).toBe("47");
+  await page.locator("header select").selectOption("ja");
+  await page.locator("html[lang=ja]").waitFor();
+  await page.locator("header summary").click();
+  const check = page.waitForResponse((r) => r.url().endsWith("/api/overview"));
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await check;
+  expect(await queue.inputValue()).toBe("47");
+  await page.locator("#home").click();
+  await page.locator("#overview summary").click();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page
+    .locator("#checks")
+    .getByText(/worker.service/)
+    .waitFor();
+  active = false;
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await page
+    .locator("#issues")
+    .getByText(/worker.service/)
+    .first()
+    .waitFor();
+  expect(await page.locator("#checks").isVisible()).toBe(true);
+  await page.locator("#close").click();
+  await page.locator("#decision [value=cancel]").click();
+  expect(await page.locator("#overview").isVisible()).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+it("requires confirmation for a pending recovery point and invalidates an outdated decision", async () => {
+  const id = "rp-1782279060000-3f9a1c2b4d5e";
+  let pending = true;
+  const setupAction = vi.fn(() => Promise.resolve());
+  const { page, errors } = await fixture(false, undefined, {
+    dashboard: {
+      setupAction,
+      setupTerms: () => Promise.resolve(""),
+      setupOwners: () => [],
+      setupOverview: () => Promise.resolve({ pending }),
+      setupPoints: () =>
+        Promise.resolve({
+          pending: { id },
+          points: [{ id, createdAt: 1782279060000, bytes: 1000 }],
+          bytes: 1000,
+        }),
+    },
+  });
+  await page.locator("#home").click();
+  await page.locator("#open-points").click();
+  await page.locator("#tools button").click();
+  expect(await page.locator("#impact").textContent()).toContain(id);
+  pending = false;
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await page.locator("#confirm:disabled").waitFor();
+  await page.locator("#decision [value=cancel]").click();
+  expect(setupAction).not.toHaveBeenCalled();
+  expect(errors).toEqual([]);
+});
+
+it("warns at the absolute deadline even after interaction and erases entered secrets", async () => {
+  const web = await startServerSetupWeb(
+    {
+      current: model,
+      scope: "initial-prepared-host",
+      preview: vi.fn(),
+      apply: vi.fn(),
+    },
+    { idleMs: 110_000, lifetimeMs: 110_000 },
+  );
+  const page = await newTestPage(browser, { locale: "ja-JP" });
+  fixtures.push({ page, web });
+  await page.clock.install();
+  await page.goto(web.bootstrapUrl);
+  await page.locator("#expiry").waitFor();
+  expect(await page.locator("#continue").isHidden()).toBe(true);
+  await page.locator("#review").click();
+  await page.locator("#owner-password").fill("fixture-for-expiry");
+  await page.clock.fastForward(111000);
+  await page.locator("#settings").waitFor({ state: "hidden" });
+  expect(await page.locator("#owner-password").inputValue()).toBe("");
+  expect(await page.locator("#status").innerText()).toBe(
+    setupTexts("ja").SESSION_CLOSED,
+  );
+});

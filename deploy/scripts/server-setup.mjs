@@ -282,7 +282,22 @@ async function main() {
       process.stdout.write(
         "WARNING: temporary plaintext HTTP on a trusted LAN exposes bootstrap credentials to that network. Prefer SSH forwarding. Never use an untrusted/public network.\n",
       );
+    const dashboard = await import("./server-setup-dashboard.mjs");
+    const prerequisites = {};
+    if (scope === "--initial") {
+      const { freshPreflight } = await import("./n624-latex-server.mjs");
+      // Recheck after provisioning. A resumed installation may be short of space.
+      await freshPreflight(prerequisites).catch(() => {
+        prerequisites.incomplete = true;
+      });
+    }
     const web = await startServerSetupWeb(host, {
+      dashboard,
+      prerequisites,
+      openHost: (section) =>
+        section === "network"
+          ? createInitialServerSetupHost("ingress", { readOnly: true })
+          : createPreparedServerSetupHost(),
       ...webOptions,
       ...(scope === "--initial"
         ? { backupRetention: setupBackupRetention }

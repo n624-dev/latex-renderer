@@ -6,8 +6,8 @@ description: 준비된 서버에서 브라우저나 터미널로 인증, HTTPS �
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "60223ba9cea5"
-translatedFrom: "03999d3d62eb"
+revision: "6b5bee6b1142"
+translatedFrom: "ad0b9e525434"
 ---
 
 ## 설정 방식 선택 {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "03999d3d62eb"
 새 서버는 [서버 준비](/ko/docs/self-hosting/#準備するもの)를 마친 뒤 **브라우저**에서 마법사를 여세요. 기존 서버에서도 같은 마법사로 로그인 방식 및 실행 제한을 바꿀 수 있습니다.
 
 - 서버에서 `sudo /usr/bin/n624-latex server setup --plan`을 실행해 필요한 패키지와 여유 공간을 확인합니다. 부족한 항목을 준비한 뒤 다시 실행하세요.
-- 기존 전용 HTTPS 또는 LAN HTTPS(Akebi)를 변경하려면 시작 명령에 `--ingress`를 추가합니다.
+- 처음 설치는 5단계입니다. 설치 후에는 개요에서 상태를 확인하고 설정을 한 그룹씩 적용하세요. `--ingress`로 네트워크 및 HTTPS를 바로 열 수 있습니다. 자동 확인은 세션을 연장하지 않습니다. 10분 동안 조작하지 않거나 시작 후 30분이 지나면 닫힙니다.
 - 최소 구성 호스트에서 Docker가 커널 모듈 누락을 보고하면 안내를 따라 준비하고 다시 실행합니다. 예를 들어 `nf_tables`가 필요하다고 나오면 관리자가 `sudo modprobe nf_tables`를 실행합니다.
 
 ## 브라우저에서 열기 {#ブラウザで開く}

@@ -6,8 +6,8 @@ description: Konfigurer autentisering, HTTPS og kjøregrenser på en klargjort s
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "3267545b1fff"
-translatedFrom: "03999d3d62eb"
+revision: "ddbc90fef1b7"
+translatedFrom: "ad0b9e525434"
 ---
 
 ## Velg fremgangsmåte {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "03999d3d62eb"
 Ved nyinstallasjon, [klargjør serveren](/no/docs/self-hosting/#準備するもの) og åpne veiviseren i en **nettleser**. I en eksisterende installasjon kan du bruke samme veiviser til å endre innlogging og kjøregrenser.
 
 - Kjør `sudo /usr/bin/n624-latex server setup --plan` på serveren for å kontrollere nødvendige pakker og ledig plass. Rett opp manglene som vises og gjenta kontrollen.
-- For å endre en eksisterende installasjon med dedikert HTTPS eller HTTPS i lokalnettet (Akebi), legg til `--ingress` i startkommandoen.
+- Første oppsett har fem trinn. Etter installasjonen kan du sjekke status i oversikten og bruke én gruppe innstillinger om gangen. Bruk `--ingress` for å åpne nettverk og HTTPS direkte. Automatiske kontroller forlenger ikke økten. Den lukkes etter 10 minutters inaktivitet eller 30 minutter totalt.
 - Hvis Docker på en minimal vert melder at kjernemoduler mangler, følg anvisningene og prøv på nytt. Kreves for eksempel `nf_tables`, må en administrator kjøre `sudo modprobe nf_tables`.
 
 ## Åpne i nettleseren {#ブラウザで開く}

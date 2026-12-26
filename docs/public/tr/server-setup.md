@@ -6,8 +6,8 @@ description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalı�
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "3a7cde952577"
-translatedFrom: "03999d3d62eb"
+revision: "9fd9d6745174"
+translatedFrom: "ad0b9e525434"
 ---
 
 ## Yöntem seçimi {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "03999d3d62eb"
 Yeni bir kurulum için [sunucuyu hazırlayın](/tr/docs/self-hosting/#準備するもの) ve sihirbazı bir **tarayıcıda** açın. Mevcut kurulumda aynı sihirbazla oturum açma yöntemini ve çalıştırma sınırlarını değiştirebilirsiniz.
 
 - Gerekli paketleri ve boş alanı denetlemek için sunucuda `sudo /usr/bin/n624-latex server setup --plan` çalıştırın. Bildirilen eksikleri giderip denetimi tekrarlayın.
-- Ayrılmış HTTPS veya LAN’da HTTPS (Akebi) kullanan mevcut kurulumu değiştirirken başlatma komutuna `--ingress` ekleyin.
+- İlk kurulum beş adımdan oluşur. Kurulumdan sonra genel bakışta durumu kontrol edin ve ayarları birer grup halinde uygulayın. Ağ ve HTTPS ayarlarını doğrudan açmak için `--ingress` kullanın. Otomatik kontroller oturumu uzatmaz. 10 dakika işlem yapılmazsa veya toplam 30 dakika geçerse oturum kapanır.
 - Asgari kurulumlu bir makinede Docker eksik çekirdek modülleri bildirirse yönergeleri izleyip yeniden deneyin. Örneğin `nf_tables` gerekiyorsa bir yönetici `sudo modprobe nf_tables` çalıştırmalıdır.
 
 ## Tarayıcıda açma {#ブラウザで開く}

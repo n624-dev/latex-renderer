@@ -280,6 +280,8 @@ export class SourcesRepository {
       serviceAccountId?: string | undefined;
       cursor?: string | undefined;
       limit: number;
+      /** Leave out these IDs, for example inputs of live projects. */
+      exclude?: readonly string[] | undefined;
     },
   ) {
     const { limit } = options;
@@ -295,6 +297,7 @@ export class SourcesRepository {
          FROM sources s
          WHERE s.owner_user_id=? AND s.one_off_download=1 AND s.status!='deleted'
            AND s.purpose=COALESCE((SELECT purpose FROM service_accounts WHERE id=?),'user')
+           AND s.id NOT IN (SELECT value FROM json_each(?))
            ${cursor === undefined ? "" : "AND (s.created_at<? OR (s.created_at=? AND s.id<?))"}
          ORDER BY s.created_at DESC,s.id DESC LIMIT ?`,
       )
@@ -302,6 +305,7 @@ export class SourcesRepository {
         timestamp,
         ownerUserId,
         options.serviceAccountId ?? "",
+        JSON.stringify(options.exclude ?? []),
         ...(cursor === undefined
           ? []
           : [cursor.createdAt, cursor.createdAt, cursor.id]),

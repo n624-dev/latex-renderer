@@ -1,3 +1,4 @@
+import { consentStyle } from "./consent-style.js";
 import {
   consentIdBytes,
   cookieSecretBytes,
@@ -171,20 +172,20 @@ export function createBrowserConsent(options: BrowserOptions) {
       ...(entry.client.clientIdHost === null
         ? []
         : [
-            `${text("requestedBy")} · <strong>${escape(entry.client.clientIdHost)}</strong>`,
+            `<dt>${text("requestedBy")}</dt><dd><strong>${escape(entry.client.clientIdHost)}</strong></dd>`,
           ]),
-      `${text("returnsTo")} · <strong>${escape(callbackHost(redirectUri))}</strong>`,
+      `<dt>${text("returnsTo")}</dt><dd><strong>${escape(callbackHost(redirectUri))}</strong></dd>`,
       ...(entry.client.declaredName === null
         ? []
         : [
-            `<small>${text("declaredName")} · ${escape(entry.client.declaredName)}</small>`,
+            `<dt>${text("declaredName")}</dt><dd>${escape(entry.client.declaredName)}</dd>`,
           ]),
-    ].join("<br>");
+    ].join("");
     const localApp = isLoopbackRedirect(redirectUri)
       ? `<p><strong>${text("localAppWarning")}</strong></p>`
       : "";
     const form = (content: string) =>
-      `<p>${identity}</p>${localApp}<form method="post" action="/oauth/authorize"><input type="hidden" name="flow" value="${id}">${content}</form>`;
+      `<dl>${identity}</dl>${localApp}<form method="post" action="/oauth/authorize"><input type="hidden" name="flow" value="${id}">${content}</form>`;
     if (entry.view.kind === "choose")
       return page(
         "connect",
@@ -198,7 +199,7 @@ export function createBrowserConsent(options: BrowserOptions) {
         entry.authorization,
       );
       return page(
-        "connectPrivate",
+        reviewed ? "confirm" : "waiting",
         reviewed
           ? `<p>${text("installation")} · ${escape(reviewed.instanceId)}<br>${text("account")} · ${escape(reviewed.localProfileId)}<br>${text("permissions")} · ${permissions(reviewed.scopes)}</p>${form(`${button("approve", "confirm")} ${button("deny", "cancel")}`)}`
           : `${paragraph("enterCode")}<p class="code">${entry.view.code}</p>${form(`${button("status", "checkApproval")} ${button("deny", "cancel")}`)}`,
@@ -751,7 +752,7 @@ export function createBrowserConsent(options: BrowserOptions) {
               }`
             : "";
         return [
-          `<form method="post"><p><strong>${label ? escape(label) : text("privateRenderer")}</strong>${clientLabel}<br>${statusText} · ${transport.endpoint.kind === "https" ? "HTTPS" : text("agent")}<br>${permissions(authorization.scopes)}${lastContact}</p><input name="id" type="hidden" value="${authorization.id}">${!expired && !disconnected && !authorization.reauthRequired ? button("switch", "changeMethod") : ""}${reauthenticationAvailable(authorization) ? button("reauthenticate", "signInAgain") : ""}${authorization.revokedAt === null && !expired ? button("disconnect", "disconnect") : button("forget", "forget")}</form>`,
+          `<form method="post"><p><strong>${label ? escape(label) : text("privateRenderer")}</strong>${clientLabel}<br>${statusText} · ${transport.endpoint.kind === "https" ? "HTTPS" : text("agent")}<br>${permissions(authorization.scopes)}${lastContact}</p><input name="id" type="hidden" value="${authorization.id}">${!expired && !disconnected && !authorization.reauthRequired ? button("switch", "changeMethod") : ""}${reauthenticationAvailable(authorization) ? button("reauthenticate", "signInAgain") : ""}${authorization.revokedAt === null && !expired ? `<details><summary>${text("disconnect")}…</summary><p>${text("disconnectImpact")}</p>${button("disconnect", "disconnect")}</details>` : button("forget", "forget")}</form>`,
         ];
       });
       return page(
@@ -935,10 +936,19 @@ function browserView(request: Request) {
       content = "",
       status = 200,
       clientRedirectUri?: string,
-    ) => page(locale, messages[key], content, status, clientRedirectUri),
+    ) =>
+      page(
+        locale,
+        messages[key],
+        key === "requestExpired"
+          ? `<p>${text("restartConnection")}</p>`
+          : content,
+        status,
+        clientRedirectUri,
+      ),
     paragraph: (key: BrowserMessage) => `<p>${text(key)}</p>`,
     button: (action: string, key: BrowserMessage) =>
-      `<button name="action" value="${action}">${text(key)}</button>`,
+      `<button name="action" value="${action}"${action === "deny" || action === "pair" ? " formnovalidate" : ""}>${text(key)}</button>`,
     permissions: (scopes: readonly RendererMcpScope[]) =>
       escape(
         new Intl.ListFormat(locale).format(
@@ -978,7 +988,7 @@ function page(
   clientRedirectUri?: string,
 ): Response {
   return new Response(
-    `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(title)}</title><style>body{font:1rem system-ui;max-width:32rem;margin:3rem auto;padding:0 1rem;color-scheme:light dark;overflow-wrap:anywhere}form,label{display:grid;gap:.75rem}input,button{font:inherit;padding:.55rem}.code{font:bold 2rem monospace;letter-spacing:.15em}</style><main><h1>${escape(title)}</h1>${content}</main></html>`,
+    `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(title)}</title><style>${consentStyle}</style><header>LaTeX Renderer</header><main><h1>${escape(title)}</h1>${content}</main></html>`,
     {
       status,
       headers: {

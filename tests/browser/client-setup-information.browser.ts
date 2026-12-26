@@ -109,12 +109,20 @@ it.each([
       }
       expect(await page.locator("#status").isVisible()).toBe(false);
       expect(await page.locator("#status-summary").textContent()).toContain(
-        "認証情報: 注意",
+        "注意",
       );
       expect(await page.locator("#status-summary").textContent()).toContain(
         "Renderer connection: work · https://work.example",
       );
       expect(await page.locator(".eyebrow").count()).toBe(0);
+      const row = page
+        .locator("#status-summary tr")
+        .filter({ hasText: "Fixture credential warning" });
+      expect(await row.locator("td").first().innerText()).toBe("認証情報");
+      await page.locator("#remove-key").click();
+      await page.locator("#remove [value=cancel]").click();
+      await page.locator("#remove").waitFor({ state: "hidden" });
+      expect(requests.has("/api/auth/logout")).toBe(false);
       const sampleButton = page.locator("#sample");
       if (width === 390 && browserSettings().hasTouch) await sampleButton.tap();
       else await sampleButton.click();

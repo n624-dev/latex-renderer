@@ -286,7 +286,7 @@ describe("concise public UI", () => {
   });
 
   it("gives hidden setup controls precedence over grid and checkbox label layouts", () => {
-    expect(setupStyle).toContain("[hidden] { display:none !important; }");
-    expect(setupStyle).toContain("label { display:grid;");
+    expect(setupStyle).toMatch(/\[hidden\]\s*\{\s*display:\s*none !important;/);
+    expect(setupStyle).toMatch(/label\s*\{\s*display:\s*grid;/);
   });
 });

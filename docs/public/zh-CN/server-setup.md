@@ -6,8 +6,8 @@ description: 从浏览器或终端为已准备好的服务器配置身份验证�
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "dc39a2597085"
-translatedFrom: "03999d3d62eb"
+revision: "ab4b8a71259f"
+translatedFrom: "ad0b9e525434"
 ---
 
 ## 选择设置方式 {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "03999d3d62eb"
 首次搭建时，请先[准备服务器](/zh-CN/docs/self-hosting/#準備するもの)，再用**浏览器**打开向导。已有服务器也可通过同一向导更改登录方式和运行限制。
 
 - 在服务器上运行 `sudo /usr/bin/n624-latex server setup --plan`，检查所需软件包和可用磁盘空间。补齐缺少的项目后再运行一次。
-- 要修改现有的专用 HTTPS 或 LAN HTTPS（Akebi），请在启动命令中添加 `--ingress`。
+- 首次安装分为五步。安装后，在概览中查看状态，每次应用一组设置。使用 `--ingress` 可直接打开“网络和 HTTPS”。自动检查不会延长会话。连续 10 分钟没有操作或启动满 30 分钟后，会话将关闭。
 - 如果精简系统上的 Docker 提示缺少内核模块，请按提示准备后重试。例如，若需要 `nf_tables`，管理员可运行 `sudo modprobe nf_tables`。
 
 ## 在浏览器中打开 {#ブラウザで開く}

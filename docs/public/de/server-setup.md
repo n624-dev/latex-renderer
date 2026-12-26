@@ -6,8 +6,8 @@ description: Konfigurieren Sie Anmeldung, HTTPS und Ausführungsgrenzen auf eine
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "69feac7cf7f2"
-translatedFrom: "03999d3d62eb"
+revision: "f49da349d34e"
+translatedFrom: "ad0b9e525434"
 ---
 
 ## Verfahren auswählen {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "03999d3d62eb"
 Für eine Neuinstallation [bereiten Sie den Server vor](/de/docs/self-hosting/#準備するもの) und öffnen den Assistenten in einem **Browser**. Bei einer bestehenden Installation können Sie mit demselben Assistenten Anmeldung und Ausführungsgrenzen ändern.
 
 - Führen Sie `sudo /usr/bin/n624-latex server setup --plan` auf dem Server aus, um die benötigten Pakete und den freien Speicher zu prüfen. Beheben Sie gemeldete Probleme und wiederholen Sie die Prüfung.
-- Bei einer bestehenden Installation mit dediziertem HTTPS oder HTTPS im LAN (Akebi) ergänzen Sie den Startbefehl um `--ingress`.
+- Die Ersteinrichtung umfasst fünf Schritte. Prüfen Sie danach den Status in der Übersicht und wenden Sie jeweils eine Gruppe von Einstellungen an. Mit `--ingress` öffnen Sie Netzwerk und HTTPS direkt. Automatische Prüfungen verlängern die Sitzung nicht. Sie endet nach 10 Minuten ohne Eingabe oder nach insgesamt 30 Minuten.
 - Meldet Docker auf einem minimalen Host fehlende Kernelmodule, befolgen Sie die Hinweise und versuchen Sie es erneut. Wird beispielsweise `nf_tables` benötigt, führt eine Person mit administrativen Rechten `sudo modprobe nf_tables` aus.
 
 ## Im Browser öffnen {#ブラウザで開く}

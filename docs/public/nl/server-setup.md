@@ -6,8 +6,8 @@ description: Stel authenticatie, HTTPS en uitvoeringslimieten in op een voorbere
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "dc339f834ef2"
-translatedFrom: "03999d3d62eb"
+revision: "c01d77be79ce"
+translatedFrom: "ad0b9e525434"
 ---
 
 ## Een werkwijze kiezen {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "03999d3d62eb"
 [Bereid de server voor](/nl/docs/self-hosting/#準備するもの) bij een nieuwe installatie en open de wizard in een **browser**. Bij een bestaande installatie kun je met dezelfde wizard de aanmeldmethode en uitvoeringslimieten wijzigen.
 
 - Voer `sudo /usr/bin/n624-latex server setup --plan` uit op de server om de vereiste pakketten en vrije ruimte te controleren. Verhelp gemelde tekorten en herhaal de controle.
-- Voeg `--ingress` toe aan de startopdracht als je een bestaande installatie met eigen HTTPS of HTTPS op het LAN (Akebi) wilt wijzigen.
+- De eerste installatie bestaat uit vijf stappen. Bekijk daarna de status in het overzicht en pas één groep instellingen tegelijk toe. Met `--ingress` opent u Netwerk en HTTPS rechtstreeks. Automatische controles verlengen de sessie niet. Deze eindigt na 10 minuten inactiviteit of 30 minuten in totaal.
 - Meldt Docker op een minimale host dat er kernelmodules ontbreken, volg dan de aanwijzingen en probeer het opnieuw. Is bijvoorbeeld `nf_tables` vereist, dan moet een beheerder `sudo modprobe nf_tables` uitvoeren.
 
 ## Openen in een browser {#ブラウザで開く}

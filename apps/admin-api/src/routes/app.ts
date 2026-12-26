@@ -233,6 +233,7 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
             inputs: listSourceDownloads(deps.database, actor, {
               cursor: c.req.query("inputCursor"),
               limit,
+              exclude: storage.projectSourceIds(actor),
             }),
           }
         : account,

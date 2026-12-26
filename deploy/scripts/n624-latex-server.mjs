@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { isMainModule } from "./is-main-module.mjs";
 import { serverArchive } from "./release-build-policy.mjs";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -152,7 +153,7 @@ async function installedRelease() {
   return path;
 }
 
-async function freshPreflight() {
+export async function freshPreflight(report) {
   const os = await readFile("/etc/os-release", "utf8");
   const id = /^ID="?([a-z]+)"?$/m.exec(os)?.[1];
   const version = /^VERSION_ID="?([0-9.]+)"?$/m.exec(os)?.[1];
@@ -168,8 +169,14 @@ async function freshPreflight() {
     !(await optional("/run/systemd/system"))
   )
     throw new Error("Server setup requires systemd on amd64 or arm64");
+  if (report)
+    Object.assign(report, {
+      os: id + " " + version + " (" + process.arch + ")",
+      systemd: true,
+    });
   for (const path of ["/opt", "/var/lib"]) {
     const { bsize, bavail } = await statfs(path, { bigint: true });
+    if (report) report[path] = Number(bsize * bavail);
     if (bsize * bavail < 5n * 1024n ** 3n)
       throw new Error(`Server setup requires at least 5 GiB free on ${path}`);
   }
@@ -188,6 +195,10 @@ async function freshPreflight() {
       }
       await controlled(path);
     }
+  }
+  if (report) {
+    report.Docker = !missing.some((name) => name.startsWith("Docker"));
+    report.Nginx = !missing.includes("Nginx");
   }
   return missing;
 }
@@ -939,12 +950,13 @@ async function main() {
   await finishSetup(release);
 }
 
-try {
-  await main();
-} catch (error) {
-  console.error(`n624-latex: ${error.message}`);
-  process.exitCode =
-    Number.isInteger(error.status) && error.status > 0 && error.status <= 255
-      ? error.status
-      : 1;
-}
+if (isMainModule(import.meta.url))
+  try {
+    await main();
+  } catch (error) {
+    console.error(`n624-latex: ${error.message}`);
+    process.exitCode =
+      Number.isInteger(error.status) && error.status > 0 && error.status <= 255
+        ? error.status
+        : 1;
+  }

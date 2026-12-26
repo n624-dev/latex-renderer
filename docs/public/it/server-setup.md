@@ -6,8 +6,8 @@ description: Configura autenticazione, HTTPS e limiti di esecuzione su un server
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "c6bf3fbae3ff"
-translatedFrom: "03999d3d62eb"
+revision: "a687904e53d4"
+translatedFrom: "ad0b9e525434"
 ---
 
 ## Scegliere una procedura {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "03999d3d62eb"
 Per una nuova installazione, [prepara il server](/it/docs/self-hosting/#準備するもの) e apri l’assistente in un **browser**. Su un’installazione esistente, lo stesso assistente permette di modificare l’accesso e i limiti di esecuzione.
 
 - Esegui `sudo /usr/bin/n624-latex server setup --plan` sul server per verificare i pacchetti richiesti e lo spazio libero. Risolvi i problemi segnalati e ripeti la verifica.
-- Per modificare un’installazione esistente con HTTPS dedicato o HTTPS nella LAN (Akebi), aggiungi `--ingress` al comando di avvio.
+- La prima configurazione prevede cinque passaggi. Dopo l’installazione, controlla lo stato nella panoramica e applica un gruppo di impostazioni alla volta. Usa `--ingress` per aprire direttamente Rete e HTTPS. I controlli automatici non prolungano la sessione. Si chiude dopo 10 minuti di inattività o 30 minuti in totale.
 - Se Docker segnala moduli del kernel mancanti su un host minimale, segui le indicazioni e riprova. Per esempio, se è richiesto `nf_tables`, un amministratore deve eseguire `sudo modprobe nf_tables`.
 
 ## Aprire nel browser {#ブラウザで開く}

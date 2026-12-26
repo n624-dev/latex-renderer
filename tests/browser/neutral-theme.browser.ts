@@ -52,7 +52,7 @@ const themes = [
 describe.each([0, 1, 2])("shipped stylesheet %i", (kind) => {
   const stylesheet = css[kind];
   if (!stylesheet) throw new Error("Stylesheet not found");
-  const supportedThemes = kind === 0 ? themes : themes.slice(0, 2);
+  const supportedThemes = themes;
   for (const theme of supportedThemes) {
     it.each([390, 1280])(
       `${theme.name} at %ipx keeps control sizes and contrast`,
@@ -166,26 +166,19 @@ describe.each([0, 1, 2])("shipped stylesheet %i", (kind) => {
               overflow: document.documentElement.scrollWidth > innerWidth,
             };
           });
-          if (kind === 0) expect(result.tinted.length).toBeGreaterThan(0);
-          else expect(result.tinted).toEqual([]);
+          expect(result.tinted.length).toBeGreaterThan(0);
           expect(result.background).toBe(
-            kind === 0
-              ? theme.expected === "light"
-                ? "rgb(255, 255, 255)"
-                : "rgb(22, 24, 27)"
-              : theme.expected === "light"
-                ? "rgb(245, 245, 245)"
-                : "rgb(17, 17, 17)",
+            theme.expected === "light"
+              ? "rgb(255, 255, 255)"
+              : "rgb(22, 24, 27)",
           );
           expect(result.textContrast).toBeGreaterThanOrEqual(7);
           expect(result.mutedContrast).toBeGreaterThanOrEqual(4.5);
           for (const button of result.buttons) {
             expect(button.contrast).toBeGreaterThanOrEqual(4.5);
-            expect(button.height).toBeGreaterThanOrEqual(
-              kind === 0 && width > 720 ? 36 : 44,
-            );
+            expect(button.height).toBeGreaterThanOrEqual(width > 720 ? 36 : 44);
           }
-          expect(result.focusWidth).toBe(kind === 0 ? "2px" : "3px");
+          expect(result.focusWidth).toBe("2px");
           expect(result.focusContrast).toBeGreaterThanOrEqual(3);
           expect(result.overflow).toBe(false);
         } finally {

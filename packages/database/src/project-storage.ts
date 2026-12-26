@@ -33,6 +33,22 @@ type CleanupResult = {
   retainedSources?: SourceRetention[];
 };
 
+// Input files that a live project of the user still needs.
+const projectSourceRefsSql = `WITH owned AS (SELECT id,display_name FROM projects WHERE owner_user_id=:userId AND deleted_at IS NULL),
+  refs(project_id,source_id) AS (
+    SELECT r.project_id,r.source_id FROM owned p JOIN project_revisions r ON r.project_id=p.id
+    UNION SELECT f.project_id,f.source_id FROM owned p JOIN project_draft_files f ON f.project_id=p.id
+    UNION SELECT r.project_id,j.source_id FROM owned p JOIN project_revisions r ON r.project_id=p.id
+      JOIN jobs j ON j.project_revision_id=r.id
+      WHERE j.user_id=:userId AND ${userJobSql("j")} AND ${jobRetainsSourceSql("j")}
+    UNION SELECT d.project_id,j.source_id FROM owned p JOIN job_draft_inputs d ON d.project_id=p.id
+      JOIN jobs j ON j.id=d.job_id
+      WHERE j.user_id=:userId AND ${userJobSql("j")} AND ${jobRetainsSourceSql("j")}
+    UNION SELECT d.project_id,f.source_id FROM owned p JOIN job_draft_inputs d ON d.project_id=p.id
+      JOIN jobs j ON j.id=d.job_id JOIN job_draft_input_files f ON f.job_id=j.id
+      WHERE j.user_id=:userId AND ${userJobSql("j")} AND ${jobRetainsDraftInputSql("j")}
+  )`;
+
 export class ProjectStorage {
   constructor(private readonly db: RendererDatabase) {}
 
@@ -86,6 +102,15 @@ export class ProjectStorage {
     };
   }
 
+  projectSourceIds(actor: ProjectActor) {
+    return this.db.raw
+      .prepare(
+        `${projectSourceRefsSql} SELECT DISTINCT source_id FROM refs WHERE source_id IS NOT NULL`,
+      )
+      .all({ userId: actor.userId })
+      .map((row) => String(row.source_id));
+  }
+
   reservations(actor: ProjectActor, projectId?: string) {
     return (
       this.db.raw
@@ -113,20 +138,7 @@ export class ProjectStorage {
       const enforced = this.db.jobs.storageBreakdownForUser(userId);
       const { visible } = this.db.jobs.describeStorageQuota(userId, enforced);
       // Count an archive once per live project and once for the entire account.
-      const refs = `WITH owned AS (SELECT id,display_name FROM projects WHERE owner_user_id=:userId AND deleted_at IS NULL),
-        refs(project_id,source_id) AS (
-          SELECT r.project_id,r.source_id FROM owned p JOIN project_revisions r ON r.project_id=p.id
-          UNION SELECT f.project_id,f.source_id FROM owned p JOIN project_draft_files f ON f.project_id=p.id
-          UNION SELECT r.project_id,j.source_id FROM owned p JOIN project_revisions r ON r.project_id=p.id
-            JOIN jobs j ON j.project_revision_id=r.id
-            WHERE j.user_id=:userId AND ${userJobSql("j")} AND ${jobRetainsSourceSql("j")}
-          UNION SELECT d.project_id,j.source_id FROM owned p JOIN job_draft_inputs d ON d.project_id=p.id
-            JOIN jobs j ON j.id=d.job_id
-            WHERE j.user_id=:userId AND ${userJobSql("j")} AND ${jobRetainsSourceSql("j")}
-          UNION SELECT d.project_id,f.source_id FROM owned p JOIN job_draft_inputs d ON d.project_id=p.id
-            JOIN jobs j ON j.id=d.job_id JOIN job_draft_input_files f ON f.job_id=j.id
-            WHERE j.user_id=:userId AND ${userJobSql("j")} AND ${jobRetainsDraftInputSql("j")}
-        ), archives AS (SELECT id,size FROM sources WHERE owner_user_id=:userId AND purpose='user' AND status!='deleted')`;
+      const refs = `${projectSourceRefsSql}, archives AS (SELECT id,size FROM sources WHERE owner_user_id=:userId AND purpose='user' AND status!='deleted')`;
       const unassigned = this.db.raw
         .prepare(
           `${refs}

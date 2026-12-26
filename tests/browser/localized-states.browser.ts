@@ -123,10 +123,14 @@ describe.skipIf(browserSettings().engine !== "chromium")(
           await page.goto(setup.bootstrapUrl);
           const setupMessages = setupTexts(locale) as {
             applyUnconfirmed: string;
-            recovered: string;
+            recoveredAndVerified: string;
             recoverInterruptedSetup: string;
           };
           expect(await page.locator("html").getAttribute("lang")).toBe(locale);
+          await page.locator("#open-runtime").click();
+          await page
+            .locator('[id="setting-runtime.maxQueueLength"]')
+            .fill("42");
           await page.locator("#settings button[type=submit]").click();
           await page.locator("#apply").click();
           const status = page.locator("#status");
@@ -138,9 +142,10 @@ describe.skipIf(browserSettings().engine !== "chromium")(
           );
           await assertFitsAt200Percent(page, "#recover");
           await page.locator("#recover").click();
+          await page.locator("#confirm").click();
           await expect
             .poll(() => status.textContent())
-            .toBe(setupMessages.recovered);
+            .toBe(setupMessages.recoveredAndVerified);
           expect(recovered).toBe(true);
           expect(webErrors).toEqual([]);
         } finally {

@@ -935,7 +935,7 @@ function consentPage(
   const heading = escapeHtml(
     text.request.replace("{clientName}", () => clientName),
   );
-  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(text.title)} | LaTeX Renderer</title><link rel="stylesheet" href="/assets/styles.css"></head><body><header class="top"><a class="brand" href="/"><img src="/favicon.svg" alt="" width="22" height="22">LaTeX Renderer</a></header><main class="page"><div class="hero"><h1>${escapeHtml(text.authorize)}</h1><p>${heading}</p></div><section class="card"><h2>${escapeHtml(text.actions)}</h2><ul>${scopes}</ul><p class="muted">${escapeHtml(text.ownership)}</p><details><summary>${escapeHtml(text.identifiers)}</summary><ul>${request.scopes.map((scope) => `<li><code>${escapeHtml(scope)}</code></li>`).join("")}</ul></details><form class="actions" method="post" action="/oauth/authorize">${Object.entries(
+  return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(text.title)} | LaTeX Renderer</title><link rel="stylesheet" href="/assets/styles.css"></head><body><header class="top"><a class="brand" href="/">LaTeX Renderer</a></header><main class="auth"><div class="stack"><h1>${escapeHtml(text.authorize)}</h1><p>${heading}</p><h2>${escapeHtml(text.actions)}</h2><ul>${scopes}</ul><p class="muted">${escapeHtml(text.ownership)}</p><details><summary>${escapeHtml(text.identifiers)}</summary><ul>${request.scopes.map((scope) => `<li><code>${escapeHtml(scope)}</code></li>`).join("")}</ul></details><form class="actions" method="post" action="/oauth/authorize">${Object.entries(
     fields,
   )
     .filter((entry): entry is [string, string] => entry[1] !== undefined)
@@ -945,7 +945,7 @@ function consentPage(
     )
     .join(
       "",
-    )}<button type="submit" name="decision" value="approve">${escapeHtml(text.approve)}</button><button class="secondary" type="submit" name="decision" value="deny">${escapeHtml(text.deny)}</button></form></section></main></body></html>`;
+    )}<div class="actions"><button type="submit" name="decision" value="deny">${escapeHtml(text.deny)}</button><button class="primary" type="submit" name="decision" value="approve">${escapeHtml(text.approve)}</button></div></form></div></main></body></html>`;
 }
 
 function scopeDescription(

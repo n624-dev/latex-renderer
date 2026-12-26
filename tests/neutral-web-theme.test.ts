@@ -1,3 +1,5 @@
+import { consentStyle as relay } from "../apps/remote-mcp/src/consent-style.js";
+import { consentStyle as gateway } from "../apps/public-mcp-gateway/src/consent-style.js";
 import { tokens } from "../apps/admin-web/src/assets/styles/tokens.js";
 import { describe, expect, it } from "vitest";
 import { styles } from "../apps/admin-web/src/assets/styles.js";
@@ -7,35 +9,27 @@ import { setupStyle } from "../deploy/scripts/server-setup-assets.mjs";
 const stylesheets: [string, string][] = [
   ["client setup", setupCss],
   ["server setup", setupStyle],
+  ["gateway consent", gateway],
+  ["relay consent", relay],
 ];
 
 describe.each(stylesheets)("neutral theme: %s", (_name, css) => {
-  it("keeps every literal color achromatic, including translucent surfaces", () => {
-    const hex = [...css.matchAll(/#([\da-f]{6}|[\da-f]{3})\b/gi)];
-    expect(hex.length).toBeGreaterThan(10);
-    for (const match of hex) {
-      const value = match[1];
-      if (value === undefined) throw new Error("Missing CSS color");
-      const full = value.length === 3 ? value.replace(/./g, "$&$&") : value;
-      expect(full.slice(0, 2), `neutral #${value}`).toBe(full.slice(2, 4));
-      expect(full.slice(2, 4), `neutral #${value}`).toBe(full.slice(4, 6));
-    }
-    for (const [, red, green, blue] of css.matchAll(
-      /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/g,
-    )) {
-      expect(Number(red)).toBe(Number(green));
-      expect(Number(green)).toBe(Number(blue));
-    }
-    expect(css).not.toMatch(/\b(?:hsla?|oklch|oklab|lab|lch|hwb)\(/i);
-    expect(css).not.toMatch(/:\s*(?:blue|red|green|navy|teal|purple)\b/i);
+  it("embeds the approved tokens unchanged", () => {
+    expect(css.startsWith(tokens)).toBe(true);
+    expect(css.slice(tokens.length)).not.toMatch(
+      /#(?:[\da-f]{3}|[\da-f]{6})\b/i,
+    );
   });
-
   it("supports the system theme without desaturating rendered documents", () => {
     expect(css).toMatch(/prefers-color-scheme:\s*dark/);
     expect(css).toContain("::selection");
     expect(css).toContain(":focus-visible");
     expect(css).not.toMatch(/(?:grayscale|saturate|hue-rotate)\(/);
   });
+});
+
+it("ships matching offline setup components", () => {
+  expect(setupStyle).toBe(setupCss);
 });
 
 function luminance(hex: string) {

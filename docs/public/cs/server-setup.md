@@ -6,8 +6,8 @@ description: Nastavte přihlášení, HTTPS a provozní limity připraveného se
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "cc8e2d9d1fe8"
-translatedFrom: "03999d3d62eb"
+revision: "5e6068f3e569"
+translatedFrom: "ad0b9e525434"
 ---
 
 ## Volba postupu {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "03999d3d62eb"
 Pro novou instalaci [připravte server](/cs/docs/self-hosting/#準備するもの) a otevřete průvodce v **prohlížeči**. U stávající instalace stejným průvodcem změníte metodu přihlášení a provozní limity.
 
 - Na serveru spusťte `sudo /usr/bin/n624-latex server setup --plan` a zkontrolujte potřebné balíčky a volné místo. Doplňte uvedené požadavky a kontrolu zopakujte.
-- Při změně existující instalace s vyhrazeným HTTPS nebo HTTPS v LAN (Akebi) přidejte ke spouštěcímu příkazu `--ingress`.
+- První nastavení má pět kroků. Po instalaci zkontrolujte stav v přehledu a měňte vždy jednu skupinu nastavení. Volba `--ingress` otevře přímo síť a HTTPS. Automatické kontroly relaci neprodlouží. Skončí po 10 minutách nečinnosti nebo celkem po 30 minutách.
 - Pokud Docker na minimálním hostiteli hlásí chybějící moduly jádra, postupujte podle pokynů a zkuste to znovu. Pokud například vyžaduje `nf_tables`, správce musí spustit `sudo modprobe nf_tables`.
 
 ## Otevření v prohlížeči {#ブラウザで開く}

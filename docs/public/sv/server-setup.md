@@ -6,8 +6,8 @@ description: Ställ in autentisering, HTTPS och körningsgränser på en förber
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "c194db9e5c33"
-translatedFrom: "03999d3d62eb"
+revision: "0a5ac5603622"
+translatedFrom: "ad0b9e525434"
 ---
 
 ## Välj metod {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "03999d3d62eb"
 För en ny installation, [förbered servern](/sv/docs/self-hosting/#準備するもの) och öppna guiden i en **webbläsare**. På en befintlig installation kan samma guide ändra inloggning och körningsgränser.
 
 - Kör `sudo /usr/bin/n624-latex server setup --plan` på servern för att kontrollera nödvändiga paket och ledigt utrymme. Åtgärda bristerna som visas och kör kontrollen på nytt.
-- Lägg till `--ingress` i startkommandot för att ändra en befintlig installation med dedikerad HTTPS eller HTTPS i det lokala nätet (Akebi).
+- Den första konfigurationen har fem steg. Kontrollera sedan status i översikten och tillämpa en grupp inställningar i taget. Använd `--ingress` för att öppna nätverk och HTTPS direkt. Automatiska kontroller förlänger inte sessionen. Den stängs efter 10 minuters inaktivitet eller totalt 30 minuter.
 - Om Docker rapporterar saknade kärnmoduler på en minimal värd, följ anvisningarna och försök igen. Om till exempel `nf_tables` krävs behöver en administratör köra `sudo modprobe nf_tables`.
 
 ## Öppna i en webbläsare {#ブラウザで開く}

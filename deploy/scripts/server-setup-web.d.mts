@@ -4,6 +4,18 @@ export function startServerSetupWeb(
   host: ServerSetupSessionHost,
   options?: {
     lifetimeMs?: number;
+    terms?: (provider: unknown, issuerId: string) => Promise<string>;
+    prerequisites?: Record<string, number | string | boolean>;
+    openHost?: (
+      section: string,
+    ) => ServerSetupSessionHost | Promise<ServerSetupSessionHost>;
+    dashboard?: {
+      setupOverview(review: unknown): Promise<Record<string, unknown>>;
+      setupOwners(): unknown[] | Promise<unknown[]>;
+      setupPoints(): Promise<unknown>;
+      setupTerms(provider: unknown, issuerId: string): Promise<string>;
+      setupAction(action: string, value: string): Promise<void>;
+    };
     idleMs?: number;
     listenAddress?: string;
     allowedNetworks?: string[];

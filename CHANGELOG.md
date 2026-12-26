@@ -8,6 +8,8 @@
 - Follow software, TeX and backup operations without reloading. Owners can refresh software candidates from Administration. This can start an installation if automatic updates are enabled. Check for updates only checks the version (#616).
 - Administration now keeps job and input file lists up to date while you work. Select jobs for bulk deletion or prepare a batch, issue a missing key in another tab and return without losing your files. If key issuance is uncertain, the dialog blocks a repeat and explains how to check the result (#616).
 - Conversion history updates automatically and keeps expired conversions until their records expire. Deleting a conversion removes it from history. Results show previews, warnings and the original TeX errors. Follow a file and line link to edit a saved revision (#616).
+- Server setup now guides first installation in five steps. Run `sudo n624-latex server setup --web` after installation to check live status, edit one group of settings, manage relay keys or review update recovery points. The wizard warns before it closes. Client setup and both connection approval flows have been updated (#616).
+
 - App and Admin JSON reads support private conditional refreshes. Background reads with `X-Background-Refresh: 1` leave the browser session idle deadline unchanged (#616).
 - Public, sign-in, app and administration pages share a new header, phone navigation and theme controls. Open Administration → Settings for configuration and Administration → Backups for owner-only backup operations. System still shows service health and maintenance.
 - The web app checks for missing files in your browser before upload. Add a file at the referenced path or continue converting with the current selection.
