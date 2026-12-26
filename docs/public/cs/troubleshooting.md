@@ -4,10 +4,10 @@ category: Řešení potíží a zabezpečení
 title: Řešení potíží
 description: Najděte příčinu chyb přihlášení, instalace, převodu a stahování.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "acf1f46808a7"
-translatedFrom: "e5ae8bbeddd2"
+revision: "84bf95fe3e05"
+translatedFrom: "59b55b859db2"
 ---
 
 ## Kde začít {#確認する順序}
@@ -47,7 +47,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **Cíl je obsazený nebo se zobrazuje `OUTPUT_BUSY`.**
   Zavřete prohlížeč s otevřeným výstupním PDF nebo vyčkejte na dokončení procesu zapisujícího do stejné složky a opakujte stažení.
 - **Výsledek vypršel nebo došlo místo.**
-  Po vypršení platnosti převeďte znovu uloženou revizi nebo místní soubory. Pokud jste vyčerpali kvótu, smažte nepotřebné dokončené úlohy. Je-li plný disk serveru, obraťte se na správce.
+  Po vypršení platnosti převeďte znovu uloženou revizi nebo místní soubory. Pokud jste vyčerpali kvótu, smažte nepotřebné dokončené úlohy. Je-li plný disk serveru, obraťte se na správce. Nepotřebné uložené revize můžete také [naplánovat a odstranit](/cs/docs/cli/#revision-cleanup).
 
 ## Úložiště výstupů vykreslování na vlastním serveru {#output-storage}
 

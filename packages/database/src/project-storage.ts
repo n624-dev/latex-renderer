@@ -1,10 +1,18 @@
-import { AppError, nowIso, sha256Hex } from "@latex-renderer/shared";
+import { jobIsFinalSql } from "./artifact-availability.js";
+import {
+  decodePageCursor,
+  encodePageCursor,
+  AppError,
+  nowIso,
+  sha256Hex,
+} from "@latex-renderer/shared";
 import type { RendererDatabase } from "./index.js";
 import type { ProjectActor } from "./project-operations.js";
 import {
   assertSourceWritable,
   jobRetainsDraftInputSql,
   jobRetainsSourceSql,
+  noSourceDownloadLeaseSql,
   sourceExpirySql,
   sourceReferenceKindsSql,
   sourceReferenceSetsSql,
@@ -25,8 +33,165 @@ type CleanupResult = {
   retainedSources?: SourceRetention[];
 };
 
+// Input files that a live project of the user still needs.
+const projectSourceRefsSql = `WITH owned AS (SELECT id,display_name FROM projects WHERE owner_user_id=:userId AND deleted_at IS NULL),
+  refs(project_id,source_id) AS (
+    SELECT r.project_id,r.source_id FROM owned p JOIN project_revisions r ON r.project_id=p.id
+    UNION SELECT f.project_id,f.source_id FROM owned p JOIN project_draft_files f ON f.project_id=p.id
+    UNION SELECT r.project_id,j.source_id FROM owned p JOIN project_revisions r ON r.project_id=p.id
+      JOIN jobs j ON j.project_revision_id=r.id
+      WHERE j.user_id=:userId AND ${userJobSql("j")} AND ${jobRetainsSourceSql("j")}
+    UNION SELECT d.project_id,j.source_id FROM owned p JOIN job_draft_inputs d ON d.project_id=p.id
+      JOIN jobs j ON j.id=d.job_id
+      WHERE j.user_id=:userId AND ${userJobSql("j")} AND ${jobRetainsSourceSql("j")}
+    UNION SELECT d.project_id,f.source_id FROM owned p JOIN job_draft_inputs d ON d.project_id=p.id
+      JOIN jobs j ON j.id=d.job_id JOIN job_draft_input_files f ON f.job_id=j.id
+      WHERE j.user_id=:userId AND ${userJobSql("j")} AND ${jobRetainsDraftInputSql("j")}
+  )`;
+
 export class ProjectStorage {
   constructor(private readonly db: RendererDatabase) {}
+
+  /** Size-ordered pages have separate cursors from chronological history. */
+  results(actor: ProjectActor, cursor: string | undefined, limit: number) {
+    const after = decodePageCursor(cursor, ["size", "id"], "storage-results");
+    const items = this.db.raw
+      .prepare(
+        `
+      SELECT j.id,j.entrypoint,j.created_at AS createdAt,j.output_size AS outputBytes,
+        p.id AS projectId,p.display_name AS projectName,
+        ${jobIsFinalSql} AS isFinal,${sourceExpirySql("s")} AS sourceExpiresAt
+      FROM jobs j
+      LEFT JOIN project_revisions r ON r.id=j.project_revision_id
+      LEFT JOIN projects p ON p.id=r.project_id AND p.owner_user_id=j.user_id AND p.deleted_at IS NULL
+      LEFT JOIN sources s ON s.id=j.source_id AND s.owner_user_id=j.user_id AND s.purpose='user' AND s.status='ready' AND s.one_off_download=1
+      WHERE j.user_id=:userId AND ${userJobSql("j")} AND j.deleted_at IS NULL
+        AND j.status IN ('succeeded','failed','timeout','canceled','rejected') AND j.output_size>0
+        AND NOT EXISTS (SELECT 1 FROM job_draft_inputs d WHERE d.job_id=j.id)
+        AND (:size IS NULL OR (j.output_size,j.id)<(:size,:id))
+      ORDER BY j.output_size DESC,j.id DESC LIMIT :limit`,
+      )
+      .all({
+        userId: actor.userId,
+        size: after?.size ?? null,
+        id: after?.id ?? null,
+        limit: limit + 1,
+      }) as {
+      id: string;
+      entrypoint: string | null;
+      createdAt: string;
+      outputBytes: number;
+      projectId: string | null;
+      projectName: string | null;
+      isFinal: number;
+      sourceExpiresAt: string | null;
+    }[];
+    const hasMore = items.length > limit;
+    if (hasMore) items.pop();
+    const last = items.at(-1);
+    return {
+      items: items.map((row) => ({ ...row, isFinal: !!row.isFinal })),
+      hasMore,
+      nextCursor:
+        hasMore && last
+          ? encodePageCursor(
+              { size: String(last.outputBytes), id: last.id },
+              "storage-results",
+            )
+          : null,
+    };
+  }
+
+  projectSourceIds(actor: ProjectActor) {
+    return this.db.raw
+      .prepare(
+        `${projectSourceRefsSql} SELECT DISTINCT source_id FROM refs WHERE source_id IS NOT NULL`,
+      )
+      .all({ userId: actor.userId })
+      .map((row) => String(row.source_id));
+  }
+
+  reservations(actor: ProjectActor, projectId?: string) {
+    return (
+      this.db.raw
+        .prepare(
+          `SELECT COUNT(*) AS count FROM jobs j WHERE j.user_id=:userId AND ${userJobSql("j")}
+      AND j.status IN ('reserved','uploading','queued','validating','running')
+      ${projectId ? `AND j.id IN (${projectLinkedJobIdsSql})` : ""}`,
+        )
+        .get({ userId: actor.userId, ...(projectId ? { projectId } : {}) }) as {
+        count: number;
+      }
+    ).count;
+  }
+
+  account(
+    actor: ProjectActor,
+    defaultMaxBytes: number,
+    outputReservationBytes: number,
+    cursor: string | undefined,
+    limit: number,
+  ) {
+    const after = decodePageCursor(cursor, ["size", "id"], "storage-projects");
+    const userId = actor.userId;
+    return this.db.readSnapshot(() => {
+      const enforced = this.db.jobs.storageBreakdownForUser(userId);
+      const { visible } = this.db.jobs.describeStorageQuota(userId, enforced);
+      // Count an archive once per live project and once for the entire account.
+      const refs = `${projectSourceRefsSql}, archives AS (SELECT id,size FROM sources WHERE owner_user_id=:userId AND purpose='user' AND status!='deleted')`;
+      const unassigned = this.db.raw
+        .prepare(
+          `${refs}
+        SELECT COUNT(*) AS count,COALESCE(SUM(size),0) AS bytes FROM archives WHERE id NOT IN (SELECT source_id FROM refs WHERE source_id IS NOT NULL)`,
+        )
+        .get({ userId }) as { count: number; bytes: number };
+      const items = this.db.raw
+        .prepare(
+          `${refs}, totals AS (
+        SELECT p.id,p.display_name AS displayName, COALESCE(SUM(s.size),0) AS sourceBytes,
+          (SELECT COUNT(*) FROM project_revisions r WHERE r.project_id=p.id) AS revisionCount
+        FROM owned p LEFT JOIN refs ON refs.project_id=p.id LEFT JOIN archives s ON s.id=refs.source_id GROUP BY p.id)
+        SELECT * FROM totals WHERE :size IS NULL OR (sourceBytes,id)<(CAST(:size AS INTEGER),:id)
+        ORDER BY sourceBytes DESC,id DESC LIMIT :limit`,
+        )
+        .all({
+          userId,
+          size: after?.size ?? null,
+          id: after?.id ?? null,
+          limit: limit + 1,
+        }) as {
+        id: string;
+        displayName: string;
+        revisionCount: number;
+        sourceBytes: number;
+      }[];
+      const hasMore = items.length > limit;
+      if (hasMore) items.pop();
+      const last = items.at(-1);
+      return {
+        quotaBytes: this.db.settings.value(
+          "max_user_storage_bytes",
+          defaultMaxBytes,
+        ),
+        quotaUsedBytes: enforced.totalBytes,
+        sourceBytes: visible.sourceBytes,
+        outputBytes: visible.outputBytes,
+        reservedOutputBytes: visible.reservedOutputBytes,
+        reservationCount: this.reservations(actor),
+        outputReservationBytes,
+        unassigned,
+        items,
+        hasMore,
+        nextCursor:
+          hasMore && last
+            ? encodePageCursor(
+                { size: String(last.sourceBytes), id: last.id },
+                "storage-projects",
+              )
+            : null,
+      };
+    });
+  }
 
   usage(
     actor: ProjectActor,
@@ -448,7 +613,8 @@ export class ProjectStorage {
        SELECT ${sourceExpirySql("s")} AS expires_at, s.deletion_status, ${sourceReferenceKindsSql("s")} AS referenceKinds,
         EXISTS(SELECT 1 FROM retaining_jobs j WHERE j.lease_owner IS NOT NULL) AS worker,
         EXISTS(SELECT 1 FROM retaining_jobs j JOIN artifact_download_leases l ON l.job_id=j.id
-          WHERE l.expires_at>:now) AS download
+          WHERE l.expires_at>:now)
+          OR NOT ${noSourceDownloadLeaseSql("s", ":now")} AS download
        FROM sources s WHERE s.id=:id AND s.owner_user_id=:userId AND s.status!='deleted'`,
     );
     return ids.flatMap((sourceId) => {

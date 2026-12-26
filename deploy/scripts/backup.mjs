@@ -344,6 +344,12 @@ async function createBackup(createOnly) {
 }
 
 function reconcileSnapshotOutputs(database) {
+  // Schemas before migration 50 do not have pages with other PNG sizes.
+  const variants = database
+    .prepare(
+      "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='job_preview_variants'",
+    )
+    .get();
   database.exec(`
     BEGIN;
     -- Preview files and work directories are omitted. Release their row
@@ -352,6 +358,7 @@ function reconcileSnapshotOutputs(database) {
       WHERE artifact_id IN (SELECT id FROM artifacts WHERE type='preview');
     DELETE FROM artifacts WHERE type='preview';
     DELETE FROM job_preview_requests;
+    ${variants ? "DELETE FROM job_preview_variants;" : ""}
 
     UPDATE artifacts AS a SET storage_available=0
       WHERE ${availableUnbackedArtifactSql};

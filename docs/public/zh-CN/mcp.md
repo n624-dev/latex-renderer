@@ -6,8 +6,8 @@ description: 通过 OAuth 连接 Remote MCP，或通过 Local MCP 直接处理�
 navOrder: 45
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "d03a0cfc7a9f"
-translatedFrom: "796241a3a226"
+revision: "4ad9c506419c"
+translatedFrom: "fcd9bd6df4fd"
 ---
 
 ## 使用 Remote MCP 连接 {#通常はremote-mcpを使う}
@@ -40,6 +40,8 @@ translatedFrom: "796241a3a226"
 用 `render_project_revision` 渲染已保存的版本。即使成功也要查看 `get_render_diagnostics`，并按 `get_render_artifacts` 中的 `pageCount` 用 `get_render_preview` 检查所有页面。将 `projectId`, `revisionId`, `jobId` 传给 `get_project_revision_downloads` 获取 TeX ZIP 和已检查的 PDF。核对 SHA-256 和有效期。
 
 通过直连 Remote MCP，调用 `get_render_artifacts` 并传入 `sourceId`，还可用 `path` 指定相对于源文件根目录的路径，以获取自己拥有的单次渲染源 ZIP 或文件的交付信息。传入 `jobId` 也可以获取自己拥有的失败作业的源 ZIP。内容大小在内联限制以内时可使用资源 URI 读取，也可以作为源文件所有者登录浏览器并打开受保护的链接。请将返回的文件名和路径视为不可信数据。
+
+通过公共网关时，`get_render_artifacts` 也接受同样的 `sourceId` 和可选的 `path`。对于失败的作业，请传入作业中显示的 `sourceId`。下载链接会过期，需要时请再次调用该工具获取新链接。如果返回 `renderer_upgrade_required`，请更新所连接的 Renderer 及其代理。
 
 ### 恢复附件导入结果 {#添付の取り込み結果を確認する}
 
@@ -77,7 +79,7 @@ translatedFrom: "796241a3a226"
 > | 已保存的版本 | `list_project_revision_files`, `get_project_revision_file`, `get_project_revision_diff`, `get_project_revision_downloads` |
 > | 草稿 | `get_project_draft`, `open_project_draft`, `get_project_draft_file`, `apply_project_changes`, `render_project_draft`, `save_project_draft` |
 > | 文档要求和检查记录 | `get_project_document_state`, `update_project_document_conditions`, `adopt_project_revision`, `record_project_pdf_review`, `list_project_pdf_reviews` |
-> | 版本保留 | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status` |
+> | 版本保留 | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status`, `get_project_final_version`, `update_project_final_version` |
 > | 上传恢复和已启用的附件 | `get_source_upload_status`, `import_source_attachment`, `get_source_attachment_status` |
 > | 直连验证（仅限指定测试账号） | `verify_attachment_delivery_origin` |
 > | 检查         | `get_render_diagnostics`, `read_render_log`, `get_render_artifacts`, `get_render_manifest` |
@@ -98,6 +100,7 @@ translatedFrom: "796241a3a226"
 > - **预览与资源读取。** 起初仅生成第 1 页，通过 `get_render_preview` 或预览资源指定其他页面可按需生成。准备期间请重新请求同一作业的同一页。旧版已生成全部预览的作业仍可使用。`previewPages` 和 PDF 的 `pageCount` 表示总页数，输出列表只返回已生成文件的实际大小和 SHA-256。支持资源读取的客户端可获取完整 PDF、日志和 SVG。参见 [MCP 结果与资源](/zh-CN/docs/reference/#mcpの結果とresource)。
 > - **标准流程和环境查询。** 无需打开网页即可依次执行 `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` 或 `get_render_preview` → 修改输入版本 → `retry_render` 或重新渲染 → 读取资源。网页结果链接供人工查看。可用的引擎和输出格式可通过 `get_renderer_capabilities` 查看。默认引擎为 `lualatex`。查询宏包和字体时每次最多返回 50 条，只有还有后续结果时才返回游标。
 > - 用 `check_document_requirements` 的 `inspectEntrypoint` 查看静态候选项及标为 `unknown` 的行。以相同参数重复调用 `probe_document_requirements`。结果（`incompatible_engine`, `missing_import`, `not_checked`）取决于环境、引擎、输入和 `checkerVersion`。遇到 `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT` 请稍后重试。组合字符序列未检查。Local MCP 使用 `Prefer: document-requirements-evidence` 并接受旧版响应。
+> - `externalProcessing` 依据宏包文档说明常规用法是否需要 shell escape 或本服务不运行的其他程序（`depends_on_use`）。是否需要取决于所用选项和命令，与是否已安装无关。未核查的宏包显示 `not_checked`。质量报告完成后，用 `renderedPdf`（`jobId`、`pdfSha256`）可将所需字体与成品 PDF 中的字体名称进行比较，结果见 `renderedPdfFonts`。同时指定 `postScriptName` 时，可将 PDF 中没有的字体标为 `not_listed`。最终质量请查看页面确认。在 Local MCP 中比较还需要 `render:pdf:inspect` 权限。
 > - `get_render_preview_sheet` 最多排列四页。`locate_render_source` 以旋转和裁剪前的左上角为原点，单位为点。`compare_render_quality` 最多比较十二页。LuaLaTeX 的 `reproducibility` 可使用每次运行的开始时间（`latest`）或固定 UTC 时间（`fixed`）。在此选项推出之前创建的作业使用受理时间，仅重试 SVG 时也是如此。请查看清单中的 `workerObservations[].appliedReproducibility`。
 > - **限流与错误。** 超出单个工具每分钟的上限时，`REMOTE_MCP_RATE_LIMIT`（状态 `429`）和重试秒数会同时出现在 `structuredContent` 与标准 `content` 中。其他用户的输入和作业按不存在处理。
 
@@ -156,6 +159,8 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 | `protect_project_revision` | 设置或取消保护 (`render:create`) |
 | `apply_project_revision_cleanup` | 移除已确认的引用并写入审计日志。查看保留原因。在 24 小时内用相同选择和 `planHash` 重发可恢复结果 (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | 在 24 小时内用 `projectId` 和 `planHash` 查看移除结果 (`render:project:read`) |
+| `get_project_final_version` | 读取最终版本和 `selectionRevision` (`render:project:state:read`) |
+| `update_project_final_version` | 经用户确认后设置、更换或取消最终版本。原来的文件恢复原到期时间，可能被删除 (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | 读取共享草稿 (`render:draft:read`) |
 | `open_project_draft` / `apply_project_changes` / `save_project_draft` | 打开、编辑和保存草稿 (`render:draft:write`) |
 | `render_project_draft` | 预览共享草稿 (`render:create` + `render:draft:write`) |

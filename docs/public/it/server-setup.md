@@ -4,10 +4,10 @@ category: Hosting in proprio
 title: Assistente di configurazione del server
 description: Configura autenticazione, HTTPS e limiti di esecuzione su un server preparato, dal browser o dal terminale.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "00463d2657f8"
-translatedFrom: "ff7dac802cb8"
+revision: "3f98c286c4b7"
+translatedFrom: "d3e81591d49c"
 ---
 
 ## Scegliere una procedura {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "ff7dac802cb8"
 Per una nuova installazione, [prepara il server](/it/docs/self-hosting/#準備するもの) e apri l’assistente in un **browser**. Su un’installazione esistente, lo stesso assistente permette di modificare l’accesso e i limiti di esecuzione.
 
 - Esegui `sudo /usr/bin/n624-latex server setup --plan` sul server per verificare i pacchetti richiesti e lo spazio libero. Risolvi i problemi segnalati e ripeti la verifica.
-- Per modificare un’installazione esistente con HTTPS dedicato o HTTPS nella LAN (Akebi), aggiungi `--ingress` al comando di avvio.
+- La prima configurazione prevede cinque passaggi. Dopo l’installazione, controlla lo stato nella panoramica e applica un gruppo di impostazioni alla volta. Usa `--ingress` per aprire direttamente Rete e HTTPS. I controlli automatici non prolungano la sessione. Si chiude dopo 10 minuti di inattività o 30 minuti in totale.
 - Se Docker segnala moduli del kernel mancanti su un host minimale, segui le indicazioni e riprova. Per esempio, se è richiesto `nf_tables`, un amministratore deve eseguire `sudo modprobe nf_tables`.
 
 ## Aprire nel browser {#ブラウザで開く}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Accedi e crea un PDF.** Usa un’altra finestra del browser per [verificare l’installazione](/it/docs/self-hosting/#導入完了の確認).
 
 Se abiliti password e OIDC in una nuova installazione, registra prima il proprietario con password e aggiungi a quell’account i valori OIDC `issuer` e `subject`. Nei limiti di esecuzione, la soglia di avvio indica la RAM libera prima di iniziare il processo, mentre il limite durante l’esecuzione indica la RAM utilizzabile dal contenitore.
+
+Se la procedura guidata segnala che non è stato possibile scrivere nel registro di controllo, verifica l’esito dell’operazione. L’errore di scrittura non annulla le modifiche già applicate.
 
 ## Verificare una modifica interrotta {#中断した変更を確認する}
 
@@ -137,7 +139,7 @@ La [pagina Sistema](/admin/system/) mostra se il limite è attivo. Solo un propr
 
 ### Conservazione di risultati e sorgenti {#render-retention-controls}
 
-In [Sistema nell’area di amministrazione](/admin/system/) puoi esaminare le impostazioni in vigore e visualizzare un’anteprima delle modifiche, anche con `n624-latex admin system config preview <key> [value]`. Imposta separatamente la conservazione dei risultati singoli, dei risultati dei progetti e delle sorgenti singole. Ogni nuovo lavoro registra questi valori all’ammissione. Anche per le anteprime delle bozze le impostazioni vengono registrate all’accettazione. L’anteprima delle modifiche nell’area di amministrazione indica che vengono modificati zero elementi esistenti, comprese le anteprime delle bozze e la cronologia dei lavori. La pulizia usa il valore predefinito dell’host per i record precedenti privi di un valore registrato. Vedi [conservazione dei risultati e protezione dei download](/it/docs/api/#render-retention).
+In [Impostazioni nell’area di amministrazione](/admin/settings/) puoi esaminare le impostazioni in vigore e visualizzare un’anteprima delle modifiche, anche con `n624-latex admin system config preview <key> [value]`. Imposta separatamente la conservazione dei risultati singoli, dei risultati dei progetti e delle sorgenti singole. Ogni nuovo lavoro registra questi valori all’ammissione. Anche per le anteprime delle bozze le impostazioni vengono registrate all’accettazione. Si applica ai nuovi lavori accettati. La pulizia usa il valore predefinito dell’host per i record precedenti privi di un valore registrato. Vedi [conservazione dei risultati e protezione dei download](/it/docs/api/#render-retention).
 
 ### Versioni precedenti e installazioni manuali {#旧版-手動配置の場合}
 

@@ -4,10 +4,10 @@ category: Web und CLI
 title: PDF, PNG und SVG abrufen
 description: Speichern Sie das PDF, laden Sie Seitenbilder herunter und exportieren Sie Formeln und TikZ-Grafiken als SVG oder wiederholen Sie deren Extraktion.
 navOrder: 55
-updated: "2026-11-25"
+updated: "2026-12-25"
 since: "v1.5.0"
-revision: "e8f57a35d291"
-translatedFrom: "e97403b09546"
+revision: "7bc37f2cdadd"
+translatedFrom: "591789b053c4"
 ---
 
 ## PDF öffnen und speichern {#pdf-を開く-保存する}
@@ -29,6 +29,18 @@ Für Bilder ganzer Seiten verwenden Sie die PNG-Vorschauen. Zunächst wird nur S
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
 ```
+
+PNGs haben standardmäßig 150 DPI. Für eine andere Größe geben Sie genau einen Wert an: Auflösung (DPI), lange Seite, Breite oder Höhe.
+
+- **Webanwendung.** Öffnen Sie auf der Ergebnisseite **Als PNG in anderer Größe speichern**, geben Sie den Wert ein und klicken Sie auf **PNG speichern**.
+- **CLI.** Ergänzen Sie `--preview-page` um `--dpi` oder eine der Optionen `--long-edge-px`, `--width-px`, `--height-px`. Das Beispiel speichert Dateien wie `.render/previews/dpi-300/page-2.png`.
+- **HTTP-API und MCP.** Geben Sie beim Abrufen einer Seitenvorschau einen der Parameter `dpi`, `longEdgePx`, `widthPx`, `heightPx` an.
+
+```sh
+n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
+```
+
+Möglich sind bis zu 1.200 DPI oder 8.192 px pro Seite. Ein Bild darf höchstens 16 Millionen Pixel und 10 MiB umfassen, bei A4 sind das etwa 400 DPI. Größere Anfragen führen zu einem Fehler, nie zu einem kleineren Bild. Das PDF wird nicht neu kompiliert.
 
 ## Formeln und TikZ als SVG speichern {#数式と-tikz-を-svg-で保存する}
 

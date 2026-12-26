@@ -4,10 +4,10 @@ category: Vianmääritys ja tietoturva
 title: Vianmääritys
 description: Selvitä kirjautumisessa, asennuksessa, muunnoksessa ja latauksessa ilmenevien ongelmien syy.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "ea8463bcfb74"
-translatedFrom: "e5ae8bbeddd2"
+revision: "32351d0c30fb"
+translatedFrom: "59b55b859db2"
 ---
 
 ## Ensimmäiset tarkistukset {#確認する順序}
@@ -47,7 +47,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **Kohde on käytössä tai näet virheen `OUTPUT_BUSY`.**
   Sulje tulos-PDF:ää käyttävä katseluohjelma tai odota, että samaan kansioon kirjoittava prosessi valmistuu. Yritä sitten latausta uudelleen.
 - **Tulos on vanhentunut tai tallennustila on lopussa.**
-  Muunna vanhentunut tulos uudelleen tallennetusta versiosta tai paikallisista tiedostoista. Jos kiintiösi on täynnä, poista tarpeettomia valmiita töitä. Jos palvelimen levy on täynnä, ota yhteys ylläpitäjään.
+  Muunna vanhentunut tulos uudelleen tallennetusta versiosta tai paikallisista tiedostoista. Jos kiintiösi on täynnä, poista tarpeettomia valmiita töitä. Jos palvelimen levy on täynnä, ota yhteys ylläpitäjään. Voit myös [suunnitella tallennettujen versioiden siivouksen ja poistaa tarpeettomat](/fi/docs/cli/#revision-cleanup).
 
 ## Renderöintitulosten tallennustila omalla palvelimella {#output-storage}
 

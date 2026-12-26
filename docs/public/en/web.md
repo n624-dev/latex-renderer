@@ -4,10 +4,10 @@ category: Web app
 title: Edit and compile in the browser
 description: Compile a TeX file or ZIP, edit project drafts, and download PDF and SVG output.
 navOrder: 12
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "360d236bad7a"
-translatedFrom: "9e0ef43afa5c"
+revision: "09b3aa8261da"
+translatedFrom: "558ed87fc42a"
 ---
 
 ## Convert files to a PDF {#ブラウザでpdfへ変換}
@@ -15,10 +15,14 @@ translatedFrom: "9e0ef43afa5c"
 1. Open the [web app](/app/) and sign in using the method your administrator provides.
 2. Choose files or drop them onto the page.
    - For a self-contained document, choose its `.tex` file.
-   - For images, bibliographies, or files referenced with commands such as `\input`, place the document and its dependencies in one `.zip`. See [supported files and ZIP layout](/en/docs/projects/).
-   - If you select several `.tex` files individually, each is compiled as its own document.
-3. If the ZIP contains several `.tex` files and the app asks which to compile, select the main document (the entrypoint).
+   - For images, bibliographies, or files referenced with commands such as `\input`, select all the files together or choose the folder under **Project folder**. You can also drop either onto the page, or use one `.zip`. See [supported files and ZIP layout](/en/docs/projects/).
+   - If you select only `.tex` files, choose whether each is compiled as its own document or all of them together as one document. Together is preselected when `main.tex` is among them.
+   - Hidden files and unsupported file types in a folder are not sent. The page lists them before you convert.
+3. A `main.tex` at the top level is the main document (the entrypoint). If there is none and several `.tex` files are found, select the main document.
+   - Before upload, the browser checks for missing files. If it finds one, it shows the file and line that refer to it. Choose **Add file** to put it at the expected path, or convert anyway. The check can miss names built with macros.
 4. Choose **Convert to PDF**. The results page displays the completed PDF and page previews.
+
+The browser counts jobs with unknown status toward the limit of three. If documents are waiting, choose **Send again** when the connection returns. The browser resumes checking accepted jobs.
 
 To use an engine other than LuaLaTeX, open **Destination and output options** and select **Engine**. The [rendering environment](/app/environment/) lists available engines and shows which support verified PDF output, SVG output, and SVG placement. pLaTeX and upLaTeX require the Japanese collection on the server.
 
@@ -29,7 +33,7 @@ To use an engine other than LuaLaTeX, open **Destination and output options** an
 3. Leave **Auto compile** on to update the PDF when you pause typing. Choose **Compile** to update it immediately.
 4. Choose **Save a revision** to keep the input in the project history. Choose **Edit from this revision** to start editing a saved version. If you have a working draft, the editor asks before replacing it.
 
-Use **Manage files** to add or attach files. Open **Settings** to change the engine, auto compile, or display language, or to save a revision. The **⋯** button in the PDF pane opens the zoom and PNG options.
+Use **⋯** in the code pane to add files. Open **⋯** next to **Compile** for **Save a revision** and **Settings**. The PDF view menu offers zoom and PNG options.
 
 If compilation fails, the editor keeps your draft and the last successful PDF. The preview identifies the draft that produced it. Select an error with a file name and line number to jump to that location. On a phone, switch between **Code**, **PDF**, and **Errors**. If the PDF is slow to display, choose **PNG (lightweight preview)**.
 
@@ -49,11 +53,18 @@ The server initially generates a PNG preview for the first page. Opening another
 
 - **[History](/app/history/)** shows conversion progress and output files. You can reopen a results page after closing your browser.
 - **[Projects](/app/projects/)** lists saved documents and revisions. To compile a previous version, open the revision and choose **Convert again**.
+- Open [Storage](/app/storage/) from the account menu. Select large results to delete. Download inputs outside projects first.
 - **[Rendering environment](/app/environment/)** lets you search for LaTeX packages and fonts installed on the server.
+
+History updates automatically. PDFs, previews and logs can expire separately. Expired conversions stay in history until the record expires. Deleting a conversion removes it from history. If conversion fails, check the original message. For saved revisions, follow the file and line link to the editor.
+
+After a result expires, you can retry from History if the original input and job are still available and you still have permission to convert.
 
 ## Download a Source {#source-downloads}
 
 Sign in as the Source owner. Open **Source details** from a one-off Job result or go to `/app/sources/<sourceId>/` with a known Source ID. The page shows availability and lets you download the original ZIP or an individual file while the Source is eligible and retained.
+
+**Download Source and results as ZIP** on a one-off Job result puts the original `source.zip` and the available outputs in one ZIP. For a saved revision, download its Source ZIP from the project page.
 
 ## What you can access {#公開される情報}
 

@@ -51,6 +51,16 @@ function omitRedundantStringType(schema: JsonSchema): JsonSchema {
   return result;
 }
 
+function omitSafeIntegerBounds(schema: JsonSchema): JsonSchema {
+  const result = mapSubschemas(schema, omitSafeIntegerBounds);
+  // Zod adds these bounds to every integer. The server checks results with Zod.
+  if (result.type === "integer") {
+    if (result.minimum === Number.MIN_SAFE_INTEGER) delete result.minimum;
+    if (result.maximum === Number.MAX_SAFE_INTEGER) delete result.maximum;
+  }
+  return result;
+}
+
 // Each advertised schema is independently usable. Share identical
 // fragments through local references while keeping the root fields in place.
 function compactSchema(source: JsonSchema): JsonSchema {
@@ -155,7 +165,11 @@ function compactMcpJsonSchema<T extends z.ZodType>(
     jsonSchema: {
       ...standard.jsonSchema,
       [io]: (options: Parameters<typeof standard.jsonSchema.input>[0]) =>
-        compactSchema(standard.jsonSchema[io](options)),
+        compactSchema(
+          io === "output"
+            ? omitSafeIntegerBounds(standard.jsonSchema.output(options))
+            : standard.jsonSchema.input(options),
+        ),
     },
   };
   return schema;

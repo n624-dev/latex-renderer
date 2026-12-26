@@ -4,10 +4,10 @@ category: Alojamiento propio
 title: Asistente de configuración del servidor
 description: Configura la autenticación, HTTPS y los límites de ejecución en un servidor preparado desde un navegador o una terminal.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "ad5ac8d7b909"
-translatedFrom: "ff7dac802cb8"
+revision: "0d1eb0512291"
+translatedFrom: "d3e81591d49c"
 ---
 
 ## Elegir un procedimiento {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "ff7dac802cb8"
 Para una instalación nueva, [prepara el servidor](/es/docs/self-hosting/#準備するもの) y abre el asistente en un **navegador**. En una instalación existente, el mismo asistente permite cambiar el inicio de sesión y los límites de ejecución.
 
 - Ejecuta `sudo /usr/bin/n624-latex server setup --plan` en el servidor para comprobar los paquetes necesarios y el espacio libre. Resuelve las carencias indicadas y repite la comprobación.
-- Para cambiar una instalación existente con HTTPS dedicado o HTTPS en la LAN (Akebi), añade `--ingress` al comando de inicio.
+- La configuración inicial tiene cinco pasos. Después, consulte el estado en el resumen y aplique un grupo de ajustes cada vez. Use `--ingress` para abrir directamente Red y HTTPS. Las comprobaciones automáticas no prolongan la sesión. Se cierra tras 10 minutos de inactividad o 30 minutos en total.
 - Si Docker indica que faltan módulos del kernel en un host mínimo, sigue las instrucciones y vuelve a intentarlo. Por ejemplo, si requiere `nf_tables`, un administrador debe ejecutar `sudo modprobe nf_tables`.
 
 ## Abrir en un navegador {#ブラウザで開く}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Inicia sesión y crea un PDF.** Usa otra ventana del navegador para [verificar la instalación](/es/docs/self-hosting/#導入完了の確認).
 
 Si habilitas contraseñas y OIDC en una instalación nueva, registra primero al propietario con contraseña y añade a esa cuenta los valores `issuer` y `subject` de OIDC. En los límites de ejecución, el umbral de inicio indica la RAM libre antes de iniciar el trabajo y el límite en ejecución indica la RAM que puede usar el contenedor.
+
+Si el asistente indica que no se pudo escribir en el registro de auditoría, compruebe el resultado de la operación. El fallo del registro no revierte los cambios ya aplicados.
 
 ## Revisar un cambio interrumpido {#中断した変更を確認する}
 
@@ -137,7 +139,7 @@ La [página Sistema](/admin/system/) muestra si el límite está activo. Solo un
 
 ### Retención de resultados y fuentes {#render-retention-controls}
 
-En [Sistema, en la administración](/admin/system/), puedes revisar los ajustes activos y previsualizar los cambios. También puedes usar `n624-latex admin system config preview <key> [value]`. Configura por separado la retención de resultados puntuales, de resultados de proyectos y de fuentes puntuales. Cada trabajo nuevo guarda estos valores al admitirse. Las vistas previas de borradores también guardan estos ajustes al admitirse. La vista previa de cambios en Administración indica que se modifican cero elementos existentes, incluidas las vistas previas de borradores y el historial de trabajos. La limpieza aplica el valor predeterminado del servidor a los registros antiguos sin un valor guardado. Consulta la [retención de resultados y la protección de descargas](/es/docs/api/#render-retention).
+En [Configuración, en la administración](/admin/settings/), puedes revisar los ajustes activos y previsualizar los cambios. También puedes usar `n624-latex admin system config preview <key> [value]`. Configura por separado la retención de resultados puntuales, de resultados de proyectos y de fuentes puntuales. Cada trabajo nuevo guarda estos valores al admitirse. Las vistas previas de borradores también guardan estos ajustes al admitirse. Se aplica a los trabajos recién aceptados. La limpieza aplica el valor predeterminado del servidor a los registros antiguos sin un valor guardado. Consulta la [retención de resultados y la protección de descargas](/es/docs/api/#render-retention).
 
 ### Versiones anteriores e instalaciones manuales {#旧版-手動配置の場合}
 

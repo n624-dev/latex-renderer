@@ -11,6 +11,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./retry": {
+      "types": "./dist/retry.d.ts",
+      "import": "./dist/retry.js"
+    },
     "./resource-limits": {
       "types": "./dist/resource-limits.d.ts",
       "import": "./dist/resource-limits.js"
@@ -66,6 +70,10 @@
     "./relay-rpc": {
       "types": "./dist/relay-rpc.d.ts",
       "import": "./dist/relay-rpc.js"
+    },
+    "./tex-tokens": {
+      "types": "./dist/tex-tokens.d.ts",
+      "import": "./dist/tex-tokens.js"
     },
     "./source-zip": {
       "types": "./dist/source-zip.d.ts",

@@ -31,6 +31,7 @@ interface Channel {
   rpc: RelayRpc;
   generation: string;
   productionDownloads: boolean;
+  sourceDownloads: boolean;
   attachmentRelay: boolean;
 }
 
@@ -279,6 +280,7 @@ export function createGatewayAgentSockets(options: {
             proof.attachmentRelay === attachmentRelayVersion,
           productionDownloads:
             kind === "files" && proof.productionDownloads === true,
+          sourceDownloads: kind === "files" && proof.sourceDownloads === true,
           close: () => {
             rpc.close();
             ws.terminate();
@@ -349,6 +351,7 @@ export function createGatewayAgentSockets(options: {
         ...(kind === "files"
           ? {
               productionDownloads: true,
+              sourceDownloads: true,
               ...(fitsAttachment && {
                 attachmentRelay: attachmentRelayVersion,
               }),
@@ -485,6 +488,9 @@ export function createGatewayAgentSockets(options: {
       attachments.enabled && fileChannel(transportId)?.attachmentRelay === true,
     supportsProductionDownloads: (transportId: string) =>
       fileChannel(transportId)?.productionDownloads === true,
+    /** Undefined while the agent is offline. */
+    supportsSourceDownloads: (transportId: string) =>
+      fileChannel(transportId)?.sourceDownloads,
     deliverRevocations,
     async download(
       transportId: string,
@@ -493,7 +499,10 @@ export function createGatewayAgentSockets(options: {
     ) {
       const files = fileChannel(transportId);
       if (!files) throw new DispatchFailure("connection_offline");
-      if (request.target.kind === "production" && !files.productionDownloads)
+      if (
+        (request.target.kind === "production" && !files.productionDownloads) ||
+        (request.target.kind === "one_off_source" && !files.sourceDownloads)
+      )
         throw new DispatchFailure("renderer_upgrade_required");
       return files.rpc.call(
         "renderer.download",

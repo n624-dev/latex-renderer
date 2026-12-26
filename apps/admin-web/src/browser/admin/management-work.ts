@@ -1,3 +1,4 @@
+import { formatDate } from "../format.js";
 import type { WaitingWork } from "../../../../../deploy/scripts/management-work.mjs";
 import type { AdminMessage } from "../../admin-messages.js";
 import { resourceReasonMessages } from "./resource-status.js";
@@ -20,7 +21,7 @@ export function managementWork(
   items: readonly WaitingWork[],
 ): string {
   const time = (value: string) =>
-    new Date(value).toLocaleString(document.documentElement.lang || "en");
+    formatDate(value, document.documentElement.lang || "en");
   const reason = (value: string) =>
     t(
       value === "management_work_active"

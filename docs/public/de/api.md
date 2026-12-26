@@ -4,10 +4,10 @@ category: API
 title: Öffentliche API
 description: Senden Sie ein ZIP über HTTP, fragen Sie den Status der Umwandlung ab und laden Sie das PDF herunter.
 navOrder: 70
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "fd1f9856217a"
-translatedFrom: "070c91d5af01"
+revision: "19b127b38b65"
+translatedFrom: "8db217d2ad48"
 ---
 
 ## Ablauf {#利用の流れ}
@@ -54,15 +54,18 @@ Unabhängig ausgestellte Schlüssel erhalten bei diesen Vorgängen `404`, auch w
 | `GET` | `/api/v1/source-tickets` | Aktuelle ZIP-Grenzen mit einem Rendering-API-Schlüssel abrufen |
 | `POST` | `/api/v1/source-tickets` | Quellen reservieren oder ein ZIP desselben Benutzers wiederverwenden |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Eingabe-ZIP hochladen und prüfen |
+| `GET` | `/api/v1/sources/downloads/list` | Quellen für einmalige Renderings auflisten, neueste zuerst (`cursor`, `pageSize`) |
+| `GET` | `/api/v1/sources/downloads/{sourceId}` | Status, Ablaufzeit und Dateiliste einer Quelle für ein einmaliges Rendering abrufen |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Original-ZIP einer Quelle für ein einmaliges Rendering herunterladen |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Eine Datei über `path` in ihren Originalbytes herunterladen |
 | `POST` | `/api/v1/render-tickets` | Auftrag aus Quellen erstellen, SVG wiederholen oder Upload für einen einzelnen Auftrag reservieren |
 | `POST` | `/api/v1/job-tickets/{jobId}` | `jobTicket` für einen eigenen Auftrag neu ausstellen |
+| `GET` | `/api/v1/job-tickets/{jobId}/archive` | Ausgaben eines beendeten Auftrags als ein ZIP abrufen (mit Quelle bei `includeSource=true`) |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | ZIP im früheren Einzelauftragsablauf direkt hochladen |
 | `GET` | `/api/v1/jobs/{jobId}` | Status und Fehler des Auftrags abrufen |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Wartenden oder laufenden Auftrag abbrechen |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | PDF, Protokolle, strukturierte Fehler oder SVG abrufen |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Vorschau `page-N.png` abrufen |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Vorschau `page-N.png` abrufen (`?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | Abgeschlossenen Auftrag zum Löschen vormerken |
 | `GET` / `POST` | `/api/v1/projects` | Gespeicherte Projekte auflisten oder anlegen |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Details und Revisionen abrufen, Projekt umbenennen oder entfernen (Eintrag ausblenden) |
@@ -107,6 +110,7 @@ Unabhängig ausgestellte Schlüssel erhalten bei diesen Vorgängen `404`, auch w
 > [!DETAILS] Gespeicherte Projekte und Wartungsmodi
 >
 > - **Vorschau eines gemeinsamen Entwurfs.** Senden Sie `version` mit einem API-Schlüssel, der `render:create` und `render:draft:write` besitzt. Mit dem Token zur zurückgegebenen `jobId` kann derselbe Benutzer Status und Ausgaben der Vorschau lesen. Token für gemeinsame Vorschauen erlauben weder Abbruch noch Löschung.
+> - **`POST /api/v1/projects`** Der Header `Idempotency-Key` ist optional. Senden Sie denselben Namen und Schlüssel innerhalb von 24 Stunden erneut, um die Projekt-ID zu erhalten.
 > - **Projektparameter.** Mit `cursor` und `pageSize` blättern Sie durch Listen, Details und Auftragsverlauf. Zum Speichern einer Revision (`POST .../revisions`) senden Sie `sourceId`, `entrypoint` (relativer Pfad zu einer `.tex`), `displayName`, `originalFilename` und `outputs`. Stimmen Projekt, Quellen und Einstiegspunkt überein, wird die Revision wiederverwendet. Das Rendern einer Revision (`POST .../render`) erfordert eine `Idempotency-Key` mit 16 bis 200 Zeichen. Fehlt `outputs`, gelten die anfänglichen Einstellungen.
 > - **Einschränkungen bei Wartung**
 >   - `reject-new-jobs` erlaubt das Anzeigen, Umbenennen und Entfernen von Projekten, das Speichern von Revisionen und das Vorbereiten von Quellen. Neue Aufträge werden abgewiesen.
@@ -121,6 +125,8 @@ Verwenden Sie einen Rendering-API-Schlüssel mit `render:read:own` und die Quell
 Für eine einzelne Datei kodieren Sie den vollständigen relativen ZIP-Pfad als URL-Parameter `path`. Behalten Sie die ursprüngliche Schreibweise und Groß- und Kleinschreibung bei. Beide Routen liefern einen Anhang mit SHA-256 in `Content-Digest`, einem hexadezimalen SHA-256-Wert in Anführungszeichen als `ETag` und `X-Source-Download-Size` in Byte. Sie können das ZIP erneut hochladen.
 
 `404` steht für unbekannte oder nicht zugängliche Quellen und fehlende Dateien. `409 SOURCE_NOT_READY` bedeutet, dass der Upload noch läuft. `410` unterscheidet `SOURCE_EXPIRED`, `SOURCE_DELETED` und `SOURCE_ARCHIVE_UNAVAILABLE` (Archiv fehlt oder Integritätsprüfung fehlgeschlagen). `429 SOURCE_DOWNLOAD_LIMIT` meldet, dass der Eigentümer oder der Dienst zu viele laufende Downloads hat. Versuchen Sie es nach Abschluss einer Übertragung erneut.
+
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` liefert die Ausgaben eines beendeten Auftrags und die ursprüngliche Quelle (`source.zip`) in einem ZIP. Nötig ist nur der Render-API-Schlüssel, dem der Auftrag gehört, mit `render:read:own`. Ein `jobTicket` ist nicht erforderlich. Ohne `includeSource` enthält das ZIP nur die Ausgaben. Enthalten sind die noch aufbewahrten Ausgaben. Vorschauen und Protokolle können vor dem PDF ablaufen. Alle Dateien werden vor Beginn der Übertragung geprüft. Ist eine davon nicht verfügbar, schlägt die gesamte Anfrage fehl. Ein laufender Auftrag ergibt `409 JOB_NOT_FINISHED`, nicht verfügbare Ausgaben ergeben `410 ARTIFACT_NOT_AVAILABLE`. Bricht die Verbindung vorzeitig ab, ist das ZIP unvollständig. Verwerfen Sie es und versuchen Sie es erneut.
 
 ## Auftrag erstellen {#ジョブ作成}
 

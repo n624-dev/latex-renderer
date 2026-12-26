@@ -4,10 +4,10 @@ category: 自托管
 title: 在自己的服务器上运行
 description: 了解支持的部署架构，准备服务器，并完成初始设置、更新和备份。
 navOrder: 63
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.2.0"
-revision: "a0effc62adfd"
-translatedFrom: "5593018946d8"
+revision: "16fc3cc1820b"
+translatedFrom: "1dc566373d49"
 ---
 
 ## 安装方式 {#現在の提供状況}
@@ -96,7 +96,7 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
   --name render-client --scope render:create render:read:own
 ```
 
-在 `/admin/` 中打开 **API 密钥**，按名称和前缀找到该密钥。在**详情**中核对密钥 ID、服务账号和权限。点击该行的**撤销**并确认。然后选择**签发API 密钥**，选择服务账号、密钥类型和所需权限，输入名称并点击**签发**。使用**复制并关闭**取得密钥内容，并通过安全渠道交付。
+在 `/admin/` 中打开 **API 密钥**，按名称和前缀找到该密钥。在**详情**中核对密钥 ID、服务账号和权限。点击该行的**撤销**并确认。然后选择**签发API 密钥**，选择服务账号、密钥类型和所需权限，输入名称并点击**签发**。点击**复制**，将密钥保存在安全的位置，然后点击**关闭**。密钥只显示一次。请通过安全渠道发送密钥。
 
 ## 更新与回滚 {#更新とロールバック}
 

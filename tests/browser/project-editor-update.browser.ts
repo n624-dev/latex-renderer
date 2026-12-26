@@ -103,8 +103,21 @@ it.each(["pdf.mjs", "pdf.worker.mjs"])(
         const mode = page.locator("#editor-preview-mode");
         const notice = page.locator("#editor-preview-notice");
         const saveStatus = page.locator("#editor-save-status");
-        const openOptions = (panel: string) =>
-          page.locator(`[data-editor-dialog="editor-${panel}-dialog"]`).click();
+        const openOptions = async (panel: string) => {
+          if (panel === "settings" || panel === "keep") {
+            await page.locator("#editor-more summary").click();
+            await page
+              .locator(`[data-editor-dialog="editor-${panel}-dialog"]`)
+              .click();
+          } else
+            await page
+              .locator(
+                panel === "file"
+                  ? "#editor-file-menu summary"
+                  : "#editor-view-menu summary",
+              )
+              .click();
+        };
 
         await source.waitFor();
         await openOptions("settings");
@@ -245,6 +258,7 @@ it.each([
         const source = page.locator(".cm-content");
         const canvas = page.locator("#editor-canvas");
         await source.waitFor();
+        await page.locator("#editor-more summary").click();
         await page
           .locator('[data-editor-dialog="editor-settings-dialog"]')
           .click();

@@ -4,10 +4,10 @@ category: Egen server
 title: Oppdater serveren eller rull tilbake til forrige versjon
 description: Installer en stabil versjon, kontroller resultatet og velg en gjenopprettingsmetode ved feil.
 navOrder: 68
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "aad3113d072c"
-translatedFrom: "4fcaff18fd29"
+revision: "99d11333ad8a"
+translatedFrom: "1295a972c17e"
 ---
 
 ## Før oppdatering {#更新する前に}
@@ -51,13 +51,14 @@ Siden viser **Mislykket trinn** eller **Sist bekreftede trinn**, årsaken, gjeld
 
 ## Installer en stabil versjon {#正式版を適用する}
 
-1. Logg inn som eier og åpne **Administrasjon → Oppdateringer** (`/admin/updates/`).
-2. Angi nøyaktig målversjon ved hver oppdatering og velg **Se etter oppdateringer**. Skriv inn versjonen på nytt rett før installasjonen og kontroller den i dialogboksen.
-3. Velg **Last ned, bekreft og oppdater**, oppgi årsaken til endringen og velg **Start oppdatering**.
-4. Følg trinnene og medgått tid til statusen er **Fullført**. **Operasjons-ID-en** står under **Detaljert logg**.
+1. Logg inn som eier og åpne **Administrasjon → Programvareoppdateringer** (`/admin/updates/`).
+2. Velg **Se etter oppdateringer**. Kontrollen ser bare etter en nyere versjon. Oppdatering av listen kan starte en automatisk oppdatering.
+3. Velg den foreslåtte versjonen eller angi og kontroller nøyaktig versjon med **Angi versjon**. Kontroller målet, angi en grunn og velg **Last ned, bekreft og oppdater**.
+4. Følg trinnene og medgått tid til statusen er **Fullført**. Operasjons-ID vises ved siden av medgått tid.
    - Er applikasjonen allerede oppdatert, men oppdateringsverktøyet må endres, se resultatet av samme operasjon og detaljene om oppdateringsverktøyet.
    - Operasjonen fortsetter selv om du lukker nettleseren. Hvis `502` vises under omstart, vent til grensesnittet kobler til igjen. Inntil da viser siden den sist bekreftede fremdriften.
    - Hvis oppdateringsverktøyet som utfører operasjonen, ennå ikke registrerer trinn, vises bare status og logg. Oppdateringer og tilbakerullinger av TeX-miljøet i administrasjonen viser fremdriften på samme måte.
+   - Hvis svaret gikk tapt, kan en annen eier eller den automatiske oppdateringen ha startet operasjonen som vises. Sjekk gjeldende versjon og loggen før du prøver igjen.
 5. Logg inn i en annen nettleser eller et privat vindu. Konverter et representativt dokument, test PDF-nedlastingen og kontroller versjonene til applikasjonen og oppdateringsverktøyet.
 
 Kjør `n624-latex admin update status --json` for å se i `toolchain.node` hvilken Node.js-versjon den kjørende Updater bruker, og hvilke hovedversjoner som støttes. `toolchain.corepack` viser den installerte Corepack-versjonen, eller `null` hvis den ikke kan fastslås.

@@ -4,10 +4,10 @@ category: CLI
 title: 通过 CLI 转换文档并获取结果
 description: 在终端编译 TeX，下载 PDF、日志和页面预览。
 navOrder: 30
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "90f69e722ca4"
-translatedFrom: "d54355b9417a"
+revision: "7ff6beba72c3"
+translatedFrom: "a37bc94d3141"
 ---
 
 在 `main.tex` 所在目录运行 `n624-latex main.tex`，即可将 PDF 保存到同一目录。首次使用请参见[安装 CLI](/zh-CN/docs/client/)配置连接。
@@ -156,6 +156,15 @@ n624-latex render --source source_... --entrypoint reports/a.tex --output .rende
 n624-latex render --source source_... --entrypoint reports/b.tex --output .render/b
 ```
 
+还可以查看已上传输入包的到期时间和文件列表，并保存原始 ZIP 或单个文件。如果已有同名文件，命令会停止而不覆盖。已保存项目的修订版本请使用 `projects source`。
+
+```sh
+n624-latex source list
+n624-latex source get <sourceId>
+n624-latex source download <sourceId> --output .render/source
+n624-latex source download <sourceId> --file main.tex --output .render/source
+```
+
 > [!DETAILS] 输出清理、排除规则和重复上传
 >
 > - 请使用专用的输出目录。客户端会在上传文件或提交任务前检查目标位置，保存时再次检查。客户端会复制其他文件的内容并替换整个目录。由于 inode 会改变，请重新启动文件监视程序。客户端不接受硬链接数大于 1 的文件。在 POSIX 系统上，替换后的目录权限为 0700。如果文件系统支持，客户端会恢复文件时间戳，但精度可能会降低。
@@ -170,15 +179,17 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 ```sh
 n624-latex projects list
-n624-latex projects create <name>
+n624-latex projects create <name> [--idempotency-key <key>]
 n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
+n624-latex projects source <projectId> <revisionId> --output .render
 n624-latex projects render <projectId> <revisionId>
 n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
 ```
 
+- **`create`** 如果未收到响应，请在 24 小时内使用相同的名称和 `--idempotency-key` 重试 `projects create`。如果省略密钥，CLI 会自动生成并在连接出错时显示。
 - **`save`** 将本地目录或 ZIP 准备为输入包，并在指定项目中保存为不可变的修订版本。添加 `--svg` 可将初始输出设为 PDF 和 SVG。
 - **`render`** 从已保存的版本创建作业。只有指定 `--svg` 才会覆盖该版本的输出设置。如果未收到提交响应，请在 24 小时内使用相同选项和错误中显示的 `--idempotency-key` 重复执行命令。要请求新作业，请使用新密钥。
 - **`list`、`get` 和 `jobs`** 可用 `--cursor` 获取下一页。
@@ -195,6 +206,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 
 [项目最终版本](/zh-CN/docs/projects/#project-final-version)
 
+### 查看存储用量并清理版本 {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** 显示源文件、产物和预留空间的大小，使用各源文件的版本、草稿和作业，以及账户上限。它不测量实际磁盘用量。
+- **`plan-cleanup`** 只检查所选版本，不删除任何内容。`reasons` 为空的版本可以删除。`estimatedSourceBytes` 是以后可以释放的空间。`sharedSourceBytes` 会保留，因为其他版本、草稿或作业仍在使用相同的源文件。
+- **会保留的版本。** 最新版本、已采用的版本、用 `protect` 保护的版本、有 PDF 检查记录的版本、草稿的起始版本，以及作业历史仍在引用的版本，都不能删除。
+- **`cleanup`** 需要与计划相同的版本及其 `planHash`。如果此后引用或保护发生变化，则不删除任何版本并显示原因。文件空间在保存期限和备份保护结束后释放。24 小时内可用 `cleanup-status` 查看结果。
+- **权限。** 查看和计划需要 `render:project:read`，`cleanup` 需要 `render:project:delete`，更改保护需要 `render:create`。
+
 ## 作业操作 {#ジョブ操作}
 
 ```sh
@@ -204,11 +232,13 @@ n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
 - **下载与等待。** 操作作业时，CLI 使用 API 密钥更新短期令牌。`jobs download` 在作业完成后替换输出文件。若等待期间中断或失败，原有文件会保留。`delete` 仅适用于已结束的作业。
+- **同时保存输入包。** `jobs download --include-source` 除输出文件外，还会将原始输入 ZIP 保存为 `<sourceId>.zip`。如果无法获取输入包，命令会说明原因，并且不保存任何文件。
 - **重试整个作业。** `jobs retry` 使用已结束作业的输入、入口文件、引擎和输出格式将新作业加入队列。输入必须仍然保留，并且该作业的有效渲染密钥（包括轮换后的后继密钥）需具有 `render:create` 权限。在 24 小时内重复使用相同的作业 ID 和 `--idempotency-key`，可取回同一个新作业。密钥由 16–200 个 ASCII 字母、数字、`.`、`_`、`:` 或 `-` 组成，并以字母或数字开头。如果省略密钥，CLI 会自动生成，并在无法确认提交时于错误中显示。使用 `--json` 时，结果包含 `jobId`、`retryOfJobId` 和当前 `status`。退出码 `0` 表示已接受或重复请求成功，`1` 表示 CLI 或 API 错误，`130` 表示提交期间按下了 Ctrl+C。请用新 ID 运行 `jobs get` 检查作业是否完成。
 - **操作时限。** 上传、渲染和下载合计时限为 30 分钟。此后服务器仍可能继续处理已接受的作业。请使用同一作业 ID 通过 `jobs get` 或 `jobs download` 继续操作。
 - **获取更多 PNG 预览。** 默认只生成第 1 页。常规下载仅获取已生成的 PNG。指定 `--preview-page 2 5` 可生成相应页面，验证大小和 SHA-256 后保存。此操作不会重新编译 PDF，也不会延长保留期。

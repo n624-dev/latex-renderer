@@ -653,7 +653,11 @@ it("validates ticket, ZIP upload, status, binary download, PDF inspection and jo
     // Checked by the preceding test.
     "GET /api/v1/health",
     "HEAD /api/v1/health",
+    // job-archive-download.test.ts
+    "GET /api/v1/job-tickets/{jobId}/archive",
     // source-download.test.ts
+    "GET /api/v1/sources/downloads/list",
+    "GET /api/v1/sources/downloads/{sourceId}",
     "GET /api/v1/sources/downloads/{sourceId}/archive",
     "GET /api/v1/sources/downloads/{sourceId}/file",
   ]);

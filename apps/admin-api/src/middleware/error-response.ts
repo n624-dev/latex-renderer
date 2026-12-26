@@ -1,7 +1,12 @@
+import { cleanupRecovery } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import { routePath } from "hono/route";
 import { OidcProviderError } from "@latex-renderer/auth";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
-import { publicPreviewErrorDetails, safeError } from "@latex-renderer/shared";
+import {
+  AppError,
+  publicPreviewErrorDetails,
+  safeError,
+} from "@latex-renderer/shared";
 import {
   errorBodyRequestId,
   errorLogFields,
@@ -44,6 +49,12 @@ export function handleAdminError(error: Error, c: Context): Response {
         message: localizedDiagnostic(safe.message, language),
         details: localizedStorageQuotaDetails(error, language, extended),
         ...publicPreviewErrorDetails(error),
+        ...cleanupRecovery(
+          safe.code,
+          error instanceof AppError
+            ? error.details?.cleanupRetention
+            : undefined,
+        ),
         ...errorBodyRequestId(c.get("requestId")),
       },
     },

@@ -12,6 +12,16 @@ import {
   createAdminMessage,
 } from "../apps/admin-web/src/admin-messages.js";
 
+vi.mock(
+  "../apps/admin-web/src/browser/admin/management-refresh.js",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../apps/admin-web/src/browser/admin/management-refresh.js")
+    >()),
+    managementRefresh: () => ({ watch: vi.fn() }),
+  }),
+);
+
 it("includes the tmpfs caution in the Admin output status", async () => {
   const database = new RendererDatabase(":memory:");
   vi.stubEnv("RENDERER_OUTPUT_MODE", "tmpfs");
@@ -118,7 +128,7 @@ it("passes the separate states through and shows a fault apart from a normal sta
       ],
       ["Metrics output", "Disabled"],
     ])
-      expect(html).toContain(`<dt>${name}</dt><dd>${value}</dd>`);
+      expect(html.split(/<[^>]*>/).join("")).toContain(`${name}${value}`);
     expect(html).not.toContain("Gateway");
     const enabled = healthStatus(view, {
       ...health,
@@ -127,7 +137,7 @@ it("passes the separate states through and shows a fault apart from a normal sta
       // A newer responder can send a state that this page does not know.
       worker: { state: "<new>", reason: "<new>" },
     });
-    expect(enabled).toContain("<dt>Gateway</dt>");
+    expect(enabled).toContain(">Gateway</td>");
     expect(enabled).toContain("only for administrators of this host");
     expect(enabled).not.toContain("new>");
     expect(healthStatus(view, null)).toContain("could not be read");
@@ -347,9 +357,13 @@ describe("admin system status and dashboard contract", () => {
           fmt: (value) => value,
           jobLabel: (value) => value,
         }).dashboard();
-        expect(out.innerHTML).toContain(`>${expected}</span>`);
-        expect(out.innerHTML).toContain(`<dd>${maintenanceLabel}</dd>`);
-        expect(out.innerHTML).toContain(`<dd>${workerLabel}</dd>`);
+        if (expected === "正常")
+          expect(out.innerHTML).toContain(">正常に稼働中</span>");
+        else {
+          expect(out.innerHTML).toContain(`>${expected}</strong>`);
+          expect(out.innerHTML).toContain(`<dd>${maintenanceLabel}</dd>`);
+          expect(out.innerHTML).toContain(`<dd>${workerLabel}</dd>`);
+        }
         expect(out.innerHTML).not.toContain("[object Object]");
         // Reading status must not populate missing settings or change configured modes.
         expect(database.settings.value("worker_mode", null)).toBe(
@@ -413,7 +427,7 @@ it.each([
     };
     await createDashboard(view).dashboard();
     expect(out.innerHTML).toContain(`<dd>${label}</dd>`);
-    expect(out.innerHTML).toContain(">要確認</span>");
+    expect(out.innerHTML).toContain(">要確認</strong>");
     expect(
       out.innerHTML.includes("リバースプロキシの設定が古くなっています"),
     ).toBe(reason === "activation_wait");
@@ -425,7 +439,7 @@ it.each([
 
     out.innerHTML = "";
     await createSystem(view).system();
-    expect(out.innerHTML).toContain(`<dd>${label}</dd>`);
+    expect(out.innerHTML).toContain(`>${label}</span>`);
     expect(out.innerHTML.includes("server setup --web --ingress")).toBe(
       reason === "activation_wait",
     );

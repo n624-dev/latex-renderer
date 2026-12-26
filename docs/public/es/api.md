@@ -4,10 +4,10 @@ category: API
 title: API pública
 description: Envía un ZIP por HTTP, consulta el estado de la conversión y descarga el PDF.
 navOrder: 70
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "23f5aac1ed10"
-translatedFrom: "070c91d5af01"
+revision: "51731e96accf"
+translatedFrom: "8db217d2ad48"
 ---
 
 ## Flujo de trabajo {#利用の流れ}
@@ -54,15 +54,18 @@ Las claves emitidas por separado reciben `404` en estas operaciones, aunque pert
 | `GET` | `/api/v1/source-tickets` | Consultar los límites actuales de ZIP con una clave de API de renderizado |
 | `POST` | `/api/v1/source-tickets` | Reservar una entrada o reutilizar un ZIP del mismo usuario |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Subir y verificar el ZIP de entrada |
+| `GET` | `/api/v1/sources/downloads/list` | Listar las fuentes de renderizados puntuales, de la más reciente a la más antigua (`cursor`, `pageSize`) |
+| `GET` | `/api/v1/sources/downloads/{sourceId}` | Obtener el estado, la caducidad y la lista de archivos de una fuente de un renderizado puntual |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Descargar el ZIP original de una fuente de un renderizado puntual |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Descargar los bytes originales de un archivo mediante `path` |
 | `POST` | `/api/v1/render-tickets` | Crear un trabajo desde una entrada, reintentar SVG o reservar una carga para un único trabajo |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Reemitir un `jobTicket` para un trabajo propio |
+| `GET` | `/api/v1/job-tickets/{jobId}/archive` | Obtener los resultados de un trabajo terminado en un ZIP (con la fuente si se añade `includeSource=true`) |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Subir el ZIP directamente en el flujo anterior de un solo trabajo |
 | `GET` | `/api/v1/jobs/{jobId}` | Obtener el estado y los errores del trabajo |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Cancelar un trabajo en cola o en curso |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | Obtener PDF, registros, errores estructurados o SVG |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Obtener una vista previa `page-N.png` |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Obtener una vista previa `page-N.png` (`?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | Marcar un trabajo finalizado para su eliminación |
 | `GET` / `POST` | `/api/v1/projects` | Listar o crear proyectos guardados |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Consultar detalles y revisiones, renombrar o eliminar el proyecto (ocultar el registro) |
@@ -107,6 +110,7 @@ Las claves emitidas por separado reciben `404` en estas operaciones, aunque pert
 > [!DETAILS] Proyectos guardados y modos de mantenimiento
 >
 > - **Vista previa del borrador compartido.** Con una clave de API que tenga `render:create` y `render:draft:write`, envía `version`. Al obtener el token del `jobId` devuelto, el mismo usuario puede leer el estado y las salidas de la vista previa. Los tokens de vistas previas compartidas no permiten cancelar ni eliminar.
+> - **`POST /api/v1/projects`** La cabecera `Idempotency-Key` es opcional. Repite la solicitud con el mismo nombre y clave en 24 horas para recuperar el ID del proyecto.
 > - **Parámetros de proyecto.** Usa `cursor` y `pageSize` para paginar listas, detalles e historial de trabajos. Para guardar una revisión (`POST .../revisions`), envía `sourceId`, `entrypoint` (ruta relativa a un `.tex`), `displayName`, `originalFilename` y `outputs`. Se reutiliza la revisión si coinciden proyecto, entrada y punto de entrada. El renderizado de una revisión (`POST .../render`) requiere una `Idempotency-Key` de 16 a 200 caracteres. Si omites `outputs`, se usan los ajustes iniciales.
 > - **Restricciones de mantenimiento**
 >   - `reject-new-jobs` permite ver, renombrar y eliminar proyectos, guardar revisiones y preparar entradas. Se rechazan los trabajos nuevos.
@@ -121,6 +125,8 @@ Usa una clave API de renderizado con el permiso `render:read:own` y el ID de la 
 Para descargar un archivo, codifica para URL la ruta relativa completa dentro del ZIP como valor del parámetro de consulta `path`. Conserva el nombre exacto, incluidas las mayúsculas y minúsculas. Ambas rutas devuelven un adjunto con `Content-Digest` SHA-256, un `ETag` con el SHA-256 hexadecimal entre comillas y `X-Source-Download-Size` en bytes. Puedes volver a subir el ZIP.
 
 `404` indica que la fuente es desconocida o inaccesible, o que falta el archivo. `409 SOURCE_NOT_READY` indica que la subida aún no ha terminado. `410` distingue `SOURCE_EXPIRED`, `SOURCE_DELETED` y `SOURCE_ARCHIVE_UNAVAILABLE` (falta el archivo ZIP o no pasó la comprobación de integridad). `429 SOURCE_DOWNLOAD_LIMIT` indica que el propietario o el servicio ha alcanzado el límite de descargas simultáneas. Reintenta cuando termine una transferencia.
+
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` devuelve en un solo ZIP los resultados de un trabajo terminado y su fuente original (`source.zip`). Solo necesita la clave de API de renderizado propietaria del trabajo, con `render:read:own`. No hace falta un `jobTicket`. Sin `includeSource`, el ZIP contiene solo los resultados. Incluye los resultados que aún se conservan; las vistas previas y los registros pueden caducar antes que el PDF. Todos los archivos se comprueban antes de iniciar la transferencia y, si alguno no está disponible, falla toda la solicitud. Un trabajo en curso devuelve `409 JOB_NOT_FINISHED` y los resultados no disponibles, `410 ARTIFACT_NOT_AVAILABLE`. Si la conexión se corta antes de terminar, el ZIP está incompleto. Descártalo e inténtalo de nuevo.
 
 ## Crear un trabajo {#ジョブ作成}
 

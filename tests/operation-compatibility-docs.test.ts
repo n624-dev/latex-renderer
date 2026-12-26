@@ -37,6 +37,8 @@ const localProjectScopes = new Map([
   ["plan_project_revision_cleanup", "render:project:read"],
   ["apply_project_revision_cleanup", "render:project:delete"],
   ["get_project_revision_cleanup_status", "render:project:read"],
+  ["get_project_final_version", "render:project:state:read"],
+  ["update_project_final_version", "render:project:state:write"],
 ]);
 
 it("documents each MCP tool and its connection support", () => {

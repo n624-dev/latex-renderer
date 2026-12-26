@@ -4,10 +4,10 @@ category: Solución de problemas y seguridad
 title: Solución de problemas
 description: Diagnostica fallos de inicio de sesión, instalación, conversión y descarga.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "a5c57449a36b"
-translatedFrom: "e5ae8bbeddd2"
+revision: "ec8d31e52de7"
+translatedFrom: "59b55b859db2"
 ---
 
 ## Por dónde empezar {#確認する順序}
@@ -47,7 +47,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **El destino está en uso o aparece `OUTPUT_BUSY`.**
   Cierra el visor que tenga abierto el PDF de salida o espera a que termine el proceso que escribe en esa carpeta y vuelve a descargar.
 - **Resultado caducado o almacenamiento insuficiente.**
-  Para un resultado caducado, vuelve a convertir la revisión guardada o los archivos locales. Si alcanzaste tu cuota, elimina trabajos terminados que ya no necesites. Si el disco del servidor está lleno, avisa al administrador.
+  Para un resultado caducado, vuelve a convertir la revisión guardada o los archivos locales. Si alcanzaste tu cuota, elimina trabajos terminados que ya no necesites. Si el disco del servidor está lleno, avisa al administrador. También puedes [planificar y eliminar revisiones guardadas](/es/docs/cli/#revision-cleanup) que ya no necesites.
 
 ## Almacenamiento de la salida de renderizado en un servidor propio {#output-storage}
 

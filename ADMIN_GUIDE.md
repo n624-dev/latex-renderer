@@ -53,6 +53,10 @@ checked by default. Select the documents to render, or clear the checkbox to
 register the Source for later. The results link to the Source and any Jobs
 created. To render later, open the Source and choose **Convert this input**.
 
+If the page loses the response, keep the tab open. Use **Resume monitoring**
+when the row has a Job ID. Otherwise, **Retry with the same input** repeats
+the request with its original key. Starting a new batch creates new keys.
+
 In `n624-latex admin`, select **sources → create** in the interactive menu or
 run the subcommand. Use `jobs render-targets` to look up the render API key ID.
 

@@ -4,10 +4,10 @@ category: Oma palvelin
 title: LaTeX Rendererin ylläpito omalla palvelimella
 description: Valitse tuettu kokoonpano, valmistele palvelin ja ota käyttöön palvelu päivityksineen ja varmuuskopioineen.
 navOrder: 63
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.2.0"
-revision: "de343471501a"
-translatedFrom: "5593018946d8"
+revision: "772ce2581aa5"
+translatedFrom: "1dc566373d49"
 ---
 
 ## Asennusvaihtoehdot {#現在の提供状況}
@@ -96,7 +96,7 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
   --name render-client --scope render:create render:read:own
 ```
 
-Avaa osoitteessa `/admin/` kohta **API-avaimet** ja etsi avain nimen ja etuliitteen perusteella. Tarkista kohdasta **Tiedot** avaimen tunnus, palvelutili ja oikeudet. Valitse kyseisellä rivillä **Mitätöi** ja vahvista. Valitse sitten **Myönnä API-avain**, palvelutili, avaimen tyyppi ja tarkoitetut oikeudet, anna nimi ja valitse **Myönnä**. Ota salaisuus talteen valinnalla **Kopioi ja sulje** ja toimita se turvallista kanavaa pitkin.
+Avaa osoitteessa `/admin/` kohta **API-avaimet** ja etsi avain nimen ja etuliitteen perusteella. Tarkista kohdasta **Tiedot** avaimen tunnus, palvelutili ja oikeudet. Valitse kyseisellä rivillä **Mitätöi** ja vahvista. Valitse sitten **Myönnä API-avain**, palvelutili, avaimen tyyppi ja tarkoitetut oikeudet, anna nimi ja valitse **Myönnä**. Valitse **Kopioi**, tallenna avain turvallisesti ja valitse **Sulje**. Avain näytetään vain kerran. Toimita se turvallista kanavaa pitkin.
 
 ## Päivitykset ja palauttaminen {#更新とロールバック}
 

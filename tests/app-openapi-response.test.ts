@@ -241,6 +241,30 @@ it("validates a successful reply from every Browser App operation", async () => 
   await check(`GET ${revisionPath}/jobs`, 200, revision);
   await check("GET /projects/{id}", 200, project);
   await check("GET /jobs", 200);
+  await check("GET /storage-usage", 200);
+  await check("GET /storage-usage", 200, {}, undefined, "?inputs=true");
+  await check("GET /projects/{id}", 200, project, undefined, "?cleanup=true");
+  await check("POST /projects/{id}/revision-protection", 200, project, {
+    revisionId,
+    protected: true,
+  });
+  const { planHash } = await check<{ planHash: string }>(
+    "POST /projects/{id}/revision-cleanup/plan",
+    200,
+    project,
+    { revisionIds: [revisionId] },
+  );
+  await check("POST /projects/{id}/revision-cleanup/apply", 409, project, {
+    revisionIds: [revisionId],
+    planHash,
+  });
+  await check(
+    "GET /projects/{id}/revision-cleanup/status",
+    200,
+    project,
+    undefined,
+    "?planHash=" + planHash,
+  );
   await check("GET /jobs/{id}", 200, job);
   await check("POST /jobs/{id}/access-ticket", 200, job);
   await check("GET /jobs/{id}/archive", 200, job);
@@ -301,6 +325,30 @@ it("validates a successful reply from every Browser App operation", async () => 
     expectedSelectionRevision: null,
     target: { revisionId: rendered.revisionId, jobId: rendered.jobId },
   });
+  database.raw
+    .prepare("UPDATE jobs SET output_size=? WHERE id=?")
+    .run(pdf.length, rendered.jobId);
+  database.raw
+    .prepare("UPDATE jobs SET output_size=? WHERE id=?")
+    .run(pdf.length + 1, jobId);
+  const largest = await check<{ items: { id: string }[]; nextCursor: string }>(
+    "GET /jobs",
+    200,
+    {},
+    undefined,
+    "?sort=size&pageSize=1",
+  );
+  expect(largest.items.map((item) => item.id)).toEqual([jobId]);
+  const bySize = await check<{ items: { id: string }[] }>(
+    "GET /jobs",
+    200,
+    {},
+    undefined,
+    "?sort=size&pageSize=1&cursor=" + encodeURIComponent(largest.nextCursor),
+  );
+  expect(bySize.items.find((item) => item.id === rendered.jobId)).toMatchObject(
+    { isFinal: true, outputBytes: pdf.length },
+  );
   const { selectionRevision } = await check<{ selectionRevision: string }>(
     "GET /projects/{id}/final-version",
     200,
@@ -317,5 +365,35 @@ it("validates a successful reply from every Browser App operation", async () => 
   await check("DELETE /jobs/{id}", 204, { id: rendered.jobId });
   await check("DELETE /projects/{id}", 204, project);
 
+  const cleanupProject = await check<{ id: string }>(
+    "POST /projects",
+    201,
+    {},
+    { displayName: "Cleanup" },
+  );
+  const removable = "revision_" + "f".repeat(32);
+  for (const key of [removable, "revision_" + "e".repeat(32)])
+    database.projects.insertRevision({
+      id: key,
+      projectId: cleanupProject.id,
+      sourceId,
+      displayName: "Old",
+      originalFilename: "main.tex",
+      entrypoint: key + ".tex",
+      timestamp: new Date().toISOString(),
+    });
+  const selection = { revisionIds: [removable] };
+  const plan = await check<{ planHash: string }>(
+    "POST /projects/{id}/revision-cleanup/plan",
+    200,
+    cleanupProject,
+    selection,
+  );
+  await check(
+    "POST /projects/{id}/revision-cleanup/apply",
+    200,
+    cleanupProject,
+    { ...selection, planHash: plan.planHash },
+  );
   conform.expectComplete();
 });

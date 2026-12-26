@@ -29,6 +29,12 @@ import {
 } from "../../../../deploy/scripts/durable-storage.mjs";
 import type { RendererApiDependencies } from "../types.js";
 
+// A body transfer holds an intake slot. Slow uploads may continue while they
+// make progress, up to the same total time as the HTTP listener allows.
+const bodyProgressIntervalMs = 30_000;
+const minBodyProgressBytes = 64 * 1024;
+const maxBodyIntervals = 10;
+
 export async function uploadSource(
   deps: RendererApiDependencies,
   request: Request,
@@ -569,14 +575,38 @@ async function writeVerifiedBody(
         }
       },
     });
-  await pipeline(
-    Readable.fromWeb(
-      request.body as unknown as Parameters<typeof Readable.fromWeb>[0],
-    ),
-    meter,
-    createWriteStream(path, { flags: "wx", mode: 0o660 }),
-    { signal: request.signal },
+  // A small file need not reach the usual rate, only finish in the total time.
+  const minProgress = Math.min(
+    minBodyProgressBytes,
+    Math.ceil(claimedSize / maxBodyIntervals),
   );
+  let checked = 0,
+    intervals = 0;
+  const progress = setInterval(() => {
+    intervals += 1;
+    if (received - checked < minProgress || intervals >= maxBodyIntervals)
+      meter.destroy(
+        new AppError(
+          "UPLOAD_TIMEOUT",
+          "Upload did not finish in time. Retry the upload.",
+          408,
+          { retryable: true },
+        ),
+      );
+    checked = received;
+  }, bodyProgressIntervalMs);
+  try {
+    await pipeline(
+      Readable.fromWeb(
+        request.body as unknown as Parameters<typeof Readable.fromWeb>[0],
+      ),
+      meter,
+      createWriteStream(path, { flags: "wx", mode: 0o660 }),
+      { signal: request.signal },
+    );
+  } finally {
+    clearInterval(progress);
+  }
   if (received !== claimedSize || digest.digest("hex") !== claimedHash)
     throw new AppError(
       "UPLOAD_INTEGRITY_FAILED",

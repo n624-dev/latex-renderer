@@ -51,7 +51,8 @@ const previewGenerations = 3;
 const image = `benchmark.invalid/renderer@sha256:${"a".repeat(64)}`;
 const workerId = "benchmark-worker";
 const fixturePdf = makePdf();
-const fixtureAux = Buffer.from("\\relax\n");
+// The render writes this one-byte receipt; only it is kept as Draft working state.
+const fixtureReceipt = Buffer.from("1");
 const cleanupScript = fileURLToPath(
   new URL("../scripts/cleanup.mjs", import.meta.url),
 );
@@ -118,7 +119,7 @@ async function runBenchmark() {
         previewGenerations,
         previewRetentionHours,
         fixturePdfBytes: fixturePdf.length,
-        fixtureAuxBytes: fixtureAux.length,
+        fixtureReceiptBytes: fixtureReceipt.length,
       },
       scenarios,
     };
@@ -216,6 +217,7 @@ async function runScenario(root, kind, workflow, initial, edits) {
                 projectId: project,
                 version,
                 files: [file],
+                idempotencyKey: `benchmark-edit-${version}`,
               })
             : service.updateProjectFile(identity, {
                 projectId: project,
@@ -251,6 +253,8 @@ async function runScenario(root, kind, workflow, initial, edits) {
     let saveScratch;
     if (draftWorkflow) {
       assert.equal(stages.afterEdits.revisions, 1);
+      // The Worker keeps working state for at most four previews per Project.
+      assert.equal(previews.filter(({ cacheStored }) => cacheStored).length, 4);
       const saved = await sampleScratch(storageRoot, () =>
         measure("saveDraft", () =>
           service.persistSharedDraft(identity, project, version, "Final"),
@@ -401,7 +405,7 @@ async function preparePreview(db, worker, jobId, editedFile, measure) {
       const staging = join(attempt, "staging");
       await mkdir(staging);
       await mkdir(output, { recursive: true });
-      await writeFile(join(staging, "main.aux"), fixtureAux);
+      await writeFile(join(staging, ".input-checks"), fixtureReceipt);
       const cacheStored = await storeDraftWorkCache(
         db,
         worker,

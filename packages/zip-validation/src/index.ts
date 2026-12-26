@@ -13,7 +13,11 @@ import { dirname, extname, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { Readable, Transform } from "node:stream";
 import yauzl, { type Entry, type ZipFile } from "yauzl";
-import { AppError } from "@latex-renderer/shared";
+import {
+  AppError,
+  isSourceZipName,
+  SOURCE_FILE_EXTENSIONS,
+} from "@latex-renderer/shared";
 export {
   reclaimZipIntake,
   withZipIntake,
@@ -27,21 +31,7 @@ export {
   type VerifiedSourceTree,
 } from "./verified-tree.js";
 
-const allowedExtensions = new Set([
-  ".tex",
-  ".sty",
-  ".cls",
-  ".bib",
-  ".bst",
-  ".csv",
-  ".dat",
-  ".txt",
-  ".png",
-  ".jpg",
-  ".jpeg",
-  ".pdf",
-]);
-const windowsReserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+const allowedExtensions = new Set(SOURCE_FILE_EXTENSIONS);
 
 export interface ZipLimits {
   maxExtractedBytes: number;
@@ -640,13 +630,7 @@ function normalizeEntry(name: string, limits: ZipLimits): string {
         "ZIP path has an unsafe component",
         422,
       );
-    if (
-      Array.from(part).length > limits.maxNameLength ||
-      // Linux filename components are byte-limited, not character-limited.
-      Buffer.byteLength(part, "utf8") > 255 ||
-      /[ .]$/.test(part) ||
-      windowsReserved.test(part)
-    ) {
+    if (!isSourceZipName(part, limits.maxNameLength)) {
       throw new AppError(
         "ZIP_UNSAFE_NAME",
         "ZIP path contains an unsafe file name",

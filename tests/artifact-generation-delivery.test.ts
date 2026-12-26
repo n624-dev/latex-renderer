@@ -10,6 +10,9 @@ import {
   artifactStoragePath,
   bindArtifactDownloadLeases,
 } from "@latex-renderer/database";
+import { jobArchiveResponse } from "../packages/renderer-core/src/job-archive.js";
+import { sha256Hex } from "@latex-renderer/shared";
+import { readZipBytes } from "./fixtures/zip-text-files.mjs";
 import {
   adminArtifactsArchiveResponse,
   adminArtifactResponse,
@@ -72,7 +75,7 @@ async function fixture(generation: number | null = 2, persistent = false) {
     type: "log",
     relative_path: "compile.log",
     size: 8,
-    sha256: "a".repeat(64),
+    sha256: sha256Hex("selected"),
     created_at: now,
     storage_generation: generation,
   };
@@ -168,27 +171,33 @@ describe("generation-selected artifact delivery", () => {
     },
   );
   it("keeps every ZIP lease alive beyond five minutes until a later file is read", async () => {
-    const f = await fixture(2, true),
-      slow = new PassThrough();
+    const f = await fixture(2, true);
     f.database.artifacts.insert({
       ...f.row,
       id: "later",
       type: "errors",
       relative_path: "errors.json",
       size: 2,
+      sha256: sha256Hex("{}"),
     });
     await writeFile(join(dirname(f.path), "errors.json"), "{}");
     // eslint-disable-next-line @typescript-eslint/unbound-method -- the original is called with the intercepted ZipFile as this below
-    const add = yazl.ZipFile.prototype.addFile;
-    vi.spyOn(yazl.ZipFile.prototype, "addFile").mockImplementation(function (
+    const add = yazl.ZipFile.prototype.addReadStreamLazy;
+    let resume: (() => void) | undefined;
+    vi.spyOn(
+      yazl.ZipFile.prototype,
+      "addReadStreamLazy",
+    ).mockImplementationOnce(function (
       this: yazl.ZipFile,
-      path,
       name,
       options,
+      open,
     ) {
-      if (name === "compile.log")
-        this.addReadStream(slow, name, { compress: false, size: 8 });
-      else add.call(this, path, name, options);
+      expect(name).toBe("compile.log");
+      // Hold the first entry before opening it. Both reads still verify the real files.
+      add.call(this, name, options, (ready) => {
+        resume = () => open(ready);
+      });
     });
     vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
     const response = adminArtifactsArchiveResponse(f.admin, actor, jobId),
@@ -232,10 +241,16 @@ describe("generation-selected artifact delivery", () => {
     await gc();
     expect(f.database.jobs.get(jobId)?.status).toBe("succeeded");
     expect(await readFile(f.path, "utf8")).toBe("selected");
-    slow.end("selected");
+    if (!resume)
+      throw new Error("The ZIP writer did not request the first file");
+    resume();
     const zip = Buffer.from(await bytes);
-    expect(zip.includes(Buffer.from("selected"))).toBe(true);
-    expect(zip.includes(Buffer.from("{}"))).toBe(true);
+    expect(await readZipBytes(zip)).toEqual(
+      new Map([
+        ["compile.log", Buffer.from("selected")],
+        ["errors.json", Buffer.from("{}")],
+      ]),
+    );
     expect(
       f.database.raw
         .prepare("SELECT COUNT(*) AS n FROM artifact_download_leases")
@@ -301,6 +316,15 @@ describe("generation-selected artifact delivery", () => {
     "serves legacy or selected generation without changing public names (%s)",
     async (generation) => {
       const f = await fixture(generation);
+      expect(f.path).toBe(
+        join(
+          f.root,
+          "jobs",
+          jobId,
+          generation === null ? "output" : "outputs/2",
+          "compile.log",
+        ),
+      );
       if (generation !== null) {
         const legacy = join(f.root, "jobs", jobId, "output");
         await mkdir(legacy, { recursive: true });
@@ -326,8 +350,24 @@ describe("generation-selected artifact delivery", () => {
           jobId,
         ).arrayBuffer(),
       );
-      expect(archive.includes(Buffer.from("selected"))).toBe(true);
+      const expected = new Map([["compile.log", Buffer.from("selected")]]);
+      expect(await readZipBytes(archive)).toEqual(expected);
       expect(archive.includes(Buffer.from("wrong old output"))).toBe(false);
+      // The public download also preflights every entry before streaming.
+      const download = await jobArchiveResponse({
+        database: f.database,
+        storageRoot: f.root,
+        retentionHours: 24,
+        readJob() {
+          const job = f.database.jobs.getVisible(jobId);
+          if (!job) throw new Error("Missing fixture Job");
+          return job;
+        },
+        signal: new AbortController().signal,
+      });
+      expect(
+        await readZipBytes(Buffer.from(await download.arrayBuffer())),
+      ).toEqual(expected);
       expect(
         f.database.raw
           .prepare("SELECT count(*) AS n FROM artifact_download_leases")
@@ -336,13 +376,27 @@ describe("generation-selected artifact delivery", () => {
     },
   );
 
-  it("propagates a real yazl stat error and releases every lease exactly once", async () => {
+  it("rejects a same-size replacement and releases its lease", async () => {
+    const f = await fixture();
+    await writeFile(f.path, "tampered");
+    const response = adminArtifactsArchiveResponse(f.admin, actor, jobId);
+    await expect(response.arrayBuffer()).rejects.toMatchObject({
+      code: "ARTIFACT_NOT_AVAILABLE",
+    });
+    expect(
+      f.database.artifacts.hasActiveTransfers(jobId, new Date().toISOString()),
+    ).toBe(false);
+  });
+
+  it("propagates a missing file error and releases every lease exactly once", async () => {
     const f = await fixture();
     f.database.artifacts.insert({
       ...f.row,
       id: "artifact_second",
       relative_path: "errors.json",
       type: "errors",
+      size: 2,
+      sha256: sha256Hex("{}"),
     });
     await writeFile(join(dirname(f.path), "errors.json"), "{}");
     await rm(f.path);
@@ -362,9 +416,11 @@ describe("generation-selected artifact delivery", () => {
 
   it("also releases leases when archive construction throws synchronously", async () => {
     const f = await fixture();
-    vi.spyOn(yazl.ZipFile.prototype, "addFile").mockImplementation(() => {
-      throw new Error("fixture archive failure");
-    });
+    vi.spyOn(yazl.ZipFile.prototype, "addReadStreamLazy").mockImplementation(
+      () => {
+        throw new Error("fixture archive failure");
+      },
+    );
     expect(() => adminArtifactsArchiveResponse(f.admin, actor, jobId)).toThrow(
       "fixture archive failure",
     );

@@ -4,16 +4,16 @@ category: Projets
 title: Préparer les fichiers TeX et ZIP
 description: Choisissez les fichiers à envoyer, vérifiez les limites et configurez les modèles et bibliographies pour chaque moteur.
 navOrder: 50
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "6f6098ac47b6"
-translatedFrom: "bbec825625fd"
+revision: "206c588d0222"
+translatedFrom: "c13ad4f9bc51"
 ---
 
 ## Structure du projet {#構成}
 
 - **Document composé d’un seul fichier.** Envoyez directement le `.tex` dans l’application web ou exécutez `n624-latex main.tex` avec la CLI.
-- **Document avec images, bibliographie ou plusieurs sources.** Regroupez tout dans **une archive ZIP** en conservant les chemins relatifs. La CLI accepte également un dossier.
+- **Document avec images, bibliographie ou plusieurs sources.** Conservez les chemins relatifs. Dans l’application web, sélectionnez les fichiers ensemble ou un dossier entier. Vous pouvez aussi tout regrouper dans **une archive ZIP**. La CLI accepte directement un dossier.
 - **Créer le ZIP.** Sélectionnez le contenu du dossier, par exemple `main.tex` et `images/`, pour le compresser. Si vous incluez le dossier parent, vous devrez spécifier un chemin d’entrée tel que `project/main.tex` lors de la conversion.
 
 ```text
@@ -66,9 +66,15 @@ Les documents convertis dans l’application web (`/app/`) sont enregistrés dan
 - **Reconvertir une ancienne révision.** Cliquez sur **Convertir à nouveau** pour utiliser le document et le moteur enregistrés. Si vous changez ici le format de sortie, le résultat rejoint l’historique des conversions de la même révision.
 - **Partage et suppression.** L’application web, la CLI, l’API HTTP et MCP partagent les projets et révisions de l’utilisateur. La suppression d’un projet masque son enregistrement. Les entrées et sorties existantes sont nettoyées selon leur durée de conservation. Pour les effacer intégralement et immédiatement, contactez l’administrateur. Les sources référencées par des révisions actives comptent dans le quota de l’utilisateur. Consultez [Partage et conservation](/fr/docs/reference/#保存プロジェクトの共有-保持).
 
+Le menu de la révision (…) affiche les conversions et permet de choisir la version finale. Supprimer le projet efface son brouillon. Le ZIP de la dernière révision exclut les modifications non enregistrées.
+
+**[Stockage et nettoyage des révisions](/app/storage/)** · Si nécessaire, choisissez un projet et supprimez ses anciennes révisions. Suppression immédiate et définitive. L’espace sera libéré après expiration et fin de la protection des sauvegardes.
+
 ### Version finale d’un projet {#project-final-version}
 
 Le propriétaire peut marquer comme version finale une tâche terminée d’une révision enregistrée précise dont le PDF publié est encore valable. Tant que la tâche est sélectionnée, le PDF et les sorties SVG publiées sont conservés sans échéance. Retirez la sélection avant de supprimer le projet ou la tâche sélectionnée. Le retrait ou le remplacement rétablit l’échéance initiale de la tâche précédente, qui peut déjà être passée.
+
+Sur la page du projet de l’application web, choisissez **Définir comme version finale** dans l’historique des conversions ou **Retirer la version finale** pour retirer la sélection. Avant un remplacement ou un retrait, la page vous demande de confirmer que les fichiers précédents retrouvent leur échéance initiale. Dans MCP, lisez la sélection avec `get_project_final_version` et modifiez-la avec `update_project_final_version`. Les modifications par Remote MCP direct et MCP public nécessitent `mcp:delete`. Un client IA doit expliquer l’effet et obtenir votre confirmation avant de remplacer ou de retirer la sélection.
 
 Utilisez [`projects final`](/fr/docs/cli/#project-final-version) pour lire `selectionRevision`. Passez cette valeur à `projects mark-final` pour modifier la sélection, ou à [`projects unmark-final`](/fr/docs/cli/#project-final-version) pour la retirer. Vous pouvez omettre le jeton au premier marquage uniquement si la sélection n’a jamais changé.
 
@@ -95,7 +101,7 @@ Ouvrez un projet enregistré et choisissez **Modifier le TeX**. Les modification
 
 Un nouveau projet s’ouvre avec un fichier `main.tex` vide. Tant que le document principal est vide, vous pouvez choisir un modèle. Sélectionnez **Modifier à partir de cette révision** pour reprendre une version enregistrée. Si un brouillon existe, confirmez son remplacement.
 
-Pour compiler uniquement à la demande, désactivez **Compilation automatique** et cliquez sur **Compiler**. Choisissez **Sorties de la version enregistrée** puis cliquez sur **Enregistrer une version** pour conserver le brouillon et ses réglages. Si vous souhaitez des SVG, ouvrez la révision enregistrée et cliquez sur **Convertir à nouveau**.
+Pour compiler uniquement à la demande, désactivez **Compilation automatique** et cliquez sur **Compiler**. Choisissez **⋯** → **Enregistrer une version** → **Sorties de la version enregistrée** puis cliquez sur **Enregistrer une version** pour conserver le brouillon et ses réglages. Si vous souhaitez des SVG, ouvrez la révision enregistrée et cliquez sur **Convertir à nouveau**.
 L’éditeur affiche l’état de la compilation et l’aperçu pendant votre travail.
 
 ## Fichiers exclus de l’envoi {#送信から除外されるもの}

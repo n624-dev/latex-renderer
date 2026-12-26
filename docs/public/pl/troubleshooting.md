@@ -4,10 +4,10 @@ category: Rozwiązywanie problemów i bezpieczeństwo
 title: Rozwiązywanie problemów
 description: Jak ustalić przyczynę problemów z logowaniem, instalacją, konwersją i pobieraniem.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "08e3bd78ff68"
-translatedFrom: "e5ae8bbeddd2"
+revision: "1c56b546be37"
+translatedFrom: "59b55b859db2"
 ---
 
 ## Od czego zacząć {#確認する順序}
@@ -47,7 +47,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **Plik docelowy jest używany lub wyświetla się `OUTPUT_BUSY`.**
   Zamknij przeglądarkę wyświetlającą wynikowy PDF lub poczekaj, aż proces zakończy zapis w katalogu, i ponów pobieranie.
 - **Wynik wygasł lub brakuje miejsca.**
-  Jeśli wynik wygasł, przekonwertuj ponownie zapisaną rewizję lub pliki lokalne. Jeśli wyczerpiesz swój przydział, usuń zbędne zakończone zadania. Jeśli pełny jest dysk serwera, poinformuj administratora.
+  Jeśli wynik wygasł, przekonwertuj ponownie zapisaną rewizję lub pliki lokalne. Jeśli wyczerpiesz swój przydział, usuń zbędne zakończone zadania. Jeśli pełny jest dysk serwera, poinformuj administratora. Możesz też [zaplanować i usunąć zapisane rewizje](/pl/docs/cli/#revision-cleanup), których już nie potrzebujesz.
 
 ## Pamięć wyników renderowania na własnym serwerze {#output-storage}
 

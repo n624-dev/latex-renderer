@@ -4,10 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: Sunucu kurulum sihirbazı
 description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalıştırma sınırlarını tarayıcıdan veya terminalden ayarlayın.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "2c4b28760083"
-translatedFrom: "ff7dac802cb8"
+revision: "cdf67d519c8a"
+translatedFrom: "d3e81591d49c"
 ---
 
 ## Yöntem seçimi {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "ff7dac802cb8"
 Yeni bir kurulum için [sunucuyu hazırlayın](/tr/docs/self-hosting/#準備するもの) ve sihirbazı bir **tarayıcıda** açın. Mevcut kurulumda aynı sihirbazla oturum açma yöntemini ve çalıştırma sınırlarını değiştirebilirsiniz.
 
 - Gerekli paketleri ve boş alanı denetlemek için sunucuda `sudo /usr/bin/n624-latex server setup --plan` çalıştırın. Bildirilen eksikleri giderip denetimi tekrarlayın.
-- Ayrılmış HTTPS veya LAN’da HTTPS (Akebi) kullanan mevcut kurulumu değiştirirken başlatma komutuna `--ingress` ekleyin.
+- İlk kurulum beş adımdan oluşur. Kurulumdan sonra genel bakışta durumu kontrol edin ve ayarları birer grup halinde uygulayın. Ağ ve HTTPS ayarlarını doğrudan açmak için `--ingress` kullanın. Otomatik kontroller oturumu uzatmaz. 10 dakika işlem yapılmazsa veya toplam 30 dakika geçerse oturum kapanır.
 - Asgari kurulumlu bir makinede Docker eksik çekirdek modülleri bildirirse yönergeleri izleyip yeniden deneyin. Örneğin `nf_tables` gerekiyorsa bir yönetici `sudo modprobe nf_tables` çalıştırmalıdır.
 
 ## Tarayıcıda açma {#ブラウザで開く}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Giriş yapıp PDF oluşturun.** [Kurulumu doğrulamak](/tr/docs/self-hosting/#導入完了の確認) için başka bir tarayıcı penceresi kullanın.
 
 Yeni kurulumda hem parola hem OIDC etkinse önce sahibi parolayla kaydedin ve OIDC’nin `issuer` ile `subject` değerlerini o hesaba ekleyin. Çalıştırma sınırlarında başlatma eşiği iş başlamadan önce gereken boş RAM’i, çalışma sırasındaki sınır ise kapsayıcının kullanabileceği RAM’i gösterir.
+
+Sihirbaz denetim günlüğüne yazılamadığı uyarısını verirse işlemin sonucunu kontrol edin. Kayıt hatası uygulanmış değişiklikleri geri almaz.
 
 ## Kesilen bir değişikliği inceleme {#中断した変更を確認する}
 
@@ -137,7 +139,7 @@ Sınırlama etkinken yeni işler, yeni taslak önizlemeleri ve yeniden denemeler
 
 ### Çıktıların ve kaynakların saklanması {#render-retention-controls}
 
-Geçerli ayarları ve değişikliklerin etkisini [yönetimdeki Sistem sayfasından](/admin/system/) veya `n624-latex admin system config preview <key> [value]` komutuyla inceleyin. Tek seferlik çıktılar, proje çıktıları ve tek seferlik kaynaklar için ayrı saklama süreleri belirleyin. Yeni işler bu değerleri kabul sırasında kaydeder. Taslak önizlemelerinde de saklama ayarları kabul sırasında kaydedilir. Yönetimdeki değişiklik önizlemesi, taslak önizlemeleri ve iş geçmişi de dâhil olmak üzere etkilenen mevcut öğe sayısını sıfır olarak gösterir. Saklama değeri kaydedilmemiş eski kayıtlar temizlenirken sunucunun varsayılan değeri kullanılır. [saklama ve devam eden indirmelerin korunması](/tr/docs/api/#render-retention).
+Geçerli ayarları ve değişikliklerin etkisini [yönetimdeki Ayarlar sayfasında](/admin/settings/) veya `n624-latex admin system config preview <key> [value]` komutuyla inceleyin. Tek seferlik çıktılar, proje çıktıları ve tek seferlik kaynaklar için ayrı saklama süreleri belirleyin. Yeni işler bu değerleri kabul sırasında kaydeder. Taslak önizlemelerinde de saklama ayarları kabul sırasında kaydedilir. Yeni kabul edilen işler için geçerlidir. Saklama değeri kaydedilmemiş eski kayıtlar temizlenirken sunucunun varsayılan değeri kullanılır. [saklama ve devam eden indirmelerin korunması](/tr/docs/api/#render-retention).
 
 ### Eski sürümler ve elle kurulum {#旧版-手動配置の場合}
 

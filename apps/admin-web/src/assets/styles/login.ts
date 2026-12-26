@@ -1,0 +1,17 @@
+export const login = `
+/* Login */
+.auth { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; padding: clamp(2rem, 14vh, 8rem) 1.25rem 4rem; }
+.auth > div { inline-size: 100%; max-inline-size: 22rem; }
+.auth .notice { margin-block-end: 1.25rem; }
+.auth .links { display: flex; flex-wrap: wrap; margin-block-start: 1.5rem; margin-inline: -0.6875rem; font-size: var(--font-sm); }
+.auth .links a { display: inline-flex; align-items: center; padding-inline: 0.6875rem; min-block-size: var(--control); }
+.auth h1 { margin-block-end: 1.5rem; }
+.auth form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.auth button { inline-size: 100%; min-block-size: 2.75rem; }
+.auth input { min-block-size: 2.75rem; font-size: 1rem; }
+.or { display: flex; align-items: center; gap: 0.75rem; margin-block: 1.25rem; color: var(--text-muted); font-size: var(--font-sm); }
+.auth #login-message:not(:empty) { color: var(--text-muted); }
+.auth #login-methods { margin-block-start: 0; }
+.top.full:has(+ .auth) .menu > summary > .only-phone { display: none; }
+.top.full:has(+ .auth) .menu > summary > .not-phone { display: inline-flex; white-space: normal; }
+`;

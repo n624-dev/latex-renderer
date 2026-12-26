@@ -4,10 +4,10 @@ category: Selbsthosting
 title: Einrichtungsassistent für den Server
 description: Konfigurieren Sie Anmeldung, HTTPS und Ausführungsgrenzen auf einem vorbereiteten Server im Browser oder Terminal.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "3f2ebf8e6d92"
-translatedFrom: "ff7dac802cb8"
+revision: "d387bb6820ab"
+translatedFrom: "d3e81591d49c"
 ---
 
 ## Verfahren auswählen {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "ff7dac802cb8"
 Für eine Neuinstallation [bereiten Sie den Server vor](/de/docs/self-hosting/#準備するもの) und öffnen den Assistenten in einem **Browser**. Bei einer bestehenden Installation können Sie mit demselben Assistenten Anmeldung und Ausführungsgrenzen ändern.
 
 - Führen Sie `sudo /usr/bin/n624-latex server setup --plan` auf dem Server aus, um die benötigten Pakete und den freien Speicher zu prüfen. Beheben Sie gemeldete Probleme und wiederholen Sie die Prüfung.
-- Bei einer bestehenden Installation mit dediziertem HTTPS oder HTTPS im LAN (Akebi) ergänzen Sie den Startbefehl um `--ingress`.
+- Die Ersteinrichtung umfasst fünf Schritte. Prüfen Sie danach den Status in der Übersicht und wenden Sie jeweils eine Gruppe von Einstellungen an. Mit `--ingress` öffnen Sie Netzwerk und HTTPS direkt. Automatische Prüfungen verlängern die Sitzung nicht. Sie endet nach 10 Minuten ohne Eingabe oder nach insgesamt 30 Minuten.
 - Meldet Docker auf einem minimalen Host fehlende Kernelmodule, befolgen Sie die Hinweise und versuchen Sie es erneut. Wird beispielsweise `nf_tables` benötigt, führt eine Person mit administrativen Rechten `sudo modprobe nf_tables` aus.
 
 ## Im Browser öffnen {#ブラウザで開く}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Anmelden und PDF erstellen.** [Prüfen Sie die Installation](/de/docs/self-hosting/#導入完了の確認) in einem anderen Browserfenster.
 
 Aktivieren Sie bei einer Neuinstallation Passwörter und OIDC, registrieren Sie zuerst den Eigentümer per Passwort und ergänzen beim selben Konto die OIDC-Werte `issuer` und `subject`. Bei den Ausführungsgrenzen bezeichnet die Startschwelle den vor Auftragsbeginn benötigten freien RAM, das Laufzeitlimit den für den Container nutzbaren RAM.
+
+Wenn der Assistent meldet, dass er nicht ins Auditprotokoll schreiben konnte, prüfen Sie das Ergebnis des Vorgangs. Eine bereits angewendete Änderung bleibt wirksam.
 
 ## Unterbrochene Änderungen prüfen {#中断した変更を確認する}
 
@@ -137,7 +139,7 @@ Die [Seite „System“](/admin/system/) zeigt, ob die Begrenzung aktiv ist. Nur
 
 ### Aufbewahrung von Render-Ergebnissen und Quellen {#render-retention-controls}
 
-Unter [System in der Administration](/admin/system/) können Sie die geltenden Einstellungen und eine Vorschau der Änderungen einsehen. Auf der Kommandozeile geht das mit `n624-latex admin system config preview <key> [value]`. Stellen Sie die Aufbewahrung für einmalige Ergebnisse, Projektergebnisse und einmalige Quellen getrennt ein. Neue Aufträge übernehmen die Einstellungen bei der Annahme. Auch Entwurfsvorschauen speichern die Einstellungen bei der Annahme. Die Änderungsvorschau in der Administration meldet 0 betroffene bestehende Einträge, einschließlich Entwurfsvorschauen und Auftragsverlauf. Für ältere Einträge ohne gespeicherten Wert verwendet die Bereinigung den Standardwert des Hosts. Siehe [Aufbewahrung und Schutz laufender Downloads](/de/docs/api/#render-retention).
+Unter [Einstellungen in der Administration](/admin/settings/) können Sie die geltenden Einstellungen und eine Vorschau der Änderungen einsehen. Auf der Kommandozeile geht das mit `n624-latex admin system config preview <key> [value]`. Stellen Sie die Aufbewahrung für einmalige Ergebnisse, Projektergebnisse und einmalige Quellen getrennt ein. Neue Aufträge übernehmen die Einstellungen bei der Annahme. Auch Entwurfsvorschauen speichern die Einstellungen bei der Annahme. Gilt für neu angenommene Aufträge. Für ältere Einträge ohne gespeicherten Wert verwendet die Bereinigung den Standardwert des Hosts. Siehe [Aufbewahrung und Schutz laufender Downloads](/de/docs/api/#render-retention).
 
 ### Ältere Versionen und manuelle Installationen {#旧版-手動配置の場合}
 

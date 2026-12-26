@@ -4,9 +4,9 @@ category: CLI
 title: CLI で変換と結果取得
 description: ターミナルでTeXを変換し、PDF、ログ、プレビューを取得する方法です。
 navOrder: 30
-updated: "2026-12-23"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "d54355b9417a"
+revision: "a37bc94d3141"
 ---
 
 `main.tex` のあるフォルダで `n624-latex main.tex` を実行すると、同じフォルダに PDF を保存できます。初めて使う場合は[CLI のインストール](/docs/client/)で接続を設定します。
@@ -155,6 +155,15 @@ n624-latex render --source source_... --entrypoint reports/a.tex --output .rende
 n624-latex render --source source_... --entrypoint reports/b.tex --output .render/b
 ```
 
+アップロード済みの Source は、保存期限とファイル一覧を確認し、元の ZIP または 1 ファイルを保存できます。同名のファイルがある場合は上書きせずに終了します。保存プロジェクトの改訂の Source は `projects source` で保存します。
+
+```sh
+n624-latex source list
+n624-latex source get <sourceId>
+n624-latex source download <sourceId> --output .render/source
+n624-latex source download <sourceId> --file main.tex --output .render/source
+```
+
 > [!DETAILS] 保存先の整理・除外・重複アップロード省略の仕様を表示
 >
 > - 出力専用のディレクトリを使ってください。クライアントはアップロードまたはジョブ送信の前と保存時に出力先を確認します。他のファイルの内容をコピーしてディレクトリ全体を置き換えます。inode が変わるため、ファイル監視は再開してください。複数のハードリンクを持つファイルは扱えません。POSIX では、置き換え後のディレクトリの権限は 0700 です。ファイルシステムによっては、ファイルの時刻を復元できない場合や、精度が下がる場合があります。
@@ -169,15 +178,17 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 ```sh
 n624-latex projects list
-n624-latex projects create <name>
+n624-latex projects create <name> [--idempotency-key <key>]
 n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
+n624-latex projects source <projectId> <revisionId> --output .render
 n624-latex projects render <projectId> <revisionId>
 n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
 ```
 
+- **`create`** 応答が届かない場合は、24時間以内に同じ名前と `--idempotency-key` で `projects create` を再送します。キーを省略すると CLI が生成し、通信エラー時に表示します。
 - **`save`**：ローカルのフォルダまたは ZIP を Source として準備し、指定プロジェクトに不変の改訂として保存します。`--svg` を付けると、その改訂の初回出力設定が PDF＋SVG になります。
 - **`render`**：保存済みの改訂からジョブを作成します（`--svg` を付けた場合のみ出力設定を上書きします）。受付応答が届かなかった場合は、送信から24時間以内に、エラーに表示された `--idempotency-key` と同じオプションで再送します。新しいジョブを作るときは新しいキーを使います。
 - **`list` / `get` / `jobs`**：`--cursor` で続きのページを取得できます。
@@ -194,6 +205,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 
 [Project の最終版](/docs/projects/#project-final-version)
 
+### 保存量の確認と改訂の整理 {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`**：Source・成果物・予約の容量、各 Source を使っている改訂・下書き・ジョブ、アカウントの上限を表示します。ディスク上の実容量は計測しません。
+- **`plan-cleanup`**：選択した改訂を確認するだけで、何も削除しません。`reasons` が空の改訂を整理できます。`estimatedSourceBytes` は後で解放できる見込みの容量、`sharedSourceBytes` は他の改訂・下書き・ジョブも使っているため残る容量です。
+- **整理できない改訂**：最新、採用版、`protect` で保護した版、PDF 確認記録のある版、下書きの起点、ジョブ履歴が残っている版です。
+- **`cleanup`**：計画したときと同じ改訂を `planHash` とともに指定します。計画後に参照や保護が変わった場合は、1件も削除せずに理由を表示します。ファイルの容量は、保存期限とバックアップの保護が終わった後に解放されます。結果は24時間以内なら `cleanup-status` で確認できます。
+- **権限**：確認と計画には `render:project:read`、`cleanup` には `render:project:delete`、保護の変更には `render:create` が必要です。
+
 ## ジョブ操作
 
 ```sh
@@ -203,11 +231,13 @@ n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
 - **ダウンロードと待機**：ジョブ操作時は API キーで短時間トークンを更新します。`jobs download` は完了まで待ってから成果物を切り替えます（待機中に中断・失敗した場合、既存の保存済み一式は変更されません）。`delete` は終了済みジョブのみ対象です。
+- **Source も一緒に保存**：`jobs download --include-source` は、成果物に加えて元の Source ZIP を `<sourceId>.zip` として保存します。Source を取得できない場合は、何も保存せずに理由を表示します。
 - **ジョブ全体の再実行**：`jobs retry` は、終了済みジョブの Source、エントリーポイント、エンジン、出力設定を使って新しいジョブを作成します。利用可能な元の Source と、ジョブを所有する `render:create` 権限付きの有効な API キー（交換後のキーを含む）が必要です。同じジョブ ID と `--idempotency-key` を 24 時間以内に再送すると、作成済みの再実行ジョブが返ります。キーは英数字で始まる 16〜200 文字で、英数字と `.`、`_`、`:`、`-` が使用できます。キーを省略すると自動生成され、受付応答を受け取れなかった場合はエラーに表示されます。`--json` の結果は `jobId`、`retryOfJobId`、`status` を含みます。終了コードは受付または再送成功で `0`、CLI・API エラーで `1`、送信中の Ctrl+C で `130` です。完了状態は新しい ID を `jobs get` に渡して確認できます。
 - **操作期限**：変換はアップロードから成果物取得まで全体で30分です。時間を超えても受付済みジョブはサーバーに残ります。同じジョブIDを使って `jobs get` や `jobs download` で確認を続けてください。
 - **PNG プレビューの追加取得**：PNG は初期状態で 1 ページ目のみ生成されます。通常のダウンロードは生成済み PNG のみを取得し、`--preview-page 2 5` のように指定すると追加ページを生成・検証（サイズと SHA-256 を確認）して保存します。PDF の再コンパイルや保持期限の延長は行いません。

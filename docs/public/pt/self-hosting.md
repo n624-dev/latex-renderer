@@ -4,10 +4,10 @@ category: Hospedagem própria
 title: Administrar o LaTeX Renderer no seu servidor
 description: Escolha uma configuração compatível, prepare o host e instale o serviço com atualizações e backups.
 navOrder: 63
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.2.0"
-revision: "b24f84e843c0"
-translatedFrom: "5593018946d8"
+revision: "86eee78809bc"
+translatedFrom: "1dc566373d49"
 ---
 
 ## Opções de instalação {#現在の提供状況}
@@ -96,7 +96,7 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
   --name render-client --scope render:create render:read:own
 ```
 
-Em `/admin/`, abra **Chaves de API** e localize a chave pelo nome e prefixo. Em **Detalhes**, confira o ID da chave, a conta de serviço e as permissões. Clique em **Revogar** nessa linha e confirme. Depois, escolha **Emitir chave de API**, selecione a conta de serviço, o tipo de chave e as permissões previstas, informe um nome e clique em **Emitir**. Obtenha o segredo com **Copiar e fechar** e entregue-o por um canal seguro.
+Em `/admin/`, abra **Chaves de API** e localize a chave pelo nome e prefixo. Em **Detalhes**, confira o ID da chave, a conta de serviço e as permissões. Clique em **Revogar** nessa linha e confirme. Depois, escolha **Emitir chave de API**, selecione a conta de serviço, o tipo de chave e as permissões previstas, informe um nome e clique em **Emitir**. Selecione **Copiar**, guarde a chave em um local seguro e selecione **Fechar**. A chave aparece apenas uma vez. Envie-a por um canal seguro.
 
 ## Atualizações e reversão {#更新とロールバック}
 

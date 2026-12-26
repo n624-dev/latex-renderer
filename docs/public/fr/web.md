@@ -4,10 +4,10 @@ category: Application web
 title: Convertir des documents dans le navigateur
 description: Créez un PDF à partir d’un fichier TeX ou d’une archive ZIP et retrouvez vos conversions précédentes.
 navOrder: 12
-updated: "2026-12-05"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "820ab45df015"
-translatedFrom: "9e0ef43afa5c"
+revision: "7bd24645119c"
+translatedFrom: "558ed87fc42a"
 ---
 
 ## Créer un PDF dans le navigateur {#ブラウザでpdfへ変換}
@@ -15,10 +15,14 @@ translatedFrom: "9e0ef43afa5c"
 1. Ouvrez l’[application web](/app/) et connectez-vous avec la méthode indiquée par l’administrateur.
 2. Sélectionnez les fichiers ou déposez-les sur la page.
    - Pour un document constitué d’un seul fichier, sélectionnez directement le `.tex`.
-   - S’il comporte des images, une bibliographie ou plusieurs `.tex` (par exemple via `\input`), regroupez le document et ses dépendances dans un `.zip`. Consultez les [fichiers acceptés et la structure du ZIP](/fr/docs/projects/).
-   - Si vous sélectionnez plusieurs fichiers `.tex` séparément, chacun est converti comme un document indépendant.
-3. Si le ZIP comporte plusieurs fichiers `.tex` et qu’un sélecteur apparaît, choisissez le document principal comme point d’entrée.
+   - S’il comporte des images, une bibliographie ou plusieurs `.tex` (par exemple via `\input`), sélectionnez tous les fichiers ensemble ou choisissez le dossier sous **Dossier du projet**. Vous pouvez aussi les déposer sur la page ou utiliser un seul `.zip`. Consultez les [fichiers acceptés et la structure du ZIP](/fr/docs/projects/).
+   - Si vous sélectionnez uniquement des fichiers `.tex`, choisissez de convertir chacun comme un document indépendant ou tous ensemble comme un seul document. La conversion groupée est présélectionnée lorsque `main.tex` en fait partie.
+   - Les fichiers masqués et les types non acceptés d’un dossier ne sont pas envoyés. La page les énumère avant la conversion.
+3. Un `main.tex` au premier niveau est le document principal (le point d’entrée). S’il est absent et qu’il y a plusieurs fichiers `.tex`, choisissez le document principal.
+   - Avant l’envoi, le navigateur recherche les fichiers manquants. Pour chacun, il indique le fichier et la ligne qui y font référence. Cliquez sur **Ajouter un fichier** pour le placer au chemin attendu ou lancez la conversion sans l’ajouter. La vérification peut ignorer les noms créés par des macros.
 4. Cliquez sur **Convertir en PDF**. Une fois l’opération terminée, la page des résultats affiche le PDF et les aperçus des pages.
+
+Les tâches dont l’état est inconnu comptent dans la limite de trois. Si des documents sont en attente, cliquez sur **Renvoyer** une fois la connexion rétablie. Le navigateur reprend le suivi des tâches acceptées.
 
 Pour utiliser un moteur autre que LuaLaTeX, sélectionnez-le dans **Destination et options de sortie → Moteur**. L’[environnement de rendu](/app/environment/) indique les moteurs disponibles et les vérifications réalisées pour le PDF, les SVG et leur position. pLaTeX et upLaTeX nécessitent la collection japonaise sur le serveur.
 
@@ -29,7 +33,7 @@ Pour utiliser un moteur autre que LuaLaTeX, sélectionnez-le dans **Destination 
 3. Activez **Compilation automatique** pour actualiser le PDF lorsque vous cessez de saisir du texte. Pour l’actualiser immédiatement, cliquez sur **Compiler**.
 4. Cliquez sur **Enregistrer une version** pour conserver les fichiers sources dans l’historique. Utilisez **Modifier à partir de cette révision** pour reprendre une version enregistrée. Si un brouillon existe, une confirmation est demandée avant son remplacement.
 
-Ouvrez **Gérer les fichiers** pour ajouter ou joindre des fichiers. Dans **Paramètres**, vous pouvez changer le moteur, la compilation automatique et la langue, ou enregistrer une révision. Le bouton **⋯** du panneau PDF donne accès au zoom et à l’affichage PNG.
+Ajoutez des fichiers avec **⋯** dans le volet du code. Le menu **⋯** à côté du bouton de compilation permet d’enregistrer une révision et d’ouvrir les paramètres. Le menu d’affichage du PDF propose le zoom et le format PNG.
 
 En cas d’échec de compilation, le brouillon et le dernier PDF valide sont conservés. Sélectionnez une erreur indiquant le fichier et la ligne pour accéder à cette ligne. Sur mobile, basculez entre **Code**, **PDF** et **Erreurs**. Si le PDF tarde à s’afficher, choisissez **PNG (aperçu léger)**.
 
@@ -49,11 +53,18 @@ Seul l’aperçu PNG de la première page est créé initialement. Les autres so
 
 - **[Historique](/app/history/)** affiche l’avancement et les fichiers générés. Vous pouvez revenir à la même page de résultats après avoir fermé le navigateur.
 - **[Projets](/app/projects/)** affiche les documents et les révisions enregistrés. Pour reconvertir un jeu de sources antérieur, ouvrez la révision et cliquez sur **Convertir à nouveau**.
+- Ouvrez [Stockage](/app/storage/) dans le menu du compte. Sélectionnez les résultats volumineux à supprimer. Sauvegardez d’abord les entrées sans projet.
 - L’**[environnement de rendu](/app/environment/)** permet de rechercher les paquets LaTeX et les polices disponibles sur le serveur.
+
+L’historique se met à jour automatiquement. Le PDF, l’aperçu et le journal peuvent expirer séparément. Les conversions expirées restent visibles jusqu’à la fin de conservation de leur fiche. Supprimer une conversion la retire de l’historique. En cas d’échec, consultez le message original. Pour une révision enregistrée, le lien du fichier et de la ligne ouvre l’éditeur.
+
+Après expiration du résultat, vous pouvez relancer la conversion depuis l’historique si les fichiers d’origine et la tâche sont encore disponibles et que vous avez toujours le droit de convertir des fichiers.
 
 ## Télécharger une source {#source-downloads}
 
 Connectez-vous avec le compte propriétaire de la source. Ouvrez les détails de la source depuis le résultat d’une tâche ponctuelle ou accédez à `/app/sources/<sourceId>/` si vous connaissez son identifiant. La page indique sa disponibilité et permet de télécharger le ZIP d’origine ou un fichier tant que la source reste conservée et éligible.
+
+**Télécharger la source et les résultats en ZIP**, dans le résultat d’une tâche ponctuelle, réunit le `source.zip` d’origine et les résultats disponibles dans un seul ZIP. Le ZIP source d’une révision enregistrée se télécharge depuis la page du projet.
 
 ## Informations publiques et privées {#公開される情報}
 

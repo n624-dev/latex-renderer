@@ -4,10 +4,10 @@ category: CLI
 title: Převod dokumentů a stažení výsledků v CLI
 description: Překládejte TeX v terminálu a stahujte PDF, protokoly a náhledy.
 navOrder: 30
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "6f77ac43e73d"
-translatedFrom: "d54355b9417a"
+revision: "646a2bfe6d79"
+translatedFrom: "a37bc94d3141"
 ---
 
 Ve složce obsahující `main.tex` spusťte `n624-latex main.tex` a PDF se uloží do stejné složky. Při prvním použití [nainstalujte CLI](/cs/docs/client/) a nastavte připojení.
@@ -156,6 +156,15 @@ n624-latex render --source source_... --entrypoint reports/a.tex --output .rende
 n624-latex render --source source_... --entrypoint reports/b.tex --output .render/b
 ```
 
+Můžete také zjistit, kdy nahraný vstup vyprší, zobrazit jeho soubory a uložit původní ZIP nebo jediný soubor. Pokud soubor se stejným názvem už existuje, příkaz skončí a nepřepíše ho. Pro revizi uloženého projektu použijte `projects source`.
+
+```sh
+n624-latex source list
+n624-latex source get <sourceId>
+n624-latex source download <sourceId> --output .render/source
+n624-latex source download <sourceId> --file main.tex --output .render/source
+```
+
 > [!DETAILS] Čištění cíle, vyloučení a duplicitní nahrávání
 >
 > - Používejte samostatný výstupní adresář. Klient kontroluje cíl před nahráním souborů nebo odesláním úlohy a znovu při ukládání. Zkopíruje obsah ostatních souborů a nahradí celý adresář. Čísla inode se změní, proto znovu spusťte sledování souborů. Soubory s více pevnými odkazy klient odmítne. V systémech POSIX mají nové adresáře oprávnění 0700. Obnovení časových údajů souborů závisí na podpoře souborového systému a může snížit jejich přesnost.
@@ -170,15 +179,17 @@ Pomocí CLI můžete spravovat a opětovně překládat projekty a revize na ser
 
 ```sh
 n624-latex projects list
-n624-latex projects create <name>
+n624-latex projects create <name> [--idempotency-key <key>]
 n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
+n624-latex projects source <projectId> <revisionId> --output .render
 n624-latex projects render <projectId> <revisionId>
 n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
 ```
 
+- **`create`** Pokud odpověď nedorazí, zopakujte `projects create` do 24 hodin se stejným názvem a klíčem `--idempotency-key`. Pokud klíč vynecháte, CLI ho vygeneruje a při chybě připojení zobrazí.
 - **`save`** připraví složku nebo ZIP jako vstup a uloží do projektu neměnnou revizi. S `--svg` jsou počátečními výstupy revize PDF a SVG.
 - **`render`** vytvoří úlohu z uložené revize. Nastavení výstupů přepisuje pouze `--svg`. Pokud se odpověď na odeslání ztratí, do 24 hodin zopakujte příkaz se stejnými volbami a s `--idempotency-key` uvedeným v chybě. Pro novou úlohu použijte nový klíč.
 - **`list`, `get` a `jobs`** přijímají pro další stránku `--cursor`.
@@ -195,6 +206,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 
 [Finální verze projektu](/cs/docs/projects/#project-final-version)
 
+### Kontrola úložiště a vyčištění revizí {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** zobrazí velikost zdrojů, výstupů a rezervací, revize, koncepty a úlohy, které každý zdroj používají, a limit vašeho účtu. Skutečné využití disku neměří.
+- **`plan-cleanup`** vybrané revize jen zkontroluje a nic neodstraní. Odstranit lze revizi s prázdným polem `reasons`. `estimatedSourceBytes` je místo, které lze později uvolnit. `sharedSourceBytes` zůstane obsazeno, protože stejné zdroje používají jiné revize, koncepty nebo úlohy.
+- **Zachované revize.** Nelze odstranit nejnovější a přijatou revizi, revize chráněné příkazem `protect`, revize se zaznamenanou kontrolou PDF, výchozí revizi konceptu ani revize, na které stále odkazuje historie úloh.
+- **`cleanup`** vyžaduje stejné revize jako plán a jeho `planHash`. Pokud se mezitím změnily odkazy nebo ochrana, nic neodstraní a zobrazí důvody. Místo se uvolní až po skončení doby uchování a ochrany zálohou. Výsledek zobrazí `cleanup-status` po dobu 24 hodin.
+- **Oprávnění.** Kontrola a plán vyžadují `render:project:read`, `cleanup` vyžaduje `render:project:delete` a změna ochrany `render:create`.
+
 ## Práce s úlohami {#ジョブ操作}
 
 ```sh
@@ -204,11 +232,13 @@ n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
 - **Stažení a čekání.** Tyto příkazy používají klíč API pro obnovení krátkodobého tokenu. `jobs download` vyčká na konec úlohy, než nahradí uloženou sadu. Při selhání nebo přerušení čekání zůstane původní sada zachována. `delete` lze použít jen u dokončených úloh.
+- **Uložení vstupu spolu s výstupy.** `jobs download --include-source` uloží k výstupům také původní ZIP vstupu jako `<sourceId>.zip`. Pokud vstup není dostupný, příkaz uvede důvod a nic neuloží.
 - **Zopakování celé úlohy.** `jobs retry` zařadí do fronty novou úlohu se vstupem, hlavním souborem, enginem a výstupy dokončené úlohy. Vyžaduje dosud uložený vstup a aktivní klíč pro vykreslování dané úlohy (i jeho nástupce po rotaci) s oprávněním `render:create`. Když do 24 hodin zopakujete stejné ID úlohy a `--idempotency-key`, získáte tutéž novou úlohu. Klíč má 16–200 písmen ASCII, číslic a znaků `.`, `_`, `:` nebo `-` a začíná písmenem nebo číslicí. Pokud ho vynecháte, CLI ho vygeneruje a uvede v chybě, když nemůže potvrdit přijetí. S `--json` obsahuje výsledek `jobId`, `retryOfJobId` a aktuální `status`. Návratový kód `0` znamená přijetí nebo úspěšné zopakování požadavku, `1` chybu CLI nebo API a `130` stisk Ctrl+C během odesílání. Dokončení ověříte příkazem `jobs get` s novým ID.
 - **Časový limit operace.** Nahrání, vykreslení a stažení mají společný limit 30 minut. Server může přijatou úlohu zpracovávat i potom. Pokračujte se stejným ID úlohy pomocí `jobs get` nebo `jobs download`.
 - **Stažení dalších náhledů PNG.** Na začátku se generuje jen první strana. Běžné stažení získá již vytvořené PNG. Použijte například `--preview-page 2 5`, chcete-li tyto strany vygenerovat, zkontrolovat jejich velikost a SHA-256 a uložit je. PDF se nepřekládá znovu a doba uchování se neprodlužuje.

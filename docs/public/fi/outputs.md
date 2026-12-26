@@ -4,10 +4,10 @@ category: Verkkosovellus ja CLI
 title: PDF-, PNG- ja SVG-tiedostojen lataaminen
 description: Tallenna PDF, lataa sivuja kuvina ja vie kaavat ja TikZ-kuvat SVG-muodossa tai yritä niiden erotusta uudelleen.
 navOrder: 55
-updated: "2026-11-25"
+updated: "2026-12-25"
 since: "v1.5.0"
-revision: "c8bd2e292ee7"
-translatedFrom: "e97403b09546"
+revision: "420289f2e0a9"
+translatedFrom: "591789b053c4"
 ---
 
 ## PDF:n avaaminen ja tallentaminen {#pdf-を開く-保存する}
@@ -29,6 +29,18 @@ Käytä PNG-esikatseluja, kun tarvitset kokonaisista sivuista kuvia. Aluksi luod
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
 ```
+
+PNG-kuvien oletustarkkuus on 150 DPI. Jos tarvitset muun koon, anna täsmälleen yksi arvo: tarkkuus (DPI), pitkä sivu, leveys tai korkeus.
+
+- **Verkkosovellus.** Avaa tulossivulla **Tallenna PNG-kuvana eri koossa**, anna arvo ja valitse **Tallenna PNG**.
+- **CLI.** Lisää valitsimen `--preview-page` rinnalle `--dpi` tai jokin valitsimista `--long-edge-px`, `--width-px`, `--height-px`. Esimerkki tallentaa tiedostoja kuten `.render/previews/dpi-300/page-2.png`.
+- **HTTP-API ja MCP.** Anna sivun esikatselua pyytäessäsi yksi parametreista `dpi`, `longEdgePx`, `widthPx`, `heightPx`.
+
+```sh
+n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
+```
+
+Enimmäisarvot ovat 1 200 DPI ja 8 192 px sivua kohti. Kuvassa voi olla enintään 16 miljoonaa kuvapistettä ja 10 MiB, mikä vastaa A4-koossa noin 400 DPI:tä. Suurempi pyyntö palauttaa virheen, ei koskaan pienempää kuvaa. PDF:ää ei käännetä uudelleen.
 
 ## Kaavojen ja TikZ-kuvien tallennus SVG-muodossa {#数式と-tikz-を-svg-で保存する}
 

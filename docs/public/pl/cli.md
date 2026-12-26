@@ -4,10 +4,10 @@ category: CLI
 title: Konwersja dokumentów i pobieranie wyników w CLI
 description: Kompiluj TeX w terminalu i pobieraj PDF, dzienniki i podglądy.
 navOrder: 30
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "58cb3c84e4dc"
-translatedFrom: "d54355b9417a"
+revision: "df0e53f5f561"
+translatedFrom: "a37bc94d3141"
 ---
 
 W katalogu zawierającym `main.tex` wykonaj `n624-latex main.tex`, aby zapisać PDF w tym samym katalogu. Przy pierwszym użyciu [zainstaluj CLI](/pl/docs/client/) i skonfiguruj połączenie.
@@ -156,6 +156,15 @@ n624-latex render --source source_... --entrypoint reports/a.tex --output .rende
 n624-latex render --source source_... --entrypoint reports/b.tex --output .render/b
 ```
 
+Możesz też sprawdzić, kiedy wygasają przesłane dane wejściowe, wyświetlić ich pliki oraz zapisać oryginalny ZIP lub pojedynczy plik. Jeśli plik o tej nazwie już istnieje, polecenie kończy działanie bez zastępowania go. Dla rewizji zapisanego projektu użyj `projects source`.
+
+```sh
+n624-latex source list
+n624-latex source get <sourceId>
+n624-latex source download <sourceId> --output .render/source
+n624-latex source download <sourceId> --file main.tex --output .render/source
+```
+
 > [!DETAILS] Czyszczenie katalogu docelowego, wykluczenia i powtarzające się przesyłanie
 >
 > - Używaj osobnego katalogu na wyniki. Klient sprawdza miejsce docelowe przed przesłaniem plików lub zleceniem zadania i ponownie przy zapisie. Kopiuje zawartość pozostałych plików i zastępuje cały katalog. Numery i-węzłów się zmieniają, więc uruchom ponownie monitorowanie plików. Pliki z wieloma dowiązaniami twardymi są odrzucane. W systemach POSIX nowe katalogi mają uprawnienia 0700. Klient przywraca znaczniki czasu plików, jeśli system plików na to pozwala, ale ich dokładność może się zmniejszyć.
@@ -170,15 +179,17 @@ Używaj CLI do zarządzania projektami i rewizjami na serwerze oraz do ich ponow
 
 ```sh
 n624-latex projects list
-n624-latex projects create <name>
+n624-latex projects create <name> [--idempotency-key <key>]
 n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
+n624-latex projects source <projectId> <revisionId> --output .render
 n624-latex projects render <projectId> <revisionId>
 n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
 ```
 
+- **`create`** Jeśli nie otrzymasz odpowiedzi, powtórz `projects create` w ciągu 24 godzin z tą samą nazwą i kluczem `--idempotency-key`. Jeśli pominiesz klucz, CLI wygeneruje go i wyświetli przy błędzie połączenia.
 - **`save`** przygotowuje katalog lub ZIP jako dane wejściowe i zapisuje w projekcie niezmienną rewizję. Opcja `--svg` ustawia PDF i SVG jako początkowe formaty wyjściowe rewizji.
 - **`render`** tworzy zadanie z zapisanej rewizji. Tylko `--svg` nadpisuje ustawienia wyników. Jeśli odpowiedź na wysłanie nie dotrze, powtórz polecenie w ciągu 24 godzin z tymi samymi opcjami i wartością `--idempotency-key` podaną w błędzie. Aby zlecić nowe zadanie, użyj nowego klucza.
 - **`list`, `get` i `jobs`** przyjmują `--cursor`, aby pobrać kolejną stronę.
@@ -195,6 +206,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 
 [Wersja końcowa projektu](/pl/docs/projects/#project-final-version)
 
+### Sprawdzanie miejsca i czyszczenie rewizji {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** pokazuje rozmiar źródeł, wyników i rezerwacji, rewizje, szkice i zadania używające każdego źródła oraz limit konta. Rzeczywiste użycie dysku nie jest mierzone.
+- **`plan-cleanup`** tylko sprawdza wybrane rewizje i niczego nie usuwa. Można usunąć rewizję z pustym polem `reasons`. `estimatedSourceBytes` to miejsce, które można później odzyskać. `sharedSourceBytes` pozostaje zajęte, ponieważ tych samych źródeł używają inne rewizje, szkice lub zadania.
+- **Zachowywane rewizje.** Nie można usunąć najnowszej i przyjętej rewizji, rewizji chronionych poleceniem `protect`, rewizji z zapisaną kontrolą PDF, rewizji początkowej szkicu ani rewizji nadal powiązanych z historią zadań.
+- **`cleanup`** wymaga tych samych rewizji co plan oraz jego `planHash`. Jeśli odwołania lub ochrona zmieniły się od tego czasu, nic nie zostanie usunięte, a polecenie pokaże powody. Miejsce zwalnia się po upływie okresu przechowywania i ochrony kopii zapasowych. `cleanup-status` pokazuje wynik przez 24 godziny.
+- **Uprawnienia.** Sprawdzanie i planowanie wymagają `render:project:read`, `cleanup` wymaga `render:project:delete`, a zmiana ochrony `render:create`.
+
 ## Operacje na zadaniach {#ジョブ操作}
 
 ```sh
@@ -204,11 +232,13 @@ n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
 - **Pobieranie i oczekiwanie.** Te polecenia używają klucza API do odnowienia krótkotrwałego tokenu. `jobs download` czeka na ukończenie zadania przed zastąpieniem zapisanego zestawu. Jeśli oczekiwanie się nie powiedzie lub zostanie przerwane, poprzedni zestaw pozostaje na dysku. `delete` dotyczy wyłącznie zakończonych zadań.
+- **Zapis danych wejściowych razem z wynikami.** `jobs download --include-source` zapisuje obok wyników oryginalny ZIP danych wejściowych jako `<sourceId>.zip`. Jeśli dane wejściowe są niedostępne, polecenie podaje przyczynę i niczego nie zapisuje.
 - **Ponowienie całego zadania.** `jobs retry` dodaje do kolejki nowe zadanie z danymi wejściowymi, plikiem głównym, silnikiem i wynikami zakończonego zadania. Dane wejściowe muszą być nadal przechowywane, a aktywny klucz renderowania zadania (także jego następca po rotacji) musi mieć uprawnienie `render:create`. Powtórzenie w ciągu 24 godzin tego samego identyfikatora zadania i `--idempotency-key` zwraca to samo nowe zadanie. Klucz ma 16–200 liter ASCII, cyfr oraz znaków `.`, `_`, `:` lub `-` i zaczyna się literą lub cyfrą. Jeśli go pominiesz, CLI utworzy klucz i poda go w błędzie, gdy nie może potwierdzić przyjęcia. Z `--json` wynik zawiera `jobId`, `retryOfJobId` i bieżący `status`. Kod zakończenia `0` oznacza przyjęcie lub udane powtórzenie żądania, `1` błąd CLI lub API, a `130` naciśnięcie Ctrl+C podczas wysyłania. Ukończenie sprawdzisz poleceniem `jobs get` z nowym identyfikatorem.
 - **Limit czasu operacji.** Przesyłanie, renderowanie i pobieranie mają łączny limit 30 minut. Serwer może potem nadal przetwarzać przyjęte zadanie. Kontynuuj z tym samym identyfikatorem zadania przez `jobs get` lub `jobs download`.
 - **Pobieranie dodatkowych podglądów PNG.** Na początku generowana jest tylko pierwsza strona. Zwykłe pobieranie obejmuje istniejące PNG. Użyj na przykład `--preview-page 2 5`, aby wygenerować wskazane strony, sprawdzić ich rozmiar i SHA-256 i je zapisać. Operacja nie kompiluje ponownie PDF ani nie przedłuża przechowywania.

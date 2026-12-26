@@ -4,10 +4,10 @@ category: Felsökning och säkerhet
 title: Felsökning
 description: Hitta orsaken till problem med inloggning, installation, konvertering och nedladdning.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "0b4865e7baa1"
-translatedFrom: "e5ae8bbeddd2"
+revision: "6c0337d7bf37"
+translatedFrom: "59b55b859db2"
 ---
 
 ## Börja här {#確認する順序}
@@ -47,7 +47,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **Målet används eller `OUTPUT_BUSY` visas.**
   Stäng visaren där utdatafilen är öppen eller vänta tills processen som skriver till samma mapp är klar och försök hämta igen.
 - **Resultatet har gått ut eller utrymmet är slut.**
-  Har resultatet gått ut, konvertera den sparade revisionen eller de lokala filerna på nytt. Har du nått din kvot, ta bort avslutade jobb som inte behövs. Är serverns disk full, meddela administratören.
+  Har resultatet gått ut, konvertera den sparade revisionen eller de lokala filerna på nytt. Har du nått din kvot, ta bort avslutade jobb som inte behövs. Är serverns disk full, meddela administratören. Du kan också [planera och ta bort sparade revisioner](/sv/docs/cli/#revision-cleanup) som du inte längre behöver.
 
 ## Lagring av renderingsutdata på en egen server {#output-storage}
 

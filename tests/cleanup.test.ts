@@ -558,6 +558,11 @@ describe("scheduled cleanup", () => {
       for (const [key, value] of Object.entries(overrides))
         db.settings.upsert(key, value, "admin", iso(now));
       const after = await add(2);
+      const removed = await add(3);
+      expect(db.jobs.markDeleting(removed.jobId, iso(now))).toBe(1);
+      const history = () =>
+        db.jobs.listOwnedPage("user", { history: true }).items;
+      expect(history().map((r) => r.id)).not.toContain(removed.jobId);
 
       const types = (id: string, elapsedHours: number) =>
         db.artifacts
@@ -577,6 +582,16 @@ describe("scheduled cleanup", () => {
 
       expect((await f.runProcess({ clock: now + 10 * hour })).code).toBe(0);
       expect(db.jobs.get(after.jobId)?.status).toBe("deleted");
+      expect(
+        history().find((r) => r.id === after.jobId)?.history_expired_at,
+      ).toEqual(iso(now + 10 * hour));
+      expect(history().map((r) => r.id)).not.toContain(removed.jobId);
+      expect(
+        db.jobs.listOwnedPage("user").items.map((r) => r.id),
+      ).not.toContain(after.jobId);
+      expect(db.jobs.listOwned("user").map((r) => r.id)).not.toContain(
+        after.jobId,
+      );
       expect(db.sources.get(after.source.id)?.status).toBe("deleted");
       await expect(stat(after.output)).rejects.toMatchObject({
         code: "ENOENT",
@@ -588,6 +603,7 @@ describe("scheduled cleanup", () => {
       for (const key of Object.keys(overrides)) db.settings.delete(key);
       expect((await f.runProcess({ clock: now + 35 * hour })).code).toBe(0);
       expect(db.jobs.get(after.jobId)).toBeUndefined();
+      expect(history().map((r) => r.id)).not.toContain(after.jobId);
       expect(db.jobs.get(before.jobId)?.status).toBe("succeeded");
       expect(db.sources.get(before.source.id)?.status).toBe("ready");
       await expect(

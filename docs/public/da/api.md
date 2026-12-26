@@ -4,10 +4,10 @@ category: API
 title: Offentligt API
 description: Send et ZIP-arkiv via HTTP, kontroller konverteringens status, og hent PDF-filen.
 navOrder: 70
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "7b3696e3969e"
-translatedFrom: "070c91d5af01"
+revision: "87e7d1bdd2cb"
+translatedFrom: "8db217d2ad48"
 ---
 
 ## Arbejdsgang {#利用の流れ}
@@ -54,15 +54,18 @@ Nøgler, der er udstedt uafhængigt, får `404` ved disse handlinger, også når
 | `GET` | `/api/v1/source-tickets` | Læs de aktuelle ZIP-grænser med en API-nøgle til rendering |
 | `POST` | `/api/v1/source-tickets` | Reservér input, eller genbrug et ZIP-arkiv fra samme bruger |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Upload og verificer input-ZIP |
+| `GET` | `/api/v1/sources/downloads/list` | Vis input til enkeltstående konverteringer, nyeste først (`cursor`, `pageSize`) |
+| `GET` | `/api/v1/sources/downloads/{sourceId}` | Hent status, udløbstid og filliste for input til en enkeltstående konvertering |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Hent den oprindelige ZIP-fil for input til en enkeltstående konvertering |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Hent en fils oprindelige bytes ved hjælp af `path` |
 | `POST` | `/api/v1/render-tickets` | Opret et job fra input, prøv SVG igen, eller reservér upload til ét job |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Genudsted et `jobTicket` til et eget job |
+| `GET` | `/api/v1/job-tickets/{jobId}/archive` | Hent resultaterne fra et afsluttet job som én ZIP-fil (med input ved `includeSource=true`) |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Upload ZIP direkte i det tidligere forløb for ét job |
 | `GET` | `/api/v1/jobs/{jobId}` | Hent jobbets status og fejl |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Annuller et job i kø eller under kørsel |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | Hent PDF, logfiler, strukturerede fejl eller SVG |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Hent en forhåndsvisning `page-N.png` |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Hent en forhåndsvisning `page-N.png` (`?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | Markér et afsluttet job til sletning |
 | `GET` / `POST` | `/api/v1/projects` | Vis eller opret gemte projekter |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Læs detaljer og revisioner, omdøb eller slet projektet (skjul posten) |
@@ -107,6 +110,7 @@ Nøgler, der er udstedt uafhængigt, får `404` ved disse handlinger, også når
 > [!DETAILS] Gemte projekter og vedligeholdelsestilstande
 >
 > - **Forhåndsvisning af delt kladde.** Send `version` med en API-nøgle, der har `render:create` og `render:draft:write`. Når tokenet for det returnerede `jobId` hentes, kan samme bruger læse forhåndsvisningens status og output. Tokens til delte forhåndsvisninger giver ikke adgang til at annullere eller slette.
+> - **`POST /api/v1/projects`** Headeren `Idempotency-Key` er valgfri. Send samme navn og nøgle igen inden for 24 timer for at hente projektets ID.
 > - **Projektparametre.** Brug `cursor` og `pageSize` til sideinddeling af lister, detaljer og jobhistorik. For at gemme en revision (`POST .../revisions`) sendes `sourceId`, `entrypoint` (relativ sti til en `.tex`), `displayName`, `originalFilename` og `outputs`. Revisionen genbruges, når projekt, input og startfil stemmer overens. Rendering af en revision (`POST .../render`) kræver en `Idempotency-Key` på 16–200 tegn. Udelades `outputs`, bruges de oprindelige indstillinger.
 > - **Begrænsninger under vedligeholdelse**
 >   - `reject-new-jobs` tillader visning, omdøbning og sletning af projekter, lagring af revisioner og klargøring af input. Nye job afvises.
@@ -121,6 +125,8 @@ Brug en konverterings-API-nøgle med `render:read:own` og input-id'et fra en res
 Ved download af en enkelt fil skal du URL-kode hele den relative sti i ZIP-filen som værdien af forespørgselsparameteren `path`. Behold stavningen og brugen af store og små bogstaver. Begge ruter returnerer en vedhæftet fil med SHA-256 i `Content-Digest`, SHA-256 som en hexadecimal værdi i anførselstegn i `ETag` og størrelsen i byte i `X-Source-Download-Size`. ZIP-filen kan uploades igen.
 
 `404` dækker ukendt eller utilgængeligt input og manglende filer. `409 SOURCE_NOT_READY` betyder, at uploaden ikke er fuldført. `410` skelner mellem `SOURCE_EXPIRED`, `SOURCE_DELETED` og `SOURCE_ARCHIVE_UNAVAILABLE` (arkivet mangler eller bestod ikke integritetskontrollen). `429 SOURCE_DOWNLOAD_LIMIT` betyder, at ejeren eller tjenesten har nået grænsen for samtidige downloads. Prøv igen, når en overførsel er færdig.
+
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` returnerer resultaterne fra et afsluttet job og det oprindelige input (`source.zip`) i én ZIP-fil. Du skal kun bruge den API-nøgle til rendering, som ejer jobbet, med `render:read:own`. `jobTicket` er ikke nødvendig. Uden `includeSource` indeholder ZIP-filen kun resultaterne. Den omfatter resultater, der stadig er gemt; forhåndsvisninger og logge kan udløbe før PDF-filen. Alle filer kontrolleres, før overførslen starter, og hele anmodningen mislykkes, hvis en af dem ikke er tilgængelig. Et kørende job giver `409 JOB_NOT_FINISHED`, og resultater, der ikke er tilgængelige, giver `410 ARTIFACT_NOT_AVAILABLE`. Hvis forbindelsen afbrydes for tidligt, er ZIP-filen ufuldstændig. Kassér den, og prøv igen.
 
 ## Opret et job {#ジョブ作成}
 

@@ -13,6 +13,7 @@
   "fileCount": "Inputtet må højst indeholde {limit} filer.",
   "zipMemberSize": "Hver fil i ZIP-arkivet må højst fylde {limit} B.",
   "zipExpandedSize": "Det udpakkede indhold må højst fylde {limit} B.",
+  "totalSize": "Filerne må tilsammen højst fylde {limit} B.",
   "noTex": "De valgte filer indeholder ingen TeX-dokumenter.",
   "zipPackCount": "Vælg mellem 1 og {limit} filer for at oprette et ZIP-arkiv.",
   "zipPackFile": "En eller flere filer kunne ikke føjes til ZIP-arkivet.",

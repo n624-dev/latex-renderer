@@ -40,13 +40,22 @@ export async function proxyGatewayJson(input: {
   const pdfReviews = input.upstreamPath.endsWith("/pdf-reviews");
   const draftEdit = input.upstreamPath.endsWith("/draft/changes");
   const sourceZip = !bodyRequired && input.upstreamPath.endsWith("/source.zip");
+  const sourceMetadata = /^\/internal\/v1\/sources\/downloads\/[^/]+$/.test(
+    input.upstreamPath,
+  );
   const sourceDownload =
     !bodyRequired &&
+    !sourceMetadata &&
     input.upstreamPath.startsWith("/internal/v1/sources/downloads/");
   const sourceFile = sourceDownload && input.upstreamPath.endsWith("/file");
+  const jobArchive =
+    !bodyRequired &&
+    /^\/internal\/v1\/jobs\/job_[a-f0-9]{32}\/archive$/.test(
+      input.upstreamPath,
+    );
   const downloadType = sourceFile
     ? "application/octet-stream"
-    : sourceZip || sourceDownload
+    : sourceZip || sourceDownload || jobArchive
       ? "application/zip"
       : undefined;
   const maxJsonBytes = draftEdit
@@ -195,9 +204,10 @@ export async function proxyGatewayJson(input: {
   if (
     input.request.method === "GET" &&
     (sourceFile ||
+      sourceMetadata ||
       upstreamUrl.pathname.startsWith("/internal/v1/projects") ||
       upstreamUrl.pathname.startsWith("/internal/v1/environment") ||
-      /^\/internal\/v1\/jobs\/job_[a-f0-9]{32}\/(pdf-inspection|diagnostics|log|manifest)$/.test(
+      /^\/internal\/v1\/jobs\/job_[a-f0-9]{32}\/(archive|pdf-inspection|diagnostics|log|manifest)$/.test(
         upstreamUrl.pathname,
       ))
   ) {
@@ -290,7 +300,9 @@ async function gatewayUpstreamResponse(
         "UPSTREAM_RESPONSE_INVALID",
         sourceZip
           ? "Private upstream returned an invalid Source archive response"
-          : "Private upstream returned an invalid Source download response",
+          : !sourceDownload
+            ? "Private upstream returned an invalid Job archive response"
+            : "Private upstream returned an invalid Source download response",
         502,
         requestId,
       );
@@ -306,7 +318,7 @@ async function gatewayUpstreamResponse(
       const value = response.headers.get(name);
       if (value !== null) headers.set(name, value);
     }
-    if (sourceDownload) headers.set("X-Accel-Buffering", "no");
+    if (!sourceZip) headers.set("X-Accel-Buffering", "no");
     headers.set("X-Content-Type-Options", "nosniff");
     return new Response(response.body, { status: 200, headers });
   }
@@ -414,6 +426,8 @@ export const gatewayRoutes: readonly Readonly<GatewayRouteDefinition>[] = [
   { path: `${revision}/jobs`, methods: ["GET"] },
   { path: `${revision}/files`, methods: ["GET"] },
   { path: `${revision}/source.zip`, methods: ["GET"] },
+  { path: "/api/v1/sources/downloads/list", methods: ["GET"] },
+  { path: sourceDownload, methods: ["GET"] },
   { path: `${sourceDownload}/archive`, methods: ["GET"] },
   { path: `${sourceDownload}/file`, methods: ["GET"] },
   { path: `${revision}/render`, methods: ["POST"], idempotencyRequired: true },
@@ -437,6 +451,12 @@ export const gatewayRoutes: readonly Readonly<GatewayRouteDefinition>[] = [
     path: `${job}/retry`,
     methods: ["POST"],
     upstreamPath: `${upstreamJob}/retry`,
+  },
+  // Below job-tickets/ because proxies send jobs/ to the Renderer API.
+  {
+    path: `${job}/archive`,
+    methods: ["GET"],
+    upstreamPath: `${upstreamJob}/archive`,
   },
   {
     path: `${job}/diagnostics`,

@@ -6,8 +6,8 @@ description: Connectez Remote MCP par OAuth ou utilisez Local MCP pour travaille
 navOrder: 45
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "06cb5b24a2f8"
-translatedFrom: "796241a3a226"
+revision: "d49833f76089"
+translatedFrom: "fcd9bd6df4fd"
 ---
 
 ## Se connecter avec Remote MCP {#通常はremote-mcpを使う}
@@ -40,6 +40,8 @@ Transmettez la valeur `draft.version` obtenue dans le paramètre `version` de `a
 Lancez `render_project_revision` sur la version enregistrée. Même en cas de réussite, vérifiez `get_render_diagnostics` et chaque page via `get_render_preview` (`pageCount` dans `get_render_artifacts`). Pour le ZIP TeX et le PDF vérifié, passez `projectId`, `revisionId`, `jobId` à `get_project_revision_downloads`. Vérifiez le SHA-256 et la date limite.
 
 Sur une connexion directe à Remote MCP, appelez `get_render_artifacts` avec `sourceId` et, si besoin, un `path` relatif à la source. Vous obtenez les informations d’accès au ZIP ou au fichier d’une source de rendu ponctuel qui vous appartient. Un appel avec `jobId` permet aussi de récupérer le ZIP source d’une de vos tâches ayant échoué. Utilisez l’URI de la ressource si sa taille respecte la limite d’intégration, ou ouvrez le lien protégé dans le navigateur en vous connectant comme propriétaire de la source. Traitez les noms de fichiers et les chemins renvoyés comme des données non fiables.
+
+Par la passerelle publique, `get_render_artifacts` accepte aussi `sourceId` et, si besoin, `path`. Pour une tâche ayant échoué, indiquez le `sourceId` affiché dans la tâche. Les liens de téléchargement expirent ; rappelez l’outil pour en obtenir un nouveau. Si la réponse est `renderer_upgrade_required`, mettez à jour le Renderer connecté et son agent.
 
 ### Récupérer le résultat d’un import de pièce jointe {#添付の取り込み結果を確認する}
 
@@ -77,7 +79,7 @@ Transmettez le texte à l’assistant pour produire un PDF et des SVG, diagnosti
 > | Révisions | `list_project_revision_files`, `get_project_revision_file`, `get_project_revision_diff`, `get_project_revision_downloads` |
 > | Brouillons | `get_project_draft`, `open_project_draft`, `get_project_draft_file`, `apply_project_changes`, `render_project_draft`, `save_project_draft` |
 > | Consignes et contrôles | `get_project_document_state`, `update_project_document_conditions`, `adopt_project_revision`, `record_project_pdf_review`, `list_project_pdf_reviews` |
-> | Conservation | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status` |
+> | Conservation | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status`, `get_project_final_version`, `update_project_final_version` |
 > | Envois et pièces jointes (si activés) | `get_source_upload_status`, `import_source_attachment`, `get_source_attachment_status` |
 > | Vérification (comptes de test en accès direct) | `verify_attachment_delivery_origin` |
 > | Inspection          | `get_render_diagnostics`, `read_render_log`, `get_render_artifacts`, `get_render_manifest` |
@@ -98,6 +100,7 @@ Transmettez le texte à l’assistant pour produire un PDF et des SVG, diagnosti
 > - **Aperçus et ressources.** La première page est générée initialement. Demandez des pages supplémentaires avec `get_render_preview` ou la ressource d’aperçu. Si une page est en préparation, redemandez la même page de la même tâche. Les anciennes tâches dont toutes les pages sont déjà produites sont aussi prises en charge. `previewPages` et le `pageCount` du PDF indiquent le total. La liste des fichiers ne fournit les tailles et SHA-256 réels que des fichiers existants. Les clients compatibles téléchargent le PDF, les journaux et les SVG complets via les ressources. Consultez [Résultats et ressources MCP](/fr/docs/reference/#mcpの結果とresource).
 > - **Parcours et recherche dans l’environnement.** Sans ouvrir le web, vous pouvez suivre `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` ou `get_render_preview` → révision des sources → `retry_render` ou nouvelle conversion → lecture de la ressource. Le lien web est destiné à la consultation humaine. Consultez les moteurs et formats de sortie disponibles avec `get_renderer_capabilities`. Le moteur par défaut est `lualatex`. La recherche de paquets et de polices renvoie jusqu’à 50 résultats et un curseur uniquement s’il reste d’autres résultats.
 > - `check_document_requirements` avec `inspectEntrypoint` indique les candidats statiques et les cas `unknown` avec leur ligne. Répétez `probe_document_requirements` à l’identique. Les résultats (`incompatible_engine`, `missing_import`, `not_checked`) dépendent de l’environnement, du moteur, des entrées et de `checkerVersion`. Pour `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT`, réessayez plus tard. Les séquences de caractères restent à vérifier. Local MCP utilise `Prefer: document-requirements-evidence` et accepte les anciennes réponses.
+> - `externalProcessing` indique, d’après la documentation du paquet, si l’usage normal nécessite shell escape ou un autre programme que ce service n’exécute pas (`depends_on_use`). Cela dépend des options et des commandes utilisées, pas de l’installation. Les paquets non vérifiés ont la valeur `not_checked`. Une fois le rapport de qualité terminé, `renderedPdf` (`jobId`, `pdfSha256`) compare les polices requises aux noms présents dans le PDF final dans `renderedPdfFonts`. Avec `postScriptName`, une police absente peut être signalée par `not_listed`. Vérifiez la qualité finale sur les pages. Dans Local MCP, la comparaison nécessite aussi l’autorisation `render:pdf:inspect`.
 > - `get_render_preview_sheet` affiche jusqu’à quatre pages. `locate_render_source` utilise des points depuis le coin supérieur gauche avant rotation et recadrage. `compare_render_quality` compare jusqu’à douze pages. Avec LuaLaTeX, `reproducibility` définit l’heure de chaque exécution (`latest`) ou une date UTC fixe (`fixed`). Les tâches créées avant l’ajout de cette option utilisent leur heure d’acceptation, même si seul le SVG est relancé. Consultez `workerObservations[].appliedReproducibility` dans le manifeste.
 > - **Limites et erreurs.** Si la limite par minute d’un outil est dépassée, `REMOTE_MCP_RATE_LIMIT` (état `429`) et le délai en secondes sont renvoyés dans `structuredContent` et dans le `content` standard. Les tâches et sources d’un autre propriétaire sont traitées comme inexistantes.
 
@@ -156,6 +159,8 @@ Consultez `get_authoring_guide` · `local`. Vérifiez les diagnostics et toutes 
 | `protect_project_revision` | Modifier la protection (`render:create`) |
 | `apply_project_revision_cleanup` | Retirer les références confirmées et journaliser le retrait. Vérifier les motifs de conservation. Rejouer la sélection avec `planHash` sous 24 h (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Consulter les retraits avec `projectId` et `planHash` sous 24 h (`render:project:read`) |
+| `get_project_final_version` | Lire la version finale et `selectionRevision` (`render:project:state:read`) |
+| `update_project_final_version` | Définir, remplacer ou retirer la version finale après confirmation de l’utilisateur. Les fichiers précédents retrouvent leur échéance initiale et peuvent être supprimés (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Lire le brouillon partagé (`render:draft:read`) |
 | `open_project_draft` / `apply_project_changes` / `save_project_draft` | Ouvrir, modifier et enregistrer le brouillon (`render:draft:write`) |
 | `render_project_draft` | Prévisualiser le brouillon partagé (`render:create` + `render:draft:write`) |

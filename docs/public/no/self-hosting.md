@@ -4,10 +4,10 @@ category: Egen server
 title: Drift av LaTeX Renderer på egen server
 description: Velg et støttet oppsett, klargjør verten og installer tjenesten med oppdateringer og sikkerhetskopier.
 navOrder: 63
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.2.0"
-revision: "0a8db4de4391"
-translatedFrom: "5593018946d8"
+revision: "9f42a35c5140"
+translatedFrom: "1dc566373d49"
 ---
 
 ## Installasjonsalternativer {#現在の提供状況}
@@ -96,7 +96,7 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
   --name render-client --scope render:create render:read:own
 ```
 
-Åpne **API-nøkler** i `/admin/`, og finn nøkkelen etter navn og prefiks. Kontroller nøkkel-ID, tjenestekonto og tilganger under **Detaljer**. Klikk på **Tilbakekall** i raden, og bekreft. Velg deretter **Utsted API-nøkkel**, tjenestekonto, nøkkeltype og de ønskede tilgangene, skriv inn et navn, og klikk på **Utsted**. Hent hemmeligheten med **Kopier og lukk**, og lever den gjennom en sikker kanal.
+Åpne **API-nøkler** i `/admin/`, og finn nøkkelen etter navn og prefiks. Kontroller nøkkel-ID, tjenestekonto og tilganger under **Detaljer**. Klikk på **Tilbakekall** i raden, og bekreft. Velg deretter **Utsted API-nøkkel**, tjenestekonto, nøkkeltype og de ønskede tilgangene, skriv inn et navn, og klikk på **Utsted**. Velg **Kopier**, lagre nøkkelen trygt og velg **Lukk**. Nøkkelen vises bare én gang. Send den via en sikker kanal.
 
 ## Oppdatering og tilbakerulling {#更新とロールバック}
 

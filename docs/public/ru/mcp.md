@@ -6,8 +6,8 @@ description: Подключите Remote MCP через OAuth или испол�
 navOrder: 45
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "577469566c89"
-translatedFrom: "796241a3a226"
+revision: "90120f0ad54b"
+translatedFrom: "fcd9bd6df4fd"
 ---
 
 ## Подключение через Remote MCP {#通常はremote-mcpを使う}
@@ -40,6 +40,8 @@ translatedFrom: "796241a3a226"
 Вызовите `render_project_revision` для сохранённой версии. Даже при успехе проверьте `get_render_diagnostics` и все страницы через `get_render_preview` (`pageCount` из `get_render_artifacts`). Передайте `projectId`, `revisionId`, `jobId` в `get_project_revision_downloads` для получения ZIP и проверенного PDF. Сверьте SHA-256 и срок действия.
 
 При прямом подключении к Remote MCP вызовите `get_render_artifacts` с параметром `sourceId` и, при необходимости, путём `path` относительно исходника. Инструмент вернёт данные для получения ZIP-архива или файла принадлежащего вам исходника для разовой сборки. Вызов с `jobId` также может вернуть ZIP-архив исходника вашего неудавшегося задания. Используйте URI ресурса, если содержимое укладывается в ограничение на встроенные данные, или откройте защищённую ссылку в браузере, войдя как владелец исходника. Считайте возвращаемые имена и пути файлов недоверенными данными.
+
+Через общий шлюз `get_render_artifacts` также принимает `sourceId` и необязательный `path`. Для неудавшегося задания укажите `sourceId` из данных задания. Срок действия ссылок на скачивание ограничен. Чтобы получить новую, вызовите инструмент ещё раз. Если возвращается `renderer_upgrade_required`, обновите подключённый Renderer и его агент.
 
 ### Как восстановить результат импорта вложения {#添付の取り込み結果を確認する}
 
@@ -77,7 +79,7 @@ translatedFrom: "796241a3a226"
 > | Версии | `list_project_revision_files`, `get_project_revision_file`, `get_project_revision_diff`, `get_project_revision_downloads` |
 > | Черновики | `get_project_draft`, `open_project_draft`, `get_project_draft_file`, `apply_project_changes`, `render_project_draft`, `save_project_draft` |
 > | Требования и проверки | `get_project_document_state`, `update_project_document_conditions`, `adopt_project_revision`, `record_project_pdf_review`, `list_project_pdf_reviews` |
-> | Хранение | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status` |
+> | Хранение | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status`, `get_project_final_version`, `update_project_final_version` |
 > | Загрузки и разрешённые вложения | `get_source_upload_status`, `import_source_attachment`, `get_source_attachment_status` |
 > | Прямая проверка (только тестовые аккаунты) | `verify_attachment_delivery_origin` |
 > | Диагностика         | `get_render_diagnostics`, `read_render_log`, `get_render_artifacts`, `get_render_manifest` |
@@ -98,6 +100,7 @@ translatedFrom: "796241a3a226"
 > - **Предварительный просмотр и ресурсы.** Первоначально создаётся первая страница. Запрашивайте остальные через `get_render_preview` или ресурс предварительного просмотра. Пока изображение готовится, повторите запрос для тех же задания и страницы. Поддерживаются старые задания, в которых уже созданы все страницы. `previewPages` и поле PDF `pageCount` указывают общее число страниц. Список файлов возвращает фактические размеры и SHA-256 только существующих файлов. Совместимые клиенты скачивают полные PDF, журналы и SVG через ресурсы. См. [Результаты и ресурсы MCP](/ru/docs/reference/#mcpの結果とresource).
 > - **Порядок работы и поиск в среде.** Не открывая веб-приложение, можно пройти `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` или `get_render_preview` → исправление исходников → `retry_render` или новое преобразование → чтение ресурса. Веб-ссылка предназначена для просмотра человеком. Доступные движки и форматы вывода можно узнать с помощью `get_renderer_capabilities`. По умолчанию используется `lualatex`. Поиск пакетов и шрифтов возвращает до 50 результатов и курсор, только если есть продолжение.
 > - `check_document_requirements` с `inspectEntrypoint` показывает статические варианты и случаи `unknown` с номером строки. Повторите `probe_document_requirements` без изменений. Результаты (`incompatible_engine`, `missing_import`, `not_checked`) зависят от среды, движка, входных данных и `checkerVersion`. При `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT` повторите позже. Составные последовательности символов не проверяются. Local MCP использует `Prefer: document-requirements-evidence` и принимает старые ответы.
+> - `externalProcessing` показывает по документации пакета, требует ли обычное использование shell escape или другой программы, которую этот сервис не запускает (`depends_on_use`). Это зависит от используемых параметров и команд, а не от установки. Для непроверенных пакетов указано `not_checked`. После завершения отчёта о качестве `renderedPdf` (`jobId`, `pdfSha256`) сравнивает нужные шрифты с именами в готовом PDF и возвращает `renderedPdfFonts`. Если задан `postScriptName`, отсутствующий шрифт может получить состояние `not_listed`. Итоговое качество проверяйте на страницах. В Local MCP для сравнения также нужно разрешение `render:pdf:inspect`.
 > - `get_render_preview_sheet` показывает до четырёх страниц. `locate_render_source` измеряет расстояния в пунктах от левого верхнего угла до поворота и обрезки. `compare_render_quality` сравнивает до 12 страниц. В LuaLaTeX `reproducibility` задаёт время начала каждого запуска (`latest`) или фиксированное время UTC (`fixed`). Задания, созданные до появления этого параметра, используют время приёма, в том числе при повторе только SVG. См. `workerObservations[].appliedReproducibility` в манифесте.
 > - **Ограничения и ошибки.** При превышении минутного лимита инструмента возвращается `REMOTE_MCP_RATE_LIMIT` (статус `429`) и время ожидания в секундах как в `structuredContent`, так и в стандартном `content`. Задания и исходники другого владельца обрабатываются как несуществующие.
 
@@ -156,6 +159,8 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 | `protect_project_revision` | Изменение защиты (`render:create`) |
 | `apply_project_revision_cleanup` | Удаление подтверждённых ссылок с записью в журнал. Проверьте причины сохранения данных. Повторите выбор и `planHash` в течение 24 часов (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Проверка удалений по `projectId` и `planHash` в течение 24 часов (`render:project:read`) |
+| `get_project_final_version` | Чтение окончательной версии и `selectionRevision` (`render:project:state:read`) |
+| `update_project_final_version` | Установка, замена или снятие отметки окончательной версии с подтверждения пользователя. Для прежних файлов снова действует исходный срок, они могут быть удалены (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Чтение общего черновика (`render:draft:read`) |
 | `open_project_draft` / `apply_project_changes` / `save_project_draft` | Открытие, правка и сохранение черновика (`render:draft:write`) |
 | `render_project_draft` | Предпросмотр общего черновика (`render:create` + `render:draft:write`) |

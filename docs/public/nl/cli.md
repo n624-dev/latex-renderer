@@ -4,10 +4,10 @@ category: CLI
 title: Converteren en resultaten downloaden met de CLI
 description: Compileer TeX vanuit de terminal en download PDF's, logboeken en voorbeelden.
 navOrder: 30
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "cf040469d497"
-translatedFrom: "d54355b9417a"
+revision: "43595cad54a2"
+translatedFrom: "a37bc94d3141"
 ---
 
 Voer in de map met `main.tex` de opdracht `n624-latex main.tex` uit om de PDF in diezelfde map op te slaan. [Installeer bij het eerste gebruik de CLI](/nl/docs/client/) en stel de verbinding in.
@@ -156,6 +156,15 @@ n624-latex render --source source_... --entrypoint reports/a.tex --output .rende
 n624-latex render --source source_... --entrypoint reports/b.tex --output .render/b
 ```
 
+Je kunt ook zien wanneer geüploade invoer verloopt, de bestanden bekijken en de originele ZIP of één bestand opslaan. Bestaat er al een bestand met die naam, dan stopt de opdracht zonder het te vervangen. Gebruik voor een revisie van een opgeslagen project `projects source`.
+
+```sh
+n624-latex source list
+n624-latex source get <sourceId>
+n624-latex source download <sourceId> --output .render/source
+n624-latex source download <sourceId> --file main.tex --output .render/source
+```
+
 > [!DETAILS] Oude uitvoer opruimen, mappen uitsluiten en dubbele uploads
 >
 > - Gebruik een aparte uitvoermap. De client controleert de bestemming vóór het uploaden of indienen van de taak en opnieuw bij het opslaan. Hij kopieert de inhoud van andere bestanden en vervangt de hele map. De inodenummers veranderen, dus start de bestandsbewaking opnieuw. Bestanden met meerdere harde koppelingen worden geweigerd. Op POSIX-systemen krijgen de nieuwe mappen toegangsrechten 0700. De client herstelt de tijdstempels van bestanden als het bestandssysteem dit ondersteunt. Daarbij kan de nauwkeurigheid afnemen.
@@ -170,15 +179,17 @@ Met de CLI beheer en hercompileer je projecten en revisies op de server. De weba
 
 ```sh
 n624-latex projects list
-n624-latex projects create <name>
+n624-latex projects create <name> [--idempotency-key <key>]
 n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
+n624-latex projects source <projectId> <revisionId> --output .render
 n624-latex projects render <projectId> <revisionId>
 n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
 ```
 
+- **`create`** Blijft het antwoord uit, herhaal dan `projects create` binnen 24 uur met dezelfde naam en sleutel (`--idempotency-key`). Laat je de sleutel weg, dan maakt de CLI er een aan en toont die bij een verbindingsfout.
 - **`save`** bereidt de map of ZIP als invoer voor en slaat een onveranderlijke revisie in het project op. Met `--svg` worden PDF en SVG de oorspronkelijke uitvoerformaten van de revisie.
 - **`render`** maakt een taak vanuit een opgeslagen revisie. Alleen `--svg` overschrijft de uitvoerinstellingen. Gaat het antwoord op de aanvraag verloren, herhaal de opdracht dan binnen 24 uur met dezelfde opties en de `--idempotency-key` uit de foutmelding. Gebruik een nieuwe sleutel voor een nieuwe taak.
 - **`list`, `get` en `jobs`** accepteren `--cursor` om de volgende pagina op te halen.
@@ -195,6 +206,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 
 [Definitieve projectversie](/nl/docs/projects/#project-final-version)
 
+### Opslag controleren en revisies opschonen {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** toont de grootte van bronnen, uitvoer en reserveringen, de revisies, concepten en taken die elke bron gebruiken en de limiet van je account. Het werkelijke schijfgebruik wordt niet gemeten.
+- **`plan-cleanup`** controleert de gekozen revisies alleen en verwijdert niets. Een revisie met lege `reasons` kan worden verwijderd. `estimatedSourceBytes` is de ruimte die later kan vrijkomen. `sharedSourceBytes` blijft in gebruik omdat andere revisies, concepten of taken dezelfde bronnen gebruiken.
+- **Revisies die blijven.** De nieuwste en de overgenomen revisie, revisies die met `protect` zijn beschermd, revisies met een vastgelegde PDF-controle, de beginrevisie van een concept en revisies die nog aan de taakgeschiedenis zijn gekoppeld, kunnen niet worden verwijderd.
+- **`cleanup`** heeft dezelfde revisies als het plan en de bijbehorende `planHash` nodig. Zijn verwijzingen of bescherming intussen gewijzigd, dan wordt niets verwijderd en verschijnen de redenen. De ruimte komt vrij na de bewaartermijn en de back-upbescherming. `cleanup-status` toont het resultaat 24 uur lang.
+- **Rechten.** Controleren en plannen vereisen `render:project:read`, `cleanup` vereist `render:project:delete` en bescherming wijzigen vereist `render:create`.
+
 ## Taken beheren {#ジョブ操作}
 
 ```sh
@@ -204,11 +232,13 @@ n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
 - **Downloaden en wachten.** Deze opdrachten gebruiken de API-sleutel om een kortlevend token te vernieuwen. `jobs download` wacht tot de taak klaar is voordat de opgeslagen set wordt vervangen. Bij een fout of onderbreking tijdens het wachten blijft de vorige set behouden. `delete` geldt alleen voor voltooide taken.
+- **Ook de invoer opslaan.** `jobs download --include-source` slaat de originele ZIP van de invoer als `<sourceId>.zip` op bij de resultaten. Is de invoer niet beschikbaar, dan meldt de opdracht de reden en slaat niets op.
 - **De hele taak opnieuw uitvoeren.** `jobs retry` plaatst een nieuwe taak in de wachtrij met de invoer, het hoofdbestand, de engine en de uitvoer van de voltooide taak. Daarvoor moet de invoer nog bewaard zijn en moet de actieve rendersleutel van de taak (ook een opvolger na rotatie) de machtiging `render:create` hebben. Herhaal je binnen 24 uur dezelfde taak-ID en `--idempotency-key`, dan krijg je dezelfde nieuwe taak terug. Sleutels bestaan uit 16–200 ASCII-letters, cijfers, `.`, `_`, `:` of `-` en beginnen met een letter of cijfer. Laat je de sleutel weg, dan maakt de CLI er een en toont die in de foutmelding als de aanvraag niet kan worden bevestigd. Met `--json` bevat het resultaat `jobId`, `retryOfJobId` en de huidige `status`. Afsluitcode `0` betekent acceptatie of een geslaagde herhaling, `1` een CLI- of API-fout en `130` Ctrl+C tijdens het indienen. Controleer met `jobs get` en de nieuwe ID of de taak klaar is.
 - **Tijdslimiet.** Uploaden, renderen en downloaden hebben samen een limiet van 30 minuten. De server kan een geaccepteerde taak daarna blijven verwerken. Ga met dezelfde taak-ID verder via `jobs get` of `jobs download`.
 - **Meer PNG-voorbeelden downloaden.** In eerste instantie wordt alleen de eerste pagina gemaakt. Een normale download haalt de bestaande PNG's op. Gebruik bijvoorbeeld `--preview-page 2 5` om die pagina's te genereren, hun grootte en SHA-256 te controleren en ze op te slaan. De PDF wordt niet opnieuw gecompileerd en de bewaartermijn blijft gelijk.

@@ -1,3 +1,4 @@
+import { authenticatedActor } from "../middleware/conditional-read.js";
 import type { Context } from "hono";
 import { AppError, parseBearer } from "@latex-renderer/shared";
 import { isMutation } from "../middleware/request-policy.js";
@@ -29,13 +30,13 @@ export async function requireActor(
         403,
       );
     }
-    return {
+    return authenticatedActor(c, {
       type: "admin_key",
       id: key.apiKeyId,
       role: owner.role,
       userId: key.userId,
       scopes: key.scopes,
-    };
+    });
   }
 
   const principal = await deps.browserAuth.authenticate(c.req.raw);
@@ -48,7 +49,12 @@ export async function requireActor(
   ) {
     throw new AppError("ADMIN_FORBIDDEN", "Admin access is not permitted", 403);
   }
-  return { type: "user", id: row.id, role: row.role, userId: row.id };
+  return authenticatedActor(c, {
+    type: "user",
+    id: row.id,
+    role: row.role,
+    userId: row.id,
+  });
 }
 
 export async function requireOwnerActor(
@@ -80,5 +86,10 @@ export async function requireAppActor(
       "Application access is not permitted",
       403,
     );
-  return { type: "user", id: row.id, role: row.role, userId: row.id };
+  return authenticatedActor(c, {
+    type: "user",
+    id: row.id,
+    role: row.role,
+    userId: row.id,
+  });
 }

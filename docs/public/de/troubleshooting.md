@@ -4,10 +4,10 @@ category: Fehlerbehebung und Sicherheit
 title: Fehlerbehebung
 description: Finden Sie die Ursache von Problemen bei Anmeldung, Installation, Umwandlung und Download.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "130cb2d1b924"
-translatedFrom: "e5ae8bbeddd2"
+revision: "fb4b0c1d3a8f"
+translatedFrom: "59b55b859db2"
 ---
 
 ## Erste Prüfungen {#確認する順序}
@@ -47,7 +47,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **Das Ziel ist belegt oder `OUTPUT_BUSY` erscheint.**
   Schließen Sie den Betrachter, der das Ausgabe-PDF geöffnet hat, oder warten Sie, bis der Schreibvorgang im Ordner abgeschlossen ist, und laden Sie die Datei erneut herunter.
 - **Ergebnis abgelaufen oder Speicherplatz erschöpft.**
-  Wandeln Sie bei abgelaufenem Ergebnis die gespeicherte Revision oder lokale Dateien erneut um. Bei erschöpftem Kontingent löschen Sie nicht mehr benötigte abgeschlossene Aufträge. Ist der Datenträger des Servers voll, informieren Sie die Administration.
+  Wandeln Sie bei abgelaufenem Ergebnis die gespeicherte Revision oder lokale Dateien erneut um. Bei erschöpftem Kontingent löschen Sie nicht mehr benötigte abgeschlossene Aufträge. Ist der Datenträger des Servers voll, informieren Sie die Administration. Nicht mehr benötigte gespeicherte Revisionen können Sie außerdem [planen und entfernen](/de/docs/cli/#revision-cleanup).
 
 ## Speicher für Render-Ausgaben auf selbst betriebenen Servern {#output-storage}
 

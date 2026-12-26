@@ -4,6 +4,9 @@ import { describe, expect, it } from "vitest";
 import {
   appConditionsRequestSchema,
   appDraftReplaceRequestSchema,
+  appProtectionSchema,
+  appCleanupPlanSchema,
+  appCleanupApplySchema,
   appDraftSaveRequestSchema,
   appDraftTextRequestSchema,
   appDraftVersionRequestSchema,
@@ -495,9 +498,26 @@ const gatewayBodies: readonly ContractCase[] = [
         engine: "xelatex",
         revision: { projectId, revisionId, inspectEntrypoint: true },
       },
+      {
+        ...requirements,
+        requirements: [
+          { kind: "font", name: "Fixture", postScriptName: "Fixture-Bold" },
+        ],
+        renderedPdf: {
+          jobId: `job_${"1".repeat(32)}`,
+          pdfSha256: "a".repeat(64),
+        },
+      },
     ],
     [
       { engine: "lualatex", requirements: [] },
+      { ...requirements, renderedPdf: { jobId: "job_1", pdfSha256: "a" } },
+      {
+        ...requirements,
+        requirements: [
+          { kind: "font", name: "Fixture", postScriptName: "Fixture Bold" },
+        ],
+      },
       { ...requirements, requirements: [{ kind: "font", name: "" }] },
     ],
   ],
@@ -1077,6 +1097,24 @@ describe("Browser App OpenAPI request contracts", () => {
       [{ locale: "en-US" }],
     ],
     [
+      "POST /projects/{id}/revision-protection",
+      appProtectionSchema,
+      [{ revisionId: "revision_" + "a".repeat(32), protected: true }],
+      [{ revisionId: "invalid", protected: false }],
+    ],
+    [
+      "POST /projects/{id}/revision-cleanup/plan",
+      appCleanupPlanSchema,
+      [{ revisionIds: ["revision_" + "a".repeat(32)] }],
+      [{ revisionIds: [] }],
+    ],
+    [
+      "POST /projects/{id}/revision-cleanup/apply",
+      appCleanupApplySchema,
+      [{ revisionIds: ["revision_" + "a".repeat(32)], planHash: sha256 }],
+      [{ revisionIds: [], planHash: "bad" }],
+    ],
+    [
       "POST /projects",
       appProjectNameRequestSchema,
       [{ displayName: " Paper " }],
@@ -1366,13 +1404,15 @@ describe("Browser App OpenAPI request contracts", () => {
         expect(validate("a".repeat(200)), path).toBe(true);
         expect(validate("a".repeat(201)), path).toBe(false);
         const window = key.description?.match(/\b\d+ (?:minutes|hours)\b/g);
-        if (!key.required) expect(key.description).toContain("seven days");
+        if (!key.required && path.startsWith(draft))
+          expect(key.description).toContain("seven days");
         return [[`${method} ${path}`, key.required ?? false, window]];
       },
     );
     expect(documented).toEqual([
       ["POST /jobs/{id}/retry", true, ["24 hours"]],
       ["POST /jobs/{id}/retry-svg", true, ["24 hours"]],
+      ["POST /projects", false, ["24 hours"]],
       [`POST ${draft}/preview`, false, ["24 hours"]],
       [`POST ${draft}/revisions`, false, ["24 hours"]],
       [`POST ${revision}/render`, true, ["24 hours"]],

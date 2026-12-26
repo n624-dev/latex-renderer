@@ -11,6 +11,7 @@ export {
   appProjectPage,
   appProjectEditorPage,
   appProjectsPage,
+  appStoragePage,
   appRenderPage,
 } from "./templates-app.js";
 export {

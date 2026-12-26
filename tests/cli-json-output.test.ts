@@ -526,6 +526,44 @@ describe("CLI structured output", () => {
       rmSync(output, { recursive: true, force: true });
     },
   );
+  it("recovers the generated projects create key and sends it on replay", () => {
+    const create = (key?: string) => {
+      const stub = `globalThis.fetch = async (url, init) => {
+        const key = new Headers(init.headers).get("Idempotency-Key");
+        if (url.pathname !== "/api/v1/projects" || init.method !== "POST" ||
+          JSON.parse(init.body).displayName !== "Paper" || !key) process.exit(99);
+        ${key ? `if (key !== ${JSON.stringify(key)}) process.exit(99);` : 'throw new TypeError("lost reply");'}
+        return Response.json({id: "project_" + "a".repeat(32)}, {status:201});
+      };`;
+      return run(
+        [
+          "projects",
+          "create",
+          "Paper",
+          ...(key ? ["--idempotency-key", key] : []),
+          "--json",
+        ],
+        undefined,
+        {
+          NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=data:text/javascript;base64,${Buffer.from(stub).toString("base64")}`,
+        },
+      );
+    };
+    const lost = create();
+    expect(lost.status).toBe(1);
+    const { error } = JSON.parse(lost.stdout) as {
+      error: { idempotencyKey: string };
+    };
+    expect(error.idempotencyKey).toMatch(/^[a-f0-9-]{36}$/);
+    const replay = create(error.idempotencyKey);
+    expect(replay.status).toBe(0);
+    expect(JSON.parse(replay.stdout)).toEqual({
+      success: true,
+      command: "projects.create",
+      result: { id: "project_" + "a".repeat(32) },
+    });
+  });
+
   it("returns exit 130 and the replay key when whole-Job retry is interrupted", () => {
     const retryOfJobId = `job_${"a".repeat(32)}`;
     const key = "fixture-retry-replay-key";
@@ -717,6 +755,26 @@ describe("CLI structured output", () => {
       error: { code: "CLI_USAGE_ERROR", status: 400 },
     });
   });
+  it.each([
+    [["--preview-page", "1", "--dpi", "1.5"]],
+    [["--preview-page", "1", "--dpi", "300", "--width-px", "640"]],
+    [["--long-edge-px", "2048"]],
+    [["--preview-page", "1", "--pdf-only", "--height-px", "640"]],
+  ])("rejects an unusable PNG size before connecting: %j", (options) => {
+    const result = run([
+      "jobs",
+      "download",
+      `job_${"a".repeat(32)}`,
+      ...options,
+      "--json",
+    ]);
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      success: false,
+      error: { code: "PREVIEW_RESOLUTION_INVALID" },
+    });
+  });
+
   it("advertises early PDF download and both Job retry commands", () => {
     const help = run(["jobs", "download", "--help"]),
       wholeRetry = run(["jobs", "retry", "--help"], undefined, {

@@ -15,8 +15,10 @@ security: [{ browserSession: [] }, { cloudflareAccess: [] }]
 paths:
   /environment:
     get:
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/Capabilities" } } } }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/Capabilities" } } } }
         default: { $ref: "#/components/responses/Error" }
   /environment/fonts/check:
     post:
@@ -30,9 +32,10 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /environment/fonts/search:
     get:
-      parameters: [{ $ref: "#/components/parameters/searchQuery" }, { $ref: "#/components/parameters/searchCursor" }]
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/searchQuery" }, { $ref: "#/components/parameters/searchCursor" }]
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/EnvironmentSearch" } } } }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/EnvironmentSearch" } } } }
         default: { $ref: "#/components/responses/Error" }
   /environment/packages/check:
     post:
@@ -46,15 +49,73 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /environment/packages/search:
     get:
-      parameters: [{ $ref: "#/components/parameters/searchQuery" }, { $ref: "#/components/parameters/searchCursor" }]
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/searchQuery" }, { $ref: "#/components/parameters/searchCursor" }]
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/EnvironmentSearch" } } } }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/EnvironmentSearch" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /storage-usage:
+    get:
+      summary: Read account quota and projects by input size
+      parameters: [{ in: query, name: inputs, schema: { type: boolean, default: false } }, { in: query, name: inputCursor, schema: { type: string } }, { $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 50, default: 50 } }, { $ref: "#/components/parameters/pageCursor" }]
+      responses:
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: Account totals in bytes, content: { application/json: { schema: { $ref: "#/components/schemas/StoragePage" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/revision-cleanup/status:
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }]
+    get:
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { in: query, name: planHash, required: true, schema: { $ref: "#/components/schemas/Sha256" } }]
+      responses:
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: Receipt for 24 hours or null, content: { application/json: { schema: { type: object, required: [cleanup], properties: { cleanup: { anyOf: [{ $ref: "gateway.openapi.yaml#/components/schemas/RevisionCleanup" }, { type: "null" }] } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/revision-protection:
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }]
+    post:
+      summary: Set or clear explicit revision protection
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ProtectionRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Protection" } } } }
+        "409": { $ref: "#/components/responses/Error", description: Changed or protected selection }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/revision-cleanup/plan:
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }]
+    post:
+      summary: Preview only. Choose 1 to 50 distinct owned revisions
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CleanupSelection" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CleanupPlan" } } } }
+        "409": { $ref: "#/components/responses/Error", description: Changed or protected selection }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/revision-cleanup/apply:
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }]
+    post:
+      summary: Recheck and remove the confirmed selection atomically. Repeating the same request returns its receipt for 24 hours
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CleanupConfirmation" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/RevisionCleanup" } } } }
+        "409": { $ref: "#/components/responses/Error", description: Changed or protected selection }
         default: { $ref: "#/components/responses/Error" }
   /jobs:
     get:
-      parameters: [{ $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }]
+      description: Owner history includes automatically expired conversions until record cleanup. Explicit deletions are omitted. historyRetentionDays is the current policy for new conversions.
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }, { in: query, name: sort, description: "size returns nonempty completed results largest first (up to 50)", schema: { enum: [size] } }]
       responses:
-        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items, nextCursor, hasMore], properties: { items: { type: array, items: { $ref: "#/components/schemas/Job" } }, nextCursor: { type: [string, "null"] }, hasMore: { type: boolean } } } } } }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { type: object, required: [items, nextCursor, hasMore], properties: { historyRetentionDays: { type: integer, minimum: 1 }, items: { type: array, items: { anyOf: [{ $ref: "#/components/schemas/Job" }, { $ref: "#/components/schemas/StorageResult" }] } }, nextCursor: { type: [string, "null"] }, hasMore: { type: boolean } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}:
     parameters: [{ $ref: "#/components/parameters/jobPathId" }]
@@ -66,8 +127,10 @@ paths:
         "409": { $ref: "#/components/responses/Error", description: "The Job cannot be deleted in its current state, or is selected as a Project final version (FINAL_VERSION_PROTECTED)" }
         default: { $ref: "#/components/responses/Error" }
     get:
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/JobDetail" } } } }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/JobDetail" } } } }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/access-ticket:
     parameters: [{ $ref: "#/components/parameters/jobPathId" }]
@@ -80,8 +143,19 @@ paths:
   /jobs/{id}/archive:
     parameters: [{ $ref: "#/components/parameters/jobPathId" }]
     get:
+      summary: Download the available outputs of an owned Job as one ZIP
+      description: The server checks each output while streaming the ZIP. Discard the incomplete ZIP if the transfer stops early.
+      parameters:
+        - in: query
+          name: includeSource
+          schema: { type: string, enum: ["true"] }
+          description: >-
+            Also add the original ZIP of the Job's one-off Source as source.zip.
+            The request fails instead of returning an incomplete set when the
+            Source is not available.
       responses:
         "200": { $ref: "#/components/responses/Zip" }
+        "303": { $ref: "#/components/responses/SourceDownloadRedirect" }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/artifacts/{path}:
     parameters: [{ $ref: "#/components/parameters/jobPathId" }, { $ref: "#/components/parameters/path" }]
@@ -107,7 +181,12 @@ paths:
   /jobs/{id}/previews/{name}:
     parameters: [{ $ref: "#/components/parameters/jobPathId" }, { $ref: "#/components/parameters/name" }]
     get:
-      parameters: [{ $ref: "#/components/parameters/expectedArtifactDigest" }]
+      parameters:
+        - $ref: "#/components/parameters/expectedArtifactDigest"
+        - $ref: "#/components/parameters/PreviewDpi"
+        - $ref: "#/components/parameters/PreviewLongEdgePx"
+        - $ref: "#/components/parameters/PreviewWidthPx"
+        - $ref: "#/components/parameters/PreviewHeightPx"
       responses:
         "200": { $ref: "#/components/responses/Preview" }
         "503": { $ref: "#/components/responses/PreviewPending" }
@@ -132,9 +211,10 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /me:
     get:
-      parameters: [{ $ref: "#/components/parameters/locale" }, { $ref: "#/components/parameters/acceptLanguage" }]
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/locale" }, { $ref: "#/components/parameters/acceptLanguage" }]
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Account" } } } }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Account" } } } }
         "401": { $ref: "#/components/responses/Error", description: Browser authentication required }
         default: { $ref: "#/components/responses/Error" }
   /me/locale:
@@ -149,18 +229,25 @@ paths:
         default: { $ref: "#/components/responses/Error" }
   /projects:
     get:
-      parameters: [{ $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }]
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }]
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectPage" } } } }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectPage" } } } }
         default: { $ref: "#/components/responses/Error" }
     post:
-      parameters: [{ $ref: "#/components/parameters/origin" }]
+      parameters:
+        - { $ref: "#/components/parameters/origin" }
+        - in: header
+          name: Idempotency-Key
+          required: false
+          description: Repeat the same name and key within 24 hours to recover the Project ID. A different name returns 409. A deleted Project returns 410.
+          schema: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{15,199}$' }
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/ProjectNameRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
-        "201": { description: Created, content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string } } } } } }
+        "201": { description: Created or replayed, content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}:
     parameters: [{ $ref: "#/components/parameters/projectPathId" }]
@@ -171,9 +258,10 @@ paths:
         "204": { $ref: "#/components/responses/Deleted" }
         default: { $ref: "#/components/responses/Error" }
     get:
-      parameters: [{ $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }]
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }, { in: query, name: cleanup, description: Include protection reasons for up to 50 revisions, schema: { type: boolean } }]
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectDetail" } } } }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { allOf: [{ $ref: "gateway.openapi.yaml#/components/schemas/ProjectDetail" }, { type: object, properties: { reservationCount: { type: integer }, cleanupEntries: { type: array, items: { $ref: "#/components/schemas/CleanupEntry" } } } }] } } } }
         default: { $ref: "#/components/responses/Error" }
     patch:
       parameters: [{ $ref: "#/components/parameters/origin" }]
@@ -189,9 +277,13 @@ paths:
     get:
       summary: Read logical Project storage and account quota as the Project owner
       parameters:
+        - { $ref: "#/components/parameters/IfNoneMatch" }
+        - { $ref: "#/components/parameters/BackgroundRefresh" }
         - { $ref: "#/components/parameters/StorageDiagnosticsPreference" }
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
           description: Project and account storage totals and owner-visible Source references
           content:
             application/json:
@@ -202,8 +294,10 @@ paths:
   /projects/{id}/document-state:
     parameters: [{ $ref: "#/components/parameters/projectPathId" }]
     get:
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/DocumentState" } } } }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/DocumentState" } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/document-state/conditions:
     parameters: [{ $ref: "#/components/parameters/projectPathId" }]
@@ -327,8 +421,10 @@ paths:
     parameters: [{ $ref: "#/components/parameters/projectPathId" }]
     get:
       summary: Read the owned Project's final version
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
-        "200": { description: Final version or null, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectFinalVersion" } } } }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: Final version or null, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectFinalVersion" } } } }
         default: { $ref: "#/components/responses/Error" }
     patch:
       summary: Set, replace, or clear the owned Project's final version
@@ -343,9 +439,10 @@ paths:
   /projects/{id}/revisions/{revisionId}/jobs:
     parameters: [{ $ref: "#/components/parameters/projectPathId" }, { $ref: "#/components/parameters/revisionId" }]
     get:
-      parameters: [{ $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }]
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }]
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectJobsPage" } } } }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectJobsPage" } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/revisions/{revisionId}/jobs/{jobId}/bundle.zip:
     parameters: [{ $ref: "#/components/parameters/projectPathId" }, { $ref: "#/components/parameters/revisionId" }, { $ref: "#/components/parameters/jobId" }]
@@ -409,8 +506,11 @@ paths:
     parameters: [{ $ref: "#/components/parameters/sourcePathId" }]
     get:
       summary: Check an owned Source's eligibility, retention and file paths
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
           description: Source download availability
           content:
             application/json:
@@ -478,7 +578,22 @@ components:
     cloudflareAccess: { type: apiKey, in: header, name: Cf-Access-Jwt-Assertion }
     csrfHeader: { type: apiKey, in: header, name: X-CSRF-Token }
     csrfCookie: { type: apiKey, in: cookie, name: __Host-latex_renderer_csrf }
+  headers:
+    ReadTag:
+      required: true
+      description: Private weak validator scoped to this URL, caller and permissions. Keep only in page memory. Derived clocks may advance without changing the tag.
+      schema: { type: string }
   parameters:
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      description: Send the ETag of the last successful read to check for changes.
+      schema: { type: string }
+    BackgroundRefresh:
+      name: X-Background-Refresh
+      in: header
+      description: Automatic read. Does not extend the browser session idle deadline. All normal checks apply.
+      schema: { type: string, enum: ["1"] }
     StorageDiagnosticsPreference:
       in: header
       name: Prefer
@@ -501,6 +616,26 @@ components:
       in: query
       description: SHA-256 from the artifact descriptor. Returns 409 with EXPORT_DESCRIPTOR_STALE if the published artifact has a different digest.
       schema: { type: string, pattern: "^[a-f0-9]{64}$" }
+    PreviewDpi:
+      in: query
+      name: dpi
+      description: PNG density in DPI. The default is 150, and 150 selects the same file as no parameter. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      schema: { type: integer, minimum: 1, maximum: 1200 }
+    PreviewLongEdgePx:
+      in: query
+      name: longEdgePx
+      description: Length of the longer side of the displayed page in pixels. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      schema: { type: integer, minimum: 1, maximum: 8192 }
+    PreviewWidthPx:
+      in: query
+      name: widthPx
+      description: Width of the displayed page in pixels. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      schema: { type: integer, minimum: 1, maximum: 8192 }
+    PreviewHeightPx:
+      in: query
+      name: heightPx
+      description: Height of the displayed page in pixels. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      schema: { type: integer, minimum: 1, maximum: 8192 }
     origin:
       in: header
       name: Origin
@@ -603,6 +738,9 @@ components:
       description: Pin the quality report to the digest from the downloads descriptor.
       schema: { $ref: "#/components/schemas/Sha256" }
   responses:
+    NotModified:
+      description: Authorized read is unchanged. No body. Reuse the last value in page memory.
+      headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
     Error:
       description: Browser App request failed
       headers:
@@ -794,6 +932,7 @@ components:
           properties:
             code: { type: string }
             message: { type: string }
+            cleanupRetention: { $ref: "gateway.openapi.yaml#/components/schemas/CleanupRetention" }
             previewErrorCode: { type: string }
             retryable: { type: boolean }
             requestId: { type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9_=-]+$' }
@@ -815,6 +954,99 @@ components:
         sourceLimits: { type: object, required: [maxUploadBytes, maxExtractedBytes, maxFileCount, maxZipEntries], properties: { maxUploadBytes: { type: integer,
            minimum: 0 }, maxExtractedBytes: { type: integer, minimum: 0 }, maxFileCount: { type: integer, minimum: 0 },
            maxZipEntries: { type: integer, minimum: 0 } } }
+    StoragePage:
+      type: object
+      additionalProperties: false
+      required: [quotaBytes, quotaUsedBytes, sourceBytes, outputBytes, reservedOutputBytes, reservationCount, outputReservationBytes, unassigned, items, hasMore, nextCursor]
+      properties:
+        quotaBytes: { type: integer, minimum: 0 }
+        quotaUsedBytes: { type: integer, minimum: 0 }
+        sourceBytes: { type: integer, minimum: 0 }
+        outputBytes: { type: integer, minimum: 0 }
+        reservedOutputBytes: { type: integer, minimum: 0 }
+        reservationCount: { type: integer, minimum: 0 }
+        outputReservationBytes: { type: integer, minimum: 0 }
+        inputs:
+          type: object
+          required: [items, nextCursor, hasMore]
+          properties:
+            items: { type: array, items: { $ref: "gateway.openapi.yaml#/components/schemas/SourceDownloadSummary" } }
+            nextCursor: { type: [string, "null"] }
+            hasMore: { type: boolean }
+        unassigned: { type: object, required: [count, bytes], properties: { count: { type: integer }, bytes: { type: integer } } }
+        items: { type: array, items: { $ref: "#/components/schemas/StorageProject" } }
+        hasMore: { type: boolean }
+        nextCursor: { type: [string, "null"] }
+    StorageProject:
+      type: object
+      additionalProperties: false
+      required: [id, displayName, revisionCount, sourceBytes]
+      properties:
+        id: { type: string }
+        displayName: { type: string }
+        revisionCount: { type: integer, minimum: 0 }
+        sourceBytes: { type: integer, minimum: 0 }
+    StorageResult:
+      type: object
+      additionalProperties: false
+      required: [id, entrypoint, createdAt, outputBytes, projectId, projectName, sourceExpiresAt, isFinal]
+      properties:
+        id: { type: string }
+        entrypoint: { type: [string, "null"] }
+        createdAt: { type: string }
+        outputBytes: { type: integer, minimum: 0 }
+        projectId: { type: [string, "null"] }
+        projectName: { type: [string, "null"] }
+        sourceExpiresAt: { type: [string, "null"] }
+        isFinal: { type: boolean }
+    ProtectionRequest:
+      type: object
+      additionalProperties: false
+      required: [revisionId, protected]
+      properties:
+        revisionId: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
+        protected: { type: boolean }
+    Protection:
+      type: object
+      additionalProperties: false
+      required: [projectId, revisionId, protected]
+      properties:
+        projectId: { type: string }
+        revisionId: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
+        protected: { type: boolean }
+    CleanupSelection:
+      type: object
+      additionalProperties: false
+      required: [revisionIds]
+      properties:
+        revisionIds: { type: array, minItems: 1, maxItems: 50, uniqueItems: true, items: { type: string, pattern: "^revision_[a-f0-9]{32}$" } }
+    CleanupConfirmation:
+      type: object
+      additionalProperties: false
+      required: [revisionIds, planHash]
+      properties:
+        revisionIds: { type: array, minItems: 1, maxItems: 50, uniqueItems: true, items: { type: string, pattern: "^revision_[a-f0-9]{32}$" } }
+        planHash: { $ref: "#/components/schemas/Sha256" }
+    CleanupEntry:
+      type: object
+      additionalProperties: false
+      required: [revisionId, sourceId, reasons, sourceBytes, references]
+      properties:
+        revisionId: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
+        sourceId: { type: string }
+        reasons: { type: array, items: { type: string } }
+        sourceBytes: { type: integer, minimum: 0 }
+        references: { type: integer, minimum: 0 }
+    CleanupPlan:
+      type: object
+      additionalProperties: false
+      required: [projectId, planHash, estimatedSourceBytes, sharedSourceBytes, entries]
+      properties:
+        projectId: { type: string }
+        planHash: { $ref: "#/components/schemas/Sha256" }
+        estimatedSourceBytes: { type: integer, minimum: 0 }
+        sharedSourceBytes: { type: integer, minimum: 0 }
+        entries: { type: array, items: { $ref: "#/components/schemas/CleanupEntry" } }
     Job:
       type: object
       required: [id, status, documentName, projectName, projectId, revisionId, entrypoint, engine, createdAt, updatedAt, errorCode]
@@ -831,10 +1063,38 @@ components:
         updatedAt: { type: string, format: date-time }
         errorCode: { type: [string, "null"] }
         stages: { type: object }
+        canRetry: { type: boolean, description: Whole-job retry requires a retained terminal Job with an active render identity and its original Source ready. Result expiry alone does not prevent retry. For expired project results the web app uses the revision render operation. }
+        expiredAt: { type: [string, "null"], format: date-time, description: Output deadline once expired. }
+        retentionExpiresAt: { type: [string, "null"], format: date-time, description: Output deadline when applicable. Final outputs have no deadline. }
+        historyRetentionDays: { type: [integer, "null"], description: Retention after retirement. Null for a legacy record without a snapshot. }
     JobDetail:
       allOf:
+        - type: object
+          properties:
+            previewExpiresAt: { type: [string, "null"], format: date-time }
+            logExpiresAt: { type: [string, "null"], format: date-time }
+            isFinal: { type: boolean }
         - { $ref: "#/components/schemas/Job" }
-        - { type: object, required: [canRetry, retryOfJobId, pdfPageCount, sourceId], properties: { canRetry: { type: boolean }, retryOfJobId: { type: [string, "null"] }, pdfPageCount: { type: [integer, "null"], minimum: 0 }, previewRecovery: { $ref: "#/components/schemas/PreviewRecovery" }, sourceId: { type: [string, "null"], description: Source ID when visible to the signed-in Job owner. } } }
+        - { type: object, required: [canRetry, hasOutputs, retryOfJobId, pdfPageCount, sourceId], properties: { canRetry: { type: boolean }, hasOutputs: { type: boolean, description: Whether the archive route can return outputs of this Job. }, retryOfJobId: { type: [string, "null"] }, pdfPageCount: { type: [integer, "null"], minimum: 0 }, previewVariants: { type: array, items: { $ref: "#/components/schemas/PreviewVariant" } }, previewRecovery: { $ref: "#/components/schemas/PreviewRecovery" }, sourceId: { type: [string, "null"], description: Source ID when visible to the signed-in Job owner. } } }
+    PreviewVariant:
+      type: object
+      required:
+        [page, resolution, pixelWidth, pixelHeight, relativePath, size, sha256, createdAt, downloadUrl]
+      properties:
+        page: { type: integer, minimum: 1, maximum: 100 }
+        resolution:
+          type: object
+          required: [mode, value]
+          properties:
+            mode: { type: string, enum: [dpi, longEdgePx, widthPx, heightPx] }
+            value: { type: integer, minimum: 1 }
+        pixelWidth: { type: integer, minimum: 1 }
+        pixelHeight: { type: integer, minimum: 1 }
+        relativePath: { type: string }
+        size: { type: integer, minimum: 0 }
+        sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+        createdAt: { type: string, format: date-time }
+        downloadUrl: { type: string }
     PreviewRecovery:
       type: object
       required: [page, state, errorCode, retryable, retryUrl]

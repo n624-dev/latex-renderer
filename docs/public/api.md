@@ -4,9 +4,9 @@ category: API
 title: 公開API
 description: HTTP リクエストで ZIP を送り、変換の状態を確認して PDF を取得します。
 navOrder: 70
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "070c91d5af01"
+revision: "8db217d2ad48"
 ---
 
 ## 利用の流れ
@@ -54,15 +54,18 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 | `GET`                      | `/api/v1/source-tickets`                                     | 描画用APIキーで現在のZIP上限を取得                                                             |
 | `POST`                     | `/api/v1/source-tickets`                                     | Source を予約、または同一ユーザー内で既存 ZIP を再利用                                         |
 | `PUT`                      | `/api/v1/sources/{sourceId}/content`                         | Source ZIP を検証してアップロード                                                              |
+| `GET` | `/api/v1/sources/downloads/list` | 単発 Source を新しい順に一覧（`cursor`、`pageSize`） |
+| `GET` | `/api/v1/sources/downloads/{sourceId}` | 単発 Source の状態、有効期限、ファイル一覧を取得 |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | 単発 Source の原本 ZIP を取得 |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/file` | `path` を指定し、個別ファイルを原本バイトで取得 |
 | `POST`                     | `/api/v1/render-tickets`                                     | 既存 Source から Job 作成、SVG 再試行、または 1 ジョブ従来フローの予約                         |
 | `POST`                     | `/api/v1/job-tickets/{jobId}`                                | 所有ジョブの操作用 `jobTicket` を再発行                                                        |
+| `GET` | `/api/v1/job-tickets/{jobId}/archive` | 終了したジョブの成果物を 1 つの ZIP で取得（`includeSource=true` で Source も追加） |
 | `PUT`                      | `/api/v1/jobs/{jobId}/source`                                | 1 ジョブ従来フローで ZIP を直接アップロード                                                    |
 | `GET`                      | `/api/v1/jobs/{jobId}`                                       | ジョブの状態とエラー情報を取得                                                                 |
 | `POST`                     | `/api/v1/jobs/{jobId}/cancel`                                | 待機中または処理中のジョブを中止                                                               |
 | `GET`                      | `/api/v1/jobs/{jobId}/artifacts/{path}`                      | PDF、ログ、構造化エラー、SVG を取得                                                            |
-| `GET`                      | `/api/v1/jobs/{jobId}/previews/{page}`                       | `page-N.png` のページプレビューを取得                                                          |
+| `GET`                      | `/api/v1/jobs/{jobId}/previews/{page}`                       | `page-N.png` のページプレビューを取得（`?dpi=300` など）                                           |
 | `DELETE`                   | `/api/v1/jobs/{jobId}`                                       | 終了済みジョブを削除対象へ移行                                                                 |
 | `GET` / `POST`             | `/api/v1/projects`                                           | 保存 Project の一覧取得 / 新規作成                                                             |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}`                               | Project の詳細・改訂履歴 / 改名 / 削除（非表示化）                                             |
@@ -107,6 +110,7 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 > [!DETAILS] 保存 Project API と保守モード時の挙動を表示
 >
 > - **共有下書きの試し描画**：`render:create` と `render:draft:write` を付けたAPIキーで `version` を送ります。返された `jobId` のチケットを取得すると、同じ利用者のプレビューの状態と成果物を読めます。共有プレビュー用のチケットに取消・削除権限はありません。
+> - **`POST /api/v1/projects`** `Idempotency-Key` ヘッダーは任意です。24時間以内に同じ名前とキーで再送すると、作成済みのプロジェクト ID が返ります。
 > - **保存 Project のパラメータ**：一覧・詳細・Job 履歴は `cursor` と `pageSize` でページングします。改訂保存（`POST .../revisions`）には `sourceId`、`entrypoint`（相対 `.tex` パス）、`displayName`、`originalFilename`、`outputs` を送り、同一 Project・Source・entrypoint なら既存改訂を再利用します。改訂のレンダリング（`POST .../render`）には `Idempotency-Key`（16〜200 文字）が必須で、`outputs` 省略時はその改訂の初回設定を使います。
 > - **保守モード時の制限**：
 >   - `reject-new-jobs`：Project の閲覧・改名・削除・改訂保存と Source 準備は可能ですが、新規 Job 作成は拒否されます。
@@ -121,6 +125,8 @@ OpenAPI 定義：[予約とジョブ作成（gateway.openapi.yaml）](/openapi/g
 個別ファイルは ZIP 内の相対パスを、大文字小文字や Unicode 表記を維持したまま `path` クエリ値として URL エンコードします。両方のレスポンスは添付ファイルとして返り、`Content-Digest` に SHA-256、`ETag` に引用符付きの SHA-256 の16進表記、`X-Source-Download-Size` にバイト数を含みます。ZIP はそのまま再アップロードできます。
 
 存在しない Source、権限外の Source、存在しないファイルは `404` です。アップロード未完了は `409 SOURCE_NOT_READY`、期限切れ・削除・原本の欠落または整合性エラーは、それぞれ `410 SOURCE_EXPIRED`・`SOURCE_DELETED`・`SOURCE_ARCHIVE_UNAVAILABLE` です。所有者またはサービスの同時ダウンロード上限に達すると `429 SOURCE_DOWNLOAD_LIMIT` が返ります。転送の終了後に再試行してください。
+
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` は、終了したジョブの成果物と元の Source（`source.zip`）を 1 つの ZIP で返します。ジョブを所有する描画用 API キーと `render:read:own` だけで使え、`jobTicket` は不要です。`includeSource` を省くと成果物だけになります。保存期限内の成果物が対象で、プレビューとログは PDF より先に期限が切れることがあります。すべてのファイルを確認してから送信を始め、1 つでも取得できない場合は全体がエラーになります。実行中のジョブは `409 JOB_NOT_FINISHED`、成果物を取得できない場合は `410 ARTIFACT_NOT_AVAILABLE` です。接続が途中で切れた ZIP は不完全なので、破棄してやり直してください。
 
 ## ジョブ作成
 

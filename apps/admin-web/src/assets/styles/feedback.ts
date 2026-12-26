@@ -1,0 +1,96 @@
+export const feedback = `
+/* State: shape and text carry the meaning; colour only supports it. */
+.state { display: inline-flex; align-items: flex-start; gap: 0.375rem; color: var(--text); font-size: var(--font-sm); white-space: normal; vertical-align: middle; }
+.state svg { margin-block-start: calc((1lh - 1.125rem) / 2); color: var(--text-muted); }
+.state.ok svg { color: var(--success); }
+.state.bad svg { color: var(--danger); }
+.state.warn svg { color: var(--warning); }
+.state.big { font-weight: 600; }
+
+/* Notices */
+.notice { display: flex; gap: 0.625rem; padding: 0.75rem 0.875rem; border-radius: var(--radius); background: var(--bg-subtle); font-size: var(--font-sm); }
+.notice.warn svg { color: var(--warning); }
+.notice.bad svg { color: var(--danger); }
+.notice > svg { margin-block-start: calc((1lh - 1.125rem) / 2); }
+.notice strong { font-weight: 600; }
+
+.steps li { display: inline-flex; align-items: center; gap: 0.75rem; }
+.steps [aria-current] { color: var(--text); font-weight: 600; }
+.wait { display: grid; gap: 0.5rem; }
+.wait .clock { font-size: var(--font-xl); font-weight: 600; }
+.count { margin-block-end: 0.25rem; color: var(--text-muted); font-size: var(--font-sm); }
+.issue.lead h2 { display: flex; gap: 0.5rem; font-size: var(--font-xl); line-height: 1.4; }
+.issue.lead h2 svg { inline-size: 1.5rem; block-size: 1.5rem; margin-block-start: 0.3125rem; color: var(--danger); }
+.issue.lead > div { padding-inline-start: 2rem; }
+.issue.lead p:not(.small, .orig) { font-size: var(--font-md); }
+/* On a failed result the cause leads, not the file name. */
+.failed .head h1 { font-size: var(--font-lg); }
+.warnrow { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 0 1rem; padding-block: 0.25rem; font-size: var(--font-sm); }
+.issue h3 { display: flex; gap: 0.5rem; }
+.issue h3 svg { margin-block-start: 0.1875rem; }
+.issue.err h3 svg { color: var(--danger); } .issue.wrn h3 svg { color: var(--warning); }
+.issue > div { padding-inline-start: 1.625rem; }
+.issue p { font-size: var(--font-sm); }
+.issue .where { color: var(--text); }
+.issue .stop { margin-block: 0.5rem 0.25rem; padding: 0.625rem 0.75rem; border-radius: var(--radius); background: var(--bg-subtle); white-space: pre-wrap; line-height: 1.7; font-size: var(--font-sm); }
+.issue .stop mark { background: none; color: var(--danger); font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.25em; }
+.issue .stop .rest { color: var(--text-muted); }
+.issue .help { margin-block-start: 0.5rem; }
+.issue .orig { margin-block-start: 0.5rem; color: var(--text-muted); }
+.issue .orig code { color: var(--text); }
+.issue h3 .where { font-size: var(--font-sm); font-weight: 400; }
+.log { max-block-size: 22rem; overflow: auto; padding: 0.75rem 0; border-radius: var(--radius); background: var(--bg-subtle); line-height: 1.7; }
+.log span { display: block; padding-inline: 0.875rem; white-space: pre; min-inline-size: fit-content; min-block-size: 1.7em; }
+.log .hit { background: var(--danger-soft); color: var(--danger); font-weight: 600; }
+
+.alerts { display: grid; gap: 1.25rem; margin-block-end: 1.5rem; padding: 0; list-style: none; }
+.alerts li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.25rem 0.625rem; align-items: start; }
+.alerts svg { color: var(--warning); }
+.alerts strong { font-size: var(--font-lg); font-weight: 600; line-height: 1.4; }
+.alerts p { font-size: var(--font-sm); }
+.counts { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; }
+.counts a { display: inline-block; padding-block: 0.625rem; font-size: var(--font-sm); font-variant-numeric: tabular-nums; line-height: 1.5rem; }
+.counts b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.counts .state { font-size: var(--font-lg); }
+.counts .less { font-size: var(--font-sm); }
+.counts .last { margin-inline-start: auto; }
+.key { padding: 0.75rem; border: var(--border-control); border-radius: var(--radius); background: var(--bg-subtle); font-size: var(--font-sm); user-select: all; }
+.copied:empty { display: none; }
+/* The result of a copy is spoken; a failure is also shown. */
+.said { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+.failed-copy .said { position: static; inline-size: auto; block-size: auto; clip-path: none; flex: 1 1 100%; color: var(--danger); }
+.id .btn.done svg:first-child, .id .btn:not(.done) svg + svg { display: none; }
+.id .btn.done { color: var(--success); }
+/* News about the page itself. The bar is the last thing in the page and sticks to the bottom edge, so it covers a little but moves nothing. */
+.livebar { position: sticky; inset-block-end: 1rem; z-index: 10; margin-block-start: 1.5rem; border-radius: var(--radius); background: var(--bg); box-shadow: var(--shadow-overlay); }
+main:has(.livebar) { scroll-padding-block-end: 8rem; }
+.livebar .btn { background: var(--bg); } .livebar .btn.primary { background: var(--accent); }
+/* On a very low window (400% zoom) only its first line shows; the rest scrolls inside. */
+@media (max-height: 25rem) { .livebar { inset-block-end: 0; max-block-size: 2.75rem; overflow: auto; } }
+/* New rows wait behind one button in the same place. */
+.livebar.only-btn { inline-size: fit-content; margin-inline: auto; }
+
+/* The summary above has the symbol; the text of the items starts where its text starts. */
+.alerts.plain { padding-inline-start: 2.125rem; } .alerts.plain li { grid-template-columns: minmax(0, 1fr) auto; }
+@media (max-width: 720px) { .alerts.plain li { grid-template-columns: minmax(0, 1fr); } .alerts.plain li > .btn { grid-column: 1; } }
+/* While the connection is lost nothing on the page is called healthy in green. */
+main:has(.livebar.stale) .state.ok, main:has(.livebar.stale) .state.ok svg, main:has(.livebar.stale) .lead-state.ok > svg { color: var(--text-muted); }
+@media (min-width: 721px) { .list.set td.act:nth-child(3) { inline-size: 1%; } }
+
+.notice:not([data-icon],:has(>svg)) { display:block; }
+.notice.warning,.notice.error,.notice.success { padding-inline-start:var(--space-3); border-inline-start:3px solid var(--warning); }
+.notice.success { border-color:var(--success); }
+.notice.error { border-color:var(--danger); }
+:is(#error,#render-error,#app-error,#login-message,#session-error,.dialog-error):not(:empty) { color:var(--danger); white-space:pre-wrap; margin-block:var(--space-3); }
+#success { color:var(--success); white-space:pre-wrap; }
+.dialog-json { max-height: min(65vh, 720px); }
+.update-log { max-height: 24rem; }
+.operation-progress :is(h3, p, ol) { margin-block: 0.5rem 0; }
+.operation-progress ol { display: grid; gap: 0.35rem; list-style: none; max-width: 44rem; padding: 0; }
+.operation-progress li { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto; gap: 0.25rem 0.5rem; }
+.operation-progress li[aria-current] .step-label { font-weight: 600; }
+.operation-progress .step-icon { text-align: center; }
+.operation-progress .step-state { font-variant-numeric: tabular-nums; }
+.operation-progress .notice { margin-top: 0.8rem; }
+.operation-progress .notice > :first-child { margin-top: 0; }
+`;

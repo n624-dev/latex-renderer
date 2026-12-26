@@ -99,6 +99,10 @@ describe("unified web", () => {
       "/docs/contributing/",
       "/admin/",
       "/admin/jobs/",
+      "/admin/settings/",
+      "/admin/backups/",
+      "/assets/icons/Lucide-LICENSE.txt",
+      "/assets/icons/chevron.svg",
       "/admin/sources/",
       "/admin/render/",
       "/admin/docs/",
@@ -106,6 +110,7 @@ describe("unified web", () => {
       "/app/",
       "/app/history/",
       "/app/projects/",
+      "/app/storage/",
       "/app/environment/",
     ])
       expect((await app.request(path)).status).toBe(200);
@@ -150,7 +155,9 @@ describe("unified web", () => {
       })
     ).text();
     expect(renderPage).toContain("LaTeXをPDFに変換");
-    expect(renderPage).toContain("TeX / ZIPをここにドロップ");
+    expect(renderPage).toContain(
+      "TeXファイル・フォルダー・ZIPをここにドロップ",
+    );
     expect(renderPage).toContain('id="app-project-select"');
     expect(renderPage).not.toContain("apiKeyId");
     expect(renderPage).not.toContain("sourceRef");
@@ -167,8 +174,8 @@ describe("unified web", () => {
     const adminRender = await (
       await app.request("/admin/render/?locale=en")
     ).text();
-    expect(adminRender).toContain("Register input files");
-    expect(adminRender).toContain("Render now");
+    expect(adminRender).toContain("<h1>Batch conversion</h1>");
+    expect(adminRender).toContain("1. Select files");
     expect(adminRender).toContain(
       'src="/admin/assets/render.js?locale=en&amp;v=',
     );
@@ -262,6 +269,29 @@ describe("unified web", () => {
       "/downloads/windows/install.ps1",
     );
   });
+  it.each(["settings", "backups"])(
+    "serves the %s view with the shared navigation",
+    async (view) => {
+      const app = createWebApp(dist);
+      const path = "/admin/" + view;
+      const redirect = await app.request(path + "?locale=fr");
+      expect(redirect.status).toBe(308);
+      expect(redirect.headers.get("location")).toBe(path + "/?locale=fr");
+      const html = await (await app.request(path + "/?locale=fr")).text();
+      expect(html).toContain('data-page="' + view + '"');
+      expect(html).toContain('class="side-nav"');
+      expect(html).toContain('class="phone"');
+      expect(html.match(/id="updated"/g)).toHaveLength(1);
+      expect(html.match(/data-owner-only hidden/g)).toHaveLength(2);
+    },
+  );
+  it("keeps the query when a storage address gets its trailing slash", async () => {
+    const response = await createWebApp(dist).request(
+      "/app/storage?inputs=true",
+    );
+    expect(response.status).toBe(308);
+    expect(response.headers.get("location")).toBe("/app/storage/?inputs=true");
+  });
   it("keeps administrator assets on the Access-protected namespace", async () => {
     const app = createWebApp(dist);
     const page = await app.request("/admin/");
@@ -286,6 +316,8 @@ describe("unified web", () => {
         ["/app/history/", "history"],
         [`/app/jobs/job_${"a".repeat(32)}/`, "history"],
         ["/app/projects/", "projects"],
+        ["/app/storage/", "storage"],
+        [`/app/projects/project_${"a".repeat(32)}/storage/`, "storage"],
         [`/app/projects/project_${"a".repeat(32)}/edit/`, "editor"],
         ["/app/environment/", "environment"],
       ] as const;

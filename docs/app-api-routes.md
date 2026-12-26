@@ -22,7 +22,17 @@ an artifact path suffix. Update this inventory when a registered operation chang
 
 Project storage usage requires ownership and a browser session. It returns the
 same logical totals and owner-visible Source references as the render API's
-Project storage endpoint.
+Project storage endpoint. Use `Prefer: storage-diagnostics-v2` for the enforced quota.
+Account storage, Jobs with `sort=size` and Project detail with `cleanup=true`
+accept up to 50 rows per page. Size cursors belong to their own lists.
+Account totals include reservations and metadata. An archive shared across
+projects counts once toward the account limit.
+
+Plan cleanup with 1 to 50 distinct owned revision IDs. Review the exact selection,
+protection reasons and shared bytes, then apply with the returned `planHash`.
+A changed or protected plan returns 409 without deleting any revisions.
+Read status with that hash after a lost reply. The receipt lasts 24 hours.
+Source cleanup remains subject to references, expiry and backup protection.
 
 ```text
 GET /app/api/v1/environment
@@ -30,6 +40,7 @@ POST /app/api/v1/environment/fonts/check
 GET /app/api/v1/environment/fonts/search
 POST /app/api/v1/environment/packages/check
 GET /app/api/v1/environment/packages/search
+GET /app/api/v1/storage-usage
 GET /app/api/v1/jobs
 DELETE /app/api/v1/jobs/:id
 GET /app/api/v1/jobs/:id
@@ -48,6 +59,10 @@ DELETE /app/api/v1/projects/:id
 GET /app/api/v1/projects/:id
 PATCH /app/api/v1/projects/:id
 GET /app/api/v1/projects/:id/storage-usage
+POST /app/api/v1/projects/:id/revision-protection
+POST /app/api/v1/projects/:id/revision-cleanup/plan
+POST /app/api/v1/projects/:id/revision-cleanup/apply
+GET /app/api/v1/projects/:id/revision-cleanup/status
 GET /app/api/v1/projects/:id/document-state
 PATCH /app/api/v1/projects/:id/document-state/conditions
 GET /app/api/v1/projects/:id/draft
@@ -85,7 +100,8 @@ remain unavailable. A link with only `pdfSha256` includes any available report.
 Changed, expired, or newly available evidence returns HTTP 409 with
 `EXPORT_DESCRIPTOR_STALE`. Request the descriptor again to refresh the link.
 
-Job detail includes `canRetry` and `retryOfJobId`. `canRetry` reflects the Job
+Job detail includes `canRetry`, `hasOutputs` and `retryOfJobId`. `hasOutputs` tells
+whether the archive route can return outputs of the Job. `canRetry` reflects the Job
 state, Source availability and render permission at the time of the read.
 `retryOfJobId` identifies the original owned Job and is `null` when there is no
 visible original. `POST /app/api/v1/jobs/:id/retry` rechecks eligibility and

@@ -42,6 +42,7 @@ function fixture() {
   databases.push(database);
   database.exec(`CREATE TABLE jobs(status TEXT, lease_owner TEXT);
     CREATE TABLE job_preview_requests(status TEXT,lease_owner TEXT);
+    CREATE TABLE job_preview_variants(status TEXT,lease_owner TEXT);
     CREATE TABLE source_tree_readers(id TEXT);
     CREATE TABLE source_trees(status TEXT);
     CREATE TABLE system_settings(key TEXT PRIMARY KEY,value_json TEXT);`);
@@ -98,6 +99,8 @@ it.each([
   "INSERT INTO job_preview_requests VALUES ('queued',NULL)",
   "INSERT INTO job_preview_requests VALUES ('running','owner')",
   "INSERT INTO job_preview_requests VALUES ('failed','cleanup-owner')",
+  "INSERT INTO job_preview_variants VALUES ('queued',NULL)",
+  "INSERT INTO job_preview_variants VALUES ('failed','cleanup-owner')",
   "INSERT INTO source_tree_readers VALUES ('reader')",
   "INSERT INTO source_trees VALUES ('building')",
   "INSERT INTO source_trees VALUES ('deleting')",
@@ -379,6 +382,16 @@ const demandCases = [
     sql: "INSERT INTO job_preview_requests VALUES ('running','owner')",
     interactive: true,
   },
+  {
+    name: "queued Preview with another size",
+    sql: "INSERT INTO job_preview_variants VALUES ('queued',NULL)",
+    interactive: true,
+  },
+  {
+    name: "running Preview with another size",
+    sql: "INSERT INTO job_preview_variants VALUES ('running','owner')",
+    interactive: true,
+  },
   ...["pdf_inspections", "document_probes"].flatMap((table) => [
     {
       name: `queued ${table}`,
@@ -416,6 +429,12 @@ const demandCases = [
   {
     name: "Preview cleanup lease",
     sql: "INSERT INTO job_preview_requests VALUES ('failed','recovery')",
+    interactive: false,
+    maintenance: true,
+  },
+  {
+    name: "Preview cleanup lease for another size",
+    sql: "INSERT INTO job_preview_variants VALUES ('failed','recovery')",
     interactive: false,
     maintenance: true,
   },

@@ -4,10 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: Yedek oluşturma, doğrulama ve geri yükleme
 description: Düzenli yedeklerle güncelleme kurtarma noktalarını karşılaştırın, arşivi doğrulayın ve verileri geri yükleyin.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "7b46966c3feb"
-translatedFrom: "5919926de283"
+revision: "087efc18d14a"
+translatedFrom: "cfd924a080db"
 ---
 
 ## Neler kaydedilir {#何が保存されるか}
@@ -23,8 +23,8 @@ translatedFrom: "5919926de283"
 
 ## Elle yedek oluşturma {#手動で作成する}
 
-1. Sahip olarak giriş yapıp **Yönetim → Sistem → Yedeklemeler** bölümünü açın.
-2. **Yedekleme oluştur** düğmesine tıklayın ve hizmetin sonucunu görmek için sayfayı yenileyin. **En son yerel yedek** altında arşivin adını ve saatini denetleyin. **Yedekler için boş alan** hedefteki kullanılabilir alanı gösterir.
+1. Sahip olarak giriş yapıp **[Yönetim → Yedeklemeler](/admin/backups/)** bölümünü açın.
+2. **Yedekleme oluştur** seçeneğini kullanıp onaylayın. Sonuç otomatik olarak görünür. **En son yerel yedek** altında arşivin adını ve saatini denetleyin. **Yedekler için boş alan** hedefteki kullanılabilir alanı gösterir.
 3. **Son yedeklemeyi doğrula** düğmesine tıklayın ve **Son doğrulama** altında dosya adını ve saati denetleyin. Şifre çözme anahtarı sunucuda bulunmalıdır.
 
 ### Komut satırından oluşturma ve doğrulama {#コマンドで作成-検証する}

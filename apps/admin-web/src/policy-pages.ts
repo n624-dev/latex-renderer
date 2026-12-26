@@ -25,7 +25,7 @@ export function policyFooter(locale: DisplayLocale, origin?: string): string {
     ({ title, urls }) =>
       `<a href="${urls[language]}" lang="${language}" hreflang="${language}">${escapeHtml(title[language])}</a>`,
   );
-  return `<footer class="docs-meta">${links.join("")}</footer>`;
+  return `<footer class="docs-meta"><div class="pager">${links.join("")}</div></footer>`;
 }
 
 export function policyTranslations(origin: string) {
@@ -50,7 +50,7 @@ export function policyPages(origin?: string) {
       const label = language === "ja" ? "適用日" : "Effective date";
       const content = shell(
         title[language],
-        `<div class="docs-main"><div class="docs-hero"><h1>${escapeHtml(title[language])}</h1><p>${label} <time datetime="${effectiveDate}">${date}</time></p></div><article class="docs-content">${renderMarkdown(markdown, language)}</article></div>`,
+        `<div class="docs-main"><div class="head"><div><h1>${escapeHtml(title[language])}</h1></div></div><p>${label} <time datetime="${effectiveDate}">${date}</time></p><article class="docs-content">${renderMarkdown(markdown, language)}</article></div>`,
         language,
         {
           languages,

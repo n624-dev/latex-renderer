@@ -189,8 +189,8 @@ describe("post-review TeX environment regressions", () => {
     expect(routes).toContain("error.status < 500");
     expect(routes).toContain("catalogUnavailable = true");
     expect(adminScript).toContain("images.registryUnavailable");
-    expect(adminScript).toMatch(
-      /languages\.catalogUnavailable\s*\?\s*["'] disabled["']\s*:\s*["']["']/,
+    expect(adminScript).toContain(
+      '<button id="tex-select-all" ${languages.catalogUnavailable ? "disabled" : ""}>',
     );
     expect(adminScript).toMatch(
       /if\s*\(languages\.catalogUnavailable\)\s*return\b/,

@@ -59,6 +59,35 @@ describe("user Web application API", () => {
     ).toBe(0);
   });
 
+  it("replays a Project creation once for the same user and name", async () => {
+    const { app, database } = setup();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const initial = Date.now();
+    const create = (displayName: string) =>
+      app.request("/app/api/v1/projects", {
+        method: "POST",
+        headers: {
+          ...mutation("user"),
+          "Idempotency-Key": "app-project-replay-01",
+        },
+        body: JSON.stringify({ displayName }),
+      });
+    const first = await conform("POST /projects", await create("Paper"), 201);
+    vi.setSystemTime(initial + 24 * 60 * 60 * 1000 - 1);
+    expect(await conform("POST /projects", await create("Paper"), 201)).toEqual(
+      first,
+    );
+    expect((await create("Changed")).status).toBe(409);
+    expect(database.projects.listOwnedPage("user_one").items).toHaveLength(1);
+    vi.setSystemTime(initial + 24 * 60 * 60 * 1000);
+    expect(
+      await conform("POST /projects", await create("Paper"), 201),
+    ).not.toEqual(first);
+  });
+
   it.each(["\u0000Leading", "Embedded\u0000Name"])(
     "rejects a Project display name containing NUL (%j) without changing stored names",
     async (displayName) => {
@@ -1456,7 +1485,77 @@ describe("user Web application API", () => {
     ).toEqual(jobsBeforeDenial);
 
     const old = new Date(Date.now() - 31 * 86_400_000).toISOString();
+    const history = async (who = "user") =>
+      (await (
+        await fixture.app.request("/app/api/v1/jobs", {
+          headers: assertion(who),
+        })
+      ).json()) as { items: { id: string }[] };
+    const expiredDetail = (who = "user") =>
+      fixture.app.request(`/app/api/v1/jobs/${rerendered.jobId}`, {
+        headers: assertion(who),
+      });
+    const deadline = (hours: number) =>
+      new Date(Date.parse(old) + hours * 3600000).toISOString();
+    fixture.database.raw
+      .prepare(
+        "UPDATE jobs SET artifact_retention_hours=720,auxiliary_retention_hours=24,log_retention_hours=48 WHERE id=?",
+      )
+      .run(rerendered.jobId);
+    const recent = new Date(Date.now() - 72 * 3600000).toISOString();
+    setSucceeded.run(recent, recent, rerendered.jobId);
+    const recentDeadline = (hours: number) =>
+      new Date(Date.parse(recent) + hours * 3600000).toISOString();
+    expect(await (await expiredDetail()).json()).toMatchObject({
+      status: "succeeded",
+      expiredAt: null,
+      retentionExpiresAt: recentDeadline(720),
+      previewExpiresAt: recentDeadline(24),
+      logExpiresAt: recentDeadline(48),
+    });
     setSucceeded.run(old, old, rerendered.jobId);
+    const expected = {
+      id: rerendered.jobId,
+      status: "expired",
+      expiredAt: deadline(720),
+      canRetry: true,
+    };
+    expect(await history()).toHaveProperty(
+      "historyRetentionDays",
+      fixture.database.jobs.historyDays(),
+    );
+    expect((await history()).items).toContainEqual(
+      expect.objectContaining(expected),
+    );
+    expect(
+      await conform("GET /jobs/{id}", await expiredDetail(), 200),
+    ).toMatchObject({
+      ...expected,
+      previewExpiresAt: deadline(24),
+      logExpiresAt: deadline(48),
+      hasOutputs: false,
+    });
+    expect((await history("other")).items).toEqual([]);
+    expect((await expiredDetail("other")).status).toBe(404);
+    const revokePrincipal = fixture.database.raw.prepare(
+      "UPDATE api_keys SET revoked_at=? WHERE id=?",
+    );
+    revokePrincipal.run(now, principal.api_key_id);
+    const unavailable = { ...expected, canRetry: false };
+    expect((await history()).items).toContainEqual(
+      expect.objectContaining(unavailable),
+    );
+    expect(await (await expiredDetail()).json()).toMatchObject(unavailable);
+    expect(
+      (
+        await fixture.app.request(retryPath, {
+          method: "POST",
+          headers: { ...headers, ...retryHeaders },
+          body: "{}",
+        })
+      ).status,
+    ).toBe(403);
+    revokePrincipal.run(null, principal.api_key_id);
     const expired = await fixture.app.request(
       `/app/api/v1/jobs/${rerendered.jobId}/access-ticket`,
       { method: "POST", headers, body: "{}" },
@@ -1487,10 +1586,41 @@ describe("user Web application API", () => {
       "deleting",
     );
 
-    // Simulate a database affected by a legacy administrative operation.
-    const revokePrincipal = fixture.database.raw.prepare(
-      "UPDATE api_keys SET revoked_at=? WHERE id=?",
+    expect((await expiredDetail()).status).toBe(404);
+    const retired = fixture.database.raw.prepare(
+      "UPDATE jobs SET status='deleted',deletion_status='deleted',deleted_at=?,history_expired_at=? WHERE id=?",
     );
+    retired.run(now, null, rerendered.jobId);
+    expect((await expiredDetail()).status).toBe(404);
+    expect((await history()).items.map((row) => row.id)).not.toContain(
+      rerendered.jobId,
+    );
+    retired.run(now, deadline(720), rerendered.jobId);
+    expect((await history()).items).toContainEqual(
+      expect.objectContaining(unavailable),
+    );
+    expect(await (await expiredDetail()).json()).toMatchObject(unavailable);
+    expect(
+      (
+        await fixture.app.request(retryPath, {
+          method: "POST",
+          headers: { ...headers, ...retryHeaders },
+          body: "{}",
+        })
+      ).status,
+    ).toBe(409);
+    expect((await expiredDetail("other")).status).toBe(404);
+    expect(
+      (
+        await fixture.app.request(`/app/api/v1/jobs/${rerendered.jobId}`, {
+          method: "DELETE",
+          headers,
+        })
+      ).status,
+    ).toBe(204);
+    expect((await expiredDetail()).status).toBe(404);
+
+    // Simulate a database affected by a legacy administrative operation.
     revokePrincipal.run(now, principal.api_key_id);
     const revoked = await fixture.app.request(
       `/app/api/v1/jobs/${rendered.jobId}/access-ticket`,

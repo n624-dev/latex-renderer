@@ -83,7 +83,8 @@ export {
   jobIsFinalSql,
   legacyArtifactRetentionHours,
 } from "./artifact-availability.js";
-export { waitForPreview } from "./preview-wait.js";
+export { previewResolutionOf } from "./repositories/previews.js";
+export { requestedPreviewResolution, waitForPreview } from "./preview-wait.js";
 export {
   bindArtifactDownloadLeases,
   protectArtifactDownloadLeases,

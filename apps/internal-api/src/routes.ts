@@ -15,6 +15,10 @@ import {
 import { ProjectOperations } from "@latex-renderer/database";
 import {
   downloadProjectSource,
+  listSourceDownloads,
+  readSourceDownload,
+  jobArchiveResponse,
+  openSourceDownload,
   sourceDownloadResponse,
   sourceDownloadTarget,
   RendererSavedSources,
@@ -121,9 +125,9 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
     );
   }
   mountAuthoringRoutes(r, deps, service, sourceStore, actor, resourceLimits);
-  async function sourceDownload(c: Context, kind: "archive" | "file") {
+  function sourceDownloadOwner(c: Context) {
     const token = parseBearer(c.req.header("Authorization"));
-    const authorize = (options: { recordUsage: boolean }) => {
+    return (options: { recordUsage: boolean }) => {
       const identity = deps.apiKeys.authenticate(
         token,
         "render:read:own",
@@ -137,6 +141,8 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
         );
       return identity;
     };
+  }
+  function sourceDownloadInput(c: Context) {
     const sourceId = c.req.param("sourceId") ?? "";
     if (!/^source_[a-f0-9]{32}$/.test(sourceId))
       throw new AppError("INVALID_SOURCE_ID", "Source id is invalid", 400);
@@ -146,19 +152,101 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
         "Source downloads are unavailable",
         503,
       );
+    return { sourceId, storageRoot: deps.storageRoot };
+  }
+  function sourceDownload(c: Context, kind: "archive" | "file") {
+    const authorize = sourceDownloadOwner(c);
     return sourceDownloadResponse(
       {
         database: deps.database,
-        storageRoot: deps.storageRoot,
         limits: resourceLimits,
         authorize,
-        sourceId,
+        ...sourceDownloadInput(c),
         target: sourceDownloadTarget(kind, new URL(c.req.url).searchParams),
         signal: c.req.raw.signal,
       },
       c.req.raw.method === "HEAD",
     );
   }
+  // The outputs of a finished Job, with its one-off Source on request. The key
+  // needs the same scope and Job ownership as for a Job ticket.
+  r.get("/jobs/:jobId/archive", async (c) => {
+    const authorize = sourceDownloadOwner(c);
+    const readJob = () =>
+      service.requireOwnedJob(
+        authorize({ recordUsage: true }),
+        c.req.param("jobId"),
+      );
+    authorize({ recordUsage: false });
+    const includeSource = parse(
+      z.strictObject({ includeSource: z.literal("true").optional() }),
+      c.req.query(),
+    ).includeSource;
+    const { database, storageRoot, artifactRetentionHours } = deps;
+    if (storageRoot === undefined)
+      throw new AppError(
+        "ARTIFACT_DOWNLOAD_UNAVAILABLE",
+        "Output downloads are unavailable",
+        503,
+      );
+    const { signal } = c.req.raw;
+    return jobArchiveResponse({
+      database,
+      storageRoot,
+      retentionHours: artifactRetentionHours ?? 24,
+      readJob,
+      ...(includeSource && {
+        openSource: (sourceId: string, expectedSha256: string) =>
+          openSourceDownload({
+            database,
+            storageRoot,
+            limits: resourceLimits,
+            authorize,
+            sourceId,
+            target: { kind: "archive" },
+            expectedSha256,
+            signal,
+          }),
+      }),
+      signal,
+      head: c.req.raw.method === "HEAD",
+    });
+  });
+  // The list stays below downloads/ so that existing proxy rules cover it.
+  r.get("/sources/downloads/list", (c) =>
+    c.json(
+      listSourceDownloads(
+        deps.database,
+        sourceDownloadOwner(c)({ recordUsage: true }),
+        {
+          cursor: c.req.query("cursor"),
+          limit: pageSize(c.req.query("pageSize")),
+        },
+      ),
+    ),
+  );
+  r.get("/sources/downloads/:sourceId", async (c) => {
+    const owner = sourceDownloadOwner(c)({ recordUsage: true });
+    const { sourceId, storageRoot } = sourceDownloadInput(c);
+    const offset = c.req.query("offset") ?? "0";
+    if (!/^\d{1,9}$/.test(offset))
+      throw new AppError(
+        "INVALID_REQUEST",
+        "Source file offset is invalid",
+        400,
+      );
+    return c.json(
+      await readSourceDownload(
+        deps.database,
+        storageRoot,
+        sourceId,
+        owner,
+        resourceLimits,
+        c.req.raw.signal,
+        Number(offset),
+      ),
+    );
+  });
   r.get("/sources/downloads/:sourceId/archive", (c) =>
     sourceDownload(c, "archive"),
   );
@@ -174,7 +262,14 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
   r.post("/projects", async (c) => {
     const owner = actor(c.req.header("Authorization"), "render:create"),
       input = parse(projectNameRequestSchema, await c.req.json());
-    return c.json(projects.create(owner, input.displayName), 201);
+    return c.json(
+      projects.create(
+        owner,
+        input.displayName,
+        c.req.header("Idempotency-Key"),
+      ),
+      201,
+    );
   });
   r.get("/projects/:id", (c) =>
     c.json(

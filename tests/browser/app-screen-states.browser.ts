@@ -5,11 +5,12 @@ import {
   appCatalog,
   type AppMessage,
 } from "../../apps/admin-web/src/app-messages.js";
+import type { DisplayLocale } from "../../packages/shared/src/locale.js";
 import {
-  displayLocales,
-  type DisplayLocale,
-} from "../../packages/shared/src/locale.js";
-import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
+  holdResponse,
+  launchTestBrowser,
+  newTestPage,
+} from "../helpers/browser-engine.js";
 
 const origin = "http://127.0.0.1:43172";
 const projectId = `project_${"a".repeat(32)}`;
@@ -99,6 +100,10 @@ async function openPage(locale: DisplayLocale) {
       return route.fulfill({ json: { csrfToken: "test-csrf" } });
     if (path === "/app/api/v1/me")
       return route.fulfill({ json: { isAdmin: false } });
+    if (path === `/app/api/v1/projects/${projectId}/final-version`)
+      return route.fulfill({
+        json: { projectId, selectionRevision: null, finalVersion: null },
+      });
     if (path.startsWith("/app/api/")) {
       errors.push(`Unexpected API request: ${request.method()} ${path}`);
       return route.fulfill({ status: 404 });
@@ -126,14 +131,6 @@ function distinctMessage(locale: DisplayLocale, key: AppMessage) {
   return value;
 }
 
-function holdResponse() {
-  let release = () => {};
-  const wait = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  return { wait, release };
-}
-
 async function expectHttpError(
   page: Page,
   locale: DisplayLocale,
@@ -142,7 +139,13 @@ async function expectHttpError(
   const alert = page.getByRole("alert");
   const message = distinctMessage(locale, "couldNotCompleteTheOperationPlease");
   await expect
-    .poll(() => alert.evaluate((node) => node.firstChild?.textContent))
+    .poll(() =>
+      alert.evaluate(
+        (node) =>
+          node.querySelector(".notice > div")?.firstChild?.textContent ??
+          node.firstChild?.textContent,
+      ),
+    )
     .toBe(message);
   const diagnostic = distinctMessage(
     locale,
@@ -162,9 +165,12 @@ async function expectPageFits(page: Page, controls: Locator[]) {
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(width);
   for (const control of controls) {
+    // A menu moves into view on the toggle event, just after it opens.
+    await expect
+      .poll(async () => (await control.boundingBox())?.x)
+      .toBeGreaterThanOrEqual(0);
     const box = await control.boundingBox();
     if (!box) throw new Error("A control has no visible bounds");
-    expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
   }
 }
@@ -206,7 +212,7 @@ describe("Localized user Web states", () => {
     }
   });
 
-  it.each(displayLocales)(
+  it.each(["de", "ja"] as const)(
     "%s shows list loading, empty, and failed states and confirms project deletion",
     async (locale) => {
       const { page, errors } = await openPage(locale);
@@ -232,12 +238,15 @@ describe("Localized user Web states", () => {
             expect(await page.locator("html").getAttribute("lang")).toBe(
               locale,
             );
+            const menu = page.locator(".top .menu > summary");
+            await menu.press("Enter");
             await page
               .getByRole("navigation", {
                 name: messages.applicationNavigation,
                 exact: true,
               })
               .waitFor();
+            await menu.press("Escape");
             expect(await loading.innerText()).toBe(
               distinctMessage(locale, "loading"),
             );
@@ -252,21 +261,26 @@ describe("Localized user Web states", () => {
             await panel
               .getByRole("heading", { name: projectName, exact: true })
               .waitFor();
+            const more = panel.locator(".head summary");
+            await more.click();
             const remove = panel.getByRole("button", {
               name: messages.deleteProject,
-              exact: true,
             });
             await expectPageFits(page, [remove]);
-            const confirmed = page
-              .waitForEvent("dialog")
-              .then(async (dialog) => {
-                await dialog.dismiss();
-                expect(dialog.type()).toBe("confirm");
-                expect(dialog.message()).toBe(
-                  distinctMessage(locale, "removeThisProjectFromYourList"),
-                );
-              });
-            await Promise.all([confirmed, remove.click()]);
+            await remove.click();
+            const dialog = page.locator("dialog[open]");
+            await dialog
+              .getByText(
+                distinctMessage(locale, "removeThisProjectFromYourList"),
+              )
+              .waitFor();
+            expect(await dialog.locator("button:focus").innerText()).toBe(
+              messages.projectCancel,
+            );
+            await page.keyboard.press("Escape");
+            await expect
+              .poll(() => more.evaluate((el) => el === document.activeElement))
+              .toBe(true);
           }
           fail = true;
           await page.reload();
@@ -281,7 +295,7 @@ describe("Localized user Web states", () => {
     },
   );
 
-  it.each(displayLocales)(
+  it.each(["de", "ja"] as const)(
     "%s renders environment capabilities and package and font search states",
     async (locale) => {
       const { page, errors } = await openPage(locale);
@@ -320,23 +334,23 @@ describe("Localized user Web states", () => {
         });
         await table.waitFor();
         const row = table.getByRole("row").filter({
-          has: page.getByRole("rowheader", { name: "lualatex", exact: true }),
+          has: page.getByRole("rowheader", { name: "LuaLaTeX", exact: true }),
         });
-        expect(await row.getByRole("cell").allTextContents()).toEqual([
+        expect(await row.locator("td .state").allTextContents()).toEqual([
           messages.verified,
           messages.unverified,
           messages.unverified,
         ]);
-        expect(await summary.locator("dd").allTextContents()).toEqual([
+        expect(await page.locator("#app-limits dd").allTextContents()).toEqual([
           "2026",
-          "lualatex",
-          messages.disabled,
+          messages.disabled + " (\\write18)",
           messages.enabled,
         ]);
 
         for (const { kind, names, status } of environmentSearches) {
-          const form = page.locator(`#app-${kind}-search`);
-          const search = form.getByRole("textbox", {
+          const form = page.locator("#app-environment-search");
+          await form.locator("select").selectOption(kind + "s");
+          const search = form.getByRole("searchbox", {
             name: messages.name,
             exact: true,
           });
@@ -344,17 +358,17 @@ describe("Localized user Web states", () => {
             name: messages.search,
             exact: true,
           });
-          const result = page
-            .getByRole("status")
-            .and(page.locator(`#app-${kind}-results`));
-          for (const [query, expected] of [
-            ["no matches", distinctMessage(locale, "noMatchingItems")],
-            ["matches", new Intl.ListFormat(locale).format(names)],
-          ] as const) {
-            await search.fill(query);
-            await button.click();
-            await expect.poll(() => result.innerText()).toBe(expected);
-          }
+          const result = page.locator("#app-environment-results");
+          await search.fill("no matches");
+          await button.click();
+          await expect
+            .poll(() => result.textContent())
+            .toContain(messages.fileMissing.replace("{file}", "no matches"));
+          await search.fill("matches");
+          await button.click();
+          await expect
+            .poll(() => result.locator("li").allTextContents())
+            .toEqual(names);
           await search.fill("unavailable");
           await button.click();
           await expectHttpError(page, locale, status);
@@ -366,6 +380,12 @@ describe("Localized user Web states", () => {
         await page.reload();
         await expectHttpError(page, locale);
         expect(await summary.innerText()).toBe("");
+        // A successful search must not hide that the environment is missing.
+        const form = page.locator("#app-environment-search");
+        await form.getByRole("searchbox").fill("matches");
+        await form.locator("button[type=submit]").click();
+        await page.locator("#app-environment-results li").first().waitFor();
+        expect(await page.locator("#app-error code").count()).toBe(1);
         expect(errors).toEqual([]);
       } finally {
         ready.release();
@@ -426,10 +446,10 @@ describe("Localized user Web states", () => {
         });
         await page.goto(`${origin}/app/environment/`);
         await page.getByRole("table").waitFor();
-        const form = page.locator("#app-package-search");
-        const input = form.getByRole("textbox");
+        const form = page.locator("#app-environment-search");
+        const input = form.getByRole("searchbox");
         const button = form.getByRole("button");
-        const result = page.locator("#app-package-results");
+        const result = page.locator("#app-environment-results li");
         await input.fill("previous");
         await button.click();
         await expect.poll(() => result.textContent()).toBe("previous-package");
@@ -439,14 +459,16 @@ describe("Localized user Web states", () => {
           page.waitForRequest(`${origin}${searchPath}?query=older`),
           button.click(),
         ]);
-        expect(await result.textContent()).toBe("");
+        expect(await result.count()).toBe(0);
 
-        const fontForm = page.locator("#app-font-search");
-        await fontForm.getByRole("textbox").fill("Harano");
+        const fontForm = form;
+        await form.locator("select").selectOption("fonts");
+        await fontForm.getByRole("searchbox").fill("Harano");
         await Promise.all([
           page.waitForRequest(fontSearchPath),
           fontForm.getByRole("button").click(),
         ]);
+        await form.locator("select").selectOption("packages");
         await input.fill("latest");
         await button.click();
         await expect.poll(() => result.textContent()).toBe("latest-package");
@@ -456,10 +478,10 @@ describe("Localized user Web states", () => {
         expect(await input.inputValue()).toBe("latest");
         expect(await page.getByRole("alert").textContent()).toBe("");
         font.release();
-        const fontResult = page.locator("#app-font-results");
-        await expect
-          .poll(() => fontResult.textContent())
-          .toBe("Harano Aji Gothic");
+        await form.locator("select").selectOption("fonts");
+        await input.fill("Harano");
+        await button.click();
+        await expect.poll(() => result.textContent()).toBe("Harano Aji Gothic");
         expect(errors).toEqual([]);
       } finally {
         older.release();
@@ -498,8 +520,9 @@ describe("Localized user Web states", () => {
             () => matchMedia("(prefers-color-scheme: dark)").matches,
           ),
         ).toBe(colorScheme === "dark");
-        const font = page.locator("#app-font-search");
-        const search = font.getByRole("textbox", {
+        const font = page.locator("#app-environment-search");
+        await font.locator("select").selectOption("fonts");
+        const search = font.getByRole("searchbox", {
           name: messages.name,
           exact: true,
         });

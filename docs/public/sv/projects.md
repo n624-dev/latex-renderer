@@ -4,16 +4,16 @@ category: Projekt
 title: Förbered TeX- och ZIP-filer
 description: Välj vilka filer som ska skickas, kontrollera gränserna och ställ in mallar och litteraturförteckningar för varje motor.
 navOrder: 50
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "8ce1133b24c1"
-translatedFrom: "bbec825625fd"
+revision: "bad776a3893b"
+translatedFrom: "c13ad4f9bc51"
 ---
 
 ## Projektets struktur {#構成}
 
 - **Dokument med en enda fil.** Ladda upp `.tex` direkt i webbappen eller kör `n624-latex main.tex` i CLI.
-- **Dokument med bilder, bibliografi eller flera källfiler.** Packa allt i **ett ZIP-arkiv** som bevarar relativa sökvägar. I CLI kan du även ange en mapp.
+- **Dokument med bilder, bibliografi eller flera källfiler.** Bevara de relativa sökvägarna. I webbappen väljer du filerna tillsammans eller en hel mapp. Du kan också packa allt i **ett ZIP-arkiv**. I CLI kan du ange en mapp direkt.
 - **Skapa arkivet.** Markera mappens innehåll, till exempel `main.tex` och `images/`, när du komprimerar. Om du även tar med den överordnade mappen måste du ange en startsökväg som `project/main.tex` vid konverteringen.
 
 ```text
@@ -66,9 +66,15 @@ Dokument som konverteras i webbappen (`/app/`) sparas i projekt.
 - **Konvertera en tidigare revision.** Klicka på **Konvertera igen** för att använda det sparade dokumentet och dess motor. Om du väljer andra utdataformat här läggs resultatet till i samma revisions konverteringshistorik.
 - **Delning och borttagning.** Webbappen, CLI, HTTP-API:t och MCP delar användarens projekt och revisioner. När du tar bort ett projekt döljs posten. Befintliga in- och utdata rensas enligt lagringstiden. Kontakta administratören om du behöver fullständig omedelbar radering. Underlag som aktiva revisioner hänvisar till räknas mot användarens kvot. Se [Delning och lagring](/sv/docs/reference/#保存プロジェクトの共有-保持).
 
+Öppna revisionsmenyn (…) för att se konverteringar och välja slutversion. När projektet raderas försvinner utkastet. ZIP-filen för senaste revisionen saknar osparade ändringar.
+
+**[Lagring och revisionsrensning](/app/storage/)** · Välj vid behov ett projekt och radera gamla revisioner. Revisioner raderas direkt och permanent. Utrymme frigörs när lagringstid och säkerhetskopieringsskydd löpt ut.
+
 ### Slutversion av ett projekt {#project-final-version}
 
 Projektägaren kan markera ett avslutat jobb från en viss sparad revision som slutversion om den publicerade PDF-filen ännu är giltig. PDF-filen och publicerade SVG-resultat sparas utan tidsgräns så länge jobbet är valt. Ta bort valet innan du raderar projektet eller det valda jobbet. När valet tas bort eller ersätts får det tidigare jobbet tillbaka sin ursprungliga tidsgräns, som redan kan ha passerat.
+
+På projektsidan i webbappen väljer du **Välj som slutversion** i konverteringshistoriken eller **Ta bort slutversion** för att ta bort valet. Innan valet ersätts eller tas bort måste du bekräfta att de tidigare filerna får tillbaka sin ursprungliga tidsgräns. I MCP läser du valet med `get_project_final_version` och ändrar det med `update_project_final_version`. Ändringar via direkt Remote MCP och offentlig MCP kräver `mcp:delete`. En AI-klient måste förklara effekten och få din bekräftelse innan den ersätter eller tar bort valet.
 
 Läs `selectionRevision` med [`projects final`](/sv/docs/cli/#project-final-version). Skicka värdet till `projects mark-final` för att ändra valet eller till [`projects unmark-final`](/sv/docs/cli/#project-final-version) för att ta bort det. När du markerar ett jobb får du utelämna token bara om valet aldrig har ändrats.
 
@@ -95,7 +101,7 @@ Jobbets status och utdatafilernas lagringstid gäller fortfarande. Förhandsvisn
 
 Nya projekt öppnas med en tom `main.tex`. Så länge huvuddokumentet är tomt kan du börja från en mall. För att fortsätta från en sparad version, välj **Redigera från denna revision**. Bekräfta innan ett befintligt utkast ersätts.
 
-Om du bara vill kompilera vid behov, stäng av **Kompilera automatiskt** och klicka på **Kompilera**. Välj **Utdata för den sparade versionen** och klicka på **Spara en version** för att spara utkastet med inställningarna. För att få SVG öppnar du den sparade revisionen och väljer **Konvertera igen**.
+Om du bara vill kompilera vid behov, stäng av **Kompilera automatiskt** och klicka på **Kompilera**. Välj **⋯** → **Spara en version** → **Utdata för den sparade versionen** och klicka på **Spara en version** för att spara utkastet med inställningarna. För att få SVG öppnar du den sparade revisionen och väljer **Konvertera igen**.
 Redigeraren visar kompileringens status och förhandsvisningen medan du arbetar.
 
 ## Filer som inte skickas {#送信から除外されるもの}

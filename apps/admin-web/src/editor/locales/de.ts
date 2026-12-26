@@ -2,6 +2,46 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    symbols: "Symbole",
+    more: "Weitere Aktionen",
+    main: "Hauptdatei",
+    appearance: "Design",
+    view: "Ansicht",
+    dismiss: "Abbrechen",
+    add: "Hinzufügen",
+    replace: "Ersetzen",
+    checking: "Prüfung",
+    checkingErrors: "Fehlersuche",
+    errorCount: "Fehler {count}",
+    location: "{path} · Zeile {line}",
+    notSaved: "Nicht gespeichert",
+    saveFailed: "Entwurf konnte nicht gespeichert werden.",
+    conflict: "Konflikt",
+    conflictReason:
+      "Ein anderer Tab oder ein anderes Gerät hat den Entwurf geändert.",
+    retained: "Ihre Änderungen sind noch hier.",
+    shifted: "Bei einem neueren Entwurf können die Zeilen abweichen.",
+    revisionHint:
+      "Speichert den Entwurf unabhängig von der automatischen Sicherung als neue Revision.",
+    waitingPdf: "Bis zum Ende der Kompilierung bleibt das vorige PDF sichtbar.",
+    previousPdf:
+      "Kompilierung fehlgeschlagen. Voriges PDF (Entwurf {version}).",
+    signIn: "Erneut anmelden",
+    signedOut: "Sitzung abgelaufen.",
+    forbidden: "Zugriff verweigert.",
+    recovered: "Wieder verbunden",
+    resources: "Warten auf Serverressourcen",
+    missingMath: "Mathematikmodus nicht begrenzt",
+    checkMath: "Prüfen Sie die $-Zeichen um die Formel.",
+    missingBrace: "Schließende Klammer fehlt",
+    extraBrace: "Überzählige schließende Klammer",
+    checkBraces: "Prüfen Sie die geschweiften Klammerpaare.",
+    missingStart: "Dokumentanfang fehlt",
+    checkStart: "Prüfen Sie, ob \\begin{document} fehlt oder Text davor steht.",
+    undefinedCommand: "Unbekannter Befehl",
+    checkCommand: "Prüfen Sie Schreibweise und erforderliche Pakete.",
+    original: "Originalmeldung",
+    stopped: "TeX hielt nach dem unterstrichenen Text an.",
     restoreUnsavedFailed:
       "Ihre Änderungen konnten nicht wiederhergestellt werden. Versuchen Sie es erneut oder speichern Sie eine Kopie.",
     recoveryFile: "Datei: {path}",
@@ -12,11 +52,15 @@ export default {
     openLatestDraft: "Neuesten Entwurf öffnen",
     currentServerFile: "Serverversion",
     applyMyEdits: "Meine Änderungen auf diese Datei anwenden",
-    conflictFileMissing: "Diese Datei fehlt im aktuellen Entwurf. Speichern Sie eine Kopie, um Ihre Änderungen zu behalten.",
-    conflictReviewHint: "Prüfen Sie die geänderten Zeilen. Beim Anwenden wird die Datei durch Ihre bearbeitete Kopie ersetzt.",
-    conflictChangedAgain: "Der Entwurf wurde erneut geändert, bevor Ihre Änderungen angewendet wurden. Laden Sie den Vergleich neu, um die neueste Version zu prüfen.",
+    conflictFileMissing:
+      "Diese Datei fehlt im aktuellen Entwurf. Speichern Sie eine Kopie, um Ihre Änderungen zu behalten.",
+    conflictReviewHint:
+      "Prüfen Sie die geänderten Zeilen. Beim Anwenden wird die Datei durch Ihre bearbeitete Kopie ersetzt.",
+    conflictChangedAgain:
+      "Der Entwurf wurde erneut geändert, bevor Ihre Änderungen angewendet wurden. Laden Sie den Vergleich neu, um die neueste Version zu prüfen.",
     reloadComparison: "Vergleich neu laden",
-    previewReload: "Nach einer Serveraktualisierung wird die Vorschau als PNG angezeigt. Speichern Sie Ihre Änderungen, bevor Sie die Seite für die PDF-Vorschau neu laden.",
+    previewReload:
+      "Nach einer Serveraktualisierung wird die Vorschau als PNG angezeigt. Speichern Sie Ihre Änderungen, bevor Sie die Seite für die PDF-Vorschau neu laden.",
     skipContent: "Zum Inhalt springen",
     appNavigation: "Anwendungsnavigation",
     appRender: "In PDF umwandeln",
@@ -74,8 +118,7 @@ export default {
     saving: "Wird gespeichert…",
     saved: "Entwurf gespeichert",
     unsaved: "Ungespeicherte Änderungen",
-    conflict:
-      "Ein anderer Tab oder ein anderes Gerät hat den Entwurf geändert. Prüfen Sie den Konflikt, um Ihre Änderungen wiederherzustellen.",
+
     attachment: "Diese Datei steht dem Compiler zur Verfügung.",
     queued: "Warten auf Kompilierung",
     validating: "Eingabedateien werden geprüft",

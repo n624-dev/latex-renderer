@@ -4,10 +4,10 @@ category: CLI
 title: Compile and download results with the CLI
 description: Compile TeX in a terminal and download PDFs, logs, and previews.
 navOrder: 30
-updated: "2026-12-23"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "976e3999f204"
-translatedFrom: "d54355b9417a"
+revision: "4f97115470f3"
+translatedFrom: "a37bc94d3141"
 ---
 
 Run `n624-latex main.tex` in the folder containing `main.tex` to save the PDF in that folder. If this is your first run, [install the CLI and configure the connection](/en/docs/client/).
@@ -156,6 +156,15 @@ n624-latex render --source source_... --entrypoint reports/a.tex --output .rende
 n624-latex render --source source_... --entrypoint reports/b.tex --output .render/b
 ```
 
+You can also check when an uploaded source expires, list its files, and save the original ZIP or a single file. The command stops instead of replacing an existing file. For a revision of a saved project, use `projects source`.
+
+```sh
+n624-latex source list
+n624-latex source get <sourceId>
+n624-latex source download <sourceId> --output .render/source
+n624-latex source download <sourceId> --file main.tex --output .render/source
+```
+
 > [!DETAILS] How the CLI handles output cleanup, exclusions, and duplicate uploads
 >
 > - Use a dedicated output directory. Before upload or job submission, the client checks the destination and checks it again when saving. It replaces the entire directory, copying the contents of unrelated files. Inodes change, so restart file watchers. Files with multiple hard links are rejected. On POSIX, replacement directories have mode 0700. The client restores file timestamps where supported, though they may lose precision.
@@ -170,15 +179,17 @@ Use the CLI to manage and recompile saved projects and revisions. The web app, A
 
 ```sh
 n624-latex projects list
-n624-latex projects create <name>
+n624-latex projects create <name> [--idempotency-key <key>]
 n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
+n624-latex projects source <projectId> <revisionId> --output .render
 n624-latex projects render <projectId> <revisionId>
 n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
 ```
 
+- **`create`** If the reply is lost, repeat `projects create` within 24 hours with the same name and `--idempotency-key`. If you omit the key, the CLI generates one and shows it on a connection error.
 - **`save`** prepares a local directory or ZIP as a source and saves an immutable revision in the specified project. Add `--svg` to set the revision’s initial outputs to PDF and SVG.
 - **`render`** creates a job from a saved revision. Only `--svg` overrides the saved output settings. If the submission reply is lost, repeat the command with the same options and the `--idempotency-key` shown in the error within 24 hours of submission. Use a fresh key to request a new Job.
 - **`list`, `get`, and `jobs`** accept `--cursor` to retrieve the next page.
@@ -195,6 +206,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 
 [Project final version](/en/docs/projects/#project-final-version)
 
+### Check storage and clean up revisions {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** shows the bytes used by sources, outputs and reservations, the revisions, drafts and jobs that use each source, and your account limit. It does not measure actual disk usage.
+- **`plan-cleanup`** only checks the selected revisions and removes nothing. A revision with empty `reasons` can be removed. `estimatedSourceBytes` is the storage that can be reclaimed later. `sharedSourceBytes` stays because other revisions, drafts or jobs use the same sources.
+- **Revisions that are kept.** The latest and adopted revisions, revisions protected with `protect`, revisions with a recorded PDF review, the starting revision of a draft, and revisions still linked to job history cannot be removed.
+- **`cleanup`** needs the same revisions as the plan and its `planHash`. If references or protection have changed since then, it removes nothing and shows the reasons. Files are reclaimed after their retention period and backup protection end. `cleanup-status` shows the result for 24 hours.
+- **Permissions.** Checking and planning need `render:project:read`, `cleanup` needs `render:project:delete`, and changing protection needs `render:create`.
+
 ## Work with jobs {#ジョブ操作}
 
 ```sh
@@ -204,11 +232,13 @@ n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
 - **Download and wait.** Job commands use the API key to refresh a short-lived token. `jobs download` waits for completion before replacing the saved artifacts. If it fails or is interrupted while waiting, the existing files remain intact. `delete` applies only to finished jobs.
+- **Save the source too.** `jobs download --include-source` saves the original source ZIP as `<sourceId>.zip` next to the output files. If the source is not available, the command states the reason and saves nothing.
 - **Retry the entire Job.** `jobs retry` queues a new Job with the finished Job’s Source, entrypoint, engine, and outputs. It requires the retained Source and the active render key for the Job (including a rotated successor) with `render:create` permission. Replay the same Job ID and `--idempotency-key` within 24 hours to recover the same new Job. Keys use 16–200 ASCII letters, digits, `.`, `_`, `:`, or `-`, starting with a letter or digit. If you omit the key, the CLI generates one and includes it in the error if it cannot confirm submission. With `--json`, the result contains `jobId`, `retryOfJobId`, and the current `status`. Exit code `0` indicates acceptance or successful replay, `1` indicates a CLI or API error, and `130` indicates Ctrl+C during submission. Use `jobs get` with the new ID to check completion.
 - **Operation deadline.** Rendering has a 30-minute deadline covering upload, rendering, and download. The server can keep processing an accepted job after this deadline. Use the same job ID with `jobs get` or `jobs download` to continue.
 - **Get additional PNG previews.** Only page 1 is generated initially. A normal download retrieves existing PNGs. A request such as `--preview-page 2 5` generates those pages, verifies their sizes and SHA-256 hashes, and saves them. It does not recompile the PDF or extend retention.

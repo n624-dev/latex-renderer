@@ -4,10 +4,10 @@ category: Selbsthosting
 title: LaTeX Renderer auf dem eigenen Server betreiben
 description: Wählen Sie eine unterstützte Konfiguration, bereiten Sie den Host vor und richten Sie den Dienst mit Updates und Backups ein.
 navOrder: 63
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.2.0"
-revision: "4504c9626999"
-translatedFrom: "5593018946d8"
+revision: "516c852d571f"
+translatedFrom: "1dc566373d49"
 ---
 
 ## Installationsmöglichkeiten {#現在の提供状況}
@@ -96,7 +96,7 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
   --name render-client --scope render:create render:read:own
 ```
 
-In `/admin/` öffnen Sie **API-Schlüssel** und suchen den Schlüssel anhand von Name und Präfix. Prüfen Sie unter **Details** Schlüssel-ID, Dienstkonto und Berechtigungen. Klicken Sie in dieser Zeile auf **Widerrufen** und bestätigen Sie. Wählen Sie dann **API-Schlüssel ausstellen**, Dienstkonto, Schlüsseltyp und die vorgesehenen Berechtigungen, geben Sie einen Namen ein und klicken Sie auf **Ausstellen**. Übernehmen Sie das Geheimnis mit **Kopieren und schließen** und übermitteln Sie es über einen sicheren Kanal.
+In `/admin/` öffnen Sie **API-Schlüssel** und suchen den Schlüssel anhand von Name und Präfix. Prüfen Sie unter **Details** Schlüssel-ID, Dienstkonto und Berechtigungen. Klicken Sie in dieser Zeile auf **Widerrufen** und bestätigen Sie. Wählen Sie dann **API-Schlüssel ausstellen**, Dienstkonto, Schlüsseltyp und die vorgesehenen Berechtigungen, geben Sie einen Namen ein und klicken Sie auf **Ausstellen**. Wählen Sie **Kopieren**, speichern Sie den Schlüssel sicher und wählen Sie **Schließen**. Der Schlüssel wird nur einmal angezeigt. Übermitteln Sie ihn über einen sicheren Kanal.
 
 ## Aktualisierungen und Rollback {#更新とロールバック}
 

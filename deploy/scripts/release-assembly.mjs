@@ -186,7 +186,25 @@ export async function assembleBuildArtifacts({
 }
 
 async function assertBuildOutputs(verifiedSource, root) {
-  for (const requiredPath of requiredProductionBuildOutputs) {
+  // Older releases rebuilt for recovery predate the icon assets.
+  const icons = "apps/admin-web/icon-assets";
+  const usesIcons = await lstat(
+    join(verifiedSource, "apps/admin-web/src/assets/icons.ts"),
+  ).catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+  });
+  const requiredIcons = usesIcons
+    ? [
+        "Lucide-LICENSE.txt",
+        ...(await readdir(join(verifiedSource, icons))).filter((name) =>
+          name.endsWith(".svg"),
+        ),
+      ].map((name) => join(icons, name))
+    : [];
+  for (const requiredPath of [
+    ...requiredProductionBuildOutputs,
+    ...requiredIcons,
+  ]) {
     if (requiredPath === serverSetupBrowserOutput) {
       try {
         await lstat(

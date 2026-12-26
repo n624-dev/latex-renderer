@@ -4,10 +4,10 @@ category: Aplikacja internetowa i CLI
 title: Pobieranie PDF, PNG i SVG
 description: Zapisz PDF, pobierz obrazy stron i wyeksportuj lub ponownie wyodrębnij wzory i rysunki TikZ jako SVG.
 navOrder: 55
-updated: "2026-11-25"
+updated: "2026-12-25"
 since: "v1.5.0"
-revision: "8fa9d8c251de"
-translatedFrom: "e97403b09546"
+revision: "1f94e92c4684"
+translatedFrom: "591789b053c4"
 ---
 
 ## Otwieranie i zapisywanie PDF {#pdf-を開く-保存する}
@@ -29,6 +29,18 @@ Aby uzyskać obraz całej strony, korzystaj z podglądów PNG. Początkowo powst
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
 ```
+
+Obrazy PNG mają domyślnie 150 DPI. Aby uzyskać inny rozmiar, podaj dokładnie jedną wartość: rozdzielczość (DPI), dłuższy bok, szerokość lub wysokość.
+
+- **Aplikacja internetowa.** Na stronie wyników otwórz **Zapisz jako PNG w innym rozmiarze**, wpisz wartość i wybierz **Zapisz PNG**.
+- **CLI.** Do `--preview-page` dodaj `--dpi` albo jedną z opcji `--long-edge-px`, `--width-px`, `--height-px`. Przykład zapisuje pliki takie jak `.render/previews/dpi-300/page-2.png`.
+- **HTTP API i MCP.** Pobierając podgląd strony, podaj jeden z parametrów `dpi`, `longEdgePx`, `widthPx`, `heightPx`.
+
+```sh
+n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
+```
+
+Można podać najwyżej 1200 DPI lub 8192 px na bok. Obraz może mieć do 16 milionów pikseli i 10 MiB, czyli około 400 DPI dla A4. Większe żądanie zwraca błąd, nigdy mniejszy obraz. PDF nie jest ponownie kompilowany.
 
 ## Zapisywanie wzorów i TikZ jako SVG {#数式と-tikz-を-svg-で保存する}
 

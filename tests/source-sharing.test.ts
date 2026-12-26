@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { createWriteStream } from "node:fs";
 import {
   lstat,
@@ -9,9 +10,12 @@ import {
   readdir,
   readlink,
   rm,
+  stat,
   writeFile,
   type FileHandle,
 } from "node:fs/promises";
+import { request as httpRequest, type IncomingMessage } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -20,9 +24,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import yazl from "yazl";
 import type { AuthenticatedServiceAccount } from "@latex-renderer/auth";
 import { RendererDatabase } from "@latex-renderer/database";
+import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared";
 import { TicketService } from "@latex-renderer/ticket";
 import { withZipIntake } from "@latex-renderer/zip-validation";
 import { createRendererApp } from "../apps/renderer-api/src/app.js";
+import { createRendererHttpServer } from "../apps/renderer-api/src/http-server.js";
 import { RenderTicketsService } from "../apps/internal-api/src/services/render-tickets.js";
 import { SourceTicketsService } from "../apps/internal-api/src/services/source-tickets.js";
 import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
@@ -180,6 +186,137 @@ describe("immutable shared Sources", () => {
       remote.createSource(identity, [{ path: "main.tex", text: "direct" }]),
     ).resolves.toMatchObject({ status: "ready" });
   });
+
+  it("keeps a waiting Source edit's turn for a retry of the same edit only", async () => {
+    const { database, storageRoot, actor } = await fixture();
+    const remote = new RemoteRenderService(
+      database,
+      storageRoot,
+      "test",
+      "https://latex.example.test",
+      undefined,
+      undefined,
+      undefined,
+      { ...DEFAULT_RESOURCE_LIMITS, maxExtractedBytes: 513 * 1024 ** 2 },
+    );
+    const identity = { userId: actor.userId, scopes: ["mcp:render"] as const };
+    const source = await remote.createSource(identity, [
+      { path: "main.tex", text: "first" },
+    ]);
+    const edit = (text: string) =>
+      remote.updateSourceFile(identity, source.id, { path: "main.tex", text });
+    const busy = { code: "ZIP_INTAKE_BUSY" };
+    await withZipIntake(
+      storageRoot,
+      "other-user",
+      { bytes: 1, inodes: 1 },
+      async () => {
+        await expect(edit("second")).rejects.toMatchObject(busy);
+      },
+    );
+    await expect(edit("third")).rejects.toMatchObject(busy);
+    await expect(
+      remote.createSource(identity, [{ path: "main.tex", text: "direct" }]),
+    ).rejects.toMatchObject(busy);
+    await expect(edit("second")).resolves.toMatchObject({ status: "ready" });
+    await expect(edit("third")).resolves.toMatchObject({ status: "ready" });
+  });
+
+  it.each([
+    ["ends an upload that stops making progress", 0, 408, 64 * 1024],
+    ["accepts a slow upload that keeps making progress", 9, 204, 64 * 1024],
+    ["accepts a small file over a slow connection", 8, 204, 1024],
+    ["ends a slow upload after its total time", 10, 408, 64 * 1024],
+  ] as const)(
+    "%s and frees its intake slot",
+    async (_name, steps, status, step) => {
+      const { database, actor, tickets, sourceService, storageRoot } =
+        await fixture();
+      const bytes = await zip([
+        ["main.tex", "Fixture"],
+        ["data.txt", randomBytes((step === 1024 ? 9 : 11) * step)],
+      ]);
+      const { value } = await sourceService.create(
+        actor,
+        {
+          size: bytes.length,
+          sha256: createHash("sha256").update(bytes).digest("hex"),
+        },
+        "slow-source-upload",
+      );
+      const app = createRendererApp({
+        database,
+        tickets,
+        storageRoot,
+        maxUploadBytes: 20 * 1024 * 1024,
+        minFreeStorageBytes: 1,
+        artifactRetentionHours: 24,
+      });
+      const path = `/api/v1/sources/${value.sourceId}/content`;
+      const headers = {
+        Authorization: `Bearer ${value.uploadTicket}`,
+        "Content-Type": "application/zip",
+        "Content-Length": String(bytes.length),
+      };
+      const directory = join(storageRoot, "sources", value.sourceId);
+      const received = async () => {
+        const [name] = await readdir(directory);
+        return name === undefined
+          ? -1
+          : (await stat(join(directory, name))).size;
+      };
+      const server = createRendererHttpServer(app.fetch);
+      server.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      const { port } = server.address() as AddressInfo;
+      const upload = httpRequest({
+        host: "127.0.0.1",
+        port,
+        path,
+        method: "PUT",
+        headers,
+      });
+      const response = once(upload, "response") as Promise<[IncomingMessage]>;
+      try {
+        upload.flushHeaders();
+        await vi.waitFor(async () => expect(await received()).toBe(0));
+        let sent = 0;
+        for (let index = 0; index < steps; index += 1) {
+          upload.write(bytes.subarray(sent, sent + step));
+          sent += step;
+          await vi.waitFor(async () => expect(await received()).toBe(sent));
+          vi.advanceTimersByTime(30_000);
+        }
+        if (status === 204) upload.end(bytes.subarray(sent));
+        else if (steps === 0) vi.advanceTimersByTime(30_000);
+        const [reply] = await response;
+        expect(reply.statusCode).toBe(status);
+        if (status === 408) {
+          const body: Buffer[] = [];
+          for await (const chunk of reply) body.push(chunk as Buffer);
+          expect(JSON.parse(Buffer.concat(body).toString())).toMatchObject({
+            error: { code: "UPLOAD_TIMEOUT" },
+          });
+          expect(database.sources.get(value.sourceId)?.status).toBe("reserved");
+          await expect(zipIntakeWorkspaces(storageRoot)).resolves.toEqual([]);
+          const retry = await app.request(path, {
+            method: "PUT",
+            headers,
+            body: Uint8Array.from(bytes),
+          });
+          expect(retry.status).toBe(204);
+        }
+        expect(database.sources.get(value.sourceId)?.status).toBe("ready");
+      } finally {
+        vi.useRealTimers();
+        upload.on("error", () => {});
+        upload.destroy();
+        server.closeAllConnections();
+        server.close();
+      }
+    },
+  );
 
   it.each(["configured limit", "ticket size"] as const)(
     "immediately clears a Source reservation when HTTP upload exceeds the %s",
@@ -1399,13 +1536,16 @@ async function fixture(onDisk = false) {
 }
 
 async function zip(
-  entries: ReadonlyArray<readonly [name: string, value: string]>,
+  entries: ReadonlyArray<readonly [name: string, value: string | Buffer]>,
 ): Promise<Buffer> {
   const path = join(roots.at(-1) ?? tmpdir(), `source-${Math.random()}.zip`),
     archive = new yazl.ZipFile(),
     done = pipeline(archive.outputStream, createWriteStream(path));
   for (const [name, value] of entries)
-    archive.addBuffer(Buffer.from(value), name);
+    archive.addBuffer(
+      typeof value === "string" ? Buffer.from(value) : value,
+      name,
+    );
   archive.end();
   await done;
   return readFile(path);

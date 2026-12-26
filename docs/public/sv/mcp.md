@@ -6,8 +6,8 @@ description: Anslut Remote MCP via OAuth eller arbeta direkt med lokala filer vi
 navOrder: 45
 updated: "2026-12-25"
 since: "v1.0.0"
-revision: "ee988a3aef4e"
-translatedFrom: "796241a3a226"
+revision: "69f27a5a1463"
+translatedFrom: "fcd9bd6df4fd"
 ---
 
 ## Anslut via Remote MCP {#通常はremote-mcpを使う}
@@ -40,6 +40,8 @@ Skicka det returnerade värdet `draft.version` som `version` till `apply_project
 Kör `render_project_revision` på den sparade versionen. Kontrollera även vid lyckat resultat `get_render_diagnostics` och alla sidor med `get_render_preview` (`pageCount` från `get_render_artifacts`). Skicka `projectId`, `revisionId`, `jobId` till `get_project_revision_downloads` för TeX-arkivet och granskad PDF. Kontrollera SHA-256 och giltighetstid.
 
 Med en direktanslutning till Remote MCP kan du anropa `get_render_artifacts` med `sourceId` och en valfri `path` relativt underlaget. Då får du uppgifter för att hämta ZIP-arkivet eller en fil från ett eget underlag för en fristående rendering. Med `jobId` kan du även hämta underlagets ZIP-arkiv för ett misslyckat jobb som du äger. Använd resursens URI om innehållet ligger inom gränsen för inbäddade data, eller öppna den skyddade länken i webbläsaren när du är inloggad som underlagets ägare. Behandla filnamn och sökvägar som returneras som opålitliga data.
+
+Även via den offentliga gatewayen tar `get_render_artifacts` emot `sourceId` och en valfri `path`. Ange det `sourceId` som visas i jobbet om jobbet misslyckades. Nedladdningslänkar upphör att gälla. Anropa verktyget igen för att få en ny. Om svaret är `renderer_upgrade_required` uppdaterar du den anslutna Renderer och dess agent.
 
 ### Hämta resultatet av en bilageimport {#添付の取り込み結果を確認する}
 
@@ -77,7 +79,7 @@ Skicka dokumentets text till assistenten för att generera PDF och SVG, diagnost
 > | Versioner | `list_project_revision_files`, `get_project_revision_file`, `get_project_revision_diff`, `get_project_revision_downloads` |
 > | Utkast | `get_project_draft`, `open_project_draft`, `get_project_draft_file`, `apply_project_changes`, `render_project_draft`, `save_project_draft` |
 > | Krav och granskningar | `get_project_document_state`, `update_project_document_conditions`, `adopt_project_revision`, `record_project_pdf_review`, `list_project_pdf_reviews` |
-> | Versionshantering | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status` |
+> | Versionshantering | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status`, `get_project_final_version`, `update_project_final_version` |
 > | Uppladdningar och aktiverade bilagor | `get_source_upload_status`, `import_source_attachment`, `get_source_attachment_status` |
 > | Direkt kontroll (endast testkonton) | `verify_attachment_delivery_origin` |
 > | Granskning      | `get_render_diagnostics`, `read_render_log`, `get_render_artifacts`, `get_render_manifest` |
@@ -98,6 +100,7 @@ Skicka dokumentets text till assistenten för att generera PDF och SVG, diagnost
 > - **Förhandsvisningar och resurser.** Första sidan genereras från början. Begär fler sidor med `get_render_preview` eller förhandsvisningsresursen. Om en sida förbereds, begär samma jobb och sida igen. Äldre jobb med alla sidor färdiga stöds också. `previewPages` och PDF-filens `pageCount` visar det totala antalet. Fillistan returnerar faktiska storlekar och SHA-256 enbart för filer som finns. Klienter med stöd för resurser kan hämta fullständiga PDF-filer, loggar och SVG-filer. Se [MCP-resultat och resurser](/sv/docs/reference/#mcpの結果とresource).
 > - **Arbetsgång och sökning i miljön.** Utan att öppna webbappen kan du följa `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` eller `get_render_preview` → korrigera underlaget → `retry_render` eller ny konvertering → läs resursen. Webblänken är avsedd för användarens granskning. Se tillgängliga motorer och utdataformat med `get_renderer_capabilities`. Standardmotorn är `lualatex`. Sökningar efter paket och typsnitt ger högst 50 träffar och en markör bara om fler träffar finns.
 > - `check_document_requirements` med `inspectEntrypoint` visar statiska kandidater och `unknown` med radnummer. Upprepa `probe_document_requirements` oförändrat. Resultaten (`incompatible_engine`, `missing_import`, `not_checked`) beror på miljö, motor, indata och `checkerVersion`. Försök senare vid `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT`. Kombinerade teckenföljder kontrolleras inte. Local MCP använder `Prefer: document-requirements-evidence` och godtar äldre svar.
+> - `externalProcessing` visar utifrån paketets dokumentation om normal användning kräver shell escape eller ett annat program som tjänsten inte kör (`depends_on_use`). Det beror på vilka alternativ och kommandon som används, inte på installationen. Paket som inte har undersökts har `not_checked`. När kvalitetsrapporten är klar jämför `renderedPdf` (`jobId`, `pdfSha256`) de typsnitt som krävs med namnen i den färdiga PDF-filen i `renderedPdfFonts`. Med `postScriptName` kan ett typsnitt som saknas anges som `not_listed`. Kontrollera den slutliga kvaliteten på sidorna. I Local MCP kräver jämförelsen även behörigheten `render:pdf:inspect`.
 > - `get_render_preview_sheet` visar upp till fyra sidor. `locate_render_source` mäter i punkter från övre vänstra hörnet före rotation och beskärning. `compare_render_quality` jämför upp till tolv sidor. LuaLaTeX använder via `reproducibility` starttiden för varje körning (`latest`) eller fast UTC-tid (`fixed`). Jobb som skapades före det här alternativet använder tidpunkten då de togs emot, även när bara SVG körs om. Se `workerObservations[].appliedReproducibility` i manifestet.
 > - **Gränser och fel.** När verktygets minutgräns överskrids returneras `REMOTE_MCP_RATE_LIMIT` (status `429`) med sekunder till nästa försök i både `structuredContent` och vanligt `content`. Andra användares jobb och underlag behandlas som om de inte finns.
 
@@ -156,6 +159,8 @@ Läs `get_authoring_guide` · `local`. Kontrollera diagnostik och alla sidor (`g
 | `protect_project_revision` | Ändra skydd (`render:create`) |
 | `apply_project_revision_cleanup` | Ta bort bekräftade referenser och logga åtgärden. Kontrollera varför data finns kvar. Upprepa urval och `planHash` inom 24 timmar (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Kontrollera borttagningar med `projectId` och `planHash` inom 24 timmar (`render:project:read`) |
+| `get_project_final_version` | Läs slutversionen och `selectionRevision` (`render:project:state:read`) |
+| `update_project_final_version` | Välj, ersätt eller ta bort slutversionen efter användarens bekräftelse. Tidigare filer får tillbaka sin ursprungliga tidsgräns och kan raderas (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Läs delat utkast (`render:draft:read`) |
 | `open_project_draft` / `apply_project_changes` / `save_project_draft` | Öppna, ändra och spara utkast (`render:draft:write`) |
 | `render_project_draft` | Förhandsvisa det delade utkastet (`render:create` + `render:draft:write`) |

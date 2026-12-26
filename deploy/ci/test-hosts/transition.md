@@ -50,7 +50,7 @@ details each have a 16 KiB limit. When the guest is available, the failure
 record includes unit results and up to 40 recent journal lines from renderer
 and test host units with tokens and home paths redacted.
 
-Schema 49 cannot be rolled back to schema 48 by switching code alone.
+Schema 50 cannot be rolled back to schema 49 by switching code alone.
 The controller checks this before verifier layout. All three layouts must
 refuse rollback. The cell restores the verified encrypted point and host
 snapshot taken after guarded bootstrap. Verifier-specific refusal is covered

@@ -6,6 +6,7 @@ import {
   humanResourceWait,
 } from "./messages.js";
 import { connectionMenu } from "./connection-menu.js";
+import { randomUUID } from "node:crypto";
 import { Writable } from "node:stream";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -19,10 +20,14 @@ import {
   compileProjectPdf,
   downloadJobArtifacts,
   openLocalTarget,
+  planProjectRevisionCleanup,
   getJob,
   renderProject,
   renderEngineSchema,
   renderSource,
+  saveJobSource,
+  saveRevisionSource,
+  saveSourceDownload,
   requestJobAction,
   retryJob,
   retrySvgJob,
@@ -32,6 +37,7 @@ import {
   type ClientCoreEvent,
   type RenderProjectResult,
   type RenderEngine,
+  previewResolutionModes,
 } from "@latex-renderer/client-core";
 import { stripVTControlCharacters } from "node:util";
 import {
@@ -643,6 +649,49 @@ sources
     });
   });
 
+sources
+  .command("list")
+  .description(humanText("listOneOffSources"))
+  .option("--cursor <cursor>")
+  .action(async (options: { cursor?: string }) => {
+    const result = await (await configuredClient()).listSources(options);
+    emitSuccess("source.list", result, () =>
+      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`),
+    );
+  });
+sources
+  .command("get")
+  .description(humanText("showOneOffSource"))
+  .argument("<id>")
+  .action(async (id: string) => {
+    const source = await (await configuredClient()).getSource(id);
+    emitSuccess("source.get", source, () =>
+      process.stdout.write(`${JSON.stringify(source, null, 2)}\n`),
+    );
+  });
+sources
+  .command("download")
+  .description(humanText("downloadOneOffSource"))
+  .argument("<id>")
+  .option("--file <path>", humanText("downloadOneSourceFile"))
+  .option("--output <directory>", humanText("outputDirectory"), ".render")
+  .action(async (id: string, options: { file?: string; output: string }) => {
+    const result = await runLocalRenderOperation(async (signal) =>
+      saveSourceDownload(
+        await configuredClient(),
+        {
+          sourceId: id,
+          ...(options.file === undefined ? {} : { path: options.file }),
+        },
+        options.output,
+        { signal },
+      ),
+    );
+    emitSuccess("source.download", result, () =>
+      process.stdout.write(`${result.path}\n`),
+    );
+  });
+
 const projects = program
   .command("projects")
   .description(humanText("manageSavedProjectsSharedWithWeb"));
@@ -698,6 +747,85 @@ projects
       target: null,
     }),
   );
+async function projectOperation(
+  command: string,
+  run: (client: RendererClient) => Promise<unknown>,
+) {
+  const result = await run(await configuredClient());
+  emitSuccess(`projects.${command}`, result, () =>
+    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`),
+  );
+}
+projects
+  .command("storage")
+  .description(humanText("showProjectStorage"))
+  .argument("<project-id>")
+  .action((projectId: string) =>
+    projectOperation("storage", (client) =>
+      client.runAuthoringOperation("get_project_storage_usage", {
+        projectId,
+        storageDiagnostics: "v2",
+      }),
+    ),
+  );
+for (const [name, description, isProtected] of [
+  ["protect", "protectRevision", true],
+  ["unprotect", "unprotectRevision", false],
+] as const)
+  projects
+    .command(name)
+    .description(humanText(description))
+    .argument("<project-id>")
+    .argument("<revision-id>")
+    .action((projectId: string, revisionId: string) =>
+      projectOperation(name, (client) =>
+        client.runAuthoringOperation("protect_project_revision", {
+          projectId,
+          revisionId,
+          protected: isProtected,
+        }),
+      ),
+    );
+projects
+  .command("plan-cleanup")
+  .description(humanText("planRevisionCleanup"))
+  .argument("<project-id>")
+  .argument("<revision-ids...>")
+  .action((projectId: string, revisionIds: string[]) =>
+    projectOperation("plan-cleanup", (client) =>
+      planProjectRevisionCleanup(client, projectId, revisionIds),
+    ),
+  );
+projects
+  .command("cleanup")
+  .description(humanText("removePlannedRevisions"))
+  .argument("<project-id>")
+  .argument("<revision-ids...>")
+  .requiredOption("--plan-hash <hash>", humanText("cleanupPlanHash"))
+  .requiredOption("--yes", humanText("confirmRemoval"))
+  .action(
+    (projectId: string, revisionIds: string[], options: { planHash: string }) =>
+      projectOperation("cleanup", (client) =>
+        client.runAuthoringOperation("apply_project_revision_cleanup", {
+          projectId,
+          revisionIds,
+          planHash: options.planHash,
+        }),
+      ),
+  );
+projects
+  .command("cleanup-status")
+  .description(humanText("showCleanupResult"))
+  .argument("<project-id>")
+  .argument("<plan-hash>")
+  .action((projectId: string, planHash: string) =>
+    projectOperation("cleanup-status", (client) =>
+      client.runAuthoringOperation("get_project_revision_cleanup_status", {
+        projectId,
+        planHash,
+      }),
+    ),
+  );
 projects
   .command("list")
   .option("--cursor <cursor>")
@@ -737,10 +865,68 @@ projects
     },
   );
 projects
+  .command("source")
+  .description(humanText("downloadRevisionSource"))
+  .argument("<project-id>")
+  .argument("<revision-id>")
+  .option("--output <directory>", humanText("outputDirectory"), ".render")
+  .action(
+    async (
+      projectId: string,
+      revisionId: string,
+      options: { output: string },
+    ) => {
+      const result = await runLocalRenderOperation(async (signal) => {
+        const client = await configuredClient();
+        if (!/^revision_[a-f0-9]{32}$/.test(revisionId))
+          throw new AppError("CLI_USAGE_ERROR", "Revision id is invalid", 400);
+        return {
+          projectId,
+          revisionId,
+          ...(await saveRevisionSource(
+            client,
+            projectId,
+            revisionId,
+            options.output,
+            signal,
+          )),
+        };
+      });
+      emitSuccess("projects.source", result, () =>
+        process.stdout.write(`${result.path}\n`),
+      );
+    },
+  );
+projects
   .command("create")
   .argument("<name>")
-  .action(async (name: string) => {
-    const result = await (await configuredClient()).createProject(name);
+  .option("--idempotency-key <key>", idempotencyKeyHelp)
+  .action(async (name: string, options: { idempotencyKey?: string }) => {
+    const client = await configuredClient();
+    const key = options.idempotencyKey ?? randomUUID();
+    const result = await client
+      .createProject(name, key)
+      .catch((error: unknown) => {
+        if (
+          options.idempotencyKey === undefined &&
+          (!(error instanceof AppError) ||
+            error.status >= 500 ||
+            error.status === 408)
+        ) {
+          if (isJsonMode()) {
+            writeJson({
+              success: false,
+              command: "projects.create",
+              error: { ...normalizeError(error), idempotencyKey: key },
+            });
+            process.exitCode = 1;
+            return;
+          }
+          process.stderr.write(`--idempotency-key ${key}\n`);
+        }
+        throw error;
+      });
+    if (!result) return;
     emitSuccess("projects.create", result, () =>
       process.stdout.write(`${result.id}\n`),
     );
@@ -881,26 +1067,79 @@ jobs
   .argument("<id>")
   .option("--output <directory>", humanText("outputDirectory"), ".render")
   .option("--pdf-only", humanText("downloadTheCommittedPdfWithoutWaiting"))
+  .option("--include-source", humanText("includeJobSource"))
   .option(
     "--preview-page <pages...>",
     humanText("generateSelectedPreviewPages1100"),
   )
+  .option("--dpi <number>", humanText("previewDpi"))
+  .option("--long-edge-px <number>", humanText("previewLongEdge"))
+  .option("--width-px <number>", humanText("previewWidth"))
+  .option("--height-px <number>", humanText("previewHeight"))
   .action(
     async (
       id: string,
-      options: { output: string; pdfOnly?: boolean; previewPage?: string[] },
+      options: {
+        output: string;
+        includeSource?: boolean;
+        pdfOnly?: boolean;
+        previewPage?: string[];
+        dpi?: string;
+        longEdgePx?: string;
+        widthPx?: string;
+        heightPx?: string;
+      },
     ) => {
+      const previewResolution = Object.fromEntries(
+        previewResolutionModes.flatMap((mode) => {
+          const value = options[mode];
+          if (value === undefined) return [];
+          // Anything but a plain integer becomes NaN and is rejected.
+          return [[mode, /^[1-9][0-9]*$/.test(value) ? Number(value) : NaN]];
+        }),
+      );
       const result = await runLocalRenderOperation(
-        async (signal, remainingMs) =>
-          downloadJobArtifacts(await configuredClient(), id, options.output, {
-            signal,
-            remainingMs,
-            ...(isJsonMode() ? {} : { onEvent: humanRenderEvent }),
-            ...(options.pdfOnly === true ? { pdfOnly: true } : {}),
-            ...(options.previewPage === undefined
-              ? {}
-              : { previewPages: options.previewPage.map(Number) }),
-          }),
+        async (signal, remainingMs) => {
+          const client = await configuredClient();
+          let source: Awaited<ReturnType<typeof saveJobSource>> | undefined;
+          const downloaded = await downloadJobArtifacts(
+            client,
+            id,
+            options.output,
+            {
+              signal,
+              remainingMs,
+              ...(isJsonMode() ? {} : { onEvent: humanRenderEvent }),
+              ...(options.pdfOnly === true ? { pdfOnly: true } : {}),
+              ...(options.previewPage === undefined
+                ? {}
+                : { previewPages: options.previewPage.map(Number) }),
+              previewResolution,
+              // The Source and the outputs are saved together or not at all.
+              ...(options.includeSource === true
+                ? {
+                    prepareOutput: async (directory: string) => {
+                      source = await saveJobSource(
+                        client,
+                        await getJob(client, id, signal),
+                        directory,
+                        signal,
+                      );
+                    },
+                  }
+                : {}),
+            },
+          );
+          return source === undefined
+            ? downloaded
+            : {
+                ...downloaded,
+                source: {
+                  ...source,
+                  path: join(downloaded.outputDirectory, basename(source.path)),
+                },
+              };
+        },
       );
       emitSuccess("jobs.download", result, () => {
         process.stdout.write(
@@ -1005,6 +1244,8 @@ if (userArgs[0] === "admin") {
         );
         for (const text of [quota?.storageUsage, quota?.storageGuidance])
           if (text) process.stderr.write(`${stripVTControlCharacters(text)}\n`);
+        for (const { id, reasons } of cleanupRetention(error))
+          process.stderr.write(`${id}: ${reasons.join(", ")}\n`);
         if (recovery) process.stderr.write(`${recovery}\n`);
       }
       process.exitCode =
@@ -1106,6 +1347,28 @@ function emitRenderFailure(result: RenderProjectResult): void {
     process.stderr.write(humanText("partialSuccessPdfAndPreviewsWere") + "\n");
 }
 
+// The API client accepts only known reason codes in this field.
+function cleanupRetention(error: unknown) {
+  const retention = (
+    error instanceof AppError ? error.details?.cleanupRetention : undefined
+  ) as
+    | {
+        retainedRevisions: { revisionId: string; reasons: string[] }[];
+        retainedSources: { sourceId: string; reasons: string[] }[];
+      }
+    | undefined;
+  return [
+    ...(retention?.retainedRevisions ?? []).map(({ revisionId, reasons }) => ({
+      id: revisionId,
+      reasons,
+    })),
+    ...(retention?.retainedSources ?? []).map(({ sourceId, reasons }) => ({
+      id: sourceId,
+      reasons,
+    })),
+  ];
+}
+
 function normalizeError(error: unknown) {
   if (error instanceof AppError)
     return {
@@ -1114,6 +1377,9 @@ function normalizeError(error: unknown) {
       status: error.status,
       ...renderFailureRecovery(error),
       ...publicPreviewErrorDetails(error),
+      ...(error.details?.cleanupRetention === undefined
+        ? {}
+        : { cleanupRetention: error.details.cleanupRetention }),
       details:
         quotaDiagnostic(error) ??
         (reportedConnectionCause(error) === undefined

@@ -1,1 +1,147 @@
-export { installApp } from "../assets/app-script.js";
+import { finishSignOut } from "./login-link.js";
+import { installDialogTriggers } from "./dialogs.js";
+import { installStorage } from "./app/storage-page.js";
+import { synchronizeDisplayLocale } from "../browser-locale.js";
+import {
+  clearCsrfToken,
+  type Fetcher,
+  csrfToken,
+  establishSession,
+  recoverSession,
+  json,
+} from "./app/api.js";
+import { installEnvironment } from "./app/environment-page.js";
+import { showError, showInitialLoadError } from "./app/errors.js";
+import { installJob } from "./app/history-page.js";
+import { loadJobs } from "./app/job-list.js";
+import {
+  type AppBrowserConfig,
+  appLanguage,
+  setAppMessages,
+} from "./app/messages.js";
+import { installProjects } from "./app/projects-page.js";
+import { installRender } from "./app/render-page.js";
+import { loadSourceDownloads } from "./app/source-downloads.js";
+import { readSourceLimits } from "./render/capabilities.js";
+import { uploadMessages } from "./upload-messages.js";
+import type { AppBrowserPage } from "../browser-pages.js";
+
+// esbuild substitutes a view name, so each entry only contains its own page.
+declare const __APP_BROWSER_PAGE__: AppBrowserPage | "all" | undefined;
+
+export function installApp(
+  config: AppBrowserConfig,
+  fetcher: Fetcher = globalThis.fetch.bind(globalThis),
+): Promise<void> {
+  setAppMessages(config.messages);
+  clearCsrfToken();
+  const startup = establishSession(fetcher)
+    .then(async (authenticated) => {
+      if (!authenticated) return;
+      const selected = synchronizeDisplayLocale(
+        authenticated.displayLocale,
+        (locale) =>
+          json(fetcher, "/app/api/v1/me/locale", {
+            method: "PATCH",
+            body: JSON.stringify({ locale }),
+          }),
+        showError,
+      );
+      if (selected === false) return;
+      const page = document.body.dataset.appPage;
+      if (page === "projects" || page === "storage") {
+        installDialogTriggers();
+      }
+      if (
+        (typeof __APP_BROWSER_PAGE__ === "undefined" ||
+          __APP_BROWSER_PAGE__ === "all" ||
+          __APP_BROWSER_PAGE__ === "render") &&
+        page === "render"
+      ) {
+        if (config.jobDetails === undefined || config.upload === undefined)
+          throw new Error("Missing render messages");
+        installRender(
+          fetcher,
+          readSourceLimits(authenticated.sourceLimits),
+          config.jobDetails,
+          uploadMessages(config.upload, appLanguage()),
+        );
+      }
+      if (
+        (typeof __APP_BROWSER_PAGE__ === "undefined" ||
+          __APP_BROWSER_PAGE__ === "all" ||
+          __APP_BROWSER_PAGE__ === "history") &&
+        page === "history"
+      ) {
+        const history = document.querySelector<HTMLElement>("#app-history");
+        if (history)
+          void loadJobs(fetcher, history).catch((error: unknown) =>
+            showInitialLoadError(history, error),
+          );
+        if (!config.jobActions) throw new Error("Missing job action messages");
+        installJob(fetcher, config.jobActions);
+      }
+      if (
+        (typeof __APP_BROWSER_PAGE__ === "undefined" ||
+          __APP_BROWSER_PAGE__ === "all" ||
+          __APP_BROWSER_PAGE__ === "source") &&
+        page === "source"
+      ) {
+        const panel = document.querySelector<HTMLElement>("#app-source-detail"),
+          id = /^\/app\/sources\/(source_[a-f0-9]{32})\/$/.exec(
+            location.pathname,
+          )?.[1];
+        if (panel && id) loadSourceDownloads(fetcher, panel, id);
+      }
+      if (
+        (typeof __APP_BROWSER_PAGE__ === "undefined" ||
+          __APP_BROWSER_PAGE__ === "all" ||
+          __APP_BROWSER_PAGE__ === "projects") &&
+        page === "projects"
+      )
+        installProjects(fetcher);
+      if (
+        (typeof __APP_BROWSER_PAGE__ === "undefined" ||
+          __APP_BROWSER_PAGE__ === "all" ||
+          __APP_BROWSER_PAGE__ === "storage") &&
+        page === "storage"
+      )
+        installStorage(fetcher);
+      if (
+        (typeof __APP_BROWSER_PAGE__ === "undefined" ||
+          __APP_BROWSER_PAGE__ === "all" ||
+          __APP_BROWSER_PAGE__ === "environment") &&
+        page === "environment"
+      )
+        installEnvironment(fetcher);
+      if (
+        (typeof __APP_BROWSER_PAGE__ === "undefined" ||
+          __APP_BROWSER_PAGE__ === "all" ||
+          __APP_BROWSER_PAGE__ === "editor") &&
+        page === "editor"
+      ) {
+        const path =
+          document.getElementById("app-editor-script")?.dataset
+            .editorEntrypoint ?? "/app/assets/editor.js";
+        const editor = (await import(
+          path
+        )) as typeof import("../editor/index.js");
+
+        await editor.installEditor(
+          (url, init) => json(fetcher, url, init),
+          selected ?? authenticated.resolvedDisplayLocale,
+          authenticated.userId,
+          recoverSession,
+        );
+      }
+    })
+    .catch((error: unknown) => showInitialLoadError(document, error));
+  document.querySelector("#app-logout")?.addEventListener("click", () => {
+    void fetcher("/auth/logout", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "X-CSRF-Token": csrfToken },
+    }).finally(finishSignOut);
+  });
+  return startup;
+}

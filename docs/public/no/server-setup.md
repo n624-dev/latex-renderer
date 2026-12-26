@@ -4,10 +4,10 @@ category: Egen server
 title: Veiviser for serveroppsett
 description: Konfigurer autentisering, HTTPS og kjøregrenser på en klargjort server fra nettleseren eller terminalen.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "04fdd965ca4f"
-translatedFrom: "ff7dac802cb8"
+revision: "4166037f682a"
+translatedFrom: "d3e81591d49c"
 ---
 
 ## Velg fremgangsmåte {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "ff7dac802cb8"
 Ved nyinstallasjon, [klargjør serveren](/no/docs/self-hosting/#準備するもの) og åpne veiviseren i en **nettleser**. I en eksisterende installasjon kan du bruke samme veiviser til å endre innlogging og kjøregrenser.
 
 - Kjør `sudo /usr/bin/n624-latex server setup --plan` på serveren for å kontrollere nødvendige pakker og ledig plass. Rett opp manglene som vises og gjenta kontrollen.
-- For å endre en eksisterende installasjon med dedikert HTTPS eller HTTPS i lokalnettet (Akebi), legg til `--ingress` i startkommandoen.
+- Første oppsett har fem trinn. Etter installasjonen kan du sjekke status i oversikten og bruke én gruppe innstillinger om gangen. Bruk `--ingress` for å åpne nettverk og HTTPS direkte. Automatiske kontroller forlenger ikke økten. Den lukkes etter 10 minutters inaktivitet eller 30 minutter totalt.
 - Hvis Docker på en minimal vert melder at kjernemoduler mangler, følg anvisningene og prøv på nytt. Kreves for eksempel `nf_tables`, må en administrator kjøre `sudo modprobe nf_tables`.
 
 ## Åpne i nettleseren {#ブラウザで開く}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Logg inn og lag en PDF.** Bruk et annet nettleservindu til å [kontrollere installasjonen](/no/docs/self-hosting/#導入完了の確認).
 
 Aktiverer du både passord og OIDC i en ny installasjon, registrer først eieren med passord og legg deretter OIDC-verdiene `issuer` og `subject` til kontoen. I kjøregrensene angir oppstartsterskelen hvor mye RAM som må være ledig før jobben starter, mens kjøregrensen angir hvor mye RAM containeren kan bruke.
+
+Hvis veiviseren varsler om at den ikke kunne skrive til revisjonsloggen, må du sjekke resultatet av operasjonen. Skrivefeilen opphever ikke endringer som allerede er gjort.
 
 ## Kontroller en avbrutt endring {#中断した変更を確認する}
 
@@ -137,7 +139,7 @@ Mens begrensningen er aktiv, returnerer nye jobber, nye forhåndsvisninger av ut
 
 ### Oppbevaring av resultater og inndata {#render-retention-controls}
 
-Åpne [System i administrasjonen](/admin/system/) for å se gjeldende innstillinger og forhåndsvise endringer, eller bruk `n624-latex admin system config preview <key> [value]`. Angi oppbevaring separat for enkeltstående resultater, prosjektresultater og enkeltstående inndata. Nye jobber lagrer disse verdiene når de tas imot. Innstillingene lagres også når forespørsler om forhåndsvisning av utkast tas imot. Forhåndsvisningen av endringer i administrasjonen viser at null eksisterende elementer endres, også for utkastforhåndsvisninger og jobbhistorikk. Opprydding bruker vertens standardverdi for eldre oppføringer som mangler en lagret verdi. Se [oppbevaring og beskyttelse av nedlastinger](/no/docs/api/#render-retention).
+Åpne [Innstillinger i administrasjonen](/admin/settings/) for å se gjeldende innstillinger og forhåndsvise endringer, eller bruk `n624-latex admin system config preview <key> [value]`. Angi oppbevaring separat for enkeltstående resultater, prosjektresultater og enkeltstående inndata. Nye jobber lagrer disse verdiene når de tas imot. Innstillingene lagres også når forespørsler om forhåndsvisning av utkast tas imot. Gjelder nye godkjente jobber. Opprydding bruker vertens standardverdi for eldre oppføringer som mangler en lagret verdi. Se [oppbevaring og beskyttelse av nedlastinger](/no/docs/api/#render-retention).
 
 ### Eldre versjoner og manuell installasjon {#旧版-手動配置の場合}
 

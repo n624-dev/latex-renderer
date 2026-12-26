@@ -4,16 +4,16 @@ category: Projects
 title: Prepare TeX files and ZIP archives
 description: Choose files to upload, check limits, and set up templates and bibliographies for each engine.
 navOrder: 50
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "94175e39eaf4"
-translatedFrom: "bbec825625fd"
+revision: "c24ff35b73b6"
+translatedFrom: "c13ad4f9bc51"
 ---
 
 ## Project layout {#構成}
 
 - **Single-file document.** Upload the `.tex` file directly in the web app or run `n624-latex main.tex` in the CLI.
-- **Images, bibliographies, or multiple source files.** Put everything in **one ZIP**, preserving relative paths. The CLI can also take a directory directly.
+- **Images, bibliographies, or multiple source files.** Preserve the relative paths. In the web app, select the files together or choose a whole folder. You can also put everything in **one ZIP**. The CLI can take a directory directly.
 - **Creating the ZIP.** Select the contents of the project folder, such as `main.tex` and `images/`, when creating the archive. If you include the parent folder, specify an entrypoint such as `project/main.tex` when compiling.
 
 ```text
@@ -66,9 +66,15 @@ The web app (`/app/`) saves converted documents in projects.
 - **Compile a previous revision.** Choose **Convert again** to use the saved document and engine. Changing the output formats at this point adds a result to the same revision’s conversion history.
 - **Sharing and deletion.** The web app, CLI, HTTP API, and MCP share saved projects and revisions for the same user. Deleting a project removes its listing. Existing input and output files are cleaned up according to their retention periods. Ask an administrator if you need immediate complete deletion. Inputs referenced by active revisions count toward your storage quota. See [Project sharing and retention](/en/docs/reference/#保存プロジェクトの共有-保持).
 
+Open a revision’s menu (…) to view conversions and choose a final version. Deleting the project removes its draft. The latest revision ZIP excludes unsaved changes.
+
+**[Storage and revision cleanup](/app/storage/)** · Still short of space? Choose a project to remove old revisions. Revisions disappear immediately and cannot be restored. Space is released after expiry and backup protection end.
+
 ### Project final version {#project-final-version}
 
 A Project owner can mark one finished Job from an exact saved revision. The Job must have an unexpired published PDF. The PDF and any published SVG outputs are kept without expiry while selected. Clear the selection before deleting the Project or the selected Job. Clearing or replacing it restores the previous Job’s original expiry, which may already have passed.
+
+On the web project page, choose **Set as final version** in the conversion history or **Clear final version** to remove the selection. Before a replacement or removal, the page asks you to confirm that the earlier files return to their original expiry. In MCP, read the selection with `get_project_final_version` and change it with `update_project_final_version`. Changes through direct Remote MCP and public MCP require `mcp:delete`. An AI client must explain the effect and get your confirmation before it replaces or clears the selection.
 
 Use [`projects final`](/en/docs/cli/#project-final-version) to read the current `selectionRevision`. Pass that token to `projects mark-final` when changing the selection or to [`projects unmark-final`](/en/docs/cli/#project-final-version) when clearing it. Omit the token when marking only if the Project’s selection has never changed.
 
@@ -95,7 +101,7 @@ Open a saved project and choose **Edit TeX**. The editor saves changes as a draf
 
 A new project opens with an empty `main.tex`. While the main document is empty, you can start from a template. To work from a saved version, choose **Edit from this revision**. If you have a working draft, confirm before replacing it.
 
-To compile on demand, turn off **Auto compile** and choose **Compile**. Select **Outputs for the saved revision**, then **Save a revision** to save the current draft and settings. If you need SVGs, open the saved revision and choose **Convert again**.
+To compile on demand, turn off **Auto compile** and choose **Compile**. Select **⋯** → **Save a revision** → **Outputs for the saved revision**, then **Save a revision** to save the current draft and settings. If you need SVGs, open the saved revision and choose **Convert again**.
 The editor displays compilation progress and previews while you work.
 
 ## Files excluded from uploads {#送信から除外されるもの}

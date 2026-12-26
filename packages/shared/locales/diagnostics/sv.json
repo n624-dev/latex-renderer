@@ -292,6 +292,7 @@
   "Unnamed MCP client": "Namnlös MCP-klient",
   "Unsupported Draft file content type": "Stöds inte: innehållstyp för utkastfil.",
   "Update Manager token is too short": "Token för Update Manager: för kort.",
+  "Upload did not finish in time. Retry the upload.": "Uppladdningen blev inte klar i tid. Försök igen.",
   "Upload exceeds configured limit": "uppladdning: gränsen har överskridits (konfigurerad uppladdningsgräns).",
   "Upload exceeds ticket size": "uppladdning: gränsen har överskridits (storlek angiven i biljetten).",
   "Upload ownership was lost and the upload must be retried": "Ägarskapet för uppladdningen förlorades. Försök ladda upp igen",

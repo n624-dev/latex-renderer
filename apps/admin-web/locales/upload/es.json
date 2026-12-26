@@ -13,6 +13,7 @@
   "fileCount": "La entrada puede contener hasta {limit} archivos.",
   "zipMemberSize": "Cada archivo del ZIP debe ocupar como máximo {limit} B.",
   "zipExpandedSize": "El ZIP descomprimido no debe superar los {limit} B.",
+  "totalSize": "Los archivos no deben superar los {limit} B en total.",
   "noTex": "Los archivos seleccionados no contienen ningún documento TeX.",
   "zipPackCount": "Para crear un ZIP, selecciona entre 1 y {limit} archivos.",
   "zipPackFile": "No se pudieron añadir uno o más archivos al ZIP.",

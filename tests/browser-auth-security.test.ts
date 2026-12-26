@@ -238,7 +238,7 @@ describe("strict browser authentication", () => {
     });
   });
 
-  it("does not extend the absolute session lifetime when repairing a missing CSRF cookie", async () => {
+  async function timedSession() {
     const database = databaseFixture();
     seedUser(database, "user_owner", "owner@example.test", "owner");
     let now = Date.parse("2026-08-30T00:00:00.000Z");
@@ -269,11 +269,82 @@ describe("strict browser authentication", () => {
         },
       }),
     });
+    return {
+      browserAuth,
+      original,
+      advance: (ms: number) => {
+        now += ms;
+      },
+    };
+  }
+
+  it("checks background reads against the original idle deadline", async () => {
+    const { browserAuth, original, advance } = await timedSession();
+    const headers = {
+      Cookie: `${SESSION_COOKIE}=${original.token}`,
+      "X-Background-Refresh": "1",
+    };
+    const request = () =>
+      new Request("https://latex.example.com/app/api/v1/jobs", { headers });
+    advance(29 * 60_000);
+    await expect(browserAuth.establishSession(request())).rejects.toMatchObject(
+      { code: "LOGIN_REQUIRED" },
+    );
+    expect(browserAuth.authenticateSession(request())?.session).toEqual(
+      original.principal.session,
+    );
+    advance(60_000);
+    expect(browserAuth.authenticateSession(request())).toBeUndefined();
+  });
+  it("repairs a mismatched CSRF cookie only on a foreground session read", async () => {
+    const { browserAuth, original } = await timedSession();
+    const url = "https://latex.example.com/auth/session";
+    const headers = {
+      Cookie: `${SESSION_COOKIE}=${original.token}; ${CSRF_COOKIE}=${"x".repeat(43)}`,
+    };
+    await expect(
+      browserAuth.establishSession(
+        new Request(url, {
+          headers: { ...headers, "X-Background-Refresh": "1" },
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "LOGIN_REQUIRED" });
+    const repaired = await browserAuth.establishSession(
+      new Request(url, { headers }),
+    );
+    expect(repaired.token).not.toBe(original.token);
+    expect(repaired.cookies).toHaveLength(2);
+    expect(repaired.principal.session?.absolute_expires_at).toBe(
+      original.principal.session?.absolute_expires_at,
+    );
+  });
+  it("keeps the original idle deadline and CSRF checks for a polling ticket renewal", async () => {
+    const { browserAuth, original, advance } = await timedSession();
+    advance(29 * 60_000);
+    const request = new Request(
+      "https://latex.example.com/admin/api/v1/jobs/job/access-ticket",
+      {
+        method: "POST",
+        headers: {
+          Origin: "https://latex.example.com",
+          Cookie: `${SESSION_COOKIE}=${original.token}`,
+          "X-Background-Refresh": "1",
+        },
+      },
+    );
+    const principal = await browserAuth.authenticate(request);
+    expect(principal.session).toEqual(original.principal.session);
+    expect(() => browserAuth.requireMutationCsrf(request, principal)).toThrow();
+    advance(60_000);
+    expect(browserAuth.authenticateSession(request)).toBeUndefined();
+  });
+  it("does not extend the absolute session lifetime when repairing a missing CSRF cookie", async () => {
+    const { browserAuth, original, advance } = await timedSession();
     expect(original.principal.session?.absolute_expires_at).toBe(
       "2026-08-30T01:00:00.000Z",
     );
 
-    now += 10 * 60 * 1000;
+    advance(10 * 60_000);
     const repaired = await browserAuth.establishSession(
       new Request("https://latex.example.com/app/", {
         headers: { Cookie: `${SESSION_COOKIE}=${original.token}` },
@@ -283,7 +354,7 @@ describe("strict browser authentication", () => {
       original.principal.session?.absolute_expires_at,
     );
 
-    now = Date.parse("2026-08-30T01:00:00.000Z");
+    advance(50 * 60_000);
     expect(
       browserAuth.authenticateSession(
         new Request("https://latex.example.com/app/", {

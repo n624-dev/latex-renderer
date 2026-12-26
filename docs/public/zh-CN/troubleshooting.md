@@ -4,10 +4,10 @@ category: 故障排查与安全
 title: 故障排查
 description: 诊断登录、安装、转换和下载问题。
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "d780ecf62c29"
-translatedFrom: "e5ae8bbeddd2"
+revision: "0eccd3d5a43a"
+translatedFrom: "59b55b859db2"
 ---
 
 ## 排查顺序 {#確認する順序}
@@ -47,7 +47,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **目标位置被占用，或出现 `OUTPUT_BUSY`。**
   关闭打开目标 PDF 的阅读器，或等待正在向同一目录写入的其他进程完成，再重新下载。
 - **结果已过期或存储空间不足。**
-  结果过期后，请使用已保存的版本或本地文件重新转换。个人配额已满时，可删除不需要的已结束作业。如果服务器磁盘已满，请联系管理员。
+  结果过期后，请使用已保存的版本或本地文件重新转换。个人配额已满时，可删除不需要的已结束作业。如果服务器磁盘已满，请联系管理员。也可以[先查看计划，再清理](/zh-CN/docs/cli/#revision-cleanup)不再需要的已保存版本。
 
 ## 自托管服务器的渲染输出存储 {#output-storage}
 

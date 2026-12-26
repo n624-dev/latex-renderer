@@ -123,6 +123,14 @@
       "description": "Read the result of a confirmed saved revision cleanup."
     },
     {
+      "name": "get_project_final_version",
+      "description": "Read the Project final version whose outputs are kept without expiry."
+    },
+    {
+      "name": "update_project_final_version",
+      "description": "Set, replace, or clear the Project final version after the user confirms the effect on earlier outputs."
+    },
+    {
       "name": "list_project_revision_files",
       "description": "List files in a saved project revision with an explicitly authorized key."
     },

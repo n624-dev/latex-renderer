@@ -6,7 +6,7 @@ import { localizedAdminRenderScript } from "../../apps/admin-web/src/assets/admi
 import { adminRenderPage } from "../../apps/admin-web/src/templates-admin.js";
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
 import { readBrowserAsset } from "../../apps/admin-web/src/browser-assets.js";
-import { zipStoredFiles } from "../../apps/admin-web/src/assets/render-script.js";
+import { zipStoredFiles } from "../../apps/admin-web/src/browser/render/zip-writer.js";
 
 // Exercise the browser asset built for distribution.
 const origin = "https://renderer.invalid";
@@ -35,6 +35,7 @@ it.each([true, false])(
     const errors: string[] = [];
     let reservations = 0,
       jobs = 0;
+    const keys = new Set<string | undefined>();
     page.on("pageerror", (error) => errors.push(error.message));
     await page.route("**/*", async (route) => {
       const request = route.request(),
@@ -59,6 +60,10 @@ it.each([true, false])(
           contentType: "application/javascript",
           body: localizedAdminRenderScript("ja"),
         });
+      if (url.pathname === "/admin/api/v1/me")
+        return route.fulfill({
+          json: { role: "owner", userId: "user_fixture" },
+        });
       if (url.pathname === "/auth/session")
         return route.fulfill({ json: { csrfToken: "fixture-csrf" } });
       if (url.pathname === "/app/api/v1/environment")
@@ -80,8 +85,9 @@ it.each([true, false])(
         });
       if (url.pathname.endsWith("/source-tickets")) {
         reservations++;
+        keys.add(request.headers()["idempotency-key"]);
         return route.fulfill(
-          failSource
+          failSource && reservations <= 4
             ? {
                 status: 503,
                 json: {
@@ -142,7 +148,6 @@ it.each([true, false])(
         ),
       ),
     });
-    await page.locator("#inspect-files").click();
     await page.locator("#render-target").selectOption("key_fixture");
     await expect
       .poll(() => page.locator("#start-render").isEnabled())
@@ -157,6 +162,11 @@ it.each([true, false])(
         })
         .toContain("Fixture reservation failure");
       expect(reservations).toBe(4);
+      await page.locator("#render-items button").first().click();
+      await expect.poll(() => jobs).toBe(2);
+      expect(reservations).toBe(5);
+      expect(keys.size).toBe(1);
+      expect(keys.has(undefined)).toBe(false);
     } else {
       expect(reservations).toBe(1);
       await expect.poll(() => jobs).toBe(2);

@@ -4,10 +4,10 @@ category: Vlastní server
 title: Provoz LaTeX Renderer na vlastním serveru
 description: Vyberte podporovanou konfiguraci, připravte hostitele a nainstalujte službu s aktualizacemi a zálohami.
 navOrder: 63
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.2.0"
-revision: "6bf0d1e3f7fa"
-translatedFrom: "5593018946d8"
+revision: "2ae4ec6edb91"
+translatedFrom: "1dc566373d49"
 ---
 
 ## Možnosti instalace {#現在の提供状況}
@@ -96,7 +96,7 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
   --name render-client --scope render:create render:read:own
 ```
 
-V `/admin/` otevřete **Klíče API** a najděte klíč podle názvu a předpony. V **Podrobnosti** ověřte ID klíče, servisní účet a oprávnění. Na tomto řádku klikněte na **Odvolat** a akci potvrďte. Pak zvolte **Vydat klíč API**, vyberte servisní účet, typ klíče a požadovaná oprávnění, zadejte název a klikněte na **Vydat**. Tajnou hodnotu převezměte tlačítkem **Zkopírovat a zavřít** a předejte zabezpečeným kanálem.
+V `/admin/` otevřete **Klíče API** a najděte klíč podle názvu a předpony. V **Podrobnosti** ověřte ID klíče, servisní účet a oprávnění. Na tomto řádku klikněte na **Odvolat** a akci potvrďte. Pak zvolte **Vydat klíč API**, vyberte servisní účet, typ klíče a požadovaná oprávnění, zadejte název a klikněte na **Vydat**. Klikněte na **Kopírovat**, bezpečně uložte klíč a klikněte na **Zavřít**. Klíč se zobrazí jen jednou. Předejte ho zabezpečeným kanálem.
 
 ## Aktualizace a návrat k předchozí verzi {#更新とロールバック}
 

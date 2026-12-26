@@ -292,6 +292,7 @@
   "Unnamed MCP client": "Безымянный клиент MCP",
   "Unsupported Draft file content type": "Не поддерживается: тип содержимого файла черновика.",
   "Update Manager token is too short": "Токен Update Manager: недостаточная длина.",
+  "Upload did not finish in time. Retry the upload.": "Загрузка не завершилась вовремя. Повторите её.",
   "Upload exceeds configured limit": "загрузка: превышено ограничение (настроенный лимит загрузки).",
   "Upload exceeds ticket size": "загрузка: превышено ограничение (размер, указанный в билете).",
   "Upload ownership was lost and the upload must be retried": "Владение загрузкой утрачено. Повторите загрузку",

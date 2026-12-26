@@ -166,6 +166,47 @@ async function open(
 const step = (page: Page, id: string) => page.locator(`li[data-step="${id}"]`);
 
 it.each(["application", "tex"] as const)(
+  "keeps %s progress visible without owner actions for administrators",
+  async (kind) => {
+    const { page, writes, card } = await open(kind, {
+      operation: running(kind, "verify"),
+    });
+    try {
+      await card.waitFor();
+      await page.route("**/admin/api/v1/me", (route) =>
+        route.fulfill({
+          json: { role: "admin", userId: "user_admin", displayLocale: "en" },
+        }),
+      );
+      await page.reload();
+      await card.waitFor();
+      await page
+        .locator("#content > .meta")
+        .filter({ hasText: text.ownerChanges })
+        .waitFor();
+      expect(await page.locator("#content > .meta").innerText()).toBe(
+        text.ownerChanges,
+      );
+      expect(
+        await page.locator("[data-update-action], [data-tex-action]").count(),
+      ).toBe(0);
+      expect(
+        await page
+          .locator(
+            "#update-check, #update-apply, #update-rollback, #tex-apply, #tex-rollback, #content button[type=submit]",
+          )
+          .count(),
+      ).toBe(0);
+      expect(
+        await page.locator("[data-owner-only]:not([hidden])").count(),
+      ).toBe(0);
+      expect(writes).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  },
+);
+it.each(["application", "tex"] as const)(
   "shows the steps of a running %s operation and keeps them across a disconnection and a reload",
   async (kind) => {
     const server: Parameters<typeof open>[1] = {
@@ -174,7 +215,7 @@ it.each(["application", "tex"] as const)(
     const { page, writes, card } = await open(kind, server);
     try {
       const status = card.getByRole("status");
-      const current = card.getByRole("heading");
+      const current = status.getByRole("heading", { level: 2 });
       await card.waitFor();
       const { ids } = kinds[kind];
       const position = (ids as readonly string[]).indexOf("verify");
@@ -267,8 +308,9 @@ it("announces step changes only, and shows transferred bytes without guessing a 
   try {
     const state = step(page, "download").locator(".step-state");
     await state
-      .getByText("Processing · 0:04 · 10.0 MiB", { exact: true })
+      .getByText("Processing · 0:04 · 10 MiB", { exact: true })
       .waitFor();
+    expect(await card.locator("progress").count()).toBe(0);
     await card.getByRole("status").evaluate((node) => {
       new MutationObserver((records) => {
         document.body.dataset.announcements = String(
@@ -283,10 +325,15 @@ it("announces step changes only, and shows transferred bytes without guessing a 
     ).toBe(0);
     server.operation = download(20 * 1048576, 20, 80 * 1048576);
     await state
-      .getByText("Processing · 0:10 · 20.0 MiB / 80.0 MiB (25%)", {
+      .getByText("Processing · 0:10 · 20 MiB / 80 MiB (25%)", {
         exact: true,
       })
       .waitFor();
+    expect(
+      await card
+        .getByRole("progressbar")
+        .evaluate((el: HTMLProgressElement) => el.position),
+    ).toBe(0.25);
     await card.getByText("Elapsed time: 0:20", { exact: true }).waitFor();
     const announcements = () =>
       page.evaluate(() => document.body.dataset.announcements);
@@ -463,12 +510,13 @@ it.each(
       ]);
       await card.getByText("Elapsed time: 2:05", { exact: true }).waitFor();
       // The text of the error stays in the details, below the guidance.
-      expect(await card.locator(".operation-error").isVisible()).toBe(false);
-      await card.locator("summary").click();
+      expect(
+        await card.locator("details[open] .operation-error").isVisible(),
+      ).toBe(true);
       expect(await card.locator(".operation-error").innerText()).toBe(
         "Internal error text",
       );
-      expect(await card.locator("details p").first().textContent()).toBe(
+      expect(await card.locator(".opline .mono").textContent()).toBe(
         "Operation ID: op-1 (apply)",
       );
 
@@ -527,13 +575,20 @@ it.each(["application", "tex"] as const)(
       };
       await card.getByRole("heading", { name: "Other step (later)" }).waitFor();
       expect(
-        (await card.getByRole("listitem").allInnerTexts()).map((line) =>
-          line.replace(/\s+/g, " "),
-        ),
+        await card
+          .getByRole("listitem")
+          .evaluateAll((items) =>
+            items.map((item) =>
+              [
+                item.querySelector(".step-label")?.textContent,
+                item.querySelector(".step-state")?.textContent,
+              ].join(" "),
+            ),
+          ),
       ).toEqual([
-        "✓ Other step (constructor) Done",
-        "? Other step (new-step) Unknown",
-        "▶ Other step (later) Processing",
+        "Other step (constructor) Done",
+        "Other step (new-step) Unknown",
+        "Other step (later) Processing",
       ]);
     } finally {
       await page.close();
@@ -588,7 +643,7 @@ it.each(["application", "tex"] as const)(
         log: log + "failed",
         progress: { steps: failed },
       });
-      // The page is written again after the end and then knows the running version.
+      // A fresh state read confirms the running version after the operation ends.
       await card.getByText(kinds[kind].current, { exact: true }).waitFor();
       expect(await isOpen()).toBe(true);
       expect(await focused()).toBe(true);
@@ -599,7 +654,12 @@ it.each(["application", "tex"] as const)(
         id: "op-2",
         log: "Second log",
       };
-      await page.locator("#refresh").click();
+      const apply = page.locator(kinds[kind].apply);
+      await apply.waitFor();
+      await apply.focus();
+      await page.evaluate(() =>
+        document.dispatchEvent(new Event("visibilitychange")),
+      );
       await page.locator('article[data-operation-id="op-2"]').waitFor();
       expect(await card.count()).toBe(1);
       expect(await isOpen()).toBe(false);
@@ -633,7 +693,6 @@ it("copies the state, operation ID, error and log", async () => {
         },
       });
     });
-    await card.locator("summary").click();
     await card.getByRole("button", { name: text.copyAllFields }).click();
     expect(await page.evaluate(() => document.body.dataset.copied)).toBe(
       "Failed\n\nOperation ID: op-1 (rollback)\n\nInternal error text\n\nFailure log",

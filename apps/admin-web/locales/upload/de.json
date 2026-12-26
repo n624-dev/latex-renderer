@@ -13,6 +13,7 @@
   "fileCount": "Die Eingabe darf höchstens {limit} Dateien enthalten.",
   "zipMemberSize": "Jede Datei im ZIP-Archiv darf höchstens {limit} B groß sein.",
   "zipExpandedSize": "Die entpackten Dateien dürfen insgesamt höchstens {limit} B groß sein.",
+  "totalSize": "Die Dateien dürfen zusammen höchstens {limit} B groß sein.",
   "noTex": "Die ausgewählten Dateien enthalten kein TeX-Dokument.",
   "zipPackCount": "Wählen Sie zum Erstellen eines ZIP-Archivs 1 bis {limit} Dateien aus.",
   "zipPackFile": "Eine oder mehrere Dateien konnten nicht zum ZIP-Archiv hinzugefügt werden.",

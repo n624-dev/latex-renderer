@@ -1,3 +1,4 @@
+import { validateSiteCatalogs } from "../apps/admin-web/src/site-messages.js";
 import { describe, expect, it } from "vitest";
 import { displayLocales } from "../packages/shared/src/locale.js";
 import { PUBLIC_ORIGIN } from "../packages/shared/src/version.js";
@@ -84,7 +85,9 @@ describe("official site policies", () => {
         expect(html.match(/<a [^>]*hreflang=/g)).toHaveLength(2);
         for (const choice of ["ja", "en"]) {
           const url = `/${choice}/${slug}/`;
-          expect(html).toContain(`<a href="${url}" lang="${choice}"`);
+          expect(html).toContain(
+            `<a class="item" href="${url}" lang="${choice}"`,
+          );
           const alternate = `rel="alternate" hreflang="${choice}" href="${PUBLIC_ORIGIN}${url}"`;
           expect(html).toContain(alternate);
           expect(entry).toContain(alternate);
@@ -126,6 +129,57 @@ describe("official site policies", () => {
 });
 
 describe("public web static build", () => {
+  it("has complete site labels in every language", () => {
+    expect(validateSiteCatalogs()).toEqual([]);
+  });
+  it("returns only public status values to the background refresh", async () => {
+    let rendering = true,
+      failed = false;
+    let tick = 0;
+    const app = createWebApp(distribution, () => {
+      if (failed) return Promise.reject(new Error("probe unavailable"));
+      return Promise.resolve({
+        api: true,
+        apiIdle: true,
+        rendering,
+        downloads: true,
+        checkedAt: new Date(++tick * 1000).toISOString(),
+        internal: "private",
+      });
+    });
+    const read = () =>
+      app.request("/status/", { headers: { "X-Background-Refresh": "1" } });
+    const first = await read();
+    expect(first.headers.get("cache-control")).toContain("private, no-store");
+    expect(first.headers.get("vary")).toContain("X-Background-Refresh");
+    expect(first.headers.has("etag")).toBe(false);
+    expect(await first.json()).toEqual({
+      api: true,
+      apiIdle: true,
+      rendering: true,
+      downloads: true,
+      checkedAt: new Date(1000).toISOString(),
+    });
+    expect(await (await read()).json()).toMatchObject({
+      rendering: true,
+      checkedAt: new Date(2000).toISOString(),
+    });
+    rendering = false;
+    expect(await (await read()).json()).toMatchObject({
+      rendering: false,
+      checkedAt: new Date(3000).toISOString(),
+    });
+    const page = await (await app.request("/status/?locale=ja")).text();
+    expect(page).toMatch(
+      /API<\/td><td [^>]+><span class="state" data-icon="waiting"><span>待機中（アクセス時に起動）<\/span>/,
+    );
+    expect(page).toContain('data-rendering-status="offline"');
+    failed = true;
+    expect((await read()).status).toBe(503);
+    const fallback = await (await app.request("/status/?locale=en")).text();
+    expect(fallback).toContain('data-rendering-status="offline"');
+    expect(fallback).not.toContain("probe unavailable");
+  });
   it("emits all public routes without administrator assets", () => {
     const assets = new Map(
       createPublicStaticAssets(distribution).map((asset) => [
@@ -176,6 +230,8 @@ describe("public web static build", () => {
       "_headers",
       "_redirects",
       "assets/docs-search.json",
+      "assets/icons/Lucide-LICENSE.txt",
+      "assets/icons/chevron.svg",
       "assets/login.js",
       "assets/site.js",
       "assets/styles.css",
@@ -322,7 +378,7 @@ describe("public web static build", () => {
     );
     expect(assets.get("downloads/mcpb/mcpb.json")).toBe(bytes);
     expect(assets.get("ja/downloads/index.html")).toContain(
-      "Claude Desktop拡張を取得",
+      "拡張をダウンロード",
     );
     expect(assets.get("_headers")).toContain("/downloads/mcpb/*.mcpb");
   });

@@ -4,10 +4,10 @@ category: Webapp
 title: Documenten omzetten in de browser
 description: Maak een PDF van een TeX-bestand of ZIP-archief en bekijk de resultaten van eerdere conversies.
 navOrder: 12
-updated: "2026-12-05"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "135ada65df4b"
-translatedFrom: "9e0ef43afa5c"
+revision: "5e4e48e1f65a"
+translatedFrom: "558ed87fc42a"
 ---
 
 ## Een PDF maken in de browser {#ブラウザでpdfへ変換}
@@ -15,10 +15,14 @@ translatedFrom: "9e0ef43afa5c"
 1. Open de [webapp](/app/) en meld je aan op de manier die de beheerder heeft aangegeven.
 2. Selecteer de bestanden of sleep ze naar de pagina.
    - Bestaat het document uit één bestand, selecteer dan rechtstreeks het `.tex`.
-   - Bevat het afbeeldingen, een bibliografie of meerdere `.tex`-bestanden (bijvoorbeeld gekoppeld via `\input`), verpak het document dan samen met de benodigde bestanden in een `.zip`. Zie [Ondersteunde bestanden en ZIP-indeling](/nl/docs/projects/).
-   - Selecteer je meerdere losse `.tex`-bestanden, dan wordt elk bestand als afzonderlijk document geconverteerd.
-3. Als het ZIP-archief meerdere `.tex`-bestanden bevat en een keuzelijst verschijnt, kies dan het hoofddocument als invoerbestand.
+   - Bevat het afbeeldingen, een bibliografie of meerdere `.tex`-bestanden (bijvoorbeeld gekoppeld via `\input`), selecteer dan alle bestanden samen of kies de map onder **Projectmap**. Je kunt ze ook naar de pagina slepen of één `.zip` gebruiken. Zie [Ondersteunde bestanden en ZIP-indeling](/nl/docs/projects/).
+   - Selecteer je alleen `.tex`-bestanden, kies dan of elk bestand als afzonderlijk document wordt geconverteerd of alles samen als één document. Samen is vooraf gekozen als `main.tex` erbij zit.
+   - Verborgen bestanden en niet-ondersteunde bestandstypen in een map worden niet verzonden. De pagina toont ze vóór het converteren.
+3. Een `main.tex` op het hoogste niveau is het hoofddocument (het invoerbestand). Ontbreekt dit en zijn er meerdere `.tex`-bestanden, kies dan het hoofddocument.
+   - Voor het uploaden controleert de browser of er bestanden ontbreken. Voor elk ontbrekend bestand ziet u welk bestand en welke regel ernaar verwijzen. Kies **Bestand toevoegen** om het op het verwachte pad te plaatsen of ga door met de conversie. De controle kan namen missen die met macro’s zijn gemaakt.
 4. Klik op **Omzetten naar PDF**. Na afloop verschijnen de PDF en de paginavoorbeelden op de resultatenpagina.
+
+Taken met een onbekende status tellen mee voor de limiet van drie. Staan er documenten in de wacht, kies dan **Opnieuw verzenden** zodra de verbinding is hersteld. De browser volgt de geaccepteerde taken weer.
 
 Wil je een andere engine dan LuaLaTeX gebruiken, kies die dan onder **Bestemming en uitvoeropties → Engine**. In de [renderomgeving](/app/environment/) zie je welke engines beschikbaar zijn en of de PDF, SVG en SVG-posities zijn gecontroleerd. Voor pLaTeX en upLaTeX moet de Japanse taalcollectie op de server aanwezig zijn.
 
@@ -29,7 +33,7 @@ Wil je een andere engine dan LuaLaTeX gebruiken, kies die dan onder **Bestemming
 3. Zet **Automatisch compileren** aan om de PDF bij te werken zodra je stopt met typen. Klik op **Compileren** om de PDF direct bij te werken.
 4. Klik op **Versie opslaan** om de invoer in de geschiedenis te bewaren. Met **Bewerken vanaf deze revisie** werk je verder vanaf een opgeslagen versie. Bestaat er al een concept, dan wordt om bevestiging gevraagd voordat het wordt vervangen.
 
-Open **Bestanden beheren** om bestanden toe te voegen of bij te voegen. In **Instellingen** kies je de engine, automatisch compileren en de weergavetaal, of sla je een revisie op. De knop **⋯** in het PDF-paneel opent de zoom- en PNG-opties.
+Voeg bestanden toe via **⋯** in het codepaneel. Via **⋯** naast de compilatieknop kunt u een revisie opslaan en de instellingen openen. Kies de zoomfactor of PNG in het weergavemenu van de PDF.
 
 Als het compileren mislukt, blijven het concept en de laatste geslaagde PDF bewaard. Selecteer een foutmelding met bestandsnaam en regelnummer om naar die regel te springen. Op mobiel wissel je tussen **Code**, **PDF** en **Fouten**. Laadt de PDF traag, gebruik dan **PNG (lichte voorvertoning)**.
 
@@ -49,11 +53,18 @@ Aanvankelijk wordt alleen het PNG-voorbeeld van de eerste pagina gemaakt. Andere
 
 - **[Geschiedenis](/app/history/)** toont de voortgang en de uitvoerbestanden. Ook na het sluiten van de browser kun je naar dezelfde resultatenpagina terugkeren.
 - **[Projecten](/app/projects/)** toont de opgeslagen documenten en revisies. Open een revisie en klik op **Opnieuw converteren** om eerdere invoer opnieuw te gebruiken.
+- Open [Opslag](/app/storage/) in het accountmenu. Kies grote resultaten om te verwijderen. Bewaar eerst invoer zonder project.
 - In de **[renderomgeving](/app/environment/)** kun je zoeken naar LaTeX-pakketten en lettertypen op de server.
+
+De geschiedenis wordt automatisch bijgewerkt. PDF, voorbeeld en logboek kunnen apart verlopen. Verlopen conversies blijven staan tot de vermelding vervalt. Verwijderde conversies verdwijnen. Controleer bij fouten de oorspronkelijke melding. Bij opgeslagen versies opent de link met bestand en regel de editor.
+
+Na het verlopen van een resultaat kunt u de conversie vanuit de geschiedenis opnieuw proberen als de oorspronkelijke invoer en de taak nog beschikbaar zijn en u nog toestemming hebt om te converteren.
 
 ## Een bron downloaden {#source-downloads}
 
 Meld je aan als eigenaar van de bron. Open de brondetails vanuit het resultaat van een losse opdracht of ga naar `/app/sources/<sourceId>/` als je de ID kent. De pagina toont of de bron beschikbaar is en biedt het originele ZIP-bestand of een afzonderlijk bestand aan zolang de bron nog bewaard wordt en in aanmerking komt.
+
+**Bron en resultaten als ZIP downloaden** in het resultaat van een losse opdracht zet de originele `source.zip` en de beschikbare resultaten in één ZIP. De bron-ZIP van een opgeslagen revisie download je op de projectpagina.
 
 ## Openbare en afgeschermde informatie {#公開される情報}
 

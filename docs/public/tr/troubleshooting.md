@@ -4,10 +4,10 @@ category: Sorun giderme ve güvenlik
 title: Sorun giderme
 description: Giriş, kurulum, dönüştürme ve indirme sorunlarının nedenlerini belirleyin.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "abf25e428ec6"
-translatedFrom: "e5ae8bbeddd2"
+revision: "d5d850320b1e"
+translatedFrom: "59b55b859db2"
 ---
 
 ## Nereden başlamalı {#確認する順序}
@@ -47,7 +47,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **Hedef kullanımda veya `OUTPUT_BUSY` görünüyor.**
   Çıktı PDF’sini açık tutan görüntüleyiciyi kapatın ya da klasöre yazan işlemin bitmesini bekleyip yeniden indirin.
 - **Sonucun süresi dolmuş veya depolama alanı yetersiz.**
-  Süresi dolan sonuç için kayıtlı revizyonu ya da yerel dosyaları yeniden dönüştürün. Kotanıza ulaştıysanız gereksiz tamamlanmış işleri silin. Sunucu diski doluysa yöneticiye bildirin.
+  Süresi dolan sonuç için kayıtlı revizyonu ya da yerel dosyaları yeniden dönüştürün. Kotanıza ulaştıysanız gereksiz tamamlanmış işleri silin. Sunucu diski doluysa yöneticiye bildirin. Artık gerekmeyen kayıtlı revizyonları da [planlayıp silebilirsiniz](/tr/docs/cli/#revision-cleanup).
 
 ## Kendi sunucunuzda işleme çıktısı depolaması {#output-storage}
 

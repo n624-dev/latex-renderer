@@ -4,10 +4,10 @@ category: Egen server
 title: Driv LaTeX Renderer på en egen server
 description: Välj en konfiguration som stöds, förbered värden och installera tjänsten med uppdateringar och säkerhetskopiering.
 navOrder: 63
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.2.0"
-revision: "797875af466e"
-translatedFrom: "5593018946d8"
+revision: "0afd42cb078a"
+translatedFrom: "1dc566373d49"
 ---
 
 ## Installationsalternativ {#現在の提供状況}
@@ -96,7 +96,7 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
   --name render-client --scope render:create render:read:own
 ```
 
-Öppna **API-nycklar** i `/admin/` och leta upp nyckeln efter namn och prefix. Kontrollera nyckelns id, tjänstkonto och behörigheter under **Detaljer**. Klicka på **Återkalla** på den raden och bekräfta. Välj sedan **Utfärda API-nyckel**, tjänstkonto, nyckeltyp och avsedda behörigheter, ange ett namn och klicka på **Utfärda**. Hämta hemligheten med **Kopiera och stäng** och överlämna den via en säker kanal.
+Öppna **API-nycklar** i `/admin/` och leta upp nyckeln efter namn och prefix. Kontrollera nyckelns id, tjänstkonto och behörigheter under **Detaljer**. Klicka på **Återkalla** på den raden och bekräfta. Välj sedan **Utfärda API-nyckel**, tjänstkonto, nyckeltyp och avsedda behörigheter, ange ett namn och klicka på **Utfärda**. Välj **Kopiera**, spara nyckeln säkert och välj **Stäng**. Nyckeln visas bara en gång. Skicka den via en säker kanal.
 
 ## Uppdatering och återgång {#更新とロールバック}
 

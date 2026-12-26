@@ -4,16 +4,16 @@ category: Projektit
 title: TeX- ja ZIP-tiedostojen valmisteleminen
 description: Valitse lähetettävät tiedostot, tarkista rajoitukset ja määritä mallipohjat ja lähdeluettelot kullekin moottorille.
 navOrder: 50
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "971f4fd85395"
-translatedFrom: "bbec825625fd"
+revision: "7ad20dff136f"
+translatedFrom: "c13ad4f9bc51"
 ---
 
 ## Projektin rakenne {#構成}
 
 - **Yhden tiedoston asiakirja.** Lähetä `.tex` suoraan verkkosovelluksessa tai aja komentorivillä `n624-latex main.tex`.
-- **Kuvia, lähdeluettelon tai useita lähdetiedostoja sisältävä asiakirja.** Kokoa tiedostot **yhteen ZIP-tiedostoon** ja säilytä suhteelliset polut. Komentorivillä voit antaa myös kansion.
+- **Kuvia, lähdeluettelon tai useita lähdetiedostoja sisältävä asiakirja.** Säilytä suhteelliset polut. Valitse verkkosovelluksessa tiedostot kerralla tai koko kansio. Voit myös koota tiedostot **yhteen ZIP-tiedostoon**. Komentorivillä voit antaa kansion suoraan.
 - **ZIP-tiedoston luominen.** Valitse pakattavaksi kansion sisältö, esimerkiksi `main.tex` ja `images/`. Jos pakkaat myös niiden yläkansion, anna muunnoksessa aloitustiedoston poluksi esimerkiksi `project/main.tex`.
 
 ```text
@@ -66,9 +66,15 @@ Verkkosovelluksessa (`/app/`) muunnetut asiakirjat tallennetaan projekteihin.
 - **Aiemman version muuntaminen.** Valitse **Muunna uudelleen**, niin käännös käyttää tallennettua asiakirjaa ja moottoria. Jos vaihdat tässä tulostusmuotoa, tulos lisätään saman version muunnoshistoriaan.
 - **Jakaminen ja poistaminen.** Verkkosovellus, komentorivityökalu, HTTP API ja MCP käyttävät samoja käyttäjäkohtaisia projekteja ja versioita. Projektin poistaminen piilottaa sen tietueen. Aiemmat syötteet ja tulokset siivotaan säilytysaikojen mukaisesti. Jos tarvitset heti täydellisen poiston, ota yhteys ylläpitäjään. Aktiivisten versioiden käyttämät syötteet lasketaan käyttäjän tallennuskiintiöön. Katso [jakaminen ja säilytys](/fi/docs/reference/#保存プロジェクトの共有-保持).
 
+Versiovalikosta (…) näet muunnokset ja voit valita lopullisen version. Projektin poisto poistaa myös luonnoksen. Uusimman version ZIP ei sisällä tallentamattomia muutoksia.
+
+**[Tallennustila ja versioiden siivous](/app/storage/)** · Valitse tarvittaessa projekti ja poista vanhoja versioita. Versiot poistuvat heti ja pysyvästi. Tila vapautuu säilytysajan ja varmuuskopiosuojauksen päätyttyä.
+
 ### Projektin lopullinen versio {#project-final-version}
 
 Projektin omistaja voi merkitä tietyn tallennetun version päättyneen työn lopulliseksi, jos julkaistu PDF on yhä voimassa. PDF ja julkaistut SVG-tulosteet säilyvät ilman määräaikaa, kunnes valinta poistetaan. Poista valinta ennen projektin tai valitun työn poistamista. Valinnan poistaminen tai vaihtaminen palauttaa edellisen työn alkuperäisen määräajan, joka on saattanut jo umpeutua.
+
+Valitse verkkosovelluksen projektisivulla muunnoshistoriasta **Merkitse lopulliseksi** tai poista valinta painikkeella **Poista lopullinen valinta**. Ennen vaihtamista tai poistamista sivu pyytää vahvistamaan, että aiempien tiedostojen alkuperäinen määräaika palautuu. MCP:ssä valinta luetaan työkalulla `get_project_final_version` ja muutetaan työkalulla `update_project_final_version`. Muutokset suoran Remote MCP:n ja julkisen MCP:n kautta vaativat oikeuden `mcp:delete`. Tekoälyasiakkaan on selitettävä vaikutus ja saatava vahvistuksesi ennen valinnan vaihtamista tai poistamista.
 
 Lue `selectionRevision` komennolla [`projects final`](/fi/docs/cli/#project-final-version). Anna arvo komennolle `projects mark-final` valinnan vaihtamiseksi tai komennolle [`projects unmark-final`](/fi/docs/cli/#project-final-version) sen poistamiseksi. Merkittäessä tunnisteen voi jättää pois vain, jos valintaa ei ole koskaan muutettu.
 
@@ -95,7 +101,7 @@ Avaa tallennettu projekti ja valitse **Muokkaa TeXiä**. Muutokset tallentuvat l
 
 Uusi projekti avautuu tyhjään `main.tex`-tiedostoon. Kun pääasiakirja on vielä tyhjä, voit aloittaa mallipohjasta. Jatka tallennetusta versiosta valitsemalla **Muokkaa tästä versiosta**. Jos luonnos on jo olemassa, vahvista sen korvaaminen.
 
-Jos haluat kääntää vain tarvittaessa, poista **Käännä automaattisesti** käytöstä ja valitse **Käännä**. Valitse **Tallennetun version tulosteet** ja tallenna luonnos asetuksineen valitsemalla **Tallenna versio**. Jos tarvitset SVG-tiedostoja, avaa tallennettu versio ja valitse **Muunna uudelleen**.
+Jos haluat kääntää vain tarvittaessa, poista **Käännä automaattisesti** käytöstä ja valitse **Käännä**. Valitse **⋯** → **Tallenna versio** → **Tallennetun version tulosteet** ja tallenna luonnos asetuksineen valitsemalla **Tallenna versio**. Jos tarvitset SVG-tiedostoja, avaa tallennettu versio ja valitse **Muunna uudelleen**.
 Editori näyttää käännöksen tilan ja esikatselun muokkauksen aikana.
 
 ## Lähetyksestä pois jätettävät tiedostot {#送信から除外されるもの}

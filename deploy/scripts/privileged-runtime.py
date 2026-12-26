@@ -2905,9 +2905,10 @@ def launch_setup(pins, operation, expected, args):
             case "wizard", [frontend, scope] if (frontend in ("--web", "--cui") and
                                                 scope in ("--existing", "--initial", "--ingress")):
                 entry = scripts + "server-setup.mjs"
-                allowed += ["UPDATE_DEPLOY_USER", "N624_INITIAL_RUNTIME"]
+                allowed += ["UPDATE_DEPLOY_USER", "N624_INITIAL_RUNTIME", "SUDO_UID"]
             case "existing", [verb] if verb in ("--inspect", "--setup-apply", "--recover"):
                 entry = scripts + "server-setup.mjs"
+                allowed += ["SUDO_UID"]
                 args = ["--existing-operation", verb]
             case "image", [] | [_] if not args or re.fullmatch(image, args[0]):
                 entry = scripts + "image-manager.mjs"

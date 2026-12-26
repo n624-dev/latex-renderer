@@ -4,10 +4,10 @@ category: Aplikacja internetowa
 title: Konwersja dokumentów w przeglądarce
 description: Utwórz PDF z pliku TeX lub archiwum ZIP i przeglądaj wyniki wcześniejszych konwersji.
 navOrder: 12
-updated: "2026-12-05"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "c815319f5c6f"
-translatedFrom: "9e0ef43afa5c"
+revision: "2cec99b9d3ce"
+translatedFrom: "558ed87fc42a"
 ---
 
 ## Tworzenie PDF w przeglądarce {#ブラウザでpdfへ変換}
@@ -15,10 +15,14 @@ translatedFrom: "9e0ef43afa5c"
 1. Otwórz [aplikację internetową](/app/) i zaloguj się metodą wskazaną przez administratora.
 2. Wybierz pliki lub przeciągnij je na stronę.
    - Jeśli cały dokument mieści się w jednym pliku, wybierz bezpośrednio plik `.tex`.
-   - Jeśli zawiera ilustracje, bibliografię lub kilka plików `.tex` (np. dołączanych przez `\input`), spakuj dokument i zależności do jednego `.zip`. Zobacz [obsługiwane pliki i strukturę ZIP](/pl/docs/projects/).
-   - Jeśli wybierzesz osobno kilka plików `.tex`, każdy zostanie przekonwertowany jako niezależny dokument.
-3. Jeśli ZIP zawiera kilka plików `.tex` i pojawi się pole wyboru, wskaż dokument główny jako punkt wejścia.
+   - Jeśli zawiera ilustracje, bibliografię lub kilka plików `.tex` (np. dołączanych przez `\input`), wybierz wszystkie pliki razem albo wskaż folder w polu **Folder projektu**. Możesz też przeciągnąć je na stronę lub użyć jednego `.zip`. Zobacz [obsługiwane pliki i strukturę ZIP](/pl/docs/projects/).
+   - Jeśli wybierzesz tylko pliki `.tex`, określ, czy każdy ma zostać przekonwertowany jako niezależny dokument, czy wszystkie razem jako jeden dokument. Gdy jest wśród nich `main.tex`, wstępnie wybrana jest konwersja razem.
+   - Ukryte pliki i nieobsługiwane typy plików z folderu nie są wysyłane. Strona wymienia je przed konwersją.
+3. Plik `main.tex` na najwyższym poziomie jest dokumentem głównym (punktem wejścia). Jeśli go brakuje, a plików `.tex` jest kilka, wskaż dokument główny.
+   - Przed wysłaniem przeglądarka sprawdza, czy brakuje plików. Jeśli tak, pokazuje plik i wiersz z odwołaniem do brakującego pliku. Wybierz **Dodaj plik**, aby umieścić go we wskazanej lokalizacji, lub rozpocznij konwersję bez niego. Sprawdzanie może pominąć nazwy tworzone przez makra.
 4. Kliknij **Konwertuj do PDF**. Po zakończeniu na stronie wyników pojawią się PDF i podglądy stron.
+
+Do limitu trzech zadań wliczają się też te o nieznanym stanie. Jeśli dokumenty czekają, po przywróceniu połączenia wybierz **Wyślij ponownie**. Przeglądarka wznowi sprawdzanie przyjętych zadań.
 
 Aby użyć innego silnika niż LuaLaTeX, wybierz go w **Miejsce zapisu i opcje wyjściowe → Silnik**. [Środowisko renderowania](/app/environment/) pokazuje dostępne silniki i wyniki weryfikacji PDF, SVG oraz położenia SVG. pLaTeX i upLaTeX wymagają kolekcji japońskiej na serwerze.
 
@@ -29,7 +33,7 @@ Aby użyć innego silnika niż LuaLaTeX, wybierz go w **Miejsce zapisu i opcje w
 3. Włącz **Automatyczna kompilacja**, aby PDF aktualizował się po przerwie w pisaniu. Aby zaktualizować go od razu, kliknij **Kompiluj**.
 4. Kliknij **Zapisz wersję**, aby zachować źródła w historii. Polecenie **Edytuj od tej rewizji** pozwala kontynuować pracę od zapisanej wersji. Jeśli szkic już istnieje, aplikacja wymaga potwierdzenia przed jego zastąpieniem.
 
-Aby dodać lub załączyć pliki, wybierz **Zarządzaj plikami**. W sekcji **Ustawienia** możesz zmienić silnik, automatyczną kompilację i język wyświetlania lub zapisać wersję. Przycisk **⋯** w panelu PDF otwiera opcje powiększenia i PNG.
+Dodaj pliki przez **⋯** w panelu kodu. Menu **⋯** obok przycisku kompilacji pozwala zapisać wersję i otworzyć ustawienia. Powiększenie i format PNG znajdziesz w menu widoku PDF.
 
 W razie błędu kompilacji szkic i ostatni poprawny PDF pozostają dostępne. Wybierz błąd z nazwą pliku i numerem wiersza, aby przejść do tego wiersza. Na telefonie przełączaj się między **Kod**, **PDF** i **Błędy**. Jeśli PDF wolno się wyświetla, użyj **PNG (lekki podgląd)**.
 
@@ -49,11 +53,18 @@ Początkowo powstaje tylko podgląd PNG pierwszej strony. Kolejne są generowane
 
 - **[Historia](/app/history/)** pokazuje postęp i pliki wynikowe. Do tej samej strony wyników możesz wrócić po zamknięciu przeglądarki.
 - W sekcji **[Projekty](/app/projects/)** znajdziesz zapisane dokumenty i rewizje. Aby ponownie przetworzyć wcześniejsze źródła, otwórz rewizję i kliknij **Konwertuj ponownie**.
+- Otwórz [Miejsce](/app/storage/) w menu konta. Wybierz duże wyniki do usunięcia. Najpierw zapisz dane bez projektu.
 - W sekcji **[Środowisko renderowania](/app/environment/)** możesz wyszukiwać pakiety LaTeX i czcionki dostępne na serwerze.
+
+Historia odświeża się automatycznie. PDF, podgląd i dziennik mogą wygasać osobno. Wygasłe konwersje pozostają do wygaśnięcia wpisu. Usunięte znikają. W razie błędu sprawdź oryginalny komunikat. W zapisanych wersjach odnośnik z plikiem i numerem wiersza otwiera edytor.
+
+Po wygaśnięciu wyniku możesz ponowić konwersję z historii, jeśli pierwotne dane wejściowe i zadanie są nadal dostępne i nadal masz uprawnienia do konwersji.
 
 ## Pobieranie wejścia {#source-downloads}
 
 Zaloguj się jako właściciel wejścia. Otwórz szczegóły wejścia z wyniku zadania jednorazowego albo przejdź do `/app/sources/<sourceId>/`, jeśli znasz identyfikator. Strona pozwala pobrać oryginalny ZIP lub pojedynczy plik, dopóki wejście jest przechowywane i kwalifikuje się do pobrania.
+
+**Pobierz źródło i wyniki jako ZIP** w wyniku zadania jednorazowego umieszcza oryginalny `source.zip` i dostępne wyniki w jednym pliku ZIP. ZIP ze źródłem zapisanej rewizji pobierzesz na stronie projektu.
 
 ## Informacje publiczne i prywatne {#公開される情報}
 

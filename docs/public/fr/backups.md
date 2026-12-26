@@ -4,10 +4,10 @@ category: Auto-hébergement
 title: Créer, vérifier et restaurer des sauvegardes
 description: Distinguez sauvegardes périodiques et points de récupération avant mise à jour, vérifiez une archive et restaurez les données.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "e007218048fd"
-translatedFrom: "5919926de283"
+revision: "1bf04ce5a013"
+translatedFrom: "cfd924a080db"
 ---
 
 ## Contenu des sauvegardes {#何が保存されるか}
@@ -23,8 +23,8 @@ translatedFrom: "5919926de283"
 
 ## Créer une sauvegarde manuellement {#手動で作成する}
 
-1. Connectez-vous en tant que propriétaire et ouvrez **Administration → Système → Sauvegardes**.
-2. Cliquez sur **Créer une sauvegarde**, puis actualisez la page pour consulter le résultat du service. Sous **Dernière sauvegarde locale**, vérifiez le nom et l’heure de l’archive. **Espace libre pour les sauvegardes** indique l’espace disponible à destination.
+1. Connectez-vous en tant que propriétaire et ouvrez **[Administration → Sauvegardes](/admin/backups/)**.
+2. Choisissez **Créer une sauvegarde** et confirmez. Le résultat s’affiche automatiquement. Sous **Dernière sauvegarde locale**, vérifiez le nom et l’heure de l’archive. **Espace libre pour les sauvegardes** indique l’espace disponible à destination.
 3. Cliquez sur **Vérifier la dernière sauvegarde** et vérifiez le nom du fichier et l’heure sous **Dernière vérification**. La clé de déchiffrement doit être présente sur le serveur.
 
 ### Créer et vérifier depuis la ligne de commande {#コマンドで作成-検証する}

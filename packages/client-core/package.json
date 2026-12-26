@@ -11,6 +11,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./browser-refresh": {
+      "types": "./dist/browser-refresh.d.ts",
+      "import": "./dist/browser-refresh.js"
+    },
     "./status-interval": {
       "types": "./dist/status-interval.d.ts",
       "import": "./dist/status-interval.js"

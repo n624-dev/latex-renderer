@@ -4,10 +4,10 @@ category: Webbapp
 title: Konvertera dokument i webbläsaren
 description: Skapa en PDF från en TeX- eller ZIP-fil och visa resultat från tidigare konverteringar.
 navOrder: 12
-updated: "2026-12-05"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "31ec622b466a"
-translatedFrom: "9e0ef43afa5c"
+revision: "3e573e8a7bd3"
+translatedFrom: "558ed87fc42a"
 ---
 
 ## Skapa en PDF i webbläsaren {#ブラウザでpdfへ変換}
@@ -15,10 +15,14 @@ translatedFrom: "9e0ef43afa5c"
 1. Öppna [webbappen](/app/) och logga in på det sätt som administratören har angett.
 2. Välj filerna eller dra dem till sidan.
    - Om dokumentet består av en enda fil väljer du `.tex` direkt.
-   - Innehåller dokumentet bilder, en bibliografi eller flera `.tex`-filer (till exempel via `\input`), lägg dokumentet och alla filer det behöver i en `.zip`. Se [Filtyper och ZIP-struktur](/sv/docs/projects/).
-   - Väljer du flera separata `.tex`-filer konverteras var och en som ett eget dokument.
-3. Om ZIP-arkivet innehåller flera `.tex`-filer och en väljare visas, välj huvuddokumentet som startfil.
+   - Innehåller dokumentet bilder, en bibliografi eller flera `.tex`-filer (till exempel via `\input`), välj alla filer tillsammans eller välj mappen under **Projektmapp**. Du kan också dra dem till sidan eller använda en enda `.zip`. Se [Filtyper och ZIP-struktur](/sv/docs/projects/).
+   - Väljer du bara `.tex`-filer anger du om varje fil ska konverteras som ett eget dokument eller alla tillsammans som ett dokument. Tillsammans är förvalt när `main.tex` finns med.
+   - Dolda filer och filtyper som inte stöds skickas inte från en mapp. Sidan listar dem före konverteringen.
+3. En `main.tex` på översta nivån är huvuddokumentet (startfilen). Om den saknas och det finns flera `.tex`-filer väljer du huvuddokumentet.
+   - Före uppladdningen kontrollerar webbläsaren om det saknas filer. Om en fil saknas ser du vilken fil och rad som hänvisar till den. Välj **Lägg till fil** för att lägga den på rätt sökväg eller konvertera ändå. Kontrollen kan missa namn som skapats med makron.
 4. Klicka på **Konvertera till PDF**. När konverteringen är klar visas PDF-filen och förhandsvisningar av sidorna på resultatsidan.
+
+Jobb med okänd status räknas in i gränsen på tre. Om dokument väntar väljer du **Skicka igen** när anslutningen är tillbaka. Webbläsaren fortsätter att kontrollera de godkända jobben.
 
 Välj en annan motor än LuaLaTeX under **Mål och utdataalternativ → Motor**. I [renderingsmiljön](/app/environment/) ser du vilka motorer som finns och om PDF, SVG och SVG-positioner har verifierats. pLaTeX och upLaTeX kräver den japanska språksamlingen på servern.
 
@@ -29,7 +33,7 @@ Välj en annan motor än LuaLaTeX under **Mål och utdataalternativ → Motor**.
 3. Aktivera **Kompilera automatiskt** för att uppdatera PDF-filen när du gör en paus i skrivandet. Klicka på **Kompilera** för att uppdatera direkt.
 4. Klicka på **Spara en version** för att spara underlaget i historiken. Välj **Redigera från denna revision** för att fortsätta från en sparad version. Finns det redan ett utkast får du bekräfta innan det ersätts.
 
-Öppna **Hantera filer** för att lägga till eller bifoga filer. Under **Inställningar** väljer du motor, automatisk kompilering och visningsspråk, eller sparar en version. Knappen **⋯** i PDF-panelen öppnar alternativen för zoom och PNG.
+Lägg till filer via **⋯** i kodpanelen. I menyn **⋯** bredvid kompileringsknappen kan du spara en version och öppna inställningarna. Välj zoom och PNG i visningsmenyn för PDF.
 
 Om kompileringen misslyckas behålls utkastet och den senaste fungerande PDF-filen. Välj ett fel med filnamn och radnummer för att gå till raden. På mobilen växlar du mellan **Kod**, **PDF** och **Fel**. Använd **PNG (resurssnål förhandsvisning)** om PDF-filen laddar långsamt.
 
@@ -49,11 +53,18 @@ Till en början skapas bara PNG-förhandsvisningen av första sidan. Övriga sid
 
 - **[Historik](/app/history/)** visar förlopp och resultatfiler. Du kan återvända till samma resultatsida även efter att du stängt webbläsaren.
 - **[Projekt](/app/projects/)** visar sparade dokument och revisioner. För att konvertera ett tidigare underlag öppnar du revisionen och klickar på **Konvertera igen**.
+- Öppna [Lagring](/app/storage/) i kontomenyn. Välj stora resultat att radera. Spara först indata utan projekt.
 - I **[Renderingsmiljö](/app/environment/)** kan du söka efter LaTeX-paket och typsnitt som finns på servern.
+
+Historiken uppdateras automatiskt. PDF, förhandsvisning och logg kan löpa ut separat. Utgångna konverteringar visas tills historikposten går ut. Raderade konverteringar försvinner. Läs originalmeddelandet vid fel. För sparade versioner öppnar länken med fil och rad redigeraren.
+
+När resultatet har gått ut kan du försöka igen från historiken om ursprungliga indata och jobbet finns kvar och du fortfarande har behörighet att konvertera.
 
 ## Hämta ett underlag {#source-downloads}
 
 Logga in som underlagets ägare. Öppna underlagsdetaljerna i resultatet för ett fristående jobb eller gå till `/app/sources/<sourceId>/` om du känner till ID:t. Sidan visar om underlaget är tillgängligt. Där kan du hämta den ursprungliga ZIP-filen eller en enskild fil så länge underlaget är sparat och får hämtas.
+
+**Ladda ner källan och resultaten som ZIP** i resultatet för ett fristående jobb samlar den ursprungliga `source.zip` och de tillgängliga resultaten i en ZIP-fil. Käll-ZIP för en sparad revision hämtar du på projektsidan.
 
 ## Publik och privat information {#公開される情報}
 

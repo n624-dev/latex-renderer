@@ -4,10 +4,10 @@ category: Problemen oplossen en beveiliging
 title: Problemen oplossen
 description: Achterhaal de oorzaak van problemen met inloggen, installeren, converteren en downloaden.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-25"
 since: "v1.0.0"
-revision: "0fc133d62925"
-translatedFrom: "e5ae8bbeddd2"
+revision: "6dc4f47d40ec"
+translatedFrom: "59b55b859db2"
 ---
 
 ## Waar begin je? {#確認する順序}
@@ -47,7 +47,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **De bestemming is in gebruik of je ziet `OUTPUT_BUSY`.**
   Sluit de viewer waarin de PDF geopend is of wacht tot het proces dat in de map schrijft klaar is. Probeer de download daarna opnieuw.
 - **Het resultaat is verlopen of er is te weinig opslagruimte.**
-  Converteer bij een verlopen resultaat de opgeslagen revisie of de lokale bestanden opnieuw. Heb je je quotum bereikt, verwijder dan voltooide taken die je niet meer nodig hebt. Is de serverschijf vol, waarschuw de beheerder.
+  Converteer bij een verlopen resultaat de opgeslagen revisie of de lokale bestanden opnieuw. Heb je je quotum bereikt, verwijder dan voltooide taken die je niet meer nodig hebt. Is de serverschijf vol, waarschuw de beheerder. Je kunt ook [opgeslagen revisies plannen en verwijderen](/nl/docs/cli/#revision-cleanup) die je niet meer nodig hebt.
 
 ## Opslag van renderuitvoer op een zelfgehoste server {#output-storage}
 

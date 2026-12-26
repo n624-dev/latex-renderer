@@ -1,3 +1,4 @@
+import { mutateConversion } from "../apps/admin-web/src/browser/app/job-actions.js";
 import { readFileSync } from "node:fs";
 import { Script } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,27 +9,36 @@ import {
   createAdminSourceRef,
   fetchAdminRenderTargets,
   fetchRenderJob,
-  inspectZip,
-  inspectZipCandidates,
+  parseRenderTicket,
+  uploadRenderZip,
+} from "../apps/admin-web/src/browser/admin-render/api.js";
+import { withAdminJobTicket } from "../apps/admin-web/src/browser/admin-render/job-ticket.js";
+import { runBoundedBatch } from "../apps/admin-web/src/browser/render/batch.js";
+import { sha256Hex } from "../apps/admin-web/src/browser/render/bytes.js";
+import { readSourceLimits } from "../apps/admin-web/src/browser/render/capabilities.js";
+import { RenderDiagnostic } from "../apps/admin-web/src/browser/render/diagnostics.js";
+import {
+  type BrowserJobStatus,
+  finishedPdf,
   parseJobArtifact,
   parseJobStatus,
-  parseRenderTicket,
-  RenderDiagnostic,
-  readSourceLimits,
-  runBoundedBatch,
-  sha256Hex,
-  uploadRenderZip,
+} from "../apps/admin-web/src/browser/render/job-status.js";
+import type { RenderFetch } from "../apps/admin-web/src/browser/render/responses.js";
+import {
+  inspectZip,
+  inspectZipCandidates,
+} from "../apps/admin-web/src/browser/render/zip-inspection.js";
+import {
   zipSingleTex,
   zipSourceFiles,
-  withAdminJobTicket,
-  type RenderFetch,
-} from "../apps/admin-web/src/assets/render-script.js";
+} from "../apps/admin-web/src/browser/render/zip-writer.js";
 import { adminRenderPage } from "../apps/admin-web/src/templates-admin.js";
+import { SOURCE_FILE_EXTENSIONS } from "../packages/shared/src/resource-limits.js";
 import {
   appBrowserConfig,
   localizedAppScript,
 } from "../apps/admin-web/src/assets/localized-app-script.js";
-import { installApp } from "../apps/admin-web/src/assets/app-script.js";
+import { installApp } from "../apps/admin-web/src/browser/app.js";
 import {
   loweredSourceLimits,
   raisedSourceLimits,
@@ -49,6 +59,7 @@ describe("admin batch bearer renewal", () => {
       expiresAt: "2000-01-01T00:00:00Z",
     };
     const used: string[] = [];
+    const renewed = vi.fn();
     const fetcher: RenderFetch = (url, init) => {
       const address =
         typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
@@ -79,8 +90,10 @@ describe("admin batch bearer renewal", () => {
         expect(ticket).toBe("new");
         return Promise.resolve();
       },
+      renewed,
     );
     expect(used).toEqual(["old-csrf", "new-csrf"]);
+    expect(renewed).toHaveBeenCalledExactlyOnceWith("new-csrf");
   });
   it.each([1799, 1800, 1801])(
     "renews at the server expiry boundary (%s seconds)",
@@ -170,6 +183,53 @@ describe("admin batch bearer renewal", () => {
     expect(failures).toHaveBeenCalledTimes(2);
     expect(second).toHaveBeenCalledOnce();
   });
+  it("lets the first poll leave a shared renewal without interrupting cancellation", async () => {
+    const access = {
+      jobId: `job_${"b".repeat(32)}`,
+      jobTicket: "old",
+      expiresAt: "2000-01-01T00:00:00Z",
+    };
+    let release!: (response: Response) => void;
+    const fetcher = vi.fn<RenderFetch>().mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const poll = new AbortController();
+    const read = vi.fn((ticket: string) => Promise.resolve(ticket));
+    const waiting = withAdminJobTicket(
+      fetcher,
+      ORIGIN,
+      "csrf",
+      access,
+      read,
+      undefined,
+      undefined,
+      poll.signal,
+    );
+    const cancel = withAdminJobTicket(
+      fetcher,
+      ORIGIN,
+      "csrf",
+      access,
+      (ticket) => Promise.resolve(ticket),
+    );
+    poll.abort();
+    await expect(waiting).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetcher.mock.calls[0]?.[1]?.signal?.aborted).toBe(false);
+    expect(read).not.toHaveBeenCalled();
+    release(
+      Response.json({
+        jobId: access.jobId,
+        jobTicket: "new",
+        expiresAt: "2099-01-01T00:00:00Z",
+      }),
+    );
+    await expect(cancel).resolves.toBe("new");
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(access).not.toHaveProperty("renewal");
+  });
   it.each([401, 403, 410])(
     "does not bypass an unavailable admin session or retained artifact boundary (HTTP %s)",
     async (status) => {
@@ -203,6 +263,26 @@ describe("admin batch bearer renewal", () => {
     },
   );
 });
+
+it.each([
+  ["succeeded", undefined, true],
+  ["failed", "succeeded", true],
+  ["failed", "failed", false],
+  ["running", "succeeded", false],
+] as const)(
+  "offers the PDF of a %s Job with PDF stage %s: %s",
+  (status, pdf, offered) => {
+    const artifact = { relativePath: "result.pdf" };
+    const job = {
+      status,
+      artifacts: [artifact],
+      ...(pdf && {
+        stages: { pdf: { status: pdf }, svg: { status: "failed" } },
+      }),
+    } as unknown as BrowserJobStatus;
+    expect(finishedPdf(job)).toBe(offered ? artifact : undefined);
+  },
+);
 
 describe("Web render ZIP preflight", () => {
   it.each([
@@ -458,6 +538,20 @@ describe("Web render ZIP preflight", () => {
     expect(maximum).toBe(3);
   });
 
+  it("keeps other slots working while interrupted Jobs hold theirs", async () => {
+    const started: number[] = [];
+    await runBoundedBatch(
+      [1, 2, 3, 4, 5, 6],
+      3,
+      (item) => {
+        started.push(item);
+        return Promise.resolve();
+      },
+      (item) => item === 2 || item === 4,
+    );
+    expect(started).toEqual([1, 2, 3, 4, 5]);
+  });
+
   it("ships a self-contained script without credential persistence", () => {
     const renderScript = readFileSync(
       new URL(
@@ -505,55 +599,19 @@ describe("Web render ZIP preflight", () => {
       suffix: "",
     },
   ] as const)(
-    "lets a regular user $action a $status Job from its detail page",
-    async ({ status, canRetry, action, method, suffix }) => {
-      vi.useFakeTimers();
-      class ElementFixture {
-        children: ElementFixture[] = [];
-        textContent = "";
-        hidden = false;
-        onclick?: () => void;
-        after = vi.fn<(element: ElementFixture) => void>();
-        insertAdjacentHTML = vi.fn();
-        getButtons() {
-          return this.children.filter((item) => item.tag === "button");
-        }
-        constructor(readonly tag: string) {}
-        append(...children: ElementFixture[]) {
-          this.children.push(...children);
-        }
-        appendChild(child: ElementFixture) {
-          this.append(child);
-          return child;
-        }
-        replaceChildren(...children: ElementFixture[]) {
-          this.children = children;
-        }
-        querySelector() {
-          return null;
-        }
-        querySelectorAll(selector: string) {
-          return selector === "button" ? this.getButtons() : [];
-        }
-        setAttribute() {}
-      }
-      const detail = new ElementFixture("main");
-      const admin = new ElementFixture("a");
+    "sends the owner $action request for a $status Job with CSRF",
+    async ({ action, method, suffix }) => {
+      const admin = { hidden: false };
       const assign = vi.fn();
       const detailPath = `/app/jobs/${JOB_ID}/`;
       const endpoint = `/app/api/v1/jobs/${JOB_ID}`;
       const retryId = `job_${"b".repeat(32)}`;
       vi.stubGlobal("document", {
         documentElement: { lang: "en" },
-        body: { dataset: { appPage: "history" } },
+        body: { dataset: { appPage: "none" } },
         querySelector: (selector: string) =>
-          selector === "#app-job-detail"
-            ? detail
-            : selector === "#admin-link"
-              ? admin
-              : null,
+          selector === "#admin-link" ? admin : null,
         querySelectorAll: () => [],
-        createElement: (tag: string) => new ElementFixture(tag),
       });
       vi.stubGlobal("location", {
         href: ORIGIN + detailPath,
@@ -579,30 +637,6 @@ describe("Web render ZIP preflight", () => {
           return Promise.resolve(
             Response.json({ role: "user", isAdmin: false }),
           );
-        if (path === endpoint + "/access-ticket")
-          return Promise.resolve(Response.json(access));
-        if (path === endpoint && init?.method === undefined)
-          return Promise.resolve(
-            Response.json({
-              entrypoint: "main.tex",
-              status,
-              canRetry,
-              retryOfJobId: null,
-              sourceId: null,
-            }),
-          );
-        if (path === `/api/v1/jobs/${JOB_ID}`)
-          return Promise.resolve(
-            Response.json({
-              id: JOB_ID,
-              status,
-              errorCode: null,
-              errorMessage: null,
-              retentionExpiresAt: null,
-              artifacts: [],
-              previews: [],
-            }),
-          );
         if (!init?.method)
           throw new Error(`Unexpected fixture request ${path}`);
         mutations.push({ path, method: init.method, headers: headers(init) });
@@ -618,33 +652,11 @@ describe("Web render ZIP preflight", () => {
       const config = appBrowserConfig("en");
       await installApp(config, fetcher);
       expect(admin.hidden).toBe(true);
-      const panel = detail.after.mock.calls[0]?.[0];
-      expect(panel).toBeDefined();
-      const controls = panel?.children[0];
-      const labels =
-        status === "queued"
-          ? [config.jobActions.cancel]
-          : [config.jobActions.retry, config.jobActions.delete];
-      await vi.waitFor(() =>
-        expect(
-          controls?.getButtons().map((button) => button.textContent),
-        ).toEqual(labels),
-      );
-      const button = controls
-        ?.getButtons()
-        .find((item) => item.textContent === config.jobActions[action]);
-      expect(button?.onclick).toBeTypeOf("function");
-      button?.onclick?.();
-      await vi.waitFor(() => {
-        if (action === "cancel")
-          expect(panel?.children[1]?.textContent).toBe(
-            config.jobActions.canceled,
-          );
-        else
-          expect(assign).toHaveBeenCalledExactlyOnceWith(
-            action === "retry" ? `/app/jobs/${retryId}/` : "/app/history/",
-          );
-      });
+      await mutateConversion(fetcher, JOB_ID, action, crypto.randomUUID());
+      if (action === "retry")
+        expect(assign).toHaveBeenCalledExactlyOnceWith(
+          "/app/jobs/" + retryId + "/",
+        );
       expect(mutations).toHaveLength(1);
       expect(mutations[0]).toMatchObject({ path: endpoint + suffix, method });
       expect(mutations[0]?.headers.get("X-CSRF-Token")).toBe("fixture-csrf");
@@ -657,7 +669,9 @@ describe("Web render ZIP preflight", () => {
     const page = adminRenderPage();
 
     expect(page).toContain('type="file"');
-    expect(page).toContain('accept=".zip,.tex,.bib,.sty,.cls,.png');
+    expect(page).toContain(
+      `accept=".zip,${SOURCE_FILE_EXTENSIONS.join(",")},application/zip"`,
+    );
     expect(page).toContain("webkitdirectory");
     expect(page).toContain("multiple");
     expect(page).toContain('role="status"');

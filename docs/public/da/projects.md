@@ -4,16 +4,16 @@ category: Projekter
 title: Klargør TeX- og ZIP-filer
 description: Vælg de filer, der skal sendes, kontroller grænserne, og konfigurer skabeloner og litteraturlister for hver motor.
 navOrder: 50
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "7991f6d81302"
-translatedFrom: "bbec825625fd"
+revision: "37819e098ea9"
+translatedFrom: "c13ad4f9bc51"
 ---
 
 ## Projektstruktur {#構成}
 
 - **Dokument i en enkelt fil.** Upload `.tex` direkte i webappen, eller kør `n624-latex main.tex` i CLI.
-- **Dokument med billeder, bibliografi eller flere kildefiler.** Pak alt i **ét ZIP-arkiv**, som bevarer relative stier. I CLI kan du også angive en mappe.
+- **Dokument med billeder, bibliografi eller flere kildefiler.** Bevar de relative stier. I webappen vælger du filerne samlet eller en hel mappe. Du kan også pakke alt i **ét ZIP-arkiv**. I CLI kan du angive en mappe direkte.
 - **Opret ZIP-arkivet.** Vælg mappens indhold, f.eks. `main.tex` og `images/`, når du komprimerer. Tager du den overordnede mappe med, skal du angive en startsti som `project/main.tex` ved konvertering.
 
 ```text
@@ -66,9 +66,15 @@ Dokumenter, der konverteres i webappen (`/app/`), gemmes i projekter.
 - **Konvertér en tidligere revision.** Klik på **Konverter igen** for at bruge det gemte dokument og den gemte motor. Hvis du ændrer outputformatet her, føjes resultatet til samme revisions konverteringshistorik.
 - **Deling og sletning.** Webappen, CLI, HTTP-API'et og MCP deler brugerens projekter og revisioner. Når et projekt slettes, skjules dets post. Eksisterende input og output ryddes efter deres opbevaringstid. Kontakt administratoren, hvis fuldstændig sletning er nødvendig med det samme. Input, som aktive revisioner henviser til, tæller med i brugerens kvote. Se [Deling og opbevaring](/da/docs/reference/#保存プロジェクトの共有-保持).
 
+Åbn revisionsmenuen (…) for at se konverteringer og vælge den endelige version. Kladden slettes med projektet. Den nyeste revisions ZIP udelader ikke-gemte ændringer.
+
+**[Lager og oprydning i revisioner](/app/storage/)** · Vælg om nødvendigt et projekt og slet gamle revisioner. Revisioner slettes straks og permanent. Plads frigives efter udløb og ophør af backupbeskyttelse.
+
 ### Slutversion af et projekt {#project-final-version}
 
 Projektejeren kan markere et afsluttet job fra en bestemt gemt revision som slutversion, hvis det publicerede PDF-dokument stadig er gyldigt. PDF-dokumentet og publicerede SVG-filer bevares uden udløbsdato, så længe jobbet er valgt. Fjern valget, før du sletter projektet eller det valgte job. Hvis valget fjernes eller erstattes, bruger det tidligere job igen sin oprindelige frist, som allerede kan være udløbet.
+
+På projektsiden i webappen bruger du **Vælg som slutversion** i konverteringshistorikken eller **Fjern slutversion** for at fjerne valget. Før valget erstattes eller fjernes, skal du bekræfte, at de tidligere filer får deres oprindelige frist igen. I MCP læser du valget med `get_project_final_version` og ændrer det med `update_project_final_version`. Ændringer via direkte Remote MCP og offentlig MCP kræver `mcp:delete`. En AI-klient skal forklare virkningen og få din bekræftelse, før den erstatter eller fjerner valget.
 
 Læs `selectionRevision` med [`projects final`](/da/docs/cli/#project-final-version). Send værdien til `projects mark-final` for at ændre valget eller til [`projects unmark-final`](/da/docs/cli/#project-final-version) for at fjerne det. Ved markering kan du kun udelade værdien, hvis valget aldrig er blevet ændret.
 
@@ -95,7 +101,7 @@ Jobbets tilstand og resultatfilernes opbevaringstid gælder stadig. Forhåndsvis
 
 Nye projekter åbnes med en tom `main.tex`. Så længe hoveddokumentet er tomt, kan du begynde med en skabelon. For at fortsætte fra en gemt version skal du vælge **Rediger fra denne revision**. Bekræft, før en eksisterende kladde erstattes.
 
-Hvis du kun vil kompilere efter behov, skal du slå **Kompilér automatisk** fra og klikke på **Kompilér**. Vælg **Output for den gemte version**, og klik på **Gem en version** for at bevare kladden og dens indstillinger. For at få SVG skal du åbne den gemte revision og klikke på **Konverter igen**.
+Hvis du kun vil kompilere efter behov, skal du slå **Kompilér automatisk** fra og klikke på **Kompilér**. Vælg **⋯** → **Gem en version** → **Output for den gemte version**, og klik på **Gem en version** for at bevare kladden og dens indstillinger. For at få SVG skal du åbne den gemte revision og klikke på **Konverter igen**.
 Editoren viser kompileringsstatus og forhåndsvisning, mens du arbejder.
 
 ## Filer, som ikke sendes med {#送信から除外されるもの}

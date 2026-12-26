@@ -1,3 +1,15 @@
+import {
+  patchReadout,
+  planRows,
+} from "@latex-renderer/client-core/browser-refresh";
+import {
+  managementRefresh,
+  adminSource,
+  invalidateDialog,
+  updatePanel,
+} from "./management-refresh.js";
+import { formatDate, timeZoneLabel } from "../format.js";
+import { statusBadge } from "../status.js";
 import type { MaintenanceMode } from "@latex-renderer/contracts";
 import type { RendererOutputStatus } from "../../../../../deploy/scripts/renderer-output-settings.mjs";
 import type {
@@ -11,7 +23,11 @@ import type { AdminMessage } from "../../admin-messages.js";
 import { createBackups } from "./backups.js";
 import { healthStatus } from "./health-status.js";
 import { managementWork } from "./management-work.js";
-import { resourceStatus, type ShortageLimit } from "./resource-status.js";
+import {
+  resourceReasonMessages,
+  resourceStatus,
+  type ShortageLimit,
+} from "./resource-status.js";
 import { reverseProxyWarning } from "./reverse-proxy-warning.js";
 import { formText, required, requireElement, type AdminView } from "./view.js";
 import { workerUnavailableLabel } from "./worker-status.js";
@@ -20,6 +36,7 @@ import { outputStatusRows } from "../../../../../packages/server-setup-core/src/
 type RuntimeLimit = EffectiveRuntimeSetting;
 
 interface SystemStatus {
+  jobs?: { status: string; count: number }[];
   maintenance: MaintenanceMode;
   worker: string;
   writeEnabled: boolean;
@@ -49,6 +66,7 @@ interface AuditPage {
     id: string;
     created_at: string;
     actor_type: string;
+    actor_id?: string | null;
     action: string;
     target_type: string;
     target_id: string;
@@ -94,7 +112,6 @@ export function auditTypeLabel(kind: "actor" | "target", type: string) {
 export function createSystem(view: AdminView) {
   const {
     adminMessage: t,
-    bindAction,
     confirmDialog,
     details,
     displayLabel,
@@ -103,252 +120,218 @@ export function createSystem(view: AdminView) {
     me,
     out,
     request,
-    section,
     table,
   } = view;
   const { backups } = createBackups(view);
   const label = (key: AdminMessage) => esc(t(key));
   const panel = (key: AdminMessage, content: string) =>
-    section(t(key), content);
+    `<section class="sec"><h2>${label(key)}</h2>${content}</section>`;
   const post = (path: string, value: object) =>
     request(path, { method: "POST", ...view.jsonBody(value) });
 
-  async function system() {
-    const [status, configResponse, keys] = await Promise.all([
-      request("/system/status") as Promise<SystemStatus>,
-      request("/system/config") as Promise<{
-        effective?: RuntimeLimit[] | null;
-      }>,
-      request("/system/ticket-keys") as Promise<TicketKeys>,
-    ]);
-    const settingLabels: Readonly<Record<string, string>> = {
-      max_queue_length: t("maximumQueueLength"),
-      max_user_active_jobs: t("concurrentConversionLimitPerUser"),
-      max_service_account_active_jobs: t(
-        "concurrentConversionLimitPerServiceAccount",
-      ),
-      max_user_storage_bytes: t("storageQuotaPerUser"),
-      renderer_memory_psi_limit_percent: t("memoryPsiLimit"),
-      renderer_io_psi_limit_percent: t("ioPsiLimit"),
-      resource_shortage_limit_minutes: t("shortageLimit"),
-      source_orphan_retention_minutes: t("retentionForUnusedInputFiles"),
-      artifact_retention_hours: t("oneOffArtifactRetention"),
-      source_retention_hours: t("oneOffSourceRetention"),
-      project_artifact_retention_hours: t("projectArtifactRetention"),
-      preview_retention_hours: t("renderPreviewRetention"),
-      log_retention_hours: t("renderLogRetention"),
-      draft_preview_retention_hours: t("draftPreviewRetention"),
-      draft_preview_keep_generations: t("retentionMaxGenerations"),
-      draft_preview_max_retained_bytes_per_project: t("draftPreviewSizeLimit"),
-      job_history_retention_days: t("jobHistoryRetention"),
-    } satisfies Record<RuntimeLimit["key"], string>;
-    const sourceLabels: Record<RuntimeLimit["source"], string> = {
-      database: t("adminOverride"),
-      host: t("hostSetting"),
-      default: t("builtInDefault"),
-    };
-    const configs = (configResponse.effective ?? []).map((entry) => {
-      const { key, value, fallback, minimum, maximum } = entry;
-      const isBytes = entry.unit === "bytes";
-      const mib = 1024 ** 2;
-      // An open-ended maximum such as Number.MAX_SAFE_INTEGER is not a whole
-      // MiB. Choose the unit from the values an operator sets and sees, and
-      // round the maximum down to the largest whole unit below it.
-      const scale =
-        isBytes &&
-        [value, fallback, minimum].every((n) => Number(n) % mib === 0)
-          ? mib
-          : 1;
-      let unit = "";
-      if (isBytes) unit = scale === mib ? "MiB" : "B";
-      if (entry.unit === "minutes") unit = t("min");
-      if (entry.unit === "percent") unit = "%";
-      const timeUnit =
-        entry.unit === "hours" ? "hour" : entry.unit === "days" ? "day" : null;
-      const time =
-        timeUnit &&
-        new Intl.NumberFormat(document.documentElement.lang || undefined, {
-          style: "unit",
-          unit: timeUnit,
-        });
-      const format = (n: number | "off") =>
-        n === "off" || (n === 0 && entry.minimumEnabled !== undefined)
-          ? t("resourceOff")
-          : time
-            ? time.format(n)
-            : unit
-              ? `${n / scale} ${unit}`
-              : String(n / scale);
-      return {
-        ...entry,
-        label: settingLabels[key] ?? key,
-        value: value === "off" ? value : value / scale,
-        min: minimum / scale,
-        max: Math.floor(maximum / scale),
-        scale,
-        unit,
-        format,
-        display: format(value),
-        fallbackDisplay: format(fallback),
-      };
+  async function settings() {
+    const signal = view.beginManagerWatch();
+    const live = managementRefresh(view, signal);
+    let previous = "";
+    const source = adminSource("/system/config", (value) => {
+      const response = value as { effective?: RuntimeLimit[] };
+      if (!Array.isArray(response.effective))
+        throw new Error(t("theServerReturnedAnInvalidResponse"));
+      const next = JSON.stringify(response.effective);
+      if (previous === next) return;
+      if (previous) invalidateDialog(view);
+      if (!render(response.effective)) return false;
+      previous = next;
     });
-    const settingsTable = table(
-      configs,
-      [
-        [t("settings"), "label"],
-        [t("effectiveValue"), "display"],
-        [t("configurationSource"), (config) => sourceLabels[config.source]],
-        [t("hostDefault"), "fallbackDisplay"],
-      ],
-      (config) => `
-        <button class="secondary" data-config="${esc(config.key)}">${label("edit")}</button>
-        ${config.source === "database" ? `<button class="secondary" data-config-reset="${esc(config.key)}">${label("returnToHostDefault")}</button>` : ""}
-      `,
-    );
-    const renderingLabels: Readonly<Record<string, string>> = {
-      idle: t("standbyStartsOnRequest"),
-      starting: t("starting"),
-      unavailable: t("unavailable"),
-    };
-    const serviceStates: Readonly<Record<string, string>> = {
-      running: t("running"),
-      ...renderingLabels,
-    };
-    const serviceLabels: Readonly<Record<string, string>> = {
-      "latex-renderer-web.service": "Web",
-      "latex-renderer-admin-web.service": "Web",
-      "latex-renderer-api.service": t("rendererApi"),
-      "latex-renderer-internal-api.service": t("internalApi"),
-      "latex-renderer-admin-api.service": t("adminApi"),
-      "latex-renderer-remote-mcp.service": t("aiIntegrations"),
-    };
-    const httpServices = status.httpServices?.managed
-      ? panel(
-          "httpServices",
-          table(status.httpServices.services, [
-            [t("service"), ({ service }) => serviceLabels[service] || service],
-            [
-              t("status"),
-              ({ state }) => serviceStates[state] || t("couldNotVerify"),
-            ],
-          ]),
-        )
-      : "";
-    const workerLabel =
-      workerUnavailableLabel(
-        status.rendering?.state,
-        status.rendering?.reason,
-        t,
-      ) ??
-      (renderingLabels[status.rendering?.state ?? ""] ||
-        displayLabel(status.worker));
-    const output = status.rendering?.output;
-    const keySummary = keys.verificationKids.length
-      ? `<button id="ticket-revoke" class="danger">${label("revokeOldSigningKey")}</button>`
-      : `<p class="muted">${label("noVerificationKeysAreAvailableTo")}</p>`;
-    const statusSection = panel(
-      "status",
-      `<dl class="details">
-        <dt>${label("maintenance")}</dt><dd>${esc(displayLabel(status.maintenance))}</dd>
-        <dt>${label("worker")}</dt><dd>${esc(workerLabel)}</dd>
-        <dt>${label("writes")}</dt><dd>${status.writeEnabled ? t("enabled") : t("paused")}</dd>
-        ${
-          output?.lastVerification
-            ? outputStatusRows(output, t)
-                .map(
-                  ([name, value]) =>
-                    `<dt>${esc(name)}</dt><dd>${esc(value)}</dd>`,
-                )
-                .join("")
-            : ""
-        }
-      </dl>${output?.effectiveMode === "monitoring" ? `<p class="notice warning">${label("outputMonitoringWarning")}</p>` : output?.configuredMode === "tmpfs" ? `<p class="notice warning">${label("outputTmpfsWarning")}</p>` : output?.warning ? `<p class="notice warning">${esc(output.warning)}</p>` : ""}<details><summary>${label("detailedDataJson")}</summary><pre id="system-json"></pre></details>`,
-    );
-    out.innerHTML =
-      reverseProxyWarning(view, status.reverseProxyWarning) +
-      statusSection +
-      (status.health === undefined
-        ? ""
-        : panel("healthStates", healthStatus(view, status.health))) +
-      (status.rendering?.admission === undefined
-        ? ""
-        : panel(
-            "resourceStatus",
-            resourceStatus(
-              view,
-              status.rendering.admission,
-              status.rendering.shortageLimit,
-            ),
-          )) +
-      (status.managementWork?.length
-        ? panel(
-            "managementWorkWaiting",
-            managementWork(view, status.managementWork),
-          )
-        : "") +
-      httpServices +
-      panel("settings", settingsTable) +
-      panel(
-        "maintenance",
-        `<p><strong>${label("readOnly2")}</strong> ${label("stopNewWorkAndAllowReads")} <strong>${label("emergencyLockdown2")}</strong> ${label("stopAllUse")} <strong>${label("clear")}</strong> ${label("returnToNormalOperation")}</p>
-        <div class="actions"><button data-maint="read-only">${label("readOnly")}</button><button data-maint="lockdown" class="danger">${label("emergencyLockdown")}</button><button data-maint="normal" class="secondary">${label("clear2")}</button></div>`,
-      ) +
-      panel(
-        "worker",
-        `<p class="muted">${label("pauseStopsTheWorkerFromTaking")}</p>
-        <div class="actions"><button data-worker="pause">${label("pause")}</button><button data-worker="drain">${label("drain")}</button><button data-worker="resume">${label("resume")}</button></div>`,
-      ) +
-      (me.role === "owner"
-        ? panel(
-            "advancedActions",
-            `<details><summary>${label("signingKeyRevocation")}</summary>
-          <div class="notice warning"><strong>${esc(t("cannotRevokeActiveKey", { keyId: keys.activeKid }))}</strong> ${label("switchToANewKeyAnd")}</div>
-          <div class="actions">${keySummary}</div></details>`,
-          )
-        : "");
-    const statusJson = requireElement(out, "#system-json");
-    statusJson.textContent = JSON.stringify(status, null, 2);
-
-    const setConfig = (
-      key: string,
-      value: number | string,
-      reason: FormDataEntryValue | null,
-    ) =>
-      request("/system/config", {
-        method: "PATCH",
-        ...view.jsonBody({ key, value, reason }),
-      });
-    const resetConfig = (key: string, reason: FormDataEntryValue | null) =>
-      post("/system/config/reset", { key, reason });
-    async function retentionImpact(key: string, value?: number) {
-      const query = new URLSearchParams({ key });
-      if (value !== undefined) query.set("value", String(value));
-      return (await request("/system/config/preview?" + query.toString())) as {
-        currentValue: number;
-        proposedValue: number;
-        existingItemsChanged: number;
-        effectiveHours?: {
-          oneOff: { current: number; proposed: number };
-          project: { current: number; proposed: number };
-        };
-        sharedSourceDeadlineMayExtend?: true;
+    const initial = await request("/system/config", {
+      signal,
+      retryInitialRead: true,
+    });
+    if (signal.aborted) return;
+    source.change(initial);
+    live.watch("return", [source], undefined, Date.now());
+    function render(entries: RuntimeLimit[]) {
+      const settingLabels: Readonly<Record<string, string>> = {
+        max_queue_length: t("maximumQueueLength"),
+        max_user_active_jobs: t("concurrentConversionLimitPerUser"),
+        max_service_account_active_jobs: t(
+          "concurrentConversionLimitPerServiceAccount",
+        ),
+        max_user_storage_bytes: t("storageQuotaPerUser"),
+        renderer_memory_psi_limit_percent: t("memoryPsiLimit"),
+        renderer_io_psi_limit_percent: t("ioPsiLimit"),
+        resource_shortage_limit_minutes: t("shortageLimit"),
+        source_orphan_retention_minutes: t("retentionForUnusedInputFiles"),
+        artifact_retention_hours: t("oneOffArtifactRetention"),
+        source_retention_hours: t("oneOffSourceRetention"),
+        project_artifact_retention_hours: t("projectArtifactRetention"),
+        preview_retention_hours: t("renderPreviewRetention"),
+        log_retention_hours: t("renderLogRetention"),
+        draft_preview_retention_hours: t("draftPreviewRetention"),
+        draft_preview_keep_generations: t("draftGenerations"),
+        draft_preview_max_retained_bytes_per_project: t(
+          "draftPreviewSizeLimit",
+        ),
+        job_history_retention_days: t("jobHistoryRetention"),
+      } satisfies Record<RuntimeLimit["key"], string>;
+      const sourceLabels: Record<RuntimeLimit["source"], string> = {
+        database: t("adminOverride"),
+        host: t("hostSetting"),
+        default: t("builtInDefault"),
       };
-    }
-    function confirmRetention(
-      config: (typeof configs)[number],
-      impact: Awaited<ReturnType<typeof retentionImpact>>,
-      value?: number,
-    ) {
-      const reset = value === undefined;
-      const title = reset ? t("returnToHostDefault") : t("saveSettings");
-      const range = (current: number, proposed: number) =>
-        `${config.format(current)} → ${config.format(proposed)}`;
-      const { effectiveHours } = impact;
-      const configured = range(impact.currentValue, impact.proposedValue);
-      confirmDialog({
-        title,
-        description: config.label,
-        summary: `<p>${esc(effectiveHours ? t("retentionConfigured") + " · " + configured : configured)}</p>
+      const configs = entries.map((entry) => {
+        const { key, value, fallback, minimum, maximum } = entry;
+        const isBytes = entry.unit === "bytes";
+        const mib = 1024 ** 2;
+        // An open-ended maximum such as Number.MAX_SAFE_INTEGER is not a whole
+        // MiB. Choose the unit from the values an operator sets and sees, and
+        // round the maximum down to the largest whole unit below it.
+        const scale =
+          isBytes &&
+          [value, fallback, minimum].every((n) => Number(n) % mib === 0)
+            ? mib
+            : 1;
+        let unit = "";
+        if (isBytes) unit = scale === mib ? "MiB" : "B";
+        if (entry.unit === "minutes") unit = t("min");
+        if (entry.unit === "percent") unit = "%";
+        const timeUnit =
+          entry.unit === "hours"
+            ? "hour"
+            : entry.unit === "days"
+              ? "day"
+              : null;
+        const time =
+          timeUnit &&
+          new Intl.NumberFormat(document.documentElement.lang || undefined, {
+            style: "unit",
+            unit: timeUnit,
+          });
+        const format = (n: number | "off") =>
+          n === "off" || (n === 0 && entry.minimumEnabled !== undefined)
+            ? t("resourceOff")
+            : isBytes && scale === mib
+              ? view.bytes(n)
+              : timeUnit === "hour" && n > 0 && n % 24 === 0
+                ? new Intl.NumberFormat(document.documentElement.lang, {
+                    style: "unit",
+                    unit: "day",
+                  }).format(n / 24)
+                : time
+                  ? time.format(n)
+                  : unit
+                    ? `${n / scale} ${unit}`
+                    : String(n / scale);
+        return {
+          ...entry,
+          label: settingLabels[key] ?? key,
+          value: value === "off" ? value : value / scale,
+          min: minimum / scale,
+          max: Math.floor(maximum / scale),
+          scale,
+          unit:
+            timeUnit === "hour"
+              ? t("hourUnit")
+              : timeUnit === "day"
+                ? t("dayUnit")
+                : unit,
+          format,
+          display: format(value),
+          fallbackDisplay: format(fallback),
+        };
+      });
+      const groups = [
+        [
+          "queueSettings",
+          [
+            "max_queue_length",
+            "max_user_active_jobs",
+            "max_service_account_active_jobs",
+            "resource_shortage_limit_minutes",
+          ],
+        ],
+        [
+          "serverLoad",
+          [
+            "renderer_memory_psi_limit_percent",
+            "renderer_io_psi_limit_percent",
+          ],
+        ],
+        [
+          "capacitySettings",
+          [
+            "max_user_storage_bytes",
+            "draft_preview_max_retained_bytes_per_project",
+            "draft_preview_keep_generations",
+          ],
+        ],
+        [
+          "retentionSettings",
+          [
+            "source_orphan_retention_minutes",
+            "artifact_retention_hours",
+            "source_retention_hours",
+            "project_artifact_retention_hours",
+            "preview_retention_hours",
+            "log_retention_hours",
+            "draft_preview_retention_hours",
+            "job_history_retention_days",
+          ],
+        ],
+      ] as const;
+      const html = groups
+        .map(([heading, keys]) => {
+          const rows = keys
+            .map((key) => configs.find((c) => c.key === key))
+            .filter((c) => c !== undefined);
+          if (!rows.length) return "";
+          return `<section class="sec"><h2>${label(heading)}</h2>${heading === "retentionSettings" ? `<p class="small muted">${label("newJobsOnly")}</p>` : ""}<table class="list set" role="table"><thead role="rowgroup"><tr role="row">${(["settings", "effectiveValue", "configurationSource", "hostDefault", "actions"] as const).map((key) => `<th role="columnheader">${label(key)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${rows.map((c) => `<tr role="row"><td class="main" role="cell">${esc(c.label)}</td><td role="cell" class="val">${esc(c.display)}</td><td role="cell" class="${c.source === "database" ? "over" : "sub"}">${esc(sourceLabels[c.source])}</td><td class="sub" role="cell">${esc(c.fallbackDisplay)}</td><td role="cell" class="act"><button class="btn quiet" data-config="${esc(c.key)}" aria-label="${esc(t("editSetting", { setting: c.label }))}">${label("edit")}</button></td></tr>`).join("")}</tbody></table></section>`;
+        })
+        .join("");
+      if (previous) {
+        if (!updatePanel(out, html)) return false;
+      } else out.innerHTML = html;
+      const setConfig = (
+        key: string,
+        value: number | string,
+        reason: FormDataEntryValue | null,
+      ) =>
+        request("/system/config", {
+          method: "PATCH",
+          ...view.jsonBody({ key, value, reason }),
+        });
+      const resetConfig = (key: string, reason: FormDataEntryValue | null) =>
+        post("/system/config/reset", { key, reason });
+      async function retentionImpact(key: string, value?: number) {
+        const query = new URLSearchParams({ key });
+        if (value !== undefined) query.set("value", String(value));
+        return (await request(
+          "/system/config/preview?" + query.toString(),
+        )) as {
+          currentValue: number;
+          proposedValue: number;
+          effectiveHours?: {
+            oneOff: { current: number; proposed: number };
+            project: { current: number; proposed: number };
+          };
+          sharedSourceDeadlineMayExtend?: true;
+        };
+      }
+      function confirmRetention(
+        config: (typeof configs)[number],
+        impact: Awaited<ReturnType<typeof retentionImpact>>,
+        value?: number,
+      ) {
+        const reset = value === undefined;
+        const title = reset ? t("returnToHostDefault") : t("saveSettings");
+        const range = (current: number, proposed: number) =>
+          `${config.format(current)} → ${config.format(proposed)}`;
+        const { effectiveHours } = impact;
+        const configured = range(impact.currentValue, impact.proposedValue);
+        confirmDialog({
+          title,
+          description: config.label,
+          summary: `<p>${esc(effectiveHours ? t("retentionConfigured") + " · " + configured : configured)}</p>
           ${
             effectiveHours
               ? `
@@ -356,113 +339,346 @@ export function createSystem(view: AdminView) {
             <p>${esc(t("retentionProjectEffective") + " · " + range(effectiveHours.project.current, effectiveHours.project.proposed))}</p>`
               : ""
           }
-          <p>${esc(t("retentionImpact", { count: impact.existingItemsChanged }))}</p>
+          <p>${label("newJobsOnly")}</p>
           ${impact.sharedSourceDeadlineMayExtend ? `<p>${esc(t("retentionSharedSource"))}</p>` : ""}`,
-        reason: true,
-        submitLabel: title,
-        successMessage: t(reset ? "settingReset" : "settingsUpdated"),
-        onSubmit: (form) =>
-          reset
-            ? resetConfig(config.key, form.get("reason"))
-            : setConfig(config.key, value, form.get("reason")),
-      });
-    }
-    bindAction("[data-config]", (button) => {
-      const config = required(
-        configs.find((entry) => entry.key === button.dataset.config),
-        "runtime setting",
-      );
-      const range = config.appliesToNewJobs
-        ? `${config.maximum === Number.MAX_SAFE_INTEGER ? `≥ ${config.format(config.minimum)}` : `${config.format(config.minimum)} – ${config.format(config.max * config.scale)}`}${config.minimum === 0 ? ` · 0 = ${t("disabled")}` : ""}`
-        : config.minimumEnabled !== undefined
-          ? t("shortageLimitHelp")
-          : t("ownerRequiredToIncreaseLimit", {
-              min: config.min,
-              max: config.max,
-              unit: config.unit,
-            });
-      const title = t("editSetting", { setting: config.label });
-      if (config.allowOff) {
-        formDialog({
-          title,
-          description: t("currentValue2") + " " + config.display,
-          fields: `<label>${label("newValue")} (%)
-            <input name="value" pattern="off|[0-9]{1,3}([.][0-9]{1,2})?" maxlength="6" autocomplete="off" value="${esc(config.value)}" required autofocus>
-            <small>${label("psiLimitHelp")}</small></label>
-            <p class="notice warning wide">${label("psiLimitRisk")}</p>
-            <label class="wide">${label("reasonForChange")}<input name="reason" required maxlength="500"></label>`,
-          submitLabel: t("saveSettings"),
-          successMessage: t("settingsUpdated"),
-          onSubmit: (form) => {
-            const value = form.get("value");
-            return setConfig(
-              config.key,
-              value === "off" ? value : Number(value),
-              form.get("reason"),
-            );
-          },
-        });
-        return;
-      }
-      const field = `<label>${label("newValue")}${config.unit ? " (" + esc(config.unit) + ")" : ""}
-        <input name="value" type="number" min="${esc(config.min)}" max="${esc(config.max)}" value="${esc(config.value)}" required autofocus>
-        <small>${esc(range)}</small></label>`;
-      if (config.appliesToNewJobs) {
-        formDialog({
-          title,
-          description: config.display,
-          fields: field,
-          submitLabel: t("preview"),
+          reason: true,
+          submitLabel: title,
           reload: false,
-          onSubmit: async (form) => {
-            const value = Number(form.get("value")) * config.scale;
-            return { value, impact: await retentionImpact(config.key, value) };
-          },
-          afterSuccess: ({ value, impact }) =>
-            confirmRetention(config, impact, value),
+          afterSuccess: () => live.refresh(),
+          successMessage: t(reset ? "settingReset" : "settingsUpdated"),
+          onSubmit: (form) =>
+            reset
+              ? resetConfig(config.key, form.get("reason"))
+              : setConfig(config.key, value, form.get("reason")),
         });
-        return;
       }
-      formDialog({
-        title,
-        description: t("currentValue2") + " " + config.display,
-        fields:
-          field +
-          `<label class="wide">${label("reasonForChange")}<input name="reason" required maxlength="500"></label>`,
-        submitLabel: t("saveSettings"),
-        successMessage: t("settingsUpdated"),
-        onSubmit: (form) =>
-          setConfig(
-            config.key,
-            Number(form.get("value")) * config.scale,
-            form.get("reason"),
-          ),
-      });
-    });
-    bindAction("[data-config-reset]", async (button) => {
-      const config = required(
-        configs.find((entry) => entry.key === button.dataset.configReset),
-        "runtime setting",
-      );
-      if (config.appliesToNewJobs) {
-        confirmRetention(config, await retentionImpact(config.key));
-        return;
-      }
-      const title = t("returnToHostDefault");
-      confirmDialog({
-        title,
-        description: config.label,
-        summary: `<dl class="details">
+      out.onclick = (event) => {
+        const button =
+          event.target instanceof Element
+            ? event.target.closest<HTMLButtonElement>("[data-config]")
+            : null;
+        if (!button) return;
+        const config = required(
+          configs.find((entry) => entry.key === button.dataset.config),
+          "runtime setting",
+        );
+        const range = config.appliesToNewJobs
+          ? `${config.maximum === Number.MAX_SAFE_INTEGER ? `≥ ${config.min} ${config.unit}` : `${config.min} – ${config.max}`}${config.minimum === 0 ? ` · 0 = ${t("disabled")}` : ""}`
+          : config.minimumEnabled !== undefined
+            ? t("shortageLimitHelp")
+            : t("ownerRequiredToIncreaseLimit", {
+                min: config.min,
+                max: config.max,
+                unit: config.unit,
+              });
+        const title = t("editSetting", { setting: config.label });
+        const field = `<dl class="kv wide"><dt>${label("currentValue")}</dt><dd>${esc(config.display)} · ${esc(sourceLabels[config.source])}</dd><dt>${label("hostDefault")}</dt><dd>${esc(config.fallbackDisplay)}</dd></dl>
+      <label class="wide">${label("newValue")} ${config.unit ? "(" + esc(config.unit) + ")" : ""}
+      <input name="value" ${config.allowOff ? 'pattern="off|[0-9]{1,3}([.][0-9]{1,2})?" maxlength="6" autocomplete="off"' : `type="number" min="${config.min}" max="${config.max}"`} value="${esc(config.value)}" required autofocus>
+      <small>${config.allowOff ? label("psiLimitHelp") + " " + esc(range) : esc(range)}</small></label>
+      ${config.allowOff ? `<p class="wide warnline" data-icon="warning">${label("psiLimitRisk")}</p>` : ""}
+      ${config.appliesToNewJobs ? "" : `<label class="wide">${label("reasonForThisActionSavedIn")}<input name="reason" required maxlength="500"><small>${label("doNotEnterSecretsOrApi")}</small></label>`}
+      ${config.source === "database" ? `<button class="quiet wide" data-config-reset="${esc(config.key)}" type="button">${label("returnToHostDefault")}…</button>` : ""}`;
+        const dialog = formDialog({
+          title,
+          fields: field,
+          reload: false,
+          submitLabel: t(config.appliesToNewJobs ? "preview" : "saveChanges"),
+          onSubmit: async (form, dialog) => {
+            const raw = formText(form, "value");
+            const value = raw === "off" ? "off" : Number(raw) * config.scale;
+            if (
+              value !== "off" &&
+              ((config.allowOff && (value <= 0 || value > 100)) ||
+                (config.minimumEnabled !== undefined &&
+                  value !== 0 &&
+                  value < config.minimumEnabled))
+            )
+              throw new Error(config.allowOff ? t("psiLimitHelp") : range);
+            if (config.appliesToNewJobs && value !== "off") {
+              const impact = await retentionImpact(config.key, value);
+              live.assertCurrent(dialog);
+              return { value, impact };
+            }
+            await setConfig(config.key, value, form.get("reason"));
+            return null;
+          },
+          afterSuccess: (result) => {
+            if (result) confirmRetention(config, result.impact, result.value);
+            else {
+              view.ok.textContent = t("settingsUpdated");
+              live.refresh();
+            }
+          },
+        });
+        const reset = dialog.querySelector<HTMLButtonElement>(
+          "[data-config-reset]",
+        );
+        if (reset)
+          reset.onclick = view.adminAction(async () => {
+            if (config.appliesToNewJobs) {
+              const impact = await retentionImpact(config.key);
+              live.assertCurrent(dialog);
+              confirmRetention(config, impact);
+              return;
+            }
+            const title = t("returnToHostDefault");
+            confirmDialog({
+              title,
+              description: config.label,
+              summary: `<dl class="details">
           <dt>${label("effectiveValue")}</dt><dd>${esc(config.display)}</dd>
           <dt>${label("hostDefault")}</dt><dd>${esc(config.fallbackDisplay)}</dd>
         </dl>`,
-        reason: true,
-        submitLabel: title,
-        successMessage: t("settingReset"),
-        onSubmit: (form) => resetConfig(config.key, form.get("reason")),
-      });
-    });
-    bindAction("[data-maint]", (button) => {
+              reason: true,
+              submitLabel: title,
+              reload: false,
+              afterSuccess: () => live.refresh(),
+              successMessage: t("settingReset"),
+              onSubmit: (form) => resetConfig(config.key, form.get("reason")),
+            });
+          });
+      };
+      return true;
+    }
+  }
+  async function system() {
+    const signal = view.beginManagerWatch();
+    const initial = { signal, retryInitialRead: true };
+    let status = (await request("/system/status", initial)) as SystemStatus;
+    let keys =
+      me.role === "owner"
+        ? ((await request("/system/ticket-keys", initial)) as TicketKeys)
+        : null;
+    if (signal.aborted) return;
+    const live = managementRefresh(view, signal);
+    const sources = [
+      adminSource("/system/status", (value) => {
+        if (
+          !value ||
+          typeof value !== "object" ||
+          !("maintenance" in value) ||
+          !("worker" in value) ||
+          typeof value.worker !== "string"
+        )
+          throw new Error(t("theServerReturnedAnInvalidResponse"));
+        const next = value as SystemStatus;
+        if (
+          status.maintenance !== next.maintenance ||
+          status.writeEnabled !== next.writeEnabled ||
+          status.worker !== next.worker
+        )
+          invalidateDialog(view);
+        status = next;
+        return renderStatus(false);
+      }),
+    ];
+    if (keys)
+      sources.push(
+        adminSource("/system/ticket-keys", (value) => {
+          const next = value as TicketKeys | null;
+          if (!Array.isArray(next?.verificationKids))
+            throw new Error(t("theServerReturnedAnInvalidResponse"));
+          if (JSON.stringify(keys) !== JSON.stringify(next))
+            invalidateDialog(view);
+          keys = next;
+          return renderStatus(false);
+        }),
+      );
+    renderStatus(true);
+    live.watch("overview", sources, undefined, Date.now());
+    function renderStatus(first: boolean) {
+      const renderingLabels: Readonly<Record<string, string>> = {
+        idle: t("standbyStartsOnRequest"),
+        starting: t("starting"),
+        unavailable: t("unavailable"),
+      };
+      const serviceStates: Readonly<Record<string, string>> = {
+        running: t("running"),
+        ...renderingLabels,
+      };
+      const serviceLabels: Readonly<Record<string, string>> = {
+        "latex-renderer-web.service": "Web",
+        "latex-renderer-admin-web.service": "Web",
+        "latex-renderer-api.service": t("rendererApi"),
+        "latex-renderer-internal-api.service": t("internalApi"),
+        "latex-renderer-admin-api.service": t("adminApi"),
+        "latex-renderer-remote-mcp.service": t("aiIntegrations"),
+      };
+      const httpServices = status.httpServices?.managed
+        ? panel(
+            "httpServices",
+            table(status.httpServices.services, [
+              [
+                t("service"),
+                ({ service }) => serviceLabels[service] || service,
+              ],
+              [
+                t("status"),
+                ({ state }) => serviceStates[state] || t("couldNotVerify"),
+              ],
+            ]),
+          )
+        : "";
+      const workerLabel =
+        workerUnavailableLabel(
+          status.rendering?.state,
+          status.rendering?.reason,
+          t,
+        ) ??
+        (renderingLabels[status.rendering?.state ?? ""] ||
+          displayLabel(status.worker));
+      const output = status.rendering?.output;
+      const keySummary = keys?.verificationKids.some(
+        (id) => id !== keys?.activeKid,
+      )
+        ? `<button id="ticket-revoke" class="danger">${label("revokeOldSigningKey")}</button>`
+        : `<p class="muted">${label("noVerificationKeysAreAvailableTo")}</p>`;
+      const admission = status.rendering?.admission;
+      const health = status.health;
+      const serviceProblem = status.httpServices?.services.some(
+        (item) => !["idle", "running"].includes(item.state),
+      );
+      const problems = Boolean(
+        status.reverseProxyWarning ||
+        status.rendering?.state === "unavailable" ||
+        status.rendering?.state === "starting" ||
+        !status.writeEnabled ||
+        serviceProblem ||
+        !health ||
+        [
+          health.api,
+          health.authentication,
+          health.gateway,
+          health.worker,
+          health.docker,
+          health.jobIntake,
+          health.renderStart,
+        ].some(
+          (item) =>
+            item &&
+            !["running", "ready", "idle", "busy", "accepting"].includes(
+              item.state,
+            ),
+        ) ||
+        admission?.reasons.length ||
+        admission?.findings.length ||
+        admission?.fresh === false ||
+        output?.warning ||
+        output?.lastVerification.result === "failed" ||
+        output?.effectiveMode === "monitoring",
+      );
+      const count = status.jobs?.reduce(
+        (n, row) =>
+          n +
+          ([
+            "reserved",
+            "uploading",
+            "queued",
+            "validating",
+            "running",
+          ].includes(row.status)
+            ? row.count
+            : 0),
+        0,
+      );
+      const warning = (body: string) =>
+        `<div class="notice warning" data-icon="warning"><div>${body}</div></div>`;
+      const maintenance = status.maintenance;
+      const maintenanceLabel =
+        maintenance === "reject-new-jobs"
+          ? t("rejectNewJobs")
+          : displayLabel(maintenance);
+      const maintenanceText =
+        maintenance === "reject-new-jobs"
+          ? t("newRenderingRequestsWillNoLonger")
+          : maintenance === "lockdown"
+            ? t("lockdownEffect")
+            : t("stopNewWorkAndAllowReads");
+      const workerPaused = status.worker !== "running";
+      const lead = (icon: string, title: string, body: string, action = "") =>
+        `<div class="lead-state" data-icon="${icon}"><div><strong ${icon === "success" ? "data-healthy" : ""}>${title}</strong><p>${body}</p></div>${action ? `<div class="actions">${action}</div>` : ""}</div>`;
+      const normal = `<button data-maint="normal">${label("returnToNormalOperation2")}…</button>`;
+      const resume = `<button data-worker="resume">${label("resume")}…</button>`;
+      const overview = `${maintenance !== "normal" ? lead("warning", esc(maintenanceLabel), esc(maintenanceText), normal) : ""}
+    ${workerPaused ? lead("warning", label("worker") + " · " + esc(workerLabel), label("pauseStopsTheWorkerFromTaking"), resume) : ""}
+    ${!workerPaused && maintenance === "normal" ? lead(problems ? "warning" : "success", label(problems ? "needsAttention" : "healthy"), count === undefined ? "" : esc(t("runningOrQueuedCount", { count }))) : ""}
+    ${admission?.reasons.length ? warning(esc(admission.reasons.map((reason) => t(resourceReasonMessages[reason] ?? "unknown")).join(" "))) : ""}
+    ${output?.effectiveMode === "monitoring" ? warning(label("outputMonitoringWarning")) : ""}${output?.configuredMode === "tmpfs" ? warning(label("outputTmpfsWarning")) : ""}${output?.warning ? warning(esc(output.warning)) : ""}
+    ${reverseProxyWarning(view, status.reverseProxyWarning)}
+    <section class="sec"><div class="sec-head"><h2>${label("status")}</h2><div class="actions"><a href="/admin/settings/">${label("settings")}</a>${me.role === "owner" ? `<a href="/admin/backups/">${label("backups")}</a>` : ""}</div></div>
+    <table class="list" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader">${label("target")}</th><th role="columnheader">${label("status")}</th></tr></thead><tbody role="rowgroup">${[
+      [
+        t("maintenance"),
+        maintenance === "normal" ? "success" : "warning",
+        maintenanceLabel,
+      ],
+      [
+        t("worker"),
+        workerPaused
+          ? "disabled"
+          : status.rendering?.state === "unavailable"
+            ? "failed"
+            : status.rendering?.state === "running"
+              ? "success"
+              : "info",
+        workerLabel,
+      ],
+      [
+        t("writes"),
+        status.writeEnabled ? "success" : "disabled",
+        t(status.writeEnabled ? "enabled" : "disabled"),
+      ],
+    ]
+      .map(
+        ([title, icon, value]) =>
+          `<tr role="row"><td role="cell" class="main">${esc(title)}</td><td role="cell">${statusBadge(String(icon), String(value))}</td></tr>`,
+      )
+      .join("")}</tbody></table>
+    ${health === undefined ? "" : healthStatus(view, health)}
+    ${httpServices ? `<details data-service-list${serviceProblem ? " open" : ""}><summary>${label("httpServices")}</summary>${httpServices}</details>` : ""}</section>
+    ${admission === undefined ? "" : panel("resourceStatus", resourceStatus(view, admission, status.rendering?.shortageLimit))}
+    ${status.managementWork?.length ? panel("managementWorkWaiting", managementWork(view, status.managementWork)) : ""}
+    ${
+      output?.lastVerification
+        ? panel(
+            "outputProtection",
+            `<dl class="kv">${outputStatusRows(output, t)
+              .map(
+                ([name, value]) =>
+                  `<dt>${esc(name)}</dt><dd>${esc(value)}</dd>`,
+              )
+              .join("")}</dl>`,
+          )
+        : ""
+    }`;
+      const actions = `<section class="sec"><h2>${label("actions")}</h2><ul class="ops">
+      <li><div><strong>${label("maintenance")}</strong><p>${label("stopNewWorkAndAllowReads")} ${label("lockdownEffect")}</p></div>
+      <div class="actions">${maintenance !== "normal" ? normal : ""}${maintenance !== "read-only" ? `<button data-maint="read-only">${label("readOnly")}…</button>` : ""}${maintenance !== "lockdown" ? `<button data-maint="lockdown" class="danger">${label("emergencyLockdown")}…</button>` : ""}</div></li>
+      <li><div><strong>${label("worker")}</strong><p>${label("pauseStopsTheWorkerFromTaking")}</p></div><div class="actions">${workerPaused ? resume : `<button data-worker="pause">${label("pause")}…</button><button data-worker="drain">${label("drain")}…</button>`}</div></li>
+      ${keys && me.role === "owner" ? `<li><div><strong>${label("signingKeyRevocation")}</strong><p>${esc(t("cannotRevokeActiveKey", { keyId: keys.activeKid }))} ${label("switchToANewKeyAnd")}</p></div><div class="actions">${keySummary}</div></li>` : ""}
+    </ul></section>`;
+      if (first)
+        out.innerHTML = `<div id="overview">${overview}</div><div id="operate">${actions}</div><details class="sec"><summary>${label("detailedDataJson")}</summary><pre id="system-json" tabindex="0" role="region" aria-label="${label("detailedDataJson")}"></pre></details>`;
+      const shown =
+        first || updatePanel(requireElement(out, "#overview"), overview);
+      const active =
+        first || updatePanel(requireElement(out, "#operate"), actions);
+      const json = requireElement<HTMLElement>(out, "#system-json");
+      const data = JSON.stringify(status, null, 2);
+      if (first) json.textContent = data;
+      else if (!patchReadout(json, data)) {
+        const details = json.closest("details");
+        if (details && !details.open)
+          details.ontoggle = () => {
+            if (details.open)
+              patchReadout(json, JSON.stringify(status, null, 2));
+          };
+        else return false;
+      }
+      return shown && active;
+    }
+    function maintain(button: HTMLElement) {
       const mode = button.dataset.maint;
       if (mode === "normal") {
         confirmDialog({
@@ -470,6 +686,8 @@ export function createSystem(view: AdminView) {
           summary: `<p>${label("exitMaintenanceModeAndResumeAccepting")}</p>`,
           submitLabel: t("returnToNormalOperation2"),
           successMessage: t("maintenanceModeChanged"),
+          reload: false,
+          afterSuccess: () => live.refresh(),
           onSubmit: () => post("/system/maintenance/disable", {}),
         });
         return;
@@ -477,23 +695,27 @@ export function createSystem(view: AdminView) {
       const lockdown = mode === "lockdown";
       formDialog({
         title: t(lockdown ? "startEmergencyLockdown" : "enableReadOnlyMode"),
-        description: t(lockdown ? "stopAllUse" : "stopNewWorkAndAllowReads"),
+        description: t(
+          lockdown ? "emergencyLockdown" : "stopNewWorkAndAllowReads",
+        ),
         fields: `<div class="wide notice warning">${
           lockdown
-            ? `<strong>${label("thisAffectsAllAccessIncludingThe")}</strong>`
+            ? `<strong>${label("lockdownEffect")}</strong>`
             : t("newRenderingRequestsWillNoLonger")
         }</div><label class="wide">${label("reasonForStarting")}<input name="reason" required maxlength="500" autofocus></label>`,
         submitLabel: t(lockdown ? "emergencyLockdown" : "enableReadOnlyMode"),
         danger: lockdown,
         successMessage: t("maintenanceModeChanged"),
+        reload: false,
+        afterSuccess: () => live.refresh(),
         onSubmit: (form) =>
           post("/system/maintenance/enable", {
             mode,
             reason: form.get("reason"),
           }),
       });
-    });
-    bindAction("[data-worker]", (button) => {
+    }
+    function worker(button: HTMLElement) {
       const action = required(button.dataset.worker, "worker action");
       const labels: Readonly<Record<string, string>> = {
         pause: t("pause"),
@@ -503,16 +725,22 @@ export function createSystem(view: AdminView) {
       const actionLabel = required(labels[action], "worker action label");
       confirmDialog({
         title: t("workerAction", { action: actionLabel }),
-        summary: `<p>${esc(t("confirmWorkerState", { state: actionLabel }))}</p>`,
+        summary: `<p>${esc(t("confirmWorkerState", { state: actionLabel }))}</p><p>${label(action === "resume" ? "returnToNormalOperation" : "pauseStopsTheWorkerFromTaking")}</p>`,
         submitLabel: actionLabel,
         danger: action === "pause",
         successMessage: t("workerStateChanged"),
+        reload: false,
+        afterSuccess: () => live.refresh(),
         onSubmit: () => post("/worker/" + action, {}),
       });
-    });
-    const ticketButton = out.querySelector<HTMLButtonElement>("#ticket-revoke");
-    if (ticketButton)
-      ticketButton.onclick = () => {
+    }
+    out.onclick = (event) => {
+      const button =
+        event.target instanceof Element ? event.target.closest("button") : null;
+      if (!button) return;
+      if (button.dataset.maint) return maintain(button);
+      if (button.dataset.worker) return worker(button);
+      if (button.id === "ticket-revoke" && keys) {
         const expiryDate = new Date(Date.now() + 86400000);
         const defaultExpiry = new Date(
           expiryDate.getTime() - expiryDate.getTimezoneOffset() * 60000,
@@ -520,6 +748,7 @@ export function createSystem(view: AdminView) {
           .toISOString()
           .slice(0, 16);
         const options = keys.verificationKids
+          .filter((kid) => kid !== keys?.activeKid)
           .map((kid) => `<option value="${esc(kid)}">${esc(kid)}</option>`)
           .join("");
         formDialog({
@@ -534,6 +763,8 @@ export function createSystem(view: AdminView) {
           submitLabel: t("revokeOldSigningKey"),
           danger: true,
           successMessage: t("signingKeyRevoked"),
+          reload: false,
+          afterSuccess: () => live.refresh(),
           onSubmit: (form) => {
             const kid = encodeURIComponent(formText(form, "kid"));
             return post(`/system/ticket-keys/${kid}/revoke`, {
@@ -542,115 +773,194 @@ export function createSystem(view: AdminView) {
             });
           },
         });
-      };
-    // Backup status can take long. The page is complete without it, so other
-    // changes are confirmed and the refresh time is shown meanwhile.
-    if (me.role === "owner")
-      void backups().catch((error: unknown) => {
-        view.err.textContent =
-          error instanceof Error ? error.message : String(error);
-      });
+      }
+    };
   }
 
-  async function audit() {
-    out.innerHTML =
-      panel(
-        "filters",
-        `<form id="audit-filter" class="form-grid">
-      <label>${label("actions")}<input name="action" placeholder="render."></label>
-      <label>${label("actor")}<input name="actor" placeholder="user / ID"></label>
-      <label>${label("target")}<input name="target" placeholder="job / ID"></label>
-      <label>${label("result")}<select name="result">
+  function audit() {
+    out.innerHTML = `<form id="audit-filter" class="filter audit">
+      <label class="field">${label("actions")}<input name="action" placeholder="api_key.created"></label>
+      <label class="field">${label("actor")}<input name="actor" placeholder="${label("user")} / ID"></label>
+      <label class="field">${label("target")}<input name="target" placeholder="${label("jobs")} / ID"></label>
+      <label class="field">${label("result")}<select name="result">
         <option value="">${label("all")}</option><option value="success">${label("succeeded")}</option>
         <option value="failure">${label("failed")}</option><option value="requested">${label("requested")}</option>
         <option value="failed">${label("operationFailed")}</option><option value="rejected">${label("rejected")}</option>
       </select></label>
-      <label>${label("startDateAndTime")}<input name="from" type="datetime-local"></label>
-      <label>${label("endDateAndTime")}<input name="to" type="datetime-local"></label>
-      <button>${label("search")}</button><button type="reset" class="secondary">${label("clear2")}</button>
-    </form>`,
-      ) + panel("auditLog", '<div id="audit-table"></div>');
+      <label class="field">${label("startDateAndTime")}<input name="from" type="datetime-local"></label>
+      <label class="field">${label("endDateAndTime")}<input name="to" type="datetime-local"></label>
+      <div class="actions"><button>${label("filter")}</button><button type="reset" class="quiet">${label("clear2")}</button></div>
+    </form><div id="audit-table"></div><div class="livebar only-btn" role="status" id="audit-new"></div>`;
     const form = requireElement<HTMLFormElement>(out, "#audit-filter");
-    const reportError = (error: unknown) => {
-      view.err.textContent =
-        error instanceof Error ? error.message : String(error);
+    const locale = document.documentElement.lang;
+    const signal = view.beginManagerWatch();
+    const live = managementRefresh(view, signal);
+    const results = requireElement<HTMLElement>(out, "#audit-table");
+    const news = requireElement<HTMLElement>(out, "#audit-new");
+    const actions: Readonly<Record<string, AdminMessage>> = {
+      "application_update.policy_switched": "systemPolicySwitch",
+      "application_update.policy_updated": "updatePolicy",
+      "application_update.checked": "checkForUpdates",
+      "application_update.refresh_requested": "updateFetchList",
+      "application_update.apply_requested": "startUpdate",
+      "application_update.rollback_requested": "rollBack",
+      "api_key.created": "issueApiKey",
+      "api_key.rotated": "rotateApiKey",
+      "api_key.revoked": "revokeApiKey",
+      "auth.login": "auditLogin",
+      "auth.logout": "signOut",
+      "render.failed": "auditRenderFailed",
+      "render.deleted": "auditRenderDeleted",
+      "render.canceled": "cancel",
+      "render.queued": "queued",
+      "render.retried": "retryJob",
+      "system.config_updated": "changeSystemSettings",
+      "system.config.reset": "returnToHostDefault",
+      "backup.retention.confirmed": "retentionConfirm",
+      "backup.create_requested": "createBackup",
+      "backup.verify_requested": "verifyLatestBackup",
+      "user.created": "userCreated",
+      "user.enabled": "auditUserEnabled",
+      "user.disabled": "disable",
+      "user.updated": "userUpdated",
+      "user.identity_unlinked": "unlinkExternalSignIn",
+      "user.password_reset": "changePassword",
+      "ticket_key.revoked": "revokeOldSigningKey",
+      "maintenance.enabled": "maintenance",
+      "maintenance.disabled": "returnToNormalOperation2",
+      "worker.paused": "pause",
+      "worker.resumed": "resume",
+      "worker.drained": "drain",
+      "service_account.created": "serviceAccountCreated",
+      "service_account.updated": "serviceAccountUpdated",
+      "tex_environment.apply_requested": "changeTexEnvironment",
+      "tex_environment.rollback_requested":
+        "restoreThePreviousWorkingEnvironment",
+      "tex_environment.country_updated": "languageDisplaySettings",
+      "tex_environment.update_policy_updated": "changeUpdatePolicy",
+      "tex_environment.cleanup_requested": "cleanUpUnusedImages",
+      "tex_environment.revalidate_requested": "verifyAgain",
+      "tex_environment.refresh_requested": "checkForScheduledTexUpdates",
+    };
+    const typeLabel = (kind: "actor" | "target", type: string) => {
+      const key = auditTypeLabel(kind, type);
+      return key ? t(key) : type;
+    };
+    type Entry = AuditPage["items"][number];
+    const name = (item: Entry) => {
+      const key = Object.hasOwn(actions, item.action)
+        ? actions[item.action]
+        : undefined;
+      return key ? t(key) : item.action;
+    };
+    const row = (item: Entry) => {
+      const title = name(item);
+      return `<tr role="row"><td role="cell" class="main">${esc(title)}${title === item.action ? "" : `<small class="mono">${esc(item.action)}</small>`}</td>
+      <td role="cell">${statusBadge(item.result === "failure" ? "failed" : item.result === "requested" ? "queued" : item.result, displayLabel(item.result))}</td>
+      <td class="sub" role="cell">${esc(typeLabel("actor", item.actor_type))}</td>
+      <td class="sub" role="cell">${esc(typeLabel("target", item.target_type))}</td>
+      <td class="when num" role="cell">${esc(formatDate(item.created_at, locale, "list"))}</td>
+      <td class="act" role="cell"><details class="menu"><summary class="btn quiet icon" data-icon="more" aria-label="${label("moreActions")} · ${esc(title)}"></summary><div><button class="item" data-log="${esc(item.id)}">${label("details")}</button><button class="item" data-copy-log="${esc(item.target_id)}">${label("copyId")}</button></div></details></td></tr>`;
     };
     let page = 1;
-    const render = async () => {
-      const values = new FormData(form);
-      const query = new URLSearchParams({ page: String(page), pageSize: "50" });
-      for (const key of ["action", "actor", "target", "result"]) {
-        const value = formText(values, key, "").trim();
-        if (value) query.set(key, value);
-      }
-      for (const key of ["from", "to"]) {
-        const value = formText(values, key, "");
-        if (value) query.set(key, new Date(value).toISOString());
-      }
-      const path = "/audit-logs?" + query.toString();
-      const data = (await request(path)) as AuditPage;
+    let filters = new URLSearchParams();
+    let shown: Entry[] = [];
+    function show(data: AuditPage) {
+      shown = data.items;
       const { items, total, pageSize, totalPages } = data;
       const first = total === 0 ? 0 : (data.page - 1) * pageSize + 1;
       const last = Math.min(data.page * pageSize, total);
-      const typeLabel = (kind: "actor" | "target", type: string) => {
-        const key = auditTypeLabel(kind, type);
-        return key ? t(key) : type;
-      };
-      const results = requireElement<HTMLElement>(out, "#audit-table");
-      results.innerHTML =
-        `<p class="muted">${esc(t("auditPageRange", { first, last, total }))}</p>` +
-        table(
-          items,
-          [
-            [t("date"), (item) => view.fmt(item.created_at)],
-            [t("actor"), (item) => typeLabel("actor", item.actor_type)],
-            [
-              t("actions"),
-              (item) =>
-                item.action === "application_update.policy_switched"
-                  ? t("systemPolicySwitch")
-                  : item.action,
-            ],
-            [t("target"), (item) => typeLabel("target", item.target_type)],
-            [t("result"), (item) => displayLabel(item.result)],
-          ],
-          (item) =>
-            `<button class="secondary" data-log="${esc(item.id)}">${label("details")}</button><button class="secondary" data-copy-log="${esc(item.target_id)}">${label("copyId")}</button>`,
-        ) +
-        `<div class="actions"><button id="audit-prev" class="secondary"${data.page <= 1 ? " disabled" : ""}>${label("previousPageLink")}</button><span>${data.page} / ${Math.max(totalPages, 1)}${label("page")}</span><button id="audit-next" class="secondary"${data.page >= totalPages ? " disabled" : ""}>${label("nextPageLink")}</button></div>`;
-      bindAction("[data-log]", (button) => {
-        const item = items.find((item) => item.id === button.dataset.log);
-        details(item, t("auditLogDetails"));
-      });
-      for (const button of results.querySelectorAll<HTMLElement>(
-        "[data-copy-log]",
-      )) {
-        button.addEventListener("click", () => {
-          const id = required(button.dataset.copyLog, "audit target ID");
-          void navigator.clipboard.writeText(id).then(() => {
-            view.ok.textContent = t("targetIdCopied");
-          });
-        });
+      news.replaceChildren();
+      results.innerHTML = `${items.length ? `<p class="tz">${label("date")} · ${esc(timeZoneLabel(locale))}</p><table role="table" class="list stack auditlist"><thead role="rowgroup"><tr role="row">${(["actions", "result", "actor", "target", "date", "actions"] as const).map((key) => `<th role="columnheader">${label(key)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${items.map(row).join("")}</tbody></table>` : `<p>${label("auditEmpty")}</p>`}
+      <div class="pager"><span>${esc(t("auditPageRange", { first, last, total }))}</span><div class="actions"><button id="audit-prev" ${page <= 1 ? "disabled" : ""}>${label("previousPageLink")}</button><button id="audit-next" ${page >= totalPages ? "disabled" : ""}>${label("nextPageLink")}</button></div></div>`;
+    }
+    results.onclick = (event) => {
+      const button =
+        event.target instanceof Element ? event.target.closest("button") : null;
+      if (!button) return;
+      if (button.id === "audit-prev") return changePage(page - 1);
+      if (button.id === "audit-next") return changePage(page + 1);
+      if (button.dataset.log) {
+        const item = shown.find((entry) => entry.id === button.dataset.log);
+        if (item) details(item, name(item));
       }
-      const previous = requireElement<HTMLButtonElement>(
-        results,
-        "#audit-prev",
-      );
-      const next = requireElement<HTMLButtonElement>(results, "#audit-next");
-      previous.onclick = () => changePage(page - 1);
-      next.onclick = () => changePage(page + 1);
+      if (button.dataset.copyLog) {
+        const id = button.dataset.copyLog;
+        void Promise.resolve()
+          .then(() => navigator.clipboard.writeText(id))
+          .then(() => {
+            view.ok.textContent = t("targetIdCopied");
+          })
+          .catch(() => {
+            view.err.textContent = t("copyFailedSelectTheTextIn") + " " + id;
+          });
+      }
     };
-    function changePage(nextPage: number) {
-      page = nextPage;
-      void render().catch(reportError);
+    function changePage(number: number) {
+      page = number;
+      news.replaceChildren();
+      const query = new URLSearchParams({ page: String(page), pageSize: "50" });
+      for (const [key, value] of filters) query.set(key, value);
+      let first = true;
+      live.watch("system", [
+        adminSource("/audit-logs?" + query.toString(), (value) => {
+          const data = value as AuditPage | null;
+          if (!Array.isArray(data?.items))
+            throw new Error(t("theServerReturnedAnInvalidResponse"));
+          if (first) {
+            first = false;
+            show(data);
+            return;
+          }
+          if (page !== 1) return;
+          const plan = planRows(
+            shown.map((entry) => entry.id),
+            data.items,
+            {
+              atTop: window.scrollY === 0,
+              selected: !document.getSelection()?.isCollapsed,
+              focused: out.contains(document.activeElement),
+              dialogOpen: Boolean(
+                document.querySelector(
+                  "dialog[open],#audit-table details[open]",
+                ),
+              ),
+            },
+          );
+          if (plan.pending.length) {
+            const button =
+              news.querySelector("button") ?? document.createElement("button");
+            button.textContent = t("auditNew", { count: plan.pending.length });
+            button.onclick = () => {
+              show(data);
+              window.scrollTo(0, 0);
+            };
+            if (!button.isConnected) news.replaceChildren(button);
+          } else if (plan.prepend.length) show(data);
+        }),
+      ]);
     }
     form.onsubmit = (event) => {
       event.preventDefault();
+      const values = new FormData(form);
+      filters = new URLSearchParams();
+      for (const key of ["action", "actor", "target", "result", "from", "to"]) {
+        const value = formText(values, key, "").trim();
+        if (value)
+          filters.set(
+            key,
+            key === "from" || key === "to"
+              ? new Date(value).toISOString()
+              : value,
+          );
+      }
       changePage(1);
     };
-    form.onreset = () => setTimeout(() => changePage(1));
-    await render();
+    form.onreset = () => {
+      filters = new URLSearchParams();
+      changePage(1);
+    };
+    changePage(1);
   }
-
-  return { system, audit };
+  return { system, settings, backups, audit };
 }

@@ -2,6 +2,45 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    symbols: "Symboler",
+    more: "Fler åtgärder",
+    main: "Huvudfil",
+    appearance: "Utseende",
+    view: "Visning",
+    dismiss: "Avbryt",
+    add: "Lägg till",
+    replace: "Ersätt",
+    checking: "Kontrollerar",
+    checkingErrors: "Söker efter fel",
+    errorCount: "Fel {count}",
+    location: "{path} · rad {line}",
+    notSaved: "Inte sparat",
+    saveFailed: "Kunde inte spara utkastet.",
+    conflict: "Konflikt",
+    conflictReason: "En annan flik eller enhet ändrade utkastet.",
+    retained: "Dina ändringar finns kvar här.",
+    shifted: "Radnumren kan skilja sig i ett nyare utkast.",
+    revisionHint: "Sparar en ny version separat från autosparandet.",
+    waitingPdf: "Föregående PDF visas tills kompileringen är klar.",
+    previousPdf:
+      "Kompileringen misslyckades. Föregående PDF (utkast {version}).",
+    signIn: "Logga in igen",
+    signedOut: "Sessionen har gått ut.",
+    forbidden: "Åtkomst nekad.",
+    recovered: "Ansluten igen",
+    resources: "Väntar på serverresurser",
+    missingMath: "Matematikavgränsare saknas",
+    checkMath: "Kontrollera $ runt formeln.",
+    missingBrace: "Avslutande klammerparentes saknas",
+    extraBrace: "Extra avslutande klammerparentes",
+    checkBraces: "Kontrollera att klammerparenteserna bildar par.",
+    missingStart: "Dokumentstart saknas",
+    checkStart:
+      "Kontrollera om \\begin{document} saknas eller föregås av text.",
+    undefinedCommand: "Okänt kommando",
+    checkCommand: "Kontrollera stavningen och nödvändiga paket.",
+    original: "Ursprungligt meddelande",
+    stopped: "TeX stannade efter den understrukna texten.",
     restoreUnsavedFailed:
       "Ändringarna kunde inte återställas. Försök igen eller spara en kopia.",
     recoveryFile: "Fil: {path}",
@@ -12,11 +51,15 @@ export default {
     openLatestDraft: "Öppna senaste utkastet",
     currentServerFile: "Version på servern",
     applyMyEdits: "Tillämpa mina ändringar på filen",
-    conflictFileMissing: "Filen saknas i det aktuella utkastet. Spara en kopia för att behålla dina ändringar.",
-    conflictReviewHint: "Granska de ändrade raderna. När du tillämpar ändringarna ersätts filen med din redigerade kopia.",
-    conflictChangedAgain: "Utkastet ändrades igen innan dina ändringar tillämpades. Läs in jämförelsen igen för att granska den senaste versionen.",
+    conflictFileMissing:
+      "Filen saknas i det aktuella utkastet. Spara en kopia för att behålla dina ändringar.",
+    conflictReviewHint:
+      "Granska de ändrade raderna. När du tillämpar ändringarna ersätts filen med din redigerade kopia.",
+    conflictChangedAgain:
+      "Utkastet ändrades igen innan dina ändringar tillämpades. Läs in jämförelsen igen för att granska den senaste versionen.",
     reloadComparison: "Läs in jämförelsen igen",
-    previewReload: "Efter en serveruppdatering visas förhandsvisningen som PNG. Spara ändringarna innan du laddar om sidan för att återställa PDF-förhandsvisningen.",
+    previewReload:
+      "Efter en serveruppdatering visas förhandsvisningen som PNG. Spara ändringarna innan du laddar om sidan för att återställa PDF-förhandsvisningen.",
     skipContent: "Hoppa till innehållet",
     appNavigation: "Appnavigering",
     appRender: "Konvertera till PDF",
@@ -75,8 +118,7 @@ export default {
     saving: "Sparar…",
     saved: "Utkast sparat",
     unsaved: "Osparade ändringar",
-    conflict:
-      "En annan flik eller enhet har ändrat utkastet. Granska konflikten för att återställa dina ändringar.",
+
     attachment: "Filen är tillgänglig för kompilatorn.",
     queued: "Väntar på kompilering",
     validating: "Kontrollerar indatafiler",

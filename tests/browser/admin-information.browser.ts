@@ -176,6 +176,7 @@ async function fixture(
     name: "検証キー",
     prefix: "lrk_example",
     service_account_id: accountId,
+    last_used_at: null as string | null,
     revoked_at: null as string | null,
   };
   const keyRows = [fixtureKey];
@@ -730,14 +731,15 @@ async function fixture(
           document.querySelector("#error")?.textContent,
         ),
       undefined,
-      { timeout: 15_000 },
+      { timeout: 5_000 },
     );
-    // The System page is ready before its backup status has loaded.
     await page.waitForFunction(
       () =>
         !document.querySelector("#backups-content") ||
         document.querySelector("#retention-result"),
     );
+    if (kind === "settings")
+      await page.locator("[data-config]").first().waitFor();
     expect(await page.locator("#error").textContent()).toBe(initialError);
     expect(errors).toEqual([]);
   }
@@ -758,24 +760,30 @@ async function fixture(
 it.each([false, true])(
   "previews and confirms backup retention, with immediate pruning failure=%s",
   async (failPrune) => {
-    const { page, errors, mutations, retention } = await fixture("system");
+    const { page, errors, mutations, retention } = await fixture("backups");
     retention.failPrune = failPrune;
     const summary = page.locator("#retention-summary");
     expect(await summary.textContent()).toContain("12時間ごと");
-    expect(await summary.textContent()).toContain("1,000,000");
-    expect(await summary.locator("dd").nth(2).textContent()).toContain(
-      latestBackup,
-    );
-    const backups = page.locator("#backups-content");
+    expect(await summary.textContent()).toContain("977 KiB");
     expect(
-      await backups.getByText("作成：待機中 ／ 検証：失敗 (timeout)").count(),
-    ).toBe(1);
-    expect(await backups.getByText("最終検証").textContent()).toContain(
-      verifiedBackup,
-    );
+      await summary
+        .locator("dd")
+        .filter({ hasText: latestBackup })
+        .textContent(),
+    ).toContain(latestBackup);
+    const backups = page.locator("#backups-content");
+    expect(await backups.textContent()).toContain("失敗 (timeout)");
+    expect(await summary.textContent()).toContain(verifiedBackup);
+    expect(
+      await backups
+        .getByRole("row")
+        .filter({ hasText: latestBackup })
+        .textContent(),
+    ).toContain(messages("protectedArchive"));
     expect(await summary.textContent()).toContain("前回の整理");
     expect(await summary.textContent()).toContain(previouslyDeletedBackup);
-    expect(await summary.textContent()).toContain("削除対象の一覧を確定");
+    expect(await backups.textContent()).toContain("削除対象の一覧を確定");
+    await page.locator("#retention-edit").click();
     const form = page.locator("#retention-form");
     const age = form.locator('[name="maxAgeDays"]');
     const generations = form.locator('[name="maxGenerations"]');
@@ -786,7 +794,7 @@ it.each([false, true])(
     expect(await age.inputValue()).toBe("30");
     expect(await generations.inputValue()).toBe("30");
     expect(await bytes.inputValue()).toBe("60000");
-    expect(await confirmButton.isDisabled()).toBe(true);
+    expect(await confirmButton.count()).toBe(0);
 
     await age.fill("1");
     await generations.fill("1");
@@ -803,9 +811,15 @@ it.each([false, true])(
       "保護されたバックアップの合計サイズが上限を超えています。",
       "保護されたバックアップが保持日数の上限を超えています。",
     ]);
+    const dialog = page.locator("dialog[open]");
+    expect(await dialog.textContent()).toContain("すぐに削除されます");
+    expect(await confirmButton.getAttribute("class")).toContain("danger");
+    await dialog.locator("[data-dialog-cancel]").click();
+    expect(mutations).toEqual([]);
+    await page.locator("#retention-edit").click();
     await age.fill("2");
-    expect(await confirmButton.isDisabled()).toBe(true);
-    expect(await preview.textContent()).toBe("");
+    await generations.fill("1");
+    await bytes.fill("0");
     await previewButton.click();
     await expect.poll(() => confirmButton.isEnabled()).toBe(true);
     expect(retention.previews).toEqual([
@@ -813,16 +827,6 @@ it.each([false, true])(
       { maxAgeDays: "2", maxGenerations: "1", maxTotalBytes: "0" },
     ]);
 
-    await confirmButton.click();
-    const dialog = page.locator("dialog");
-    expect(await dialog.locator("li").allTextContents()).toEqual([olderBackup]);
-    expect(await dialog.locator(".warning").textContent()).toContain(
-      "すぐに削除されます",
-    );
-    await dialog.locator("[data-dialog-cancel]").click();
-    expect(mutations).toEqual([]);
-
-    await confirmButton.click();
     const reason = dialog.locator('[name="reason"]');
     const submit = dialog.locator('button[type="submit"]');
     await reason.fill("   ");
@@ -857,17 +861,30 @@ it.each([false, true])(
       expect(await summary.textContent()).toContain(previouslyDeletedBackup);
     } else {
       expect(await result.textContent()).toContain(olderBackup);
-      await expect.poll(() => summary.textContent()).toContain(olderBackup);
+      await expect
+        .poll(() => summary.textContent())
+        .not.toContain(previouslyDeletedBackup);
       expect(await summary.textContent()).not.toContain(
         previouslyDeletedBackup,
       );
     }
+    // The refreshed plan has warnings. Only successful pruning replaces
+    // the previous run, which then shows its own copy of the warnings.
+    await expect
+      .poll(() => summary.locator(".warning").count())
+      .toBe(failPrune ? 1 : 2);
+    expect(await summary.count()).toBe(1);
+    expect(await summary.locator("details").count()).toBe(1);
+    expect(
+      await summary.locator("details").getAttribute("open"),
+    ).not.toBeNull();
     expect(await summary.locator("[data-retention-policy]").textContent()).toBe(
-      "2 日 / 1 世代 / 0 バイト",
+      "2日 ／ 1世代 ／ 0 B",
     );
-    expect(await confirmButton.isDisabled()).toBe(true);
+    expect(await confirmButton.count()).toBe(0);
     if (!failPrune) {
       await page.reload();
+      await page.locator("#retention-edit").click();
       expect(await age.inputValue()).toBe("2");
       expect(await generations.inputValue()).toBe("1");
       expect(await bytes.inputValue()).toBe("0");
@@ -926,6 +943,8 @@ it.each([
   "jobs",
   "sources",
   "system",
+  "settings",
+  "backups",
   "audit",
   "docs",
 ])(
@@ -944,8 +963,9 @@ it.each([
       ).toBe(1);
       expect(await page.getByText("利用不可", { exact: true }).count()).toBe(1);
       expect(
-        await page.getByRole("button", { name: "バックアップを作成" }).count(),
+        await page.locator('#content a[href="/admin/backups/"]').count(),
       ).toBe(1);
+      expect(await page.locator("#backups-content").count()).toBe(0);
     }
     for (const width of [390, 768, 960, 1200]) {
       await page.setViewportSize({ width, height: 900 });
@@ -954,7 +974,11 @@ it.each([
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       ).toBe(true);
-      expect(await page.locator(".admin-nav a").count()).toBe(11);
+      expect(await page.locator(".side-nav a").count()).toBe(14);
+      expect(await page.locator(".side-nav").isVisible()).toBe(width > 1100);
+      expect(await page.locator(".top summary > .only-phone").isVisible()).toBe(
+        width <= 1100,
+      );
     }
     await page.evaluate(() => {
       document.documentElement.style.zoom = "2";
@@ -964,13 +988,31 @@ it.each([
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
+    if (kind === "jobs") {
+      const row = page.locator(`.list.jobs [data-row="${jobId}"]`);
+      expect(await row.locator(".main a").isVisible()).toBe(true);
+      const select = row.locator("[data-select]");
+      expect(await select.isVisible()).toBe(true);
+      await select.press("Space");
+      expect(await select.isChecked()).toBe(true);
+      const actions = row.locator(".row-options summary");
+      expect(await actions.isVisible()).toBe(true);
+      await actions.press("Enter");
+      const openMenu = row.locator(".row-options[open]");
+      await openMenu.waitFor();
+      await page.keyboard.press("Escape");
+      await openMenu.waitFor({ state: "hidden" });
+      expect(
+        await actions.evaluate((el) => document.activeElement === el),
+      ).toBe(true);
+    }
     expect(await page.locator(".eyebrow").count()).toBe(0);
     expect(errors).toEqual([]);
   },
 );
 
-it("loads backup controls one at a time and recovers with Refresh", async () => {
-  const { page, errors } = await fixture("system");
+it("loads backup controls serially and recovers on return", async () => {
+  const { page, errors } = await fixture("backups");
   const calls: string[] = [];
   let release: (() => void) | undefined;
   await page.route("**/admin/api/v1/backups/**", async (route) => {
@@ -981,35 +1023,66 @@ it("loads backup controls one at a time and recovers with Refresh", async () => 
       json: { error: { code: "BACKUP_CONTROL_UNAVAILABLE", message: "x" } },
     });
   });
-  const refresh = page.locator("#refresh");
+  expect(await page.locator("#refresh").isHidden()).toBe(true);
   const backups = page.locator("#backups-content");
-  await refresh.click();
+  await page.reload();
   await expect.poll(() => calls).toEqual(["status"]);
-  expect(await backups.textContent()).toBe("読み込み中…");
-  // Other settings do not wait for the backup status.
-  await page.locator("[data-config]").first().click();
-  expect(await page.locator("dialog").count()).toBe(1);
-  await page.locator("dialog [data-dialog-cancel]").click();
+  expect(await backups.textContent()).toBe(messages("loading"));
+  expect(await page.locator("[data-config]").count()).toBe(0);
   release?.();
   await expect.poll(() => calls).toEqual(["status", "retention"]);
   release?.();
   await expect.poll(() => backups.locator(".warning").count()).toBe(2);
 
   await page.unroute("**/admin/api/v1/backups/**");
-  await refresh.click();
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
   await page.getByRole("button", { name: "バックアップを作成" }).waitFor();
-  await page.locator("#retention-form").waitFor();
+  await page.locator("#retention-edit").waitFor();
   expect(errors.filter((error) => !error.includes("503"))).toEqual([]);
 });
 
-it("confirms a change while the backup status is still loading", async () => {
+it.each(["system", "settings", "backups"])(
+  "limits %s to the signed-in administrator's permissions",
+  async (kind) => {
+    const { page, errors, identity, mutations } = await fixture(kind);
+    identity.role = "admin";
+    const reads: string[] = [];
+    page.on("request", (req) => {
+      if (
+        /^\/admin\/api\/v1\/(?:backups\/|system\/ticket-keys)/.test(
+          new URL(req.url()).pathname,
+        )
+      )
+        reads.push(req.url());
+    });
+    await page.reload();
+    await page.waitForFunction(() =>
+      Boolean(document.querySelector("#updated")?.textContent),
+    );
+    expect(await page.locator("[data-owner-only]:not([hidden])").count()).toBe(
+      0,
+    );
+    expect(await page.locator("#backups-content").count()).toBe(0);
+    if (kind === "backups")
+      expect(await page.locator("#content").textContent()).toContain(
+        messages("ownerBackups"),
+      );
+    if (kind === "system")
+      expect(await page.locator("[data-maint]").count()).toBeGreaterThan(0);
+    if (kind === "settings")
+      await page.locator("#content table").first().waitFor();
+    expect(reads).toEqual([]);
+    expect(mutations).toEqual([]);
+    expect(errors).toEqual([]);
+  },
+);
+it("confirms worker changes without waiting on backups", async () => {
   const { page, errors } = await fixture("system");
-  let release: (() => void) | undefined;
-  const held = new Promise<void>((resolve) => (release = resolve));
   let reads = 0;
   await page.route("**/admin/api/v1/backups/**", async (route) => {
     reads++;
-    await held;
     await route.fallback();
   });
   await page.locator('[data-worker="pause"]').click();
@@ -1017,14 +1090,144 @@ it("confirms a change while the backup status is still loading", async () => {
   await expect
     .poll(() => page.locator("#success").textContent())
     .toBe("ワーカー状態を変更しました。");
-  expect(reads).toBe(1);
-  expect(await page.locator("#backups-content").textContent()).toBe(
-    "読み込み中…",
-  );
-  release?.();
-  await page.getByRole("button", { name: "バックアップを作成" }).waitFor();
-  await page.locator("#retention-form").waitFor();
+  expect(reads).toBe(0);
   expect(errors).toEqual([]);
+});
+
+it.each([401, 403])(
+  "keeps a settings draft when a return to the tab gets HTTP %i",
+  async (status) => {
+    const { page, mutations } = await fixture("settings");
+    await page.locator('[data-config="max_queue_length"]').click();
+    const dialog = page.locator("dialog[open]");
+    const value = dialog.locator("[name=value]");
+    await value.fill("10");
+    await page.route(
+      "**/admin/api/v1/system/config",
+      (route) => route.fulfill({ status, json: {} }),
+      { times: 1 },
+    );
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event("visibilitychange")),
+    );
+    await dialog.locator(".livebar.stale").waitFor();
+    expect(await value.inputValue()).toBe("10");
+    expect(
+      await value.evaluate((node) => document.activeElement === node),
+    ).toBe(true);
+    const submit = dialog.locator("[type=submit]");
+    expect(await submit.isDisabled()).toBe(true);
+    if (status === 401) {
+      expect(await dialog.locator(".livebar a").getAttribute("target")).toBe(
+        "_blank",
+      );
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect.poll(() => submit.isEnabled()).toBe(true);
+      expect(await value.inputValue()).toBe("10");
+    } else {
+      expect(await dialog.textContent()).toContain(
+        messages("managementDenied"),
+      );
+    }
+    expect(mutations).toEqual([]);
+  },
+);
+
+it("keeps the input and blocks a stale settings edit after another change", async () => {
+  const { page, mutations } = await fixture("settings");
+  await page.locator('[data-config="max_queue_length"]').click();
+  const dialog = page.locator("dialog[open]");
+  const reason = dialog.locator("[name=reason]");
+  await reason.fill("Adjust the queue");
+  await page.route("**/admin/api/v1/system/config", (route) =>
+    route.fulfill({
+      json: {
+        effective: [
+          {
+            key: "max_queue_length",
+            value: 25,
+            fallback: 32,
+            minimum: 2,
+            maximum: 345,
+            unit: "jobs",
+            source: "database",
+          },
+        ],
+      },
+    }),
+  );
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await dialog.getByText(messages("managementChanged")).waitFor();
+  expect(await reason.inputValue()).toBe("Adjust the queue");
+  expect(await dialog.locator("[type=submit]").isDisabled()).toBe(true);
+  await page.keyboard.press("Enter");
+  expect(mutations).toEqual([]);
+});
+
+it("keeps the emergency stop separate from worker controls", async () => {
+  const { page, mutations } = await fixture("system");
+  await page.locator('[data-maint="lockdown"]').click();
+  const dialog = page.locator("dialog[open]");
+  await dialog.getByText(messages("lockdownEffect")).waitFor();
+  expect(
+    await dialog.locator("[name=reason]").getAttribute("required"),
+  ).not.toBeNull();
+  await dialog.locator("[name=reason]").fill("Pause intake");
+  await dialog.locator("[type=submit]").click();
+  await dialog.waitFor({ state: "hidden" });
+  expect(mutations.map((m) => m.path)).toEqual([
+    "/admin/api/v1/system/maintenance/enable",
+  ]);
+  expect(JSON.parse(mutations[0]?.body ?? "{}")).toEqual({
+    mode: "lockdown",
+    reason: "Pause intake",
+  });
+});
+
+it("holds new audit rows while a filter is being edited and keeps the raw action", async () => {
+  const { page } = await fixture("audit");
+  await page.locator("#audit-prev").waitFor();
+  const filter = page.locator("#audit-filter [name=action]");
+  await filter.fill("render.");
+  await page.route("**/admin/api/v1/audit-logs?*", (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            id: "entry",
+            actor_type: "user",
+            actor_id: "test",
+            target_type: "job",
+            target_id: "job1",
+            action: "render.failed",
+            result: "failure",
+            created_at: "2026-12-25T00:00:00Z",
+          },
+        ],
+        page: 1,
+        pageSize: 50,
+        total: 1,
+        totalPages: 1,
+      },
+    }),
+  );
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  const show = page.locator("#audit-new button");
+  await show.waitFor();
+  expect(await filter.inputValue()).toBe("render.");
+  expect(await page.locator("#audit-table tr").count()).toBe(0);
+  await show.click();
+  const row = page.locator("#audit-table tbody tr");
+  expect(await row.textContent()).toContain(messages("auditRenderFailed"));
+  expect(await row.textContent()).toContain("render.failed");
+  await row.locator("summary").click();
+  await row.locator("[data-log]").click();
+  await page.locator("dialog details summary").click();
+  expect(await page.locator("dialog pre").textContent()).toContain("job1");
 });
 
 it("translates audit types and escapes unknown ones", async () => {
@@ -1053,26 +1256,26 @@ it("translates audit types and escapes unknown ones", async () => {
       },
     }),
   );
-  await page.locator("#refresh").click();
+  await page.reload();
   const rows = page.locator("#audit-table tbody tr");
   await expect.poll(() => rows.count()).toBe(3);
   const cells = await rows.evaluateAll((items) =>
     items.map((row) =>
       [...row.querySelectorAll("td")]
-        .slice(1, 4)
+        .filter((_, index) => [2, 0, 3].includes(index))
         .map((cell) => cell.textContent),
     ),
   );
   expect(cells).toEqual([
-    ["管理キー", "system.changed", "アプリケーション更新"],
-    ["ローカル操作", "system.changed", "署名鍵"],
-    ["<b>new</b>", "system.changed", "future_type"],
+    ["system.changed", "管理キー", "アプリケーション更新"],
+    ["system.changed", "ローカル操作", "署名鍵"],
+    ["system.changed", "<b>new</b>", "future_type"],
   ]);
   expect(errors).toEqual([]);
 });
 
 it("shows effective system limits and resets an override after confirmation", async () => {
-  const { page, errors, mutations } = await fixture("system");
+  const { page, errors } = await fixture("system");
   await page.getByText(messages("outputConfigured"), { exact: true }).waitFor();
   expect(
     await page.getByText(messages("monitoring-only"), { exact: true }).count(),
@@ -1082,23 +1285,27 @@ it("shows effective system limits and resets an override after confirmation", as
       .getByText(messages("outputMonitoringWarning"), { exact: true })
       .count(),
   ).toBe(1);
+  expect(errors).toEqual([]);
+});
+it("resets an override on Settings after confirmation", async () => {
+  const { page, errors, mutations } = await fixture("settings");
   const queue = page.getByRole("row").filter({
     has: page.locator('[data-config="max_queue_length"]'),
   });
-  const reset = queue.getByRole("button", { name: "ホスト既定値に戻す" });
+  const reset = page.locator("[data-config-reset]");
   expect(await queue.getByRole("cell").allTextContents()).toEqual([
     expect.any(String),
     "12",
     "管理者による上書き",
     "32",
-    expect.stringContaining("ホスト既定値に戻す"),
+    messages("edit"),
   ]);
   expect(await page.getByText("524288001 B", { exact: true }).count()).toBe(2);
   expect(await page.getByText("ホスト設定", { exact: true }).count()).toBe(1);
   expect(
     await page.getByText("組み込みの既定値", { exact: true }).count(),
   ).toBe(3);
-  expect(await page.locator("[data-config-reset]").count()).toBe(1);
+  expect(await reset.count()).toBe(0);
 
   await queue.locator("[data-config]").click();
   const dialog = page.getByRole("dialog");
@@ -1106,8 +1313,6 @@ it("shows effective system limits and resets an override after confirmation", as
   expect(await value.inputValue()).toBe("12");
   expect(await value.getAttribute("min")).toBe("2");
   expect(await value.getAttribute("max")).toBe("345");
-  await dialog.locator("[data-dialog-cancel]").click();
-
   await reset.click();
   expect(await dialog.locator("dd").allTextContents()).toEqual(["12", "32"]);
   const reason = dialog.locator('textarea[name="reason"]');
@@ -1119,7 +1324,7 @@ it("shows effective system limits and resets an override after confirmation", as
     .locator("#success")
     .filter({ hasText: "ホスト既定値に戻しました。" })
     .waitFor();
-  await reset.waitFor({ state: "detached" });
+  await queue.getByText("ホスト設定", { exact: true }).waitFor();
   expect(await queue.getByText("32", { exact: true }).count()).toBe(2);
   expect(await queue.getByText("ホスト設定", { exact: true }).count()).toBe(1);
   expect(mutations).toEqual([
@@ -1136,7 +1341,7 @@ it("shows effective system limits and resets an override after confirmation", as
 });
 
 it("sends storage limits in bytes when the editor displays MiB", async () => {
-  const { page, errors, mutations } = await fixture("system", {
+  const { page, errors, mutations } = await fixture("settings", {
     storageQuota: 500 * 1024 ** 2,
   });
   expect(await page.getByText("500 MiB", { exact: true }).count()).toBe(2);
@@ -1166,12 +1371,12 @@ it("sends storage limits in bytes when the editor displays MiB", async () => {
 });
 
 it("previews a prospective retention update and reset in Japanese before saving", async () => {
-  const { page, errors, mutations } = await fixture("system");
+  const { page, errors, mutations } = await fixture("settings");
   const dialog = page.getByRole("dialog");
   await page.locator('[data-config="source_retention_hours"]').click();
   await dialog.locator('input[name="value"]').fill("336");
   await dialog.locator('button[type="submit"]').click();
-  await dialog.getByText(/^既存データへの影響：0件/).waitFor();
+  await dialog.getByText(messages("newJobsOnly")).waitFor();
   await dialog
     .getByText(
       "今後の単発レンダリングで、既存の共有ソースの保持期限が延長されることがあります。",
@@ -1180,14 +1385,19 @@ it("previews a prospective retention update and reset in Japanese before saving"
   expect(mutations).toEqual([]);
   await dialog.locator('textarea[name="reason"]').fill("保持期間を変更");
   await dialog.locator('button[type="submit"]').click();
+  const editSource = page.locator('[data-config="source_retention_hours"]');
+  await page
+    .getByRole("row")
+    .filter({ has: editSource })
+    .getByText("管理者による上書き")
+    .waitFor();
+  await editSource.click();
   await page.locator('[data-config-reset="source_retention_hours"]').click();
-  await dialog.getByText(/^既存データへの影響：0件/).waitFor();
+  await dialog.getByText(messages("newJobsOnly")).waitFor();
   expect(mutations).toHaveLength(1);
   await dialog.locator('textarea[name="reason"]').fill("既定値に戻す");
   await dialog.locator('button[type="submit"]').click();
-  await page
-    .locator('[data-config-reset="source_retention_hours"]')
-    .waitFor({ state: "detached" });
+  await dialog.waitFor({ state: "hidden" });
   expect(
     mutations.map(({ body }) => JSON.parse(body ?? "{}") as unknown),
   ).toEqual([
@@ -1198,17 +1408,17 @@ it("previews a prospective retention update and reset in Japanese before saving"
 });
 
 it("shows both job types' capped durations and the configured log duration", async () => {
-  const { page, errors, mutations } = await fixture("system");
+  const { page, errors, mutations } = await fixture("settings");
   const dialog = page.getByRole("dialog");
   await page.locator('[data-config="log_retention_hours"]').click();
   await dialog.locator('input[name="value"]').fill("48");
   await dialog.locator('button[type="submit"]').click();
-  await dialog.getByText(/^設定値 · 24\s*時間 → 48\s*時間$/).waitFor();
+  await dialog.getByText(/^設定値 · 1\s*日 → 2\s*日$/).waitFor();
   await dialog
     .getByText(/^単発ジョブの実効保持期間 · 12\s*時間 → 12\s*時間$/)
     .waitFor();
   await dialog
-    .getByText(/^プロジェクトジョブの実効保持期間 · 24\s*時間 → 36\s*時間$/)
+    .getByText(/^プロジェクトジョブの実効保持期間 · 1\s*日 → 36\s*時間$/)
     .waitFor();
   expect(mutations).toEqual([]);
   expect(errors).toEqual([]);
@@ -1268,6 +1478,8 @@ it("selects an explicit account outside the first page and keeps scope labels al
   }, fixtureCredential);
   expect(stored).toBe(false);
   await page.keyboard.press("Escape");
+  expect(await value.isVisible()).toBe(true);
+  await page.locator("#dismiss-issued").click();
   await value.waitFor({ state: "detached" });
   expect(errors).toEqual([]);
 });
@@ -1283,24 +1495,34 @@ it.each(["create", "rotate"])(
       await page.locator("#key-create").click();
       await page.locator('dialog [name="name"]').fill("Lost receipt fixture");
     } else {
+      await page.locator(".row-options summary").first().click();
       await page.locator("[data-k-rotate]").click();
     }
     await page.locator('dialog button[type="submit"]').click();
     const alert = page.locator("#error");
     await expect
       .poll(() => alert.textContent())
-      .toContain("受け取りを確認できませんでした");
+      .toContain(
+        operation === "create"
+          ? "キーが発行されたか確認できません"
+          : "受け取りを確認できませんでした",
+      );
     expect(await alert.textContent()).toContain("失効させてから再発行");
     expect(await alert.textContent()).toContain(
       operation === "create"
         ? `サービスアカウントID ${requestedId}`
         : "replaces が key-fixture",
     );
-    expect(
-      await page.locator("dialog[open], [data-issued-credential]").count(),
-    ).toBe(0);
+    expect(await page.locator("[data-issued-credential]").count()).toBe(0);
     expect(await page.locator("#success").textContent()).toBe("");
-    await page.locator('[data-k-revoke="key-committed"]').waitFor();
+    const blocked = page.locator("dialog[open][data-blocked]");
+    expect(await blocked.locator("button[type=submit]").isDisabled()).toBe(
+      true,
+    );
+    await blocked.locator("form").dispatchEvent("submit");
+    await page
+      .locator('[data-k-revoke="key-committed"]')
+      .waitFor({ state: "attached" });
     if (operation === "rotate")
       expect(await page.locator('[data-k-rotate="key-fixture"]').count()).toBe(
         0,
@@ -1333,6 +1555,7 @@ it.each([
         },
       });
     });
+    await page.locator(".row-options summary").first().click();
     await page.locator("[data-k-rotate]").click();
     await page.locator('dialog button[type="submit"]').click();
     const credentialDialog = page.getByRole("dialog", {
@@ -1343,7 +1566,20 @@ it.each([
     await expect.poll(() => credential.textContent()).toBe(rotatedCredential);
     expect(await page.locator("dialog[open]").count()).toBe(1);
     const element = await credential.elementHandle();
+    expect(
+      await page
+        .locator("#copy-issued")
+        .evaluate((el) => document.activeElement === el),
+    ).toBe(true);
+    await page.keyboard.press("Escape");
+    expect(await credential.textContent()).toBe(rotatedCredential);
     await credentialDialog.locator(selector).click();
+    if (exit === "copy") {
+      await credentialDialog
+        .getByText(messages("apiKeyCopiedStoreItSecurely"))
+        .waitFor();
+      await page.locator("#dismiss-issued").click();
+    }
     await credential.waitFor({ state: "detached" });
     expect(await element.evaluate((node) => node.textContent)).toBe("");
     expect(copied).toEqual(exit === "copy" ? [rotatedCredential] : []);
@@ -1445,6 +1681,8 @@ it("keeps the new administrator's list when a post-issuance refresh arrives late
                   name: owner + " key",
                   prefix: "lrk_example",
                   service_account_id: requestedId,
+                  last_used_at: null,
+                  revoked_at: null,
                 },
               ]
             : [{ ...account, id: requestedId, name: owner + " account" }],
@@ -1596,7 +1834,7 @@ it.each([
   "uses the guarded management request on the %s page",
   async (kind, selector, path) => {
     const { page, errors, mutations } = await fixture(kind);
-    if (kind === "accounts") await page.locator(".row-options summary").click();
+    await page.locator(".row-options summary").first().click();
     await page.locator(selector).click();
     expect(mutations).toEqual([]);
     await page.locator('dialog button[type="submit"]').click();
@@ -1779,6 +2017,48 @@ it("submits a pending TeX operation once and restores the confirmation after a r
   expect(errors).toEqual([]);
 });
 
+it.each(["lost reply", "missing ID"])(
+  "keeps a TeX request unconfirmed after a %s even when another operation succeeds",
+  async (receipt) => {
+    const { page, errors } = await fixture("tex");
+    const id = "imgop_scheduled";
+    let submissions = 0,
+      finished = false;
+    await page.route(origin + texApplyPath, (route) => {
+      submissions++;
+      return receipt === "lost reply"
+        ? route.abort("connectionreset")
+        : route.fulfill({ status: 202, json: { status: "running" } });
+    });
+    await page.route(origin + texApi + "/state", (route) =>
+      route.fulfill({
+        json: {
+          activeOperationId: submissions && !finished ? id : null,
+          lastOperationId: submissions ? id : null,
+          previous: { snapshotDate: "2026-10-01" },
+        },
+      }),
+    );
+    await page.route(origin + texOperationsPath + id, (route) => {
+      finished = true;
+      return route.fulfill({ json: { id, status: "succeeded" } });
+    });
+    await page.locator("#tex-apply").click();
+    await page.locator("dialog textarea").fill("Review TeX update");
+    await page.locator('dialog button[type="submit"]').click();
+    await page
+      .locator(`#tex-operation [data-operation-id="${id}"]`)
+      .getByText(messages("completedSuccessfully"), { exact: true })
+      .waitFor();
+    await page.locator("#tex-rollback:enabled").waitFor();
+    expect(await page.locator("#tex-apply").isEnabled()).toBe(true);
+    expect(await page.locator("#tex-receipt-warning").isVisible()).toBe(true);
+    expect(await page.locator("#success").textContent()).toBe("");
+    expect(submissions).toBe(1);
+    expect(errors).toEqual([]);
+  },
+);
+
 it.each(["operation failed", "monitor unavailable"])(
   "shows an error and restores TeX operation controls when %s",
   async (failure) => {
@@ -1786,19 +2066,6 @@ it.each(["operation failed", "monitor unavailable"])(
     const operation = { id: "texop_fixture", status: "running" };
     const firstPoll = holdResponse();
     let polls = 0;
-    await page.evaluate(() => {
-      const setTimer = window.setTimeout.bind(window);
-      window.setTimeout = ((
-        handler: TimerHandler,
-        timeout?: number,
-        ...args: unknown[]
-      ) =>
-        setTimer(
-          handler,
-          timeout === 1_500 || timeout === 1_000 ? 5 : timeout,
-          ...args,
-        )) as typeof window.setTimeout;
-    });
     await page.route(origin + texApplyPath, (route) =>
       route.fulfill({ status: 202, json: operation }),
     );
@@ -1833,19 +2100,35 @@ it.each(["operation failed", "monitor unavailable"])(
     } finally {
       firstPoll.release();
     }
+    if (failure === "monitor unavailable") {
+      await page.locator("#content.outdated").waitFor();
+      expect(await apply.isDisabled()).toBe(true);
+      await page.evaluate(() =>
+        document.dispatchEvent(new Event("visibilitychange")),
+      );
+      await page.locator(".livebar.stale").waitFor();
+      expect(await page.locator("#tex-operation pre").count()).toBe(1);
+      await page.route(origin + texOperationsPath + operation.id, (route) =>
+        route.fulfill({
+          json: {
+            ...operation,
+            status: "failed",
+            error: "TeX verification failed",
+          },
+        }),
+      );
+      await page.evaluate(() =>
+        document.dispatchEvent(new Event("visibilitychange")),
+      );
+    }
     await page
       .locator("#error")
-      .filter({
-        hasText:
-          failure === "operation failed"
-            ? "TeX verification failed"
-            : messages("couldNotReconnectToTheAdmin"),
-      })
+      .filter({ hasText: "TeX verification failed" })
       .waitFor();
     await expect.poll(() => apply.isEnabled()).toBe(true);
     expect(await page.locator("#tex-cleanup").isEnabled()).toBe(true);
     expect(await page.locator("#tex-rollback").isDisabled()).toBe(true);
-    expect(polls).toBe(failure === "operation failed" ? 1 : 40);
+    expect(polls).toBe(failure === "operation failed" ? 1 : 2);
     expect(errors).toEqual([]);
   },
 );
@@ -1886,30 +2169,37 @@ it("edits Weekly and security TeX policy independently and confirms a fixed sele
     }
     return route.fulfill({ json: state.updatePolicy });
   });
-  await page.locator("#refresh").click();
+  await page.reload();
+  const editPolicy = page.locator("#tex-policy-edit");
+  await editPolicy.click();
   const policy = page.locator("#tex-update-policy-form");
   const normal = policy.locator('[name="normal"]');
   const security = policy.locator('[name="security"]');
   await expect.poll(() => normal.inputValue()).toBe("weekly");
   expect(await security.inputValue()).toBe("true");
-  expect(await policy.textContent()).toContain(
+  expect(await page.locator("#tex-policy").textContent()).toContain(
     messages("texSecurityAwaitingEvidence"),
   );
   await security.selectOption("false");
   await policy.locator('[name="reason"]').fill("Disable security updates");
-  await policy.getByRole("button").click();
+  await policy.locator("[type=submit]").click();
   await expect.poll(() => policies.length).toBe(1);
-  await expect
-    .poll(() => policy.locator('[name="reason"]').inputValue())
-    .toBe("");
+  await page
+    .locator("#tex-policy")
+    .getByText(messages("disabled"), { exact: false })
+    .first()
+    .waitFor();
+  await editPolicy.click();
+  expect(await policy.locator('[name="reason"]').inputValue()).toBe("");
   expect(await normal.inputValue()).toBe("weekly");
   await normal.selectOption("monthly");
   await policy.locator('[name="reason"]').fill("Switch cadence");
-  await policy.getByRole("button").click();
+  await policy.locator("[type=submit]").click();
   await expect.poll(() => policies.length).toBe(2);
-  await expect
-    .poll(() => policy.locator('[name="reason"]').inputValue())
-    .toBe("");
+  await page
+    .locator("#tex-policy")
+    .getByText(messages("texUpdateMonthly"), { exact: true })
+    .waitFor();
   expect(policies).toEqual([
     { securityAutoUpdateEnabled: false, reason: "Disable security updates" },
     { normalAutoUpdateMode: "monthly", reason: "Switch cadence" },
@@ -1933,19 +2223,26 @@ it("edits Weekly and security TeX policy independently and confirms a fixed sele
   );
   await dialog.locator("textarea").fill("Pin runtime");
   await dialog.locator('button[type="submit"]').click();
-  await expect.poll(() => normal.inputValue()).toBe("manual");
+  await page
+    .locator("#tex-policy")
+    .getByText(messages("texUpdateManual"), { exact: true })
+    .waitFor();
+  await editPolicy.click();
   expect(await security.inputValue()).toBe("false");
-  await page.getByText(messages("maintenanceActions"), { exact: true }).click();
-  expect(
-    await page
-      .getByRole("button", {
-        name: messages("checkForScheduledTexUpdates"),
-      })
-      .isDisabled(),
-  ).toBe(true);
-  expect(
-    await page.getByText(messages("normalTexRefreshDisabled")).isVisible(),
-  ).toBe(true);
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  const refresh = page.getByRole("button", {
+    name: messages("checkForScheduledTexUpdates"),
+  });
+  expect(await refresh.isDisabled()).toBe(true);
+  expect(await refresh.getAttribute("aria-describedby")).toBe(
+    "tex-refresh-disabled",
+  );
+  const explanation = page.locator("#tex-refresh-disabled");
+  expect(await explanation.isVisible()).toBe(true);
+  expect(await explanation.textContent()).toBe(
+    messages("normalTexRefreshDisabled"),
+  );
   expect(applyRequests).toEqual([
     {
       selector: { mode: "digest", value: digest },
@@ -1997,8 +2294,8 @@ it.each(["saved selector", "active digest"])(
         json: { id: "imgop_monthly", status: "succeeded" },
       }),
     );
-    await page.locator("#refresh").click();
-    await page.getByRole("checkbox", { name: "Japanese" }).check();
+    await page.reload();
+    await page.getByRole("checkbox", { name: "日本語" }).check();
     expect(await page.locator("#tex-image-mode").inputValue()).toBe(month.mode);
     expect(await page.locator("#tex-image-value").inputValue()).toBe(
       month.value,
@@ -2039,8 +2336,8 @@ it("labels an expired checkpoint's previous security check as history", async ()
       },
     }),
   );
-  await page.locator("#refresh").click();
-  const form = page.locator("#tex-update-policy-form");
+  await page.reload();
+  const form = page.locator("#tex-policy");
   await expect
     .poll(() => form.textContent())
     .toContain(messages("texSecurityAwaitingEvidence"));
@@ -2070,9 +2367,9 @@ it("shows the signed fix and enables the security check in Manual mode", async (
       },
     }),
   );
-  await page.locator("#refresh").click();
+  await page.reload();
   await expect
-    .poll(() => page.locator("#tex-update-policy-form").textContent())
+    .poll(() => page.locator("#tex-policy").textContent())
     .toContain(messages("texSecurityUpdateApplied"));
   expect(await page.getByText("LR-1, CVE-2026-12345").isVisible()).toBe(true);
   const override = page.getByRole("checkbox", {
@@ -2086,7 +2383,6 @@ it("shows the signed fix and enables the security check in Manual mode", async (
     messages("overrideTexSecurityUpdate"),
   );
   await page.keyboard.press("Escape");
-  await page.getByText(messages("maintenanceActions"), { exact: true }).click();
   expect(
     await page
       .getByRole("button", {
@@ -2125,7 +2421,7 @@ it.each([true, false])(
         },
       }),
     );
-    await page.locator("#refresh").click();
+    await page.reload();
     const warning = page.getByRole("alert").filter({
       hasText: messages(
         affected ? "texRunningAffectedImage" : "texSecurityBaseUnidentified",
@@ -2161,10 +2457,10 @@ it.each([
         },
       }),
     );
-    await page.locator("#refresh").click();
+    await page.reload();
     const notice = page
-      .locator("#tex-update-policy-form .notice")
-      .filter({ hasText: reason });
+      .locator("#tex-info .notice")
+      .filter({ hasText: messages("texRecoveryPause") });
     await expect.poll(() => notice.textContent()).toContain(messages(label));
     expect(await notice.textContent()).toContain("v1.7.2");
     expect(errors).toEqual([]);
@@ -2194,9 +2490,8 @@ it("asks separately before sending a TeX rollback security override", async () =
       },
     });
   });
-  await page.locator("#refresh").click();
+  await page.reload();
   await page.locator("#tex-override-security-update").check();
-  await page.getByText(messages("maintenanceActions"), { exact: true }).click();
   await page.locator("#tex-rollback").click();
   const dialog = page.getByRole("dialog");
   const override = dialog.getByRole("checkbox", {
@@ -2229,13 +2524,12 @@ it.each([
         json: { updatePolicy: { effectiveNormalAutoUpdateMode: mode } },
       }),
     );
-    await page.locator("#refresh").click();
+    await page.reload();
+    await page.locator("#tex-policy-edit").click();
     const normal = page.locator('#tex-update-policy-form [name="normal"]');
     await expect.poll(() => normal.inputValue()).toBe(mode);
     await normal.selectOption("manual");
-    await page
-      .getByText(messages("maintenanceActions"), { exact: true })
-      .click();
+    await page.keyboard.press("Escape");
     await page
       .getByRole("button", { name: messages("checkForScheduledTexUpdates") })
       .click();
@@ -2261,6 +2555,8 @@ it("ignores stale TeX polling responses on refresh and aborts monitoring on navi
   );
   await page.route(origin + texOperationsPath + stale.id, (route) => {
     stalePolls++;
+    if (stalePolls > 1)
+      return route.fulfill({ json: { ...stale, status: "succeeded" } });
     return route.fulfill({
       json: { ...stale, status: "failed", error: "Obsolete TeX failure" },
     });
@@ -2280,7 +2576,8 @@ it("ignores stale TeX polling responses on refresh and aborts monitoring on navi
         const response = await fetchResponse(input, init);
         const path = new URL(response.url).pathname;
         if (
-          path === operationsPath + staleId ||
+          (path === operationsPath + staleId &&
+            !sessionStorage.getItem(staleId)) ||
           (path === operationsPath + currentId && ++currentRequests === 2)
         ) {
           const read = response.text.bind(response);
@@ -2322,48 +2619,32 @@ it("ignores stale TeX polling responses on refresh and aborts monitoring on navi
   await page.locator('dialog button[type="submit"]').click();
   await page.locator(`body[data-pending-operation="${stale.id}"]`).waitFor();
 
-  const session = holdResponse();
-  let refreshing = false;
-  await page.route(
-    origin + "/auth/session",
-    async (route) => {
-      refreshing = true;
-      await session.pending;
-      await route.fallback();
-    },
-    { times: 1 },
-  );
-  try {
-    await page.locator("#refresh").click();
-    await expect.poll(() => refreshing).toBe(true);
-    await page.evaluate(
-      (id) => document.dispatchEvent(new Event("release-" + id)),
-      stale.id,
-    );
-    await expect
-      .poll(() => page.locator("body").getAttribute("data-settled-operation"))
-      .toBe(stale.id);
-    expect(
-      await page.evaluate((id) => sessionStorage.getItem(id), stale.id),
-    ).toBe("aborted");
-    expect(await page.locator("#error").textContent()).toBe("");
-  } finally {
-    session.release();
-  }
-
+  // A return to the tab aborts the previous read, even if the body was received.
+  await page.evaluate((id) => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    document.dispatchEvent(new Event("release-" + id));
+  }, stale.id);
+  await expect
+    .poll(() => page.locator("body").getAttribute("data-settled-operation"))
+    .toBe(stale.id);
+  expect(
+    await page.evaluate((id) => sessionStorage.getItem(id), stale.id),
+  ).toBe("aborted");
+  expect(await page.locator("#error").textContent()).toBe("");
   await page.locator(`[data-operation-id="${current.id}"]`).waitFor();
   await page.locator(`body[data-pending-operation="${current.id}"]`).waitFor();
   expect(currentPolls).toBe(2);
-  await page.locator('nav a[href="/admin/docs/"]').click();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator('.side-nav a[href="/admin/docs/"]').click();
   await page.waitForURL(origin + "/admin/docs/");
   expect(
     await page.evaluate((id) => sessionStorage.getItem(id), current.id),
   ).toBe("aborted");
 
-  await page.locator('nav a[href="/admin/tex-environment/"]').click();
+  await page.locator('.side-nav a[href="/admin/tex-environment/"]').click();
   await page.locator(`[data-operation-id="${current.id}"]`).waitFor();
   await expect.poll(() => currentPolls, { timeout: 5_000 }).toBe(4);
-  expect(stalePolls).toBe(1);
+  expect(stalePolls).toBe(2);
   expect(await page.locator("#error").textContent()).toBe("");
   expect(errors).toEqual([]);
 });
@@ -2413,8 +2694,10 @@ it("keeps refreshed TeX inventory results when an old response finishes", async 
   await form.getByRole("button").click();
   await page.waitForFunction(() => document.body.dataset.inventoryPending);
 
-  await page.locator("#refresh").click();
-  await page.locator("[data-fixture-old]").waitFor({ state: "detached" });
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  expect(await page.locator("[data-fixture-old]").count()).toBe(1);
   await form.locator('input[name="query"]').fill("fresh");
   await form.getByRole("button").click();
   await expect.poll(() => result.textContent()).toBe("fresh-package");
@@ -2437,7 +2720,11 @@ it("opens the newly created Job with its engine after an administrator retry", a
   });
   await page.locator("#job-technical").waitFor({ state: "attached" });
   jobState.current = { ...job, status: "failed" };
-  await page.locator("#refresh").click();
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await page.locator("[data-j-retry]").waitFor({ state: "attached" });
+  await page.locator("#job-actions summary").click();
   await page.locator("[data-j-retry]").click();
   await page.locator('dialog button[type="submit"]').click();
   await page.waitForURL(`${origin}/admin/jobs/?job=${retryId}`);
@@ -2465,7 +2752,9 @@ it("keeps a job's chosen disclosures across a status refresh", async () => {
     status: "failed",
     error_message: "fixture error",
   };
-  await page.locator("#refresh").click();
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
   await expect
     .poll(() => page.locator(".error-summary").textContent())
     .toBe("fixture error");
@@ -2492,20 +2781,26 @@ it("checks a followed job less often while it waits for resources", async () => 
     status: "queued",
     error_code: "HOST_RESOURCE_WAIT",
   };
-  await page.locator("#refresh").click();
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
   await expect
-    .poll(async () => (await timers.delays()).at(-1))
+    .poll(async () => (await timers.delays()).filter((d) => d < 30_000).at(-1))
     .toBeGreaterThanOrEqual(3_000);
-  expect((await timers.delays()).at(-1)).toBeLessThanOrEqual(5_000);
+  expect(
+    (await timers.delays()).filter((d) => d < 30_000).at(-1),
+  ).toBeLessThanOrEqual(5_000);
   jobState.current = { ...job, status: "running", error_code: null };
   await timers.setHidden(false);
-  await expect.poll(async () => (await timers.delays()).at(-1)).toBe(1_500);
+  await expect
+    .poll(async () => (await timers.delays()).filter((d) => d < 30_000).at(-1))
+    .toBeLessThan(1_600);
   expect(errors).toEqual([]);
 });
 
 it("logs out from the static API documentation with session-specific CSRF", async () => {
   const { page, errors, mutations } = await fixture("docs");
-  await page.locator(".header-options summary").click();
+  await page.locator(".top .menu > summary").click();
   await page.locator("[data-session-logout]").click();
   await page.waitForURL(`${origin}/login/`);
   expect(mutations).toEqual([
@@ -2544,7 +2839,9 @@ it("navigates ungenerated pages, retries a pending PNG and does not fetch untouc
       },
     ],
   };
-  await page.locator("#refresh").click();
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
   await page.locator("#job-preview").waitFor({ state: "visible" });
   expect(await page.locator("#preview-count").textContent()).toBe("1 / 3");
   await page.locator("#preview-next").click();
@@ -2565,6 +2862,67 @@ it("navigates ungenerated pages, retries a pending PNG and does not fetch untouc
   expect(requested.filter((p) => p === 2)).toHaveLength(2);
   expect(requested).not.toContain(3);
   expect(await page.locator("#preview-count").textContent()).toBe("2 / 3");
+  expect(errors).toEqual([]);
+});
+
+it("shows the expected PNG size of the displayed page before saving it", async () => {
+  const { page, errors, jobState } = await fixture("jobs", {
+    query: `?job=${jobId}`,
+  });
+  const width = previewPng.readUInt32BE(16),
+    height = previewPng.readUInt32BE(20);
+  const requested: string[] = [];
+  await page.route("**/admin/api/v1/jobs/*/previews/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.search)
+      requested.push(`${url.pathname.split("/").at(-1)}${url.search}`);
+    await route.fulfill({
+      contentType: "image/png",
+      body: previewPng,
+      headers: {
+        "X-Artifact-SHA256": createHash("sha256")
+          .update(previewPng)
+          .digest("hex"),
+      },
+    });
+  });
+  jobState.current = {
+    ...job,
+    status: "succeeded",
+    preview_page_count: 2,
+    previews: [
+      {
+        open_url: `/admin/api/v1/jobs/${jobId}/previews/page-1.png`,
+        relative_path: "previews/page-1.png",
+        type: "preview",
+        size: previewPng.length,
+        sha256: "a".repeat(64),
+      },
+    ],
+  };
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await page.locator("#job-preview").waitFor({ state: "visible" });
+  const settings = page.locator(".png-size");
+  await settings.locator("summary").click();
+  await settings.getByRole("spinbutton").fill("300");
+  await settings
+    .getByText(`予想サイズ：約 ${width * 2} × ${height * 2} px`)
+    .waitFor();
+  // A refreshed Job keeps the entered setting.
+  jobState.current = { ...jobState.current, preview_page_count: 3 };
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await expect
+    .poll(() => page.locator("#preview-count").textContent())
+    .toBe("1 / 3");
+  expect(await settings.getByRole("spinbutton").inputValue()).toBe("300");
+  const download = page.waitForEvent("download");
+  await settings.getByRole("button", { name: "PNGを保存" }).click();
+  expect((await download).suggestedFilename()).toBe("page-1-dpi-300.png");
+  expect(requested).toEqual(["page-1.png?dpi=300"]);
   expect(errors).toEqual([]);
 });
 
@@ -2630,7 +2988,9 @@ it.each([
         retryUrl: retryable ? retryUrl : null,
       },
     };
-    await page.locator("#refresh").click();
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event("visibilitychange")),
+    );
 
     const message = page.locator("#preview-message");
     const img = page.locator("#job-preview");
@@ -2746,6 +3106,7 @@ it("shows an owner outside the first user page and every key in the account deta
   expect(await page.locator("tbody tr").first().textContent()).toContain(
     "次のページの所有者",
   );
+  await page.locator(".row-options summary").click();
   await page.locator("[data-a-detail]").click();
   const summary = page.locator("dialog dl.details");
   await summary.waitFor();
@@ -2764,7 +3125,8 @@ it("shows linked identities and English labels in the user details", async () =>
     extraUsers: [linkedUser],
   });
   const english = adminLabels("en");
-  expect(await page.locator("#refresh").textContent()).toBe(english("refresh"));
+  expect(await page.locator("#refresh").isHidden()).toBe(true);
+  await page.locator(`[data-row="${linkedUser.id}"] summary`).click();
   await page.locator(`[data-u-detail="${linkedUser.id}"]`).click();
   const summary = page.locator("dialog dl.details");
   await summary.waitFor();
@@ -2785,6 +3147,7 @@ it("shows linked identities and English labels in the user details", async () =>
   ]);
   expect(await page.locator("dialog").textContent()).not.toContain("外部認証");
   await page.locator("[data-dialog-close]").click();
+  await page.locator(`[data-row="${userId}"] summary`).click();
   await page.locator(`[data-u-detail="${userId}"]`).click();
   expect(await page.locator("dialog dl.details dd").nth(6).textContent()).toBe(
     english("none"),
@@ -2838,5 +3201,166 @@ it("keeps the source filter when refining jobs and clears every filter explicitl
   await page.locator("#job-filter").waitFor();
   await page.locator("#job-filter a.secondary").click();
   await page.waitForURL(`${origin}/admin/jobs/`);
+  expect(errors).toEqual([]);
+});
+
+it("keeps the selected jobs and filter draft while new rows arrive", async () => {
+  const { page, errors } = await fixture("jobs");
+  const check = page.locator(`[data-select="${jobId}"]`);
+  await check.check();
+  const draft = page.locator('#job-filter input[name="query"]');
+  await draft.fill("main.tex");
+  await draft.selectText();
+  await page.route("**/admin/api/v1/jobs", (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          { ...job, id: retryId },
+          { ...job, status: "failed" },
+        ],
+        nextCursor: null,
+      },
+    }),
+  );
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  const pending = page.locator("[data-pending] button");
+  await pending.waitFor();
+  expect(
+    await draft.evaluate((node: HTMLInputElement) => [
+      document.activeElement === node,
+      node.selectionStart,
+      node.selectionEnd,
+    ]),
+  ).toEqual([true, 0, 8]);
+  expect(await page.locator("[data-j-retry]").count()).toBe(1);
+  await pending.click();
+  expect(await check.isChecked()).toBe(true);
+  expect(await page.locator(`[data-select="${retryId}"]`).isChecked()).toBe(
+    false,
+  );
+  const bodies: unknown[] = [];
+  await page.route("**/admin/api/v1/jobs/bulk-delete", (route) => {
+    bodies.push(route.request().postDataJSON());
+    return route.fulfill({ json: { accepted: [jobId], rejected: [] } });
+  });
+  await page.locator("#delete-selected").click();
+  expect(bodies).toEqual([]);
+  await page.locator("dialog button[type=submit]").click();
+  await expect.poll(() => check.isChecked()).toBe(false);
+  expect(bodies).toEqual([{ ids: [jobId] }]);
+  expect(errors).toEqual([]);
+});
+
+it("resumes an unfinished key dialog after the same administrator signs in again", async () => {
+  const { page, mutations, errors } = await fixture("keys", {
+    query: `?account=${requestedId}`,
+  });
+  await page.locator("#key-create").click();
+  const name = page.locator('dialog input[name="name"]');
+  await name.fill("Kept draft");
+  await page.route(
+    "**/admin/api/v1/me",
+    (route) => route.fulfill({ status: 401, json: {} }),
+    { times: 1 },
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const login = page.locator('dialog [data-connection="signed-out"] a');
+  await login.waitFor();
+  expect(await login.getAttribute("target")).toBe("_blank");
+  const issue = page.locator("dialog button[type=submit]");
+  expect(await issue.isDisabled()).toBe(true);
+  await page.route("**/auth/session", (route) =>
+    route.fulfill({ json: { csrfToken: "new-csrf" } }),
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect.poll(() => issue.isEnabled()).toBe(true);
+  expect(await name.inputValue()).toBe("Kept draft");
+  await issue.click();
+  await page.locator("[data-issued-credential]").waitFor();
+  expect(mutations.map((request) => request.csrf)).toEqual(["new-csrf"]);
+  expect(errors).toEqual([]);
+});
+
+it("marks the last healthy overview as stale and recovers in place", async () => {
+  const { page, errors } = await fixture("dashboard");
+  await page.route("**/admin/api/v1/system/status", (route) =>
+    route.fulfill({
+      json: { maintenance: "normal", worker: "running", writeEnabled: true },
+    }),
+  );
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await page.getByText(messages("dailyHealthy"), { exact: true }).waitFor();
+  await page.route(
+    "**/admin/api/v1/system/status",
+    (route) => route.fulfill({ status: 503, json: {} }),
+    { times: 2 },
+  );
+  for (const state of ["stale", "offline", "recovered"]) {
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event("visibilitychange")),
+    );
+    await page.locator(`[data-connection="${state}"]`).waitFor();
+    expect(
+      (await page.locator("#dashboard-status").innerText()).includes(
+        messages("dailyHealthy"),
+      ),
+    ).toBe(state === "recovered");
+  }
+  expect(errors).toEqual([]);
+});
+
+it("issues a reference from a job only with one of the input owner's keys", async () => {
+  const { page, errors } = await fixture("jobs", { query: `?job=${jobId}` });
+  const key = {
+    apiKeyId: "key_owner",
+    apiKeyName: "Key",
+    serviceAccountName: "Service",
+    userId,
+    userLabel: "Owner",
+  };
+  await page.route(`**/admin/api/v1/sources/${sourceId}`, (route) =>
+    route.fulfill({
+      json: {
+        id: sourceId,
+        owner_user_id: userId,
+        status: "ready",
+        entrypoints: ["main.tex"],
+        jobs: [],
+        paths: ["main.tex"],
+      },
+    }),
+  );
+  await page.route("**/admin/api/v1/jobs/render-targets", (route) =>
+    route.fulfill({
+      json: {
+        items: [{ ...key, userId: "user_other", apiKeyId: "key_other" }, key],
+      },
+    }),
+  );
+  const bodies: unknown[] = [];
+  const sourceRef = "source_ref_" + "a".repeat(32);
+  await page.route(
+    `**/admin/api/v1/sources/${sourceId}/source-ref`,
+    (route) => {
+      bodies.push(route.request().postDataJSON());
+      return route.fulfill({
+        json: { sourceRef, expiresAt: "2099-01-01T00:00:00Z" },
+      });
+    },
+  );
+  await page.locator("#job-actions summary").click();
+  await page.locator("[data-job-reference]").click();
+  const target = page.locator("dialog[open] [name=apiKeyId]");
+  await target.waitFor();
+  expect(await target.locator("option").count()).toBe(1);
+  expect(bodies).toEqual([]);
+  await page.locator("dialog[open] button[type=submit]").click();
+  await page.locator("dialog[open] .key").waitFor();
+  expect(bodies).toEqual([{ apiKeyId: key.apiKeyId }]);
+  expect(await page.locator("dialog[open] .key").textContent()).toBe(sourceRef);
   expect(errors).toEqual([]);
 });

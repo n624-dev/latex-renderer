@@ -4,10 +4,10 @@ category: Auto-hébergement
 title: Administrer LaTeX Renderer sur son serveur
 description: Choisissez une configuration compatible, préparez l’hôte et installez le service avec ses mises à jour et sauvegardes.
 navOrder: 63
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.2.0"
-revision: "f72ae4410941"
-translatedFrom: "5593018946d8"
+revision: "ce635d1af1e5"
+translatedFrom: "1dc566373d49"
 ---
 
 ## Options d’installation {#現在の提供状況}
@@ -96,7 +96,7 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
   --name render-client --scope render:create render:read:own
 ```
 
-Dans `/admin/`, ouvrez **Clés API** et repérez la clé par son nom et son préfixe. Sous **Détails**, vérifiez l’ID de la clé, le compte de service et les autorisations. Cliquez sur **Révoquer** dans cette ligne et confirmez. Choisissez ensuite **Émettre une clé API**, le compte de service, le type de clé et les autorisations prévues, saisissez un nom et cliquez sur **Émettre**. Récupérez le secret avec **Copier et fermer** et transmettez-le par un canal sécurisé.
+Dans `/admin/`, ouvrez **Clés API** et repérez la clé par son nom et son préfixe. Sous **Détails**, vérifiez l’ID de la clé, le compte de service et les autorisations. Cliquez sur **Révoquer** dans cette ligne et confirmez. Choisissez ensuite **Émettre une clé API**, le compte de service, le type de clé et les autorisations prévues, saisissez un nom et cliquez sur **Émettre**. Cliquez sur **Copier**, enregistrez la clé en lieu sûr, puis cliquez sur **Fermer**. La clé ne s’affiche qu’une fois. Transmettez-la par un canal sécurisé.
 
 ## Mises à jour et retour arrière {#更新とロールバック}
 

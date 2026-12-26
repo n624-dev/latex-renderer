@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { SQLInputValue } from "node:sqlite";
 import type { JobStatus, RenderEngine } from "@latex-renderer/contracts";
 import { nowIso } from "@latex-renderer/shared";
+import { previewQueueSql } from "../preview-queue.js";
 import { sameJobCredential } from "../job-credentials.js";
 
 export interface WorkerJobRow {
@@ -78,7 +79,7 @@ export class WorkerRepository {
       .prepare(
         `SELECT 'render' AS kind, COUNT(*) AS depth, MIN(queued_at) AS since FROM jobs WHERE status='queued'
          UNION ALL SELECT 'pdfInspection', COUNT(*), MIN(${inspectionQueuedAt}) FROM pdf_inspections WHERE ${inspectionQueue}
-         UNION ALL SELECT 'preview', COUNT(*), MIN(created_at) FROM job_preview_requests WHERE ${previewQueue}
+         UNION ALL SELECT 'preview', COUNT(*), MIN(created_at) FROM ${previewQueueSql} WHERE ${previewQueue}
          UNION ALL SELECT 'documentProbe', COUNT(*), MIN(requested_at) FROM document_probes WHERE ${probeQueue}`,
       )
       .all({ now: timestamp }) as {
@@ -112,6 +113,7 @@ export class WorkerRepository {
       .prepare(
         `SELECT 'inspection' AS kind, MIN(${inspectionQueuedAt}) AS since FROM pdf_inspections WHERE :allowPreview AND ${inspectionQueue}
          UNION ALL SELECT 'preview', MIN(created_at) FROM job_preview_requests WHERE :allowPreview AND ${previewQueue}
+         UNION ALL SELECT 'preview', MIN(created_at) FROM job_preview_variants WHERE :allowPreview AND ${previewQueue}
          UNION ALL SELECT 'probe', MIN(requested_at) FROM document_probes WHERE :allowProbe AND ${probeQueue}
          ORDER BY since, kind`,
       )
@@ -148,7 +150,7 @@ export class WorkerRepository {
     if (
       this.db
         .prepare(
-          "SELECT 1 FROM job_preview_requests WHERE status='running' LIMIT 1",
+          `SELECT 1 FROM ${previewQueueSql} WHERE status='running' LIMIT 1`,
         )
         .get() !== undefined
     )

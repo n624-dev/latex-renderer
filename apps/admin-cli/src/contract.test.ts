@@ -1,6 +1,13 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { createServer, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -147,6 +154,11 @@ const cases: Record<string, Case | null> = {
     result: { stored: true },
     stdin: loginKey,
   },
+  "auth logout": {
+    args: "",
+    requests: [],
+    result: { removed: true, environmentKey: true },
+  },
   users: null,
   "users list": api(
     "GET /users?pageSize=20&cursor=opaque",
@@ -211,7 +223,7 @@ const cases: Record<string, Case | null> = {
   "api-keys get": api("GET /api-keys/key_fixture", "key_fixture"),
   "api-keys create": api(
     "POST /service-accounts/account_fixture/api-keys",
-    "--service-account account_fixture --name Example --scope render:create",
+    "--service-account account_fixture --name Example --scope render:create --expires-at 2030-01-01T00:00:00Z",
     oneTime,
   ),
   "api-keys revoke": api(
@@ -246,7 +258,10 @@ const cases: Record<string, Case | null> = {
   "jobs retry": api(`POST /jobs/${job}/retry`, `${job} --yes`),
   sources: null,
   "sources list": api("GET /sources?status=ready", "--status ready"),
-  "sources get": api(`GET /sources/${source}`, source),
+  "sources get": api(
+    `GET /sources/${source}?pageSize=20&cursor=opaque`,
+    `${source} --page-size 20 --cursor opaque`,
+  ),
   "sources create": {
     args: `${input} --key key_fixture --yes`,
     requests: ["GET /jobs/render-targets", "POST /jobs/source-tickets"],
@@ -447,7 +462,8 @@ async function fixture(
   const server = createServer((req, res) => {
     req.resume();
     const path = req.url?.replace(/^\/admin\/api\/v1/, "") ?? "";
-    const call = `${req.method ?? ""} ${path}`;
+    const key = req.headers["idempotency-key"];
+    const call = `${req.method ?? ""} ${path}${typeof key === "string" && key.endsWith("-fixture") ? ` ${key}` : ""}`;
     requests.push(call);
     if (
       [
@@ -943,5 +959,123 @@ it("does not resubmit an update when the acceptance reply is lost", async () => 
       expect(requests).toEqual(["POST /updates/apply"]);
     },
     (_call, res) => res.destroy(),
+  );
+});
+
+it("sends the retry key and the requested PNG size", async () => {
+  await fixture(async (env, directory, requests) => {
+    const retry = await run(
+      ["jobs", "retry", job, "--idempotency-key", "retry-fixture", "--yes"],
+      env,
+    );
+    expect(retry.code, retry.stderr).toBe(0);
+    const svg = await run(
+      ["jobs", "retry-svg", job, "--idempotency-key", "svg-fixture", "--yes"],
+      env,
+    );
+    expect(svg.code, svg.stderr).toBe(0);
+    const preview = ["jobs", "download", job, "--output"];
+    const page = await run(
+      [
+        ...preview,
+        join(directory, "page.png"),
+        "--artifact",
+        "previews/page-1.png",
+        "--long-edge-px",
+        "2400",
+      ],
+      env,
+    );
+    expect(page.code, page.stderr).toBe(0);
+    expect(requests).toEqual([
+      `POST /jobs/${job}/retry retry-fixture`,
+      `POST /jobs/${job}/retry-svg svg-fixture`,
+      `GET /jobs/${job}/previews/page-1.png?longEdgePx=2400`,
+    ]);
+    for (const extra of [
+      ["--dpi", "300"],
+      ["--artifact", "result.pdf", "--dpi", "300"],
+      ["--artifact", "previews/custom/subdir.png", "--dpi", "300"],
+      ["--artifact", "previews/page-1.png", "--dpi", "300", "--width-px", "10"],
+      ["--artifact", "previews/page-1.png", "--dpi", "0"],
+    ]) {
+      const rejected = await run(
+        [...preview, join(directory, "no.png"), ...extra, "--json"],
+        env,
+      );
+      expect(rejected.code).toBe(1);
+      expect(JSON.parse(rejected.stderr)).toMatchObject({
+        error: { code: "INVALID_OPTION" },
+      });
+    }
+    expect(requests).toHaveLength(3);
+  });
+});
+
+it("forgets the stored key on this computer without a request", async () => {
+  await fixture(async (env, directory, requests) => {
+    const local = { ...env, LATEX_RENDER_ADMIN_API_KEY: "" };
+    const stored = join(
+      directory,
+      "latex-renderer",
+      process.platform === "win32"
+        ? "admin-credential.bin"
+        : "admin-credential",
+    );
+    expect(
+      (await run(["auth", "login", "--api-key-stdin"], local, loginKey)).code,
+    ).toBe(0);
+    await expect(access(stored)).resolves.toBeUndefined();
+    expect(await run(["auth", "logout"], local)).toEqual({
+      code: 0,
+      stdout: "Admin credential removed.\n",
+      stderr: "",
+    });
+    await expect(access(stored)).rejects.toThrow();
+    expect(await run(["auth", "logout", "--json"], local)).toMatchObject({
+      code: 0,
+      stdout:
+        JSON.stringify({ removed: false, environmentKey: false }, null, 2) +
+        "\n",
+    });
+    expect((await run(["auth", "logout"], env)).stderr).toContain(
+      "LATEX_RENDER_ADMIN_API_KEY is still set",
+    );
+    expect(requests).toEqual([]);
+  });
+}, 30_000);
+
+it("prints readable text only on request and keeps server text from controlling the terminal", async () => {
+  await fixture(
+    async (env) => {
+      expect(
+        (await run(["users", "list", "--format", "text"], env)).stdout,
+      ).toBe(
+        "items:\n" +
+          "  id  name        roles\n" +
+          '  a   日本 x      ["user"]\n' +
+          "  b   Ann forged  -\n" +
+          "nextCursor: -\n",
+      );
+      const json = await run(["users", "list"], env);
+      expect(JSON.parse(json.stdout)).toHaveProperty("items");
+      expect(
+        (await run(["users", "list", "--format", "json"], env)).stdout,
+      ).toBe(json.stdout);
+      const both = await run(
+        ["users", "list", "--json", "--format", "text"],
+        env,
+      );
+      expect(both.code).toBe(1);
+      expect(both.stdout).toBe("");
+    },
+    (_call, res) =>
+      send(res, {
+        items: [
+          { id: "a", name: "日本\u001b[31m x", roles: ["user"] },
+          { id: "b", name: "Ann\nforged\u202e" },
+        ],
+        nextCursor: null,
+      }),
   );
 });

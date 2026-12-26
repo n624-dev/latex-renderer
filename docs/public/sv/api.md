@@ -4,10 +4,10 @@ category: API
 title: Publikt API
 description: Skicka ett ZIP-arkiv via HTTP, kontrollera konverteringen och hämta PDF-filen.
 navOrder: 70
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "ca2b2fcb8a13"
-translatedFrom: "070c91d5af01"
+revision: "70bc42fee73c"
+translatedFrom: "8db217d2ad48"
 ---
 
 ## Arbetsgång {#利用の流れ}
@@ -54,15 +54,18 @@ Nycklar som utfärdats separat får `404` för dessa åtgärder, även om de hö
 | `GET` | `/api/v1/source-tickets` | Läs aktuella ZIP-gränser med en API-nyckel för rendering |
 | `POST` | `/api/v1/source-tickets` | Reservera underlag eller återanvänd samma användares ZIP |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Ladda upp och verifiera ZIP-underlaget |
+| `GET` | `/api/v1/sources/downloads/list` | Lista underlag för fristående renderingar, nyast först (`cursor`, `pageSize`) |
+| `GET` | `/api/v1/sources/downloads/{sourceId}` | Hämta status, utgångstid och fillista för en fristående renderings underlag |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Hämta det ursprungliga ZIP-arkivet för en fristående renderings underlag |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Hämta de ursprungliga byten för filen som anges med `path` |
 | `POST` | `/api/v1/render-tickets` | Skapa ett jobb från underlag, försök med SVG igen eller reservera en uppladdning för ett enda jobb |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Utfärda en ny `jobTicket` för ett eget jobb |
+| `GET` | `/api/v1/job-tickets/{jobId}/archive` | Hämta resultaten från ett avslutat jobb som en ZIP-fil (med underlaget om `includeSource=true`) |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Ladda upp ZIP direkt i det äldre flödet för ett jobb |
 | `GET` | `/api/v1/jobs/{jobId}` | Hämta jobbstatus och fel |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Avbryt ett jobb i kö eller under körning |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | Hämta PDF, loggar, strukturerade fel eller SVG |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Hämta en förhandsvisning `page-N.png` |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Hämta en förhandsvisning `page-N.png` (`?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | Markera ett slutfört jobb för borttagning |
 | `GET` / `POST` | `/api/v1/projects` | Lista eller skapa sparade projekt |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Visa detaljer och revisioner, byt namn på eller ta bort projektet (dölj posten) |
@@ -107,6 +110,7 @@ Nycklar som utfärdats separat får `404` för dessa åtgärder, även om de hö
 > [!DETAILS] Sparade projekt och underhållslägen
 >
 > - **Förhandsvisning av delat utkast.** Skicka `version` med en API-nyckel som har `render:create` och `render:draft:write`. När token för returnerat `jobId` hämtas kan samma användare läsa förhandsvisningens status och resultat. Token för delade förhandsvisningar ger inte behörighet att avbryta eller ta bort.
+> - **`POST /api/v1/projects`** Rubriken `Idempotency-Key` är valfri. Skicka samma namn och nyckel igen inom 24 timmar för att hämta projektets ID.
 > - **Projektparametrar.** Använd `cursor` och `pageSize` för att bläddra i listor, detaljer och jobbhistorik. För att spara en revision (`POST .../revisions`) skickar du `sourceId`, `entrypoint` (relativ sökväg till en `.tex`), `displayName`, `originalFilename` och `outputs`. Revisionen återanvänds om projekt, underlag och startfil matchar. Rendering av en revision (`POST .../render`) kräver `Idempotency-Key` med 16–200 tecken. Utelämnas `outputs` används de ursprungliga inställningarna.
 > - **Begränsningar vid underhåll**
 >   - `reject-new-jobs` tillåter att visa, byta namn på och ta bort projekt, spara revisioner och förbereda underlag. Nya jobb avvisas.
@@ -121,6 +125,8 @@ Använd en renderingsnyckel med `render:read:own` och underlagets ID från reser
 För en enskild fil URL-kodar du hela den relativa sökvägen i ZIP-arkivet som värde för frågeparametern `path`. Behåll exakt stavning och skiftläge. Båda vägarna returnerar en bilaga med SHA-256 i `Content-Digest`, hexadecimal SHA-256 inom citattecken i `ETag` och storleken i byte i `X-Source-Download-Size`. Du kan ladda upp ZIP-arkivet igen.
 
 `404` betyder att underlaget är okänt eller otillgängligt, eller att filen saknas. `409 SOURCE_NOT_READY` betyder att uppladdningen är ofullständig. `410` skiljer mellan `SOURCE_EXPIRED`, `SOURCE_DELETED` och `SOURCE_ARCHIVE_UNAVAILABLE` (arkivet saknas eller klarade inte integritetskontrollen). `429 SOURCE_DOWNLOAD_LIMIT` betyder att ägaren eller tjänsten har nått gränsen för samtidiga hämtningar. Försök igen när en överföring är klar.
+
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` returnerar resultaten från ett avslutat jobb och det ursprungliga underlaget (`source.zip`) i en ZIP-fil. Det räcker med den renderings-API-nyckel som äger jobbet, med `render:read:own`. Ingen `jobTicket` behövs. Utan `includeSource` innehåller ZIP-filen bara resultaten. Den omfattar resultat som fortfarande sparas; förhandsvisningar och loggar kan upphöra att gälla före PDF-filen. Alla filer kontrolleras innan överföringen börjar, och om någon inte är tillgänglig misslyckas hela begäran. Ett pågående jobb ger `409 JOB_NOT_FINISHED` och resultat som inte är tillgängliga ger `410 ARTIFACT_NOT_AVAILABLE`. Om anslutningen bryts i förtid är ZIP-filen ofullständig. Kassera den och försök igen.
 
 ## Skapa ett jobb {#ジョブ作成}
 

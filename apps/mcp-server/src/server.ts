@@ -15,6 +15,7 @@ import {
   pdfInspectionToolResult,
   rendererApiAuthoringTools,
   renderDiagnosticsText,
+  projectFinalVersionText,
   renderLogText,
   savedRevisionFileTools,
   type RendererApiAuthoringTool,
@@ -67,6 +68,7 @@ const instructions = [
   "Never request, expose, echo, or place API keys, upload tickets, or job tickets in tool arguments or responses.",
   "Call cancel_render or delete_render only when the user explicitly requests that destructive action.",
   "Apply revision cleanup only after the user confirms the exact planned selection.",
+  "Replace or clear a Project final version only after the user confirms what happens to the earlier outputs.",
 ].join(" ");
 
 export function createLatexRendererMcpServer(
@@ -190,13 +192,17 @@ export function createLatexRendererMcpServer(
         openWorldHint: false,
       },
     },
-    async ({ jobId, outputDirectory, previewPages }, { mcpReq: { signal } }) =>
+    async (
+      { jobId, outputDirectory, previewPages, ...size },
+      { mcpReq: { signal } },
+    ) =>
       runTool("download_render_artifacts", () =>
         operations.downloadRenderArtifacts(
           jobId,
           outputDirectory,
           previewPages,
           signal,
+          size,
         ),
       ),
   );
@@ -357,7 +363,7 @@ function registerAuthoringTools(
           ? {
               title: "Get preview status for selected pages",
               description:
-                "Request or retrieve up to eight distinct physical pages from the exact PDF, numbered from 1. Returns each page's state without waiting. Use download_render_artifacts with previewPages to save PNGs locally, or get_render_preview_sheet for an inline contact sheet.",
+                "Request or retrieve up to eight distinct physical pages from the exact PDF, numbered from 1. Returns each page's state without waiting. Use download_render_artifacts with previewPages and the same PNG size to save PNGs locally, or get_render_preview_sheet for an inline contact sheet.",
             }
           : {}),
         inputSchema: inputSchema as z.ZodType<Record<string, unknown>>,
@@ -415,7 +421,28 @@ function registerAuthoringTools(
               : undefined;
           const unknownCount =
             sourceInspection?.unknownRequirements?.length ?? 0;
+          const requirements =
+            structuredContent.operation === "check_document_requirements"
+              ? structuredContent.result
+              : undefined;
+          const externalPackages = requirements?.items.filter(
+            ({ externalProcessing }) =>
+              externalProcessing?.state === "depends_on_use",
+          );
+          const unmatchedFonts = requirements?.renderedPdfFonts?.items.filter(
+            ({ state }) => state !== "listed",
+          );
           const requirementsSummary = [
+            ...(externalPackages?.length
+              ? [
+                  `Normal use of ${externalPackages.map(({ name }) => name).join(", ")} needs a program that this Renderer does not run. See externalProcessing.`,
+                ]
+              : []),
+            ...(unmatchedFonts?.length
+              ? [
+                  `Fonts not confirmed in the finished PDF: ${unmatchedFonts.map(({ name, postScriptName, state }) => `${JSON.stringify(postScriptName ?? name)} (${state})`).join(", ")}. See renderedPdfFonts.`,
+                ]
+              : []),
             ...(unknownCount > 0
               ? [
                   `Unknown entrypoint requirements (${unknownCount}) are listed in sourceCandidates.unknownRequirements.`,
@@ -434,6 +461,16 @@ function registerAuthoringTools(
             structuredContent.operation === "read_render_log" &&
             structuredContent.result !== undefined
               ? renderLogText(structuredContent.result.log)
+              : undefined;
+          const finalVersion =
+            (structuredContent.operation === "get_project_final_version" ||
+              structuredContent.operation === "update_project_final_version") &&
+            structuredContent.result !== undefined
+              ? projectFinalVersionText(
+                  structuredContent.result,
+                  structuredContent.operation ===
+                    "update_project_final_version",
+                )
               : undefined;
           return {
             content: [
@@ -464,6 +501,7 @@ function registerAuthoringTools(
                       : (pageStates ??
                         diagnostics ??
                         renderLog ??
+                        finalVersion ??
                         (requirementsSummary ||
                           `${definition.title} completed.`)),
               },

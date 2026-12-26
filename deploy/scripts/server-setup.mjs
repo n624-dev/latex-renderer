@@ -7,7 +7,10 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { promisify } from "node:util";
-import { importServerSetupReview } from "../../packages/server-setup-core/src/index.mjs";
+import {
+  importServerSetupReview,
+  setupAuditWarning,
+} from "../../packages/server-setup-core/src/index.mjs";
 import { runServerSetupCui, runSetupBackupCui } from "./server-setup-cui.mjs";
 import {
   controlledServerSetupRelease,
@@ -114,6 +117,8 @@ export async function createPreparedServerSetupHost() {
             ...(process.env.NODE_USE_SYSTEM_CA === "1"
               ? { NODE_USE_SYSTEM_CA: "1" }
               : {}),
+            // Only for the audit log.
+            ...(process.env.SUDO_UID ? { SUDO_UID: process.env.SUDO_UID } : {}),
           },
         },
       );
@@ -125,9 +130,12 @@ export async function createPreparedServerSetupHost() {
         "Prepared host operation failed; inspect private recovery state",
       );
     }
-    if (preparedHostErrorCodes.has(reply.code))
+    if (preparedHostErrorCodes.has(reply.code) || reply.audit === "failed")
       throw Object.assign(new Error("Prepared host operation failed"), {
-        code: reply.code,
+        code: preparedHostErrorCodes.has(reply.code)
+          ? reply.code
+          : "OPERATION_FAILED",
+        ...setupAuditWarning(reply),
       });
     return reply.result;
   }
@@ -177,8 +185,16 @@ async function runPreparedHostOperation(action) {
           : await host.apply(input);
     }
   } catch (error) {
-    if (!preparedHostErrorCodes.has(error.code)) throw error;
-    process.stdout.write(JSON.stringify({ code: error.code }));
+    const warning = setupAuditWarning(error);
+    if (!preparedHostErrorCodes.has(error.code) && !warning.audit) throw error;
+    process.stdout.write(
+      JSON.stringify({
+        code: preparedHostErrorCodes.has(error.code)
+          ? error.code
+          : "OPERATION_FAILED",
+        ...warning,
+      }),
+    );
     return;
   }
   process.stdout.write(JSON.stringify({ result }));
@@ -280,7 +296,22 @@ async function main() {
       process.stdout.write(
         "WARNING: temporary plaintext HTTP on a trusted LAN exposes bootstrap credentials to that network. Prefer SSH forwarding. Never use an untrusted/public network.\n",
       );
+    const dashboard = await import("./server-setup-dashboard.mjs");
+    const prerequisites = {};
+    if (scope === "--initial") {
+      const { freshPreflight } = await import("./n624-latex-server.mjs");
+      // Recheck after provisioning. A resumed installation may be short of space.
+      await freshPreflight(prerequisites).catch(() => {
+        prerequisites.incomplete = true;
+      });
+    }
     const web = await startServerSetupWeb(host, {
+      dashboard,
+      prerequisites,
+      openHost: (section) =>
+        section === "network"
+          ? createInitialServerSetupHost("ingress", { readOnly: true })
+          : createPreparedServerSetupHost(),
       ...webOptions,
       ...(scope === "--initial"
         ? { backupRetention: setupBackupRetention }

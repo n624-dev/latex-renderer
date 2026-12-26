@@ -4,10 +4,10 @@ category: Egen server
 title: Skapa, verifiera och återställ säkerhetskopior
 description: Jämför regelbundna säkerhetskopior och återställningspunkter vid uppdatering, verifiera ett arkiv och återställ data.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "594b20ff4bc1"
-translatedFrom: "5919926de283"
+revision: "2be6732cb7a4"
+translatedFrom: "cfd924a080db"
 ---
 
 ## Vad ingår? {#何が保存されるか}
@@ -23,8 +23,8 @@ translatedFrom: "5919926de283"
 
 ## Skapa en säkerhetskopia manuellt {#手動で作成する}
 
-1. Logga in som ägare och öppna **Administration → System → Säkerhetskopior**.
-2. Klicka på **Skapa säkerhetskopia** och läs in sidan på nytt för att se tjänstens resultat. Kontrollera arkivets namn och tidpunkt under **Senaste lokala säkerhetskopia**. **Ledigt utrymme för säkerhetskopior** visar ledigt utrymme på målplatsen.
+1. Logga in som ägare och öppna **[Administration → Säkerhetskopior](/admin/backups/)**.
+2. Välj **Skapa säkerhetskopia** och bekräfta. Resultatet visas automatiskt. Kontrollera arkivets namn och tidpunkt under **Senaste lokala säkerhetskopia**. **Ledigt utrymme för säkerhetskopior** visar ledigt utrymme på målplatsen.
 3. Klicka på **Verifiera senaste säkerhetskopian** och kontrollera filnamn och tidpunkt under **Senaste verifiering**. Dekrypteringsnyckeln måste finnas på servern.
 
 ### Skapa och verifiera från kommandoraden {#コマンドで作成-検証する}

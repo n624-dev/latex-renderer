@@ -4,10 +4,10 @@ category: API
 title: Openbare API
 description: Verstuur een ZIP via HTTP, volg de conversie en download de PDF.
 navOrder: 70
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "26bc65c52dbb"
-translatedFrom: "070c91d5af01"
+revision: "47c72bd2e36c"
+translatedFrom: "8db217d2ad48"
 ---
 
 ## Werkwijze {#利用の流れ}
@@ -54,15 +54,18 @@ Afzonderlijk uitgegeven sleutels krijgen bij deze bewerkingen `404`, ook als ze 
 | `GET` | `/api/v1/source-tickets` | Huidige ZIP-limieten opvragen met een API-sleutel voor renderen |
 | `POST` | `/api/v1/source-tickets` | Invoer reserveren of een ZIP van dezelfde gebruiker hergebruiken |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | De invoer-ZIP uploaden en verifiëren |
+| `GET` | `/api/v1/sources/downloads/list` | Bronnen voor losse renderopdrachten weergeven, nieuwste eerst (`cursor`, `pageSize`) |
+| `GET` | `/api/v1/sources/downloads/{sourceId}` | De status, vervaltijd en bestandslijst van een bron voor een losse renderopdracht ophalen |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Download het originele ZIP-bestand van een bron voor een losse renderopdracht |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Download de oorspronkelijke bytes van het bestand dat je met `path` opgeeft |
 | `POST` | `/api/v1/render-tickets` | Een taak maken vanuit invoer, SVG opnieuw proberen of een upload voor één taak reserveren |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Een `jobTicket` opnieuw uitgeven voor een eigen taak |
+| `GET` | `/api/v1/job-tickets/{jobId}/archive` | De resultaten van een voltooide taak als één ZIP ophalen (met bron via `includeSource=true`) |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | De ZIP rechtstreeks uploaden via de oudere werkwijze voor één taak |
 | `GET` | `/api/v1/jobs/{jobId}` | Taakstatus en fouten opvragen |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Een wachtende of lopende taak annuleren |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | PDF, logboeken, gestructureerde fouten of SVG ophalen |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Een voorbeeld `page-N.png` ophalen |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Een voorbeeld `page-N.png` ophalen (`?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | Een voltooide taak voor verwijdering markeren |
 | `GET` / `POST` | `/api/v1/projects` | Opgeslagen projecten opvragen of maken |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Details en revisies opvragen, het project hernoemen of verwijderen (de vermelding verbergen) |
@@ -107,6 +110,7 @@ Afzonderlijk uitgegeven sleutels krijgen bij deze bewerkingen `404`, ook als ze 
 > [!DETAILS] Opgeslagen projecten en onderhoudsmodi
 >
 > - **Voorbeeld van het gedeelde concept.** Stuur `version` met een API-sleutel die `render:create` en `render:draft:write` heeft. Met het token voor de ontvangen `jobId` kan dezelfde gebruiker de status en uitvoer van het voorbeeld lezen. Tokens voor gedeelde voorbeelden geven geen recht om te annuleren of te verwijderen.
+> - **`POST /api/v1/projects`** De header `Idempotency-Key` is optioneel. Stuur dezelfde naam en sleutel binnen 24 uur opnieuw om de project-ID op te vragen.
 > - **Projectparameters.** Gebruik `cursor` en `pageSize` om te bladeren in lijsten, details en taakgeschiedenis. Om een revisie op te slaan (`POST .../revisions`), verstuur je `sourceId`, `entrypoint` (relatief pad naar een `.tex`), `displayName`, `originalFilename` en `outputs`. Een revisie wordt hergebruikt als project, invoer en invoerbestand overeenkomen. Renderen van een revisie (`POST .../render`) vereist een `Idempotency-Key` van 16 tot 200 tekens. Laat je `outputs` weg, dan gelden de oorspronkelijke instellingen.
 > - **Beperkingen tijdens onderhoud**
 >   - `reject-new-jobs` staat het bekijken, hernoemen en verwijderen van projecten, het opslaan van revisies en het voorbereiden van invoer toe. Nieuwe taken worden geweigerd.
@@ -121,6 +125,8 @@ Gebruik een render-API-sleutel met `render:read:own` en het bron-ID uit de bronr
 Codeer voor een enkel bestand het volledige relatieve pad binnen het ZIP-bestand als URL-waarde van de queryparameter `path`. Behoud de precieze spelling en hoofdletters. Beide routes sturen een bijlage terug met een SHA-256-`Content-Digest`, een hexadecimale SHA-256-`ETag` tussen aanhalingstekens en `X-Source-Download-Size` in bytes. Je kunt het ZIP-bestand opnieuw uploaden.
 
 `404` betekent dat de bron onbekend of ontoegankelijk is, of dat het bestand ontbreekt. `409 SOURCE_NOT_READY` betekent dat de upload nog niet is voltooid. `410` maakt onderscheid tussen `SOURCE_EXPIRED`, `SOURCE_DELETED` en `SOURCE_ARCHIVE_UNAVAILABLE` (het archief ontbreekt of de integriteitscontrole is mislukt). `429 SOURCE_DOWNLOAD_LIMIT` geeft aan dat de eigenaar of de dienst het maximumaantal gelijktijdige downloads heeft bereikt. Probeer het opnieuw zodra een overdracht klaar is.
+
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` geeft de resultaten van een voltooide taak en de originele bron (`source.zip`) in één ZIP terug. Je hebt alleen de render-API-sleutel nodig waarvan de taak is, met `render:read:own`. Een `jobTicket` is niet nodig. Zonder `includeSource` bevat de ZIP alleen de resultaten. Het gaat om resultaten die nog worden bewaard; voorbeelden en logboeken kunnen eerder verlopen dan de PDF. Alle bestanden worden vóór de overdracht gecontroleerd en als er één niet beschikbaar is, mislukt het hele verzoek. Een lopende taak geeft `409 JOB_NOT_FINISHED` en niet-beschikbare resultaten geven `410 ARTIFACT_NOT_AVAILABLE`. Wordt de verbinding voortijdig verbroken, dan is de ZIP onvolledig. Gooi hem weg en probeer het opnieuw.
 
 ## Een taak maken {#ジョブ作成}
 

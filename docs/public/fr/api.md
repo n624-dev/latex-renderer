@@ -4,10 +4,10 @@ category: API
 title: API publique
 description: Envoyez un ZIP par HTTP, suivez l’état de la conversion et téléchargez le PDF.
 navOrder: 70
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "54a0fa148cdb"
-translatedFrom: "070c91d5af01"
+revision: "fdede9859ecc"
+translatedFrom: "8db217d2ad48"
 ---
 
 ## Déroulement d’une conversion {#利用の流れ}
@@ -54,15 +54,18 @@ Les clés émises séparément reçoivent `404` pour ces opérations, même si e
 | `GET` | `/api/v1/source-tickets` | Lire les limites ZIP actuelles avec une clé API de rendu |
 | `POST` | `/api/v1/source-tickets` | Réserver des sources ou réutiliser un ZIP du même utilisateur |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Envoyer et vérifier le ZIP d’entrée |
+| `GET` | `/api/v1/sources/downloads/list` | Lister les sources de rendu ponctuel, de la plus récente à la plus ancienne (`cursor`, `pageSize`) |
+| `GET` | `/api/v1/sources/downloads/{sourceId}` | Obtenir l’état, l’expiration et la liste des fichiers d’une source de rendu ponctuel |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Télécharger le ZIP d’origine d’une source de rendu ponctuel |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Télécharger les octets d’origine d’un fichier indiqué par `path` |
 | `POST` | `/api/v1/render-tickets` | Créer une tâche à partir de sources, relancer les SVG ou réserver un envoi pour une seule tâche |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Réémettre un `jobTicket` pour une tâche dont la clé est propriétaire |
+| `GET` | `/api/v1/job-tickets/{jobId}/archive` | Obtenir les résultats d’une tâche terminée dans un ZIP (avec la source si `includeSource=true`) |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Envoyer le ZIP directement avec l’ancien parcours à tâche unique |
 | `GET` | `/api/v1/jobs/{jobId}` | Obtenir l’état et les erreurs de la tâche |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Annuler une tâche en attente ou en cours |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | Obtenir un PDF, des journaux, des erreurs structurées ou un SVG |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Obtenir un aperçu `page-N.png` |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Obtenir un aperçu `page-N.png` (`?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | Marquer pour suppression une tâche terminée |
 | `GET` / `POST` | `/api/v1/projects` | Lister ou créer des projets enregistrés |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Consulter les détails et révisions, renommer ou supprimer le projet (masquer son enregistrement) |
@@ -107,6 +110,7 @@ Les clés émises séparément reçoivent `404` pour ces opérations, même si e
 > [!DETAILS] Projets enregistrés et modes de maintenance
 >
 > - **Aperçu du brouillon partagé.** Avec une clé API disposant de `render:create` et `render:draft:write`, envoyez `version`. En obtenant le jeton du `jobId` renvoyé, le même utilisateur peut lire l’état et les sorties de l’aperçu. Les jetons des aperçus partagés ne permettent ni l’annulation ni la suppression.
+> - **`POST /api/v1/projects`** L’en-tête `Idempotency-Key` est facultatif. Renvoyez le même nom et la même clé dans les 24 heures pour récupérer l’ID du projet.
 > - **Paramètres de projet.** Utilisez `cursor` et `pageSize` pour paginer les listes, les détails et l’historique des tâches. Pour enregistrer une révision (`POST .../revisions`), envoyez `sourceId`, `entrypoint` (chemin relatif d’un `.tex`), `displayName`, `originalFilename` et `outputs`. La révision est réutilisée si le projet, les sources et le point d’entrée correspondent. Le rendu d’une révision (`POST .../render`) exige une `Idempotency-Key` de 16 à 200 caractères. Si vous omettez `outputs`, les réglages initiaux sont utilisés.
 > - **Restrictions de maintenance**
 >   - `reject-new-jobs` permet de consulter, renommer et supprimer des projets, d’enregistrer des révisions et de préparer des sources. Les nouvelles tâches sont refusées.
@@ -121,6 +125,8 @@ Utilisez une clé API de rendu avec la portée `render:read:own` et l’identifi
 Pour un fichier, encodez le chemin relatif complet dans le ZIP comme valeur du paramètre d’URL `path`, en respectant l’orthographe et la casse. Les deux routes renvoient une pièce jointe avec un SHA-256 dans `Content-Digest`, un SHA-256 hexadécimal entre guillemets dans `ETag` et `X-Source-Download-Size` en octets. Le ZIP peut être téléversé à nouveau.
 
 `404` indique une source inconnue ou inaccessible, ou un fichier manquant. `409 SOURCE_NOT_READY` indique un téléversement inachevé. `410` distingue `SOURCE_EXPIRED`, `SOURCE_DELETED` et `SOURCE_ARCHIVE_UNAVAILABLE` (archive manquante ou échec du contrôle d’intégrité). `429 SOURCE_DOWNLOAD_LIMIT` signifie que le propriétaire ou le service a atteint la limite de téléchargements simultanés. Réessayez après la fin d’un transfert.
+
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` renvoie dans un seul ZIP les résultats d’une tâche terminée et sa source d’origine (`source.zip`). Il suffit de la clé API de rendu propriétaire de la tâche, avec `render:read:own`. Aucun `jobTicket` n’est nécessaire. Sans `includeSource`, le ZIP ne contient que les résultats. Il comprend les résultats encore conservés ; les aperçus et les journaux peuvent expirer avant le PDF. Tous les fichiers sont vérifiés avant le début du transfert et la requête échoue entièrement si l’un d’eux n’est pas disponible. Une tâche en cours renvoie `409 JOB_NOT_FINISHED`, et des résultats indisponibles renvoient `410 ARTIFACT_NOT_AVAILABLE`. Si la connexion est coupée en cours de route, le ZIP est incomplet. Supprimez-le et réessayez.
 
 ## Créer une tâche {#ジョブ作成}
 

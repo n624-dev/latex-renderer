@@ -4,10 +4,10 @@ category: CLI
 title: Konvertér dokumenter og hent resultater med CLI
 description: Kompilér TeX i terminalen, og hent PDF-filer, logfiler og forhåndsvisninger.
 navOrder: 30
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "4c0ddb346e45"
-translatedFrom: "d54355b9417a"
+revision: "379fbea931b3"
+translatedFrom: "a37bc94d3141"
 ---
 
 I mappen med `main.tex` skal du køre `n624-latex main.tex` for at gemme PDF-filen i samme mappe. Er det første gang, så [installér CLI](/da/docs/client/), og konfigurer forbindelsen.
@@ -156,6 +156,15 @@ n624-latex render --source source_... --entrypoint reports/a.tex --output .rende
 n624-latex render --source source_... --entrypoint reports/b.tex --output .render/b
 ```
 
+Du kan også se, hvornår et uploadet input udløber, få vist dets filer og gemme det oprindelige ZIP-arkiv eller en enkelt fil. Hvis der allerede findes en fil med samme navn, stopper kommandoen uden at erstatte den. Brug `projects source` til en revision af et gemt projekt.
+
+```sh
+n624-latex source list
+n624-latex source get <sourceId>
+n624-latex source download <sourceId> --output .render/source
+n624-latex source download <sourceId> --file main.tex --output .render/source
+```
+
 > [!DETAILS] Oprydning i destinationen, udeladelser og gentagne uploads
 >
 > - Brug en særskilt mappe til output. Klienten kontrollerer destinationen før upload eller afsendelse af jobbet og igen, når den gemmer. Den kopierer indholdet af de øvrige filer og erstatter hele mappen. Inodenumrene ændres, så genstart filovervågningen. Filer med flere hårde links afvises. På POSIX-systemer får de nye mapper adgangsrettighederne 0700. Filernes tidsstempler gendannes, hvis filsystemet understøtter det, men kan miste præcision.
@@ -170,15 +179,17 @@ Brug CLI til at administrere og genkompilere projekter og revisioner på servere
 
 ```sh
 n624-latex projects list
-n624-latex projects create <name>
+n624-latex projects create <name> [--idempotency-key <key>]
 n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
+n624-latex projects source <projectId> <revisionId> --output .render
 n624-latex projects render <projectId> <revisionId>
 n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
 ```
 
+- **`create`** Hvis svaret udebliver, skal du gentage `projects create` inden for 24 timer med samme navn og nøgle (`--idempotency-key`). Udelader du nøglen, opretter CLI en og viser den ved forbindelsesfejl.
 - **`save`** klargør en mappe eller et ZIP-arkiv som input og gemmer en uforanderlig revision i projektet. Med `--svg` er revisionens oprindelige output PDF og SVG.
 - **`render`** opretter et job ud fra en gemt revision. Kun `--svg` tilsidesætter outputindstillingerne. Hvis svaret på indsendelsen går tabt, skal du inden for 24 timer gentage kommandoen med samme indstillinger og den `--idempotency-key`, som vises i fejlen. Brug en ny nøgle til et nyt job.
 - **`list`, `get` og `jobs`** tager imod `--cursor` for at hente næste side.
@@ -195,6 +206,23 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 
 [Slutversion af et projekt](/da/docs/projects/#project-final-version)
 
+### Kontrollér lagerplads, og ryd op i revisioner {#revision-cleanup}
+
+```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** viser størrelsen af kilder, output og reservationer, de revisioner, kladder og job, der bruger hver kilde, og din kontos grænse. Den faktiske diskplads måles ikke.
+- **`plan-cleanup`** kontrollerer kun de valgte revisioner og fjerner intet. En revision med tomme `reasons` kan fjernes. `estimatedSourceBytes` er den plads, der kan frigives senere. `sharedSourceBytes` bliver stående, fordi andre revisioner, kladder eller job bruger de samme kilder.
+- **Revisioner, der bevares.** Den nyeste og den godkendte revision, revisioner beskyttet med `protect`, revisioner med en registreret PDF-kontrol, en kladdes startrevision og revisioner, som jobhistorikken stadig henviser til, kan ikke fjernes.
+- **`cleanup`** kræver de samme revisioner som planen og dens `planHash`. Hvis referencer eller beskyttelse er ændret siden, fjernes intet, og årsagerne vises. Pladsen frigives, når opbevaringsperioden og backupbeskyttelsen er slut. `cleanup-status` viser resultatet i 24 timer.
+- **Tilladelser.** Kontrol og planlægning kræver `render:project:read`, `cleanup` kræver `render:project:delete`, og ændring af beskyttelse kræver `render:create`.
+
 ## Arbejd med job {#ジョブ操作}
 
 ```sh
@@ -204,11 +232,13 @@ n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
 - **Hent og vent.** Kommandoerne bruger API-nøglen til at forny et kortlivet token. `jobs download` venter, til jobbet er afsluttet, før det gemte sæt erstattes. Hvis ventetiden afbrydes eller ender med en fejl, bevares det tidligere sæt. `delete` virker kun på afsluttede job.
+- **Gem også inputtet.** `jobs download --include-source` gemmer det oprindelige ZIP-arkiv med inputtet som `<sourceId>.zip` sammen med resultaterne. Hvis inputtet ikke er tilgængeligt, angiver kommandoen årsagen og gemmer intet.
 - **Gentag hele jobbet.** `jobs retry` sætter et nyt job i kø med det afsluttede jobs input, hovedfil, motor og outputformater. Det kræver, at inputtet stadig er gemt, og at jobbets aktive renderingsnøgle (også en efterfølger efter rotation) har tilladelsen `render:create`. Hvis du inden for 24 timer gentager samme job-id og `--idempotency-key`, får du det samme nye job igen. Nøgler består af 16–200 ASCII-bogstaver, cifre, `.`, `_`, `:` eller `-` og begynder med et bogstav eller et ciffer. Udelader du nøglen, opretter CLI’en en og viser den i fejlen, hvis indsendelsen ikke kan bekræftes. Med `--json` indeholder resultatet `jobId`, `retryOfJobId` og den aktuelle `status`. Afslutningskode `0` betyder accept eller vellykket gentagelse, `1` en CLI- eller API-fejl og `130` Ctrl+C under indsendelsen. Brug `jobs get` med det nye id for at se, om jobbet er færdigt.
 - **Tidsgrænse.** Upload, rendering og download har en samlet grænse på 30 minutter. Serveren kan fortsætte med et accepteret job bagefter. Fortsæt med samme job-id via `jobs get` eller `jobs download`.
 - **Hent flere PNG-forhåndsvisninger.** I begyndelsen oprettes kun første side. Almindelig download henter eksisterende PNG-filer. Brug f.eks. `--preview-page 2 5` til at oprette disse sider, verificere størrelse og SHA-256 og gemme dem. PDF-filen genkompileres ikke, og opbevaringstiden forlænges ikke.

@@ -274,7 +274,7 @@ describe("Markdown public documentation", () => {
       expect(page).toContain(
         '<details class="docs-menu"><summary>ガイド一覧</summary>',
       );
-      expect(page.match(/class="docs-nav-group"/g)).toHaveLength(3);
+      expect(page.match(/class="docs-nav-group group"/g)).toHaveLength(3);
       for (const entry of publicDocs) {
         expect(page).toContain(
           `href="${entry.slug === "index" ? "/docs/" : `/docs/${entry.slug}/`}"`,

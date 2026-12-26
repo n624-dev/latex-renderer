@@ -4,10 +4,10 @@ category: Self-hosting
 title: Run LaTeX Renderer on your own server
 description: Choose a supported server configuration, prepare the host, and set up updates and backups.
 navOrder: 63
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.2.0"
-revision: "d05afbd59ff6"
-translatedFrom: "5593018946d8"
+revision: "07e564659ee8"
+translatedFrom: "1dc566373d49"
 ---
 
 ## Installation options {#現在の提供状況}
@@ -96,7 +96,7 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
   --name render-client --scope render:create render:read:own
 ```
 
-In `/admin/`, open **API keys** and find the issued key by name and prefix. Open **Details** to verify the key ID, service account, and scopes. Click **Revoke** on that row and confirm with **Revoke**. Then choose **Issue API key**, select the service account, key type, and intended scopes, enter a name, and click **Issue**. Use **Copy and close** to capture the secret and deliver it through a secure channel.
+In `/admin/`, open **API keys** and find the issued key by name and prefix. Open **Details** to verify the key ID, service account, and scopes. Click **Revoke** on that row and confirm with **Revoke**. Then choose **Issue API key**, select the service account, key type, and intended scopes, enter a name, and click **Issue**. Select **Copy**, save the key securely, then select **Close**. You can only view it once. Send it through a secure channel.
 
 ## Updates and rollback {#更新とロールバック}
 

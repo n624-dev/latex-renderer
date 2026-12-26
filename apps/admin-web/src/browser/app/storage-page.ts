@@ -1,0 +1,824 @@
+import { required } from "../admin/view.js";
+import type { SourceDownloadPage } from "@latex-renderer/contracts";
+import type { RefreshSource } from "@latex-renderer/client-core/browser-refresh";
+import type { AppMessage } from "../../app-messages.js";
+import { formatBytes as bytes, formatDate } from "../format.js";
+import { json, type Fetcher } from "./api.js";
+import { showError } from "./errors.js";
+import { escape, messageHtml as t } from "./html.js";
+import { appLanguage, appMessage as msg } from "./messages.js";
+import {
+  busy,
+  date,
+  invalidate,
+  menu,
+  projectDialog,
+  readout,
+  revisionName,
+  rows,
+  table,
+  watchProjects,
+  zone,
+  type Project,
+  type Revision,
+} from "./project-view.js";
+
+interface Breakdown {
+  sourceBytes: number;
+  outputBytes: number;
+  reservedOutputBytes: number;
+  reservationCount: number;
+}
+interface Account extends Breakdown {
+  quotaBytes: number;
+  quotaUsedBytes: number;
+  outputReservationBytes: number;
+  items: (Project & { sourceBytes: number })[];
+  nextCursor: string | null;
+  unassigned: { count: number; bytes: number };
+}
+interface Usage {
+  project: Breakdown & {
+    jobMetadataBytes: number;
+    previewReservationBytes: number;
+  };
+  user: Account;
+  measuredAt: string;
+}
+interface Entry {
+  revisionId: string;
+  sourceId: string;
+  sourceBytes: number;
+  reasons: string[];
+}
+interface Plan {
+  entries: Entry[];
+  planHash: string;
+  estimatedSourceBytes: number;
+  sharedSourceBytes: number;
+}
+interface Receipt {
+  removed: string[];
+  estimatedSourceBytes: number;
+  retainedSources?: { sourceId: string; reasons: string[] }[];
+}
+interface Result {
+  id: string;
+  entrypoint: string | null;
+  createdAt: string;
+  outputBytes: number;
+  projectName: string | null;
+  projectId: string | null;
+  isFinal: boolean;
+  sourceExpiresAt: string | null;
+}
+interface Choice {
+  id: string;
+  name: string;
+  createdAt: string;
+  size: number;
+  reasons: string[];
+  project?: string;
+  oneOff?: boolean;
+}
+
+const labels: Record<string, AppMessage> = {
+  latest: "keepLatest",
+  protected: "keepProtected",
+  linked_job: "keepHistory",
+  draft_origin: "keepDraft",
+  reviewed: "keepReview",
+  adopted: "keepAdopted",
+  final: "finalVersion",
+  revision_reference: "storageShared",
+  draft_reference: "keepDraft",
+  job_reference: "keepHistory",
+  draft_input_reference: "keepDraft",
+  job_lease: "converting",
+  download_lease: "storageDownload",
+  backup_check_pending: "storageBackup",
+  backup_protection: "storageBackup",
+  source_expiry: "storageExpiry",
+  cleanup_retry: "storagePending",
+  cleanup_failed: "storageFailed",
+  awaiting_source_cleanup: "storagePending",
+  plan_changed: "cleanupChanged",
+  selection_protected: "keepProtected",
+};
+const reasons = (names: string[]) =>
+  names.map((name) => msg(labels[name] ?? "cleanupChanged")).join(" · ");
+const explanations: Record<string, AppMessage> = {
+  latest: "whyLatest",
+  draft_origin: "whyDraft",
+  linked_job: "whyHistory",
+  protected: "whyProtected",
+  adopted: "whyAdopted",
+  reviewed: "whyReview",
+};
+const api = "/app/api/v1";
+const sum = (items: Choice[]) =>
+  items.reduce((total, item) => total + item.size, 0);
+const estimate = (size: number) =>
+  `<dt>${t("storageEstimate")}</dt><dd>${bytes(size)}</dd>`;
+const crumb = (url: string, title: string) =>
+  `<a class="crumb" data-icon="back" href="${escape(url)}">${escape(title)}</a>`;
+const summary = () =>
+  `<section class="usage" aria-label="${t("storageTitle")}"><div><p class="left"><span></span></p><progress aria-label="${t("storageTitle")}"></progress><p class="num"></p><p class="small need"></p><p class="small muted stamp"></p></div><div><p class="total"></p><dl class="kv"><dt>${t("conversionResult")}</dt><dd class="output"></dd><dt class="inputs"></dt><dd class="input"></dd><dt class="reserved"></dt><dd class="reserve"></dd><dt class="other">${t("storageOther")}</dt><dd class="other"></dd></dl></div></section><p class="after-block wait-note"></p>`;
+const heading = (id: string, n: number, label: AppMessage) =>
+  `<div class="sec-head"><h2 id="${id}">${n}. ${t(label)} <span class="small muted"></span></h2></div>`;
+
+function showUsage(
+  root: HTMLElement,
+  account: Account,
+  usage?: Usage,
+  project?: Project,
+  reservations = 0,
+) {
+  const data = usage?.project ?? account;
+  const {
+    quotaUsedBytes: used,
+    quotaBytes: limit,
+    outputReservationBytes: reservation,
+  } = account;
+  const free = Math.max(0, limit - used),
+    level = free < reservation ? "full" : free < reservation * 2 ? "near" : "";
+  const total = usage
+    ? data.outputBytes +
+      data.sourceBytes +
+      data.reservedOutputBytes +
+      usage.project.jobMetadataBytes +
+      usage.project.previewReservationBytes
+    : used;
+  const extra =
+    total - data.outputBytes - data.sourceBytes - data.reservedOutputBytes;
+  const meter = required(root.querySelector("progress"), "progress");
+  meter.max = Math.max(limit, 1);
+  meter.value = used;
+  meter.className = level;
+  const left = required(root.querySelector<HTMLElement>(".left"), ".left");
+  left.className = "left " + level;
+  if (level) left.dataset.icon = level === "full" ? "failure" : "warning";
+  else delete left.dataset.icon;
+  root
+    .querySelectorAll<HTMLElement>(".other")
+    .forEach((el) => (el.hidden = !extra));
+  const values: Record<string, string> = {
+    ".left span": msg("storageLeft", { size: bytes(free) }),
+    ".usage .num": msg("storageUsed", {
+      used: bytes(used),
+      limit: bytes(limit),
+    }),
+    ".need":
+      (level === "full" ? msg("storageFull") + " " : "") +
+      msg("storageNeeded", { size: bytes(reservation) }),
+    ".stamp": formatDate(
+      usage?.measuredAt ?? new Date().toISOString(),
+      appLanguage(),
+    ),
+    ".total": project
+      ? msg("project") +
+        " · " +
+        bytes(total) +
+        " (" +
+        String(used ? Math.round((100 * total) / used) : 0) +
+        "%)"
+      : "",
+    ".output": bytes(data.outputBytes),
+    ".inputs":
+      msg("storageInputs") +
+      (project ? ` (${project.revisionCount} ${msg("projectRevisions")})` : ""),
+    ".input": bytes(data.sourceBytes),
+    ".reserved": msg("storageReserved", {
+      count: project ? reservations : account.reservationCount,
+    }),
+    ".reserve": bytes(data.reservedOutputBytes),
+    "dd.other": bytes(extra),
+    ".wait-note": level === "full" && !project ? msg("storageWait") : "",
+    "#results-title span": "· " + bytes(data.outputBytes),
+    "#cleanup-title span": "· " + bytes(data.sourceBytes),
+  };
+  return Object.entries(values)
+    .map(([key, value]) => readout(root, key, value))
+    .every(Boolean);
+}
+function choiceTable(project: boolean) {
+  const headers = [
+    `<span class="sr">${t("storageSelect")}</span>`,
+    ...(project
+      ? [t("projectRevisions")]
+      : [t("conversionResult"), t("project")]),
+    t("storageWhy"),
+    t(project ? "projectSaved" : "date"),
+    t(project ? "storageInputs" : "storageSize"),
+    ...(project ? [`<span class="sr">${t("actions")}</span>`] : []),
+  ];
+  return (
+    zone() +
+    table("sel stack", headers, "storage-rows") +
+    `<p id="storage-empty" hidden>${t(project ? "noRevisionsYet" : "noConversionHistory")}</p><div class="sum"><span role="status"></span><button class="btn primary" disabled>${t("storageReview")}</button></div><div class="pager"><span class="muted small" id="result-status" role="status"></span><a id="storage-next" class="btn" hidden>${t("nextPage")}</a></div>`
+  );
+}
+function choices(root: HTMLElement, project: string | undefined) {
+  const body = required(
+    root.querySelector<HTMLTableSectionElement>("#storage-rows"),
+    "#storage-rows",
+  );
+  const review = required(
+    root.querySelector<HTMLButtonElement>(".sum button"),
+    ".sum button",
+  );
+  let dialog: HTMLDialogElement | null = null,
+    submitting = false;
+  const render = (item: Choice) => {
+    const id = escape(item.id),
+      reason = escape(reasons(item.reasons));
+    const actions = project
+      ? menu(
+          item.name + " · " + msg("actions"),
+          `<button class="item" data-protect>${t(item.reasons.includes("protected") ? "storageUnprotect" : "storageProtect")}</button><a class="item" href="/app/projects/${project}/edit/?revision=${encodeURIComponent(item.id)}">${t("editFromThisRevision")}</a>`,
+        )
+      : "";
+    return `<td class="ck"><input type="checkbox" id="pick-${id}" ${reason ? "disabled" : ""} aria-describedby="why-${id}"></td><td class="main"><label for="pick-${id}">${escape(item.name)}</label></td>${project ? "" : `<td class="sub">${escape(item.project)}</td>`}<td class="sub why" id="why-${id}">${reason ? `<span class="phone-only">${t("storageWhy")} · </span>${reason}` : ""}</td><td class="sub">${escape(date(item.createdAt))}</td><td class="r1 r num nowrap">${bytes(item.size)}</td>${project ? `<td class="act">${actions}</td>` : ""}`;
+  };
+  const entries = rows<Choice>(body, render, (row, item) => {
+    const box = required(row.querySelector("input"), "input");
+    if (
+      row.querySelector("details[open]") ||
+      (!document.getSelection()?.isCollapsed && busy(row))
+    ) {
+      box.dataset.changed = "true";
+      return false;
+    }
+    delete box.dataset.changed;
+    if (box.checked) invalidate(dialog);
+    // A newly blocked selection remains checked until the user clears it.
+    box.disabled = !box.checked && !!item.reasons.length;
+    const why = required(row.querySelector(".why"), ".why");
+    why.innerHTML = item.reasons.length
+      ? `<span class="phone-only">${t("storageWhy")} · </span>${escape(reasons(item.reasons))}`
+      : "";
+    const protect = row.querySelector("[data-protect]");
+    if (protect)
+      protect.textContent = msg(
+        item.reasons.includes("protected")
+          ? "storageUnprotect"
+          : "storageProtect",
+      );
+    if (!project)
+      required(row.cells[2], "row.cells").textContent = item.project ?? "";
+    required(row.querySelector(".r1"), ".r1").textContent = bytes(item.size);
+    return true;
+  });
+  const selected = () =>
+    [...body.querySelectorAll("input:checked")].map((box) =>
+      required(
+        entries.current.get(
+          required(required(box.closest("tr"), "tr").dataset.id, "id"),
+        ),
+        "value",
+      ),
+    );
+  function update() {
+    const chosen = selected();
+    review.disabled =
+      submitting ||
+      !chosen.length ||
+      chosen.length > 50 ||
+      chosen.some((item) => item.reasons.length) ||
+      !!body.querySelector("input[data-changed]:checked") ||
+      !!review.dataset.access;
+    readout(
+      root,
+      ".sum span",
+      msg("storageSelected", {
+        count: chosen.length,
+        size: bytes(sum(chosen)),
+      }),
+    );
+  }
+  body.onchange = (e) => {
+    const box = e.target as HTMLInputElement;
+    if (
+      !box.checked &&
+      entries.current.get(
+        required(required(box.closest("tr"), "tr").dataset.id, "id"),
+      )?.reasons.length
+    )
+      box.disabled = true;
+    update();
+  };
+  update();
+  return {
+    body,
+    entries,
+    review,
+    selected,
+    setDialog(value: HTMLDialogElement) {
+      dialog = value;
+    },
+    sending(value: boolean) {
+      submitting = value;
+      update();
+    },
+    show(items: Choice[], complete: boolean) {
+      const chosen = selected();
+      for (const item of chosen) {
+        const changed = items.find((next) => next.id === item.id);
+        if (
+          changed ? JSON.stringify(item) !== JSON.stringify(changed) : complete
+        )
+          invalidate(dialog);
+        if (!changed && complete) {
+          item.reasons = ["plan_changed"];
+          const row = document.getElementById("pick-" + item.id)?.closest("tr");
+          if (row && document.getSelection()?.isCollapsed)
+            required(row.querySelector(".why"), "why").textContent =
+              msg("deleted");
+        }
+      }
+      const applied = entries.apply(items, complete);
+      required(
+        root.querySelector<HTMLElement>("#storage-empty"),
+        "#storage-empty",
+      ).hidden = !!entries.current.size;
+      update();
+      return applied;
+    },
+  };
+}
+
+function nextPage(
+  root: HTMLElement,
+  id: string,
+  param: string,
+  cursor: string | null,
+) {
+  const next = required(
+    root.querySelector<HTMLAnchorElement>("#" + id),
+    "value",
+  );
+  if (cursor) {
+    const url = new URL(location.href);
+    url.searchParams.set(param, cursor);
+    next.href = url.href;
+  }
+  if (document.activeElement !== next) next.hidden = !cursor;
+}
+const names = (items: Choice[]) =>
+  `<ul class="planlist">${items.map((item) => `<li>${escape(item.name)} (${escape(date(item.createdAt))})</li>`).join("")}</ul>`;
+function installInputs(
+  root: HTMLElement,
+  fetcher: Fetcher,
+  query: URLSearchParams,
+) {
+  const cursor = query.get("cursor") ?? "";
+  root.innerHTML = `<div class="head"><div>${crumb("/app/storage/", msg("storageTitle"))}<h1>${t("storageInputs")}</h1></div></div><p>${t("storageUnassigned")}</p>${zone()}${table("stack", [t("date"), t("storageInputs"), t("storageSize")], "inputs")}<p id="no-inputs" hidden>${t("noMatchingItems")}</p><p id="unassigned"></p><div class="pager"><a class="btn" id="inputs-next" hidden>${t("nextPage")}</a></div>`;
+  const availability = (item: SourceDownloadPage["items"][number]) =>
+    item.availability === "ready"
+      ? item.expiresAt
+        ? msg("sourceDownloadExpiresAt", { date: date(item.expiresAt) })
+        : msg("sourceDownloadRetained")
+      : item.availability === "expired"
+        ? msg("sourceDownloadExpired")
+        : msg("sourceDownloadUnavailable");
+  const files = rows<SourceDownloadPage["items"][number]>(
+    required(root.querySelector("#inputs"), "inputs"),
+    (item) =>
+      `<td class="main"><a href="/app/sources/${encodeURIComponent(item.id)}/">${escape(date(item.createdAt))} · ${escape(item.id.slice(-8))}</a></td><td class="sub">${escape(availability(item))}</td><td class="r1 r num nowrap">${bytes(item.size)}</td>`,
+    (row, item) =>
+      readout(row, ".sub", availability(item)) &&
+      readout(row, ".r1", bytes(item.size)),
+  );
+  watchProjects(
+    root,
+    [
+      {
+        url:
+          api +
+          "/storage-usage?inputs=true&pageSize=50&inputCursor=" +
+          encodeURIComponent(cursor),
+        change(raw) {
+          const { inputs, unassigned } = raw as Account & {
+            inputs: SourceDownloadPage;
+          };
+          nextPage(root, "inputs-next", "cursor", inputs.nextCursor);
+          required(
+            root.querySelector<HTMLElement>("#no-inputs"),
+            "empty",
+          ).hidden = !!inputs.items.length;
+          const applied = files.apply(
+            inputs.items,
+            !inputs.nextCursor && !cursor,
+          );
+          return (
+            readout(
+              root,
+              "#unassigned",
+              msg("storageExpires", {
+                count: unassigned.count,
+                size: bytes(unassigned.bytes),
+              }),
+            ) && applied
+          );
+        },
+      },
+    ],
+    fetcher,
+  );
+}
+function installAccount(
+  root: HTMLElement,
+  fetcher: Fetcher,
+  query: URLSearchParams,
+) {
+  root.innerHTML = `<div class="head"><h1>${t("storageTitle")}</h1></div>${summary()}
+ <section class="sec" aria-labelledby="results-title">${heading("results-title", 1, "storageResults")}<p>${t("storageOrder")}</p>${choiceTable(false)}</section>
+ <section class="sec" aria-labelledby="cleanup-title">${heading("cleanup-title", 2, "storageRevisions")}<p>${t("storageChooseProject")}</p>${table("stack after-block", [t("project"), t("projectRevisions"), t("storageInputs")], "storage-projects")}<div class="pager"><a class="btn" id="projects-next" hidden>${t("nextPage")}</a></div></section>
+ <section class="sec"><h2>${t("storageUnassigned")}</h2><p id="unassigned"></p><a class="btn" href="?inputs=true">${t("storageInputs")}</a></section>`;
+  const selection = choices(root, undefined);
+  const projects = rows<Account["items"][number]>(
+    required(root.querySelector("#storage-projects"), "#storage-projects"),
+    (item) =>
+      `<td class="main"><a href="/app/projects/${encodeURIComponent(item.id)}/storage/">${escape(item.displayName)}</a></td><td class="sub num">${item.revisionCount}</td><td class="r1 r num nowrap">${bytes(item.sourceBytes)}</td>`,
+    (row, item) =>
+      readout(row, "a", item.displayName) &&
+      readout(row, ".sub", String(item.revisionCount)) &&
+      readout(row, ".r1", bytes(item.sourceBytes)),
+  );
+  const accountCursor = query.get("projects") ?? "",
+    jobCursor = query.get("results") ?? "";
+  const controller = watchProjects(
+    root,
+    [
+      {
+        url:
+          api +
+          "/storage-usage?pageSize=50&cursor=" +
+          encodeURIComponent(accountCursor),
+        change(raw) {
+          const data = raw as Account;
+          nextPage(root, "projects-next", "projects", data.nextCursor);
+          const applied = projects.apply(
+            data.items,
+            !data.nextCursor && !accountCursor,
+          );
+          return (
+            showUsage(root, data) &&
+            readout(
+              root,
+              "#unassigned",
+              msg("storageExpires", {
+                count: data.unassigned.count,
+                size: bytes(data.unassigned.bytes),
+              }),
+            ) &&
+            applied
+          );
+        },
+      },
+      {
+        url:
+          api +
+          "/jobs?sort=size&pageSize=50&cursor=" +
+          encodeURIComponent(jobCursor),
+        change(raw) {
+          const page = raw as { items: Result[]; nextCursor: string | null };
+          nextPage(root, "storage-next", "results", page.nextCursor);
+          return selection.show(
+            page.items.map((job) => ({
+              id: job.id,
+              name: job.entrypoint || job.id,
+              createdAt: job.createdAt,
+              size: job.outputBytes,
+              oneOff: !job.projectId,
+              project:
+                job.projectName ??
+                msg("storageNoProject") +
+                  (job.sourceExpiresAt
+                    ? " · " +
+                      msg("sourceDownloadExpiresAt", {
+                        date: date(job.sourceExpiresAt),
+                      })
+                    : ""),
+              reasons: job.isFinal ? ["final"] : [],
+            })),
+            !page.nextCursor && !jobCursor,
+          );
+        },
+      },
+    ],
+    fetcher,
+  );
+  selection.review.onclick = () => {
+    const items = selection.selected(),
+      oneOff = items.filter((item) => item.oneOff);
+    const title = msg("storageDeleteResults", { count: items.length });
+    const warning = oneOff.length
+      ? `<p><strong>${t("storageLoseTex", { count: oneOff.length })}</strong> ${escape(oneOff.map((i) => i.name).join(", "))}</p>`
+      : "";
+    selection.setDialog(
+      projectDialog(
+        msg("projectQuestion", { action: title }),
+        `${names(items)}<dl class="kv end">${estimate(sum(items))}</dl><p>${t("storageEffect")}</p>${warning}${oneOff.length < items.length ? `<p>${t("storageKeepTex")}</p>` : ""}`,
+        title,
+        async () => {
+          selection.sending(true);
+          let failure: unknown;
+          for (const item of items) {
+            try {
+              await json(
+                fetcher,
+                api + "/jobs/" + encodeURIComponent(item.id),
+                { method: "DELETE", body: "{}" },
+              );
+              document
+                .getElementById("pick-" + item.id)
+                ?.closest("tr")
+                ?.remove();
+              selection.entries.current.delete(item.id);
+            } catch (error) {
+              failure = error;
+            }
+          }
+          if (selection.selected().length < items.length)
+            readout(root, "#result-status", msg("storagePending"));
+          if (failure) showError(failure);
+          selection.sending(false);
+          controller.refresh();
+        },
+        { danger: true },
+      ),
+    );
+  };
+}
+
+function installCleanup(
+  root: HTMLElement,
+  fetcher: Fetcher,
+  id: string,
+  cursor: string,
+) {
+  const path = api + "/projects/" + id,
+    projectUrl = "/app/projects/" + id + "/",
+    cleanup = path + "/revision-cleanup";
+  root.innerHTML = `<div class="head"><div>${crumb(projectUrl, msg("project"))}<h1>${t("projectStorage")}</h1></div></div>${summary()}
+ <section class="sec" aria-labelledby="results-title">${heading("results-title", 1, "storageResults")}<p>${t("storageKeepTex")}</p><div class="actions after-block"><a class="btn" href="/app/storage/">${t("storagePickResults")}</a></div></section>
+ <section class="sec" aria-labelledby="cleanup-title">${heading("cleanup-title", 2, "storageRevisions")}<p>${t("storageDelay")}</p>
+ <details class="more reasons"><summary data-icon="disclose">${t("storageWhy")}</summary><div><dl class="kv">${Object.entries(
+   explanations,
+ )
+   .map(
+     ([key, label]) => `<dt>${escape(reasons([key]))}</dt><dd>${t(label)}</dd>`,
+   )
+   .join("")}</dl></div></details>
+ ${choiceTable(true)}</section>`;
+  const selection = choices(root, id);
+  type Detail = Project & {
+    revisions: Revision[];
+    cleanupEntries: Entry[];
+    revisionsNextCursor: string | null;
+    reservationCount: number;
+  };
+  let account: Account | undefined,
+    usage: Usage | undefined,
+    project: Detail | undefined;
+  const renderUsage = () =>
+    !account ||
+    !usage ||
+    !project ||
+    showUsage(
+      root,
+      { ...account, ...usage.user },
+      usage,
+      project,
+      project.reservationCount,
+    );
+  const sources: RefreshSource[] = [
+    {
+      url: api + "/storage-usage?pageSize=1",
+      change(raw) {
+        account = raw as Account;
+        return renderUsage();
+      },
+    },
+    {
+      url: path + "/storage-usage",
+      change(raw) {
+        usage = raw as Usage;
+        return renderUsage();
+      },
+    },
+    {
+      url:
+        path + "?cleanup=true&pageSize=50&cursor=" + encodeURIComponent(cursor),
+      change(raw) {
+        project = raw as Detail;
+        const { displayName, revisions, cleanupEntries, revisionsNextCursor } =
+          project;
+        nextPage(root, "storage-next", "revisions", revisionsNextCursor);
+        const applied = selection.show(
+          revisions.map((revision) => {
+            const entry = required(
+              cleanupEntries.find((e) => e.revisionId === revision.id),
+              "value",
+            );
+            return {
+              id: revision.id,
+              name: revisionName(revision),
+              createdAt: revision.createdAt,
+              size: entry.sourceBytes,
+              reasons: entry.reasons,
+            };
+          }),
+          !revisionsNextCursor && !cursor,
+        );
+        return renderUsage() && readout(root, ".crumb", displayName) && applied;
+      },
+    },
+  ];
+  const controller = watchProjects(root, sources, fetcher);
+  const post = (route: string, body: object) =>
+    json(fetcher, route, { method: "POST", body: JSON.stringify(body) });
+  selection.body.onclick = (e) => {
+    const button = (e.target as HTMLElement).closest<HTMLButtonElement>(
+      "[data-protect]",
+    );
+    if (!button || button.disabled) return;
+    const revisionId = required(
+        required(button.closest("tr"), "tr").dataset.id,
+        "id",
+      ),
+      item = required(selection.entries.current.get(revisionId), "value");
+    button.disabled = true;
+    const details = required(button.closest("details"), "details");
+    details.open = false;
+    details.querySelector("summary")?.focus();
+    void post(path + "/revision-protection", {
+      revisionId,
+      protected: !item.reasons.includes("protected"),
+    })
+      .then(() => controller.refresh())
+      .catch(showError)
+      .finally(() => {
+        button.disabled = false;
+      });
+  };
+  const notice = document.createElement("div");
+  notice.setAttribute("role", "status");
+  notice.tabIndex = -1;
+  notice.hidden = true;
+  root.querySelector(".sec:last-child")?.prepend(notice);
+  function report(message: string, icon: string, body = "") {
+    notice.hidden = false;
+    notice.className = "notice";
+    notice.dataset.icon = icon;
+    notice.innerHTML = `<div><strong>${escape(message)}</strong>${body}</div>`;
+    notice.focus();
+  }
+  const name = (items: Choice[], revisionId: string) =>
+    items.find((item) => item.id === revisionId)?.name ?? revisionId;
+  function outcome(message: string, icon: string, body = "") {
+    controller.stop();
+    root.innerHTML = `<div class="head"><div>${crumb(location.pathname, msg("projectStorage"))}<h1>${t("storageRevisions")}</h1></div></div><div class="notice" role="status" data-icon="${icon}"><div><strong>${escape(message)}</strong></div></div>${body}<div class="actions after-block"><a class="btn" href="${escape(location.pathname)}">${t("projectRevisions")}</a></div>`;
+  }
+  function success(items: Choice[], plan: Plan, result: Receipt) {
+    const retained = result.retainedSources ?? [];
+    const report = retained.length
+      ? `<section class="sec"><h2>${t("storagePending")}</h2><table class="list"><thead><tr><th>${t("projectRevisions")}</th><th>${t("storageWhy")}</th><th class="r">${t("storageSize")}</th></tr></thead><tbody>${retained
+          .map((source) => {
+            const entries = plan.entries.filter(
+              (entry) => entry.sourceId === source.sourceId,
+            );
+            return `<tr><td>${escape(entries.map((entry) => name(items, entry.revisionId)).join(", "))}</td><td>${escape(reasons(source.reasons))}</td><td class="r">${bytes(entries[0]?.sourceBytes)}</td></tr>`;
+          })
+          .join("")}</tbody></table></section>`
+      : "";
+    outcome(
+      msg("storageDone", { count: result.removed.length }),
+      "success",
+      report +
+        `<dl class="kv after-block">${estimate(result.estimatedSourceBytes)}</dl>`,
+    );
+  }
+  function changed(
+    items: Choice[],
+    entries: { revisionId: string; reasons: string[] }[],
+  ) {
+    const messages = entries
+      .filter((entry) => entry.reasons.length)
+      .map(
+        (entry) =>
+          name(items, entry.revisionId) + " · " + reasons(entry.reasons),
+      );
+    report(
+      msg("cleanupChanged"),
+      "warning",
+      messages.map((message) => `<p>${escape(message)}</p>`).join(""),
+    );
+    controller.refresh();
+  }
+  async function apply(items: Choice[], plan: Plan) {
+    selection.sending(true);
+    selection.body.inert = true;
+    report(msg("storageWorking", { count: items.length }), "processing");
+    try {
+      const result = (await post(cleanup + "/apply", {
+        revisionIds: items.map((item) => item.id),
+        planHash: plan.planHash,
+      })) as Receipt;
+      success(items, plan, result);
+    } catch (error) {
+      const conflict = error as {
+        status?: number;
+        code?: string;
+        cleanupRetention?: { retainedRevisions: Entry[] };
+      };
+      if (conflict.status === 409) {
+        selection.body.inert = false;
+        selection.sending(false);
+        changed(items, conflict.cleanupRetention?.retainedRevisions ?? []);
+        return;
+      }
+      // Maintenance answers before anything is deleted, so a retry is safe.
+      if (conflict.code === "MAINTENANCE") {
+        notice.hidden = true;
+        selection.body.inert = false;
+        selection.sending(false);
+        showError(error);
+        return;
+      }
+      if (conflict.status && conflict.status < 500) {
+        outcome(msg("storageFailed"), "failure");
+        showError(error);
+        return;
+      }
+      // A lost reply must never turn into another apply.
+      outcome(msg("storageUnknown"), "warning");
+      const expires = Date.now() + 24 * 60 * 60 * 1000;
+      const lookup = watchProjects(
+        root,
+        [
+          {
+            url:
+              cleanup + "/status?planHash=" + encodeURIComponent(plan.planHash),
+            change(raw) {
+              const { cleanup: receipt } = raw as { cleanup: Receipt | null };
+              if (receipt) {
+                lookup.stop();
+                success(items, plan, receipt);
+              } else if (Date.now() >= expires) {
+                lookup.stop();
+                outcome(msg("storageUnconfirmed"), "warning");
+              } else return false;
+            },
+          },
+        ],
+        fetcher,
+      );
+    }
+  }
+  selection.review.onclick = () => {
+    if (selection.review.disabled) return;
+    notice.hidden = true;
+    const items = selection.selected();
+    selection.sending(true);
+    void post(cleanup + "/plan", { revisionIds: items.map((item) => item.id) })
+      .then((raw) => {
+        const plan = raw as Plan;
+        if (plan.entries.some((entry) => entry.reasons.length)) {
+          changed(items, plan.entries);
+          return;
+        }
+        if (JSON.stringify(selection.selected()) !== JSON.stringify(items))
+          return;
+        const title = msg("storageDeleteRevisions", { count: items.length });
+        selection.setDialog(
+          projectDialog(
+            msg("projectQuestion", { action: title }),
+            `${names(items)}<dl class="kv end">${estimate(plan.estimatedSourceBytes)}<dt>${t("storageShared")}</dt><dd>${bytes(plan.sharedSourceBytes)}</dd></dl><p>${t("storageDelay")}</p>`,
+            title,
+            () => {
+              void apply(items, plan);
+            },
+            { danger: true, trigger: selection.review },
+          ),
+        );
+      })
+      .catch(showError)
+      .finally(() => selection.sending(false));
+  };
+}
+
+export function installStorage(fetcher: Fetcher) {
+  const root = required(
+    document.querySelector<HTMLElement>("#app-storage"),
+    "#app-storage",
+  );
+  const query = new URLSearchParams(location.search);
+  const id = /^\/app\/projects\/(project_[a-f0-9]{32})\/storage\/$/.exec(
+    location.pathname,
+  )?.[1];
+  if (id) installCleanup(root, fetcher, id, query.get("revisions") ?? "");
+  else if (query.get("inputs") === "true") installInputs(root, fetcher, query);
+  else installAccount(root, fetcher, query);
+}

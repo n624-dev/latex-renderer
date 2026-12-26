@@ -26,6 +26,57 @@ paths:
       responses:
         "200": { description: Gateway is available }
         "503": { description: Service is temporarily unavailable }
+  /api/v1/sources/downloads/list:
+    get:
+      summary: List one-off Sources owned by the API key's user
+      description: >-
+        Requires a render API key with render:read:own. Newest first. Lists Sources eligible
+        for one-off downloads, with or without a Job. Deleted Sources and Sources created by
+        Project edits or saves are not listed. Listing does not open the stored ZIP or extend retention.
+      security: [{ renderApiKey: [] }]
+      parameters:
+        - { in: query, name: cursor, schema: { type: string } }
+        - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        "200":
+          description: A page of Sources
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, hasMore, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/SourceDownloadSummary" } }
+                  hasMore: { type: boolean }
+                  nextCursor: { type: [string, "null"] }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/sources/downloads/{sourceId}:
+    parameters:
+      - { $ref: "#/components/parameters/SourceId" }
+    get:
+      summary: Read the state and file paths of a one-off Source
+      description: >-
+        Requires a render API key with render:read:own and ownership of a Source eligible for
+        one-off downloads. Checks the stored ZIP and does not extend retention. Paths are empty
+        unless availability is ready. Follow nextOffset for a long file list. Returns 404 for
+        Sources which the one-off download routes do not serve.
+      security: [{ renderApiKey: [] }]
+      parameters:
+        - { in: query, name: offset, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200":
+          description: Source state and file paths
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/SourceDownloadSummary" }
+                  - type: object
+                    required: [paths, nextOffset]
+                    properties:
+                      paths: { type: array, items: { type: string } }
+                      nextOffset: { type: [integer, "null"], minimum: 1 }
+        default: { $ref: "#/components/responses/Error" }
   /api/v1/sources/downloads/{sourceId}/archive:
     parameters:
       - { $ref: "#/components/parameters/SourceId" }
@@ -100,6 +151,12 @@ paths:
       summary: Create a saved Project
       description: Requires the render:create scope.
       security: [{ renderApiKey: [] }]
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: false
+          description: Repeat the same name and key within 24 hours to recover the Project ID. A different name returns 409. A deleted Project returns 410.
+          schema: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{15,199}$' }
       requestBody:
         required: true
         content:
@@ -112,7 +169,7 @@ paths:
                 displayName: { $ref: "#/components/schemas/ProjectDisplayName" }
       responses:
         "201":
-          description: Project ID created
+          description: Project ID created or replayed
           content:
             application/json:
               schema:
@@ -460,7 +517,11 @@ paths:
       - { $ref: "#/components/parameters/ProjectId" }
     post:
       summary: Plan cleanup for selected saved revisions
-      description: Requires the render:project:read scope and ownership of the Project.
+      description: >-
+        Requires the render:project:read scope and ownership of the Project.
+        Removes nothing. A revision with empty reasons can be removed. When a
+        Source has more references than removable revisions in the selection,
+        other references keep its sourceBytes.
       security: [{ renderApiKey: [] }]
       requestBody:
         required: true
@@ -1195,10 +1256,12 @@ paths:
         Requires the render:create scope. With revision.inspectEntrypoint, the
         response lists literal candidates and reports unresolved commands as
         unknown in sourceCandidates.unknownRequirements with their line and
-        reason. The inspection is bounded to the saved entrypoint.
+        reason. The inspection is bounded to the saved entrypoint. With
+        renderedPdf, the response compares font requirements with the fonts
+        listed in the quality report of that exact PDF.
       security: [{ renderApiKey: [] }]
       parameters:
-        - $ref: "#/components/parameters/DocumentRequirementsPreference"
+        - $ref: "#/components/parameters/DocumentRequirementsCheckPreference"
       requestBody:
         required: true
         content:
@@ -1233,6 +1296,14 @@ paths:
                     revisionId: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
                     inspectEntrypoint: { type: boolean }
                 authoringProfile: { type: string, const: tagged-ja-v1 }
+                renderedPdf:
+                  type: object
+                  description: Also requires the render:pdf:inspect scope.
+                  additionalProperties: false
+                  required: [jobId, pdfSha256]
+                  properties:
+                    jobId: { type: string, pattern: "^job_[a-f0-9]{32}$" }
+                    pdfSha256: { type: string, pattern: "^[a-f0-9]{64}$" }
       responses:
         "200":
           description: Runtime evidence for the requested document requirements
@@ -1250,6 +1321,7 @@ paths:
                   items:
                     type: array
                     items: { $ref: "#/components/schemas/DocumentRequirementResult" }
+                  renderedPdfFonts: { $ref: "#/components/schemas/RenderedPdfFonts" }
         "403": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/environment/requirements/probe:
@@ -1371,6 +1443,44 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/job-tickets/{jobId}/archive:
+    get:
+      summary: Download the outputs of a finished Job as one ZIP
+      description: >-
+        Requires a render API key with render:read:own that owns the Job. No Job ticket is needed.
+        The ZIP holds the outputs that are still available, under the paths listed in the Job status.
+        Previews and logs can expire before the PDF. Every file is verified before the transfer starts.
+        The server checks each output again while streaming and stops the transfer on a size or SHA-256 mismatch.
+        The whole request fails if the Job is still running (409 JOB_NOT_FINISHED), its outputs are not
+        available (410 ARTIFACT_NOT_AVAILABLE), or the requested Source is not available.
+        A connection that closes early leaves an incomplete ZIP, which must be discarded.
+      security: [{ renderApiKey: [] }]
+      parameters:
+        - {
+            in: path,
+            name: jobId,
+            required: true,
+            schema: { type: string, pattern: "^job_[a-f0-9]{32}$" },
+          }
+        - in: query
+          name: includeSource
+          schema: { type: string, enum: ["true"] }
+          description: >-
+            Also add the original ZIP of the Job's one-off Source as source.zip. The limits for
+            Source downloads apply. Sources of saved revisions use the Project routes.
+      responses:
+        "200":
+          description: ZIP with the outputs, and source.zip on request
+          headers:
+            Content-Disposition: { schema: { type: string }, description: Attachment filename. }
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "410": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/job-tickets/{jobId}/diagnostics:
     get:
@@ -1636,6 +1746,15 @@ components:
       name: Prefer
       description: Request the checker version, unchecked glyph evidence, and distinct probe outcomes. Requests without this preference receive the legacy response.
       schema: { type: string, enum: [document-requirements-evidence] }
+    DocumentRequirementsCheckPreference:
+      in: header
+      name: Prefer
+      description: >-
+        Send document-requirements-external-processing for the checker version,
+        unchecked glyph evidence, and the documented external step of a package.
+        document-requirements-evidence omits externalProcessing. Requests without
+        this preference receive the legacy response.
+      schema: { type: string, enum: [document-requirements-evidence, document-requirements-external-processing] }
     CleanupRetentionPreference:
       in: header
       name: Prefer
@@ -1652,6 +1771,23 @@ components:
       required: true
       schema: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
   schemas:
+    SourceDownloadSummary:
+      type: object
+      required: [id, availability, size, sha256, createdAt, expiresAt]
+      properties:
+        id: { type: string, pattern: "^source_[a-f0-9]{32}$" }
+        availability:
+          description: >-
+            unavailable means that the stored ZIP is missing or damaged. Only the route for a
+            single Source reports it, because the list does not open the ZIP.
+          enum: [ready, not_ready, expired, deleted, unavailable]
+        size: { type: integer, minimum: 0 }
+        sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+        createdAt: { type: string, format: date-time }
+        expiresAt:
+          description: Null when a ready Source is still in use and has no fixed expiry, or when it is not ready.
+          type: [string, "null"]
+          format: date-time
     ProjectFinalVersionUpdate:
       type: object
       additionalProperties: false
@@ -2048,6 +2184,54 @@ components:
         styles: { type: array, items: { type: string } }
         loadable: { const: not_checked }
         mathSupport: { enum: [not_checked, null] }
+        postScriptName: { type: string }
+        externalProcessing:
+          description: Documented external step of the package. Independent of whether it is installed.
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [state]
+              properties:
+                state: { const: not_checked }
+            - type: object
+              additionalProperties: false
+              required: [state, normalUse, requires, program, supportedUse, documentation, evidence]
+              properties:
+                state: { const: depends_on_use }
+                normalUse: { const: unsupported_by_renderer }
+                requires: { enum: [shell_escape, separate_program] }
+                program: { type: string }
+                supportedUse: { type: [string, "null"] }
+                documentation: { type: string }
+                evidence: { const: package_documentation }
+    RenderedPdfFonts:
+      type: object
+      additionalProperties: false
+      description: >-
+        Font names listed in the exact PDF. Embedded figures can add fonts, and a
+        listed font may be unused. Uncertain names are not_checked.
+      required: [jobId, pdfSha256, status, observedFonts, truncated, items, finalQuality]
+      properties:
+        jobId: { type: string, pattern: "^job_[a-f0-9]{32}$" }
+        pdfSha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+        status: { enum: [compared, not_checked] }
+        observedFonts: { type: array, maxItems: 96, items: { type: string } }
+        truncated: { type: boolean }
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, state, matchedFonts, reason]
+            properties:
+              name: { type: string }
+              style: { type: string }
+              postScriptName: { type: string }
+              state: { enum: [listed, not_listed, not_checked] }
+              matchedFonts: { type: array, items: { type: string } }
+              reason:
+                enum: [quality_report_not_available, incomplete_font_list, type3_or_unnamed_font, similar_font_name, postscript_name_required, null]
+        finalQuality: { const: not_checked }
     RenderDateProfile:
       type: [object, "null"]
       additionalProperties: false
@@ -2204,6 +2388,10 @@ components:
             style: { $ref: "#/components/schemas/RequirementName" }
             characters: { type: string, maxLength: 100 }
             math: { type: boolean }
+            postScriptName:
+              type: string
+              pattern: '^[A-Za-z0-9][A-Za-z0-9_.+-]{0,62}$'
+              description: Used only for the comparison with renderedPdf.
         - type: object
           additionalProperties: false
           required: [kind, name]

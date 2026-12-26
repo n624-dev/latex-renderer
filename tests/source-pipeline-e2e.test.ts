@@ -35,10 +35,8 @@ import {
 } from "node:fs/promises";
 import { zipIntakeWorkspaces } from "./fixtures/zip-intake.js";
 import { dirname, join } from "node:path";
-import {
-  inspectZipCandidates,
-  zipStoredFiles,
-} from "../apps/admin-web/src/assets/render-script.js";
+import { inspectZipCandidates } from "../apps/admin-web/src/browser/render/zip-inspection.js";
+import { zipStoredFiles } from "../apps/admin-web/src/browser/render/zip-writer.js";
 import {
   collectDocumentRequirementsInventory,
   documentRequirementsInventoryMaxBytes,
@@ -904,6 +902,26 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         expect(finalFonts).toMatch(/TeXGyrePagella/u);
         expect(finalFonts).not.toMatch(latinModernRomanFont);
         expect(finalFonts).toMatch(/LatinModernMath/u);
+        // The original main font is still installed, but this PDF replaced it.
+        const required = await f.renders.documentRequirements(
+          pdfTestIdentity,
+          "lualatex",
+          ["TeXGyrePagella-Regular", "LMRoman10-Regular"].map(
+            (postScriptName) => ({
+              kind: "font" as const,
+              name: postScriptName,
+              postScriptName,
+            }),
+          ),
+          undefined,
+          undefined,
+          changedFont.target,
+        );
+        expect(required.renderedPdfFonts).toMatchObject({
+          status: "compared",
+          items: [{ state: "listed" }, { state: "not_listed" }],
+          finalQuality: "not_checked",
+        });
         expect(observation(changedFont.report, "extracted-text")).toContain(
           "Keep this equation.",
         );

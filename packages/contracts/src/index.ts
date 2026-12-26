@@ -1,10 +1,12 @@
 import { z } from "zod";
 import { documentProbeFontFaceSchema } from "./document-probe-fonts.js";
 import { maxPreviewSheetPages } from "./renderer-mcp.js";
+import { previewVariantSchema } from "./preview-resolution.js";
 import { authoringProfileSchema } from "./accessibility.js";
 
 export * from "./accessibility.js";
 export * from "./document-probe-fonts.js";
+export * from "./preview-resolution.js";
 export * from "./renderer-mcp.js";
 export * from "./renderer-relay.js";
 
@@ -739,6 +741,8 @@ export const jobResponseSchema = z.object({
   retentionExpiresAt: z.iso.datetime().nullable().default(null),
   artifacts: z.array(jobArtifactSchema).default([]),
   previews: z.array(jobArtifactSchema).default([]),
+  // Generated pages with another DPI or pixel size. `previews` holds only 150 DPI pages.
+  previewVariants: z.array(previewVariantSchema).optional(),
   previewPageCount: z.number().int().min(1).max(100).optional(),
   previewRecovery: previewRecoverySchema
     .extend({ retryUrl: z.string().startsWith("/api/v1/jobs/").nullable() })

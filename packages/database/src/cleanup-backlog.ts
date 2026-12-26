@@ -22,7 +22,8 @@ export const jobCleanupEligibleSql = `(
       AND (j.deletion_next_attempt_at IS NULL OR j.deletion_next_attempt_at<=:now))
 ) AND NOT ${jobIsFinalSql} AND j.lease_owner IS NULL
   AND NOT EXISTS (SELECT 1 FROM artifact_download_leases l WHERE l.job_id=j.id AND l.expires_at>:now)
-  AND NOT EXISTS (SELECT 1 FROM job_preview_requests p WHERE p.job_id=j.id AND p.status='running')`;
+  AND NOT EXISTS (SELECT 1 FROM job_preview_requests p WHERE p.job_id=j.id AND p.status='running')
+  AND NOT EXISTS (SELECT 1 FROM job_preview_variants p WHERE p.job_id=j.id AND p.status='running')`;
 
 // A selected final keeps its output files but its supporting artifacts still
 // expire. For other Jobs, whole-Job cleanup takes over at the Job deadline.
@@ -33,7 +34,8 @@ export const auxiliaryCleanupEligibleSql = `
   AND j.lease_owner IS NULL
   AND ${artifactExpirySql}<=:artifactNow
   AND NOT EXISTS (SELECT 1 FROM artifact_download_leases l WHERE l.artifact_id=a.id AND l.expires_at>:now)
-  AND NOT EXISTS (SELECT 1 FROM job_preview_requests p WHERE p.job_id=j.id AND p.status='running')`;
+  AND NOT EXISTS (SELECT 1 FROM job_preview_requests p WHERE p.job_id=j.id AND p.status='running')
+  AND NOT EXISTS (SELECT 1 FROM job_preview_variants p WHERE p.job_id=j.id AND p.status='running')`;
 
 const retainedSourceSql = `s.deletion_status='retained' AND s.status IN ('ready','expired')`;
 // Keep the legacy deletion timing for claims that may have been requested by an administrator.

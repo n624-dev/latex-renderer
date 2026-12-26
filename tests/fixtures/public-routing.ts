@@ -54,6 +54,13 @@ export const publicRoutingCases = [
   },
   {
     method: "GET",
+    path: "/api/v1/sources/downloads/list",
+    cloudflare: "gateway",
+    standalone: "gateway",
+    gatewayStatus: 401,
+  },
+  {
+    method: "GET",
     path: `/api/v1/sources/downloads/${source}/archive`,
     cloudflare: "gateway",
     standalone: "gateway",
@@ -116,6 +123,13 @@ export const publicRoutingCases = [
   {
     method: "POST",
     path: `/api/v1/job-tickets/${job}/ticket`,
+    cloudflare: "gateway",
+    standalone: "gateway",
+    gatewayStatus: 401,
+  },
+  {
+    method: "GET",
+    path: `/api/v1/job-tickets/${job}/archive?includeSource=true`,
     cloudflare: "gateway",
     standalone: "gateway",
     gatewayStatus: 401,

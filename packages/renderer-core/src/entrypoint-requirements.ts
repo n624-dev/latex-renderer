@@ -1,3 +1,9 @@
+import {
+  groupEnd,
+  texTokens,
+  type TexToken,
+} from "@latex-renderer/shared/tex-tokens";
+
 type LiteralKind = "class" | "package" | "font";
 type UnknownReason =
   "conditional" | "dynamic_argument" | "included_file" | "unresolved_context";
@@ -56,76 +62,12 @@ const primitiveConditionals = [
   "\\ifpdf",
 ];
 
-interface Token {
-  value: string;
-  offset: number;
-  line: number;
-  leading: boolean;
-}
-
-function tokensOf(source: string) {
-  const pattern =
-    /%[^\r\n]*|\\(?:[A-Za-z@]+|[^\r\n])|\r\n|[\r\n{}[\]]|[^\S\r\n]+|[^\\%{}[\]\s]+/g;
-  const tokens: Token[] = [];
-  let line = 1;
-  let leading = true;
-  for (let match = pattern.exec(source); match; match = pattern.exec(source)) {
-    const value = match[0];
-    if (value.startsWith("\r") || value === "\n") {
-      line++;
-      leading = true;
-      continue;
-    }
-    if (value.startsWith("%") || /^\s+$/.test(value)) continue;
-    if (value === "\\verb") {
-      const verb = /\*?([^\s])[^\r\n]*?\1/y;
-      verb.lastIndex = pattern.lastIndex;
-      if (verb.exec(source)) {
-        pattern.lastIndex = verb.lastIndex;
-        leading = false;
-        continue;
-      }
-    }
-    if (value === "\\begin") {
-      const begin = /\s*\{(verbatim\*?|Verbatim\*?|lstlisting|minted)\}/y;
-      begin.lastIndex = pattern.lastIndex;
-      const environment = begin.exec(source)?.[1];
-      if (environment) {
-        const marker = "\\end{" + environment + "}";
-        const end = source.indexOf(marker, begin.lastIndex);
-        const next = end === -1 ? source.length : end + marker.length;
-        line +=
-          source.slice(pattern.lastIndex, next).match(/\r\n|\r|\n/g)?.length ??
-          0;
-        pattern.lastIndex = next;
-        leading = false;
-        continue;
-      }
-    }
-    tokens.push({ value, offset: match.index, line, leading });
-    leading = false;
-  }
-  return tokens;
-}
-
-// Return the closer, or the end of the sample for an incomplete group.
-function groupEnd(tokens: readonly Token[], start: number, close: "}" | "]") {
-  let braces = 0;
-  for (let index = start + 1; index < tokens.length; index++) {
-    const value = tokens[index]?.value;
-    if (braces === 0 && value === close) return index;
-    if (value === "{") braces++;
-    if (value === "}" && braces > 0) braces--;
-  }
-  return tokens.length;
-}
-
 // Saved entrypoint inspection only recognizes a bounded subset of unexpanded
 // TeX. Known branch bodies and deferred declarations cannot supply literal
 // candidates. Report their presence without guessing what TeX would execute.
 export function staticEntrypointRequirements(text: string, hasMore: boolean) {
   const source = hasMore ? text.slice(0, text.lastIndexOf("\n") + 1) : text;
-  const tokens = tokensOf(source);
+  const tokens = texTokens(source);
   const items: { kind: LiteralKind; name: string; line: number }[] = [];
   const unknownRequirements: {
     state: "unknown";
@@ -139,7 +81,7 @@ export function staticEntrypointRequirements(text: string, hasMore: boolean) {
   let conditionalDepth = 0;
   let truncated = hasMore;
 
-  const unknown = (token: Token, reason: UnknownReason) => {
+  const unknown = (token: TexToken, reason: UnknownReason) => {
     if (unknownRequirements.length >= limit) {
       truncated = true;
       return;

@@ -4,16 +4,16 @@ category: Projekty
 title: Příprava souborů TeX a ZIP
 description: Vyberte soubory k odeslání, zkontrolujte limity a nastavte šablony a bibliografii pro jednotlivé překladače.
 navOrder: 50
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "06b8fd46dbe6"
-translatedFrom: "bbec825625fd"
+revision: "a3fcf9761c7e"
+translatedFrom: "c13ad4f9bc51"
 ---
 
 ## Struktura projektu {#構成}
 
 - **Jednosouborový dokument.** Ve webové aplikaci nahrajte přímo `.tex` nebo v CLI spusťte `n624-latex main.tex`.
-- **Dokument s obrázky, bibliografií nebo více zdrojovými soubory.** Vše zabalte do **jednoho ZIP** se zachováním relativních cest. V CLI můžete také uvést složku.
+- **Dokument s obrázky, bibliografií nebo více zdrojovými soubory.** Zachovejte relativní cesty. Ve webové aplikaci vyberte soubory najednou nebo celou složku. Vše můžete také zabalit do **jednoho ZIP**. V CLI můžete uvést přímo složku.
 - **Vytvoření ZIP.** Ke kompresi vyberte obsah složky, například `main.tex` a `images/`. Přidáte-li i nadřazenou složku, bude při převodu nutné zadat cestu k hlavnímu souboru například jako `project/main.tex`.
 
 ```text
@@ -66,9 +66,15 @@ Dokumenty převedené ve webové aplikaci (`/app/`) se ukládají do projektů.
 - **Převod starší revize.** Klikněte na **Převést znovu** pro použití uloženého dokumentu a enginu. Pokud zde změníte výstupní formát, výsledek se přidá do historie převodů stejné revize.
 - **Sdílení a odstranění.** Webová aplikace, CLI, HTTP API a MCP sdílejí projekty a revize uživatele. Odstranění projektu skryje jeho záznam. Existující vstupy a výstupy se čistí podle doby uchování. Pokud potřebujete okamžité úplné vymazání, obraťte se na správce. Vstupy odkazované aktivními revizemi se započítávají do kvóty uživatele. Viz [Sdílení a uchování](/cs/docs/reference/#保存プロジェクトの共有-保持).
 
+V nabídce revize (…) najdete převody a vyberete finální verzi. Smazání projektu odstraní i koncept. ZIP nejnovější revize neobsahuje neuložené změny.
+
+**[Úložiště a úklid revizí](/app/storage/)** · Podle potřeby vyberte projekt a smažte staré revize. Revize se ihned nevratně smažou. Místo se uvolní po uplynutí lhůt a ochrany záloh.
+
 ### Finální verze projektu {#project-final-version}
 
 Vlastník projektu může označit dokončenou úlohu konkrétní uložené revize jako finální, pokud její zveřejněné PDF ještě nevypršelo. PDF a zveřejněné výstupy SVG se uchovávají bez omezení, dokud je úloha vybraná. Před smazáním projektu nebo vybrané úlohy výběr zrušte. Zrušení nebo nahrazení výběru obnoví původní lhůtu předchozí úlohy, která už mohla uplynout.
+
+Na stránce projektu ve webové aplikaci zvolte v historii převodů **Nastavit jako finální verzi**, nebo výběr zrušte pomocí **Zrušit finální verzi**. Před nahrazením nebo zrušením vás stránka požádá o potvrzení, že pro dřívější soubory začne znovu platit původní lhůta. V MCP výběr přečtete nástrojem `get_project_final_version` a změníte nástrojem `update_project_final_version`. Změny přes přímý Remote MCP a veřejný MCP vyžadují `mcp:delete`. Klient AI musí před nahrazením nebo zrušením výběru vysvětlit důsledek a získat vaše potvrzení.
 
 Příkazem [`projects final`](/cs/docs/cli/#project-final-version) zjistíte aktuální hodnotu `selectionRevision`. Při změně výběru ji předejte příkazu `projects mark-final`, při zrušení příkazu [`projects unmark-final`](/cs/docs/cli/#project-final-version). Při označování lze token vynechat pouze tehdy, pokud se výběr ještě nikdy nezměnil.
 
@@ -95,7 +101,7 @@ Otevřete uložený projekt a vyberte **Upravit TeX**. Změny se ukládají do k
 
 Nový projekt se otevírá s prázdným `main.tex`. Dokud je hlavní dokument prázdný, můžete začít ze šablony. Pokud chcete pokračovat z uložené verze, vyberte **Upravit z této revize**. Existující koncept před nahrazením potvrďte.
 
-Chcete-li překládat jen na vyžádání, vypněte **Automatická kompilace** a použijte **Kompilovat**. Vyberte **Výstupy uložené verze** a klikněte na **Uložit verzi**, čímž uložíte koncept i jeho nastavení. Pro získání SVG otevřete uloženou revizi a klikněte na **Převést znovu**.
+Chcete-li překládat jen na vyžádání, vypněte **Automatická kompilace** a použijte **Kompilovat**. Vyberte **⋯** → **Uložit verzi** → **Výstupy uložené verze** a klikněte na **Uložit verzi**, čímž uložíte koncept i jeho nastavení. Pro získání SVG otevřete uloženou revizi a klikněte na **Převést znovu**.
 Editor při práci zobrazuje stav překladu a náhled.
 
 ## Soubory vyloučené z odesílání {#送信から除外されるもの}

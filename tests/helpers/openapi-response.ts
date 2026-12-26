@@ -21,7 +21,12 @@ type OpenApiDocument = {
   };
 };
 
-export function responseContract(surface: Surface) {
+/** `absentHeaders` names required headers which a layer in front of the tested
+ * server adds. */
+export function responseContract(
+  surface: Surface,
+  absentHeaders: readonly string[] = [],
+) {
   const ajv = new Ajv2020({ strict: false, allErrors: true });
   addFormats.default(ajv);
   const id = (name: Surface) => `https://openapi.example/${name}.openapi.yaml`;
@@ -80,7 +85,8 @@ export function responseContract(surface: Surface) {
           : item;
       if (!header) throw new Error(`Unresolved header ${name} for ${label}`);
       const value = response.headers.get(name);
-      if (value === null && !header.required) continue;
+      if (value === null && (!header.required || absentHeaders.includes(name)))
+        continue;
       validate(
         "/schema",
         header.schema.type === "integer" && value !== null

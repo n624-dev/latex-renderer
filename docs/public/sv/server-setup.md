@@ -4,10 +4,10 @@ category: Egen server
 title: Guiden för serverkonfiguration
 description: Ställ in autentisering, HTTPS och körningsgränser på en förberedd server via webbläsaren eller terminalen.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "ca8bbac4c6f4"
-translatedFrom: "ff7dac802cb8"
+revision: "dea0a999edff"
+translatedFrom: "d3e81591d49c"
 ---
 
 ## Välj metod {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "ff7dac802cb8"
 För en ny installation, [förbered servern](/sv/docs/self-hosting/#準備するもの) och öppna guiden i en **webbläsare**. På en befintlig installation kan samma guide ändra inloggning och körningsgränser.
 
 - Kör `sudo /usr/bin/n624-latex server setup --plan` på servern för att kontrollera nödvändiga paket och ledigt utrymme. Åtgärda bristerna som visas och kör kontrollen på nytt.
-- Lägg till `--ingress` i startkommandot för att ändra en befintlig installation med dedikerad HTTPS eller HTTPS i det lokala nätet (Akebi).
+- Den första konfigurationen har fem steg. Kontrollera sedan status i översikten och tillämpa en grupp inställningar i taget. Använd `--ingress` för att öppna nätverk och HTTPS direkt. Automatiska kontroller förlänger inte sessionen. Den stängs efter 10 minuters inaktivitet eller totalt 30 minuter.
 - Om Docker rapporterar saknade kärnmoduler på en minimal värd, följ anvisningarna och försök igen. Om till exempel `nf_tables` krävs behöver en administratör köra `sudo modprobe nf_tables`.
 
 ## Öppna i en webbläsare {#ブラウザで開く}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Logga in och skapa en PDF.** Använd ett annat webbläsarfönster för att [verifiera installationen](/sv/docs/self-hosting/#導入完了の確認).
 
 Om du aktiverar både lösenord och OIDC vid nyinstallation, registrera först ägaren med lösenord och lägg sedan till OIDC-värdena `issuer` och `subject` på kontot. Bland körningsgränserna anger starttröskeln hur mycket RAM som måste vara ledigt innan jobbet startar. Körningsgränsen anger hur mycket RAM containern får använda.
+
+Kontrollera resultatet av åtgärden om guiden varnar för att det inte gick att skriva till granskningsloggen. Skrivfelet återställer inte ändringar som redan har genomförts.
 
 ## Granska en avbruten ändring {#中断した変更を確認する}
 
@@ -137,7 +139,7 @@ Medan begränsningen är aktiv returnerar nya jobb, nya förhandsvisningar av ut
 
 ### Lagring av resultat och underlag {#render-retention-controls}
 
-Öppna [System i administrationen](/admin/system/) för att se gällande inställningar och förhandsgranska ändringar. Det går också att använda `n624-latex admin system config preview <key> [value]`. Ställ in lagring separat för fristående resultat, projektresultat och fristående underlag. Nya jobb sparar värdena när de tas emot. Lagringsinställningarna sparas också när en begäran om förhandsvisning av ett utkast tas emot. I administrationens förhandsgranskning visas noll berörda befintliga poster, inklusive förhandsvisningar av utkast och jobbhistorik. Vid rensning av äldre poster utan sparade värden används värdens standardvärden. Se [lagring och skydd av pågående hämtningar](/sv/docs/api/#render-retention).
+Öppna [Inställningar i administrationen](/admin/settings/) för att se gällande inställningar och förhandsgranska ändringar. Det går också att använda `n624-latex admin system config preview <key> [value]`. Ställ in lagring separat för fristående resultat, projektresultat och fristående underlag. Nya jobb sparar värdena när de tas emot. Lagringsinställningarna sparas också när en begäran om förhandsvisning av ett utkast tas emot. Gäller nya godkända jobb. Vid rensning av äldre poster utan sparade värden används värdens standardvärden. Se [lagring och skydd av pågående hämtningar](/sv/docs/api/#render-retention).
 
 ### Tidigare versioner och manuella installationer {#旧版-手動配置の場合}
 

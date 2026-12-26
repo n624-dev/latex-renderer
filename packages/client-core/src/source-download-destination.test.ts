@@ -1,4 +1,4 @@
-import { constants } from "node:fs";
+import { constants, linkSync } from "node:fs";
 import {
   chmod,
   link,
@@ -18,8 +18,14 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { finished } from "node:stream/promises";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
+import { saveRevisionSource } from "./source-download.js";
 import { withSourceDownloadDestination } from "./source-download-destination.js";
 import { checkWindowsSourceDirectory } from "./windows-source-publication.js";
+
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  return { ...fs, linkSync: vi.fn(fs.linkSync) };
+});
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs/promises")>();
@@ -42,6 +48,7 @@ vi.mock("./windows-source-publication.js", async (importOriginal) => {
 
 afterEach(() => {
   vi.mocked(link).mockReset();
+  vi.mocked(linkSync).mockReset();
   vi.mocked(mkdir).mockReset();
   vi.mocked(open).mockReset();
   vi.mocked(unlink).mockReset();
@@ -72,6 +79,64 @@ async function fixture() {
   await mkdir(outside, { mode: 0o700 });
   return { root, output, outside };
 }
+
+it.each([false, true])(
+  "cancels before publishing a revision ZIP with a competing file = %s",
+  async (competing) => {
+    const { output } = await fixture();
+    const controller = new AbortController();
+    const path = join(output, "revision.zip");
+    const client = {
+      async downloadProjectRevisionSource(
+        _project: string,
+        _revision: string,
+        staged: string,
+      ) {
+        await writeFile(staged, "ZIP");
+        if (competing) await writeFile(path, "mine");
+        controller.abort();
+        return { size: 3, sha256: "a".repeat(64) };
+      },
+    };
+    await expect(
+      saveRevisionSource(
+        client,
+        "project",
+        "revision",
+        output,
+        controller.signal,
+      ),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(await readdir(output)).toEqual(competing ? ["revision.zip"] : []);
+    if (competing) expect(await readFile(path, "utf8")).toBe("mine");
+  },
+);
+
+it("saves a revision ZIP where hard links are unavailable", async () => {
+  const { output } = await fixture();
+  const path = join(output, "revision.zip");
+  const save = (bytes: string) =>
+    saveRevisionSource(
+      {
+        async downloadProjectRevisionSource(_project, _revision, staged) {
+          await writeFile(staged, bytes);
+          return { size: bytes.length, sha256: "a".repeat(64) };
+        },
+      },
+      "project",
+      "revision",
+      output,
+      new AbortController().signal,
+    );
+  vi.mocked(linkSync).mockImplementation(() => {
+    throw Object.assign(new Error("unsupported"), { code: "EPERM" });
+  });
+  await save("ZIP");
+  expect(await readFile(path, "utf8")).toBe("ZIP");
+  await expect(save("NEW")).rejects.toThrow();
+  expect(await readFile(path, "utf8")).toBe("ZIP");
+  expect(await readdir(output)).toEqual(["revision.zip"]);
+});
 
 it.runIf(process.platform === "linux")(
   "keeps mkdir anchored when an output ancestor is replaced at the syscall",

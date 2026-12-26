@@ -4,10 +4,10 @@ category: Self-hosting
 title: Server setup wizard
 description: Configure authentication, HTTPS, and execution limits on a prepared server from a browser or terminal.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "0cf4d7937064"
-translatedFrom: "ff7dac802cb8"
+revision: "41452c5dfdda"
+translatedFrom: "d3e81591d49c"
 ---
 
 ## Choose a setup procedure {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "ff7dac802cb8"
 For a new installation, [prepare the server](/en/docs/self-hosting/#準備するもの), then open the wizard in a **browser**. On an existing server, use the same wizard to change sign-in methods or execution limits.
 
 - Run `sudo /usr/bin/n624-latex server setup --plan` on the server to check required packages and free space. Address any missing requirements and rerun it.
-- To change an existing dedicated HTTPS or LAN HTTPS (Akebi) installation, add `--ingress` to the launch command.
+- Initial setup has five steps. After installation, check status on the overview and apply one group of settings at a time. Use `--ingress` to open Network and HTTPS directly. Automatic checks do not extend the session. It closes after 10 minutes of inactivity or 30 minutes in total.
 - If Docker reports missing kernel modules on a minimal host, follow the instructions shown and retry. For example, if `nf_tables` is required, an administrator runs `sudo modprobe nf_tables`.
 
 ## Open the wizard in a browser {#ブラウザで開く}
@@ -45,6 +45,8 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 4. **Sign in and create a PDF.** Use a separate browser window to [verify the installation](/en/docs/self-hosting/#導入完了の確認).
 
 To enable both password and OIDC sign-in on a new installation, first register the owner with a password, then add the OIDC `issuer` and `subject` to that owner. In the execution limits, the memory startup threshold is the free RAM required before a job starts. The running memory limit is the RAM the container may use.
+
+If the wizard warns that it could not write to the audit log, check the operation result. A missing log entry does not undo an applied change.
 
 ## Review an interrupted change {#中断した変更を確認する}
 
@@ -137,7 +139,7 @@ The [System page](/admin/system/) shows whether the limit is active. Only an own
 
 ### Render and Source retention {#render-retention-controls}
 
-Open [System in Admin](/admin/system/) to review the active settings and preview changes, or use `n624-latex admin system config preview <key> [value]`. Adjust one-off and Project artifact retention and one-off Source retention separately. New Jobs record these settings at admission. Draft previews also record their retention settings at admission. The Admin preview reports zero existing items changed, including Draft previews and Job history. When older records lack a stored retention value, cleanup uses the host default. See [render retention and active downloads](/en/docs/api/#render-retention).
+Open [Settings in Admin](/admin/settings/) to review the active settings and preview changes, or use `n624-latex admin system config preview <key> [value]`. Adjust one-off and Project artifact retention and one-off Source retention separately. New Jobs record these settings at admission. Draft previews also record their retention settings at admission. Applies to newly accepted jobs. When older records lack a stored retention value, cleanup uses the host default. See [render retention and active downloads](/en/docs/api/#render-retention).
 
 ### Older releases and manual installations {#旧版-手動配置の場合}
 

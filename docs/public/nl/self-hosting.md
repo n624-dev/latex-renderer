@@ -4,10 +4,10 @@ category: Eigen server
 title: LaTeX Renderer op een eigen server beheren
 description: Kies een ondersteunde configuratie, bereid de host voor en installeer de dienst met updates en back-ups.
 navOrder: 63
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.2.0"
-revision: "6c740c205ae8"
-translatedFrom: "5593018946d8"
+revision: "3426ac81d79f"
+translatedFrom: "1dc566373d49"
 ---
 
 ## Installatiemethoden {#現在の提供状況}
@@ -96,7 +96,7 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
   --name render-client --scope render:create render:read:own
 ```
 
-Open in `/admin/` **API-sleutels** en zoek de sleutel op naam en voorvoegsel. Controleer onder **Details** de sleutel-ID, het serviceaccount en de rechten. Klik in die rij op **Intrekken** en bevestig. Kies daarna **API-sleutel uitgeven**, het serviceaccount, het sleuteltype en de bedoelde rechten, vul een naam in en klik op **Uitgeven**. Neem het geheim over met **Kopiëren en sluiten** en bezorg het via een veilig kanaal.
+Open in `/admin/` **API-sleutels** en zoek de sleutel op naam en voorvoegsel. Controleer onder **Details** de sleutel-ID, het serviceaccount en de rechten. Klik in die rij op **Intrekken** en bevestig. Kies daarna **API-sleutel uitgeven**, het serviceaccount, het sleuteltype en de bedoelde rechten, vul een naam in en klik op **Uitgeven**. Kies **Kopiëren**, sla de sleutel veilig op en kies **Sluiten**. Je ziet de sleutel maar één keer. Verstuur hem via een veilig kanaal.
 
 ## Updates en terugzetten {#更新とロールバック}
 

@@ -4,10 +4,10 @@ category: API
 title: Veřejné API
 description: Odešlete ZIP přes HTTP, sledujte stav převodu a stáhněte PDF.
 navOrder: 70
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "b8c2fd3d56f1"
-translatedFrom: "070c91d5af01"
+revision: "17b557f4b5ac"
+translatedFrom: "8db217d2ad48"
 ---
 
 ## Průběh zpracování {#利用の流れ}
@@ -54,15 +54,18 @@ Samostatně vydané klíče dostanou u těchto operací `404`, i když patří k
 | `GET` | `/api/v1/source-tickets` | Zjištění aktuálních limitů ZIP pomocí klíče API pro vykreslování |
 | `POST` | `/api/v1/source-tickets` | Rezervace vstupu nebo opětovné použití ZIP stejného uživatele |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Nahrání a ověření vstupního ZIP |
+| `GET` | `/api/v1/sources/downloads/list` | Vypíše vstupy pro jednorázové vykreslení od nejnovějších (`cursor`, `pageSize`) |
+| `GET` | `/api/v1/sources/downloads/{sourceId}` | Získá stav, dobu platnosti a seznam souborů vstupu pro jednorázové vykreslení |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Stáhne původní ZIP vstupu pro jednorázové vykreslení |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Stáhne původní bajty souboru určeného parametrem `path` |
 | `POST` | `/api/v1/render-tickets` | Vytvoření úlohy ze vstupu, opakování SVG nebo rezervace nahrávání pro jedinou úlohu |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Opětovné vydání `jobTicket` pro vlastní úlohu |
+| `GET` | `/api/v1/job-tickets/{jobId}/archive` | Získání výstupů dokončené úlohy v jednom ZIP (se vstupem při `includeSource=true`) |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Přímé nahrání ZIP ve starším postupu pro jedinou úlohu |
 | `GET` | `/api/v1/jobs/{jobId}` | Získání stavu a chyb úlohy |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Zrušení čekající či probíhající úlohy |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | Získání PDF, protokolů, strukturovaných chyb nebo SVG |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Získání náhledu `page-N.png` |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Získání náhledu `page-N.png` (`?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | Označení dokončené úlohy k odstranění |
 | `GET` / `POST` | `/api/v1/projects` | Výpis nebo vytvoření uložených projektů |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Čtení podrobností a revizí, přejmenování nebo odstranění projektu (skrytí záznamu) |
@@ -107,6 +110,7 @@ Samostatně vydané klíče dostanou u těchto operací `404`, i když patří k
 > [!DETAILS] Uložené projekty a režimy údržby
 >
 > - **Náhled sdíleného konceptu.** S klíčem API, který má `render:create` a `render:draft:write`, odešlete `version`. Po získání tokenu pro vrácené `jobId` může stejný uživatel číst stav a výstupy náhledu. Tokeny sdílených náhledů nemají oprávnění ke zrušení ani smazání.
+> - **`POST /api/v1/projects`** Hlavička `Idempotency-Key` je volitelná. Pro získání ID projektu odešlete stejný název a klíč znovu do 24 hodin.
 > - **Parametry projektu.** Seznamy, podrobnosti a historii úloh stránkujte pomocí `cursor` a `pageSize`. Pro uložení revize (`POST .../revisions`) odešlete `sourceId`, `entrypoint` (relativní cesta k `.tex`), `displayName`, `originalFilename` a `outputs`. Při shodě projektu, vstupu a hlavního souboru se použije existující revize. Vykreslení revize (`POST .../render`) vyžaduje `Idempotency-Key` o délce 16 až 200 znaků. Pokud vynecháte `outputs`, použijí se počáteční nastavení.
 > - **Omezení během údržby**
 >   - `reject-new-jobs` povoluje čtení, přejmenování a odstranění projektů, ukládání revizí a přípravu vstupů. Nové úlohy se odmítají.
@@ -121,6 +125,8 @@ Použijte klíč API pro vykreslování s oprávněním `render:read:own` a ID v
 Při stažení jednoho souboru zakódujte celou jeho relativní cestu v ZIPu jako hodnotu parametru `path` v URL. Zachovejte původní zápis i velikost písmen. Obě trasy vracejí přílohu se SHA-256 v hlavičce `Content-Digest`, SHA-256 v šestnáctkové podobě v uvozovkách v `ETag` a s velikostí v bajtech v `X-Source-Download-Size`. Stažený ZIP lze znovu nahrát.
 
 `404` znamená neznámý či nepřístupný vstup nebo chybějící soubor. `409 SOURCE_NOT_READY` znamená nedokončené nahrávání. `410` rozlišuje `SOURCE_EXPIRED`, `SOURCE_DELETED` a `SOURCE_ARCHIVE_UNAVAILABLE` (archiv chybí nebo neprošel kontrolou integrity). `429 SOURCE_DOWNLOAD_LIMIT` znamená, že vlastník nebo služba dosáhli limitu souběžných stahování. Zkuste to znovu po dokončení některého přenosu.
+
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` vrátí v jednom ZIP výstupy dokončené úlohy a její původní vstup (`source.zip`). Stačí klíč API pro vykreslování, kterému úloha patří, s oprávněním `render:read:own`. `jobTicket` není potřeba. Bez `includeSource` obsahuje ZIP pouze výstupy. Zahrnuje výstupy, které jsou stále uchovávány; náhledy a protokoly mohou vypršet dříve než PDF. Všechny soubory se před zahájením přenosu zkontrolují, a pokud některý není dostupný, selže celý požadavek. Běžící úloha vrátí `409 JOB_NOT_FINISHED`, nedostupné výstupy `410 ARTIFACT_NOT_AVAILABLE`. Pokud se spojení předčasně přeruší, je ZIP neúplný. Zahoďte ho a zkuste to znovu.
 
 ## Vytvoření úlohy {#ジョブ作成}
 
