@@ -490,10 +490,18 @@ export const pdfInternalDestinationItemSchema = z.discriminatedUnion("source", [
   }),
 ]);
 const probeTeXName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.+-]{0,99}$/);
+// Published MCP schemas must not contain Unicode property escapes. Some clients
+// compile patterns with engines that lack them and reject the whole tool list.
+const probeFontNamePattern = /^[\p{L}\p{N} ._+-]{1,100}$/u;
 const probeFontName = z
   .string()
-  .regex(/^[\p{L}\p{N} ._+-]{1,100}$/u)
-  .refine((name) => name.trim() === name && name.length > 0);
+  .min(1)
+  .max(100)
+  // The tool list has no room left for this rule, so a refusal explains it.
+  .refine((name) => probeFontNamePattern.test(name) && name.trim() === name, {
+    error:
+      "Use letters, digits, spaces and . _ + - without a leading or trailing space",
+  });
 // Bump when document check or probe semantics change. Wire and inventory
 // format versions are independent of this cache version.
 export const DOCUMENT_CHECKER_VERSION = 3;

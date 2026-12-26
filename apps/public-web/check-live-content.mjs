@@ -4,6 +4,8 @@ import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { URL } from "node:url";
 
+class DifferentContent extends Error {}
+
 const origin = new URL(process.argv[2]);
 const client = await readManifest("manifest.json");
 const mcpb = await readManifest("mcpb.json");
@@ -86,18 +88,33 @@ globalThis.console.log(
   `Verified ${routes.length} public pages and the exact v${client.version} client assets.`,
 );
 
+// Locations switch to a new Worker version one after another, so a page can
+// still come from the previous version for a short time after a deployment.
 async function verifyDownload(route, expected) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await compareDownload(route, expected);
+    } catch (error) {
+      if (!(error instanceof DifferentContent) || attempt === 20) throw error;
+      await delay(3_000);
+    }
+  }
+}
+
+async function compareDownload(route, expected) {
   const response = await request(route);
   const hash = createHash("sha256");
   let size = 0;
   for await (const chunk of response.body) {
     size += chunk.byteLength;
     if (size > expected.size)
-      throw new Error(`${route} is larger than the verified asset`);
+      throw new DifferentContent(`${route} is larger than the verified asset`);
     hash.update(chunk);
   }
   if (size !== expected.size || hash.digest("hex") !== expected.sha256)
-    throw new Error(`${route} differs from the verified Stable asset`);
+    throw new DifferentContent(
+      `${route} differs from the verified Stable asset`,
+    );
 }
 
 async function readManifest(name) {

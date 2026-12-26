@@ -65,6 +65,31 @@ describe("isolated document requirements probe", () => {
     ).toBe(false);
   });
 
+  it("publishes the length of a font name without its character pattern", () => {
+    const name = { type: "string", minLength: 1, maxLength: 100 };
+    const { properties } = documentProbeSchema.toJSONSchema({
+      io: "input",
+      unrepresentable: "any",
+    });
+    expect(properties).toMatchObject({ font: name, mathFont: name });
+    expect(properties?.font).not.toHaveProperty("pattern");
+    for (const [font, success] of [
+      ["あ".repeat(100), true],
+      ["あ".repeat(101), false],
+      ["Name{x}", false],
+    ] as const)
+      expect(
+        documentProbeSchema.safeParse({ engine: "lualatex", font }).success,
+      ).toBe(success);
+    expect(
+      documentProbeSchema.safeParse({ engine: "lualatex", font: "Name{x}" })
+        .error?.issues[0],
+    ).toMatchObject({
+      path: ["font"],
+      message: expect.stringContaining("letters, digits") as unknown,
+    });
+  });
+
   it("bounds face and character requests and puts only numbers into the glyph fixture", () => {
     for (const fontFaces of [
       Array.from({ length: 5 }, () => bold),

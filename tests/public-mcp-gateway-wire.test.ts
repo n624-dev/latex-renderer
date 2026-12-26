@@ -1436,6 +1436,10 @@ describe("public gateway wire", () => {
       `${capabilitiesPath}.sourceLimits`,
       sourceLimits,
     );
+    // Clients that pass only text to the model get the same result.
+    expect(
+      JSON.parse(publicCapabilities.result.content[0]?.text ?? "null"),
+    ).toEqual(publicCapabilities.result.structuredContent.result);
     expect(publicCapabilities).toHaveProperty(
       `${capabilitiesPath}.transportLimits`,
       {
@@ -3769,6 +3773,10 @@ describe("public gateway wire", () => {
         expect(JSON.stringify(native.result.structuredContent)).not.toContain(
           `${origin}/downloads/`,
         );
+        // The client refuses signed URLs that are repeated outside the offer.
+        expect(JSON.stringify(native.result.content)).not.toContain(
+          `${origin}/downloads/`,
+        );
         expect(JSON.stringify(native)).not.toContain("private.example.com");
         const nativeInventory = native.result.structuredContent.result?.job;
         if (
@@ -3919,6 +3927,12 @@ describe("public gateway wire", () => {
             expect(new URL(file.downloadUrl).pathname).toMatch(
               /^\/downloads\//,
             );
+            // Clients that read only text need the link there as well.
+            expect(
+              revisionFallback.result.content.some(({ text }) =>
+                text?.includes(String(file.downloadUrl)),
+              ),
+            ).toBe(true);
             const headless = await downloads.handle(
               new Request(file.downloadUrl),
             );
