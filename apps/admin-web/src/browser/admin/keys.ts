@@ -1,3 +1,14 @@
+import { statusBadge } from "../status.js";
+import {
+  dailyHeader,
+  dailyList,
+  watchDaily,
+  rowMenu,
+  listDate,
+  menuButton,
+  identityCheck,
+  blockDialog,
+} from "./view.js";
 import { ApiKeyReceiptUncertainError } from "@latex-renderer/shared/api-key-receipt";
 import type { ServiceAccountRow } from "./list-responses.js";
 import {
@@ -18,7 +29,6 @@ export function createKeys({
   adminMessage,
   bindAction,
   bindPagedChoices,
-  closeAdminDialog,
   confirmDialog,
   credentialDialog,
   details,
@@ -32,8 +42,6 @@ export function createKeys({
   ok,
   out,
   request,
-  section,
-  table,
 }: AdminView) {
   let keysGeneration = 0;
 
@@ -66,9 +74,21 @@ export function createKeys({
         error instanceof ApiKeyReceiptUncertainError &&
         generation === keysGeneration
       ) {
-        if (dialog.open) closeAdminDialog(dialog);
         ok.textContent = "";
         err.textContent = error.message;
+        if (dialog.open) {
+          blockDialog(dialog, error.message);
+          const warning = requireElement<HTMLElement>(
+            dialog,
+            ".notice[role=alert]",
+          );
+          warning.insertAdjacentHTML(
+            "beforeend",
+            `<div class="actions"><a href="/admin/api-keys/" class="btn" target="_blank" rel="noopener">${esc(adminMessage("dailyCheckKeys"))}</a><a href="/admin/audit-logs/" class="btn" target="_blank" rel="noopener">${esc(adminMessage("dailyAudit"))}</a></div>`,
+          );
+          warning.tabIndex = -1;
+          warning.focus();
+        }
         void keys(() => {});
       }
       throw error;
@@ -152,39 +172,7 @@ export function createKeys({
       ["admin:*", adminMessage("allAdministrativeOperationsEmergencyUse")],
     ];
     const scopeFields = (items: readonly Scope[], kind: "render" | "admin") =>
-      '<fieldset class="wide" data-key-kind="' +
-      kind +
-      '"><legend>' +
-      (kind === "render"
-        ? adminMessage("rendering")
-        : adminMessage("administration")) +
-      (esc(adminMessage("scopes")) + "</legend>") +
-      items
-        .map(
-          ([value, label, selected]) =>
-            '<label class="check"><input type="checkbox" name="scope" value="' +
-            value +
-            '"' +
-            (selected ? " checked" : "") +
-            "> <span>" +
-            esc(label) +
-            "</span></label>",
-        )
-        .join("") +
-      ("<details><summary>" +
-        esc(adminMessage("permissionIdentifier")) +
-        '</summary><dl class="details">') +
-      items
-        .map(
-          ([value, label]) =>
-            "<dt>" +
-            esc(label) +
-            "</dt><dd><code>" +
-            esc(value) +
-            "</code></dd>",
-        )
-        .join("") +
-      "</dl></details></fieldset>";
+      `<fieldset data-key-kind="${kind}"><legend>${esc(adminMessage("scopes"))}</legend>${items.map(([value, label, selected]) => `<label class="check"><input type="checkbox" name="scope" value="${value}" ${selected ? "checked" : ""}><span>${esc(label)}<small><code>${value}</code></small></span></label>`).join("")}</fieldset>`;
     const requestedAccount = params.get("account");
     if (
       requestedAccount &&
@@ -201,55 +189,133 @@ export function createKeys({
       !a.items.some((x) => x.id === requestedAccount && x.status === "active")
     )
       throw new Error(adminMessage("theSpecifiedServiceAccountIsDisabled"));
-    const accountOptions = a.items
-      .filter((x) => x.status === "active")
-      .map(
-        (x) =>
-          '<option value="' +
-          esc(x.id) +
-          '"' +
-          (x.id === requestedAccount ? " selected" : "") +
-          ">" +
-          esc(x.name) +
-          "</option>",
-      )
-      .join("");
-    out.innerHTML = section(
-      "",
-      '<div class="actions"><button id="key-create">' +
-        esc(adminMessage("issueApiKey")) +
-        "</button></div>" +
-        table(
-          k.items,
-          [
-            [adminMessage("keyPrefix"), "prefix"],
-            [adminMessage("name"), "name"],
-            [
-              adminMessage("serviceAccount"),
-              (x) =>
-                a.items.find((account) => account.id === x.service_account_id)
-                  ?.name || adminMessage("seeDetails"),
-            ],
-            [adminMessage("lastUsed"), (x) => fmt(x.last_used_at)],
-            [adminMessage("revoke"), (x) => fmt(x.revoked_at)],
-          ],
+    const accountOptions = () =>
+      a.items
+        .filter((x) => x.status === "active")
+        .map(
           (x) =>
-            '<button class="secondary" data-k-detail="' +
-            esc(x.id) +
-            ('">' + esc(adminMessage("details")) + "</button>") +
-            (x.revoked_at
-              ? ""
-              : (me.role === "owner" || x.kind === "render"
-                  ? '<button class="secondary" data-k-rotate="' +
-                    esc(x.id) +
-                    ('">' + esc(adminMessage("rotate")) + "</button>")
-                  : "") +
-                '<button class="danger" data-k-revoke="' +
-                esc(x.id) +
-                ('">' + esc(adminMessage("revoke")) + "</button>")),
-        ) +
-        nextPage(k.nextCursor),
+            `<option value="${esc(x.id)}" ${x.id === requestedAccount ? "selected" : ""}>${esc(x.name)}</option>`,
+        )
+        .join("");
+    type Key = (typeof k.items)[number] & {
+      expires_at?: string | null;
+      scopes_json?: string;
+    };
+    const accountName = (x: Key) =>
+      a.items.find((account) => account.id === x.service_account_id)?.name ||
+      x.service_account_id;
+    function state(x: Key) {
+      if (x.revoked_at !== null)
+        return badgeFor("disabled", adminMessage("revokedState"));
+      if (x.expires_at && Date.parse(x.expires_at) <= Date.now())
+        return badgeFor("expired", adminMessage("dailyExpired"));
+      return badgeFor("active", adminMessage("enabled"));
+    }
+    const badgeFor = statusBadge;
+    const list = dailyList<Key>(adminMessage, k.items, [
+      [adminMessage("name"), "main", (x) => esc(x.name)],
+      [adminMessage("status"), "", state],
+      [
+        adminMessage("keyPrefix"),
+        "sub r1",
+        (x) => `<code>${esc(x.prefix)}…</code>`,
+      ],
+      [adminMessage("serviceAccount"), "sub", (x) => esc(accountName(x))],
+      [
+        adminMessage("expires"),
+        "sub num",
+        (x) =>
+          esc(x.expires_at ? listDate(x.expires_at) : adminMessage("none")),
+      ],
+      [
+        adminMessage("lastUsed"),
+        "sub num",
+        (x) => esc(listDate(x.last_used_at)),
+      ],
+      [
+        adminMessage("actions"),
+        "act",
+        (x) =>
+          rowMenu(
+            adminMessage,
+            x.name,
+            menuButton("k-detail", x.id, adminMessage("details")) +
+              (x.revoked_at !== null
+                ? ""
+                : (me.role === "owner" || x.kind === "render"
+                    ? menuButton("k-rotate", x.id, adminMessage("rotate") + "…")
+                    : "") +
+                  "<hr>" +
+                  menuButton(
+                    "k-revoke",
+                    x.id,
+                    adminMessage("revoke") + "…",
+                    true,
+                  )),
+          ),
+      ],
+    ]);
+    dailyHeader(
+      out,
+      `<button data-primary class="primary" id="key-create">${esc(adminMessage("issueApiKey"))}</button>`,
     );
+    out.innerHTML = list.html + nextPage(k.nextCursor);
+    const summary = (id: string) => {
+      const x = k.items.find((item) => item.id === id);
+      if (!x) throw new Error(adminMessage("dailyChanged"));
+      return `<strong>${esc(x.name)}</strong><dl class="details"><dt>${esc(adminMessage("keyPrefix"))}</dt><dd>${esc(x.prefix)}…</dd><dt>${esc(adminMessage("serviceAccount"))}</dt><dd>${esc(accountName(x))}</dd><dt>${esc(adminMessage("lastUsed"))}</dt><dd>${esc(fmt(x.last_used_at))}</dd></dl>`;
+    };
+    watchDaily(out, adminMessage, {
+      mode: "return",
+      sources: [
+        identityCheck(me),
+        {
+          url:
+            "/admin/api/v1/api-keys" +
+            (keyApi.size ? "?" + keyApi.toString() : ""),
+          change(value) {
+            const page = readPage(
+              value,
+              isApiKeyRow,
+              adminMessage("theServerReturnedAnInvalidResponse"),
+            );
+            return list.update(
+              page.items,
+              !cursor && !k.nextCursor && !page.nextCursor,
+            );
+          },
+        },
+        {
+          url: "/admin/api/v1/service-accounts",
+          change(value) {
+            const page = readPage(
+              value,
+              isServiceAccountRow,
+              adminMessage("theServerReturnedAnInvalidResponse"),
+            );
+            const dialog =
+              document.querySelector<HTMLDialogElement>("dialog[open]");
+            const selected = dialog?.querySelector<HTMLSelectElement>(
+              "select[name=account]",
+            )?.value;
+            if (
+              dialog &&
+              selected &&
+              page.items.some((x) => x.id === selected && x.status !== "active")
+            )
+              blockDialog(
+                dialog,
+                adminMessage("theSpecifiedServiceAccountIsDisabled"),
+              );
+            for (const item of page.items) {
+              const previous = a.items.find((x) => x.id === item.id);
+              if (previous) Object.assign(previous, item);
+              else a.items.push(item);
+            }
+          },
+        },
+      ],
+    });
     requireElement<HTMLButtonElement>(document, "#key-create").onclick = () => {
       const kindField =
         "<label>" +
@@ -277,7 +343,7 @@ export function createKeys({
         "<label>" +
         esc(adminMessage("serviceAccount")) +
         '<select name="account" required autofocus>' +
-        accountOptions +
+        accountOptions() +
         "</select></label>";
       const dialog = formDialog({
         title: adminMessage("issueApiKey"),
@@ -314,7 +380,15 @@ export function createKeys({
               scopes,
               expiresAt: expires ? new Date(expires).toISOString() : null,
             },
-            adminMessage("apiKeyCreateReceiptUncertain", { name, account }),
+            adminMessage("apiKeyCreateReceiptUncertain", {
+              name,
+              account:
+                account +
+                " (" +
+                (requireElement<HTMLSelectElement>(d, "[name=account]")
+                  .selectedOptions[0]?.textContent ?? "") +
+                ")",
+            }),
           );
         },
       });
@@ -349,7 +423,9 @@ export function createKeys({
       return confirmDialog({
         title: adminMessage("rotateApiKey"),
         description: id,
-        summary: `<div class="notice warning">${esc(adminMessage("theOldKeyWillBeRevoked"))}</div>`,
+        summary:
+          summary(id) +
+          `<div class="notice warning">${esc(adminMessage("theOldKeyWillBeRevoked"))}</div>`,
         submitLabel: adminMessage("rotate"),
         danger: true,
         successMessage: adminMessage("apiKeyRotated"),
@@ -369,6 +445,7 @@ export function createKeys({
         title: adminMessage("revokeApiKey"),
         description: b.dataset.kRevoke,
         summary:
+          summary(String(b.dataset.kRevoke)) +
           '<div class="notice warning">' +
           esc(adminMessage("thisApiKeyWillBeRevoked")) +
           "</div>",
@@ -382,13 +459,26 @@ export function createKeys({
           }),
       }),
     );
-    bindAction("[data-k-detail]", (b) =>
+    bindAction("[data-k-detail]", (b) => {
+      const x: Key | undefined = k.items.find(
+        (item) => item.id === b.dataset.kDetail,
+      );
+      if (!x) return;
+      const scopes: unknown = x.scopes_json ? JSON.parse(x.scopes_json) : [];
       details(
-        k.items.find((item) => item.id === b.dataset.kDetail),
-        adminMessage("apiKeyDetails"),
-      ),
-    );
+        {
+          ...x,
+          serviceAccount: accountName(x),
+          scopes,
+          status: x.revoked_at
+            ? adminMessage("revokedState")
+            : x.expires_at && Date.parse(x.expires_at) <= Date.now()
+              ? adminMessage("dailyExpired")
+              : adminMessage("enabled"),
+        },
+        x.name,
+      );
+    });
   }
-
   return { keys, invalidateKeys };
 }

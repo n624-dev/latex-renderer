@@ -4,10 +4,10 @@ category: Webapp
 title: Documenten omzetten in de browser
 description: Maak een PDF van een TeX-bestand of ZIP-archief en bekijk de resultaten van eerdere conversies.
 navOrder: 12
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "bd31d667dd5c"
-translatedFrom: "0949fa7f816b"
+revision: "20746475fcf8"
+translatedFrom: "3c6b3029fc56"
 ---
 
 ## Een PDF maken in de browser {#ブラウザでpdfへ変換}
@@ -31,7 +31,7 @@ Wil je een andere engine dan LuaLaTeX gebruiken, kies die dan onder **Bestemming
 3. Zet **Automatisch compileren** aan om de PDF bij te werken zodra je stopt met typen. Klik op **Compileren** om de PDF direct bij te werken.
 4. Klik op **Versie opslaan** om de invoer in de geschiedenis te bewaren. Met **Bewerken vanaf deze revisie** werk je verder vanaf een opgeslagen versie. Bestaat er al een concept, dan wordt om bevestiging gevraagd voordat het wordt vervangen.
 
-Open **Bestanden beheren** om bestanden toe te voegen of bij te voegen. In **Instellingen** kies je de engine, automatisch compileren en de weergavetaal, of sla je een revisie op. De knop **⋯** in het PDF-paneel opent de zoom- en PNG-opties.
+Voeg bestanden toe via **⋯** in het codepaneel. Via **⋯** naast de compilatieknop kunt u een revisie opslaan en de instellingen openen. Kies de zoomfactor of PNG in het weergavemenu van de PDF.
 
 Als het compileren mislukt, blijven het concept en de laatste geslaagde PDF bewaard. Selecteer een foutmelding met bestandsnaam en regelnummer om naar die regel te springen. Op mobiel wissel je tussen **Code**, **PDF** en **Fouten**. Laadt de PDF traag, gebruik dan **PNG (lichte voorvertoning)**.
 
@@ -51,6 +51,7 @@ Aanvankelijk wordt alleen het PNG-voorbeeld van de eerste pagina gemaakt. Andere
 
 - **[Geschiedenis](/app/history/)** toont de voortgang en de uitvoerbestanden. Ook na het sluiten van de browser kun je naar dezelfde resultatenpagina terugkeren.
 - **[Projecten](/app/projects/)** toont de opgeslagen documenten en revisies. Open een revisie en klik op **Opnieuw converteren** om eerdere invoer opnieuw te gebruiken.
+- Open [Opslag](/app/storage/) in het accountmenu. Kies grote resultaten om te verwijderen. Bewaar eerst invoer zonder project.
 - In de **[renderomgeving](/app/environment/)** kun je zoeken naar LaTeX-pakketten en lettertypen op de server.
 
 ## Een bron downloaden {#source-downloads}

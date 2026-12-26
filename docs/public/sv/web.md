@@ -4,10 +4,10 @@ category: Webbapp
 title: Konvertera dokument i webbläsaren
 description: Skapa en PDF från en TeX- eller ZIP-fil och visa resultat från tidigare konverteringar.
 navOrder: 12
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "1fb4238ef05e"
-translatedFrom: "0949fa7f816b"
+revision: "fcf71e92a99c"
+translatedFrom: "3c6b3029fc56"
 ---
 
 ## Skapa en PDF i webbläsaren {#ブラウザでpdfへ変換}
@@ -31,7 +31,7 @@ Välj en annan motor än LuaLaTeX under **Mål och utdataalternativ → Motor**.
 3. Aktivera **Kompilera automatiskt** för att uppdatera PDF-filen när du gör en paus i skrivandet. Klicka på **Kompilera** för att uppdatera direkt.
 4. Klicka på **Spara en version** för att spara underlaget i historiken. Välj **Redigera från denna revision** för att fortsätta från en sparad version. Finns det redan ett utkast får du bekräfta innan det ersätts.
 
-Öppna **Hantera filer** för att lägga till eller bifoga filer. Under **Inställningar** väljer du motor, automatisk kompilering och visningsspråk, eller sparar en version. Knappen **⋯** i PDF-panelen öppnar alternativen för zoom och PNG.
+Lägg till filer via **⋯** i kodpanelen. I menyn **⋯** bredvid kompileringsknappen kan du spara en version och öppna inställningarna. Välj zoom och PNG i visningsmenyn för PDF.
 
 Om kompileringen misslyckas behålls utkastet och den senaste fungerande PDF-filen. Välj ett fel med filnamn och radnummer för att gå till raden. På mobilen växlar du mellan **Kod**, **PDF** och **Fel**. Använd **PNG (resurssnål förhandsvisning)** om PDF-filen laddar långsamt.
 
@@ -51,6 +51,7 @@ Till en början skapas bara PNG-förhandsvisningen av första sidan. Övriga sid
 
 - **[Historik](/app/history/)** visar förlopp och resultatfiler. Du kan återvända till samma resultatsida även efter att du stängt webbläsaren.
 - **[Projekt](/app/projects/)** visar sparade dokument och revisioner. För att konvertera ett tidigare underlag öppnar du revisionen och klickar på **Konvertera igen**.
+- Öppna [Lagring](/app/storage/) i kontomenyn. Välj stora resultat att radera. Spara först indata utan projekt.
 - I **[Renderingsmiljö](/app/environment/)** kan du söka efter LaTeX-paket och typsnitt som finns på servern.
 
 ## Hämta ett underlag {#source-downloads}

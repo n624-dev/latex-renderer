@@ -6,8 +6,8 @@ description: Conheça as diferenças entre backups periódicos e pontos de recup
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "6e6dba9fa410"
-translatedFrom: "5877dcb9b4f3"
+revision: "6f44fa6e0e21"
+translatedFrom: "cfd924a080db"
 ---
 
 ## O que é salvo {#何が保存されるか}
@@ -24,7 +24,7 @@ translatedFrom: "5877dcb9b4f3"
 ## Criar um backup manual {#手動で作成する}
 
 1. Entre como proprietário e abra **[Administração → Backups](/admin/backups/)**.
-2. Clique em **Criar backup** e atualize a página para ver o resultado do serviço. Em **Última cópia de segurança local**, confira o nome e a hora do arquivo. **Espaço livre para cópias de segurança** mostra o espaço disponível no destino.
+2. Selecione **Criar backup** e confirme. O resultado aparece automaticamente. Em **Última cópia de segurança local**, confira o nome e a hora do arquivo. **Espaço livre para cópias de segurança** mostra o espaço disponível no destino.
 3. Clique em **Verificar backup mais recente** e, em **Última verificação**, confira o nome do arquivo e a hora. A chave de descriptografia precisa estar no servidor.
 
 ### Criar e verificar pela linha de comando {#コマンドで作成-検証する}

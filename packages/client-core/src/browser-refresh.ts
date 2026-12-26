@@ -15,6 +15,10 @@ export type RefreshEvent = {
 };
 export interface RefreshSource {
   url: string;
+  /** Ticket-authenticated reads can renew credentials before returning a response. */
+  read?(url: string, init: RequestInit): Promise<Response>;
+  /** A bounded monitor can release its slot on repeated transport or parse failures. */
+  failed?(error: unknown): void;
   /** Validate the payload and patch changed fields synchronously. Return
    * false when a patch had to wait, to receive the same value again. */
   change(value: unknown): unknown;
@@ -27,6 +31,13 @@ export interface RefreshOptions {
   event(event: RefreshEvent): void;
   headers?: HeadersInit;
   timeoutMs?: number;
+  /** Override a successful poll delay for jobs waiting on host resources. */
+  progressDelay?: (normalMs: number) => number;
+  /** A foreground read already supplied the initial view. */
+  initialSuccess?: number;
+  onFocus?: boolean;
+  /** Preserve a service-specific backoff such as host resource waits. */
+  minimumDelay?(): number;
 }
 
 const idleMs = 600_000;
@@ -64,6 +75,9 @@ export function startRefresh(options: RefreshOptions) {
   >();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let active: AbortController | undefined;
+  // A batch can fill a freed slot during a read. Append that new source to
+  // this pass without interrupting the request or re-reading completed slots.
+  const pending = new Set<RefreshSource>();
   let version = 0,
     failures = 0,
     steady = 0,
@@ -72,7 +86,7 @@ export function startRefresh(options: RefreshOptions) {
     queued = false,
     conflict = false,
     lastActivity = Date.now();
-  let lastSuccess: number | undefined;
+  let lastSuccess = options.initialSuccess;
 
   function schedule(delay: number) {
     clearTimeout(timer);
@@ -87,6 +101,7 @@ export function startRefresh(options: RefreshOptions) {
     clearTimeout(timer);
     active?.abort();
     snapshots.clear();
+    pending.clear();
     document.removeEventListener("visibilitychange", visibility);
     for (const type of actions)
       document.removeEventListener(type, activity, true);
@@ -112,7 +127,12 @@ export function startRefresh(options: RefreshOptions) {
     }
   }
   function focus() {
-    if (options.mode === "return" && !document.hidden && !active) schedule(0);
+    if (
+      (options.mode === "return" || options.onFocus) &&
+      !document.hidden &&
+      !active
+    )
+      schedule(0);
   }
   function activity() {
     const idle = Date.now() - lastActivity >= idleMs;
@@ -123,7 +143,12 @@ export function startRefresh(options: RefreshOptions) {
     options.event({ state, status, lastSuccess });
   }
 
-  function finish(generation: number, changed: boolean, error: number) {
+  function finish(
+    generation: number,
+    changed: boolean,
+    deferred: boolean,
+    error: number,
+  ) {
     active = undefined;
     if (stopped || document.hidden) return;
     if (queued) return schedule(0);
@@ -149,8 +174,19 @@ export function startRefresh(options: RefreshOptions) {
     failures = 0;
     conflict = false;
     steady = changed && options.mode !== "progress" ? 0 : steady + 1;
-    const delay = interval(options.mode, steady);
-    if (delay) schedule((idle ? minute : delay) * (0.95 + Math.random() * 0.1));
+    // A deferred value has to reach the screen without another return to it.
+    const delay = interval(options.mode, steady) || (deferred ? 2000 : 0);
+    if (delay) {
+      const normal = (idle ? minute : delay) * (0.95 + Math.random() * 0.1);
+      schedule(
+        Math.max(
+          options.minimumDelay?.() ?? 0,
+          options.mode === "progress" && !idle
+            ? (options.progressDelay?.(normal) ?? normal)
+            : normal,
+        ),
+      );
+    }
     if (previousFailures)
       notify(previousFailures >= 2 ? "recovered" : "fresh", 200);
   }
@@ -163,9 +199,14 @@ export function startRefresh(options: RefreshOptions) {
     active = controller;
     queued = false;
     let changed = false,
+      deferred = false,
       error = 0;
     try {
-      for (const source of options.sources) {
+      for (const previous of snapshots.keys())
+        if (!options.sources.includes(previous)) snapshots.delete(previous);
+      pending.clear();
+      for (const source of options.sources) pending.add(source);
+      for (const source of pending) {
         const previous = snapshots.get(source);
         const headers = new Headers(options.headers);
         headers.set("X-Background-Refresh", "1");
@@ -177,7 +218,7 @@ export function startRefresh(options: RefreshOptions) {
           options.timeoutMs ?? 30_000,
         );
         try {
-          const response = await fetch(source.url, {
+          const response = await (source.read ?? fetch)(source.url, {
             headers,
             signal: controller.signal,
             cache: "no-store",
@@ -206,9 +247,16 @@ export function startRefresh(options: RefreshOptions) {
           if (source.accept && !source.accept(value)) continue;
           const applied = source.change(value) !== false;
           if (generation !== version) return;
-          if (applied) snapshots.set(source, { tag, body });
-          else snapshots.delete(source);
+          if (applied && options.sources.includes(source))
+            snapshots.set(source, { tag, body });
+          else {
+            snapshots.delete(source);
+            deferred ||= !applied;
+          }
           changed = true;
+        } catch (caught) {
+          if (generation === version) source.failed?.(caught);
+          throw caught;
         } finally {
           clearTimeout(timeout);
         }
@@ -216,7 +264,7 @@ export function startRefresh(options: RefreshOptions) {
     } catch {
       error = -1;
     } finally {
-      finish(generation, changed, error);
+      finish(generation, changed, deferred, error);
     }
   }
   const actions = ["pointerdown", "keydown", "input", "wheel", "touchstart"];
@@ -224,9 +272,16 @@ export function startRefresh(options: RefreshOptions) {
     document.addEventListener(type, activity, { capture: true, passive: true });
   document.addEventListener("visibilitychange", visibility);
   window.addEventListener("focus", focus);
-  schedule(0);
+  const first = interval(options.mode, 0);
+  if (lastSuccess === undefined) schedule(0);
+  else if (first) schedule(Math.max(first, options.minimumDelay?.() ?? 0));
   return {
     refresh,
+    enqueue(source: RefreshSource) {
+      if (stopped || !options.sources.includes(source)) return;
+      if (active) pending.add(source);
+      else schedule(0);
+    },
     stop,
     get lastSuccess() {
       return lastSuccess;

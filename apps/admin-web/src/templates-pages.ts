@@ -1,9 +1,17 @@
+import {
+  statusKeys,
+  statusSummary,
+  serviceStates,
+  serviceIcon,
+  type ServiceState,
+} from "./status-view.js";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { docUrl } from "./markdown-docs.js";
 import { siteText } from "./site-messages.js";
 import { escapeHtml, shell } from "./templates-shared.js";
 import { formatStatusTime } from "./status-time.js";
 import type { StatusSnapshot } from "./status-probe.js";
+import { policyFooter } from "./policy-pages.js";
 
 export function homePage(
   locale: DisplayLocale = "ja",
@@ -11,15 +19,15 @@ export function homePage(
 ): string {
   const t = siteText(locale);
   const doc = (slug: string) => docUrl(slug, locale);
-  const methods = siteText(locale, escapeHtml)("homeMethods", {
-    web: link(doc("web"), t("webApp")),
-    cli: link(doc("cli"), "CLI"),
-    ai: link(doc("mcp"), t("aiIntegrations")),
-    api: link(doc("api"), "API"),
-  });
+  const method = (slug: string, label: string, description: string) =>
+    `<dt>${link(doc(slug), label)}</dt><dd>${escapeHtml(description)}</dd>`;
   return shell(
     t("home"),
-    `<div class="hero" data-public-page="home"><h1>${escapeHtml(t("convert"))}</h1><p>${escapeHtml(t("homeDescription"))}</p><div class="actions"><a class="button primary" href="/app/">${escapeHtml(t("convertInBrowser"))}</a><a class="button secondary" href="/${locale}/downloads/">${escapeHtml(t("downloadClient"))}</a><a class="button ghost" href="${doc("index")}">${escapeHtml(t("readGuides"))}</a></div></div><section><h2>${escapeHtml(t("getStarted"))}</h2><p>${escapeHtml(t("homeSignIn"))} ${methods}</p><p>${escapeHtml(t("homeFailure"))}</p></section>`,
+    `<div class="head hero" data-public-page="home"><div><h1>${escapeHtml(t("convert"))}</h1></div></div>
+    <div class="narrow stack"><p>${escapeHtml(t("homeDescription"))}${locale === "ja" ? "" : " "}${escapeHtml(t("homeFailure"))}</p>
+    <div class="actions"><a class="btn primary" href="/app/">${escapeHtml(t("convertInBrowser"))}</a><a class="btn" href="/${locale}/downloads/">${escapeHtml(t("downloadClient"))}</a></div></div>
+    <section class="sec" aria-labelledby="methods"><div class="sec-head"><h2 id="methods">${escapeHtml(t("getStarted"))}</h2>${link(doc("index"), t("readGuides"))}</div>
+    <dl class="defs">${method("web", t("webApp"), t("homeSignIn"))}${method("cli", t("cliName"), t("cliUse"))}${method("mcp", t("externalName"), t("externalUse"))}${method("api", "API", t("apiUse"))}</dl></section>${policyFooter(locale, origin)}`,
     locale,
     {
       languageUrl: (choice) => `/${choice}/`,
@@ -38,7 +46,9 @@ export function loginPage(
   const t = siteText(locale);
   return shell(
     t("signIn"),
-    `<section class="login-panel"><h1>${escapeHtml(t("signIn"))}</h1><p id="login-message" role="alert">${escapeHtml(t("checkingSignIn"))}</p><div id="login-methods" class="stack"></div><noscript>${escapeHtml(t("signInJavascript"))}</noscript></section><script data-cfasync="false" type="module" src="/assets/login.js"></script>`,
+    `<section class="login-panel"><h1>${escapeHtml(t("signIn"))}</h1>
+    <div id="login-expired" class="notice" data-icon="info" role="status" hidden><div><strong>${escapeHtml(t("expired"))}</strong><br>${escapeHtml(t("afterLogin"))}</div></div>
+    <div id="login-message" role="status">${escapeHtml(t("checkingSignIn"))}</div><div id="login-methods" data-config-error="${escapeHtml(t("configError"))}" data-provider="${escapeHtml(t("identityProvider"))}"></div><noscript>${escapeHtml(t("signInJavascript"))}</noscript></section><script data-cfasync="false" type="module" src="/assets/login.js"></script>`,
     locale,
     {
       login: true,
@@ -56,24 +66,43 @@ export function downloadsPage(
 ): string {
   const t = siteText(locale);
   const doc = (slug: string) => docUrl(slug, locale);
+  const label = siteText(locale, escapeHtml);
   const setupGuide = link(
     doc("mcp") + "#ローカルファイルを直接扱う",
     t("claudeSetupGuide"),
   );
+  const versionLabel = version
+    ? `<div class="meta">${escapeHtml(t("clientVersion", { version }))}</div>`
+    : "";
   const mcpbSection =
     mcpbName === undefined
       ? ""
-      : `<section><h2>${escapeHtml(t("claudeExtension"))}</h2><p>${escapeHtml(t("claudeDescription"))} ${siteText(locale, escapeHtml)("claudeSetup", { setupGuide })}</p><a class="button secondary" href="/downloads/mcpb/latest.mcpb" download>${escapeHtml(t("claudeDownload"))}</a></section>`;
+      : `<section class="sec" aria-labelledby="extension"><div class="sec-head"><h2 id="extension">${label("desktopExtension")}</h2></div>
+    <p class="small">${label("extensionUse")} ${setupGuide}</p>
+    <div class="actions"><a class="btn" href="/downloads/mcpb/latest.mcpb" download>${label("getExtension")}</a></div></section>`;
+  const row = (url: string, os: string, method: string, needs = "") =>
+    `<tr role="row"><td role="cell" class="main">${link(url, os)}</td><td role="cell" class="sub">${escapeHtml(method)}</td><td role="cell" class="sub">${escapeHtml(needs)}</td></tr>`;
+  const file = (path: string, name: string, note = "") =>
+    `<li><a href="/downloads/${path}" download>${escapeHtml(name)}</a> ${escapeHtml(note)}</li>`;
   return shell(
     t("downloads"),
-    `<div class="page-heading"><div><h1>${escapeHtml(t("downloads"))}</h1><p>${escapeHtml(t("clientVersion", { version }))}</p></div></div>
-    <section><h2>${escapeHtml(t("installCli"))}</h2><p>${escapeHtml(t("chooseOs"))}</p>
-    <ul><li>${link(doc("client") + "#debian-ubuntu-の-apt-パッケージ", t("installApt"))} ${escapeHtml(t("bundledNode"))}</li>
-    <li>${link(doc("windows"), t("installWindows"))} ${escapeHtml(t("requiredNode"))}</li>
-    <li>${link(doc("client") + "#homebrew-でインストール", t("installBrew"))}</li>
-    <li>${link(doc("client") + "#linux-macos", t("installUnix"))} ${escapeHtml(t("requiredNode"))}</li></ul></section>
+    `<div class="head"><div><h1>${label("downloads")}</h1>${versionLabel}</div></div>
+    <section aria-labelledby="install"><div class="sec-head"><h2 id="install">${label("installHeading")}</h2></div><p class="small">${label("installIntro")}</p>
+    ${tableHead([t("os"), t("method"), t("needs")])}
+    ${row(doc("client") + "#debian-ubuntu-の-apt-パッケージ", "Debian / Ubuntu", "APT", t("bundledNode"))}
+    ${row(doc("windows"), "Windows", t("installer"), t("requiredNode"))}
+    ${row(doc("client") + "#homebrew-でインストール", "Mac (Apple Silicon)", "Homebrew")}
+    ${row(doc("client") + "#linux-macos", "Mac (Intel) / " + t("otherLinux"), t("commonInstaller"), t("requiredNode"))}
+    </tbody></table></section>
     ${mcpbSection}
-    <details><summary>${escapeHtml(t("directDownloads"))}</summary><div class="actions"><a class="button secondary" href="/downloads/client/install.mjs" download>${escapeHtml(t("commonInstaller"))}</a><a class="button secondary" href="/downloads/client/latest.zip" download>${escapeHtml(t("latestZip"))}</a></div><p><a href="/downloads/client/${encodeURIComponent(archiveName)}" download>${escapeHtml(archiveName)}</a>${mcpbName === undefined ? "" : ` / <a href="/downloads/mcpb/${encodeURIComponent(mcpbName)}" download>${escapeHtml(mcpbName)}</a>`}</p></details>`,
+    <div class="sec"><details><summary>${label("directDownloads")}</summary><ul class="direct-files">
+    ${file("client/" + encodeURIComponent(archiveName), archiveName)}
+    ${file("client/latest.zip", t("latestZip"))}
+    ${file("client/install.mjs", "install.mjs", t("commonInstaller"))}
+    ${file("client/uninstall.mjs", "uninstall.mjs", t("uninstaller"))}
+    ${file("client/manifest.json", "SHA-256 (ZIP)")}
+    ${mcpbName === undefined ? "" : file("mcpb/" + encodeURIComponent(mcpbName), mcpbName) + file("mcpb/mcpb.json", "SHA-256 (MCPB)")}
+    </ul></details></div>`,
     locale,
     {
       current: "downloads",
@@ -86,20 +115,34 @@ export function downloadsPage(
   );
 }
 
+function tableHead(columns: string[], kind = "") {
+  return `<table class="list${kind}" role="table"><thead role="rowgroup"><tr role="row">${columns.map((text) => `<th scope="col" role="columnheader">${escapeHtml(text)}</th>`).join("")}</tr></thead><tbody role="rowgroup">`;
+}
+
 export function statusPage(
   status: StatusSnapshot,
   locale: DisplayLocale = "ja",
 ): string {
   const t = siteText(locale);
-  const item = (label: string, available: boolean, idle = false) =>
-    `<p><span class="state" data-icon="${idle ? "waiting" : available ? "success" : "failure"}">${escapeHtml(t("statusItem", { label, state: t(idle ? "statusIdle" : available ? "statusOnline" : "statusOffline") }))}</span></p>`;
+  const label = siteText(locale, escapeHtml);
+  const summary = statusSummary(status);
+  const item = (name: string, state: ServiceState) =>
+    `<tr role="row"><td role="cell" class="main">${escapeHtml(name)}</td><td role="cell" class="st"><span class="state" data-icon="${serviceIcon(state)}"><span>${label(state)}</span></span></td></tr>`;
   const troubleshooting = link(
     docUrl("troubleshooting", locale),
     t("statusGuide"),
   );
+  const [website, api, rendering, downloads] = serviceStates(status);
+  const messages = Object.fromEntries(statusKeys.map((key) => [key, t(key)]));
   return shell(
     t("status"),
-    `<div class="page-heading"><h1>${escapeHtml(t("status"))}</h1></div><section data-rendering-status="${status.rendering ? "online" : "offline"}">${item(t("website"), true)}${item("API", status.api, status.apiIdle)}${item(t("renderingService"), status.rendering)}${item(t("downloads"), status.downloads)}<p class="muted">${escapeHtml(t("statusUpdated"))}<time datetime="${escapeHtml(status.checkedAt)}" data-local-time>${escapeHtml(formatStatusTime(status.checkedAt, locale, "UTC") ?? status.checkedAt)}</time></p></section><p>${siteText(locale, escapeHtml)("statusTroubleshooting", { troubleshooting })}</p>`,
+    `<div class="head"><div><h1>${label("status")}</h1></div></div>
+    <div data-rendering-status="${status.rendering ? "online" : "offline"}" data-status-labels="${escapeHtml(JSON.stringify(messages))}">
+    <div class="lead-state" data-icon="${serviceIcon(summary)}" role="status"><div><strong>${label(summary)}</strong><p${status.rendering ? " hidden" : ""}>${label("renderStopped")}</p></div></div>
+    ${tableHead([t("service"), t("serviceState")], " duo")}
+    ${item(t("website"), website)}${item("API", api)}${item(t("renderingService"), rendering)}${item(t("downloads"), downloads)}
+    </tbody></table><p class="small muted">${label("statusUpdated")}<time datetime="${escapeHtml(status.checkedAt)}" data-local-time>${escapeHtml(formatStatusTime(status.checkedAt, locale, "UTC") ?? status.checkedAt)}</time></p>
+    <p class="small">${label("statusTroubleshooting", { troubleshooting })}</p></div><div class="livebar" role="status"></div>`,
     locale,
     { current: "status", languageUrl: (choice) => `?locale=${choice}` },
   );
@@ -109,7 +152,7 @@ export function publicPage404(locale: DisplayLocale = "ja"): string {
   const t = siteText(locale);
   return shell(
     t("notFound"),
-    `<section><h1>${escapeHtml(t("notFound"))}</h1><p>${siteText(locale, escapeHtml)("notFoundInstruction", { homeLink: link(`/${locale}/`, t("returnHome")) })}</p></section>`,
+    `<div class="head"><div><h1>${escapeHtml(t("notFound"))}</h1></div></div><p>${escapeHtml(t("missingPage"))}</p><div class="actions back-home"><a class="btn" href="/${locale}/">${escapeHtml(t("backHome"))}</a></div>`,
     locale,
     { languageUrl: (choice) => `/${choice}/` },
   );

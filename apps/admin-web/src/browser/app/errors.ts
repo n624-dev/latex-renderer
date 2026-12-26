@@ -47,8 +47,8 @@ export function errorNodes(error: unknown): ChildNode[] {
   const value = (error ?? {}) as { code?: string; message?: string } | null;
   if (value?.code === "USER_STORAGE_QUOTA" && value.message) {
     const history = document.createElement("a");
-    history.href = "/app/history/";
-    history.textContent = appMessage("history");
+    history.href = "/app/storage/";
+    history.textContent = appMessage("storageTitle");
     return [document.createTextNode(`${value.message} `), history];
   }
   if (

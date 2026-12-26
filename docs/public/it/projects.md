@@ -4,10 +4,10 @@ category: Progetti
 title: Preparare i file TeX e ZIP
 description: Scegli i file da inviare, controlla i limiti e configura modelli e bibliografie per ciascun motore.
 navOrder: 50
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "15290fa5e17f"
-translatedFrom: "0d1af2c80d15"
+revision: "6d63e644d7ab"
+translatedFrom: "c13ad4f9bc51"
 ---
 
 ## Struttura del progetto {#構成}
@@ -66,6 +66,10 @@ I documenti convertiti nell’applicazione web (`/app/`) vengono salvati nei pro
 - **Convertire una revisione precedente.** Fai clic su **Converti di nuovo** per usare il documento e il motore salvati. Se cambi il formato di output in questa fase, il risultato viene aggiunto alla cronologia delle conversioni della stessa revisione.
 - **Condivisione ed eliminazione.** Applicazione web, CLI, API HTTP e MCP condividono progetti e revisioni dell’utente. Eliminare un progetto ne nasconde la registrazione. Gli input e gli output esistenti vengono rimossi secondo i tempi di conservazione. Per un’eliminazione completa e immediata contatta l’amministratore. Gli input referenziati da revisioni attive concorrono alla quota dell’utente. Consulta [Condivisione e conservazione](/it/docs/reference/#保存プロジェクトの共有-保持).
 
+Dal menu della revisione (…) consulta le conversioni e scegli la versione finale. Eliminando il progetto perdi la bozza. Lo ZIP dell’ultima revisione esclude le modifiche non salvate.
+
+**[Spazio e pulizia revisioni](/app/storage/)** · Se serve spazio, scegli un progetto e rimuovi le vecchie revisioni. Le revisioni spariscono subito e per sempre. Lo spazio si libera dopo la scadenza e la fine della protezione dei backup.
+
 ### Versione finale di un progetto {#project-final-version}
 
 Il proprietario può contrassegnare come versione finale un lavoro concluso di una specifica revisione salvata, purché il PDF pubblicato non sia scaduto. Il PDF e gli SVG pubblicati restano disponibili senza scadenza finché il lavoro è selezionato. Rimuovi la selezione prima di eliminare il progetto o il lavoro selezionato. Rimuoverla o sostituirla ripristina la scadenza originale del lavoro precedente, che potrebbe essere già passata.
@@ -97,7 +101,7 @@ Apri un progetto salvato e scegli **Modifica TeX**. Le modifiche vengono salvate
 
 I progetti nuovi si aprono con un `main.tex` vuoto. Finché il documento principale resta vuoto, puoi iniziare da un modello. Per riprendere una versione salvata, scegli **Modifica da questa revisione**. Se hai già una bozza, conferma prima di sostituirla.
 
-Per compilare solo su richiesta, disattiva **Compilazione automatica** e fai clic su **Compila**. Scegli **Risultati della versione salvata** e fai clic su **Salva una versione** per conservare la bozza e le impostazioni. Se ti occorrono gli SVG, apri la revisione salvata e fai clic su **Converti di nuovo**.
+Per compilare solo su richiesta, disattiva **Compilazione automatica** e fai clic su **Compila**. Scegli **⋯** → **Salva una versione** → **Risultati della versione salvata** e fai clic su **Salva una versione** per conservare la bozza e le impostazioni. Se ti occorrono gli SVG, apri la revisione salvata e fai clic su **Converti di nuovo**.
 L’editor mostra lo stato di compilazione e l’anteprima mentre lavori.
 
 ## File esclusi dal caricamento {#送信から除外されるもの}

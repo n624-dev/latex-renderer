@@ -4,10 +4,10 @@ category: Projecten
 title: TeX- en ZIP-bestanden voorbereiden
 description: Kies de bestanden die je verstuurt, controleer de limieten en stel sjablonen en bibliografieën per engine in.
 navOrder: 50
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "c1a49f4109d8"
-translatedFrom: "0d1af2c80d15"
+revision: "98fc3ea60a79"
+translatedFrom: "c13ad4f9bc51"
 ---
 
 ## Projectstructuur {#構成}
@@ -66,6 +66,10 @@ Documenten die in de webapp (`/app/`) worden geconverteerd, worden in projecten 
 - **Een eerdere revisie converteren.** Klik op **Opnieuw converteren** om het opgeslagen document met de opgeslagen engine te gebruiken. Kies je hier een ander uitvoerformaat, dan wordt het resultaat aan de conversiegeschiedenis van dezelfde revisie toegevoegd.
 - **Delen en verwijderen.** De webapp, CLI, HTTP-API en MCP delen de projecten en revisies van de gebruiker. Wanneer je een project verwijdert, wordt de vermelding verborgen. Bestaande invoer en uitvoer worden volgens de bewaartermijn opgeruimd. Vraag de beheerder om hulp als alles onmiddellijk volledig moet worden gewist. Invoer waarnaar actieve revisies verwijzen, telt mee voor je opslagquotum. Zie [Delen en bewaren](/nl/docs/reference/#保存プロジェクトの共有-保持).
 
+In het revisiemenu (…) bekijkt u conversies en kiest u een eindversie. Het concept verdwijnt als u het project verwijdert. De ZIP van de laatste revisie bevat alleen opgeslagen wijzigingen.
+
+**[Opslag en revisies opruimen](/app/storage/)** · Kies zo nodig een project en verwijder oude revisies. Revisies verdwijnen direct en voorgoed. Ruimte komt vrij na afloop van bewaartermijn en back-upbescherming.
+
 ### Definitieve projectversie {#project-final-version}
 
 De projecteigenaar kan een voltooide opdracht van een specifieke opgeslagen revisie markeren als definitieve versie, zolang de gepubliceerde PDF nog geldig is. De PDF en gepubliceerde SVG-bestanden verlopen niet zolang de opdracht is geselecteerd. Wis de selectie voordat je het project of de geselecteerde opdracht verwijdert. Bij wissen of vervangen geldt voor de vorige opdracht weer de oorspronkelijke termijn, die mogelijk al is verstreken.
@@ -97,7 +101,7 @@ Open een opgeslagen project en kies **TeX bewerken**. Wijzigingen worden in het 
 
 Nieuwe projecten openen met een leeg `main.tex`. Zolang het hoofddocument leeg is, kun je met een sjabloon beginnen. Kies **Bewerken vanaf deze revisie** om verder te gaan vanaf een opgeslagen versie. Bestaat er al een concept, bevestig dan de vervanging.
 
-Schakel **Automatisch compileren** uit en klik op **Compileren** als je alleen op verzoek wilt compileren. Kies **Uitvoer van de opgeslagen versie** en klik op **Versie opslaan** om het concept en de bijbehorende instellingen te bewaren. Open voor SVG de opgeslagen revisie en klik op **Opnieuw converteren**.
+Schakel **Automatisch compileren** uit en klik op **Compileren** als je alleen op verzoek wilt compileren. Kies **⋯** → **Versie opslaan** → **Uitvoer van de opgeslagen versie** en klik op **Versie opslaan** om het concept en de bijbehorende instellingen te bewaren. Open voor SVG de opgeslagen revisie en klik op **Opnieuw converteren**.
 Tijdens het bewerken toont de editor de compilatiestatus en het voorbeeld.
 
 ## Bestanden uitsluiten van verzending {#送信から除外されるもの}

@@ -1,3 +1,4 @@
+import { withBackupSourceProtection } from "../../../../deploy/scripts/backup-source-protection.mjs";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import {
@@ -10,6 +11,7 @@ import {
   RendererEnvironment,
   RendererSourceStore,
   describeSourceDownload,
+  listSourceDownloads,
   downloadProjectSource,
   inlineArtifactLimit,
   openSourceDownload,
@@ -40,7 +42,11 @@ import {
   renderOutputsSchema,
   storageDiagnosticsPreference,
 } from "@latex-renderer/contracts";
-import { legacyProjectStorageUsage } from "@latex-renderer/contracts/renderer-mcp-definitions";
+import {
+  rendererApiAuthoringTools,
+  sharedSourceBytes,
+  legacyProjectStorageUsage,
+} from "@latex-renderer/contracts/renderer-mcp-definitions";
 import {
   AppError,
   DEFAULT_RESOURCE_LIMITS,
@@ -60,6 +66,17 @@ import { AppProjectsService } from "../services/app-projects.js";
 import type { AdminDependencies, AppActor } from "../types.js";
 import { parse, readJson } from "./helpers.js";
 
+const definitions = rendererApiAuthoringTools();
+export const appProtectionSchema =
+  definitions.protect_project_revision.inputSchema.omit({ projectId: true });
+export const appCleanupPlanSchema =
+  definitions.plan_project_revision_cleanup.inputSchema.omit({
+    projectId: true,
+  });
+export const appCleanupApplySchema =
+  definitions.apply_project_revision_cleanup.inputSchema.omit({
+    projectId: true,
+  });
 const jobId = z.string().regex(/^job_[a-f0-9]{32}$/),
   artifactSha256 = z
     .string()
@@ -196,8 +213,39 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
     return c.json({ displayLocale: input.locale });
   });
 
+  const storage = new ProjectStorage(deps.database);
+  router.get("/storage-usage", async (c) => {
+    const actor = await requireAppActor(deps, c);
+    const limit = pageSize(c.req.query("pageSize"), { maxSize: 50 });
+    const account = storage.account(
+      actor,
+      deps.maxUserStorageBytes,
+      deps.maxOutputBytes,
+      c.req.query("cursor"),
+      limit,
+    );
+    return c.json(
+      c.req.query("inputs") === "true"
+        ? {
+            ...account,
+            inputs: listSourceDownloads(deps.database, actor, {
+              cursor: c.req.query("inputCursor"),
+              limit,
+            }),
+          }
+        : account,
+    );
+  });
   router.get("/jobs", async (c) => {
     const actor = await requireAppActor(deps, c);
+    if (c.req.query("sort") === "size")
+      return c.json(
+        storage.results(
+          actor,
+          c.req.query("cursor"),
+          pageSize(c.req.query("pageSize"), { maxSize: 50 }),
+        ),
+      );
     const limit = pageSize(c.req.query("pageSize")),
       page = deps.database.jobs.listOwnedPage(actor.userId, {
         cursor: c.req.query("cursor"),
@@ -534,10 +582,24 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
   });
   router.get("/projects/:id", async (c) => {
     const actor = await requireAppActor(deps, c);
+    const id = parse(projectId, c.req.param("id")),
+      cleanup = c.req.query("cleanup") === "true";
+    const options = {
+      cursor: c.req.query("cursor"),
+      limit: pageSize(c.req.query("pageSize"), { maxSize: cleanup ? 50 : 100 }),
+    };
+    if (!cleanup) return c.json(projects.get(actor, id, options));
     return c.json(
-      projects.get(actor, parse(projectId, c.req.param("id")), {
-        cursor: c.req.query("cursor"),
-        limit: pageSize(c.req.query("pageSize")),
+      deps.database.readSnapshot(() => {
+        const project = projects.get(actor, id, options);
+        const ids = project.revisions.map((revision) => revision.id);
+        return {
+          ...project,
+          reservationCount: storage.reservations(actor, id),
+          cleanupEntries: ids.length
+            ? storage.cleanupPlan(actor, id, ids).entries
+            : [],
+        };
       }),
     );
   });
@@ -580,6 +642,65 @@ export function createAppV1Router(deps: AdminDependencies): Hono {
       legacy,
     );
     return c.json(legacy ? legacyProjectStorageUsage(usage) : usage);
+  });
+  router.post("/projects/:id/revision-protection", async (c) => {
+    const actor = await requireAppActor(deps, c),
+      id = parse(projectId, c.req.param("id"));
+    const input = parse(appProtectionSchema, await readJson(c));
+    return c.json(
+      storage.protect(actor, id, input.revisionId, input.protected),
+    );
+  });
+  router.post("/projects/:id/revision-cleanup/plan", async (c) => {
+    const actor = await requireAppActor(deps, c),
+      id = parse(projectId, c.req.param("id"));
+    const { revisionIds } = parse(appCleanupPlanSchema, await readJson(c));
+    const plan = deps.database.readSnapshot(() =>
+      storage.cleanupPlan(actor, id, revisionIds),
+    );
+    return c.json({
+      ...plan,
+      sharedSourceBytes: sharedSourceBytes(plan.entries),
+    });
+  });
+  router.post("/projects/:id/revision-cleanup/apply", async (c) => {
+    const actor = await requireAppActor(deps, c),
+      id = parse(projectId, c.req.param("id"));
+    const { revisionIds, planHash } = parse(
+      appCleanupApplySchema,
+      await readJson(c),
+    );
+    try {
+      return c.json(
+        await withBackupSourceProtection(
+          process.env.BACKUP_SOURCE_COORDINATION_DIR,
+          (sources) =>
+            storage.applyCleanup(actor, id, revisionIds, planHash, sources),
+        ),
+      );
+    } catch (error) {
+      // A concurrent cleanup may already have removed part of the selection.
+      if (
+        error instanceof AppError &&
+        error.code === "PROJECT_REVISION_NOT_FOUND"
+      )
+        throw new AppError(
+          "REVISION_CLEANUP_CHANGED",
+          "Revision selection changed",
+          409,
+        );
+      throw error;
+    }
+  });
+  router.get("/projects/:id/revision-cleanup/status", async (c) => {
+    const actor = await requireAppActor(deps, c);
+    const input = parse(
+      definitions.get_project_revision_cleanup_status.inputSchema,
+      { ...c.req.query(), projectId: c.req.param("id") },
+    );
+    return c.json(
+      storage.cleanupStatus(actor, input.projectId, input.planHash),
+    );
   });
   router.patch("/projects/:id/document-state/conditions", async (c) => {
     const actor = await requireAppActor(deps, c);

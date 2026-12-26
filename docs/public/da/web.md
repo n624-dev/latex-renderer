@@ -4,10 +4,10 @@ category: Webapp
 title: Konvertér dokumenter i browseren
 description: Opret en PDF fra en TeX-fil eller et ZIP-arkiv, og se resultater fra tidligere konverteringer.
 navOrder: 12
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "c39069766d32"
-translatedFrom: "0949fa7f816b"
+revision: "2ee21d8287e6"
+translatedFrom: "3c6b3029fc56"
 ---
 
 ## Opret en PDF i browseren {#ブラウザでpdfへ変換}
@@ -31,7 +31,7 @@ Vil du bruge en anden motor end LuaLaTeX, skal du vælge den under **Destination
 3. Slå **Kompilér automatisk** til for at opdatere PDF-filen, når du holder op med at skrive. Klik på **Kompilér** for at opdatere med det samme.
 4. Klik på **Gem en version** for at bevare inputtet i historikken. Med **Rediger fra denne revision** kan du fortsætte fra en gemt version. Hvis der allerede findes en kladde, skal du bekræfte, før den erstattes.
 
-Åbn **Administrer filer** for at tilføje eller vedhæfte filer. Under **Indstillinger** kan du ændre motor, automatisk kompilering og visningssprog eller gemme en version. Knappen **⋯** i PDF-panelet åbner indstillinger for zoom og PNG.
+Tilføj filer via **⋯** i kodepanelet. I menuen **⋯** ved siden af kompileringsknappen kan du gemme en version og åbne indstillingerne. Vælg zoom og PNG i PDF-visningsmenuen.
 
 Hvis kompileringen mislykkes, bevares kladden og den seneste fungerende PDF. Vælg en fejl med filnavn og linjenummer for at gå til linjen. På mobilen kan du skifte mellem **Kode**, **PDF** og **Fejl**. Brug **PNG (let forhåndsvisning)**, hvis PDF-filen er langsom at vise.
 
@@ -51,6 +51,7 @@ Først oprettes kun en PNG-forhåndsvisning af den første side. Øvrige sider o
 
 - **[Historik](/app/history/)** viser status og resultatfiler. Du kan vende tilbage til samme resultatside efter at have lukket browseren.
 - **[Projekter](/app/projects/)** viser gemte dokumenter og revisioner. For at konvertere tidligere input åbner du revisionen og klikker på **Konverter igen**.
+- Åbn [Lagerplads](/app/storage/) i kontomenuen. Vælg store resultater til sletning. Gem først input uden projekt.
 - Under **[Renderingsmiljø](/app/environment/)** kan du søge efter LaTeX-pakker og skrifttyper på serveren.
 
 ## Hent input {#source-downloads}

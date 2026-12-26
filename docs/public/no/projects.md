@@ -4,10 +4,10 @@ category: Prosjekter
 title: Klargjør TeX- og ZIP-filer
 description: Velg filene som skal sendes, kontroller grensene og sett opp maler og litteraturlister for hver motor.
 navOrder: 50
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "c167120f404a"
-translatedFrom: "0d1af2c80d15"
+revision: "ac1e722912ca"
+translatedFrom: "c13ad4f9bc51"
 ---
 
 ## Prosjektstruktur {#構成}
@@ -66,6 +66,10 @@ Dokumenter som konverteres i nettappen (`/app/`), lagres i prosjekter.
 - **Konverter en eldre revisjon.** Klikk på **Konverter på nytt** for å bruke det lagrede dokumentet og motoren. Hvis du endrer utdataformat her, legges resultatet til i konverteringshistorikken for samme revisjon.
 - **Deling og sletting.** Nettappen, CLI, HTTP-API-et og MCP deler brukerens prosjekter og revisjoner. Ved sletting skjules prosjektoppføringen. Eksisterende inn- og utdata ryddes etter lagringstiden. Kontakt administratoren hvis du trenger fullstendig, umiddelbar sletting. Inndata som aktive revisjoner viser til, teller mot brukerkvoten. Se [Deling og lagring](/no/docs/reference/#保存プロジェクトの共有-保持).
 
+Åpne revisjonsmenyen (…) for å se konverteringer og velge sluttversjon. Utkastet slettes med prosjektet. ZIP-filen for siste revisjon utelater ulagrede endringer.
+
+**[Lagring og revisjonsrydding](/app/storage/)** · Velg om nødvendig et prosjekt og slett gamle revisjoner. Revisjoner slettes straks og permanent. Plass frigjøres etter utløp og opphør av sikkerhetskopibeskyttelse.
+
 ### Sluttversjon av et prosjekt {#project-final-version}
 
 Prosjekteieren kan merke en avsluttet jobb fra en bestemt lagret revisjon som sluttversjon hvis den publiserte PDF-filen fremdeles er gyldig. PDF-filen og publiserte SVG-filer beholdes uten utløpsfrist så lenge jobben er valgt. Fjern valget før du sletter prosjektet eller den valgte jobben. Hvis valget fjernes eller erstattes, får den forrige jobben tilbake den opprinnelige fristen, som allerede kan ha gått ut.
@@ -97,7 +101,7 @@ Jobbens tilstand og resultatfilenes lagringstid gjelder fortsatt. Forhåndsvisni
 
 Nye prosjekter åpnes med en tom `main.tex`. Så lenge hoveddokumentet er tomt, kan du starte med en mal. Velg **Rediger fra denne revisjonen** hvis du vil fortsette fra en lagret versjon. Bekreft før et eksisterende utkast erstattes.
 
-Vil du bare kompilere ved behov, slå av **Kompiler automatisk** og klikk på **Kompiler**. Velg **Utdata for den lagrede versjonen** og klikk på **Lagre en versjon** for å beholde utkastet og innstillingene. For SVG åpner du den lagrede revisjonen og velger **Konverter på nytt**.
+Vil du bare kompilere ved behov, slå av **Kompiler automatisk** og klikk på **Kompiler**. Velg **⋯** → **Lagre en versjon** → **Utdata for den lagrede versjonen** og klikk på **Lagre en versjon** for å beholde utkastet og innstillingene. For SVG åpner du den lagrede revisjonen og velger **Konverter på nytt**.
 Redigeringsverktøyet viser kompileringsstatus og forhåndsvisning mens du arbeider.
 
 ## Filer som holdes utenfor opplastingen {#送信から除外されるもの}

@@ -4,10 +4,10 @@ category: Projekty
 title: Przygotowanie plików TeX i ZIP
 description: Wybierz pliki do wysłania, sprawdź limity i skonfiguruj szablony oraz bibliografię dla każdego silnika.
 navOrder: 50
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "2642ded58cb9"
-translatedFrom: "0d1af2c80d15"
+revision: "e6826551246f"
+translatedFrom: "c13ad4f9bc51"
 ---
 
 ## Struktura projektu {#構成}
@@ -66,6 +66,10 @@ Dokumenty konwertowane w aplikacji internetowej (`/app/`) są zapisywane w proje
 - **Konwersja wcześniejszej rewizji.** Kliknij **Konwertuj ponownie**, aby użyć zapisanego dokumentu i silnika. Jeśli na tym etapie zmienisz format wyjściowy, wynik trafi do historii konwersji tej samej rewizji.
 - **Współdzielenie i usuwanie.** Aplikacja internetowa, CLI, API HTTP i MCP korzystają ze wspólnych projektów i rewizji użytkownika. Usunięcie projektu ukrywa jego wpis. Istniejące źródła i wyniki są usuwane zgodnie z okresem przechowywania. Aby usunąć je natychmiast i w całości, skontaktuj się z administratorem. Źródła wskazywane przez aktywne rewizje wliczają się do limitu użytkownika. Zobacz [Współdzielenie i przechowywanie](/pl/docs/reference/#保存プロジェクトの共有-保持).
 
+W menu wersji (…) znajdziesz konwersje i wybierzesz wersję końcową. Usunięcie projektu usuwa szkic. ZIP najnowszej wersji pomija niezapisane zmiany.
+
+**[Miejsce i porządkowanie wersji](/app/storage/)** · W razie potrzeby wybierz projekt i usuń stare wersje. Wersje znikną natychmiast i trwale. Miejsce zwolni się po upływie terminu i ochrony kopii.
+
 ### Wersja końcowa projektu {#project-final-version}
 
 Właściciel może oznaczyć ukończone zadanie konkretnej zapisanej rewizji jako wersję końcową, jeśli jego opublikowany PDF nadal jest dostępny. PDF i opublikowane pliki SVG są przechowywane bezterminowo, dopóki zadanie jest wybrane. Cofnij wybór przed usunięciem projektu lub wybranego zadania. Cofnięcie lub zmiana wyboru przywraca pierwotny termin poprzedniego zadania, który mógł już upłynąć.
@@ -97,7 +101,7 @@ Otwórz zapisany projekt i wybierz **Edytuj TeX**. Zmiany są zapisywane w szkic
 
 Nowe projekty otwierają się z pustym plikiem `main.tex`. Dopóki główny dokument jest pusty, możesz zacząć od szablonu. Wybierz **Edytuj od tej rewizji**, aby kontynuować od zapisanej wersji. Jeśli szkic już istnieje, potwierdź jego zastąpienie.
 
-Aby kompilować tylko na żądanie, wyłącz **Automatyczna kompilacja** i używaj **Kompiluj**. Wybierz **Wyniki zapisanej wersji** i kliknij **Zapisz wersję**, aby zachować szkic z jego ustawieniami. Jeśli potrzebujesz SVG, otwórz zapisaną rewizję i kliknij **Konwertuj ponownie**.
+Aby kompilować tylko na żądanie, wyłącz **Automatyczna kompilacja** i używaj **Kompiluj**. Wybierz **⋯** → **Zapisz wersję** → **Wyniki zapisanej wersji** i kliknij **Zapisz wersję**, aby zachować szkic z jego ustawieniami. Jeśli potrzebujesz SVG, otwórz zapisaną rewizję i kliknij **Konwertuj ponownie**.
 Podczas pracy edytor pokazuje stan kompilacji i podgląd.
 
 ## Pliki wykluczone z wysyłania {#送信から除外されるもの}

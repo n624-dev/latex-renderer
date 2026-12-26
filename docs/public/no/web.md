@@ -4,10 +4,10 @@ category: Nettapp
 title: Konverter dokumenter i nettleseren
 description: Lag en PDF av en TeX-fil eller et ZIP-arkiv og se resultater fra tidligere konverteringer.
 navOrder: 12
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "e0519e17fde2"
-translatedFrom: "0949fa7f816b"
+revision: "f6e1ebc36077"
+translatedFrom: "3c6b3029fc56"
 ---
 
 ## Lag en PDF i nettleseren {#ブラウザでpdfへ変換}
@@ -31,7 +31,7 @@ Hvis du vil bruke en annen motor enn LuaLaTeX, velger du den under **Mål og utd
 3. Slå på **Kompiler automatisk** for å oppdatere PDF-filen når du tar en pause i skrivingen. Klikk på **Kompiler** for å oppdatere med en gang.
 4. Klikk på **Lagre en versjon** for å beholde inndataene i historikken. Med **Rediger fra denne revisjonen** kan du fortsette fra en lagret versjon. Hvis det finnes et utkast fra før, blir du bedt om å bekrefte før det erstattes.
 
-Åpne **Behandle filer** for å legge til eller legge ved filer. Under **Innstillinger** kan du endre motor, automatisk kompilering og visningsspråk eller lagre en versjon. Knappen **⋯** i PDF-panelet åpner alternativer for zoom og PNG.
+Legg til filer via **⋯** i kodepanelet. I menyen **⋯** ved siden av kompileringsknappen kan du lagre en versjon og åpne innstillingene. Velg zoom og PNG i visningsmenyen for PDF.
 
 Hvis kompileringen mislykkes, beholdes utkastet og den siste vellykkede PDF-filen. Velg en feilmelding med filnavn og linjenummer for å gå til linjen. På mobil kan du veksle mellom **Kode**, **PDF** og **Feil**. Bruk **PNG (lett forhåndsvisning)** hvis PDF-filen bruker lang tid på å lastes.
 
@@ -51,6 +51,7 @@ Til å begynne med lages bare PNG-forhåndsvisningen av den første siden. Øvri
 
 - **[Historikk](/app/history/)** viser fremdrift og resultatfiler. Du kan gå tilbake til den samme resultatsiden etter at du har lukket nettleseren.
 - **[Prosjekter](/app/projects/)** viser lagrede dokumenter og revisjoner. For å bruke tidligere inndata åpner du revisjonen og klikker på **Konverter på nytt**.
+- Åpne [Lagringsplass](/app/storage/) i kontomenyen. Velg store resultater som skal slettes. Lagre inndata uten prosjekt først.
 - Under **[Renderingsmiljø](/app/environment/)** kan du søke etter LaTeX-pakker og skrifter som finnes på serveren.
 
 ## Last ned inndata {#source-downloads}

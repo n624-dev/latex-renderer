@@ -153,7 +153,11 @@ export function createOperationProgress(
   }
   // Unchanged text is left alone so that it is not announced again.
   function setText(node: HTMLElement, value: string) {
-    if (node.textContent !== value) node.textContent = value;
+    if (
+      node.textContent !== value &&
+      !document.getSelection()?.containsNode(node, true)
+    )
+      node.textContent = value;
   }
   function setOptional(node: HTMLElement, value: string) {
     setText(node, value);
@@ -161,22 +165,28 @@ export function createOperationProgress(
   }
 
   function createCard(id: string) {
-    const card = element("article", "card operation-progress");
+    const card = element("article", "operation-progress");
     card.dataset.operationId = id;
     // The only live region: it changes with the state and the step, not the time.
-    const heading = element("div");
+    const heading = element("div", "lead-state");
     heading.setAttribute("role", "status");
     const status = element("strong");
-    const current = element("h3");
-    heading.append(status, current);
+    const current = element("h2");
+    const headline = element("div");
+    headline.append(status, current);
+    heading.append(headline);
     const versions = element("p");
     const elapsed = element("p");
-    const continues = element("p", "muted", adminMessage("progressContinues"));
+    const continues = element(
+      "p",
+      "muted continues",
+      adminMessage("progressContinues"),
+    );
     const list = element("ol");
     list.setAttribute("aria-label", adminMessage("progressSteps"));
     const failure = element("div", "notice warning");
     const details = element("details");
-    const identifier = element("p", "muted");
+    const identifier = element("p", "muted mono");
     const error = element("p", "operation-error");
     const copy = element("button", "secondary", adminMessage("copyAllFields"));
     copy.type = "button";
@@ -190,15 +200,19 @@ export function createOperationProgress(
         "",
         adminMessage(kind === "tex" ? "showDetailedLog" : "detailedLog"),
       ),
-      identifier,
       error,
       copy,
       log,
     );
-    card.append(heading, versions, elapsed, continues, list, failure, details);
+    const meta = element("div", "small muted opline");
+    meta.append(elapsed, identifier);
+    card.append(heading, versions, continues, failure, list, meta, details);
     const created = {
       id,
       card,
+      heading,
+      details,
+      identifier,
       status,
       current,
       versions,
@@ -206,11 +220,9 @@ export function createOperationProgress(
       continues,
       list,
       failure,
-      identifier,
       error,
       log,
       scrollTop: 0,
-      focused: undefined as HTMLElement | undefined,
       stepIds: "",
       rows: [] as Array<
         Record<"item" | "icon" | "label" | "state", HTMLElement>
@@ -223,8 +235,10 @@ export function createOperationProgress(
       const lines = [status, identifier, error, log].map(
         (node) => node.textContent,
       );
-      navigator.clipboard
-        .writeText(lines.filter(Boolean).join("\n\n"))
+      void Promise.resolve()
+        .then(() =>
+          navigator.clipboard.writeText(lines.filter(Boolean).join("\n\n")),
+        )
         .catch(() => {
           err.textContent = adminMessage("copyFailedSelectTheTextIn");
         });
@@ -232,22 +246,11 @@ export function createOperationProgress(
     return created;
   }
 
-  /** Call before the page is rewritten; restore() puts the same card back. */
-  function remember() {
-    const active = document.activeElement;
-    if (view)
-      view.focused =
-        active && view.card.contains(active)
-          ? (active as HTMLElement)
-          : undefined;
-  }
   function restore(target: Element | null, id: string | null | undefined) {
     if (!view || !target || view.id !== id) return;
     if (target.firstElementChild === view.card) return;
     target.replaceChildren(view.card);
     view.log.scrollTop = view.scrollTop;
-    view.focused?.focus({ preventScroll: true });
-    view.focused = undefined;
   }
 
   function stepLabel(id: string, rollback: boolean) {
@@ -373,19 +376,61 @@ export function createOperationProgress(
       else row.item.removeAttribute("aria-current");
       row.icon.dataset.icon = statusIcon(step.status);
       setText(row.state, stepDetails(step, observedAt));
+      const total = size(step.totalBytes),
+        received = size(step.receivedBytes);
+      let meter = row.item.querySelector("progress");
+      if (
+        total &&
+        received !== undefined &&
+        step.status === "running" &&
+        ["download", "pull"].includes(step.id)
+      ) {
+        if (!meter) {
+          meter = element("progress");
+          meter.setAttribute("aria-label", row.label.textContent);
+          row.item.append(meter);
+        }
+        meter.max = total;
+        meter.value = received;
+      } else meter?.remove();
     }
   }
 
   function render(operation: ProgressOperation, context: ProgressContext) {
     const { target, pending, complete, reconnecting = false } = context;
-    if (view?.id !== operation.id) view = createCard(operation.id);
+    if (view?.id !== operation.id) {
+      if (
+        view &&
+        (view.card.contains(document.activeElement) ||
+          document.getSelection()?.containsNode(view.card, true))
+      )
+        return false;
+      view = createCard(operation.id);
+      view.details.open = operation.status === "failed";
+    }
     const card = view;
     restore(target, operation.id);
+    const selection = document.getSelection();
+    if (
+      selection &&
+      !selection.isCollapsed &&
+      selection.containsNode(card.card, true)
+    )
+      return false;
     if (reconnecting) {
       // Keep the last confirmed progress as it is.
+      card.heading.dataset.icon = "warning";
+      card.continues.hidden = true;
       setText(card.status, adminMessage("reconnectingToAdminApi"));
       return;
     }
+    card.heading.dataset.icon = pending
+      ? "processing"
+      : complete
+        ? "success"
+        : operation.status === "failed"
+          ? "failure"
+          : "warning";
     const progress = readProgress(operation.progress);
     const steps = progress?.steps ?? [];
     const rollback = operation.type === "rollback";
@@ -461,13 +506,19 @@ export function createOperationProgress(
     setOptional(card.error, operation.error ?? "");
     const log = operation.log || adminMessage("noLogEntriesYet");
     if (card.log.textContent !== log) {
+      const left = card.log.scrollLeft;
       const { scrollTop, scrollHeight, clientHeight } = card.log;
-      const following = scrollHeight - scrollTop - clientHeight < 8;
-      card.log.textContent = log;
+      const following =
+        scrollTop > 0 && scrollHeight - scrollTop - clientHeight < 8;
+      const previous = card.log.textContent;
+      if (previous && log.startsWith(previous))
+        card.log.append(log.slice(previous.length));
+      else card.log.textContent = log;
+      card.log.scrollLeft = left;
       card.log.scrollTop = following ? card.log.scrollHeight : scrollTop;
       card.scrollTop = card.log.scrollTop;
     }
   }
 
-  return { remember, render, restore };
+  return { render };
 }

@@ -4,10 +4,10 @@ category: Projekter
 title: Klargør TeX- og ZIP-filer
 description: Vælg de filer, der skal sendes, kontroller grænserne, og konfigurer skabeloner og litteraturlister for hver motor.
 navOrder: 50
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "9339ca33152a"
-translatedFrom: "0d1af2c80d15"
+revision: "37819e098ea9"
+translatedFrom: "c13ad4f9bc51"
 ---
 
 ## Projektstruktur {#構成}
@@ -66,6 +66,10 @@ Dokumenter, der konverteres i webappen (`/app/`), gemmes i projekter.
 - **Konvertér en tidligere revision.** Klik på **Konverter igen** for at bruge det gemte dokument og den gemte motor. Hvis du ændrer outputformatet her, føjes resultatet til samme revisions konverteringshistorik.
 - **Deling og sletning.** Webappen, CLI, HTTP-API'et og MCP deler brugerens projekter og revisioner. Når et projekt slettes, skjules dets post. Eksisterende input og output ryddes efter deres opbevaringstid. Kontakt administratoren, hvis fuldstændig sletning er nødvendig med det samme. Input, som aktive revisioner henviser til, tæller med i brugerens kvote. Se [Deling og opbevaring](/da/docs/reference/#保存プロジェクトの共有-保持).
 
+Åbn revisionsmenuen (…) for at se konverteringer og vælge den endelige version. Kladden slettes med projektet. Den nyeste revisions ZIP udelader ikke-gemte ændringer.
+
+**[Lager og oprydning i revisioner](/app/storage/)** · Vælg om nødvendigt et projekt og slet gamle revisioner. Revisioner slettes straks og permanent. Plads frigives efter udløb og ophør af backupbeskyttelse.
+
 ### Slutversion af et projekt {#project-final-version}
 
 Projektejeren kan markere et afsluttet job fra en bestemt gemt revision som slutversion, hvis det publicerede PDF-dokument stadig er gyldigt. PDF-dokumentet og publicerede SVG-filer bevares uden udløbsdato, så længe jobbet er valgt. Fjern valget, før du sletter projektet eller det valgte job. Hvis valget fjernes eller erstattes, bruger det tidligere job igen sin oprindelige frist, som allerede kan være udløbet.
@@ -97,7 +101,7 @@ Jobbets tilstand og resultatfilernes opbevaringstid gælder stadig. Forhåndsvis
 
 Nye projekter åbnes med en tom `main.tex`. Så længe hoveddokumentet er tomt, kan du begynde med en skabelon. For at fortsætte fra en gemt version skal du vælge **Rediger fra denne revision**. Bekræft, før en eksisterende kladde erstattes.
 
-Hvis du kun vil kompilere efter behov, skal du slå **Kompilér automatisk** fra og klikke på **Kompilér**. Vælg **Output for den gemte version**, og klik på **Gem en version** for at bevare kladden og dens indstillinger. For at få SVG skal du åbne den gemte revision og klikke på **Konverter igen**.
+Hvis du kun vil kompilere efter behov, skal du slå **Kompilér automatisk** fra og klikke på **Kompilér**. Vælg **⋯** → **Gem en version** → **Output for den gemte version**, og klik på **Gem en version** for at bevare kladden og dens indstillinger. For at få SVG skal du åbne den gemte revision og klikke på **Konverter igen**.
 Editoren viser kompileringsstatus og forhåndsvisning, mens du arbejder.
 
 ## Filer, som ikke sendes med {#送信から除外されるもの}

@@ -1,8 +1,9 @@
+import { siteCopy } from "../site-copy.js";
 import { openDialog } from "../dialogs.js";
 import { formatDate, formatBytes } from "../format.js";
 import { readPage, type UserRow } from "./list-responses.js";
 import type { AdminInput } from "./view.js";
-import { requireElement } from "./view.js";
+import { requireElement, stopDaily } from "./view.js";
 
 interface ControlsInput extends Pick<
   AdminInput,
@@ -189,13 +190,41 @@ export function createControls({
       }
     };
   }
+  let trigger: HTMLElement | undefined;
+  const delegated = new Map<string, AbortController>();
   function bindAction(selector: string, fn: (button: HTMLElement) => unknown) {
-    document.querySelectorAll<HTMLElement>(selector).forEach((button) => {
-      const action = adminAction<[Event]>(() => fn(button));
-      button.addEventListener("click", (event) => {
-        void action(event);
-      });
-    });
+    if (
+      !document.querySelector("table[data-daily], #job-actions, #source-meta")
+    ) {
+      for (const button of document.querySelectorAll<HTMLElement>(selector)) {
+        const action = adminAction<[Event]>(() => fn(button));
+        button.addEventListener("click", (event) => {
+          void action(event);
+        });
+      }
+      return;
+    }
+    delegated.get(selector)?.abort();
+    const controller = new AbortController();
+    delegated.set(selector, controller);
+    const pending = new WeakSet<HTMLElement>();
+    document.addEventListener(
+      "click",
+      (event) => {
+        const button =
+          event.target instanceof Element
+            ? event.target.closest<HTMLElement>(selector)
+            : null;
+        if (!button || pending.has(button)) return;
+        pending.add(button);
+        trigger = button;
+        void adminAction<[Event]>(() => fn(button))(event).finally(() => {
+          pending.delete(button);
+          if (trigger === button) trigger = undefined;
+        });
+      },
+      { signal: controller.signal },
+    );
   }
   function bindPagedChoices<Item extends { id: string; status: string }>(
     dialog: HTMLDialogElement,
@@ -298,6 +327,7 @@ export function createControls({
   }
   let managerWatch: AbortController | undefined;
   function stopManagerWatch() {
+    stopDaily();
     managerWatch?.abort();
     managerWatch = undefined;
   }
@@ -414,7 +444,10 @@ export function createControls({
     document.body.append(d);
     activeDialog = d;
     const credential = Boolean(d.querySelector("[data-issued-credential]"));
+    const row = trigger?.closest<HTMLElement>("[data-row]")?.dataset.row;
+    if (row) d.dataset.row = row;
     const restore = openDialog(d, {
+      ...(trigger?.isConnected ? { trigger } : {}),
       locked: credential,
       initial: credential
         ? "#copy-issued"
@@ -439,7 +472,7 @@ export function createControls({
     const { dialog, restore } = openAdminDialog(
       title,
       `<form class="dialog-form">
-    <div class="form-grid dialog-fields">${fields}</div>
+    <div class="stack dialog-fields">${fields}</div>
     <p class="dialog-error" role="alert"></p>
     <div class="dialog-actions">
       <button type="button" class="secondary" data-dialog-cancel>${esc(adminMessage("cancel"))}</button>
@@ -454,7 +487,12 @@ export function createControls({
       () => closeAdminDialog(dialog);
     form.onsubmit = async (event) => {
       event.preventDefault();
-      if (dialog.dataset.busy === "true") return;
+      if (
+        dialog.hasAttribute("data-paused") ||
+        dialog.dataset.busy === "true" ||
+        dialog.dataset.blocked === "true"
+      )
+        return;
       localError.textContent = "";
       dialog.dataset.busy = "true";
       const buttons =
@@ -472,9 +510,14 @@ export function createControls({
         afterSuccess?.(value);
       } catch (error) {
         dialog.dataset.busy = "false";
-        localError.textContent =
-          error instanceof Error ? error.message : String(error);
-        for (const button of buttons) button.disabled = false;
+        localError.textContent = dialog.dataset.blocked
+          ? ""
+          : error instanceof Error
+            ? error.message
+            : String(error);
+        for (const button of buttons)
+          button.disabled =
+            button.type === "submit" && dialog.dataset.blocked === "true";
       }
     };
     return dialog;
@@ -601,6 +644,10 @@ export function createControls({
   function details(value: unknown, title = adminMessage("details")) {
     const labels: Readonly<Record<string, string>> = {
         id: adminMessage("identifier"),
+        kind: adminMessage("keyType"),
+        scopes: adminMessage("scopes"),
+        owner: adminMessage("owner"),
+        serviceAccount: adminMessage("serviceAccount"),
         display_name: adminMessage("displayName"),
         name: adminMessage("name"),
         email: adminMessage("email"),
@@ -622,6 +669,10 @@ export function createControls({
         last_used_at: adminMessage("lastUsed"),
         revoked_at: adminMessage("revoked"),
         entrypoint: adminMessage("targetFile"),
+        actor_type: adminMessage("actor"),
+        target_type: adminMessage("target"),
+        actor_id: adminMessage("actor") + " ID",
+        target_id: adminMessage("target") + " ID",
         action: adminMessage("actions"),
         result: adminMessage("result"),
         reason: adminMessage("reason"),
@@ -649,7 +700,11 @@ export function createControls({
                 "<dt>" +
                 esc(labels[key] || key) +
                 "</dt><dd>" +
-                detailValue(item) +
+                (typeof item === "string" &&
+                key.endsWith("_at") &&
+                Number.isFinite(Date.parse(item))
+                  ? esc(fmt(item))
+                  : detailValue(item)) +
                 "</dd>",
             )
             .join("") +
@@ -672,9 +727,25 @@ export function createControls({
       raw = JSON.stringify(value, null, 2);
     requireElement<HTMLPreElement>(d, "pre").textContent = raw;
     requireElement<HTMLButtonElement>(d, "[data-detail-copy]").onclick = () =>
-      navigator.clipboard.writeText(raw).catch(() => {
-        err.textContent = adminMessage("copyFailedSelectTheTextIn");
-      });
+      void (async () => {
+        const status =
+          d.querySelector("[role=status]") ?? document.createElement("p");
+        status.setAttribute("role", "status");
+        d.append(status);
+        try {
+          await navigator.clipboard.writeText(raw);
+          status.textContent = siteCopy()(
+            "copied",
+            adminMessage("targetIdCopied"),
+          );
+        } catch {
+          status.textContent = adminMessage("copyFailedSelectTheTextIn");
+          requireElement<HTMLDetailsElement>(d, "details").open = true;
+          const pre = requireElement<HTMLElement>(d, "pre");
+          pre.focus();
+          document.getSelection()?.selectAllChildren(pre);
+        }
+      })();
     requireElement<HTMLButtonElement>(d, "[data-dialog-close]").onclick = () =>
       closeAdminDialog(d);
     return d;
@@ -689,7 +760,7 @@ export function createControls({
   ) {
     const { dialog: d } = openAdminDialog(
       title,
-      '<div class="credential"><code data-issued-credential></code></div><p class="dialog-error" role="alert"></p><div class="dialog-actions"><button type="button" id="copy-issued">' +
+      '<div class="credential key"><code data-issued-credential></code></div><p class="dialog-error" role="alert"></p><div class="dialog-actions"><button type="button" id="copy-issued" class="primary">' +
         esc(adminMessage("copyCredential")) +
         '</button><button type="button" class="secondary" id="dismiss-issued">' +
         esc(adminMessage("close")) +

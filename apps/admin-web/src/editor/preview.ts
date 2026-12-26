@@ -6,6 +6,7 @@ import type {
 
 const assets = new URL("./pdf/", import.meta.url).href;
 type Controls = {
+  page: HTMLElement;
   previous: HTMLButtonElement;
   next: HTMLButtonElement;
   download: HTMLAnchorElement;
@@ -297,6 +298,7 @@ export class EditorPreview {
 
   private updateButtons() {
     const count = this.document?.numPages ?? this.png?.pageCount ?? 0;
+    this.controls.page.textContent = count ? `${this.page} / ${count}` : "";
     this.controls.previous.disabled =
       this.pendingDisplay !== undefined || this.page < 2;
     this.controls.next.disabled =

@@ -54,12 +54,67 @@ paths:
         "304": { $ref: "#/components/responses/NotModified" }
         "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/EnvironmentSearch" } } } }
         default: { $ref: "#/components/responses/Error" }
-  /jobs:
+  /storage-usage:
     get:
-      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }]
+      summary: Read account quota and projects by input size
+      parameters: [{ in: query, name: inputs, schema: { type: boolean, default: false } }, { in: query, name: inputCursor, schema: { type: string } }, { $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 50, default: 50 } }, { $ref: "#/components/parameters/pageCursor" }]
       responses:
         "304": { $ref: "#/components/responses/NotModified" }
-        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { type: object, required: [items, nextCursor, hasMore], properties: { items: { type: array, items: { $ref: "#/components/schemas/Job" } }, nextCursor: { type: [string, "null"] }, hasMore: { type: boolean } } } } } }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: Account totals in bytes, content: { application/json: { schema: { $ref: "#/components/schemas/StoragePage" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/revision-cleanup/status:
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }]
+    get:
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { in: query, name: planHash, required: true, schema: { $ref: "#/components/schemas/Sha256" } }]
+      responses:
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: Receipt for 24 hours or null, content: { application/json: { schema: { type: object, required: [cleanup], properties: { cleanup: { anyOf: [{ $ref: "gateway.openapi.yaml#/components/schemas/RevisionCleanup" }, { type: "null" }] } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/revision-protection:
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }]
+    post:
+      summary: Set or clear explicit revision protection
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ProtectionRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Protection" } } } }
+        "409": { $ref: "#/components/responses/Error", description: Changed or protected selection }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/revision-cleanup/plan:
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }]
+    post:
+      summary: Preview only. Choose 1 to 50 distinct owned revisions
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CleanupSelection" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CleanupPlan" } } } }
+        "409": { $ref: "#/components/responses/Error", description: Changed or protected selection }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/revision-cleanup/apply:
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }]
+    post:
+      summary: Recheck and remove the confirmed selection atomically. Repeating the same request returns its receipt for 24 hours
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CleanupConfirmation" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/RevisionCleanup" } } } }
+        "409": { $ref: "#/components/responses/Error", description: Changed or protected selection }
+        default: { $ref: "#/components/responses/Error" }
+  /jobs:
+    get:
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }, { in: query, name: sort, description: "size returns nonempty completed results largest first (up to 50)", schema: { enum: [size] } }]
+      responses:
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { type: object, required: [items, nextCursor, hasMore], properties: { items: { type: array, items: { anyOf: [{ $ref: "#/components/schemas/Job" }, { $ref: "#/components/schemas/StorageResult" }] } }, nextCursor: { type: [string, "null"] }, hasMore: { type: boolean } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}:
     parameters: [{ $ref: "#/components/parameters/jobPathId" }]
@@ -195,10 +250,10 @@ paths:
         "204": { $ref: "#/components/responses/Deleted" }
         default: { $ref: "#/components/responses/Error" }
     get:
-      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }]
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }, { in: query, name: cleanup, description: Include protection reasons for up to 50 revisions, schema: { type: boolean } }]
       responses:
         "304": { $ref: "#/components/responses/NotModified" }
-        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectDetail" } } } }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { allOf: [{ $ref: "gateway.openapi.yaml#/components/schemas/ProjectDetail" }, { type: object, properties: { reservationCount: { type: integer }, cleanupEntries: { type: array, items: { $ref: "#/components/schemas/CleanupEntry" } } } }] } } } }
         default: { $ref: "#/components/responses/Error" }
     patch:
       parameters: [{ $ref: "#/components/parameters/origin" }]
@@ -869,6 +924,7 @@ components:
           properties:
             code: { type: string }
             message: { type: string }
+            cleanupRetention: { $ref: "gateway.openapi.yaml#/components/schemas/CleanupRetention" }
             previewErrorCode: { type: string }
             retryable: { type: boolean }
             requestId: { type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9_=-]+$' }
@@ -890,6 +946,99 @@ components:
         sourceLimits: { type: object, required: [maxUploadBytes, maxExtractedBytes, maxFileCount, maxZipEntries], properties: { maxUploadBytes: { type: integer,
            minimum: 0 }, maxExtractedBytes: { type: integer, minimum: 0 }, maxFileCount: { type: integer, minimum: 0 },
            maxZipEntries: { type: integer, minimum: 0 } } }
+    StoragePage:
+      type: object
+      additionalProperties: false
+      required: [quotaBytes, quotaUsedBytes, sourceBytes, outputBytes, reservedOutputBytes, reservationCount, outputReservationBytes, unassigned, items, hasMore, nextCursor]
+      properties:
+        quotaBytes: { type: integer, minimum: 0 }
+        quotaUsedBytes: { type: integer, minimum: 0 }
+        sourceBytes: { type: integer, minimum: 0 }
+        outputBytes: { type: integer, minimum: 0 }
+        reservedOutputBytes: { type: integer, minimum: 0 }
+        reservationCount: { type: integer, minimum: 0 }
+        outputReservationBytes: { type: integer, minimum: 0 }
+        inputs:
+          type: object
+          required: [items, nextCursor, hasMore]
+          properties:
+            items: { type: array, items: { $ref: "gateway.openapi.yaml#/components/schemas/SourceDownloadSummary" } }
+            nextCursor: { type: [string, "null"] }
+            hasMore: { type: boolean }
+        unassigned: { type: object, required: [count, bytes], properties: { count: { type: integer }, bytes: { type: integer } } }
+        items: { type: array, items: { $ref: "#/components/schemas/StorageProject" } }
+        hasMore: { type: boolean }
+        nextCursor: { type: [string, "null"] }
+    StorageProject:
+      type: object
+      additionalProperties: false
+      required: [id, displayName, revisionCount, sourceBytes]
+      properties:
+        id: { type: string }
+        displayName: { type: string }
+        revisionCount: { type: integer, minimum: 0 }
+        sourceBytes: { type: integer, minimum: 0 }
+    StorageResult:
+      type: object
+      additionalProperties: false
+      required: [id, entrypoint, createdAt, outputBytes, projectId, projectName, sourceExpiresAt, isFinal]
+      properties:
+        id: { type: string }
+        entrypoint: { type: [string, "null"] }
+        createdAt: { type: string }
+        outputBytes: { type: integer, minimum: 0 }
+        projectId: { type: [string, "null"] }
+        projectName: { type: [string, "null"] }
+        sourceExpiresAt: { type: [string, "null"] }
+        isFinal: { type: boolean }
+    ProtectionRequest:
+      type: object
+      additionalProperties: false
+      required: [revisionId, protected]
+      properties:
+        revisionId: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
+        protected: { type: boolean }
+    Protection:
+      type: object
+      additionalProperties: false
+      required: [projectId, revisionId, protected]
+      properties:
+        projectId: { type: string }
+        revisionId: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
+        protected: { type: boolean }
+    CleanupSelection:
+      type: object
+      additionalProperties: false
+      required: [revisionIds]
+      properties:
+        revisionIds: { type: array, minItems: 1, maxItems: 50, uniqueItems: true, items: { type: string, pattern: "^revision_[a-f0-9]{32}$" } }
+    CleanupConfirmation:
+      type: object
+      additionalProperties: false
+      required: [revisionIds, planHash]
+      properties:
+        revisionIds: { type: array, minItems: 1, maxItems: 50, uniqueItems: true, items: { type: string, pattern: "^revision_[a-f0-9]{32}$" } }
+        planHash: { $ref: "#/components/schemas/Sha256" }
+    CleanupEntry:
+      type: object
+      additionalProperties: false
+      required: [revisionId, sourceId, reasons, sourceBytes, references]
+      properties:
+        revisionId: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
+        sourceId: { type: string }
+        reasons: { type: array, items: { type: string } }
+        sourceBytes: { type: integer, minimum: 0 }
+        references: { type: integer, minimum: 0 }
+    CleanupPlan:
+      type: object
+      additionalProperties: false
+      required: [projectId, planHash, estimatedSourceBytes, sharedSourceBytes, entries]
+      properties:
+        projectId: { type: string }
+        planHash: { $ref: "#/components/schemas/Sha256" }
+        estimatedSourceBytes: { type: integer, minimum: 0 }
+        sharedSourceBytes: { type: integer, minimum: 0 }
+        entries: { type: array, items: { $ref: "#/components/schemas/CleanupEntry" } }
     Job:
       type: object
       required: [id, status, documentName, projectName, projectId, revisionId, entrypoint, engine, createdAt, updatedAt, errorCode]

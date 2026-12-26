@@ -4,10 +4,10 @@ category: Projekte
 title: TeX- und ZIP-Dateien vorbereiten
 description: Wählen Sie die zu sendenden Dateien, prüfen Sie die Grenzen und richten Sie Vorlagen und Literaturverzeichnisse für jeden Satzmotor ein.
 navOrder: 50
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "253be2ac1382"
-translatedFrom: "0d1af2c80d15"
+revision: "1e1abe1e2b47"
+translatedFrom: "c13ad4f9bc51"
 ---
 
 ## Projektstruktur {#構成}
@@ -66,6 +66,10 @@ In der Webanwendung (`/app/`) umgewandelte Dokumente werden in Projekten gespeic
 - **Frühere Revision umwandeln.** Klicken Sie auf **Erneut umwandeln**, um das gespeicherte Dokument und den gespeicherten Satzmotor zu verwenden. Ändern Sie hier die Ausgabeformate, erscheint das Ergebnis im Umwandlungsverlauf derselben Revision.
 - **Freigabe und Löschung.** Webanwendung, CLI, HTTP-API und MCP teilen die Projekte und Revisionen eines Benutzers. Das Löschen eines Projekts blendet seinen Eintrag aus. Vorhandene Eingaben und Ausgaben werden gemäß der Aufbewahrungsfrist bereinigt. Für eine sofortige vollständige Löschung wenden Sie sich an die Administration. Von aktiven Revisionen referenzierte Quellen zählen zum Benutzerkontingent. Siehe [Gemeinsame Nutzung und Aufbewahrung](/de/docs/reference/#保存プロジェクトの共有-保持).
 
+Im Revisionsmenü (…) finden Sie Konvertierungen und wählen die Endfassung. Beim Löschen des Projekts geht der Entwurf verloren. Die ZIP der neuesten Revision enthält keine ungespeicherten Änderungen.
+
+**[Speicher und Revisionen verwalten](/app/storage/)** · Bei Bedarf ein Projekt wählen und alte Revisionen löschen. Revisionen verschwinden sofort und endgültig. Speicher wird nach Ablauf der Fristen und des Sicherungsschutzes frei.
+
 ### Endfassung eines Projekts {#project-final-version}
 
 Der Projektinhaber kann einen abgeschlossenen Auftrag einer bestimmten gespeicherten Revision als Endfassung markieren. Dazu muss seine veröffentlichte PDF-Datei noch verfügbar sein. Solange der Auftrag ausgewählt ist, bleiben die PDF-Datei und veröffentlichte SVG-Ausgaben ohne Ablauffrist erhalten. Heben Sie die Auswahl vor dem Löschen des Projekts oder des ausgewählten Auftrags auf. Beim Aufheben oder Ersetzen gilt für den vorherigen Auftrag wieder die ursprüngliche, möglicherweise bereits abgelaufene Frist.
@@ -97,7 +101,7 @@ Auftragsstatus und Aufbewahrungsfrist der Ausgabedateien gelten weiterhin. Für 
 
 Neue Projekte beginnen mit einer leeren `main.tex`. Solange das Hauptdokument leer ist, können Sie mit einer Vorlage beginnen. Mit **Ab dieser Revision bearbeiten** setzen Sie eine gespeicherte Fassung fort. Gibt es bereits einen Entwurf, bestätigen Sie vorab dessen Ersetzung.
 
-Zum Kompilieren auf Anforderung deaktivieren Sie **Automatisch kompilieren** und klicken auf **Kompilieren**. Wählen Sie **Ausgaben der gespeicherten Version** und klicken Sie auf **Version speichern**, um Entwurf und Einstellungen zu behalten. Benötigen Sie SVG, öffnen Sie die gespeicherte Revision und klicken auf **Erneut umwandeln**.
+Zum Kompilieren auf Anforderung deaktivieren Sie **Automatisch kompilieren** und klicken auf **Kompilieren**. Wählen Sie **⋯** → **Version speichern** → **Ausgaben der gespeicherten Version** und klicken Sie auf **Version speichern**, um Entwurf und Einstellungen zu behalten. Benötigen Sie SVG, öffnen Sie die gespeicherte Revision und klicken auf **Erneut umwandeln**.
 Der Editor zeigt beim Arbeiten den Kompilierungsstatus und die Vorschau an.
 
 ## Vom Hochladen ausgeschlossene Dateien {#送信から除外されるもの}

@@ -110,6 +110,7 @@ describe("unified web", () => {
       "/app/",
       "/app/history/",
       "/app/projects/",
+      "/app/storage/",
       "/app/environment/",
     ])
       expect((await app.request(path)).status).toBe(200);
@@ -308,6 +309,8 @@ describe("unified web", () => {
         ["/app/history/", "history"],
         [`/app/jobs/job_${"a".repeat(32)}/`, "history"],
         ["/app/projects/", "projects"],
+        ["/app/storage/", "storage"],
+        [`/app/projects/project_${"a".repeat(32)}/storage/`, "storage"],
         [`/app/projects/project_${"a".repeat(32)}/edit/`, "editor"],
         ["/app/environment/", "environment"],
       ] as const;

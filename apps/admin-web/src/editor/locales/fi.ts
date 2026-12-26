@@ -2,6 +2,46 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    symbols: "Merkit",
+    more: "Lisää toimintoja",
+    main: "Päätiedosto",
+    appearance: "Ulkoasu",
+    view: "Näyttö",
+    dismiss: "Peruuta",
+    add: "Lisää",
+    replace: "Korvaa",
+    checking: "Tarkistus",
+    checkingErrors: "Etsitään virheitä",
+    errorCount: "Virheet {count}",
+    location: "{path} · rivi {line}",
+    notSaved: "Ei tallennettu",
+    saveFailed: "Luonnoksen tallennus epäonnistui.",
+    conflict: "Ristiriita",
+    conflictReason:
+      "Luonnosta muutettiin toisessa välilehdessä tai laitteessa.",
+    retained: "Muutoksesi ovat yhä täällä.",
+    shifted: "Uudemmassa luonnoksessa rivinumerot voivat poiketa.",
+    revisionHint:
+      "Tallentaa uuden version erillään automaattisesta tallennuksesta.",
+    waitingPdf: "Edellinen PDF näkyy käännöksen valmistumiseen asti.",
+    previousPdf: "Käännös epäonnistui. Edellinen PDF (luonnos {version}).",
+    signIn: "Kirjaudu uudelleen",
+    signedOut: "Istunto päättyi.",
+    forbidden: "Ei käyttöoikeutta.",
+    recovered: "Yhteys palautui",
+    resources: "Odotetaan palvelimen resursseja",
+    missingMath: "Kaavan erotin puuttuu",
+    checkMath: "Tarkista kaavan ympärillä olevat $-merkit.",
+    missingBrace: "Sulkeva aaltosulje puuttuu",
+    extraBrace: "Ylimääräinen sulkeva aaltosulje",
+    checkBraces: "Tarkista aaltosulkeiden parit.",
+    missingStart: "Asiakirjan alku puuttuu",
+    checkStart:
+      "Tarkista, puuttuuko \\begin{document} tai onko sitä ennen tekstiä.",
+    undefinedCommand: "Tuntematon komento",
+    checkCommand: "Tarkista kirjoitusasu ja tarvittavat paketit.",
+    original: "Alkuperäinen viesti",
+    stopped: "TeX pysähtyi alleviivatun tekstin jälkeen.",
     restoreUnsavedFailed:
       "Muutoksia ei voitu palauttaa. Yritä uudelleen tai tallenna kopio.",
     recoveryFile: "Tiedosto: {path}",
@@ -12,11 +52,15 @@ export default {
     openLatestDraft: "Avaa uusin luonnos",
     currentServerFile: "Palvelimella oleva versio",
     applyMyEdits: "Käytä muutoksiani tähän tiedostoon",
-    conflictFileMissing: "Tiedosto puuttuu nykyisestä luonnoksesta. Säilytä muutokset tallentamalla kopio.",
-    conflictReviewHint: "Tarkista muuttuneet rivit. Muutosten käyttäminen korvaa tiedoston muokkaamallasi kopiolla.",
-    conflictChangedAgain: "Luonnos muuttui uudelleen ennen kuin muutoksesi otettiin käyttöön. Lataa vertailu uudelleen ja tarkista uusin versio.",
+    conflictFileMissing:
+      "Tiedosto puuttuu nykyisestä luonnoksesta. Säilytä muutokset tallentamalla kopio.",
+    conflictReviewHint:
+      "Tarkista muuttuneet rivit. Muutosten käyttäminen korvaa tiedoston muokkaamallasi kopiolla.",
+    conflictChangedAgain:
+      "Luonnos muuttui uudelleen ennen kuin muutoksesi otettiin käyttöön. Lataa vertailu uudelleen ja tarkista uusin versio.",
     reloadComparison: "Lataa vertailu uudelleen",
-    previewReload: "Palvelinpäivityksen jälkeen esikatselu näytetään PNG-muodossa. Tallenna muutokset ennen sivun lataamista uudelleen, jotta PDF-esikatselu palautuu.",
+    previewReload:
+      "Palvelinpäivityksen jälkeen esikatselu näytetään PNG-muodossa. Tallenna muutokset ennen sivun lataamista uudelleen, jotta PDF-esikatselu palautuu.",
     skipContent: "Siirry sisältöön",
     appNavigation: "Sovelluksen navigointi",
     appRender: "Muunna PDF-muotoon",
@@ -74,8 +118,7 @@ export default {
     saving: "Tallennetaan…",
     saved: "Luonnos tallennettu",
     unsaved: "Tallentamattomia muutoksia",
-    conflict:
-      "Luonnosta muutettiin toisessa välilehdessä tai toisella laitteella. Tarkista ristiriita, jotta voit palauttaa muutoksesi.",
+
     attachment: "Tiedosto on kääntäjän käytettävissä.",
     queued: "Odottaa käännöstä",
     validating: "Tarkistetaan syötetiedostoja",

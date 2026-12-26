@@ -105,7 +105,7 @@ export function parseRenderTicket(
   };
 }
 
-function parseAdminRenderTargets(value: unknown): AdminRenderTarget[] {
+export function parseAdminRenderTargets(value: unknown): AdminRenderTarget[] {
   if (
     typeof value !== "object" ||
     value === null ||
@@ -343,13 +343,30 @@ export async function fetchRenderJob(
   jobId: string,
   jobTicket: string,
 ): Promise<BrowserJobStatus> {
+  return parseJobStatus(
+    await responseJson(
+      await renderJobResponse(fetcher, origin, jobId, jobTicket),
+    ),
+    jobId,
+  );
+}
+
+export async function renderJobResponse(
+  fetcher: RenderFetch,
+  origin: string,
+  jobId: string,
+  jobTicket: string,
+  init: RequestInit = {},
+) {
   const url = new URL(`/api/v1/jobs/${encodeURIComponent(jobId)}`, origin);
   url.searchParams.set(
     "fresh",
     `${Date.now()}-${globalThis.crypto.randomUUID()}`,
   );
   const response = await fetcher(url, {
+    ...init,
     headers: {
+      ...Object.fromEntries(new Headers(init.headers)),
       Authorization: `Bearer ${jobTicket}`,
       "Cache-Control": "no-store",
       Pragma: "no-cache",
@@ -359,7 +376,8 @@ export async function fetchRenderJob(
     redirect: "error",
     referrerPolicy: "no-referrer",
   });
-  return parseJobStatus(await responseJson(response), jobId);
+  if (response.status === 401) throw await responseError(response);
+  return response;
 }
 
 export async function cancelRenderJob(

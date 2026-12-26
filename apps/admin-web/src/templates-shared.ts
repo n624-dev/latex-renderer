@@ -43,9 +43,10 @@ const browserKeys = [
 export function siteLanguagePicker(
   locale: DisplayLocale,
   url: (locale: DisplayLocale) => string,
+  languages: readonly DisplayLocale[] = displayLocales,
 ): string {
   const label = siteText(locale)("language");
-  return `<details class="language-picker langs"><summary class="item">${icon("expand")}<span>${escapeHtml(label)}</span><span class="muted">${escapeHtml(languageName(locale))}</span></summary><ul class="langlist">${displayLocales
+  return `<details class="language-picker langs"><summary class="item">${icon("expand")}<span>${escapeHtml(label)}</span><span class="muted">${escapeHtml(languageName(locale))}</span></summary><ul class="langlist">${languages
     .map(
       (choice) =>
         `<li><a class="item" href="${escapeHtml(url(choice))}" lang="${choice}" hreflang="${choice}"${choice === locale ? ' aria-current="true"' : ""}>${escapeHtml(languageName(choice))}</a></li>`,
@@ -61,11 +62,15 @@ export function preferences(
   locale: DisplayLocale,
   {
     phone = "",
+    accountLinks = "",
     languageUrl = (choice) => `?locale=${choice}`,
+    languages,
     logout,
   }: {
     phone?: string;
+    accountLinks?: string;
     languageUrl?: (choice: DisplayLocale) => string;
+    languages?: readonly DisplayLocale[] | undefined;
     logout?: "logout" | "app-logout" | "session";
   } = {},
 ) {
@@ -81,9 +86,9 @@ export function preferences(
     ? `<hr><button type="button" class="item" ${logout === "session" ? "data-session-logout" : `id="${logout}"`}>${icon("logout")}<span>${escapeHtml(a("signOut"))}</span></button>`
     : "";
   return `<details class="menu"><summary class="btn quiet"><span class="only-phone">${icon("menu")}${escapeHtml(t("menu"))}</span><span class="not-phone">${title}${icon("expand")}</span></summary>
- <div>${phone ? `<div class="only-phone">${phone}<hr></div>` : ""}${identity}
+ <div>${phone ? `<div class="only-phone">${phone}<hr></div>` : ""}${identity}${accountLinks}
  <p class="label">${escapeHtml(t("appearance"))}</p><div class="seg" role="group" aria-label="${escapeHtml(t("appearance"))}">${(["system", "light", "dark"] as const).map((value) => `<button type="button" data-theme-set="${value}" aria-pressed="${value === "system"}">${escapeHtml(t(value === "system" ? "themeSystem" : value === "dark" ? "themeDark" : "themeLight"))}</button>`).join("")}</div>
- ${siteLanguagePicker(locale, languageUrl)}${signOut}</div></details>`;
+ ${siteLanguagePicker(locale, languageUrl, languages)}${signOut}</div></details>`;
 }
 
 export function shell(
@@ -94,6 +99,7 @@ export function shell(
     docsRoot?: string;
     login?: boolean;
     current?: "downloads" | "status";
+    languages?: readonly DisplayLocale[];
     languageUrl?: (locale: DisplayLocale) => string;
     /** Public pages which `languageUrl` gives a permanent address. */
     search?: { description: string; origin?: string | undefined };
@@ -104,7 +110,12 @@ export function shell(
     options?.docsRoot ?? (language === "ja" ? "/docs/" : `/${language}/docs/`);
   const search =
     options?.search && options.languageUrl
-      ? searchMetadata(language, options.languageUrl, options.search)
+      ? searchMetadata(
+          language,
+          options.languageUrl,
+          options.search,
+          options.languages,
+        )
       : "";
   const links = [
     [root, t("guides"), Boolean(options?.docsRoot)],
@@ -122,6 +133,7 @@ export function shell(
   const menu = preferences(language, {
     phone: login ? "" : nav("phone"),
     languageUrl: options?.languageUrl ?? ((choice) => `/${choice}/`),
+    languages: options?.languages,
   });
   return `<!doctype html><html lang="${language}"><head><meta charset="utf-8">${siteMessageMetadata(language)}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(title)} | LaTeX Renderer</title>${search}<link rel="stylesheet" href="${publicAssetUrl("/assets/styles.css", styles)}"><script data-cfasync="false" src="${publicAssetUrl("/assets/site.js", readBrowserAsset("site"))}"></script></head><body><a class="skip-link" href="#main-content">${escapeHtml(t("skipContent"))}</a><header class="top ${login ? "full" : "public"}">${brand(`/${language}/`)}${login ? "" : nav("tabs")}<div class="top-end">${menu}</div></header><main id="main-content" class="${login ? "auth" : "page"}">${login ? `<div>${body}${nav("links")}</div>` : body}</main></body></html>`;
 }
@@ -130,6 +142,7 @@ function searchMetadata(
   language: DisplayLocale,
   url: (locale: DisplayLocale) => string,
   { description, origin }: { description: string; origin?: string | undefined },
+  languages: readonly DisplayLocale[] = displayLocales,
 ): string {
   const summary = `<meta name="description" content="${escapeHtml(description)}">`;
   if (origin === undefined) return summary;
@@ -138,7 +151,7 @@ function searchMetadata(
   return [
     summary,
     link('rel="canonical"', language),
-    ...displayLocales.map((locale) =>
+    ...languages.map((locale) =>
       link(`rel="alternate" hreflang="${locale}"`, locale),
     ),
     link('rel="alternate" hreflang="x-default"', "en"),

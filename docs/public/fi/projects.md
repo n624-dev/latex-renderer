@@ -4,10 +4,10 @@ category: Projektit
 title: TeX- ja ZIP-tiedostojen valmisteleminen
 description: Valitse lähetettävät tiedostot, tarkista rajoitukset ja määritä mallipohjat ja lähdeluettelot kullekin moottorille.
 navOrder: 50
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "31805d9442c7"
-translatedFrom: "0d1af2c80d15"
+revision: "7ad20dff136f"
+translatedFrom: "c13ad4f9bc51"
 ---
 
 ## Projektin rakenne {#構成}
@@ -66,6 +66,10 @@ Verkkosovelluksessa (`/app/`) muunnetut asiakirjat tallennetaan projekteihin.
 - **Aiemman version muuntaminen.** Valitse **Muunna uudelleen**, niin käännös käyttää tallennettua asiakirjaa ja moottoria. Jos vaihdat tässä tulostusmuotoa, tulos lisätään saman version muunnoshistoriaan.
 - **Jakaminen ja poistaminen.** Verkkosovellus, komentorivityökalu, HTTP API ja MCP käyttävät samoja käyttäjäkohtaisia projekteja ja versioita. Projektin poistaminen piilottaa sen tietueen. Aiemmat syötteet ja tulokset siivotaan säilytysaikojen mukaisesti. Jos tarvitset heti täydellisen poiston, ota yhteys ylläpitäjään. Aktiivisten versioiden käyttämät syötteet lasketaan käyttäjän tallennuskiintiöön. Katso [jakaminen ja säilytys](/fi/docs/reference/#保存プロジェクトの共有-保持).
 
+Versiovalikosta (…) näet muunnokset ja voit valita lopullisen version. Projektin poisto poistaa myös luonnoksen. Uusimman version ZIP ei sisällä tallentamattomia muutoksia.
+
+**[Tallennustila ja versioiden siivous](/app/storage/)** · Valitse tarvittaessa projekti ja poista vanhoja versioita. Versiot poistuvat heti ja pysyvästi. Tila vapautuu säilytysajan ja varmuuskopiosuojauksen päätyttyä.
+
 ### Projektin lopullinen versio {#project-final-version}
 
 Projektin omistaja voi merkitä tietyn tallennetun version päättyneen työn lopulliseksi, jos julkaistu PDF on yhä voimassa. PDF ja julkaistut SVG-tulosteet säilyvät ilman määräaikaa, kunnes valinta poistetaan. Poista valinta ennen projektin tai valitun työn poistamista. Valinnan poistaminen tai vaihtaminen palauttaa edellisen työn alkuperäisen määräajan, joka on saattanut jo umpeutua.
@@ -97,7 +101,7 @@ Avaa tallennettu projekti ja valitse **Muokkaa TeXiä**. Muutokset tallentuvat l
 
 Uusi projekti avautuu tyhjään `main.tex`-tiedostoon. Kun pääasiakirja on vielä tyhjä, voit aloittaa mallipohjasta. Jatka tallennetusta versiosta valitsemalla **Muokkaa tästä versiosta**. Jos luonnos on jo olemassa, vahvista sen korvaaminen.
 
-Jos haluat kääntää vain tarvittaessa, poista **Käännä automaattisesti** käytöstä ja valitse **Käännä**. Valitse **Tallennetun version tulosteet** ja tallenna luonnos asetuksineen valitsemalla **Tallenna versio**. Jos tarvitset SVG-tiedostoja, avaa tallennettu versio ja valitse **Muunna uudelleen**.
+Jos haluat kääntää vain tarvittaessa, poista **Käännä automaattisesti** käytöstä ja valitse **Käännä**. Valitse **⋯** → **Tallenna versio** → **Tallennetun version tulosteet** ja tallenna luonnos asetuksineen valitsemalla **Tallenna versio**. Jos tarvitset SVG-tiedostoja, avaa tallennettu versio ja valitse **Muunna uudelleen**.
 Editori näyttää käännöksen tilan ja esikatselun muokkauksen aikana.
 
 ## Lähetyksestä pois jätettävät tiedostot {#送信から除外されるもの}

@@ -1,5 +1,7 @@
+import { validateSiteCatalogs } from "../apps/admin-web/src/site-messages.js";
 import { describe, expect, it } from "vitest";
 import { displayLocales } from "../packages/shared/src/locale.js";
+import { PUBLIC_ORIGIN } from "../packages/shared/src/version.js";
 import { publicWebFontFiles } from "../apps/admin-web/src/assets/font-assets.js";
 import { createWebApp } from "../apps/admin-web/src/app.js";
 import { createPublicStaticAssets } from "../apps/admin-web/src/static-site.js";
@@ -20,7 +22,160 @@ const distribution = {
   adminOpenApi: bytes,
 };
 
+describe("official site policies", () => {
+  const titles = {
+    privacy: { ja: "プライバシーポリシー", en: "Privacy policy" },
+    terms: { ja: "利用規約", en: "Terms of service" },
+  };
+  const policyPath = /(?:^|\/)(?:privacy|terms)\//;
+
+  const server = createWebApp(
+    distribution,
+    undefined,
+    undefined,
+    PUBLIC_ORIGIN,
+  );
+  const read = async (path: string) => {
+    const response = await server.request(path);
+    expect(response.status, path).toBe(200);
+    return response.text();
+  };
+
+  it("links the two translations and defaults to Japanese", async () => {
+    const sitemap = await read("/sitemap.xml");
+    expect(sitemap).toContain('xmlns:xhtml="http://www.w3.org/1999/xhtml"');
+    expect(sitemap).toContain(`<loc>${PUBLIC_ORIGIN}/ja/docs/</loc>`);
+    for (const [slug, title] of Object.entries(titles)) {
+      for (const locale of displayLocales) {
+        const target = locale === "ja" ? "ja" : "en";
+        expect(await read(`/${locale}/`)).toContain(
+          `href="/${target}/${slug}/" lang="${target}"`,
+        );
+      }
+      expect((await server.request(`/fr/${slug}/`)).status).toBe(404);
+      for (const prefix of ["", "/ja", "/en"]) {
+        const path = `${prefix}/${slug}/`;
+        const html = await read(path);
+        const lang = prefix === "/en" ? "en" : "ja";
+        const canonical = `${PUBLIC_ORIGIN}/${lang}/${slug}/`;
+        expect(html).toContain(`<html lang="${lang}">`);
+        expect(html).toContain(
+          `<title>${title[lang]} | LaTeX Renderer</title>`,
+        );
+        expect(html).toContain(
+          lang === "ja" ? "2026年12月26日" : "December 26, 2026",
+        );
+        expect(html).toContain(`<link rel="canonical" href="${canonical}">`);
+        expect(html).not.toMatch(/Proposed|確認事項|operator to confirm/);
+        expect(html).toContain("contact@n624.jp");
+        if (slug === "privacy") {
+          expect(html).toContain(
+            'href="https://www.cloudflare.com/privacypolicy/"',
+          );
+          expect(html).toContain(
+            'href="https://latex-mcp.n624.jp/oauth/connection"',
+          );
+        }
+        const redirect = await server.request(path.slice(0, -1));
+        expect(redirect.status).toBe(308);
+        expect(redirect.headers.get("Location")).toBe(path);
+        const entry = sitemap
+          .split("\n")
+          .find((line) => line.includes(`<loc>${canonical}</loc>`));
+        expect(html.match(/<a [^>]*hreflang=/g)).toHaveLength(2);
+        for (const choice of ["ja", "en"]) {
+          const url = `/${choice}/${slug}/`;
+          expect(html).toContain(
+            `<a class="item" href="${url}" lang="${choice}"`,
+          );
+          const alternate = `rel="alternate" hreflang="${choice}" href="${PUBLIC_ORIGIN}${url}"`;
+          expect(html).toContain(alternate);
+          expect(entry).toContain(alternate);
+        }
+      }
+      expect(sitemap).not.toContain(`<loc>${PUBLIC_ORIGIN}/${slug}/</loc>`);
+    }
+  });
+
+  it("links the policies from the static home page of the official site", () => {
+    const home = createPublicStaticAssets(distribution, PUBLIC_ORIGIN).find(
+      ({ path }) => path === "index.html",
+    );
+    for (const slug of Object.keys(titles))
+      expect(home?.content).toContain(`href="/en/${slug}/"`);
+  });
+
+  it.each([undefined, "https://renderer.example.com"])(
+    "omits policies for origin %s",
+    async (origin) => {
+      const app = createWebApp(distribution, undefined, undefined, origin);
+      for (const prefix of ["", "/ja", "/en"]) {
+        expect(await (await app.request(`${prefix}/`)).text()).not.toMatch(
+          policyPath,
+        );
+        for (const slug of Object.keys(titles))
+          expect((await app.request(`${prefix}/${slug}/`)).status).toBe(404);
+      }
+      expect(await (await app.request("/sitemap.xml")).text()).not.toMatch(
+        policyPath,
+      );
+      for (const { path, content } of createPublicStaticAssets(
+        distribution,
+        origin,
+      ))
+        if (path.endsWith(".html")) expect(content).not.toMatch(policyPath);
+    },
+  );
+});
+
 describe("public web static build", () => {
+  it("has complete site labels in every language", () => {
+    expect(validateSiteCatalogs()).toEqual([]);
+  });
+  it("returns only public status values and revalidates without comparing clocks", async () => {
+    let rendering = true,
+      failed = false;
+    let tick = 0;
+    const app = createWebApp(distribution, () => {
+      if (failed) return Promise.reject(new Error("probe unavailable"));
+      return Promise.resolve({
+        api: true,
+        apiIdle: true,
+        rendering,
+        downloads: true,
+        checkedAt: new Date(++tick * 1000).toISOString(),
+        internal: "private",
+      });
+    });
+    const read = (tag = "") =>
+      app.request("/status/", {
+        headers: { "X-Background-Refresh": "1", "If-None-Match": tag },
+      });
+    const first = await read();
+    expect(first.headers.get("cache-control")).toContain("private, no-store");
+    const tag = first.headers.get("etag") ?? "";
+    expect(tag).toBeTruthy();
+    expect(await first.json()).toEqual({
+      api: true,
+      apiIdle: true,
+      rendering: true,
+      downloads: true,
+      checkedAt: new Date(1000).toISOString(),
+    });
+    expect((await read(tag)).status).toBe(304);
+    rendering = false;
+    const changed = await read(tag);
+    expect(changed.status).toBe(200);
+    expect(changed.headers.get("etag")).not.toBe(tag);
+    const page = await (await app.request("/status/?locale=ja")).text();
+    expect(page).toContain("待機中（アクセス時に起動）");
+    expect(page).toContain('data-rendering-status="offline"');
+    failed = true;
+    expect((await read(tag)).status).toBe(503);
+    const fallback = await (await app.request("/status/?locale=en")).text();
+    expect(fallback).toContain('data-rendering-status="offline"');
+    expect(fallback).not.toContain("probe unavailable");
+  });
   it("emits all public routes without administrator assets", () => {
     const assets = new Map(
       createPublicStaticAssets(distribution).map((asset) => [
@@ -219,7 +374,7 @@ describe("public web static build", () => {
     );
     expect(assets.get("downloads/mcpb/mcpb.json")).toBe(bytes);
     expect(assets.get("ja/downloads/index.html")).toContain(
-      "Claude Desktop拡張を取得",
+      "拡張をダウンロード",
     );
     expect(assets.get("_headers")).toContain("/downloads/mcpb/*.mcpb");
   });

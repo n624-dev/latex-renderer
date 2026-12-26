@@ -4,10 +4,10 @@ category: Verkkosovellus
 title: Asiakirjan muuntaminen selaimessa
 description: Tee PDF-tiedosto TeX-tiedostosta tai ZIP-arkistosta ja tarkastele aiempien muunnosten tuloksia.
 navOrder: 12
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "8ec95e4f7618"
-translatedFrom: "0949fa7f816b"
+revision: "e3d7a067eee7"
+translatedFrom: "3c6b3029fc56"
 ---
 
 ## PDF-tiedoston luominen selaimessa {#ブラウザでpdfへ変換}
@@ -31,7 +31,7 @@ Jos haluat käyttää muuta käännösmoottoria kuin LuaLaTeXia, valitse se kohd
 3. Ota **Käännä automaattisesti** käyttöön, jos haluat PDF:n päivittyvän kirjoitustaukojen aikana. Jos haluat päivityksen heti, valitse **Käännä**.
 4. Voit säilyttää lähdeaineiston historiassa valitsemalla **Tallenna versio**. Valitse **Muokkaa tästä versiosta**, jos haluat jatkaa tallennetusta versiosta. Jos luonnos on jo olemassa, sovellus pyytää vahvistusta ennen korvaamista.
 
-Lisää tiedostoja tai liitteitä kohdasta **Hallitse tiedostoja**. Kohdassa **Asetukset** voit valita käännösohjelman, automaattisen käännöksen ja näyttökielen tai tallentaa version. PDF-paneelin **⋯**-painike avaa suurennus- ja PNG-asetukset.
+Lisää tiedostoja koodiruudun valikosta **⋯**. Käännöspainikkeen vieressä olevasta valikosta **⋯** voit tallentaa version ja avata asetukset. Valitse zoomaus tai PNG PDF-näkymän valikosta.
 
 Jos käännös epäonnistuu, luonnos ja viimeisin onnistunut PDF säilyvät. Valitse tiedostonimen ja rivinumeron sisältävä virhe siirtyäksesi kyseiselle riville. Mobiililaitteella voit vaihtaa näkymien **Koodi**, **PDF** ja **Virheet** välillä. Jos PDF latautuu hitaasti, käytä näkymää **PNG (kevyt esikatselu)**.
 
@@ -51,6 +51,7 @@ Aluksi vain ensimmäisestä sivusta luodaan PNG-esikatselu. Muiden sivujen kuvat
 
 - **[Historia](/app/history/)** näyttää muunnosten etenemisen ja tulostiedostot. Voit palata samalle tulossivulle selaimen sulkemisen jälkeen.
 - **[Projektit](/app/projects/)** näyttää tallennetut asiakirjat ja versiot. Kun haluat muuntaa aiemman lähdeaineiston uudelleen, avaa versio ja valitse **Muunna uudelleen**.
+- Avaa tilivalikosta [Tallennustila](/app/storage/). Valitse poistettavat suuret tulokset. Tallenna ensin syötteet, joilla ei ole projektia.
 - **[Renderöintiympäristö](/app/environment/)** näyttää palvelimen LaTeX-paketit ja fontit, ja voit tehdä niistä hakuja.
 
 ## Lataa syöte {#source-downloads}

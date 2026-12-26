@@ -1,3 +1,4 @@
+import { installPublicStatus } from "./public-status.js";
 import { installMenus } from "./menus.js";
 import { loadAdminAccount } from "./account.js";
 import {
@@ -384,6 +385,7 @@ if (!navigateToPreferredLocale()) {
       narrow.addEventListener("change", sync);
     }
     installMenus();
+    installPublicStatus();
     if (document.querySelector("[data-admin-session]")) loadAdminAccount();
     installTheme(theme, text);
     installLogout(text);

@@ -94,10 +94,7 @@ describe.skipIf(browserSettings().engine !== "chromium")(
             .poll(() => page.locator("#editor-preview-status").textContent())
             .toBe(messages.failed);
           await page.locator(".cm-content").focus();
-          await page
-            .locator('[data-editor-dialog="editor-file-dialog"]')
-            .click();
-          await page.locator('[data-insert="%"]').click();
+          await page.locator('#editor-keys [data-insert="%"]').click();
           await page.locator("#editor-build").click();
           await expect
             .poll(() => page.locator("#editor-save-status").textContent(), {

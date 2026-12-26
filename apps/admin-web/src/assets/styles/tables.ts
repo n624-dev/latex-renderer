@@ -27,6 +27,19 @@ export const tables = `
 .pager > :last-child { margin-inline-start: auto; }
 .pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-block-start: 0.75rem; }
 
+/* Keep selection targets above the full-row link on touch screens. */
+.list[data-daily] th, .list .menu .item { white-space:normal; overflow-wrap:anywhere; }
+.list .pick { inline-size:var(--control); padding:0; }
+.list .pick label { position:relative; z-index:1; justify-content:center; min-inline-size:var(--control); }
+@media(max-width:1300px) { .list .jid { display:none; } }
+@media(max-width:720px) {
+ .list.stack .pick { order:0; align-self:center; }
+ .filter .field.q:first-child { grid-column:1/-1; }
+ .list .act:has(.menu) { max-inline-size:none; }
+}
+@media(min-width:721px) { .list.stack { display:table; } .list.jobs .sub { word-break:keep-all; } }
+main:has(.livebar.stale) .state[data-icon=success]::before {color:var(--text-muted);}
+
 /* The project list shares its width between all columns. */
 @media (min-width: 721px) { .list.proj th:nth-child(1) { inline-size: 48%; } .list.proj th:nth-child(2) { inline-size: 24%; } .list.proj th:nth-child(3) { inline-size: 14%; } }
 
@@ -56,5 +69,55 @@ tbody td { border-block-start:var(--border); }
  .responsive-table td:first-child { font-weight:600; }
  .responsive-table td:not(:first-child,.actions-cell):not(:empty)::before { content:attr(data-label) " "; color:var(--text-muted); }
  .responsive-table td:has(button,.button) { flex-basis:100%; }
+}
+.phone-only { display: none; }
+.usage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem 3rem; }
+.usage .left { display: flex; align-items: flex-start; gap: 0.5rem; font-size: var(--font-figure); font-weight: 600; line-height: 1.3; }
+.usage .left::before { inline-size: 1.75rem; block-size: 1.75rem; margin-block-start: calc((1lh - 1.75rem) / 2); color: var(--warning); } .usage .full::before { color: var(--danger); }
+.usage dd { text-align: end; }
+.usage .total { margin-block-end: 0.5rem; font-weight: 600; }
+.usage progress { display: block; inline-size: 100%; block-size: 0.5rem; margin-block: 0.625rem 0.5rem; border: 0; border-radius: 0.25rem; background: var(--bg-strong); appearance: none; overflow: hidden; }
+.usage progress::-webkit-progress-bar { background: var(--bg-strong); }
+.usage progress::-webkit-progress-value { background: var(--accent); }
+.usage progress::-moz-progress-bar { background: var(--accent); }
+.usage progress.near::-webkit-progress-value { background: var(--warning); } .usage progress.near::-moz-progress-bar { background: var(--warning); }
+.usage progress.full::-webkit-progress-value { background: var(--danger); } .usage progress.full::-moz-progress-bar { background: var(--danger); }
+.sel { margin-block-start: 0.75rem; }
+.sel .ck { inline-size: 2.25rem; }
+.sel input { display: block; inline-size: 1.125rem; block-size: 1.125rem; margin: 0; accent-color: var(--accent); }
+.sel input:disabled { opacity: 0.4; }
+.sel tr:has(input:disabled) .main { color: var(--text-muted); font-weight: 400; }
+.sel .main label { cursor: pointer; } .sel tr:has(input:disabled) label { cursor: default; }
+.sum { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem 1rem; padding-block: 0.625rem; }
+.planlist { padding-inline-start: 1.25rem; font-size: var(--font-sm); }
+.reasons .kv { grid-template-columns: fit-content(40%) minmax(0, 44rem); }
+.reasons > summary { min-block-size: 2.75rem; }
+.kv.end dd { text-align: end; }
+@media (max-width: 720px) { .phone-only { display: inline; } .reasons .kv { grid-template-columns: minmax(0, 1fr); gap: 0; } .reasons dd { margin-block-end: 0.75rem; }
+  /* A revision title may take two lines, so its date always sits on the next line with the state. */
+  .list.revs .when { order: 3; }
+  .usage { grid-template-columns: minmax(0, 1fr); }
+  .list.sel tr { padding-inline-start: 2.75rem; }
+  .list.sel td.ck { position: absolute; inset-inline-start: 0; inset-block-start: 0.6875rem; inline-size: 2.75rem; }
+  .list.sel .why { flex: 1 1 100%; } .sel input { inline-size: 1.5rem; block-size: 1.5rem; } }
+.fin { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1.5rem; margin-block-start: 0.25rem; }
+body:is([data-app-page="storage"],[data-app-page="projects"]) .list.stack {display:table}
+body:is([data-app-page="storage"],[data-app-page="projects"]) .list th {white-space:normal}
+body:is([data-app-page="storage"],[data-app-page="projects"]) dialog .foot {flex-wrap:wrap}
+body:is([data-app-page="storage"],[data-app-page="projects"]) dialog .dialog-error:empty {display:none}
+body:is([data-app-page="storage"],[data-app-page="projects"]) .list .menu > div {white-space:normal}
+#app-storage .kv {grid-template-columns: minmax(0,1fr) fit-content(45%)}
+#app-storage .reasons .kv {grid-template-columns:fit-content(38%) minmax(0,1fr)}
+#app-storage .crumb {block-size:auto}
+#app-storage .usage .left::before {inline-size:1.75rem;block-size:1.75rem}
+#app-storage .after-block {margin-block-start:0.75rem}
+#app-storage .list.sel .main label {display:block}
+#app-storage .list.sel input {margin:0}
+main:has(.livebar.stale) .state[data-icon]::before {color:var(--text-muted)}
+@media(max-width:720px){
+body:is([data-app-page="storage"],[data-app-page="projects"]) .list.stack {display:block}
+#app-storage .reasons .kv {grid-template-columns:minmax(0,1fr)}
+#app-storage .list.sel .ck {padding:0;inset-inline-start:0;inset-block-start:0}
+#app-storage .list.sel input {position:relative;z-index:1;inline-size:var(--control);block-size:var(--control)}
 }
 `;

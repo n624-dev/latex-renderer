@@ -146,7 +146,6 @@ it.each([true, false])(
         ),
       ),
     });
-    await page.locator("#inspect-files").click();
     await page.locator("#render-target").selectOption("key_fixture");
     await expect
       .poll(() => page.locator("#start-render").isEnabled())

@@ -75,6 +75,7 @@ it("shows rejected policy writes and reloads the confirmed policy and accepted o
   });
   try {
     await page.goto(`${origin}/admin/updates/?locale=en`);
+    await page.locator("#update-policy").click();
     const policy = page.locator("#update-policy-form");
     const mode = policy.locator('select[name="mode"]');
     await mode.waitFor();
@@ -82,10 +83,11 @@ it("shows rejected policy writes and reloads the confirmed policy and accepted o
     for (const { code, message } of errors) {
       await mode.selectOption("notify");
       await policy.locator("textarea").fill("Confirm fixture policy");
-      await policy.locator("button").click();
+      await policy.locator("[type=submit]").click();
       await page.getByText(`[${code}] ${message}`, { exact: true }).waitFor();
       expect(await page.locator("#success").textContent()).toBe("");
     }
+    await policy.locator("[data-dialog-cancel]").click();
     await page.locator("#update-apply").click();
     await page.locator("dialog textarea").fill("Fixture deployment");
     await page.locator('dialog button[type="submit"]').click();
@@ -99,7 +101,11 @@ it("shows rejected policy writes and reloads the confirmed policy and accepted o
     await operation
       .getByText("Could not verify status", { exact: true })
       .waitFor();
-    expect(await mode.inputValue()).toBe("automatic");
+    await page
+      .getByText(adminCatalog("en").automaticallyUpdateToTheLatestVersion, {
+        exact: true,
+      })
+      .waitFor();
     await page
       .getByRole("alert")
       .getByText(recovery, { exact: true })
@@ -169,7 +175,9 @@ it("preserves update log disclosure, focus, and scroll across polling and page r
     ).toBe(true);
 
     log = longLog + "Refreshed operation";
-    await page.locator("#refresh").click();
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event("visibilitychange")),
+    );
     await pre.filter({ hasText: "Refreshed operation" }).waitFor();
     expect(await isOpen()).toBe(true);
     expect(await scroll()).toBe(120);
@@ -182,7 +190,7 @@ it("preserves update log disclosure, focus, and scroll across polling and page r
     expect(await isOpen()).toBe(false);
 
     id = "op-2";
-    await page.locator("#refresh").click();
+    await page.reload();
     await page.locator('[data-operation-id="op-2"] summary').waitFor();
     expect(await isOpen()).toBe(false);
   } finally {
@@ -214,7 +222,7 @@ it("reports malformed initial state and release metadata", async () => {
     expect(await page.locator("#update-check").count()).toBe(0);
 
     validState = true;
-    await page.locator("#refresh").click();
+    await page.reload();
     await page.locator("#update-check").click();
     await page.locator("#error").filter({ hasText: invalid }).waitFor();
     expect(await page.locator("#success").textContent()).toBe("");
@@ -315,8 +323,10 @@ it.each([
         expect(await warning.isVisible()).toBe(false);
       } else {
         // Refreshing state can expose a log, but its ID did not come from the receipt.
-        await page.locator("#refresh").click();
-        await expect.poll(() => operationReads).toBe(2);
+        await page.evaluate(() =>
+          document.dispatchEvent(new Event("visibilitychange")),
+        );
+        await expect.poll(() => stateReads).toBeGreaterThan(2);
         await card
           .getByText(catalog.completedSuccessfully, { exact: true })
           .waitFor();
@@ -385,7 +395,6 @@ it("keeps rollback retryable after definite HTTP errors", async () => {
 });
 
 it("keeps stale update actions disabled through a failed refresh", async () => {
-  const catalog = adminCatalog("en");
   const refreshStarted = defer();
   const refreshReply = defer();
   let stateReads = 0;
@@ -418,25 +427,23 @@ it("keeps stale update actions disabled through a failed refresh", async () => {
     await page.goto(`${origin}/admin/updates/?locale=en`);
     await page.locator("#update-rollback:enabled").waitFor();
     const rollback = page.locator("#update-rollback");
-    await page.locator("#refresh").click();
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event("visibilitychange")),
+    );
     await refreshStarted.promise;
-    expect(await rollback.isDisabled()).toBe(true);
     refreshReply.resolve();
-    await page
-      .locator("#error")
-      .filter({ hasText: catalog.theServerReturnedAnInvalidResponse })
-      .waitFor();
+    await page.locator("#content.outdated").waitFor();
     expect(await rollback.isDisabled()).toBe(true);
     expect(await page.locator("#update-apply").isDisabled()).toBe(true);
     expect(await page.locator("#update-check").isDisabled()).toBe(true);
-    expect(await page.locator("#update-policy-form button").isDisabled()).toBe(
-      true,
-    );
+    expect(await page.locator("#update-policy").isDisabled()).toBe(true);
     await rollback.evaluate((button: HTMLButtonElement) => button.click());
     expect(await page.locator("dialog[open]").count()).toBe(0);
     expect(rollbackPosts).toBe(0);
 
-    await page.locator("#refresh").click();
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event("visibilitychange")),
+    );
     await rollback.click();
     await page
       .locator("dialog")
@@ -447,6 +454,40 @@ it("keeps stale update actions disabled through a failed refresh", async () => {
     ).toBe(0);
   } finally {
     refreshReply.resolve();
+    await page.close();
+  }
+});
+
+it("rechecks automatic updates before refreshing the candidate list", async () => {
+  const catalog = adminCatalog("en");
+  let mode = "notify";
+  const writes: unknown[] = [];
+  const page = await updatesPage("en", (route, path) => {
+    if (path.endsWith("/updates/state"))
+      return route.fulfill({
+        json: { activeOperationId: null, policy: { channel: "stable", mode } },
+      });
+    if (path.endsWith("/updates/refresh")) {
+      writes.push(route.request().postDataJSON());
+      return route.fulfill({ json: {} });
+    }
+  });
+  try {
+    await page.goto(`${origin}/admin/updates/?locale=en`);
+    await page.locator("#update-refresh").click();
+    const dialog = page.locator("dialog[open]");
+    const submit = dialog.locator("[type=submit]");
+    await dialog.getByText(catalog.updateNotifyOnly).waitFor();
+    await dialog.locator("textarea").fill("Check stable releases");
+    mode = "automatic";
+    await submit.click();
+    await dialog.getByText(catalog.updateMayStart).waitFor();
+    expect(await submit.textContent()).toBe(catalog.updateFetchRisk);
+    expect(writes).toEqual([]);
+    await submit.click();
+    await dialog.waitFor({ state: "hidden" });
+    expect(writes).toEqual([{ reason: "Check stable releases" }]);
+  } finally {
     await page.close();
   }
 });

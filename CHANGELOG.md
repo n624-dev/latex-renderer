@@ -2,13 +2,38 @@
 
 ## Unreleased
 
+- The full-width project editor keeps save status visible, offers conflict review and local copies, and opens links to specific source lines. Use the menu beside Compile to save a revision (#616).
+- The public site compares installation options, groups guides by task and shows live service status. Sign-in shows the methods enabled by the server and explains when a session has expired (#616).
+- Projects now show one row per document and group revision actions in a menu. Open Storage from your account to review large results, protect revisions and preview what a cleanup would remove. Changes to the selection block deletion (#616).
+- Follow software, TeX and backup operations without reloading. Owners can refresh software candidates from Administration. This can start an installation if automatic updates are enabled. Check for updates only checks the version (#616).
+- Administration now keeps job and input file lists up to date while you work. Select jobs for bulk deletion or prepare a batch, issue a missing key in another tab and return without losing your files. If key issuance is uncertain, the dialog blocks a repeat and explains how to check the result (#616).
 - App and Admin JSON reads support private conditional refreshes. Background reads with `X-Background-Refresh: 1` leave the browser session idle deadline unchanged (#616).
 - Public, sign-in, app and administration pages share a new header, phone navigation and theme controls. Open Administration → Settings for configuration and Administration → Backups for owner-only backup operations. System still shows service health and maintenance.
+- The web app checks for missing files in your browser before upload. Add a file at the referenced path or continue converting with the current selection.
+- Concurrent uploads and Source edits wait for each other more reliably. An upload that stops making progress ends with `UPLOAD_TIMEOUT` after at most about a minute and can be retried, while slow uploads continue for up to five minutes (#588).
+- The document requirement check tells you when normal use of an installed package needs a program that the Renderer does not run. After a render, it can compare the required fonts with the font names in the finished PDF (#370).
+- The search in the guides reacts faster while you type. Screen readers announce only the number of pages found (#608).
+- The web app converts a document made of several files. Select or drop TeX files together with images, bibliographies and styles, or a whole folder. The page lists what is sent and asks for the main document when there is no `main.tex`. Several TeX files on their own can still be converted separately (#603).
+- A Project's final version can be viewed, set, replaced and cleared on the web project page and through MCP. Replacing or clearing it asks for confirmation first, because the earlier files return to their original expiry. Remote and public MCP connections need `mcp:delete` to change it (#527).
+- TeX syntax colors in the editor are readable in the dark theme too. Long logs and JSON details in the administration and the comparison of conflicting edits can be scrolled with the keyboard (#612).
+- The HTTP API lists your one-off Sources and shows the state, expiry and file list of each one (#525).
+- In the CLI, `source list`, `source get` and `source download` show and save your one-off Sources, `projects source` saves the ZIP of a saved revision, and `jobs download --include-source` saves the original Source and the outputs together, or nothing if one of them fails (#525).
+- In the web app, download a one-off Source and its results as one ZIP from the result page, and the Source ZIP of a saved revision from the project page (#525).
+- One HTTP API request returns the outputs of a finished Job as a ZIP, with its original one-off Source on request: `GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`. The render API key that owns the Job is enough (#525).
+- Save a PDF page as a PNG in the size you need: set the density, long edge, width or height in the web pages, the CLI, the HTTP API or the MCP tools. Pages stay at 150 DPI unless you choose a size, and the PDF is not recompiled (#544).
+- Apps connected through the hosted gateway can download your one-off Sources too, as the original ZIP or a single file. This needs an updated gateway, Renderer and agent (#525).
+- In the admin CLI, `auth logout` deletes the key stored on this computer and `--format text` prints readable tables. API keys can be issued with an expiry, the Jobs of a Source can be paged, PNG previews can be downloaded in a chosen size, and a retry can be sent again safely with `--idempotency-key` (#381).
+- `n624-latex server config` and `server auth` describe the options of each command with `--help` and print readable tables with `--format text`. `server config status` also shows service states, missing credentials, Owner readiness and overridden settings (#381).
+- The audit log records server settings that are changed or recovered with Setup Web, the terminal wizard or `server config apply`. Add a reason with `--reason` (#381).
+- In the CLI, `projects storage` shows what uses your storage, `projects protect` keeps a saved revision, and `projects plan-cleanup` and `projects cleanup` remove only the saved revisions that you select and confirm (#374).
+- A cleanup plan states how much storage stays because other revisions, Drafts or Jobs use the same Source. The cleanup result also names a Source download that is still running (#374).
+
+## 1.9.0-rc.1 - 2026-12-26
 
 - **Upgraded from v1.7 using v1.8.x?** Check **Administration → Updates → Update policy** once. Earlier preflight versions left updates on notify only. Your current choice is unchanged. New preflights restore automatic updates after both the application and Updater succeed unless you save a policy or roll back manually.
 
-- The web app checks for missing files in your browser before upload. Add a file at the referenced path or continue converting with the current selection.
 - New TeX images include the Debian 12 security and stability updates published up to 2026-12-24.
+- The official website now provides the public plugin and gateway privacy policy and terms of service in Japanese and English.
 - The hosted gateway now accepts more MCP apps, including Claude’s public OAuth client, when open registration for client metadata is enabled. Check the app and return destination before approving access. Switch between HTTPS and the outbound agent without changing accounts. ChatGPT attachments can now travel through the agent too.
 - Follow the new AI connections guide and updated MCP instructions in all 18 languages. Operators can use `n624-latex server ai` or its earlier name `server chatgpt`.
 - Start Local MCP with `n624-latex mcp`. Existing client installations can add the new launcher after an update.
@@ -42,23 +67,6 @@
 - If a backup blocks an update, the error now names a waiting scheduled backup and how to start it at once.
 - Updates start a public MCP agent again that had failed or was restarting, and keep an agent that you stopped by hand stopped (#614).
 - Optionally stop accepting new Jobs when the server has been too short of resources to start any Job for a set time. Accepted Jobs keep waiting. The limit is off by default and separate from maintenance modes (#541).
-- Concurrent uploads and Source edits wait for each other more reliably. An upload that stops making progress ends with `UPLOAD_TIMEOUT` after at most about a minute and can be retried, while slow uploads continue for up to five minutes (#588).
-- The document requirement check tells you when normal use of an installed package needs a program that the Renderer does not run. After a render, it can compare the required fonts with the font names in the finished PDF (#370).
-- The search in the guides reacts faster while you type. Screen readers announce only the number of pages found (#608).
-- The web app converts a document made of several files. Select or drop TeX files together with images, bibliographies and styles, or a whole folder. The page lists what is sent and asks for the main document when there is no `main.tex`. Several TeX files on their own can still be converted separately (#603).
-- A Project's final version can be viewed, set, replaced and cleared on the web project page and through MCP. Replacing or clearing it asks for confirmation first, because the earlier files return to their original expiry. Remote and public MCP connections need `mcp:delete` to change it (#527).
-- TeX syntax colors in the editor are readable in the dark theme too. Long logs and JSON details in the administration and the comparison of conflicting edits can be scrolled with the keyboard (#612).
-- The HTTP API lists your one-off Sources and shows the state, expiry and file list of each one (#525).
-- In the CLI, `source list`, `source get` and `source download` show and save your one-off Sources, `projects source` saves the ZIP of a saved revision, and `jobs download --include-source` saves the original Source and the outputs together, or nothing if one of them fails (#525).
-- In the web app, download a one-off Source and its results as one ZIP from the result page, and the Source ZIP of a saved revision from the project page (#525).
-- One HTTP API request returns the outputs of a finished Job as a ZIP, with its original one-off Source on request: `GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`. The render API key that owns the Job is enough (#525).
-- Save a PDF page as a PNG in the size you need: set the density, long edge, width or height in the web pages, the CLI, the HTTP API or the MCP tools. Pages stay at 150 DPI unless you choose a size, and the PDF is not recompiled (#544).
-- Apps connected through the hosted gateway can download your one-off Sources too, as the original ZIP or a single file. This needs an updated gateway, Renderer and agent (#525).
-- In the admin CLI, `auth logout` deletes the key stored on this computer and `--format text` prints readable tables. API keys can be issued with an expiry, the Jobs of a Source can be paged, PNG previews can be downloaded in a chosen size, and a retry can be sent again safely with `--idempotency-key` (#381).
-- `n624-latex server config` and `server auth` describe the options of each command with `--help` and print readable tables with `--format text`. `server config status` also shows service states, missing credentials, Owner readiness and overridden settings (#381).
-- The audit log records server settings that are changed or recovered with Setup Web, the terminal wizard or `server config apply`. Add a reason with `--reason` (#381).
-- In the CLI, `projects storage` shows what uses your storage, `projects protect` keeps a saved revision, and `projects plan-cleanup` and `projects cleanup` remove only the saved revisions that you select and confirm (#374).
-- A cleanup plan states how much storage stays because other revisions, Drafts or Jobs use the same Source. The cleanup result also names a Source download that is still running (#374).
 - On a host with slow storage, a delayed check of the output limits no longer stops a render and starts it again. A changed limit still stops the render at once.
 - The operations matrix explains the three web screens and how to open them, uses the same column names in every table, and lists the configuration file key and the order of precedence for each setting.
 

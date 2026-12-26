@@ -6,8 +6,8 @@ description: Sammenlign periodiske sikkerhedskopier og gendannelsespunkter ved o
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "75892f550ab9"
-translatedFrom: "5877dcb9b4f3"
+revision: "af14271181ba"
+translatedFrom: "cfd924a080db"
 ---
 
 ## Hvad gemmes? {#何が保存されるか}
@@ -24,7 +24,7 @@ translatedFrom: "5877dcb9b4f3"
 ## Opret en sikkerhedskopi manuelt {#手動で作成する}
 
 1. Log ind som ejer, og åbn **[Administration → Sikkerhedskopier](/admin/backups/)**.
-2. Klik på **Opret sikkerhedskopi**, og genindlæs siden for at se tjenestens resultat. Kontroller arkivets navn og tidspunkt under **Seneste lokale sikkerhedskopi**. **Ledig plads til sikkerhedskopier** viser den ledige plads på destinationen.
+2. Vælg **Opret sikkerhedskopi** og bekræft. Resultatet vises automatisk. Kontroller arkivets navn og tidspunkt under **Seneste lokale sikkerhedskopi**. **Ledig plads til sikkerhedskopier** viser den ledige plads på destinationen.
 3. Klik på **Bekræft seneste sikkerhedskopi**, og kontroller filnavn og tidspunkt under **Seneste kontrol**. Dekrypteringsnøglen skal findes på serveren.
 
 ### Opret og verificer fra kommandolinjen {#コマンドで作成-検証する}

@@ -4,6 +4,9 @@ import { describe, expect, it } from "vitest";
 import {
   appConditionsRequestSchema,
   appDraftReplaceRequestSchema,
+  appProtectionSchema,
+  appCleanupPlanSchema,
+  appCleanupApplySchema,
   appDraftSaveRequestSchema,
   appDraftTextRequestSchema,
   appDraftVersionRequestSchema,
@@ -1092,6 +1095,24 @@ describe("Browser App OpenAPI request contracts", () => {
       appLocaleRequestSchema,
       displayLocales.map((locale) => ({ locale })),
       [{ locale: "en-US" }],
+    ],
+    [
+      "POST /projects/{id}/revision-protection",
+      appProtectionSchema,
+      [{ revisionId: "revision_" + "a".repeat(32), protected: true }],
+      [{ revisionId: "invalid", protected: false }],
+    ],
+    [
+      "POST /projects/{id}/revision-cleanup/plan",
+      appCleanupPlanSchema,
+      [{ revisionIds: ["revision_" + "a".repeat(32)] }],
+      [{ revisionIds: [] }],
+    ],
+    [
+      "POST /projects/{id}/revision-cleanup/apply",
+      appCleanupApplySchema,
+      [{ revisionIds: ["revision_" + "a".repeat(32)], planHash: sha256 }],
+      [{ revisionIds: [], planHash: "bad" }],
     ],
     [
       "POST /projects",

@@ -2235,7 +2235,7 @@ describe("App render in the selected browser", () => {
     },
   );
 
-  it("shows quota usage, cleanup guidance and a History link without retrying admission", async () => {
+  it("shows quota usage, cleanup guidance and a Storage link without retrying admission", async () => {
     const { page, state, errors } = await fixture();
     state.ticketError = "USER_STORAGE_QUOTA";
     await fastTimers(page);
@@ -2251,7 +2251,7 @@ describe("App render in the selected browser", () => {
       "Waiting alone will not free referenced Source archives.",
     );
     expect(await message.locator("a").getAttribute("href")).toBe(
-      "/app/history/",
+      "/app/storage/",
     );
     expect(state.requests).toHaveLength(1);
     expect(errors).toEqual([]);

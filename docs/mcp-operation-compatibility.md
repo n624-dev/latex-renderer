@@ -15,7 +15,7 @@
 
 ## 保存版の整理計画の容量
 
-`plan_project_revision_cleanup` の `estimatedSourceBytes` は、選択した保存版を外すと参照がなくなるSourceの容量です。他の保存版・Draft・Jobが参照しているために残る容量は、直接Remote MCPと公開MCPではテキスト応答の `Source bytes that other references keep`、CLIの `projects plan-cleanup` では `sharedSourceBytes` に示します。構造化応答とHTTP APIでは、`reasons` が空の項目をSourceごとにまとめ、`references` が選択件数より多いSourceの `sourceBytes` を合計すると同じ値になります。
+`plan_project_revision_cleanup` の `estimatedSourceBytes` は、選択した保存版を外すと参照がなくなるSourceの容量です。他の保存版・Draft・Jobが参照しているために残る容量は、直接Remote MCPと公開MCPではテキスト応答の `Source bytes that other references keep`、CLIの `projects plan-cleanup` とWebの `POST /app/api/v1/projects/:id/revision-cleanup/plan` では `sharedSourceBytes` に示します。構造化応答とHTTP APIでは、`reasons` が空の項目をSourceごとにまとめ、`references` が選択件数より多いSourceの `sourceBytes` を合計すると同じ値になります。
 
 ## 接続失敗と状態確認の再試行
 

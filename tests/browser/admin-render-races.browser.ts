@@ -193,7 +193,6 @@ async function prepare(page: (typeof pages)[number], names = ["main.tex"]) {
     mimeType: "application/zip",
     buffer: zip(names),
   });
-  await page.locator("#inspect-files").click();
   await page.locator("#render-target").selectOption("key_fixture");
   await expect.poll(() => page.locator("#start-render").isEnabled()).toBe(true);
 }
@@ -218,14 +217,12 @@ it("shows the French ZIP limit in the admin alert and reports readiness after re
     { locale: "fr" },
   );
   const files = page.locator("#project-files");
-  const inspect = page.locator("#inspect-files");
   const alert = page.getByRole("alert").and(page.locator("#render-error"));
   await files.setInputFiles({
     name: "too-large.zip",
     mimeType: "application/zip",
     buffer: zip(["main.tex"], "%".repeat(1_235)),
   });
-  await inspect.click();
   const limit = new Intl.NumberFormat("fr").format(1_234);
   await expect
     .poll(() => alert.textContent())
@@ -238,7 +235,6 @@ it("shows the French ZIP limit in the admin alert and reports readiness after re
     mimeType: "application/zip",
     buffer: zip(),
   });
-  await inspect.click();
   await expect
     .poll(() => page.locator("#render-status").textContent())
     .toBe("Documents disponibles à la sélection (1)");
@@ -303,7 +299,9 @@ it("uses the Runtime's engines and submits the selected engine for every documen
   await select.selectOption("xelatex");
   await page.locator("#start-render").click();
   const rows = page.locator("#render-items tr");
-  await expect.poll(() => rows.getByText(/ · XeLaTeX$/).count()).toBe(2);
+  await expect
+    .poll(() => rows.getByText("XeLaTeX", { exact: true }).count())
+    .toBe(2);
   expect(submitted).toHaveLength(2);
   expect(submitted).toEqual(
     expect.arrayContaining(
@@ -354,7 +352,6 @@ it.each(["zip", "tex"])(
       mimeType: "application/octet-stream",
       buffer: a,
     });
-    await f.page.locator("#inspect-files").click();
     await f.page.waitForFunction(() =>
       Boolean(
         (globalThis as typeof globalThis & { releaseA?: () => void }).releaseA,
@@ -365,7 +362,6 @@ it.each(["zip", "tex"])(
       mimeType: "application/octet-stream",
       buffer: b,
     });
-    await f.page.locator("#inspect-files").click();
     await expect
       .poll(() => f.page.locator("#render-selection").innerText())
       .toContain(`B.${extension}`);
@@ -455,7 +451,6 @@ it("queues the third Source upload and waits for Retry-After before retrying", a
         buffer: Buffer.from(`Document ${name}`),
       })),
     );
-    await page.locator("#inspect-files").click();
     await page.locator("#render-target").selectOption("key_fixture");
     await page.locator("#render-now").uncheck();
     await page.locator("#start-render").click();
@@ -550,6 +545,7 @@ it.each(
       await f.page.locator("#start-render").click();
       await expect.poll(() => reserved).toBe(retry ? 2 : 1);
       await f.page.locator("#cancel-all-render").click();
+      await f.page.locator("#cancel-batch .danger").click();
       release();
       await expect.poll(() => canceled).toBe(1);
       if (cancelFailure) {
@@ -600,15 +596,17 @@ it("shows a cancellation at once during a longer wait for resources", async () =
   await prepare(f.page);
   const timers = await holdLongTimers(f.page);
   await f.page.locator("#start-render").click();
-  await expect.poll(timers.delays).toHaveLength(1);
-  const [delay = 0] = await timers.delays();
+  const waits = async () => (await timers.delays()).filter((d) => d < 10000);
+  await expect.poll(waits).toHaveLength(1);
+  const [delay = 0] = await waits();
   expect(delay).toBeGreaterThanOrEqual(3_000);
   expect(delay).toBeLessThanOrEqual(5_000);
   await f.page.locator("#cancel-all-render").click();
+  await f.page.locator("#cancel-batch .danger").click();
   await expect
     .poll(() => f.page.locator("#render-status").textContent())
     .toBe("すべての処理が終了しました。");
-  expect(await timers.delays()).toHaveLength(1);
+  expect(await waits()).toHaveLength(1);
   expect(f.errors).toEqual([]);
 });
 
@@ -802,8 +800,10 @@ it.each([false, true])(
       await f.page.locator("#retry-failed-render").click();
     }
     await expect
-      .poll(() => f.page.locator("#render-items").innerText())
-      .toContain(jobId(11));
+      .poll(() =>
+        f.page.locator(`#render-items code[title="${jobId(11)}"]`).count(),
+      )
+      .toBe(1);
     await expect.poll(() => renewals).toBe(2);
     await expect
       .poll(() => f.page.locator("#project-files").isEnabled())
@@ -818,10 +818,15 @@ it.each([false, true])(
 );
 
 it("requires a render key even with Render now cleared and no keys available", async () => {
+  let issued = false;
+  const reads: string[] = [];
   const mutations: string[] = [];
   const f = await fixture(async (route) => {
     const request = route.request();
+    if (request.headers()["x-background-refresh"])
+      reads.push(new URL(request.url()).pathname);
     if (request.url().endsWith("/render-targets")) {
+      if (issued) return false;
       await route.fulfill({ json: { items: [] } });
       return true;
     }
@@ -832,17 +837,30 @@ it("requires a render key even with Render now cleared and no keys available", a
   await f.page.locator("#project-files").setInputFiles({
     name: "project.zip",
     mimeType: "application/zip",
-    buffer: zip(),
+    buffer: zip(["one.tex", "two.tex"]),
   });
-  await f.page.locator("#inspect-files").click();
   await f.page.locator("#render-summary").waitFor();
   await f.page.locator("#render-now").uncheck();
   expect(await f.page.locator("#render-target").isDisabled()).toBe(true);
   expect(await f.page.locator("#render-target").textContent()).toContain(
-    "利用できる描画キーがありません",
+    adminLabels("ja")("noSourceOwnerKeys"),
   );
   expect(await f.page.locator("#start-render").isDisabled()).toBe(true);
   await f.page.locator("#render-start").dispatchEvent("submit");
+  expect(mutations).toEqual([]);
+  const link = f.page.locator("#no-key a");
+  expect(await link.getAttribute("target")).toBe("_blank");
+  expect(await link.getAttribute("href")).toBe("/admin/api-keys/");
+  const choices = f.page.locator("#render-selection input");
+  await choices.nth(0).uncheck();
+  await choices.nth(1).check();
+  issued = true;
+  await f.page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await f.page.locator("#render-target").selectOption("key_fixture");
+  expect(await choices.nth(0).isChecked()).toBe(false);
+  expect(await choices.nth(1).isChecked()).toBe(true);
+  expect(await f.page.locator("#render-now").isChecked()).toBe(false);
+  expect(reads).toEqual(["/admin/api/v1/jobs/render-targets"]);
   expect(mutations).toEqual([]);
   expect(f.errors).toEqual([]);
 });
@@ -880,6 +898,7 @@ it("keeps reference creation disabled when the engine capabilities arrive during
 
   try {
     await prepare(page);
+    await page.locator("#render-start details summary").click();
     const createRef = page.locator("#create-source-ref");
     await createRef.click();
     await expect.poll(() => references).toBe(1);
@@ -892,7 +911,7 @@ it("keeps reference creation disabled when the engine capabilities arrive during
     await createRef.dispatchEvent("click");
     releaseIssuance();
     await expect
-      .poll(() => page.locator("#source-ref-output").textContent())
+      .poll(() => page.locator("dialog .key").textContent())
       .toContain(sourceRef);
     expect(await createRef.isEnabled()).toBe(true);
     expect(reservations).toBe(1);
@@ -983,7 +1002,6 @@ it("registers a ZIP without a Job and later converts the stored Source with XeLa
     mimeType: "application/zip",
     buffer: archive,
   });
-  await f.page.locator("#inspect-files").click();
   await f.page.locator("#render-summary").waitFor();
   const renderNow = f.page.locator("#render-now");
   expect(await renderNow.isChecked()).toBe(true);
@@ -995,7 +1013,7 @@ it("registers a ZIP without a Job and later converts the stored Source with XeLa
   await f.page.locator("#start-render").click();
   const link = f.page.locator(`a[href="/admin/sources/?source=${sourceId}"]`);
   await link.waitFor();
-  expect(await link.textContent()).toBe(sourceId);
+  expect(await link.textContent()).toBe(adminLabels("ja")("dailyOpenSource"));
   expect(requests).toEqual([
     {
       path: "/admin/api/v1/jobs/source-tickets",
@@ -1065,7 +1083,6 @@ it("packages a folder and links to the Source and Job under the selected render 
       };
     });
     await f.page.locator("#project-directory").setInputFiles(folder);
-    await f.page.locator("#inspect-files").click();
     await f.page
       .locator("#render-selection")
       .getByRole("checkbox", { name: new RegExp(sourceArchiveEntrypoint) })
@@ -1074,10 +1091,12 @@ it("packages a folder and links to the Source and Job under the selected render 
     expect(await f.page.locator("#render-now").isChecked()).toBe(true);
     await f.page.locator("#render-svg").check();
     await f.page.locator("#start-render").click();
-    await f.page.locator(`a[href="/admin/jobs/?job=${jobId(1)}"]`).waitFor();
+    await f.page
+      .locator(`a[href="/admin/jobs/?job=${jobId(1)}"]`)
+      .waitFor({ state: "attached" });
     await f.page
       .locator(`a[href="/admin/sources/?source=${sourceId}"]`)
-      .waitFor();
+      .waitFor({ state: "attached" });
     const [body] = await f.page.evaluate(
       () =>
         (globalThis as typeof globalThis & { uploadBodies: number[][] })
@@ -1153,7 +1172,6 @@ it.each([
       await page
         .locator("#render-target")
         .selectOption("key_fixture", { force: true });
-      await page.locator("#inspect-files").click();
       await expect
         .poll(() => page.locator("#render-error").textContent())
         .toBe(message);
@@ -1294,7 +1312,6 @@ it("downloads more than 100 successful PDFs together", async () => {
       ),
     ),
   });
-  await page.locator("#inspect-files").click();
   await page.locator("#render-target").selectOption("key_fixture");
   await page.locator("#render-selection input").last().waitFor();
   await page.evaluate(() => {
@@ -1405,6 +1422,7 @@ it("shows the result of a Job that ended before its cancellation", async () => {
     .poll(() => state.innerText())
     .toBe(adminLabels("ja")("processing"));
   await page.locator("#cancel-all-render").click();
+  await page.locator("#cancel-batch .danger").click();
   await expect
     .poll(() => page.locator("#render-status").textContent())
     .toBe("すべての処理が終了しました。");
@@ -1432,6 +1450,7 @@ it("drops a Source reference that was requested for an earlier selection", async
   });
   try {
     await prepare(page);
+    await page.locator("#render-start details summary").click();
     const createRef = page.locator("#create-source-ref");
     await createRef.click();
     await expect.poll(() => references).toBe(1);
@@ -1470,7 +1489,6 @@ it("leaves hidden and unsupported folder files out and limits the total size", a
     for (const name of ["main.tex", ".env", "figure.eps"])
       await writeFile(join(folder, name), "Fixture");
     await page.locator("#project-directory").setInputFiles(folder);
-    await page.locator("#inspect-files").click();
     const lists = page.locator("#render-selection details");
     await expect.poll(() => lists.count()).toBe(2);
     expect(await lists.nth(0).locator("li").allTextContents()).toEqual([
@@ -1497,7 +1515,6 @@ it("leaves hidden and unsupported folder files out and limits the total size", a
         buffer: Buffer.alloc(800, "%"),
       })),
     );
-    await page.locator("#inspect-files").click();
     await expect.poll(() => error.textContent()).toContain(message);
   }
   expect(errors).toEqual([]);

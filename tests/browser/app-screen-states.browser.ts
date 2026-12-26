@@ -146,7 +146,13 @@ async function expectHttpError(
   const alert = page.getByRole("alert");
   const message = distinctMessage(locale, "couldNotCompleteTheOperationPlease");
   await expect
-    .poll(() => alert.evaluate((node) => node.firstChild?.textContent))
+    .poll(() =>
+      alert.evaluate(
+        (node) =>
+          node.querySelector(".notice > div")?.firstChild?.textContent ??
+          node.firstChild?.textContent,
+      ),
+    )
     .toBe(message);
   const diagnostic = distinctMessage(
     locale,
@@ -256,21 +262,26 @@ describe("Localized user Web states", () => {
             await panel
               .getByRole("heading", { name: projectName, exact: true })
               .waitFor();
+            const more = panel.locator(".head summary");
+            await more.click();
             const remove = panel.getByRole("button", {
               name: messages.deleteProject,
-              exact: true,
             });
             await expectPageFits(page, [remove]);
-            const confirmed = page
-              .waitForEvent("dialog")
-              .then(async (dialog) => {
-                await dialog.dismiss();
-                expect(dialog.type()).toBe("confirm");
-                expect(dialog.message()).toBe(
-                  distinctMessage(locale, "removeThisProjectFromYourList"),
-                );
-              });
-            await Promise.all([confirmed, remove.click()]);
+            await remove.click();
+            const dialog = page.locator("dialog[open]");
+            await dialog
+              .getByText(
+                distinctMessage(locale, "removeThisProjectFromYourList"),
+              )
+              .waitFor();
+            expect(await dialog.locator("button:focus").innerText()).toBe(
+              messages.projectCancel,
+            );
+            await page.keyboard.press("Escape");
+            await expect
+              .poll(() => more.evaluate((el) => el === document.activeElement))
+              .toBe(true);
           }
           fail = true;
           await page.reload();

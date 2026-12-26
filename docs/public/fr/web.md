@@ -4,10 +4,10 @@ category: Application web
 title: Convertir des documents dans le navigateur
 description: Créez un PDF à partir d’un fichier TeX ou d’une archive ZIP et retrouvez vos conversions précédentes.
 navOrder: 12
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "e9fe233a6897"
-translatedFrom: "0949fa7f816b"
+revision: "38e89cfea265"
+translatedFrom: "3c6b3029fc56"
 ---
 
 ## Créer un PDF dans le navigateur {#ブラウザでpdfへ変換}
@@ -31,7 +31,7 @@ Pour utiliser un moteur autre que LuaLaTeX, sélectionnez-le dans **Destination 
 3. Activez **Compilation automatique** pour actualiser le PDF lorsque vous cessez de saisir du texte. Pour l’actualiser immédiatement, cliquez sur **Compiler**.
 4. Cliquez sur **Enregistrer une version** pour conserver les fichiers sources dans l’historique. Utilisez **Modifier à partir de cette révision** pour reprendre une version enregistrée. Si un brouillon existe, une confirmation est demandée avant son remplacement.
 
-Ouvrez **Gérer les fichiers** pour ajouter ou joindre des fichiers. Dans **Paramètres**, vous pouvez changer le moteur, la compilation automatique et la langue, ou enregistrer une révision. Le bouton **⋯** du panneau PDF donne accès au zoom et à l’affichage PNG.
+Ajoutez des fichiers avec **⋯** dans le volet du code. Le menu **⋯** à côté du bouton de compilation permet d’enregistrer une révision et d’ouvrir les paramètres. Le menu d’affichage du PDF propose le zoom et le format PNG.
 
 En cas d’échec de compilation, le brouillon et le dernier PDF valide sont conservés. Sélectionnez une erreur indiquant le fichier et la ligne pour accéder à cette ligne. Sur mobile, basculez entre **Code**, **PDF** et **Erreurs**. Si le PDF tarde à s’afficher, choisissez **PNG (aperçu léger)**.
 
@@ -51,6 +51,7 @@ Seul l’aperçu PNG de la première page est créé initialement. Les autres so
 
 - **[Historique](/app/history/)** affiche l’avancement et les fichiers générés. Vous pouvez revenir à la même page de résultats après avoir fermé le navigateur.
 - **[Projets](/app/projects/)** affiche les documents et les révisions enregistrés. Pour reconvertir un jeu de sources antérieur, ouvrez la révision et cliquez sur **Convertir à nouveau**.
+- Ouvrez [Stockage](/app/storage/) dans le menu du compte. Sélectionnez les résultats volumineux à supprimer. Sauvegardez d’abord les entrées sans projet.
 - L’**[environnement de rendu](/app/environment/)** permet de rechercher les paquets LaTeX et les polices disponibles sur le serveur.
 
 ## Télécharger une source {#source-downloads}

@@ -128,54 +128,61 @@ it("sets, replaces and clears the Project final version only after showing the e
       body: Buffer.from(await response.arrayBuffer()),
     });
   });
-  const prompts: string[] = [];
-  let accept = false;
-  page.on("dialog", (dialog) => {
-    prompts.push(dialog.message());
-    void (accept ? dialog.accept() : dialog.dismiss());
-  });
   await page.goto(`${origin}/app/projects/${projectId}/`);
-  const detail = page.locator("#app-project-detail");
-  const section = detail.getByRole("region", {
-    name: text.finalVersion,
-    exact: true,
-  });
+  const detail = page.locator("#app-project-detail"),
+    section = detail.locator(".fin");
   const status = page.locator("#app-project-status");
   const button = (id: string) => page.locator(`[data-final-job="${id}"]`);
-  await section.getByText(text.noFinalVersion).waitFor();
+  const history = async () => {
+    await detail.locator("tbody summary").click();
+    await page.locator("[data-history]").click();
+  };
+  const dialog = page.locator("dialog[open]");
+  await history();
   expect(await button(jobs.failed).count()).toBe(0);
-
   await button(jobs.first).click();
   await expect.poll(() => status.textContent()).toBe(text.finalVersionSet);
-  expect(prompts).toEqual([]);
   expect(await section.innerText()).toContain("Submission");
-  expect(await section.getByRole("link").getAttribute("href")).toBe(
+  expect(await section.locator("a[download]").getAttribute("href")).toContain(
+    "result.pdf?sha256=",
+  );
+  expect(await section.locator("a.item").getAttribute("href")).toBe(
     `/app/jobs/${jobs.first}/`,
   );
+  await history();
   expect(await button(jobs.first).count()).toBe(0);
-
   await button(jobs.second).click();
-  expect(prompts).toEqual([text.confirmReplaceFinalVersion]);
+  await dialog.getByText(text.confirmReplaceFinalVersion).waitFor();
+  expect(await dialog.locator("button:focus").innerText()).toBe(
+    text.projectCancel,
+  );
+  await page.keyboard.press("Escape");
   expect(updates).toHaveLength(1);
-  accept = true;
+  await history();
   await button(jobs.second).click();
-  await button(jobs.first).waitFor();
-
-  await section.getByRole("button", { name: text.clearFinalVersion }).click();
+  await dialog.locator("button[type=submit]").click();
+  await expect
+    .poll(() => section.locator("a.item").getAttribute("href"))
+    .toBe(`/app/jobs/${jobs.second}/`);
+  await detail.locator(".head summary").click();
+  await detail.locator("[data-delete]").click();
+  await dialog
+    .getByRole("heading", { name: text.projectReleaseFirst })
+    .waitFor();
+  await dialog.locator("button[type=submit]").click();
+  await dialog.getByText(text.confirmClearFinalVersion).waitFor();
+  expect(updates).toHaveLength(2);
+  await dialog.locator("button[type=submit]").click();
   await expect.poll(() => status.textContent()).toBe(text.finalVersionCleared);
-  await section.getByText(text.noFinalVersion).waitFor();
-  expect(prompts.slice(1)).toEqual([
-    text.confirmReplaceFinalVersion,
-    text.confirmClearFinalVersion,
-  ]);
-
-  // Another client changed the selection. Show it instead of repeating the update.
+  await section.waitFor({ state: "hidden" });
   conflict = true;
+  await history();
   await button(jobs.second).click();
   await expect
     .poll(() => page.locator("#app-error").textContent())
     .toContain(text.finalVersionChangedElsewhere);
-  await section.getByRole("button", { name: text.clearFinalVersion }).waitFor();
+  await section.locator("summary").click();
+  await section.locator("#app-final-version-clear").waitFor();
   expect(updates).toEqual([
     {
       expectedSelectionRevision: null,

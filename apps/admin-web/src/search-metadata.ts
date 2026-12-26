@@ -19,7 +19,10 @@ export function robotsTxt(origin?: string): string {
   return `User-agent: *\nDisallow:\n${origin === undefined ? "" : `\nSitemap: ${origin}/sitemap.xml\n`}`;
 }
 
-export function sitemapXml(origin: string): string {
+export function sitemapXml(
+  origin: string,
+  translations: readonly Readonly<Record<string, string>>[] = [],
+): string {
   const entry = (path: string, updated?: string) =>
     `<url><loc>${new URL(path, origin).href}</loc>${updated === undefined ? "" : `<lastmod>${updated}</lastmod>`}</url>`;
   const entries = displayLocales.flatMap((locale: DisplayLocale) => [
@@ -29,5 +32,20 @@ export function sitemapXml(origin: string): string {
       entry(docUrl(slug, locale), updated),
     ),
   ]);
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.join("\n")}\n</urlset>\n`;
+  for (const urls of translations) {
+    const links = Object.entries(urls)
+      .map(
+        ([language, path]) =>
+          `<xhtml:link rel="alternate" hreflang="${language}" href="${new URL(path, origin).href}"/>`,
+      )
+      .join("");
+    for (const path of Object.values(urls))
+      entries.push(
+        `<url><loc>${new URL(path, origin).href}</loc>${links}</url>`,
+      );
+  }
+  const namespace = translations.length
+    ? ' xmlns:xhtml="http://www.w3.org/1999/xhtml"'
+    : "";
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"${namespace}>\n${entries.join("\n")}\n</urlset>\n`;
 }

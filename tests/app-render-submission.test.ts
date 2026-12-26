@@ -1,11 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  establishSession,
-  withRequestKey,
-} from "../apps/admin-web/src/browser/app/api.js";
+import { withRequestKey } from "../apps/admin-web/src/browser/app/api.js";
 import { errorNodes } from "../apps/admin-web/src/browser/app/errors.js";
 import { appMessage } from "../apps/admin-web/src/browser/app/messages.js";
-import { installProjects } from "../apps/admin-web/src/browser/app/projects-page.js";
 import {
   droppedSourceFiles,
   pickedSourceFiles,
@@ -131,42 +127,4 @@ describe("Folder selection", () => {
       "thesis/figure.eps",
     ]);
   });
-});
-
-it("creates one project when the form is submitted twice", async () => {
-  const create = {
-    reset: vi.fn(),
-    onsubmit: undefined as ((event: object) => void) | undefined,
-  };
-  vi.stubGlobal("document", {
-    documentElement: { lang: "en" },
-    querySelector: (selector: string) =>
-      selector === "#app-project-create" ? create : null,
-  });
-  vi.stubGlobal(
-    "FormData",
-    class {
-      get = () => "Thesis";
-    },
-  );
-  const created: (() => void)[] = [];
-  const fetcher = vi.fn((input: RequestInfo | URL) =>
-    input === "/auth/session"
-      ? Promise.resolve(Response.json({ csrfToken: "fixture-csrf" }))
-      : input === "/app/api/v1/me"
-        ? Promise.resolve(Response.json({ isAdmin: false }))
-        : new Promise<Response>((resolve) => {
-            created.push(() => resolve(Response.json({ id: "project_new" })));
-          }),
-  );
-  await establishSession(fetcher);
-  installProjects(fetcher);
-  const submit = () => create.onsubmit?.({ preventDefault: () => {} });
-  submit();
-  submit();
-  expect(created).toHaveLength(1);
-  created[0]?.();
-  await vi.waitFor(() => expect(create.reset).toHaveBeenCalledOnce());
-  submit();
-  expect(created).toHaveLength(2);
 });

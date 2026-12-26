@@ -22,6 +22,7 @@ export const appBrowserPages = [
   "history",
   "source",
   "projects",
+  "storage",
   "environment",
   "editor",
 ] as const;

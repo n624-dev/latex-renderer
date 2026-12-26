@@ -471,6 +471,7 @@ it("downloads a Source with its results and the Source ZIP of a saved revision",
     timestamp,
   });
   await page.goto(`${origin}/app/projects/${projectId}/`);
+  await page.locator("#revisions summary").click();
   await downloaded(
     page.getByRole("link", { name: zipLabel }),
     `${revisionId}.zip`,

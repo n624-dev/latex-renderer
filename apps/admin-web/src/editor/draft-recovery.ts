@@ -84,8 +84,12 @@ export function installDraftRecovery<Draft extends DraftSnapshot>(options: {
       signal.throwIfAborted();
       if (!latest?.files.some((file) => file.path === path)) {
         options.describe(status, "conflictFileMissing");
-        if (latest && unsaved !== undefined)
-          saveMissingCopy.hidden = openLatest.hidden = false;
+        if (latest) {
+          saveMissingCopy.hidden = unsaved === undefined;
+          openLatest.hidden = false;
+          // Without local edits there is nothing to save first.
+          openLatest.disabled = unsaved !== undefined;
+        }
         return;
       }
       if (unsaved === undefined) {

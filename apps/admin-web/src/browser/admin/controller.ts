@@ -10,6 +10,7 @@ import type { AdminBrowserPage } from "../../browser-pages.js";
 import { fillMessage } from "../message-template.js";
 import { storageDiagnosticMessage } from "../render/responses.js";
 import { createControls } from "./controls.js";
+import { registerDailySession } from "./view.js";
 import { createDashboard } from "./dashboard.js";
 import { adminJobLabel, createJobs } from "./jobs.js";
 import { createKeys } from "./keys.js";
@@ -119,7 +120,35 @@ export function installAdmin(
     return value;
   }
 
-  const input: AdminInput = { adminMessage, out, err, ok, me, request };
+  registerDailySession(me, (token) => {
+    csrfToken = token;
+  });
+  const input: AdminInput = {
+    adminMessage,
+    out,
+    err,
+    ok,
+    me,
+    request,
+    async renewSession() {
+      const response = await fetch("/auth/session", {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      if (!response.ok) return false;
+      const token = asRecord(await response.json())?.csrfToken;
+      const person = asRecord(await request("/me"));
+      if (
+        !token ||
+        typeof token !== "string" ||
+        person?.userId !== me.userId ||
+        person?.role !== me.role
+      )
+        return false;
+      csrfToken = token;
+      return true;
+    },
+  };
   const controls = createControls({ ...input, refreshPage: () => load() });
   const context: AdminView = { ...input, ...controls };
   const keys =

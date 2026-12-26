@@ -4,10 +4,10 @@ category: Projekty
 title: Příprava souborů TeX a ZIP
 description: Vyberte soubory k odeslání, zkontrolujte limity a nastavte šablony a bibliografii pro jednotlivé překladače.
 navOrder: 50
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "29db41120fb9"
-translatedFrom: "0d1af2c80d15"
+revision: "a3fcf9761c7e"
+translatedFrom: "c13ad4f9bc51"
 ---
 
 ## Struktura projektu {#構成}
@@ -66,6 +66,10 @@ Dokumenty převedené ve webové aplikaci (`/app/`) se ukládají do projektů.
 - **Převod starší revize.** Klikněte na **Převést znovu** pro použití uloženého dokumentu a enginu. Pokud zde změníte výstupní formát, výsledek se přidá do historie převodů stejné revize.
 - **Sdílení a odstranění.** Webová aplikace, CLI, HTTP API a MCP sdílejí projekty a revize uživatele. Odstranění projektu skryje jeho záznam. Existující vstupy a výstupy se čistí podle doby uchování. Pokud potřebujete okamžité úplné vymazání, obraťte se na správce. Vstupy odkazované aktivními revizemi se započítávají do kvóty uživatele. Viz [Sdílení a uchování](/cs/docs/reference/#保存プロジェクトの共有-保持).
 
+V nabídce revize (…) najdete převody a vyberete finální verzi. Smazání projektu odstraní i koncept. ZIP nejnovější revize neobsahuje neuložené změny.
+
+**[Úložiště a úklid revizí](/app/storage/)** · Podle potřeby vyberte projekt a smažte staré revize. Revize se ihned nevratně smažou. Místo se uvolní po uplynutí lhůt a ochrany záloh.
+
 ### Finální verze projektu {#project-final-version}
 
 Vlastník projektu může označit dokončenou úlohu konkrétní uložené revize jako finální, pokud její zveřejněné PDF ještě nevypršelo. PDF a zveřejněné výstupy SVG se uchovávají bez omezení, dokud je úloha vybraná. Před smazáním projektu nebo vybrané úlohy výběr zrušte. Zrušení nebo nahrazení výběru obnoví původní lhůtu předchozí úlohy, která už mohla uplynout.
@@ -97,7 +101,7 @@ Otevřete uložený projekt a vyberte **Upravit TeX**. Změny se ukládají do k
 
 Nový projekt se otevírá s prázdným `main.tex`. Dokud je hlavní dokument prázdný, můžete začít ze šablony. Pokud chcete pokračovat z uložené verze, vyberte **Upravit z této revize**. Existující koncept před nahrazením potvrďte.
 
-Chcete-li překládat jen na vyžádání, vypněte **Automatická kompilace** a použijte **Kompilovat**. Vyberte **Výstupy uložené verze** a klikněte na **Uložit verzi**, čímž uložíte koncept i jeho nastavení. Pro získání SVG otevřete uloženou revizi a klikněte na **Převést znovu**.
+Chcete-li překládat jen na vyžádání, vypněte **Automatická kompilace** a použijte **Kompilovat**. Vyberte **⋯** → **Uložit verzi** → **Výstupy uložené verze** a klikněte na **Uložit verzi**, čímž uložíte koncept i jeho nastavení. Pro získání SVG otevřete uloženou revizi a klikněte na **Převést znovu**.
 Editor při práci zobrazuje stav překladu a náhled.
 
 ## Soubory vyloučené z odesílání {#送信から除外されるもの}

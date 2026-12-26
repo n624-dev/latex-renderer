@@ -4,10 +4,10 @@ category: Applicazione web
 title: Convertire documenti nel browser
 description: Crea un PDF da un file TeX o ZIP e consulta i risultati delle conversioni precedenti.
 navOrder: 12
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "9f348333a37c"
-translatedFrom: "0949fa7f816b"
+revision: "7f0700292520"
+translatedFrom: "3c6b3029fc56"
 ---
 
 ## Creare un PDF nel browser {#ブラウザでpdfへ変換}
@@ -31,7 +31,7 @@ Per usare un motore diverso da LuaLaTeX, selezionalo in **Destinazione e opzioni
 3. Attiva **Compilazione automatica** per aggiornare il PDF quando fai una pausa nella digitazione. Per aggiornarlo subito, fai clic su **Compila**.
 4. Fai clic su **Salva una versione** per conservare i sorgenti nella cronologia. Con **Modifica da questa revisione** puoi riprendere una versione salvata. Se esiste già una bozza, viene chiesta conferma prima di sostituirla.
 
-Apri **Gestisci file** per aggiungere o allegare file. In **Impostazioni** puoi cambiare il motore, la compilazione automatica e la lingua, oppure salvare una revisione. Il pulsante **⋯** nel riquadro PDF apre le opzioni di zoom e PNG.
+Usa **⋯** nel riquadro del codice per aggiungere file. Il menu **⋯** accanto al pulsante di compilazione consente di salvare una revisione e aprire le impostazioni. Il menu del PDF offre zoom e PNG.
 
 Se la compilazione fallisce, la bozza e l’ultimo PDF valido vengono conservati. Seleziona un errore con nome file e numero di riga per passare a quella riga. Sul cellulare puoi alternare **Codice**, **PDF** e **Errori**. Se il PDF tarda ad apparire, usa **PNG (anteprima leggera)**.
 
@@ -51,6 +51,7 @@ All’inizio viene generata solo l’anteprima PNG della prima pagina. Le altre 
 
 - La **[Cronologia](/app/history/)** mostra l’avanzamento e i file prodotti. Puoi riaprire la stessa pagina dei risultati dopo aver chiuso il browser.
 - In **[Progetti](/app/projects/)** trovi documenti e revisioni salvati. Per convertire sorgenti precedenti, apri la revisione e fai clic su **Converti di nuovo**.
+- Apri [Spazio](/app/storage/) nel menu account. Seleziona i risultati più grandi da eliminare. Salva prima gli input senza progetto.
 - Nell’**[Ambiente di rendering](/app/environment/)** puoi cercare i pacchetti LaTeX e i caratteri disponibili sul server.
 
 ## Scaricare una sorgente {#source-downloads}

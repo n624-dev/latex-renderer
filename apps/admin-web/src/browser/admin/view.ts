@@ -1,3 +1,16 @@
+import { hasText } from "./list-responses.js";
+import { openDialog } from "../dialogs.js";
+import {
+  patchReadout,
+  planRows,
+  startRefresh,
+  type RefreshEvent,
+  type RefreshOptions,
+} from "@latex-renderer/client-core/browser-refresh";
+import { formatDate, timeZoneLabel } from "../format.js";
+import { escape } from "../html.js";
+import { statusBadge } from "../status.js";
+import { siteCopy } from "../site-copy.js";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import type { AdminMessage } from "../../admin-messages.js";
 import type { createControls } from "./controls.js";
@@ -22,6 +35,7 @@ export interface AdminInput {
   err: HTMLElement;
   ok: HTMLElement;
   me: AdminIdentity;
+  renewSession?: () => Promise<boolean>;
   request: (
     path: string,
     options?: AdminRequestOptions,
@@ -55,4 +69,467 @@ export function formText(
   // Preserve coercion of missing fields and FormData entries from text controls.
   // eslint-disable-next-line @typescript-eslint/no-base-to-string
   return String(fallback === undefined ? value : value || fallback);
+}
+
+type Translate = AdminInput["adminMessage"];
+export const listDate = (value: string | null | undefined) =>
+  formatDate(value, document.documentElement.lang || "en", "list");
+export const shortId = (value: string) =>
+  `<code title="${escape(value)}">${escape(value.length > 14 ? value.slice(0, 12) + "…" : value)}</code>`;
+
+export function rowMenu(t: Translate, name: string, actions: string) {
+  return `<details class="menu row-options"><summary class="btn quiet icon" data-icon="more" aria-label="${escape(t("actions") + " · " + name)}"></summary><div>${actions}</div></details>`;
+}
+
+export function dailyHeader(out: HTMLElement, action = "", detail = false) {
+  if (!("ownerDocument" in out)) return;
+  const header = requireElement<HTMLElement>(document, "#admin-title");
+  header.hidden = detail;
+  requireElement<HTMLElement>(header, "#updated").hidden = true;
+  requireElement<HTMLElement>(header, "#refresh").hidden = true;
+  header.querySelector("[data-primary]")?.remove();
+  if (action)
+    requireElement(header, ".actions").insertAdjacentHTML("beforeend", action);
+}
+
+export function searchForm(
+  t: Translate,
+  path: string,
+  query: string,
+  placeholder: string,
+  filter = "",
+) {
+  return `<form class="filter" role="search" id="${path}-filter" action="/admin/${path === "job" ? "jobs" : path === "source" ? "sources" : "users"}/">${filter}<label class="field q"><span>${escape(t("search"))}</span><input class="input" name="query" type="search" value="${escape(query)}" placeholder="${escape(placeholder)}"></label><div class="actions"><button class="btn" type="submit">${escape(t(filter ? "filter" : "search"))}</button><a class="btn quiet secondary" href="/admin/${path === "job" ? "jobs" : path === "source" ? "sources" : "users"}/">${escape(t("clear2"))}</a></div></form>`;
+}
+
+export function blockDialog(dialog: HTMLDialogElement, message: string) {
+  if (dialog.dataset.blocked) return;
+  dialog.dataset.blocked = "true";
+  const submit = dialog.querySelector<HTMLButtonElement>("button[type=submit]");
+  if (submit) submit.disabled = true;
+  const note = document.createElement("div");
+  note.className = "notice warn";
+  note.dataset.icon = "warning";
+  note.setAttribute("role", "alert");
+  note.textContent = message;
+  dialog.querySelector(".dialog-actions")?.before(note);
+}
+
+export function connectionNotice(
+  main: HTMLElement,
+  t: (
+    key:
+      "dailyBack" | "dailyLogin" | "dailyDenied" | "dailyChanged" | "dailyLost",
+    values?: Record<string, string>,
+  ) => string,
+  event: RefreshEvent,
+) {
+  const { state, lastSuccess } = event;
+  const bar =
+    document.querySelector<HTMLElement>("[data-connection]") ??
+    document.createElement("div");
+  bar.dataset.connection = "";
+  bar.className = "livebar";
+  bar.setAttribute("role", "status");
+  const time = lastSuccess
+    ? formatDate(
+        new Date(lastSuccess).toISOString(),
+        document.documentElement.lang,
+      )
+    : "—";
+  if (state === "fresh") {
+    bar.remove();
+    return;
+  }
+  if (state === "recovered") {
+    bar.innerHTML = statusBadge("success", t("dailyBack"));
+    setTimeout(() => {
+      if (bar.dataset.connection === "recovered") bar.remove();
+    }, 4000);
+  } else if (state === "signed-out" || state === "forbidden") {
+    const dialog = document
+      .querySelector<HTMLDialogElement>("dialog[open] form")
+      ?.closest("dialog");
+    const editing = !!dialog || !!main.querySelector("form");
+    const message = t(state === "forbidden" ? "dailyDenied" : "dailyLogin");
+    bar.innerHTML = `<div class="notice warn" data-icon="warning"><div>${state === "signed-out" ? `<a href="/login/?return_to=${encodeURIComponent(location.pathname + location.search)}" ${editing ? 'target="_blank" rel="noopener"' : ""}>${escape(message)}</a>` : escape(message)}</div></div>`;
+    for (const button of document.querySelectorAll<HTMLButtonElement>(
+      "main button:enabled:not(.quiet, [data-batch-reset], #log-copy),dialog[open] form button:enabled:not([data-dialog-cancel])",
+    )) {
+      button.dataset.paused = "";
+      button.disabled = true;
+    }
+    if (dialog) {
+      dialog.dataset.paused = "";
+      dialog.addEventListener(
+        "close",
+        () => {
+          if (dialog.contains(bar) && bar.dataset.connection !== "recovered")
+            main.append(bar);
+        },
+        { once: true },
+      );
+      bar.dataset.connection = state;
+      dialog.append(bar);
+      return;
+    }
+  } else {
+    bar.classList.add("stale");
+    bar.innerHTML = `<div class="notice warn" data-icon="warning"><div>${escape(t(state === "conflict" ? "dailyChanged" : "dailyLost", { time }))}</div></div>`;
+    if (state === "stale") bar.removeAttribute("role");
+  }
+  bar.dataset.connection = state;
+  if (!bar.isConnected) main.append(bar);
+}
+
+let reading: ReturnType<typeof startRefresh> | undefined;
+let session: { me: AdminIdentity; renew: (token: string) => void } | undefined;
+export function registerDailySession(
+  me: AdminIdentity,
+  renew: (token: string) => void,
+) {
+  session = { me, renew };
+}
+
+// On return from sign-in, only the same principal may continue a draft.
+// Re-read CSRF before enabling a mutation. A blocked receipt stays blocked.
+export function afterSignIn(
+  renew: (token: string) => void,
+  resume: () => void,
+  denied: () => void,
+  me?: AdminIdentity,
+) {
+  let token = "";
+  const wait = (): ReturnType<typeof startRefresh> =>
+    startRefresh({
+      mode: "return",
+      initialSuccess: Date.now(),
+      sources: [
+        {
+          url: "/auth/session",
+          change(value) {
+            if (!hasText(value, "csrfToken") || !value.csrfToken)
+              throw new Error("csrfToken");
+            token = value.csrfToken;
+          },
+        },
+        {
+          url: "/admin/api/v1/me",
+          change(value) {
+            if (
+              !hasText(value, "role", "userId") ||
+              !token ||
+              !["owner", "admin"].includes(value.role)
+            )
+              throw new Error("role");
+            watcher.stop();
+            if (me && (value.userId !== me.userId || value.role !== me.role)) {
+              requireElement<HTMLButtonElement>(document, "#refresh").click();
+              return;
+            }
+            renew(token);
+            for (const node of document.querySelectorAll<HTMLElement>(
+              "[data-paused]",
+            )) {
+              delete node.dataset.paused;
+              if (
+                node instanceof HTMLButtonElement &&
+                !node.closest("[data-blocked]")
+              )
+                node.disabled = false;
+            }
+            document.querySelector("[data-connection]")?.remove();
+            resume();
+          },
+        },
+      ],
+      event(e) {
+        if (e.state === "signed-out") {
+          token = "";
+          watcher = wait();
+        }
+        if (e.state === "forbidden") denied();
+      },
+    });
+  let watcher = wait();
+  return { stop: () => watcher.stop() };
+}
+let recovery: { stop: () => void } | undefined;
+export function refreshDaily() {
+  reading?.refresh();
+}
+export function stopDaily() {
+  recovery?.stop();
+  recovery = undefined;
+  reading?.stop();
+  reading = undefined;
+}
+export function watchDaily(
+  out: HTMLElement,
+  t: Translate,
+  options: Pick<RefreshOptions, "mode" | "sources" | "minimumDelay">,
+  onEvent?: (event: RefreshEvent) => void,
+) {
+  if (!("ownerDocument" in out)) return;
+  stopDaily();
+  const main = required(out.closest("main"), "main");
+  main.querySelector("[data-connection]")?.remove();
+  main.querySelector("[data-pending]")?.remove();
+  reading = startRefresh({
+    ...options,
+    initialSuccess: Date.now(),
+    headers: { "Accept-Language": document.documentElement.lang || "en" },
+    event(event) {
+      connectionNotice(main, t, event);
+      onEvent?.(event);
+      if (event.state === "signed-out" && session) {
+        recovery = afterSignIn(
+          session.renew,
+          () => {
+            watchDaily(out, t, options, onEvent);
+            refreshDaily();
+            onEvent?.({ ...event, state: "recovered", status: 200 });
+          },
+          () =>
+            connectionNotice(main, t, {
+              ...event,
+              state: "forbidden",
+              status: 403,
+            }),
+          session.me,
+        );
+      }
+    },
+  });
+}
+
+export function busyField(node: Element) {
+  return (
+    node.contains(document.activeElement) ||
+    !!node.querySelector("details[open]") ||
+    !!document.getSelection()?.containsNode(node, true)
+  );
+}
+
+type Column<T> = readonly [
+  label: string,
+  style: string,
+  html: (item: T) => string,
+];
+export function dailyList<T extends { id: string }>(
+  t: Translate,
+  items: T[],
+  columns: Column<T>[],
+  options: {
+    classes?: string;
+    empty?: string;
+    dates?: boolean;
+    locale?: string;
+    complete?: boolean;
+    newLabel?: AdminMessage;
+  } = {},
+) {
+  const row = (item: T) =>
+    `<tr role="row" data-row="${escape(item.id)}">${columns.map(([label, style, html]) => `<td role="cell" data-label="${escape(label)}" class="${style}">${html(item)}</td>`).join("")}</tr>`;
+  const html = `${options.dates === false ? "" : `<p class="tz">${escape(t("dailyZone", { zone: timeZoneLabel(options.locale || document.documentElement.lang || "en") }))}</p>`}<table role="table" class="list stack ${options.classes ?? ""}" data-daily ${items.length ? "" : "hidden"}><thead role="rowgroup"><tr role="row">${columns.map(([label, style]) => `<th scope="col" role="columnheader" class="${style.includes("jid") ? "jid" : style.includes(" r ") ? "r" : ""}">${style === "act" ? `<span class="sr">${escape(label)}</span>` : escape(label)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${items.map(row).join("")}</tbody></table><p class="empty" data-empty ${items.length ? "hidden" : ""}>${escape(options.empty ?? t("noData"))}</p>`;
+  function update(incoming: T[], complete = options.complete) {
+    const table = requireElement<HTMLTableElement>(
+      document,
+      "table[data-daily]",
+    );
+    const body = required(table.tBodies[0], "table body");
+    const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
+    const plan = planRows(
+      items.map((item) => item.id),
+      incoming,
+      {
+        atTop: window.scrollY === 0,
+        selected:
+          !!body.querySelector(":checked") ||
+          !!document.getSelection()?.toString(),
+        focused:
+          busyField(table) ||
+          !!table.closest("main")?.querySelector("form:focus-within"),
+        dialogOpen: !!dialog,
+      },
+    );
+    let deferred = false;
+    for (const [index, { id, row: next }] of plan.existing.entries()) {
+      const previous = required(items[index], "row data");
+      const element = required(body.rows[index], "list row");
+      if (!next && !complete) continue;
+      if (
+        next &&
+        !element.hasAttribute("data-removed") &&
+        JSON.stringify(previous) === JSON.stringify(next)
+      )
+        continue;
+      if (
+        dialog &&
+        (dialog.dataset.row === id ||
+          dialog.dataset.rows?.split(",").includes(id))
+      )
+        blockDialog(dialog, t("dailyChanged"));
+      if (!next) {
+        if (busyField(element)) {
+          deferred = true;
+          continue;
+        }
+        const field = element.querySelector(".state");
+        if (field) field.outerHTML = statusBadge("deleted", t("deleted"));
+        element.querySelector(".act")?.replaceChildren();
+        element.dataset.removed = "";
+        const box = element.querySelector<HTMLInputElement>("[data-select]");
+        if (box && !box.checked) box.disabled = true;
+        continue;
+      }
+      let waiting = false;
+      for (const [i, [, , render]] of columns.entries()) {
+        const cell = required(element.cells[i], "list cell");
+        const value = render(next);
+        if (!element.hasAttribute("data-removed") && render(previous) === value)
+          continue;
+        if (cell.classList.contains("pick")) {
+          const box = cell.querySelector<HTMLInputElement>("input");
+          if (box) box.disabled = false;
+          continue;
+        }
+        if (busyField(cell)) {
+          waiting = true;
+          continue;
+        }
+        const fragment = document.createElement("template");
+        fragment.innerHTML = value;
+        if (
+          cell.childElementCount === 0 &&
+          !fragment.content.childElementCount
+        ) {
+          if (!patchReadout(cell, fragment.content.textContent)) waiting = true;
+        } else cell.replaceChildren(fragment.content);
+      }
+      if (waiting) deferred = true;
+      else {
+        items[index] = next;
+        delete element.dataset.removed;
+      }
+    }
+    const add = (rows: T[]) => {
+      if (!rows.length) return;
+      body.insertAdjacentHTML("afterbegin", rows.map(row).join(""));
+      items.unshift(...rows);
+      table.hidden = false;
+      requireElement<HTMLElement>(document, "[data-empty]").hidden = true;
+    };
+    add(plan.prepend);
+    const bar =
+      document.querySelector<HTMLElement>("[data-pending]") ??
+      document.createElement("div");
+    if (plan.pending.length) {
+      bar.dataset.pending = "";
+      bar.className = "livebar only-btn";
+      bar.setAttribute("role", "status");
+      const button =
+        bar.querySelector("button") ?? document.createElement("button");
+      button.className = "btn";
+      const text = t(options.newLabel ?? "dailyNew", {
+        count: plan.pending.length,
+      });
+      if (button.textContent !== text) button.textContent = text;
+      button.onclick = () => {
+        add(plan.pending);
+        bar.remove();
+        table.scrollIntoView();
+      };
+      if (!button.isConnected) {
+        bar.append(button);
+        table.closest("main")?.append(bar);
+      }
+    } else bar.remove();
+    return !deferred;
+  }
+  return { html, update };
+}
+
+export function copyText(button: HTMLElement, value: string, t: Translate) {
+  const site = siteCopy();
+  void (async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      requireElement<HTMLElement>(document, "#success").textContent = site(
+        "copied",
+        t("targetIdCopied"),
+      );
+    } catch {
+      const result = document.createElement("code");
+      result.tabIndex = -1;
+      result.textContent = value;
+      const error = requireElement<HTMLElement>(document, "#error");
+      error.replaceChildren(t("copyFailedSelectTheTextIn"), " ", result);
+      result.focus();
+      document.getSelection()?.selectAllChildren(result);
+    }
+    button.closest("details.menu")?.removeAttribute("open");
+  })();
+}
+
+export function showReference(
+  ref: { sourceRef: string; expiresAt: string },
+  labels: { title: string; copy: string; close: string; failed: string },
+  trigger: HTMLElement,
+) {
+  const dialog = document.createElement("dialog");
+  dialog.setAttribute("aria-label", labels.title);
+  dialog.innerHTML = `<h2>${escape(labels.title)}</h2><pre class="key" tabindex="-1"></pre><p>${escape(formatDate(ref.expiresAt, document.documentElement.lang))}</p><p role="status"></p><div class="dialog-actions"><button>${escape(labels.close)}</button><button class="primary" autofocus>${escape(labels.copy)}</button></div>`;
+  const code = requireElement<HTMLElement>(dialog, "pre");
+  code.textContent = ref.sourceRef;
+  requireElement<HTMLButtonElement>(dialog, "button").onclick = () =>
+    dialog.close();
+  requireElement<HTMLButtonElement>(dialog, ".primary").onclick = async () => {
+    const note = requireElement<HTMLElement>(dialog, "[role=status]");
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      note.textContent = siteCopy()("copied", labels.copy);
+    } catch {
+      if (dialog.open) {
+        code.focus();
+        document.getSelection()?.selectAllChildren(code);
+        note.textContent = labels.failed;
+      }
+    }
+  };
+  document.body.append(dialog);
+  dialog.addEventListener(
+    "close",
+    () => {
+      code.textContent = "";
+      dialog.remove();
+    },
+    { once: true },
+  );
+  openDialog(dialog, { trigger });
+}
+
+export function identityCheck(me: AdminIdentity) {
+  const { userId, role } = me;
+  return {
+    url: "/admin/api/v1/me",
+    change(value: unknown) {
+      const next = value as Partial<AdminIdentity>;
+      if (next.userId !== userId || next.role !== role) {
+        stopDaily();
+        document.querySelector("[data-primary]")?.remove();
+        requireElement<HTMLElement>(document, "#content").replaceChildren();
+        requireElement<HTMLButtonElement>(document, "#refresh").click();
+      }
+    },
+  };
+}
+export function menuButton(
+  attribute: string,
+  id: string,
+  label: string,
+  danger = false,
+  extra = "",
+) {
+  return `<button type="button" class="item${danger ? " danger" : ""}" data-${attribute}="${escape(id)}" ${extra}>${escape(label)}</button>`;
 }

@@ -141,7 +141,7 @@
 | TeX環境の再検証・整理・一覧更新                     |  ○   |    ○     |    ○    | `tex revalidate`、`tex cleanup`、`tex refresh`。                                                                                                                    |
 | TeX環境の操作結果を確認                             |  ○   |    ○     |    ○    | `tex operation`。                                                                                                                                                   |
 | アプリとUpdaterの稼働版・更新候補を確認             |  ○   |    ○     |    ○    | `update status`、`update check`。更新画面と `update status` には、通知のみになった理由と自動適用に戻る条件も表示されます。                                          |
-| 更新候補の一覧を更新                                |  ○   |    ○     |    ×    | `update refresh`。Webに個別の候補確認はある。                                                                                                                       |
+| 更新候補の一覧を更新                                |  ○   |    ○     |    ○    | `update refresh`。所有者は管理Webの「候補の一覧を取り直す…」も利用できます。自動更新のときは適用も始まることがあります。「更新を確認」では適用しません。 |
 | アプリの更新ポリシーを設定                          |  ○   |    ○     |    ○    | `update policy`。保存すると事前確認後の自動適用への復帰を取り消します。                                                                                             |
 | アプリを更新・ロールバック                          |  ○   |    ○     |    ○    | `update apply`、`update rollback`。                                                                                                                                 |
 | アプリ更新の操作結果・ログを確認                    |  ○   |    ○     |    ○    | `update operation`。                                                                                                                                                |
@@ -155,8 +155,13 @@
 
 | 操作                         | 対応する予定の列 | 理由・条件                                                                                                 |
 | ---------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------- |
-| 更新候補の一覧を更新         | 管理Web          | 管理APIには対応する操作がある。                                                                            |
 | バックアップから本番DBを復元 | 対話、コマンド   | 今は手順書に沿って行う。復元中は管理Web自体が止まり、ログイン情報も入れ替わるため、管理Webには追加しない。 |
+
+### 管理 Web でのジョブと API キーの操作
+
+- **ジョブ**では、一覧が自動で更新されても選択が残ります。一括削除では、確認画面に表示されたジョブだけが対象です。
+- **一括変換**で使えるキーがない場合は、別のタブで **APIキー** を開いて発行できます。元のタブに戻ると、選んだ文書を残したまま、使えるキーの一覧だけを取り直します。
+- キーの発行やローテーションの結果を確認できない場合、同じ画面からは再送できません。API キーの一覧と監査ログを確認し、発行済みで受け取れなかったキーを失効させてから発行し直します。
 
 ### ブラウザーのセッションと表示設定
 
@@ -317,8 +322,8 @@ Ownerのログイン情報とバックアップの保持設定はデータベー
 | Projectの一覧・詳細・作成・改名・削除                 |  ×   |    ○     |    ○    | `projects list`、`get`、`create`、`rename`、`delete`。                                                                                                                 |
 | 保存版を作成・再描画・関連Jobを確認                   |  ×   |    ○     |    ○    | `projects save`、`render`、`jobs`。                                                                                                                                    |
 | 保存版のSource ZIPを取得                              |  ×   |    ○     |    ○    | `projects source`。                                                                                                                                                    |
-| Projectの保存量とSourceの保持元を確認                 |  ×   |    ○     |    ×    | `projects storage`。App APIは `GET /app/api/v1/projects/:id/storage-usage` に対応するが、Web画面には表示しない。                                                       |
-| 保存版の明示的な保護と、選択した保存版の計画・整理    |  ×   |    ○     |    ×    | `projects protect`、`unprotect`、`plan-cleanup`、`cleanup`、`cleanup-status`。整理には計画の `planHash` と `--yes` が必要。                                            |
+| Projectの保存量とSourceの保持元を確認                 |  ×   |    ○     |    ○    | `projects storage`。公開Webは「保存容量と改訂の整理」で内訳と削除できない理由を表示。参照IDの一覧はCLIまたはApp APIで確認。 |
+| 保存版の明示的な保護と、選択した保存版の計画・整理    |  ×   |    ○     |    ○    | `projects protect`、`unprotect`、`plan-cleanup`、`cleanup`、`cleanup-status`。CLIでは `planHash` と `--yes` が必要。Webでは選択後に削除内容を確認。 |
 | 一時的なSourceの一覧・詳細・期限・ファイル一覧        |  ×   |    ○     |    ×    | `source list`、`source get`。Webでは所有するJobの詳細から該当Sourceだけを確認できる。                                                                                  |
 | 一時的なSourceの元のZIP・単独ファイルを取得           |  ×   |    ○     |    ○    | `source download`、`--file`。                                                                                                                                          |
 | JobのSourceと成果物をまとめて取得                     |  ×   |    ○     |    ○    | `jobs download --include-source`。Webでは単発Jobの結果ページから1つのZIPで取得。HTTP APIは `GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`。              |
@@ -342,7 +347,7 @@ Ownerのログイン情報とバックアップの保持設定はデータベー
 | 共有下書きの編集・自動保存・試し描画、文書条件の確認・編集                    | 対話、コマンド               | 端末では、手元のエディターで編集したファイルを下書きに反映する形にする。                    |
 | Job履歴の一覧、実行環境の能力・パッケージ・フォントの確認                     | 対話、コマンド               | —                                                                                           |
 | 保存版・一時的なSourceの取得、JobのSourceと成果物の一括取得                   | 対話                         | —                                                                                           |
-| Projectの保存量・保持元の確認、保存版の保護・計画・整理、一時的なSourceの一覧 | 対話、公開Web                | 今はコマンドだけで操作できる。                                                              |
+| Projectの保存量とSourceの保持元を確認                 |  ×   |    ○     |    ○    | `projects storage`。公開Webは「保存容量と改訂の整理」で内訳と削除できない理由を表示。参照IDの一覧はCLIまたはApp APIで確認。 |
 
 ## 更新手順
 

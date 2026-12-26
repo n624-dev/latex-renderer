@@ -6,8 +6,8 @@ description: Porovnejte pravidelné zálohy s body obnovení při aktualizaci, o
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "f85585500636"
-translatedFrom: "5877dcb9b4f3"
+revision: "533d191fc15a"
+translatedFrom: "cfd924a080db"
 ---
 
 ## Co se zálohuje {#何が保存されるか}
@@ -24,7 +24,7 @@ translatedFrom: "5877dcb9b4f3"
 ## Ruční vytvoření zálohy {#手動で作成する}
 
 1. Přihlaste se jako vlastník a otevřete **[Správa → Zálohy](/admin/backups/)**.
-2. Klikněte na **Vytvořit zálohu** a obnovením stránky zkontrolujte výsledek služby. V části **Poslední místní záloha** ověřte název a čas archivu. **Volné místo pro zálohy** ukazuje volné místo v cíli záloh.
+2. Vyberte **Vytvořit zálohu** a potvrďte. Výsledek se zobrazí automaticky. V části **Poslední místní záloha** ověřte název a čas archivu. **Volné místo pro zálohy** ukazuje volné místo v cíli záloh.
 3. Klikněte na **Ověřit nejnovější zálohu** a v části **Poslední ověření** zkontrolujte název souboru a čas ověření. Na serveru je k tomu potřeba dešifrovací klíč.
 
 ### Vytvoření a ověření z příkazové řádky {#コマンドで作成-検証する}

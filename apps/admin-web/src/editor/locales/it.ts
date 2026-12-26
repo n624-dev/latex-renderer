@@ -2,6 +2,45 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    symbols: "Simboli",
+    more: "Altre azioni",
+    main: "Principale",
+    appearance: "Aspetto",
+    view: "Vista",
+    dismiss: "Annulla",
+    add: "Aggiungi",
+    replace: "Sostituisci",
+    checking: "Verifica",
+    checkingErrors: "Ricerca errori",
+    errorCount: "Errori {count}",
+    location: "{path} · riga {line}",
+    notSaved: "Non salvato",
+    saveFailed: "Impossibile salvare la bozza.",
+    conflict: "Conflitto",
+    conflictReason: "Un’altra scheda o dispositivo ha modificato la bozza.",
+    retained: "Le modifiche restano qui.",
+    shifted: "Se la bozza è più recente, le righe possono variare.",
+    revisionHint:
+      "Salva una nuova revisione separata dal salvataggio automatico.",
+    waitingPdf: "Il PDF precedente resta visibile fino a fine compilazione.",
+    previousPdf: "Compilazione fallita. PDF precedente (bozza {version}).",
+    signIn: "Accedi di nuovo",
+    signedOut: "Sessione scaduta.",
+    forbidden: "Accesso negato.",
+    recovered: "Connessione ripristinata",
+    resources: "In attesa di risorse del server",
+    missingMath: "Delimitatore matematico mancante",
+    checkMath: "Controlla i simboli $ intorno alla formula.",
+    missingBrace: "Manca una graffa chiusa",
+    extraBrace: "Graffa chiusa in eccesso",
+    checkBraces: "Controlla le coppie di graffe.",
+    missingStart: "Manca l’inizio del documento",
+    checkStart:
+      "Verifica se manca \\begin{document} o se è preceduto da testo.",
+    undefinedCommand: "Comando non definito",
+    checkCommand: "Controlla la grafia e i pacchetti necessari.",
+    original: "Messaggio originale",
+    stopped: "TeX si è fermato dopo il testo sottolineato.",
     restoreUnsavedFailed:
       "Impossibile ripristinare le modifiche. Riprova o salva una copia.",
     recoveryFile: "Nome del file: {path}",
@@ -12,11 +51,15 @@ export default {
     openLatestDraft: "Apri la bozza più recente",
     currentServerFile: "Versione sul server",
     applyMyEdits: "Applica le mie modifiche a questo file",
-    conflictFileMissing: "Il file non è presente nella bozza attuale. Salva una copia per conservare le modifiche.",
-    conflictReviewHint: "Controlla le righe modificate. Applicando le modifiche, il file verrà sostituito con la copia che hai modificato.",
-    conflictChangedAgain: "La bozza è cambiata di nuovo prima che le tue modifiche fossero applicate. Ricarica il confronto per controllare la versione più recente.",
+    conflictFileMissing:
+      "Il file non è presente nella bozza attuale. Salva una copia per conservare le modifiche.",
+    conflictReviewHint:
+      "Controlla le righe modificate. Applicando le modifiche, il file verrà sostituito con la copia che hai modificato.",
+    conflictChangedAgain:
+      "La bozza è cambiata di nuovo prima che le tue modifiche fossero applicate. Ricarica il confronto per controllare la versione più recente.",
     reloadComparison: "Ricarica il confronto",
-    previewReload: "Dopo un aggiornamento del server, l’anteprima è in PNG. Salva le modifiche prima di ricaricare la pagina per ripristinare l’anteprima PDF.",
+    previewReload:
+      "Dopo un aggiornamento del server, l’anteprima è in PNG. Salva le modifiche prima di ricaricare la pagina per ripristinare l’anteprima PDF.",
     skipContent: "Vai al contenuto",
     appNavigation: "Navigazione dell’applicazione",
     appRender: "Converti in PDF",
@@ -74,8 +117,7 @@ export default {
     saving: "Salvataggio…",
     saved: "Bozza salvata",
     unsaved: "Modifiche non salvate",
-    conflict:
-      "Un’altra scheda o un altro dispositivo ha modificato la bozza. Esamina il conflitto per recuperare le tue modifiche.",
+
     attachment: "Questo file è disponibile per il compilatore.",
     queued: "In attesa di compilazione",
     validating: "Verifica dei file di input",

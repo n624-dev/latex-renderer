@@ -4,10 +4,10 @@ category: Web uygulaması
 title: Belgeleri tarayıcıda dönüştürme
 description: TeX dosyası veya ZIP arşivinden PDF oluşturun ve önceki dönüşümlerin sonuçlarını görüntüleyin.
 navOrder: 12
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "9d2bf43c2c34"
-translatedFrom: "0949fa7f816b"
+revision: "d1621bdf2352"
+translatedFrom: "3c6b3029fc56"
 ---
 
 ## Tarayıcıda PDF oluşturma {#ブラウザでpdfへ変換}
@@ -31,7 +31,7 @@ LuaLaTeX dışında bir motor kullanacaksanız **Hedef ve çıktı seçenekleri 
 3. Yazmaya ara verdiğinizde PDF’nin güncellenmesi için **Otomatik derleme** seçeneğini açın. Hemen güncellemek için **Derle** düğmesine basın.
 4. Kaynakları geçmişte saklamak için **Sürümü kaydet** düğmesine basın. Kayıtlı bir sürümden devam etmek için **Bu revizyondan düzenle** seçeneğini kullanın. Mevcut bir taslak varsa üzerine yazılmadan önce onay istenir.
 
-Dosya eklemek veya iliştirmek için **Dosyaları yönet** seçeneğini açın. Motoru, otomatik derlemeyi ve görüntüleme dilini değiştirmek veya bir sürüm kaydetmek için **Ayarlar** bölümünü kullanın. PDF panelindeki **⋯** düğmesi yakınlaştırma ve PNG seçeneklerini açar.
+Kod panelindeki **⋯** menüsünden dosya ekleyin. Derleme düğmesinin yanındaki **⋯** menüsünden sürüm kaydedebilir ve ayarları açabilirsiniz. PDF görünüm menüsünden yakınlaştırmayı ve PNG biçimini seçebilirsiniz.
 
 Derleme başarısız olursa taslak ve son başarılı PDF korunur. Dosya adı ve satır numarası olan bir hatayı seçerek ilgili satıra gidebilirsiniz. Mobilde **Kod**, **PDF** ve **Hatalar** arasında geçiş yapın. PDF yavaş görüntüleniyorsa **PNG (hafif önizleme)** seçeneğini kullanın.
 
@@ -51,6 +51,7 @@ Başlangıçta yalnızca ilk sayfanın PNG önizlemesi oluşturulur. Diğer sayf
 
 - **[Geçmiş](/app/history/)** işlem durumunu ve sonuç dosyalarını gösterir. Tarayıcıyı kapattıktan sonra aynı sonuç sayfasına dönebilirsiniz.
 - **[Projeler](/app/projects/)** kayıtlı belgeleri ve revizyonları gösterir. Önceki kaynakları dönüştürmek için revizyonu açıp **Yeniden dönüştür** düğmesine basın.
+- Hesap menüsünden [Depolama](/app/storage/) bölümünü açın. Silinecek büyük sonuçları seçin. Önce projesiz girdileri kaydedin.
 - Sunucudaki LaTeX paketlerini ve yazı tiplerini **[İşleme ortamı](/app/environment/)** bölümünde arayabilirsiniz.
 
 ## Kaynağı indirme {#source-downloads}

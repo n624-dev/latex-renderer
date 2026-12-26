@@ -4,10 +4,10 @@ category: Webová aplikace
 title: Převod dokumentů v prohlížeči
 description: Vytvořte PDF ze souboru TeX nebo ZIP a prohlédněte si výsledky dřívějších převodů.
 navOrder: 12
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "4f6ef495d0ba"
-translatedFrom: "0949fa7f816b"
+revision: "1e677bbbf266"
+translatedFrom: "3c6b3029fc56"
 ---
 
 ## Vytvoření PDF v prohlížeči {#ブラウザでpdfへ変換}
@@ -31,7 +31,7 @@ Chcete-li použít jiný engine než LuaLaTeX, vyberte jej v části **Cíl a mo
 3. Zapněte **Automatická kompilace**, chcete-li aktualizovat PDF po přerušení psaní. Pro okamžitou aktualizaci klikněte na **Kompilovat**.
 4. Kliknutím na **Uložit verzi** uložíte vstup do historie. Pomocí **Upravit z této revize** můžete pokračovat ze dříve uložené verze. Pokud už koncept existuje, před přepsáním se zobrazí žádost o potvrzení.
 
-Chcete-li přidat nebo přiložit soubory, otevřete **Spravovat soubory**. V nabídce **Nastavení** můžete změnit sázecí systém, automatickou kompilaci a jazyk rozhraní nebo uložit verzi. Tlačítko **⋯** v panelu PDF otevře možnosti přiblížení a zobrazení PNG.
+Soubory přidáte přes **⋯** v panelu kódu. V nabídce **⋯** vedle tlačítka kompilace můžete uložit verzi a otevřít nastavení. V nabídce zobrazení PDF najdete přiblížení a formát PNG.
 
 Při chybě překladu zůstane zachován koncept a poslední úspěšně vytvořené PDF. Kliknutím na chybu s názvem souboru a číslem řádku přejdete na příslušný řádek. Na telefonu přepínejte mezi **Kód**, **PDF** a **Chyby**. Načítá-li se PDF pomalu, použijte **PNG (úsporný náhled)**.
 
@@ -51,6 +51,7 @@ Na začátku vznikne pouze náhled PNG první strany. Další se vytvoří při 
 
 - **[Historie](/app/history/)** zobrazuje průběh a výsledné soubory. Na stejnou stránku výsledků se můžete vrátit i po zavření prohlížeče.
 - **[Projekty](/app/projects/)** obsahují uložené dokumenty a revize. Otevřete revizi a klikněte na **Převést znovu**, chcete-li použít dřívější vstup.
+- V nabídce účtu otevřete [Úložiště](/app/storage/). Vyberte velké výsledky ke smazání. Nejprve uložte vstupy bez projektu.
 - V části **[Prostředí vykreslování](/app/environment/)** můžete hledat balíčky LaTeX a písma dostupná na serveru.
 
 ## Stažení vstupu {#source-downloads}

@@ -4,10 +4,10 @@ category: Proyectos
 title: Preparar archivos TeX y ZIP
 description: Elige los archivos que vas a enviar, comprueba los límites y configura plantillas y bibliografías para cada motor.
 navOrder: 50
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "dae80cba4cc3"
-translatedFrom: "0d1af2c80d15"
+revision: "855b6b941d7e"
+translatedFrom: "c13ad4f9bc51"
 ---
 
 ## Estructura del proyecto {#構成}
@@ -66,6 +66,10 @@ Los documentos convertidos en la aplicación web (`/app/`) se guardan en proyect
 - **Convertir una revisión anterior.** Pulsa **Convertir de nuevo** para usar el documento y el motor guardados. Si cambias aquí el formato de salida, el resultado se añade al historial de conversiones de la misma revisión.
 - **Uso compartido y eliminación.** La aplicación web, la CLI, la API HTTP y MCP comparten los proyectos y revisiones del usuario. Eliminar un proyecto oculta su registro. Las entradas y salidas existentes se limpian según su plazo de conservación. Contacta con el administrador si necesitas borrarlas por completo de inmediato. Las entradas referenciadas por revisiones activas cuentan para la cuota del usuario. Consulta [Uso compartido y conservación](/es/docs/reference/#保存プロジェクトの共有-保持).
 
+El menú de la revisión (…) muestra las conversiones y permite elegir la versión final. Eliminar el proyecto borra el borrador. El ZIP de la última revisión excluye los cambios sin guardar.
+
+**[Espacio y limpieza de revisiones](/app/storage/)** · Si falta espacio, elija un proyecto y quite revisiones antiguas. Las revisiones desaparecen de inmediato y para siempre. El espacio se libera tras la caducidad y la protección de copias.
+
 ### Versión final de un proyecto {#project-final-version}
 
 El propietario puede marcar como versión final un trabajo terminado de una revisión guardada concreta cuyo PDF publicado siga vigente. Mientras esté seleccionado, se conservan sin caducidad el PDF y las salidas SVG publicadas. Quita la selección antes de eliminar el proyecto o el trabajo seleccionado. Al quitarla o sustituirla se restablece el plazo original del trabajo anterior, que puede haber vencido.
@@ -97,7 +101,7 @@ Abre un proyecto guardado y elige **Editar TeX**. Los cambios se guardan en el b
 
 Los proyectos nuevos se abren con un `main.tex` vacío. Mientras el documento principal esté vacío puedes empezar con una plantilla. Para retomar una versión guardada, elige **Editar desde esta revisión**. Si ya tienes un borrador, confirma antes de reemplazarlo.
 
-Para compilar solo cuando lo necesites, desactiva **Compilación automática** y pulsa **Compilar**. Elige **Salidas de la versión guardada** y pulsa **Guardar una versión** para conservar el borrador y sus ajustes. Si necesitas SVG, abre la revisión guardada y pulsa **Convertir de nuevo**.
+Para compilar solo cuando lo necesites, desactiva **Compilación automática** y pulsa **Compilar**. Elige **⋯** → **Guardar una versión** → **Salidas de la versión guardada** y pulsa **Guardar una versión** para conservar el borrador y sus ajustes. Si necesitas SVG, abre la revisión guardada y pulsa **Convertir de nuevo**.
 El editor muestra el estado de compilación y la vista previa mientras trabajas.
 
 ## Archivos excluidos del envío {#送信から除外されるもの}

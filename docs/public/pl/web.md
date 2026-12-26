@@ -4,10 +4,10 @@ category: Aplikacja internetowa
 title: Konwersja dokumentów w przeglądarce
 description: Utwórz PDF z pliku TeX lub archiwum ZIP i przeglądaj wyniki wcześniejszych konwersji.
 navOrder: 12
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "fee4821db215"
-translatedFrom: "0949fa7f816b"
+revision: "fc6c3849e703"
+translatedFrom: "3c6b3029fc56"
 ---
 
 ## Tworzenie PDF w przeglądarce {#ブラウザでpdfへ変換}
@@ -31,7 +31,7 @@ Aby użyć innego silnika niż LuaLaTeX, wybierz go w **Miejsce zapisu i opcje w
 3. Włącz **Automatyczna kompilacja**, aby PDF aktualizował się po przerwie w pisaniu. Aby zaktualizować go od razu, kliknij **Kompiluj**.
 4. Kliknij **Zapisz wersję**, aby zachować źródła w historii. Polecenie **Edytuj od tej rewizji** pozwala kontynuować pracę od zapisanej wersji. Jeśli szkic już istnieje, aplikacja wymaga potwierdzenia przed jego zastąpieniem.
 
-Aby dodać lub załączyć pliki, wybierz **Zarządzaj plikami**. W sekcji **Ustawienia** możesz zmienić silnik, automatyczną kompilację i język wyświetlania lub zapisać wersję. Przycisk **⋯** w panelu PDF otwiera opcje powiększenia i PNG.
+Dodaj pliki przez **⋯** w panelu kodu. Menu **⋯** obok przycisku kompilacji pozwala zapisać wersję i otworzyć ustawienia. Powiększenie i format PNG znajdziesz w menu widoku PDF.
 
 W razie błędu kompilacji szkic i ostatni poprawny PDF pozostają dostępne. Wybierz błąd z nazwą pliku i numerem wiersza, aby przejść do tego wiersza. Na telefonie przełączaj się między **Kod**, **PDF** i **Błędy**. Jeśli PDF wolno się wyświetla, użyj **PNG (lekki podgląd)**.
 
@@ -51,6 +51,7 @@ Początkowo powstaje tylko podgląd PNG pierwszej strony. Kolejne są generowane
 
 - **[Historia](/app/history/)** pokazuje postęp i pliki wynikowe. Do tej samej strony wyników możesz wrócić po zamknięciu przeglądarki.
 - W sekcji **[Projekty](/app/projects/)** znajdziesz zapisane dokumenty i rewizje. Aby ponownie przetworzyć wcześniejsze źródła, otwórz rewizję i kliknij **Konwertuj ponownie**.
+- Otwórz [Miejsce](/app/storage/) w menu konta. Wybierz duże wyniki do usunięcia. Najpierw zapisz dane bez projektu.
 - W sekcji **[Środowisko renderowania](/app/environment/)** możesz wyszukiwać pakiety LaTeX i czcionki dostępne na serwerze.
 
 ## Pobieranie wejścia {#source-downloads}

@@ -163,7 +163,7 @@ it("keeps dense API examples usable and searchable on a small screen", async () 
     const toc = page.locator(".docs-toc");
     const curl = toc.getByRole("link", { name: "curlの例" });
     expect(await curl.isVisible()).toBe(false);
-    await toc.getByText("ページ内目次", { exact: true }).click();
+    await toc.getByText("このページの内容", { exact: true }).click();
     await curl.click();
 
     const example = page.locator(".docs-details").filter({

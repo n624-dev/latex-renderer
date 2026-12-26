@@ -4,8 +4,21 @@ import {
   createAdminMessage,
   validateAdminCatalogs,
 } from "../apps/admin-web/src/admin-messages.js";
-import { createBackups } from "../apps/admin-web/src/browser/admin/backups.js";
+import {
+  archiveTime,
+  createBackups,
+} from "../apps/admin-web/src/browser/admin/backups.js";
 import { createControls } from "../apps/admin-web/src/browser/admin/controls.js";
+
+vi.mock(
+  "../apps/admin-web/src/browser/admin/management-refresh.js",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../apps/admin-web/src/browser/admin/management-refresh.js")
+    >()),
+    managementRefresh: () => ({ watch: vi.fn() }),
+  }),
+);
 
 const retentionStatus = {
   schedule: "custom",
@@ -21,7 +34,12 @@ const retentionStatus = {
 it.each([false, true])(
   "keeps backup actions usable without suggested limits (retention unavailable=%s)",
   async (unavailable) => {
-    const root = { innerHTML: "", isConnected: true };
+    const root = {
+      innerHTML: "",
+      isConnected: true,
+      querySelector: () => ({}),
+      onclick: null,
+    };
     const out = {
       insertAdjacentHTML: vi.fn(),
       querySelector: vi.fn(() => root),
@@ -45,24 +63,22 @@ it.each([false, true])(
       me: { role: "owner" as const },
       request,
     };
-    const bindAction = vi.fn();
+
     await createBackups({
       ...input,
       ...createControls({ ...input, refreshPage: () => Promise.resolve() }),
-      bindAction,
     }).backups();
 
     expect(request.mock.calls).toEqual([
       ["/backups/status"],
       ["/backups/retention"],
     ]);
-    expect(bindAction).toHaveBeenCalledWith(
-      "[data-backup]",
-      expect.any(Function),
-    );
+    expect(root.onclick).toBeTypeOf("function");
+    expect(root.innerHTML).toContain('data-backup="create"');
+    expect(root.innerHTML).toContain('data-backup="verify"');
     expect(root.innerHTML).toContain("Create backup");
     expect(root.innerHTML).toContain("Verify latest backup");
-    expect(root.innerHTML).toContain("Backup: Idle / Verification: Idle");
+    expect(root.innerHTML.match(/>Idle</g)).toHaveLength(2);
     expect(root.innerHTML).not.toContain("retention-form");
     expect(root.innerHTML).toContain(
       unavailable
@@ -71,7 +87,7 @@ it.each([false, true])(
     );
     if (!unavailable) {
       expect(root.innerHTML).toContain("Custom");
-      expect(root.innerHTML).toContain("0 byte");
+      expect(root.innerHTML).toContain("0 B");
     }
   },
 );
@@ -96,4 +112,14 @@ it("does not request backup data for an administrator without owner access", asy
   }).backups();
   expect(input.request).not.toHaveBeenCalled();
   expect(out.textContent).toBe(adminCatalog("en").ownerBackups);
+});
+
+it("uses only valid archive timestamps for local display", () => {
+  expect(archiveTime("latex-renderer-2026-01-02T03-04-05.678Z.tar.age")).toBe(
+    "2026-01-02T03:04:05.678Z",
+  );
+  expect(
+    archiveTime("latex-renderer-2026-02-30T03-04-05.678Z.tar.age"),
+  ).toBeUndefined();
+  expect(archiveTime("other.tar.age")).toBeUndefined();
 });

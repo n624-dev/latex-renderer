@@ -4,10 +4,10 @@ category: Web app
 title: Edit and compile in the browser
 description: Compile a TeX file or ZIP, edit project drafts, and download PDF and SVG output.
 navOrder: 12
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "70b80d8bd25f"
-translatedFrom: "0949fa7f816b"
+revision: "b9abee086a1e"
+translatedFrom: "3c6b3029fc56"
 ---
 
 ## Convert files to a PDF {#ブラウザでpdfへ変換}
@@ -31,7 +31,7 @@ To use an engine other than LuaLaTeX, open **Destination and output options** an
 3. Leave **Auto compile** on to update the PDF when you pause typing. Choose **Compile** to update it immediately.
 4. Choose **Save a revision** to keep the input in the project history. Choose **Edit from this revision** to start editing a saved version. If you have a working draft, the editor asks before replacing it.
 
-Use **Manage files** to add or attach files. Open **Settings** to change the engine, auto compile, or display language, or to save a revision. The **⋯** button in the PDF pane opens the zoom and PNG options.
+Use **⋯** in the code pane to add files. Open **⋯** next to **Compile** for **Save a revision** and **Settings**. The PDF view menu offers zoom and PNG options.
 
 If compilation fails, the editor keeps your draft and the last successful PDF. The preview identifies the draft that produced it. Select an error with a file name and line number to jump to that location. On a phone, switch between **Code**, **PDF**, and **Errors**. If the PDF is slow to display, choose **PNG (lightweight preview)**.
 
@@ -51,6 +51,7 @@ The server initially generates a PNG preview for the first page. Opening another
 
 - **[History](/app/history/)** shows conversion progress and output files. You can reopen a results page after closing your browser.
 - **[Projects](/app/projects/)** lists saved documents and revisions. To compile a previous version, open the revision and choose **Convert again**.
+- Open [Storage](/app/storage/) from the account menu. Select large results to delete. Download inputs outside projects first.
 - **[Rendering environment](/app/environment/)** lets you search for LaTeX packages and fonts installed on the server.
 
 ## Download a Source {#source-downloads}

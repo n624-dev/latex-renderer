@@ -6,8 +6,8 @@ description: Compara copias periódicas y puntos de recuperación de actualizaci
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "4c6bc3bc81b9"
-translatedFrom: "5877dcb9b4f3"
+revision: "e9e88782abb7"
+translatedFrom: "cfd924a080db"
 ---
 
 ## Qué se guarda {#何が保存されるか}
@@ -24,7 +24,7 @@ translatedFrom: "5877dcb9b4f3"
 ## Crear una copia manualmente {#手動で作成する}
 
 1. Inicia sesión como propietario y abre **[Administración → Copias de seguridad](/admin/backups/)**.
-2. Pulsa **Crear copia de seguridad** y actualiza la página para ver el resultado del servicio. En **Última copia de seguridad local**, comprueba el nombre y la hora del archivo. **Espacio libre para copias de seguridad** muestra el espacio disponible en el destino.
+2. Selecciona **Crear copia de seguridad** y confirma. El resultado aparece automáticamente. En **Última copia de seguridad local**, comprueba el nombre y la hora del archivo. **Espacio libre para copias de seguridad** muestra el espacio disponible en el destino.
 3. Pulsa **Verificar última copia** y, en **Última verificación**, comprueba el nombre del archivo y la hora. Se necesita la clave de descifrado en el servidor.
 
 ### Crear y verificar desde la línea de comandos {#コマンドで作成-検証する}

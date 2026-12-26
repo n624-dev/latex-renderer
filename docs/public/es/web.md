@@ -4,10 +4,10 @@ category: Aplicación web
 title: Convertir documentos en el navegador
 description: Crea un PDF a partir de un archivo TeX o ZIP y consulta los resultados de conversiones anteriores.
 navOrder: 12
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "95b0b9140db0"
-translatedFrom: "0949fa7f816b"
+revision: "4c91f489c8f3"
+translatedFrom: "3c6b3029fc56"
 ---
 
 ## Crear un PDF en el navegador {#ブラウザでpdfへ変換}
@@ -31,7 +31,7 @@ Para usar otro motor en lugar de LuaLaTeX, selecciónalo en **Destino y opciones
 3. Activa **Compilación automática** para actualizar el PDF cuando dejes de escribir. Para actualizarlo de inmediato, pulsa **Compilar**.
 4. Pulsa **Guardar una versión** para conservar la entrada en el historial. Con **Editar desde esta revisión** puedes retomar una versión guardada. Si ya hay un borrador, se te pedirá confirmación antes de reemplazarlo.
 
-Abre **Gestionar archivos** para añadir o adjuntar archivos. En **Ajustes** puedes cambiar el motor, la compilación automática y el idioma, o guardar una revisión. El botón **⋯** del panel PDF abre las opciones de zoom y PNG.
+Usa **⋯** en el panel de código para añadir archivos. El menú **⋯** junto a **Compilar** permite guardar una revisión y abrir los ajustes. Elige el zoom o PNG en el menú de vista del PDF.
 
 Si falla la compilación, se conservan el borrador y el último PDF correcto. Selecciona un error con nombre de archivo y número de línea para ir a esa línea. En el móvil, cambia entre **Código**, **PDF** y **Errores**. Si el PDF tarda en mostrarse, usa **PNG (vista previa ligera)**.
 
@@ -51,6 +51,7 @@ Al principio solo se genera la vista previa PNG de la primera página. Las demá
 
 - **[Historial](/app/history/)** muestra el progreso y los archivos resultantes. Puedes volver a la misma página de resultados después de cerrar el navegador.
 - **[Proyectos](/app/projects/)** muestra los documentos y revisiones guardados. Para convertir una entrada anterior, abre la revisión y pulsa **Convertir de nuevo**.
+- Abra [Almacenamiento](/app/storage/) en el menú de cuenta. Elija los resultados grandes que desea eliminar. Guarde antes las entradas sin proyecto.
 - En **[Entorno de renderizado](/app/environment/)** puedes buscar los paquetes de LaTeX y las fuentes disponibles en el servidor.
 
 ## Descargar una fuente {#source-downloads}

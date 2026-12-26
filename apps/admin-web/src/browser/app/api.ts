@@ -46,14 +46,21 @@ export async function json(
     headers,
   });
   if (!response.ok) {
+    let cleanupRetention: unknown;
     let code = "HTTP_ERROR",
       message = appMessage("theServerReturnedHttpStatus", {
         status: response.status,
       });
     try {
       const body = (await response.json()) as {
-        error?: { code?: string; message?: string; details?: unknown };
+        error?: {
+          code?: string;
+          message?: string;
+          details?: unknown;
+          cleanupRetention?: unknown;
+        };
       };
+      cleanupRetention = body.error?.cleanupRetention;
       code = body.error?.code ?? code;
       message = storageDiagnosticMessage(
         body.error?.message ?? message,
@@ -66,6 +73,7 @@ export async function json(
       code: string;
       status: number;
     };
+    if (cleanupRetention) Object.assign(error, { cleanupRetention });
     error.code = code;
     error.status = response.status;
     throw error;
@@ -73,12 +81,13 @@ export async function json(
   return response.status === 204 ? null : ((await response.json()) as unknown);
 }
 
-export async function establishSession(fetcher: Fetcher) {
+export async function establishSession(fetcher: Fetcher, resumeUser?: string) {
   const response = await fetcher("/auth/session", {
     credentials: "same-origin",
     cache: "no-store",
   });
   if (response.status === 401) {
+    if (resumeUser) return false;
     location.replace(
       `/login/?return_to=${encodeURIComponent(location.pathname + location.search)}`,
     );
@@ -90,7 +99,6 @@ export async function establishSession(fetcher: Fetcher) {
   };
   if (!response.ok || typeof session.csrfToken !== "string")
     throw new Error(session.error?.message ?? appMessage("couldNotSignIn"));
-  csrfToken = session.csrfToken;
   const me = (await json(fetcher, "/app/api/v1/me")) as {
     isAdmin: boolean;
     displayName?: string;
@@ -100,6 +108,11 @@ export async function establishSession(fetcher: Fetcher) {
     resolvedDisplayLocale?: string;
     sourceLimits?: unknown;
   };
+  if (resumeUser && me.userId !== resumeUser) {
+    clearCsrfToken();
+    return false;
+  }
+  csrfToken = session.csrfToken;
   const admin = document.querySelector<HTMLElement>("#admin-link");
   if (admin) admin.hidden = !me.isAdmin;
   const phone = document.querySelector<HTMLElement>("#admin-phone");

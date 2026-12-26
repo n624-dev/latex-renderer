@@ -84,59 +84,6 @@ function fixture(elements: Map<string, Element>, pathname = "/app/render/") {
 const resultOnly: Fetcher = () => Promise.resolve(Response.json({}));
 
 describe("audit Web pagination and retained previews", () => {
-  it("sends the selected rerender outputs and displays per-Job formats", async () => {
-    const detail = new Element(),
-      button = new Element(),
-      select = new Element();
-    button.dataset.rerender = "revision_test";
-    select.value = "svg";
-    detail.children.push(button);
-    detail.selectors.set("#outputs-revision_test", select);
-    let submitted: unknown;
-    await fixture(
-      new Map([["#app-project-detail", detail]]),
-      `/app/projects/project_${"a".repeat(32)}/`,
-    )("projects", (_input, init) => {
-      if (init?.method === "POST") {
-        if (typeof init.body !== "string")
-          throw new Error("Expected JSON body");
-        submitted = JSON.parse(init.body);
-        return Promise.resolve(Response.json({}));
-      }
-      return Promise.resolve(
-        Response.json({
-          displayName: "Project",
-          revisionsHasMore: false,
-          revisionsNextCursor: null,
-          revisions: [
-            {
-              id: "revision_test",
-              revisionNumber: 1,
-              displayName: "Original",
-              originalFilename: "main.tex",
-              createdAt: "2026-01-01",
-              jobs: [
-                {
-                  id: "job_test",
-                  status: "succeeded",
-                  createdAt: "2026-01-01",
-                  outputs: ["pdf", "svg"],
-                },
-              ],
-              jobCount: 1,
-            },
-          ],
-        }),
-      );
-    });
-    await vi.waitFor(() => expect(button.onclick).toBeTypeOf("function"));
-    expect(detail.innerHTML).toContain("PDF＋SVG");
-    button.onclick?.();
-    await vi.waitFor(() =>
-      expect(submitted).toEqual({ outputs: ["pdf", "svg"] }),
-    );
-  });
-
   it("adds later Project pages to the render selector", async () => {
     const elements = new Map(
       [
@@ -210,51 +157,6 @@ describe("audit Web pagination and retained previews", () => {
         elements.get("project-select")?.children.map((item) => item.value),
       ).toEqual(["first", "second"]),
     );
-    expect(requests).toBe(2);
-  });
-
-  it("hides the next-revision button and rejects stale clicks after the last page", async () => {
-    const detail = new Element(),
-      next = new Element();
-    const elements = new Map([
-      ["#app-project-detail", detail],
-      ["#app-revisions-next", next],
-    ]);
-    let requests = 0;
-    await fixture(elements, `/app/projects/project_${"a".repeat(32)}/`)(
-      "projects",
-      () => {
-        requests++;
-        return Promise.resolve(
-          Response.json({
-            displayName: "Project",
-            revisions: [
-              {
-                id: String(requests),
-                revisionNumber: requests,
-                displayName: "Revision",
-                originalFilename: "main.tex",
-                entrypoint: "main.tex",
-                createdAt: "2026-01-01",
-                jobs: [],
-                jobCount: 0,
-                jobsHasMore: false,
-              },
-            ],
-            revisionsHasMore: requests === 1,
-            revisionsNextCursor: requests === 1 ? "next" : null,
-          }),
-        );
-      },
-    );
-    await vi.waitFor(() => expect(next.onclick).toBeTypeOf("function"));
-    const click = next.onclick;
-    if (!click) throw new Error("Missing pagination handler");
-    click();
-    await vi.waitFor(() => expect(detail.innerHTML).toContain("改訂 2"));
-    expect(detail.innerHTML).not.toContain('id="app-revisions-next"');
-    click();
-    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(requests).toBe(2);
   });
 

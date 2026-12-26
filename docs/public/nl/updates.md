@@ -4,10 +4,10 @@ category: Eigen server
 title: De server bijwerken of een vorige versie terugzetten
 description: Installeer een stabiele versie, controleer het resultaat en kies een herstelprocedure als het misgaat.
 navOrder: 68
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "1d71b57a5a9c"
-translatedFrom: "4fcaff18fd29"
+revision: "88a8c344458f"
+translatedFrom: "f201c4271af2"
 ---
 
 ## Voor het bijwerken {#更新する前に}
@@ -51,10 +51,10 @@ De pagina toont **Mislukte stap** of **Laatst bevestigde stap**, de oorzaak, de 
 
 ## Een stabiele versie installeren {#正式版を適用する}
 
-1. Meld je aan als eigenaar en open **Beheer → Updates** (`/admin/updates/`).
-2. Voer bij elke update de exacte doelversie in en kies **Controleren op updates**. Voer die versie vlak voor het toepassen opnieuw in en controleer deze in het dialoogvenster.
-3. Kies **Downloaden, verifiëren en bijwerken**, voer de reden van de wijziging in en kies **Update starten**.
-4. Volg de stappen en de verstreken tijd tot de status **Voltooid** is. Het **bewerkings-ID** staat onder **Gedetailleerd logboek**.
+1. Meld je aan als eigenaar en open **Beheer → Software-updates** (`/admin/updates/`).
+2. Kies **Controleren op updates**. Controleren zoekt alleen naar een nieuwere versie. Het vernieuwen van de lijst kan een automatische update starten.
+3. Kies de aangeboden versie of voer via **Versie opgeven** de exacte versie in en controleer die. Controleer de doelversie, geef een reden en kies **Downloaden, verifiëren en bijwerken**.
+4. Volg de stappen en de verstreken tijd tot de status **Voltooid** is. De bewerkings-ID staat naast de verstreken tijd.
    - Is de applicatie al bijgewerkt maar de updater nog niet, controleer dan het resultaat van dezelfde bewerking en de details van de updater.
    - De bewerking gaat door als je de browser sluit. Verschijnt er tijdens een herstart een `502`, wacht dan tot de interface opnieuw verbinding maakt. Tot die tijd toont de pagina de laatst bevestigde voortgang.
    - Als de updater die de bewerking uitvoert nog geen stappen vastlegt, ziet u alleen de status en het logboek. Updates en terugzettingen van de TeX-omgeving in het beheer tonen de voortgang op dezelfde manier.

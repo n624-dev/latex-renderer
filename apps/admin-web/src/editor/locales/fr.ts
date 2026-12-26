@@ -2,6 +2,45 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    symbols: "Symboles",
+    more: "Autres actions",
+    main: "Principal",
+    appearance: "Apparence",
+    view: "Affichage",
+    dismiss: "Annuler",
+    add: "Ajouter",
+    replace: "Remplacer",
+    checking: "Vérification",
+    checkingErrors: "Recherche d’erreurs",
+    errorCount: "Erreurs {count}",
+    location: "{path} · ligne {line}",
+    notSaved: "Non enregistré",
+    saveFailed: "Impossible d’enregistrer le brouillon.",
+    conflict: "Conflit",
+    conflictReason: "Un autre onglet ou appareil a modifié le brouillon.",
+    retained: "Vos modifications restent ici.",
+    shifted: "Si le brouillon est plus récent, les lignes peuvent différer.",
+    revisionHint:
+      "Enregistre une nouvelle révision distincte de la sauvegarde automatique.",
+    waitingPdf: "Le PDF précédent reste affiché pendant la compilation.",
+    previousPdf: "Échec de compilation. PDF précédent (brouillon {version}).",
+    signIn: "Se reconnecter",
+    signedOut: "Session expirée.",
+    forbidden: "Accès refusé.",
+    recovered: "Connexion rétablie",
+    resources: "En attente de ressources du serveur",
+    missingMath: "Délimiteur mathématique manquant",
+    checkMath: "Vérifiez les $ autour de la formule.",
+    missingBrace: "Accolade fermante manquante",
+    extraBrace: "Accolade fermante en trop",
+    checkBraces: "Vérifiez les paires d’accolades.",
+    missingStart: "Début du document manquant",
+    checkStart:
+      "Vérifiez si \\begin{document} manque ou si du texte le précède.",
+    undefinedCommand: "Commande inconnue",
+    checkCommand: "Vérifiez l’orthographe et les paquets requis.",
+    original: "Message d’origine",
+    stopped: "TeX s’est arrêté après le texte souligné.",
     restoreUnsavedFailed:
       "Impossible de récupérer vos modifications. Réessayez ou enregistrez une copie.",
     recoveryFile: "Fichier : {path}",
@@ -12,11 +51,15 @@ export default {
     openLatestDraft: "Ouvrir le dernier brouillon",
     currentServerFile: "Version du serveur",
     applyMyEdits: "Appliquer mes modifications à ce fichier",
-    conflictFileMissing: "Ce fichier a disparu du brouillon actuel. Enregistrez une copie pour conserver vos modifications.",
-    conflictReviewHint: "Examinez les lignes modifiées. En appliquant vos modifications, vous remplacez le fichier par votre copie.",
-    conflictChangedAgain: "Le brouillon a de nouveau changé avant l’application de vos modifications. Rechargez la comparaison pour examiner la dernière version.",
+    conflictFileMissing:
+      "Ce fichier a disparu du brouillon actuel. Enregistrez une copie pour conserver vos modifications.",
+    conflictReviewHint:
+      "Examinez les lignes modifiées. En appliquant vos modifications, vous remplacez le fichier par votre copie.",
+    conflictChangedAgain:
+      "Le brouillon a de nouveau changé avant l’application de vos modifications. Rechargez la comparaison pour examiner la dernière version.",
     reloadComparison: "Recharger la comparaison",
-    previewReload: "Après une mise à jour du serveur, l’aperçu s’affiche en PNG. Enregistrez vos modifications avant de recharger la page pour retrouver l’aperçu PDF.",
+    previewReload:
+      "Après une mise à jour du serveur, l’aperçu s’affiche en PNG. Enregistrez vos modifications avant de recharger la page pour retrouver l’aperçu PDF.",
     skipContent: "Aller au contenu",
     appNavigation: "Navigation de l’application",
     appRender: "Convertir en PDF",
@@ -74,8 +117,7 @@ export default {
     saving: "Enregistrement…",
     saved: "Brouillon enregistré",
     unsaved: "Modifications non enregistrées",
-    conflict:
-      "Un autre onglet ou appareil a modifié le brouillon. Examinez le conflit pour récupérer vos modifications.",
+
     attachment: "Ce fichier est accessible au compilateur.",
     queued: "En attente de compilation",
     validating: "Vérification des fichiers d’entrée",

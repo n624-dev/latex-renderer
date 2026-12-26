@@ -346,3 +346,50 @@ it("defers focused, selected, nested, dialog and editable fields and restores an
     ).toBe(false);
   }
 });
+it("retains the resource-wait interval on unchanged progress and wakes on cancel", async () => {
+  const control = startRefresh({
+    mode: "progress",
+    event: vi.fn(),
+    sources: [{ url: "/job", change: vi.fn() }],
+    progressDelay: () => 4000,
+  });
+  await tick();
+  await tick(3999);
+  expect(send).toHaveBeenCalledTimes(1);
+  await tick(1);
+  await tick(3999);
+  expect(send).toHaveBeenCalledTimes(2);
+  control.refresh();
+  await tick();
+  expect(send).toHaveBeenCalledTimes(3);
+  control.stop();
+});
+
+it("retries a deferred value on forms without another return", async () => {
+  const page = start("return");
+  page.change.mockReturnValueOnce(false);
+  await tick();
+  expect(page.change).toHaveBeenCalledTimes(1);
+  await tick(2100);
+  expect(page.change).toHaveBeenCalledTimes(2);
+  await tick(900000);
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it("uses a foreground read as the initial snapshot time and still checks on return", async () => {
+  const controller = startRefresh({
+    mode: "system",
+    initialSuccess: Date.now(),
+    sources: [{ url: "/system", change: vi.fn() }],
+    event: vi.fn(),
+  });
+  await tick(29999);
+  expect(send).not.toHaveBeenCalled();
+  await tick(1);
+  expect(send).toHaveBeenCalledTimes(1);
+  show(false);
+  show(true);
+  await tick();
+  expect(send).toHaveBeenCalledTimes(2);
+  controller.stop();
+});

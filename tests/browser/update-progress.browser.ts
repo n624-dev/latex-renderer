@@ -301,6 +301,7 @@ it("announces step changes only, and shows transferred bytes without guessing a 
     await state
       .getByText("Processing · 0:04 · 10 MiB", { exact: true })
       .waitFor();
+    expect(await card.locator("progress").count()).toBe(0);
     await card.getByRole("status").evaluate((node) => {
       new MutationObserver((records) => {
         document.body.dataset.announcements = String(
@@ -319,6 +320,11 @@ it("announces step changes only, and shows transferred bytes without guessing a 
         exact: true,
       })
       .waitFor();
+    expect(
+      await card
+        .getByRole("progressbar")
+        .evaluate((el: HTMLProgressElement) => el.position),
+    ).toBe(0.25);
     await card.getByText("Elapsed time: 0:20", { exact: true }).waitFor();
     const announcements = () =>
       page.evaluate(() => document.body.dataset.announcements);
@@ -495,12 +501,11 @@ it.each(
       ]);
       await card.getByText("Elapsed time: 2:05", { exact: true }).waitFor();
       // The text of the error stays in the details, below the guidance.
-      expect(await card.locator(".operation-error").isVisible()).toBe(false);
-      await card.locator("summary").click();
+      expect(await card.locator(".operation-error").isVisible()).toBe(true);
       expect(await card.locator(".operation-error").innerText()).toBe(
         "Internal error text",
       );
-      expect(await card.locator("details p").first().textContent()).toBe(
+      expect(await card.locator(".opline .mono").textContent()).toBe(
         "Operation ID: op-1 (apply)",
       );
 
@@ -560,12 +565,12 @@ it.each(["application", "tex"] as const)(
       await card.getByRole("heading", { name: "Other step (later)" }).waitFor();
       expect(
         (await card.getByRole("listitem").allInnerTexts()).map((line) =>
-          line.replace(/\s+/g, " "),
+          line.replace(/\s+/g, " ").trim(),
         ),
       ).toEqual([
-        "✓ Other step (constructor) Done",
-        "? Other step (new-step) Unknown",
-        "▶ Other step (later) Processing",
+        "Other step (constructor) Done",
+        "Other step (new-step) Unknown",
+        "Other step (later) Processing",
       ]);
     } finally {
       await page.close();
@@ -620,7 +625,7 @@ it.each(["application", "tex"] as const)(
         log: log + "failed",
         progress: { steps: failed },
       });
-      // The page is written again after the end and then knows the running version.
+      // A fresh state read confirms the running version after the operation ends.
       await card.getByText(kinds[kind].current, { exact: true }).waitFor();
       expect(await isOpen()).toBe(true);
       expect(await focused()).toBe(true);
@@ -631,7 +636,10 @@ it.each(["application", "tex"] as const)(
         id: "op-2",
         log: "Second log",
       };
-      await page.locator("#refresh").click();
+      await page.locator(kinds[kind].apply).focus();
+      await page.evaluate(() =>
+        document.dispatchEvent(new Event("visibilitychange")),
+      );
       await page.locator('article[data-operation-id="op-2"]').waitFor();
       expect(await card.count()).toBe(1);
       expect(await isOpen()).toBe(false);
@@ -665,7 +673,6 @@ it("copies the state, operation ID, error and log", async () => {
         },
       });
     });
-    await card.locator("summary").click();
     await card.getByRole("button", { name: text.copyAllFields }).click();
     expect(await page.evaluate(() => document.body.dataset.copied)).toBe(
       "Failed\n\nOperation ID: op-1 (rollback)\n\nInternal error text\n\nFailure log",

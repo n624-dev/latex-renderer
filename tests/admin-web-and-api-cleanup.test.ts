@@ -1017,9 +1017,11 @@ describe("public and administrative Web", () => {
         }),
       ).request("/status/", { headers })
     ).text();
-    expect(status).toContain("API：応答中");
-    expect(status).toContain("レンダリング処理：応答中");
-    expect(status).toContain("ダウンロード：応答中");
+    expect(status).toContain("すべて正常に稼働中");
+    for (const name of ["API", "レンダリング処理", "ダウンロード"])
+      expect(status).toContain(
+        `${name}</td><td role="cell" class="st"><span class="state" data-icon="success"><span>稼働中</span>`,
+      );
     expect(status).toContain("最終更新");
   });
 
@@ -1079,7 +1081,7 @@ describe("public and administrative Web", () => {
     expect(markup).toContain('name="target"');
     expect(markup).toContain('name="from"');
     expect(markup).toContain('name="to"');
-    expect(adminScript).toContain("watchAdminJob");
+    expect(adminScript).toContain("watchDaily");
     expect(adminScript).toContain('esc(adminMessage("previousPage"))');
     expect(adminScript).toContain('esc(adminMessage("nextPage"))');
     expect(adminScript).toMatch(

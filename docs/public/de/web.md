@@ -4,10 +4,10 @@ category: Webanwendung
 title: Dokumente im Browser umwandeln
 description: Erstellen Sie aus einer TeX- oder ZIP-Datei ein PDF und rufen Sie frühere Ergebnisse ab.
 navOrder: 12
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "ad352818bb21"
-translatedFrom: "0949fa7f816b"
+revision: "3a5a12c5bcf4"
+translatedFrom: "3c6b3029fc56"
 ---
 
 ## Ein PDF im Browser erstellen {#ブラウザでpdfへ変換}
@@ -31,7 +31,7 @@ Um einen anderen Satzmotor als LuaLaTeX zu verwenden, wählen Sie ihn unter **Zi
 3. Aktivieren Sie **Automatisch kompilieren**, um das PDF nach einer Schreibpause zu aktualisieren. Für eine sofortige Aktualisierung klicken Sie auf **Kompilieren**.
 4. Klicken Sie auf **Version speichern**, um die Quellen im Verlauf zu behalten. Mit **Ab dieser Revision bearbeiten** können Sie eine gespeicherte Fassung weiterbearbeiten. Ist bereits ein Entwurf vorhanden, müssen Sie das Ersetzen bestätigen.
 
-Öffnen Sie **Dateien verwalten**, um Dateien hinzuzufügen oder anzuhängen. Unter **Einstellungen** können Sie die Engine, die automatische Kompilierung und die Anzeigesprache ändern oder eine Version speichern. Über **⋯** im PDF-Bereich öffnen Sie die Optionen für Zoom und PNG.
+Unter **⋯** im Codebereich können Sie Dateien hinzufügen. Im Menü **⋯** neben der Kompilierschaltfläche finden Sie die Einstellungen und können eine Revision speichern. Das PDF-Anzeigemenü bietet Zoom und PNG.
 
 Schlägt die Kompilierung fehl, bleiben der Entwurf und das letzte erfolgreiche PDF erhalten. Wählen Sie einen Fehler mit Dateiname und Zeilennummer, um zur betreffenden Zeile zu springen. Auf Mobilgeräten wechseln Sie zwischen **Code**, **PDF** und **Fehler**. Lädt das PDF langsam, verwenden Sie **PNG (ressourcenschonende Vorschau)**.
 
@@ -51,6 +51,7 @@ Zunächst wird nur die PNG-Vorschau der ersten Seite erzeugt. Weitere Seiten ent
 
 - Im **[Verlauf](/app/history/)** sehen Sie den Fortschritt und die erzeugten Dateien. Auch nach dem Schließen des Browsers können Sie dieselbe Ergebnisseite wieder aufrufen.
 - Unter **[Projekte](/app/projects/)** finden Sie gespeicherte Dokumente und Revisionen. Zum Umwandeln früherer Quellen öffnen Sie die Revision und klicken auf **Erneut umwandeln**.
+- Öffnen Sie [Speicherplatz](/app/storage/) im Kontomenü. Wählen Sie große Ergebnisse zum Löschen aus. Sichern Sie vorher Eingaben ohne Projekt.
 - In der **[Render-Umgebung](/app/environment/)** können Sie nach LaTeX-Paketen und Schriftarten auf dem Server suchen.
 
 ## Quelle herunterladen {#source-downloads}

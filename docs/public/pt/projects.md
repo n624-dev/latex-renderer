@@ -4,10 +4,10 @@ category: Projetos
 title: Preparar arquivos TeX e ZIP
 description: Selecione os arquivos para envio, confira os limites e configure modelos e bibliografias para cada motor.
 navOrder: 50
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "4f53ee878ebc"
-translatedFrom: "0d1af2c80d15"
+revision: "c0f6d792651a"
+translatedFrom: "c13ad4f9bc51"
 ---
 
 ## Estrutura do projeto {#構成}
@@ -66,6 +66,10 @@ Os documentos convertidos na aplicação web (`/app/`) são salvos em projetos.
 - **Converter uma revisão anterior.** Selecione **Converter novamente** para usar o documento e o mecanismo salvos. Alterar a saída nessa etapa adiciona um resultado ao histórico da mesma revisão.
 - **Compartilhar e excluir.** O aplicativo web, a CLI, a API HTTP e o MCP compartilham os projetos e revisões do mesmo usuário. Excluir um projeto oculta o registro. Entradas e resultados existentes são removidos conforme seus prazos de retenção. Se precisar de exclusão completa imediata, contate o administrador. Entradas referenciadas por revisões ativas contam para a cota de armazenamento. Consulte [Compartilhamento e retenção](/pt/docs/reference/#保存プロジェクトの共有-保持).
 
+No menu da revisão (…), veja as conversões e escolha a versão final. Excluir o projeto apaga o rascunho. O ZIP da última revisão exclui alterações não salvas.
+
+**[Espaço e limpeza de revisões](/app/storage/)** · Se faltar espaço, escolha um projeto e remova revisões antigas. As revisões somem de imediato e para sempre. O espaço é liberado após o prazo e a proteção dos backups.
+
 ### Versão final de um projeto {#project-final-version}
 
 O proprietário pode marcar como versão final um trabalho concluído de uma revisão salva específica cujo PDF publicado ainda esteja dentro do prazo. Enquanto o trabalho estiver selecionado, o PDF e as saídas SVG publicadas são preservados sem expiração. Limpe a seleção antes de excluir o projeto ou o trabalho selecionado. Limpar ou trocar a seleção restaura o prazo original do trabalho anterior, que pode já ter vencido.
@@ -97,7 +101,7 @@ Abra um projeto salvo e escolha **Editar TeX**. As alterações são salvas auto
 
 Novos projetos começam com um `main.tex` vazio. Enquanto o documento estiver vazio, você pode escolher um modelo. Para retomar uma versão salva, selecione **Editar a partir desta revisão**. Se já houver um rascunho, confirme antes de substituí-lo.
 
-Para compilar sob demanda, desative **Compilação automática** e clique em **Compilar**. Selecione **Saídas da versão salva** e clique em **Salvar uma versão** para guardar o rascunho atual e as opções de saída. Para obter SVG, abra a revisão salva e clique em **Converter novamente**.
+Para compilar sob demanda, desative **Compilação automática** e clique em **Compilar**. Selecione **⋯** → **Salvar uma versão** → **Saídas da versão salva** e clique em **Salvar uma versão** para guardar o rascunho atual e as opções de saída. Para obter SVG, abra a revisão salva e clique em **Converter novamente**.
 Acompanhe a compilação e as prévias no próprio editor.
 
 ## Arquivos excluídos do envio {#送信から除外されるもの}

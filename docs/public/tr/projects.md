@@ -4,10 +4,10 @@ category: Projeler
 title: TeX ve ZIP dosyalarını hazırlama
 description: Gönderilecek dosyaları seçin, sınırları denetleyin ve her motor için şablonları ve kaynakçayı ayarlayın.
 navOrder: 50
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "838ced8bb32f"
-translatedFrom: "0d1af2c80d15"
+revision: "5c037ef78c8e"
+translatedFrom: "c13ad4f9bc51"
 ---
 
 ## Proje yapısı {#構成}
@@ -66,6 +66,10 @@ Web uygulamasında (`/app/`) dönüştürülen belgeler projelere kaydedilir.
 - **Önceki bir revizyonu dönüştürme.** Kayıtlı belge ve motoru kullanmak için **Yeniden dönüştür** düğmesine basın. Bu sırada çıktı biçimini değiştirirseniz sonuç aynı revizyonun dönüştürme geçmişine eklenir.
 - **Paylaşım ve silme.** Web uygulaması, CLI, HTTP API ve MCP kullanıcının projelerini ve revizyonlarını paylaşır. Proje silindiğinde kaydı gizlenir. Mevcut girdiler ve çıktılar saklama sürelerine göre temizlenir. Hemen ve tamamen silinmeleri gerekiyorsa yöneticiye başvurun. Etkin revizyonların başvurduğu girdiler kullanıcı kotasına dahildir. [Paylaşım ve saklama](/tr/docs/reference/#保存プロジェクトの共有-保持) bölümüne bakın.
 
+Revizyon menüsünde (…) dönüşümleri görün ve son sürümü seçin. Projeyi silmek taslağı da siler. En yeni revizyonun ZIP dosyası kaydedilmemiş değişiklikleri içermez.
+
+**[Depolama ve revizyon temizliği](/app/storage/)** · Gerekirse bir proje seçip eski revizyonları silin. Revizyonlar hemen ve kalıcı olarak silinir. Süre ve yedek koruması bitince alan açılır.
+
 ### Projenin son sürümü {#project-final-version}
 
 Proje sahibi, belirli bir kayıtlı revizyona ait tamamlanmış bir işi son sürüm olarak işaretleyebilir. Yayımlanmış PDF’nin süresi dolmamış olmalıdır. İş seçili kaldığı sürece PDF ve yayımlanmış SVG çıktıları süresiz saklanır. Projeyi veya seçilen işi silmeden önce seçimi kaldırın. Seçim kaldırıldığında ya da değiştirildiğinde önceki işin ilk son tarihi yeniden geçerli olur. Bu tarih geçmiş olabilir.
@@ -97,7 +101,7 @@ Kayıtlı bir proje açıp **TeX düzenle** seçeneğini kullanın. Değişiklik
 
 Yeni projeler boş bir `main.tex` ile açılır. Ana belge boşken bir şablondan başlayabilirsiniz. Kayıtlı sürümden devam etmek için **Bu revizyondan düzenle** seçeneğini kullanın. Bir taslak varsa değiştirmeden önce onaylayın.
 
-Yalnızca istediğiniz zaman derlemek için **Otomatik derleme** seçeneğini kapatıp **Derle** düğmesine basın. Taslağı ve ayarlarını korumak için **Kaydedilen sürümün çıktıları** seçip **Sürümü kaydet** düğmesine basın. SVG gerekiyorsa kayıtlı revizyonu açıp **Yeniden dönüştür** düğmesini kullanın.
+Yalnızca istediğiniz zaman derlemek için **Otomatik derleme** seçeneğini kapatıp **Derle** düğmesine basın. Taslağı ve ayarlarını korumak için **⋯** → **Sürümü kaydet** → **Kaydedilen sürümün çıktıları** seçip **Sürümü kaydet** düğmesine basın. SVG gerekiyorsa kayıtlı revizyonu açıp **Yeniden dönüştür** düğmesini kullanın.
 Düzenleyici, çalışırken derleme durumunu ve önizlemeyi gösterir.
 
 ## Yüklemeye dahil edilmeyen dosyalar {#送信から除外されるもの}

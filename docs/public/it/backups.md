@@ -6,8 +6,8 @@ description: Confronta backup periodici e punti di recupero degli aggiornamenti,
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "7bb645b358cd"
-translatedFrom: "5877dcb9b4f3"
+revision: "4bbf114018c5"
+translatedFrom: "cfd924a080db"
 ---
 
 ## Che cosa viene salvato {#何が保存されるか}
@@ -24,7 +24,7 @@ translatedFrom: "5877dcb9b4f3"
 ## Creare manualmente un backup {#手動で作成する}
 
 1. Accedi come proprietario e apri **[Amministrazione → Backup](/admin/backups/)**.
-2. Fai clic su **Crea backup** e aggiorna la pagina per vedere l’esito del servizio. In **Ultimo backup locale** controlla nome e ora dell’archivio. **Spazio libero per i backup** mostra lo spazio disponibile nella destinazione.
+2. Scegli **Crea backup** e conferma. Il risultato appare automaticamente. In **Ultimo backup locale** controlla nome e ora dell’archivio. **Spazio libero per i backup** mostra lo spazio disponibile nella destinazione.
 3. Fai clic su **Verifica ultimo backup** e in **Ultima verifica** controlla nome del file e ora. La chiave di decifratura deve essere presente sul server.
 
 ### Creare e verificare dalla riga di comando {#コマンドで作成-検証する}

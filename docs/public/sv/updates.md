@@ -4,10 +4,10 @@ category: Egen server
 title: Uppdatera servern eller återgå till föregående version
 description: Installera en stabil version, verifiera resultatet och välj en återställningsmetod vid fel.
 navOrder: 68
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "b37da9eb78b9"
-translatedFrom: "4fcaff18fd29"
+revision: "55743f863660"
+translatedFrom: "f201c4271af2"
 ---
 
 ## Före uppdateringen {#更新する前に}
@@ -51,10 +51,10 @@ Sidan visar **Misslyckat steg** eller **Senast bekräftade steg**, orsaken, den 
 
 ## Installera en stabil version {#正式版を適用する}
 
-1. Logga in som ägare och öppna **Administration → Uppdateringar** (`/admin/updates/`).
-2. Ange exakt målversion vid varje uppdatering och välj **Sök efter uppdateringar**. Skriv in versionen igen precis före installationen och kontrollera den i dialogrutan.
-3. Välj **Hämta, verifiera och uppdatera**, ange orsaken till ändringen och välj **Starta uppdatering**.
-4. Följ stegen och den förflutna tiden tills statusen är **Slutfört**. **Åtgärds-ID:t** finns under **Detaljerad logg**.
+1. Logga in som ägare och öppna **Administration → Programuppdateringar** (`/admin/updates/`).
+2. Välj **Sök efter uppdateringar**. Kontrollen söker bara efter en nyare version. En uppdatering av listan kan starta en automatisk uppdatering.
+3. Välj den föreslagna versionen eller ange och kontrollera exakt version med **Ange version**. Kontrollera målversionen, ange ett skäl och välj **Hämta, verifiera och uppdatera**.
+4. Följ stegen och den förflutna tiden tills statusen är **Slutfört**. Åtgärdens ID visas bredvid tiden som har gått.
    - Är applikationen redan uppdaterad men uppdateraren behöver ändras, kontrollera resultatet för samma åtgärd och informationen om uppdateraren.
    - Åtgärden fortsätter om du stänger webbläsaren. Om `502` visas under en omstart, vänta tills gränssnittet återansluter. Till dess visar sidan det senast bekräftade förloppet.
    - Om uppdateraren som utför åtgärden ännu inte registrerar steg visas bara status och logg. Uppdateringar och återställningar av TeX-miljön i administrationen visar förloppet på samma sätt.

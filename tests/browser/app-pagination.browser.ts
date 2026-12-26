@@ -42,9 +42,9 @@ function nextButtonFor(kind: Kind): string {
   return kind === "jobs"
     ? "#app-jobs-next"
     : kind === "projects"
-      ? "#app-projects-next"
+      ? "#project-pages-next"
       : kind === "revisionJobs"
-        ? "[data-revision-jobs-next]"
+        ? "#revision-history-next"
         : "#app-revisions-next";
 }
 
@@ -190,7 +190,7 @@ async function fixture(kind: Kind) {
       kind === "revisionJobs" &&
       url.pathname === `/app/api/v1/projects/${projectId}`
     ) {
-      cursors.push(null);
+      if (!cursors.length) cursors.push(null);
       await route.fulfill({ json: pageData(kind, false) });
       return;
     }
@@ -204,7 +204,7 @@ async function fixture(kind: Kind) {
             : `/app/api/v1/projects/${projectId}`;
     if (url.pathname === expectedApi) {
       const cursor = url.searchParams.get("cursor");
-      cursors.push(cursor);
+      if (cursor || !cursors.length) cursors.push(cursor);
       if (cursor === "next" && cursors.length === 2) {
         if (kind === "jobs")
           await new Promise((resolve) => setTimeout(resolve, 1_500));
@@ -223,6 +223,10 @@ async function fixture(kind: Kind) {
   });
   await routeWebFonts(page, origin);
   await page.goto(`${origin}${pageFor(kind)}`);
+  if (kind === "revisionJobs") {
+    await page.locator("#revisions summary").click();
+    await page.locator("[data-history]").click();
+  }
   return { page, errors, cursors, releaseSecond };
 }
 
@@ -266,9 +270,15 @@ describe("App pagination retry in a real browser", () => {
         await button.waitFor();
         await button.click();
         await expect.poll(() => button.isEnabled()).toBe(true);
-        expect(await page.locator("#app-error").textContent()).toContain(
-          "Temporary failure",
-        );
+        expect(
+          await page
+            .locator(
+              kind === "revisionJobs"
+                ? "dialog[open] .dialog-error"
+                : "#app-error",
+            )
+            .textContent(),
+        ).toContain("Temporary failure");
         expect(cursors).toEqual([null, "next"]);
         await button.click();
         await expect.poll(() => cursors.length).toBe(3);
@@ -279,12 +289,19 @@ describe("App pagination retry in a real browser", () => {
         }, selector);
         await new Promise((resolve) => setTimeout(resolve, 50));
         expect(cursors).toEqual([null, "next", "next"]);
+        const stale = await button.elementHandle();
         releaseSecond();
         await button.waitFor({ state: "detached" });
+        if (kind === "revisions") {
+          await stale.evaluate((el) => (el as HTMLButtonElement).click());
+          expect(cursors).toEqual([null, "next", "next"]);
+        }
         const content = await page.locator("main").textContent();
         expect(content).toContain("First");
         if (kind === "revisionJobs") {
-          expect(await page.locator('a[href^="/app/jobs/"]').count()).toBe(2);
+          expect(
+            await page.locator('dialog a[href^="/app/jobs/"]').count(),
+          ).toBe(2);
           expect(content).not.toContain("詳細APIのcursor");
         } else expect(content).toContain("Second");
         expect(errors).toEqual([]);

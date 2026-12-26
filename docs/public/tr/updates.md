@@ -4,10 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: Sunucuyu güncelleme veya önceki sürüme dönme
 description: Kararlı sürümü uygulayın, sonucu doğrulayın ve hata durumunda uygun kurtarma yolunu seçin.
 navOrder: 68
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "62571c4c80da"
-translatedFrom: "4fcaff18fd29"
+revision: "ddbf8fa40868"
+translatedFrom: "f201c4271af2"
 ---
 
 ## Güncellemeden önce {#更新する前に}
@@ -51,10 +51,10 @@ Sayfada **Başarısız adım** veya **Son doğrulanan adım**, neden, geçerli s
 
 ## Kararlı sürümü uygulama {#正式版を適用する}
 
-1. Sahip olarak giriş yapıp **Yönetim → Güncellemeler** (`/admin/updates/`) bölümünü açın.
-2. Her güncellemede hedef sürümü tam olarak girip **Güncellemeleri denetle** seçeneğini seçin. Uygulamadan hemen önce sürümü tekrar girin ve iletişim kutusunda doğrulayın.
-3. **İndir, doğrula ve güncelle** seçeneğini kullanın, değişiklik nedenini girip **Güncellemeyi başlat** seçeneğine tıklayın.
-4. Durum **Başarıyla tamamlandı** olana kadar adımları ve geçen süreyi izleyin. **İşlem kimliği**, **Ayrıntılı günlük** bölümündedir.
+1. Sahip olarak giriş yapıp **Yönetim → Yazılım güncellemeleri** (`/admin/updates/`) bölümünü açın.
+2. **Güncellemeleri denetle** seçeneğini kullanın. Denetim yalnızca yeni sürüm arar. Listeyi yenilemek otomatik güncellemeyi başlatabilir.
+3. Önerilen sürümü seçin veya **Sürüm belirt** ile tam sürümü girip kontrol edin. Hedefi doğrulayın, gerekçeyi yazın ve **İndir, doğrula ve güncelle** seçeneğini kullanın.
+4. Durum **Başarıyla tamamlandı** olana kadar adımları ve geçen süreyi izleyin. İşlem kimliği geçen sürenin yanında görünür.
    - Uygulama güncel olsa da güncelleyicinin değişmesi gerekiyorsa aynı işlemin sonucuna ve güncelleyici ayrıntılarına bakın.
    - Tarayıcıyı kapatsanız da işlem sürer. Yeniden başlatılırken `502` görürseniz arayüzün tekrar bağlanmasını bekleyin. O zamana kadar sayfa son doğrulanan ilerlemeyi gösterir.
    - İşlemi yürüten güncelleyici adımları henüz kaydetmiyorsa yalnızca durum ve günlük görünür. Yönetimdeki TeX ortamı güncellemeleri ve geri almaları da ilerlemeyi aynı şekilde gösterir.

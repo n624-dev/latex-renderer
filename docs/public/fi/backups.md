@@ -6,8 +6,8 @@ description: Vertaile ajastettuja varmuuskopioita ja päivitysten palautuspistei
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "bcfaafb7ea67"
-translatedFrom: "5877dcb9b4f3"
+revision: "2c03f9659d65"
+translatedFrom: "cfd924a080db"
 ---
 
 ## Varmuuskopion sisältö {#何が保存されるか}
@@ -24,7 +24,7 @@ translatedFrom: "5877dcb9b4f3"
 ## Varmuuskopion luominen käsin {#手動で作成する}
 
 1. Kirjaudu omistajana ja avaa **[Hallinta → Varmuuskopiot](/admin/backups/)**.
-2. Valitse **Luo varmuuskopio** ja päivitä sivu nähdäksesi palvelun tuloksen. Tarkista arkiston nimi ja ajankohta kohdasta **Uusin paikallinen varmuuskopio**. **Varmuuskopioiden vapaa tila** näyttää tallennuskohteen vapaan tilan.
+2. Valitse **Luo varmuuskopio** ja vahvista. Tulos näkyy automaattisesti. Tarkista arkiston nimi ja ajankohta kohdasta **Uusin paikallinen varmuuskopio**. **Varmuuskopioiden vapaa tila** näyttää tallennuskohteen vapaan tilan.
 3. Valitse **Tarkista uusin varmuuskopio** ja tarkista tiedostonimi ja ajankohta kohdasta **Viimeisin tarkistus**. Palvelimella täytyy olla purkuavain.
 
 ### Luominen ja tarkistaminen komentoriviltä {#コマンドで作成-検証する}

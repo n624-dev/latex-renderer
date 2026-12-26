@@ -106,6 +106,8 @@ export async function startEditorBrowserFixture({
     if (path === "/app/api/v1/me") return json({ isAdmin: false });
     if (path === "/app/api/v1/environment")
       return json({ engines: ["lualatex"] });
+    if (path === draftPath.slice(0, -6))
+      return json({ displayName: "Sample project", revisions: [] });
     if (path === draftPath) return json(draft());
     if (path === draftPath + "/file") {
       if (method === "GET")

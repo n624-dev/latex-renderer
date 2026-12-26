@@ -1,3 +1,11 @@
+import { compareReleaseVersions } from "../../../../../deploy/scripts/release-version.mjs";
+import { statusBadge } from "../status.js";
+import {
+  managementRefresh,
+  adminSource,
+  invalidateDialog,
+  updatePanel,
+} from "./management-refresh.js";
 import { updateCompletion } from "@latex-renderer/shared/update-completion";
 import type { AdminInput, AdminView } from "./view.js";
 import { formText, requireElement } from "./view.js";
@@ -44,22 +52,28 @@ export function updateOperationLabel(
   );
 }
 
-export function createUpdates({
-  adminMessage,
-  adminAction,
-  beginManagerWatch,
-  bytes,
-  confirmDialog,
-  err,
-  esc,
-  jsonBody,
-  me,
-  ok,
-  out,
-  request,
-  section,
-  watchManagerOperation,
-}: AdminView) {
+export function createUpdates(view: AdminView) {
+  const {
+    adminMessage,
+    adminAction,
+    beginManagerWatch,
+    bytes,
+    confirmDialog,
+    err,
+    esc,
+    jsonBody,
+    me,
+    ok,
+    out,
+    request,
+    formDialog,
+  } = view;
+  const t = adminMessage;
+  let live: ReturnType<typeof managementRefresh>;
+  let pending = false,
+    stale = false;
+  let last: UpdateOperation | undefined;
+  let refreshDialog: HTMLDialogElement | undefined;
   let currentState: UpdateState | undefined;
   let operationRequestPending = false;
   let receiptRecovery:
@@ -67,15 +81,20 @@ export function createUpdates({
 
   function syncUpdateActions() {
     const state = currentState;
-    const blocked = !state || operationRequestPending;
+    const blocked =
+      !state ||
+      operationRequestPending ||
+      stale ||
+      pending ||
+      Boolean(state.activeOperationId);
     for (const button of document.querySelectorAll<HTMLButtonElement>(
-      "#update-policy-form button, #update-check, #update-apply, #update-rollback",
+      "[data-update-action]",
     )) {
-      const startsOperation =
-        button.id === "update-apply" || button.id === "update-rollback";
+      const startsOperation = button.id !== "update-check";
       button.disabled =
         blocked ||
         (startsOperation && receiptRecovery !== undefined) ||
+        (button.id === "update-refresh" && !state.policy) ||
         (button.id === "update-rollback" &&
           (!state.previousReleaseId || !state.previousRollbackCompatible));
     }
@@ -99,12 +118,29 @@ export function createUpdates({
   ) {
     return request(`/updates/${path}`, { method: "POST", ...jsonBody(input) });
   }
+  const operationTarget = (s: UpdateState) =>
+    JSON.stringify([
+      s.installed,
+      s.available?.version,
+      s.available?.unavailableReason,
+      s.previousReleaseId,
+      s.previousRollbackCompatible,
+      s.activeOperationId,
+      s.policy,
+    ]);
   async function postOperation<Path extends "apply" | "rollback">(
     path: Path,
     input: UpdateRequests[Path],
     state: UpdateState,
   ) {
-    if (state !== currentState || operationRequestPending || receiptRecovery)
+    if (
+      !currentState ||
+      stale ||
+      pending ||
+      operationTarget(state) !== operationTarget(currentState) ||
+      operationRequestPending ||
+      receiptRecovery
+    )
       throw invalidResponse();
     operationRequestPending = true;
     syncUpdateActions();
@@ -121,7 +157,8 @@ export function createUpdates({
             ? "applicationUpdateOperationStarted"
             : "rollbackStarted",
         );
-        startUpdateOperation(operation);
+        renderUpdateOperation(operation);
+        watchOperation(id, true);
         return;
       }
       receiptRecovery = {
@@ -129,21 +166,12 @@ export function createUpdates({
         previousId: state.activeOperationId ?? state.lastOperationId ?? null,
       };
       ok.textContent = "";
-      if (id !== null) watchUnconfirmedReceipt(id);
-      else void adminAction(updates)();
+      if (id !== null) watchOperation(id, true);
+      else watchState(true);
     } finally {
       operationRequestPending = false;
       syncUpdateActions();
     }
-  }
-  async function readOperation(id: string, signal: AbortSignal) {
-    const operation = await request(
-      "/updates/operations/" + encodeURIComponent(id),
-      { signal },
-    );
-    if (!isUpdateOperation(operation) || operation.id !== id)
-      throw invalidResponse();
-    return operation;
   }
   function updateVersion(value: string | null | undefined) {
     return value ? "v" + value : "—";
@@ -161,7 +189,7 @@ export function createUpdates({
   ) {
     const target = document.querySelector("#update-operation");
     if (!target) return;
-    operationProgress.render(operation, {
+    return operationProgress.render(operation, {
       target,
       reconnecting,
       status: updateOperationLabel(adminMessage, operation),
@@ -196,261 +224,9 @@ export function createUpdates({
         : "";
     const update = toolchain.update;
     const result = update
-      ? `<p>${esc(adminMessage(update.status === "applied" ? "completedSuccessfully" : "failed"))} · <time datetime="${esc(update.checkedAt)}">${esc(new Date(update.checkedAt).toLocaleString(document.documentElement.lang))}</time></p>`
+      ? `<p>${esc(adminMessage(update.status === "applied" ? "completedSuccessfully" : "failed"))} · <time datetime="${esc(update.checkedAt)}">${esc(view.fmt(update.checkedAt))}</time></p>`
       : "";
-    return `<details><summary>Node.js / Corepack</summary><p>${esc(adminMessage("currentVersion"))} <strong>${running}</strong></p>${candidate}${incompatible}${result}</details>`;
-  }
-  async function updates() {
-    suspendUpdateActions();
-    const signal = beginManagerWatch();
-    const aborted = () => signal.aborted;
-    const state = await request("/updates/state", { signal }).catch(
-      (error: unknown) => {
-        if (!signal.aborted) throw error;
-        return undefined;
-      },
-    );
-    if (aborted()) return;
-    if (!isUpdateState(state)) throw invalidResponse();
-    const installed = state.installed || {},
-      available = state.available || null,
-      policy = state.policy || { channel: "stable", mode: "notify" };
-    const updater = state.updater || {},
-      running = updater.running || {};
-    const updaterCard =
-      "<details><summary>" +
-      esc(adminMessage("updaterDetails")) +
-      "</summary><p>Updater: <strong>" +
-      esc(updateVersion(running.version)) +
-      "</strong></p><p>" +
-      esc(
-        updater.status === "ready"
-          ? adminMessage("switchAndRunningStateVerified")
-          : updater.status === "activating"
-            ? adminMessage("switchInProgressNotComplete")
-            : adminMessage("couldNotVerifyStatus"),
-      ) +
-      "</p></details>";
-    const unavailable =
-      available && available.unavailableReason
-        ? '<div class="notice warning"><strong>' +
-          esc(adminMessage("thisVersionCannotBeApplied")) +
-          "</strong><p>" +
-          esc(available.unavailableReason) +
-          "</p></div>"
-        : "";
-    const persistenceWarning = state.persistenceError
-      ? `<div class="notice warning" role="alert"><p>${esc(state.persistenceError)}</p></div>`
-      : "";
-    const stateCards =
-      '<div class="grid"><article class="card"><h3>' +
-      esc(adminMessage("currentVersion")) +
-      "</h3><p><strong>" +
-      esc(updateVersion(installed.version)) +
-      ('</strong></p></article><article class="card"><h3>' +
-        esc(adminMessage("updateCandidate")) +
-        "</h3><p><strong>") +
-      esc(updateVersion(available && available.version)) +
-      "</strong></p><p>" +
-      (policy.mode === "automatic"
-        ? adminMessage("applyAutomatically")
-        : adminMessage("notifyOnly")) +
-      ("</p></article></div><details><summary>" +
-        esc(adminMessage("versionDetails")) +
-        "</summary><p>" +
-        esc(adminMessage("currentReleaseId")) +
-        " <code>") +
-      esc(installed.releaseId || "—") +
-      ("</code></p><p>" + esc(adminMessage("updateChannel")) + " <code>") +
-      esc(policy.channel) +
-      ("</code></p><p>" + esc(adminMessage("recoveryTarget")) + " <code>") +
-      esc(state.previousReleaseId || adminMessage("noPreviousWorkingVersion")) +
-      "</code></p></details>";
-    const reason =
-      policy.mode !== "notify"
-        ? null
-        : state.policyReason === "preflight"
-          ? adminMessage("policyPreflight")
-          : state.policyReason === "rollback"
-            ? adminMessage("policyRollback")
-            : null;
-    const policyNotice = reason ? `<p class="notice">${esc(reason)}</p>` : "";
-    const owner = me.role === "owner";
-    const policyForm =
-      '<form id="update-policy-form" class="form-grid"><label>' +
-      esc(adminMessage("stableUpdates")) +
-      '<select name="mode"><option value="notify"' +
-      (policy.mode === "notify" ? " selected" : "") +
-      (">" +
-        esc(adminMessage("checkAndNotifyOnlyDefault")) +
-        '</option><option value="automatic"') +
-      (policy.mode === "automatic" ? " selected" : "") +
-      (">" +
-        esc(adminMessage("applyAutomaticallyAfterVerification")) +
-        '</option></select></label><label class="wide">' +
-        esc(adminMessage("reasonForTheChangeSavedIn")) +
-        '<textarea name="reason" required minlength="1" maxlength="500"></textarea><small>' +
-        esc(adminMessage("doNotEnterSecretsOrApi")) +
-        '</small></label><p class="wide">' +
-        esc(adminMessage("withAutomaticUpdatesServicesRestartAfter")) +
-        "</p><button>" +
-        esc(adminMessage("savePolicy")) +
-        "</button></form>");
-    const operationForm =
-      '<form id="update-version-form" class="form-grid"><label>' +
-      esc(adminMessage("versionLeaveBlankForTheLatest")) +
-      '<input name="version" pattern="v?(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)(?:-rc\\.[1-9]\\d*)?" placeholder="vX.Y.Z"></label><small class="wide">' +
-      esc(adminMessage("releaseCandidateVersionHint")) +
-      '</small><div class="actions wide"><button type="button" id="update-check" class="secondary">' +
-      esc(adminMessage("checkForUpdates")) +
-      '</button><button type="button" id="update-apply">' +
-      esc(adminMessage("downloadVerifyAndUpdate")) +
-      '</button><button type="button" id="update-rollback" class="danger"' +
-      (state.previousReleaseId && state.previousRollbackCompatible
-        ? ""
-        : " disabled") +
-      (">" +
-        esc(adminMessage("rollBackToPrevious")) +
-        '</button></div></form><div id="update-operation" class="stack"></div>');
-    operationProgress.remember();
-    const lastErrorHeading =
-      state.lastOperationOutcome === "interrupted"
-        ? "applicationUpdateInterrupted"
-        : "applicationUpdatePreviousOperationFailed";
-    const receiptWarning = `<p id="update-receipt-warning" class="notice warning" role="alert" hidden>${esc(adminMessage("updateOperationReceiptUnconfirmed"))}</p>`;
-    out.innerHTML =
-      section(
-        adminMessage("status"),
-        persistenceWarning +
-          stateCards +
-          updaterCard +
-          toolchainDetails(state.toolchain) +
-          unavailable +
-          (state.lastError
-            ? '<div class="notice warning"><strong>' +
-              esc(adminMessage(lastErrorHeading)) +
-              "</strong><p>" +
-              esc(state.lastError) +
-              "</p></div>"
-            : ""),
-      ) +
-      section(
-        adminMessage("updatePolicy"),
-        policyNotice +
-          (owner
-            ? policyForm
-            : `<p>${esc(adminMessage(policy.mode === "automatic" ? "applyAutomaticallyAfterVerification" : "checkAndNotifyOnlyDefault"))}</p><p>${esc(adminMessage("ownerChanges"))}</p>`),
-      ) +
-      (owner
-        ? section(adminMessage("actions"), receiptWarning + operationForm)
-        : '<div id="update-operation" class="stack"></div>');
-    const operationId = state.activeOperationId || state.lastOperationId;
-    operationProgress.restore(
-      document.querySelector("#update-operation"),
-      operationId,
-    );
-    currentState = state;
-    syncUpdateActions();
-    if (owner) {
-      const version = () =>
-        formText(
-          new FormData(
-            requireElement<HTMLFormElement>(document, "#update-version-form"),
-          ),
-          "version",
-          "",
-        ).trim();
-      const form = requireElement<HTMLFormElement>(
-        document,
-        "#update-policy-form",
-      );
-      form.onsubmit = adminAction<[SubmitEvent]>(async () => {
-        if (state !== currentState || operationRequestPending)
-          throw invalidResponse();
-        const data = new FormData(form);
-        const mode = formText(data, "mode");
-        if (!isUpdateMode(mode))
-          throw new Error(adminMessage("selectAnOption"));
-        const result = await post("policy", {
-          channel: "stable",
-          mode,
-          reason: formText(data, "reason", "").trim(),
-        });
-        if (!isUpdatePolicy(result)) throw invalidResponse();
-        ok.textContent = adminMessage("applicationUpdatePolicySaved");
-        await updates();
-      });
-      requireElement<HTMLButtonElement>(document, "#update-check").onclick =
-        adminAction(async () => {
-          if (state !== currentState || operationRequestPending)
-            throw invalidResponse();
-          const selected = version();
-          const result = await post(
-            "check",
-            selected ? { version: selected } : {},
-          );
-          if (!isCheckedUpdate(result)) throw invalidResponse();
-          ok.textContent = adminMessage("versionChecked", {
-            version: updateVersion(result.version),
-          });
-          await updates();
-        });
-      requireElement<HTMLButtonElement>(document, "#update-apply").onclick =
-        () => {
-          const selected = version();
-          confirmDialog({
-            title: adminMessage("updateApplication"),
-            description: adminMessage(
-              "servicesRestartAfterBackupAndVerification",
-            ),
-            summary: `<p>${esc(adminMessage("target2"))} <strong>${esc(selected || adminMessage("latestStableRelease"))}</strong></p><p>${esc(adminMessage("someFailedUpdatesCannotBeRolled"))}</p>`,
-            reason: true,
-            submitLabel: adminMessage("startUpdate"),
-            reload: false,
-            onSubmit: (form) =>
-              postOperation(
-                "apply",
-                {
-                  ...(selected ? { version: selected } : {}),
-                  reason: formText(form, "reason", "").trim(),
-                },
-                state,
-              ),
-          });
-        };
-      requireElement<HTMLButtonElement>(document, "#update-rollback").onclick =
-        () =>
-          confirmDialog({
-            title: adminMessage("restoreThePreviousApplicationVersion"),
-            summary: `<p>${esc(adminMessage("backUpAndRedeploy", { releaseId: state.previousReleaseId || "" }))}</p>`,
-            reason: true,
-            submitLabel: adminMessage("rollBack"),
-            danger: true,
-            reload: false,
-            onSubmit: (form) =>
-              postOperation(
-                "rollback",
-                { reason: formText(form, "reason", "").trim() },
-                state,
-              ),
-          });
-    }
-    if (owner && receiptRecovery?.id) {
-      watchUnconfirmedReceipt(receiptRecovery.id, signal);
-      return;
-    }
-    if (operationId && operationId !== receiptRecovery?.previousId) {
-      const operation = await readOperation(operationId, signal).catch(
-        (error: unknown) => {
-          if (!signal.aborted) throw error;
-          return undefined;
-        },
-      );
-      if (aborted() || operation === undefined) return;
-      if (updateOperationPending(operation))
-        startUpdateOperation(operation, signal);
-      else renderUpdateOperation(operation, false, state);
-    }
+    return `<details${incompatible || update?.status === "failed" ? " open" : ""}><summary>Node.js / Corepack</summary><p>${esc(adminMessage("currentVersion"))} <strong>${running}</strong></p>${candidate}${incompatible}${result}</details>`;
   }
   function updateOperationPending(operation: UpdateOperation) {
     return (
@@ -458,65 +234,379 @@ export function createUpdates({
       updateCompletion(operation.status, operation.outcome) === "activating"
     );
   }
-  function watchUnconfirmedReceipt(id: string, signal?: AbortSignal) {
-    const placeholder: UpdateOperation = { id, status: "unconfirmed" };
-    startUpdateOperation(
-      placeholder,
-      signal,
-      (operation) =>
-        operation === placeholder || updateOperationPending(operation),
-    );
+  const label = (key: Parameters<typeof t>[0]) => esc(t(key));
+  const automatic = (state: UpdateState) => state.policy?.mode === "automatic";
+  function warning(text: string) {
+    return `<p class="warnline wide" data-icon="warning"><span>${esc(text)}</span></p>`;
   }
-  function startUpdateOperation(
-    operation: UpdateOperation,
-    signal?: AbortSignal,
-    pending = updateOperationPending,
-  ) {
-    const target = document.querySelector("#update-operation");
-    if (!target) return;
-    void adminAction(() =>
-      watchManagerOperation(operation, {
-        signal: signal || beginManagerWatch(),
-        read: readOperation,
-        target,
-        pending,
-        render: renderUpdateOperation,
-        reconnectMessage: adminMessage("couldNotReconnectToTheAdmin2"),
-        maxFailures: 120,
-        finish: async (operation) => {
-          const completed =
-            updateCompletion(operation.status, operation.outcome) ===
-            "complete";
-          if (
-            receiptRecovery?.id === operation.id &&
-            (completed || operation.status === "failed")
-          )
-            receiptRecovery = undefined;
-          if (receiptRecovery?.id === null) return;
-          if (completed) {
-            ok.textContent = adminMessage(
-              "confirmedThatTheApplicationAndUpdater",
-            );
-          } else if (operation.status === "succeeded") {
-            err.textContent = adminMessage(
-              "theApplicationHasBeenUpdatedUpdater",
-            );
-          } else {
-            err.textContent =
-              operation.error ||
-              adminMessage(
-                operation.outcome?.application === "interrupted"
-                  ? "applicationUpdateInterrupted"
-                  : operation.status === "unconfirmed"
-                    ? "couldNotVerifyStatus"
-                    : "applicationUpdateOperationFailed",
-              );
-          }
-          if (!receiptRecovery) await updates();
-        },
-      }),
-    )();
+  function controls(state: UpdateState) {
+    const owner = me.role === "owner";
+    const current = updateVersion(state.installed?.version);
+    const candidate = state.available?.version;
+    const version = updateVersion(candidate);
+    const blocked = state.available?.unavailableReason;
+    const reason =
+      blocked &&
+      (/^Release v\S+ is mutable$/.test(blocked)
+        ? t("mutableRelease")
+        : /has no .* asset$|^GitHub release asset has no valid SHA-256 digest$|^Release asset URL is outside the trusted repository$|^Release bundle size is invalid or exceeds the configured limit$/.test(
+              blocked,
+            )
+          ? t("progressCauseVerify")
+          : "");
+    const updater = state.updater;
+    const ready = updater?.status === "ready";
+    const switching = updater?.status === "activating";
+    const policyReason = automatic(state)
+      ? null
+      : state.policyReason === "preflight"
+        ? "policyPreflight"
+        : state.policyReason === "rollback"
+          ? "policyRollback"
+          : null;
+    const button = (id: string, name: string, primary = false) =>
+      `<button type="button" class="btn ${primary ? "primary" : ""}" data-update-action id="update-${id}">${esc(name)}</button>`;
+    let newer = false;
+    if (candidate) {
+      try {
+        newer =
+          !state.installed?.version ||
+          compareReleaseVersions(candidate, state.installed.version) > 0;
+      } catch {
+        /* Unknown version formats still appear in the details. */
+      }
+    }
+    const canApply = newer && !blocked;
+    const install = t("updateToVersion", { version });
+    const lead = blocked
+      ? `<div class="lead-state" data-icon="warning"><div><strong>${esc(version)} · ${label("thisVersionCannotBeApplied")}</strong><p>${reason ? esc(reason) : `<code>${esc(blocked)}</code>`}</p></div></div>`
+      : canApply
+        ? `<div class="lead-state" data-icon="info"><div><strong>${esc(t("availableVersion", { version }))}</strong><p>${label("currentVersion")} ${esc(current)}. ${owner ? label("servicesRestartAfterBackupAndVerification") : ""}</p></div>${owner ? `<div class="actions">${button("candidate", install + "…", true)}</div>` : ""}</div>`
+        : candidate &&
+            candidate === state.installed?.version &&
+            !candidate.includes("-rc.")
+          ? `<div class="lead-state" data-icon="success"><div><strong>${label("usingLatest")}</strong></div></div>`
+          : "";
+    return `${state.persistenceError ? `<div class="notice warning" data-icon="warning" role="alert"><p>${esc(state.persistenceError)}</p></div>` : ""}
+    ${state.lastError ? `<div class="notice warning" data-icon="warning"><div><strong>${label(state.lastOperationOutcome === "interrupted" ? "applicationUpdateInterrupted" : "applicationUpdatePreviousOperationFailed")}</strong><p>${esc(state.lastError)}</p></div></div>` : ""}
+    ${!state.activeOperationId ? lead : ""}
+    <div class="pair sec" id="update-versions">
+    <section><h2>${label("version")}</h2><dl class="kv">
+    <dt>${label("currentVersion")}</dt><dd><strong>${esc(current)}</strong></dd>
+    <dt>${label("updateCandidate")}</dt><dd>${candidate ? esc(version) : label("none")}</dd>
+    <dt>${label("recoveryTarget")}</dt><dd><code>${esc(state.previousReleaseId || t("noPreviousWorkingVersion"))}</code>${state.previousReleaseId && !state.previousRollbackCompatible ? warning(t("thisVersionCannotBeApplied")) : ""}</dd>
+    <dt>Updater</dt><dd>${statusBadge(ready ? "success" : switching ? "running" : "warning", t(ready ? "running" : switching ? "switchInProgressNotComplete" : "couldNotVerifyStatus"))}</dd></dl>
+    ${owner ? `<div class="actions after-block">${button("check", t("checkForUpdates"))}${button("refresh", t("updateFetchList") + "…")}${button("apply", t("specifyVersion") + "…")}${button("rollback", t("rollBackToPrevious") + "…")}</div><p class="small muted after-block">${label("updateCheckHelp")} ${label("updateListHelp")}</p>` : ""}</section>
+    <section><h2>${label("updatePolicy")}</h2><dl class="kv"><dt>${label("stableUpdates")}</dt><dd>${label(!state.policy ? "unknown" : automatic(state) ? "automaticallyUpdateToTheLatestVersion" : "checkAndNotifyOnlyDefault")}</dd><dt>${label("updateChannel")}</dt><dd>${esc(state.policy?.channel ?? "stable")}</dd></dl>
+    ${policyReason ? `<p class="notice">${label(policyReason)}</p>` : ""}
+    ${owner ? `<div class="actions after-block">${button("policy", t("changeUpdatePolicy") + "…")}</div>` : ""}</section></div>
+    <details id="update-version-details"><summary>${label("versionDetails")} · ${label("updaterDetails")}</summary>
+    <dl class="kv"><dt>${label("currentReleaseId")}</dt><dd><code>${esc(state.installed?.releaseId ?? "—")}</code></dd><dt>Updater</dt><dd>${esc(updateVersion(updater?.running?.version))}</dd></dl></details>
+    ${toolchainDetails(state.toolchain)}`;
   }
 
+  function syncRefreshDialog(state: UpdateState) {
+    if (!refreshDialog?.open) return;
+    const auto = automatic(state);
+    refreshDialog.dataset.mode = auto ? "automatic" : "notify";
+    requireElement<HTMLElement>(refreshDialog, "[data-mode-warning]").hidden =
+      !auto;
+    requireElement<HTMLElement>(refreshDialog, "[data-mode-notify]").hidden =
+      auto;
+    requireElement<HTMLButtonElement>(
+      refreshDialog,
+      "button[type=submit]",
+    ).textContent = t(auto ? "updateFetchRisk" : "updateFetch");
+  }
+
+  function display(state: UpdateState) {
+    const old = currentState;
+    if (old && operationTarget(old) !== operationTarget(state)) {
+      if (refreshDialog?.open && state.policy && !state.activeOperationId)
+        syncRefreshDialog(state);
+      else invalidateDialog(view);
+    }
+    currentState = state;
+    if (!old) {
+      out.innerHTML = `${me.role === "owner" ? "" : `<p class="meta">${label("ownerChanges")}</p>`}<p id="update-receipt-warning" class="notice warning" role="alert" hidden>${label("updateOperationReceiptUnconfirmed")}</p><div id="update-operation"></div><div id="update-info">${controls(state)}</div>`;
+      out.onclick = (event) => {
+        const id =
+          event.target instanceof Element
+            ? event.target.closest<HTMLButtonElement>(
+                "button[data-update-action]",
+              )?.id
+            : undefined;
+        if (id && currentState && me.role === "owner")
+          openAction(id, currentState);
+      };
+    }
+    const done =
+      !old ||
+      updatePanel(
+        requireElement<HTMLElement>(out, "#update-info"),
+        controls(state),
+      );
+    stale = false;
+    syncUpdateActions();
+    return done;
+  }
+
+  function watchState(now = false) {
+    pending = now;
+    syncUpdateActions();
+    live.watch(
+      "system",
+      [
+        adminSource("/updates/state", (value) => {
+          if (!isUpdateState(value)) {
+            stale = true;
+            syncUpdateActions();
+            throw invalidResponse();
+          }
+          pending = false;
+          const done = display(value);
+          const id = value.activeOperationId || value.lastOperationId;
+          if (
+            id &&
+            id !== receiptRecovery?.previousId &&
+            (last?.id !== id ||
+              (!value.activeOperationId && last.status === "unconfirmed") ||
+              (last.status === "succeeded" &&
+                updateCompletion(last.status, last.outcome) !== "complete"))
+          )
+            watchOperation(id, Boolean(value.activeOperationId));
+          else if (last && id === last.id)
+            renderUpdateOperation(last, false, value);
+          return done;
+        }),
+      ],
+      (state) => {
+        stale = state !== "fresh" && state !== "recovered";
+        if (!["forbidden", "signed-out"].includes(state)) syncUpdateActions();
+      },
+      now ? undefined : Date.now(),
+    );
+  }
+  function watchOperation(id: string, started: boolean) {
+    pending = true;
+    syncUpdateActions();
+    live.watch(
+      "progress",
+      [
+        adminSource(
+          "/updates/operations/" + encodeURIComponent(id),
+          (value) => {
+            if (!isUpdateOperation(value) || value.id !== id)
+              throw invalidResponse();
+            last = value;
+            if (
+              renderUpdateOperation(
+                value,
+                false,
+                started ? undefined : currentState,
+              ) === false
+            )
+              return false;
+            if (updateOperationPending(value)) {
+              started = true;
+              return;
+            }
+            const complete =
+              updateCompletion(value.status, value.outcome) === "complete";
+            if (
+              receiptRecovery?.id === id &&
+              (complete || value.status === "failed")
+            )
+              receiptRecovery = undefined;
+            if (started && !receiptRecovery) {
+              if (complete)
+                ok.textContent = t("confirmedThatTheApplicationAndUpdater");
+              else
+                err.textContent =
+                  value.error ||
+                  t(
+                    value.status === "succeeded"
+                      ? "theApplicationHasBeenUpdatedUpdater"
+                      : value.status === "unconfirmed"
+                        ? "couldNotVerifyStatus"
+                        : "applicationUpdateOperationFailed",
+                  );
+            }
+            watchState(started && !receiptRecovery);
+          },
+        ),
+      ],
+      (state) => {
+        if (last?.id === id)
+          renderUpdateOperation(last, state === "offline" || state === "stale");
+      },
+    );
+  }
+  async function check(selected = "") {
+    const result = await post("check", selected ? { version: selected } : {});
+    if (!isCheckedUpdate(result)) throw invalidResponse();
+    const message = t("versionChecked", {
+      version: updateVersion(result.version),
+    });
+    if (!selected) {
+      ok.textContent = message;
+      live.refresh();
+    }
+    return message;
+  }
+  const checkLatest = adminAction(() => check());
+  function openAction(id: string, state: UpdateState) {
+    if (pending || stale || operationRequestPending || state.activeOperationId)
+      return;
+    if (id === "update-check") {
+      void checkLatest();
+      return;
+    }
+    if (receiptRecovery) return;
+    const reason = `<label class="wide">${label("reasonForThisActionSavedIn")}<textarea name="reason" required maxlength="500"></textarea><small>${label("doNotEnterSecretsOrApi")}</small></label>`;
+    if (id === "update-policy") {
+      const dialog = formDialog({
+        title: t("changeUpdatePolicy"),
+        fields: `<label class="wide">${label("stableUpdates")}<select name="mode" autofocus><option value="notify">${label("checkAndNotifyOnlyDefault")}</option><option value="automatic" ${automatic(state) ? "selected" : ""}>${label("automaticallyUpdateToTheLatestVersion")}</option></select></label>${warning(t("withAutomaticUpdatesServicesRestartAfter"))}${reason}`,
+        submitLabel: t("savePolicy"),
+        reload: false,
+        successMessage: t("applicationUpdatePolicySaved"),
+        onSubmit: async (form) => {
+          const mode = formText(form, "mode");
+          if (!isUpdateMode(mode)) throw new Error(t("selectAnOption"));
+          const result = await post("policy", {
+            channel: "stable",
+            mode,
+            reason: formText(form, "reason").trim(),
+          });
+          if (!isUpdatePolicy(result)) throw invalidResponse();
+          live.refresh();
+        },
+      });
+      const select = requireElement<HTMLSelectElement>(dialog, "select");
+      const change = () => {
+        requireElement<HTMLElement>(dialog, ".warnline").hidden =
+          select.value !== "automatic";
+      };
+      select.onchange = change;
+      change();
+      requireElement(dialog, "form").id = "update-policy-form";
+      return;
+    }
+    if (id === "update-refresh") {
+      if (!state.policy) return;
+      refreshDialog = confirmDialog({
+        title: t("updateFetchList"),
+        summary: `<div data-mode-warning>${warning(t("updateMayStart"))}</div><p>${label("updateListDescription")}</p><p data-mode-notify>${label("updateNotifyOnly")}</p>`,
+        reason: true,
+        submitLabel: t("updateFetch"),
+        reload: false,
+        onSubmit: async (form, dialog) => {
+          const mode = dialog.dataset.mode;
+          const latest = await request("/updates/state");
+          if (!isUpdateState(latest) || !latest.policy) throw invalidResponse();
+          display(latest);
+          syncRefreshDialog(latest);
+          if (latest.activeOperationId || mode !== dialog.dataset.mode)
+            throw new Error(t("managementChanged"));
+          const result = await request("/updates/refresh", {
+            method: "POST",
+            ...jsonBody({ reason: formText(form, "reason").trim() }),
+          });
+          if (
+            result &&
+            typeof result === "object" &&
+            "operation" in result &&
+            isUpdateOperation(result.operation)
+          ) {
+            renderUpdateOperation(result.operation);
+            watchOperation(result.operation.id, true);
+          } else live.refresh();
+        },
+      });
+      syncRefreshDialog(state);
+      return;
+    }
+    const current = `<p>${label("currentVersion")} <strong>${esc(updateVersion(state.installed?.version))}</strong></p>`;
+    if (id === "update-rollback") {
+      if (!state.previousRollbackCompatible || !state.previousReleaseId) return;
+      confirmDialog({
+        title: t("restoreThePreviousApplicationVersion"),
+        summary:
+          current +
+          warning(
+            t("backUpAndRedeploy", { releaseId: state.previousReleaseId }),
+          ),
+        reason: true,
+        submitLabel: t("rollBack"),
+        danger: true,
+        reload: false,
+        onSubmit: (form) =>
+          postOperation(
+            "rollback",
+            { reason: formText(form, "reason").trim() },
+            state,
+          ),
+      });
+      return;
+    }
+    const version =
+      id === "update-candidate" ? state.available?.version : undefined;
+    const dialog = formDialog({
+      title: version
+        ? t("updateToVersion", { version: updateVersion(version) })
+        : t("specifyVersion"),
+      fields: `<div class="wide">${current}</div>${version ? "" : `<label class="wide">${label("versionLeaveBlankForTheLatest")}<input name="version" pattern="v?(?:0|[1-9][0-9]*)[.](?:0|[1-9][0-9]*)[.](?:0|[1-9][0-9]*)(?:-rc[.][1-9][0-9]*)?" placeholder="vX.Y.Z" autofocus><small>${label("releaseCandidateVersionHint")}</small></label><div class="wide"><button type="button" id="check-version">${label("checkForUpdates")}</button><p role="status"></p></div>`}
+        ${warning(t("servicesRestartAfterBackupAndVerification") + " " + t("someFailedUpdatesCannotBeRolled"))}${reason}`,
+      submitLabel: t("downloadVerifyAndUpdate"),
+      reload: false,
+      onSubmit: (form) => {
+        const selected = version ?? formText(form, "version", "").trim();
+        return postOperation(
+          "apply",
+          {
+            ...(selected ? { version: selected } : {}),
+            reason: formText(form, "reason").trim(),
+          },
+          state,
+        );
+      },
+    });
+    const preflight = dialog.querySelector<HTMLButtonElement>("#check-version");
+    if (preflight) {
+      const input = requireElement<HTMLInputElement>(dialog, "input");
+      const output = requireElement<HTMLElement>(dialog, "[role=status]");
+      input.oninput = () => {
+        output.textContent = "";
+      };
+      preflight.onclick = async () => {
+        const version = input.value;
+        if (!input.reportValidity()) return;
+
+        preflight.disabled = true;
+        try {
+          const checked = await check(version.trim());
+          if (input.value === version) output.textContent = checked;
+        } catch (error) {
+          output.textContent =
+            error instanceof Error ? error.message : String(error);
+        } finally {
+          preflight.disabled = false;
+        }
+      };
+    }
+  }
+  async function updates() {
+    suspendUpdateActions();
+    const signal = beginManagerWatch();
+    live = managementRefresh(view, signal);
+    const value = await request("/updates/state", { signal });
+    if (signal.aborted) return;
+    if (!isUpdateState(value)) throw invalidResponse();
+    display(value);
+    const id = value.activeOperationId || value.lastOperationId;
+    if (id) watchOperation(id, Boolean(value.activeOperationId));
+    else watchState();
+  }
   return { updates, suspendUpdateActions };
 }

@@ -385,6 +385,24 @@ describe("shipped login UI", () => {
     },
   );
 
+  it("distinguishes expired sessions from ordinary return links", async () => {
+    for (const expired of [true, false]) {
+      const { page } = await fixture({
+        query:
+          "?return_to=%2Fapp%2Fhistory%2F" + (expired ? "&reason=expired" : ""),
+      });
+      await ready(page);
+      expect(await page.locator("#login-expired").isVisible()).toBe(expired);
+      expect(await page.locator(".auth .links a").count()).toBe(4);
+      expect(await page.locator(".or").textContent()).toBe("または");
+      await page.locator("#external-login").click();
+      await page.waitForURL((url) => url.pathname === "/auth/oidc/start");
+      expect(new URL(page.url()).searchParams.get("return_to")).toBe(
+        "/app/history/",
+      );
+    }
+  });
+
   it("does not pre-render credentials before configuration is received", async () => {
     const configGate = gate();
     const { page, configRequests } = await fixture({ configGate });
@@ -673,7 +691,9 @@ describe("shipped admin authentication controls", () => {
       await ready(page, true);
       if (failure === "invalid-json") state.invalidJson = true;
       else state.config = { backend: "native", methods: [] };
-      await page.locator("#refresh").click();
+      await page
+        .locator("#refresh")
+        .evaluate((button: HTMLElement) => button.click());
       await waitFor(async () =>
         expect(await page.locator("#error").textContent()).not.toBe(""),
       );

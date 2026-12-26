@@ -1,19 +1,26 @@
+import { displayError } from "./errors.js";
 import { safeLoginReturnTo } from "@latex-renderer/shared/login-redirect";
 import { normalizeBrowserLoginConfiguration } from "./auth-configuration.js";
 import { siteCopy } from "./site-copy.js";
 
 async function installLogin(): Promise<void> {
-  const methods = document.querySelector("#login-methods");
-  const message = document.querySelector("#login-message");
+  const methods = document.querySelector<HTMLElement>("#login-methods");
+  const message = document.querySelector<HTMLElement>("#login-message");
   if (!methods || !message) return;
   const text = siteCopy();
-  const target = safeLoginReturnTo(
-    new URLSearchParams(location.search).get("return_to") ?? "/app/",
-  );
+  const query = new URLSearchParams(location.search);
+  const target = safeLoginReturnTo(query.get("return_to") ?? "/app/");
+  const expired = document.querySelector<HTMLElement>("#login-expired");
+  if (expired && query.get("reason") === "expired") expired.hidden = false;
   const get = { credentials: "same-origin", cache: "no-store" } as const;
   const showError = (error: unknown) => {
-    message.textContent =
-      error instanceof Error ? error.message : String(error);
+    message.setAttribute("role", "alert");
+    displayError(
+      message,
+      error instanceof Error && !(error instanceof TypeError)
+        ? error.message
+        : text("signInError", "ログインできませんでした。"),
+    );
   };
 
   const request = async (
@@ -52,9 +59,18 @@ async function installLogin(): Promise<void> {
   }
 
   try {
-    const config = normalizeBrowserLoginConfiguration(
-      await request("/auth/config"),
-    );
+    const response = await request("/auth/config");
+    let config;
+    try {
+      config = normalizeBrowserLoginConfiguration(response);
+    } catch (error) {
+      showError(
+        methods.dataset.configError
+          ? new Error(methods.dataset.configError)
+          : error,
+      );
+      return;
+    }
     message.textContent = "";
     if (config.backend === "cloudflare-access") {
       const button = externalButton(
@@ -78,7 +94,7 @@ async function installLogin(): Promise<void> {
     if (config.methods.some((method) => method.id === "password")) {
       const form = document.createElement("form");
       form.id = "password-login";
-      form.className = "stack";
+
       const field = (label: string, settings: Partial<HTMLInputElement>) => {
         const wrapper = document.createElement("label");
         const caption = document.createElement("span");
@@ -86,6 +102,8 @@ async function installLogin(): Promise<void> {
         const input = document.createElement("input");
         Object.assign(input, settings);
         input.required = true;
+        wrapper.className = "field";
+        input.className = "input";
         wrapper.append(caption, input);
         form.append(wrapper);
         return input;
@@ -132,18 +150,22 @@ async function installLogin(): Promise<void> {
           });
       };
       methods.append(form);
-      loginName.focus();
+      if (document.activeElement === document.body) loginName.focus();
     }
     const oidc = config.methods.find((method) => method.id === "oidc");
     if (oidc) {
       if (methods.childElementCount) {
         const separator = document.createElement("p");
+        separator.className = "or";
         separator.textContent = text("or", "または");
         methods.append(separator);
       }
       const label = text("providerLogin", "{provider}でログイン").replace(
         "{provider}",
-        () => oidc.displayName,
+        () =>
+          response && typeof response === "object" && !("methods" in response)
+            ? (methods.dataset.provider ?? oidc.displayName)
+            : oidc.displayName,
       );
       const button = externalButton(label);
       button.onclick = () =>

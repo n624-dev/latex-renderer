@@ -184,3 +184,106 @@ describe("Display language in the browser", () => {
     }
   });
 });
+
+it("keeps public links, direct downloads and the way home usable on a phone", async () => {
+  const page = await openPage("de");
+  try {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.goto(origin + "/de/");
+    expect(await page.locator(".defs dt a").count()).toBe(4);
+    expect(await page.locator("main .primary").getAttribute("href")).toBe(
+      "/app/",
+    );
+    await page.locator('main a[href="/de/downloads/"]').click();
+    expect(await page.locator("tbody tr").count()).toBe(4);
+    expect(await page.locator('main a[href*="/mcpb/"]').count()).toBe(0);
+    await page.locator("main summary").click();
+    await page.locator('a[href="/downloads/client/uninstall.mjs"]').waitFor();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    const response = await page.goto(origin + "/missing/?locale=de");
+    expect(response?.status()).toBe(404);
+    await page.locator(".back-home a").click();
+    expect(new URL(page.url()).pathname).toBe("/de/");
+  } finally {
+    await page.close();
+  }
+});
+
+it("retains selected service text and menu focus across changes, loss and recovery", async () => {
+  const page = await openPage("en");
+  try {
+    let rendering = true,
+      fail = false;
+    await page.route(origin + "/status/", (route) => {
+      if (route.request().headers()["x-background-refresh"] !== "1")
+        return route.fallback();
+      return fail
+        ? route.fulfill({ status: 503 })
+        : route.fulfill({
+            json: {
+              api: true,
+              apiIdle: false,
+              rendering,
+              downloads: true,
+              checkedAt: "2099-12-25T05:42:05Z",
+            },
+          });
+    });
+    const refresh = async () => {
+      const response = page.waitForResponse(
+        (r) => r.request().headers()["x-background-refresh"] === "1",
+      );
+      await page.evaluate(() =>
+        document.dispatchEvent(new Event("visibilitychange")),
+      );
+      await (await response).finished();
+    };
+    await page.goto(origin + "/status/?locale=en");
+    const title = page.locator(".lead-state strong");
+    await expect
+      .poll(() => title.textContent())
+      .toBe("All services operational");
+    await title.evaluate((el) => getSelection()?.selectAllChildren(el));
+    rendering = false;
+    await refresh();
+    expect(await page.evaluate(() => getSelection()?.toString())).toBe(
+      "All services operational",
+    );
+    await page.evaluate(() => getSelection()?.removeAllRanges());
+    const trigger = page.locator(".top .menu > summary");
+    await trigger.focus();
+    await trigger.press("Enter");
+    await refresh();
+    await expect
+      .poll(() => title.textContent())
+      .toBe("Conversion may be unavailable");
+    fail = true;
+    await refresh();
+    await page.locator(".livebar.stale").waitFor({ state: "attached" });
+    await refresh();
+    await expect
+      .poll(() => page.locator(".livebar").textContent())
+      .toContain("Connection lost");
+    expect(await title.textContent()).toBe("Conversion may be unavailable");
+    fail = false;
+    rendering = true;
+    await refresh();
+    await expect
+      .poll(() => page.locator(".livebar").textContent())
+      .toBe("Reconnected");
+    expect(await title.textContent()).toBe("All services operational");
+    expect(
+      await trigger.evaluate(
+        (el) =>
+          el === document.activeElement &&
+          el.parentElement?.hasAttribute("open"),
+      ),
+    ).toBe(true);
+  } finally {
+    await page.close();
+  }
+});

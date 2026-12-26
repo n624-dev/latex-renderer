@@ -4,10 +4,10 @@ category: Aplicativo web
 title: Converter documentos no navegador
 description: Crie um PDF a partir de um arquivo TeX ou ZIP e consulte resultados atuais e anteriores.
 navOrder: 12
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "3321e3c67aaf"
-translatedFrom: "0949fa7f816b"
+revision: "c61d024da9d5"
+translatedFrom: "3c6b3029fc56"
 ---
 
 ## Converter arquivos em PDF {#ブラウザでpdfへ変換}
@@ -31,7 +31,7 @@ Para usar outro mecanismo além do LuaLaTeX, abra **Destino e opções de saída
 3. Com **Compilação automática** ativada, o PDF é atualizado quando você para de digitar. Clique em **Compilar** para atualizá-lo imediatamente.
 4. Clique em **Salvar uma versão** para guardar a entrada no histórico. Escolha **Editar a partir desta revisão** para continuar de uma versão anterior. Se houver um rascunho, o editor pede confirmação antes de substituí-lo.
 
-Abra **Gerir ficheiros** para adicionar ou anexar ficheiros. Em **Definições**, pode alterar o motor, a compilação automática e o idioma, ou guardar uma revisão. O botão **⋯** no painel do PDF abre as opções de ampliação e PNG.
+Use **⋯** no painel de código para adicionar ficheiros. O menu **⋯** junto ao botão de compilação permite guardar uma revisão e abrir as definições. No menu de visualização do PDF pode escolher o zoom e o formato PNG.
 
 Se a compilação falhar, o rascunho e o último PDF gerado com sucesso são preservados. Clique em um erro com arquivo e número de linha para ir ao trecho correspondente. No celular, alterne entre **Código**, **PDF** e **Erros**. Se o PDF demorar para aparecer, use **PNG (visualização leve)**.
 
@@ -51,6 +51,7 @@ Inicialmente só é gerada a prévia PNG da primeira página. As seguintes são 
 
 - **[Histórico](/app/history/)** mostra o andamento e os arquivos gerados. É possível reabrir a mesma página de resultados depois de fechar o navegador.
 - **[Projetos](/app/projects/)** lista documentos e revisões salvos. Para converter com uma entrada anterior, abra a revisão e selecione **Converter novamente**.
+- Abra [Armazenamento](/app/storage/) no menu da conta. Escolha resultados grandes para excluir. Salve antes as entradas sem projeto.
 - Em **[Ambiente de renderização](/app/environment/)**, pesquise os pacotes LaTeX e as fontes disponíveis no servidor.
 
 ## Baixar uma fonte {#source-downloads}

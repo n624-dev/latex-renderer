@@ -1,3 +1,4 @@
+import { management } from "./styles/management.js";
 import { symbols } from "./styles/symbols.js";
 import { tokens } from "./styles/tokens.js";
 import { base } from "./styles/base.js";
@@ -29,5 +30,6 @@ export const styles = [
   responsive,
   docs,
   editor,
+  management,
   symbols,
 ].join("\n");

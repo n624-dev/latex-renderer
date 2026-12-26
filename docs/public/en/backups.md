@@ -6,8 +6,8 @@ description: Compare scheduled backups with update recovery points, verify an ar
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "7c2440313dbe"
-translatedFrom: "5877dcb9b4f3"
+revision: "2fa28e59dc8b"
+translatedFrom: "cfd924a080db"
 ---
 
 ## What each backup contains {#何が保存されるか}
@@ -24,7 +24,7 @@ translatedFrom: "5877dcb9b4f3"
 ## Create a backup manually {#手動で作成する}
 
 1. Sign in as an owner and open **[Administration → Backups](/admin/backups/)**.
-2. Choose **Create backup** and refresh the page to check the service result. Under **Latest local backup**, check the archive name and time. **Free space on backup filesystem** shows the space available at the backup destination.
+2. Select **Create backup** and confirm. The result appears automatically. Under **Latest local backup**, check the archive name and time. **Free space on backup filesystem** shows the space available at the backup destination.
 3. Choose **Verify latest backup**. Under **Last verification**, check the file name and verification time. Verification requires the decryption key on the server.
 
 ### Create and verify a backup from the command line {#コマンドで作成-検証する}

@@ -46,6 +46,7 @@ const views = (
 ).slice(0, browserSettings().engine === "webkit" ? 2 : 4);
 const editorPath = `/app/projects/${projectId}/edit/`;
 const openDialog = (name: string) => async (page: Page) => {
+  await page.locator("#editor-more summary").click();
   await page.locator(`[data-editor-dialog="${name}"]`).click();
   await page.locator(`#${name}[open]`).waitFor();
 };
@@ -60,7 +61,12 @@ const screens: Record<string, Screen> = {
   docs: { path: "/en/docs/", ready: "main h1" },
   "docs article": { path: "/en/docs/api/", ready: "main h1" },
   downloads: { path: "/en/downloads/", ready: "main h1" },
-  status: { path: "/en/status/", ready: "main h1" },
+  status: { path: "/status/?locale=en", ready: "[data-rendering-status]" },
+  "missing page": { path: "/en/missing/", ready: ".back-home a" },
+  "expired login": {
+    path: "/login/?reason=expired&return_to=%2Fapp%2F",
+    ready: "#login-expired:not([hidden])",
+  },
   login: { path: "/login/", ready: "#password-login" },
   "app: convert": { path: "/app/", ready: "#app-recent-jobs table" },
   "app: convert several files": {
@@ -89,21 +95,21 @@ const screens: Record<string, Screen> = {
     path: `/app/sources/${sourceId}/`,
     ready: "#app-source-detail ul",
   },
-  "app: projects": { path: "/app/projects/", ready: "#app-projects article" },
+  "app: projects": { path: "/app/projects/", ready: "#app-projects tbody tr" },
   "app: project": {
     path: `/app/projects/${projectId}/`,
-    ready: "[data-final-job]",
+    ready: "#revisions summary",
   },
   "app: project with a final version": {
     path: `/app/projects/${projectId}/`,
     answers: selectedFinalVersion,
-    ready: "#app-final-version-clear",
+    ready: ".fin summary",
   },
   "app: environment": {
     path: "/app/environment/",
     ready: "#app-environment-summary table",
   },
-  "admin: dashboard": { path: "/admin/", ready: "#content .grid" },
+  "admin: dashboard": { path: "/admin/", ready: "#dashboard-status" },
   "admin: users": { path: "/admin/users/", ready: "#content table" },
   "admin: service accounts": {
     path: "/admin/service-accounts/",
@@ -121,16 +127,17 @@ const screens: Record<string, Screen> = {
   "admin: jobs": { path: "/admin/jobs/", ready: "#content table" },
   "admin: job": {
     path: `/admin/jobs/?job=${jobId}`,
-    ready: "#errors-view article",
+    ready: "#errors-view .issue",
     prepare: async (page) => {
-      await page.locator("#log-panel > summary").click();
+      if (await page.locator("#log-panel:not([open])").count())
+        await page.locator("#log-panel > summary").click();
       await page.locator("#log-view", { hasText: "A long line" }).waitFor();
     },
   },
   "admin: sources": { path: "/admin/sources/", ready: "#content table" },
   "admin: source": {
     path: `/admin/sources/?source=${sourceId}`,
-    ready: "#content dl",
+    ready: "#source-meta",
   },
   "admin: TeX environment": {
     path: "/admin/tex-environment/",
@@ -151,7 +158,8 @@ const screens: Record<string, Screen> = {
     path: "/admin/audit-logs/",
     ready: "#audit-table table",
     prepare: async (page) => {
-      await page.locator("[data-log]").click();
+      await page.locator("#audit-table summary").first().click();
+      await page.locator("[data-log]").first().click();
       await page.locator("dialog[open] details > summary").click();
     },
   },
@@ -166,7 +174,7 @@ const screens: Record<string, Screen> = {
           "\\documentclass{article}\\begin{document}\\end{document}",
         ),
       });
-      await page.locator("#inspect-files").click();
+      await page.locator("#render-summary").waitFor();
       await page.locator("#render-target:not([disabled])").waitFor();
     },
   },
@@ -188,8 +196,9 @@ const screens: Record<string, Screen> = {
   "editor: errors": {
     path: editorPath,
     answers: failedPreview,
-    ready: "#editor-error-tab",
+    ready: "#editor-error-list li",
     prepare: async (page) => {
+      await page.setViewportSize({ width: widths.narrow, height });
       await page.locator("#editor-error-tab").click();
       await page.locator("#editor-error-list li").waitFor();
     },
@@ -197,13 +206,15 @@ const screens: Record<string, Screen> = {
   "editor: files": {
     path: editorPath,
     ready: "#editor-canvas",
-    prepare: openDialog("editor-file-dialog"),
+    prepare: async (page) => {
+      await page.locator("#editor-file-menu summary").click();
+    },
   },
   "editor: search": {
     path: editorPath,
     ready: "#editor-canvas",
     prepare: async (page) => {
-      await openDialog("editor-file-dialog")(page);
+      await page.locator("#editor-file-menu summary").click();
       await page.locator("#editor-search").click();
       await page.locator(".cm-search").waitFor();
     },

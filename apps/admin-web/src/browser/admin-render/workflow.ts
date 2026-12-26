@@ -1,4 +1,20 @@
-import { formatEngine } from "../format.js";
+import {
+  startRefresh,
+  type RefreshSource,
+} from "@latex-renderer/client-core/browser-refresh";
+import { createStatusInterval } from "@latex-renderer/client-core/status-interval";
+import { openDialog } from "../dialogs.js";
+import {
+  showReference,
+  afterSignIn,
+  requireElement,
+  shortId,
+  connectionNotice,
+  busyField,
+} from "../admin/view.js";
+import { statusBadge } from "../status.js";
+import { escape } from "../html.js";
+import { formatBytes, formatEngine } from "../format.js";
 import type {
   JobRetryResponse,
   RenderEngine,
@@ -16,15 +32,16 @@ import {
   createAdminSourceTicket,
   fetchAdminRenderTargets,
   fetchRenderArtifact,
-  fetchRenderJob,
+  renderJobResponse,
+  parseAdminRenderTargets,
 } from "./api.js";
 import {
   type RenewableAdminJobTicket,
   withAdminJobTicket,
 } from "./job-ticket.js";
-import { checkJobStatusNow, jobStatusWait } from "../job-status-wait.js";
+
 import { runBoundedBatch } from "../render/batch.js";
-import { formatBytes, sha256Hex } from "../render/bytes.js";
+import { sha256Hex } from "../render/bytes.js";
 import {
   fetchRenderCapabilities,
   populateRenderEngines,
@@ -39,6 +56,7 @@ import {
   JOB_ID_PATTERN,
   TERMINAL_JOB_STATUSES,
   finishedPdf,
+  parseJobStatus,
   resourceWaitLabel,
 } from "../render/job-status.js";
 import { type RenderFetch, responseJson } from "../render/responses.js";
@@ -50,6 +68,8 @@ import {
 import {
   isSupportedSourceFile,
   pickedSourceFiles,
+  droppedSourceFiles,
+  type SourceSelection,
 } from "../render/source-selection.js";
 import { uploadSourceZip } from "../render/source-ticket.js";
 import { inspectZipCandidates } from "../render/zip-inspection.js";
@@ -159,6 +179,20 @@ export function installRenderWorkflow(
   if (!Reflect.has(directory, "webkitdirectory"))
     directory.closest("label")?.setAttribute("hidden", "");
 
+  const main = requireElement<HTMLElement>(document, "main");
+  const steps = main.querySelectorAll(".steps li");
+  const noKey = requireElement<HTMLElement>(main, "#no-key");
+  const count = requireElement<HTMLElement>(main, "#chosen-count");
+  const toggle = requireElement<HTMLButtonElement>(main, "#toggle-choices");
+  const warning = requireElement<HTMLElement>(main, "#batch-warning");
+  const resets = main.querySelectorAll<HTMLButtonElement>("[data-batch-reset]");
+  function step(index: number) {
+    steps.forEach((node, i) => {
+      if (i === index) node.setAttribute("aria-current", "step");
+      else node.removeAttribute("aria-current");
+    });
+  }
+  let keyWatch: ReturnType<typeof startRefresh> | undefined;
   type Prepared = {
     label: string;
     entrypoint: string;
@@ -206,9 +240,13 @@ export function installRenderWorkflow(
     const chosen = prepared.filter((item) => item.selected);
     const registerOnly = !renderNow.checked,
       svgUnavailable = svgSupport.get(engineSelect.value) === false;
-    start.textContent = message(
-      registerOnly ? "registerInputFiles" : "startSelectedDocuments",
+    count.textContent = message("selectedCount", { count: chosen.length });
+    toggle.textContent = message(
+      chosen.length === prepared.length ? "deselectAll" : "selectAll",
     );
+    start.textContent = registerOnly
+      ? message("registerInputFiles")
+      : message("dailyStart", { count: chosen.length });
     start.disabled =
       running ||
       !targetsReady ||
@@ -229,6 +267,7 @@ export function installRenderWorkflow(
   };
   const setRunning = (value: boolean) => {
     running = value;
+    for (const reset of resets) reset.hidden = value;
     input.disabled = value;
     directory.disabled = value;
     target.disabled = value || !targetsReady;
@@ -265,6 +304,8 @@ export function installRenderWorkflow(
     clearTickets();
     prepared = [];
     tasks = [];
+    form.hidden = false;
+    step(0);
     sharedBlob = undefined;
     running = false;
     summary.hidden = true;
@@ -294,16 +335,19 @@ export function installRenderWorkflow(
       item.selected = box.checked;
       updateStart();
     });
-    text.textContent = `${item.label}（${formatBytes(item.size)}）`;
-    label.append(box, text);
+    text.textContent = item.label;
+    const size = document.createElement("span");
+    size.className = "muted num";
+    size.textContent = formatBytes(item.size);
+    label.className = "render-selection-row";
+    label.append(box, text, size);
     selection.append(label);
   };
-  const inspectSelected = async () => {
+  const inspectSelected = async (dropped?: SourceSelection) => {
     if (running) return;
-    const { files, omitted } = pickedSourceFiles([
-        ...(input.files ?? []),
-        ...(directory.files ?? []),
-      ]),
+    const { files, omitted } =
+        dropped ??
+        pickedSourceFiles([...(input.files ?? []), ...(directory.files ?? [])]),
       current = ++generation;
     prepared = [];
     sharedBlob = undefined;
@@ -450,8 +494,10 @@ export function installRenderWorkflow(
       }
       if (current !== generation) return;
       commitSelection(prepared, sharedBlob);
-      selection.append(details);
       prepared.forEach(addChoice);
+      selection.append(details);
+      form.hidden = true;
+      step(1);
       summary.hidden = false;
       status.textContent = upload.text("candidatesReady", {
         count: prepared.length,
@@ -500,22 +546,51 @@ export function installRenderWorkflow(
     TERMINAL_JOB_STATUSES.has(state) ||
     state === "registered" ||
     state === "canceled-local";
+  const rendered = new WeakMap<
+    Task,
+    {
+      state: string;
+      job: Task["job"];
+      message: Task["message"];
+      source: Task["sourceId"];
+      id: Task["jobId"];
+      running: boolean;
+    }
+  >();
   const renderRows = () => {
-    rows.replaceChildren();
-    for (const task of tasks) {
+    for (const [index, task] of tasks.entries()) {
+      const last = rendered.get(task);
+      if (
+        last &&
+        last.state === task.state &&
+        last.job === task.job &&
+        last.message === task.message &&
+        last.source === task.sourceId &&
+        last.id === task.jobId &&
+        last.running === running
+      )
+        continue;
+      let deferred = false;
       const row = document.createElement("tr"),
         name = document.createElement("td"),
         state = document.createElement("td"),
+        engine = document.createElement("td"),
         job = document.createElement("td"),
         actions = document.createElement("td");
       name.dataset.label = message("document");
       state.dataset.label = message("status");
-      job.dataset.label = message("jobId2");
+      engine.dataset.label = message("dailyEngine");
+      engine.className = "sub hide";
+      job.dataset.label = message(renderNow.checked ? "jobId2" : "sourceId");
       actions.dataset.label = message("actions");
-      actions.className = "actions-cell";
-      name.textContent = task.job?.engine
-        ? `${task.label} · ${formatEngine(task.job.engine)}`
-        : task.label;
+      actions.className = "act";
+      name.className = "main";
+      job.className = "sub hide";
+      name.textContent = task.label;
+      engine.hidden = !renderNow.checked;
+      engine.textContent = task.job?.engine
+        ? formatEngine(task.job.engine)
+        : "—";
       state.textContent =
         task.message ??
         (task.state === "registered"
@@ -536,11 +611,29 @@ export function installRenderWorkflow(
           message,
           document.documentElement.lang || "en",
         );
-      job.textContent = task.jobId ?? "—";
+      const partial =
+        task.job?.stages?.pdf.status === "succeeded" &&
+        ["failed", "timeout", "canceled"].includes(task.job.stages.svg.status);
+      const icon = partial
+        ? "partial"
+        : task.state === "failed-local"
+          ? task.jobId
+            ? "unconfirmed"
+            : "failed"
+          : task.state === "registered"
+            ? "active"
+            : task.state === "waiting"
+              ? "queued"
+              : task.state === "canceled-local"
+                ? "canceled"
+                : task.state;
+      state.innerHTML = statusBadge(icon, state.textContent);
+      const id = task.jobId ?? task.sourceId;
+      job.innerHTML = id ? shortId(id) : "—";
       if (task.sourceId) {
         const source = document.createElement("a");
         source.href = `/admin/sources/?source=${encodeURIComponent(task.sourceId)}`;
-        source.textContent = task.sourceId;
+        source.textContent = message("dailyOpenSource");
         source.className = "button secondary";
         actions.append(source);
       }
@@ -548,13 +641,14 @@ export function installRenderWorkflow(
         const button = document.createElement("button");
         button.type = "button";
         button.className = "secondary";
+        button.dataset.primaryAction = "";
         button.textContent = message("cancel");
         button.addEventListener("click", () => void cancelTask(task));
         actions.append(button);
       }
       if (task.job && task.jobTicket) {
         for (const [path, label] of [
-          ["result.pdf", "PDF"],
+          ["result.pdf", message("savePdf")],
           ["compile.log", message("compileLog")],
           ["errors.json", message("errorsAndWarnings")],
           ["svg/compile.log", message("svgCompileLog")],
@@ -567,6 +661,7 @@ export function installRenderWorkflow(
             const button = document.createElement("button");
             button.type = "button";
             button.className = "secondary";
+            if (path === "result.pdf") button.dataset.primaryAction = "";
             button.textContent = label;
             button.addEventListener(
               "click",
@@ -620,6 +715,7 @@ export function installRenderWorkflow(
           const resume = document.createElement("button");
           resume.type = "button";
           resume.className = "secondary";
+          resume.dataset.primaryAction = "";
           resume.textContent = message("resumeMonitoring");
           resume.disabled = running;
           resume.addEventListener("click", () => void resumeMonitoring(task));
@@ -628,11 +724,73 @@ export function installRenderWorkflow(
         const detail = document.createElement("a");
         detail.className = "button secondary";
         detail.href = `/admin/jobs/?job=${encodeURIComponent(task.jobId)}`;
+        if (task.state !== "succeeded" && taskFinished(task.state))
+          detail.dataset.primaryAction = "";
         detail.textContent = message("result");
         actions.append(detail);
       }
-      row.append(name, state, job, actions);
-      rows.append(row);
+      const group = document.createElement("div");
+      group.className = "actions";
+      const menu = document.createElement("details");
+      menu.className = "menu";
+      const trigger = document.createElement("summary");
+      trigger.className = "btn quiet icon";
+      trigger.dataset.icon = "more";
+      trigger.setAttribute(
+        "aria-label",
+        message("actions") + " · " + task.label,
+      );
+      const options = document.createElement("div");
+      for (const item of Array.from(actions.children)) {
+        if (
+          item.hasAttribute("data-primary-action") ||
+          task.state === "registered" ||
+          !task.jobId
+        ) {
+          group.append(item);
+          continue;
+        }
+        if (!(item instanceof HTMLDetailsElement)) item.className = "item";
+        options.append(item);
+      }
+      if (options.childElementCount) {
+        menu.append(trigger, options);
+        group.append(menu);
+      }
+      actions.append(group);
+      const cells = [name, state, engine, job, actions];
+      for (const cell of cells) cell.setAttribute("role", "cell");
+      const existing = rows.children[index];
+      if (existing instanceof HTMLTableRowElement) {
+        for (const [i, cell] of cells.entries()) {
+          const old = existing.cells[i];
+          if (!old || old.isEqualNode(cell)) continue;
+          if (busyField(old)) {
+            deferred = true;
+            if (old === existing.cells[4] && taskFinished(task.state))
+              for (const button of old.querySelectorAll<HTMLButtonElement>(
+                "button.secondary",
+              ))
+                if (button.textContent === message("cancel"))
+                  button.disabled = true;
+            continue;
+          }
+          old.replaceChildren(...cell.childNodes);
+        }
+      } else {
+        row.setAttribute("role", "row");
+        row.append(...cells);
+        rows.append(row);
+      }
+      if (!deferred)
+        rendered.set(task, {
+          state: task.state,
+          job: task.job,
+          source: task.sourceId,
+          message: task.message,
+          id: task.jobId,
+          running,
+        });
     }
     const succeeded = tasks.filter(
         (task) => task.state === "succeeded" || task.state === "registered",
@@ -640,21 +798,37 @@ export function installRenderWorkflow(
       completed = tasks.filter(
         (task) => taskFinished(task.state) || task.state === "failed-local",
       ).length,
-      failed = completed - succeeded,
+      unknown = tasks.filter(
+        (task) => task.state === "failed-local" && task.jobId,
+      ).length,
+      failed = completed - succeeded - unknown,
       active = tasks.length - completed;
-    batchSummary.replaceChildren();
-    for (const [label, value] of [
+    const totals = [
       [message("succeeded"), succeeded],
       [message("failed"), failed],
       [message("processing"), active],
-    ] as const) {
-      const item = document.createElement("div"),
-        title = document.createElement("strong"),
-        count = document.createElement("p");
-      title.textContent = label;
-      count.textContent = String(value);
-      item.append(title, count);
-      batchSummary.append(item);
+      [message("resourceUnverified"), unknown],
+    ] as const;
+    for (const [i, [label, value]] of totals.entries()) {
+      const field = batchSummary.children[i] ?? document.createElement("span");
+      field.toggleAttribute("hidden", !value && i > 1);
+      const text = label + " " + String(value);
+      if (field.textContent !== text && !busyField(field))
+        field.textContent = text;
+      if (!field.isConnected) batchSummary.append(field);
+    }
+    cancelAll.hidden = !running || !active;
+    warning.hidden = !running && !unknown;
+    const caution = message(unknown ? "dailyUnconfirmed" : "dailyKeepOpen");
+    if (warning.textContent !== caution && !busyField(warning))
+      warning.textContent = caution;
+    const confirm = main.querySelector<HTMLDialogElement>(
+      "#cancel-batch[open]",
+    );
+    if (confirm && confirm.dataset.remaining !== String(active)) {
+      requireElement<HTMLButtonElement>(confirm, ".danger").disabled = true;
+      requireElement<HTMLElement>(confirm, "[role=status]").textContent =
+        message("dailyChanged");
     }
     downloadSuccessful.disabled = !tasks.some(
       (task) => task.jobTicket && finishedPdf(task.job),
@@ -666,13 +840,18 @@ export function installRenderWorkflow(
           task.jobId &&
           ["failed", "timeout", "canceled", "rejected"].includes(task.state),
       );
-    if (running) {
-      status.textContent = message("renderProgress", {
-        completed,
-        total: tasks.length,
-        limit: 3,
-      });
-    }
+    retryFailed.hidden = retryFailed.disabled;
+    downloadSuccessful.hidden = downloadSuccessful.disabled;
+    const title = requireElement<HTMLElement>(main, "#render-batch-title");
+    const progress = running
+      ? message("renderProgress", {
+          completed,
+          total: tasks.length,
+          limit: 3,
+        })
+      : message("message3Progress");
+    if (title.textContent !== progress && !busyField(title))
+      title.textContent = progress;
   };
   const cancelTask = async (task: Task) => {
     task.canceled = true;
@@ -684,7 +863,7 @@ export function installRenderWorkflow(
           cancelRenderJob(fetcher, origin, jobId, ticket),
         );
         if (!TERMINAL_JOB_STATUSES.has(task.state)) task.state = "canceling";
-        checkJobStatusNow(task.jobId);
+        monitor?.refresh();
       } catch (caught) {
         if (
           TERMINAL_JOB_STATUSES.has(task.state) ||
@@ -694,7 +873,7 @@ export function installRenderWorkflow(
         ) {
           // The Job ended before the request. Its monitoring shows the result.
           delete task.message;
-          checkJobStatusNow(task.jobId);
+          monitor?.refresh();
         } else {
           task.state = "failed-local";
           task.message = message("couldNotConfirmCancellation", {
@@ -770,31 +949,89 @@ export function installRenderWorkflow(
       sourceReservations.delete(settled);
     }
   };
-  const poll = async (task: Task, current: number) => {
-    let failures = 0;
-    const waitForNextCheck = jobStatusWait(task.jobId ?? "");
-    while (current === generation && task.jobId && task.jobTicket) {
-      try {
-        const job = await withTicket(task, (ticket, jobId) =>
-          fetchRenderJob(fetcher, origin, jobId, ticket),
-        );
-        failures = 0;
-        task.state =
-          task.canceled && !TERMINAL_JOB_STATUSES.has(job.status)
-            ? "canceling"
-            : job.status;
-        task.job = job;
-        delete task.message;
-        renderRows();
-        if (TERMINAL_JOB_STATUSES.has(job.status)) return;
-        await waitForNextCheck(job, 1500);
-      } catch (caught) {
-        failures += 1;
-        if (failures >= 3) throw caught;
-        await sleep(1500);
+  // All active jobs share the screen's conditional reader. Each source owns
+  // its renewable ticket and resolves exactly one bounded batch slot.
+  const sources: RefreshSource[] = [];
+  let monitor: ReturnType<typeof startRefresh> | undefined;
+  const delays = new Map<RefreshSource, number>();
+  const poll = (task: Task, current: number) =>
+    new Promise<void>((resolve, reject) => {
+      if (!task.jobId || !task.jobTicket || current !== generation) {
+        resolve();
+        return;
       }
-    }
-  };
+      const id = task.jobId;
+      const interval = createStatusInterval();
+      let failures = 0;
+      function done(error?: unknown) {
+        const index = sources.indexOf(source);
+        if (index < 0) return;
+        sources.splice(index, 1);
+        delays.delete(source);
+        if (!sources.length) {
+          monitor?.stop();
+          monitor = undefined;
+          main.querySelector("[data-connection]")?.remove();
+        }
+        if (error)
+          reject(error instanceof Error ? error : new Error(errorText(error)));
+        else resolve();
+      }
+      function failed(error: unknown) {
+        if (++failures >= 3) done(error);
+      }
+      const source: RefreshSource = {
+        url: "/api/v1/jobs/" + encodeURIComponent(id),
+        failed,
+        async read(_url, init) {
+          const response = await withTicket(task, (ticket) =>
+            renderJobResponse(fetcher, origin, id, ticket, init),
+          );
+          if (!response.ok && response.status !== 304) {
+            const error = new Error(
+              message("theServerReturnedHttpStatus", {
+                status: response.status,
+              }),
+            );
+            if (response.status === 401 || response.status === 403) throw error;
+            if (!init.signal?.aborted) failed(error);
+          } else if (response.status === 304) failures = 0;
+          return response;
+        },
+        change(value) {
+          if (current !== generation || task.jobId !== id) {
+            done();
+            return;
+          }
+          const job = parseJobStatus(value, id);
+          failures = 0;
+          task.state =
+            task.canceled && !TERMINAL_JOB_STATUSES.has(job.status)
+              ? "canceling"
+              : job.status;
+          task.job = job;
+          delete task.message;
+          renderRows();
+          if (TERMINAL_JOB_STATUSES.has(job.status)) {
+            done();
+            return;
+          }
+          delays.set(source, interval(job, 1200));
+        },
+      };
+      sources.push(source);
+      if (!monitor)
+        monitor = startRefresh({
+          mode: "progress",
+          sources,
+          minimumDelay: () =>
+            delays.size < sources.length
+              ? 0
+              : Math.min(...delays.values(), 15000),
+          event: (e) => connectionNotice(main, message, e),
+        });
+      else monitor.enqueue(source);
+    });
   const resumeMonitoring = async (task: Task) => {
     if (running) return;
     setRunning(true);
@@ -890,6 +1127,7 @@ export function installRenderWorkflow(
             item.state = "failed-local";
             item.message = errorText(caught);
           }
+          status.textContent = message("someResultsUnconfirmed");
           renderRows();
           return;
         }
@@ -913,14 +1151,68 @@ export function installRenderWorkflow(
     event.preventDefault();
     void inspectSelected();
   });
-  input.addEventListener("change", () => {
-    if ((input.files?.length ?? 0) > 0) directory.value = "";
+  for (const button of resets)
+    button.onclick = () => {
+      if (!running) {
+        input.value = "";
+        directory.value = "";
+        reset();
+        input.focus();
+      }
+    };
+  toggle.onclick = () => {
+    const checked = prepared.some((item) => !item.selected);
+    for (const box of selection.querySelectorAll<HTMLInputElement>(
+      "input[type=checkbox]",
+    ))
+      box.checked = checked;
+    for (const item of prepared) item.selected = checked;
+    updateStart();
+  };
+  for (const picker of [input, directory])
+    picker.addEventListener("change", () => {
+      if (running) return;
+      if (picker.files?.length)
+        (picker === input ? directory : input).value = "";
+      reset();
+      if (!inspect.disabled) void inspectSelected();
+    });
+  const drop = requireElement<HTMLElement>(form, ".batch-drop");
+  drop.ondragover = (event) => {
+    event.preventDefault();
+    drop.classList.add("over");
+  };
+  drop.ondragleave = () => drop.classList.remove("over");
+  drop.ondrop = async (event) => {
+    event.preventDefault();
+    drop.classList.remove("over");
+    if (!event.dataTransfer || running) return;
+    input.value = "";
+    directory.value = "";
     reset();
-  });
-  directory.addEventListener("change", () => {
-    if ((directory.files?.length ?? 0) > 0) input.value = "";
-    reset();
-  });
+    const files = Array.from(event.dataTransfer.files);
+    const entries = Array.from(event.dataTransfer.items)
+      .map((item) =>
+        typeof item.webkitGetAsEntry === "function"
+          ? item.webkitGetAsEntry()
+          : null,
+      )
+      .filter((entry): entry is FileSystemEntry => !!entry);
+    const current = generation;
+    try {
+      const { sourceLimits } = await renderTargets;
+      const selected = entries.length
+        ? await droppedSourceFiles(
+            entries,
+            sourceLimits,
+            () => current === generation,
+          )
+        : pickedSourceFiles(files);
+      if (selected && current === generation) await inspectSelected(selected);
+    } catch (e) {
+      if (current === generation) error.textContent = errorText(e);
+    }
+  };
   target.addEventListener("change", updateStart);
   renderNow.addEventListener("change", updateStart);
   engineSelect.addEventListener("change", updateStart);
@@ -957,12 +1249,17 @@ export function installRenderWorkflow(
           csrfToken,
         );
         if (prepared !== issued) return;
-        sourceRefOutput.textContent = message("sourceReferenceExpires", {
-          reference: reference.sourceRef,
-          expiresAt: new Date(reference.expiresAt).toLocaleString(
-            document.documentElement.lang || undefined,
-          ),
-        });
+        sourceRefOutput.textContent = "";
+        showReference(
+          reference,
+          {
+            title: message("inputReferenceForAiIntegration"),
+            copy: message("copyCredential"),
+            close: message("close"),
+            failed: message("copyFailedSelectTheTextIn"),
+          },
+          createRef,
+        );
       } catch (caught) {
         if (prepared !== issued) return;
         sourceRefOutput.textContent = "";
@@ -1001,6 +1298,11 @@ export function installRenderWorkflow(
     setRunning(true);
     summary.hidden = true;
     batchSection.hidden = false;
+    step(2);
+    requireElement<HTMLElement>(main, "#batch-engine").hidden = !shouldRender;
+    requireElement<HTMLElement>(main, "#batch-id").textContent = message(
+      shouldRender ? "jobId2" : "sourceId",
+    );
     error.textContent = "";
     status.textContent = message("processingBatch", {
       count: tasks.length,
@@ -1011,9 +1313,26 @@ export function installRenderWorkflow(
     void runBatch(apiKeyId, current, render);
   });
   cancelAll.addEventListener("click", () => {
-    for (const task of tasks)
-      if (!taskFinished(task.state) && task.state !== "failed-local")
-        void cancelTask(task);
+    const remaining = tasks.filter(
+      (task) => !taskFinished(task.state) && task.state !== "failed-local",
+    );
+    if (!remaining.length || main.querySelector("#cancel-batch")) return;
+    const dialog = document.createElement("dialog");
+    dialog.id = "cancel-batch";
+    dialog.dataset.remaining = String(remaining.length);
+    dialog.setAttribute("aria-labelledby", "stop-title");
+    dialog.innerHTML = `<h2 id="stop-title">${escape(message("dailyStop", { count: remaining.length }))}</h2><p role="status"></p><div class="dialog-actions"><button autofocus>${escape(message("cancel"))}</button><button class="danger solid">${escape(message("cancelAll"))}</button></div>`;
+    main.append(dialog);
+    requireElement<HTMLButtonElement>(dialog, "button").onclick = () =>
+      dialog.close();
+    requireElement<HTMLButtonElement>(dialog, ".danger").onclick = () => {
+      dialog.close();
+      for (const task of remaining)
+        if (!taskFinished(task.state) && task.state !== "failed-local")
+          void cancelTask(task);
+    };
+    dialog.onclose = () => dialog.remove();
+    openDialog(dialog, { trigger: cancelAll });
   });
   downloadSuccessful.addEventListener("click", () => {
     downloadSuccessful.disabled = true;
@@ -1132,7 +1451,19 @@ export function installRenderWorkflow(
       }
     })();
   });
+  rows.addEventListener("focusout", () => setTimeout(renderRows, 0));
+  rows.addEventListener(
+    "toggle",
+    (e) => {
+      if (e.target instanceof HTMLDetailsElement && !e.target.open)
+        setTimeout(renderRows, 0);
+    },
+    true,
+  );
   globalThis.addEventListener("pagehide", () => {
+    recovery?.stop();
+    keyWatch?.stop();
+    monitor?.stop();
     generation += 1;
     clearTickets();
     input.value = "";
@@ -1147,26 +1478,77 @@ export function installRenderWorkflow(
     .catch(() => {
       // The default LuaLaTeX path remains available without Runtime discovery.
     });
-  void renderTargets
-    .then(({ items }) => {
-      target.replaceChildren();
-      const placeholder = new Option(
-        message(items.length ? "selectSourceOwnerKey" : "noSourceOwnerKeys"),
-        "",
+  const populate = (items: ReturnType<typeof parseAdminRenderTargets>) => {
+    if (targetsReady || running) return;
+    target.replaceChildren();
+    const placeholder = new Option(
+      message(items.length ? "selectSourceOwnerKey" : "noSourceOwnerKeys"),
+      "",
+    );
+    placeholder.disabled = true;
+    target.append(placeholder);
+    for (const item of items)
+      target.append(
+        new Option(
+          `${item.apiKeyName} (${item.serviceAccountName} · ${item.userLabel})`,
+          item.apiKeyId,
+        ),
       );
-      placeholder.disabled = true;
-      target.append(placeholder);
-      for (const item of items)
-        target.append(
-          new Option(
-            `${item.userLabel} / ${item.serviceAccountName} / ${item.apiKeyName} (${item.apiKeyId})`,
-            item.apiKeyId,
-          ),
-        );
-      target.value = "";
-      targetsReady = items.length > 0;
-      target.disabled = !targetsReady;
-      updateStart();
+    target.value = "";
+    targetsReady = items.length > 0;
+    noKey.hidden = targetsReady;
+    target.disabled = !targetsReady;
+    updateStart();
+    if (targetsReady) {
+      keyWatch?.stop();
+      main.querySelector("[data-connection]")?.remove();
+    }
+  };
+  let recovery: ReturnType<typeof afterSignIn> | undefined;
+  const watchKeys = () => {
+    keyWatch = startRefresh({
+      mode: "overview",
+      initialSuccess: Date.now(),
+      onFocus: true,
+      sources: [
+        {
+          url: "/admin/api/v1/jobs/render-targets",
+          change: (value) => populate(parseAdminRenderTargets(value)),
+        },
+      ],
+      event(e) {
+        connectionNotice(main, message, e);
+        if (e.state === "signed-out")
+          recovery = afterSignIn(
+            (token) => {
+              csrfToken = token;
+            },
+            () => {
+              watchKeys();
+              keyWatch?.refresh();
+              updateStart();
+            },
+            () =>
+              connectionNotice(main, message, {
+                ...e,
+                state: "forbidden",
+                status: 403,
+              }),
+          );
+      },
+    });
+  };
+  void renderTargets
+    .then(({ items, sourceLimits }) => {
+      requireElement<HTMLElement>(main, "#batch-limits").textContent = message(
+        "dailyLimits",
+        {
+          count: sourceLimits.maxFileCount,
+          size: formatBytes(sourceLimits.maxUploadBytes),
+        },
+      );
+      populate(items);
+      if (!items.length) watchKeys();
     })
     .catch((caught: unknown) => {
       target.replaceChildren(

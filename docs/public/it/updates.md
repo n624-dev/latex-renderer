@@ -4,10 +4,10 @@ category: Hosting in proprio
 title: Aggiornare il server o tornare alla versione precedente
 description: Applica una versione stabile, verifica il risultato e scegli una procedura di recupero in caso di errore.
 navOrder: 68
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "0174cc18fa13"
-translatedFrom: "4fcaff18fd29"
+revision: "711339df16b1"
+translatedFrom: "f201c4271af2"
 ---
 
 ## Prima dell’aggiornamento {#更新する前に}
@@ -51,10 +51,10 @@ La pagina mostra **Passaggio non riuscito** o **Ultimo passaggio confermato**, l
 
 ## Applicare una versione stabile {#正式版を適用する}
 
-1. Accedi come proprietario e apri **Amministrazione → Aggiornamenti** (`/admin/updates/`).
-2. Per ogni aggiornamento inserisci la versione di destinazione esatta e seleziona **Controlla aggiornamenti**. Inseriscila di nuovo subito prima di applicarla e controllala nella finestra di dialogo.
-3. Seleziona **Scarica, verifica e aggiorna**, indica il motivo del cambiamento e seleziona **Avvia aggiornamento**.
-4. Segui i passaggi e il tempo trascorso finché lo stato non è **Completato con successo**. L’**ID operazione** si trova in **Log dettagliato**.
+1. Accedi come proprietario e apri **Amministrazione → Aggiornamenti software** (`/admin/updates/`).
+2. Seleziona **Controlla aggiornamenti**. Il controllo cerca solo una versione più recente. Aggiornare l’elenco può avviare un aggiornamento automatico.
+3. Scegli la versione proposta o usa **Specifica versione** per inserire e verificare quella esatta. Verifica la destinazione, indica il motivo e scegli **Scarica, verifica e aggiorna**.
+4. Segui i passaggi e il tempo trascorso finché lo stato non è **Completato con successo**. L’ID operazione appare accanto al tempo trascorso.
    - Se l’applicazione è aggiornata ma occorre aggiornare il programma di aggiornamento, consulta il risultato della stessa operazione e i relativi dettagli.
    - L’operazione prosegue anche se chiudi il browser. Se compare `502` durante un riavvio, attendi la riconnessione dell’interfaccia. Fino ad allora la pagina mantiene l’ultimo avanzamento confermato.
    - Se il programma di aggiornamento che esegue l’operazione non registra ancora i passaggi, compaiono solo lo stato e il log. Gli aggiornamenti e i ripristini dell’ambiente TeX nell’amministrazione mostrano l’avanzamento allo stesso modo.

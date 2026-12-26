@@ -6,8 +6,8 @@ description: Czym różnią się kopie okresowe od punktów odzyskiwania aktuali
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "3e85280f0630"
-translatedFrom: "5877dcb9b4f3"
+revision: "8d1e9b8ded75"
+translatedFrom: "cfd924a080db"
 ---
 
 ## Zawartość kopii {#何が保存されるか}
@@ -24,7 +24,7 @@ translatedFrom: "5877dcb9b4f3"
 ## Ręczne tworzenie kopii {#手動で作成する}
 
 1. Zaloguj się jako właściciel i otwórz **[Administracja → Kopie zapasowe](/admin/backups/)**.
-2. Kliknij **Utwórz kopię zapasową** i odśwież stronę, aby sprawdzić wynik usługi. W sekcji **Najnowsza lokalna kopia zapasowa** sprawdź nazwę i czas archiwum. **Wolne miejsce na kopie zapasowe** pokazuje wolne miejsce w lokalizacji docelowej.
+2. Wybierz **Utwórz kopię zapasową** i potwierdź. Wynik pojawi się automatycznie. W sekcji **Najnowsza lokalna kopia zapasowa** sprawdź nazwę i czas archiwum. **Wolne miejsce na kopie zapasowe** pokazuje wolne miejsce w lokalizacji docelowej.
 3. Kliknij **Zweryfikuj najnowszą kopię** i w sekcji **Ostatnia weryfikacja** sprawdź nazwę pliku oraz czas. Na serwerze musi być dostępny klucz deszyfrujący.
 
 ### Tworzenie i sprawdzanie kopii z wiersza poleceń {#コマンドで作成-検証する}

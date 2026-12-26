@@ -27,6 +27,7 @@ import { isVersionedWebFont, webFontAsset } from "./assets/font-assets.js";
 import { sharedContentSecurityPolicy } from "./content-security-policy.js";
 import { createEditorAssets } from "./editor-assets.js";
 import { favicon } from "./favicon.js";
+import { policyPages, policyTranslations } from "./policy-pages.js";
 import { robotsTxt, sitemapXml } from "./search-metadata.js";
 import type { StatusProbe } from "./status-probe.js";
 import {
@@ -48,6 +49,7 @@ import {
   appProjectPage,
   appProjectEditorPage,
   appProjectsPage,
+  appStoragePage,
   appRenderPage,
   appSourcePage,
   downloadsPage,
@@ -165,7 +167,7 @@ export function createWebApp(
   if (origin !== undefined)
     app.get("/sitemap.xml", (c) => {
       c.header("Content-Type", "application/xml; charset=utf-8");
-      return c.body(sitemapXml(origin));
+      return c.body(sitemapXml(origin, policyTranslations(origin)));
     });
 
   app.get("/favicon.svg", (c) => {
@@ -290,6 +292,10 @@ export function createWebApp(
     app.get(url.slice(0, -1), (c) => c.redirect(url, 308));
     app.get(url, (c) => c.html(render(origin)));
   }
+  for (const { url, content } of policyPages(origin)) {
+    app.get(url.slice(0, -1), (c) => c.redirect(url, 308));
+    app.get(url, (c) => c.html(content));
+  }
   for (const locale of displayLocales) {
     app.get(`/${locale}/`, (c) =>
       c.html(homePage(pageLocale(c, locale), origin)),
@@ -307,19 +313,34 @@ export function createWebApp(
     );
   }
   app.get("/status", (c) => c.redirect("/status/", 308));
-  app.get("/status/", async (c) =>
-    c.html(
+  app.get("/status/", async (c) => {
+    c.header("Vary", "X-Background-Refresh, Accept-Language, Cookie");
+    const snapshot = await statusProbe().catch(() => undefined);
+    if (c.req.header("X-Background-Refresh") === "1") {
+      if (!snapshot) return c.body(null, 503);
+      // Only the public indicators belong in the response, not the internal
+      // diagnostics. The check time changes, so there is no 304 answer.
+      const {
+        api,
+        rendering,
+        downloads,
+        apiIdle = false,
+        checkedAt,
+      } = snapshot;
+      return c.json({ api, rendering, downloads, apiIdle, checkedAt });
+    }
+    return c.html(
       statusPage(
-        await statusProbe().catch(() => ({
+        snapshot ?? {
           api: false,
           rendering: false,
           downloads: false,
           checkedAt: new Date().toISOString(),
-        })),
+        },
         pageLocale(c),
       ),
-    ),
-  );
+    );
+  });
   app.get("/downloads", (c) => c.redirect("/downloads/", 308));
   app.get("/downloads/", (c) =>
     c.html(
@@ -487,6 +508,10 @@ export function createWebApp(
   app.get("/app/", (c) => c.html(appRenderPage(pageLocale(c))));
   app.get("/app/history", (c) => c.redirect("/app/history/", 308));
   app.get("/app/history/", (c) => c.html(appHistoryPage(pageLocale(c))));
+  for (const path of ["/app/storage", "/app/projects/:id/storage"]) {
+    app.get(path, (c) => c.redirect(c.req.path + "/", 308));
+    app.get(path + "/", (c) => c.html(appStoragePage(pageLocale(c))));
+  }
   app.get("/app/projects", (c) => c.redirect("/app/projects/", 308));
   app.get("/app/projects/", (c) => c.html(appProjectsPage(pageLocale(c))));
   app.get("/app/projects/:id", (c) =>

@@ -1,3 +1,6 @@
+import { rememberProjectUser } from "./app/project-view.js";
+import { installDialogTriggers } from "./dialogs.js";
+import { installStorage } from "./app/storage-page.js";
 import { synchronizeDisplayLocale } from "../browser-locale.js";
 import {
   clearCsrfToken,
@@ -45,6 +48,10 @@ export function installApp(
       );
       if (selected === false) return;
       const page = document.body.dataset.appPage;
+      if (page === "projects" || page === "storage") {
+        installDialogTriggers();
+        rememberProjectUser(authenticated.userId);
+      }
       if (
         (typeof __APP_BROWSER_PAGE__ === "undefined" ||
           __APP_BROWSER_PAGE__ === "all" ||
@@ -96,6 +103,13 @@ export function installApp(
       if (
         (typeof __APP_BROWSER_PAGE__ === "undefined" ||
           __APP_BROWSER_PAGE__ === "all" ||
+          __APP_BROWSER_PAGE__ === "storage") &&
+        page === "storage"
+      )
+        installStorage(fetcher);
+      if (
+        (typeof __APP_BROWSER_PAGE__ === "undefined" ||
+          __APP_BROWSER_PAGE__ === "all" ||
           __APP_BROWSER_PAGE__ === "environment") &&
         page === "environment"
       )
@@ -112,10 +126,28 @@ export function installApp(
         const editor = (await import(
           path
         )) as typeof import("../editor/index.js");
+        let editorToken = csrfToken;
         await editor.installEditor(
-          (url, init) => json(fetcher, url, init),
+          (url, init) => json(fetcher, url, init, editorToken),
           selected ?? authenticated.resolvedDisplayLocale,
           authenticated.userId,
+          async () => {
+            // Stay on the editing page and only resume the same account.
+            const session = (await json(fetcher, "/auth/session")) as {
+              csrfToken?: string;
+            };
+            const me = (await json(fetcher, "/app/api/v1/me")) as {
+              userId?: string;
+            };
+            if (
+              !session.csrfToken ||
+              !me.userId ||
+              me.userId !== authenticated.userId
+            )
+              return false;
+            editorToken = session.csrfToken;
+            return true;
+          },
         );
       }
     })

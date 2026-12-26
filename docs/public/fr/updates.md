@@ -4,10 +4,10 @@ category: Auto-hébergement
 title: Mettre à jour le serveur ou revenir à la version précédente
 description: Appliquez une version stable, vérifiez le résultat et choisissez une procédure de récupération en cas d’échec.
 navOrder: 68
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "cd6e2d4c9299"
-translatedFrom: "4fcaff18fd29"
+revision: "c9863ab8a1fa"
+translatedFrom: "f201c4271af2"
 ---
 
 ## Avant la mise à jour {#更新する前に}
@@ -51,10 +51,10 @@ La page affiche **Étape en échec** ou **Dernière étape confirmée**, la caus
 
 ## Appliquer une version stable {#正式版を適用する}
 
-1. Connectez-vous en tant que propriétaire et ouvrez **Administration → Mises à jour** (`/admin/updates/`).
-2. À chaque mise à jour, saisissez la version cible exacte et sélectionnez **Rechercher des mises à jour**. Saisissez-la à nouveau juste avant l’application et vérifiez-la dans la boîte de dialogue.
-3. Sélectionnez **Télécharger, vérifier et mettre à jour**, indiquez le motif du changement et sélectionnez **Lancer la mise à jour**.
-4. Suivez les étapes et le temps écoulé jusqu’à ce que l’état soit **Terminé avec succès**. L’**identifiant de l’opération** se trouve sous **Journal détaillé**.
+1. Connectez-vous en tant que propriétaire et ouvrez **Administration → Mises à jour logicielles** (`/admin/updates/`).
+2. Sélectionnez **Rechercher des mises à jour**. La vérification cherche seulement une version plus récente. Actualiser la liste peut lancer une mise à jour automatique.
+3. Choisissez la version proposée ou utilisez **Indiquer une version** pour saisir et vérifier la version exacte. Vérifiez la cible, indiquez le motif et choisissez **Télécharger, vérifier et mettre à jour**.
+4. Suivez les étapes et le temps écoulé jusqu’à ce que l’état soit **Terminé avec succès**. L’identifiant de l’opération figure à côté du temps écoulé.
    - Si l’application est à jour mais que le programme de mise à jour doit changer, consultez le résultat de la même opération et les détails du programme.
    - L’opération continue même si vous fermez le navigateur. Si une erreur `502` apparaît lors d’un redémarrage, attendez la reconnexion de l’interface. D’ici là, la page conserve la dernière progression confirmée.
    - Si le programme de mise à jour qui exécute l’opération n’enregistre pas encore les étapes, seuls l’état et le journal apparaissent. Les mises à jour et retours en arrière de l’environnement TeX dans l’administration affichent leur progression de la même façon.
