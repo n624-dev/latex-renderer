@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.9.0-rc.3 - 2026-12-26
+
+Includes all changes of 1.9.0-rc.2.
+
+- Server setup commands no longer remove the database's empty write-ahead log while a service has it open. Changes saved afterwards could be lost if that service was killed or the server lost power.
 
 ## 1.9.0-rc.2 - 2026-12-26
 
