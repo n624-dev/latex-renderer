@@ -4,10 +4,10 @@ category: 自托管
 title: 服务器设置向导
 description: 从浏览器或终端为已准备好的服务器配置身份验证、HTTPS 和运行限制。
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "66001a32ff1d"
-translatedFrom: "ff7dac802cb8"
+revision: "dc39a2597085"
+translatedFrom: "03999d3d62eb"
 ---
 
 ## 选择设置方式 {#どの手順を使うか}
@@ -137,7 +137,7 @@ n624-latex admin system config reset resource_shortage_limit_minutes --reason "R
 
 ### 渲染结果和源文件保留 {#render-retention-controls}
 
-在[管理端的系统页面](/admin/system/)查看当前设置和更改影响，也可以使用 `n624-latex admin system config preview <key> [value]`。单次渲染结果、项目渲染结果和单次源文件的保留时长可分别设置，新任务在受理时记录这些值。草稿预览也会在受理时记录保留设置。管理端的变更预览显示受影响的现有条目为 0，包括已有的草稿预览和作业历史记录。清理未记录保留设置的旧条目时，使用主机的默认值。请参阅[输出保留期与下载保护](/zh-CN/docs/api/#render-retention)。
+在[管理端的设置页面](/admin/settings/)查看当前设置和更改影响，也可以使用 `n624-latex admin system config preview <key> [value]`。单次渲染结果、项目渲染结果和单次源文件的保留时长可分别设置，新任务在受理时记录这些值。草稿预览也会在受理时记录保留设置。适用于新接收的任务。清理未记录保留设置的旧条目时，使用主机的默认值。请参阅[输出保留期与下载保护](/zh-CN/docs/api/#render-retention)。
 
 ### 旧版本和手动部署 {#旧版-手動配置の場合}
 

@@ -134,6 +134,10 @@ try {
     join(library, "client"),
     { recursive: true },
   );
+  await cp(
+    join(library, "client", "LUCIDE-LICENSE.txt"),
+    join(library, "LUCIDE-LICENSE.txt"),
+  );
   const server = join(library, "server");
   for (const name of [
     "n624-latex-server.mjs",

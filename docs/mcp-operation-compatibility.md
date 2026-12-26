@@ -19,6 +19,8 @@
 
 ## 接続失敗と状態確認の再試行
 
+App APIと管理APIの条件付き取得（`If-None-Match`、`304`）はWeb画面向けです。MCPのツール、応答形式、再試行の条件は変わりません。
+
 Local MCPとCLIは、Rendererへの接続が失敗した場合（接続拒否、接続のリセット、名前解決の失敗、接続や応答待ちのタイムアウト、ダウンロード中の切断など）に、エラーコード `RENDERER_CONNECTION_FAILED`（HTTP状態503相当）を返します。原因コード（例: `ECONNREFUSED`）は、CLIのJSON出力では `details.cause`、CLIの通常出力では翻訳済みメッセージの後ろの括弧内、Local MCPではメッセージ末尾の `Cause:` に示します。これまでは、Local MCPでは `INTERNAL_ERROR`、CLIでは `INTERNAL_ERROR` と `fetch failed (原因コード)` が返っていました。利用者による中止、時間切れ、その他の想定外の例外は従来どおりです。
 
 Job作成とSVGの再実行で応答が届かなかった場合は、`RENDER_ADMISSION_UNCERTAIN` と `admissionUncertain`、再利用する `idempotencyKey` を返します。接続失敗が原因の場合は、その原因コードも同じ方法で示します（CLIのJSON出力では `details.cause`）。受理済みJobの状態を読めなかった場合は、`RENDER_STATUS_UNAVAILABLE` と再実行用の詳細を返します。描画の途中で中断した場合も、従来の中断コードを返します。

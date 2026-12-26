@@ -1,3 +1,5 @@
+import { formatEngine } from "../format.js";
+import { statusBadge as badge } from "../status.js";
 import type {
   JobRetryResponse,
   JobStages,
@@ -97,9 +99,12 @@ interface RenderTarget {
 
 export function jobDocument(
   job: Pick<JobRow, "entrypoint" | "engine">,
+  technical = false,
 ): string {
   const entrypoint = job.entrypoint || "—";
-  return job.engine ? `${entrypoint} · ${job.engine}` : entrypoint;
+  return job.engine
+    ? `${entrypoint} · ${technical ? job.engine : formatEngine(job.engine)}`
+    : entrypoint;
 }
 
 export function adminJobLabel(
@@ -166,12 +171,7 @@ export function createJobs({
           document.documentElement.lang || "en",
         )
       : (job.error_message ?? "");
-  const statusBadge = (s: string) =>
-    '<span class="status job-status-badge ' +
-    esc(s) +
-    '">' +
-    esc(jobLabel(s)) +
-    "</span>";
+  const statusBadge = (status: string) => badge(status, jobLabel(status));
   function openSourceRenderDialog(
     sourceId: string,
     entryOptions: string,
@@ -521,7 +521,7 @@ export function createJobs({
       adminMessage("theServerReturnedAnInvalidResponse"),
     );
     out.innerHTML = section(
-      adminMessage("jobs"),
+      "",
       '<form id="job-filter" class="filter-bar"><label>' +
         esc(adminMessage("status")) +
         '<select name="status"><option value="">' +
@@ -923,7 +923,7 @@ export function createJobs({
           ("</dd></div><div><dt>" +
             esc(adminMessage("targetFile")) +
             "</dt><dd><code>") +
-          esc(jobDocument(job)) +
+          esc(jobDocument(job, true)) +
           ("</code></dd></div><div><dt>" +
             esc(adminMessage("inputSize")) +
             "</dt><dd>") +
@@ -1086,7 +1086,7 @@ export function createJobs({
       adminMessage("theServerReturnedAnInvalidResponse"),
     );
     out.innerHTML = section(
-      adminMessage("inputFiles"),
+      "",
       '<form id="source-filter" class="filter-bar"><label>' +
         esc(adminMessage("search")) +
         '<input name="query" type="search" value="' +

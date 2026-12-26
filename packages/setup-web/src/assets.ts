@@ -1,3 +1,4 @@
+import { disclosureIcon } from "./icons.js";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { clientSetupMessages } from "./messages.js";
 import {
@@ -46,7 +47,7 @@ export function clientSetupHtml(
     <section>
       <div class="section-heading"><h2>${escapeSetupHtml(t("statusAndDiagnostics"))}</h2><button id="refresh" type="button">${escapeSetupHtml(t("runDiagnosticsAgain"))}</button></div>
       <div id="status-summary" role="status" aria-live="polite">${escapeSetupHtml(t("waiting"))}</div>
-      <details><summary>${escapeSetupHtml(t("detailedDiagnosticData"))}</summary><pre id="status"></pre></details>
+      <details><summary><span aria-hidden="true">${disclosureIcon}</span>${escapeSetupHtml(t("detailedDiagnosticData"))}</summary><pre id="status"></pre></details>
     </section>
     <div class="grid">
       <section>
@@ -75,7 +76,7 @@ export function clientSetupHtml(
     <section>
       <div class="section-heading"><div><h2>${escapeSetupHtml(t("sampleRender"))}</h2><p>${escapeSetupHtml(t("testTheFullPathFromAuthentication"))}</p></div><button id="sample" type="button">${escapeSetupHtml(t("run"))}</button></div>
       <div id="result-summary" role="status" aria-live="polite">${escapeSetupHtml(t("notRun"))}</div>
-      <details><summary>${escapeSetupHtml(t("detailedResultData"))}</summary><pre id="result"></pre></details>
+      <details><summary><span aria-hidden="true">${disclosureIcon}</span>${escapeSetupHtml(t("detailedResultData"))}</summary><pre id="result"></pre></details>
     </section>
   </main>
   <script src="/assets/setup.js" defer></script>
@@ -100,6 +101,11 @@ h2 { margin:0 0 .45rem; font-size:1.15rem; }
 p { color:var(--muted); line-height:1.6; margin:.2rem 0 1rem; }
 .eyebrow { color:var(--muted); font-size:.72rem; font-weight:800; letter-spacing:.18em; margin:0; }
 section { background:var(--surface); border:1px solid var(--border); border-radius:8px; padding:1.25rem; margin:1rem 0; }
+summary { list-style:none; }
+summary::-webkit-details-marker { display:none }
+summary svg { width:18px; height:18px; vertical-align:middle; stroke-width:1.5; }
+summary svg * { vector-effect:non-scaling-stroke; }
+details[open] > summary svg { transform:rotate(90deg); }
 summary { cursor:pointer; padding:.65rem 0; min-height:44px; }
 dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:.5rem 1rem; } dd { margin:0; }
 .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; }

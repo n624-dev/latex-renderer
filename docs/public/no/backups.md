@@ -4,10 +4,10 @@ category: Egen server
 title: Opprett, kontroller og gjenopprett sikkerhetskopier
 description: Sammenlign regelmessige sikkerhetskopier med gjenopprettingspunkter ved oppdatering, kontroller et arkiv og gjenopprett data.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "5d2fddeb7f35"
-translatedFrom: "5919926de283"
+revision: "449edd2d4d81"
+translatedFrom: "5877dcb9b4f3"
 ---
 
 ## Hva tas det kopi av? {#何が保存されるか}
@@ -23,7 +23,7 @@ translatedFrom: "5919926de283"
 
 ## Opprett en sikkerhetskopi manuelt {#手動で作成する}
 
-1. Logg inn som eier og åpne **Administrasjon → System → Sikkerhetskopier**.
+1. Logg inn som eier og åpne **[Administrasjon → Sikkerhetskopier](/admin/backups/)**.
 2. Klikk på **Opprett sikkerhetskopi**, og last siden på nytt for å se resultatet fra tjenesten. Kontroller arkivets navn og tidspunkt under **Siste lokale sikkerhetskopi**. **Ledig plass til sikkerhetskopier** viser ledig plass på målet.
 3. Klikk på **Bekreft nyeste sikkerhetskopi**, og kontroller filnavn og tidspunkt under **Siste verifisering**. Dekrypteringsnøkkelen må finnes på serveren.
 

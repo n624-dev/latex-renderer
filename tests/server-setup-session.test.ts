@@ -835,9 +835,9 @@ describe("CUI adapter", () => {
   });
 });
 
-async function webFixture() {
+async function webFixture(options = {}) {
   const f = fixture(),
-    web = await startServerSetupWeb(f.host);
+    web = await startServerSetupWeb(f.host, options);
   webServers.push(web);
   const post = (
     path: string,
@@ -888,6 +888,35 @@ describe("short-lived loopback Web adapter", () => {
       code: "APPLY_FAILED_RECOVERY_MAY_BE_REQUIRED",
       detail: "restoration failed",
     });
+  });
+  it("checks setup credentials before conditional status and only continues on activity", async () => {
+    const f = await webFixture({ idleMs: 1000, lifetimeMs: 5000 });
+    const headers = {
+      ...f.headers,
+      Origin: f.web.origin,
+      "X-Background-Refresh": "1",
+    };
+    const url = f.web.origin + "/api/status";
+    const first = await fetch(url, { headers });
+    expect(first.status).toBe(200);
+    const tag = first.headers.get("ETag") ?? "";
+    expect(Number(first.headers.get("X-Setup-Idle-Ms"))).toBeGreaterThan(0);
+    expect(Number(first.headers.get("X-Setup-Lifetime-Ms"))).toBeGreaterThan(
+      1000,
+    );
+    expect(tag).toBeTruthy();
+    const conditional = { ...headers, "If-None-Match": tag };
+    expect(
+      (await fetch(url, { headers: { ...conditional, "X-CSRF-Token": "bad" } }))
+        .status,
+    ).toBe(403);
+    expect((await f.post("/api/continue", {}, {})).status).toBe(403);
+    await delay(600);
+    expect((await f.post("/api/continue", {}, f.headers)).status).toBe(200);
+    await delay(600);
+    expect((await fetch(url, { headers: conditional })).status).toBe(304);
+    await delay(600);
+    await expect(fetch(url, { headers })).rejects.toThrow();
   });
   it("automatically closes an idle listener", async () => {
     const f = fixture(),

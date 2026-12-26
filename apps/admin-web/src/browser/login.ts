@@ -44,6 +44,8 @@ async function installLogin(): Promise<void> {
   function externalButton(label: string): HTMLButtonElement {
     const button = document.createElement("button");
     button.id = "external-login";
+    if (!document.querySelector("#password-login"))
+      button.className = "primary";
     button.type = "button";
     button.textContent = label;
     return button;
@@ -103,6 +105,7 @@ async function installLogin(): Promise<void> {
       });
       const submit = document.createElement("button");
       submit.type = "submit";
+      submit.className = "primary";
       submit.textContent = text("signIn", "ログイン");
       form.append(submit);
       form.onsubmit = (event) => {

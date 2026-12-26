@@ -80,7 +80,6 @@ export function createBackups({
   me,
   out,
   request,
-  section,
 }: AdminView) {
   const label = (key: AdminMessage) => esc(adminMessage(key));
   const bytes = new Intl.NumberFormat(me.displayLocale ?? undefined, {
@@ -304,13 +303,11 @@ export function createBackups({
   }
 
   async function backups() {
-    out.insertAdjacentHTML(
-      "beforeend",
-      section(
-        adminMessage("backups"),
-        `<div id="backups-content"><p class="muted">${label("loading")}</p></div>`,
-      ),
-    );
+    if (me.role !== "owner") {
+      out.textContent = adminMessage("ownerBackups");
+      return;
+    }
+    out.innerHTML = `<div id="backups-content"><p class="muted">${label("loading")}</p></div>`;
     const root = requireElement<HTMLElement>(out, "#backups-content");
     const replaced = () => !root.isConnected;
     // Each request starts a host process. Run one at a time on slow hosts.

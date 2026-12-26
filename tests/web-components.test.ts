@@ -1,0 +1,49 @@
+import { it, expect } from "vitest";
+import {
+  formatBytes,
+  formatEngine,
+  formatDate,
+  timeZoneLabel,
+} from "../apps/admin-web/src/browser/format.js";
+import {
+  statusBadge,
+  statusIcon,
+} from "../apps/admin-web/src/browser/status.js";
+import {
+  texErrorContext,
+  texErrorHtml,
+} from "../apps/admin-web/src/browser/errors.js";
+it("distinguishes zero from unavailable sizes and preserves unknown engines", () => {
+  expect(formatBytes(null)).toBe("—");
+  expect(formatBytes(0)).toBe("0 B");
+  expect(formatBytes(475 * 1024)).toBe("475 KiB");
+  expect(formatBytes(4.6 * 1024 ** 3)).toBe("4.6 GiB");
+  expect(formatEngine("pdflatex")).toBe("pdfLaTeX");
+  expect(formatEngine("custom")).toBe("custom");
+});
+it("shows local detail times with a zone and short list times", () => {
+  const iso = "2026-12-25T04:32:11Z";
+  expect(formatDate(iso, "ja")).toContain(timeZoneLabel("ja", new Date(iso)));
+  expect(formatDate(iso, "ja", "list")).not.toContain(":11");
+  expect(formatDate("invalid", "ja")).toBe("—");
+});
+it("keeps labels and unexpected statuses out of markup", () => {
+  expect(statusBadge('"><svg>', "<b>")).toContain("&lt;b&gt;");
+  expect(statusBadge('"><svg>', "<b>")).not.toContain("<svg>");
+  expect(statusIcon("partial")).not.toBe(statusIcon("succeeded"));
+});
+it("shows only the aligned, escaped TeX context next to a diagnostic", () => {
+  const line = "l.84 <a> \\bad";
+  const log = [
+    "l.2 unrelated",
+    "! undefined",
+    line,
+    " ".repeat(line.length) + "<img>",
+  ].join("\r\n");
+  expect(texErrorContext(log, 1)).toEqual({ read: "<a> \\bad", rest: "<img>" });
+  expect(texErrorHtml(log, 1)).toContain("&lt;a&gt; <mark>\\bad</mark>");
+  expect(texErrorHtml(log, 1)).not.toContain("<img>");
+  expect(texErrorContext("! error\nl.84 text\nunrelated", 1)?.rest).toBe("");
+  expect(texErrorHtml("\n".repeat(12) + log, 0)).toBe("");
+  expect(texErrorHtml("! error", 0)).toBe("");
+});

@@ -4,10 +4,10 @@ category: Hospedagem própria
 title: Assistente de configuração do servidor
 description: Configure autenticação, HTTPS e limites de execução em um servidor preparado usando um navegador ou terminal.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "89027807b597"
-translatedFrom: "ff7dac802cb8"
+revision: "f65a9600e4d8"
+translatedFrom: "03999d3d62eb"
 ---
 
 ## Escolher o procedimento {#どの手順を使うか}
@@ -137,7 +137,7 @@ A [página Sistema](/admin/system/) mostra se o limite está ativo. Só um propr
 
 ### Retenção de resultados e fontes {#render-retention-controls}
 
-Em [Sistema na administração](/admin/system/), confira os valores atuais e visualize o impacto das mudanças. Também é possível usar `n624-latex admin system config preview <key> [value]`. Configure separadamente a retenção dos resultados avulsos, dos resultados de projetos e das fontes avulsas. Cada novo trabalho registra esses valores na admissão. As prévias de rascunhos também registram as configurações de retenção no momento da aceitação. A prévia de alterações na administração informa que nenhum item existente será alterado, incluindo as prévias de rascunhos e o histórico de trabalhos. Na limpeza de registros antigos sem valor registrado, vale o padrão do host. Consulte a [retenção dos resultados e a proteção dos downloads](/pt/docs/api/#render-retention).
+Em [Definições na administração](/admin/settings/), confira os valores atuais e visualize o impacto das mudanças. Também é possível usar `n624-latex admin system config preview <key> [value]`. Configure separadamente a retenção dos resultados avulsos, dos resultados de projetos e das fontes avulsas. Cada novo trabalho registra esses valores na admissão. As prévias de rascunhos também registram as configurações de retenção no momento da aceitação. Aplica-se aos novos trabalhos aceitos. Na limpeza de registros antigos sem valor registrado, vale o padrão do host. Consulte a [retenção dos resultados e a proteção dos downloads](/pt/docs/api/#render-retention).
 
 ### Versões anteriores e instalações manuais {#旧版-手動配置の場合}
 

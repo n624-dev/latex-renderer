@@ -4,10 +4,10 @@ category: Alojamiento propio
 title: Crear, verificar y restaurar copias de seguridad
 description: Compara copias periódicas y puntos de recuperación de actualizaciones, verifica un archivo y restaura datos.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "6fb746827338"
-translatedFrom: "5919926de283"
+revision: "4c6bc3bc81b9"
+translatedFrom: "5877dcb9b4f3"
 ---
 
 ## Qué se guarda {#何が保存されるか}
@@ -23,7 +23,7 @@ translatedFrom: "5919926de283"
 
 ## Crear una copia manualmente {#手動で作成する}
 
-1. Inicia sesión como propietario y abre **Administración → Sistema → Copias de seguridad**.
+1. Inicia sesión como propietario y abre **[Administración → Copias de seguridad](/admin/backups/)**.
 2. Pulsa **Crear copia de seguridad** y actualiza la página para ver el resultado del servicio. En **Última copia de seguridad local**, comprueba el nombre y la hora del archivo. **Espacio libre para copias de seguridad** muestra el espacio disponible en el destino.
 3. Pulsa **Verificar última copia** y, en **Última verificación**, comprueba el nombre del archivo y la hora. Se necesita la clave de descifrado en el servidor.
 

@@ -4,10 +4,10 @@ category: Własny serwer
 title: Kreator konfiguracji serwera
 description: Skonfiguruj uwierzytelnianie, HTTPS i limity wykonania na przygotowanym serwerze w przeglądarce lub terminalu.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "b13de562d39a"
-translatedFrom: "ff7dac802cb8"
+revision: "0c2d18643910"
+translatedFrom: "03999d3d62eb"
 ---
 
 ## Wybór procedury {#どの手順を使うか}
@@ -137,7 +137,7 @@ Gdy ograniczenie jest aktywne, nowe zadania, nowe podglądy wersji roboczych i p
 
 ### Przechowywanie wyników i wejść {#render-retention-controls}
 
-W [sekcji System panelu administracyjnego](/admin/system/) sprawdź bieżące ustawienia i wpływ zmian. W terminalu użyj `n624-latex admin system config preview <key> [value]`. Ustaw osobne okresy dla jednorazowych wyników, wyników projektów i jednorazowych wejść. Nowe zadania zapisują je przy przyjęciu. Ustawienia są też zapisywane przy przyjęciu podglądu szkicu. Panel administracyjny pokazuje w podglądzie zmian, że liczba zmienionych istniejących pozycji wynosi zero, również w przypadku podglądów szkiców i historii zadań. Przy czyszczeniu starszych pozycji bez zapisanej wartości obowiązuje wartość domyślna hosta. Zobacz [przechowywanie i ochronę trwających pobrań](/pl/docs/api/#render-retention).
+W [sekcji Ustawienia panelu administracyjnego](/admin/settings/) sprawdź bieżące ustawienia i wpływ zmian. W terminalu użyj `n624-latex admin system config preview <key> [value]`. Ustaw osobne okresy dla jednorazowych wyników, wyników projektów i jednorazowych wejść. Nowe zadania zapisują je przy przyjęciu. Ustawienia są też zapisywane przy przyjęciu podglądu szkicu. Dotyczy nowo przyjętych zadań. Przy czyszczeniu starszych pozycji bez zapisanej wartości obowiązuje wartość domyślna hosta. Zobacz [przechowywanie i ochronę trwających pobrań](/pl/docs/api/#render-retention).
 
 ### Starsze wersje i instalacje ręczne {#旧版-手動配置の場合}
 

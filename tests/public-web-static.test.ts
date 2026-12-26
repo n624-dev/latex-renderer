@@ -71,6 +71,8 @@ describe("public web static build", () => {
       "_headers",
       "_redirects",
       "assets/docs-search.json",
+      "assets/icons/Lucide-LICENSE.txt",
+      "assets/icons/chevron.svg",
       "assets/login.js",
       "assets/site.js",
       "assets/styles.css",

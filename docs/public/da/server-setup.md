@@ -4,10 +4,10 @@ category: Egen server
 title: Guide til serveropsætning
 description: Konfigurer godkendelse, HTTPS og kørselsgrænser på en klargjort server fra browseren eller terminalen.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "de7aa6bf4db5"
-translatedFrom: "ff7dac802cb8"
+revision: "d755235d7dfd"
+translatedFrom: "03999d3d62eb"
 ---
 
 ## Vælg fremgangsmåde {#どの手順を使うか}
@@ -137,7 +137,7 @@ Mens begrænsningen er aktiv, returnerer nye job, nye kladdeforhåndsvisninger o
 
 ### Opbevaring af resultater og input {#render-retention-controls}
 
-Åbn [System i administrationen](/admin/system/) for at se de gældende indstillinger og kontrollere virkningen af ændringer, eller brug `n624-latex admin system config preview <key> [value]`. Indstil opbevaring af enkeltstående resultater, projektresultater og enkeltstående input hver for sig. Nye job gemmer værdierne ved modtagelsen. Indstillingerne gemmes også, når forhåndsvisninger af kladder modtages. Ændringsvisningen i administrationen viser nul berørte eksisterende elementer, herunder kladdeforhåndsvisninger og jobhistorik. Ved oprydning af ældre poster uden gemte værdier bruges værtens standardindstillinger. Se [opbevaring og beskyttelse af igangværende downloads](/da/docs/api/#render-retention).
+Åbn [Indstillinger i administrationen](/admin/settings/) for at se de gældende indstillinger og kontrollere virkningen af ændringer, eller brug `n624-latex admin system config preview <key> [value]`. Indstil opbevaring af enkeltstående resultater, projektresultater og enkeltstående input hver for sig. Nye job gemmer værdierne ved modtagelsen. Indstillingerne gemmes også, når forhåndsvisninger af kladder modtages. Gælder nye godkendte job. Ved oprydning af ældre poster uden gemte værdier bruges værtens standardindstillinger. Se [opbevaring og beskyttelse af igangværende downloads](/da/docs/api/#render-retention).
 
 ### Tidligere versioner og manuelle installationer {#旧版-手動配置の場合}
 

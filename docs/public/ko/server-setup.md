@@ -4,10 +4,10 @@ category: 자체 호스팅
 title: 서버 설정 마법사
 description: 준비된 서버에서 브라우저나 터미널로 인증, HTTPS 및 실행 제한을 설정합니다.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "598ed04a782c"
-translatedFrom: "ff7dac802cb8"
+revision: "60223ba9cea5"
+translatedFrom: "03999d3d62eb"
 ---
 
 ## 설정 방식 선택 {#どの手順を使うか}
@@ -137,7 +137,7 @@ n624-latex admin system config reset resource_shortage_limit_minutes --reason "R
 
 ### 결과물과 소스 보관 {#render-retention-controls}
 
-[관리자 화면의 시스템](/admin/system/)에서 현재 설정과 변경 영향을 확인하거나 `n624-latex admin system config preview <key> [value]`를 사용합니다. 일회성 결과물, 프로젝트 결과물, 일회성 소스의 보관 기간을 각각 설정할 수 있습니다. 새 작업은 접수 시 설정값을 기록합니다. 초안 미리보기도 접수 시 보관 설정을 기록합니다. 관리자 화면의 변경 미리보기에서 기존 초안 미리보기와 작업 기록을 포함해 변경되는 기존 항목은 0개로 표시됩니다. 보관 값이 기록되지 않은 이전 항목을 정리할 때는 호스트의 기본값을 사용합니다. [결과 보관 기한과 전송 중 보호](/ko/docs/api/#render-retention)를 참조하세요.
+[관리자 화면의 설정](/admin/settings/)에서 현재 설정과 변경 영향을 확인하거나 `n624-latex admin system config preview <key> [value]`를 사용합니다. 일회성 결과물, 프로젝트 결과물, 일회성 소스의 보관 기간을 각각 설정할 수 있습니다. 새 작업은 접수 시 설정값을 기록합니다. 초안 미리보기도 접수 시 보관 설정을 기록합니다. 새로 접수된 작업에 적용됩니다. 보관 값이 기록되지 않은 이전 항목을 정리할 때는 호스트의 기본값을 사용합니다. [결과 보관 기한과 전송 중 보호](/ko/docs/api/#render-retention)를 참조하세요.
 
 ### 이전 버전과 수동 배포 {#旧版-手動配置の場合}
 

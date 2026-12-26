@@ -4,10 +4,10 @@ category: Vlastní server
 title: Vytváření, ověřování a obnova záloh
 description: Porovnejte pravidelné zálohy s body obnovení při aktualizaci, ověřte archiv a obnovte data.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "e1a4567ec5fb"
-translatedFrom: "5919926de283"
+revision: "f85585500636"
+translatedFrom: "5877dcb9b4f3"
 ---
 
 ## Co se zálohuje {#何が保存されるか}
@@ -23,7 +23,7 @@ translatedFrom: "5919926de283"
 
 ## Ruční vytvoření zálohy {#手動で作成する}
 
-1. Přihlaste se jako vlastník a otevřete **Správa → Systém → Zálohy**.
+1. Přihlaste se jako vlastník a otevřete **[Správa → Zálohy](/admin/backups/)**.
 2. Klikněte na **Vytvořit zálohu** a obnovením stránky zkontrolujte výsledek služby. V části **Poslední místní záloha** ověřte název a čas archivu. **Volné místo pro zálohy** ukazuje volné místo v cíli záloh.
 3. Klikněte na **Ověřit nejnovější zálohu** a v části **Poslední ověření** zkontrolujte název souboru a čas ověření. Na serveru je k tomu potřeba dešifrovací klíč.
 

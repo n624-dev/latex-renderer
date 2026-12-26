@@ -1,3 +1,4 @@
+import { adminPageRoutes } from "../../apps/admin-web/src/browser-pages.js";
 import type { Browser, Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { staticContentSecurityPolicy } from "../../apps/admin-web/src/content-security-policy.js";
@@ -32,7 +33,7 @@ interface Screen {
   exceptions?: readonly AccessibilityException[];
 }
 
-const widths = { narrow: 390, wide: 1280 };
+const widths = { narrow: 390, wide: 1440 };
 const height = 900;
 // WebKit is slower. There, two views cover each width and each theme once.
 const views = (
@@ -139,7 +140,9 @@ const screens: Record<string, Screen> = {
     path: "/admin/updates/",
     ready: "#update-operation article",
   },
-  "admin: system": { path: "/admin/system/", ready: "#content table" },
+  "admin: system": { path: "/admin/system/", ready: "[data-maint]" },
+  "admin: settings": { path: "/admin/settings/", ready: "#content table" },
+  "admin: backups": { path: "/admin/backups/", ready: "#retention-summary" },
   "admin: audit log": {
     path: "/admin/audit-logs/",
     ready: "#audit-table table",
@@ -170,7 +173,7 @@ const screens: Record<string, Screen> = {
   "admin: API docs": {
     path: "/admin/docs/",
     ready: "main h1",
-    prepare: (page) => page.locator(".header-options > summary").click(),
+    prepare: (page) => page.locator(".top .menu > summary").click(),
   },
   editor: { path: editorPath, ready: "#editor-canvas" },
   "editor: preview": {
@@ -315,6 +318,15 @@ describe("Accessibility", () => {
     }
   });
 
+  it("covers each administration route", () => {
+    const paths = new Set(Object.values(screens).map((screen) => screen.path));
+    for (const route of [
+      ...Object.keys(adminPageRoutes),
+      "/admin/docs/",
+      "/admin/render/",
+    ])
+      expect(paths.has(route), route).toBe(true);
+  });
   it.each(Object.entries(screens))(
     "%s has no serious violations",
     async (_name, { path, ready, prepare, answers, exceptions }) => {
@@ -337,6 +349,45 @@ describe("Accessibility", () => {
         for (const [size, colorScheme] of views) {
           await page.setViewportSize({ width: widths[size], height });
           await page.emulateMedia({ colorScheme });
+          const unclear = await page
+            .locator("a[href], button:enabled")
+            .evaluateAll((elements) => {
+              const palette = getComputedStyle(document.documentElement);
+              const probe = document.createElement("span");
+              document.body.append(probe);
+              const cues = ["--accent", "--accent-hover", "--danger"].map(
+                (key) => {
+                  probe.style.color = palette.getPropertyValue(key);
+                  return getComputedStyle(probe).color;
+                },
+              );
+              probe.remove();
+              return elements
+                .filter((element) => {
+                  if (
+                    !element.getClientRects().length ||
+                    element.closest(
+                      ".cm-editor, .seg, .menu > div, .brand, [aria-current]",
+                    )
+                  )
+                    return false;
+                  const s = getComputedStyle(element);
+                  return !(
+                    s.textDecorationLine.includes("underline") ||
+                    cues.includes(s.color) ||
+                    element.querySelector("svg, img") ||
+                    element.matches("[data-icon]") ||
+                    (parseFloat(s.borderTopWidth) > 0 &&
+                      s.borderTopColor !== "rgba(0, 0, 0, 0)") ||
+                    (s.backgroundColor !== "rgba(0, 0, 0, 0)" &&
+                      s.backgroundColor !==
+                        getComputedStyle(document.body).backgroundColor)
+                  );
+                })
+                .map((element) => element.outerHTML.slice(0, 120));
+            });
+          for (const control of unclear)
+            found.push(`[${size}, ${colorScheme}] unclear control ${control}`);
           for (const item of await accessibilityViolations(page, exceptions))
             found.push(`[${size}, ${colorScheme}] ${item}`);
         }

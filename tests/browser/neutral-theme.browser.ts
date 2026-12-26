@@ -49,13 +49,13 @@ const themes = [
   },
 ] as const;
 
-describe.each([0, 1, 2])("shipped neutral stylesheet %i", (kind) => {
+describe.each([0, 1, 2])("shipped stylesheet %i", (kind) => {
   const stylesheet = css[kind];
   if (!stylesheet) throw new Error("Stylesheet not found");
   const supportedThemes = kind === 0 ? themes : themes.slice(0, 2);
   for (const theme of supportedThemes) {
     it.each([390, 1280])(
-      `${theme.name} at %ipx keeps neutral controls and contrast`,
+      `${theme.name} at %ipx keeps control sizes and contrast`,
       async (width) => {
         if (!browser) throw new Error("Browser not started");
         const page = await newTestPage(browser, {
@@ -69,7 +69,7 @@ describe.each([0, 1, 2])("shipped neutral stylesheet %i", (kind) => {
           <label>文書名<input value="日本語文書"></label>
           <label>実行先<select><option>標準</option></select></label>
           <label><input type="checkbox" checked>SVGを生成</label>
-          <div class="actions"><button id="primary">開始</button><button class="secondary quiet">戻る</button><button class="danger">削除</button></div>
+          <div class="actions"><button id="primary" class="primary">開始</button><button class="secondary quiet">戻る</button><button class="danger">削除</button></div>
           <p class="notice success">完了しました</p><p class="notice warning">警告：内容を確認</p><p class="notice error">エラー：文書がありません</p>
           <p class="error-summary">変換失敗</p><p><span class="status succeeded">成功</span> <span class="status failed">失敗</span> <span class="status queued">待機中</span></p>
           <pre>診断結果</pre></section></main></body></html>`);
@@ -140,11 +140,15 @@ describe.each([0, 1, 2])("shipped neutral stylesheet %i", (kind) => {
             const body = getComputedStyle(document.body),
               section = getComputedStyle(sectionElement),
               muted = getComputedStyle(mutedElement);
+            const background = (s: CSSStyleDeclaration) =>
+              channels(s.backgroundColor)[3] === 0
+                ? body.backgroundColor
+                : s.backgroundColor;
             const buttons = [...document.querySelectorAll("button")].map(
               (button) => {
                 const s = getComputedStyle(button);
                 return {
-                  contrast: contrast(s.color, s.backgroundColor),
+                  contrast: contrast(s.color, background(s)),
                   height: button.getBoundingClientRect().height,
                 };
               },
@@ -155,29 +159,33 @@ describe.each([0, 1, 2])("shipped neutral stylesheet %i", (kind) => {
               tinted,
               background: body.backgroundColor,
               textContrast: contrast(body.color, body.backgroundColor),
-              mutedContrast: contrast(muted.color, section.backgroundColor),
+              mutedContrast: contrast(muted.color, background(section)),
               buttons,
               focusWidth: focus.outlineWidth,
-              focusContrast: contrast(
-                focus.outlineColor,
-                section.backgroundColor,
-              ),
+              focusContrast: contrast(focus.outlineColor, background(section)),
               overflow: document.documentElement.scrollWidth > innerWidth,
             };
           });
-          expect(result.tinted).toEqual([]);
+          if (kind === 0) expect(result.tinted.length).toBeGreaterThan(0);
+          else expect(result.tinted).toEqual([]);
           expect(result.background).toBe(
-            theme.expected === "light"
-              ? "rgb(245, 245, 245)"
-              : "rgb(17, 17, 17)",
+            kind === 0
+              ? theme.expected === "light"
+                ? "rgb(255, 255, 255)"
+                : "rgb(22, 24, 27)"
+              : theme.expected === "light"
+                ? "rgb(245, 245, 245)"
+                : "rgb(17, 17, 17)",
           );
           expect(result.textContrast).toBeGreaterThanOrEqual(7);
           expect(result.mutedContrast).toBeGreaterThanOrEqual(4.5);
           for (const button of result.buttons) {
             expect(button.contrast).toBeGreaterThanOrEqual(4.5);
-            expect(button.height).toBeGreaterThanOrEqual(44);
+            expect(button.height).toBeGreaterThanOrEqual(
+              kind === 0 && width > 720 ? 36 : 44,
+            );
           }
-          expect(result.focusWidth).toBe("3px");
+          expect(result.focusWidth).toBe(kind === 0 ? "2px" : "3px");
           expect(result.focusContrast).toBeGreaterThanOrEqual(3);
           expect(result.overflow).toBe(false);
         } finally {

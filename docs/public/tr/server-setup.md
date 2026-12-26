@@ -4,10 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: Sunucu kurulum sihirbazı
 description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalıştırma sınırlarını tarayıcıdan veya terminalden ayarlayın.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "2c4b28760083"
-translatedFrom: "ff7dac802cb8"
+revision: "3a7cde952577"
+translatedFrom: "03999d3d62eb"
 ---
 
 ## Yöntem seçimi {#どの手順を使うか}
@@ -137,7 +137,7 @@ Sınırlama etkinken yeni işler, yeni taslak önizlemeleri ve yeniden denemeler
 
 ### Çıktıların ve kaynakların saklanması {#render-retention-controls}
 
-Geçerli ayarları ve değişikliklerin etkisini [yönetimdeki Sistem sayfasından](/admin/system/) veya `n624-latex admin system config preview <key> [value]` komutuyla inceleyin. Tek seferlik çıktılar, proje çıktıları ve tek seferlik kaynaklar için ayrı saklama süreleri belirleyin. Yeni işler bu değerleri kabul sırasında kaydeder. Taslak önizlemelerinde de saklama ayarları kabul sırasında kaydedilir. Yönetimdeki değişiklik önizlemesi, taslak önizlemeleri ve iş geçmişi de dâhil olmak üzere etkilenen mevcut öğe sayısını sıfır olarak gösterir. Saklama değeri kaydedilmemiş eski kayıtlar temizlenirken sunucunun varsayılan değeri kullanılır. [saklama ve devam eden indirmelerin korunması](/tr/docs/api/#render-retention).
+Geçerli ayarları ve değişikliklerin etkisini [yönetimdeki Ayarlar sayfasında](/admin/settings/) veya `n624-latex admin system config preview <key> [value]` komutuyla inceleyin. Tek seferlik çıktılar, proje çıktıları ve tek seferlik kaynaklar için ayrı saklama süreleri belirleyin. Yeni işler bu değerleri kabul sırasında kaydeder. Taslak önizlemelerinde de saklama ayarları kabul sırasında kaydedilir. Yeni kabul edilen işler için geçerlidir. Saklama değeri kaydedilmemiş eski kayıtlar temizlenirken sunucunun varsayılan değeri kullanılır. [saklama ve devam eden indirmelerin korunması](/tr/docs/api/#render-retention).
 
 ### Eski sürümler ve elle kurulum {#旧版-手動配置の場合}
 

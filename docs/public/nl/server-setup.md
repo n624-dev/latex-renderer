@@ -4,10 +4,10 @@ category: Eigen server
 title: De installatiewizard voor de server
 description: Stel authenticatie, HTTPS en uitvoeringslimieten in op een voorbereide server via de browser of terminal.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "96622783214b"
-translatedFrom: "ff7dac802cb8"
+revision: "dc339f834ef2"
+translatedFrom: "03999d3d62eb"
 ---
 
 ## Een werkwijze kiezen {#どの手順を使うか}
@@ -137,7 +137,7 @@ De [pagina Systeem](/admin/system/) laat zien of de limiet actief is. Alleen een
 
 ### Bewaartermijnen voor resultaten en bronnen {#render-retention-controls}
 
-Via [Systeem in het beheergedeelte](/admin/system/) kun je de huidige instellingen en het effect van wijzigingen bekijken. Via de CLI kan dat met `n624-latex admin system config preview <key> [value]`. Stel de bewaartermijn apart in voor losse resultaten, projectresultaten en losse bronnen. Bij acceptatie worden de geldende bewaartermijnen vastgelegd voor nieuwe opdrachten en voorvertoningen van concepten. Het wijzigingsoverzicht in het beheergedeelte toont nul gewijzigde bestaande items, inclusief voorvertoningen van concepten en taakgeschiedenis. Bij het opruimen van oudere items zonder vastgelegde waarde geldt de standaardwaarde van de host. Zie [bewaartermijnen en bescherming van downloads](/nl/docs/api/#render-retention).
+Via [Instellingen in het beheergedeelte](/admin/settings/) kun je de huidige instellingen en het effect van wijzigingen bekijken. Via de CLI kan dat met `n624-latex admin system config preview <key> [value]`. Stel de bewaartermijn apart in voor losse resultaten, projectresultaten en losse bronnen. Bij acceptatie worden de geldende bewaartermijnen vastgelegd voor nieuwe opdrachten en voorvertoningen van concepten. Geldt voor nieuw geaccepteerde taken. Bij het opruimen van oudere items zonder vastgelegde waarde geldt de standaardwaarde van de host. Zie [bewaartermijnen en bescherming van downloads](/nl/docs/api/#render-retention).
 
 ### Eerdere versies en handmatige installaties {#旧版-手動配置の場合}
 

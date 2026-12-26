@@ -86,6 +86,13 @@ export type BrowserAuthenticationOptions = BrowserAuthenticationBaseOptions &
     | { selection: BrowserAuthenticationSelection; mode?: never }
   );
 
+function backgroundRead(request: Request) {
+  return (
+    (request.method === "GET" || request.method === "HEAD") &&
+    request.headers.get("X-Background-Refresh") === "1"
+  );
+}
+
 export class BrowserAuthenticationService {
   /** Compatibility hint only; sessions always retain their actual method. */
   readonly mode: BrowserAuthMode | "native";
@@ -304,6 +311,14 @@ export class BrowserAuthenticationService {
       this.database.browserAuth.revokeSession(row.token_hash, timestamp);
       return undefined;
     }
+    if (backgroundRead(request)) {
+      return {
+        user,
+        authMode: row.auth_mode,
+        ...(identity ? { identity } : {}),
+        session: row,
+      };
+    }
     const nextIdle = new Date(
       Math.min(
         this.now().getTime() + this.sessionIdleMs,
@@ -330,6 +345,14 @@ export class BrowserAuthenticationService {
         csrfToken === undefined ||
         !safeHashEqual(existing.session.csrf_hash, hash(csrfToken))
       ) {
+        // Repair replaces the session and resets idle time. Only a foreground
+        // request may establish or replace browser credentials.
+        if (backgroundRead(request))
+          throw new AppError(
+            "LOGIN_REQUIRED",
+            "A browser login is required",
+            401,
+          );
         this.database.browserAuth.revokeSession(
           existing.session.token_hash,
           this.timestamp(),
@@ -348,7 +371,11 @@ export class BrowserAuthenticationService {
         cookies: [],
       };
     }
-    if (this.mode !== "cloudflare-access" || this.access === undefined)
+    if (
+      backgroundRead(request) ||
+      this.mode !== "cloudflare-access" ||
+      this.access === undefined
+    )
       throw new AppError("LOGIN_REQUIRED", "A browser login is required", 401);
     const assertion = request.headers.get("Cf-Access-Jwt-Assertion");
     if (assertion === null)

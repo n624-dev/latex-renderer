@@ -53,6 +53,7 @@ export function createUpdates({
   err,
   esc,
   jsonBody,
+  me,
   ok,
   out,
   request,
@@ -174,7 +175,9 @@ export function createUpdates({
           }
         : undefined,
       rollback:
-        state?.previousReleaseId && state.previousRollbackCompatible
+        me.role === "owner" &&
+        state?.previousReleaseId &&
+        state.previousRollbackCompatible
           ? adminMessage("rollBackToPrevious")
           : undefined,
     });
@@ -272,6 +275,7 @@ export function createUpdates({
             ? adminMessage("policyRollback")
             : null;
     const policyNotice = reason ? `<p class="notice">${esc(reason)}</p>` : "";
+    const owner = me.role === "owner";
     const policyForm =
       '<form id="update-policy-form" class="form-grid"><label>' +
       esc(adminMessage("stableUpdates")) +
@@ -315,9 +319,6 @@ export function createUpdates({
         : "applicationUpdatePreviousOperationFailed";
     const receiptWarning = `<p id="update-receipt-warning" class="notice warning" role="alert" hidden>${esc(adminMessage("updateOperationReceiptUnconfirmed"))}</p>`;
     out.innerHTML =
-      '<div class="page-heading"><h1>' +
-      esc(adminMessage("applicationUpdate")) +
-      "</h1></div>" +
       section(
         adminMessage("status"),
         persistenceWarning +
@@ -333,8 +334,16 @@ export function createUpdates({
               "</p></div>"
             : ""),
       ) +
-      section(adminMessage("updatePolicy"), policyNotice + policyForm) +
-      section(adminMessage("actions"), receiptWarning + operationForm);
+      section(
+        adminMessage("updatePolicy"),
+        policyNotice +
+          (owner
+            ? policyForm
+            : `<p>${esc(adminMessage(policy.mode === "automatic" ? "applyAutomaticallyAfterVerification" : "checkAndNotifyOnlyDefault"))}</p><p>${esc(adminMessage("ownerChanges"))}</p>`),
+      ) +
+      (owner
+        ? section(adminMessage("actions"), receiptWarning + operationForm)
+        : '<div id="update-operation" class="stack"></div>');
     const operationId = state.activeOperationId || state.lastOperationId;
     operationProgress.restore(
       document.querySelector("#update-operation"),
@@ -342,88 +351,91 @@ export function createUpdates({
     );
     currentState = state;
     syncUpdateActions();
-    const version = () =>
-      formText(
-        new FormData(
-          requireElement<HTMLFormElement>(document, "#update-version-form"),
-        ),
-        "version",
-        "",
-      ).trim();
-    const form = requireElement<HTMLFormElement>(
-      document,
-      "#update-policy-form",
-    );
-    form.onsubmit = adminAction<[SubmitEvent]>(async () => {
-      if (state !== currentState || operationRequestPending)
-        throw invalidResponse();
-      const data = new FormData(form);
-      const mode = formText(data, "mode");
-      if (!isUpdateMode(mode)) throw new Error(adminMessage("selectAnOption"));
-      const result = await post("policy", {
-        channel: "stable",
-        mode,
-        reason: formText(data, "reason", "").trim(),
-      });
-      if (!isUpdatePolicy(result)) throw invalidResponse();
-      ok.textContent = adminMessage("applicationUpdatePolicySaved");
-      await updates();
-    });
-    requireElement<HTMLButtonElement>(document, "#update-check").onclick =
-      adminAction(async () => {
+    if (owner) {
+      const version = () =>
+        formText(
+          new FormData(
+            requireElement<HTMLFormElement>(document, "#update-version-form"),
+          ),
+          "version",
+          "",
+        ).trim();
+      const form = requireElement<HTMLFormElement>(
+        document,
+        "#update-policy-form",
+      );
+      form.onsubmit = adminAction<[SubmitEvent]>(async () => {
         if (state !== currentState || operationRequestPending)
           throw invalidResponse();
-        const selected = version();
-        const result = await post(
-          "check",
-          selected ? { version: selected } : {},
-        );
-        if (!isCheckedUpdate(result)) throw invalidResponse();
-        ok.textContent = adminMessage("versionChecked", {
-          version: updateVersion(result.version),
+        const data = new FormData(form);
+        const mode = formText(data, "mode");
+        if (!isUpdateMode(mode))
+          throw new Error(adminMessage("selectAnOption"));
+        const result = await post("policy", {
+          channel: "stable",
+          mode,
+          reason: formText(data, "reason", "").trim(),
         });
+        if (!isUpdatePolicy(result)) throw invalidResponse();
+        ok.textContent = adminMessage("applicationUpdatePolicySaved");
         await updates();
       });
-    requireElement<HTMLButtonElement>(document, "#update-apply").onclick =
-      () => {
-        const selected = version();
-        confirmDialog({
-          title: adminMessage("updateApplication"),
-          description: adminMessage(
-            "servicesRestartAfterBackupAndVerification",
-          ),
-          summary: `<p>${esc(adminMessage("target2"))} <strong>${esc(selected || adminMessage("latestStableRelease"))}</strong></p><p>${esc(adminMessage("someFailedUpdatesCannotBeRolled"))}</p>`,
-          reason: true,
-          submitLabel: adminMessage("startUpdate"),
-          reload: false,
-          onSubmit: (form) =>
-            postOperation(
-              "apply",
-              {
-                ...(selected ? { version: selected } : {}),
-                reason: formText(form, "reason", "").trim(),
-              },
-              state,
-            ),
+      requireElement<HTMLButtonElement>(document, "#update-check").onclick =
+        adminAction(async () => {
+          if (state !== currentState || operationRequestPending)
+            throw invalidResponse();
+          const selected = version();
+          const result = await post(
+            "check",
+            selected ? { version: selected } : {},
+          );
+          if (!isCheckedUpdate(result)) throw invalidResponse();
+          ok.textContent = adminMessage("versionChecked", {
+            version: updateVersion(result.version),
+          });
+          await updates();
         });
-      };
-    requireElement<HTMLButtonElement>(document, "#update-rollback").onclick =
-      () =>
-        confirmDialog({
-          title: adminMessage("restoreThePreviousApplicationVersion"),
-          summary: `<p>${esc(adminMessage("backUpAndRedeploy", { releaseId: state.previousReleaseId || "" }))}</p>`,
-          reason: true,
-          submitLabel: adminMessage("rollBack"),
-          danger: true,
-          reload: false,
-          onSubmit: (form) =>
-            postOperation(
-              "rollback",
-              { reason: formText(form, "reason", "").trim() },
-              state,
+      requireElement<HTMLButtonElement>(document, "#update-apply").onclick =
+        () => {
+          const selected = version();
+          confirmDialog({
+            title: adminMessage("updateApplication"),
+            description: adminMessage(
+              "servicesRestartAfterBackupAndVerification",
             ),
-        });
-    if (receiptRecovery?.id) {
+            summary: `<p>${esc(adminMessage("target2"))} <strong>${esc(selected || adminMessage("latestStableRelease"))}</strong></p><p>${esc(adminMessage("someFailedUpdatesCannotBeRolled"))}</p>`,
+            reason: true,
+            submitLabel: adminMessage("startUpdate"),
+            reload: false,
+            onSubmit: (form) =>
+              postOperation(
+                "apply",
+                {
+                  ...(selected ? { version: selected } : {}),
+                  reason: formText(form, "reason", "").trim(),
+                },
+                state,
+              ),
+          });
+        };
+      requireElement<HTMLButtonElement>(document, "#update-rollback").onclick =
+        () =>
+          confirmDialog({
+            title: adminMessage("restoreThePreviousApplicationVersion"),
+            summary: `<p>${esc(adminMessage("backUpAndRedeploy", { releaseId: state.previousReleaseId || "" }))}</p>`,
+            reason: true,
+            submitLabel: adminMessage("rollBack"),
+            danger: true,
+            reload: false,
+            onSubmit: (form) =>
+              postOperation(
+                "rollback",
+                { reason: formText(form, "reason", "").trim() },
+                state,
+              ),
+          });
+    }
+    if (owner && receiptRecovery?.id) {
       watchUnconfirmedReceipt(receiptRecovery.id, signal);
       return;
     }

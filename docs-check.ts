@@ -52,6 +52,8 @@ export function repositoryDocsValidationInput(): DocsValidationInput {
       "/app/history/",
       "/app/projects/",
       "/admin/system/",
+      "/admin/settings/",
+      "/admin/backups/",
       "/openapi/gateway.openapi.yaml",
       "/openapi/renderer.openapi.yaml",
     ],

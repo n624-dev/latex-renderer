@@ -733,7 +733,6 @@ async function fixture(
       undefined,
       { timeout: 15_000 },
     );
-    // The System page is ready before its backup status has loaded.
     await page.waitForFunction(
       () =>
         !document.querySelector("#backups-content") ||
@@ -759,7 +758,7 @@ async function fixture(
 it.each([false, true])(
   "previews and confirms backup retention, with immediate pruning failure=%s",
   async (failPrune) => {
-    const { page, errors, mutations, retention } = await fixture("system");
+    const { page, errors, mutations, retention } = await fixture("backups");
     retention.failPrune = failPrune;
     const summary = page.locator("#retention-summary");
     expect(await summary.textContent()).toContain("12時間ごと");
@@ -927,6 +926,8 @@ it.each([
   "jobs",
   "sources",
   "system",
+  "settings",
+  "backups",
   "audit",
   "docs",
 ])(
@@ -945,8 +946,9 @@ it.each([
       ).toBe(1);
       expect(await page.getByText("利用不可", { exact: true }).count()).toBe(1);
       expect(
-        await page.getByRole("button", { name: "バックアップを作成" }).count(),
+        await page.locator('#content a[href="/admin/backups/"]').count(),
       ).toBe(1);
+      expect(await page.locator("#backups-content").count()).toBe(0);
     }
     for (const width of [390, 768, 960, 1200]) {
       await page.setViewportSize({ width, height: 900 });
@@ -955,7 +957,11 @@ it.each([
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       ).toBe(true);
-      expect(await page.locator(".admin-nav a").count()).toBe(11);
+      expect(await page.locator(".side-nav a").count()).toBe(14);
+      expect(await page.locator(".side-nav").isVisible()).toBe(width > 1100);
+      expect(await page.locator(".top summary > .only-phone").isVisible()).toBe(
+        width <= 1100,
+      );
     }
     await page.evaluate(() => {
       document.documentElement.style.zoom = "2";
@@ -971,7 +977,7 @@ it.each([
 );
 
 it("loads backup controls one at a time and recovers with Refresh", async () => {
-  const { page, errors } = await fixture("system");
+  const { page, errors } = await fixture("backups");
   const calls: string[] = [];
   let release: (() => void) | undefined;
   await page.route("**/admin/api/v1/backups/**", async (route) => {
@@ -987,10 +993,7 @@ it("loads backup controls one at a time and recovers with Refresh", async () => 
   await refresh.click();
   await expect.poll(() => calls).toEqual(["status"]);
   expect(await backups.textContent()).toBe("読み込み中…");
-  // Other settings do not wait for the backup status.
-  await page.locator("[data-config]").first().click();
-  expect(await page.locator("dialog").count()).toBe(1);
-  await page.locator("dialog [data-dialog-cancel]").click();
+  expect(await page.locator("[data-config]").count()).toBe(0);
   release?.();
   await expect.poll(() => calls).toEqual(["status", "retention"]);
   release?.();
@@ -1003,14 +1006,46 @@ it("loads backup controls one at a time and recovers with Refresh", async () => 
   expect(errors.filter((error) => !error.includes("503"))).toEqual([]);
 });
 
-it("confirms a change while the backup status is still loading", async () => {
+it.each(["system", "settings", "backups"])(
+  "limits %s to the signed-in administrator's permissions",
+  async (kind) => {
+    const { page, errors, identity, mutations } = await fixture(kind);
+    identity.role = "admin";
+    const reads: string[] = [];
+    page.on("request", (req) => {
+      if (
+        /^\/admin\/api\/v1\/(?:backups\/|system\/ticket-keys)/.test(
+          new URL(req.url()).pathname,
+        )
+      )
+        reads.push(req.url());
+    });
+    await page.reload();
+    await page.waitForFunction(() =>
+      Boolean(document.querySelector("#updated")?.textContent),
+    );
+    expect(await page.locator("[data-owner-only]:not([hidden])").count()).toBe(
+      0,
+    );
+    expect(await page.locator("#backups-content").count()).toBe(0);
+    if (kind === "backups")
+      expect(await page.locator("#content").textContent()).toContain(
+        "バックアップは所有者だけが確認できます。",
+      );
+    if (kind === "system")
+      expect(await page.locator("[data-maint]").count()).toBeGreaterThan(0);
+    if (kind === "settings")
+      expect(await page.locator("#content table").count()).toBeGreaterThan(0);
+    expect(reads).toEqual([]);
+    expect(mutations).toEqual([]);
+    expect(errors).toEqual([]);
+  },
+);
+it("confirms worker changes without waiting on backups", async () => {
   const { page, errors } = await fixture("system");
-  let release: (() => void) | undefined;
-  const held = new Promise<void>((resolve) => (release = resolve));
   let reads = 0;
   await page.route("**/admin/api/v1/backups/**", async (route) => {
     reads++;
-    await held;
     await route.fallback();
   });
   await page.locator('[data-worker="pause"]').click();
@@ -1018,13 +1053,7 @@ it("confirms a change while the backup status is still loading", async () => {
   await expect
     .poll(() => page.locator("#success").textContent())
     .toBe("ワーカー状態を変更しました。");
-  expect(reads).toBe(1);
-  expect(await page.locator("#backups-content").textContent()).toBe(
-    "読み込み中…",
-  );
-  release?.();
-  await page.getByRole("button", { name: "バックアップを作成" }).waitFor();
-  await page.locator("#retention-form").waitFor();
+  expect(reads).toBe(0);
   expect(errors).toEqual([]);
 });
 
@@ -1073,7 +1102,7 @@ it("translates audit types and escapes unknown ones", async () => {
 });
 
 it("shows effective system limits and resets an override after confirmation", async () => {
-  const { page, errors, mutations } = await fixture("system");
+  const { page, errors } = await fixture("system");
   await page.getByText(messages("outputConfigured"), { exact: true }).waitFor();
   expect(
     await page.getByText(messages("monitoring-only"), { exact: true }).count(),
@@ -1083,6 +1112,10 @@ it("shows effective system limits and resets an override after confirmation", as
       .getByText(messages("outputMonitoringWarning"), { exact: true })
       .count(),
   ).toBe(1);
+  expect(errors).toEqual([]);
+});
+it("resets an override on Settings after confirmation", async () => {
+  const { page, errors, mutations } = await fixture("settings");
   const queue = page.getByRole("row").filter({
     has: page.locator('[data-config="max_queue_length"]'),
   });
@@ -1137,7 +1170,7 @@ it("shows effective system limits and resets an override after confirmation", as
 });
 
 it("sends storage limits in bytes when the editor displays MiB", async () => {
-  const { page, errors, mutations } = await fixture("system", {
+  const { page, errors, mutations } = await fixture("settings", {
     storageQuota: 500 * 1024 ** 2,
   });
   expect(await page.getByText("500 MiB", { exact: true }).count()).toBe(2);
@@ -1167,12 +1200,12 @@ it("sends storage limits in bytes when the editor displays MiB", async () => {
 });
 
 it("previews a prospective retention update and reset in Japanese before saving", async () => {
-  const { page, errors, mutations } = await fixture("system");
+  const { page, errors, mutations } = await fixture("settings");
   const dialog = page.getByRole("dialog");
   await page.locator('[data-config="source_retention_hours"]').click();
   await dialog.locator('input[name="value"]').fill("336");
   await dialog.locator('button[type="submit"]').click();
-  await dialog.getByText(/^既存データへの影響：0件/).waitFor();
+  await dialog.getByText(messages("newJobsOnly")).waitFor();
   await dialog
     .getByText(
       "今後の単発レンダリングで、既存の共有ソースの保持期限が延長されることがあります。",
@@ -1182,7 +1215,7 @@ it("previews a prospective retention update and reset in Japanese before saving"
   await dialog.locator('textarea[name="reason"]').fill("保持期間を変更");
   await dialog.locator('button[type="submit"]').click();
   await page.locator('[data-config-reset="source_retention_hours"]').click();
-  await dialog.getByText(/^既存データへの影響：0件/).waitFor();
+  await dialog.getByText(messages("newJobsOnly")).waitFor();
   expect(mutations).toHaveLength(1);
   await dialog.locator('textarea[name="reason"]').fill("既定値に戻す");
   await dialog.locator('button[type="submit"]').click();
@@ -1199,7 +1232,7 @@ it("previews a prospective retention update and reset in Japanese before saving"
 });
 
 it("shows both job types' capped durations and the configured log duration", async () => {
-  const { page, errors, mutations } = await fixture("system");
+  const { page, errors, mutations } = await fixture("settings");
   const dialog = page.getByRole("dialog");
   await page.locator('[data-config="log_retention_hours"]').click();
   await dialog.locator('input[name="value"]').fill("48");
@@ -1344,7 +1377,20 @@ it.each([
     await expect.poll(() => credential.textContent()).toBe(rotatedCredential);
     expect(await page.locator("dialog[open]").count()).toBe(1);
     const element = await credential.elementHandle();
+    expect(
+      await page
+        .locator("#copy-issued")
+        .evaluate((el) => document.activeElement === el),
+    ).toBe(true);
+    await page.keyboard.press("Escape");
+    expect(await credential.textContent()).toBe(rotatedCredential);
     await credentialDialog.locator(selector).click();
+    if (exit === "copy") {
+      await credentialDialog
+        .getByText(messages("apiKeyCopiedStoreItSecurely"))
+        .waitFor();
+      await page.locator("#dismiss-issued").click();
+    }
     await credential.waitFor({ state: "detached" });
     expect(await element.evaluate((node) => node.textContent)).toBe("");
     expect(copied).toEqual(exit === "copy" ? [rotatedCredential] : []);
@@ -2508,7 +2554,7 @@ it("checks a followed job less often while it waits for resources", async () => 
 
 it("logs out from the static API documentation with session-specific CSRF", async () => {
   const { page, errors, mutations } = await fixture("docs");
-  await page.locator(".header-options summary").click();
+  await page.locator(".top .menu > summary").click();
   await page.locator("[data-session-logout]").click();
   await page.waitForURL(`${origin}/login/`);
   expect(mutations).toEqual([

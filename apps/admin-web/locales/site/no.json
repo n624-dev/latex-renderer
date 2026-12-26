@@ -1,4 +1,7 @@
 {
+  "menu": "Meny",
+  "appearance": "Utseende",
+  "appearanceLanguage": "Utseende og språk",
   "navigation": "Hovednavigasjon",
   "guides": "Dokumentasjon",
   "downloads": "Nedlastinger",

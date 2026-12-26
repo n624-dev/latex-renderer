@@ -1,4 +1,7 @@
 {
+  "menu": "메뉴",
+  "appearance": "테마",
+  "appearanceLanguage": "테마 및 언어",
   "navigation": "주 탐색",
   "guides": "사용법",
   "downloads": "다운로드",

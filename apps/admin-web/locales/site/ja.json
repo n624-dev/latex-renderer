@@ -1,4 +1,7 @@
 {
+  "menu": "メニュー",
+  "appearance": "外観",
+  "appearanceLanguage": "外観・言語",
   "navigation": "メインナビゲーション",
   "guides": "使い方",
   "downloads": "ダウンロード",
@@ -7,7 +10,7 @@
   "request": "リクエスト",
   "themeLight": "ライト",
   "themeDark": "ダーク",
-  "themeSystem": "システム",
+  "themeSystem": "自動",
   "themeLabel": "表示: {theme}",
   "themeAria": "表示テーマを変更。現在は{theme}",
   "sessionError": "セッションを確認できません。",

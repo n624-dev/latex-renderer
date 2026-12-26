@@ -4,10 +4,10 @@ category: Hosting in proprio
 title: Creare, verificare e ripristinare i backup
 description: Confronta backup periodici e punti di recupero degli aggiornamenti, verifica un archivio e ripristina i dati.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "790f7d82257c"
-translatedFrom: "5919926de283"
+revision: "7bb645b358cd"
+translatedFrom: "5877dcb9b4f3"
 ---
 
 ## Che cosa viene salvato {#何が保存されるか}
@@ -23,7 +23,7 @@ translatedFrom: "5919926de283"
 
 ## Creare manualmente un backup {#手動で作成する}
 
-1. Accedi come proprietario e apri **Amministrazione → Sistema → Backup**.
+1. Accedi come proprietario e apri **[Amministrazione → Backup](/admin/backups/)**.
 2. Fai clic su **Crea backup** e aggiorna la pagina per vedere l’esito del servizio. In **Ultimo backup locale** controlla nome e ora dell’archivio. **Spazio libero per i backup** mostra lo spazio disponibile nella destinazione.
 3. Fai clic su **Verifica ultimo backup** e in **Ultima verifica** controlla nome del file e ora. La chiave di decifratura deve essere presente sul server.
 

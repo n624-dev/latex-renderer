@@ -19,7 +19,7 @@ export function homePage(
   });
   return shell(
     t("home"),
-    `<div class="hero" data-public-page="home"><h1>${escapeHtml(t("convert"))}</h1><p>${escapeHtml(t("homeDescription"))}</p><div class="actions"><a class="button" href="/app/">${escapeHtml(t("convertInBrowser"))}</a><a class="button secondary" href="/${locale}/downloads/">${escapeHtml(t("downloadClient"))}</a><a class="button ghost" href="${doc("index")}">${escapeHtml(t("readGuides"))}</a></div></div><section><h2>${escapeHtml(t("getStarted"))}</h2><p>${escapeHtml(t("homeSignIn"))} ${methods}</p><p>${escapeHtml(t("homeFailure"))}</p></section>`,
+    `<div class="hero" data-public-page="home"><h1>${escapeHtml(t("convert"))}</h1><p>${escapeHtml(t("homeDescription"))}</p><div class="actions"><a class="button primary" href="/app/">${escapeHtml(t("convertInBrowser"))}</a><a class="button secondary" href="/${locale}/downloads/">${escapeHtml(t("downloadClient"))}</a><a class="button ghost" href="${doc("index")}">${escapeHtml(t("readGuides"))}</a></div></div><section><h2>${escapeHtml(t("getStarted"))}</h2><p>${escapeHtml(t("homeSignIn"))} ${methods}</p><p>${escapeHtml(t("homeFailure"))}</p></section>`,
     locale,
     {
       languageUrl: (choice) => `/${choice}/`,
@@ -40,7 +40,10 @@ export function loginPage(
     t("signIn"),
     `<section class="login-panel"><h1>${escapeHtml(t("signIn"))}</h1><p id="login-message" role="alert">${escapeHtml(t("checkingSignIn"))}</p><div id="login-methods" class="stack"></div><noscript>${escapeHtml(t("signInJavascript"))}</noscript></section><script data-cfasync="false" type="module" src="/assets/login.js"></script>`,
     locale,
-    { languageUrl: languageUrl ?? ((choice) => `?locale=${choice}`) },
+    {
+      login: true,
+      languageUrl: languageUrl ?? ((choice) => `?locale=${choice}`),
+    },
   );
 }
 
@@ -73,6 +76,7 @@ export function downloadsPage(
     <details><summary>${escapeHtml(t("directDownloads"))}</summary><div class="actions"><a class="button secondary" href="/downloads/client/install.mjs" download>${escapeHtml(t("commonInstaller"))}</a><a class="button secondary" href="/downloads/client/latest.zip" download>${escapeHtml(t("latestZip"))}</a></div><p><a href="/downloads/client/${encodeURIComponent(archiveName)}" download>${escapeHtml(archiveName)}</a>${mcpbName === undefined ? "" : ` / <a href="/downloads/mcpb/${encodeURIComponent(mcpbName)}" download>${escapeHtml(mcpbName)}</a>`}</p></details>`,
     locale,
     {
+      current: "downloads",
       languageUrl: (choice) => `/${choice}/downloads/`,
       search: {
         description: `${t("installCli")} – ${t("chooseOs")}`,
@@ -88,7 +92,7 @@ export function statusPage(
 ): string {
   const t = siteText(locale);
   const item = (label: string, available: boolean, idle = false) =>
-    `<p><span class="status ${available ? "active" : "failed"}">${escapeHtml(t("statusItem", { label, state: t(idle ? "statusIdle" : available ? "statusOnline" : "statusOffline") }))}</span></p>`;
+    `<p><span class="state" data-icon="${idle ? "waiting" : available ? "success" : "failure"}">${escapeHtml(t("statusItem", { label, state: t(idle ? "statusIdle" : available ? "statusOnline" : "statusOffline") }))}</span></p>`;
   const troubleshooting = link(
     docUrl("troubleshooting", locale),
     t("statusGuide"),
@@ -97,7 +101,7 @@ export function statusPage(
     t("status"),
     `<div class="page-heading"><h1>${escapeHtml(t("status"))}</h1></div><section data-rendering-status="${status.rendering ? "online" : "offline"}">${item(t("website"), true)}${item("API", status.api, status.apiIdle)}${item(t("renderingService"), status.rendering)}${item(t("downloads"), status.downloads)}<p class="muted">${escapeHtml(t("statusUpdated"))}<time datetime="${escapeHtml(status.checkedAt)}" data-local-time>${escapeHtml(formatStatusTime(status.checkedAt, locale, "UTC") ?? status.checkedAt)}</time></p></section><p>${siteText(locale, escapeHtml)("statusTroubleshooting", { troubleshooting })}</p>`,
     locale,
-    { languageUrl: (choice) => `?locale=${choice}` },
+    { current: "status", languageUrl: (choice) => `?locale=${choice}` },
   );
 }
 

@@ -1,4 +1,7 @@
 export const english = {
+  menu: "Menu",
+  appearance: "Appearance",
+  appearanceLanguage: "Appearance and language",
   navigation: "Main navigation",
   guides: "Documentation",
   downloads: "Downloads",

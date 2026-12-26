@@ -4,10 +4,10 @@ category: Self-hosting
 title: Server setup wizard
 description: Configure authentication, HTTPS, and execution limits on a prepared server from a browser or terminal.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "0cf4d7937064"
-translatedFrom: "ff7dac802cb8"
+revision: "61964e0b81dd"
+translatedFrom: "03999d3d62eb"
 ---
 
 ## Choose a setup procedure {#どの手順を使うか}
@@ -137,7 +137,7 @@ The [System page](/admin/system/) shows whether the limit is active. Only an own
 
 ### Render and Source retention {#render-retention-controls}
 
-Open [System in Admin](/admin/system/) to review the active settings and preview changes, or use `n624-latex admin system config preview <key> [value]`. Adjust one-off and Project artifact retention and one-off Source retention separately. New Jobs record these settings at admission. Draft previews also record their retention settings at admission. The Admin preview reports zero existing items changed, including Draft previews and Job history. When older records lack a stored retention value, cleanup uses the host default. See [render retention and active downloads](/en/docs/api/#render-retention).
+Open [Settings in Admin](/admin/settings/) to review the active settings and preview changes, or use `n624-latex admin system config preview <key> [value]`. Adjust one-off and Project artifact retention and one-off Source retention separately. New Jobs record these settings at admission. Draft previews also record their retention settings at admission. Applies to newly accepted jobs. When older records lack a stored retention value, cleanup uses the host default. See [render retention and active downloads](/en/docs/api/#render-retention).
 
 ### Older releases and manual installations {#旧版-手動配置の場合}
 

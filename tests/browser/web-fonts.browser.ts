@@ -46,6 +46,11 @@ describe("Language-specific Web fonts", () => {
           .filter((face) => face.status === "loaded")
           .map((face) => face.family.replaceAll('"', ""));
       });
+      expect(
+        await page
+          .locator(".top .brand")
+          .evaluate((el) => getComputedStyle(el).fontFamily),
+      ).toContain("Inter Web");
       const assets = [...requested].map((href) => new URL(href));
       expect(assets.every((url) => url.origin === origin)).toBe(true);
       expect(loaded).toContain("Inter Web");

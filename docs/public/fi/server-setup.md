@@ -4,10 +4,10 @@ category: Oma palvelin
 title: Palvelimen ohjattu määritys
 description: Määritä tunnistautuminen, HTTPS ja suoritusrajat valmistellulla palvelimella selaimessa tai päätteessä.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "155aba313aca"
-translatedFrom: "ff7dac802cb8"
+revision: "ea21df80b1a9"
+translatedFrom: "03999d3d62eb"
 ---
 
 ## Menetelmän valitseminen {#どの手順を使うか}
@@ -137,7 +137,7 @@ Kun rajoitus on käynnissä, uudet työt, uudet luonnosten esikatselut ja uudell
 
 ### Tulosteiden ja syötteiden säilytys {#render-retention-controls}
 
-Tarkista voimassa olevat asetukset ja esikatsele muutoksia [ylläpidon Järjestelmä-sivulla](/admin/system/) tai komennolla `n624-latex admin system config preview <key> [value]`. Määritä erilliset säilytysajat kertatöiden tulosteille, projektien tulosteille ja kertatöiden syötteille. Arvot tallennetaan, kun uusi työ otetaan vastaan. Myös luonnosten esikatselujen asetukset tallennetaan, kun esikatselupyyntö otetaan vastaan. Ylläpidon muutosesikatselu näyttää, että muutos koskee nollaa olemassa olevaa kohdetta, mukaan lukien luonnosten esikatselut ja työhistoria. Vanhojen tallentamatonta arvoa käyttävien tietueiden siivous noudattaa palvelimen oletusasetusta. Katso [säilytys ja käynnissä olevien latausten suojaus](/fi/docs/api/#render-retention).
+Tarkista voimassa olevat asetukset ja esikatsele muutoksia [ylläpidon Asetukset-sivulla](/admin/settings/) tai komennolla `n624-latex admin system config preview <key> [value]`. Määritä erilliset säilytysajat kertatöiden tulosteille, projektien tulosteille ja kertatöiden syötteille. Arvot tallennetaan, kun uusi työ otetaan vastaan. Myös luonnosten esikatselujen asetukset tallennetaan, kun esikatselupyyntö otetaan vastaan. Koskee uusia hyväksyttyjä töitä. Vanhojen tallentamatonta arvoa käyttävien tietueiden siivous noudattaa palvelimen oletusasetusta. Katso [säilytys ja käynnissä olevien latausten suojaus](/fi/docs/api/#render-retention).
 
 ### Aiemmat versiot ja käsin tehdyt asennukset {#旧版-手動配置の場合}
 

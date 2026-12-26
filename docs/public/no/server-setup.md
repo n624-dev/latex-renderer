@@ -4,10 +4,10 @@ category: Egen server
 title: Veiviser for serveroppsett
 description: Konfigurer autentisering, HTTPS og kjøregrenser på en klargjort server fra nettleseren eller terminalen.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "04fdd965ca4f"
-translatedFrom: "ff7dac802cb8"
+revision: "3267545b1fff"
+translatedFrom: "03999d3d62eb"
 ---
 
 ## Velg fremgangsmåte {#どの手順を使うか}
@@ -137,7 +137,7 @@ Mens begrensningen er aktiv, returnerer nye jobber, nye forhåndsvisninger av ut
 
 ### Oppbevaring av resultater og inndata {#render-retention-controls}
 
-Åpne [System i administrasjonen](/admin/system/) for å se gjeldende innstillinger og forhåndsvise endringer, eller bruk `n624-latex admin system config preview <key> [value]`. Angi oppbevaring separat for enkeltstående resultater, prosjektresultater og enkeltstående inndata. Nye jobber lagrer disse verdiene når de tas imot. Innstillingene lagres også når forespørsler om forhåndsvisning av utkast tas imot. Forhåndsvisningen av endringer i administrasjonen viser at null eksisterende elementer endres, også for utkastforhåndsvisninger og jobbhistorikk. Opprydding bruker vertens standardverdi for eldre oppføringer som mangler en lagret verdi. Se [oppbevaring og beskyttelse av nedlastinger](/no/docs/api/#render-retention).
+Åpne [Innstillinger i administrasjonen](/admin/settings/) for å se gjeldende innstillinger og forhåndsvise endringer, eller bruk `n624-latex admin system config preview <key> [value]`. Angi oppbevaring separat for enkeltstående resultater, prosjektresultater og enkeltstående inndata. Nye jobber lagrer disse verdiene når de tas imot. Innstillingene lagres også når forespørsler om forhåndsvisning av utkast tas imot. Gjelder nye godkjente jobber. Opprydding bruker vertens standardverdi for eldre oppføringer som mangler en lagret verdi. Se [oppbevaring og beskyttelse av nedlastinger](/no/docs/api/#render-retention).
 
 ### Eldre versjoner og manuell installasjon {#旧版-手動配置の場合}
 

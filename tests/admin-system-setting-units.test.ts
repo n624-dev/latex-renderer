@@ -60,7 +60,8 @@ async function renderSettings(database: RendererDatabase, status: object = {}) {
     },
     jobLabel: String,
   };
-  await createSystem(view as never).system();
+  const pages = createSystem(view as never);
+  await (Object.keys(status).length ? pages.system() : pages.settings());
   const edit = (key: string) => {
     actions.get("[data-config]")?.({ dataset: { config: key } } as never);
     return dialogs.at(-1)?.fields ?? "";

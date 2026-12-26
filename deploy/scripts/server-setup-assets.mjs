@@ -1,3 +1,20 @@
+export const disclosureIcon = `<!-- @license lucide-static v1.89.0 - ISC -->
+<svg
+  class="lucide lucide-chevron-right"
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="m9 18 6-6-6-6" />
+</svg>
+`;
+
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { setupTexts } from "./setup-messages.mjs";
@@ -20,7 +37,7 @@ export function serverSetupHtml(locale) {
 <title>${escapeSetupHtml(t("serverSettings"))}</title><link rel="stylesheet" href="/style.css">
 <main><h1>${escapeSetupHtml(t("serverSettings"))}</h1>
 <p id="scope">${escapeSetupHtml(t("setStorageAndTimeLimitsFor"))}</p>
-<details><summary>${escapeSetupHtml(t("scopeOfChangesAndPrecautions"))}</summary><p>${escapeSetupHtml(t("theOsDockerUsersAndDisk"))}</p></details>
+<details><summary><span aria-hidden="true">${disclosureIcon}</span>${escapeSetupHtml(t("scopeOfChangesAndPrecautions"))}</summary><p>${escapeSetupHtml(t("theOsDockerUsersAndDisk"))}</p></details>
 <p id="status" role="status" aria-live="polite">${escapeSetupHtml(t("connecting"))}</p>
 <form id="settings"><fieldset disabled id="fields"><legend>${escapeSetupHtml(t("reviewCapacityTimeLimitsAndAuthentication"))}</legend>
 <p id="origin"></p>
@@ -106,6 +123,11 @@ label { display:grid; gap:.4rem; margin:.85rem 0; min-width:0; }
 input,textarea,select,button { font:inherit; font-size:max(1rem,16px); min-width:0; max-width:100%; }
 input,textarea,select { width:100%; min-height:44px; padding:.65rem; color:var(--text); background:var(--page); border:1px solid var(--border); border-radius:.45rem; }
 input:disabled,textarea:disabled,select:disabled { opacity:.65; }
+summary { list-style:none; }
+summary::-webkit-details-marker { display:none }
+summary svg { width:18px; height:18px; vertical-align:middle; stroke-width:1.5; }
+summary svg * { vector-effect:non-scaling-stroke; }
+details[open] > summary svg { transform:rotate(90deg); }
 summary { padding:.65rem 0; min-height:44px; cursor:pointer; }
 dl { display:grid; grid-template-columns:minmax(6rem,1fr) minmax(0,2fr); gap:.5rem 1rem; } dd { margin:0; }
 input[type=checkbox] { width:1.25rem; height:1.25rem; min-height:0; accent-color:var(--accent); }

@@ -1,3 +1,4 @@
+import { openDialog } from "../browser/dialogs.js";
 import { Compartment, EditorState, Text } from "@codemirror/state";
 import {
   EditorView,
@@ -956,7 +957,7 @@ export async function installEditor(
     const id = trigger.dataset.editorDialog;
     if (!id) continue;
     const dialog = element(id, HTMLDialogElement);
-    trigger.addEventListener("click", () => dialog.showModal());
+    trigger.addEventListener("click", () => openDialog(dialog, { trigger }));
   }
   search.addEventListener("click", () => {
     if (!editor) return;
@@ -1345,7 +1346,7 @@ export async function installEditor(
         resolve(false);
       });
     });
-    dialog.showModal();
+    openDialog(dialog, { locked: true });
     return decision;
   }
 

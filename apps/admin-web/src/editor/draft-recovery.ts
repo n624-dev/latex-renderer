@@ -1,3 +1,4 @@
+import { openDialog } from "../browser/dialogs.js";
 import type { EditorMessage } from "./messages.js";
 
 interface DraftSnapshot {
@@ -114,7 +115,7 @@ export function installDraftRecovery<Draft extends DraftSnapshot>(options: {
 
   review.addEventListener("click", () => {
     startReview();
-    dialog.showModal();
+    openDialog(dialog, { trigger: review });
   });
   reload.addEventListener("click", () => {
     if (!resolving && dialog.open) startReview();

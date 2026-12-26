@@ -1,7 +1,11 @@
 import { localizedAdminScript } from "../../apps/admin-web/src/assets/admin-script.js";
 import { styles as shippedStyles } from "../../apps/admin-web/src/assets/styles.js";
 import type { Browser, Page } from "playwright";
-import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
+import {
+  browserSettings,
+  launchTestBrowser,
+  newTestPage,
+} from "../helpers/browser-engine.js";
 import { routeWebFonts } from "../helpers/browser-web-fonts.js";
 import {
   afterAll,
@@ -282,7 +286,9 @@ describe("shipped login UI", () => {
           .locator("button:visible, a.button:visible")
           .all()) {
           const box = await button.boundingBox();
-          expect(box?.height).toBeGreaterThanOrEqual(44);
+          expect(box?.height).toBeGreaterThanOrEqual(
+            width <= 720 || browserSettings().hasTouch ? 44 : 36,
+          );
         }
         expect(f.errors).toEqual([]);
       }
@@ -313,7 +319,9 @@ describe("shipped login UI", () => {
       const buttonBounds = await submit.boundingBox();
       if (buttonBounds === null)
         throw new Error("Submit button has no visible bounds");
-      expect(buttonBounds.height).toBeGreaterThanOrEqual(44);
+      expect(buttonBounds.height).toBeGreaterThanOrEqual(
+        width <= 720 || browserSettings().hasTouch ? 44 : 36,
+      );
       expect(buttonBounds.y + buttonBounds.height).toBeLessThanOrEqual(600);
       await f.page.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });

@@ -1,3 +1,5 @@
+import { openDialog } from "../dialogs.js";
+import { formatDate, formatBytes } from "../format.js";
 import { readPage, type UserRow } from "./list-responses.js";
 import type { AdminInput } from "./view.js";
 import { requireElement } from "./view.js";
@@ -83,18 +85,16 @@ export function createControls({
           "</code></details>"
       : esc(value);
   }
-  const fmt = (v: string | null | undefined) =>
-    v ? new Date(v).toLocaleString(document.documentElement.lang || "en") : "—";
-  const bytes = (v: number | null | undefined) =>
-    v == null
-      ? "—"
-      : v < 1048576
-        ? String(Math.round(v / 1024)) + " KiB"
-        : v < 1073741824
-          ? (v / 1048576).toFixed(1) + " MiB"
-          : (v / 1073741824).toFixed(2) + " GiB";
+  const fmt = (value: string | null | undefined) =>
+    formatDate(value, document.documentElement.lang || "en");
+  const bytes = formatBytes;
   function section(title: string, body: string) {
-    return "<section><h2>" + esc(title) + "</h2>" + body + "</section>";
+    return (
+      "<section>" +
+      (title ? "<h2>" + esc(title) + "</h2>" : "") +
+      body +
+      "</section>"
+    );
   }
   function nextPage(
     cursor: string | null | undefined,
@@ -122,18 +122,24 @@ export function createControls({
     if (!items.length)
       return '<p class="empty">' + esc(adminMessage("noData")) + "</p>";
     return (
-      '<div class="table-wrap"><table class="responsive-table"><thead><tr>' +
-      (select ? "<th>" + esc(adminMessage("select")) + "</th>" : "") +
-      cols.map((c) => "<th>" + esc(c[0]) + "</th>").join("") +
-      (actions ? "<th>" + esc(adminMessage("actions")) + "</th>" : "") +
-      "</tr></thead><tbody>" +
+      '<div class="table-wrap"><table role="table" class="responsive-table"><thead role="rowgroup"><tr role="row">' +
+      (select
+        ? '<th role="columnheader">' + esc(adminMessage("select")) + "</th>"
+        : "") +
+      cols
+        .map((c) => '<th role="columnheader">' + esc(c[0]) + "</th>")
+        .join("") +
+      (actions
+        ? '<th role="columnheader">' + esc(adminMessage("actions")) + "</th>"
+        : "") +
+      '</tr></thead><tbody role="rowgroup">' +
       items
         .map((x) => {
           const id = select ? (x as { id: string }).id : "";
           return (
-            "<tr>" +
+            '<tr role="row">' +
             (select
-              ? '<td data-label="' +
+              ? '<td role="cell" data-label="' +
                 esc(adminMessage("select")) +
                 '"><input type="checkbox" data-select="' +
                 esc(id) +
@@ -144,7 +150,7 @@ export function createControls({
             cols
               .map(
                 (c) =>
-                  '<td data-label="' +
+                  '<td role="cell" data-label="' +
                   esc(c[0]) +
                   '">' +
                   tableValue(typeof c[1] === "function" ? c[1](x) : x[c[1]]) +
@@ -152,7 +158,7 @@ export function createControls({
               )
               .join("") +
             (actions
-              ? '<td data-label="' +
+              ? '<td role="cell" data-label="' +
                 esc(adminMessage("actions")) +
                 '" class="actions-cell"><div class="actions-group">' +
                 actions(x) +
@@ -374,11 +380,7 @@ export function createControls({
     { description = "", wide = false } = {},
   ) {
     closeAdminDialog();
-    const trigger =
-        document.activeElement instanceof HTMLElement
-          ? document.activeElement
-          : null,
-      d = document.createElement("dialog"),
+    const d = document.createElement("dialog"),
       heading = "dialog-title-" + crypto.randomUUID(),
       markup =
         '<div class="dialog-heading"><h2 id="' +
@@ -406,20 +408,21 @@ export function createControls({
       () => {
         if (activeDialog === d) activeDialog = null;
         d.remove();
-        if (trigger?.isConnected) trigger.focus();
       },
       { once: true },
     );
     document.body.append(d);
     activeDialog = d;
-    d.showModal();
-    queueMicrotask(() => {
-      const target = d.querySelector(
-        '[autofocus],input:not([type="hidden"]),select,textarea,button',
-      );
-      if (target instanceof HTMLElement) target.focus();
+    const credential = Boolean(d.querySelector("[data-issued-credential]"));
+    const restore = openDialog(d, {
+      locked: credential,
+      initial: credential
+        ? "#copy-issued"
+        : d.querySelector("button[type=submit].danger")
+          ? "[data-dialog-cancel]"
+          : "[autofocus]",
     });
-    return d;
+    return { dialog: d, restore };
   }
   function formDialog<Result>({
     title,
@@ -433,14 +436,14 @@ export function createControls({
     wide = false,
     reload = true,
   }: DialogOptions<Result>) {
-    const dialog = openAdminDialog(
+    const { dialog, restore } = openAdminDialog(
       title,
       `<form class="dialog-form">
     <div class="form-grid dialog-fields">${fields}</div>
     <p class="dialog-error" role="alert"></p>
     <div class="dialog-actions">
       <button type="button" class="secondary" data-dialog-cancel>${esc(adminMessage("cancel"))}</button>
-      <button type="submit"${danger ? ' class="danger"' : ""}>${esc(submitLabel)}</button>
+      <button type="submit"${danger ? ' class="danger solid"' : ' class="primary"'}>${esc(submitLabel)}</button>
     </div>
   </form>`,
       { description, wide },
@@ -461,7 +464,10 @@ export function createControls({
         const value = await onSubmit(new FormData(form), dialog);
         if (!dialog.open || activeDialog !== dialog) return;
         closeAdminDialog(dialog);
-        if (reload) await refreshPage();
+        if (reload) {
+          await refreshPage();
+          if (document.activeElement === document.body) restore();
+        }
         if (successMessage) ok.textContent = successMessage;
         afterSuccess?.(value);
       } catch (error) {
@@ -649,7 +655,7 @@ export function createControls({
             .join("") +
           "</dl>"
         : "<p>" + esc(adminMessage("openDetailedDataToSeeEvery")) + "</p>",
-      d = openAdminDialog(
+      { dialog: d } = openAdminDialog(
         title,
         summary +
           ("<details><summary>" +
@@ -681,30 +687,36 @@ export function createControls({
     value: string,
     title = adminMessage("apiKeyIssued"),
   ) {
-    const d = openAdminDialog(
+    const { dialog: d } = openAdminDialog(
       title,
       '<div class="credential"><code data-issued-credential></code></div><p class="dialog-error" role="alert"></p><div class="dialog-actions"><button type="button" id="copy-issued">' +
-        esc(adminMessage("copyAndClose")) +
+        esc(adminMessage("copyCredential")) +
         '</button><button type="button" class="secondary" id="dismiss-issued">' +
-        esc(adminMessage("dismissWithoutCopying")) +
+        esc(adminMessage("close")) +
         "</button></div>",
       { description: adminMessage("thisValueIsShownOnlyOnce"), wide: true },
     );
     const code = requireElement<HTMLElement>(d, "[data-issued-credential]"),
       localError = requireElement<HTMLElement>(d, ".dialog-error");
     code.textContent = value;
-    d.addEventListener("cancel", () => clearIssuedCredential(d));
+    const copied = document.createElement("p");
+    copied.setAttribute("role", "status");
+    localError.after(copied);
     d.addEventListener("close", () => clearIssuedCredential(d), { once: true });
     requireElement<HTMLButtonElement>(d, "#copy-issued").onclick = async () => {
       if (!code.textContent) return;
       try {
         await navigator.clipboard.writeText(code.textContent);
         if (!d.open) return;
-        closeAdminDialog(d);
-        ok.textContent = adminMessage("apiKeyCopiedStoreItSecurely");
+        localError.textContent = "";
+        copied.textContent = adminMessage("apiKeyCopiedStoreItSecurely");
       } catch {
-        if (d.open)
-          localError.textContent = adminMessage("thisValueIsShownOnlyOnce");
+        if (!d.open) return;
+        copied.textContent = "";
+        code.tabIndex = -1;
+        code.focus();
+        window.getSelection()?.selectAllChildren(code);
+        localError.textContent = adminMessage("copyFailedSelectTheTextIn");
       }
     };
     requireElement<HTMLButtonElement>(d, "#dismiss-issued").onclick = () =>

@@ -1,6 +1,10 @@
 import type { Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
+import {
+  browserSettings,
+  launchTestBrowser,
+  newTestPage,
+} from "../helpers/browser-engine.js";
 import { styles } from "../../apps/admin-web/src/assets/styles.js";
 import { readBrowserAsset } from "../../apps/admin-web/src/browser-assets.js";
 
@@ -28,8 +32,8 @@ describe.each(["light", "dark"] as const)("control layout: %s", (theme) => {
           route.fulfill({
             contentType: "text/html",
             body: `<!doctype html><html lang="ja"><head><style>${styles}</style><script>${readBrowserAsset("site")}</script></head><body>
-        <header class="site-header"><strong>Renderer</strong><nav><a href="#main">変換</a><a href="#main">プロジェクト</a></nav></header>
-        <main id="main"><div class="page-heading"><h1>文書の変換</h1><form class="inline-form"><input aria-label="文書名" value="日本語の文書"><button>作成</button></form></div>
+        <header class="top"><strong>Renderer</strong><nav><a href="#main">変換</a><a href="#main">プロジェクト</a></nav></header>
+        <main id="main" class="page"><div class="page-heading"><h1>文書の変換</h1><form class="inline-form"><input aria-label="文書名" value="日本語の文書"><button>作成</button></form></div>
         <form class="filter-bar"><input aria-label="検索"><button>検索</button><button type="button">クリア</button><button type="button">新規作成</button></form>
         <div class="actions"><button id="pdf">PDF</button><button id="disabled" disabled>実行不可</button><details id="svg"><summary>SVG成果物</summary><div style="height:150px">SVG一覧</div></details></div>
         <div class="table-wrap"><table class="responsive-table"><thead><tr><th>名前</th><th>操作</th></tr></thead><tbody>
@@ -140,25 +144,33 @@ describe.each(["light", "dark"] as const)("control layout: %s", (theme) => {
         expect(result.copyBeforeCode).toBe(true);
         expect(result.dialog.left).toBeGreaterThanOrEqual(7);
         expect(result.dialog.right).toBeLessThanOrEqual(width - 7);
-        expect(result.close.width).toBeGreaterThanOrEqual(44);
-        expect(result.close.height).toBeGreaterThanOrEqual(44);
+        expect(result.close.width).toBeGreaterThanOrEqual(
+          width <= 720 || browserSettings().hasTouch ? 44 : 36,
+        );
+        expect(result.close.height).toBeGreaterThanOrEqual(
+          width <= 720 || browserSettings().hasTouch ? 44 : 36,
+        );
         expect(result.hidden).toBe("none");
         expect(result.overflow).toBe(false);
-        expect(result.cellDisplay).toBe(width > 860 ? "table-cell" : "block");
-        if (width <= 860) expect(result.lastRowDivider).toBe("1px");
+        expect(result.cellDisplay).toBe(width > 720 ? "table-cell" : "block");
+        expect(result.lastRowDivider).toBe("0px");
         expect(result.technicalWhitespace).toBe("pre-wrap");
         expect(result.emptyMargin).toBe("0px");
         expect(result.cardMargin).toBe("0px");
         expect(result.definitionMargin).toBe("0px");
-        expect(result.fileButtonHeight).toBeGreaterThanOrEqual(44);
-        expect(result.summaryHeight).toBeGreaterThanOrEqual(44);
+        expect(result.fileButtonHeight).toBeGreaterThanOrEqual(
+          width <= 720 || browserSettings().hasTouch ? 44 : 36,
+        );
+        expect(result.summaryHeight).toBeGreaterThanOrEqual(
+          width <= 720 || browserSettings().hasTouch ? 44 : 36,
+        );
         expect(result.scopeGap).toBeGreaterThan(0);
         expect(result.disabledBorder).toBe("dashed");
-        await page.locator(".site-header nav a").first().focus();
+        await page.locator(".top nav a").first().focus();
         await page.keyboard.press("Tab");
         expect(
           await page
-            .locator(".site-header nav a")
+            .locator(".top nav a")
             .nth(1)
             .evaluate(
               (link) =>

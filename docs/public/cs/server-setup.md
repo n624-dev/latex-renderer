@@ -4,10 +4,10 @@ category: Vlastní server
 title: Průvodce nastavením serveru
 description: Nastavte přihlášení, HTTPS a provozní limity připraveného serveru z prohlížeče nebo terminálu.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "2dc37a7789a0"
-translatedFrom: "ff7dac802cb8"
+revision: "cc8e2d9d1fe8"
+translatedFrom: "03999d3d62eb"
 ---
 
 ## Volba postupu {#どの手順を使うか}
@@ -137,7 +137,7 @@ Zda je omezení aktivní, ukazuje [stránka Systém](/admin/system/). Prodlouži
 
 ### Uchovávání výstupů a vstupů {#render-retention-controls}
 
-Na stránce [Systém ve správě](/admin/system/) zkontrolujte platná nastavení a náhled dopadu změn, nebo použijte `n624-latex admin system config preview <key> [value]`. Nastavte zvlášť uchovávání jednorázových výstupů, výstupů projektu a jednorázových vstupů. Nové úlohy si hodnoty uloží při přijetí. Také u náhledů konceptů se nastavení ukládá při přijetí. Náhled změn ve správě uvádí nula změněných existujících položek včetně náhledů konceptů a historie úloh. Při úklidu starších položek bez uložené hodnoty se používá výchozí nastavení hostitele. Viz [uchovávání a ochrana probíhajícího stahování](/cs/docs/api/#render-retention).
+Na stránce [Nastavení ve správě](/admin/settings/) zkontrolujte platná nastavení a náhled dopadu změn, nebo použijte `n624-latex admin system config preview <key> [value]`. Nastavte zvlášť uchovávání jednorázových výstupů, výstupů projektu a jednorázových vstupů. Nové úlohy si hodnoty uloží při přijetí. Také u náhledů konceptů se nastavení ukládá při přijetí. Platí pro nově přijaté úlohy. Při úklidu starších položek bez uložené hodnoty se používá výchozí nastavení hostitele. Viz [uchovávání a ochrana probíhajícího stahování](/cs/docs/api/#render-retention).
 
 ### Starší verze a ruční instalace {#旧版-手動配置の場合}
 

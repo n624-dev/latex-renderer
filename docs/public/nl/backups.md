@@ -4,10 +4,10 @@ category: Eigen server
 title: Back-ups maken, verifiëren en terugzetten
 description: Vergelijk periodieke back-ups en herstelpunten bij updates, verifieer een archief en herstel je gegevens.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "07ce0b779b99"
-translatedFrom: "5919926de283"
+revision: "916193094999"
+translatedFrom: "5877dcb9b4f3"
 ---
 
 ## Wat wordt bewaard? {#何が保存されるか}
@@ -23,7 +23,7 @@ translatedFrom: "5919926de283"
 
 ## Handmatig een back-up maken {#手動で作成する}
 
-1. Meld je aan als eigenaar en open **Beheer → Systeem → Back-ups**.
+1. Meld je aan als eigenaar en open **[Beheer → Back-ups](/admin/backups/)**.
 2. Klik op **Back-up maken** en vernieuw de pagina om het resultaat van de service te bekijken. Controleer onder **Meest recente lokale back-up** de naam en tijd van het archief. **Vrije ruimte voor back-ups** toont de vrije ruimte op de bestemming.
 3. Klik op **Nieuwste back-up verifiëren** en controleer onder **Laatste verificatie** de bestandsnaam en tijd. De decryptiesleutel moet op de server aanwezig zijn.
 

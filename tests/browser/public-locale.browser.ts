@@ -83,15 +83,45 @@ async function openPage(locale: string) {
 }
 
 describe("Display language in the browser", () => {
+  it("keeps the phone menu usable with a keyboard and saves the chosen theme", async () => {
+    const page = await openPage("en");
+    try {
+      await page.setViewportSize({ width: 375, height: 440 });
+      await page.goto(origin + "/en/docs/web/");
+      const trigger = page.locator(".top .menu > summary");
+      await trigger.focus();
+      await page.keyboard.press("Enter");
+      const dark = page.locator('[data-theme-set="dark"]');
+      await dark.click();
+      expect(await dark.getAttribute("aria-pressed")).toBe("true");
+      await dark.focus();
+      await page.keyboard.press("Escape");
+      expect(
+        await trigger.evaluate((el) => el === document.activeElement),
+      ).toBe(true);
+      expect(await page.locator(".menu[open]").count()).toBe(0);
+      await page.reload();
+      expect(await page.locator("html").getAttribute("data-theme")).toBe(
+        "dark",
+      );
+      await trigger.click();
+      await page.locator('[data-theme-set="system"]').click();
+      expect(await page.locator("html").getAttribute("data-theme")).toBeNull();
+    } finally {
+      await page.close();
+    }
+  });
   it("switches guide language, follows legacy fragments and searches in the selected language", async () => {
     const page = await openPage("fr");
     try {
       await page.goto(origin + "/en/docs/web/#edit-a-project");
       expect(await page.locator("#edit-a-project").count()).toBe(1);
+      await page.locator(".top .menu > summary").click();
       await page.locator(".language-picker summary").click();
       await page.locator(".language-picker a[lang=fr]").click();
       expect(new URL(page.url()).pathname).toBe("/fr/docs/web/");
       expect(await page.locator("html").getAttribute("lang")).toBe("fr");
+      await page.locator(".top .menu > summary").click();
       await page.locator("#docs-search").fill("PDF");
       await page.locator("#docs-search-results a").first().waitFor();
       expect(
@@ -116,6 +146,7 @@ describe("Display language in the browser", () => {
       expect(await first.locator("html").getAttribute("lang")).toBe("en");
       await first.goto(origin + "/app/projects/");
       await first.getByText("No projects yet.", { exact: true }).waitFor();
+      await first.locator(".top .menu > summary").click();
       await first.locator(".language-picker summary").click();
       await first.locator(".language-picker a[lang=de]").click();
       await first.waitForFunction(

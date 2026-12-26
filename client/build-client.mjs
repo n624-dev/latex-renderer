@@ -183,6 +183,10 @@ await Promise.all([
     join(payloadRoot, "uninstall.ps1"),
   ),
   cp(join(repository, "client/README.md"), join(payloadRoot, "README.md")),
+  cp(
+    join(repository, "apps/admin-web/icon-assets/Lucide-LICENSE.txt"),
+    join(payloadRoot, "LUCIDE-LICENSE.txt"),
+  ),
   cp(join(repository, "LICENSE"), join(payloadRoot, "LICENSE")),
   cp(
     join(repository, "integrations/latex-renderer/skills/latex-renderer"),

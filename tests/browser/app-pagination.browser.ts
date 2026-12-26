@@ -1,6 +1,10 @@
 import { localizedAppScript } from "../../apps/admin-web/src/assets/localized-app-script.js";
 import type { Browser, Page } from "playwright";
-import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
+import {
+  browserSettings,
+  launchTestBrowser,
+  newTestPage,
+} from "../helpers/browser-engine.js";
 import { routeWebFonts } from "../helpers/browser-web-fonts.js";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -240,7 +244,9 @@ describe("App pagination retry in a real browser", () => {
           const box = await next.boundingBox();
           if (box === null)
             throw new Error("Pagination button has no visible bounds");
-          expect(box.height).toBeGreaterThanOrEqual(44);
+          expect(box.height).toBeGreaterThanOrEqual(
+            width <= 720 || browserSettings().hasTouch ? 44 : 36,
+          );
           expect(box.x + box.width).toBeLessThanOrEqual(width);
         }
         expect(errors).toEqual([]);

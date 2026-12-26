@@ -99,6 +99,10 @@ describe("unified web", () => {
       "/docs/contributing/",
       "/admin/",
       "/admin/jobs/",
+      "/admin/settings/",
+      "/admin/backups/",
+      "/assets/icons/Lucide-LICENSE.txt",
+      "/assets/icons/chevron.svg",
       "/admin/sources/",
       "/admin/render/",
       "/admin/docs/",
@@ -264,6 +268,22 @@ describe("unified web", () => {
       "/downloads/windows/install.ps1",
     );
   });
+  it.each(["settings", "backups"])(
+    "serves the %s view with the shared navigation",
+    async (view) => {
+      const app = createWebApp(dist);
+      const path = "/admin/" + view;
+      const redirect = await app.request(path + "?locale=fr");
+      expect(redirect.status).toBe(308);
+      expect(redirect.headers.get("location")).toBe(path + "/?locale=fr");
+      const html = await (await app.request(path + "/?locale=fr")).text();
+      expect(html).toContain('data-page="' + view + '"');
+      expect(html).toContain('class="side-nav"');
+      expect(html).toContain('class="phone"');
+      expect(html.match(/id="updated"/g)).toHaveLength(1);
+      expect(html.match(/data-owner-only hidden/g)).toHaveLength(2);
+    },
+  );
   it("keeps administrator assets on the Access-protected namespace", async () => {
     const app = createWebApp(dist);
     const page = await app.request("/admin/");

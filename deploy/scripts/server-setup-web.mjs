@@ -1,3 +1,4 @@
+import { readTag, matchesReadTag } from "./conditional-read.mjs";
 import { setupEnvironmentInventory } from "./server-settings-inventory.mjs";
 import { createServer } from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
@@ -114,6 +115,7 @@ export async function startServerSetupWeb(host, options = {}) {
   const idleMs = options.idleMs ?? 10 * 60_000;
   if (!Number.isSafeInteger(idleMs) || idleMs < 1000 || idleMs > lifetimeMs)
     throw new ServerSetupSessionError("INVALID_LIFETIME");
+  const absoluteUntil = performance.now() + lifetimeMs;
   const session = createServerSetupSession(host, { lifetimeMs });
   const backupRetention =
     host.scope === "initial-prepared-host"
@@ -130,6 +132,7 @@ export async function startServerSetupWeb(host, options = {}) {
     retentionReady = false,
     closed = false,
     idle,
+    idleUntil,
     deadline;
   const sockets = new Set();
   const server = createServer((request, response) => {
@@ -166,13 +169,29 @@ export async function startServerSetupWeb(host, options = {}) {
   function touch() {
     clearTimeout(idle);
     if (applying || closed) return;
+    idleUntil = performance.now() + idleMs;
     idle = setTimeout(shutdown, idleMs);
     idle.unref();
   }
+  function timing(response) {
+    const now = performance.now();
+    response.setHeader(
+      "X-Setup-Lifetime-Ms",
+      Math.max(0, Math.floor(absoluteUntil - now)),
+    );
+    if (!applying)
+      response.setHeader(
+        "X-Setup-Idle-Ms",
+        Math.max(0, Math.floor(idleUntil - now)),
+      );
+  }
   function send(response, status, body, type = "application/json") {
+    if (exchanged && type === "application/json" && status === 200)
+      timing(response);
     response.writeHead(status, {
       "Content-Type": `${type}; charset=utf-8`,
-      "Cache-Control": "no-store",
+      "Cache-Control":
+        type === "application/json" ? "private, no-store" : "no-store",
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "no-referrer",
       "Content-Security-Policy":
@@ -200,7 +219,9 @@ export async function startServerSetupWeb(host, options = {}) {
       const url = new URL(request.url, origin);
       if (url.origin !== origin || url.search || url.hash)
         throw new ServerSetupSessionError("FORBIDDEN");
-      if (request.method === "GET") {
+      const statusRead =
+        request.method === "GET" && url.pathname === "/api/status";
+      if (request.method === "GET" && !statusRead) {
         if (url.pathname === "/") {
           const locale = browserSetupLocale(request.headers["accept-language"]);
           send(response, 200, serverSetupHtml(locale), "text/html");
@@ -215,12 +236,21 @@ export async function startServerSetupWeb(host, options = {}) {
         send(response, 200, ...assets[url.pathname]);
         return;
       }
-      if (request.method !== "POST" || request.headers.origin !== origin)
+      if (
+        statusRead
+          ? request.headers.origin !== origin &&
+            !(
+              request.headers.origin === undefined &&
+              request.headers["sec-fetch-site"] === "same-origin"
+            )
+          : request.method !== "POST" || request.headers.origin !== origin
+      )
         throw new ServerSetupSessionError("FORBIDDEN");
       if (
         ![
           "/api/session",
           "/api/status",
+          "/api/continue",
           "/api/network",
           "/api/preview",
           "/api/apply",
@@ -242,15 +272,17 @@ export async function startServerSetupWeb(host, options = {}) {
           !equal(request.headers["x-csrf-token"], csrf))
       )
         throw new ServerSetupSessionError("FORBIDDEN");
-      const body = await readBody(
-        request,
-        (host.scope === "initial-prepared-host" &&
-          url.pathname === "/api/apply") ||
-          (host.scope === "ingress-prepared-host" &&
-            url.pathname === "/api/preview")
-          ? 768 * 1024
-          : 128 * 1024,
-      );
+      const body = statusRead
+        ? {}
+        : await readBody(
+            request,
+            (host.scope === "initial-prepared-host" &&
+              url.pathname === "/api/apply") ||
+              (host.scope === "ingress-prepared-host" &&
+                url.pathname === "/api/preview")
+              ? 768 * 1024
+              : 128 * 1024,
+          );
       if (url.pathname === "/api/session") {
         record(body, ["bootstrap"]);
         if (
@@ -266,12 +298,19 @@ export async function startServerSetupWeb(host, options = {}) {
         send(response, 200, { token: sessionToken, csrf });
         return;
       }
-      touch();
+      const background = request.headers["x-background-refresh"] === "1";
+      if (url.pathname === "/api/continue") {
+        record(body, []);
+        if (!background) touch();
+        send(response, 200, { ok: true });
+        return;
+      }
+      if (!background) touch();
       if (url.pathname === "/api/status") {
         record(body, []);
         const state = await session.status();
         const { phase, scope, review } = state;
-        send(response, 200, {
+        const snapshot = {
           phase,
           scope,
           review,
@@ -281,7 +320,18 @@ export async function startServerSetupWeb(host, options = {}) {
             initial: scope === "initial-prepared-host",
           }),
           ...(backupRetention ? { backupRetention: true } : {}),
-        });
+        };
+        if (statusRead) {
+          const tag = readTag([sessionToken, scope], JSON.stringify(snapshot));
+          response.setHeader("ETag", tag);
+          if (matchesReadTag(request.headers["if-none-match"], tag)) {
+            timing(response);
+            response.writeHead(304, { "Cache-Control": "private, no-store" });
+            response.end();
+            return;
+          }
+        }
+        send(response, 200, snapshot);
       } else if (url.pathname === "/api/backup-retention") {
         if (!backupRetention || !retentionReady)
           throw new ServerSetupSessionError("FORBIDDEN");

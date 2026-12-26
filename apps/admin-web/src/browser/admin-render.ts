@@ -1,3 +1,4 @@
+import { loadAdminAccount } from "./account.js";
 import type { AdminRenderMessage } from "../assets/admin-render-messages.js";
 import { installRenderWorkflow } from "./admin-render/workflow.js";
 import { fillMessage } from "./message-template.js";
@@ -29,6 +30,7 @@ async function startRenderPage(config: RenderConfig): Promise<void> {
     typeof session.csrfToken !== "string"
   )
     throw new Error(config.messages.couldNotSignIn);
+  loadAdminAccount();
   installRenderWorkflow(
     session.csrfToken,
     (key, values = {}) => fillMessage(config.messages[key], values),

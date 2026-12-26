@@ -113,14 +113,10 @@ export function createSystem(view: AdminView) {
   const post = (path: string, value: object) =>
     request(path, { method: "POST", ...view.jsonBody(value) });
 
-  async function system() {
-    const [status, configResponse, keys] = await Promise.all([
-      request("/system/status") as Promise<SystemStatus>,
-      request("/system/config") as Promise<{
-        effective?: RuntimeLimit[] | null;
-      }>,
-      request("/system/ticket-keys") as Promise<TicketKeys>,
-    ]);
+  async function settings() {
+    const configResponse = (await request("/system/config")) as {
+      effective?: RuntimeLimit[] | null;
+    };
     const settingLabels: Readonly<Record<string, string>> = {
       max_queue_length: t("maximumQueueLength"),
       max_user_active_jobs: t("concurrentConversionLimitPerUser"),
@@ -205,110 +201,7 @@ export function createSystem(view: AdminView) {
         ${config.source === "database" ? `<button class="secondary" data-config-reset="${esc(config.key)}">${label("returnToHostDefault")}</button>` : ""}
       `,
     );
-    const renderingLabels: Readonly<Record<string, string>> = {
-      idle: t("standbyStartsOnRequest"),
-      starting: t("starting"),
-      unavailable: t("unavailable"),
-    };
-    const serviceStates: Readonly<Record<string, string>> = {
-      running: t("running"),
-      ...renderingLabels,
-    };
-    const serviceLabels: Readonly<Record<string, string>> = {
-      "latex-renderer-web.service": "Web",
-      "latex-renderer-admin-web.service": "Web",
-      "latex-renderer-api.service": t("rendererApi"),
-      "latex-renderer-internal-api.service": t("internalApi"),
-      "latex-renderer-admin-api.service": t("adminApi"),
-      "latex-renderer-remote-mcp.service": t("aiIntegrations"),
-    };
-    const httpServices = status.httpServices?.managed
-      ? panel(
-          "httpServices",
-          table(status.httpServices.services, [
-            [t("service"), ({ service }) => serviceLabels[service] || service],
-            [
-              t("status"),
-              ({ state }) => serviceStates[state] || t("couldNotVerify"),
-            ],
-          ]),
-        )
-      : "";
-    const workerLabel =
-      workerUnavailableLabel(
-        status.rendering?.state,
-        status.rendering?.reason,
-        t,
-      ) ??
-      (renderingLabels[status.rendering?.state ?? ""] ||
-        displayLabel(status.worker));
-    const output = status.rendering?.output;
-    const keySummary = keys.verificationKids.length
-      ? `<button id="ticket-revoke" class="danger">${label("revokeOldSigningKey")}</button>`
-      : `<p class="muted">${label("noVerificationKeysAreAvailableTo")}</p>`;
-    const statusSection = panel(
-      "status",
-      `<dl class="details">
-        <dt>${label("maintenance")}</dt><dd>${esc(displayLabel(status.maintenance))}</dd>
-        <dt>${label("worker")}</dt><dd>${esc(workerLabel)}</dd>
-        <dt>${label("writes")}</dt><dd>${status.writeEnabled ? t("enabled") : t("paused")}</dd>
-        ${
-          output?.lastVerification
-            ? outputStatusRows(output, t)
-                .map(
-                  ([name, value]) =>
-                    `<dt>${esc(name)}</dt><dd>${esc(value)}</dd>`,
-                )
-                .join("")
-            : ""
-        }
-      </dl>${output?.effectiveMode === "monitoring" ? `<p class="notice warning">${label("outputMonitoringWarning")}</p>` : output?.configuredMode === "tmpfs" ? `<p class="notice warning">${label("outputTmpfsWarning")}</p>` : output?.warning ? `<p class="notice warning">${esc(output.warning)}</p>` : ""}<details><summary>${label("detailedDataJson")}</summary><pre id="system-json" tabindex="0" role="region" aria-label="${label("detailedDataJson")}"></pre></details>`,
-    );
-    out.innerHTML =
-      reverseProxyWarning(view, status.reverseProxyWarning) +
-      statusSection +
-      (status.health === undefined
-        ? ""
-        : panel("healthStates", healthStatus(view, status.health))) +
-      (status.rendering?.admission === undefined
-        ? ""
-        : panel(
-            "resourceStatus",
-            resourceStatus(
-              view,
-              status.rendering.admission,
-              status.rendering.shortageLimit,
-            ),
-          )) +
-      (status.managementWork?.length
-        ? panel(
-            "managementWorkWaiting",
-            managementWork(view, status.managementWork),
-          )
-        : "") +
-      httpServices +
-      panel("settings", settingsTable) +
-      panel(
-        "maintenance",
-        `<p><strong>${label("readOnly2")}</strong> ${label("stopNewWorkAndAllowReads")} <strong>${label("emergencyLockdown2")}</strong> ${label("stopAllUse")} <strong>${label("clear")}</strong> ${label("returnToNormalOperation")}</p>
-        <div class="actions"><button data-maint="read-only">${label("readOnly")}</button><button data-maint="lockdown" class="danger">${label("emergencyLockdown")}</button><button data-maint="normal" class="secondary">${label("clear2")}</button></div>`,
-      ) +
-      panel(
-        "worker",
-        `<p class="muted">${label("pauseStopsTheWorkerFromTaking")}</p>
-        <div class="actions"><button data-worker="pause">${label("pause")}</button><button data-worker="drain">${label("drain")}</button><button data-worker="resume">${label("resume")}</button></div>`,
-      ) +
-      (me.role === "owner"
-        ? panel(
-            "advancedActions",
-            `<details><summary>${label("signingKeyRevocation")}</summary>
-          <div class="notice warning"><strong>${esc(t("cannotRevokeActiveKey", { keyId: keys.activeKid }))}</strong> ${label("switchToANewKeyAnd")}</div>
-          <div class="actions">${keySummary}</div></details>`,
-          )
-        : "");
-    const statusJson = requireElement(out, "#system-json");
-    statusJson.textContent = JSON.stringify(status, null, 2);
-
+    out.innerHTML = settingsTable;
     const setConfig = (
       key: string,
       value: number | string,
@@ -326,7 +219,6 @@ export function createSystem(view: AdminView) {
       return (await request("/system/config/preview?" + query.toString())) as {
         currentValue: number;
         proposedValue: number;
-        existingItemsChanged: number;
         effectiveHours?: {
           oneOff: { current: number; proposed: number };
           project: { current: number; proposed: number };
@@ -356,7 +248,7 @@ export function createSystem(view: AdminView) {
             <p>${esc(t("retentionProjectEffective") + " · " + range(effectiveHours.project.current, effectiveHours.project.proposed))}</p>`
               : ""
           }
-          <p>${esc(t("retentionImpact", { count: impact.existingItemsChanged }))}</p>
+          <p>${label("newJobsOnly")}</p>
           ${impact.sharedSourceDeadlineMayExtend ? `<p>${esc(t("retentionSharedSource"))}</p>` : ""}`,
         reason: true,
         submitLabel: title,
@@ -462,6 +354,118 @@ export function createSystem(view: AdminView) {
         onSubmit: (form) => resetConfig(config.key, form.get("reason")),
       });
     });
+  }
+  async function system() {
+    const [status, keys] = await Promise.all([
+      request("/system/status") as Promise<SystemStatus>,
+      me.role === "owner"
+        ? (request("/system/ticket-keys") as Promise<TicketKeys>)
+        : null,
+    ]);
+    const renderingLabels: Readonly<Record<string, string>> = {
+      idle: t("standbyStartsOnRequest"),
+      starting: t("starting"),
+      unavailable: t("unavailable"),
+    };
+    const serviceStates: Readonly<Record<string, string>> = {
+      running: t("running"),
+      ...renderingLabels,
+    };
+    const serviceLabels: Readonly<Record<string, string>> = {
+      "latex-renderer-web.service": "Web",
+      "latex-renderer-admin-web.service": "Web",
+      "latex-renderer-api.service": t("rendererApi"),
+      "latex-renderer-internal-api.service": t("internalApi"),
+      "latex-renderer-admin-api.service": t("adminApi"),
+      "latex-renderer-remote-mcp.service": t("aiIntegrations"),
+    };
+    const httpServices = status.httpServices?.managed
+      ? panel(
+          "httpServices",
+          table(status.httpServices.services, [
+            [t("service"), ({ service }) => serviceLabels[service] || service],
+            [
+              t("status"),
+              ({ state }) => serviceStates[state] || t("couldNotVerify"),
+            ],
+          ]),
+        )
+      : "";
+    const workerLabel =
+      workerUnavailableLabel(
+        status.rendering?.state,
+        status.rendering?.reason,
+        t,
+      ) ??
+      (renderingLabels[status.rendering?.state ?? ""] ||
+        displayLabel(status.worker));
+    const output = status.rendering?.output;
+    const keySummary = keys?.verificationKids.length
+      ? `<button id="ticket-revoke" class="danger">${label("revokeOldSigningKey")}</button>`
+      : `<p class="muted">${label("noVerificationKeysAreAvailableTo")}</p>`;
+    const statusSection = panel(
+      "status",
+      `<dl class="details">
+        <dt>${label("maintenance")}</dt><dd>${esc(displayLabel(status.maintenance))}</dd>
+        <dt>${label("worker")}</dt><dd>${esc(workerLabel)}</dd>
+        <dt>${label("writes")}</dt><dd>${status.writeEnabled ? t("enabled") : t("paused")}</dd>
+        ${
+          output?.lastVerification
+            ? outputStatusRows(output, t)
+                .map(
+                  ([name, value]) =>
+                    `<dt>${esc(name)}</dt><dd>${esc(value)}</dd>`,
+                )
+                .join("")
+            : ""
+        }
+      </dl>${output?.effectiveMode === "monitoring" ? `<p class="notice warning">${label("outputMonitoringWarning")}</p>` : output?.configuredMode === "tmpfs" ? `<p class="notice warning">${label("outputTmpfsWarning")}</p>` : output?.warning ? `<p class="notice warning">${esc(output.warning)}</p>` : ""}<details><summary>${label("detailedDataJson")}</summary><pre id="system-json" tabindex="0" role="region" aria-label="${label("detailedDataJson")}"></pre></details>`,
+    );
+    out.innerHTML =
+      reverseProxyWarning(view, status.reverseProxyWarning) +
+      `<div class="actions gap"><a href="/admin/settings/">${label("settings")}</a>${me.role === "owner" ? `<a href="/admin/backups/">${label("backups")}</a>` : ""}</div>` +
+      statusSection +
+      (status.health === undefined
+        ? ""
+        : panel("healthStates", healthStatus(view, status.health))) +
+      (status.rendering?.admission === undefined
+        ? ""
+        : panel(
+            "resourceStatus",
+            resourceStatus(
+              view,
+              status.rendering.admission,
+              status.rendering.shortageLimit,
+            ),
+          )) +
+      (status.managementWork?.length
+        ? panel(
+            "managementWorkWaiting",
+            managementWork(view, status.managementWork),
+          )
+        : "") +
+      httpServices +
+      panel(
+        "maintenance",
+        `<p><strong>${label("readOnly2")}</strong> ${label("stopNewWorkAndAllowReads")} <strong>${label("emergencyLockdown2")}</strong> ${label("stopAllUse")} <strong>${label("clear")}</strong> ${label("returnToNormalOperation")}</p>
+        <div class="actions"><button data-maint="read-only">${label("readOnly")}</button><button data-maint="lockdown" class="danger">${label("emergencyLockdown")}</button><button data-maint="normal" class="secondary">${label("clear2")}</button></div>`,
+      ) +
+      panel(
+        "worker",
+        `<p class="muted">${label("pauseStopsTheWorkerFromTaking")}</p>
+        <div class="actions"><button data-worker="pause">${label("pause")}</button><button data-worker="drain">${label("drain")}</button><button data-worker="resume">${label("resume")}</button></div>`,
+      ) +
+      (keys && me.role === "owner"
+        ? panel(
+            "advancedActions",
+            `<details><summary>${label("signingKeyRevocation")}</summary>
+          <div class="notice warning"><strong>${esc(t("cannotRevokeActiveKey", { keyId: keys.activeKid }))}</strong> ${label("switchToANewKeyAnd")}</div>
+          <div class="actions">${keySummary}</div></details>`,
+          )
+        : "");
+    const statusJson = requireElement(out, "#system-json");
+    statusJson.textContent = JSON.stringify(status, null, 2);
+
     bindAction("[data-maint]", (button) => {
       const mode = button.dataset.maint;
       if (mode === "normal") {
@@ -511,7 +515,7 @@ export function createSystem(view: AdminView) {
       });
     });
     const ticketButton = out.querySelector<HTMLButtonElement>("#ticket-revoke");
-    if (ticketButton)
+    if (ticketButton && keys)
       ticketButton.onclick = () => {
         const expiryDate = new Date(Date.now() + 86400000);
         const defaultExpiry = new Date(
@@ -543,13 +547,6 @@ export function createSystem(view: AdminView) {
           },
         });
       };
-    // Backup status can take long. The page is complete without it, so other
-    // changes are confirmed and the refresh time is shown meanwhile.
-    if (me.role === "owner")
-      void backups().catch((error: unknown) => {
-        view.err.textContent =
-          error instanceof Error ? error.message : String(error);
-      });
   }
 
   async function audit() {
@@ -652,5 +649,5 @@ export function createSystem(view: AdminView) {
     await render();
   }
 
-  return { system, audit };
+  return { system, settings, backups, audit };
 }

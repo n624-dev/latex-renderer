@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- App and Admin JSON reads support private conditional refreshes. Background reads with `X-Background-Refresh: 1` leave the browser session idle deadline unchanged (#616).
+- Public, sign-in, app and administration pages share a new header, phone navigation and theme controls. Open Administration → Settings for configuration and Administration → Backups for owner-only backup operations. System still shows service health and maintenance.
+
 - **Upgraded from v1.7 using v1.8.x?** Check **Administration → Updates → Update policy** once. Earlier preflight versions left updates on notify only. Your current choice is unchanged. New preflights restore automatic updates after both the application and Updater succeed unless you save a policy or roll back manually.
 
 - The web app checks for missing files in your browser before upload. Add a file at the referenced path or continue converting with the current selection.

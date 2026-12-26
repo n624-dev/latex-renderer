@@ -1,4 +1,7 @@
 {
+  "menu": "Menu",
+  "appearance": "Apparence",
+  "appearanceLanguage": "Apparence et langue",
   "navigation": "Navigation principale",
   "guides": "Documentation",
   "downloads": "Téléchargements",

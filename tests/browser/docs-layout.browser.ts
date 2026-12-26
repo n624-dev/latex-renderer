@@ -42,6 +42,7 @@ it.each([320, 390, 768, 821, 960, 1100, 1200])(
         await menu.evaluate((element) => (element as HTMLDetailsElement).open),
       ).toBe(width > 820);
       if (width <= 820) {
+        await page.locator(".top .menu > summary").click();
         await menu.locator("summary").click();
         expect(await menu.locator('a[href="/docs/web/"]').isVisible()).toBe(
           true,
@@ -196,6 +197,7 @@ it("keeps dense API examples usable and searchable on a small screen", async () 
       codeFocusable: true,
     });
 
+    await page.locator(".top .menu > summary").click();
     await page
       .getByRole("searchbox", { name: "ガイド内を検索" })
       .fill("CLI インストール");
@@ -255,6 +257,8 @@ it("searches after a pause and announces only the result count", async () => {
     await page.clock.install();
     await page.goto("https://renderer.invalid/en/docs/");
     await page.clock.pauseAt(Date.now() + 3_600_000);
+    if (!(await page.locator("#docs-search").isVisible()))
+      await page.locator(".top .menu > summary").click();
     const search = page.locator("#docs-search");
     const status = page
       .getByRole("status")

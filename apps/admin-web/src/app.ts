@@ -21,6 +21,7 @@ import {
   adminPageRoutes,
   appBrowserPages,
 } from "./browser-pages.js";
+import { publicIcons } from "./assets/icons.js";
 import { styles } from "./assets/styles.js";
 import { isVersionedWebFont, webFontAsset } from "./assets/font-assets.js";
 import { sharedContentSecurityPolicy } from "./content-security-policy.js";
@@ -177,6 +178,8 @@ export function createWebApp(
       return asset(c, read());
     });
   }
+  for (const file of publicIcons)
+    publicAsset("/" + file.path, file.type, () => file.content);
   publicAsset("/assets/styles.css", "text/css", () => styles);
   publicAsset("/assets/site.js", "text/javascript", () =>
     readBrowserAsset("site"),
@@ -467,6 +470,10 @@ export function createWebApp(
     c.redirect("/admin/tex-environment/", 308),
   );
   app.get("/admin/updates", (c) => c.redirect("/admin/updates/", 308));
+  for (const path of ["/admin/settings", "/admin/backups"])
+    app.get(path, (c) =>
+      c.redirect(path + "/" + new URL(c.req.url).search, 308),
+    );
   app.get("/admin/docs", (c) => c.redirect("/admin/docs/", 308));
   app.get("/admin/docs/", (c) => c.html(adminDocsPage(pageLocale(c))));
   app.get("/admin/render", (c) =>

@@ -1,3 +1,4 @@
+import { formatEngine } from "../format.js";
 import { type Fetcher, json } from "./api.js";
 import { showError, showInitialLoadError } from "./errors.js";
 import { escape } from "./html.js";
@@ -22,12 +23,12 @@ export function installEnvironment(fetcher: Fetcher) {
         shellEscape: boolean;
         networkAccess: boolean;
       };
-      summary.innerHTML = `<h2>${escape(appMessage("currentEnvironment"))}</h2><dl class="details"><dt>TeX Live</dt><dd>${escape(value.texliveVersion)}</dd><dt>${escape(appMessage("engines"))}</dt><dd>${escape(value.engines.join(", "))}</dd><dt>${escape(appMessage("shellEscape"))}</dt><dd>${escape(appMessage(value.shellEscape ? "enabled" : "disabled"))}</dd><dt>${escape(appMessage("networkAccess"))}</dt><dd>${escape(appMessage(value.networkAccess ? "enabled" : "disabled"))}</dd></dl>`;
+      summary.innerHTML = `<h2>${escape(appMessage("currentEnvironment"))}</h2><dl class="details"><dt>TeX Live</dt><dd>${escape(value.texliveVersion)}</dd><dt>${escape(appMessage("engines"))}</dt><dd>${escape(value.engines.map(formatEngine).join(", "))}</dd><dt>${escape(appMessage("shellEscape"))}</dt><dd>${escape(appMessage(value.shellEscape ? "enabled" : "disabled"))}</dd><dt>${escape(appMessage("networkAccess"))}</dt><dd>${escape(appMessage(value.networkAccess ? "enabled" : "disabled"))}</dd></dl>`;
       if (value.engineOutputs?.length) {
         const features = value.engineOutputs
           .map(
             ({ engine, pdf, svg, placement }) =>
-              `<tr><th scope="row">${escape(engine)}</th>${[pdf, svg, placement].map((verified) => `<td>${escape(appMessage(verified ? "verified" : "unverified"))}</td>`).join("")}</tr>`,
+              `<tr><th scope="row">${escape(formatEngine(engine))}</th>${[pdf, svg, placement].map((verified) => `<td>${escape(appMessage(verified ? "verified" : "unverified"))}</td>`).join("")}</tr>`,
           )
           .join("");
         summary.insertAdjacentHTML(

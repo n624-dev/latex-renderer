@@ -207,9 +207,10 @@ export function createTex({
               texSelectorDisplay(state.current.selector),
           }
         : undefined,
-      rollback: state?.previous
-        ? adminMessage("rollBackToPrevious")
-        : undefined,
+      rollback:
+        me.role === "owner" && state?.previous
+          ? adminMessage("rollBackToPrevious")
+          : undefined,
     });
   }
   async function texEnvironment() {
@@ -373,9 +374,6 @@ export function createTex({
     </form>`;
     operationProgress.remember();
     out.innerHTML =
-      '<div class="page-heading"><h1>' +
-      esc(adminMessage("texEnvironment")) +
-      "</h1></div>" +
       section(
         adminMessage("currentStatus"),
         advisoryNotices +
@@ -404,9 +402,10 @@ export function createTex({
           esc(images.repository || "—") +
           "</code></details>",
       ) +
-      section(
-        adminMessage("version"),
-        `
+      (owner
+        ? section(
+            adminMessage("version"),
+            `
       <form id="tex-image-form" class="form-grid">
         <label>${esc(adminMessage("selectionMethod"))}
           <select id="tex-image-mode" name="mode">
@@ -442,86 +441,82 @@ export function createTex({
           <input id="tex-rebuild-missing" type="checkbox" checked>
           <span>${esc(adminMessage("buildOnThisServerIfNo"))}</span>
         </label>
-        ${
-          owner
-            ? `<label class="check">
+        <label class="check">
           <input id="tex-override-security-update" type="checkbox">
           <span>${esc(adminMessage("overrideTexSecurityUpdate"))}</span>
-        </label>`
-            : ""
-        }
+        </label>
         <p class="notice warning wide">${esc(adminMessage("buildingTheEnvironmentCanTakeTens"))}</p>
       </form>`,
-      ) +
-      section(adminMessage("updatePolicy"), policyForm) +
-      ("<details><summary>" +
-        esc(adminMessage("languageDisplaySettings")) +
-        '</summary><form id="tex-country-form" class="form-grid"><label>' +
-        esc(adminMessage("countryForSortingTwoLetterIso")) +
-        '<input name="country" maxlength="2" pattern="[A-Za-z]{2}" value="') +
-      esc(savedCountry) +
-      ('" placeholder="JP"></label><div class="wide"><p>' +
-        esc(adminMessage("current")) +
-        " ") +
-      esc(languages.effectiveCountry || adminMessage("unknown")) +
-      (esc(adminMessage("thisChangesTheDisplayOrderOnly")) +
-        '</p><p class="muted">' +
-        esc(adminMessage("automaticallyDetected")) +
-        " ") +
-      esc(languages.detectedCountry || adminMessage("unknown")) +
-      ('</p><div class="actions"><button type="submit">' +
-        esc(adminMessage("saveCountry")) +
-        '</button><button type="button" id="tex-country-clear" class="secondary">' +
-        esc(adminMessage("clearOverride")) +
-        "</button></div></div></form></details>") +
-      section(
-        adminMessage("language"),
-        '<div class="stack">' +
-          (languages.catalogUnavailable
-            ? '<div class="notice warning"><strong>' +
-              esc(adminMessage("couldNotFetchTheTexLive")) +
-              "</strong> " +
-              esc(adminMessage("onlySavedLanguagesAreShownYou")) +
-              "</div>"
-            : "") +
-          ("<label>" +
-            esc(adminMessage("search")) +
-            '<input id="tex-language-search" type="search" placeholder="Japanese / collection-lang..."></label><div class="actions"><button type="button" id="tex-select-all" class="secondary"') +
-          (languages.catalogUnavailable ? " disabled" : "") +
-          (">" +
-            esc(adminMessage("selectAll")) +
-            '</button><button type="button" id="tex-clear-all" class="secondary">' +
-            esc(adminMessage("deselectAll")) +
-            "</button></div>") +
-          (recommended.length
-            ? "<h3>" +
-              esc(adminMessage("recommended")) +
-              '</h3><div class="grid" id="tex-recommended-languages">' +
-              languageRows(recommended) +
-              "</div>"
-            : "") +
-          ("<h3>" +
-            esc(adminMessage("other")) +
-            '</h3><div class="grid" id="tex-other-languages">') +
-          languageRows(others) +
-          ("</div><details><summary>" +
-            esc(adminMessage("languageIdentifier")) +
-            '</summary><dl class="details">') +
-          languages.items
-            .map(
-              (item) =>
-                "<dt>" +
-                esc(texLanguageLabel(item)) +
-                "</dt><dd><code>" +
-                esc(item.id) +
-                "</code></dd>",
-            )
-            .join("") +
-          "</dl></details></div>",
-      ) +
-      section(
-        adminMessage("change"),
-        `
+          ) +
+          section(adminMessage("updatePolicy"), policyForm) +
+          ("<details><summary>" +
+            esc(adminMessage("languageDisplaySettings")) +
+            '</summary><form id="tex-country-form" class="form-grid"><label>' +
+            esc(adminMessage("countryForSortingTwoLetterIso")) +
+            '<input name="country" maxlength="2" pattern="[A-Za-z]{2}" value="') +
+          esc(savedCountry) +
+          ('" placeholder="JP"></label><div class="wide"><p>' +
+            esc(adminMessage("current")) +
+            " ") +
+          esc(languages.effectiveCountry || adminMessage("unknown")) +
+          (esc(adminMessage("thisChangesTheDisplayOrderOnly")) +
+            '</p><p class="muted">' +
+            esc(adminMessage("automaticallyDetected")) +
+            " ") +
+          esc(languages.detectedCountry || adminMessage("unknown")) +
+          ('</p><div class="actions"><button type="submit">' +
+            esc(adminMessage("saveCountry")) +
+            '</button><button type="button" id="tex-country-clear" class="secondary">' +
+            esc(adminMessage("clearOverride")) +
+            "</button></div></div></form></details>") +
+          section(
+            adminMessage("language"),
+            '<div class="stack">' +
+              (languages.catalogUnavailable
+                ? '<div class="notice warning"><strong>' +
+                  esc(adminMessage("couldNotFetchTheTexLive")) +
+                  "</strong> " +
+                  esc(adminMessage("onlySavedLanguagesAreShownYou")) +
+                  "</div>"
+                : "") +
+              ("<label>" +
+                esc(adminMessage("search")) +
+                '<input id="tex-language-search" type="search" placeholder="Japanese / collection-lang..."></label><div class="actions"><button type="button" id="tex-select-all" class="secondary"') +
+              (languages.catalogUnavailable ? " disabled" : "") +
+              (">" +
+                esc(adminMessage("selectAll")) +
+                '</button><button type="button" id="tex-clear-all" class="secondary">' +
+                esc(adminMessage("deselectAll")) +
+                "</button></div>") +
+              (recommended.length
+                ? "<h3>" +
+                  esc(adminMessage("recommended")) +
+                  '</h3><div class="grid" id="tex-recommended-languages">' +
+                  languageRows(recommended) +
+                  "</div>"
+                : "") +
+              ("<h3>" +
+                esc(adminMessage("other")) +
+                '</h3><div class="grid" id="tex-other-languages">') +
+              languageRows(others) +
+              ("</div><details><summary>" +
+                esc(adminMessage("languageIdentifier")) +
+                '</summary><dl class="details">') +
+              languages.items
+                .map(
+                  (item) =>
+                    "<dt>" +
+                    esc(texLanguageLabel(item)) +
+                    "</dt><dd><code>" +
+                    esc(item.id) +
+                    "</code></dd>",
+                )
+                .join("") +
+              "</dl></details></div>",
+          ) +
+          section(
+            adminMessage("change"),
+            `
       <div class="actions"><button id="tex-apply">${esc(adminMessage("applyChanges"))}</button></div>
       <details>
         <summary>${esc(adminMessage("maintenanceActions"))}</summary>
@@ -538,7 +533,22 @@ export function createTex({
         </div>
       </details>
       <div id="tex-operation" class="stack"></div>`,
-      ) +
+          )
+        : section(
+            adminMessage("updatePolicy"),
+            `<p>${esc(adminMessage("ownerChanges"))}</p>${policyForm}<div id="tex-operation" class="stack"></div>`,
+          ) +
+          section(
+            adminMessage("language"),
+            `<p>${esc(
+              languages.items
+                .filter((item) => selected.has(item.id))
+                .map(texLanguageLabel)
+                .join(", ") ||
+                [...selected].join(", ") ||
+                "—",
+            )}</p>`,
+          )) +
       section(
         adminMessage("packagesAndFonts"),
         '<form id="tex-inventory-form" class="form-grid"><label>' +
@@ -559,26 +569,29 @@ export function createTex({
       document.querySelector("#tex-operation"),
       operationId,
     );
-    const mode = requireElement<HTMLSelectElement>(document, "#tex-image-mode"),
-      value = requireElement<HTMLInputElement>(document, "#tex-image-value");
-    const placeholders: Record<string, string> = {
-      date: "YYYY-MM-DD",
-      weekly: "YYYY-Www",
-      monthly: "YYYY-MM",
-      digest: "sha256:...",
-    };
-    const syncImageInput = () => {
-      value.disabled = mode.value === "latest";
-      value.placeholder = placeholders[mode.value] ?? "";
-      if (value.disabled) value.value = "";
-    };
-    mode.onchange = syncImageInput;
-    syncImageInput();
-    const languageSearch = requireElement<HTMLInputElement>(
-      document,
-      "#tex-language-search",
-    );
     if (owner) {
+      const mode = requireElement<HTMLSelectElement>(
+          document,
+          "#tex-image-mode",
+        ),
+        value = requireElement<HTMLInputElement>(document, "#tex-image-value");
+      const placeholders: Record<string, string> = {
+        date: "YYYY-MM-DD",
+        weekly: "YYYY-Www",
+        monthly: "YYYY-MM",
+        digest: "sha256:...",
+      };
+      const syncImageInput = () => {
+        value.disabled = mode.value === "latest";
+        value.placeholder = placeholders[mode.value] ?? "";
+        if (value.disabled) value.value = "";
+      };
+      mode.onchange = syncImageInput;
+      syncImageInput();
+      const languageSearch = requireElement<HTMLInputElement>(
+        document,
+        "#tex-language-search",
+      );
       const form = requireElement<HTMLFormElement>(
         document,
         "#tex-update-policy-form",
@@ -612,55 +625,56 @@ export function createTex({
         ok.textContent = adminMessage("texUpdatePolicySaved");
         await texEnvironment();
       });
-    }
-    languageSearch.oninput = () => {
-      const q = languageSearch.value.trim().toLowerCase();
-      document
-        .querySelectorAll<HTMLElement>("[data-language-row]")
-        .forEach((row) => {
-          row.hidden =
-            Boolean(q) &&
-            !required(row.dataset.label, "TeX language label").includes(q);
-        });
-    };
-    requireElement<HTMLButtonElement>(document, "#tex-select-all").onclick =
-      () => {
-        if (languages.catalogUnavailable) return;
+      languageSearch.oninput = () => {
+        const q = languageSearch.value.trim().toLowerCase();
         document
-          .querySelectorAll<HTMLInputElement>('input[name="tex-language"]')
-          .forEach((x) => {
-            x.checked = true;
+          .querySelectorAll<HTMLElement>("[data-language-row]")
+          .forEach((row) => {
+            row.hidden =
+              Boolean(q) &&
+              !required(row.dataset.label, "TeX language label").includes(q);
           });
       };
-    requireElement<HTMLButtonElement>(document, "#tex-clear-all").onclick =
-      () =>
-        document
-          .querySelectorAll<HTMLInputElement>('input[name="tex-language"]')
-          .forEach((x) => {
-            x.checked = false;
-          });
-    const countryForm = requireElement<HTMLFormElement>(
-      document,
-      "#tex-country-form",
-    );
-    countryForm.onsubmit = adminAction(async (e: SubmitEvent) => {
-      e.preventDefault();
-      const raw = formText(new FormData(countryForm), "country", "")
-        .trim()
-        .toUpperCase();
-      if (!/^[A-Z]{2}$/.test(raw)) {
-        err.textContent = adminMessage("enterATwoLetterIsoCountry");
-        return;
-      }
-      await request("/tex-environment/country", {
-        method: "POST",
-        ...jsonBody({ country: raw }),
+      requireElement<HTMLButtonElement>(document, "#tex-select-all").onclick =
+        () => {
+          if (languages.catalogUnavailable) return;
+          document
+            .querySelectorAll<HTMLInputElement>('input[name="tex-language"]')
+            .forEach((x) => {
+              x.checked = true;
+            });
+        };
+      requireElement<HTMLButtonElement>(document, "#tex-clear-all").onclick =
+        () =>
+          document
+            .querySelectorAll<HTMLInputElement>('input[name="tex-language"]')
+            .forEach((x) => {
+              x.checked = false;
+            });
+      const countryForm = requireElement<HTMLFormElement>(
+        document,
+        "#tex-country-form",
+      );
+      countryForm.onsubmit = adminAction(async (e: SubmitEvent) => {
+        e.preventDefault();
+        const raw = formText(new FormData(countryForm), "country", "")
+          .trim()
+          .toUpperCase();
+        if (!/^[A-Z]{2}$/.test(raw)) {
+          err.textContent = adminMessage("enterATwoLetterIsoCountry");
+          return;
+        }
+        await request("/tex-environment/country", {
+          method: "POST",
+          ...jsonBody({ country: raw }),
+        });
+        ok.textContent = adminMessage("countryPreferenceSaved");
+        await texEnvironment();
       });
-      ok.textContent = adminMessage("countryPreferenceSaved");
-      await texEnvironment();
-    });
-    requireElement<HTMLButtonElement>(document, "#tex-country-clear").onclick =
-      adminAction(async () => {
+      requireElement<HTMLButtonElement>(
+        document,
+        "#tex-country-clear",
+      ).onclick = adminAction(async () => {
         await request("/tex-environment/country", {
           method: "POST",
           ...jsonBody({ country: null }),
@@ -668,128 +682,130 @@ export function createTex({
         ok.textContent = adminMessage("countryOverrideRemoved");
         await texEnvironment();
       });
-    requireElement<HTMLButtonElement>(document, "#tex-apply").onclick = () => {
-      try {
-        const override = document.querySelector<HTMLInputElement>(
-          "#tex-override-security-update",
-        )?.checked;
-        const input = {
-          ...collectTexApply(),
-          ...(override ? { overrideSecurityUpdate: true } : {}),
+      requireElement<HTMLButtonElement>(document, "#tex-apply").onclick =
+        () => {
+          try {
+            const override = document.querySelector<HTMLInputElement>(
+              "#tex-override-security-update",
+            )?.checked;
+            const input = {
+              ...collectTexApply(),
+              ...(override ? { overrideSecurityUpdate: true } : {}),
+            };
+            const details: Array<[string, string]> = [
+              [adminMessage("version"), texSelectorDisplay(input.selector)],
+              [
+                adminMessage("language"),
+                input.languages.join(", ") || adminMessage("none"),
+              ],
+            ];
+            if (input.selector.mode !== "latest")
+              details.push([
+                adminMessage("normalTexUpdates"),
+                adminMessage("texUpdateManual"),
+              ]);
+            details.push([
+              adminMessage("buildImagesForUnpublishedDates"),
+              adminMessage(input.rebuildIfMissing ? "allow" : "doNotAllow"),
+            ]);
+            if (override)
+              details.push([
+                adminMessage("overrideTexSecurityUpdate"),
+                adminMessage("allow"),
+              ]);
+            confirmDialog({
+              title: adminMessage("changeTexEnvironment"),
+              description: adminMessage("buildAndVerifyTheEnvironmentUsing"),
+              summary: `<dl class="details">${details
+                .map(
+                  ([label, value]) =>
+                    `<dt>${esc(label)}</dt><dd>${esc(value)}</dd>`,
+                )
+                .join("")}</dl>`,
+              reason: true,
+              submitLabel: adminMessage("fetchVerifyAndApply"),
+              successMessage: adminMessage("texEnvironmentOperationStarted"),
+              reload: false,
+              onSubmit: (form) =>
+                request("/tex-environment/apply", {
+                  method: "POST",
+                  ...jsonBody({
+                    ...input,
+                    reason: formText(form, "reason").trim(),
+                  }),
+                }) as Promise<TexOperation>,
+              afterSuccess: watchNewOperation,
+            });
+          } catch (error) {
+            err.textContent =
+              error instanceof Error ? error.message : String(error);
+          }
         };
-        const details: Array<[string, string]> = [
-          [adminMessage("version"), texSelectorDisplay(input.selector)],
-          [
-            adminMessage("language"),
-            input.languages.join(", ") || adminMessage("none"),
-          ],
-        ];
-        if (input.selector.mode !== "latest")
-          details.push([
-            adminMessage("normalTexUpdates"),
-            adminMessage("texUpdateManual"),
-          ]);
-        details.push([
-          adminMessage("buildImagesForUnpublishedDates"),
-          adminMessage(input.rebuildIfMissing ? "allow" : "doNotAllow"),
-        ]);
-        if (override)
-          details.push([
-            adminMessage("overrideTexSecurityUpdate"),
-            adminMessage("allow"),
-          ]);
-        confirmDialog({
-          title: adminMessage("changeTexEnvironment"),
-          description: adminMessage("buildAndVerifyTheEnvironmentUsing"),
-          summary: `<dl class="details">${details
-            .map(
-              ([label, value]) =>
-                `<dt>${esc(label)}</dt><dd>${esc(value)}</dd>`,
-            )
-            .join("")}</dl>`,
-          reason: true,
-          submitLabel: adminMessage("fetchVerifyAndApply"),
-          successMessage: adminMessage("texEnvironmentOperationStarted"),
-          reload: false,
-          onSubmit: (form) =>
-            request("/tex-environment/apply", {
-              method: "POST",
-              ...jsonBody({
-                ...input,
-                reason: formText(form, "reason").trim(),
-              }),
-            }) as Promise<TexOperation>,
-          afterSuccess: watchNewOperation,
-        });
-      } catch (error) {
-        err.textContent =
-          error instanceof Error ? error.message : String(error);
-      }
-    };
-    requireElement<HTMLButtonElement>(document, "#tex-rollback").onclick =
-      () => {
-        const title = adminMessage("restoreThePreviousWorkingEnvironment");
-        confirmDialog({
-          title,
-          reason: true,
-          summary:
-            `<p>${esc(adminMessage("switchToThePreviousWorkingEnvironment"))}</p>` +
-            (owner && state.previous
-              ? `<label class="check"><input type="checkbox" name="overrideSecurityUpdate">
+      requireElement<HTMLButtonElement>(document, "#tex-rollback").onclick =
+        () => {
+          const title = adminMessage("restoreThePreviousWorkingEnvironment");
+          confirmDialog({
+            title,
+            reason: true,
+            summary:
+              `<p>${esc(adminMessage("switchToThePreviousWorkingEnvironment"))}</p>` +
+              (state.previous
+                ? `<label class="check"><input type="checkbox" name="overrideSecurityUpdate">
               <span>${esc(adminMessage("overrideTexSecurityUpdate"))}</span></label>`
-              : ""),
-          submitLabel: title,
-          danger: true,
-          successMessage: adminMessage("operationStarted"),
-          reload: false,
-          onSubmit: (form) =>
-            request("/tex-environment/rollback", {
-              method: "POST",
-              ...jsonBody({
-                reason: formText(form, "reason").trim(),
-                ...(form.has("overrideSecurityUpdate")
-                  ? { overrideSecurityUpdate: true }
-                  : {}),
-              }),
-            }) as Promise<TexOperation>,
-          afterSuccess: watchNewOperation,
-        });
-      };
-    for (const [id, path, title, danger, description] of [
-      ["tex-refresh", "refresh", refreshTitle, false, refreshDescription],
-      [
-        "tex-revalidate",
-        "revalidate",
-        adminMessage("verifyTheCurrentEnvironmentAgain"),
-        false,
-        adminMessage("runVerificationInTheCurrentEnvironment"),
-      ],
-      [
-        "tex-cleanup",
-        "cleanup",
-        adminMessage("cleanUpUnusedImages"),
-        false,
-        adminMessage("removeUnusedLocalImagesWhileProtecting"),
-      ],
-    ] as const) {
-      const button = document.querySelector<HTMLButtonElement>("#" + id);
-      if (!button) continue;
-      button.onclick = () =>
-        confirmDialog({
-          title,
-          reason: true,
-          summary: "<p>" + esc(description) + "</p>",
-          submitLabel: title,
-          danger,
-          successMessage: adminMessage("operationStarted"),
-          reload: false,
-          onSubmit: (f) =>
-            request("/tex-environment/" + path, {
-              method: "POST",
-              ...jsonBody({ reason: formText(f, "reason").trim() }),
-            }) as Promise<TexOperation>,
-          afterSuccess: watchNewOperation,
-        });
+                : ""),
+            submitLabel: title,
+            danger: true,
+            successMessage: adminMessage("operationStarted"),
+            reload: false,
+            onSubmit: (form) =>
+              request("/tex-environment/rollback", {
+                method: "POST",
+                ...jsonBody({
+                  reason: formText(form, "reason").trim(),
+                  ...(form.has("overrideSecurityUpdate")
+                    ? { overrideSecurityUpdate: true }
+                    : {}),
+                }),
+              }) as Promise<TexOperation>,
+            afterSuccess: watchNewOperation,
+          });
+        };
+      for (const [id, path, title, danger, description] of [
+        ["tex-refresh", "refresh", refreshTitle, false, refreshDescription],
+        [
+          "tex-revalidate",
+          "revalidate",
+          adminMessage("verifyTheCurrentEnvironmentAgain"),
+          false,
+          adminMessage("runVerificationInTheCurrentEnvironment"),
+        ],
+        [
+          "tex-cleanup",
+          "cleanup",
+          adminMessage("cleanUpUnusedImages"),
+          false,
+          adminMessage("removeUnusedLocalImagesWhileProtecting"),
+        ],
+      ] as const) {
+        const button = document.querySelector<HTMLButtonElement>("#" + id);
+        if (!button) continue;
+        button.onclick = () =>
+          confirmDialog({
+            title,
+            reason: true,
+            summary: "<p>" + esc(description) + "</p>",
+            submitLabel: title,
+            danger,
+            successMessage: adminMessage("operationStarted"),
+            reload: false,
+            onSubmit: (f) =>
+              request("/tex-environment/" + path, {
+                method: "POST",
+                ...jsonBody({ reason: formText(f, "reason").trim() }),
+              }) as Promise<TexOperation>,
+            afterSuccess: watchNewOperation,
+          });
+      }
     }
     const inventoryForm = requireElement<HTMLFormElement>(
       document,

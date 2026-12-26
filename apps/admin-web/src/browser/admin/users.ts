@@ -68,7 +68,7 @@ export function createUsers({
       adminMessage("theServerReturnedAnInvalidResponse"),
     );
     out.innerHTML = section(
-      adminMessage("users"),
+      "",
       '<div class="actions"><button id="user-create">' +
         esc(adminMessage("createUser")) +
         "</button></div>" +
@@ -85,37 +85,38 @@ export function createUsers({
           (x) =>
             '<button class="secondary" data-u-detail="' +
             esc(x.id) +
-            ('">' +
-              esc(adminMessage("details")) +
-              '</button><details class="row-options"><summary>' +
-              esc(adminMessage("moreActions")) +
-              '</summary><div class="actions"><button class="secondary" data-u-edit="') +
-            esc(x.id) +
-            ('">' + esc(adminMessage("edit")) + "</button>") +
-            (x.role !== "owner" || me.role === "owner"
-              ? '<button class="' +
-                (x.status === "active" ? "danger" : "secondary") +
-                '" data-u-status="' +
+            ('">' + esc(adminMessage("details")) + "</button>") +
+            (x.role === "owner" && me.role !== "owner"
+              ? ""
+              : '<details class="row-options"><summary>' +
+                esc(adminMessage("moreActions")) +
+                '</summary><div class="actions"><button class="secondary" data-u-edit="' +
                 esc(x.id) +
-                '" data-active="' +
-                String(x.status === "active") +
-                '">' +
-                (x.status === "active"
-                  ? adminMessage("disable")
-                  : adminMessage("enable")) +
-                "</button>"
-              : "") +
-            (me.role === "owner" && x.identities?.length
-              ? '<button class="danger" data-u-unlink="' +
-                esc(x.id) +
-                ('">' + esc(adminMessage("unlinkExternalSignIn")) + "</button>")
-              : "") +
-            (me.role === "owner" && passwordEnabled
-              ? '<button class="secondary" data-u-password="' +
-                esc(x.id) +
-                ('">' + esc(adminMessage("changePassword")) + "</button>")
-              : "") +
-            "</div></details>",
+                ('">' + esc(adminMessage("edit")) + "</button>") +
+                ('<button class="' +
+                  (x.status === "active" ? "danger" : "secondary") +
+                  '" data-u-status="' +
+                  esc(x.id) +
+                  '" data-active="' +
+                  String(x.status === "active") +
+                  '">' +
+                  (x.status === "active"
+                    ? adminMessage("disable")
+                    : adminMessage("enable")) +
+                  "</button>") +
+                (me.role === "owner" && x.identities?.length
+                  ? '<button class="danger" data-u-unlink="' +
+                    esc(x.id) +
+                    ('">' +
+                      esc(adminMessage("unlinkExternalSignIn")) +
+                      "</button>")
+                  : "") +
+                (me.role === "owner" && passwordEnabled
+                  ? '<button class="secondary" data-u-password="' +
+                    esc(x.id) +
+                    ('">' + esc(adminMessage("changePassword")) + "</button>")
+                  : "") +
+                "</div></details>"),
         ) +
         nextPage(d.nextCursor),
     );
@@ -578,7 +579,7 @@ export function createUsers({
           )
           .join("");
     out.innerHTML = section(
-      adminMessage("serviceAccounts"),
+      "",
       '<div class="actions"><button id="account-create">' +
         esc(adminMessage("createServiceAccount")) +
         "</button></div>" +

@@ -4,10 +4,10 @@ category: Własny serwer
 title: Tworzenie, weryfikowanie i odtwarzanie kopii zapasowych
 description: Czym różnią się kopie okresowe od punktów odzyskiwania aktualizacji, jak zweryfikować archiwum i odtworzyć dane.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "000237daacab"
-translatedFrom: "5919926de283"
+revision: "3e85280f0630"
+translatedFrom: "5877dcb9b4f3"
 ---
 
 ## Zawartość kopii {#何が保存されるか}
@@ -23,7 +23,7 @@ translatedFrom: "5919926de283"
 
 ## Ręczne tworzenie kopii {#手動で作成する}
 
-1. Zaloguj się jako właściciel i otwórz **Administracja → System → Kopie zapasowe**.
+1. Zaloguj się jako właściciel i otwórz **[Administracja → Kopie zapasowe](/admin/backups/)**.
 2. Kliknij **Utwórz kopię zapasową** i odśwież stronę, aby sprawdzić wynik usługi. W sekcji **Najnowsza lokalna kopia zapasowa** sprawdź nazwę i czas archiwum. **Wolne miejsce na kopie zapasowe** pokazuje wolne miejsce w lokalizacji docelowej.
 3. Kliknij **Zweryfikuj najnowszą kopię** i w sekcji **Ostatnia weryfikacja** sprawdź nazwę pliku oraz czas. Na serwerze musi być dostępny klucz deszyfrujący.
 

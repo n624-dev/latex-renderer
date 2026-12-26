@@ -1,4 +1,7 @@
 {
+  "menu": "Menu",
+  "appearance": "Weergave",
+  "appearanceLanguage": "Weergave en taal",
   "navigation": "Hoofdnavigatie",
   "guides": "Documentatie",
   "downloads": "Downloads",

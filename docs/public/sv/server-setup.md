@@ -4,10 +4,10 @@ category: Egen server
 title: Guiden för serverkonfiguration
 description: Ställ in autentisering, HTTPS och körningsgränser på en förberedd server via webbläsaren eller terminalen.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "ca8bbac4c6f4"
-translatedFrom: "ff7dac802cb8"
+revision: "c194db9e5c33"
+translatedFrom: "03999d3d62eb"
 ---
 
 ## Välj metod {#どの手順を使うか}
@@ -137,7 +137,7 @@ Medan begränsningen är aktiv returnerar nya jobb, nya förhandsvisningar av ut
 
 ### Lagring av resultat och underlag {#render-retention-controls}
 
-Öppna [System i administrationen](/admin/system/) för att se gällande inställningar och förhandsgranska ändringar. Det går också att använda `n624-latex admin system config preview <key> [value]`. Ställ in lagring separat för fristående resultat, projektresultat och fristående underlag. Nya jobb sparar värdena när de tas emot. Lagringsinställningarna sparas också när en begäran om förhandsvisning av ett utkast tas emot. I administrationens förhandsgranskning visas noll berörda befintliga poster, inklusive förhandsvisningar av utkast och jobbhistorik. Vid rensning av äldre poster utan sparade värden används värdens standardvärden. Se [lagring och skydd av pågående hämtningar](/sv/docs/api/#render-retention).
+Öppna [Inställningar i administrationen](/admin/settings/) för att se gällande inställningar och förhandsgranska ändringar. Det går också att använda `n624-latex admin system config preview <key> [value]`. Ställ in lagring separat för fristående resultat, projektresultat och fristående underlag. Nya jobb sparar värdena när de tas emot. Lagringsinställningarna sparas också när en begäran om förhandsvisning av ett utkast tas emot. Gäller nya godkända jobb. Vid rensning av äldre poster utan sparade värden används värdens standardvärden. Se [lagring och skydd av pågående hämtningar](/sv/docs/api/#render-retention).
 
 ### Tidigare versioner och manuella installationer {#旧版-手動配置の場合}
 

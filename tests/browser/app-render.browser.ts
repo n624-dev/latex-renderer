@@ -1537,7 +1537,7 @@ describe("App render in the selected browser", () => {
 
   it.each([
     [false, "Les fichiers sélectionnés ne contiennent aucun document TeX."],
-    [true, "L'archive ZIP ne doit pas dépasser 1.0 KiB."],
+    [true, "L'archive ZIP ne doit pas dépasser 1 KiB."],
   ] as const)(
     "clears the French ZIP alert after reselection (oversized=%s)",
     async (oversized, message) => {

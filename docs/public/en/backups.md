@@ -4,10 +4,10 @@ category: Self-hosting
 title: Create, verify, and restore backups
 description: Compare scheduled backups with update recovery points, verify an archive, and restore data.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "0e1a938f18ee"
-translatedFrom: "5919926de283"
+revision: "7c2440313dbe"
+translatedFrom: "5877dcb9b4f3"
 ---
 
 ## What each backup contains {#何が保存されるか}
@@ -23,7 +23,7 @@ translatedFrom: "5919926de283"
 
 ## Create a backup manually {#手動で作成する}
 
-1. Sign in as an owner and open **Administration → System → Backups**.
+1. Sign in as an owner and open **[Administration → Backups](/admin/backups/)**.
 2. Choose **Create backup** and refresh the page to check the service result. Under **Latest local backup**, check the archive name and time. **Free space on backup filesystem** shows the space available at the backup destination.
 3. Choose **Verify latest backup**. Under **Last verification**, check the file name and verification time. Verification requires the decryption key on the server.
 

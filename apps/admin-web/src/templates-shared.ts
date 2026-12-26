@@ -1,3 +1,5 @@
+import { icon } from "./assets/icons.js";
+import { adminLabels } from "./admin-messages.js";
 import { readBrowserAsset } from "./browser-assets.js";
 import { styles } from "./assets/styles.js";
 import { publicAssetUrl } from "./asset-url.js";
@@ -43,12 +45,45 @@ export function siteLanguagePicker(
   url: (locale: DisplayLocale) => string,
 ): string {
   const label = siteText(locale)("language");
-  return `<details class="language-picker"><summary>${escapeHtml(label)}</summary><ul>${displayLocales
+  return `<details class="language-picker langs"><summary class="item">${icon("expand")}<span>${escapeHtml(label)}</span><span class="muted">${escapeHtml(languageName(locale))}</span></summary><ul class="langlist">${displayLocales
     .map(
       (choice) =>
-        `<li><a href="${escapeHtml(url(choice))}" lang="${choice}" hreflang="${choice}"${choice === locale ? ' aria-current="true"' : ""}>${escapeHtml(languageName(choice))}</a></li>`,
+        `<li><a class="item" href="${escapeHtml(url(choice))}" lang="${choice}" hreflang="${choice}"${choice === locale ? ' aria-current="true"' : ""}>${escapeHtml(languageName(choice))}</a></li>`,
     )
     .join("")}</ul></details>`;
+}
+
+export function brand(home: string, suffix = "") {
+  return `<a class="brand" href="${escapeHtml(home)}"><img src="/favicon.svg" width="22" height="22" alt="">LaTeX Renderer${suffix ? `<small>${escapeHtml(suffix)}</small>` : ""}</a>`;
+}
+
+export function preferences(
+  locale: DisplayLocale,
+  {
+    phone = "",
+    languageUrl = (choice) => `?locale=${choice}`,
+    logout,
+  }: {
+    phone?: string;
+    languageUrl?: (choice: DisplayLocale) => string;
+    logout?: "logout" | "app-logout" | "session";
+  } = {},
+) {
+  const t = siteText(locale),
+    a = adminLabels(locale);
+  const title = logout
+    ? `${icon("account")}<span class="name" data-name>${escapeHtml(a("accountAndAppearance"))}</span>`
+    : escapeHtml(t("appearanceLanguage"));
+  const identity = logout
+    ? `<div class="menu-head" data-account hidden><strong id="identity"></strong><span data-role data-admin="${escapeHtml(a("administrator"))}" data-owner="${escapeHtml(a("owner"))}" data-user="${escapeHtml(a("user"))}"></span></div>`
+    : "";
+  const signOut = logout
+    ? `<hr><button type="button" class="item" ${logout === "session" ? "data-session-logout" : `id="${logout}"`}>${icon("logout")}<span>${escapeHtml(a("signOut"))}</span></button>`
+    : "";
+  return `<details class="menu"><summary class="btn quiet"><span class="only-phone">${icon("menu")}${escapeHtml(t("menu"))}</span><span class="not-phone">${title}${icon("expand")}</span></summary>
+ <div>${phone ? `<div class="only-phone">${phone}<hr></div>` : ""}${identity}
+ <p class="label">${escapeHtml(t("appearance"))}</p><div class="seg" role="group" aria-label="${escapeHtml(t("appearance"))}">${(["system", "light", "dark"] as const).map((value) => `<button type="button" data-theme-set="${value}" aria-pressed="${value === "system"}">${escapeHtml(t(value === "system" ? "themeSystem" : value === "dark" ? "themeDark" : "themeLight"))}</button>`).join("")}</div>
+ ${siteLanguagePicker(locale, languageUrl)}${signOut}</div></details>`;
 }
 
 export function shell(
@@ -57,6 +92,8 @@ export function shell(
   language: DisplayLocale = "ja",
   options?: {
     docsRoot?: string;
+    login?: boolean;
+    current?: "downloads" | "status";
     languageUrl?: (locale: DisplayLocale) => string;
     /** Public pages which `languageUrl` gives a permanent address. */
     search?: { description: string; origin?: string | undefined };
@@ -65,14 +102,28 @@ export function shell(
   const t = siteText(language);
   const root =
     options?.docsRoot ?? (language === "ja" ? "/docs/" : `/${language}/docs/`);
-  const languagePicker =
-    options?.languageUrl && siteLanguagePicker(language, options.languageUrl);
   const search =
     options?.search && options.languageUrl
       ? searchMetadata(language, options.languageUrl, options.search)
       : "";
-  const nav = `<nav aria-label="${escapeHtml(t("navigation"))}"><a href="${root}">${escapeHtml(t("guides"))}</a><a href="${root}api/">API</a><a href="/${language}/downloads/">${escapeHtml(t("downloads"))}</a><a href="/status/?locale=${language}">${escapeHtml(t("status"))}</a></nav>`;
-  return `<!doctype html><html lang="${language}"><head><meta charset="utf-8">${siteMessageMetadata(language)}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(title)} | LaTeX Renderer</title>${search}<link rel="stylesheet" href="${publicAssetUrl("/assets/styles.css", styles)}"><script data-cfasync="false" src="${publicAssetUrl("/assets/site.js", readBrowserAsset("site"))}"></script></head><body><a class="skip-link" href="#main-content">${escapeHtml(t("skipContent"))}</a><header class="site-header"><strong><a href="/${language}/">LaTeX Renderer</a></strong>${nav}<div class="header-meta">${languagePicker ?? ""}<button type="button" class="secondary" data-theme-toggle>${escapeHtml(t("themeLabel", { theme: t("themeSystem") }))}</button></div></header><main id="main-content">${body}</main></body></html>`;
+  const links = [
+    [root, t("guides"), Boolean(options?.docsRoot)],
+    [root + "api/", "API", false],
+    [
+      `/${language}/downloads/`,
+      t("downloads"),
+      options?.current === "downloads",
+    ],
+    [`/status/?locale=${language}`, t("status"), options?.current === "status"],
+  ] as const;
+  const nav = (kind: "tabs" | "links" | "phone") =>
+    `<nav class="${kind}" aria-label="${escapeHtml(t("navigation"))}">${links.map(([href, label, current]) => `<a href="${escapeHtml(href)}"${kind === "phone" ? ' class="item"' : ""}${current ? ' aria-current="page"' : ""}>${escapeHtml(label)}</a>`).join("")}</nav>`;
+  const login = options?.login;
+  const menu = preferences(language, {
+    phone: login ? "" : nav("phone"),
+    languageUrl: options?.languageUrl ?? ((choice) => `/${choice}/`),
+  });
+  return `<!doctype html><html lang="${language}"><head><meta charset="utf-8">${siteMessageMetadata(language)}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(title)} | LaTeX Renderer</title>${search}<link rel="stylesheet" href="${publicAssetUrl("/assets/styles.css", styles)}"><script data-cfasync="false" src="${publicAssetUrl("/assets/site.js", readBrowserAsset("site"))}"></script></head><body><a class="skip-link" href="#main-content">${escapeHtml(t("skipContent"))}</a><header class="top ${login ? "full" : "public"}">${brand(`/${language}/`)}${login ? "" : nav("tabs")}<div class="top-end">${menu}</div></header><main id="main-content" class="${login ? "auth" : "page"}">${login ? `<div>${body}${nav("links")}</div>` : body}</main></body></html>`;
 }
 
 function searchMetadata(

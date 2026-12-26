@@ -59,6 +59,10 @@ it.each([true, false])(
           contentType: "application/javascript",
           body: localizedAdminRenderScript("ja"),
         });
+      if (url.pathname === "/admin/api/v1/me")
+        return route.fulfill({
+          json: { role: "owner", userId: "user_fixture" },
+        });
       if (url.pathname === "/auth/session")
         return route.fulfill({ json: { csrfToken: "fixture-csrf" } });
       if (url.pathname === "/app/api/v1/environment")

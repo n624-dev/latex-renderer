@@ -1,5 +1,7 @@
 import { type Fetcher, json } from "./api.js";
 import { showError } from "./errors.js";
+import { statusBadge } from "../status.js";
+import { formatDate, timeZoneLabel } from "../format.js";
 import { escape } from "./html.js";
 import { jobStatusLabel } from "./job-labels.js";
 import { appLanguage, appMessage } from "./messages.js";
@@ -15,10 +17,10 @@ export async function loadJobs(
       container.textContent = appMessage("noConversionHistory");
       return;
     }
-    container.innerHTML = `<div class="table-wrap"><table class="responsive-table"><thead><tr><th>${escape(appMessage("document"))}</th><th>${escape(appMessage("project"))}</th><th>${escape(appMessage("status"))}</th><th>${escape(appMessage("date"))}</th><th>${escape(appMessage("actions"))}</th></tr></thead><tbody>${items
+    container.innerHTML = `<p class="tz">${escape(appMessage("date"))} (${escape(timeZoneLabel(appLanguage()))})</p><div class="table-wrap"><table role="table" class="responsive-table"><thead role="rowgroup"><tr role="row"><th role="columnheader">${escape(appMessage("document"))}</th><th role="columnheader">${escape(appMessage("project"))}</th><th role="columnheader">${escape(appMessage("status"))}</th><th role="columnheader">${escape(appMessage("date"))}</th><th role="columnheader">${escape(appMessage("actions"))}</th></tr></thead><tbody role="rowgroup">${items
       .map(
         (item) =>
-          `<tr><td data-label="${escape(appMessage("document"))}">${escape(item.documentName)}</td><td data-label="${escape(appMessage("project"))}">${escape(item.projectName ?? "—")}</td><td data-label="${escape(appMessage("status"))}">${escape(jobStatusLabel(String(item.status), item.stages))}</td><td data-label="${escape(appMessage("date"))}">${escape(new Date(String(item.createdAt)).toLocaleString(appLanguage()))}</td><td data-label="${escape(appMessage("actions"))}"><a class="button secondary" href="/app/jobs/${encodeURIComponent(String(item.id))}/">${escape(appMessage("result"))}</a></td></tr>`,
+          `<tr role="row"><td role="cell" data-label="${escape(appMessage("document"))}">${escape(item.documentName)}</td><td role="cell" data-label="${escape(appMessage("project"))}">${escape(item.projectName ?? "—")}</td><td role="cell" data-label="${escape(appMessage("status"))}">${statusBadge(String(item.status), jobStatusLabel(String(item.status), item.stages))}</td><td role="cell" data-label="${escape(appMessage("date"))}">${escape(formatDate(String(item.createdAt), appLanguage(), "list"))}</td><td role="cell" data-label="${escape(appMessage("actions"))}"><a class="button secondary" href="/app/jobs/${encodeURIComponent(String(item.id))}/">${escape(appMessage("result"))}</a></td></tr>`,
       )
       .join(
         "",

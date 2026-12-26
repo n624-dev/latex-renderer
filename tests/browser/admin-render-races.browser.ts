@@ -115,6 +115,8 @@ async function fixture(
       });
     if (url.pathname === "/admin/assets/styles.css")
       return route.fulfill({ contentType: "text/css", body: styles });
+    if (url.pathname === "/admin/api/v1/me")
+      return route.fulfill({ json: { role: "owner", userId: "user_fixture" } });
     if (url.pathname === "/auth/session")
       return route.fulfill({ json: { csrfToken: "fixture-csrf" } });
     if (url.pathname === "/app/api/v1/environment")
@@ -301,7 +303,7 @@ it("uses the Runtime's engines and submits the selected engine for every documen
   await select.selectOption("xelatex");
   await page.locator("#start-render").click();
   const rows = page.locator("#render-items tr");
-  await expect.poll(() => rows.getByText(/ · xelatex$/).count()).toBe(2);
+  await expect.poll(() => rows.getByText(/ · XeLaTeX$/).count()).toBe(2);
   expect(submitted).toHaveLength(2);
   expect(submitted).toEqual(
     expect.arrayContaining(
@@ -1208,8 +1210,8 @@ it("logs out from the render page", async () => {
     }
     return false;
   });
-  await page.locator(".header-options summary").click();
-  await page.locator(".header-options button").last().click();
+  await page.locator(".top .menu > summary").click();
+  await page.locator("[data-session-logout]").last().click();
   await page.waitForURL(`${origin}/login/`);
   expect(logouts).toEqual(["fixture-csrf"]);
   expect(errors).toEqual([]);

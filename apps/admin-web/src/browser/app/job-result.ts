@@ -2,6 +2,7 @@ import { type Fetcher, json, parseRender, retryWholeJob } from "./api.js";
 import { artifactButton } from "./artifact-download.js";
 import { showError } from "./errors.js";
 import { type Job, jobTracker } from "./job-access.js";
+import { statusIcon } from "../status.js";
 import { statusLabel } from "./job-labels.js";
 import { appLanguage, appMessage } from "./messages.js";
 import { jobStatusWait } from "../job-status-wait.js";
@@ -34,6 +35,8 @@ export function renderJobResult(
     state = document.createElement("p"),
     actions = document.createElement("div");
   heading.textContent = title;
+  state.className = "state";
+  state.dataset.icon = statusIcon(job.status);
   state.textContent = `${statusLabel(job.status)}${resourceWaitLabel(job, appMessage, appLanguage())}${connection === "connected" ? "" : appMessage("connectionLostReconnecting")}`;
   if (job.stages) {
     const partial =
@@ -41,6 +44,7 @@ export function renderJobResult(
       ["failed", "timeout", "canceled", "skipped"].includes(
         job.stages.svg.status,
       );
+    if (partial) state.dataset.icon = "partial";
     state.textContent = `${partial ? appMessage("partialSuccess") : ""}PDF: ${statusLabel(job.stages.pdf.status)} / SVG: ${statusLabel(job.stages.svg.status)}${resourceWaitLabel(job, appMessage, appLanguage())}${connection === "connected" ? "" : appMessage("reconnecting")}`;
   }
   actions.className = "actions";

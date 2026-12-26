@@ -215,7 +215,7 @@ export function createKeys({
       )
       .join("");
     out.innerHTML = section(
-      adminMessage("apiKeys"),
+      "",
       '<div class="actions"><button id="key-create">' +
         esc(adminMessage("issueApiKey")) +
         "</button></div>" +
@@ -239,11 +239,12 @@ export function createKeys({
             ('">' + esc(adminMessage("details")) + "</button>") +
             (x.revoked_at
               ? ""
-              : '<button class="secondary" data-k-rotate="' +
-                esc(x.id) +
-                ('">' +
-                  esc(adminMessage("rotate")) +
-                  '</button><button class="danger" data-k-revoke="') +
+              : (me.role === "owner" || x.kind === "render"
+                  ? '<button class="secondary" data-k-rotate="' +
+                    esc(x.id) +
+                    ('">' + esc(adminMessage("rotate")) + "</button>")
+                  : "") +
+                '<button class="danger" data-k-revoke="' +
                 esc(x.id) +
                 ('">' + esc(adminMessage("revoke")) + "</button>")),
         ) +

@@ -1,3 +1,4 @@
+import { formatDate } from "../format.js";
 import type { AppMessage } from "../../app-messages.js";
 import { type Fetcher, json } from "./api.js";
 import { escape } from "./html.js";
@@ -68,7 +69,7 @@ export function loadSourceDownloads(
         source.expiresAt === null
           ? appMessage("sourceDownloadRetained")
           : appMessage("sourceDownloadExpiresAt", {
-              date: new Date(source.expiresAt).toLocaleString(appLanguage()),
+              date: formatDate(source.expiresAt, appLanguage()),
             });
       const files = source.paths.map(
         (path) =>

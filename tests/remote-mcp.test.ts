@@ -1829,7 +1829,7 @@ describe("Remote MCP HTTP server", () => {
       const consentHtml = await consent.text();
       expect(consentHtml).toContain("Generic MCP compatibility");
       expect(consentHtml).toContain('href="/assets/styles.css"');
-      expect(consentHtml).toContain('class="site-header"');
+      expect(consentHtml).toContain('class="top"');
       expect(consentHtml).not.toContain("<style");
       const setCookie = consent.headers.get("Set-Cookie") as string,
         csrf = /oauth_csrf_([A-Za-z0-9_-]{32})=/.exec(setCookie)?.[1] as string,

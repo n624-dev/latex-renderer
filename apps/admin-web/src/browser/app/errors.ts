@@ -1,10 +1,11 @@
+import { displayError } from "../errors.js";
 import { matchDisplayLocale } from "@latex-renderer/shared/locale";
 import type { AppMessage } from "../../app-messages.js";
 import { appLanguage, appMessage } from "./messages.js";
 import { RenderDiagnostic } from "../render/diagnostics.js";
 
-function friendly(error: unknown): { message: string; detail: string } {
-  const value = error as { code?: string; message?: string },
+export function friendly(error: unknown): { message: string; detail: string } {
+  const value = (error ?? {}) as { code?: string; message?: string },
     messages: Record<string, string> = {
       ENTRYPOINT_MISSING: appMessage("couldNotCreateThePdfSelect"),
       SOURCE_NOT_READY: appMessage("filesAreNotReadyYetWait"),
@@ -43,7 +44,7 @@ function friendly(error: unknown): { message: string; detail: string } {
 }
 
 export function errorNodes(error: unknown): ChildNode[] {
-  const value = error as { code?: string; message?: string } | null;
+  const value = (error ?? {}) as { code?: string; message?: string } | null;
   if (value?.code === "USER_STORAGE_QUOTA" && value.message) {
     const history = document.createElement("a");
     history.href = "/app/history/";
@@ -76,7 +77,7 @@ export function errorNodes(error: unknown): ChildNode[] {
 
 export function showError(error: unknown) {
   const output = document.querySelector<HTMLElement>("#app-error");
-  if (output) output.replaceChildren(...errorNodes(error));
+  if (output) displayError(output, ...errorNodes(error));
 }
 
 export function showInitialLoadError(

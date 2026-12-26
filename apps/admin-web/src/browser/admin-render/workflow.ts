@@ -1,3 +1,4 @@
+import { formatEngine } from "../format.js";
 import type {
   JobRetryResponse,
   RenderEngine,
@@ -513,7 +514,7 @@ export function installRenderWorkflow(
       actions.dataset.label = message("actions");
       actions.className = "actions-cell";
       name.textContent = task.job?.engine
-        ? `${task.label} · ${task.job.engine}`
+        ? `${task.label} · ${formatEngine(task.job.engine)}`
         : task.label;
       state.textContent =
         task.message ??

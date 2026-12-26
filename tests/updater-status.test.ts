@@ -254,6 +254,7 @@ async function exerciseUpdateReconnect(
     vi.stubGlobal("document", {
       documentElement: { lang: "en" },
       body: { dataset: { page: "updates" } },
+      addEventListener: () => {},
       querySelectorAll: () => [],
       querySelector: (selector: string) =>
         selector === "#update-operation > article"

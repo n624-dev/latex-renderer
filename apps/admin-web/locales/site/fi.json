@@ -1,4 +1,7 @@
 {
+  "menu": "Valikko",
+  "appearance": "Ulkoasu",
+  "appearanceLanguage": "Ulkoasu ja kieli",
   "navigation": "Päänavigaatio",
   "guides": "Ohjeet",
   "downloads": "Lataukset",

@@ -2,6 +2,9 @@ import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-
 import { readApiKeyReceipt } from "@latex-renderer/shared/api-key-receipt";
 import { matchDisplayLocale } from "@latex-renderer/shared/locale";
 import type { AdminMessage } from "../../admin-messages.js";
+import { installDialogTriggers } from "../dialogs.js";
+import { displayError } from "../errors.js";
+import { showAccount } from "../account.js";
 import { synchronizeDisplayLocale } from "../../browser-locale.js";
 import type { AdminBrowserPage } from "../../browser-pages.js";
 import { fillMessage } from "../message-template.js";
@@ -58,12 +61,13 @@ export function installAdmin(
   const updated = document.querySelector<HTMLElement>("#updated");
   if (!out || !err || !ok || !identity || !updated) return;
 
+  installDialogTriggers();
   const me: AdminIdentity = { role: "admin" };
   let csrfToken = "";
   let loadGeneration = 0;
 
   const showError = (error: unknown) => {
-    err.textContent = error instanceof Error ? error.message : String(error);
+    displayError(err, error instanceof Error ? error.message : String(error));
   };
 
   async function request(
@@ -160,6 +164,8 @@ export function installAdmin(
   if (updates) pages.updates = updates.updates;
   if (
     typeof __ADMIN_BROWSER_PAGE__ === "undefined" ||
+    __ADMIN_BROWSER_PAGE__ === "settings" ||
+    __ADMIN_BROWSER_PAGE__ === "backups" ||
     __ADMIN_BROWSER_PAGE__ === "system" ||
     __ADMIN_BROWSER_PAGE__ === "audit"
   )
@@ -198,6 +204,10 @@ export function installAdmin(
         !person.userId
       )
         throw new Error(adminMessage("theServerReturnedAnInvalidResponse"));
+      if (me.role === "owner" && person.role !== "owner") {
+        controls.closeAdminDialog();
+        out.textContent = "";
+      }
       me.role = person.role;
       me.userId = person.userId;
       me.displayName =
@@ -224,12 +234,7 @@ export function installAdmin(
         showError,
       );
       if (locale === false) return;
-      const role = adminMessage(
-        me.role === "owner" ? "owner" : "administrator",
-      );
-      identity.textContent = me.displayName
-        ? `${me.displayName} / ${role}`
-        : role;
+      showAccount(me);
       const page =
         typeof __ADMIN_BROWSER_PAGE__ === "undefined"
           ? (document.body.dataset.page ?? "dashboard")

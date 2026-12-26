@@ -1,5 +1,6 @@
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
+import { showAccount } from "../account.js";
 import { appLanguage, appMessage } from "./messages.js";
 import { sha256Hex } from "../render/bytes.js";
 import { storageDiagnosticMessage } from "../render/responses.js";
@@ -92,6 +93,8 @@ export async function establishSession(fetcher: Fetcher) {
   csrfToken = session.csrfToken;
   const me = (await json(fetcher, "/app/api/v1/me")) as {
     isAdmin: boolean;
+    displayName?: string;
+    role?: string;
     userId?: string;
     displayLocale?: DisplayLocale | null;
     resolvedDisplayLocale?: string;
@@ -99,6 +102,9 @@ export async function establishSession(fetcher: Fetcher) {
   };
   const admin = document.querySelector<HTMLElement>("#admin-link");
   if (admin) admin.hidden = !me.isAdmin;
+  const phone = document.querySelector<HTMLElement>("#admin-phone");
+  if (phone) phone.hidden = !me.isAdmin;
+  showAccount(me);
   return me;
 }
 

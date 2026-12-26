@@ -1,4 +1,7 @@
 {
+  "menu": "Меню",
+  "appearance": "Оформление",
+  "appearanceLanguage": "Оформление и язык",
   "navigation": "Основная навигация",
   "guides": "Документация",
   "downloads": "Загрузки",

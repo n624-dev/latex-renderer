@@ -1023,23 +1023,15 @@ describe("public and administrative Web", () => {
     expect(status).toContain("最終更新");
   });
 
-  it("provides light/dark themes using only neutral grayscale colors", async () => {
+  it("provides explicit light, dark and system themes", async () => {
     expect(styles).toContain(':root[data-theme="dark"]');
     expect(styles).toContain("prefers-color-scheme: dark");
     expect(readBrowserAsset("site")).toContain("latex-renderer-theme");
-    const colors = [...styles.matchAll(/#([\da-f]{6}|[\da-f]{3})\b/gi)];
-    expect(colors.length).toBeGreaterThan(30);
-    for (const match of colors) {
-      const hex = match[1];
-      if (hex === undefined) throw new Error("Missing CSS color");
-      const full = hex.length === 3 ? hex.replace(/./g, "$&$&") : hex;
-      expect(full.slice(0, 2), `neutral color #${hex}`).toBe(full.slice(2, 4));
-      expect(full.slice(2, 4), `neutral color #${hex}`).toBe(full.slice(4, 6));
-    }
-
+    expect(styles).toContain("--accent: #1f5f99");
+    expect(styles).toContain("--accent: #8dbbe8");
     const app = createWebApp(distribution);
     const admin = await (await app.request("/admin/users/")).text();
-    expect(admin).toContain("data-theme-toggle");
+    expect(admin).toContain("data-theme-set");
     expect(admin).toContain('id="logout"');
     expect(admin).not.toContain("/cdn-cgi/access/logout");
     expect(admin).not.toContain("owner / admin 専用");

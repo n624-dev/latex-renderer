@@ -4,10 +4,10 @@ category: Egen server
 title: Opret, verificer og gendan sikkerhedskopier
 description: Sammenlign periodiske sikkerhedskopier og gendannelsespunkter ved opdatering, verificer et arkiv, og gendan data.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "18117a163176"
-translatedFrom: "5919926de283"
+revision: "75892f550ab9"
+translatedFrom: "5877dcb9b4f3"
 ---
 
 ## Hvad gemmes? {#何が保存されるか}
@@ -23,7 +23,7 @@ translatedFrom: "5919926de283"
 
 ## Opret en sikkerhedskopi manuelt {#手動で作成する}
 
-1. Log ind som ejer, og åbn **Administration → System → Sikkerhedskopier**.
+1. Log ind som ejer, og åbn **[Administration → Sikkerhedskopier](/admin/backups/)**.
 2. Klik på **Opret sikkerhedskopi**, og genindlæs siden for at se tjenestens resultat. Kontroller arkivets navn og tidspunkt under **Seneste lokale sikkerhedskopi**. **Ledig plads til sikkerhedskopier** viser den ledige plads på destinationen.
 3. Klik på **Bekræft seneste sikkerhedskopi**, og kontroller filnavn og tidspunkt under **Seneste kontrol**. Dekrypteringsnøglen skal findes på serveren.
 

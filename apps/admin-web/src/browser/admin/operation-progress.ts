@@ -1,3 +1,4 @@
+import { statusIcon } from "../status.js";
 import type { AdminMessage } from "../../admin-messages.js";
 import type { AdminView } from "./view.js";
 
@@ -67,15 +68,15 @@ const stepLabels: Readonly<
   },
 };
 
-const stepStates: Readonly<Record<string, readonly [string, AdminMessage]>> = {
-  planned: ["○", "progressPlanned"],
-  running: ["▶", "processing"],
-  succeeded: ["✓", "progressDone"],
-  skipped: ["–", "progressSkipped"],
-  "not-run": ["□", "progressNotRun"],
-  failed: ["✕", "failed"],
-  interrupted: ["!", "progressInterrupted"],
-  unconfirmed: ["?", "progressUnconfirmed"],
+const stepStates: Readonly<Record<string, AdminMessage>> = {
+  planned: "progressPlanned",
+  running: "processing",
+  succeeded: "progressDone",
+  skipped: "progressSkipped",
+  "not-run": "progressNotRun",
+  failed: "failed",
+  interrupted: "progressInterrupted",
+  unconfirmed: "progressUnconfirmed",
 };
 
 const causes: Readonly<Record<string, AdminMessage>> = {
@@ -259,7 +260,7 @@ export function createOperationProgress(
   }
 
   function stepDetails(step: Step, observedAt: number) {
-    const [, state] = stepStates[step.status] ?? ["", "unknown" as const];
+    const state = stepStates[step.status] ?? "unknown";
     const end = step.status === "running" ? observedAt : time(step.finishedAt);
     const received = size(step.receivedBytes);
     const total = size(step.totalBytes);
@@ -370,7 +371,7 @@ export function createOperationProgress(
       if (step.status === "running")
         row.item.setAttribute("aria-current", "step");
       else row.item.removeAttribute("aria-current");
-      setText(row.icon, stepStates[step.status]?.[0] ?? "?");
+      row.icon.dataset.icon = statusIcon(step.status);
       setText(row.state, stepDetails(step, observedAt));
     }
   }

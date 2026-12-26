@@ -79,3 +79,21 @@ it.each([false, true])(
 it("provides the backup retention messages and placeholders in every admin locale", () => {
   expect(validateAdminCatalogs()).toEqual([]);
 });
+
+it("does not request backup data for an administrator without owner access", async () => {
+  const out = { textContent: "" } as HTMLElement;
+  const input = {
+    adminMessage: createAdminMessage(adminCatalog("en")),
+    out,
+    err: out,
+    ok: out,
+    me: { role: "admin" as const },
+    request: vi.fn(() => Promise.resolve({})),
+  };
+  await createBackups({
+    ...input,
+    ...createControls({ ...input, refreshPage: () => Promise.resolve() }),
+  }).backups();
+  expect(input.request).not.toHaveBeenCalled();
+  expect(out.textContent).toBe(adminCatalog("en").ownerBackups);
+});

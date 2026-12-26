@@ -1,3 +1,5 @@
+import { installMenus } from "./menus.js";
+import { loadAdminAccount } from "./account.js";
 import {
   matchDisplayLocale,
   resolveDisplayLocale,
@@ -50,7 +52,7 @@ function applyTheme(theme: Theme): void {
 
 function installTheme(initial: Theme, text: SiteCopy): void {
   const buttons = document.querySelectorAll<HTMLButtonElement>(
-    "[data-theme-toggle]",
+    "[data-theme-toggle], [data-theme-set]",
   );
   let theme = initial;
   const sync = () => {
@@ -61,6 +63,13 @@ function installTheme(initial: Theme, text: SiteCopy): void {
           ? text("themeDark", "ダーク")
           : text("themeSystem", "システム");
     for (const button of buttons) {
+      if (button.dataset.themeSet) {
+        button.setAttribute(
+          "aria-pressed",
+          String(theme === button.dataset.themeSet),
+        );
+        continue;
+      }
       button.textContent = text("themeLabel", "表示: {theme}").replace(
         "{theme}",
         label,
@@ -77,8 +86,15 @@ function installTheme(initial: Theme, text: SiteCopy): void {
   sync();
   for (const button of buttons) {
     button.addEventListener("click", () => {
+      const choice = button.dataset.themeSet;
       theme =
-        theme === "system" ? "light" : theme === "light" ? "dark" : "system";
+        choice === "light" || choice === "dark" || choice === "system"
+          ? choice
+          : theme === "system"
+            ? "light"
+            : theme === "light"
+              ? "dark"
+              : "system";
       try {
         localStorage.setItem(themeKey, theme);
       } catch {
@@ -354,12 +370,21 @@ if (!navigateToPreferredLocale()) {
     const docsMenu = document.querySelector<HTMLDetailsElement>(".docs-menu");
     if (docsMenu) {
       const narrow = window.matchMedia("(max-width: 820px)");
+      const sidebar = docsMenu.closest(".docs-sidebar"),
+        layout = sidebar?.parentElement;
+      const phone = document.querySelector(".top .phone");
       const sync = () => {
+        if (sidebar && layout && phone) {
+          if (narrow.matches) phone.after(sidebar);
+          else layout.prepend(sidebar);
+        }
         docsMenu.open = !narrow.matches;
       };
       sync();
       narrow.addEventListener("change", sync);
     }
+    installMenus();
+    if (document.querySelector("[data-admin-session]")) loadAdminAccount();
     installTheme(theme, text);
     installLogout(text);
     installCodeCopy(text);
