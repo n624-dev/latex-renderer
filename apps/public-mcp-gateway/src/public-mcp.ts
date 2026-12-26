@@ -387,17 +387,21 @@ export function createPublicMcp(options: {
             // Some clients pass only text to the model. Build it last, from the
             // values whose references belong to this connection. A log or
             // diagnostics report already has its own complete text.
-            if (!logDetails)
-              content.unshift({
-                type: "text",
-                text: resultText(structuredContent),
-              });
-            return withNativeDownloads(
+            const summary = {
+              type: "text" as const,
+              text: resultText(structuredContent),
+            };
+            if (!logDetails) content.unshift(summary);
+            const response = withNativeDownloads(
               { structuredContent, content },
               links,
               ctx.mcpReq.envelope,
               options.maxDownloadBytes ?? Infinity,
             );
+            // Native files take the signed URLs out of the structured result,
+            // and the text must not repeat them.
+            summary.text = resultText(structuredContent);
+            return response;
           };
           if (native && options.uploads)
             return await options.uploads.call(
