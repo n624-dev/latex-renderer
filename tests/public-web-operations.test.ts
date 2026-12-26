@@ -64,6 +64,14 @@ describe("public Web operations", () => {
     expect(routeCheck).toBeLessThan(workerDeploy);
   });
 
+  it("checks the live setup guide for the command it documents", () => {
+    const command = /selfHosting\.includes\("([^"]+)"\)/.exec(
+      read("apps/public-web/check-live-content.mjs"),
+    )?.[1];
+    expect(command).toBeDefined();
+    expect(read("docs/public/self-hosting.md")).toContain(command);
+  });
+
   it("has independent version and VPS rollback paths", () => {
     const deploy = read("deploy/scripts/deploy-public-web-production.sh");
     const publicCheck = deploy.indexOf(

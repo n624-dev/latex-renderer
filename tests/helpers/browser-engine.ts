@@ -31,6 +31,9 @@ export async function newTestPage(
     hasTouch: browserSettings().hasTouch,
     ...options,
   });
+  // A slow runner can need longer to open a page than to update it. This limit
+  // stays in effect when a test shortens the default timeout.
+  page.setDefaultNavigationTimeout(15_000);
   // Leave time for diagnostics and cleanup before Vitest cancels the test.
   page.setDefaultTimeout(5000);
   return page;
