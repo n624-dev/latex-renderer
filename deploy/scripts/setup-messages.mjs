@@ -7,6 +7,7 @@ import {
 } from "../../packages/shared/src/locale.ts";
 
 const english = {
+  restoreSetupRequired: "Set up the server before restoring a backup.",
   restoreMenu: "Restore a backup",
   restorePrompt: "Archive name or RECOVER after interruption",
   restoreWarning: "Replaces the database, accounts, jobs and sources. Newer changes and files outside the backup will be lost.",

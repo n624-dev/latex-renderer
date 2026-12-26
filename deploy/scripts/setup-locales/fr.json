@@ -1,4 +1,5 @@
 {
+  "restoreSetupRequired": "Configurez le serveur avant de restaurer une sauvegarde.",
   "restoreMenu": "Restaurer une sauvegarde",
   "restorePrompt": "Nom du fichier ou RECOVER après interruption",
   "restoreWarning": "Remplace la base, les comptes, les tâches et les entrées. Les modifications ultérieures et les fichiers hors sauvegarde seront perdus.",

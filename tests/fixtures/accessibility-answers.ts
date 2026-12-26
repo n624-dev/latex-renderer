@@ -28,6 +28,7 @@ const usage = {
 /** API answers for the user pages. Paths are relative to `/app/api/v1`. */
 const appApi: Record<string, unknown> = {
   "/me": { isAdmin: true },
+  "/fonts": { items: [], hasMore: false, nextCursor: null },
   "/storage-usage": {
     ...usage,
     items: [

@@ -99,17 +99,19 @@ paths:
           application/octet-stream:
             schema: { type: string, format: binary }
       responses:
-        "400": { description: Invalid declaration, damaged or unsupported font, or length mismatch }
-        "413": { description: Upload exceeds the size limit }
-        "408": { description: Transfer timed out }
+        "400": { $ref: "#/components/responses/Error", description: "Invalid declaration, damaged or unsupported font, or length mismatch" }
+        "413": { $ref: "#/components/responses/Error", description: "Upload exceeds the size limit" }
+        "408": { $ref: "#/components/responses/Error", description: "Transfer timed out" }
         "429":
           description: Too many requests or quota exhausted
           headers:
             Retry-After: { schema: { type: integer, minimum: 1 } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "503":
           description: Upload capacity in use or service unavailable
           headers:
             Retry-After: { schema: { type: integer, minimum: 1 } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "201": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/FontDetail" } } } }
         default: { $ref: "#/components/responses/Error" }
   /fonts/{fontId}:

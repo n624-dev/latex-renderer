@@ -1,4 +1,5 @@
 {
+  "restoreSetupRequired": "Configura il server prima di ripristinare un backup.",
   "restoreMenu": "Ripristina un backup",
   "restorePrompt": "Nome del file o RECOVER dopo un’interruzione",
   "restoreWarning": "Sostituisce database, account, lavori e file di input. Le modifiche successive e i file esclusi dal backup andranno persi.",

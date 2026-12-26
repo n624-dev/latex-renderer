@@ -1,4 +1,8 @@
 import { defined } from "./helpers/assert-defined.js";
+import {
+  imageManagerSource as source,
+  workerBuildDeclarations,
+} from "./helpers/image-manager-vm.js";
 import { DatabaseSync } from "node:sqlite";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -78,8 +82,7 @@ describe("retained PDF Runtime lifetime", () => {
   it("executes actual manager cleanup without removing retained Runtime A after A→B→C", async () => {
     const f = await fixture();
     try {
-      const source = await readFile("deploy/scripts/image-manager.mjs", "utf8"),
-        cleanup = source.slice(
+      const cleanup = source.slice(
           source.indexOf("async function cleanup(op,"),
           source.indexOf("\nfunction sameLanguages"),
         ),
@@ -121,16 +124,14 @@ describe("retained PDF Runtime lifetime", () => {
         persistState: () => Promise.resolve(),
         appendLog: () => Promise.resolve(),
       };
-      await (runInNewContext(
-        `${cleanup}; cleanup({},false)`,
+      const runCleanup = runInNewContext(
+        `${workerBuildDeclarations}\n${cleanup}; () => cleanup({},false)`,
         context,
-      ) as Promise<void>);
+      ) as () => Promise<void>;
+      await runCleanup();
       expect(removed).toEqual([]);
       f.db.exec("DELETE FROM artifacts");
-      await (runInNewContext(
-        `${cleanup}; cleanup({},false)`,
-        context,
-      ) as Promise<void>);
+      await runCleanup();
       expect(removed).toEqual([old]);
     } finally {
       f.db.close();

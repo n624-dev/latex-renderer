@@ -7,6 +7,7 @@ case "${0##*/}" in
     if [ "${1-}" = server ]; then
       shift
       case "${1-}" in
+        --help) [ "$#" -eq 1 ] || exit 64; set -- setup --help ;;
         setup|ai|chatgpt|config|auth|restore|recovery|update-preflight|updater-bootstrap) ;;
         *)
           echo 'Usage: n624-latex server {setup|ai|config|auth|restore|recovery|update-preflight|updater-bootstrap} ...' >&2

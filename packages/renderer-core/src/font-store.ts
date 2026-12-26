@@ -499,7 +499,7 @@ export class RendererFontStore {
         });
       });
     } catch (error) {
-      this.db.transaction(() => {
+      this.db.cleanupTransaction(() => {
         for (const { row } of files) this.db.fonts.finish(row.id, "deleting");
       });
       throw error;

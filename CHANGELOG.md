@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `n624-latex server --help` opens the setup help. Before setup, `server restore` explains in the terminal language that the server must be configured first.
+- Font uploads interrupted by an emergency stop release their storage quota on the next cleanup without waiting for the reservation to expire.
 - Restore preview uses less memory on large databases. Backups cancel Jobs with missing inputs in the snapshot and keep Draft previews with their frozen inputs.
 - The Gateway rejects uploads that span an emergency stop, even if service resumes before the first access check returns.
 - Revision saves check inherited fonts against the selected engine. Fonts with format 1 name tables are accepted. Each API process can export two font packs at a time.

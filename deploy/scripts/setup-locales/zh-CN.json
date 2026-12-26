@@ -1,4 +1,5 @@
 {
+  "restoreSetupRequired": "请先完成服务器设置，再恢复备份。",
   "restoreMenu": "从备份恢复",
   "restorePrompt": "输入存档文件名，中断后输入 RECOVER",
   "restoreWarning": "将替换数据库、账户、任务和输入文件。较新的更改及备份之外的文件都会丢失。",

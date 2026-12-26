@@ -180,8 +180,10 @@ export async function collectDocumentRequirementsInventory(
         sed 's/\.sty$//' "$matches"
         find /opt/texlive/2026/texmf-dist/tex -type f -name '*.cls' -printf 'class\t%f\n' > "$matches"
         sed 's/\.cls$//' "$matches"
-        find /opt/texlive/2026/texmf-dist/fonts -type f -name '*.tfm' -printf 'metric\t%f\n'
-        find /opt/texlive/2026/texmf-dist/tex -type f -name '*.fd' -printf 'nfss\t%f\n'
+        # These lookups use sets of basenames. Group related names for gzip.
+        find /opt/texlive/2026/texmf-dist/fonts -type f -name '*.tfm' -printf 'metric\t%f\n' > "$matches"
+        find /opt/texlive/2026/texmf-dist/tex -type f -name '*.fd' -printf 'nfss\t%f\n' >> "$matches"
+        LC_ALL=C sort -u "$matches"
         fc-list --format 'font\t%{family}\t%{style}\t%{charset}\n'
         find /opt/texlive/2026/texmf-dist/fonts -type f \( -name '*.otf' -o -name '*.ttf' \) -print0 > "$matches"
         xargs -0 -r fc-scan --format 'font\t%{family}\t%{style}\t%{charset}\n' < "$matches"
@@ -191,8 +193,30 @@ export async function collectDocumentRequirementsInventory(
         echo "Uncompressed document requirements inventory is $size bytes, exceeding the ${maxUncompressedBytes}-byte expansion limit" >&2
         exit 1
       fi
-      # Compress repeated font charsets before they reach Docker's stdout capture.
-      gzip -n -c "$entries" > "$scratch/entries.gz"
+      # A CJK charset can exceed the gzip window. Preserve face preference
+      # order and only share a style list for identical families and coverage.
+      LC_ALL=C awk -F '\t' '
+        function flush() {
+          if (family != "") print "font", family, styles, charset
+          family = ""
+        }
+        BEGIN { OFS = FS }
+        $1 == "font" && NF == 4 && $2 != "" && $3 != "" && $4 != "" {
+          if (seen[$0]++) next
+          if ((family FS charset) == ($2 FS $4)) {
+            styles = styles "," $3
+            next
+          }
+          flush()
+          family = $2
+          styles = $3
+          charset = $4
+          next
+        }
+        { flush(); print }
+        END { flush() }
+      ' "$entries" > "$scratch/compact"
+      gzip -9 -n -c "$scratch/compact" > "$scratch/entries.gz"
       base64 -w0 "$scratch/entries.gz"
     `,
       ]);

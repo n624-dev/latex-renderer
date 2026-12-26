@@ -559,7 +559,7 @@ for (const fn of [registerCiRuntime, provisionCiRuntime, prepareUnregisteredRunt
             shutil.rmtree(self.root / "host-runtime")
 
     def test_guarded_setup_wizard_imports(self):
-        release = self.root / "release"
+        release = self.root / "releases/verified"
         repo = SCRIPTS.parents[1]
         for directory in ("deploy/scripts", "deploy/lan-https", "packages/server-setup-core/src",
                           "packages/auth/src", "packages/shared/src", "packages/database/src"):
@@ -568,6 +568,9 @@ for (const fn of [registerCiRuntime, provisionCiRuntime, prepareUnregisteredRunt
                     self.write(release / source.relative_to(repo), source.read_text())
         # Browser bundle is read as data, never imported by Node.
         self.write(release / "packages/setup-web/dist/browser-assets/server-setup.js")
+        entry = release / "deploy/scripts/n624-latex-server.mjs"
+        entry.write_text(entry.read_text().replace('const root = "/opt/latex-renderer";',
+                                                    f'const root = {json.dumps(str(self.root))};'))
         tree = runtime.check_code_tree(str(release), release=True)
         environment = {}
         with runtime.snapshot_option([tree], environment=environment) as preload:
@@ -578,12 +581,29 @@ await import('./deploy/scripts/server-setup.mjs');
 await import('./deploy/scripts/server-setup-web.mjs');
 process.argv = [process.execPath, './deploy/scripts/n624-latex-server.mjs', 'setup', '--help'];
 await import(process.argv[1]);
-const { restoreCommand } = await import('./deploy/scripts/restore-command.mjs');
-if (await restoreCommand(['--help'], console.log) !== 0) throw new Error('Restore help failed');
 """], cwd=release, env=environment, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr[-2000:])
             self.assertIn("Usage: n624-latex server setup", result.stdout)
             self.assertIn("server restore --help", result.stdout)
+            # Model root-owned fixture ancestors while keeping the real verified
+            # module snapshot and the CLI's release selection and import checks.
+            result = subprocess.run([os.environ["FIXTURE_NODE"], *preload,
+                                     "--stack-trace-limit=0", "--input-type=module", "-e", """
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+process.geteuid = () => 0;
+const lstat = fs.lstat;
+fs.lstat = async (...args) => {
+  const info = await lstat(...args);
+  info.uid = 0;
+  info.mode &= ~0o022;
+  return info;
+};
+syncBuiltinESMExports();
+process.argv = [process.execPath, './deploy/scripts/n624-latex-server.mjs', 'restore', '--help'];
+await import(process.argv[1]);
+"""], cwd=release, env=environment, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr[-2000:])
             self.assertIn("server restore apply ARCHIVE --approval ID", result.stdout)
 
     def test_published_config_continuation_snapshots_both_trees(self):
@@ -1772,6 +1792,9 @@ print(json.dumps([os.environ["PATH"], *sys.argv[1:]]))
         self.assertEqual(run("acknowledge", "rp-1234567890000-012345ABCDEf").returncode, 64)
         self.assertEqual(json.loads(server("setup", "--plan").stdout),
                          [runtime.SYSTEM_PATH, "setup-server", "setup", "--plan"])
+        self.assertEqual(json.loads(server("--help").stdout),
+                         [runtime.SYSTEM_PATH, "setup-server", "setup", "--help"])
+        self.assertEqual(server("--help", "extra").returncode, 64)
         for installed in (True, False):
             if not installed:
                 current.unlink()
@@ -1795,7 +1818,10 @@ print(json.dumps([os.environ["PATH"], *sys.argv[1:]]))
         self.write("server/deploy/scripts/privileged-runtime.py", guard.read_text())
         (self.root / "current").rename(self.root / "release")
         (self.root / "current").symlink_to("release")
-        for invalid in ([], ["--help"], ["unknown"], ["setup --plan"]):
+        self.assertEqual(json.loads(package("--help").stdout),
+                         [runtime.SYSTEM_PATH, "setup-server", "setup", "--help"])
+        self.assertEqual(package("--help", "extra").returncode, 64)
+        for invalid in ([], ["unknown"], ["setup --plan"]):
             result = package(*invalid)
             self.assertEqual(result.returncode, 64)
             self.assertIn("Usage: n624-latex server", result.stderr)

@@ -230,10 +230,13 @@ export interface DocumentSource {
 // Uploads compare whole paths this way. TeX is stricter: only ASCII case in
 // the last component may differ (texmf_casefold_search).
 const uploadKey = (path: string) => path.normalize("NFC").toLowerCase();
-const texKey = (path: string) =>
-  path.replace(/[^/]*$/, (name) =>
-    name.replace(/[A-Z]/g, (letter) => letter.toLowerCase()),
+function texKey(path: string) {
+  const start = path.lastIndexOf("/") + 1;
+  return (
+    path.slice(0, start) +
+    path.slice(start).replace(/[A-Z]/g, (letter) => letter.toLowerCase())
   );
+}
 
 /** The server also checks these rules when it opens the ZIP. */
 export function canAddSourcePath(path: string) {

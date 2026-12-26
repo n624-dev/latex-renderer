@@ -1,4 +1,5 @@
 {
+  "restoreSetupRequired": "Määritä palvelin ennen varmuuskopion palauttamista.",
   "restoreMenu": "Palauta varmuuskopio",
   "restorePrompt": "Tiedostonimi tai keskeytyksen jälkeen RECOVER",
   "restoreWarning": "Korvaa tietokannan, tilit, työt ja syötteet. Myöhemmät muutokset ja kopion ulkopuoliset tiedostot menetetään.",

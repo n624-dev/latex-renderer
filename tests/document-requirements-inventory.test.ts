@@ -52,8 +52,8 @@ async function collect(
     `,
     find: String.raw`
       case "$*" in
-        *'*.tfm'*) scan=metrics; printf 'metric\tcmr10.tfm\n' ;;
-        *'*.fd'*) scan=nfss; printf 'nfss\tot1cmr.fd\n' ;;
+        *'*.tfm'*) scan=metrics; printf 'metric\tcmr10.tfm\nmetric\tcmr10.tfm\n' ;;
+        *'*.fd'*) scan=nfss; printf 'nfss\tot1cmr.fd\nnfss\tot1cmr.fd\n' ;;
         *'*.sty'*) scan=packages; printf 'package\tluatexja-fontspec.sty\n' ;;
         *'*.cls'*) scan=classes; printf 'class\tltjsarticle.cls\n' ;;
         *) scan=fonts; printf '/texmf/Example Bold.otf\000' ;;
@@ -134,6 +134,10 @@ describe.skipIf(process.platform !== "linux")(
             : await collect(root),
         );
         const reader = new DocumentRequirementInventory(root, runtime);
+        await expect(reader.texFontFiles()).resolves.toEqual({
+          metrics: new Set(["cmr10.tfm"]),
+          definitions: new Set(["ot1cmr.fd"]),
+        });
         await expect(reader.check([])).resolves.toEqual({
           items: [],
           inventoryVersion: version,
@@ -226,6 +230,48 @@ describe.skipIf(process.platform !== "linux")(
       },
     );
 
+    it("shares identical coverage without combining different faces or losing style order", async () => {
+      const fonts = [
+        "font\tExample Sans\tRegular\t41",
+        "font\tExample Sans\tBold,太字\t41",
+        "font\tExample Sans\tRegular\t42",
+        "font\tOther\tLight\t42",
+        scannedFont,
+      ].join("\n");
+      const inventory = await collect(root, { fonts });
+      expect(decodeInventory(inventory).entries).toBe(
+        rawEntries.replace(
+          listedFonts,
+          "font\tExample Sans\tRegular,Bold,太字\t41\nfont\tExample Sans\tRegular\t42\nfont\tOther\tLight\t42\n",
+        ),
+      );
+      await writeFile(join(root, "document-requirements.json"), inventory);
+      const reader = new DocumentRequirementInventory(root, runtime);
+      await expect(
+        reader.check([
+          {
+            kind: "font",
+            name: "Example Sans",
+            style: "Regular",
+            characters: "AB",
+          },
+          {
+            kind: "font",
+            name: "Example Sans",
+            style: "太字",
+            characters: "A",
+          },
+          { kind: "font", name: "Other", style: "Regular" },
+        ]),
+      ).resolves.toMatchObject({
+        items: [
+          { state: "missing_glyphs", missingCodePoints: ["U+0042"] },
+          { state: "installed" },
+          { state: "missing_style", styles: ["Light"] },
+        ],
+      });
+    });
+
     it("keeps a large CJK inventory below half the capture limit", async () => {
       // Each family has many Unicode ranges shared across four styles, as with CJK fonts.
       const fonts = Array.from({ length: 50 }, (_, family) => {
@@ -246,7 +292,16 @@ describe.skipIf(process.platform !== "linux")(
       expect(Buffer.byteLength(inventoryFile)).toBeLessThan(
         documentRequirementsInventoryMaxBytes / 2,
       );
-      expect(decodeInventory(inventoryFile).entries).toContain(fonts);
+      const expanded = decodeInventory(inventoryFile)
+        .entries.split("\n")
+        .filter((line) => line.startsWith("font\tCJK Family "))
+        .flatMap((line) => {
+          const [, family = "", styles = "", charset = ""] = line.split("\t");
+          return styles
+            .split(",")
+            .map((style) => `font\t${family}\t${style}\t${charset}\n`);
+        });
+      expect(expanded.join("")).toBe(fonts);
     });
 
     it("reports the capture limit when the compressed inventory exceeds it", async () => {
@@ -285,7 +340,7 @@ describe.skipIf(process.platform !== "linux")(
       );
     });
 
-    it.each(["packages", "classes", "fonts"])(
+    it.each(["packages", "classes", "metrics", "nfss", "fonts"])(
       "rejects the entire inventory when the %s traversal fails after emitting entries",
       async (scan) => {
         await expect(collect(root, { failure: scan })).rejects.toMatchObject({

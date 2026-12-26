@@ -1,4 +1,5 @@
 {
+  "restoreSetupRequired": "Configura el servidor antes de restaurar una copia de seguridad.",
   "restoreMenu": "Restaurar una copia",
   "restorePrompt": "Nombre del archivo o RECOVER tras una interrupción",
   "restoreWarning": "Se reemplazan la base de datos, las cuentas, los trabajos y las entradas. Se perderán los cambios posteriores y los archivos no incluidos.",

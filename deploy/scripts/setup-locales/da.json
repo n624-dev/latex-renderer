@@ -1,4 +1,5 @@
 {
+  "restoreSetupRequired": "Konfigurer serveren, før du gendanner en sikkerhedskopi.",
   "restoreMenu": "Gendan sikkerhedskopi",
   "restorePrompt": "Filnavn eller RECOVER efter afbrydelse",
   "restoreWarning": "Erstatter database, konti, job og input. Senere ændringer og filer uden for kopien går tabt.",

@@ -152,6 +152,54 @@ try {
     if (command(runtime, ["--version"]) !== `v${pinned.version}`)
       throw new Error("Bundled Node.js version differs from package metadata");
   }
+  // Relocate the launcher to the extracted package. Model an empty host in
+  // the child only, even if the machine doing the check has a live release.
+  const freshHost = `
+    import fs from "node:fs/promises";
+    import { syncBuiltinESMExports } from "node:module";
+    process.geteuid = () => 0;
+    const lstat = fs.lstat;
+    fs.lstat = async (path, ...args) => {
+      if (path === "/opt/latex-renderer/current")
+        throw Object.assign(new Error("No release"), { code: "ENOENT" });
+      return lstat(path, ...args);
+    };
+    syncBuiltinESMExports();
+  `;
+  const relocated = (await readFile(launcher, "utf8"))
+    .replace("root=/usr/lib/n624-latex", 'root="$CHECK_LIBRARY"')
+    .replaceAll("/opt/latex-renderer/current", '"$root/current"')
+    .replace(
+      '"$root/runtime/bin/node"',
+      '"$CHECK_NODE" --import "$CHECK_HOST"',
+    );
+  const runServer = (...args) =>
+    spawnSync("/bin/sh", ["-c", relocated, "n624-latex", "server", ...args], {
+      encoding: "utf8",
+      timeout: 10000,
+      env: {
+        CHECK_LIBRARY: library,
+        CHECK_NODE: native ? runtime : process.execPath,
+        CHECK_HOST: "data:text/javascript," + encodeURIComponent(freshHost),
+        LANG: "ja_JP.UTF-8",
+      },
+    });
+  const help = runServer("--help");
+  if (help.status !== 0 || !help.stdout.includes("server restore --help"))
+    throw new Error(`Packaged server --help failed: ${help.stderr}`);
+  const restore = runServer("restore", "--help");
+  const japanese = JSON.parse(
+    await readFile(join(server, "setup-locales/ja.json"), "utf8"),
+  );
+  if (
+    restore.status !== 1 ||
+    restore.stderr.trim() !== `n624-latex: ${japanese.restoreSetupRequired}`
+  )
+    throw new Error(
+      `Unexpected fresh-host restore response: ${restore.stderr}`,
+    );
+  console.log("PASS Extracted server --help and restore --help before setup");
+
   // Supply only the context needed by the extracted, read-only schema handler.
   const schema = JSON.parse(
     command(native ? runtime : process.execPath, [

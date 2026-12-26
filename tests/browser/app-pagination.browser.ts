@@ -537,7 +537,7 @@ it("keeps the last history and open actions through disconnection and recovery",
 });
 
 it("keeps the selected Job status when requesting the next history page", async () => {
-  const { page, releaseSecond, errors } = await fixture("jobs");
+  const { page, releaseFirst, releaseSecond, errors } = await fixture("jobs");
   try {
     await page.locator("#app-jobs-next").waitFor();
     const filtered = page.waitForRequest(
@@ -558,6 +558,7 @@ it("keeps the selected Job status when requesting the next history page", async 
     );
     expect(errors).toEqual([]);
   } finally {
+    releaseFirst();
     releaseSecond();
   }
 });

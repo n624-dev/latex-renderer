@@ -1,4 +1,5 @@
 {
+  "restoreSetupRequired": "バックアップを復元する前にサーバーのセットアップを完了してください。",
   "restoreMenu": "バックアップから復元",
   "restorePrompt": "ファイル名を入力。中断後は RECOVER",
   "restoreWarning": "DB、アカウント、ジョブ、入力を置き換えます。新しい変更とバックアップに含まれないファイルは失われます。",

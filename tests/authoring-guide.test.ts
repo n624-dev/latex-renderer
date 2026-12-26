@@ -33,6 +33,16 @@ function operations(markdown: string): string[] {
 }
 
 describe("authoring guide", () => {
+  it.each(Object.entries(guideFiles))(
+    "keeps the %s topic within the delivery limit even on CRLF checkouts",
+    (_topic, file) => {
+      const body = readFileSync(join(skill, file), "utf8");
+      expect(
+        Buffer.byteLength(body.replace(/\r?\n/g, "\r\n")),
+      ).toBeLessThanOrEqual(8192);
+    },
+  );
+
   it("delivers every reference and template of the Skill as one topic", () => {
     const files = ["references", "assets"].flatMap((folder) =>
       readdirSync(join(skill, folder)).map((name) => `${folder}/${name}`),

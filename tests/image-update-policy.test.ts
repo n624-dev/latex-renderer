@@ -45,8 +45,11 @@ import {
   initialServerSetupDefaults,
   patchServerSetupReview,
 } from "../packages/server-setup-core/src/index.mjs";
+import {
+  imageManagerSource as source,
+  workerBuildDeclarations,
+} from "./helpers/image-manager-vm.js";
 
-const source = readFileSync("deploy/scripts/image-manager.mjs", "utf8");
 const declarations = [
   /const emptyState = [\s\S]*?\n\}\);/,
   ...[
@@ -356,6 +359,7 @@ async function managerFixture(
     });
   const manager = await (runInNewContext(
     `(async () => {
+    ${workerBuildDeclarations}
     ${declarations}
     const statePath = "state.json";
     const repoRoot = "repo";

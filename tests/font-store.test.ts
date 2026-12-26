@@ -10,9 +10,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it, expect, onTestFinished, vi } from "vitest";
-import { RendererDatabase } from "@latex-renderer/database";
+import { ordinaryRequest, RendererDatabase } from "@latex-renderer/database";
 import { newId, sha256Hex } from "@latex-renderer/shared";
 import { zipIntakeWorkspaces } from "./fixtures/zip-intake.js";
+import { fontUpload } from "./helpers/fonts.js";
 import { collectFonts } from "../packages/database/src/font-cleanup.js";
 import { RendererFontStore } from "../packages/renderer-core/src/font-store.js";
 import {
@@ -646,6 +647,39 @@ it("serializes quota across connections and keeps a reused blob during cleanup",
   } finally {
     peer.close();
   }
+});
+
+it("releases a staged upload on the first cleanup after a brief emergency stop", async () => {
+  const { db, root, store, clean } = fixture();
+  const request = new Request("http://localhost/fonts", {
+    method: "POST",
+    body: await fontUpload(),
+  });
+  const context = { req: { raw: request }, res: new Response() };
+  await ordinaryRequest(db, context, "test", async () => {
+    await store.uploadStream("user", context.req.raw, () => {
+      // A stop and restart between reservation and publication leaves a new generation.
+      if (db.fonts.pendingBytes() > 0)
+        db.settings.upsert(
+          "lockdown_generation",
+          "next",
+          "test",
+          new Date().toISOString(),
+        );
+    });
+  });
+  expect(context.res.status).toBe(503);
+  expect(await context.res.json()).toMatchObject({
+    error: { code: "LOCKDOWN" },
+  });
+  expect(db.raw.prepare("SELECT state FROM font_versions").all()).toEqual([
+    { state: "deleting" },
+  ]);
+  expect(db.fonts.pendingBytes()).toBe(0);
+  expect(await zipIntakeWorkspaces(root)).toEqual([]);
+  await clean();
+  expect(readdirSync(join(root, "fonts"))).toEqual([]);
+  expect(db.jobs.storageUsageForUser("user")).toBe(0);
 });
 
 it("drops a canceled publication after reservation and retries without exposing partial data", async () => {

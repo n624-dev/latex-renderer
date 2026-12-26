@@ -8,6 +8,7 @@ fi
 if [ "${1-}" = server ]; then
   shift
   case "${1-}" in
+    --help) [ "$#" -eq 1 ] || exit 64; set -- setup --help ;;
     setup|ai|chatgpt|config|auth|restore|recovery) ;;
     *) exit 64 ;;
   esac

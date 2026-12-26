@@ -169,7 +169,7 @@ describe.skipIf(!process.geteuid)("host terminal", () => {
       }
       if (action === "revokeAll")
         expect(output).toContain("including render keys");
-      if (answers.includes(origin))
+      if (action === "register" || action === "rotate")
         expect(run).toHaveBeenCalledWith(action, origin);
       if (answers.includes("APPLY")) expect(output).toContain("Type APPLY");
       run.mockClear();

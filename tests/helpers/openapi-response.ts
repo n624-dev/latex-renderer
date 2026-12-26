@@ -148,6 +148,10 @@ export async function checkFontResponses(
   ) => Response | Promise<Response>,
 ) {
   const path = prefix + "/fonts";
+  const invalid = new Blob(["{}\n"], { type: "application/octet-stream" });
+  await expect(
+    conform("POST " + path, await request("POST", path, invalid), 400),
+  ).resolves.toMatchObject({ error: { code: "FONT_DECLARATION" } });
   const declaration = {
     filename: "Features.otf",
     version: "1",

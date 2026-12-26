@@ -507,6 +507,18 @@ function deploymentIdentity(deployUser) {
   return { uid, gid, deployUser };
 }
 
+async function installedModule(release, name) {
+  if (
+    release !== scriptRoot.replace(/\/$/, "") &&
+    release !== process.env.LATEX_RENDERER_PREPARED_RELEASE
+  )
+    throw new Error("Expected a guarded application release");
+  const path = join(release, "deploy/scripts", name);
+  if ((await controlled(path)) !== path)
+    throw new Error("Expected a module in the guarded application release");
+  return import(pathToFileURL(path).href);
+}
+
 const configContext = {
   authorized: process.platform === "linux" && process.geteuid?.() === 0,
   invokingUid: /^\d+$/.test(process.env.SUDO_UID ?? "")
@@ -537,20 +549,8 @@ const configContext = {
     }
     return publishedInitialResult(JSON.parse(output));
   },
-  async installed(release) {
-    if (
-      release !== scriptRoot.replace(/\/$/, "") &&
-      release !== process.env.LATEX_RENDERER_PREPARED_RELEASE
-    )
-      throw new Error("Expected a guarded application release");
-    return import(
-      pathToFileURL(
-        await controlled(
-          join(release, "deploy/scripts/server-setup-operations.mjs"),
-        ),
-      ).href
-    );
-  },
+  installed: (release) =>
+    installedModule(release, "server-setup-operations.mjs"),
   async initialState(state, values, credentials) {
     const identity = deploymentIdentity(credentials.deploymentUser);
     let version = state.release
@@ -678,9 +678,15 @@ async function main() {
       "Run server commands from the system installation with sudo on Debian or Ubuntu",
     );
   if (args[0] === "restore") {
-    if (!(await installedRelease()))
-      throw new Error("Complete Renderer setup first.");
-    const { restoreCommand } = await import("./restore-command.mjs");
+    const release = await installedRelease();
+    if (!release) {
+      const { terminalSetupText } = await import("./setup-messages.mjs");
+      throw new Error(terminalSetupText("restoreSetupRequired"));
+    }
+    const { restoreCommand } = await installedModule(
+      release,
+      "restore-command.mjs",
+    );
     process.exitCode = await restoreCommand(args.slice(1), (message) =>
       console.log(message),
     );
@@ -750,12 +756,9 @@ async function main() {
   if (external && !configured)
     throw new Error("HTTPS reconfiguration requires an existing installation");
   if (pending && release) {
-    const { ServerInstallStore } = await import(
-      pathToFileURL(
-        await controlled(
-          join(release, "deploy/scripts/server-install-store.mjs"),
-        ),
-      ).href
+    const { ServerInstallStore } = await installedModule(
+      release,
+      "server-install-store.mjs",
     );
     const names = [
       "environment",

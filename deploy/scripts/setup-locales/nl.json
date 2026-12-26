@@ -1,4 +1,5 @@
 {
+  "restoreSetupRequired": "Stel de server in voordat u een back-up terugzet.",
   "restoreMenu": "Back-up terugzetten",
   "restorePrompt": "Bestandsnaam of RECOVER na onderbreking",
   "restoreWarning": "Vervangt de database, accounts, taken en invoer. Latere wijzigingen en bestanden buiten de back-up gaan verloren.",

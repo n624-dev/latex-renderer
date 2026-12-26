@@ -15,6 +15,7 @@ import {
   rendererMcpToolDefinitions,
 } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { assertion, createAppApiFixture, mutation } from "./helpers/app-api.js";
+import { responseContract } from "./helpers/openapi-response.js";
 import { sourcePipelineFixture } from "./helpers/source-pipeline.js";
 import { sourceLimitZip } from "./helpers/source-limit-files.js";
 import { defined } from "./helpers/assert-defined.js";
@@ -179,14 +180,15 @@ it("checks the session and CSRF before upload, limits streams and hides private 
   expect(denied.status).toBe(403);
   const tooBig = post(mutation("user"));
   tooBig.headers.set("Content-Length", "40000000");
-  expect((await app.fetch(tooBig)).status).toBe(413);
+  const conform = responseContract("app");
+  await conform("POST /fonts", await app.fetch(tooBig), 413);
   expect(tooBig.bodyUsed).toBe(false);
   for (let n = 0; n < 8; n++)
     expect(
       (await app.fetch(post(mutation("user"), new Blob(["{}\n"])))).status,
     ).toBe(400);
   const limited = await app.fetch(post(mutation("user")));
-  expect(limited.status).toBe(429);
+  await conform("POST /fonts", limited, 429);
   expect(limited.headers.get("Retry-After")).toBe("60");
 });
 
@@ -206,7 +208,7 @@ it("streams through the gateway and keeps cursor, administrator and owner bounda
         },
         body: "unread",
       });
-      expect(response.status).toBe(503);
+      await responseContract("gateway")("POST /api/v1/fonts", response, 503);
       expect(response.headers.get("Retry-After")).toBe("2");
       expect(await response.json()).toMatchObject({
         error: { code: "FONT_UPLOAD_BUSY" },

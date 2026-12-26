@@ -1,4 +1,5 @@
 {
+  "restoreSetupRequired": "Richten Sie den Server ein, bevor Sie eine Sicherung wiederherstellen.",
   "restoreMenu": "Sicherung wiederherstellen",
   "restorePrompt": "Dateiname oder RECOVER nach Unterbrechung",
   "restoreWarning": "Ersetzt Datenbank, Konten, Aufträge und Eingaben. Spätere Änderungen und nicht gesicherte Dateien gehen verloren.",

@@ -1,4 +1,5 @@
 {
+  "restoreSetupRequired": "Yedeği geri yüklemeden önce sunucuyu kurun.",
   "restoreMenu": "Yedeği geri yükle",
   "restorePrompt": "Dosya adı veya kesinti sonrası RECOVER",
   "restoreWarning": "Veritabanı, hesaplar, işler ve girdiler değiştirilir. Sonraki değişiklikler ve yedekte olmayan dosyalar kaybolur.",

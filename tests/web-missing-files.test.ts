@@ -381,11 +381,15 @@ describe("local file references", () => {
         ({ path, existing }) => [path, existing],
       );
     expect(
-      await found(tex`\input{Part}\bibliography{DB}`, {
+      await found(tex`\input{Part}\input{Notes/Chapter}\bibliography{DB}`, {
         "part.TEX": "",
+        "Notes/chapter.tex": "",
         "db.bib": "",
       }),
     ).toEqual([]);
+    expect(
+      await found(tex`\input{Notes/ÉTÉ}`, { "Notes/été.tex": "" }),
+    ).toEqual([["Notes/ÉTÉ.tex", "Notes/été.tex"]]);
     expect(
       await found(tex`\input{caf\u00e9}`.replace("\\u00e9", "\u00e9"), {
         "cafe\u0301.tex": "",

@@ -12,37 +12,48 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
+import { stripTypeScriptTypes } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, URL } from "node:url";
 
+import { isMainModule } from "../scripts/is-main-module.mjs";
 import { upstream } from "../scripts/github-cli.mjs";
 import { stageLegacyUnitPolicy } from "../scripts/host-mutation-policy.mjs";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
-process.umask(0o022);
-const [architecture, destination] = process.argv.slice(2);
-const cpu = { amd64: "x64", arm64: "arm64" }[architecture];
-if (!cpu || !destination || process.argv.length !== 4)
-  throw new Error("Usage: build-package.mjs amd64|arm64 OUTPUT_DIRECTORY");
-const version = JSON.parse(
-  await readFile(join(repository, "package.json")),
-).version;
-if (
-  typeof version !== "string" ||
-  !/^\d+\.\d+\.\d+(?:-rc\.[1-9]\d*)?$/.test(version)
-)
-  throw new Error("Unsupported package version");
-const packageVersion = version.replace("-rc.", "~rc.");
-const runtime = JSON.parse(
-  await readFile(new URL("./node-runtime.json", import.meta.url)),
-);
-const nodeName = `node-v${runtime.version}-linux-${cpu}`;
-const archiveName = `${nodeName}.tar.xz`;
-const work = await mkdtemp(join(tmpdir(), "n624-latex-deb-"));
-const output = resolve(destination);
-try {
+
+if (isMainModule(import.meta.url)) {
+  process.umask(0o022);
+  const work = await mkdtemp(join(tmpdir(), "n624-latex-deb-"));
+  try {
+    await buildPackage(work);
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+}
+
+async function buildPackage(work) {
+  const [architecture, destination] = process.argv.slice(2);
+  const cpu = { amd64: "x64", arm64: "arm64" }[architecture];
+  if (!cpu || !destination || process.argv.length !== 4)
+    throw new Error("Usage: build-package.mjs amd64|arm64 OUTPUT_DIRECTORY");
+  const version = JSON.parse(
+    await readFile(join(repository, "package.json")),
+  ).version;
+  if (
+    typeof version !== "string" ||
+    !/^\d+\.\d+\.\d+(?:-rc\.[1-9]\d*)?$/.test(version)
+  )
+    throw new Error("Unsupported package version");
+  const packageVersion = version.replace("-rc.", "~rc.");
+  const runtime = JSON.parse(
+    await readFile(new URL("./node-runtime.json", import.meta.url)),
+  );
+  const nodeName = `node-v${runtime.version}-linux-${cpu}`;
+  const archiveName = `${nodeName}.tar.xz`;
+  const output = resolve(destination);
   const archive = join(work, archiveName);
   const download = [
     "--disable",
@@ -138,113 +149,7 @@ try {
     join(library, "client", "LUCIDE-LICENSE.txt"),
     join(library, "LUCIDE-LICENSE.txt"),
   );
-  const server = join(library, "server");
-  for (const name of [
-    "n624-latex-server.mjs",
-    "server-setup-preflight.mjs",
-    "server-host-commands.mjs",
-    "setup-messages.mjs",
-    "server-config-cli.mjs",
-    "server-config-help.mjs",
-    "server-settings-inventory.mjs",
-    "image-update-policy.mjs",
-    "durable-storage.mjs",
-    "durable-file-batch.mjs",
-    "is-main-module.mjs",
-    "server-install-files.mjs",
-    "server-install-store.mjs",
-    "server-install-transaction.mjs",
-    "server-setup-units.mjs",
-    "setup-resource-review.mjs",
-    "host-resources.mjs",
-    "n624-setup-version.mjs",
-    "renderer-output-settings.mjs",
-    "scoped-renderer-storage.mjs",
-    "renderer-project-quota.py",
-    "environment.mjs",
-    "managed-release.mjs",
-    "release-build-policy.mjs",
-    "github-cli.mjs",
-    "upgrade-updater.sh",
-    "upgrade-updater.mjs",
-    "release-attestation.mjs",
-    "release-version.mjs",
-    "release-archive.mjs",
-    "updater-slot-entry.mjs",
-    "privileged-runtime.py",
-    "prepare-legacy-upgrade.py",
-    "host-mutation-boot.mjs",
-    "update-manager-helper-launcher.sh",
-    "updater-activation.mjs",
-    "updater-transport.mjs",
-    "install-github-cli.py",
-    "mutation-lock.mjs",
-    "inherited-mutation-lock.mjs",
-  ]) {
-    const path = join(server, "deploy/scripts", name);
-    await mkdir(join(server, "deploy/scripts"), { recursive: true });
-    await cp(join(repository, "deploy/scripts", name), path);
-    // The root-only bootstrap rejects writable package code. Do not inherit
-    // group write permissions from shared development checkouts.
-    await chmod(path, name.endsWith(".py") ? 0o755 : 0o644);
-  }
-  const units = {};
-  await stageLegacyUnitPolicy((name, contents) => {
-    units[name] = contents;
-  });
-  // Keep the isolated guard independent of the installed application's catalogs.
-  const messages = {};
-  const catalogs = join(repository, "apps/admin-web/locales/admin");
-  for (const file of await readdir(catalogs)) {
-    if (!file.endsWith(".json")) continue;
-    const {
-      policyPreflight,
-      preflightNotifyOnly,
-      completedSuccessfully,
-      updatePolicy,
-      applyAutomatically,
-    } = JSON.parse(await readFile(join(catalogs, file), "utf8"));
-    if (!completedSuccessfully || !updatePolicy || !applyAutomatically)
-      throw new Error(`Missing automatic update policy labels in ${file}`);
-    const preflightAutomatic = `${completedSuccessfully} · ${updatePolicy} — ${applyAutomatically}`;
-    messages[file.slice(0, -5)] = {
-      policyPreflight,
-      preflightNotifyOnly,
-      preflightAutomatic,
-    };
-  }
-  await writeFile(
-    join(server, "deploy/scripts/preflight.json"),
-    JSON.stringify({
-      version,
-      units,
-      messages,
-      verifier: { x86_64: upstream.get("x64"), aarch64: upstream.get("arm64") },
-    }),
-  );
-  const setupLocales = "deploy/scripts/setup-locales";
-  for (const relative of [
-    "packages/shared/src/locale.ts",
-    ...(await readdir(join(repository, setupLocales)))
-      .filter((name) => name.endsWith(".json"))
-      .map((name) => join(setupLocales, name)),
-  ]) {
-    const path = join(server, relative);
-    await mkdir(dirname(path), { recursive: true });
-    await cp(join(repository, relative), path);
-    await chmod(path, 0o644);
-  }
-  const setupCore = "packages/server-setup-core/src";
-  await mkdir(join(server, setupCore), { recursive: true });
-  for (const name of await readdir(join(repository, setupCore))) {
-    if (!name.endsWith(".mjs")) continue;
-    const path = join(server, setupCore, name);
-    await cp(join(repository, setupCore, name), path);
-    await chmod(path, 0o644);
-  }
-  const runtimeMetadata = join(server, "node-runtime.json");
-  await cp(join(repository, "deploy/apt/node-runtime.json"), runtimeMetadata);
-  await chmod(runtimeMetadata, 0o644);
+  await stageServer(join(library, "server"), version);
   for (const name of [
     "n624-latex",
     "latex-render",
@@ -303,6 +208,127 @@ try {
     ],
     { stdio: "inherit" },
   );
-} finally {
-  await rm(work, { recursive: true, force: true });
+}
+
+export async function stageServer(server, version) {
+  // Setup and restore diagnostics share the release's locale resolver.
+  // Strip its types here so the bootstrap needs only JavaScript at runtime.
+  const locale = "packages/shared/src/locale";
+  await mkdir(dirname(join(server, locale)), { recursive: true });
+  await writeFile(
+    join(server, locale + ".mjs"),
+    stripTypeScriptTypes(
+      await readFile(join(repository, locale + ".ts"), "utf8"),
+    ),
+    { mode: 0o644 },
+  );
+  await mkdir(join(server, "deploy/scripts"), { recursive: true });
+  for (const name of [
+    "n624-latex-server.mjs",
+    "server-setup-preflight.mjs",
+    "server-host-commands.mjs",
+    "setup-messages.mjs",
+    "server-config-cli.mjs",
+    "server-config-help.mjs",
+    "server-settings-inventory.mjs",
+    "runtime-builder-image.mjs",
+    "image-update-policy.mjs",
+    "durable-storage.mjs",
+    "durable-file-batch.mjs",
+    "is-main-module.mjs",
+    "server-install-files.mjs",
+    "server-install-store.mjs",
+    "server-install-transaction.mjs",
+    "server-setup-units.mjs",
+    "setup-resource-review.mjs",
+    "host-resources.mjs",
+    "n624-setup-version.mjs",
+    "renderer-output-settings.mjs",
+    "scoped-renderer-storage.mjs",
+    "renderer-project-quota.py",
+    "environment.mjs",
+    "managed-release.mjs",
+    "release-build-policy.mjs",
+    "github-cli.mjs",
+    "upgrade-updater.sh",
+    "upgrade-updater.mjs",
+    "release-attestation.mjs",
+    "release-version.mjs",
+    "release-archive.mjs",
+    "updater-slot-entry.mjs",
+    "privileged-runtime.py",
+    "prepare-legacy-upgrade.py",
+    "host-mutation-boot.mjs",
+    "update-manager-helper-launcher.sh",
+    "updater-activation.mjs",
+    "updater-transport.mjs",
+    "install-github-cli.py",
+    "mutation-lock.mjs",
+    "inherited-mutation-lock.mjs",
+  ]) {
+    const path = join(server, "deploy/scripts", name);
+    const source = join(repository, "deploy/scripts", name);
+    if (name === "setup-messages.mjs") {
+      const messages = await readFile(source, "utf8");
+      await writeFile(path, messages.replace(locale + ".ts", locale + ".mjs"));
+    } else {
+      await cp(source, path);
+    }
+    // The root-only bootstrap rejects writable package code. Do not inherit
+    // group write permissions from shared development checkouts.
+    await chmod(path, name.endsWith(".py") ? 0o755 : 0o644);
+  }
+  const units = {};
+  await stageLegacyUnitPolicy((name, contents) => {
+    units[name] = contents;
+  });
+  // Keep the isolated guard independent of the installed application's catalogs.
+  const messages = {};
+  const catalogs = join(repository, "apps/admin-web/locales/admin");
+  for (const file of await readdir(catalogs)) {
+    if (!file.endsWith(".json")) continue;
+    const {
+      policyPreflight,
+      preflightNotifyOnly,
+      completedSuccessfully,
+      updatePolicy,
+      applyAutomatically,
+    } = JSON.parse(await readFile(join(catalogs, file), "utf8"));
+    if (!completedSuccessfully || !updatePolicy || !applyAutomatically)
+      throw new Error(`Missing automatic update policy labels in ${file}`);
+    const preflightAutomatic = `${completedSuccessfully} · ${updatePolicy} — ${applyAutomatically}`;
+    messages[file.slice(0, -5)] = {
+      policyPreflight,
+      preflightNotifyOnly,
+      preflightAutomatic,
+    };
+  }
+  await writeFile(
+    join(server, "deploy/scripts/preflight.json"),
+    JSON.stringify({
+      version,
+      units,
+      messages,
+      verifier: { x86_64: upstream.get("x64"), aarch64: upstream.get("arm64") },
+    }),
+  );
+  const setupLocales = "deploy/scripts/setup-locales";
+  await mkdir(join(server, setupLocales), { recursive: true });
+  for (const name of await readdir(join(repository, setupLocales))) {
+    if (!name.endsWith(".json")) continue;
+    const path = join(server, setupLocales, name);
+    await cp(join(repository, setupLocales, name), path);
+    await chmod(path, 0o644);
+  }
+  const setupCore = "packages/server-setup-core/src";
+  await mkdir(join(server, setupCore), { recursive: true });
+  for (const name of await readdir(join(repository, setupCore))) {
+    if (!name.endsWith(".mjs")) continue;
+    const path = join(server, setupCore, name);
+    await cp(join(repository, setupCore, name), path);
+    await chmod(path, 0o644);
+  }
+  const runtimeMetadata = join(server, "node-runtime.json");
+  await cp(join(repository, "deploy/apt/node-runtime.json"), runtimeMetadata);
+  await chmod(runtimeMetadata, 0o644);
 }

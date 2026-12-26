@@ -1,4 +1,5 @@
 {
+  "restoreSetupRequired": "Przed przywróceniem kopii zapasowej skonfiguruj serwer.",
   "restoreMenu": "Przywróć kopię zapasową",
   "restorePrompt": "Nazwa pliku lub RECOVER po przerwaniu",
   "restoreWarning": "Zastępuje bazę danych, konta, zadania i dane wejściowe. Późniejsze zmiany i pliki spoza kopii zostaną utracone.",

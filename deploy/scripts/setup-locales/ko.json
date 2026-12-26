@@ -1,4 +1,5 @@
 {
+  "restoreSetupRequired": "백업을 복원하기 전에 서버 설정을 완료하세요.",
   "restoreMenu": "백업 복원",
   "restorePrompt": "파일 이름을 입력하세요. 중단 후에는 RECOVER",
   "restoreWarning": "데이터베이스, 계정, 작업 및 입력을 교체합니다. 이후 변경 사항과 백업에 없는 파일이 사라집니다.",

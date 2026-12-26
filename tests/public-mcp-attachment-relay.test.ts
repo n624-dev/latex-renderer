@@ -1687,7 +1687,16 @@ it.skipIf(!hasPreviousRelay)(
     expect((await f.invoke("get_render_artifacts", args)).error?.code).toBe(
       "renderer_upgrade_required",
     );
-    expect(f.localFetch).not.toHaveBeenCalled();
+    expect(f.localFetch).toHaveBeenCalledTimes(1);
+    const body = f.localFetch.mock.calls[0]?.[1]?.body;
+    if (typeof body !== "string")
+      throw new Error("Expected a JSON relay probe");
+    const probe = JSON.parse(body) as { operation: unknown };
+    expect(probe.operation).toEqual({
+      method: "tools/call",
+      name: "check_renderer_availability",
+      arguments: {},
+    });
     expect(
       (
         await f.invoke("get_render_artifacts", {

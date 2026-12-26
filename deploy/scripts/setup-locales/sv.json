@@ -1,4 +1,5 @@
 {
+  "restoreSetupRequired": "Konfigurera servern innan du återställer en säkerhetskopia.",
   "restoreMenu": "Återställ säkerhetskopia",
   "restorePrompt": "Filnamn eller RECOVER efter avbrott",
   "restoreWarning": "Ersätter databas, konton, jobb och indata. Senare ändringar och filer utanför kopian går förlorade.",

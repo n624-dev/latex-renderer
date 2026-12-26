@@ -1,4 +1,5 @@
 {
+  "restoreSetupRequired": "Před obnovením ze zálohy nastavte server.",
   "restoreMenu": "Obnovit zálohu",
   "restorePrompt": "Název souboru nebo RECOVER po přerušení",
   "restoreWarning": "Nahradí databázi, účty, úlohy a vstupy. Pozdější změny a soubory mimo zálohu se ztratí.",
