@@ -128,7 +128,10 @@ const declarations = [
     "rendererEnvWithImage",
     "reconcileDesired",
     "rollback",
-  ].map((name) => new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n\\}`)),
+  ].map(
+    (name) =>
+      new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?\\n\\}(?=\\n)`),
+  ),
 ]
   .map((pattern) => {
     const declaration = source.match(pattern)?.[0];
@@ -1180,7 +1183,9 @@ describe("Image Manager update policy", () => {
     ]
       .map(
         (name) =>
-          source.match(new RegExp(`function ${name}\\([\\s\\S]*?\\n\\}`))?.[0],
+          source.match(
+            new RegExp(`function ${name}\\([\\s\\S]*?\\n\\}(?=\\n)`),
+          )?.[0],
       )
       .join("\n");
     const reconcile = `${sharedFunctions}\n${previousManager}\nreconcileDesired({})`;
