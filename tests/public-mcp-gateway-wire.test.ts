@@ -1436,6 +1436,10 @@ describe("public gateway wire", () => {
       `${capabilitiesPath}.sourceLimits`,
       sourceLimits,
     );
+    // Clients that pass only text to the model get the same result.
+    expect(
+      JSON.parse(publicCapabilities.result.content[0]?.text ?? "null"),
+    ).toEqual(publicCapabilities.result.structuredContent.result);
     expect(publicCapabilities).toHaveProperty(
       `${capabilitiesPath}.transportLimits`,
       {

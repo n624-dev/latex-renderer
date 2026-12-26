@@ -280,12 +280,7 @@ export function createPublicMcp(options: {
                   };
               }
             }
-            const content: CallToolResult["content"] = [
-              {
-                type: "text",
-                text: "See the structured result from the selected LaTeX Renderer.",
-              },
-            ];
+            const content: CallToolResult["content"] = [];
             if (
               name === "get_source_attachment_status" &&
               isRecord(structuredContent.result)
@@ -389,6 +384,14 @@ export function createPublicMcp(options: {
                     data: item.data,
                   });
               }
+            // Some clients pass only text to the model. Build it last, from the
+            // values whose references belong to this connection. A log or
+            // diagnostics report already has its own complete text.
+            if (!logDetails)
+              content.unshift({
+                type: "text",
+                text: resultText(structuredContent),
+              });
             return withNativeDownloads(
               { structuredContent, content },
               links,
@@ -790,6 +793,16 @@ function describeRecovery(result: unknown): string | undefined {
       "After a lost reply, call get_source_upload_status with this upload ID and continue at receivedBytes.",
     );
   return lines.length ? lines.join("\n") : undefined;
+}
+
+const maxResultTextLength = 80_000;
+
+/** The structured result as JSON for clients that show the model only text. */
+function resultText(structuredContent: Record<string, unknown>): string {
+  const text = JSON.stringify(structuredContent.result ?? structuredContent);
+  return text.length <= maxResultTextLength
+    ? text
+    : `${text.slice(0, maxResultTextLength)}\n[Shortened after ${maxResultTextLength} of ${text.length} characters. Ask for a smaller page or range.]`;
 }
 
 /** Diagnostics or log range as text, with the public Job ID and cursor. */

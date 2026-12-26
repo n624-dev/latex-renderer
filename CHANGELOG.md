@@ -10,6 +10,7 @@
 - On v1.7.x or earlier, update to v1.8.2 first with the [update guide](https://latex-render.n624.jp/en/docs/updates/).
 
 - ChatGPT can finish connecting through the public MCP gateway. The document probe no longer publishes a font name pattern that ChatGPT cannot read, which made it refuse the whole tool list.
+- Claude and other clients that read only the text of a tool result now receive the full result through the public MCP gateway instead of a reference to the structured data.
 
 ## 1.10.0 - 2026-12-26
 
