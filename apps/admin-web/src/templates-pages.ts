@@ -8,6 +8,7 @@ import type { StatusSnapshot } from "./status-probe.js";
 export function homePage(
   locale: DisplayLocale = "ja",
   origin?: string,
+  footer = "",
 ): string {
   const t = siteText(locale);
   const doc = (slug: string) => docUrl(slug, locale);
@@ -19,7 +20,7 @@ export function homePage(
   });
   return shell(
     t("home"),
-    `<div class="hero" data-public-page="home"><h1>${escapeHtml(t("convert"))}</h1><p>${escapeHtml(t("homeDescription"))}</p><div class="actions"><a class="button" href="/app/">${escapeHtml(t("convertInBrowser"))}</a><a class="button secondary" href="/${locale}/downloads/">${escapeHtml(t("downloadClient"))}</a><a class="button ghost" href="${doc("index")}">${escapeHtml(t("readGuides"))}</a></div></div><section><h2>${escapeHtml(t("getStarted"))}</h2><p>${escapeHtml(t("homeSignIn"))} ${methods}</p><p>${escapeHtml(t("homeFailure"))}</p></section>`,
+    `<div class="hero" data-public-page="home"><h1>${escapeHtml(t("convert"))}</h1><p>${escapeHtml(t("homeDescription"))}</p><div class="actions"><a class="button" href="/app/">${escapeHtml(t("convertInBrowser"))}</a><a class="button secondary" href="/${locale}/downloads/">${escapeHtml(t("downloadClient"))}</a><a class="button ghost" href="${doc("index")}">${escapeHtml(t("readGuides"))}</a></div></div><section><h2>${escapeHtml(t("getStarted"))}</h2><p>${escapeHtml(t("homeSignIn"))} ${methods}</p><p>${escapeHtml(t("homeFailure"))}</p></section>${footer}`,
     locale,
     {
       languageUrl: (choice) => `/${choice}/`,

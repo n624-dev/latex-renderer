@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { displayLocales } from "../packages/shared/src/locale.js";
+import { PUBLIC_ORIGIN } from "../packages/shared/src/version.js";
 import { publicWebFontFiles } from "../apps/admin-web/src/assets/font-assets.js";
 import { createWebApp } from "../apps/admin-web/src/app.js";
 import { createPublicStaticAssets } from "../apps/admin-web/src/static-site.js";
@@ -19,6 +20,114 @@ const distribution = {
   rendererOpenApi: bytes,
   adminOpenApi: bytes,
 };
+
+describe("official site policies", () => {
+  const titles = {
+    privacy: { ja: "プライバシーポリシー", en: "Privacy policy" },
+    terms: { ja: "利用規約", en: "Terms of service" },
+  };
+  const policyPath = /(?:^|\/)(?:privacy|terms)\//;
+
+  it("links the two translations and defaults to Japanese", () => {
+    const assets = new Map(
+      createPublicStaticAssets(distribution, PUBLIC_ORIGIN).map(
+        ({ path, content }) => [path, content],
+      ),
+    );
+    const sitemap = String(assets.get("sitemap.xml"));
+    expect(sitemap).toContain('xmlns:xhtml="http://www.w3.org/1999/xhtml"');
+    expect(sitemap).toContain(`<loc>${PUBLIC_ORIGIN}/ja/docs/</loc>`);
+    for (const [slug, title] of Object.entries(titles)) {
+      for (const locale of ["", ...displayLocales]) {
+        const prefix = locale ? `${locale}/` : "";
+        const target = locale === "ja" ? "ja" : "en";
+        expect(assets.get(`${prefix}index.html`)).toContain(
+          `href="/${target}/${slug}/" lang="${target}"`,
+        );
+        const path = `${prefix}${slug}/`;
+        const html = assets.get(`${path}index.html`);
+        if (locale && locale !== "ja" && locale !== "en") {
+          expect(html).toBeUndefined();
+          continue;
+        }
+        const lang = locale === "en" ? "en" : "ja";
+        const canonical = `${PUBLIC_ORIGIN}/${lang}/${slug}/`;
+        expect(html).toContain(`<html lang="${lang}">`);
+        expect(html).toContain(
+          `<title>${title[lang]} | LaTeX Renderer</title>`,
+        );
+        expect(html).toContain(
+          lang === "ja" ? "2026年12月26日" : "December 26, 2026",
+        );
+        expect(html).toContain(`<link rel="canonical" href="${canonical}">`);
+        expect(html).not.toMatch(
+          /Proposed|確認事項|operator to confirm|public-locale-entry/,
+        );
+        expect(String(html).match(/<script\b/g)).toHaveLength(1);
+        expect(html).toContain('src="/assets/site.js?');
+        expect(html).toContain("contact@n624.jp");
+        if (slug === "privacy") {
+          expect(html).toContain(
+            'href="https://www.cloudflare.com/privacypolicy/"',
+          );
+          expect(html).toContain(
+            'href="https://latex-mcp.n624.jp/oauth/connection"',
+          );
+        }
+        expect(assets.get("_redirects")).toContain(
+          `/${path.slice(0, -1)} /${path} 308\n`,
+        );
+        const entry = sitemap
+          .split("\n")
+          .find((line) => line.includes(`<loc>${canonical}</loc>`));
+        expect(String(html).match(/<a [^>]*hreflang=/g)).toHaveLength(2);
+        for (const choice of ["ja", "en"]) {
+          const url = `/${choice}/${slug}/`;
+          expect(html).toContain(`<a href="${url}" lang="${choice}"`);
+          const alternate = `rel="alternate" hreflang="${choice}" href="${PUBLIC_ORIGIN}${url}"`;
+          expect(html).toContain(alternate);
+          expect(entry).toContain(alternate);
+        }
+      }
+      expect(sitemap).not.toContain(`<loc>${PUBLIC_ORIGIN}/${slug}/</loc>`);
+    }
+  });
+
+  it.each([undefined, "https://renderer.example.com"])(
+    "omits policies for origin %s",
+    (origin) => {
+      for (const { path, content } of createPublicStaticAssets(
+        distribution,
+        origin,
+      )) {
+        expect(path).not.toMatch(policyPath);
+        if (
+          path === "_redirects" ||
+          path.endsWith(".html") ||
+          path === "sitemap.xml"
+        )
+          expect(content).not.toMatch(policyPath);
+      }
+    },
+  );
+
+  it("keeps policies off the server even when its origin matches", async () => {
+    const app = createWebApp(distribution, undefined, undefined, PUBLIC_ORIGIN);
+    for (const prefix of ["", "/ja", "/en"]) {
+      expect(await (await app.request(`${prefix}/`)).text()).not.toMatch(
+        policyPath,
+      );
+      for (const slug of Object.keys(titles))
+        for (const ending of ["", "/"])
+          expect((await app.request(`${prefix}/${slug}${ending}`)).status).toBe(
+            404,
+          );
+    }
+    expect(await (await app.request("/sitemap.xml")).text()).not.toMatch(
+      policyPath,
+    );
+  });
+});
 
 describe("public web static build", () => {
   it("emits all public routes without administrator assets", () => {

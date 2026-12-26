@@ -429,6 +429,12 @@ if [ "$deployment_mode" = cloudflare ]; then
   deployment_checkpoint prepared-client-verification
   run_deployment_pnpm verify:mcpb
   run_deployment_pnpm exec node "$build_root/apps/public-web/build.mjs"
+  # The sealed release was built without an origin. Only the deployment
+  # build includes the official site's policies and localized links.
+  official_origin=$("$LATEX_RENDERER_DEPLOY_NODE" -p 'require("./packages/shared/src/version.ts").PUBLIC_ORIGIN')
+  if [ "${public_origin%/}" = "$official_origin" ]; then
+    public_asset_root=$build_root
+  fi
 fi
 
 # Freeze all TeX environment mutations before prepare-host changes the current

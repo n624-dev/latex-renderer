@@ -4,6 +4,8 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath, URL, URLSearchParams } from "node:url";
 
 import { publicWebWorkerPaths } from "../../packages/server-setup-core/src/public-routing.mjs";
+import { displayLocales } from "../../packages/shared/src/locale.ts";
+import { PUBLIC_ORIGIN } from "../../packages/shared/src/version.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 const apiBase = "https://api.cloudflare.com/client/v4";
@@ -29,7 +31,18 @@ export function hostnameFromOrigin(origin) {
 }
 
 export function desiredPublicWorkerPatterns(hostname) {
-  return publicWebWorkerPaths.map((path) => `${hostname}${path}`);
+  const paths = [...publicWebWorkerPaths];
+  if (hostname === new URL(PUBLIC_ORIGIN).hostname) {
+    // The origin server has no policies or links to them.
+    paths.push(
+      "/sitemap.xml",
+      ...displayLocales.map((locale) => `/${locale}/`),
+    );
+    for (const prefix of ["", "/ja", "/en"])
+      for (const slug of ["privacy", "terms"])
+        paths.push(`${prefix}/${slug}`, `${prefix}/${slug}/*`);
+  }
+  return paths.map((path) => `${hostname}${path}`);
 }
 
 export function planPublicWorkerRoutes(

@@ -3,7 +3,7 @@
     "D9: the reviewer environment and account (dedicated Review Sample project, no MFA, sample data only) need the maintainer's confirmation; credentials go only in the submission form, never in this file.",
     "D9: confirm that the latest saved revision of Review Sample compiles to PDF and has an introduction with a different final sentence. Reset the shared draft and sample data before repeating the edit case.",
     "D9: review.demo_recording_url is not set yet. Add the reviewer-accessible demo video URL before submission.",
-    "D8: privacyPolicyURL and termsOfServiceURL point at the planned site pages, which must be published and approved before submission."
+    "D8: verify that privacyPolicyURL and termsOfServiceURL are publicly accessible without sign-in before submission."
   ],
   "description": "Create and edit LaTeX documents, compile them to PDF, and check the results in ChatGPT.",
   "interface": {

@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { PUBLIC_ORIGIN } from "../packages/shared/src/version.js";
+import { displayLocales } from "../packages/shared/src/locale.js";
 import {
   desiredPublicWorkerPatterns,
   planPublicWorkerRoutes,
@@ -9,6 +11,23 @@ describe("public Worker Route reconciliation", () => {
   const script = "latex-renderer-public-web";
   const patterns = desiredPublicWorkerPatterns(hostname);
   const options = { patterns, script };
+
+  it("routes the policies, localized homes and sitemap only on the official host", () => {
+    const host = new URL(PUBLIC_ORIGIN).hostname;
+    const official = desiredPublicWorkerPatterns(host);
+    const paths = [
+      "/sitemap.xml",
+      ...displayLocales.map((locale) => `/${locale}/`),
+    ];
+    for (const prefix of ["", "/ja", "/en"])
+      for (const slug of ["privacy", "terms"])
+        paths.push(`${prefix}/${slug}`, `${prefix}/${slug}/*`);
+    for (const path of paths) {
+      expect(official).toContain(host + path);
+      expect(patterns).not.toContain(hostname + path);
+    }
+    expect(official).not.toContain(`${host}/en/*`);
+  });
 
   it("adds only the explicit public paths and preserves unrelated routes", () => {
     const gateway = {
