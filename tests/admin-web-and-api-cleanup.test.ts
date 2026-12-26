@@ -1071,7 +1071,9 @@ describe("public and administrative Web", () => {
     expect(adminScript).toContain("showModal()");
     expect(adminScript).toContain("renderScopes");
     expect(adminScript).toContain("adminScopes");
-    expect(adminScript).toMatch(/pageSize:\s*["']50["']/);
+    expect(adminScript).toMatch(
+      /new URLSearchParams\(\{\s*pageSize:\s*["']50["']\s*\}\)/,
+    );
     expect(adminScript).toMatch(
       /jobTerminal\.has\(job\.status\)\s*&&\s*job\.source_id/,
     );

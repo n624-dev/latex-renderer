@@ -239,16 +239,17 @@ the release build and low-memory options.
 
 ### What CI runs
 
-After `pnpm install --frozen-lockfile`, these three commands reproduce the main
+After `pnpm install --frozen-lockfile`, these four commands reproduce the main
 checks of the `validate` job on your machine:
 
 ```bash
+pnpm format:check
 pnpm check
 pnpm test:browser:built
 pnpm verify:mcpb
 ```
 
-These three commands do not reproduce all of CI. CI also runs:
+These four commands do not reproduce all of CI. CI also runs:
 
 - the secret scans;
 - the Go native tests and the native LAN HTTPS process test. The Go step in CI
