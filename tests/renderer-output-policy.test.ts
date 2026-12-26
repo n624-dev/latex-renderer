@@ -1,5 +1,8 @@
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { execFileSync, type ExecFileSyncOptionsWithStringEncoding } from "node:child_process";
+import {
+  execFileSync,
+  type ExecFileSyncOptionsWithStringEncoding,
+} from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -52,13 +55,19 @@ it.each(["zfs-quota", "btrfs-quota", "external-storage"] as const)(
       reasonCode: "preparation-required",
       protection: "monitoring-only",
     });
-    expect(status.fallbackReason).toContain("/var/lib/latex-renderer/output-storage");
+    expect(status.fallbackReason).toContain(
+      "/var/lib/latex-renderer/output-storage",
+    );
   },
 );
 
 it("distinguishes partial protection from the application's exact file-count checks", () => {
   expect(
-    rendererOutputStatus({ backend: "xfs-project", byteLimitEffective: true, lastVerification: { result: "verified", source: "worker", at: null } }),
+    rendererOutputStatus({
+      backend: "xfs-project",
+      byteLimitEffective: true,
+      lastVerification: { result: "verified", source: "worker", at: null },
+    }),
   ).toMatchObject({
     configuredMode: "auto",
     effectiveMode: "project-quota",
@@ -81,10 +90,14 @@ it("distinguishes partial protection from the application's exact file-count che
 });
 
 it("keeps host-prepared hard ceilings pending until the Worker verifies them", () => {
-  expect(rendererOutputStatus({
-    backend: "ext4-loop", byteLimitEffective: true, fileCountLimitEffective: true,
-    lastVerification: { result: "verified", source: "host", at: null },
-  })).toMatchObject({ protection: "monitoring-only", enforced: false });
+  expect(
+    rendererOutputStatus({
+      backend: "ext4-loop",
+      byteLimitEffective: true,
+      fileCountLimitEffective: true,
+      lastVerification: { result: "verified", source: "host", at: null },
+    }),
+  ).toMatchObject({ protection: "monitoring-only", enforced: false });
 });
 
 it("does not reuse a worker verification across changed limits, modes, or host preparation", () => {

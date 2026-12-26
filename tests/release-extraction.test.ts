@@ -126,7 +126,10 @@ it("rejects a copy whose ownership did not become root after sealing", async () 
 async function fixture() {
   // A single-user Linux namespace can report system files with the overflow
   // UID. Model only the package owner there, and still run the actual extractor.
-  if (process.platform === "linux" && !/^\s*0\s+/m.test(await fs.readFile("/proc/self/uid_map", "utf8"))) {
+  if (
+    process.platform === "linux" &&
+    !/^\s*0\s+/m.test(await fs.readFile("/proc/self/uid_map", "utf8"))
+  ) {
     const actual = await vi.importActual<typeof fs>("node:fs/promises");
     vi.mocked(fs.lstat).mockImplementation(async (path) => {
       const info = await actual.lstat(path);

@@ -3,7 +3,10 @@ import {
   type AdminRenderMessage,
 } from "./admin-render-messages.js";
 import { UploadDiagnostic, type UploadMessages } from "./upload-messages.js";
-import { checkJobStatusNow, jobStatusWait } from "../browser/job-status-wait.js";
+import {
+  checkJobStatusNow,
+  jobStatusWait,
+} from "../browser/job-status-wait.js";
 import { storageDiagnosticsPreference } from "@latex-renderer/contracts/storage-diagnostics";
 import {
   describeHostResourceWait,
@@ -223,8 +226,7 @@ export async function runBoundedBatch<T>(
 
 export function inspectZip(bytes: Uint8Array): ZipInspection {
   const inspected = inspectZipCandidates(bytes);
-  if (!inspected.hasMainTex)
-    throw UploadDiagnostic.create("zipRootMain");
+  if (!inspected.hasMainTex) throw UploadDiagnostic.create("zipRootMain");
   return { entries: inspected.entries, files: inspected.files, mainTex: true };
 }
 
@@ -248,8 +250,7 @@ export function inspectZipCandidates(
   const signature = (offset: number, expected: number): boolean =>
     offset >= 0 && offset + 4 <= view.byteLength && uint32(offset) === expected;
 
-  if (bytes.byteLength < 22)
-    throw UploadDiagnostic.create("zipInvalid");
+  if (bytes.byteLength < 22) throw UploadDiagnostic.create("zipInvalid");
   const minimum = Math.max(0, bytes.byteLength - 65_557);
   let eocd = -1;
   for (let offset = bytes.byteLength - 22; offset >= minimum; offset -= 1) {
@@ -280,7 +281,9 @@ export function inspectZipCandidates(
     throw UploadDiagnostic.create("zip64");
   }
   if (entries > limits.maxZipEntries)
-    throw UploadDiagnostic.create("zipEntries", { limit: limits.maxZipEntries });
+    throw UploadDiagnostic.create("zipEntries", {
+      limit: limits.maxZipEntries,
+    });
   const directoryEnd = directoryOffset + directorySize;
   if (directoryEnd > eocd || directoryEnd > bytes.byteLength) {
     throw UploadDiagnostic.create("zipDirectory");
@@ -302,8 +305,7 @@ export function inspectZipCandidates(
     const extraLength = uint16(cursor + 30);
     const commentLength = uint16(cursor + 32);
     const next = cursor + 46 + nameLength + extraLength + commentLength;
-    if (next > directoryEnd)
-      throw UploadDiagnostic.create("zipTruncated");
+    if (next > directoryEnd) throw UploadDiagnostic.create("zipTruncated");
     const nameBytes = bytes.subarray(cursor + 46, cursor + 46 + nameLength);
     if ((flags & 0x800) === 0 && nameBytes.some((value) => value > 0x7f)) {
       throw UploadDiagnostic.create("zipNameEncoding");
@@ -317,13 +319,19 @@ export function inspectZipCandidates(
     if (!name.endsWith("/")) {
       files += 1;
       if (files > limits.maxFileCount)
-        throw UploadDiagnostic.create("fileCount", { limit: limits.maxFileCount });
+        throw UploadDiagnostic.create("fileCount", {
+          limit: limits.maxFileCount,
+        });
       const fileBytes = uint32(cursor + 24);
       if (fileBytes > limits.maxUploadBytes)
-        throw UploadDiagnostic.create("zipMemberSize", { limit: limits.maxUploadBytes });
+        throw UploadDiagnostic.create("zipMemberSize", {
+          limit: limits.maxUploadBytes,
+        });
       extractedBytes += fileBytes;
       if (extractedBytes > limits.maxExtractedBytes)
-        throw UploadDiagnostic.create("zipExpandedSize", { limit: limits.maxExtractedBytes });
+        throw UploadDiagnostic.create("zipExpandedSize", {
+          limit: limits.maxExtractedBytes,
+        });
       if (name === "main.tex") mainTex = true;
       if (name.toLowerCase().endsWith(".tex"))
         // The extractor preserves ZIP spelling. Normalize only duplicate keys,
@@ -332,8 +340,7 @@ export function inspectZipCandidates(
     }
     cursor = next;
   }
-  if (cursor !== directoryEnd)
-    throw UploadDiagnostic.create("zipDirectory");
+  if (cursor !== directoryEnd) throw UploadDiagnostic.create("zipDirectory");
   if (texFiles.length === 0) throw UploadDiagnostic.create("noTex");
   return { entries, files, texFiles, hasMainTex: mainTex };
 }
@@ -411,7 +418,10 @@ async function zipSelectedFiles(
 ): Promise<Uint8Array<ArrayBuffer> | undefined> {
   const writer = browserZipWriter(files.length, maxFiles, limit);
   const chunks: Uint8Array[] = [];
-  for (const { file: entry, name } of sortZipFiles(files, (item) => item.name)) {
+  for (const { file: entry, name } of sortZipFiles(
+    files,
+    (item) => item.name,
+  )) {
     checkZipEntryName(name);
     const member = writer.member();
     const { file, size } = entry;
@@ -475,7 +485,10 @@ export function parseRenderTicket(
   expectedOrigin: string,
 ): BrowserRenderTicket {
   if (typeof value !== "object" || value === null)
-    throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid render ticket response");
+    throw new RenderDiagnostic(
+      "INVALID_RESPONSE",
+      "Invalid render ticket response",
+    );
   const record = value as Record<string, unknown>;
   const jobId = record.jobId;
   const uploadTicket = record.uploadTicket;
@@ -493,7 +506,10 @@ export function parseRenderTicket(
     typeof expiresAt !== "string" ||
     !Number.isFinite(Date.parse(expiresAt))
   ) {
-    throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid render ticket response");
+    throw new RenderDiagnostic(
+      "INVALID_RESPONSE",
+      "Invalid render ticket response",
+    );
   }
   const url = new URL(uploadUrl);
   const expected = new URL(
@@ -508,7 +524,10 @@ export function parseRenderTicket(
     url.search !== "" ||
     url.hash !== ""
   ) {
-    throw new RenderDiagnostic("UNEXPECTED_ENDPOINT", "Upload URL does not match the public renderer API");
+    throw new RenderDiagnostic(
+      "UNEXPECTED_ENDPOINT",
+      "Upload URL does not match the public renderer API",
+    );
   }
   return {
     jobId,
@@ -558,14 +577,20 @@ export function parseJobStatus(
       record.previewPageCount < 1 ||
       record.previewPageCount > 100)
   )
-    throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid preview page count");
+    throw new RenderDiagnostic(
+      "INVALID_RESPONSE",
+      "Invalid preview page count",
+    );
   let previewRecovery: BrowserJobStatus["previewRecovery"];
   if (record.previewRecovery !== undefined) {
     if (
       typeof record.previewRecovery !== "object" ||
       record.previewRecovery === null
     )
-      throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid preview recovery");
+      throw new RenderDiagnostic(
+        "INVALID_RESPONSE",
+        "Invalid preview recovery",
+      );
     const { page, state, errorCode, retryable, retryUrl } =
       record.previewRecovery as Record<string, unknown>;
     const expectedRetryUrl = retryable
@@ -578,7 +603,10 @@ export function parseJobStatus(
       typeof retryable !== "boolean" ||
       retryUrl !== expectedRetryUrl
     )
-      throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid preview recovery");
+      throw new RenderDiagnostic(
+        "INVALID_RESPONSE",
+        "Invalid preview recovery",
+      );
     previewRecovery = {
       page,
       state,
@@ -693,7 +721,10 @@ export function parseJobArtifact(
       type !== "preview" ||
       !/^previews\/page-[0-9]{1,3}\.png$/.test(relativePath)
     )
-      throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid preview metadata");
+      throw new RenderDiagnostic(
+        "INVALID_RESPONSE",
+        "Invalid preview metadata",
+      );
     expectedUrl = `/api/v1/jobs/${encodeURIComponent(jobId)}/previews/${encodeURIComponent(relativePath.slice("previews/".length))}`;
   } else {
     const flat =
@@ -711,11 +742,17 @@ export function parseJobArtifact(
         (type === "errors" && relativePath === "svg/errors.json") ||
         (type === "dependencies" && relativePath === "svg/dependencies.json");
     if (!flat && !svgManifest && !svgObject && !svgDiagnostic)
-      throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid artifact metadata");
+      throw new RenderDiagnostic(
+        "INVALID_RESPONSE",
+        "Invalid artifact metadata",
+      );
     expectedUrl = `/api/v1/jobs/${encodeURIComponent(jobId)}/artifacts/${relativePath.split("/").map(encodeURIComponent).join("/")}`;
   }
   if (downloadUrl !== expectedUrl)
-    throw new RenderDiagnostic("UNEXPECTED_ENDPOINT", "Artifact URL does not match the job");
+    throw new RenderDiagnostic(
+      "UNEXPECTED_ENDPOINT",
+      "Artifact URL does not match the job",
+    );
   return {
     type,
     relativePath,
@@ -787,10 +824,16 @@ function parseAdminRenderTargets(value: unknown): AdminRenderTarget[] {
     !("items" in value) ||
     !Array.isArray((value as { items?: unknown }).items)
   )
-    throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid render target response");
+    throw new RenderDiagnostic(
+      "INVALID_RESPONSE",
+      "Invalid render target response",
+    );
   return (value as { items: unknown[] }).items.map((item) => {
     if (typeof item !== "object" || item === null)
-      throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid render target response");
+      throw new RenderDiagnostic(
+        "INVALID_RESPONSE",
+        "Invalid render target response",
+      );
     const row = item as Record<string, unknown>;
     for (const key of [
       "apiKeyId",
@@ -801,7 +844,10 @@ function parseAdminRenderTargets(value: unknown): AdminRenderTarget[] {
       "userLabel",
     ] as const)
       if (typeof row[key] !== "string" || row[key].length === 0)
-        throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid render target response");
+        throw new RenderDiagnostic(
+          "INVALID_RESPONSE",
+          "Invalid render target response",
+        );
     return row as unknown as AdminRenderTarget;
   });
 }
@@ -900,7 +946,10 @@ export function parseSourceTicket(
     url.username !== "" ||
     url.password !== ""
   )
-    throw new RenderDiagnostic("UNEXPECTED_ENDPOINT", "Upload URL does not match the public renderer API");
+    throw new RenderDiagnostic(
+      "UNEXPECTED_ENDPOINT",
+      "Upload URL does not match the public renderer API",
+    );
   return {
     sourceId: row.sourceId,
     uploadRequired: true,
@@ -962,7 +1011,10 @@ export async function createAdminSourceRef(
     ),
     value = await responseJson(response);
   if (typeof value !== "object" || value === null)
-    throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid source reference response");
+    throw new RenderDiagnostic(
+      "INVALID_RESPONSE",
+      "Invalid source reference response",
+    );
   const row = value as Record<string, unknown>;
   if (
     typeof row.sourceRef !== "string" ||
@@ -970,7 +1022,10 @@ export async function createAdminSourceRef(
     typeof row.expiresAt !== "string" ||
     !Number.isFinite(Date.parse(row.expiresAt))
   )
-    throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid source reference response");
+    throw new RenderDiagnostic(
+      "INVALID_RESPONSE",
+      "Invalid source reference response",
+    );
   return { sourceRef: row.sourceRef, expiresAt: row.expiresAt };
 }
 
@@ -981,7 +1036,10 @@ export async function uploadSourceZip(
 ): Promise<void> {
   if (!ticket.uploadRequired) return;
   if (ticket.uploadUrl === undefined || ticket.uploadTicket === undefined)
-    throw new RenderDiagnostic("INVALID_RESPONSE", "Missing source upload ticket");
+    throw new RenderDiagnostic(
+      "INVALID_RESPONSE",
+      "Missing source upload ticket",
+    );
   const response = await fetcher(ticket.uploadUrl, {
     method: "PUT",
     headers: {
@@ -1017,7 +1075,13 @@ export async function createAdminSourceRenderTicket(
           "X-CSRF-Token": csrfToken,
           "Idempotency-Key": idempotencyKey,
         },
-        body: JSON.stringify({ apiKeyId, sourceId, entrypoint, outputs, engine }),
+        body: JSON.stringify({
+          apiKeyId,
+          sourceId,
+          entrypoint,
+          outputs,
+          engine,
+        }),
         cache: "no-store",
         credentials: "same-origin",
         redirect: "error",
@@ -1117,7 +1181,10 @@ export async function fetchRenderArtifact(
 ): Promise<Blob> {
   const url = new URL(artifact.downloadUrl, origin);
   if (url.origin !== new URL(origin).origin)
-    throw new RenderDiagnostic("UNEXPECTED_ENDPOINT", "Artifact origin does not match the public renderer API");
+    throw new RenderDiagnostic(
+      "UNEXPECTED_ENDPOINT",
+      "Artifact origin does not match the public renderer API",
+    );
   url.searchParams.set(
     "fresh",
     `${Date.now()}-${globalThis.crypto.randomUUID()}`,
@@ -1136,10 +1203,16 @@ export async function fetchRenderArtifact(
   if (!response.ok) throw await responseError(response);
   const blob = await response.blob();
   if (blob.size !== artifact.size)
-    throw new RenderDiagnostic("ARTIFACT_MISMATCH", "Artifact size does not match");
+    throw new RenderDiagnostic(
+      "ARTIFACT_MISMATCH",
+      "Artifact size does not match",
+    );
   const digest = await sha256Hex(new Uint8Array(await blob.arrayBuffer()));
   if (digest !== artifact.sha256)
-    throw new RenderDiagnostic("ARTIFACT_MISMATCH", "Artifact SHA-256 does not match");
+    throw new RenderDiagnostic(
+      "ARTIFACT_MISMATCH",
+      "Artifact SHA-256 does not match",
+    );
   return blob;
 }
 
@@ -1199,7 +1272,10 @@ export async function withAdminJobTicket<T>(
           }),
         )) as { csrfToken?: unknown };
         if (typeof session.csrfToken !== "string" || !session.csrfToken)
-          throw new RenderDiagnostic("SESSION_UNCONFIRMED", "Session could not be confirmed after signing in again");
+          throw new RenderDiagnostic(
+            "SESSION_UNCONFIRMED",
+            "Session could not be confirmed after signing in again",
+          );
         response = await request(session.csrfToken);
       }
       const value = (await responseJson(
@@ -1213,7 +1289,10 @@ export async function withAdminJobTicket<T>(
         !Number.isFinite(Date.parse(value.expiresAt)) ||
         Date.parse(value.expiresAt) <= Date.now()
       )
-        throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid job ticket renewal");
+        throw new RenderDiagnostic(
+          "INVALID_RESPONSE",
+          "Invalid job ticket renewal",
+        );
       access.jobTicket = value.jobTicket;
       access.expiresAt = value.expiresAt;
     })();
@@ -1507,7 +1586,9 @@ export function installRenderWorkflow(
         const file = zips[0] as File;
         if (file.size === 0) throw UploadDiagnostic.create("zipInvalid");
         if (file.size > sourceLimits.maxUploadBytes)
-          throw UploadDiagnostic.create("zipSize", { limit: sourceLimits.maxUploadBytes });
+          throw UploadDiagnostic.create("zipSize", {
+            limit: sourceLimits.maxUploadBytes,
+          });
         const bytes = new Uint8Array(await file.arrayBuffer()),
           found = inspectZipCandidates(bytes, sourceLimits),
           sha = await sha256Hex(bytes);
@@ -1532,7 +1613,10 @@ export function installRenderWorkflow(
         if (files.length > 200)
           throw new Error(message("renderDocumentLimit", { limit: 200 }));
         for (const file of tex) {
-          if (file.size <= 0) throw new Error(message("selectedFileIsEmpty", { name: file.name }));
+          if (file.size <= 0)
+            throw new Error(
+              message("selectedFileIsEmpty", { name: file.name }),
+            );
           const archiveTooLarge = () =>
             new Error(
               message("zippedFileTooLarge", {
@@ -1589,22 +1673,31 @@ export function installRenderWorkflow(
                 (segment) => !segment || segment === "." || segment === "..",
               )
           )
-            throw new Error(message("filePathUnavailable", { name: file.name }));
+            throw new Error(
+              message("filePathUnavailable", { name: file.name }),
+            );
           return { name, size: file.size, file };
         });
         if (entries.some(({ size }) => size > sourceLimits.maxUploadBytes))
-          throw UploadDiagnostic.create("zipMemberSize", { limit: sourceLimits.maxUploadBytes });
+          throw UploadDiagnostic.create("zipMemberSize", {
+            limit: sourceLimits.maxUploadBytes,
+          });
         if (
           entries.reduce((total, { size }) => total + size, 0) >
           sourceLimits.maxExtractedBytes
         )
-          throw UploadDiagnostic.create("zipExpandedSize", { limit: sourceLimits.maxExtractedBytes });
+          throw UploadDiagnostic.create("zipExpandedSize", {
+            limit: sourceLimits.maxExtractedBytes,
+          });
         const archive = await zipSelectedFiles(
           entries,
           maxFiles,
           {
             maxBytes: sourceLimits.maxUploadBytes,
-            error: () => UploadDiagnostic.create("zipSize", { limit: sourceLimits.maxUploadBytes }),
+            error: () =>
+              UploadDiagnostic.create("zipSize", {
+                limit: sourceLimits.maxUploadBytes,
+              }),
           },
           () => current === generation,
         );
@@ -1612,8 +1705,7 @@ export function installRenderWorkflow(
         const entrypoints = entries
           .map((file) => file.name)
           .filter((name) => name.toLowerCase().endsWith(".tex"));
-        if (entrypoints.length === 0)
-          throw UploadDiagnostic.create("noTex");
+        if (entrypoints.length === 0) throw UploadDiagnostic.create("noTex");
         sharedBlob = new Blob([archive], {
           type: "application/zip",
         });
@@ -1622,7 +1714,9 @@ export function installRenderWorkflow(
           fileList = document.createElement("details"),
           fileSummary = document.createElement("summary"),
           list = document.createElement("ul");
-        fileSummary.textContent = message("filesToSend", { count: entries.length });
+        fileSummary.textContent = message("filesToSend", {
+          count: entries.length,
+        });
         list.className = "source-tree";
         for (const file of entries) {
           const item = document.createElement("li"),
@@ -1647,7 +1741,9 @@ export function installRenderWorkflow(
       selection.append(details);
       prepared.forEach(addChoice);
       summary.hidden = false;
-      status.textContent = upload.text("candidatesReady", { count: prepared.length });
+      status.textContent = upload.text("candidatesReady", {
+        count: prepared.length,
+      });
       document.dispatchEvent(
         new CustomEvent("latex-renderer:preflight-ready", {
           detail: { count: prepared.length },
@@ -1911,8 +2007,7 @@ export function installRenderWorkflow(
       anchor.remove();
       globalThis.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (caught) {
-      error.textContent =
-        errorText(caught);
+      error.textContent = errorText(caught);
     }
   };
   const reserveSource = async (task: Task, apiKeyId: string) => {
@@ -2072,8 +2167,7 @@ export function installRenderWorkflow(
           for (const item of selected) {
             if (item.canceled) continue;
             item.state = "failed-local";
-            item.message =
-              errorText(caught);
+            item.message = errorText(caught);
           }
           renderRows();
           return;
@@ -2147,8 +2241,7 @@ export function installRenderWorkflow(
         });
       } catch (caught) {
         sourceRefOutput.textContent = "";
-        error.textContent =
-          errorText(caught);
+        error.textContent = errorText(caught);
       } finally {
         issuingReference = false;
         updateStart();
@@ -2184,7 +2277,10 @@ export function installRenderWorkflow(
     summary.hidden = true;
     batchSection.hidden = false;
     error.textContent = "";
-    status.textContent = message("processingBatch", { count: tasks.length, limit: 3 });
+    status.textContent = message("processingBatch", {
+      count: tasks.length,
+      limit: 3,
+    });
     renderRows();
     updateStart();
     void runBatch(apiKeyId, current, render);
@@ -2270,7 +2366,10 @@ export function installRenderWorkflow(
             !JOB_ID_PATTERN.test(value.id) ||
             value.retryOfJobId !== task.jobId
           )
-            throw new RenderDiagnostic("INVALID_RESPONSE", "Invalid retry job response");
+            throw new RenderDiagnostic(
+              "INVALID_RESPONSE",
+              "Invalid retry job response",
+            );
           task.jobId = value.id;
           task.state = "queued";
           task.canceled = false;
@@ -2280,11 +2379,12 @@ export function installRenderWorkflow(
           task.message = message("retryJobCreated", { id: value.id });
           created.push(task);
         }
-        status.textContent = message("retryJobsCreated", { count: created.length });
+        status.textContent = message("retryJobsCreated", {
+          count: created.length,
+        });
         renderRows();
       } catch (caught) {
-        error.textContent =
-          errorText(caught);
+        error.textContent = errorText(caught);
         renderRows();
       } finally {
         // Even when a later reservation fails, monitor Jobs already created.
@@ -2293,8 +2393,7 @@ export function installRenderWorkflow(
             await poll(task, generation);
           } catch (caught) {
             task.state = "failed-local";
-            task.message =
-              errorText(caught);
+            task.message = errorText(caught);
           }
         });
         setRunning(false);
@@ -2339,8 +2438,9 @@ export function installRenderWorkflow(
       updateStart();
     })
     .catch((caught: unknown) => {
-      target.replaceChildren(new Option(message("couldNotLoadRenderTargets"), ""));
-      error.textContent =
-        errorText(caught);
+      target.replaceChildren(
+        new Option(message("couldNotLoadRenderTargets"), ""),
+      );
+      error.textContent = errorText(caught);
     });
 }

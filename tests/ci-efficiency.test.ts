@@ -271,7 +271,9 @@ describe("cache-free CI validation", () => {
     expect(release).toContain("sparse-checkout: deploy/ci/prepare-apt.sh");
     const step = "Install WebKit and its disposable-runner prerequisites";
     const commands = workflowStepRun(release, step);
-    expect(commands).toContain("bash .ci-browser/deploy/ci/prepare-apt.sh browser");
+    expect(commands).toContain(
+      "bash .ci-browser/deploy/ci/prepare-apt.sh browser",
+    );
     expect(commands.replace(".ci-browser/", "")).toBe(
       workflowStepRun(read(".github/workflows/ci.yml"), step),
     );

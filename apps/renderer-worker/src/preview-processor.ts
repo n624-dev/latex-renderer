@@ -252,7 +252,10 @@ export async function processPreview(
           db.previews.get(request.job_id, request.page)?.lease_expires_at ?? "",
         ) > Date.now(),
     };
-    const selection = await previewRuntimeSelection(config, document.runtime_image);
+    const selection = await previewRuntimeSelection(
+      config,
+      document.runtime_image,
+    );
     const job = {
       id: request.job_id,
       lease_generation: request.attempt,
@@ -260,7 +263,10 @@ export async function processPreview(
     };
     const path = `previews/page-${request.page}.png`;
     async function prepareConversion() {
-      if (!lifecycle.owns() || !db.previews.renew(request, config.workerId, nowIso()))
+      if (
+        !lifecycle.owns() ||
+        !db.previews.renew(request, config.workerId, nowIso())
+      )
         throw new Error("Preview ownership lost");
       await mkdir(input, { recursive: true, mode: 0o770 });
       await mkdir(staging, { recursive: true, mode: 0o770 });
@@ -278,14 +284,23 @@ export async function processPreview(
         lifecycle,
       );
       if (!lifecycle.owns() || result.exitCode !== 0 || result.timedOut)
-        throw new AppError("PREVIEW_CONVERSION_FAILED", "Preview conversion failed", 503);
+        throw new AppError(
+          "PREVIEW_CONVERSION_FAILED",
+          "Preview conversion failed",
+          503,
+        );
       await inspectOutputTree({ ...config, maxOutputBytes: limit }, staging);
       const file = join(staging, path);
       const pngInfo = await lstat(file);
       const validated = await readArtifactSinglePass(file, "preview", pngInfo);
       if (pngInfo.size > limit)
         throw new AppError("OUTPUT_LIMIT", "Preview exceeds limit");
-      return { path, type: "preview", size: pngInfo.size, sha256: validated.sha256 };
+      return {
+        path,
+        type: "preview",
+        size: pngInfo.size,
+        sha256: validated.sha256,
+      };
     }
 
     await prepareConversion();
@@ -293,8 +308,12 @@ export async function processPreview(
     try {
       artifact = await convert(selection.image);
     } catch (error) {
-      if (!selection.usePinned || !lifecycle.owns() || error instanceof RendererCleanupDeferred ||
-          ["ENOSPC", "EDQUOT"].includes(String(code(error))))
+      if (
+        !selection.usePinned ||
+        !lifecycle.owns() ||
+        error instanceof RendererCleanupDeferred ||
+        ["ENOSPC", "EDQUOT"].includes(String(code(error)))
+      )
         throw error;
       await cleanup(db, config, request, lifecycle.owns, true);
       await prepareConversion();

@@ -1,12 +1,23 @@
-import { consentIdBytes, oauthCsrfCookie as OAUTH_CSRF_COOKIE } from "@latex-renderer/contracts/request-id";
+import {
+  consentIdBytes,
+  oauthCsrfCookie as OAUTH_CSRF_COOKIE,
+} from "@latex-renderer/contracts/request-id";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import { Hono } from "hono";
 import {
-  rendererRelayAcceptBeforeHeader, rendererRelayAcceptBudgetHeader,
-  rendererRelayAgentDownloadPath, rendererRelayAgentOperationPath, rendererRelayAgentRevokePath,
-  rendererRelayDownloadPath, rendererRelayDownloadRequestSchema, rendererRelayOperationPath,
-  rendererRelayMaintenanceHeader, rendererRelayPublicIdentityPath, rendererRelayRequestSchema, rendererRelayRevokePath,
+  rendererRelayAcceptBeforeHeader,
+  rendererRelayAcceptBudgetHeader,
+  rendererRelayAgentDownloadPath,
+  rendererRelayAgentOperationPath,
+  rendererRelayAgentRevokePath,
+  rendererRelayDownloadPath,
+  rendererRelayDownloadRequestSchema,
+  rendererRelayOperationPath,
+  rendererRelayMaintenanceHeader,
+  rendererRelayPublicIdentityPath,
+  rendererRelayRequestSchema,
+  rendererRelayRevokePath,
 } from "@latex-renderer/contracts";
 import { requestId } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
@@ -58,7 +69,9 @@ export interface RemoteMcpAppDependencies {
   oauth: RemoteOAuthService;
   mcp: McpHttpHandler;
   publicOrigin: string;
-  relayIdentity?: NonNullable<ReturnType<typeof rendererIdentityFromEnvironment>>;
+  relayIdentity?: NonNullable<
+    ReturnType<typeof rendererIdentityFromEnvironment>
+  >;
   relayClockSkewMs?: number;
   localRelay?: (request: Request) => Promise<Response>;
   relayDownload?: RemoteRenderService["relayDownload"];
@@ -110,13 +123,16 @@ export function createRemoteMcpApp(
     loginContinuations = new RemoteMcpLoginContinuations(deps.database);
   // Remote MCP diagnostics only record UUIDs. Replace other IDs at ingress
   // so the response and the diagnostic record always agree.
-  app.use("*", requestId({
-    headerName: "",
-    generator: (c) => {
-      const id = diagnosticRequestId(c.req.header("X-Request-Id"));
-      return id === "unavailable" ? crypto.randomUUID() : id;
-    },
-  }));
+  app.use(
+    "*",
+    requestId({
+      headerName: "",
+      generator: (c) => {
+        const id = diagnosticRequestId(c.req.header("X-Request-Id"));
+        return id === "unavailable" ? crypto.randomUUID() : id;
+      },
+    }),
+  );
   app.use("*", async (c, next) => {
     await next();
     c.header("X-Request-Id", c.get("requestId"));
@@ -197,7 +213,10 @@ export function createRemoteMcpApp(
     });
   app.use("*", secureHeaders());
   app.use("*", async (c, next) => {
-    c.header("Cache-Control", "private, no-store, no-cache, max-age=0, no-transform");
+    c.header(
+      "Cache-Control",
+      "private, no-store, no-cache, max-age=0, no-transform",
+    );
     c.header("Cloudflare-CDN-Cache-Control", "no-store");
     c.header("CDN-Cache-Control", "no-store");
     await next();
@@ -364,9 +383,13 @@ export function createRemoteMcpApp(
       `${OAUTH_CSRF_COOKIE}=${csrf}; Path=/oauth/authorize; HttpOnly; Secure; SameSite=Lax; Max-Age=300`,
       { append: true },
     );
-    const accountLocale = deps.database.users.displayLocale(session.principal.user.id);
+    const accountLocale = deps.database.users.displayLocale(
+      session.principal.user.id,
+    );
     const language = resolveDisplayLocale({
-      saved: accountLocale ?? parseCookie(c.req.header("Cookie"), "latex_renderer_locale"),
+      saved:
+        accountLocale ??
+        parseCookie(c.req.header("Cookie"), "latex_renderer_locale"),
       preferred: preferredDisplayLanguages(c.req.header("Accept-Language")),
     });
     c.header(
@@ -492,10 +515,19 @@ export function createRemoteMcpApp(
   if (deps.relayIdentity) {
     const identity = deps.relayIdentity;
     app.post(rendererRelayPublicIdentityPath, async (c) => {
-      const access = deps.oauth.verifyAccessToken(parseBearer(c.req.header("Authorization")));
-      const parsed = z.object({ nonce: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).strict()
+      const access = deps.oauth.verifyAccessToken(
+        parseBearer(c.req.header("Authorization")),
+      );
+      const parsed = z
+        .object({ nonce: z.string().regex(/^[A-Za-z0-9_-]{43}$/) })
+        .strict()
         .safeParse(await readJson(c.req.raw, 512));
-      if (!parsed.success) throw new AppError("INVALID_RELAY_REQUEST", "Invalid identity request", 400);
+      if (!parsed.success)
+        throw new AppError(
+          "INVALID_RELAY_REQUEST",
+          "Invalid identity request",
+          400,
+        );
       return c.json(identity.proof(access, parsed.data.nonce));
     });
     app.post(rendererRelayRevokePath, (c) => {
@@ -510,39 +542,76 @@ export function createRemoteMcpApp(
     app.post(rendererRelayOperationPath, async (c) => {
       const receivedAt = Date.now();
       const startedAt = performance.now();
-      const access = deps.oauth.verifyAccessToken(parseBearer(c.req.header("Authorization")));
-      const parsed = rendererRelayRequestSchema.safeParse(await readJson(c.req.raw, 8 * 1024 * 1024));
-      if (!parsed.success) throw new AppError("INVALID_RELAY_REQUEST", "Invalid Renderer relay request", 400);
+      const access = deps.oauth.verifyAccessToken(
+        parseBearer(c.req.header("Authorization")),
+      );
+      const parsed = rendererRelayRequestSchema.safeParse(
+        await readJson(c.req.raw, 8 * 1024 * 1024),
+      );
+      if (!parsed.success)
+        throw new AppError(
+          "INVALID_RELAY_REQUEST",
+          "Invalid Renderer relay request",
+          400,
+        );
       const input = parsed.data;
-      if (input.instanceId !== identity.instance.id || input.grant !== access.grantId || access.scopes.includes("mcp"))
-        throw new AppError("INVALID_RELAY_GRANT", "Renderer relay grant is not authorized", 403);
+      if (
+        input.instanceId !== identity.instance.id ||
+        input.grant !== access.grantId ||
+        access.scopes.includes("mcp")
+      )
+        throw new AppError(
+          "INVALID_RELAY_GRANT",
+          "Renderer relay grant is not authorized",
+          403,
+        );
       const acceptBefore = c.req.header(rendererRelayAcceptBeforeHeader);
       const acceptBudget = c.req.header(rendererRelayAcceptBudgetHeader);
       let budget: number | undefined;
       if (acceptBudget !== undefined) {
         budget = Number(acceptBudget);
-        if (acceptBefore === undefined || !/^\d+$/.test(acceptBudget) || !Number.isSafeInteger(budget) || budget <= 0)
-          throw new AppError("INVALID_RELAY_REQUEST", "Invalid Renderer relay acceptance budget", 400);
+        if (
+          acceptBefore === undefined ||
+          !/^\d+$/.test(acceptBudget) ||
+          !Number.isSafeInteger(budget) ||
+          budget <= 0
+        )
+          throw new AppError(
+            "INVALID_RELAY_REQUEST",
+            "Invalid Renderer relay acceptance budget",
+            400,
+          );
       }
       if (acceptBefore !== undefined) {
         const deadline = Number(acceptBefore);
         if (!/^\d+$/.test(acceptBefore) || !Number.isSafeInteger(deadline))
-          throw new AppError("INVALID_RELAY_REQUEST", "Invalid Renderer relay deadline", 400);
+          throw new AppError(
+            "INVALID_RELAY_REQUEST",
+            "Invalid Renderer relay deadline",
+            400,
+          );
         const absoluteRemaining = deadline - receivedAt;
         const elapsed = performance.now() - startedAt;
         // The absolute deadline covers transit. The relative budget bounds time
         // spent receiving and validating the request even when our clock lags.
         if (
           elapsed >= absoluteRemaining + skewMs ||
-          (budget !== undefined && (elapsed >= budget || absoluteRemaining > budget + skewMs))
+          (budget !== undefined &&
+            (elapsed >= budget || absoluteRemaining > budget + skewMs))
         )
           return c.json({ error: "RELAY_ACCEPTANCE_EXPIRED" }, 412, {
             [rendererRelayAcceptBeforeHeader]: acceptBefore,
           });
       }
-      const response = await dispatchRelayOperation({ handler: deps.mcp, publicOrigin: deps.publicOrigin, operation: input.operation,
-        userId: access.userId, clientId: access.clientId, scopes: input.scopes.filter((scope) => access.scopes.includes(scope)),
-        signal: c.req.raw.signal });
+      const response = await dispatchRelayOperation({
+        handler: deps.mcp,
+        publicOrigin: deps.publicOrigin,
+        operation: input.operation,
+        userId: access.userId,
+        clientId: access.clientId,
+        scopes: input.scopes.filter((scope) => access.scopes.includes(scope)),
+        signal: c.req.raw.signal,
+      });
       response.headers.set(rendererRelayMaintenanceHeader, relayMaintenance());
       return response;
     });
@@ -552,20 +621,44 @@ export function createRemoteMcpApp(
     const { instance } = deps.relayIdentity;
     const download = deps.relayDownload;
     app.post(rendererRelayDownloadPath, async (c) => {
-      const access = deps.oauth.verifyAccessToken(parseBearer(c.req.header("Authorization")));
-      const parsed = rendererRelayDownloadRequestSchema.safeParse(await readJson(c.req.raw, 4096));
-      if (!parsed.success) throw new AppError("INVALID_RELAY_REQUEST", "Invalid download request", 400);
+      const access = deps.oauth.verifyAccessToken(
+        parseBearer(c.req.header("Authorization")),
+      );
+      const parsed = rendererRelayDownloadRequestSchema.safeParse(
+        await readJson(c.req.raw, 4096),
+      );
+      if (!parsed.success)
+        throw new AppError(
+          "INVALID_RELAY_REQUEST",
+          "Invalid download request",
+          400,
+        );
       const { instanceId, grant, target, offset, limit } = parsed.data;
-      if (instanceId !== instance.id || grant !== access.grantId || access.scopes.includes("mcp"))
-        throw new AppError("INVALID_RELAY_GRANT", "Renderer relay grant is not authorized", 403);
+      if (
+        instanceId !== instance.id ||
+        grant !== access.grantId ||
+        access.scopes.includes("mcp")
+      )
+        throw new AppError(
+          "INVALID_RELAY_GRANT",
+          "Renderer relay grant is not authorized",
+          403,
+        );
       const result = await download(access, target, offset, limit);
-      return c.json(result, 200, { [rendererRelayMaintenanceHeader]: relayMaintenance() });
+      return c.json(result, 200, {
+        [rendererRelayMaintenanceHeader]: relayMaintenance(),
+      });
     });
   }
 
   if (deps.localRelay) {
     const handle = deps.localRelay;
-    for (const path of [localApprovalPath, rendererRelayAgentOperationPath, rendererRelayAgentRevokePath, rendererRelayAgentDownloadPath])
+    for (const path of [
+      localApprovalPath,
+      rendererRelayAgentOperationPath,
+      rendererRelayAgentRevokePath,
+      rendererRelayAgentDownloadPath,
+    ])
       app.all(path, (c) => handle(c.req.raw));
   }
 
@@ -626,17 +719,35 @@ export function createRemoteMcpApp(
     return c.json(
       oauth
         ? { error: oauthErrorCode(safe.code), error_description: safe.message }
-        : { error: { code: safe.code, message: safe.message, requestId: c.get("requestId") } },
+        : {
+            error: {
+              code: safe.code,
+              message: safe.message,
+              requestId: c.get("requestId"),
+            },
+          },
       safe.status as 400,
     );
   });
   app.notFound((c) =>
-    c.json({ error: { code: "NOT_FOUND", message: "Route not found", requestId: c.get("requestId") } }, 404),
+    c.json(
+      {
+        error: {
+          code: "NOT_FOUND",
+          message: "Route not found",
+          requestId: c.get("requestId"),
+        },
+      },
+      404,
+    ),
   );
   return app;
 
   function relayMaintenance(): "active" | "normal" {
-    return deps.database.settings.value<string>("maintenance_mode", "normal") === "normal"
+    return deps.database.settings.value<string>(
+      "maintenance_mode",
+      "normal",
+    ) === "normal"
       ? "normal"
       : "active";
   }
@@ -819,7 +930,9 @@ function consentPage(
   const scopes = request.scopes
     .map((scope) => `<li>${escapeHtml(scopeDescription(scope, text))}</li>`)
     .join("");
-  const heading = escapeHtml(text.request.replace("{clientName}", () => clientName));
+  const heading = escapeHtml(
+    text.request.replace("{clientName}", () => clientName),
+  );
   return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(text.title)} | LaTeX Renderer</title><link rel="stylesheet" href="/assets/styles.css"></head><body><header class="site-header"><strong><a href="/">LaTeX Renderer</a></strong></header><main><div class="hero"><h1>${escapeHtml(text.authorize)}</h1><p>${heading}</p></div><section class="card"><h2>${escapeHtml(text.actions)}</h2><ul>${scopes}</ul><p class="muted">${escapeHtml(text.ownership)}</p><details><summary>${escapeHtml(text.identifiers)}</summary><ul>${request.scopes.map((scope) => `<li><code>${escapeHtml(scope)}</code></li>`).join("")}</ul></details><form class="actions" method="post" action="/oauth/authorize">${Object.entries(
     fields,
   )
@@ -833,7 +946,10 @@ function consentPage(
     )}<button type="submit" name="decision" value="approve">${escapeHtml(text.approve)}</button><button class="secondary" type="submit" name="decision" value="deny">${escapeHtml(text.deny)}</button></form></section></main></body></html>`;
 }
 
-function scopeDescription(scope: string, text: ReturnType<typeof consentCatalog>): string {
+function scopeDescription(
+  scope: string,
+  text: ReturnType<typeof consentCatalog>,
+): string {
   const descriptions: Record<string, string> = {
     mcp: text.all,
     "mcp:render": text.render,
@@ -841,7 +957,9 @@ function scopeDescription(scope: string, text: ReturnType<typeof consentCatalog>
     "mcp:cancel": text.cancel,
     "mcp:delete": text.delete,
   };
-  return Object.hasOwn(descriptions, scope) ? descriptions[scope] ?? scope : scope;
+  return Object.hasOwn(descriptions, scope)
+    ? (descriptions[scope] ?? scope)
+    : scope;
 }
 
 function stringField(value: unknown): string {

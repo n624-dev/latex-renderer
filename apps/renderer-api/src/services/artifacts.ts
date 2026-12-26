@@ -1,6 +1,10 @@
 import { createReadStream } from "node:fs";
 import { normalize, sep } from "node:path";
-import { artifactStoragePath, bindArtifactDownloadLeases, ARTIFACT_DOWNLOAD_LEASE_MS } from "@latex-renderer/database";
+import {
+  artifactStoragePath,
+  bindArtifactDownloadLeases,
+  ARTIFACT_DOWNLOAD_LEASE_MS,
+} from "@latex-renderer/database";
 import { Readable } from "node:stream";
 import { AppError, newId, nowIso } from "@latex-renderer/shared";
 import type { RendererApiDependencies } from "../types.js";
@@ -16,7 +20,9 @@ export function artifactResponse(
   metadataOnly = false,
 ): Response {
   const leased = deps.database.transaction(() => {
-    const row = deps.database.artifacts.getDownloadable(jobId, name, { retentionHours: deps.artifactRetentionHours });
+    const row = deps.database.artifacts.getDownloadable(jobId, name, {
+      retentionHours: deps.artifactRetentionHours,
+    });
     if (row === undefined)
       throw new AppError("ARTIFACT_NOT_FOUND", "Artifact does not exist", 404);
     if (metadataOnly) return { row, leaseId: undefined };
@@ -25,7 +31,9 @@ export function artifactResponse(
       id: leaseId,
       jobId,
       artifactId: row.id,
-      expiresAt: new Date(Date.now() + ARTIFACT_DOWNLOAD_LEASE_MS).toISOString(),
+      expiresAt: new Date(
+        Date.now() + ARTIFACT_DOWNLOAD_LEASE_MS,
+      ).toISOString(),
       createdAt: nowIso(),
     });
     return { row, leaseId };

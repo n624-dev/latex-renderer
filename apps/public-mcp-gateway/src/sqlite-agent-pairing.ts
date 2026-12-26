@@ -66,10 +66,16 @@ export class SqliteAgentPairing implements AgentPairingStore {
       if (inserted.changes !== 1) return "collision";
       const switching = "authorizationId" in request;
       if (switching)
-        this.db.prepare("INSERT INTO switch_pairings (consent_id) VALUES (?)").run(proof.id);
-      const host = switching ? request.callbackHost : callbackHost(request.redirectUri);
+        this.db
+          .prepare("INSERT INTO switch_pairings (consent_id) VALUES (?)")
+          .run(proof.id);
+      const host = switching
+        ? request.callbackHost
+        : callbackHost(request.redirectUri);
       if (host)
-        this.db.prepare("INSERT INTO pairing_callbacks VALUES (?, ?)").run(proof.id, host);
+        this.db
+          .prepare("INSERT INTO pairing_callbacks VALUES (?, ?)")
+          .run(proof.id, host);
       return "created";
     });
   }
@@ -138,16 +144,38 @@ export class SqliteAgentPairing implements AgentPairingStore {
       if (typeof row?.scopes !== "string") return false;
       const requested = decodeStoredScopes(row.scopes);
       if (approval.scopes.some((scope) => !requested.includes(scope))) {
-        this.db.prepare("UPDATE switch_pairings SET refused = 1 WHERE consent_id = ?").run(approval.id);
+        this.db
+          .prepare(
+            "UPDATE switch_pairings SET refused = 1 WHERE consent_id = ?",
+          )
+          .run(approval.id);
         return false;
       }
-      if (this.db.prepare("SELECT 1 FROM switch_pairings WHERE consent_id = ?").get(approval.id)) {
+      if (
+        this.db
+          .prepare("SELECT 1 FROM switch_pairings WHERE consent_id = ?")
+          .get(approval.id)
+      ) {
         // Hold delivery while the pairing is live. Expiry or cancellation releases
         // the revocation even if the browser or gateway has since closed.
-        if (this.db.prepare("SELECT 1 FROM authorizations WHERE instance_id = ? AND local_grant_id = ?")
-          .get(agent.instanceId, approval.localGrantId)) return false;
-        if (!this.db.prepare("INSERT OR IGNORE INTO agent_revocations VALUES (?, ?, ?)")
-          .run(agent.transportId, approval.localGrantId, now + authorizationLifetimeMs).changes) return false;
+        if (
+          this.db
+            .prepare(
+              "SELECT 1 FROM authorizations WHERE instance_id = ? AND local_grant_id = ?",
+            )
+            .get(agent.instanceId, approval.localGrantId)
+        )
+          return false;
+        if (
+          !this.db
+            .prepare("INSERT OR IGNORE INTO agent_revocations VALUES (?, ?, ?)")
+            .run(
+              agent.transportId,
+              approval.localGrantId,
+              now + authorizationLifetimeMs,
+            ).changes
+        )
+          return false;
       }
       return (
         this.db

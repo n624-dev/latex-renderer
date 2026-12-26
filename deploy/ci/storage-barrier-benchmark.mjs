@@ -118,17 +118,22 @@ async function measureFiles(
   prepare = async () => {},
   count = samples,
 ) {
-  return compare("withoutSync", "withSync", async (mode) => {
-    const root = await mkdtemp(join(scratch, "trial-"));
-    try {
-      await prepare(root);
-      const start = performance.now();
-      await operation(root, mode === "withSync");
-      return performance.now() - start;
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  }, count);
+  return compare(
+    "withoutSync",
+    "withSync",
+    async (mode) => {
+      const root = await mkdtemp(join(scratch, "trial-"));
+      try {
+        await prepare(root);
+        const start = performance.now();
+        await operation(root, mode === "withSync");
+        return performance.now() - start;
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+    count,
+  );
 }
 
 async function measureCommits(scratch) {
@@ -156,11 +161,16 @@ async function measureCommits(scratch) {
         db.prepare("INSERT INTO publication VALUES (1048576)"),
       ]),
     );
-    return await compare("normal", "full", (mode) => {
-      const start = performance.now();
-      statements.get(mode).run();
-      return performance.now() - start;
-    }, samples);
+    return await compare(
+      "normal",
+      "full",
+      (mode) => {
+        const start = performance.now();
+        statements.get(mode).run();
+        return performance.now() - start;
+      },
+      samples,
+    );
   } finally {
     for (const db of databases.values()) db.close();
   }

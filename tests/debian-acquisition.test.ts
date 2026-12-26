@@ -117,7 +117,7 @@ printf 'z-package\\t2\\na-package\\t1\\n'
   );
   const run = (
     env: Record<string, string> = {},
-    snapshot = "20261101T235959Z",
+    snapshot = "20261224T235959Z",
   ) =>
     spawnSync("sh", [script, snapshot, "curl", "fontconfig"], {
       encoding: "utf8",
@@ -196,9 +196,13 @@ describe.skipIf(process.platform === "win32")(
       expect(commands[1]).toContain(
         "install -y --download-only --no-install-recommends ca-certificates",
       );
-      expect(commands[2]).toContain("install -y --no-download --no-install-recommends ca-certificates");
+      expect(commands[2]).toContain(
+        "install -y --no-download --no-install-recommends ca-certificates",
+      );
       expect(commands[3]).toContain("update --error-on=any");
-      expect(commands[4]).toContain("install -y --download-only --no-install-recommends curl fontconfig");
+      expect(commands[4]).toContain(
+        "install -y --download-only --no-install-recommends curl fontconfig",
+      );
       expect(commands[5]).toContain(
         "install -y --no-download --no-install-recommends curl fontconfig",
       );
@@ -239,45 +243,93 @@ describe.skipIf(process.platform === "win32")(
         expect(readFileSync(f.trace, "utf8")).not.toContain("dpkg-query");
       },
     );
-    it.each([1, 2, 4, 5])("retries transient acquisition %s on the other same-date endpoint", (stage) => {
-      const f = fixture(), result = f.run({ TEST_FAIL: String(stage), TEST_STATUS: "100", TEST_ERROR: "503 No healthy backends" });
-      expect(result.error, result.stderr).toBeUndefined();
-      expect(result.status, result.stderr).toBe(0);
-      const trace = readFileSync(f.trace, "utf8");
-      expect(trace).toContain("snapshot-cloudflare.debian.org/archive/debian/20261101T235959Z/");
-      expect(trace).not.toContain("deb.debian.org");
-      expect(result.stdout.match(/DEBIAN_APT_RETRY/g)).toHaveLength(1);
-      const commands=trace.split("\n").filter(line=>line.startsWith("-o "));
-      if ([2,5].includes(stage)) expect(commands[stage]).toContain("update --error-on=any");
-    });
-    it.each(["NO_PUBKEY test", "BADSIG test", "Hash Sum mismatch", "Certificate verification failed", "No space left on device"])("does not retry a trust or local-state failure: %s", (error) => {
-      const f=fixture(), result=f.run({TEST_FAIL:"1", TEST_STATUS:"100", TEST_ERROR:error+"; 503 elsewhere"});
+    it.each([1, 2, 4, 5])(
+      "retries transient acquisition %s on the other same-date endpoint",
+      (stage) => {
+        const f = fixture(),
+          result = f.run({
+            TEST_FAIL: String(stage),
+            TEST_STATUS: "100",
+            TEST_ERROR: "503 No healthy backends",
+          });
+        expect(result.error, result.stderr).toBeUndefined();
+        expect(result.status, result.stderr).toBe(0);
+        const trace = readFileSync(f.trace, "utf8");
+        expect(trace).toContain(
+          "snapshot-cloudflare.debian.org/archive/debian/20261224T235959Z/",
+        );
+        expect(trace).not.toContain("deb.debian.org");
+        expect(result.stdout.match(/DEBIAN_APT_RETRY/g)).toHaveLength(1);
+        const commands = trace
+          .split("\n")
+          .filter((line) => line.startsWith("-o "));
+        if ([2, 5].includes(stage))
+          expect(commands[stage]).toContain("update --error-on=any");
+      },
+    );
+    it.each([
+      "NO_PUBKEY test",
+      "BADSIG test",
+      "Hash Sum mismatch",
+      "Certificate verification failed",
+      "No space left on device",
+    ])("does not retry a trust or local-state failure: %s", (error) => {
+      const f = fixture(),
+        result = f.run({
+          TEST_FAIL: "1",
+          TEST_STATUS: "100",
+          TEST_ERROR: error + "; 503 elsewhere",
+        });
       expect(result.status).toBe(100);
-      expect(readFileSync(f.root+"/count","utf8").trim()).toBe("1");
+      expect(readFileSync(f.root + "/count", "utf8").trim()).toBe("1");
       expect(result.stdout).not.toContain("DEBIAN_APT_RETRY");
     });
     it("never retries a failed dpkg installation even when its output mentions a network failure", () => {
-      const f=fixture(), result=f.run({TEST_FAIL:"3", TEST_STATUS:"100", TEST_ERROR:"503 while running a package trigger"});
+      const f = fixture(),
+        result = f.run({
+          TEST_FAIL: "3",
+          TEST_STATUS: "100",
+          TEST_ERROR: "503 while running a package trigger",
+        });
       expect(result.status).toBe(100);
-      expect(readFileSync(f.root+"/count","utf8").trim()).toBe("3");
+      expect(readFileSync(f.root + "/count", "utf8").trim()).toBe("3");
       expect(result.stdout).not.toContain("DEBIAN_APT_RETRY");
     });
     it("bounds retries when both endpoints fail", () => {
-      const f=fixture(),result=f.run({TEST_FAIL_ALL:"true", TEST_STATUS:"100", TEST_ERROR:"429 Too Many Requests"});
+      const f = fixture(),
+        result = f.run({
+          TEST_FAIL_ALL: "true",
+          TEST_STATUS: "100",
+          TEST_ERROR: "429 Too Many Requests",
+        });
       expect(result.status).toBe(100);
-      expect(readFileSync(f.root+"/count","utf8").trim()).toBe("2");
+      expect(readFileSync(f.root + "/count", "utf8").trim()).toBe("2");
       expect(result.stdout.match(/DEBIAN_APT_RETRY/g)).toHaveLength(1);
     });
     it("stops if the replacement endpoint's signed indexes fail verification", () => {
-      const f=fixture(),result=f.run({TEST_FAIL:"2",TEST_STATUS:"100",TEST_ERROR:"503 No healthy backends",TEST_SECOND_FAIL:"3",TEST_SECOND_ERROR:"BADSIG test"});
+      const f = fixture(),
+        result = f.run({
+          TEST_FAIL: "2",
+          TEST_STATUS: "100",
+          TEST_ERROR: "503 No healthy backends",
+          TEST_SECOND_FAIL: "3",
+          TEST_SECOND_ERROR: "BADSIG test",
+        });
       expect(result.status).toBe(100);
-      expect(readFileSync(f.root+"/count","utf8").trim()).toBe("3");
-      expect(result.stdout).not.toContain("DEBIAN_INSTALL_PHASE=bootstrap-ca\n");
+      expect(readFileSync(f.root + "/count", "utf8").trim()).toBe("3");
+      expect(result.stdout).not.toContain(
+        "DEBIAN_INSTALL_PHASE=bootstrap-ca\n",
+      );
     });
     it("switches endpoint after a per-acquisition deadline without waiting for the whole build limit", () => {
-      const f=fixture(),result=f.run({TEST_HANG:"1",DEBIAN_ACQUIRE_STAGE_TIMEOUT_SECONDS:"1",DEBIAN_INSTALL_TIMEOUT_SECONDS:"10"});
-      expect(result.error,result.stderr).toBeUndefined();
-      expect(result.status,result.stderr).toBe(0);
+      const f = fixture(),
+        result = f.run({
+          TEST_HANG: "1",
+          DEBIAN_ACQUIRE_STAGE_TIMEOUT_SECONDS: "1",
+          DEBIAN_INSTALL_TIMEOUT_SECONDS: "10",
+        });
+      expect(result.error, result.stderr).toBeUndefined();
+      expect(result.status, result.stderr).toBe(0);
       expect(result.stdout).toContain("exit=124");
       expect(result.stdout).toContain("DEBIAN_APT_RETRY");
     });

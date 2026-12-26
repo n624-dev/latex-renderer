@@ -114,6 +114,9 @@ in the repository root are the operator and architecture guides. Start with
 
 ### Basic check
 
+Run `pnpm format` to format TypeScript, JavaScript and CSS before submitting a
+change. Use `pnpm format:check` to run the CI formatting check without writing files.
+
 ```bash
 pnpm install --frozen-lockfile
 pnpm check

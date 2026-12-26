@@ -190,10 +190,13 @@ export class AdminJobsService {
             : null,
       };
     };
-    const { document: previewDocument, recovery, previewExpired } =
-      this.deps.database.previews.resultMetadata(id, {
-        retentionHours: this.deps.artifactRetentionHours ?? 24,
-      });
+    const {
+      document: previewDocument,
+      recovery,
+      previewExpired,
+    } = this.deps.database.previews.resultMetadata(id, {
+      retentionHours: this.deps.artifactRetentionHours ?? 24,
+    });
     return {
       id: row.id,
       user_id: row.user_id,
@@ -1334,7 +1337,10 @@ export class AdminJobsService {
         retentionExpiresAt(
           this.deps,
           row,
-          this.deps.database.outputStages.retentionStart(row.id, row.completed_at ?? row.updated_at),
+          this.deps.database.outputStages.retentionStart(
+            row.id,
+            row.completed_at ?? row.updated_at,
+          ),
         ),
       ) <= Date.now()
     )

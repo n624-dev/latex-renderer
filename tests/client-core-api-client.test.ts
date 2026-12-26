@@ -404,9 +404,7 @@ describe("client core", () => {
       expect(await readFile(join(output, "result.pdf"), "utf8")).toBe(
         "previous PDF",
       );
-      expect(await readFile(join(output, "job.json"), "utf8")).toBe(
-        previous,
-      );
+      expect(await readFile(join(output, "job.json"), "utf8")).toBe(previous);
     },
   );
 

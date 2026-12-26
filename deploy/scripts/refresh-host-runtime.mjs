@@ -172,19 +172,27 @@ async function restartAndCheck(units) {
 }
 
 export async function waitForUpdateManagerSocket({
-  systemctl = run, inspect = entry, sleep = delay,
+  systemctl = run,
+  inspect = entry,
+  sleep = delay,
 } = {}) {
   const unit = "latex-renderer-update-manager.service";
   for (let attempt = 1; attempt <= 30; attempt++) {
     try {
       systemctl("/usr/bin/systemctl", ["is-active", "--quiet", unit]);
     } catch (cause) {
-      throw new Error("Update Manager service stopped before its socket became ready", { cause });
+      throw new Error(
+        "Update Manager service stopped before its socket became ready",
+        { cause },
+      );
     }
-    if ((await inspect("/run/latex-renderer/update-manager.sock"))?.isSocket()) return;
+    if ((await inspect("/run/latex-renderer/update-manager.sock"))?.isSocket())
+      return;
     if (attempt < 30) await sleep(1000);
   }
-  throw new Error("Update Manager socket did not become ready after 30 attempts");
+  throw new Error(
+    "Update Manager socket did not become ready after 30 attempts",
+  );
 }
 
 async function checkService(unit) {
@@ -223,7 +231,11 @@ async function checkService(unit) {
     );
 }
 
-export async function cleanGenerations(keep, root = "/opt/latex-renderer/host-runtime", uid = 0) {
+export async function cleanGenerations(
+  keep,
+  root = "/opt/latex-renderer/host-runtime",
+  uid = 0,
+) {
   const device = (await lstat(root)).dev;
   for (const name of await readdir(root)) {
     if (keep.includes(name)) continue;

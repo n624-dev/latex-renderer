@@ -145,20 +145,15 @@ export function adminArtifactsArchiveResponse(
   const filename = `${jobId}-artifacts.zip`;
   if (metadataOnly)
     return new Response(null, { headers: archiveHeaders(filename) });
-  return artifactArchiveResponse(
-    deps,
-    filename,
-    leased.leases,
-    (archive) => {
-      for (const row of leased.rows) {
-        archive.addFile(
-          artifactStoragePath(deps.storageRoot, row),
-          row.relative_path,
-          { compress: false },
-        );
-      }
-    },
-  );
+  return artifactArchiveResponse(deps, filename, leased.leases, (archive) => {
+    for (const row of leased.rows) {
+      archive.addFile(
+        artifactStoragePath(deps.storageRoot, row),
+        row.relative_path,
+        { compress: false },
+      );
+    }
+  });
 }
 
 export async function projectBundleResponse(
@@ -167,17 +162,30 @@ export async function projectBundleResponse(
   projectId: string,
   revisionId: string,
   readJob: () => JobRow,
-  digests: { pdf: string; manifest: string | undefined; report: string | undefined },
+  digests: {
+    pdf: string;
+    manifest: string | undefined;
+    report: string | undefined;
+  },
   signal: AbortSignal,
 ): Promise<Response> {
   const { database, storageRoot } = deps;
   const retentionHours = deps.artifactRetentionHours ?? 24;
   const projects = new ProjectOperations(database);
   const readTarget = () => {
-    const { revision, source } = projects.revision(actor, projectId, revisionId);
+    const { revision, source } = projects.revision(
+      actor,
+      projectId,
+      revisionId,
+    );
     const job = readJob();
     assertRevisionJobMatch(job, revision, source);
-    const pdf = requireMatchingJobPdf(database, job.id, digests.pdf, retentionHours);
+    const pdf = requireMatchingJobPdf(
+      database,
+      job.id,
+      digests.pdf,
+      retentionHours,
+    );
     return { source, job, pdf };
   };
   const { source, job, pdf } = readTarget();
@@ -187,7 +195,11 @@ export async function projectBundleResponse(
   ).reference(job.runtime_digest);
   const pdfUnavailable = () =>
     new AppError("PDF_UNAVAILABLE", "The canonical PDF is not available", 410);
-  const sourceFile = await openVerifiedProjectSource(storageRoot, source, signal);
+  const sourceFile = await openVerifiedProjectSource(
+    storageRoot,
+    source,
+    signal,
+  );
   let pdfFile: FileHandle | undefined;
   try {
     const file = await openVerifiedDownload(
@@ -295,7 +307,9 @@ function artifactArchiveResponse(
     throw error;
   }
   // Pull chunks so canceling cannot race a pending Node 'data' event.
-  const chunks = output[Symbol.asyncIterator]() as AsyncIterableIterator<Uint8Array>;
+  const chunks = output[
+    Symbol.asyncIterator
+  ]() as AsyncIterableIterator<Uint8Array>;
   let canceled = false;
   const responseBody = new ReadableStream<Uint8Array>(
     {
@@ -359,15 +373,17 @@ export function adminArtifactResponse(
       job.deletion_status !== "retained" ||
       ["deleting", "deleted", "expired"].includes(job.status) ||
       (isPastRetention(
-          deps,
-          job,
-          deps.database.outputStages.retentionStart(
-            jobId,
-            job.completed_at ?? job.updated_at,
-          ),
-          preview ? "preview" : name.endsWith("compile.log") ? "log" : undefined,
-        ) &&
-        !deps.database.artifacts.finalVersionArtifactPaths(jobId).includes(relativePath))
+        deps,
+        job,
+        deps.database.outputStages.retentionStart(
+          jobId,
+          job.completed_at ?? job.updated_at,
+        ),
+        preview ? "preview" : name.endsWith("compile.log") ? "log" : undefined,
+      ) &&
+        !deps.database.artifacts
+          .finalVersionArtifactPaths(jobId)
+          .includes(relativePath))
     )
       throw new AppError(
         "ARTIFACT_NOT_AVAILABLE",
@@ -523,6 +539,14 @@ export function retentionExpiresAt(
   );
 }
 
-function isPastRetention(deps: AdminDependencies, job: JobRow, terminalAt: string, auxiliary?: "preview" | "log"): boolean {
-  return Date.parse(retentionExpiresAt(deps, job, terminalAt, auxiliary)) <= Date.now();
+function isPastRetention(
+  deps: AdminDependencies,
+  job: JobRow,
+  terminalAt: string,
+  auxiliary?: "preview" | "log",
+): boolean {
+  return (
+    Date.parse(retentionExpiresAt(deps, job, terminalAt, auxiliary)) <=
+    Date.now()
+  );
 }

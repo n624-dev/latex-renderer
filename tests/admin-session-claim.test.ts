@@ -44,7 +44,13 @@ describe("provider-neutral administrator session", () => {
       token: { subject: "subject-second", email: "same@example.test" },
     });
     seedUser(database, "first", "same@example.test", "admin", "subject-first");
-    seedUser(database, "second", "same@example.test", "admin", "subject-second");
+    seedUser(
+      database,
+      "second",
+      "same@example.test",
+      "admin",
+      "subject-second",
+    );
 
     const response = await app.request("/admin/api/v1/session", {
       headers: assertion("token"),
@@ -61,18 +67,15 @@ describe("provider-neutral administrator session", () => {
     });
     seedUser(database, "owner", "owner@example.test", "owner", "subject-owner");
 
-    const response = await app.request(
-      "/admin/api/v1/session/claim-subject",
-      {
-        method: "POST",
-        headers: {
-          ...assertion("token"),
-          "Content-Type": "application/json",
-          "X-CSRF-Token": "1",
-        },
-        body: "{}",
+    const response = await app.request("/admin/api/v1/session/claim-subject", {
+      method: "POST",
+      headers: {
+        ...assertion("token"),
+        "Content-Type": "application/json",
+        "X-CSRF-Token": "1",
       },
-    );
+      body: "{}",
+    });
     expect(response.status).toBe(404);
   });
 });

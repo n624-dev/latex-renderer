@@ -137,7 +137,11 @@ export function sourceDownloadTarget(
   const paths = query.getAll("path");
   const path = paths[0];
   if (paths.length !== 1 || !path)
-    throw new AppError("INVALID_SOURCE_PATH", "One Source file path is required", 400);
+    throw new AppError(
+      "INVALID_SOURCE_PATH",
+      "One Source file path is required",
+      400,
+    );
   return { kind, path } as const;
 }
 
@@ -147,8 +151,9 @@ export async function sourceDownloadResponse(
 ) {
   const { stream, closed, filename, size, sha256, mimeType } =
     await openSourceDownload(input);
-  const encoded = encodeURIComponent(filename).replace(/[!'()*]/g, (char) =>
-    `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  const encoded = encodeURIComponent(filename).replace(
+    /[!'()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
   );
   const fallback = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
   const body = Readable.toWeb(stream, {
@@ -338,9 +343,11 @@ export async function openSourceDownload(input: {
         : await entry.openStream();
     const closed = new Promise<void>((resolve) => {
       stream.once("close", () => {
-        resolve(close().catch(() =>
-          process.emitWarning("Source download descriptor close failed"),
-        ));
+        resolve(
+          close().catch(() =>
+            process.emitWarning("Source download descriptor close failed"),
+          ),
+        );
       });
     });
     handedOff = true;
@@ -371,8 +378,11 @@ export async function openSourceDownload(input: {
         filename: path?.split("/").at(-1) ?? `${source.id}.zip`,
         size,
         sha256,
-        mimeType: path === undefined ? "application/zip" : "application/octet-stream",
-        expiresAt: sources.isRetained(source.id) ? null : sourceRetentionDeadline(current),
+        mimeType:
+          path === undefined ? "application/zip" : "application/octet-stream",
+        expiresAt: sources.isRetained(source.id)
+          ? null
+          : sourceRetentionDeadline(current),
       };
     } catch (error) {
       stream.destroy();

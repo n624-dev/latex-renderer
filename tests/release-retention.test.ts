@@ -181,8 +181,12 @@ describe.skipIf(process.platform !== "linux")(
       await f.activate(3);
       const lock = await holdGeneration(f.root, join(f.releasesRoot, id));
       try {
-        expect((await collectReleases({ ...f, releaseId })).retained).toContain(id);
-        expect(await readFile(join(f.releasesRoot, id, "payload"), "utf8")).toBe("2");
+        expect((await collectReleases({ ...f, releaseId })).retained).toContain(
+          id,
+        );
+        expect(
+          await readFile(join(f.releasesRoot, id, "payload"), "utf8"),
+        ).toBe("2");
       } finally {
         await lock.close();
       }

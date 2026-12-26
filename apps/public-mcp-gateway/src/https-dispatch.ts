@@ -12,7 +12,11 @@ import {
   type RendererRelayDownloadRequest,
 } from "@latex-renderer/contracts";
 import { verifySignature } from "./agent-enrollment-proof.js";
-import type { ConnectionStore, ConnectionTransport, HttpsRevocation } from "./connections.js";
+import type {
+  ConnectionStore,
+  ConnectionTransport,
+  HttpsRevocation,
+} from "./connections.js";
 import {
   HttpsCredentialKeys,
   type HttpsCredentials,
@@ -49,8 +53,7 @@ export async function verifyHttpsRenderer(
     ...limits,
   });
   const proof = rendererRelayIdentityProofSchema.safeParse(out);
-  if (!proof.success)
-    throw new DispatchFailure("renderer_upgrade_required");
+  if (!proof.success) throw new DispatchFailure("renderer_upgrade_required");
   if (
     !verifySignature(
       proof.data.instance.publicKey,
@@ -74,7 +77,11 @@ export function createHttpsDispatch(options: {
   const request = options.request ?? requestHttpsJson;
   const clock = options.clock ?? Date.now;
   const monotonicClock = options.monotonicClock ?? (() => performance.now());
-  type CredentialSnapshot = { credentials: HttpsCredentials; generation: number; envelope: string };
+  type CredentialSnapshot = {
+    credentials: HttpsCredentials;
+    generation: number;
+    envelope: string;
+  };
   // A refresh completed after the route closed may only serve revocation.
   type RefreshOutcome = CredentialSnapshot & { stored: boolean };
   const refreshes = new Map<string, Promise<RefreshOutcome>>();
@@ -88,7 +95,8 @@ export function createHttpsDispatch(options: {
     detached?: HttpsRevocation,
     requiredValidityMs = 0,
   ): Promise<CredentialSnapshot> {
-    const stored = detached ?? options.store.httpsCredentials(id, clock(), localGrantId);
+    const stored =
+      detached ?? options.store.httpsCredentials(id, clock(), localGrantId);
     if (!stored) throw new DispatchFailure("reauthentication_required");
     const credentials = options.keys.open(id, stored.envelope);
     // A later HTTPS route for the same authorization starts at generation one.
@@ -123,15 +131,18 @@ export function createHttpsDispatch(options: {
           );
           const envelope = options.keys.seal(id, renewed);
           return {
-            credentials: renewed, envelope,
+            credentials: renewed,
+            envelope,
             generation: stored.generation + 1,
-            stored: !detached && options.store.replaceHttpsCredentials(
-              id,
-              envelope,
-              stored.generation,
-              clock(),
-              stored.envelope,
-            ),
+            stored:
+              !detached &&
+              options.store.replaceHttpsCredentials(
+                id,
+                envelope,
+                stored.generation,
+                clock(),
+                stored.envelope,
+              ),
           };
         } catch (error) {
           if (
@@ -140,7 +151,12 @@ export function createHttpsDispatch(options: {
             (error instanceof DispatchFailure &&
               error.code === "reauthentication_required")
           ) {
-            if (!detached) options.store.requireReauthentication(id, stored.generation, stored.envelope);
+            if (!detached)
+              options.store.requireReauthentication(
+                id,
+                stored.generation,
+                stored.envelope,
+              );
             throw new DispatchFailure("reauthentication_required");
           }
           throw error;
@@ -150,11 +166,16 @@ export function createHttpsDispatch(options: {
     }
     const outcome = await refreshed.catch((error: unknown) => {
       // An early renewal that could not finish leaves the current token valid.
-      if (requiredValidityMs > 0 && !(error instanceof DispatchFailure) && usable())
+      if (
+        requiredValidityMs > 0 &&
+        !(error instanceof DispatchFailure) &&
+        usable()
+      )
         return { credentials, ...stored, stored: true };
       throw error;
     });
-    if (detached) options.store.refreshHttpsRevocation(detached, outcome.envelope);
+    if (detached)
+      options.store.refreshHttpsRevocation(detached, outcome.envelope);
     if (!outcome.stored && !revoking)
       throw new DispatchFailure("connection_revoked");
     return outcome;
@@ -188,7 +209,11 @@ export function createHttpsDispatch(options: {
     } catch (error) {
       if (!(error instanceof HttpsResponseError) || error.status !== 401)
         throw error;
-      options.store.requireReauthentication(id, renewed.generation, renewed.envelope);
+      options.store.requireReauthentication(
+        id,
+        renewed.generation,
+        renewed.envelope,
+      );
       throw new DispatchFailure("reauthentication_required");
     }
   }
@@ -210,12 +235,14 @@ export function createHttpsDispatch(options: {
       };
       const timeout = AbortSignal.timeout(options.timeoutMs);
       const requestSignal = AbortSignal.any([signal, timeout]);
-      const tool = operation.method === "tools/call"
-        ? asRendererTool(operation.name)
-        : undefined;
+      const tool =
+        operation.method === "tools/call"
+          ? asRendererTool(operation.name)
+          : undefined;
       const policy = tool ? rendererMcpToolPolicies[tool] : undefined;
       const scope = policy ? policy.scope : "mcp:read";
-      const readOnly = operation.method === "resources/read" || policy?.replay === "read";
+      const readOnly =
+        operation.method === "resources/read" || policy?.replay === "read";
       let credentials: HttpsCredentials;
       try {
         requestSignal.throwIfAborted();
@@ -252,7 +279,9 @@ export function createHttpsDispatch(options: {
           maxResponseBytes: options.maxResponseBytes,
           acceptance,
           signal: requestSignal,
-          onMaintenance: (active) => { maintenance = active; },
+          onMaintenance: (active) => {
+            maintenance = active;
+          },
           body: {
             contentType: "application/json",
             text: JSON.stringify({
@@ -306,7 +335,10 @@ export function createHttpsDispatch(options: {
       if (transport.endpoint.kind !== "https")
         throw new DispatchFailure("invalid_operation");
       const connection = connectionFor(transport.endpoint.mcpUrl);
-      const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)]);
+      const requestSignal = AbortSignal.any([
+        signal,
+        AbortSignal.timeout(options.timeoutMs),
+      ]);
       requestSignal.throwIfAborted();
       const { credentials } = await credentialsFor(
         authorizationId,
@@ -327,8 +359,13 @@ export function createHttpsDispatch(options: {
           bearer: current.accessToken,
           maxResponseBytes: options.maxResponseBytes,
           signal: requestSignal,
-          onMaintenance: (active) => { maintenance = active; },
-          body: { contentType: "application/json", text: JSON.stringify(input) },
+          onMaintenance: (active) => {
+            maintenance = active;
+          },
+          body: {
+            contentType: "application/json",
+            text: JSON.stringify(input),
+          },
         });
         if (input.limit === 0)
           recordHttpsContact(options.store, transport.id, clock(), maintenance);
@@ -339,16 +376,38 @@ export function createHttpsDispatch(options: {
       } catch (error) {
         if (!(error instanceof HttpsResponseError) || error.status !== 401)
           throw error;
-        return retryReadAfterUnauthorized(authorizationId, connection, input.grant, credentials.accessToken, call, true, requestSignal);
+        return retryReadAfterUnauthorized(
+          authorizationId,
+          connection,
+          input.grant,
+          credentials.accessToken,
+          call,
+          true,
+          requestSignal,
+        );
       }
     },
     // Reads the stored credentials before its first await. A caller that ends
     // local access right after starting this call does not interrupt delivery.
-    revoke: async (authorizationId: string, mcpUrl: string, detached?: HttpsRevocation | HttpsCredentials) => {
+    revoke: async (
+      authorizationId: string,
+      mcpUrl: string,
+      detached?: HttpsRevocation | HttpsCredentials,
+    ) => {
       const connection = connectionFor(mcpUrl);
-      const credentials = detached && "accessToken" in detached
-        ? detached
-        : (await credentialsFor(authorizationId, connection, undefined, undefined, true, detached)).credentials;
+      const credentials =
+        detached && "accessToken" in detached
+          ? detached
+          : (
+              await credentialsFor(
+                authorizationId,
+                connection,
+                undefined,
+                undefined,
+                true,
+                detached,
+              )
+            ).credentials;
       await request({
         url: new URL(rendererRelayRevokePath, connection.issuer),
         trustedOrigin: connection.issuer,
@@ -361,12 +420,22 @@ export function createHttpsDispatch(options: {
   };
 }
 
-export function recordHttpsContact(store: ConnectionStore, transportId: string, now: number, maintenance?: boolean): void {
+export function recordHttpsContact(
+  store: ConnectionStore,
+  transportId: string,
+  now: number,
+  maintenance?: boolean,
+): void {
   try {
     store.recordHttpsContact(transportId, now, maintenance);
   } catch {
     // A status write must not change the result of an accepted operation.
-    console.error(JSON.stringify({ event: "public_mcp_gateway.https_contact_write_failed", requestId: currentGatewayRequestId() }));
+    console.error(
+      JSON.stringify({
+        event: "public_mcp_gateway.https_contact_write_failed",
+        requestId: currentGatewayRequestId(),
+      }),
+    );
   }
 }
 

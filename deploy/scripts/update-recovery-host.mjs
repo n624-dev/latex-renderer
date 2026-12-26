@@ -158,7 +158,8 @@ export async function wasIngressActiveBeforeSnapshot({
     const journal = validateJournal(await readJournal());
     if (
       journal.pointId &&
-      JSON.stringify(await owner(journal.owner.pid)) === JSON.stringify(journal.owner)
+      JSON.stringify(await owner(journal.owner.pid)) ===
+        JSON.stringify(journal.owner)
     )
       return journal.units.includes("latex-renderer-ingress.service");
   } catch (error) {
@@ -207,11 +208,9 @@ export async function holdStoppedAgent(
     run("daemon-reload");
   };
   await mkdir(directory, { recursive: true, mode: 0o755 });
-  await writeFile(
-    path,
-    `[Unit]\nConditionPathExists=!/proc/${process.pid}\n`,
-    { mode: 0o644 },
-  );
+  await writeFile(path, `[Unit]\nConditionPathExists=!/proc/${process.pid}\n`, {
+    mode: 0o644,
+  });
   try {
     run("daemon-reload");
   } catch (error) {

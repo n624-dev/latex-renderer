@@ -50,7 +50,10 @@ export function verifyPromotionContent({
       const newName = serverArchive(stableVersion);
       normalized = normalized
         .replaceAll(oldName, newName)
-        .replaceAll(oldName.replace(documentedStableVersion, "$version"), newName.replace(stableVersion, "$version"));
+        .replaceAll(
+          oldName.replace(documentedStableVersion, "$version"),
+          newName.replace(stableVersion, "$version"),
+        );
     }
     normalized = normalized.split(documentedStableVersion).join(stableVersion);
   }

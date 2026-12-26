@@ -6,7 +6,8 @@ import { adminCatalog } from "../../apps/admin-web/src/admin-messages.js";
 
 const text = adminCatalog("en");
 const started = Date.parse("2026-12-24T01:00:00.000Z");
-const at = (seconds: number) => new Date(started + seconds * 1000).toISOString();
+const at = (seconds: number) =>
+  new Date(started + seconds * 1000).toISOString();
 
 let browser: Browser | undefined;
 beforeAll(async () => {
@@ -45,8 +46,18 @@ const kinds = {
     log: text.detailedLog,
     current: "Current version: v1.8.0",
     ids: [
-      "check", "download", "verify", "build", "backup", "preflight", "switch",
-      "health", "finalize", "updater-wait", "updater-switch", "updater-check",
+      "check",
+      "download",
+      "verify",
+      "build",
+      "backup",
+      "preflight",
+      "switch",
+      "health",
+      "finalize",
+      "updater-wait",
+      "updater-switch",
+      "updater-check",
     ],
     state: {
       installed: { version: "1.8.0" },
@@ -95,7 +106,11 @@ function steps(kind: Kind, current: string, status = "running"): Step[] {
     };
   });
 }
-function running(kind: Kind, current: string, extra: Partial<Operation> = {}): Operation {
+function running(
+  kind: Kind,
+  current: string,
+  extra: Partial<Operation> = {},
+): Operation {
   const list = steps(kind, current);
   return {
     id: "op-1",
@@ -115,7 +130,11 @@ function running(kind: Kind, current: string, extra: Partial<Operation> = {}): O
 
 async function open(
   kind: Kind,
-  server: { operation: Operation | null; state?: object; unavailable?: boolean },
+  server: {
+    operation: Operation | null;
+    state?: object;
+    unavailable?: boolean;
+  },
 ) {
   const { api, page: name, target, state } = kinds[kind];
   const writes: string[] = [];
@@ -134,7 +153,8 @@ async function open(
       });
     }
     if (path === `${api}/images`) return route.fulfill({ json: {} });
-    if (path === `${api}/languages`) return route.fulfill({ json: { items: [] } });
+    if (path === `${api}/languages`)
+      return route.fulfill({ json: { items: [] } });
     if (path.startsWith(`${api}/operations/`)) {
       if (server.unavailable) return route.fulfill({ status: 502, body: "" });
       return route.fulfill({ json: server.operation });
@@ -148,7 +168,9 @@ const step = (page: Page, id: string) => page.locator(`li[data-step="${id}"]`);
 it.each(["application", "tex"] as const)(
   "shows the steps of a running %s operation and keeps them across a disconnection and a reload",
   async (kind) => {
-    const server: Parameters<typeof open>[1] = { operation: running(kind, "verify") };
+    const server: Parameters<typeof open>[1] = {
+      operation: running(kind, "verify"),
+    };
     const { page, writes, card } = await open(kind, server);
     try {
       const status = card.getByRole("status");
@@ -157,35 +179,62 @@ it.each(["application", "tex"] as const)(
       const { ids } = kinds[kind];
       const position = (ids as readonly string[]).indexOf("verify");
       const elapsed = `Elapsed time: 0:${position * 10 + 4}`;
-      const label = await step(page, "verify").locator(".step-label").textContent();
-      expect(await card.locator("details").evaluate((node: HTMLDetailsElement) => node.open)).toBe(false);
+      const label = await step(page, "verify")
+        .locator(".step-label")
+        .textContent();
+      expect(
+        await card
+          .locator("details")
+          .evaluate((node: HTMLDetailsElement) => node.open),
+      ).toBe(false);
       expect(await card.getByRole("listitem").count()).toBe(ids.length);
       expect(await current.textContent()).toBe(label);
-      expect(await status.locator("strong").textContent()).toBe(text.processing);
+      expect(await status.locator("strong").textContent()).toBe(
+        text.processing,
+      );
       await card
-        .getByText(kind === "tex" ? "Version: 1.8.0 → 1.9.0" : "Version: v1.8.0 → v1.9.0", { exact: true })
+        .getByText(
+          kind === "tex"
+            ? "Version: 1.8.0 → 1.9.0"
+            : "Version: v1.8.0 → v1.9.0",
+          { exact: true },
+        )
         .waitFor();
       await card.getByText(elapsed, { exact: true }).waitFor();
       await card.getByText(text.progressContinues, { exact: true }).waitFor();
       expect(await step(page, "check").innerText()).toMatch(/Done · 0:10$/);
-      expect(await step(page, "verify").innerText()).toMatch(/Processing · 0:04$/);
-      expect(await step(page, "verify").getAttribute("aria-current")).toBe("step");
+      expect(await step(page, "verify").innerText()).toMatch(
+        /Processing · 0:04$/,
+      );
+      expect(await step(page, "verify").getAttribute("aria-current")).toBe(
+        "step",
+      );
       expect(await step(page, "switch").innerText()).toMatch(/Planned$/);
-      expect(await card.locator(".step-icon:not([aria-hidden=true])").count()).toBe(0);
+      expect(
+        await card.locator(".step-icon:not([aria-hidden=true])").count(),
+      ).toBe(0);
 
       server.unavailable = true;
-      await status.getByText(text.reconnectingToAdminApi, { exact: true }).waitFor();
+      await status
+        .getByText(text.reconnectingToAdminApi, { exact: true })
+        .waitFor();
       expect(await current.textContent()).toBe(label);
       expect(await step(page, "check").innerText()).toMatch(/Done · 0:10$/);
       expect(await card.getByText(elapsed, { exact: true }).count()).toBe(1);
 
       server.unavailable = false;
       server.operation = running(kind, "switch");
-      await step(page, "switch").and(page.locator('[data-status="running"]')).waitFor();
-      expect(await status.locator("strong").textContent()).toBe(text.processing);
+      await step(page, "switch")
+        .and(page.locator('[data-status="running"]'))
+        .waitFor();
+      expect(await status.locator("strong").textContent()).toBe(
+        text.processing,
+      );
 
       await page.reload();
-      await step(page, "switch").and(page.locator('[data-status="running"]')).waitFor();
+      await step(page, "switch")
+        .and(page.locator('[data-status="running"]'))
+        .waitFor();
       expect(await step(page, "check").innerText()).toMatch(/Done · 0:10$/);
       expect(writes).toEqual([]);
       expect(await page.locator("#success").textContent()).toBe("");
@@ -196,9 +245,16 @@ it.each(["application", "tex"] as const)(
 );
 
 it("announces step changes only, and shows transferred bytes without guessing a total", async () => {
-  const download = (receivedBytes: number, observed: number, totalBytes?: number) => {
+  const download = (
+    receivedBytes: number,
+    observed: number,
+    totalBytes?: number,
+  ) => {
     const operation = running("application", "download");
-    const progress = operation.progress as { steps: Step[]; observedAt: string };
+    const progress = operation.progress as {
+      steps: Step[];
+      observedAt: string;
+    };
     progress.observedAt = at(observed);
     Object.assign(progress.steps[1] ?? {}, {
       receivedBytes,
@@ -210,7 +266,9 @@ it("announces step changes only, and shows transferred bytes without guessing a 
   const { page, card } = await open("application", server);
   try {
     const state = step(page, "download").locator(".step-state");
-    await state.getByText("Processing · 0:04 · 10.0 MiB", { exact: true }).waitFor();
+    await state
+      .getByText("Processing · 0:04 · 10.0 MiB", { exact: true })
+      .waitFor();
     await card.getByRole("status").evaluate((node) => {
       new MutationObserver((records) => {
         document.body.dataset.announcements = String(
@@ -218,14 +276,25 @@ it("announces step changes only, and shows transferred bytes without guessing a 
         );
       }).observe(node, { childList: true, characterData: true, subtree: true });
     });
-    expect(await page.locator("[aria-live] #update-operation, #update-operation [aria-live]").count()).toBe(0);
+    expect(
+      await page
+        .locator("[aria-live] #update-operation, #update-operation [aria-live]")
+        .count(),
+    ).toBe(0);
     server.operation = download(20 * 1048576, 20, 80 * 1048576);
-    await state.getByText("Processing · 0:10 · 20.0 MiB / 80.0 MiB (25%)", { exact: true }).waitFor();
+    await state
+      .getByText("Processing · 0:10 · 20.0 MiB / 80.0 MiB (25%)", {
+        exact: true,
+      })
+      .waitFor();
     await card.getByText("Elapsed time: 0:20", { exact: true }).waitFor();
-    const announcements = () => page.evaluate(() => document.body.dataset.announcements);
+    const announcements = () =>
+      page.evaluate(() => document.body.dataset.announcements);
     expect(await announcements()).toBeUndefined();
     server.operation = running("application", "verify");
-    await card.getByRole("heading", { name: text.stepVerifySignature }).waitFor();
+    await card
+      .getByRole("heading", { name: text.stepVerifySignature })
+      .waitFor();
     expect(await announcements()).toBeDefined();
   } finally {
     await page.close();
@@ -237,23 +306,36 @@ it("does not report success before the Updater switch and check are confirmed", 
     ...running("application", current),
     status: "succeeded",
     finishedAt: at(90),
-    outcome: { application: "succeeded", updater: "activating", complete: false },
+    outcome: {
+      application: "succeeded",
+      updater: "activating",
+      complete: false,
+    },
   });
   const server = { operation: waiting("updater-wait") };
   const { page, card } = await open("application", server);
   try {
     await card.getByRole("heading", { name: text.stepUpdaterWait }).waitFor();
-    await card.getByText(text.applicationUpdatedWaitingForUpdaterTo, { exact: true }).waitFor();
+    await card
+      .getByText(text.applicationUpdatedWaitingForUpdaterTo, { exact: true })
+      .waitFor();
     await card.getByText("Elapsed time: 1:30", { exact: true }).waitFor();
     server.operation = waiting("updater-check");
     await card.getByRole("heading", { name: text.stepUpdaterCheck }).waitFor();
     expect(await page.locator("#success").textContent()).toBe("");
     const done = waiting("updater-check");
-    for (const item of (done.progress as { steps: Step[] }).steps) item.status = "succeeded";
-    Object.assign((done.progress as { steps: Step[] }).steps[4] ?? {}, { status: "skipped" });
+    for (const item of (done.progress as { steps: Step[] }).steps)
+      item.status = "succeeded";
+    Object.assign((done.progress as { steps: Step[] }).steps[4] ?? {}, {
+      status: "skipped",
+    });
     server.operation = {
       ...done,
-      outcome: { application: "succeeded", updater: "succeeded", complete: true },
+      outcome: {
+        application: "succeeded",
+        updater: "succeeded",
+        complete: true,
+      },
     };
     await card.getByText(text.completedSuccessfully, { exact: true }).waitFor();
     await page
@@ -261,15 +343,22 @@ it("does not report success before the Updater switch and check are confirmed", 
       .filter({ hasText: text.confirmedThatTheApplicationAndUpdater })
       .waitFor();
     expect(await card.getByRole("heading").count()).toBe(0);
-    expect(await step(page, "backup").innerText()).toMatch(/Skipped \(not needed\)/);
+    expect(await step(page, "backup").innerText()).toMatch(
+      /Skipped \(not needed\)/,
+    );
     expect(await card.locator(".notice").isVisible()).toBe(false);
-    expect(await card.getByText(text.progressContinues).isVisible()).toBe(false);
+    expect(await card.getByText(text.progressContinues).isVisible()).toBe(
+      false,
+    );
   } finally {
     await page.close();
   }
 });
 
-const rollback = text.progressRollbackAvailable.replace("{action}", text.rollBackToPrevious);
+const rollback = text.progressRollbackAvailable.replace(
+  "{action}",
+  text.rollBackToPrevious,
+);
 const failures: Array<{
   name: string;
   at: string;
@@ -304,7 +393,12 @@ const failures: Array<{
     offer: false,
     change: (list) => [
       ...list,
-      { id: "restore", status: "succeeded", startedAt: at(100), finishedAt: at(120) },
+      {
+        id: "restore",
+        status: "succeeded",
+        startedAt: at(100),
+        finishedAt: at(120),
+      },
     ],
   },
   {
@@ -324,7 +418,11 @@ const failures: Array<{
     offer: true,
   },
 ];
-it.each((["application", "tex"] as const).flatMap((kind) => failures.map((failure) => ({ kind, ...failure }))))(
+it.each(
+  (["application", "tex"] as const).flatMap((kind) =>
+    failures.map((failure) => ({ kind, ...failure })),
+  ),
+)(
   "explains $name of the $kind operation",
   async ({ kind, at: id, status, heading, lines, offer, change }) => {
     const list = steps(kind, id, status);
@@ -337,16 +435,21 @@ it.each((["application", "tex"] as const).flatMap((kind) => failures.map((failur
         finishedAt: at(125),
         error: "Internal error text",
         log: "Failure log",
-        outcome: { application: status === "interrupted" ? "interrupted" : "failed" },
+        outcome: {
+          application: status === "interrupted" ? "interrupted" : "failed",
+        },
         progress: { steps: change?.(list) ?? list },
       },
     };
     const { page, card } = await open(kind, server);
     try {
       await card.waitFor();
-      const label = (await step(page, id).locator(".step-label").textContent()) ?? "";
+      const label =
+        (await step(page, id).locator(".step-label").textContent()) ?? "";
       expect(await card.getByRole("heading").textContent()).toBe(
-        text[heading === "failed" ? "progressFailedStep" : "progressLastStep"].replace("{step}", label),
+        text[
+          heading === "failed" ? "progressFailedStep" : "progressLastStep"
+        ].replace("{step}", label),
       );
       const [cause = "", ...rest] = lines;
       const expected = [
@@ -362,13 +465,19 @@ it.each((["application", "tex"] as const).flatMap((kind) => failures.map((failur
       // The text of the error stays in the details, below the guidance.
       expect(await card.locator(".operation-error").isVisible()).toBe(false);
       await card.locator("summary").click();
-      expect(await card.locator(".operation-error").innerText()).toBe("Internal error text");
-      expect(await card.locator("details p").first().textContent()).toBe("Operation ID: op-1 (apply)");
+      expect(await card.locator(".operation-error").innerText()).toBe(
+        "Internal error text",
+      );
+      expect(await card.locator("details p").first().textContent()).toBe(
+        "Operation ID: op-1 (apply)",
+      );
 
       server.state = kinds[kind].noRollback;
       await page.reload();
       await card.waitFor();
-      expect(await card.locator(".notice p").allTextContents()).toEqual(expected);
+      expect(await card.locator(".notice p").allTextContents()).toEqual(
+        expected,
+      );
     } finally {
       await page.close();
     }
@@ -392,8 +501,16 @@ it.each(["application", "tex"] as const)(
         { steps: "text" },
         { steps: [null, { id: 3 }] },
       ]) {
-        server.operation = { id: "op-1", status: "running", log: JSON.stringify(progress), progress };
-        await card.locator("pre").filter({ hasText: JSON.stringify(progress) }).waitFor({ state: "attached" });
+        server.operation = {
+          id: "op-1",
+          status: "running",
+          log: JSON.stringify(progress),
+          progress,
+        };
+        await card
+          .locator("pre")
+          .filter({ hasText: JSON.stringify(progress) })
+          .waitFor({ state: "attached" });
         expect(await card.locator("ol").isVisible()).toBe(false);
       }
       server.operation = {
@@ -409,7 +526,11 @@ it.each(["application", "tex"] as const)(
         },
       };
       await card.getByRole("heading", { name: "Other step (later)" }).waitFor();
-      expect((await card.getByRole("listitem").allInnerTexts()).map((line) => line.replace(/\s+/g, " "))).toEqual([
+      expect(
+        (await card.getByRole("listitem").allInnerTexts()).map((line) =>
+          line.replace(/\s+/g, " "),
+        ),
+      ).toEqual([
         "✓ Other step (constructor) Done",
         "? Other step (new-step) Unknown",
         "▶ Other step (later) Processing",
@@ -431,19 +552,33 @@ it.each(["application", "tex"] as const)(
     try {
       const details = card.locator("details");
       const pre = card.locator("pre");
-      const isOpen = () => details.evaluate((node: HTMLDetailsElement) => node.open);
-      const focused = () => card.locator("summary").evaluate((node) => document.activeElement === node);
+      const isOpen = () =>
+        details.evaluate((node: HTMLDetailsElement) => node.open);
+      const focused = () =>
+        card
+          .locator("summary")
+          .evaluate((node) => document.activeElement === node);
       await card.locator("summary").focus();
       await page.keyboard.press("Enter");
       expect(await isOpen()).toBe(true);
       await page.keyboard.press("Tab");
-      expect(await card.getByRole("button").evaluate((node) => document.activeElement === node)).toBe(true);
+      expect(
+        await card
+          .getByRole("button")
+          .evaluate((node) => document.activeElement === node),
+      ).toBe(true);
       await page.keyboard.press("Tab");
-      expect(await card.getByRole("region", { name: text.detailedLog }).evaluate((node) => document.activeElement === node)).toBe(true);
+      expect(
+        await card
+          .getByRole("region", { name: text.detailedLog })
+          .evaluate((node) => document.activeElement === node),
+      ).toBe(true);
       await pre.evaluate((node) => {
         node.scrollTop = 150;
       });
-      await page.waitForFunction(() => document.querySelector("article pre")?.scrollTop === 150);
+      await page.waitForFunction(
+        () => document.querySelector("article pre")?.scrollTop === 150,
+      );
       await card.locator("summary").focus();
 
       const failed = steps(kind, "verify", "failed");
@@ -459,7 +594,11 @@ it.each(["application", "tex"] as const)(
       expect(await focused()).toBe(true);
       expect(await pre.evaluate((node) => node.scrollTop)).toBe(150);
 
-      server.operation = { ...running(kind, "check"), id: "op-2", log: "Second log" };
+      server.operation = {
+        ...running(kind, "check"),
+        id: "op-2",
+        log: "Second log",
+      };
       await page.locator("#refresh").click();
       await page.locator('article[data-operation-id="op-2"]').waitFor();
       expect(await card.count()).toBe(1);

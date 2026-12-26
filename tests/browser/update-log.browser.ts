@@ -253,7 +253,8 @@ it.each([
           });
         case `/admin/api/v1/updates/${action}`:
           submissions++;
-          if (receipt === "lost response") return route.abort("connectionreset");
+          if (receipt === "lost response")
+            return route.abort("connectionreset");
           if (receipt === "invalid JSON")
             return route.fulfill({
               status: 202,
@@ -368,9 +369,14 @@ it("keeps rollback retryable after definite HTTP errors", async () => {
     const submit = page.locator('dialog[open] button[type="submit"]');
     for (const { message } of errors) {
       await submit.click();
-      await page.locator("dialog[open] .dialog-error").getByText(message).waitFor();
+      await page
+        .locator("dialog[open] .dialog-error")
+        .getByText(message)
+        .waitFor();
       expect(await submit.isEnabled()).toBe(true);
-      expect(await page.locator("#update-receipt-warning").isVisible()).toBe(false);
+      expect(await page.locator("#update-receipt-warning").isVisible()).toBe(
+        false,
+      );
     }
     expect(submissions).toBe(errors.length);
   } finally {

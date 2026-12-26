@@ -134,22 +134,25 @@ describe("managed custom Windows launchers", () => {
     });
     await finish;
   });
-  it.each([false, true])("completes a launcher whose second name was left behind (remove %s)", async (remove) => {
-    const { install, bin } = await fixture();
-    await manageWindowsLaunchers(install, bin);
-    const launcher = join(bin, "latex-render.cmd");
-    await link(launcher, `${launcher}.part-other`);
-    await writeFile(`${launcher}.part-unrelated`, "other");
-    expect(await manageWindowsLaunchers(install, bin, remove)).toEqual({
-      repaired: [],
-      preserved: [],
-    });
-    expect((await readdir(bin)).sort()).toEqual([
-      ...(remove ? [] : ["latex-render.cmd"]),
-      "latex-render.cmd.part-unrelated",
-      ...(remove ? [] : ["latex-renderer-mcp.cmd"]),
-    ]);
-  });
+  it.each([false, true])(
+    "completes a launcher whose second name was left behind (remove %s)",
+    async (remove) => {
+      const { install, bin } = await fixture();
+      await manageWindowsLaunchers(install, bin);
+      const launcher = join(bin, "latex-render.cmd");
+      await link(launcher, `${launcher}.part-other`);
+      await writeFile(`${launcher}.part-unrelated`, "other");
+      expect(await manageWindowsLaunchers(install, bin, remove)).toEqual({
+        repaired: [],
+        preserved: [],
+      });
+      expect((await readdir(bin)).sort()).toEqual([
+        ...(remove ? [] : ["latex-render.cmd"]),
+        "latex-render.cmd.part-unrelated",
+        ...(remove ? [] : ["latex-renderer-mcp.cmd"]),
+      ]);
+    },
+  );
   it("upgrades exact legacy launchers and preserves modified ones", async () => {
     const { install, bin } = await fixture();
     await mkdir(bin, { recursive: true });

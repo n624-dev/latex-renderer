@@ -1,6 +1,13 @@
 import { createHash, createPublicKey, sign } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { createServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { getCACertificates, setDefaultCACertificates } from "node:tls";
@@ -40,7 +47,10 @@ import { createBrowserConsent } from "../apps/public-mcp-gateway/src/browser-con
 import { createDownloads } from "../apps/public-mcp-gateway/src/downloads.js";
 import { HttpsCredentialKeys } from "../apps/public-mcp-gateway/src/https-credential-keys.js";
 import { createHttpsDispatch } from "../apps/public-mcp-gateway/src/https-dispatch.js";
-import { HttpsResponseError, type HttpsJsonClient } from "../apps/public-mcp-gateway/src/https-json.js";
+import {
+  HttpsResponseError,
+  type HttpsJsonClient,
+} from "../apps/public-mcp-gateway/src/https-json.js";
 import { createNativeUploads } from "../apps/public-mcp-gateway/src/native-uploads.js";
 import {
   authorizationLifetimeMs,
@@ -57,7 +67,11 @@ import {
   type DispatchTransport,
 } from "../apps/public-mcp-gateway/src/renderer-dispatch.js";
 import { SqliteConnectionStore } from "../apps/public-mcp-gateway/src/sqlite-connections.js";
-import { publicGatewayBearer, publicGatewayTokenPair, switchToHttps } from "./helpers/public-mcp.js";
+import {
+  publicGatewayBearer,
+  publicGatewayTokenPair,
+  switchToHttps,
+} from "./helpers/public-mcp.js";
 import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
 import {
   loweredSourceLimits,
@@ -106,8 +120,7 @@ function authorization(
       : { kind, mcpUrl: "https://renderer.example.com/mcp" },
   );
   const now = Date.now();
-  const credential =
-    kind === "https" ? httpsCredential : undefined;
+  const credential = kind === "https" ? httpsCredential : undefined;
   const input = {
     profileId: profile.id,
     transportId: transport.id,
@@ -519,16 +532,31 @@ function catalogInputs(seal: ReturnType<typeof catalogFixture>["seal"]) {
 describe("public gateway wire", () => {
   it("reports a Renderer maintenance refusal as a distinct tool error", async () => {
     await using fixture = await rendererFixture();
-    fixture.database.settings.upsert("maintenance_mode", "reject-new-jobs", "test", new Date().toISOString());
+    fixture.database.settings.upsert(
+      "maintenance_mode",
+      "reject-new-jobs",
+      "test",
+      new Date().toISOString(),
+    );
     const blocked = await fixture.gateway.call("create_render", {
-      inlineSource: "\\documentclass{article}\n\\begin{document}Test\\end{document}",
+      inlineSource:
+        "\\documentclass{article}\n\\begin{document}Test\\end{document}",
     });
     expect(blocked.result.isError).toBe(true);
-    expect(blocked.result.structuredContent.error).toEqual({ code: "renderer_maintenance" });
-    expect(blocked.result.content[0]?.text).toContain("Try again after maintenance ends");
+    expect(blocked.result.structuredContent.error).toEqual({
+      code: "renderer_maintenance",
+    });
+    expect(blocked.result.content[0]?.text).toContain(
+      "Try again after maintenance ends",
+    );
     expect(fixture.database.jobs.countActive()).toBe(0);
-    const allowed = await fixture.gateway.call("get_authoring_guide", { topic: "remote" });
-    expect(allowed.result.structuredContent).toMatchObject({ success: true, result: { topic: "remote" } });
+    const allowed = await fixture.gateway.call("get_authoring_guide", {
+      topic: "remote",
+    });
+    expect(allowed.result.structuredContent).toMatchObject({
+      success: true,
+      result: { topic: "remote" },
+    });
   });
 
   it("preserves unmarked resumable uploads through malformed and staged completions", async () => {
@@ -555,41 +583,74 @@ describe("public gateway wire", () => {
 
     const zip = sourceLimitZip(4);
     const sha256 = createHash("sha256").update(zip).digest("hex");
-    const { uploadId } = await renders.beginSourceUpload(identity, zip.length, sha256);
+    const { uploadId } = await renders.beginSourceUpload(
+      identity,
+      zip.length,
+      sha256,
+    );
     const firstChunk = zip.subarray(0, 64);
-    await renders.uploadSourceChunk(identity, uploadId, 0, firstChunk.toString("base64"));
+    await renders.uploadSourceChunk(
+      identity,
+      uploadId,
+      0,
+      firstChunk.toString("base64"),
+    );
     const reserved = database.sources.get(uploadId);
-    expect(reserved).toMatchObject({ status: "uploading", upload_received_bytes: 64 });
+    expect(reserved).toMatchObject({
+      status: "uploading",
+      upload_received_bytes: 64,
+    });
     const chunkPath = join(storage, "sources", uploadId, ".chunks", "0");
 
-    expect(await complete("import_source_attachment", {
-      stagedFiles: [{ file_id: uploadId, file_name: "main.tex" }],
-      paths: ["../main.tex"],
-      idempotencyKey: "malformed-completion",
-    })).toMatchObject({
+    expect(
+      await complete("import_source_attachment", {
+        stagedFiles: [{ file_id: uploadId, file_name: "main.tex" }],
+        paths: ["../main.tex"],
+        idempotencyKey: "malformed-completion",
+      }),
+    ).toMatchObject({
       result: { structuredContent: { error: { code: "ZIP_DOT_PATH" } } },
     });
     expect(database.sources.get(uploadId)).toEqual(reserved);
     expect(await readFile(chunkPath)).toEqual(firstChunk);
 
-    await renders.uploadSourceChunk(identity, uploadId, 64, zip.subarray(64).toString("base64"));
-    expect(await complete("request_attached_pdf_inspection", {
-      stagedFile: { file_id: uploadId },
-      idempotencyKey: "unmarked-completion",
-    })).toMatchObject({
-      result: { structuredContent: { error: { code: "SOURCE_UPLOAD_MISMATCH" } } },
+    await renders.uploadSourceChunk(
+      identity,
+      uploadId,
+      64,
+      zip.subarray(64).toString("base64"),
+    );
+    expect(
+      await complete("request_attached_pdf_inspection", {
+        stagedFile: { file_id: uploadId },
+        idempotencyKey: "unmarked-completion",
+      }),
+    ).toMatchObject({
+      result: {
+        structuredContent: { error: { code: "SOURCE_UPLOAD_MISMATCH" } },
+      },
     });
     expect(database.sources.get(uploadId)).toMatchObject({
       status: "uploading",
       upload_received_bytes: zip.length,
       native_attachment: 0,
     });
-    expect(await renders.finalizeSourceUpload(identity, uploadId)).toMatchObject({
-      id: uploadId, status: "ready", sha256,
+    expect(
+      await renders.finalizeSourceUpload(identity, uploadId),
+    ).toMatchObject({
+      id: uploadId,
+      status: "ready",
+      sha256,
     });
   });
 
-  it.each(["https", "agent", "agent with lost completion", "switch during PUT", "switch after PUT"] as const)(
+  it.each([
+    "https",
+    "agent",
+    "agent with lost completion",
+    "switch during PUT",
+    "switch after PUT",
+  ] as const)(
     "streams native ZIP, loose files and PDF through the %s dispatch path with bound completion",
     async (route) => {
       const kind = route === "https" ? "https" : "agent";
@@ -631,23 +692,39 @@ describe("public gateway wire", () => {
               expectedRoute = "https";
             }
           }
-          if (input.operation.name === "request_attached_pdf_inspection") pdfCompletions++;
-          if (input.operation.name === "begin_source_upload" && "nativeAttachments" in input.operation.arguments)
+          if (input.operation.name === "request_attached_pdf_inspection")
+            pdfCompletions++;
+          if (
+            input.operation.name === "begin_source_upload" &&
+            "nativeAttachments" in input.operation.arguments
+          )
             batchReservations.push(reply);
-          if (input.operation.name === "upload_source_chunk" && loseChunkReply) {
+          if (
+            input.operation.name === "upload_source_chunk" &&
+            loseChunkReply
+          ) {
             loseChunkReply = false;
             throw new Error("Lost reply after local chunk acceptance");
           }
-          if (input.operation.name === "finalize_source_upload" && loseFinalizeReply) {
+          if (
+            input.operation.name === "finalize_source_upload" &&
+            loseFinalizeReply
+          ) {
             loseFinalizeReply = false;
             throw new Error("Lost reply after local finalization");
           }
-          if (input.operation.name === "import_source_attachment" && loseLooseReply) {
+          if (
+            input.operation.name === "import_source_attachment" &&
+            loseLooseReply
+          ) {
             stagedImportKey = input.operation.arguments.idempotencyKey;
             loseLooseReply = false;
             throw new Error("Lost reply after local loose-file import");
           }
-          if (input.operation.name === "request_attached_pdf_inspection" && losePdfReply) {
+          if (
+            input.operation.name === "request_attached_pdf_inspection" &&
+            losePdfReply
+          ) {
             losePdfReply = false;
             throw new Error("Lost reply after local PDF acceptance");
           }
@@ -661,18 +738,33 @@ describe("public gateway wire", () => {
       );
       let now = Date.now();
       const uploads = createNativeUploads({
-        origin, store, dispatch, maxBytes: 4096, maxFrameBytes: 4224,
-        pending: 16, concurrency: 2, clock: () => now,
+        origin,
+        store,
+        dispatch,
+        maxBytes: 4096,
+        maxFrameBytes: 4224,
+        pending: 16,
+        concurrency: 2,
+        clock: () => now,
       });
       const mcp = createPublicMcp({
-        version: "test", tokens, dispatch, references, maxRequestBytes: 8192,
+        version: "test",
+        tokens,
+        dispatch,
+        references,
+        maxRequestBytes: 8192,
         maxResponseBytes: 8192,
-        maxSourceBytes: 4096, transport: (id) => store.transport(id), uploads,
+        maxSourceBytes: 4096,
+        transport: (id) => store.transport(id),
+        uploads,
       });
       const bytes = sourceLimitZip(4);
       const digest = createHash("sha256").update(bytes).digest("base64url");
       const file = {
-        id: "file-1", name: "tex.zip", size: bytes.length, mimeType: "application/octet-stream",
+        id: "file-1",
+        name: "tex.zip",
+        size: bytes.length,
+        mimeType: "application/octet-stream",
         digest: { algorithm: "sha-256", value: digest },
       };
       const name = "import_attached_tex_zip";
@@ -684,68 +776,119 @@ describe("public gateway wire", () => {
         parameters: Record<string, unknown>,
         { bearer = token, capability = true, status = 200 } = {},
       ) {
-        const response = await mcp(new Request(`${origin}/mcp`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${bearer}`,
-            "Content-Type": "application/json",
-            Accept: "application/json, text/event-stream",
-            "Mcp-Protocol-Version": revision,
-            "Mcp-Method": method,
-            ...(typeof parameters.name === "string" ? { "Mcp-Name": parameters.name } : {}),
-          },
-          body: JSON.stringify({
-            jsonrpc: "2.0", id: 1, method,
-            params: {
-              ...parameters,
-              _meta: {
-                "io.modelcontextprotocol/protocolVersion": revision,
-                "io.modelcontextprotocol/clientInfo": { name: "wire test", version: "1" },
-                "io.modelcontextprotocol/clientCapabilities": capability
-                  ? { extensions: { [extension]: { upload: {} } } }
-                  : {},
-              },
+        const response = await mcp(
+          new Request(`${origin}/mcp`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${bearer}`,
+              "Content-Type": "application/json",
+              Accept: "application/json, text/event-stream",
+              "Mcp-Protocol-Version": revision,
+              "Mcp-Method": method,
+              ...(typeof parameters.name === "string"
+                ? { "Mcp-Name": parameters.name }
+                : {}),
             },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              method,
+              params: {
+                ...parameters,
+                _meta: {
+                  "io.modelcontextprotocol/protocolVersion": revision,
+                  "io.modelcontextprotocol/clientInfo": {
+                    name: "wire test",
+                    version: "1",
+                  },
+                  "io.modelcontextprotocol/clientCapabilities": capability
+                    ? { extensions: { [extension]: { upload: {} } } }
+                    : {},
+                },
+              },
+            }),
           }),
-        }));
+        );
         const raw = await response?.text();
         expect(response?.status, raw).toBe(status);
         return JSON.parse(raw ?? "null") as T;
       }
       async function put(url: string, data = bytes, length = bytes.length) {
-        return (await uploads.handle(new Request(url, {
-          method: "PUT",
-          headers: { "Content-Type": "application/octet-stream", "Content-Length": String(length) },
-          body: new Uint8Array(data),
-        })))?.status;
+        return (
+          await uploads.handle(
+            new Request(url, {
+              method: "PUT",
+              headers: {
+                "Content-Type": "application/octet-stream",
+                "Content-Length": String(length),
+              },
+              body: new Uint8Array(data),
+            }),
+          )
+        )?.status;
       }
-      type Handshake = { result: { requestState: string; uploads: { url: string }[] } };
+      type Handshake = {
+        result: { requestState: string; uploads: { url: string }[] };
+      };
       const toolsCall = "tools/call";
       expect(await rpc("server/discover", {})).toMatchObject({
-        result: { capabilities: { extensions: { [extension]: { upload: {} } } } },
+        result: {
+          capabilities: { extensions: { [extension]: { upload: {} } } },
+        },
       });
-      const listing = await rpc<{ result: { tools: { name: string; description?: string }[] } }>(
-        "tools/list", {}, { capability: false },
-      );
-      expect(listing.result.tools.find((tool) => tool.name === name)).toMatchObject({
-        inputSchema: { properties: { file: { "x-mcp-file": { maxSize: 4096 } } } },
+      const listing = await rpc<{
+        result: { tools: { name: string; description?: string }[] };
+      }>("tools/list", {}, { capability: false });
+      expect(
+        listing.result.tools.find((tool) => tool.name === name),
+      ).toMatchObject({
+        inputSchema: {
+          properties: { file: { "x-mcp-file": { maxSize: 4096 } } },
+        },
       });
       // Native intake only adds new Sources or inspection requests.
-      for (const tool of ["import_attached_tex_zip", "import_attached_source_files", "inspect_attached_pdf"])
-        expect(listing.result.tools.find((item) => item.name === tool)).toMatchObject({
+      for (const tool of [
+        "import_attached_tex_zip",
+        "import_attached_source_files",
+        "inspect_attached_pdf",
+      ])
+        expect(
+          listing.result.tools.find((item) => item.name === tool),
+        ).toMatchObject({
           annotations: { readOnlyHint: false, destructiveHint: false },
         });
-      const lookupTool = listing.result.tools.find(({ name }) => name === "get_source_attachment_status");
-      expect(lookupTool?.description).toContain("host-URL import_source_attachment");
-      expect(await rpc(toolsCall, params, { capability: false, status: 400 })).toMatchObject({
-        error: { code: -32021, data: { requiredCapabilities: { extensions: { [extension]: { upload: {} } } } } },
+      const lookupTool = listing.result.tools.find(
+        ({ name }) => name === "get_source_attachment_status",
+      );
+      expect(lookupTool?.description).toContain(
+        "host-URL import_source_attachment",
+      );
+      expect(
+        await rpc(toolsCall, params, { capability: false, status: 400 }),
+      ).toMatchObject({
+        error: {
+          code: -32021,
+          data: {
+            requiredCapabilities: {
+              extensions: { [extension]: { upload: {} } },
+            },
+          },
+        },
       });
-      expect(await rpc(toolsCall, params, { bearer: readToken })).toMatchObject({
-        result: { structuredContent: { error: { code: "insufficient_scope" } } },
-      });
-      expect(await fixture.direct("begin_source_upload", {
-        expectedBytes: bytes.length, sha256: Buffer.from(digest, "base64url").toString("hex"), nativeAttachment: true,
-      })).toMatchObject({ result: { isError: true } });
+      expect(await rpc(toolsCall, params, { bearer: readToken })).toMatchObject(
+        {
+          result: {
+            structuredContent: { error: { code: "insufficient_scope" } },
+          },
+        },
+      );
+      expect(
+        await fixture.direct("begin_source_upload", {
+          expectedBytes: bytes.length,
+          sha256: Buffer.from(digest, "base64url").toString("hex"),
+          nativeAttachment: true,
+        }),
+      ).toMatchObject({ result: { isError: true } });
       expect(database.sources.list()).toHaveLength(0);
       const { result } = await rpc<Handshake>(toolsCall, params);
       expect(result).toMatchObject({
@@ -756,24 +899,41 @@ describe("public gateway wire", () => {
       const url = result.uploads[0]?.url ?? "";
       expect(new URL(url).origin).toBe(origin);
       const second = { ...params, requestState: result.requestState };
-      expect(await rpc(toolsCall, second)).toMatchObject({ result: { isError: true } });
-      expect(await rpc(toolsCall, second, { bearer: otherToken })).toMatchObject({
+      expect(await rpc(toolsCall, second)).toMatchObject({
+        result: { isError: true },
+      });
+      expect(
+        await rpc(toolsCall, second, { bearer: otherToken }),
+      ).toMatchObject({
         error: { code: -32602 },
       });
-      expect(await rpc(toolsCall, {
-        ...second, arguments: { file: { ...file, name: "replacement.zip" } },
-      })).toMatchObject({ error: { code: -32602 } });
-      expect(await rpc(toolsCall, {
-        ...second, name: "get_profile", arguments: {},
-      })).toMatchObject({ error: { code: -32602 } });
+      expect(
+        await rpc(toolsCall, {
+          ...second,
+          arguments: { file: { ...file, name: "replacement.zip" } },
+        }),
+      ).toMatchObject({ error: { code: -32602 } });
+      expect(
+        await rpc(toolsCall, {
+          ...second,
+          name: "get_profile",
+          arguments: {},
+        }),
+      ).toMatchObject({ error: { code: -32602 } });
       expect(await put(url, bytes, 1)).toBe(400);
       expect(await put(url)).toBe(503);
-      expect(database.sources.list()).toMatchObject([{ status: "uploading", upload_received_bytes: 96 }]);
-      expect(await put(url, Buffer.concat([bytes, Buffer.from("extra")]))).toBe(413);
+      expect(database.sources.list()).toMatchObject([
+        { status: "uploading", upload_received_bytes: 96 },
+      ]);
+      expect(await put(url, Buffer.concat([bytes, Buffer.from("extra")]))).toBe(
+        413,
+      );
       const changed = Buffer.from(bytes);
       changed[changed.length - 1] = (changed.at(-1) ?? 0) ^ 1;
       expect(await put(url, changed)).toBe(422);
-      expect(database.sources.list()[0]?.upload_received_bytes).toBeLessThan(bytes.length);
+      expect(database.sources.list()[0]?.upload_received_bytes).toBeLessThan(
+        bytes.length,
+      );
       // Discard the first successful HTTP acknowledgement and retry the same PUT.
       switchOnChunk = route === "switch during PUT";
       const beforePut = chunksSent;
@@ -787,7 +947,11 @@ describe("public gateway wire", () => {
         const current = store.authorization(auth.id);
         if (!current) throw new Error("Expected switched authorization");
         const lookup = vi.spyOn(store, "authorization");
-        for (const change of [{ profileId: "other" }, { instanceId: "other" }, { scopes: ["mcp:read"] as const }]) {
+        for (const change of [
+          { profileId: "other" },
+          { instanceId: "other" },
+          { scopes: ["mcp:read"] as const },
+        ]) {
           lookup.mockReturnValueOnce({ ...current, ...change });
           expect(await put(url)).toBe(404);
         }
@@ -796,41 +960,85 @@ describe("public gateway wire", () => {
       expect(await put(url, changed)).toBe(422);
       expect(await put(url)).toBe(204);
       expect(chunksSent).toBe(acceptedChunks);
-      expect(database.sources.list()).toMatchObject([{ status: "uploading", upload_received_bytes: bytes.length }]);
+      expect(database.sources.list()).toMatchObject([
+        { status: "uploading", upload_received_bytes: bytes.length },
+      ]);
       // Member order and a new access token for this same grant do not change the operation.
       const reordered = {
         ...second,
-        arguments: { file: { digest: file.digest, size: file.size, mimeType: file.mimeType, name: file.name, id: file.id } },
+        arguments: {
+          file: {
+            digest: file.digest,
+            size: file.size,
+            mimeType: file.mimeType,
+            name: file.name,
+            id: file.id,
+          },
+        },
       };
       expect(await rpc(toolsCall, reordered)).toMatchObject({
         result: { structuredContent: { error: { code: "outcome_unknown" } } },
       });
-      const renewed = tokens.refresh("test-client", new URLSearchParams({
-        refresh_token: pair.refresh_token, resource: tokens.resource,
-      }));
-      const completed = await rpc<ToolReply>(toolsCall, reordered, { bearer: renewed.access_token });
+      const renewed = tokens.refresh(
+        "test-client",
+        new URLSearchParams({
+          refresh_token: pair.refresh_token,
+          resource: tokens.resource,
+        }),
+      );
+      const completed = await rpc<ToolReply>(toolsCall, reordered, {
+        bearer: renewed.access_token,
+      });
       expect(returnedReference(completed, "source")).toMatch(/^lrref_/);
-      expect(database.sources.list()).toMatchObject([{ status: "ready", size: bytes.length }]);
-      expect(await rpc(toolsCall, second, { bearer: renewed.access_token })).toEqual(completed);
+      expect(database.sources.list()).toMatchObject([
+        { status: "ready", size: bytes.length },
+      ]);
+      expect(
+        await rpc(toolsCall, second, { bearer: renewed.access_token }),
+      ).toEqual(completed);
       expect(await put(url)).toBe(204);
       expect(chunksSent).toBe(acceptedChunks);
 
       const invalidZip = Buffer.alloc(bytes.length);
       const invalidParams = {
         name,
-        arguments: { file: { ...file, digest: {
-          algorithm: "sha-256", value: createHash("sha256").update(invalidZip).digest("base64url"),
-        } } },
+        arguments: {
+          file: {
+            ...file,
+            digest: {
+              algorithm: "sha-256",
+              value: createHash("sha256")
+                .update(invalidZip)
+                .digest("base64url"),
+            },
+          },
+        },
       };
       const invalid = await rpc<Handshake>(toolsCall, invalidParams);
-      expect(await put(invalid.result.uploads[0]?.url ?? "", invalidZip)).toBe(204);
-      expect(await rpc(toolsCall, { ...invalidParams, requestState: invalid.result.requestState }))
-        .toMatchObject({ result: { isError: true } });
-      expect(database.sources.list().filter((source) => source.status === "ready")).toHaveLength(1);
+      expect(await put(invalid.result.uploads[0]?.url ?? "", invalidZip)).toBe(
+        204,
+      );
+      expect(
+        await rpc(toolsCall, {
+          ...invalidParams,
+          requestState: invalid.result.requestState,
+        }),
+      ).toMatchObject({ result: { isError: true } });
+      expect(
+        database.sources.list().filter((source) => source.status === "ready"),
+      ).toHaveLength(1);
 
-      function attachment(id: string, name: string, bytes: Buffer, mimeType: string) {
+      function attachment(
+        id: string,
+        name: string,
+        bytes: Buffer,
+        mimeType: string,
+      ) {
         return {
-          id, name, mimeType, size: bytes.length,
+          id,
+          name,
+          mimeType,
+          size: bytes.length,
           digest: {
             algorithm: "sha-256",
             value: createHash("sha256").update(bytes).digest("base64url"),
@@ -850,45 +1058,83 @@ describe("public gateway wire", () => {
           entrypoint: "docs/main.tex",
         },
       };
-      expect(listing.result.tools.find((tool) => tool.name === loose.name)).toMatchObject({
-        inputSchema: { properties: { files: { items: { "x-mcp-file": { maxSize: 4096 } } } } },
+      expect(
+        listing.result.tools.find((tool) => tool.name === loose.name),
+      ).toMatchObject({
+        inputSchema: {
+          properties: { files: { items: { "x-mcp-file": { maxSize: 4096 } } } },
+        },
       });
-      expect(await rpc(toolsCall, {
-        ...loose, arguments: { ...loose.arguments, files: [loose.arguments.files[0], loose.arguments.files[0]] },
-      })).toMatchObject({ result: { isError: true } });
+      expect(
+        await rpc(toolsCall, {
+          ...loose,
+          arguments: {
+            ...loose.arguments,
+            files: [loose.arguments.files[0], loose.arguments.files[0]],
+          },
+        }),
+      ).toMatchObject({ result: { isError: true } });
       // There is room for the first file alone. The second reservation must
       // fail without leaving the first reservation counted against the user.
       const used = database.jobs.storageUsageForUser(fixture.userId);
-      const identity = { userId: fixture.userId, scopes: ["mcp:render"] } as const;
+      const identity = {
+        userId: fixture.userId,
+        scopes: ["mcp:render"],
+      } as const;
       const filler = await fixture.renders.beginSourceUpload(
-        identity, quota - used - tex.length - sty.length, "1".repeat(64),
+        identity,
+        quota - used - tex.length - sty.length,
+        "1".repeat(64),
       );
       const blocker = await fixture.renders.beginSourceUpload(
-        identity, sty.length, "2".repeat(64),
+        identity,
+        sty.length,
+        "2".repeat(64),
       );
       const beforeBatch = database.sources.list();
       const beforeDirectories = await readdir(join(fixture.storage, "sources"));
-      expect(await rpc(toolsCall, loose)).toMatchObject({ result: { isError: true } });
+      expect(await rpc(toolsCall, loose)).toMatchObject({
+        result: { isError: true },
+      });
       expect(batchReservations).toHaveLength(1);
       expect(batchReservations[0]).toMatchObject({
-        result: { structuredContent: { error: { code: "USER_STORAGE_QUOTA" } } },
+        result: {
+          structuredContent: { error: { code: "USER_STORAGE_QUOTA" } },
+        },
       });
-      expect(database.jobs.storageUsageForUser(fixture.userId)).toBe(quota - tex.length);
+      expect(database.jobs.storageUsageForUser(fixture.userId)).toBe(
+        quota - tex.length,
+      );
       expect(database.sources.list()).toEqual(beforeBatch);
-      expect(await readdir(join(fixture.storage, "sources"))).toEqual(beforeDirectories);
+      expect(await readdir(join(fixture.storage, "sources"))).toEqual(
+        beforeDirectories,
+      );
       database.sources.discardReservation(blocker.uploadId);
       const batch = await rpc<Handshake>(toolsCall, loose);
-      const stagedBatch = database.sources.list()
+      const stagedBatch = database.sources
+        .list()
         .filter((source) => !beforeBatch.some(({ id }) => id === source.id));
-      expect(stagedBatch).toMatchObject([{ native_attachment: 1 }, { native_attachment: 1 }]);
+      expect(stagedBatch).toMatchObject([
+        { native_attachment: 1 },
+        { native_attachment: 1 },
+      ]);
       const batchIds = stagedBatch.map(({ id }) => id);
       expect(database.jobs.storageUsageForUser(fixture.userId)).toBe(quota);
       database.sources.discardReservation(filler.uploadId);
-      expect(batch.result.uploads).toMatchObject([{ fileId: "tex" }, { fileId: "style" }]);
+      expect(batch.result.uploads).toMatchObject([
+        { fileId: "tex" },
+        { fileId: "style" },
+      ]);
       const batchSecond = { ...loose, requestState: batch.result.requestState };
-      expect(await put(batch.result.uploads[1]?.url ?? "", sty, sty.length)).toBe(204);
-      expect(await rpc(toolsCall, batchSecond)).toMatchObject({ result: { isError: true } });
-      expect(await put(batch.result.uploads[0]?.url ?? "", tex, tex.length)).toBe(204);
+      expect(
+        await put(batch.result.uploads[1]?.url ?? "", sty, sty.length),
+      ).toBe(204);
+      expect(await rpc(toolsCall, batchSecond)).toMatchObject({
+        result: { isError: true },
+      });
+      expect(
+        await put(batch.result.uploads[0]?.url ?? "", tex, tex.length),
+      ).toBe(204);
       expect(await rpc(toolsCall, batchSecond)).toMatchObject({
         result: { structuredContent: { error: { code: "outcome_unknown" } } },
       });
@@ -900,16 +1146,28 @@ describe("public gateway wire", () => {
         source: { paths: ["docs/main.tex", "styles/style.sty"] },
         entrypoint: "docs/main.tex",
         receipts: [
-          { originalName: "main.tex", path: "docs/main.tex", sha256: createHash("sha256").update(tex).digest("hex") },
-          { originalName: "style.sty", path: "styles/style.sty", sha256: createHash("sha256").update(sty).digest("hex") },
+          {
+            originalName: "main.tex",
+            path: "docs/main.tex",
+            sha256: createHash("sha256").update(tex).digest("hex"),
+          },
+          {
+            originalName: "style.sty",
+            path: "styles/style.sty",
+            sha256: createHash("sha256").update(sty).digest("hex"),
+          },
         ],
       });
       expect(typeof stagedImportKey).toBe("string");
-      expect(await rpc(toolsCall, {
-        name: "get_source_attachment_status",
-        arguments: { idempotencyKey: stagedImportKey },
-      })).toMatchObject({
-        result: { structuredContent: { success: true, result: { status: "unknown" } } },
+      expect(
+        await rpc(toolsCall, {
+          name: "get_source_attachment_status",
+          arguments: { idempotencyKey: stagedImportKey },
+        }),
+      ).toMatchObject({
+        result: {
+          structuredContent: { success: true, result: { status: "unknown" } },
+        },
       });
 
       function currentSourceIds() {
@@ -938,22 +1196,34 @@ describe("public gateway wire", () => {
       expect(singleRequest.result.uploads).toHaveLength(1);
       const singleIds = newSourceIds(beforeSingle);
       expect(singleIds).toHaveLength(1);
-      expect(await put(singleRequest.result.uploads[0]?.url ?? "", tex, tex.length)).toBe(204);
-      const singleCompletion = { ...single, requestState: singleRequest.result.requestState };
+      expect(
+        await put(singleRequest.result.uploads[0]?.url ?? "", tex, tex.length),
+      ).toBe(204);
+      const singleCompletion = {
+        ...single,
+        requestState: singleRequest.result.requestState,
+      };
       const quotaFiller = await fixture.renders.beginSourceUpload(
         identity,
         quota - database.jobs.storageUsageForUser(fixture.userId),
         "3".repeat(64),
       );
       expect(await rpc(toolsCall, singleCompletion)).toMatchObject({
-        result: { structuredContent: { error: { code: "USER_STORAGE_QUOTA" } } },
+        result: {
+          structuredContent: { error: { code: "USER_STORAGE_QUOTA" } },
+        },
       });
-      expect(database.sources.get(singleIds[0] ?? "")?.status).toBe("uploading");
+      expect(database.sources.get(singleIds[0] ?? "")?.status).toBe(
+        "uploading",
+      );
       database.sources.discardReservation(quotaFiller.uploadId);
       expect(await rpc(toolsCall, singleCompletion)).toMatchObject({
         result: {
           structuredContent: {
-            result: { source: { paths: ["single/main.tex"] }, entrypoint: "single/main.tex" },
+            result: {
+              source: { paths: ["single/main.tex"] },
+              entrypoint: "single/main.tex",
+            },
           },
         },
       });
@@ -961,25 +1231,40 @@ describe("public gateway wire", () => {
 
       const invalidLoose = {
         ...loose,
-        arguments: { ...loose.arguments, paths: ["../main.tex", "styles/style.sty"] },
+        arguments: {
+          ...loose.arguments,
+          paths: ["../main.tex", "styles/style.sty"],
+        },
       };
       const beforeInvalidLoose = currentSourceIds();
       const invalidBatch = await rpc<Handshake>(toolsCall, invalidLoose);
       const invalidLooseIds = newSourceIds(beforeInvalidLoose);
       expect(invalidLooseIds).toHaveLength(2);
-      expect(await put(invalidBatch.result.uploads[0]?.url ?? "", tex, tex.length)).toBe(204);
-      expect(await put(invalidBatch.result.uploads[1]?.url ?? "", sty, sty.length)).toBe(204);
-      expect(await rpc(toolsCall, { ...invalidLoose, requestState: invalidBatch.result.requestState }))
-        .toMatchObject({ result: { isError: true } });
+      expect(
+        await put(invalidBatch.result.uploads[0]?.url ?? "", tex, tex.length),
+      ).toBe(204);
+      expect(
+        await put(invalidBatch.result.uploads[1]?.url ?? "", sty, sty.length),
+      ).toBe(204);
+      expect(
+        await rpc(toolsCall, {
+          ...invalidLoose,
+          requestState: invalidBatch.result.requestState,
+        }),
+      ).toMatchObject({ result: { isError: true } });
       await expectStagingDiscarded(invalidLooseIds);
 
       async function uploadPdf(bytes: Buffer) {
         const args = {
           name: "inspect_attached_pdf",
-          arguments: { file: attachment("pdf", "draft.pdf", bytes, "application/pdf") },
+          arguments: {
+            file: attachment("pdf", "draft.pdf", bytes, "application/pdf"),
+          },
         };
         const request = await rpc<Handshake>(toolsCall, args);
-        expect(await put(request.result.uploads[0]?.url ?? "", bytes, bytes.length)).toBe(204);
+        expect(
+          await put(request.result.uploads[0]?.url ?? "", bytes, bytes.length),
+        ).toBe(204);
         return { ...args, requestState: request.result.requestState };
       }
       const beforeInvalidPdf = currentSourceIds();
@@ -988,10 +1273,14 @@ describe("public gateway wire", () => {
       const invalidPdfIds = newSourceIds(beforeInvalidPdf);
       expect(invalidPdfIds).toHaveLength(1);
       expect(await rpc(toolsCall, invalidPdf)).toMatchObject({
-        result: { structuredContent: { error: { code: "PDF_UPLOAD_INVALID" } } },
+        result: {
+          structuredContent: { error: { code: "PDF_UPLOAD_INVALID" } },
+        },
       });
       await expectStagingDiscarded(invalidPdfIds);
-      expect(database.jobs.storageUsageForUser(fixture.userId)).toBe(quotaBeforePdf);
+      expect(database.jobs.storageUsageForUser(fixture.userId)).toBe(
+        quotaBeforePdf,
+      );
       const pdfCompletion = await uploadPdf(pdf);
       const pdfIds = newSourceIds(beforeInvalidPdf);
       expect(pdfIds).toHaveLength(1);
@@ -1008,31 +1297,58 @@ describe("public gateway wire", () => {
         expectedRoute = "https";
       }
       const droppedPdfReply = await rpc<ToolReply>(toolsCall, pdfCompletion);
-      expect(await rpc(toolsCall, pdfCompletion, { bearer: otherToken }))
-        .toMatchObject({ error: { code: -32602 } });
-      expect(await rpc(toolsCall, {
-        ...pdfCompletion, arguments: { file: { ...pdfCompletion.arguments.file, name: "changed.pdf" } },
-      })).toMatchObject({ error: { code: -32602 } });
+      expect(
+        await rpc(toolsCall, pdfCompletion, { bearer: otherToken }),
+      ).toMatchObject({ error: { code: -32602 } });
+      expect(
+        await rpc(toolsCall, {
+          ...pdfCompletion,
+          arguments: {
+            file: { ...pdfCompletion.arguments.file, name: "changed.pdf" },
+          },
+        }),
+      ).toMatchObject({ error: { code: -32602 } });
       if (route === "agent") {
         switchToHttps(store, auth, keys.instancePrivateKey);
         expectedRoute = "https";
       }
-      const retriedPdf = await rpc<ToolReply>(toolsCall, pdfCompletion, { bearer: renewed.access_token });
+      const retriedPdf = await rpc<ToolReply>(toolsCall, pdfCompletion, {
+        bearer: renewed.access_token,
+      });
       expect(retriedPdf).toEqual(droppedPdfReply);
       expect(pdfCompletions - beforePdf).toBe(2);
       const acceptedPdf = retriedPdf.result.structuredContent.result;
-      expect(acceptedPdf).toMatchObject({ pdfSha256: target.sha256, state: "queued" });
+      expect(acceptedPdf).toMatchObject({
+        pdfSha256: target.sha256,
+        state: "queued",
+      });
       expect(acceptedPdf?.uploadId).toMatch(/^lrref_/);
-      expect(await rpc(toolsCall, {
-        name: "get_attached_pdf_inspection",
-        arguments: { uploadId: acceptedPdf?.uploadId, pdfSha256: target.sha256 },
-      })).toMatchObject({ result: { structuredContent: { result: { pdfSha256: target.sha256 } } } });
+      expect(
+        await rpc(toolsCall, {
+          name: "get_attached_pdf_inspection",
+          arguments: {
+            uploadId: acceptedPdf?.uploadId,
+            pdfSha256: target.sha256,
+          },
+        }),
+      ).toMatchObject({
+        result: { structuredContent: { result: { pdfSha256: target.sha256 } } },
+      });
 
-      const reduced = tokens.refresh("test-client", new URLSearchParams({
-        refresh_token: renewed.refresh_token, resource: tokens.resource, scope: "mcp:read",
-      }));
-      expect(await rpc(toolsCall, pdfCompletion, { bearer: reduced.access_token })).toMatchObject({
-        result: { structuredContent: { error: { code: "insufficient_scope" } } },
+      const reduced = tokens.refresh(
+        "test-client",
+        new URLSearchParams({
+          refresh_token: renewed.refresh_token,
+          resource: tokens.resource,
+          scope: "mcp:read",
+        }),
+      );
+      expect(
+        await rpc(toolsCall, pdfCompletion, { bearer: reduced.access_token }),
+      ).toMatchObject({
+        result: {
+          structuredContent: { error: { code: "insufficient_scope" } },
+        },
       });
 
       const expiring = await rpc<Handshake>(toolsCall, params);
@@ -1040,20 +1356,35 @@ describe("public gateway wire", () => {
       expect(await put(url)).toBe(404);
       expect(await put(expiring.result.uploads[0]?.url ?? "")).toBe(404);
       now += 5 * 60_000;
-      expect(await rpc(toolsCall, { ...params, requestState: expiring.result.requestState }))
-        .toMatchObject({ error: { code: -32602 } });
-      expect(await rpc(toolsCall, pdfCompletion)).toMatchObject({ error: { code: -32602 } });
+      expect(
+        await rpc(toolsCall, {
+          ...params,
+          requestState: expiring.result.requestState,
+        }),
+      ).toMatchObject({ error: { code: -32602 } });
+      expect(await rpc(toolsCall, pdfCompletion)).toMatchObject({
+        error: { code: -32602 },
+      });
       uploads.cleanup();
       now = Date.now();
       const revoked = await rpc<Handshake>(toolsCall, params);
       const revokedUrl = revoked.result.uploads[0]?.url ?? "";
       expect(await put(revokedUrl)).toBe(204);
-      const revokedCompletion = { ...params, requestState: revoked.result.requestState };
-      expect(returnedReference(await rpc<ToolReply>(toolsCall, revokedCompletion), "source")).toMatch(/^lrref_/);
+      const revokedCompletion = {
+        ...params,
+        requestState: revoked.result.requestState,
+      };
+      expect(
+        returnedReference(
+          await rpc<ToolReply>(toolsCall, revokedCompletion),
+          "source",
+        ),
+      ).toMatch(/^lrref_/);
       store.revokeAuthorization(auth.id, now);
       expect(await put(revokedUrl)).toBe(404);
-      expect(await rpc(toolsCall, revokedCompletion, { status: 401 }))
-        .toMatchObject({ error: "invalid_token" });
+      expect(
+        await rpc(toolsCall, revokedCompletion, { status: 401 }),
+      ).toMatchObject({ error: "invalid_token" });
     },
   );
 
@@ -1102,7 +1433,9 @@ describe("public gateway wire", () => {
       `${capabilitiesPath}.connection.deliveryModes`,
       ["inline_image", "mcp_resource"],
     );
-    expect(publicCapabilities.result.content[1]?.text).toContain('"mcp_resource"');
+    expect(publicCapabilities.result.content[1]?.text).toContain(
+      '"mcp_resource"',
+    );
     const accepted = { result: { structuredContent: { success: true } } };
     const files = sourceLimitFiles(101);
     expect(
@@ -1486,10 +1819,14 @@ describe("public gateway wire", () => {
     expect(text(received)).toContain("Received bytes: 4 / 8");
     gateway.forward.mockRejectedValueOnce(new Error("The reply was lost"));
     const lost = await gateway.call(uploadTool, { uploadId, ...chunk });
-    expect(lost.result.structuredContent.error).toEqual({ code: "outcome_unknown" });
+    expect(lost.result.structuredContent.error).toEqual({
+      code: "outcome_unknown",
+    });
     expect(text(lost)).toContain("get_source_upload_status");
     const status = await gateway.call("get_source_upload_status", { uploadId });
-    expect(text(status)).toMatch(/Upload ID: lrref_\S+\nStatus: uploading\nReceived bytes: 4 \/ 8/);
+    expect(text(status)).toMatch(
+      /Upload ID: lrref_\S+\nStatus: uploading\nReceived bytes: 4 \/ 8/,
+    );
     const next = { offset: 0, base64: bytes.subarray(4).toString("base64") };
     const offsetError = { code: "SOURCE_UPLOAD_OFFSET", expectedOffset: 4 };
     const directMismatch = await direct(uploadTool, {
@@ -1542,8 +1879,8 @@ describe("public gateway wire", () => {
     expect(await submit()).toBe(accepted);
     expect(database.jobs.countActive()).toBe(1);
     expect(
-      (await gateway.call("create_render", { ...input, engine: "xelatex" })).result
-        .structuredContent.error,
+      (await gateway.call("create_render", { ...input, engine: "xelatex" }))
+        .result.structuredContent.error,
     ).toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
   });
 
@@ -1625,7 +1962,9 @@ describe("public gateway wire", () => {
         { inlineSource: "Crop fixture" },
       );
       database.raw
-        .prepare("UPDATE jobs SET status='succeeded', completed_at=? WHERE id=?")
+        .prepare(
+          "UPDATE jobs SET status='succeeded', completed_at=? WHERE id=?",
+        )
         .run(timestamp, id);
       database.artifacts.insert({
         id: `artifact_${id.slice(4)}`,
@@ -1993,13 +2332,18 @@ describe("public gateway wire", () => {
 
   it("seals every Project, Source, cleanup and storage ID and cursor it relays", async () => {
     // The copied Job history counts against the storage quota.
-    await using fixture = await rendererFixture(undefined, undefined, 1024 ** 4);
+    await using fixture = await rendererFixture(
+      undefined,
+      undefined,
+      1024 ** 4,
+    );
     const { gateway, direct, database, storage } = fixture;
     // Any newId(prefix) value, including review_ and change_ IDs.
     const rawId = /\b[a-z][a-z0-9]*(?:_[a-z0-9]+)*_[a-f0-9]{32}\b/;
     const directCursors = new Set<string>();
     const collectCursors = (value: unknown, key = ""): void => {
-      if (Array.isArray(value)) value.forEach((item) => collectCursors(item, key));
+      if (Array.isArray(value))
+        value.forEach((item) => collectCursors(item, key));
       else if (isRecord(value))
         for (const [name, item] of Object.entries(value))
           collectCursors(item, key === "nextCursors" ? "cursor" : name);
@@ -2016,7 +2360,10 @@ describe("public gateway wire", () => {
       opened: Record<string, unknown> = args,
     ) => {
       const reply = await gateway.call(name, args);
-      expect(reply.result.isError, `${name}: ${JSON.stringify(reply)}`).toBeFalsy();
+      expect(
+        reply.result.isError,
+        `${name}: ${JSON.stringify(reply)}`,
+      ).toBeFalsy();
       relayed.push(JSON.stringify(reply.result.structuredContent));
       if (name.startsWith("get_")) {
         lastDirect = (await direct(name, opened)).result.structuredContent;
@@ -2039,7 +2386,11 @@ describe("public gateway wire", () => {
     };
 
     const projectId = reference(
-      field(await call("create_project", { displayName: "Relay fixture" }), "project", "id"),
+      field(
+        await call("create_project", { displayName: "Relay fixture" }),
+        "project",
+        "id",
+      ),
     );
     const created = await call("create_source", {
       files: [{ path: "main.tex", text: "\\documentclass{article}" }],
@@ -2078,7 +2429,11 @@ describe("public gateway wire", () => {
           ),
         ),
       );
-    const [removedRevision, , latestRevision] = revisions as [string, string, string];
+    const [removedRevision, , latestRevision] = revisions as [
+      string,
+      string,
+      string,
+    ];
     const rendered = await call("render_project_revision", {
       projectId,
       revisionId: latestRevision,
@@ -2086,7 +2441,9 @@ describe("public gateway wire", () => {
     const firstJob = gateway.open(reference(field(rendered, "job", "id")));
     // Add a retry and enough history to page the latest revision's Jobs.
     const columns = (
-      database.raw.prepare("PRAGMA table_info(jobs)").all() as { name: string }[]
+      database.raw.prepare("PRAGMA table_info(jobs)").all() as {
+        name: string;
+      }[]
     ).map(({ name }) => name);
     const insert = database.raw.prepare(
       `INSERT INTO jobs (${columns.join(",")}) SELECT ${columns
@@ -2128,15 +2485,17 @@ describe("public gateway wire", () => {
     const directProject = field(lastDirect, "result", "project");
     const latest = field(project, "project", "latestRevision");
     expect(field(latest, "jobs", 1, "retryOfJobId")).toMatch(/^lrref_/);
-    const revisionsCursor = reference(field(project, "project", "revisionsNextCursor"));
+    const revisionsCursor = reference(
+      field(project, "project", "revisionsNextCursor"),
+    );
     const jobsCursor = reference(field(latest, "jobsNextCursor"));
     expect(field(project, "project", "revisions", 0, "jobsNextCursor")).toMatch(
       /^lrref_/,
     );
     // Cursors open only as cursors; an ID reference is not a cursor.
     expect(
-      (await gateway.call("get_project", { projectId, cursor: projectId })).result
-        .structuredContent.error,
+      (await gateway.call("get_project", { projectId, cursor: projectId }))
+        .result.structuredContent.error,
     ).toEqual({ code: "invalid_reference" });
     const nextProject = await call(
       "get_project",
@@ -2147,7 +2506,9 @@ describe("public gateway wire", () => {
         cursor: field(directProject, "revisionsNextCursor"),
       },
     );
-    expect(field(nextProject, "project", "revisions", 0, "id")).toMatch(/^lrref_/);
+    expect(field(nextProject, "project", "revisions", 0, "id")).toMatch(
+      /^lrref_/,
+    );
     const jobs = await call(
       "get_project_revision_jobs",
       { projectId, revisionId: latestRevision, cursor: jobsCursor },
@@ -2161,8 +2522,8 @@ describe("public gateway wire", () => {
     expect(gateway.open(retry as string)).toBe(firstJob);
     // A revision reference cannot stand in for a Job ID.
     expect(
-      (await gateway.call("get_render_status", { jobId: latestRevision })).result
-        .structuredContent.error,
+      (await gateway.call("get_render_status", { jobId: latestRevision }))
+        .result.structuredContent.error,
     ).toEqual({ code: "invalid_reference" });
 
     const usage = await call(
@@ -2180,7 +2541,9 @@ describe("public gateway wire", () => {
       ...selection,
       planHash,
     });
-    expect(field(applied, "removed")).toEqual([expect.stringMatching(/^lrref_/)]);
+    expect(field(applied, "removed")).toEqual([
+      expect.stringMatching(/^lrref_/),
+    ]);
     expect(gateway.open((field(applied, "removed") as string[])[0] ?? "")).toBe(
       gateway.open(removedRevision),
     );
@@ -2196,7 +2559,10 @@ describe("public gateway wire", () => {
       .prepare("UPDATE jobs SET status='succeeded', completed_at=? WHERE id=?")
       .run(timestamp, firstJob);
     await mkdir(join(storage, "jobs", firstJob, "output"), { recursive: true });
-    await writeFile(join(storage, "jobs", firstJob, "output", "result.pdf"), pdf);
+    await writeFile(
+      join(storage, "jobs", firstJob, "output", "result.pdf"),
+      pdf,
+    );
     database.artifacts.insert({
       id: `artifact_${firstJob.slice(4)}`,
       job_id: firstJob,
@@ -2229,7 +2595,10 @@ describe("public gateway wire", () => {
     const fileUpdate = await call("update_project_file", {
       projectId,
       revisionId: latestRevision,
-      file: { path: "main.tex", text: "\\documentclass{article}\\begin{document}x" },
+      file: {
+        path: "main.tex",
+        text: "\\documentclass{article}\\begin{document}x",
+      },
     });
     const changedRevision = reference(field(fileUpdate, "revision", "id"));
     const state = await call(
@@ -2285,7 +2654,11 @@ describe("public gateway wire", () => {
     const pages = {
       "page-info": [
         { status: "observed", text: "Pages: 2\n", truncated: true },
-        { status: "observed", text: "Page 2 size: 420 x 595\n", truncated: false },
+        {
+          status: "observed",
+          text: "Page 2 size: 420 x 595\n",
+          truncated: false,
+        },
       ],
       "internal-destinations": [
         {
@@ -2307,7 +2680,11 @@ describe("public gateway wire", () => {
           text: null,
           truncated: false,
           items: [
-            { source: "named_destination", name: "source", destination: resolved },
+            {
+              source: "named_destination",
+              name: "source",
+              destination: resolved,
+            },
           ],
         },
       ],
@@ -2369,10 +2746,17 @@ describe("public gateway wire", () => {
         // Cursors stay sealed to this connection, never the Renderer's value.
         expect(cursor).toMatch(/^lrref_/);
         expect(cursor).not.toBe(directFirst.nextCursors?.[name]);
-        expect(await gateway.call("get_render_quality_report", { ...request, cursor }, true))
-          .toMatchObject({
-            result: { structuredContent: { error: { code: "invalid_reference" } } },
-          });
+        expect(
+          await gateway.call(
+            "get_render_quality_report",
+            { ...request, cursor },
+            true,
+          ),
+        ).toMatchObject({
+          result: {
+            structuredContent: { error: { code: "invalid_reference" } },
+          },
+        });
         current = await report(cursor as string);
         expect(Object.keys(current.checks)).toEqual([name]);
         relayed.push(current.checks[name]);
@@ -2418,130 +2802,211 @@ describe("public gateway wire", () => {
         result: {
           structuredContent: {
             success: true,
-            result: { capabilities: { connection: { operations: ["get_source_attachment_status"] } } },
+            result: {
+              capabilities: {
+                connection: { operations: ["get_source_attachment_status"] },
+              },
+            },
           },
         },
       };
-      fixture.forward.mockResolvedValueOnce({
-        result: {
-          isError: true,
-          structuredContent: {
-            error: { code: "ATTACHMENT_EXPIRED", message: "private-host-url" },
+      fixture.forward
+        .mockResolvedValueOnce({
+          result: {
+            isError: true,
+            structuredContent: {
+              error: {
+                code: "ATTACHMENT_EXPIRED",
+                message: "private-host-url",
+              },
+            },
           },
-        },
-      }).mockResolvedValueOnce(capabilities);
+        })
+        .mockResolvedValueOnce(capabilities);
       const expired = await fixture.call("import_source_attachment", request);
-      expect(expired.result.structuredContent.error).toEqual({ code: "ATTACHMENT_EXPIRED" });
-      expect(expired.result.content[0]?.text).toContain("get_source_attachment_status");
+      expect(expired.result.structuredContent.error).toEqual({
+        code: "ATTACHMENT_EXPIRED",
+      });
+      expect(expired.result.content[0]?.text).toContain(
+        "get_source_attachment_status",
+      );
       expect(JSON.stringify(expired)).not.toContain("private-host-url");
 
       const sourceId = `source_${"a".repeat(32)}`;
-      fixture.forward.mockResolvedValueOnce(capabilities).mockResolvedValueOnce({
-        result: {
-          structuredContent: {
-            success: true,
-            result: { status: "accepted", source: { id: sourceId, status: "ready" } },
+      fixture.forward
+        .mockResolvedValueOnce(capabilities)
+        .mockResolvedValueOnce({
+          result: {
+            structuredContent: {
+              success: true,
+              result: {
+                status: "accepted",
+                source: { id: sourceId, status: "ready" },
+              },
+            },
           },
-        },
+        });
+      const recovered = await fixture.call("get_source_attachment_status", {
+        idempotencyKey,
       });
-      const recovered = await fixture.call("get_source_attachment_status", { idempotencyKey });
       expect(fixture.forward.mock.lastCall?.[0].operation).toEqual({
         method: "tools/call",
         name: "get_source_attachment_status",
         arguments: { idempotencyKey },
       });
-      expect(recovered.result.structuredContent.result?.status).toBe("accepted");
+      expect(recovered.result.structuredContent.result?.status).toBe(
+        "accepted",
+      );
       const sourceRef = returnedReference(recovered, "source");
       expect(fixture.open(sourceRef)).toBe(sourceId);
-      expect(recovered.result.content.map(({ text }) => text).join("\n")).toContain(sourceRef);
+      expect(
+        recovered.result.content.map(({ text }) => text).join("\n"),
+      ).toContain(sourceRef);
     } finally {
       store.close();
     }
   });
 
-  it.each([true, false])("handles attachment recovery with a v1.7.2 Renderer (read scope: %s)", async (canRead) => {
-    const store = new SqliteConnectionStore(":memory:");
-    try {
-      const scopes: RendererMcpScope[] = canRead ? ["mcp:read", "mcp:render"] : ["mcp:render"];
-      const keys = new HttpsCredentialKeys("test", new Map([["test", key]]));
-      const { auth } = authorization(store, "https", scopes, (id) =>
-        keys.seal(id, {
-          clientId: "fixture",
-          accessToken: "renderer-token",
-          refreshToken: null,
-          scopes,
-          expiresAt: Date.now() + 300_000,
-        }),
-      );
-      const operations: string[] = [];
-      const request: HttpsJsonClient = ({ url, body }) => {
-        expect(url.pathname).toBe(rendererRelayOperationPath);
-        const { operation } = rendererRelayRequestSchema.parse(JSON.parse(body?.text ?? ""));
-        if (operation.method !== "tools/call") throw new Error("Expected tool call");
-        operations.push(operation.name);
-        switch (operation.name) {
-          case "import_source_attachment":
-            return Promise.resolve({
-              result: { isError: true, structuredContent: { error: { code: "ATTACHMENT_EXPIRED" } } },
-            });
-          case "get_renderer_capabilities":
-            return Promise.resolve({
-              result: {
-                structuredContent: {
-                  success: true,
-                  result: { capabilities: { serverVersion: "1.7.2", attachmentImport: true } },
+  it.each([true, false])(
+    "handles attachment recovery with a v1.7.2 Renderer (read scope: %s)",
+    async (canRead) => {
+      const store = new SqliteConnectionStore(":memory:");
+      try {
+        const scopes: RendererMcpScope[] = canRead
+          ? ["mcp:read", "mcp:render"]
+          : ["mcp:render"];
+        const keys = new HttpsCredentialKeys("test", new Map([["test", key]]));
+        const { auth } = authorization(store, "https", scopes, (id) =>
+          keys.seal(id, {
+            clientId: "fixture",
+            accessToken: "renderer-token",
+            refreshToken: null,
+            scopes,
+            expiresAt: Date.now() + 300_000,
+          }),
+        );
+        const operations: string[] = [];
+        const request: HttpsJsonClient = ({ url, body }) => {
+          expect(url.pathname).toBe(rendererRelayOperationPath);
+          const { operation } = rendererRelayRequestSchema.parse(
+            JSON.parse(body?.text ?? ""),
+          );
+          if (operation.method !== "tools/call")
+            throw new Error("Expected tool call");
+          operations.push(operation.name);
+          switch (operation.name) {
+            case "import_source_attachment":
+              return Promise.resolve({
+                result: {
+                  isError: true,
+                  structuredContent: { error: { code: "ATTACHMENT_EXPIRED" } },
                 },
+              });
+            case "get_renderer_capabilities":
+              return Promise.resolve({
+                result: {
+                  structuredContent: {
+                    success: true,
+                    result: {
+                      capabilities: {
+                        serverVersion: "1.7.2",
+                        attachmentImport: true,
+                      },
+                    },
+                  },
+                },
+              });
+            case "get_source_attachment_status":
+              return Promise.reject(new HttpsResponseError(400));
+            default:
+              throw new Error("Unexpected upstream operation");
+          }
+        };
+        const https = createHttpsDispatch({
+          store,
+          keys,
+          request,
+          maxResponseBytes: 8192,
+          timeoutMs: 2000,
+        });
+        const forward: DispatchTransport = (input) => https.dispatch(input);
+        const references = new RelayReferences(key);
+        const tokens = new GatewayOAuthTokens(
+          origin,
+          store.oauth,
+          key,
+          300_000,
+        );
+        const mcp = createPublicMcp({
+          version: "test",
+          tokens,
+          dispatch: new RendererDispatch(
+            store,
+            { https: forward, agent: forward },
+            1,
+          ),
+          references,
+          maxRequestBytes: 8192,
+          maxResponseBytes: 8192,
+          maxSourceBytes: 4096,
+          transport: (id) => store.transport(id),
+        });
+        const token = publicGatewayBearer(tokens, auth);
+        const idempotencyKey = "attachment-replay-key";
+        const expired = await publicRequest<ToolReply>(
+          mcp,
+          token,
+          "tools/call",
+          {
+            name: "import_source_attachment",
+            arguments: {
+              idempotencyKey,
+              file: {
+                file_id: "file-1",
+                download_url: "https://files.example.test/source.zip",
               },
-            });
-          case "get_source_attachment_status":
-            return Promise.reject(new HttpsResponseError(400));
-          default:
-            throw new Error("Unexpected upstream operation");
-        }
-      };
-      const https = createHttpsDispatch({ store, keys, request, maxResponseBytes: 8192, timeoutMs: 2000 });
-      const forward: DispatchTransport = (input) => https.dispatch(input);
-      const references = new RelayReferences(key);
-      const tokens = new GatewayOAuthTokens(origin, store.oauth, key, 300_000);
-      const mcp = createPublicMcp({
-        version: "test",
-        tokens,
-        dispatch: new RendererDispatch(store, { https: forward, agent: forward }, 1),
-        references,
-        maxRequestBytes: 8192,
-        maxResponseBytes: 8192,
-        maxSourceBytes: 4096,
-        transport: (id) => store.transport(id),
-      });
-      const token = publicGatewayBearer(tokens, auth);
-      const idempotencyKey = "attachment-replay-key";
-      const expired = await publicRequest<ToolReply>(mcp, token, "tools/call", {
-        name: "import_source_attachment",
-        arguments: {
-          idempotencyKey,
-          file: { file_id: "file-1", download_url: "https://files.example.test/source.zip" },
-        },
-      });
-      expect(expired.result.structuredContent.error).toEqual({ code: "ATTACHMENT_EXPIRED" });
-      expect(expired.result.content[0]?.text).toContain(
-        canRead ? "Upgrade the connected Renderer" : "If the connected Renderer supports",
-      );
-      if (canRead) expect(expired.result.content[0]?.text).not.toContain("get_source_attachment_status");
-      const lookup = await publicRequest<ToolReply>(mcp, token, "tools/call", {
-        name: "get_source_attachment_status",
-        arguments: { idempotencyKey },
-      });
-      expect(lookup.result).toMatchObject({
-        isError: true,
-        structuredContent: { error: { code: "renderer_upgrade_required" } },
-      });
-      expect(operations).toEqual(canRead
-        ? ["import_source_attachment", "get_renderer_capabilities", "get_renderer_capabilities"]
-        : ["import_source_attachment", "get_source_attachment_status"]);
-    } finally {
-      store.close();
-    }
-  });
+            },
+          },
+        );
+        expect(expired.result.structuredContent.error).toEqual({
+          code: "ATTACHMENT_EXPIRED",
+        });
+        expect(expired.result.content[0]?.text).toContain(
+          canRead
+            ? "Upgrade the connected Renderer"
+            : "If the connected Renderer supports",
+        );
+        if (canRead)
+          expect(expired.result.content[0]?.text).not.toContain(
+            "get_source_attachment_status",
+          );
+        const lookup = await publicRequest<ToolReply>(
+          mcp,
+          token,
+          "tools/call",
+          {
+            name: "get_source_attachment_status",
+            arguments: { idempotencyKey },
+          },
+        );
+        expect(lookup.result).toMatchObject({
+          isError: true,
+          structuredContent: { error: { code: "renderer_upgrade_required" } },
+        });
+        expect(operations).toEqual(
+          canRead
+            ? [
+                "import_source_attachment",
+                "get_renderer_capabilities",
+                "get_renderer_capabilities",
+              ]
+            : ["import_source_attachment", "get_source_attachment_status"],
+        );
+      } finally {
+        store.close();
+      }
+    },
+  );
 
   it.each([
     ["create_render", () => ({})],
@@ -2607,7 +3072,11 @@ describe("public gateway wire", () => {
                   id: jobId,
                   webResultUrl: "https://private.example.com/result",
                   artifacts: [
-                    { relativePath: target.path, sha256: target.sha256, size: 42 },
+                    {
+                      relativePath: target.path,
+                      sha256: target.sha256,
+                      size: 42,
+                    },
                   ],
                 },
               },
@@ -2731,55 +3200,92 @@ describe("public gateway wire", () => {
   });
 
   it.each([
-    { label: "legacy descriptor for a 20 MiB PDF", mib: 20, confirmed: false, readable: false },
-    { label: "legacy descriptor for a small PDF", mib: 1, confirmed: false, readable: false },
-    { label: "base64 exceeding the gateway limit", mib: 7, confirmed: true, readable: false },
-    { label: "base64 filling the limit before framing", mib: 6, confirmed: true, readable: false },
-    { label: "base64 fitting both limits", mib: 5, confirmed: true, readable: true },
-  ])("reports MCP resource availability for $label", async ({ mib, confirmed, readable }) => {
-    const store = new SqliteConnectionStore(":memory:");
-    try {
-      const fixture = catalogFixture(
-        store,
-        () => Promise.resolve({
-          result: {
-            structuredContent: {
-              success: true,
+    {
+      label: "legacy descriptor for a 20 MiB PDF",
+      mib: 20,
+      confirmed: false,
+      readable: false,
+    },
+    {
+      label: "legacy descriptor for a small PDF",
+      mib: 1,
+      confirmed: false,
+      readable: false,
+    },
+    {
+      label: "base64 exceeding the gateway limit",
+      mib: 7,
+      confirmed: true,
+      readable: false,
+    },
+    {
+      label: "base64 filling the limit before framing",
+      mib: 6,
+      confirmed: true,
+      readable: false,
+    },
+    {
+      label: "base64 fitting both limits",
+      mib: 5,
+      confirmed: true,
+      readable: true,
+    },
+  ])(
+    "reports MCP resource availability for $label",
+    async ({ mib, confirmed, readable }) => {
+      const store = new SqliteConnectionStore(":memory:");
+      try {
+        const fixture = catalogFixture(
+          store,
+          () =>
+            Promise.resolve({
               result: {
-                job: {
-                  id: jobId,
-                  artifacts: [{
-                    relativePath: target.path,
-                    mimeType: "application/pdf",
-                    size: mib * 1024 ** 2,
-                    resourceUri: `latex-renderer://jobs/${jobId}/output.pdf`,
-                    ...(confirmed ? {
-                      inlineMaxBytes: 16 * 1024 ** 2,
-                      deliveryModes: ["mcp_resource"],
-                    } : {}),
-                  }],
+                structuredContent: {
+                  success: true,
+                  result: {
+                    job: {
+                      id: jobId,
+                      artifacts: [
+                        {
+                          relativePath: target.path,
+                          mimeType: "application/pdf",
+                          size: mib * 1024 ** 2,
+                          resourceUri: `latex-renderer://jobs/${jobId}/output.pdf`,
+                          ...(confirmed
+                            ? {
+                                inlineMaxBytes: 16 * 1024 ** 2,
+                                deliveryModes: ["mcp_resource"],
+                              }
+                            : {}),
+                        },
+                      ],
+                    },
+                  },
                 },
               },
+            }),
+          20 * 1024 ** 2,
+          8 * 1024 ** 2,
+        );
+        const reply = await fixture.call("get_render_artifacts", {
+          jobId: fixture.seal(jobId),
+        });
+        expect(reply.result.structuredContent.result?.job).toMatchObject({
+          artifacts: [
+            {
+              resourceUri: expect.stringMatching(
+                /^latex-renderer:\/\/relay\//,
+              ) as unknown,
+              deliveryModes: readable ? ["mcp_resource"] : [],
             },
-          },
-        }),
-        20 * 1024 ** 2,
-        8 * 1024 ** 2,
-      );
-      const reply = await fixture.call("get_render_artifacts", {
-        jobId: fixture.seal(jobId),
-      });
-      expect(reply.result.structuredContent.result?.job).toMatchObject({
-        artifacts: [{
-          resourceUri: expect.stringMatching(/^latex-renderer:\/\/relay\//) as unknown,
-          deliveryModes: readable ? ["mcp_resource"] : [],
-        }],
-      });
-      expect(fixture.forward).toHaveBeenCalledOnce();
-    } finally {
-      store.close();
-    }
-  });
+          ],
+        });
+        expect(fixture.forward).toHaveBeenCalledOnce();
+      } finally {
+        store.close();
+      }
+    },
+  );
 
   it("pulls subsequent download chunks through the new grant", async () => {
     const store = new SqliteConnectionStore(":memory:");
@@ -2789,12 +3295,20 @@ describe("public gateway wire", () => {
       const sha256 = createHash("sha256").update(bytes).digest("hex");
       const routes: string[] = [];
       const downloads = createDownloads({
-        origin, store, references: new RelayReferences(key), capacity: 1, maxBytes: bytes.length,
+        origin,
+        store,
+        references: new RelayReferences(key),
+        capacity: 1,
+        maxBytes: bytes.length,
         pull: (_authorization, transport, { grant, offset, limit }) => {
           if (limit) routes.push(transport.endpoint.kind + "/" + grant);
-          if (limit && !offset) switchToHttps(store, auth, keys.instancePrivateKey, ["mcp:read"]);
+          if (limit && !offset)
+            switchToHttps(store, auth, keys.instancePrivateKey, ["mcp:read"]);
           return Promise.resolve({
-            sha256, mimeType: "application/pdf", size: bytes.length, offset,
+            sha256,
+            mimeType: "application/pdf",
+            size: bytes.length,
+            offset,
             data: bytes.subarray(offset, offset + limit).toString("base64"),
           });
         },
@@ -2808,62 +3322,65 @@ describe("public gateway wire", () => {
     }
   });
 
-  it.each([undefined, 75_000])("serves ranges and expires download URLs with a lifetime override of %s", async (lifetimeMs) => {
-    const store = new SqliteConnectionStore(":memory:");
-    try {
-      const { auth } = authorization(store, "agent");
-      let now = Date.now();
-      const downloads = createDownloads({
-        origin,
-        store,
-        references: new RelayReferences(key),
-        capacity: 2,
-        maxBytes: 1024,
-        ...(lifetimeMs === undefined ? {} : { lifetimeMs }),
-        clock: () => now,
-        pull: async (_authorization, _transport, request) =>
-          Promise.resolve({
-            sha256: target.sha256,
-            mimeType: "application/pdf",
-            size: pdf.length,
-            offset: request.offset,
-            data: pdf
-              .subarray(request.offset, request.offset + request.limit)
-              .toString("base64"),
-          }),
-      });
-      const url = downloads.link(auth, target) ?? "";
-      const partial = await downloads.handle(
-        new Request(url, { headers: { Range: "bytes=0-3" } }),
-      );
-      expect(partial?.status).toBe(206);
-      expect(partial?.headers.get("Content-Range")).toBe(
-        `bytes 0-3/${pdf.length}`,
-      );
-      expect(await partial?.text()).toBe("%PDF");
-      expect(
-        (
-          await downloads.handle(
-            new Request(url, { headers: { Range: "bytes=100-" } }),
-          )
-        )?.status,
-      ).toBe(416);
-      expect(
-        (
-          await downloads.handle(new Request(url, { method: "HEAD" }))
-        )?.headers.get("ETag"),
-      ).toBe(`"sha256-${target.sha256}"`);
-      now += lifetimeMs ?? 600_000;
-      expect((await downloads.handle(new Request(url)))?.status).toBe(410);
-      const refreshed = downloads.link(auth, target) ?? "";
-      store.revokeAuthorization(auth.id, now);
-      expect((await downloads.handle(new Request(refreshed)))?.status).toBe(
-        404,
-      );
-    } finally {
-      store.close();
-    }
-  });
+  it.each([undefined, 75_000])(
+    "serves ranges and expires download URLs with a lifetime override of %s",
+    async (lifetimeMs) => {
+      const store = new SqliteConnectionStore(":memory:");
+      try {
+        const { auth } = authorization(store, "agent");
+        let now = Date.now();
+        const downloads = createDownloads({
+          origin,
+          store,
+          references: new RelayReferences(key),
+          capacity: 2,
+          maxBytes: 1024,
+          ...(lifetimeMs === undefined ? {} : { lifetimeMs }),
+          clock: () => now,
+          pull: async (_authorization, _transport, request) =>
+            Promise.resolve({
+              sha256: target.sha256,
+              mimeType: "application/pdf",
+              size: pdf.length,
+              offset: request.offset,
+              data: pdf
+                .subarray(request.offset, request.offset + request.limit)
+                .toString("base64"),
+            }),
+        });
+        const url = downloads.link(auth, target) ?? "";
+        const partial = await downloads.handle(
+          new Request(url, { headers: { Range: "bytes=0-3" } }),
+        );
+        expect(partial?.status).toBe(206);
+        expect(partial?.headers.get("Content-Range")).toBe(
+          `bytes 0-3/${pdf.length}`,
+        );
+        expect(await partial?.text()).toBe("%PDF");
+        expect(
+          (
+            await downloads.handle(
+              new Request(url, { headers: { Range: "bytes=100-" } }),
+            )
+          )?.status,
+        ).toBe(416);
+        expect(
+          (
+            await downloads.handle(new Request(url, { method: "HEAD" }))
+          )?.headers.get("ETag"),
+        ).toBe(`"sha256-${target.sha256}"`);
+        now += lifetimeMs ?? 600_000;
+        expect((await downloads.handle(new Request(url)))?.status).toBe(410);
+        const refreshed = downloads.link(auth, target) ?? "";
+        store.revokeAuthorization(auth.id, now);
+        expect((await downloads.handle(new Request(refreshed)))?.status).toBe(
+          404,
+        );
+      } finally {
+        store.close();
+      }
+    },
+  );
 
   it.each(["https", "agent"] as const)(
     "delivers native files through the %s relay when the modern call opts in",
@@ -3091,7 +3608,12 @@ describe("public gateway wire", () => {
                           previewPages: [1],
                           webResultUrl: "https://private.example.com/pdf",
                           artifacts: artifacts.map(
-                            ({ inlineMaxBytes, deliveryModes, protectedFallback, ...file }) =>
+                            ({
+                              inlineMaxBytes,
+                              deliveryModes,
+                              protectedFallback,
+                              ...file
+                            }) =>
                               legacyRenderer
                                 ? file
                                 : {
@@ -3103,7 +3625,9 @@ describe("public gateway wire", () => {
                                     protectedFallback,
                                   },
                           ),
-                          ...(legacyRenderer ? {} : { unavailableArtifacts: [] }),
+                          ...(legacyRenderer
+                            ? {}
+                            : { unavailableArtifacts: [] }),
                         },
                       },
               },
@@ -3137,7 +3661,9 @@ describe("public gateway wire", () => {
         const { result: catalog } = await publicRequest<{
           result: { tools: { name: string; outputSchema?: object }[] };
         }>(mcp, token, "tools/list", {});
-        const schema = catalog.tools.find(({ name }) => name === params.name)?.outputSchema;
+        const schema = catalog.tools.find(
+          ({ name }) => name === params.name,
+        )?.outputSchema;
         if (!schema) throw new Error("Missing artifact output schema");
         const ajv = new Ajv2020({ strictSchema: true, strictTypes: false });
         addFormats.default(ajv);
@@ -3219,7 +3745,11 @@ describe("public gateway wire", () => {
             },
             credentials: "omit",
           },
-          { name: "page-01.png", mimeType: "image/png", size: previewPng.length },
+          {
+            name: "page-01.png",
+            mimeType: "image/png",
+            size: previewPng.length,
+          },
         ]);
         const url = firstNativeUrl(native);
         expect(new URL(url).origin).toBe(origin);
@@ -3228,24 +3758,37 @@ describe("public gateway wire", () => {
         );
         expect(JSON.stringify(native)).not.toContain("private.example.com");
         const nativeInventory = native.result.structuredContent.result?.job;
-        if (!isRecord(nativeInventory) || !Array.isArray(nativeInventory.artifacts))
+        if (
+          !isRecord(nativeInventory) ||
+          !Array.isArray(nativeInventory.artifacts)
+        )
           throw new Error("Missing render artifact inventory");
         expect(nativeInventory.artifacts[0]).toMatchObject({
           deliveryModes: ["protected_web_download", "native_file_download"],
         });
         expect(nativeInventory.artifacts[1]).toMatchObject({
-          deliveryModes: ["mcp_resource", "protected_web_download", "native_file_download"],
+          deliveryModes: [
+            "mcp_resource",
+            "protected_web_download",
+            "native_file_download",
+          ],
         });
         expect(nativeInventory.artifacts[10]).toMatchObject({
           deliveryModes: ["mcp_resource", "protected_web_download"],
         });
         expect(nativeInventory.artifacts[11]).toMatchObject({
-          deliveryModes: [], fallbackUnavailableReason: "gateway_size_limit",
+          deliveryModes: [],
+          fallbackUnavailableReason: "gateway_size_limit",
         });
-        expect(nativeInventory.artifacts[11]).not.toHaveProperty("protectedFallback");
+        expect(nativeInventory.artifacts[11]).not.toHaveProperty(
+          "protectedFallback",
+        );
         expect(nativeInventory.artifacts[12]).toMatchObject({
           deliveryModes: ["protected_web_download", "native_file_download"],
-          protectedFallback: { access: "gateway_approved_browser", renewWith: "get_render_artifacts" },
+          protectedFallback: {
+            access: "gateway_approved_browser",
+            renewWith: "get_render_artifacts",
+          },
         });
         const partial = await downloads.handle(
           new Request(url, { headers: { Range: "bytes=0-3" } }),
@@ -3257,10 +3800,15 @@ describe("public gateway wire", () => {
         );
         const nativePreview = filesOffered[1];
         if (!nativePreview) throw new Error("Missing native preview URL");
-        const downloadedPreview = await downloads.handle(new Request(nativePreview.url));
-        if (!downloadedPreview) throw new Error("Missing native preview response");
+        const downloadedPreview = await downloads.handle(
+          new Request(nativePreview.url),
+        );
+        if (!downloadedPreview)
+          throw new Error("Missing native preview response");
         expect(downloadedPreview.status).toBe(200);
-        expect(Buffer.from(await downloadedPreview.arrayBuffer())).toEqual(previewPng);
+        expect(Buffer.from(await downloadedPreview.arrayBuffer())).toEqual(
+          previewPng,
+        );
 
         const revisionParams = {
           name: "get_project_revision_downloads",
@@ -3471,7 +4019,10 @@ describe("public gateway wire", () => {
           ajv.errorsText(validateInventory.errors),
         ).toBe(true);
         const legacyInventory = legacy.result.structuredContent.result?.job;
-        if (!isRecord(legacyInventory) || !Array.isArray(legacyInventory.artifacts))
+        if (
+          !isRecord(legacyInventory) ||
+          !Array.isArray(legacyInventory.artifacts)
+        )
           throw new Error("Missing render artifact inventory");
         expect(legacyInventory.unavailableArtifacts).toEqual([]);
         const legacyPdf: unknown = legacyInventory.artifacts[12];
@@ -3481,13 +4032,22 @@ describe("public gateway wire", () => {
           inlineMaxBytes: null,
           deliveryModes: ["gateway_download", "protected_web_download"],
         });
-        if (!isRecord(legacyPdf) || !isRecord(legacyPdf.protectedFallback) ||
-            typeof legacyPdf.protectedFallback.url !== "string")
+        if (
+          !isRecord(legacyPdf) ||
+          !isRecord(legacyPdf.protectedFallback) ||
+          typeof legacyPdf.protectedFallback.url !== "string"
+        )
           throw new Error("Missing PDF fallback");
         const pdfFallback = legacyPdf.protectedFallback.url;
-        expect(legacy.result.content.some(({ text }) => text?.includes(pdfFallback))).toBe(true);
-        expect((await downloads.handle(new Request(pdfFallback)))?.status).toBe(404);
-        const browserPdf = await downloads.handle(new Request(pdfFallback, { headers: { Cookie: cookie } }));
+        expect(
+          legacy.result.content.some(({ text }) => text?.includes(pdfFallback)),
+        ).toBe(true);
+        expect((await downloads.handle(new Request(pdfFallback)))?.status).toBe(
+          404,
+        );
+        const browserPdf = await downloads.handle(
+          new Request(pdfFallback, { headers: { Cookie: cookie } }),
+        );
         expect(browserPdf?.status).toBe(200);
         expect(await browserPdf?.text()).toBe(pdf.toString());
         browserUrls.push(pdfFallback);
@@ -3496,15 +4056,25 @@ describe("public gateway wire", () => {
           deliveryModes: ["gateway_download", "protected_web_download"],
           relativePath: paddedPreviewPath,
         });
-        if (!isRecord(legacyPreview) || !isRecord(legacyPreview.protectedFallback) ||
-            typeof legacyPreview.protectedFallback.url !== "string")
+        if (
+          !isRecord(legacyPreview) ||
+          !isRecord(legacyPreview.protectedFallback) ||
+          typeof legacyPreview.protectedFallback.url !== "string"
+        )
           throw new Error("Missing padded preview fallback");
         const previewFallback = legacyPreview.protectedFallback.url;
-        expect((await downloads.handle(new Request(previewFallback)))?.status).toBe(404);
-        const browserPreview = await downloads.handle(new Request(previewFallback, { headers: { Cookie: cookie } }));
-        if (!browserPreview) throw new Error("Missing browser preview response");
+        expect(
+          (await downloads.handle(new Request(previewFallback)))?.status,
+        ).toBe(404);
+        const browserPreview = await downloads.handle(
+          new Request(previewFallback, { headers: { Cookie: cookie } }),
+        );
+        if (!browserPreview)
+          throw new Error("Missing browser preview response");
         expect(browserPreview.status).toBe(200);
-        expect(Buffer.from(await browserPreview.arrayBuffer())).toEqual(previewPng);
+        expect(Buffer.from(await browserPreview.arrayBuffer())).toEqual(
+          previewPng,
+        );
         browserUrls.push(previewFallback);
         for (const extension of [
           undefined,
@@ -3573,84 +4143,127 @@ describe("public gateway wire", () => {
     },
   );
 
-  it.each(["v1.7.8", "current"])("negotiates one claim over the %s gateway control channel", async (version) => {
-    const tls = signedIngressTlsFixture();
-    const trust = getCACertificates();
-    setDefaultCACertificates([...trust, tls.ca.toString()]);
-    const server = createHttpsServer({ cert: tls.certificate, key: tls.key });
-    server.listen(0, "127.0.0.1");
-    await once(server, "listening");
-    const address = server.address();
-    if (!address || typeof address === "string") throw new Error("No gateway listener");
-    const gatewayOrigin = `https://127.0.0.1:${address.port}`;
-    const store = new SqliteConnectionStore(":memory:");
-    const { keys, transport } = authorization(store, "agent");
-    const pairing = new GatewayAgentPairing(store.agentPairing, key, {
-      perTransport: 2, perInstance: 2, total: 5,
-    });
-    const claims: unknown[] = [];
-    const sockets = version === "v1.7.8"
-      ? legacyGateway(server, claims)
-      : createGatewayAgentSockets({
-          origin: gatewayOrigin, store, pairing, maxFrameBytes: 8192,
-          capacity: 2, maxSockets: 4, timeoutMs: 2000, heartbeatMs: 1000,
-        });
-    if ("listen" in sockets) sockets.listen(server);
-    const options = {
-      origin: gatewayOrigin, transportId: transport.id, instanceId: keys.instanceId,
-      key: keys.agentPrivateKey, maximumBytes: 8192, capacity: 2, timeoutMs: 2000,
-      localPort: 0, secret: "fixture", adminSecret: "admin-fixture",
-    };
-    const agent = createAgent(options);
-    const stop = new AbortController();
-    const running = agent.connection.run(stop.signal);
-    try {
-      agent.server.listen(0, "127.0.0.1");
-      await once(agent.server, "listening");
-      const local = agent.server.address();
-      if (!local || typeof local === "string") throw new Error("No agent listener");
-      options.localPort = local.port;
-      await vi.waitFor(() => expect(agent.connection.online).toBe(true), { timeout: 3000 });
-      const tokens = new GatewayOAuthTokens(gatewayOrigin, store.oauth, key, 60_000);
-      const request = {
-        clientId: "registered", redirectUri: "http://localhost:4000/callback",
-        resource: tokens.resource, codeChallenge: "c".repeat(43),
-        state: null, scopes: ["mcp:read"] as const,
+  it.each(["v1.7.8", "current"])(
+    "negotiates one claim over the %s gateway control channel",
+    async (version) => {
+      const tls = signedIngressTlsFixture();
+      const trust = getCACertificates();
+      setDefaultCACertificates([...trust, tls.ca.toString()]);
+      const server = createHttpsServer({ cert: tls.certificate, key: tls.key });
+      server.listen(0, "127.0.0.1");
+      await once(server, "listening");
+      const address = server.address();
+      if (!address || typeof address === "string")
+        throw new Error("No gateway listener");
+      const gatewayOrigin = `https://127.0.0.1:${address.port}`;
+      const store = new SqliteConnectionStore(":memory:");
+      const { keys, transport } = authorization(store, "agent");
+      const pairing = new GatewayAgentPairing(store.agentPairing, key, {
+        perTransport: 2,
+        perInstance: 2,
+        total: 5,
+      });
+      const claims: unknown[] = [];
+      const sockets =
+        version === "v1.7.8"
+          ? legacyGateway(server, claims)
+          : createGatewayAgentSockets({
+              origin: gatewayOrigin,
+              store,
+              pairing,
+              maxFrameBytes: 8192,
+              capacity: 2,
+              maxSockets: 4,
+              timeoutMs: 2000,
+              heartbeatMs: 1000,
+            });
+      if ("listen" in sockets) sockets.listen(server);
+      const options = {
+        origin: gatewayOrigin,
+        transportId: transport.id,
+        instanceId: keys.instanceId,
+        key: keys.agentPrivateKey,
+        maximumBytes: 8192,
+        capacity: 2,
+        timeoutMs: 2000,
+        localPort: 0,
+        secret: "fixture",
+        adminSecret: "admin-fixture",
       };
-      const claim = async (labels: boolean) => {
-        const consent = tokens.beginConsent(request, { lifetimeMs: 60_000, capacity: 5 });
-        const code = pairing.start(consent, request);
-        const body = legacyRequest.parse({ code, localProfileId: "local-user" });
-        const result = await fetch(`http://127.0.0.1:${local.port}/pair/claim`, {
-          method: "POST",
-          headers: {
-            Authorization: "Bearer fixture", "Content-Type": "application/json",
-            ...(labels ? { "Relay-Client-Label": "1" } : {}),
-          },
-          body: JSON.stringify(body),
+      const agent = createAgent(options);
+      const stop = new AbortController();
+      const running = agent.connection.run(stop.signal);
+      try {
+        agent.server.listen(0, "127.0.0.1");
+        await once(agent.server, "listening");
+        const local = agent.server.address();
+        if (!local || typeof local === "string")
+          throw new Error("No agent listener");
+        options.localPort = local.port;
+        await vi.waitFor(() => expect(agent.connection.online).toBe(true), {
+          timeout: 3000,
         });
-        expect(result.status).toBe(200);
-        if (version === "v1.7.8") expect(claims).toEqual([body]);
-        return result.json() as Promise<unknown>;
-      };
-      const result = await claim(true);
-      if (version === "v1.7.8") {
-        expect(legacyResponse.parse(result).clientId).toBe("legacy");
-      } else {
-        expect(result).toMatchObject({ clientLabel: "localhost:4000" });
-        expect(legacyResponse.parse(await claim(false)).clientId).toBe(request.clientId);
+        const tokens = new GatewayOAuthTokens(
+          gatewayOrigin,
+          store.oauth,
+          key,
+          60_000,
+        );
+        const request = {
+          clientId: "registered",
+          redirectUri: "http://localhost:4000/callback",
+          resource: tokens.resource,
+          codeChallenge: "c".repeat(43),
+          state: null,
+          scopes: ["mcp:read"] as const,
+        };
+        const claim = async (labels: boolean) => {
+          const consent = tokens.beginConsent(request, {
+            lifetimeMs: 60_000,
+            capacity: 5,
+          });
+          const code = pairing.start(consent, request);
+          const body = legacyRequest.parse({
+            code,
+            localProfileId: "local-user",
+          });
+          const result = await fetch(
+            `http://127.0.0.1:${local.port}/pair/claim`,
+            {
+              method: "POST",
+              headers: {
+                Authorization: "Bearer fixture",
+                "Content-Type": "application/json",
+                ...(labels ? { "Relay-Client-Label": "1" } : {}),
+              },
+              body: JSON.stringify(body),
+            },
+          );
+          expect(result.status).toBe(200);
+          if (version === "v1.7.8") expect(claims).toEqual([body]);
+          return result.json() as Promise<unknown>;
+        };
+        const result = await claim(true);
+        if (version === "v1.7.8") {
+          expect(legacyResponse.parse(result).clientId).toBe("legacy");
+        } else {
+          expect(result).toMatchObject({ clientLabel: "localhost:4000" });
+          expect(legacyResponse.parse(await claim(false)).clientId).toBe(
+            request.clientId,
+          );
+        }
+      } finally {
+        stop.abort();
+        await running;
+        agent.server.close();
+        sockets.close();
+        server.close();
+        store.close();
+        setDefaultCACertificates(trust);
+        tls.cleanup();
       }
-    } finally {
-      stop.abort();
-      await running;
-      agent.server.close();
-      sockets.close();
-      server.close();
-      store.close();
-      setDefaultCACertificates(trust);
-      tls.cleanup();
-    }
-  });
+    },
+  );
 
   it("authenticates both real socket channels and keeps control available after file disconnect", async () => {
     const server = createServer();
@@ -3777,23 +4390,32 @@ describe("public gateway wire", () => {
       expect(await sockets.dispatch({ ...request, operation: read })).toEqual({
         channel: "files",
       });
-      await expect(sockets.dispatch({
-        ...request,
-        operation: {
-          method: "tools/call",
-          name: "import_source_attachment",
-          arguments: { file: { file_id: "file", download_url: "https://files.example.test/file" } },
-        },
-      })).rejects.toMatchObject({ code: "agent_upgrade_required" });
+      await expect(
+        sockets.dispatch({
+          ...request,
+          operation: {
+            method: "tools/call",
+            name: "import_source_attachment",
+            arguments: {
+              file: {
+                file_id: "file",
+                download_url: "https://files.example.test/file",
+              },
+            },
+          },
+        }),
+      ).rejects.toMatchObject({ code: "agent_upgrade_required" });
       file.execute.mockResolvedValueOnce({ relayStatus: 400 });
-      await expect(sockets.dispatch({
-        ...request,
-        operation: {
-          method: "tools/call",
-          name: "get_source_attachment_status",
-          arguments: { idempotencyKey: "attachment-replay-key" },
-        },
-      })).rejects.toMatchObject({ code: "renderer_upgrade_required" });
+      await expect(
+        sockets.dispatch({
+          ...request,
+          operation: {
+            method: "tools/call",
+            name: "get_source_attachment_status",
+            arguments: { idempotencyKey: "attachment-replay-key" },
+          },
+        }),
+      ).rejects.toMatchObject({ code: "renderer_upgrade_required" });
       const pull: RendererRelayDownloadRequest = {
         version: rendererRelayVersion,
         instanceId: auth.instanceId,

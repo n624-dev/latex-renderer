@@ -604,10 +604,12 @@ function compareRenderSettings(
   const appliedEpoch = (job: JobRow, pdfSha256: string) => {
     const pdf = database.artifacts.recordedPdf(job.id);
     if (pdf?.sha256 !== pdfSha256) return null;
-    return recordedPdfDate(
-      database.jobs.stageObservations(job.id),
-      pdf.storage_generation ?? null,
-    )?.epochSeconds ?? null;
+    return (
+      recordedPdfDate(
+        database.jobs.stageObservations(job.id),
+        pdf.storage_generation ?? null,
+      )?.epochSeconds ?? null
+    );
   };
   const beforeDate = requestedDate(before.id);
   const afterDate = requestedDate(after.id);
@@ -626,11 +628,12 @@ function compareRenderSettings(
     },
     ...((beforeDate || afterDate) && {
       appliedDateComparison: {
-        status: beforeEpochSeconds === null || afterEpochSeconds === null
-          ? ("not_checked" as const)
-          : beforeEpochSeconds === afterEpochSeconds
-            ? ("same_observation" as const)
-            : ("changed_observation" as const),
+        status:
+          beforeEpochSeconds === null || afterEpochSeconds === null
+            ? ("not_checked" as const)
+            : beforeEpochSeconds === afterEpochSeconds
+              ? ("same_observation" as const)
+              : ("changed_observation" as const),
         beforeEpochSeconds,
         afterEpochSeconds,
       },

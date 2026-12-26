@@ -23,7 +23,11 @@ export const defaultAttachmentOrigin = "https://files.oaiusercontent.com";
 
 interface Transfer {
   rpc: RelayRpc;
-  read(payload: unknown, signal: AbortSignal, drain: () => Promise<void>): Promise<unknown>;
+  read(
+    payload: unknown,
+    signal: AbortSignal,
+    drain: () => Promise<void>,
+  ): Promise<unknown>;
 }
 
 /** One active call per transport. Handles exist only during that call on that socket. */
@@ -109,13 +113,16 @@ export class AttachmentRelay {
 
     const authorized = () => {
       const active = this.store.authorization(authorization.id);
-      return active && isActiveAuthorization(active, Date.now()) &&
+      return (
+        active &&
+        isActiveAuthorization(active, Date.now()) &&
         active.instanceId === authorization.instanceId &&
         active.profileId === authorization.profileId &&
         active.transportId === transportId &&
         active.localGrantId === authorization.localGrantId &&
         active.scopes.includes("mcp:render") &&
-        this.store.transport(transportId)?.disabledAt === null;
+        this.store.transport(transportId)?.disabledAt === null
+      );
     };
 
     const read: Transfer["read"] = async (payload, cancel, drain) => {

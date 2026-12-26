@@ -93,75 +93,85 @@ const program = new Command()
   .name(commandName)
   .version(CLIENT_VERSION)
   .option("--json", humanText("writeOneStructuredJsonResultTo"))
-  .option("--profile <name>", "use a saved Renderer connection for this command");
+  .option(
+    "--profile <name>",
+    "use a saved Renderer connection for this command",
+  );
 
 program.addHelpText(
   "after",
   `\n${humanText("compileADocumentN624LatexMain")}\nLocal MCP (stdio)  n624-latex mcp\n  codex mcp add latex-renderer -- n624-latex mcp\n  claude mcp add --scope user latex-renderer -- n624-latex mcp`,
 );
-const compile = (name: string, engine?: RenderEngine) => program
-  .command(name, { hidden: engine === undefined })
-  .description(humanText("compileATexDocumentWithThis"))
-  .argument("<file>")
-  .option("-o, --output <file>", humanText("writeThePdfToThisPath"))
-  .action(async (input: string, options: { output?: string }) => {
-    const result = await runLocalRenderOperation(async (signal, remainingMs) => {
-      let client: RendererClient;
-      try {
-        client = await configuredClient();
-      } catch (error) {
-        if (
-          (error as NodeJS.ErrnoException).code === "ENOENT" ||
-          (error as NodeJS.ErrnoException).code === "CREDENTIAL_NOT_FOUND"
-        )
-          throw new AppError(
-            "CREDENTIAL_REQUIRED",
-            "Run n624-latex setup to configure the renderer client",
-            401,
-          );
-        throw error;
-      }
-      return compileProjectPdf(client, input, {
-        ...options,
-        engine,
-        signal,
-        remainingMs,
-      });
-    });
-    if (result.pdf !== undefined) {
-      emitSuccess("compile", { jobId: result.job.id, pdf: result.pdf }, () =>
-        process.stdout.write(`${result.pdf}\n`),
+const compile = (name: string, engine?: RenderEngine) =>
+  program
+    .command(name, { hidden: engine === undefined })
+    .description(humanText("compileATexDocumentWithThis"))
+    .argument("<file>")
+    .option("-o, --output <file>", humanText("writeThePdfToThisPath"))
+    .action(async (input: string, options: { output?: string }) => {
+      const result = await runLocalRenderOperation(
+        async (signal, remainingMs) => {
+          let client: RendererClient;
+          try {
+            client = await configuredClient();
+          } catch (error) {
+            if (
+              (error as NodeJS.ErrnoException).code === "ENOENT" ||
+              (error as NodeJS.ErrnoException).code === "CREDENTIAL_NOT_FOUND"
+            )
+              throw new AppError(
+                "CREDENTIAL_REQUIRED",
+                "Run n624-latex setup to configure the renderer client",
+                401,
+              );
+            throw error;
+          }
+          return compileProjectPdf(client, input, {
+            ...options,
+            engine,
+            signal,
+            remainingMs,
+          });
+        },
       );
-      return;
-    }
-    const error = {
-      code: result.job.errorCode ?? "RENDER_FAILED",
-      message:
-        result.job.errorMessage ?? `Render ended with ${result.job.status}`,
-    };
-    if (isJsonMode())
-      writeJson({ success: false, command: "compile", result, error });
-    else {
-      const terminalText = (value: string) =>
-        stripVTControlCharacters(value).replaceAll(/\s+/g, " ").slice(0, 500);
-      const message = humanDiagnostic(
-        result.job.errorMessage ?? humanText("renderEnded", {
-          status: humanJobStatus(result.job.status),
-        }),
-      );
-      process.stderr.write(`${terminalText(message)} (${result.job.id})\n`);
-      for (const item of result.diagnostics?.errors.slice(0, 10) ?? [])
-        process.stderr.write(
-          `${terminalText(item.file)}${item.line === null ? "" : `:${item.line}`}: ${terminalText(item.message)}\n`,
+      if (result.pdf !== undefined) {
+        emitSuccess("compile", { jobId: result.job.id, pdf: result.pdf }, () =>
+          process.stdout.write(`${result.pdf}\n`),
         );
-    }
-    process.exitCode = 2;
-  });
+        return;
+      }
+      const error = {
+        code: result.job.errorCode ?? "RENDER_FAILED",
+        message:
+          result.job.errorMessage ?? `Render ended with ${result.job.status}`,
+      };
+      if (isJsonMode())
+        writeJson({ success: false, command: "compile", result, error });
+      else {
+        const terminalText = (value: string) =>
+          stripVTControlCharacters(value).replaceAll(/\s+/g, " ").slice(0, 500);
+        const message = humanDiagnostic(
+          result.job.errorMessage ??
+            humanText("renderEnded", {
+              status: humanJobStatus(result.job.status),
+            }),
+        );
+        process.stderr.write(`${terminalText(message)} (${result.job.id})\n`);
+        for (const item of result.diagnostics?.errors.slice(0, 10) ?? [])
+          process.stderr.write(
+            `${terminalText(item.file)}${item.line === null ? "" : `:${item.line}`}: ${terminalText(item.message)}\n`,
+          );
+      }
+      process.exitCode = 2;
+    });
 compile("compile");
 for (const engine of renderEngineSchema.options) compile(engine, engine);
 
 const auth = program.command("auth");
-const authLogin = auth.command("login").requiredOption("--api-key-stdin").option("--url <url>");
+const authLogin = auth
+  .command("login")
+  .requiredOption("--api-key-stdin")
+  .option("--url <url>");
 authLogin.action(async (options: { url?: string }) => {
   const secret = (await readStdin()).trim();
   if (!/^lrk_[a-f0-9]{32}_[A-Za-z0-9_-]{43}$/.test(secret))
@@ -229,16 +239,20 @@ auth
   .option("--remove-legacy", humanText("removeLegacy"))
   .action(async (options: { removeLegacy?: boolean }) => {
     const outcome = await clientConnections().logout(
-      activeProfile(), options.removeLegacy ? "both" : "profile",
+      activeProfile(),
+      options.removeLegacy ? "both" : "profile",
     );
     const { result } = outcome;
     const { profileRemoved, legacyRemoved, legacyCredentialPath } = result;
     const report = (output: NodeJS.WritableStream) => {
       if (profileRemoved) output.write(humanText("profileRemoved") + "\n");
       if (legacyRemoved) output.write(humanText("credentialRemoved") + "\n");
-      if (result.removed && !profileRemoved && !legacyRemoved) output.write(humanText("noProfileSelected") + "\n");
+      if (result.removed && !profileRemoved && !legacyRemoved)
+        output.write(humanText("noProfileSelected") + "\n");
       if (legacyCredentialPath)
-        output.write(humanText("legacyRemains", { path: legacyCredentialPath }) + "\n");
+        output.write(
+          humanText("legacyRemains", { path: legacyCredentialPath }) + "\n",
+        );
     };
     if ("error" in outcome) {
       if (!isJsonMode()) {
@@ -257,35 +271,67 @@ auth
     emitSuccess("auth.logout", result, () => report(process.stdout));
   });
 
-const connection = program.command("connection").description("Manage Renderer connections");
+const connection = program
+  .command("connection")
+  .description("Manage Renderer connections");
 connection.action(async () => {
-  if (isJsonMode()) throw new AppError("CLI_USAGE_ERROR", "Choose a connection subcommand for JSON output", 400);
+  if (isJsonMode())
+    throw new AppError(
+      "CLI_USAGE_ERROR",
+      "Choose a connection subcommand for JSON output",
+      400,
+    );
   await connectionMenu();
 });
 connection.command("list").action(async () => {
   const connections = await clientConnections().list();
   emitSuccess("connection.list", { connections }, () => {
     for (const item of connections)
-      process.stdout.write(`${item.default ? "*" : " "} ${item.name}  ${item.origin}\n`);
+      process.stdout.write(
+        `${item.default ? "*" : " "} ${item.name}  ${item.origin}\n`,
+      );
   });
 });
-connection.command("add").argument("<name>").argument("<url>").requiredOption("--api-key-stdin")
+connection
+  .command("add")
+  .argument("<name>")
+  .argument("<url>")
+  .requiredOption("--api-key-stdin")
   .action(async (name: string, url: string) => {
     await clientConnections().save(name, url, (await readStdin()).trim());
-    emitSuccess("connection.add", { name }, () => process.stdout.write(humanText("credentialStored") + "\n"));
+    emitSuccess("connection.add", { name }, () =>
+      process.stdout.write(humanText("credentialStored") + "\n"),
+    );
   });
-connection.command("use").argument("<name>").action(async (name: string) => {
-  await clientConnections().select(name);
-  emitSuccess("connection.use", { name }, () => process.stdout.write(name + "\n"));
-});
-connection.command("remove").argument("<name>").requiredOption("--yes").action(async (name: string) => {
-  await clientConnections().remove(name);
-  emitSuccess("connection.remove", { name }, () => process.stdout.write(humanText("credentialRemoved") + "\n"));
-});
-connection.command("migrate").argument("<name>").argument("<url>").requiredOption("--confirm-origin")
+connection
+  .command("use")
+  .argument("<name>")
+  .action(async (name: string) => {
+    await clientConnections().select(name);
+    emitSuccess("connection.use", { name }, () =>
+      process.stdout.write(name + "\n"),
+    );
+  });
+connection
+  .command("remove")
+  .argument("<name>")
+  .requiredOption("--yes")
+  .action(async (name: string) => {
+    await clientConnections().remove(name);
+    emitSuccess("connection.remove", { name }, () =>
+      process.stdout.write(humanText("credentialRemoved") + "\n"),
+    );
+  });
+connection
+  .command("migrate")
+  .argument("<name>")
+  .argument("<url>")
+  .requiredOption("--confirm-origin")
   .action(async (name: string, url: string) => {
     await clientConnections().migrate(name, url);
-    emitSuccess("connection.migrate", { name }, () => process.stdout.write(humanText("credentialStored") + "\n"));
+    emitSuccess("connection.migrate", { name }, () =>
+      process.stdout.write(humanText("credentialStored") + "\n"),
+    );
   });
 
 interface SetupCommandOptions {
@@ -304,7 +350,10 @@ const setup = program
   .command("setup")
   .description(humanText("installOrUpdateTheManagedCross"))
   .option("--base-uri <url>", humanText("clientDistributionBaseUrl"))
-  .option("--install-directory <path>", humanText("managedInstallationDirectory"))
+  .option(
+    "--install-directory <path>",
+    humanText("managedInstallationDirectory"),
+  )
   .option("--bin-directory <path>", humanText("commandLauncherDirectory"))
   .option("--skill-target <target>", "both, codex, claude, or none")
   .option("--mcp-target <target>", "both, codex, claude, or none")
@@ -390,9 +439,7 @@ const setup = program
 
 setup
   .command("integrations")
-  .description(
-    humanText("configureAiIntegrationsForAWinget"),
-  )
+  .description(humanText("configureAiIntegrationsForAWinget"))
   .action(async (options: SetupCommandOptions) => {
     const merged = setupSubcommandOptions(options);
     const core = setupCoreOptions(merged);
@@ -411,9 +458,13 @@ setup
     });
     emitSuccess("setup.integrations", result, () => {
       for (const item of result.repaired)
-        process.stdout.write(humanText("configuredIntegration", { item }) + "\n");
+        process.stdout.write(
+          humanText("configuredIntegration", { item }) + "\n",
+        );
       for (const item of result.preserved)
-        process.stdout.write(humanText("preservedIntegration", { item }) + "\n");
+        process.stdout.write(
+          humanText("preservedIntegration", { item }) + "\n",
+        );
     });
   });
 
@@ -453,7 +504,8 @@ setup
       );
       if (result.preserved.length > 0)
         process.stdout.write(
-          humanText("preservedItems", { count: result.preserved.length }) + "\n",
+          humanText("preservedItems", { count: result.preserved.length }) +
+            "\n",
         );
       printSetupStatus(result.status);
     });
@@ -479,17 +531,19 @@ setup
         process.stdout.write(humanText("managedClientIsNotInstalled") + "\n");
       if (result.preserved.length > 0)
         process.stdout.write(
-          humanText("preservedItems", { count: result.preserved.length }) + "\n",
+          humanText("preservedItems", { count: result.preserved.length }) +
+            "\n",
         );
     });
   });
 
 program
   .command("doctor")
-  .description(
-    humanText("diagnoseRuntimeInstallationCredentialSkillAnd"),
+  .description(humanText("diagnoseRuntimeInstallationCredentialSkillAnd"))
+  .option(
+    "--install-directory <path>",
+    humanText("managedInstallationDirectory"),
   )
-  .option("--install-directory <path>", humanText("managedInstallationDirectory"))
   .option("--bin-directory <path>", humanText("commandLauncherDirectory"))
   .action(async (options: SetupCommandOptions) => {
     const result = await doctorSetup({
@@ -559,9 +613,7 @@ program
         pdf !== undefined &&
         !(await openLocalTarget(pdf))
       )
-        process.stderr.write(
-          humanText("pdfWasSavedButOpeningIt") + "\n",
-        );
+        process.stderr.write(humanText("pdfWasSavedButOpeningIt") + "\n");
       if (result.job.status === "succeeded") {
         emitSuccess("render", result, () => undefined);
         return;
@@ -594,21 +646,58 @@ sources
 const projects = program
   .command("projects")
   .description(humanText("manageSavedProjectsSharedWithWeb"));
-async function projectFinalVersion(command: string, projectId: string, update?: Parameters<RendererClient["projectFinalVersion"]>[1]) {
-  const result = await (await configuredClient()).projectFinalVersion(projectId, update);
-  emitSuccess(`projects.${command}`, result, () => process.stdout.write(`${JSON.stringify(result, null, 2)}\n`));
+async function projectFinalVersion(
+  command: string,
+  projectId: string,
+  update?: Parameters<RendererClient["projectFinalVersion"]>[1],
+) {
+  const result = await (
+    await configuredClient()
+  ).projectFinalVersion(projectId, update);
+  emitSuccess(`projects.${command}`, result, () =>
+    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`),
+  );
 }
-projects.command("final").description("Show the Project's final version")
+projects
+  .command("final")
+  .description("Show the Project's final version")
   .argument("<project-id>")
   .action((id: string) => projectFinalVersion("final", id));
-projects.command("mark-final").description("Keep an exact saved revision Job's outputs without expiry")
-  .argument("<project-id>").argument("<revision-id>").argument("<job-id>")
-  .option("--expected-selection-revision <token>", "require the selection revision returned by projects final")
-  .action((id: string, revisionId: string, jobId: string, options: { expectedSelectionRevision?: string }) =>
-    projectFinalVersion("mark-final", id, { expectedSelectionRevision: options.expectedSelectionRevision ?? null, target: { revisionId, jobId } }));
-projects.command("unmark-final").description("Restore the marked Job's original expiry, which may already have passed")
-  .argument("<project-id>").argument("<selection-revision>")
-  .action((id: string, expectedSelectionRevision: string) => projectFinalVersion("unmark-final", id, { expectedSelectionRevision, target: null }));
+projects
+  .command("mark-final")
+  .description("Keep an exact saved revision Job's outputs without expiry")
+  .argument("<project-id>")
+  .argument("<revision-id>")
+  .argument("<job-id>")
+  .option(
+    "--expected-selection-revision <token>",
+    "require the selection revision returned by projects final",
+  )
+  .action(
+    (
+      id: string,
+      revisionId: string,
+      jobId: string,
+      options: { expectedSelectionRevision?: string },
+    ) =>
+      projectFinalVersion("mark-final", id, {
+        expectedSelectionRevision: options.expectedSelectionRevision ?? null,
+        target: { revisionId, jobId },
+      }),
+  );
+projects
+  .command("unmark-final")
+  .description(
+    "Restore the marked Job's original expiry, which may already have passed",
+  )
+  .argument("<project-id>")
+  .argument("<selection-revision>")
+  .action((id: string, expectedSelectionRevision: string) =>
+    projectFinalVersion("unmark-final", id, {
+      expectedSelectionRevision,
+      target: null,
+    }),
+  );
 projects
   .command("list")
   .option("--cursor <cursor>")
@@ -673,7 +762,7 @@ projects
   .action(async (id: string) => {
     await (await configuredClient()).deleteProject(id);
     emitSuccess("projects.delete", { id, deleted: true }, () =>
-    process.stdout.write(humanText("projectDeleted", { id }) + "\n"),
+      process.stdout.write(humanText("projectDeleted", { id }) + "\n"),
     );
   });
 projects
@@ -690,20 +779,25 @@ projects
       path: string,
       options: { entrypoint: string; name?: string; svg?: boolean },
     ) => {
-      const { source, revision } = await runLocalRenderOperation(async (signal) => {
-        const client = await configuredClient();
-        const source = await uploadProjectSource(client, path, { signal });
-        const filename = basename(resolve(path));
-        const revision = await client.attachProjectRevision({
-          projectId,
-          sourceId: source.sourceId,
-          entrypoint: options.entrypoint,
-          displayName: options.name ?? filename,
-          originalFilename: filename,
-          outputs: options.svg ? ["pdf", "svg"] : ["pdf"],
-        }, { signal });
-        return { source, revision };
-      });
+      const { source, revision } = await runLocalRenderOperation(
+        async (signal) => {
+          const client = await configuredClient();
+          const source = await uploadProjectSource(client, path, { signal });
+          const filename = basename(resolve(path));
+          const revision = await client.attachProjectRevision(
+            {
+              projectId,
+              sourceId: source.sourceId,
+              entrypoint: options.entrypoint,
+              displayName: options.name ?? filename,
+              originalFilename: filename,
+              outputs: options.svg ? ["pdf", "svg"] : ["pdf"],
+            },
+            { signal },
+          );
+          return { source, revision };
+        },
+      );
       emitSuccess("projects.save", { source, revision }, () =>
         process.stdout.write(`${revision.id} (${source.sourceId})\n`),
       );
@@ -796,20 +890,22 @@ jobs
       id: string,
       options: { output: string; pdfOnly?: boolean; previewPage?: string[] },
     ) => {
-      const result = await runLocalRenderOperation(async (signal, remainingMs) =>
-        downloadJobArtifacts(await configuredClient(), id, options.output, {
-          signal,
-          remainingMs,
-          ...(isJsonMode() ? {} : { onEvent: humanRenderEvent }),
-          ...(options.pdfOnly === true ? { pdfOnly: true } : {}),
-          ...(options.previewPage === undefined
-            ? {}
-            : { previewPages: options.previewPage.map(Number) }),
-        }),
+      const result = await runLocalRenderOperation(
+        async (signal, remainingMs) =>
+          downloadJobArtifacts(await configuredClient(), id, options.output, {
+            signal,
+            remainingMs,
+            ...(isJsonMode() ? {} : { onEvent: humanRenderEvent }),
+            ...(options.pdfOnly === true ? { pdfOnly: true } : {}),
+            ...(options.previewPage === undefined
+              ? {}
+              : { previewPages: options.previewPage.map(Number) }),
+          }),
       );
       emitSuccess("jobs.download", result, () => {
         process.stdout.write(
-          humanText("downloadComplete", { directory: result.outputDirectory }) + "\n",
+          humanText("downloadComplete", { directory: result.outputDirectory }) +
+            "\n",
         );
       });
     },
@@ -825,7 +921,9 @@ jobs
       retryJob(await configuredClient(), id, { ...options, signal }),
     );
     emitSuccess("jobs.retry", result, () => {
-      process.stdout.write(`${result.jobId}: ${humanJobStatus(result.status)}\n`);
+      process.stdout.write(
+        `${result.jobId}: ${humanJobStatus(result.status)}\n`,
+      );
     });
   });
 
@@ -874,11 +972,7 @@ if (userArgs[0] === "admin") {
     else break;
   }
   const input = userArgs[first];
-  if (
-    input !== undefined &&
-    !input.startsWith("-") &&
-    /\.tex$/i.test(input)
-  )
+  if (input !== undefined && !input.startsWith("-") && /\.tex$/i.test(input))
     userArgs.splice(first, 0, "compile");
   void program
     .parseAsync(userArgs, { from: "user" })
@@ -916,7 +1010,8 @@ if (userArgs[0] === "admin") {
       process.exitCode =
         error instanceof CommanderError
           ? error.exitCode
-          : error instanceof AppError && error.code === "CLIENT_OPERATION_INTERRUPTED"
+          : error instanceof AppError &&
+              error.code === "CLIENT_OPERATION_INTERRUPTED"
             ? 130
             : 1;
     });
@@ -926,14 +1021,19 @@ async function runLocalRenderOperation<T>(
   operation: (signal: AbortSignal, remainingMs: () => number) => Promise<T>,
 ): Promise<T> {
   const controller = new AbortController();
-  const interrupt = () => controller.abort(new AppError(
-    "CLIENT_OPERATION_INTERRUPTED",
-    "Local operation interrupted. Check the status of any accepted Job before submitting again.",
-    499,
-  ));
+  const interrupt = () =>
+    controller.abort(
+      new AppError(
+        "CLIENT_OPERATION_INTERRUPTED",
+        "Local operation interrupted. Check the status of any accepted Job before submitting again.",
+        499,
+      ),
+    );
   process.once("SIGINT", interrupt);
   try {
-    return await withClientOperationDeadline(operation, { signal: controller.signal });
+    return await withClientOperationDeadline(operation, {
+      signal: controller.signal,
+    });
   } finally {
     process.off("SIGINT", interrupt);
   }
@@ -951,7 +1051,10 @@ function activeProfile() {
   return program.opts<{ profile?: string }>().profile;
 }
 
-async function saveConnectionCredential(secret: string, url?: string): Promise<void> {
+async function saveConnectionCredential(
+  secret: string,
+  url?: string,
+): Promise<void> {
   const store = clientConnections();
   const { name, origin } = await store.target(activeProfile(), url);
   await store.save(name, origin, secret);
@@ -1000,9 +1103,7 @@ function emitRenderFailure(result: RenderProjectResult): void {
   if (isJsonMode())
     writeJson({ success: false, command: "render", result, error });
   else if (result.job.stages?.pdf.status === "succeeded")
-    process.stderr.write(
-      humanText("partialSuccessPdfAndPreviewsWere") + "\n",
-    );
+    process.stderr.write(humanText("partialSuccessPdfAndPreviewsWere") + "\n");
 }
 
 function normalizeError(error: unknown) {
@@ -1027,14 +1128,18 @@ function normalizeError(error: unknown) {
     };
   // A failed fetch only says "fetch failed"; keep the network cause code
   // (such as ECONNREFUSED or ECONNRESET) without any URL or response body.
-  const cause = error instanceof Error ? (error.cause as { code?: unknown } | undefined) : undefined;
+  const cause =
+    error instanceof Error
+      ? (error.cause as { code?: unknown } | undefined)
+      : undefined;
   const causeCode =
     typeof cause?.code === "string" && /^[A-Z][A-Z0-9_]{1,40}$/.test(cause.code)
       ? ` (${cause.code})`
       : "";
   return {
     code: "INTERNAL_ERROR",
-    message: (error instanceof Error ? error.message : "Unknown error") + causeCode,
+    message:
+      (error instanceof Error ? error.message : "Unknown error") + causeCode,
   };
 }
 
@@ -1135,7 +1240,9 @@ function parseTarget(value: string | undefined, label: string): SkillTarget {
 }
 
 function printSetupStatus(status: SetupStatus): void {
-  process.stdout.write(humanText("setupStatus", { status: status.status }) + "\n");
+  process.stdout.write(
+    humanText("setupStatus", { status: status.status }) + "\n",
+  );
   for (const check of status.checks)
     process.stdout.write(
       `${check.status.toUpperCase().padEnd(4)} ${check.id}: ${humanDiagnostic(check.message)}${

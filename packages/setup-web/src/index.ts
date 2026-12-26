@@ -1,4 +1,7 @@
-import { preferredDisplayLanguages, resolveDisplayLocale } from "@latex-renderer/shared/locale";
+import {
+  preferredDisplayLanguages,
+  resolveDisplayLocale,
+} from "@latex-renderer/shared/locale";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import {
@@ -199,7 +202,11 @@ export async function createSetupWebServer(
         "text/html; charset=utf-8",
         clientSetupHtml(
           options.packageManager,
-          resolveDisplayLocale({ preferred: preferredDisplayLanguages(request.headers["accept-language"]) }),
+          resolveDisplayLocale({
+            preferred: preferredDisplayLanguages(
+              request.headers["accept-language"],
+            ),
+          }),
         ),
       );
       return;
@@ -254,7 +261,9 @@ export async function createSetupWebServer(
         );
         break;
       case "/api/auth/logout":
-        result = await runMutation(() => actions.removeApiKey(body.target === "legacy" ? "legacy" : "profile"));
+        result = await runMutation(() =>
+          actions.removeApiKey(body.target === "legacy" ? "legacy" : "profile"),
+        );
         break;
       case "/api/update":
         result = await runMutation(() =>
@@ -363,7 +372,10 @@ export function createSetupWebActions(
     status: () => inspectSetup(diagnosticOptions),
     doctor: () => doctorSetup(diagnosticOptions),
     saveApiKey: async (apiKey) => {
-      const target = await connections.target(options.profile, options.rendererBaseUrl);
+      const target = await connections.target(
+        options.profile,
+        options.rendererBaseUrl,
+      );
       await connections.save(target.name, target.origin, apiKey);
       return { configured: true };
     },
@@ -395,7 +407,10 @@ export function createSetupWebActions(
         warning: quietWriter,
       }),
     sampleRender: async () => {
-      const { origin, apiKey } = await connections.resolve(options.profile, options.rendererBaseUrl);
+      const { origin, apiKey } = await connections.resolve(
+        options.profile,
+        options.rendererBaseUrl,
+      );
       return sampleRender(new RendererClient(origin, apiKey));
     },
   };
@@ -416,11 +431,9 @@ LaTeX Renderer setup test.\\
 `,
       { mode: 0o600 },
     );
-    const rendered = await renderProject(
-      client,
-      root,
-      { outputDirectory: join(root, ".render") },
-    );
+    const rendered = await renderProject(client, root, {
+      outputDirectory: join(root, ".render"),
+    });
     return {
       job: {
         id: rendered.job.id,

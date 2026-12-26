@@ -67,7 +67,8 @@ export function terminalDisplayLocale(
   environment: Readonly<Record<string, string | undefined>>,
   osLocale: string = new Intl.DateTimeFormat().resolvedOptions().locale,
 ): DisplayLocale {
-  const configured = environment.LC_ALL || environment.LC_MESSAGES || environment.LANG;
+  const configured =
+    environment.LC_ALL || environment.LC_MESSAGES || environment.LANG;
   if (configured && /^(?:C|POSIX)(?:[.@]|$)/i.test(configured)) return "en";
   const tags = [
     ...(environment.LANGUAGE?.split(":") ?? []),

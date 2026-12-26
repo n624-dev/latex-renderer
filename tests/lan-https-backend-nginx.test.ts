@@ -136,19 +136,23 @@ describe("loopback backend behind LAN TLS bridge", () => {
           },
         );
       try {
-        const started = await startNginx(root, (port) => {
-          const generated = renderLanHttpsBackendNginx(review, provider)
-            .replace("listen 127.0.0.1:3180;", `listen 127.0.0.1:${port};`)
-            .replace(
-              /http:\/\/127\.0\.0\.1:310[0-5]/g,
-              `http://127.0.0.1:${upstreamPort}`,
+        const started = await startNginx(
+          root,
+          (port) => {
+            const generated = renderLanHttpsBackendNginx(review, provider)
+              .replace("listen 127.0.0.1:3180;", `listen 127.0.0.1:${port};`)
+              .replace(
+                /http:\/\/127\.0\.0\.1:310[0-5]/g,
+                `http://127.0.0.1:${upstreamPort}`,
+              );
+            const path = join(root, "nginx.conf");
+            writeFileSync(
+              path,
+              `daemon off; master_process off; pid ${root}/pid; error_log stderr error; events {} http { access_log off; client_body_temp_path ${root}/body; proxy_temp_path ${root}/proxy; fastcgi_temp_path ${root}/fastcgi; uwsgi_temp_path ${root}/uwsgi; scgi_temp_path ${root}/scgi; set_real_ip_from 127.0.0.1; real_ip_header X-Forwarded-For; ${generated} }`,
             );
-          const path = join(root, "nginx.conf");
-          writeFileSync(
-            path,
-            `daemon off; master_process off; pid ${root}/pid; error_log stderr error; events {} http { access_log off; client_body_temp_path ${root}/body; proxy_temp_path ${root}/proxy; fastcgi_temp_path ${root}/fastcgi; uwsgi_temp_path ${root}/uwsgi; scgi_temp_path ${root}/scgi; set_real_ip_from 127.0.0.1; real_ip_header X-Forwarded-For; ${generated} }`,
-          );
-        }, upstreamPort);
+          },
+          upstreamPort,
+        );
         child = started.child;
         port = started.port;
         expect(port).not.toBe(upstreamPort);

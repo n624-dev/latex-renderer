@@ -124,8 +124,10 @@ it("documents each MCP tool and its connection support", () => {
       "download_render_artifacts",
     ] as const) {
       const scope = localOperationScopes[name];
-      expect(inventory.get(name)?.match(/render:[a-z:]+/g), `${guide} ${name}`)
-        .toEqual(typeof scope === "string" ? [scope] : scope);
+      expect(
+        inventory.get(name)?.match(/render:[a-z:]+/g),
+        `${guide} ${name}`,
+      ).toEqual(typeof scope === "string" ? [scope] : scope);
     }
     const downloads = inventory.get("get_project_revision_downloads");
     expect(downloads, guide).toMatch(
@@ -171,7 +173,9 @@ it("documents every setting with its host configuration key", () => {
     Object.fromEntries(
       rows
         .filter(([, , label = ""]) => (label.trim() !== "") === limits)
-        .map(([, key = "", , , environment = null]) => [key, environment] as const),
+        .map(
+          ([, key = "", , , environment = null]) => [key, environment] as const,
+        ),
     );
   const definitions = runtimeSettingDefinitions(
     { maxQueueLength: 100, maxUserStorageBytes: 1024 ** 3 },

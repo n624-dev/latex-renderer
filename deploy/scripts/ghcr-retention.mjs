@@ -1,5 +1,12 @@
 #!/usr/bin/env node
-import { baseBindingArchive, baseRepository, periodPinStore, registryClient, releasedAdvisoryDigest, verifyPeriodTag } from "./ghcr-base-publication.mjs";
+import {
+  baseBindingArchive,
+  baseRepository,
+  periodPinStore,
+  registryClient,
+  releasedAdvisoryDigest,
+  verifyPeriodTag,
+} from "./ghcr-base-publication.mjs";
 import {
   currentPeriodTags,
   periodTagExpiry,
@@ -67,7 +74,9 @@ export async function runGhcrRetention({
   const projectBase = repository.toLowerCase() === baseRepository;
   const deletionToken = projectBase ? env.GHCR_MAINTENANCE_TOKEN : token;
   if (!dryRun && projectBase && (!deletionToken || deletionToken === token))
-    throw new Error("Project Base deletion requires the dedicated registry maintenance credential");
+    throw new Error(
+      "Project Base deletion requires the dedicated registry maintenance credential",
+    );
   const onDemandRetentionDays = positiveInteger(
     env.GHCR_ON_DEMAND_RETENTION_DAYS ?? "7",
     "GHCR_ON_DEMAND_RETENTION_DAYS",
@@ -92,7 +101,10 @@ export async function runGhcrRetention({
     "X-GitHub-Api-Version": "2022-11-28",
     "User-Agent": "latex-renderer-ghcr-retention",
   };
-  const deletionHeaders = { ...headers, Authorization: `Bearer ${deletionToken}` };
+  const deletionHeaders = {
+    ...headers,
+    Authorization: `Bearer ${deletionToken}`,
+  };
   const packagePath = encodeURIComponent(packageName);
   const baseUrl = `https://api.github.com/${ownerType}/${encodeURIComponent(owner)}/packages/container/${packagePath}/versions`;
   const today = new Date(
@@ -367,33 +379,41 @@ export async function runGhcrRetention({
   // Registry reads can confirm a publication before the package inventory
   // shows its new tags. Protect that index and its children during this run.
   if (publicationDigest && !list.some(({ name }) => name === publicationDigest))
-    throw new Error("Published Base missing from GHCR inventory; retry retention");
+    throw new Error(
+      "Published Base missing from GHCR inventory; retry retention",
+    );
   const periodTags = currentPeriodTags(today);
   const heldDigests = new Set([publicationDigest]);
   if (projectBase) {
     const securityHolds = await readSecurityHolds({
       now: now.getTime(),
       directory: tmpdir(),
-      fetchImpl: (url, init) => fetchImpl(url, {
-        ...init,
-        headers: {
-          ...init.headers,
-          ...(url.startsWith("https://api.github.com/") ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        signal: globalThis.AbortSignal.timeout(requestTimeoutMs),
-      }),
+      fetchImpl: (url, init) =>
+        fetchImpl(url, {
+          ...init,
+          headers: {
+            ...init.headers,
+            ...(url.startsWith("https://api.github.com/")
+              ? { Authorization: `Bearer ${token}` }
+              : {}),
+          },
+          signal: globalThis.AbortSignal.timeout(requestTimeoutMs),
+        }),
       verify(args) {
         const result = spawnImpl("/usr/bin/gh", args, {
           env: { ...env, GH_TOKEN: token },
           encoding: "utf8",
           timeout: requestTimeoutMs,
         });
-        if (result.status !== 0) throw new Error("Cannot verify signed advisory retention holds");
+        if (result.status !== 0)
+          throw new Error("Cannot verify signed advisory retention holds");
       },
     });
     for (const digest of securityHolds) {
       if (!list.some(({ name }) => name === digest))
-        throw new Error("Held security Base missing from GHCR inventory; retry retention");
+        throw new Error(
+          "Held security Base missing from GHCR inventory; retry retention",
+        );
       heldDigests.add(digest);
     }
   }
@@ -635,15 +655,23 @@ export async function runGhcrRetention({
 }
 
 if (isMainModule(import.meta.url)) {
-  const pins = periodPinStore({ token: process.env.GITHUB_TOKEN, commit: process.env.GITHUB_SHA });
-  const archive = baseBindingArchive({ token: process.env.GITHUB_TOKEN, commit: process.env.GITHUB_SHA });
+  const pins = periodPinStore({
+    token: process.env.GITHUB_TOKEN,
+    commit: process.env.GITHUB_SHA,
+  });
+  const archive = baseBindingArchive({
+    token: process.env.GITHUB_TOKEN,
+    commit: process.env.GITHUB_SHA,
+  });
   const registry = registryClient();
   runGhcrRetention({
     readPeriodPin: pins.read,
-    verifyPeriodPin: (tag, digest) => verifyPeriodTag(tag, registry, pins, digest),
+    verifyPeriodPin: (tag, digest) =>
+      verifyPeriodTag(tag, registry, pins, digest),
     async backfillBaseArchive(digest) {
       const manifest = await registry.manifest(digest);
-      if (!manifest) throw new Error(`Cannot archive Base before retention: ${digest}`);
+      if (!manifest)
+        throw new Error(`Cannot archive Base before retention: ${digest}`);
       await archive.save(manifest.bytes, registry);
     },
   }).catch((error) => {

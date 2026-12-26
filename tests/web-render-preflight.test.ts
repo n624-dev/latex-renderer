@@ -365,16 +365,27 @@ describe("Web render ZIP preflight", () => {
     });
     expect(() =>
       inspectZipCandidates(archive, { ...limits, maxUploadBytes: size - 1 }),
-    ).toThrow(expect.objectContaining({ code: "zipSize", values: { limit: size - 1 } }));
+    ).toThrow(
+      expect.objectContaining({ code: "zipSize", values: { limit: size - 1 } }),
+    );
     expect(() =>
       inspectZipCandidates(archive, { ...limits, maxFileCount: 501 }),
-    ).toThrow(expect.objectContaining({ code: "fileCount", values: { limit: 501 } }));
+    ).toThrow(
+      expect.objectContaining({ code: "fileCount", values: { limit: 501 } }),
+    );
     expect(() =>
       inspectZipCandidates(archive, { ...limits, maxZipEntries: 501 }),
-    ).toThrow(expect.objectContaining({ code: "zipEntries", values: { limit: 501 } }));
+    ).toThrow(
+      expect.objectContaining({ code: "zipEntries", values: { limit: 501 } }),
+    );
     expect(() =>
       inspectZipCandidates(archive, { ...limits, maxExtractedBytes: 5 }),
-    ).toThrow(expect.objectContaining({ code: "zipExpandedSize", values: { limit: 5 } }));
+    ).toThrow(
+      expect.objectContaining({
+        code: "zipExpandedSize",
+        values: { limit: 5 },
+      }),
+    );
     expect(readSourceLimits(undefined).maxFileCount).toBe(500);
   });
 

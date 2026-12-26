@@ -86,7 +86,10 @@ describe("deployment prerequisite failure boundary", () => {
         const driver = readFileSync("deploy/scripts/" + script, "utf8");
         expect(driver).toContain("export PATH=/usr/bin:/usr/sbin:/bin:/sbin");
         // Only the two digest-pinned restore bodies contain the old alias.
-        const launches = driver.replace('s|/usr/local/bin/node|"$LATEX_RENDERER_DEPLOY_NODE"|g', "");
+        const launches = driver.replace(
+          's|/usr/local/bin/node|"$LATEX_RENDERER_DEPLOY_NODE"|g',
+          "",
+        );
         expect(launches).not.toContain("/usr/local/bin/node");
         const body = driver.split("# Guarded driver body\n")[1];
         if (!body) throw new Error("Missing guarded driver body");
@@ -123,27 +126,47 @@ describe("deployment prerequisite failure boundary", () => {
   });
 
   it("normalizes TeX state with the active deployment tools before switching releases", () => {
-    const source = readFileSync("deploy/scripts/deploy-production-release.sh", "utf8");
-    const quiesce = source.indexOf('sh "$source_root/deploy/scripts/quiesce-image-manager.sh"');
-    const normalize = source.indexOf('"$LATEX_RENDERER_DEPLOY_NODE" "$image_policy_tool" --prepare-deployment');
-    const prepare = source.indexOf('sh "$tools_root/deploy/scripts/prepare-host.sh"');
-    expect(source).toContain('image_policy_tool="$tools_root/deploy/scripts/image-update-policy.mjs"');
+    const source = readFileSync(
+      "deploy/scripts/deploy-production-release.sh",
+      "utf8",
+    );
+    const quiesce = source.indexOf(
+      'sh "$source_root/deploy/scripts/quiesce-image-manager.sh"',
+    );
+    const normalize = source.indexOf(
+      '"$LATEX_RENDERER_DEPLOY_NODE" "$image_policy_tool" --prepare-deployment',
+    );
+    const prepare = source.indexOf(
+      'sh "$tools_root/deploy/scripts/prepare-host.sh"',
+    );
+    expect(source).toContain(
+      'image_policy_tool="$tools_root/deploy/scripts/image-update-policy.mjs"',
+    );
     expect(quiesce).toBeGreaterThanOrEqual(0);
     expect(normalize).toBeGreaterThan(quiesce);
     expect(prepare).toBeGreaterThan(normalize);
   });
 
   it("keeps the v1.7.2 pause in the coordinated recovery procedure", () => {
-    expect(JSON.parse(readFileSync("deploy/release-policy.json", "utf8"))).toMatchObject({
+    expect(
+      JSON.parse(readFileSync("deploy/release-policy.json", "utf8")),
+    ).toMatchObject({
       rollbackCompatible: false,
     });
-    const deployment = readFileSync("deploy/scripts/deploy-production-release.sh", "utf8");
+    const deployment = readFileSync(
+      "deploy/scripts/deploy-production-release.sh",
+      "utf8",
+    );
     expect(deployment).not.toContain("--record-recovery-pause");
     expect(deployment).toContain('--prepare-deployment "$environment_file"\n');
     const runbook = readFileSync("docs/update-recovery.md", "utf8");
-    expect(runbook).toMatch(/Restore the database, complete storage and attested release from the manifest\s+as one coordinated operation/);
+    expect(runbook).toMatch(
+      /Restore the database, complete storage and attested release from the manifest\s+as one coordinated operation/,
+    );
     expect(runbook).toContain("| v1.7.2 | 32 |");
-    expect(runbook).toContain("--record-recovery-pause /etc/latex-renderer/renderer.env");
+    expect(runbook).toContain(
+      "--record-recovery-pause /etc/latex-renderer/renderer.env",
+    );
   });
 
   it.skipIf(process.platform === "win32")(

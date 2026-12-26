@@ -119,7 +119,8 @@ function probe(agent, path) {
             status: response.statusCode,
             forwarded: response.headers["x-latex-renderer-gateway-forwarded"],
             retryAfter: response.headers["retry-after"],
-            code: JSON.parse(Buffer.concat(chunks).toString("utf8")).error?.code,
+            code: JSON.parse(Buffer.concat(chunks).toString("utf8")).error
+              ?.code,
           });
         } catch (error) {
           reject(error);

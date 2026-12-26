@@ -350,9 +350,12 @@ describe("Remote MCP core", () => {
       if (!principal) throw new Error("Missing MCP principal");
       expect(first.status).toBe("queued");
       expect(principal.service_account_id).not.toBe("sa_user_named_remote");
-      expect(database.serviceAccounts.get(principal.service_account_id)).toBeUndefined();
       expect(
-        database.raw.prepare("SELECT name FROM service_accounts WHERE id=?")
+        database.serviceAccounts.get(principal.service_account_id),
+      ).toBeUndefined();
+      expect(
+        database.raw
+          .prepare("SELECT name FROM service_accounts WHERE id=?")
           .get(principal.service_account_id)?.name,
       ).toBe(`Remote MCP (${principal.service_account_id})`);
       expect(database.serviceAccounts.get("sa_user_named_remote")).toEqual(
@@ -369,7 +372,9 @@ describe("Remote MCP core", () => {
         { name },
         new Date().toISOString(),
       );
-      expect(database.serviceAccounts.get("sa_user_named_remote")?.name).toBe(name);
+      expect(database.serviceAccounts.get("sa_user_named_remote")?.name).toBe(
+        name,
+      );
       expect(database.remoteMcp.principal("user_test")).toEqual(principal);
     },
   );
@@ -397,12 +402,25 @@ describe("Remote MCP core", () => {
     const principal = database.remoteMcp.principal("user_test");
     expect(principal).toBeDefined();
     expect(database.apiKeys.get(principal?.api_key_id ?? "")).toBeUndefined();
-    expect(database.serviceAccounts.activeExists(principal?.service_account_id ?? "")).toBe(false);
+    expect(
+      database.serviceAccounts.activeExists(
+        principal?.service_account_id ?? "",
+      ),
+    ).toBe(false);
     const timestamp = new Date().toISOString();
-    expect(database.serviceAccounts.setStatus(principal?.service_account_id ?? "", "disabled", timestamp)).toBe(0);
-    expect(database.apiKeys.revoke(principal?.api_key_id ?? "", timestamp)).toBe(0);
+    expect(
+      database.serviceAccounts.setStatus(
+        principal?.service_account_id ?? "",
+        "disabled",
+        timestamp,
+      ),
+    ).toBe(0);
+    expect(
+      database.apiKeys.revoke(principal?.api_key_id ?? "", timestamp),
+    ).toBe(0);
     database.apiKeys.revokeAll(timestamp);
-    const accounting = database.raw.prepare("SELECT prefix,scopes_json,revoked_at FROM api_keys WHERE id=?")
+    const accounting = database.raw
+      .prepare("SELECT prefix,scopes_json,revoked_at FROM api_keys WHERE id=?")
       .get(principal?.api_key_id ?? "");
     expect(accounting?.prefix).toMatch(/^oauth_/);
     expect(accounting?.scopes_json).toBe('["oauth:mcp"]');

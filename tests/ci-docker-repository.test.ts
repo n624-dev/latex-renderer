@@ -60,13 +60,19 @@ describe("disposable release runner Docker repository", () => {
   });
 
   it("selects the signed Debian 13 suite for a transition host", async () => {
-    vi.mocked(readFile).mockResolvedValue("ID=debian\nVERSION_CODENAME=trixie\n");
+    vi.mocked(readFile).mockResolvedValue(
+      "ID=debian\nVERSION_CODENAME=trixie\n",
+    );
     const run = vi.fn();
     await configureDockerRepository(run, "arm64");
-    expect(run.mock.calls[0]?.[1]).toContain("https://download.docker.com/linux/debian/gpg");
+    expect(run.mock.calls[0]?.[1]).toContain(
+      "https://download.docker.com/linux/debian/gpg",
+    );
     expect(writeFile).toHaveBeenCalledWith(
       expect.any(String),
-      expect.stringContaining("URIs: https://download.docker.com/linux/debian\nSuites: trixie\n"),
+      expect.stringContaining(
+        "URIs: https://download.docker.com/linux/debian\nSuites: trixie\n",
+      ),
       { mode: 0o644, flag: "wx" },
     );
   });

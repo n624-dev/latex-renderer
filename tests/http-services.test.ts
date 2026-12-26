@@ -495,7 +495,9 @@ it.each([
       writeFileSync(join(units, name), "[Service]\nType=simple\n");
       prepareHttpActivation(source, {
         run: (...args: string[]) =>
-          args[0] === "show" ? "LoadState=not-found\nActiveState=inactive\n" : "",
+          args[0] === "show"
+            ? "LoadState=not-found\nActiveState=inactive\n"
+            : "",
         unitRoot: units,
         validateCompact: () => {},
         preserveUpdater,

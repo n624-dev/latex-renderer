@@ -5,8 +5,14 @@ export interface ArtifactAvailability {
   now?: number;
 }
 
-export function legacyArtifactRetentionHours(environment: NodeJS.ProcessEnv): number {
-  return positiveIntegerEnvironment(environment, "ARTIFACT_RETENTION_HOURS", 24);
+export function legacyArtifactRetentionHours(
+  environment: NodeJS.ProcessEnv,
+): number {
+  return positiveIntegerEnvironment(
+    environment,
+    "ARTIFACT_RETENTION_HOURS",
+    24,
+  );
 }
 
 export function artifactHoursForJob(
@@ -19,9 +25,12 @@ export function artifactHoursForJob(
   auxiliary?: "preview" | "log",
 ): number {
   const hours = job.artifact_retention_hours ?? fallback;
-  const scoped = auxiliary === "log"
-    ? job.log_retention_hours ?? job.auxiliary_retention_hours
-    : auxiliary === "preview" ? job.auxiliary_retention_hours : null;
+  const scoped =
+    auxiliary === "log"
+      ? (job.log_retention_hours ?? job.auxiliary_retention_hours)
+      : auxiliary === "preview"
+        ? job.auxiliary_retention_hours
+        : null;
   return Math.min(hours, scoped ?? hours);
 }
 
@@ -47,14 +56,18 @@ function validate(hours: number, time: number): void {
     throw new Error("Invalid artifact retention policy");
 }
 
-export function artifactAvailabilityParameters({ retentionHours = 24, now = Date.now() }: ArtifactAvailability = {}) {
+export function artifactAvailabilityParameters({
+  retentionHours = 24,
+  now = Date.now(),
+}: ArtifactAvailability = {}) {
   validate(retentionHours, now);
   return { artifactNow: now / 1000, artifactLegacyHours: retentionHours };
 }
 
 export const jobArtifactStartSql = `COALESCE((SELECT p.pdf_completed_at FROM job_output_stages p
   WHERE p.job_id=j.id AND p.pdf_status='succeeded'),j.completed_at,j.updated_at)`;
-const jobArtifactHoursSql = "COALESCE(j.artifact_retention_hours,:artifactLegacyHours)";
+const jobArtifactHoursSql =
+  "COALESCE(j.artifact_retention_hours,:artifactLegacyHours)";
 export const jobArtifactExpirySql = `unixepoch(${jobArtifactStartSql},'subsec')+${jobArtifactHoursSql}*3600`;
 export const jobIsFinalSql = `EXISTS(SELECT 1 FROM project_final_versions f WHERE f.job_id=j.id)`;
 export const artifactExpirySql = `unixepoch(${jobArtifactStartSql},'subsec')+MIN(

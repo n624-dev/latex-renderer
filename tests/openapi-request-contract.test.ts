@@ -815,7 +815,11 @@ const adminBodies: readonly ContractCase[] = [
     [
       { ...reason, normalAutoUpdateMode: "weekly" },
       { ...reason, securityAutoUpdateEnabled: false },
-      { ...reason, normalAutoUpdateMode: "monthly", securityAutoUpdateEnabled: true },
+      {
+        ...reason,
+        normalAutoUpdateMode: "monthly",
+        securityAutoUpdateEnabled: true,
+      },
     ],
     [
       reason,
@@ -830,8 +834,16 @@ const adminBodies: readonly ContractCase[] = [
     texApplyRequestSchema,
     [
       tex,
-      { ...reason, selector: { mode: "digest", value: `sha256:${"a".repeat(64)}` }, languages: [] },
-      { ...reason, selector: { mode: "monthly", value: "2026-12" }, languages: [] },
+      {
+        ...reason,
+        selector: { mode: "digest", value: `sha256:${"a".repeat(64)}` },
+        languages: [],
+      },
+      {
+        ...reason,
+        selector: { mode: "monthly", value: "2026-12" },
+        languages: [],
+      },
       {
         ...tex,
         autoUpdate: false,
@@ -842,7 +854,11 @@ const adminBodies: readonly ContractCase[] = [
     ],
     [
       { ...tex, selector: { mode: "date", value: "2026-01-01" } },
-      { ...reason, selector: { mode: "monthly", value: "2026-13" }, languages: [] },
+      {
+        ...reason,
+        selector: { mode: "monthly", value: "2026-13" },
+        languages: [],
+      },
       { ...tex, languages: ["english"] },
       { ...tex, overrideSecurityUpdate: "true" },
     ],
@@ -1265,7 +1281,9 @@ describe("Browser App OpenAPI request contracts", () => {
       for (const { name, required, schema } of pathParameters) {
         const id = path.startsWith("/jobs/")
           ? jobId
-          : path.startsWith("/sources/") ? sourceId : projectId;
+          : path.startsWith("/sources/")
+            ? sourceId
+            : projectId;
         const examples: Record<string, string> = {
           id,
           jobId,
@@ -1280,10 +1298,7 @@ describe("Browser App OpenAPI request contracts", () => {
         expect(validate(examples[name]), `${path} ${name}`).toBe(true);
         expect(validate(""), `${path} ${name}`).toBe(false);
         if (name === "id" || name === "sourceId") {
-          expect(
-            validate(id === jobId ? projectId : jobId),
-            path,
-          ).toBe(false);
+          expect(validate(id === jobId ? projectId : jobId), path).toBe(false);
         }
       }
       expect(

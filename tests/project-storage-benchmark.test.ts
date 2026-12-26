@@ -8,10 +8,19 @@ it("counts only files in ZIP intake workspaces as Project scratch storage", asyn
   const storage = await mkdtemp(join(tmpdir(), "project-scratch-"));
   try {
     await expect(measureZipIntakeScratch(storage)).resolves.toEqual({
-      files: 0, bytes: 0, allocatedBytes: 0,
+      files: 0,
+      bytes: 0,
+      allocatedBytes: 0,
     });
     const first = join(storage, ".zip-intake", "0", "work", "source.zip");
-    const second = join(storage, ".zip-intake", "2", "work", "input", "main.tex");
+    const second = join(
+      storage,
+      ".zip-intake",
+      "2",
+      "work",
+      "input",
+      "main.tex",
+    );
     for (const path of [
       first,
       second,

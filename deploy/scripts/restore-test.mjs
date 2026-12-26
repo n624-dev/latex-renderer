@@ -87,7 +87,7 @@ try {
     const artifacts = projectFinalArtifactRows(database);
     if (
       !isDeepStrictEqual(manifest.projectFinalArtifacts ?? [], artifacts) ||
-      (manifest.artifactsIncluded === true) !== (artifacts.length > 0)
+      (manifest.artifactsIncluded === true) !== artifacts.length > 0
     )
       throw new Error(
         "Project final artifact manifest does not match the database",

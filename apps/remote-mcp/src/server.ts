@@ -81,24 +81,38 @@ const oauth = new RemoteOAuthService(
   registrationLimiter = new AnonymousRegistrationLimiter(),
   relayIdentity = rendererIdentityFromEnvironment(publicOrigin, process.env),
   mcp = createRemoteMcpHandler(renders, PLATFORM_VERSION, (userId) =>
-    resolveDisplayLocale({ saved: database.users.displayLocale(userId) ?? undefined }),
+    resolveDisplayLocale({
+      saved: database.users.displayLocale(userId) ?? undefined,
+    }),
   ),
-  appDependencies = { database, browserAuth: authentication.browserAuth, mcp, publicOrigin, relayDownload: renders.relayDownload.bind(renders) },
-  relayAgent = loadLocalRelay(appDependencies, relayIdentity?.instance.id, process.env),
+  appDependencies = {
+    database,
+    browserAuth: authentication.browserAuth,
+    mcp,
+    publicOrigin,
+    relayDownload: renders.relayDownload.bind(renders),
+  },
+  relayAgent = loadLocalRelay(
+    appDependencies,
+    relayIdentity?.instance.id,
+    process.env,
+  ),
   app = createRemoteMcpApp({
     ...appDependencies,
     registrationLimiter,
     oauth,
-    ...(relayIdentity === undefined ? {} : {
-      relayIdentity,
-      relayClockSkewMs: boundedIntegerEnvironment(
-        process.env,
-        "RENDERER_RELAY_CLOCK_SKEW_MS",
-        defaultRelayClockSkewMs,
-        0,
-        maxRelayClockSkewMs,
-      ),
-    }),
+    ...(relayIdentity === undefined
+      ? {}
+      : {
+          relayIdentity,
+          relayClockSkewMs: boundedIntegerEnvironment(
+            process.env,
+            "RENDERER_RELAY_CLOCK_SKEW_MS",
+            defaultRelayClockSkewMs,
+            0,
+            maxRelayClockSkewMs,
+          ),
+        }),
     ...(relayAgent === undefined ? {} : { localRelay: relayAgent.handle }),
   }),
   port = validPortEnvironment(process.env, "PORT", 3104);
@@ -113,7 +127,10 @@ startHttpService(
     activity,
     port,
     name: "remote_mcp",
-    onIdle: () => { relayAgent?.close(); database.close(); },
+    onIdle: () => {
+      relayAgent?.close();
+      database.close();
+    },
     busyUntil: () =>
       Math.max(
         oauth.idleBlockedUntil(),

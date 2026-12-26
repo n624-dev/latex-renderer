@@ -6,7 +6,9 @@ export function acquireMutationLockForPath(
   lockPath: string,
 ): Promise<MutationLock>;
 
-export function acquireMutationLock(options?: { waitSeconds?: number }): Promise<MutationLock & { fd: number }>;
+export function acquireMutationLock(options?: {
+  waitSeconds?: number;
+}): Promise<MutationLock & { fd: number }>;
 export function acquireMutationLockOnHandle(
   handle: import("node:fs/promises").FileHandle,
   options?: { shared?: boolean; waitSeconds?: number },

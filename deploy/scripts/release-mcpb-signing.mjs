@@ -12,7 +12,10 @@ const maximumBundle = 16 * 1024 * 1024;
 
 export async function configuredMcpbSigner(required, { managed = false } = {}) {
   try {
-    const settings = await readUpdaterSettings([certificateSetting, keySetting], managed);
+    const settings = await readUpdaterSettings(
+      [certificateSetting, keySetting],
+      managed,
+    );
     const certificatePath = settings[certificateSetting];
     const keyPath = settings[keySetting];
     if (!required && certificatePath === undefined && keyPath === undefined)

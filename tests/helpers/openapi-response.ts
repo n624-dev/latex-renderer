@@ -58,7 +58,12 @@ export function responseContract(surface: Surface) {
     if (!definition)
       throw new Error(`Unresolved response reference for ${label}: ${pointer}`);
 
-    function validate(location: string, value: unknown, detail: string, base = pointer) {
+    function validate(
+      location: string,
+      value: unknown,
+      detail: string,
+      base = pointer,
+    ) {
       const uri = id(surface) + base + location;
       const check = ajv.getSchema(uri) ?? ajv.compile({ $ref: uri });
       expect(check(value), `${detail}: ${ajv.errorsText(check.errors)}`).toBe(
@@ -67,9 +72,12 @@ export function responseContract(surface: Surface) {
     }
 
     for (const [name, item] of Object.entries(definition.headers ?? {})) {
-      const header = "$ref" in item
-        ? doc.components.headers?.[item.$ref.replace(/^#\/components\/headers\//, "")]
-        : item;
+      const header =
+        "$ref" in item
+          ? doc.components.headers?.[
+              item.$ref.replace(/^#\/components\/headers\//, "")
+            ]
+          : item;
       if (!header) throw new Error(`Unresolved header ${name} for ${label}`);
       const value = response.headers.get(name);
       if (value === null && !header.required) continue;
@@ -79,7 +87,9 @@ export function responseContract(surface: Surface) {
           ? Number(value)
           : value,
         `${label} header ${name}`,
-        "$ref" in item ? item.$ref : `${pointer}/headers/${pointerSegment(name)}`,
+        "$ref" in item
+          ? item.$ref
+          : `${pointer}/headers/${pointerSegment(name)}`,
       );
     }
 

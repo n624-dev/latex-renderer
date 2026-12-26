@@ -36,13 +36,17 @@ export const storageQuotaDiagnosticSchema = z.object({
       }),
     })
     .optional(),
-  draftReplyQuota: draftReplyQuotaUsageSchema.extend({
-    reason: z.enum(["account", "server"]).optional(),
-  }).optional(),
+  draftReplyQuota: draftReplyQuotaUsageSchema
+    .extend({
+      reason: z.enum(["account", "server"]).optional(),
+    })
+    .optional(),
   storageUsage: z.string().max(1024).optional(),
   storageGuidance: z.string().max(2048),
 });
-export type StorageQuotaDiagnostic = z.infer<typeof storageQuotaDiagnosticSchema>;
+export type StorageQuotaDiagnostic = z.infer<
+  typeof storageQuotaDiagnosticSchema
+>;
 
 export const jobStatuses = [
   "reserved",
@@ -198,19 +202,25 @@ export const rendererContainerLimitsSchema = z.strictObject({
 export const recorderResourcesSchema = z.strictObject({
   evidence: z.literal("tex_recorder_final_pass"),
   truncated: z.boolean(),
-  items: z.array(z.strictObject({
-    scope: z.enum(["source", "runtime"]),
-    path: z.string().min(1).max(240),
-    state: z.literal("read"),
-    inventory: z.discriminatedUnion("state", [
+  items: z
+    .array(
       z.strictObject({
-        state: z.literal("installed"),
-        packageId: z.string().regex(/^[A-Za-z0-9._+-]{1,100}$/),
-        texLiveRevision: z.string().regex(/^\d{1,16}$/),
+        scope: z.enum(["source", "runtime"]),
+        path: z.string().min(1).max(240),
+        state: z.literal("read"),
+        inventory: z
+          .discriminatedUnion("state", [
+            z.strictObject({
+              state: z.literal("installed"),
+              packageId: z.string().regex(/^[A-Za-z0-9._+-]{1,100}$/),
+              texLiveRevision: z.string().regex(/^\d{1,16}$/),
+            }),
+            z.strictObject({ state: z.literal("unknown") }),
+          ])
+          .nullable(),
       }),
-      z.strictObject({ state: z.literal("unknown") }),
-    ]).nullable(),
-  })).max(96),
+    )
+    .max(96),
 });
 export type RendererStageTelemetry = {
   runtimePhaseSeconds: z.infer<typeof runtimePhaseSecondsSchema>;
@@ -284,58 +294,103 @@ export const projectRevisionIdSchema = z
   .string()
   .regex(/^revision_[a-f0-9]{32}$/);
 export const projectFinalVersionUpdateSchema = z.strictObject({
-  expectedSelectionRevision: z.string().regex(/^final_[a-f0-9]{32}$/).nullable(),
-  target: z.strictObject({ revisionId: projectRevisionIdSchema, jobId: jobIdSchema }).nullable(),
+  expectedSelectionRevision: z
+    .string()
+    .regex(/^final_[a-f0-9]{32}$/)
+    .nullable(),
+  target: z
+    .strictObject({ revisionId: projectRevisionIdSchema, jobId: jobIdSchema })
+    .nullable(),
 });
 export const projectFinalVersionSchema = z.object({
   projectId: projectIdSchema,
-  selectionRevision: z.string().regex(/^final_[a-f0-9]{32}$/).nullable(),
-  finalVersion: z.object({
-    revisionId: projectRevisionIdSchema,
-    jobId: jobIdSchema,
-    sourceId: z.string(),
-    markedAt: z.iso.datetime(),
-    artifacts: z.array(z.object({
-      relativePath: z.string(), type: z.string(), size: z.number(),
-      sha256: z.string(), generation: z.number().nullable(),
-    })),
-  }).nullable(),
+  selectionRevision: z
+    .string()
+    .regex(/^final_[a-f0-9]{32}$/)
+    .nullable(),
+  finalVersion: z
+    .object({
+      revisionId: projectRevisionIdSchema,
+      jobId: jobIdSchema,
+      sourceId: z.string(),
+      markedAt: z.iso.datetime(),
+      artifacts: z.array(
+        z.object({
+          relativePath: z.string(),
+          type: z.string(),
+          size: z.number(),
+          sha256: z.string(),
+          generation: z.number().nullable(),
+        }),
+      ),
+    })
+    .nullable(),
 });
 export type ProjectFinalVersion = z.infer<typeof projectFinalVersionSchema>;
-export type ProjectFinalVersionUpdate = z.infer<typeof projectFinalVersionUpdateSchema>;
-export const renderIdempotencyKeyPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{15,199}$/;
+export type ProjectFinalVersionUpdate = z.infer<
+  typeof projectFinalVersionUpdateSchema
+>;
+export const renderIdempotencyKeyPattern =
+  /^[A-Za-z0-9][A-Za-z0-9._:-]{15,199}$/;
 export const renderRecoverySchema = z.object({
-  jobId: jobIdSchema.optional()
+  jobId: jobIdSchema
+    .optional()
     .describe("Use this Job ID to look up its current server status."),
-  lastStatus: JobStatusSchema.nullable().optional()
+  lastStatus: JobStatusSchema.nullable()
+    .optional()
     .describe("Last status observed by the client, or null if unavailable."),
-  admissionUncertain: z.literal(true).optional().describe(
-    "The submission reply was incomplete or unavailable. Replay with the same key and inputs within 24 hours.",
-  ),
-  idempotencyKey: z.string().regex(renderIdempotencyKeyPattern).optional()
-    .describe("Replay the same request with this key if the admission reply or Job status is unavailable."),
-  sourceId: z.string().regex(/^source_[a-f0-9]{32}$/).optional(),
+  admissionUncertain: z
+    .literal(true)
+    .optional()
+    .describe(
+      "The submission reply was incomplete or unavailable. Replay with the same key and inputs within 24 hours.",
+    ),
+  idempotencyKey: z
+    .string()
+    .regex(renderIdempotencyKeyPattern)
+    .optional()
+    .describe(
+      "Replay the same request with this key if the admission reply or Job status is unavailable.",
+    ),
+  sourceId: z
+    .string()
+    .regex(/^source_[a-f0-9]{32}$/)
+    .optional(),
   retryOfJobId: jobIdSchema.optional(),
   projectId: projectIdSchema.optional(),
   revisionId: projectRevisionIdSchema.optional(),
 });
 export type RenderRecovery = z.infer<typeof renderRecoverySchema>;
 
-export const projectDraftOpenRequestSchema = z.object({
-  revisionId: projectRevisionIdSchema.optional(),
-}).strict();
+export const projectDraftOpenRequestSchema = z
+  .object({
+    revisionId: projectRevisionIdSchema.optional(),
+  })
+  .strict();
 export function createProjectDraftUpdateRequestSchema(maxChanges = 1000) {
   const path = z.string().min(1).max(2048);
-  return z.object({
-    version: z.number().int().positive(),
-    entrypoint: path.optional(),
-    engine: renderEngineSchema.optional(),
-    outputs: renderOutputsSchema.unwrap().optional(),
-    files: z.array(z.union([
-      z.object({ path, remove: z.literal(true) }).strict(),
-      z.object({ path, sourceId: z.string().regex(/^source_[a-f0-9]{32}$/), sourcePath: path }).strict(),
-    ])).max(maxChanges),
-  }).strict();
+  return z
+    .object({
+      version: z.number().int().positive(),
+      entrypoint: path.optional(),
+      engine: renderEngineSchema.optional(),
+      outputs: renderOutputsSchema.unwrap().optional(),
+      files: z
+        .array(
+          z.union([
+            z.object({ path, remove: z.literal(true) }).strict(),
+            z
+              .object({
+                path,
+                sourceId: z.string().regex(/^source_[a-f0-9]{32}$/),
+                sourcePath: path,
+              })
+              .strict(),
+          ]),
+        )
+        .max(maxChanges),
+    })
+    .strict();
 }
 export const pdfCropRequestSchema = z
   .object({
@@ -533,8 +588,11 @@ export const projectJobSummarySchema = z
     errorCode: z.string().nullable(),
     outputs: z.array(renderOutputSchema),
     engine: renderEngineSchema.optional(),
-    detailAccess: z.enum(["available", "different_connection"])
-      .describe("Whether this connection can open the Job details. A shared history row may be visible even when the Job belongs to another connection.")
+    detailAccess: z
+      .enum(["available", "different_connection"])
+      .describe(
+        "Whether this connection can open the Job details. A shared history row may be visible even when the Job belongs to another connection.",
+      )
       .optional(),
   })
   .loose();

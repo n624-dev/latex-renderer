@@ -41,257 +41,255 @@ async function savedPdfFixture() {
   }
 }
 
-describe(
-  "saved Job PDF inspection recovery",
-  () => {
-    it.each(["storage shortage", "Worker interruption"])(
-      "automatically retries the same saved PDF after %s",
-      async (fault) => {
-        const f = await savedPdfFixture();
-        const { job, pdf, inspections, config, renders } = f;
-        const convert = vi.spyOn(stage, "runRendererStage");
-        if (realPipelineImage === undefined)
-          convert.mockImplementation(
-            async (_db, _config, _job, _input, output, options) => {
-              expect(options.mode).toBe("inspection");
-              await writeFile(join(output, "page-info"), "Pages: 1\n");
-              return { exitCode: 0, timedOut: false, stderr: "" };
-            },
-          );
-        vi.useFakeTimers({ toFake: ["Date"] });
-        try {
-          const request = () =>
-            renders.pdfInspection(identity, job.id, pdf.sha256, true);
-          const claim = (owner: string) =>
-            f.database.transaction(() =>
-              inspections.claim(owner, new Date().toISOString()),
-            );
-          expect(request().state).toBe("queued");
-          const initial = defined(claim(config.workerId));
-          expect(initial).toMatchObject({
-            job_id: job.id,
-            artifact_id: pdf.id,
-            pdf_sha256: pdf.sha256,
-          });
-          expect(claim("competing-worker")).toBeUndefined();
-          if (fault === "storage shortage") {
-            config.minFreeStorageBytes = Number.MAX_SAFE_INTEGER;
-            await processPdfInspection(f.database, config, initial);
-            config.minFreeStorageBytes = 0;
-          } else {
-            vi.setSystemTime(new Date(defined(initial.lease_until)));
-            expect(claim("competing-worker")).toBeUndefined();
-            const stopRenderer = docker.dockerStopVerified;
-            const stop = vi
-              .spyOn(docker, "dockerStopVerified")
-              .mockImplementationOnce(async (name) => {
-                expect(
-                  inspections.owns(
-                    initial.id,
-                    config.workerId,
-                    new Date().toISOString(),
-                  ),
-                ).toBe(false);
-                expect(
-                  inspections.finish(initial.id, config.workerId, {
-                    json: "{}",
-                  }),
-                ).toBe(false);
-                if (realPipelineImage !== undefined) await stopRenderer(name);
-              });
-            try {
-              await recoverPdfInspections(f.database, config);
-              expect(stop).toHaveBeenCalledWith(
-                docker.rendererContainerName(initial.id, 0, "inspection"),
-              );
-            } finally {
-              if (realPipelineImage !== undefined) stop.mockRestore();
-            }
-          }
-          expect(convert).not.toHaveBeenCalled();
-          const queued = defined(inspections.forArtifact(pdf));
-          expect(queued).toMatchObject({
-            id: initial.id,
-            status: "queued",
-            retry_count: 1,
-            lease_owner: null,
-          });
-          const retryAt = Date.parse(defined(queued.retry_at));
-          vi.setSystemTime(retryAt - 1);
-          expect(claim("competing-worker")).toBeUndefined();
-          const attempts = await Promise.all([
-            Promise.resolve().then(request),
-            Promise.resolve().then(request),
-          ]);
-          expect(attempts).toEqual([attempts[0], attempts[0]]);
-          expect(inspections.forArtifact(pdf)?.id).toBe(initial.id);
-
-          vi.setSystemTime(retryAt);
-          const next = defined(claim("replacement-worker"));
-          expect(next.id).toBe(initial.id);
-          expect(claim("competing-worker")).toBeUndefined();
-          expect(
-            inspections.finish(initial.id, config.workerId, {
-              error: "INSUFFICIENT_STORAGE",
-            }),
-          ).toBe(false);
-          await processPdfInspection(
-            f.database,
-            { ...config, workerId: "replacement-worker" },
-            next,
-          );
-          const ready = renders.pdfInspection(identity, job.id, pdf.sha256);
-          expect(ready).toMatchObject({
-            state: "ready",
-            generation: pdf.storage_generation,
-            pdfSha256: pdf.sha256,
-            report: { coverage: { totalPages: 1 } },
-          });
-          expect(request()).toEqual(ready);
-          expect(inspections.forArtifact(pdf)?.id).toBe(initial.id);
-          expect(
-            f.database.artifacts.getDownloadable(job.id, "result.pdf"),
-          ).toEqual(pdf);
-          expect(claim("competing-worker")).toBeUndefined();
-          expect(convert).toHaveBeenCalledOnce();
-        } finally {
-          vi.useRealTimers();
-          convert.mockRestore();
-          await f.close();
-        }
-      },
-    );
-
-    it.skipIf(realPipelineImage !== undefined).each([
-      {
-        name: "exhausted transient retries",
-        error: "INSUFFICIENT_STORAGE",
-        attempts: 4,
-      },
-      {
-        name: "permanent failure",
-        error: "PDF_INSPECTION_FAILED",
-        attempts: 1,
-      },
-      {
-        name: "retention before the next retry",
-        error: "INSUFFICIENT_STORAGE",
-        attempts: 1,
-      },
-    ])("does not requeue after $name", async ({ name, error, attempts }) => {
+describe("saved Job PDF inspection recovery", () => {
+  it.each(["storage shortage", "Worker interruption"])(
+    "automatically retries the same saved PDF after %s",
+    async (fault) => {
       const f = await savedPdfFixture();
+      const { job, pdf, inspections, config, renders } = f;
+      const convert = vi.spyOn(stage, "runRendererStage");
+      if (realPipelineImage === undefined)
+        convert.mockImplementation(
+          async (_db, _config, _job, _input, output, options) => {
+            expect(options.mode).toBe("inspection");
+            await writeFile(join(output, "page-info"), "Pages: 1\n");
+            return { exitCode: 0, timedOut: false, stderr: "" };
+          },
+        );
       vi.useFakeTimers({ toFake: ["Date"] });
       try {
         const request = () =>
-          f.renders.pdfInspection(identity, f.job.id, f.pdf.sha256, true);
-        const { expiresAt } = request();
-        const id = defined(f.inspections.forArtifact(f.pdf)).id;
-        if (name === "retention before the next retry")
-          vi.setSystemTime(Date.parse(expiresAt) - 29_999);
-        for (let attempt = 0; attempt < attempts; attempt++) {
-          const now = new Date().toISOString();
-          expect(f.inspections.claim(f.config.workerId, now)).toMatchObject({
-            id,
-            retry_count: attempt,
-          });
-          expect(
-            f.inspections.finish(id, f.config.workerId, { error }, now),
-          ).toBe(true);
-          if (attempt + 1 < attempts) {
-            const retry = Date.now() + 30_000 * 2 ** attempt;
-            expect(f.inspections.get(id)).toMatchObject({
-              status: "queued",
-              retry_at: new Date(retry).toISOString(),
+          renders.pdfInspection(identity, job.id, pdf.sha256, true);
+        const claim = (owner: string) =>
+          f.database.transaction(() =>
+            inspections.claim(owner, new Date().toISOString()),
+          );
+        expect(request().state).toBe("queued");
+        const initial = defined(claim(config.workerId));
+        expect(initial).toMatchObject({
+          job_id: job.id,
+          artifact_id: pdf.id,
+          pdf_sha256: pdf.sha256,
+        });
+        expect(claim("competing-worker")).toBeUndefined();
+        if (fault === "storage shortage") {
+          config.minFreeStorageBytes = Number.MAX_SAFE_INTEGER;
+          await processPdfInspection(f.database, config, initial);
+          config.minFreeStorageBytes = 0;
+        } else {
+          vi.setSystemTime(new Date(defined(initial.lease_until)));
+          expect(claim("competing-worker")).toBeUndefined();
+          const stopRenderer = docker.dockerStopVerified;
+          const stop = vi
+            .spyOn(docker, "dockerStopVerified")
+            .mockImplementationOnce(async (name) => {
+              expect(
+                inspections.owns(
+                  initial.id,
+                  config.workerId,
+                  new Date().toISOString(),
+                ),
+              ).toBe(false);
+              expect(
+                inspections.finish(initial.id, config.workerId, {
+                  json: "{}",
+                }),
+              ).toBe(false);
+              if (realPipelineImage !== undefined) await stopRenderer(name);
             });
-            vi.setSystemTime(retry);
+          try {
+            await recoverPdfInspections(f.database, config);
+            expect(stop).toHaveBeenCalledWith(
+              docker.rendererContainerName(initial.id, 0, "inspection"),
+            );
+          } finally {
+            if (realPipelineImage !== undefined) stop.mockRestore();
           }
         }
-        expect(request()).toMatchObject({ state: "failed", errorCode: error });
-        expect(f.inspections.get(id)).toMatchObject({
-          retry_count: attempts - 1,
-          retry_at: null,
+        expect(convert).not.toHaveBeenCalled();
+        const queued = defined(inspections.forArtifact(pdf));
+        expect(queued).toMatchObject({
+          id: initial.id,
+          status: "queued",
+          retry_count: 1,
+          lease_owner: null,
         });
+        const retryAt = Date.parse(defined(queued.retry_at));
+        vi.setSystemTime(retryAt - 1);
+        expect(claim("competing-worker")).toBeUndefined();
+        const attempts = await Promise.all([
+          Promise.resolve().then(request),
+          Promise.resolve().then(request),
+        ]);
+        expect(attempts).toEqual([attempts[0], attempts[0]]);
+        expect(inspections.forArtifact(pdf)?.id).toBe(initial.id);
+
+        vi.setSystemTime(retryAt);
+        const next = defined(claim("replacement-worker"));
+        expect(next.id).toBe(initial.id);
+        expect(claim("competing-worker")).toBeUndefined();
         expect(
-          f.inspections.claim("other", new Date().toISOString()),
-        ).toBeUndefined();
-        vi.setSystemTime(new Date(expiresAt));
-        f.inspections.prune(new Date().toISOString());
-        expect(f.inspections.get(id)).toBeUndefined();
-        expect(request).toThrow(
-          expect.objectContaining({ code: "PDF_UNAVAILABLE" }),
+          inspections.finish(initial.id, config.workerId, {
+            error: "INSUFFICIENT_STORAGE",
+          }),
+        ).toBe(false);
+        await processPdfInspection(
+          f.database,
+          { ...config, workerId: "replacement-worker" },
+          next,
         );
+        const ready = renders.pdfInspection(identity, job.id, pdf.sha256);
+        expect(ready).toMatchObject({
+          state: "ready",
+          generation: pdf.storage_generation,
+          pdfSha256: pdf.sha256,
+          report: { coverage: { totalPages: 1 } },
+        });
+        expect(request()).toEqual(ready);
+        expect(inspections.forArtifact(pdf)?.id).toBe(initial.id);
+        expect(
+          f.database.artifacts.getDownloadable(job.id, "result.pdf"),
+        ).toEqual(pdf);
+        expect(claim("competing-worker")).toBeUndefined();
+        expect(convert).toHaveBeenCalledOnce();
       } finally {
         vi.useRealTimers();
+        convert.mockRestore();
         await f.close();
       }
-    });
+    },
+  );
 
-    it.skipIf(realPipelineImage !== undefined)(
-      "returns JOB_NOT_FOUND on a first inspection request by another user",
-      async () => {
-        const f = await savedPdfFixture();
-        try {
-          expect(
-            f.database.remoteMcp.principal(outsider.userId),
-          ).toBeUndefined();
-          expect(() =>
-            f.renders.pdfInspection(outsider, f.job.id, f.pdf.sha256, true),
-          ).toThrow(expect.objectContaining({ code: "JOB_NOT_FOUND" }));
-        } finally {
-          await f.close();
+  it.skipIf(realPipelineImage !== undefined).each([
+    {
+      name: "exhausted transient retries",
+      error: "INSUFFICIENT_STORAGE",
+      attempts: 4,
+    },
+    {
+      name: "permanent failure",
+      error: "PDF_INSPECTION_FAILED",
+      attempts: 1,
+    },
+    {
+      name: "retention before the next retry",
+      error: "INSUFFICIENT_STORAGE",
+      attempts: 1,
+    },
+  ])("does not requeue after $name", async ({ name, error, attempts }) => {
+    const f = await savedPdfFixture();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const request = () =>
+        f.renders.pdfInspection(identity, f.job.id, f.pdf.sha256, true);
+      const { expiresAt } = request();
+      const id = defined(f.inspections.forArtifact(f.pdf)).id;
+      if (name === "retention before the next retry")
+        vi.setSystemTime(Date.parse(expiresAt) - 29_999);
+      for (let attempt = 0; attempt < attempts; attempt++) {
+        const now = new Date().toISOString();
+        expect(f.inspections.claim(f.config.workerId, now)).toMatchObject({
+          id,
+          retry_count: attempt,
+        });
+        expect(
+          f.inspections.finish(id, f.config.workerId, { error }, now),
+        ).toBe(true);
+        if (attempt + 1 < attempts) {
+          const retry = Date.now() + 30_000 * 2 ** attempt;
+          expect(f.inspections.get(id)).toMatchObject({
+            status: "queued",
+            retry_at: new Date(retry).toISOString(),
+          });
+          vi.setSystemTime(retry);
         }
-      },
-    );
+      }
+      expect(request()).toMatchObject({ state: "failed", errorCode: error });
+      expect(f.inspections.get(id)).toMatchObject({
+        retry_count: attempts - 1,
+        retry_at: null,
+      });
+      expect(
+        f.inspections.claim("other", new Date().toISOString()),
+      ).toBeUndefined();
+      vi.setSystemTime(new Date(expiresAt));
+      f.inspections.prune(new Date().toISOString());
+      expect(f.inspections.get(id)).toBeUndefined();
+      expect(request).toThrow(
+        expect.objectContaining({ code: "PDF_UNAVAILABLE" }),
+      );
+    } finally {
+      vi.useRealTimers();
+      await f.close();
+    }
+  });
 
-    it.skipIf(realPipelineImage !== undefined).each([true, false])(
-      "returns JOB_NOT_FOUND without writes on first inspection by another user (request=%s)",
-      async (request) => {
-        const f = await savedPdfFixture();
-        try {
-          expect(
-            f.database.remoteMcp.principal(outsider.userId),
-          ).toBeUndefined();
-          const writes = f.database.raw.prepare("SELECT total_changes()");
-          const before = writes.get();
-          expect(() =>
-            f.renders.pdfInspection(outsider, f.job.id, f.pdf.sha256, request),
-          ).toThrow(expect.objectContaining({ code: "JOB_NOT_FOUND" }));
-          expect(writes.get()).toEqual(before);
-        } finally {
-          await f.close();
-        }
-      },
-    );
+  it.skipIf(realPipelineImage !== undefined)(
+    "returns JOB_NOT_FOUND on a first inspection request by another user",
+    async () => {
+      const f = await savedPdfFixture();
+      try {
+        expect(f.database.remoteMcp.principal(outsider.userId)).toBeUndefined();
+        expect(() =>
+          f.renders.pdfInspection(outsider, f.job.id, f.pdf.sha256, true),
+        ).toThrow(expect.objectContaining({ code: "JOB_NOT_FOUND" }));
+      } finally {
+        await f.close();
+      }
+    },
+  );
 
-    it.skipIf(realPipelineImage !== undefined).each([undefined, "foreign-render-retry-replay"])(
-      "returns JOB_NOT_FOUND without writes on a first render retry by another user (replay key=%s)",
-      async (key) => {
-        const f = await savedPdfFixture();
-        try {
-          const actor = { ...outsider, scopes: ["mcp:render"] as const };
-          recordOperationRequest(
-            f.database,
-            { type: "oauth", id: actor.userId },
-            operationRequest("remote_mcp.retry_render", key, {
-              jobId: f.job.id,
-            }),
-            f.job.id,
-            new Date().toISOString(),
-          );
-          const writes = f.database.raw.prepare("SELECT total_changes()");
-          const before = writes.get();
-          expect(f.database.remoteMcp.principal(actor.userId)).toBeUndefined();
-          expect(() => f.renders.retryRender(actor, f.job.id, key)).toThrow(
-            expect.objectContaining({ code: "JOB_NOT_FOUND" }),
-          );
-          expect(writes.get()).toEqual(before);
-        } finally {
-          await f.close();
-        }
-      },
-    );
+  it.skipIf(realPipelineImage !== undefined).each([true, false])(
+    "returns JOB_NOT_FOUND without writes on first inspection by another user (request=%s)",
+    async (request) => {
+      const f = await savedPdfFixture();
+      try {
+        expect(f.database.remoteMcp.principal(outsider.userId)).toBeUndefined();
+        const writes = f.database.raw.prepare("SELECT total_changes()");
+        const before = writes.get();
+        expect(() =>
+          f.renders.pdfInspection(outsider, f.job.id, f.pdf.sha256, request),
+        ).toThrow(expect.objectContaining({ code: "JOB_NOT_FOUND" }));
+        expect(writes.get()).toEqual(before);
+      } finally {
+        await f.close();
+      }
+    },
+  );
 
-    it.skipIf(realPipelineImage !== undefined)("enforces ownership and queue quota while allowing an identical queued retry", async () => {
+  it
+    .skipIf(realPipelineImage !== undefined)
+    .each([undefined, "foreign-render-retry-replay"])(
+    "returns JOB_NOT_FOUND without writes on a first render retry by another user (replay key=%s)",
+    async (key) => {
+      const f = await savedPdfFixture();
+      try {
+        const actor = { ...outsider, scopes: ["mcp:render"] as const };
+        recordOperationRequest(
+          f.database,
+          { type: "oauth", id: actor.userId },
+          operationRequest("remote_mcp.retry_render", key, {
+            jobId: f.job.id,
+          }),
+          f.job.id,
+          new Date().toISOString(),
+        );
+        const writes = f.database.raw.prepare("SELECT total_changes()");
+        const before = writes.get();
+        expect(f.database.remoteMcp.principal(actor.userId)).toBeUndefined();
+        expect(() => f.renders.retryRender(actor, f.job.id, key)).toThrow(
+          expect.objectContaining({ code: "JOB_NOT_FOUND" }),
+        );
+        expect(writes.get()).toEqual(before);
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
+  it.skipIf(realPipelineImage !== undefined)(
+    "enforces ownership and queue quota while allowing an identical queued retry",
+    async () => {
       const f = await savedPdfFixture();
       try {
         const request = () =>
@@ -344,6 +342,6 @@ describe(
       } finally {
         await f.close();
       }
-    });
-  },
-);
+    },
+  );
+});

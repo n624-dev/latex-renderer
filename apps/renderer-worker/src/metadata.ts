@@ -28,15 +28,18 @@ export function observeRendererTelemetry(stdout: Readable) {
           scope,
           path,
           state: "read",
-          inventory: scope === "source"
-            ? null
-            : packageId === undefined
-              ? { state: "unknown" }
-              : { state: "installed", packageId, texLiveRevision },
+          inventory:
+            scope === "source"
+              ? null
+              : packageId === undefined
+                ? { state: "unknown" }
+                : { state: "installed", packageId, texLiveRevision },
         });
         continue;
       }
-      const resourceEnd = /^RENDERER_RESOURCES_END truncated=([01])$/.exec(line);
+      const resourceEnd = /^RENDERER_RESOURCES_END truncated=([01])$/.exec(
+        line,
+      );
       if (resourceEnd) {
         const parsed = recorderResourcesSchema.safeParse({
           evidence: "tex_recorder_final_pass",

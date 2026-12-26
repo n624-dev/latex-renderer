@@ -107,7 +107,10 @@ export function mountAuthoringRoutes(
         c,
         definitions.get_project_revision_diff.inputSchema,
       );
-      const savedSources = new RendererSavedSources(deps.database, sourceStore());
+      const savedSources = new RendererSavedSources(
+        deps.database,
+        sourceStore(),
+      );
       return c.json(await savedSources.getProjectRevisionDiff(owner, input));
     },
   );
@@ -188,14 +191,21 @@ export function mountAuthoringRoutes(
   router.get(`${projectPath}/storage-usage`, (c) => {
     const owner = actor(c, scopes.get_project_storage_usage);
     const { projectId } = parse(
-      definitions.get_project_storage_usage.inputSchema.omit({ storageDiagnostics: true }),
+      definitions.get_project_storage_usage.inputSchema.omit({
+        storageDiagnostics: true,
+      }),
       {
         ...c.req.query(),
         projectId: c.req.param("id"),
       },
     );
     const legacy = c.req.header("Prefer") !== storageDiagnosticsPreference;
-    const usage = storage.usage(owner, projectId, deps.maxUserStorageBytes, legacy);
+    const usage = storage.usage(
+      owner,
+      projectId,
+      deps.maxUserStorageBytes,
+      legacy,
+    );
     return c.json(legacy ? legacyProjectStorageUsage(usage) : usage);
   });
   router.post(`${projectPath}/revision-protection`, async (c) => {
@@ -230,7 +240,13 @@ export function mountAuthoringRoutes(
     const receipt = await withBackupSourceProtection(
       process.env.BACKUP_SOURCE_COORDINATION_DIR,
       (backupSources) =>
-        storage.applyCleanup(owner, projectId, revisionIds, planHash, backupSources),
+        storage.applyCleanup(
+          owner,
+          projectId,
+          revisionIds,
+          planHash,
+          backupSources,
+        ),
     );
     return c.json(cleanupReceiptForHttp(receipt, c.req.header("Prefer")));
   });
@@ -243,7 +259,9 @@ export function mountAuthoringRoutes(
     const { cleanup } = storage.cleanupStatus(owner, projectId, planHash);
     return c.json({
       cleanup:
-        cleanup === null ? null : cleanupReceiptForHttp(cleanup, c.req.header("Prefer")),
+        cleanup === null
+          ? null
+          : cleanupReceiptForHttp(cleanup, c.req.header("Prefer")),
     });
   });
   router.get(projectDraft, (c) => {
@@ -312,7 +330,9 @@ export function mountAuthoringRoutes(
       const owner = actor(c, scopes.apply_project_changes);
       const input = await projectInput(
         c,
-        definitions.apply_project_changes.inputSchema.omit({ storageDiagnostics: true }),
+        definitions.apply_project_changes.inputSchema.omit({
+          storageDiagnostics: true,
+        }),
       );
       return c.json(await drafts().applyProjectChanges(owner, input));
     },
@@ -405,7 +425,8 @@ export function mountAuthoringRoutes(
   );
   router.get(routes.get_renderer_capabilities.suffix, async (c) => {
     const preference = c.req.header("Prefer");
-    const includeReport = preference === localMcpOperationAvailabilityPreference;
+    const includeReport =
+      preference === localMcpOperationAvailabilityPreference;
     const identity = renderKey(c, includeReport ? undefined : "render:create");
     parse(definitions.get_renderer_capabilities.inputSchema, c.req.query());
     // Older clients validate a strict response without connection details.
@@ -428,8 +449,9 @@ export function mountAuthoringRoutes(
       includeReport ? resourceLimits : undefined,
     );
     const operations = Object.entries(operationAvailability)
-      .filter(([name, availability]) =>
-        name !== "get_authoring_guide" && availability.status === "available",
+      .filter(
+        ([name, availability]) =>
+          name !== "get_authoring_guide" && availability.status === "available",
       )
       .map(([name]) => name);
     return c.json({
@@ -548,7 +570,8 @@ export function mountAuthoringRoutes(
         ...("fontFaces" in evidence && {
           fontFaces: evidence.fontFaces.map((face) => ({
             ...face,
-            load: timedOut && input.engine === "lualatex" ? "timeout" : face.load,
+            load:
+              timedOut && input.engine === "lualatex" ? "timeout" : face.load,
             glyphs: face.glyphs.map(({ codePoint, outcome }) => ({
               codePoint,
               outcome,
@@ -650,9 +673,15 @@ export function mountAuthoringRoutes(
       prefer !== localMcpManifestStageDatesPreference
     )
       return c.json(
-        renderJobManifest(deps.database, readJob(), retentionHours, publicOrigin, {
-          extendedEvidence: false,
-        }),
+        renderJobManifest(
+          deps.database,
+          readJob(),
+          retentionHours,
+          publicOrigin,
+          {
+            extendedEvidence: false,
+          },
+        ),
       );
     return c.json(
       await readRenderJobManifest(
@@ -742,7 +771,12 @@ export function mountAuthoringRoutes(
       );
     const prefer = c.req.header("Prefer");
     if (prefer === localMcpPdfComparisonDatesPreference)
-      return c.json({ ...legacy, pdfMetadata, pageInfo, appliedDateComparison });
+      return c.json({
+        ...legacy,
+        pdfMetadata,
+        pageInfo,
+        appliedDateComparison,
+      });
     if (prefer === localMcpSplitPdfComparisonPreference)
       return c.json({ ...legacy, pdfMetadata, pageInfo });
     return c.json(legacy);

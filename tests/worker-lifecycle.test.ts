@@ -249,51 +249,63 @@ function schedulingFixture(databasePath?: string) {
 }
 
 describe("worker stop and orphan-recovery lifecycle", () => {
-  it.each([false, true])("requires the committed Runtime while activation is pending (inherited candidate: %s)", async (inheritsCandidate) => {
-    const f = fixture();
-    const root = await mkdtemp(join(tmpdir(), "worker-runtime-recovery-"));
-    try {
-      const originalImage = f.config.image;
-      const pendingImage = `sha256:${"b".repeat(64)}`;
-      const journal = join(root, "activation-journal.json");
-      await writeFile(journal, JSON.stringify({ newImageId: pendingImage }));
-      const config = Object.assign(f.config, {
-        image: inheritsCandidate ? pendingImage : originalImage,
-        imageManagerStatePath: join(root, "state.json"),
-        runtimeActivationJournal: journal,
-        rendererEnvironmentFile: join(root, "renderer.env"),
-      });
-      await writeFile(config.imageManagerStatePath, JSON.stringify({
-        current: { runtimeImageId: originalImage },
-      }));
-      await writeFile(config.rendererEnvironmentFile, `RENDERER_IMAGE=${pendingImage}\n`);
-      const renderedImages: string[] = [];
-      f.processed.mockImplementation((_db, running) => {
-        renderedImages.push(running.image);
-        f.abort.abort();
-        return Promise.resolve();
-      });
-      let restored = false;
-      await runWorker(f.database, config, f.abort.signal, {
-        idleDelay: async () => {
-          if (inheritsCandidate && !restored) {
-            expect(f.claimed).not.toHaveBeenCalled();
-            expect(docker.assertRendererAdmission).not.toHaveBeenCalled();
-            await writeFile(config.rendererEnvironmentFile, `RENDERER_IMAGE=${originalImage}\n`);
-            await rm(journal);
-            restored = true;
-          } else f.abort.abort();
-        },
-      });
-      expect(renderedImages).toEqual([originalImage]);
-      expect(restored).toBe(inheritsCandidate);
-      expect(docker.assertRendererAdmission).toHaveBeenCalledWith(
-        expect.objectContaining({ image: originalImage }),
-      );
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
+  it.each([false, true])(
+    "requires the committed Runtime while activation is pending (inherited candidate: %s)",
+    async (inheritsCandidate) => {
+      const f = fixture();
+      const root = await mkdtemp(join(tmpdir(), "worker-runtime-recovery-"));
+      try {
+        const originalImage = f.config.image;
+        const pendingImage = `sha256:${"b".repeat(64)}`;
+        const journal = join(root, "activation-journal.json");
+        await writeFile(journal, JSON.stringify({ newImageId: pendingImage }));
+        const config = Object.assign(f.config, {
+          image: inheritsCandidate ? pendingImage : originalImage,
+          imageManagerStatePath: join(root, "state.json"),
+          runtimeActivationJournal: journal,
+          rendererEnvironmentFile: join(root, "renderer.env"),
+        });
+        await writeFile(
+          config.imageManagerStatePath,
+          JSON.stringify({
+            current: { runtimeImageId: originalImage },
+          }),
+        );
+        await writeFile(
+          config.rendererEnvironmentFile,
+          `RENDERER_IMAGE=${pendingImage}\n`,
+        );
+        const renderedImages: string[] = [];
+        f.processed.mockImplementation((_db, running) => {
+          renderedImages.push(running.image);
+          f.abort.abort();
+          return Promise.resolve();
+        });
+        let restored = false;
+        await runWorker(f.database, config, f.abort.signal, {
+          idleDelay: async () => {
+            if (inheritsCandidate && !restored) {
+              expect(f.claimed).not.toHaveBeenCalled();
+              expect(docker.assertRendererAdmission).not.toHaveBeenCalled();
+              await writeFile(
+                config.rendererEnvironmentFile,
+                `RENDERER_IMAGE=${originalImage}\n`,
+              );
+              await rm(journal);
+              restored = true;
+            } else f.abort.abort();
+          },
+        });
+        expect(renderedImages).toEqual([originalImage]);
+        expect(restored).toBe(inheritsCandidate);
+        expect(docker.assertRendererAdmission).toHaveBeenCalledWith(
+          expect.objectContaining({ image: originalImage }),
+        );
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("defers activation while a Worker claim holds the admission lock", async () => {
     const root = await mkdtemp(join(tmpdir(), "worker-toolchain-"));
@@ -652,23 +664,31 @@ describe("worker stop and orphan-recovery lifecycle", () => {
     enqueue.render();
     enqueue.render();
     const claimNextJob = queue.claimNextJob;
-    const claim = vi.spyOn(queue, "claimNextJob").mockImplementationOnce(
-      (db, workerId, queuedBefore, expectedJobId) => {
+    const claim = vi
+      .spyOn(queue, "claimNextJob")
+      .mockImplementationOnce((db, workerId, queuedBefore, expectedJobId) => {
         const other = claimNextJob(db, "other-worker");
         expect(other?.id).toBe("job_queued_1");
-        if (!other) throw new Error("Competing worker could not claim the render");
-        expect(db.worker.transitionOwned(
-          other.id,
-          "other-worker",
-          other.lease_generation,
-          ["validating"],
-          "succeeded",
-          at(),
-          { completed_at: at(), lease_owner: null, lease_expires_at: null },
-        )).toBe(1);
-        return claimNextJob(db, workerId, queuedBefore, expectedJobId ?? "job_queued_1");
-      },
-    );
+        if (!other)
+          throw new Error("Competing worker could not claim the render");
+        expect(
+          db.worker.transitionOwned(
+            other.id,
+            "other-worker",
+            other.lease_generation,
+            ["validating"],
+            "succeeded",
+            at(),
+            { completed_at: at(), lease_owner: null, lease_expires_at: null },
+          ),
+        ).toBe(1);
+        return claimNextJob(
+          db,
+          workerId,
+          queuedBefore,
+          expectedJobId ?? "job_queued_1",
+        );
+      });
     await runWorker(database, config, abort.signal, {
       idleDelay: () => {
         if (claim.mock.calls.length > 1) {
@@ -797,7 +817,9 @@ describe("worker stop and orphan-recovery lifecycle", () => {
       191 * MIB,
       true,
     );
-    vi.spyOn(admission, "readHostResources").mockReturnValue(hostResources(750 * MIB));
+    vi.spyOn(admission, "readHostResources").mockReturnValue(
+      hostResources(750 * MIB),
+    );
     f.processed.mockImplementation(() => {
       f.abort.abort();
       return Promise.reject(
@@ -833,7 +855,9 @@ describe("worker stop and orphan-recovery lifecycle", () => {
       407 * MIB,
       true,
     );
-    vi.spyOn(admission, "readHostResources").mockReturnValue(hostResources(750 * MIB));
+    vi.spyOn(admission, "readHostResources").mockReturnValue(
+      hostResources(750 * MIB),
+    );
     f.processed.mockImplementation((_db, config) => {
       expect(config.containerMemoryBytes).toBe(2048 * MIB);
       f.abort.abort();
@@ -853,14 +877,19 @@ describe("worker stop and orphan-recovery lifecycle", () => {
     f.config.outputTmpfs = true;
     f.config.maxOutputBytes = 200 * MIB;
     f.config.minimumAvailableMemoryBytes = 500 * MIB;
-    vi.spyOn(admission, "readHostResources").mockReturnValue(hostResources(699 * MIB));
-    await runWorker(f.database, f.config, f.abort.signal, { idleDelay: () => {
-      f.abort.abort();
-      return Promise.resolve();
-    } });
+    vi.spyOn(admission, "readHostResources").mockReturnValue(
+      hostResources(699 * MIB),
+    );
+    await runWorker(f.database, f.config, f.abort.signal, {
+      idleDelay: () => {
+        f.abort.abort();
+        return Promise.resolve();
+      },
+    });
     expect(f.claimed).not.toHaveBeenCalled();
     expect(f.database.settings.value("worker_admission", {})).toMatchObject({
-      state: "memory_low", requiredBytes: 700 * MIB,
+      state: "memory_low",
+      requiredBytes: 700 * MIB,
     });
   });
   it("does not use a small prediction to bypass severe host memory pressure", async () => {
@@ -884,7 +913,9 @@ describe("worker stop and orphan-recovery lifecycle", () => {
       191 * MIB,
       true,
     );
-    vi.spyOn(admission, "readHostResources").mockReturnValue(hostResources(750 * MIB, { memory: 15 }));
+    vi.spyOn(admission, "readHostResources").mockReturnValue(
+      hostResources(750 * MIB, { memory: 15 }),
+    );
     await runWorker(f.database, f.config, f.abort.signal, {
       idleDelay: () => {
         f.abort.abort();
@@ -897,7 +928,9 @@ describe("worker stop and orphan-recovery lifecycle", () => {
   it("keeps low-memory jobs queued without launching a renderer", async () => {
     const f = fixture();
     f.config.minimumAvailableMemoryBytes = 1024;
-    vi.spyOn(admission, "readHostResources").mockReturnValue(hostResources(512));
+    vi.spyOn(admission, "readHostResources").mockReturnValue(
+      hostResources(512),
+    );
     vi.spyOn(f.database.worker, "nextQueued").mockReturnValue({
       id: job.id,
       queued_at: new Date().toISOString(),
@@ -914,56 +947,68 @@ describe("worker stop and orphan-recovery lifecycle", () => {
       state: "memory_low",
     });
   });
-  it.each([true, false])("counts waiting, results and Docker checks for the metrics output (enabled: %s)", async (enabled) => {
-    const f = schedulingFixture();
-    f.config.minimumAvailableMemoryBytes = 512 * MIB;
-    f.config.metricsEnabled = enabled;
-    const read = vi.spyOn(admission, "readHostResources")
-      .mockReturnValue(hostResources(1));
-    let now = 0;
-    f.processed.mockImplementation((_db, config, request) => {
-      now += 12_000;
-      config.observeContainerOomKills?.(1);
-      f.finishRender(request);
-      return Promise.resolve();
-    });
-    f.enqueue.render();
-    let turns = 0;
-    await runWorker(f.database, f.config, f.abort.signal, {
-      idle: { timeoutMs: 600_000, now: () => now },
-      idleDelay: () => {
-        if (++turns === 20) read.mockReturnValue(hostResources(1024 * MIB));
-        if (f.processed.mock.calls.length) f.abort.abort();
-        now += 1000;
-        f.advance(1000);
+  it.each([true, false])(
+    "counts waiting, results and Docker checks for the metrics output (enabled: %s)",
+    async (enabled) => {
+      const f = schedulingFixture();
+      f.config.minimumAvailableMemoryBytes = 512 * MIB;
+      f.config.metricsEnabled = enabled;
+      const read = vi
+        .spyOn(admission, "readHostResources")
+        .mockReturnValue(hostResources(1));
+      let now = 0;
+      f.processed.mockImplementation((_db, config, request) => {
+        now += 12_000;
+        config.observeContainerOomKills?.(1);
+        f.finishRender(request);
         return Promise.resolve();
-      },
-    });
-    const [, , , , readEngine, readMetrics] =
-      vi.mocked(heartbeat.startWorkerHeartbeat).mock.calls[0] ?? [];
-    expect(readEngine?.()).toMatchObject({ state: "ready" });
-    if (!enabled) {
-      expect(readMetrics).toBeUndefined();
-      expect(f.config.observeContainerOomKills).toBeUndefined();
-      return;
-    }
-    const counters = readMetrics?.() as ReturnType<ReturnType<typeof createWorkerMetrics>["read"]>;
-    expect(counters.resourceWaitSeconds).toBeGreaterThanOrEqual(19);
-    // The time after the Job is not part of the wait.
-    expect(counters.resourceWaitSeconds).toBeLessThanOrEqual(turns);
-    expect(counters.oomContainers).toBe(1);
-    expect(counters.jobDurations.succeeded).toMatchObject({ sum: 12, count: 1 });
-  });
+      });
+      f.enqueue.render();
+      let turns = 0;
+      await runWorker(f.database, f.config, f.abort.signal, {
+        idle: { timeoutMs: 600_000, now: () => now },
+        idleDelay: () => {
+          if (++turns === 20) read.mockReturnValue(hostResources(1024 * MIB));
+          if (f.processed.mock.calls.length) f.abort.abort();
+          now += 1000;
+          f.advance(1000);
+          return Promise.resolve();
+        },
+      });
+      const [, , , , readEngine, readMetrics] =
+        vi.mocked(heartbeat.startWorkerHeartbeat).mock.calls[0] ?? [];
+      expect(readEngine?.()).toMatchObject({ state: "ready" });
+      if (!enabled) {
+        expect(readMetrics).toBeUndefined();
+        expect(f.config.observeContainerOomKills).toBeUndefined();
+        return;
+      }
+      const counters = readMetrics?.() as ReturnType<
+        ReturnType<typeof createWorkerMetrics>["read"]
+      >;
+      expect(counters.resourceWaitSeconds).toBeGreaterThanOrEqual(19);
+      // The time after the Job is not part of the wait.
+      expect(counters.resourceWaitSeconds).toBeLessThanOrEqual(turns);
+      expect(counters.oomContainers).toBe(1);
+      expect(counters.jobDurations.succeeded).toMatchObject({
+        sum: 12,
+        count: 1,
+      });
+    },
+  );
   it("records a failed Docker check for the health record", async () => {
     const f = fixture();
-    vi.mocked(docker.assertDockerIsolation).mockRejectedValue(new Error("unavailable"));
+    vi.mocked(docker.assertDockerIsolation).mockRejectedValue(
+      new Error("unavailable"),
+    );
     await runWorker(f.database, f.config, f.abort.signal, {
       idleDelay: () => {
         f.abort.abort();
         return Promise.resolve();
       },
     }).catch(() => undefined);
-    const readEngine = vi.mocked(heartbeat.startWorkerHeartbeat).mock.calls[0]?.[4];
+    const readEngine = vi.mocked(heartbeat.startWorkerHeartbeat).mock
+      .calls[0]?.[4];
     expect(readEngine?.()).toMatchObject({ state: "failed" });
     expect(f.processed).not.toHaveBeenCalled();
   });
@@ -971,7 +1016,9 @@ describe("worker stop and orphan-recovery lifecycle", () => {
     const f = fixture();
     f.config.minimumAvailableMemoryBytes = 1024;
     f.config.admissionWaitTimeoutMs = 1000;
-    vi.spyOn(admission, "readHostResources").mockReturnValue(hostResources(512));
+    vi.spyOn(admission, "readHostResources").mockReturnValue(
+      hostResources(512),
+    );
     vi.spyOn(f.database.worker, "nextQueued").mockReturnValue({
       id: job.id,
       queued_at: new Date(Date.now() - 2000).toISOString(),
@@ -990,24 +1037,39 @@ describe("worker stop and orphan-recovery lifecycle", () => {
     const f = schedulingFixture();
     const { database, config, enqueue, advance, dispatched } = f;
     config.minimumAvailableMemoryBytes = 512 * MIB;
-    const read = vi.spyOn(admission, "readHostResources")
-      .mockImplementation(() => hostResources(1024 * MIB, { memory: pressure }));
+    const read = vi
+      .spyOn(admission, "readHostResources")
+      .mockImplementation(() =>
+        hostResources(1024 * MIB, { memory: pressure }),
+      );
     const scan = vi.spyOn(database.worker, "admissionCandidates");
     for (let i = 0; i < 40; i++) enqueue.render();
     enqueue.preview();
-    const queued = () => database.raw
-      .prepare("SELECT id,error_message FROM jobs WHERE status='queued' ORDER BY queued_at,id")
-      .all() as { id: string; error_message: string | null }[];
+    const queued = () =>
+      database.raw
+        .prepare(
+          "SELECT id,error_message FROM jobs WHERE status='queued' ORDER BY queued_at,id",
+        )
+        .all() as { id: string; error_message: string | null }[];
     const changes = () =>
-      (database.raw.prepare("SELECT total_changes() AS n").get() as { n: number }).n;
-    let pressure = 10, turns = 0, afterFirst = 0;
+      (
+        database.raw.prepare("SELECT total_changes() AS n").get() as {
+          n: number;
+        }
+      ).n;
+    let pressure = 10,
+      turns = 0,
+      afterFirst = 0;
     const [canceled] = queued();
     await runWorker(database, config, f.abort.signal, {
       idleDelay: () => {
         turns++;
         if (turns === 1) {
-          expect(queued().map((row) => parseHostResourceWait(row.error_message)))
-            .toEqual(Array(40).fill({ reason: "memory_pressure", longWait: false }));
+          expect(
+            queued().map((row) => parseHostResourceWait(row.error_message)),
+          ).toEqual(
+            Array(40).fill({ reason: "memory_pressure", longWait: false }),
+          );
           afterFirst = changes();
         }
         if (turns === 30) {
@@ -1035,7 +1097,9 @@ describe("worker stop and orphan-recovery lifecycle", () => {
   it("lets work with a smaller requirement start while renders wait for memory", async () => {
     const f = schedulingFixture();
     f.config.minimumAvailableMemoryBytes = 512 * MIB;
-    vi.spyOn(admission, "readHostResources").mockReturnValue(hostResources(400 * MIB));
+    vi.spyOn(admission, "readHostResources").mockReturnValue(
+      hostResources(400 * MIB),
+    );
     f.enqueue.render();
     f.enqueue.preview();
     f.enqueue.probe();
@@ -1051,7 +1115,8 @@ describe("worker stop and orphan-recovery lifecycle", () => {
     const f = schedulingFixture();
     f.config.minimumAvailableMemoryBytes = 512 * MIB;
     f.config.admissionWaitTimeoutMs = 60_000;
-    const read = vi.spyOn(admission, "readHostResources")
+    const read = vi
+      .spyOn(admission, "readHostResources")
       .mockReturnValue(hostResources(1));
     f.enqueue.render();
     const id = "job_queued_1";
@@ -1059,20 +1124,26 @@ describe("worker stop and orphan-recovery lifecycle", () => {
     let turns = 0;
     await runWorker(f.database, f.config, f.abort.signal, {
       idleDelay: () => {
-        const wait = parseHostResourceWait(f.database.jobs.get(id)?.error_message);
+        const wait = parseHostResourceWait(
+          f.database.jobs.get(id)?.error_message,
+        );
         seen.add(`${wait?.reason} ${wait?.longWait}`);
-        if (++turns === 20) read.mockReturnValue(hostResources(1024 * MIB, { io: 70 }));
+        if (++turns === 20)
+          read.mockReturnValue(hostResources(1024 * MIB, { io: 70 }));
         if (turns === 90) f.abort.abort();
         f.advance(1000);
         return Promise.resolve();
       },
     });
     expect([...seen]).toEqual([
-      "memory_low false", "io_pressure false", "io_pressure true",
+      "memory_low false",
+      "io_pressure false",
+      "io_pressure true",
     ]);
     expect(f.database.jobs.get(id)?.status).toBe("queued");
     expect(f.database.settings.value("worker_admission", null)).toMatchObject({
-      state: "io_pressure", blockedSince: f.at(0),
+      state: "io_pressure",
+      blockedSince: f.at(0),
     });
   });
   it("does not claim another job or finish shutdown before the active render completes", async () => {
@@ -1116,34 +1187,66 @@ describe("worker stop and orphan-recovery lifecycle", () => {
     f.recover.mockRestore();
     vi.mocked(heartbeat.startWorkerHeartbeat).mockRestore();
     f.enqueue.render();
-    f.database.raw.prepare("UPDATE jobs SET id=? WHERE id='job_queued_1'").run(job.id);
-    const previous = f.database.worker.claimNext("installed-worker", f.at(-30_000), f.at(-1));
+    f.database.raw
+      .prepare("UPDATE jobs SET id=? WHERE id='job_queued_1'")
+      .run(job.id);
+    const previous = f.database.worker.claimNext(
+      "installed-worker",
+      f.at(-30_000),
+      f.at(-1),
+    );
     if (!previous) throw new Error("Could not seed the installed lease");
-    const attempt = join(root, "jobs", job.id, "attempts", String(previous.lease_generation));
+    const attempt = join(
+      root,
+      "jobs",
+      job.id,
+      "attempts",
+      String(previous.lease_generation),
+    );
     await mkdir(attempt, { recursive: true });
-    f.database.settings.upsert("worker_heartbeat", { workerId: "installed-worker" }, "tests", f.at(-1));
+    f.database.settings.upsert(
+      "worker_heartbeat",
+      { workerId: "installed-worker" },
+      "tests",
+      f.at(-1),
+    );
     f.enqueue.render();
     const containerId = "a".repeat(64);
     vi.spyOn(docker, "runDocker").mockResolvedValue(containerId);
     const stop = vi.spyOn(docker, "dockerStopVerified").mockResolvedValue();
-    const probe = vi.mocked(docker.assertRendererAdmission).mockRejectedValue(new Error("Renderer image unavailable"));
+    const probe = vi
+      .mocked(docker.assertRendererAdmission)
+      .mockRejectedValue(new Error("Renderer image unavailable"));
     try {
-      await runWorker(f.database, f.config, f.abort.signal, { idleDelay: async () => {
-        expect(f.database.worker.runtimeState(job.id)).toMatchObject({ status: "failed", lease_owner: null });
-        expect(f.database.jobs.get("job_queued_2")?.status).toBe("queued");
-        expect(f.database.settings.value("worker_heartbeat", {})).toMatchObject({ workerId: f.config.workerId, stopping: false });
-        f.abort.abort();
-        await expect(lstat(attempt)).rejects.toMatchObject({ code: "ENOENT" });
-      } });
+      await runWorker(f.database, f.config, f.abort.signal, {
+        idleDelay: async () => {
+          expect(f.database.worker.runtimeState(job.id)).toMatchObject({
+            status: "failed",
+            lease_owner: null,
+          });
+          expect(f.database.jobs.get("job_queued_2")?.status).toBe("queued");
+          expect(
+            f.database.settings.value("worker_heartbeat", {}),
+          ).toMatchObject({ workerId: f.config.workerId, stopping: false });
+          f.abort.abort();
+          await expect(lstat(attempt)).rejects.toMatchObject({
+            code: "ENOENT",
+          });
+        },
+      });
       expect(stop).toHaveBeenCalledWith(containerId);
-      expect(stop.mock.invocationCallOrder[0]).toBeLessThan(probe.mock.invocationCallOrder[0] ?? 0);
+      expect(stop.mock.invocationCallOrder[0]).toBeLessThan(
+        probe.mock.invocationCallOrder[0] ?? 0,
+      );
       expect(f.dispatched).toEqual([]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
   });
   it.each([
-    ["auto", true], ["project-quota", true], ["auto", false],
+    ["auto", true],
+    ["project-quota", true],
+    ["auto", false],
   ] as const)(
     "retries disk admission on the same image in %s mode (mount failure: %s)",
     async (configuredMode, mountFailure) => {
@@ -1151,20 +1254,30 @@ describe("worker stop and orphan-recovery lifecycle", () => {
       const pool = await mkdtemp(join(tmpdir(), "worker-output-retry-"));
       f.config.outputDisk = { pool, blocks: 1, inodes: 20 };
       f.config.outputState = { backend: "ext4-project", configuredMode };
-      const verified = { byteLimitEffective: true, fileCountLimitEffective: true };
-      vi.spyOn(outputSettings, "verifyRendererOutputQuota").mockReturnValue(verified);
+      const verified = {
+        byteLimitEffective: true,
+        fileCountLimitEffective: true,
+      };
+      vi.spyOn(outputSettings, "verifyRendererOutputQuota").mockReturnValue(
+        verified,
+      );
       vi.spyOn(output, "assertRendererOutputDisk").mockReturnValue(verified);
       vi.spyOn(locks, "acquireInheritedMutationLockForPath").mockResolvedValue({
-        fd: 3, release: () => Promise.resolve(),
+        fd: 3,
+        release: () => Promise.resolve(),
       });
       const probed: string[] = [];
       const processed: string[] = [];
       vi.mocked(docker.assertRendererAdmission).mockImplementation((config) => {
         probed.push(config.outputDisk ? "disk" : "monitoring");
         if (probed.length === 1)
-          return Promise.reject(mountFailure
-            ? new docker.RendererOutputProbeFailed("Output mount unavailable")
-            : new docker.RendererDockerProbeInterrupted("Renderer image unavailable"));
+          return Promise.reject(
+            mountFailure
+              ? new docker.RendererOutputProbeFailed("Output mount unavailable")
+              : new docker.RendererDockerProbeInterrupted(
+                  "Renderer image unavailable",
+                ),
+          );
         return Promise.resolve();
       });
       f.enqueue.render();
@@ -1188,7 +1301,9 @@ describe("worker stop and orphan-recovery lifecycle", () => {
           },
         });
         const fellBack = configuredMode === "auto" && mountFailure;
-        expect(probed).toEqual(fellBack ? ["disk", "monitoring", "disk"] : ["disk", "disk"]);
+        expect(probed).toEqual(
+          fellBack ? ["disk", "monitoring", "disk"] : ["disk", "disk"],
+        );
         expect(processed).toEqual(fellBack ? ["monitoring", "disk"] : ["disk"]);
       } finally {
         await rm(pool, { recursive: true, force: true });
@@ -1219,18 +1334,28 @@ describe("worker stop and orphan-recovery lifecycle", () => {
     expect(f.claimed).toHaveBeenCalledOnce();
     expect(f.failed).not.toHaveBeenCalled();
   });
-  it.each([["failed", 1], ["canceled", 1], ["queued", 0]] as const)(
+  it.each([
+    ["failed", 1],
+    ["canceled", 1],
+    ["queued", 0],
+  ] as const)(
     "counts a Job once when recovery settles it as %s",
     async (settled, count) => {
       const f = fixture();
       f.config.metricsEnabled = true;
-      let now = 0, status = "running";
+      let now = 0,
+        status = "running";
       f.processed.mockImplementation(() => {
         now += 7_000;
-        return Promise.reject(new docker.RendererCleanupDeferred("unavailable"));
+        return Promise.reject(
+          new docker.RendererCleanupDeferred("unavailable"),
+        );
       });
       vi.spyOn(f.database.worker, "runtimeState").mockImplementation(() => ({
-        status, lease_owner: null, lease_generation: 2, cancel_requested_at: null,
+        status,
+        lease_owner: null,
+        lease_generation: 2,
+        cancel_requested_at: null,
       }));
       f.claimed.mockReturnValueOnce(job).mockReturnValue(undefined);
       let waits = 0;
@@ -1245,10 +1370,15 @@ describe("worker stop and orphan-recovery lifecycle", () => {
         },
       });
       const read = vi.mocked(heartbeat.startWorkerHeartbeat).mock.calls[0]?.[5];
-      const { jobDurations } = read?.() as ReturnType<ReturnType<typeof createWorkerMetrics>["read"]>;
-      const counted = Object.entries(jobDurations).filter(([, value]) => value.count);
-      expect(counted.map(([result, value]) => [result, value.count, value.sum]))
-        .toEqual(count ? [[settled, 1, 7]] : []);
+      const { jobDurations } = read?.() as ReturnType<
+        ReturnType<typeof createWorkerMetrics>["read"]
+      >;
+      const counted = Object.entries(jobDurations).filter(
+        ([, value]) => value.count,
+      );
+      expect(
+        counted.map(([result, value]) => [result, value.count, value.sum]),
+      ).toEqual(count ? [[settled, 1, 7]] : []);
     },
   );
   it("waits for the previous worker's still-valid attempt until periodic recovery settles it", async () => {

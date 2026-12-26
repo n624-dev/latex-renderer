@@ -16,10 +16,14 @@ export async function packageUpdaterTools(stage) {
     files.splice(files.indexOf(path), 1);
   }
   const bundle = "deploy/scripts/host-tools.mjs";
-  await writeFile(join(stage, bundle), `export default ${JSON.stringify(tools)};\n`, {
-    flag: "wx",
-    mode: 0o644,
-  });
+  await writeFile(
+    join(stage, bundle),
+    `export default ${JSON.stringify(tools)};\n`,
+    {
+      flag: "wx",
+      mode: 0o644,
+    },
+  );
   files.push(bundle);
   await writeFile(list, JSON.stringify(files, null, 2) + "\n");
 }

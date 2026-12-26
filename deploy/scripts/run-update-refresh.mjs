@@ -107,7 +107,8 @@ async function requestRefresh(socketPath, token, lockWaitMs, lockRetryMs) {
         error?.managerCode === "MUTATION_LOCK_BUSY" ||
         ["ENOENT", "ECONNREFUSED"].includes(error?.code);
       if (!busy || Date.now() + lockRetryMs > deadline) throw error;
-      if (!deferred) report("deferred", { code: error.managerCode ?? error.code });
+      if (!deferred)
+        report("deferred", { code: error.managerCode ?? error.code });
     }
     await delay(lockRetryMs);
   }

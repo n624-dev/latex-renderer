@@ -1,7 +1,15 @@
 import { execFileSync } from "node:child_process";
 import { constants } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, open, readFile, realpath, rename, rm } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  realpath,
+  rename,
+  rm,
+} from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -24,14 +32,20 @@ export const hostToolDirectory = "/usr/local/libexec";
 export const hostToolNames = ["privileged-runtime.py", "install-github-cli.py"];
 const bootstrapFiles = [
   ...hostToolNames,
-  ...["slot-entry", "activation", "transport"].map(name => "latex-renderer-updater-" + name + ".mjs"),
-].map(name => join(hostToolDirectory, name));
+  ...["slot-entry", "activation", "transport"].map(
+    (name) => "latex-renderer-updater-" + name + ".mjs",
+  ),
+].map((name) => join(hostToolDirectory, name));
 export const policyReadyContents = "1\n";
 const entry = fileURLToPath(import.meta.url);
 const bits = { bigint: true };
 const noFollow = constants.O_NOFOLLOW | constants.O_NONBLOCK;
 
-export async function withHostMutationPolicyLock(action, root = policyRoot, uid = 0) {
+export async function withHostMutationPolicyLock(
+  action,
+  root = policyRoot,
+  uid = 0,
+) {
   const path = join(root, "provision.lock");
   let lock;
   for (let attempts = 0; !lock; attempts++) {
@@ -154,11 +168,15 @@ export async function verifyPolicyDirectory(directory, uid = 0) {
     throw new Error("Invalid host mutation policy directory");
 }
 
-export const unsetEnvironment = "UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT LD_DEBUG LD_DEBUG_OUTPUT LD_BIND_NOW LD_BIND_NOT LD_DYNAMIC_WEAK LD_HWCAP_MASK LD_ORIGIN_PATH LD_PROFILE LD_SHOW_AUXV LD_TRACE_LOADED_OBJECTS LD_USE_LOAD_BIAS GLIBC_TUNABLES GCONV_PATH MALLOC_CHECK_ MALLOC_PERTURB_ MALLOC_TRACE MALLOC_ARENA_MAX MALLOC_ARENA_TEST MALLOC_MMAP_MAX_ MALLOC_MMAP_THRESHOLD_ MALLOC_TOP_PAD_ MALLOC_TRIM_THRESHOLD_ BASH_ENV ENV PYTHONHOME PYTHONPATH PYTHONSTARTUP PYTHONUSERBASE PYTHONINSPECT PYTHONWARNINGS PYTHONBREAKPOINT PYTHONPLATLIBDIR PYTHONPYCACHEPREFIX NODE_OPTIONS NODE_PATH";
+export const unsetEnvironment =
+  "UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT LD_DEBUG LD_DEBUG_OUTPUT LD_BIND_NOW LD_BIND_NOT LD_DYNAMIC_WEAK LD_HWCAP_MASK LD_ORIGIN_PATH LD_PROFILE LD_SHOW_AUXV LD_TRACE_LOADED_OBJECTS LD_USE_LOAD_BIAS GLIBC_TUNABLES GCONV_PATH MALLOC_CHECK_ MALLOC_PERTURB_ MALLOC_TRACE MALLOC_ARENA_MAX MALLOC_ARENA_TEST MALLOC_MMAP_MAX_ MALLOC_MMAP_THRESHOLD_ MALLOC_TOP_PAD_ MALLOC_TRIM_THRESHOLD_ BASH_ENV ENV PYTHONHOME PYTHONPATH PYTHONSTARTUP PYTHONUSERBASE PYTHONINSPECT PYTHONWARNINGS PYTHONBREAKPOINT PYTHONPLATLIBDIR PYTHONPYCACHEPREFIX NODE_OPTIONS NODE_PATH";
 
 export async function checkPolicyVersion(root = policyRoot) {
   const version = join(root, "policy-version");
-  if (await optionalStat(version) && (await readFile(version, "utf8")) !== policyReadyContents)
+  if (
+    (await optionalStat(version)) &&
+    (await readFile(version, "utf8")) !== policyReadyContents
+  )
     throw new Error("Use an Updater compatible with the installed host policy");
 }
 
@@ -174,38 +192,57 @@ export async function hostPolicyJournal(root = policyRoot, uid = 0) {
   // Bootstrap retains undo through authenticated startup. Unlike an unfinished
   // installer, it permits the pending controller to verify the published tools.
   const bootstrap = join(directory, "host-policy-bootstrap.json");
-  const owners = new Map([[bootstrap, "bootstrap"], [installer, "installer"], [preflight, "preflight"]]);
+  const owners = new Map([
+    [bootstrap, "bootstrap"],
+    [installer, "installer"],
+    [preflight, "preflight"],
+  ]);
   let pending;
   for (const path of owners.keys()) {
     if (!(await optionalStat(path))) continue;
     if (pending) throw new Error("Conflicting host policy transactions");
     pending = path;
   }
-  const sync = async path => {
-    const handle = await open(path, constants.O_RDONLY | constants.O_DIRECTORY | noFollow);
-    try { await handle.sync(); } finally { await handle.close(); }
+  const sync = async (path) => {
+    const handle = await open(
+      path,
+      constants.O_RDONLY | constants.O_DIRECTORY | noFollow,
+    );
+    try {
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
   };
-  const capture = async path => {
+  const capture = async (path) => {
     await verifyPolicyDirectory(dirname(path), uid);
-    const file = await open(path, constants.O_RDONLY | noFollow).catch(error => {
-      if (error.code !== "ENOENT") throw error;
-      return null;
-    });
+    const file = await open(path, constants.O_RDONLY | noFollow).catch(
+      (error) => {
+        if (error.code !== "ENOENT") throw error;
+        return null;
+      },
+    );
     try {
       if (!file) return null;
       const info = await file.stat();
-      if (!info.isFile() || info.nlink !== 1 || info.uid !== uid || info.mode & 0o022)
+      if (
+        !info.isFile() ||
+        info.nlink !== 1 ||
+        info.uid !== uid ||
+        info.mode & 0o022
+      )
         throw new Error("Expected a sealed host policy entry");
       const bytes = await file.readFile();
       await file.sync();
-      if (!sameInode(info, await lstat(path))) throw new Error("Host policy identity changed");
+      if (!sameInode(info, await lstat(path)))
+        throw new Error("Host policy identity changed");
       return { mode: info.mode & 0o777, data: bytes.toString("base64") };
     } finally {
       await file?.close();
       await sync(dirname(path));
     }
   };
-  const read = async path => {
+  const read = async (path) => {
     const entry = await capture(path);
     return entry && JSON.parse(Buffer.from(entry.data, "base64"));
   };
@@ -242,31 +279,47 @@ export async function hostPolicyJournal(root = policyRoot, uid = 0) {
       return current?.data === entry?.data && current?.mode === entry?.mode;
     };
     if (!(await matches())) {
-      if (entry) await publish(path, Buffer.from(entry.data, "base64"), entry.mode);
+      if (entry)
+        await publish(path, Buffer.from(entry.data, "base64"), entry.mode);
       else await rm(path, { force: true });
-      if (!(await matches())) throw new Error("Check the installed host policy");
+      if (!(await matches()))
+        throw new Error("Check the installed host policy");
     }
   };
   let transaction = pending ? await read(pending) : null;
-  if (pending && (transaction?.owner !== owners.get(pending) ||
-      (pending === bootstrap) !== Object.hasOwn(transaction, "activation")))
+  if (
+    pending &&
+    (transaction?.owner !== owners.get(pending) ||
+      (pending === bootstrap) !== Object.hasOwn(transaction, "activation"))
+  )
     throw new Error("Invalid host policy transaction owner");
   const validate = () => {
     const { activation, before, after } = transaction;
-    const image = files => files && Object.keys(files).length === bootstrapFiles.length &&
-      bootstrapFiles.every(path => {
+    const image = (files) =>
+      files &&
+      Object.keys(files).length === bootstrapFiles.length &&
+      bootstrapFiles.every((path) => {
         const entry = files[path];
-        return entry?.mode === (path.endsWith(".py") ? 0o755 : 0o644) &&
-          typeof entry.data === "string" && entry.data.length &&
-          Buffer.from(entry.data, "base64").toString("base64") === entry.data;
+        return (
+          entry?.mode === (path.endsWith(".py") ? 0o755 : 0o644) &&
+          typeof entry.data === "string" &&
+          entry.data.length &&
+          Buffer.from(entry.data, "base64").toString("base64") === entry.data
+        );
       });
-    if (transaction.schemaVersion !== 1 || typeof activation?.compact !== "boolean" ||
-        ![activation.previous, activation.target].every(id => typeof id === "string" && /^[a-f0-9]{64}$/.test(id)) ||
-        !image(before) || !image(after))
+    if (
+      transaction.schemaVersion !== 1 ||
+      typeof activation?.compact !== "boolean" ||
+      ![activation.previous, activation.target].every(
+        (id) => typeof id === "string" && /^[a-f0-9]{64}$/.test(id),
+      ) ||
+      !image(before) ||
+      !image(after)
+    )
       throw new Error("Invalid Updater bootstrap transaction");
   };
   if (pending === bootstrap) validate();
-  const updateVerified = async entries => {
+  const updateVerified = async (entries) => {
     const installed = pending === bootstrap ? await read(verified) : null;
     const image = installed ? { ...installed, ...entries } : entries;
     if (JSON.stringify(image) !== JSON.stringify(installed))
@@ -284,16 +337,32 @@ export async function hostPolicyJournal(root = policyRoot, uid = 0) {
     transaction = null;
   };
   return {
-    get owner() { return transaction?.owner; },
-    get activation() { return transaction?.activation; },
+    get owner() {
+      return transaction?.owner;
+    },
+    get activation() {
+      return transaction?.activation;
+    },
     restore,
     async begin(owner, paths, activation, arm) {
       if (transaction) throw new Error("Resume the pending host policy first");
-      pending = activation ? bootstrap : owner === "installer" ? installer : preflight;
+      pending = activation
+        ? bootstrap
+        : owner === "installer"
+          ? installer
+          : preflight;
       const previous = await read(verified);
       if (activation) {
-        const before = Object.fromEntries(bootstrapFiles.map(path => [path, previous?.[path]]));
-        transaction = { schemaVersion: 1, owner, activation, before, after: { ...before } };
+        const before = Object.fromEntries(
+          bootstrapFiles.map((path) => [path, previous?.[path]]),
+        );
+        transaction = {
+          schemaVersion: 1,
+          owner,
+          activation,
+          before,
+          after: { ...before },
+        };
         validate();
         await write(pending, JSON.stringify(transaction), 0o600, arm);
         return;
@@ -301,7 +370,13 @@ export async function hostPolicyJournal(root = policyRoot, uid = 0) {
       const before = { ...previous };
       for (const path of paths)
         if (!Object.hasOwn(before, path)) before[path] = await capture(path);
-      transaction = { owner, activation, previous, before, after: { ...previous } };
+      transaction = {
+        owner,
+        activation,
+        previous,
+        before,
+        after: { ...previous },
+      };
       await save(pending, transaction);
     },
     async publish(path, bytes, mode = 0o644, publish = write) {
@@ -341,9 +416,15 @@ async function installedHostToolsMatch(rootUid = 0) {
   }
   // The completion marker survives slot changes. Compare the installed files
   // with the verified running slot, including after a rollback.
-  const tools = await readHostToolBundle(join(dirname(entry), "host-tools.mjs"));
+  const tools = await readHostToolBundle(
+    join(dirname(entry), "host-tools.mjs"),
+  );
   const expectedTools = [
-    ...hostToolNames.map(name => ({ name, mode: 0o755, expected: Buffer.from(tools[name]) })),
+    ...hostToolNames.map((name) => ({
+      name,
+      mode: 0o755,
+      expected: Buffer.from(tools[name]),
+    })),
     {
       name: "latex-renderer-updater-slot-entry.mjs",
       mode: 0o644,
@@ -368,7 +449,10 @@ async function installedHostToolsMatch(rootUid = 0) {
         (info.mode & 0o7777) !== mode
       )
         throw new Error("Expected a sealed installed host tool");
-      if (info.size !== expected.length || !(await handle.readFile()).equals(expected))
+      if (
+        info.size !== expected.length ||
+        !(await handle.readFile()).equals(expected)
+      )
         return false;
     } finally {
       await handle.close();
@@ -386,7 +470,7 @@ export async function ensureHostMutationReady(prepare, paths) {
     (await readHostMutationReady(marker, paths?.rootUid)) &&
     (await readHostMutationReady(tools, paths?.rootUid)) &&
     (await installedHostToolsMatch(paths?.rootUid)) &&
-    (!paths?.checkVerifier || await paths.checkVerifier());
+    (!paths?.checkVerifier || (await paths.checkVerifier()));
   if (!(await ready())) {
     // Manual activation already holds admission and has its own publisher.
     if (await optionalStat(join(directory, "host-policy-bootstrap.json")))
@@ -457,11 +541,7 @@ export async function bindLockEntry(
   if (current && sameInode(current, identity)) return;
   if (replaced && (!current || !sameInode(current, replaced)))
     throw new Error("Mutation lock mount point identity changed");
-  if (
-    current &&
-    !replaced &&
-    !isMutationLockPlaceholder(current, identity.uid)
-  )
+  if (current && !replaced && !isMutationLockPlaceholder(current, identity.uid))
     throw new Error("Invalid mutation lock mount point");
   if (!current) {
     const placeholder = await open(target, "wx", 0);
@@ -495,7 +575,11 @@ export async function provisionHostMutationBoot({
       return;
     }
     await socket.handle.chmod(0o750);
-    await prepareRuntimeMutationLockForPath(directory, { rootUid, gid, updaterUid });
+    await prepareRuntimeMutationLockForPath(directory, {
+      rootUid,
+      gid,
+      updaterUid,
+    });
     const handle = await openHostMutationLockForPath(directory, rootUid);
     try {
       await bindLockEntry(
@@ -517,7 +601,8 @@ export async function provisionHostMutationBoot({
 // Legacy boot launchers continue to use the existing Node invocation.
 export const recoveryProtocol = 2;
 const guardedRecovery = globalThis[Symbol.for("latex-renderer.runRecovery")];
-const runRecovery = guardedRecovery ??
+const runRecovery =
+  guardedRecovery ??
   ((args, options) => execFileSync(process.execPath, args, options));
 
 export async function recoverHostApplication(
@@ -533,11 +618,13 @@ export async function recoverHostApplication(
       pathToFileURL(join(root, "deploy/scripts/server-setup-initial-host.mjs"))
     );
     if (supportsRecoveryRoot !== true)
-      throw new Error("Incompatible setup host cannot pin the selected recovery release");
-    const host = await createInitialServerSetupHost(
-      "auto",
-      { bootRecovery: !finishIngress, recoveryRoot: resolve(root) },
-    );
+      throw new Error(
+        "Incompatible setup host cannot pin the selected recovery release",
+      );
+    const host = await createInitialServerSetupHost("auto", {
+      bootRecovery: !finishIngress,
+      recoveryRoot: resolve(root),
+    });
     const result = finishIngress
       ? await host.recover(false, true)
       : await host.recover(true);
@@ -575,7 +662,9 @@ export async function recoverSelectedApplication(
       pathToFileURL(join(root, "deploy/scripts/host-mutation-boot.mjs"))
     );
     if (boot.recoveryProtocol !== recoveryProtocol)
-      throw new Error("Incompatible release does not support verified recovery of the selected generation");
+      throw new Error(
+        "Incompatible release does not support verified recovery of the selected generation",
+      );
   }
   if (finish && !installation) {
     // Authentication and ingress both queue the same completion service.
@@ -597,20 +686,21 @@ export async function recoverSelectedApplication(
   // entry until the boot provider has switched the host to the prepared lock.
   const entry = join(root, "deploy/scripts/server-setup-recovery.mjs");
   if (!ready && (await optionalStat(entry))) {
-    runRecovery(
-      [entry, ...(finish ? ["--finish-ingress-activation"] : [])],
-      {
-        stdio: "inherit",
-        timeout: 55_000,
-      },
-    );
+    runRecovery([entry, ...(finish ? ["--finish-ingress-activation"] : [])], {
+      stdio: "inherit",
+      timeout: 55_000,
+    });
   } else await recoverHostApplication(root, finish, configuration);
 }
 
 export async function selectedBootRelease(action, argument, queued) {
-  const root = action === "finish" ? argument ?? queued : argument;
-  if (!/^\/opt\/latex-renderer\/releases\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(root) ||
-      (action === "finish" && queued !== undefined && queued !== root))
+  const root = action === "finish" ? (argument ?? queued) : argument;
+  if (
+    !/^\/opt\/latex-renderer\/releases\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(
+      root,
+    ) ||
+    (action === "finish" && queued !== undefined && queued !== root)
+  )
     throw new Error("Invalid or missing selected release for boot recovery");
   return root;
 }
@@ -645,13 +735,24 @@ if (process.argv[1] && entry === (await realpath(process.argv[1]))) {
     // atomic publications. The guard is installed first and supplies argv[3].
     if (!guardedRecovery && process.argv.length === 3) {
       const python = "/usr/bin/python3";
-      process.execve(python, [
-        python, "-I", "-B", "-S", join(hostToolDirectory, "privileged-runtime.py"),
-        "host-boot", action,
-      ], process.env);
+      process.execve(
+        python,
+        [
+          python,
+          "-I",
+          "-B",
+          "-S",
+          join(hostToolDirectory, "privileged-runtime.py"),
+          "host-boot",
+          action,
+        ],
+        process.env,
+      );
     }
     const root = await selectedBootRelease(
-      action, process.argv[3], process.env.LATEX_RENDERER_RECOVERY_RELEASE,
+      action,
+      process.argv[3],
+      process.env.LATEX_RENDERER_RECOVERY_RELEASE,
     );
     const info = await lstat(root);
     if (

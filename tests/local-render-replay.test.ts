@@ -135,23 +135,39 @@ describe("local project render replay", () => {
 });
 
 describe("local MCP render replay", () => {
-  it.each(["malformed admission ID", "failed first status read", "lost reply to every status read"])(
+  it.each([
+    "malformed admission ID",
+    "failed first status read",
+    "lost reply to every status read",
+  ])(
     "replays an accepted revision after a %s with a create-only credential",
     async (failure) => {
       // One lost reply is recovered by the retry; six exhaust the retry budget.
-      let dropStatus = failure === "failed first status read" ? 1
-        : failure === "lost reply to every status read" ? 6 : 0;
-      const f = await sourcePipelineFixture({}, {
-        renderScopes: ["render:create"],
-        dropGatewayReply(request, status) {
-          if (dropStatus === 0 || request.method !== "GET" ||
-              !/^\/api\/v1\/jobs\/job_[a-f0-9]{32}$/.test(new URL(request.url).pathname))
-            return false;
-          expect(status).toBe(200);
-          dropStatus--;
-          return true;
+      let dropStatus =
+        failure === "failed first status read"
+          ? 1
+          : failure === "lost reply to every status read"
+            ? 6
+            : 0;
+      const f = await sourcePipelineFixture(
+        {},
+        {
+          renderScopes: ["render:create"],
+          dropGatewayReply(request, status) {
+            if (
+              dropStatus === 0 ||
+              request.method !== "GET" ||
+              !/^\/api\/v1\/jobs\/job_[a-f0-9]{32}$/.test(
+                new URL(request.url).pathname,
+              )
+            )
+              return false;
+            expect(status).toBe(200);
+            dropStatus--;
+            return true;
+          },
         },
-      });
+      );
       onTestFinished(f.close);
       const source = await f.renders.createSource(
         { userId: "pipeline_user", scopes: ["mcp:render"] },
@@ -177,23 +193,37 @@ describe("local MCP render replay", () => {
       const submit = (idempotencyKey?: string) =>
         request("tools/call", {
           name: "render_project_revision",
-          arguments: { projectId: project.id, revisionId: revision.id, idempotencyKey },
+          arguments: {
+            projectId: project.id,
+            revisionId: revision.id,
+            idempotencyKey,
+          },
         });
       const realFetch = globalThis.fetch;
       let corruptAdmission = failure === "malformed admission ID";
-      const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, options) => {
-        const response = await realFetch(input, options);
-        const url = new URL(input instanceof Request ? input.url : input);
-        if (corruptAdmission && url.origin === f.origin &&
-            url.pathname.endsWith(`/revisions/${revision.id}/render`)) {
-          corruptAdmission = false;
-          const body = await response.json() as Record<string, unknown>;
-          return Response.json({ ...body, jobId: "unusable" }, { status: response.status });
-        }
-        return response;
-      });
+      const fetch = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async (input, options) => {
+          const response = await realFetch(input, options);
+          const url = new URL(input instanceof Request ? input.url : input);
+          if (
+            corruptAdmission &&
+            url.origin === f.origin &&
+            url.pathname.endsWith(`/revisions/${revision.id}/render`)
+          ) {
+            corruptAdmission = false;
+            const body = (await response.json()) as Record<string, unknown>;
+            return Response.json(
+              { ...body, jobId: "unusable" },
+              { status: response.status },
+            );
+          }
+          return response;
+        });
       try {
-        const jobs = f.database.raw.prepare("SELECT id, reserved_output_bytes FROM jobs");
+        const jobs = f.database.raw.prepare(
+          "SELECT id, reserved_output_bytes FROM jobs",
+        );
         if (failure === "failed first status read") {
           // The read-only status request is retried, so one lost reply is
           // recovered without a replay.
@@ -202,11 +232,16 @@ describe("local MCP render replay", () => {
           expect(only).toHaveLength(1);
           expect(dropStatus).toBe(0);
           expect(recovered).toMatchObject({
-            structuredContent: { success: true, result: { job: { id: String(only[0]?.id) } } },
+            structuredContent: {
+              success: true,
+              result: { job: { id: String(only[0]?.id) } },
+            },
           });
           return;
         }
-        const result = await submit() as { structuredContent: { error: { idempotencyKey: string } } };
+        const result = (await submit()) as {
+          structuredContent: { error: { idempotencyKey: string } };
+        };
         const key = result.structuredContent.error.idempotencyKey;
         const accepted = jobs.get();
         const jobId = String(accepted?.id);
@@ -221,18 +256,33 @@ describe("local MCP render replay", () => {
               revisionId: revision.id,
               ...(failure === "malformed admission ID"
                 ? { code: "INVALID_RESPONSE", admissionUncertain: true }
-                : { code: "RENDER_STATUS_UNAVAILABLE", jobId, lastStatus: null }),
+                : {
+                    code: "RENDER_STATUS_UNAVAILABLE",
+                    jobId,
+                    lastStatus: null,
+                  }),
             },
           },
-          content: [{ type: "text", text: expect.stringContaining(`idempotencyKey ${key}`) as unknown }],
+          content: [
+            {
+              type: "text",
+              text: expect.stringContaining(`idempotencyKey ${key}`) as unknown,
+            },
+          ],
         });
         if (failure === "malformed admission ID")
           expect(result).not.toHaveProperty("structuredContent.error.jobId");
         else expect(dropStatus).toBe(0);
         expect(JSON.stringify(result)).not.toMatch(/unusable|jobTicket/);
-        expect(await request("tools/call", {
-          name: "get_render_status", arguments: { jobId },
-        })).toMatchObject({ isError: true, structuredContent: { error: { status: 403 } } });
+        expect(
+          await request("tools/call", {
+            name: "get_render_status",
+            arguments: { jobId },
+          }),
+        ).toMatchObject({
+          isError: true,
+          structuredContent: { error: { status: 403 } },
+        });
         expect(await submit(key)).toMatchObject({
           structuredContent: { success: true, result: { job: { id: jobId } } },
         });
@@ -320,10 +370,12 @@ describe("local MCP render replay", () => {
               ...(name === "render_project" ? {} : input),
             },
           },
-          content: [{
-            type: "text",
-            text: expect.stringContaining(idempotencyKey) as unknown,
-          }],
+          content: [
+            {
+              type: "text",
+              text: expect.stringContaining(idempotencyKey) as unknown,
+            },
+          ],
         });
         const jobs = f.database.raw.prepare(
           "SELECT id, reserved_output_bytes FROM jobs",
@@ -335,9 +387,10 @@ describe("local MCP render replay", () => {
 
         if (name === "render_project") await f.runNext();
         const jobPath = `/api/v1/jobs/${jobId}`;
-        lostReadPath = name === "render_project"
-          ? `${jobPath}/artifacts/result.pdf`
-          : jobPath;
+        lostReadPath =
+          name === "render_project"
+            ? `${jobPath}/artifacts/result.pdf`
+            : jobPath;
         const lostRead = await submit(idempotencyKey);
         expect(lostReadPath).toBeUndefined();
         if (name === "render_project") {
@@ -345,12 +398,14 @@ describe("local MCP render replay", () => {
           expect(lostRead).toMatchObject({
             isError: true,
             structuredContent: { error: { jobId, lastStatus: "succeeded" } },
-            content: [{
-              type: "text",
-              text: expect.stringContaining(
-                `get_render_status with jobId ${jobId}`,
-              ) as unknown,
-            }],
+            content: [
+              {
+                type: "text",
+                text: expect.stringContaining(
+                  `get_render_status with jobId ${jobId}`,
+                ) as unknown,
+              },
+            ],
           });
           expect(lostRead).not.toMatchObject({
             structuredContent: { error: { admissionUncertain: true } },
@@ -358,10 +413,15 @@ describe("local MCP render replay", () => {
         } else {
           // A lost status reply is recovered by retrying the read-only request.
           expect(lostRead).toMatchObject({
-            structuredContent: { success: true, result: { job: { id: jobId } } },
+            structuredContent: {
+              success: true,
+              result: { job: { id: jobId } },
+            },
           });
         }
-        expect(JSON.stringify(lostRead)).not.toMatch(/jobTicket|\/api\/v1\/jobs/);
+        expect(JSON.stringify(lostRead)).not.toMatch(
+          /jobTicket|\/api\/v1\/jobs/,
+        );
         const status = await request("tools/call", {
           name: "get_render_status",
           arguments: { jobId },

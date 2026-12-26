@@ -29,7 +29,10 @@ import {
 import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
 import { createRendererApp } from "../../apps/renderer-api/src/app.js";
 import { ingressTlsFixture } from "../fixtures/server-ingress.js";
-import { browserSettings, launchTestBrowser } from "../helpers/browser-engine.js";
+import {
+  browserSettings,
+  launchTestBrowser,
+} from "../helpers/browser-engine.js";
 import { readFixtureBody } from "../helpers/fixture-http.js";
 
 const web = createWebApp({ archive: new Uint8Array() } as ClientDistribution);
@@ -291,7 +294,9 @@ async function downloaded(link: Locator, filename: string, bytes: Buffer) {
     browserSettings().engine === "webkit" && process.platform === "linux"
       ? filename.replaceAll(" ", "_")
       : filename;
-  expect(download.suggestedFilename().normalize()).toBe(expectedFilename.normalize());
+  expect(download.suggestedFilename().normalize()).toBe(
+    expectedFilename.normalize(),
+  );
   expect(await readFile(await download.path())).toEqual(bytes);
   await download.delete();
   return download.url();
@@ -329,7 +334,9 @@ it("downloads the original ZIP and nested files from a failed one-off result and
   expect(Date.parse(retainedUntil)).toBeGreaterThan(Date.now());
   const details = await page.request.get(origin + input.apiPath);
   expect(details.status()).toBe(200);
-  await expect(details.json()).resolves.toMatchObject({ expiresAt: retainedUntil });
+  await expect(details.json()).resolves.toMatchObject({
+    expiresAt: retainedUntil,
+  });
   const zipName = `${input.id}.zip`;
   const zipUrl = await downloaded(zip, zipName, input.zip);
   expect(contentDispositions.get(zipUrl)).toBe(
@@ -428,8 +435,12 @@ it("requires browser authentication and hides a foreign Source from an administr
   for (const suffix of ["", "/archive", "/file?path=main.tex"]) {
     // The replies differ only in the ID that identifies each request.
     const headers = { "X-Request-Id": "foreign-source" };
-    const foreign = await visitor.request.get(origin + input.apiPath + suffix, { headers });
-    const missing = await visitor.request.get(origin + unknownPath + suffix, { headers });
+    const foreign = await visitor.request.get(origin + input.apiPath + suffix, {
+      headers,
+    });
+    const missing = await visitor.request.get(origin + unknownPath + suffix, {
+      headers,
+    });
     expect(foreign.status()).toBe(404);
     expect(await foreign.json()).toEqual(await missing.json());
   }
@@ -563,13 +574,11 @@ it.each(["projects", "render-tickets"])(
       });
     });
     await page.goto(`${origin}/app/`);
-    await page
-      .locator("#app-files")
-      .setInputFiles({
-        name: tex.path,
-        mimeType: "text/x-tex",
-        buffer: tex.bytes,
-      });
+    await page.locator("#app-files").setInputFiles({
+      name: tex.path,
+      mimeType: "text/x-tex",
+      buffer: tex.bytes,
+    });
     await page.locator("#app-render-start").click();
     const card = page.locator(".render-result-card");
     await card

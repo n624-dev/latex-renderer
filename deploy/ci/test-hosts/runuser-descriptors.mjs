@@ -4,7 +4,13 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { closeSync, fstatSync, openSync, readFileSync, statSync } from "node:fs";
+import {
+  closeSync,
+  fstatSync,
+  openSync,
+  readFileSync,
+  statSync,
+} from "node:fs";
 import { Socket } from "node:net";
 import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
@@ -29,11 +35,23 @@ if (process.argv[2] === "child") {
   const fd = openSync("/proc/self/exe", "r");
   let child;
   try {
-    child = spawn("/usr/sbin/runuser", [
-      "-u", "latex-renderer", "--", "/usr/bin/env", "-i",
-      "PATH=/usr/bin:/usr/sbin:/bin:/sbin", "LANG=C.UTF-8",
-      "/proc/self/fd/4", fileURLToPath(import.meta.url), "child", token,
-    ], { cwd: "/", stdio: ["ignore", "inherit", "inherit", "pipe", fd] });
+    child = spawn(
+      "/usr/sbin/runuser",
+      [
+        "-u",
+        "latex-renderer",
+        "--",
+        "/usr/bin/env",
+        "-i",
+        "PATH=/usr/bin:/usr/sbin:/bin:/sbin",
+        "LANG=C.UTF-8",
+        "/proc/self/fd/4",
+        fileURLToPath(import.meta.url),
+        "child",
+        token,
+      ],
+      { cwd: "/", stdio: ["ignore", "inherit", "inherit", "pipe", fd] },
+    );
   } finally {
     closeSync(fd);
   }

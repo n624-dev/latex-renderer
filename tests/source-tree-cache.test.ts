@@ -179,7 +179,15 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
       await mkdir(output, { recursive: true });
       await writeFile(join(staging, ".input-checks"), "1");
       for (const extension of [
-        "fdb_latexmk", "fls", "aux", "toc", "lof", "lot", "out", "bbl", "pdf",
+        "fdb_latexmk",
+        "fls",
+        "aux",
+        "toc",
+        "lof",
+        "lot",
+        "out",
+        "bbl",
+        "pdf",
       ])
         await writeFile(
           join(staging, "main." + extension),
@@ -621,12 +629,12 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
         ],
         truncated: false,
       };
-      expect((await f.renders.renderManifest(identity, a.job.id)).inputFiles).toEqual(
-        inputFiles,
-      );
-      expect((await f.renders.renderManifest(identity, b.job.id)).inputFiles).toEqual(
-        inputFiles,
-      );
+      expect(
+        (await f.renders.renderManifest(identity, a.job.id)).inputFiles,
+      ).toEqual(inputFiles);
+      expect(
+        (await f.renders.renderManifest(identity, b.job.id)).inputFiles,
+      ).toEqual(inputFiles);
       const usage = f.database.jobs.storageBreakdownForUser(identity.userId);
       expect(usage.jobAndReservationBytes - usage.reservedOutputBytes).toBe(
         2 * Buffer.byteLength(JSON.stringify(inputFiles)),
@@ -708,10 +716,13 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
     const f = await fixture();
     try {
       const { job } = await f.next();
-      const files = Array.from({ length: renderManifestInputFileLimit }, (_, index) => ({
-        path: `${String(index).padStart(3, "0")}/${"章".repeat(70)}/${"é".repeat(90)}.tex`,
-        sha256: "a".repeat(64),
-      }));
+      const files = Array.from(
+        { length: renderManifestInputFileLimit },
+        (_, index) => ({
+          path: `${String(index).padStart(3, "0")}/${"章".repeat(70)}/${"é".repeat(90)}.tex`,
+          sha256: "a".repeat(64),
+        }),
+      );
       const usage = () => f.database.jobs.storageUsageForUser(identity.userId);
       const before = usage();
       const record = (generation: number) =>
@@ -756,10 +767,13 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
     const f = await fixture();
     try {
       const { job } = await f.next();
-      const files = Array.from({ length: renderManifestInputFileLimit }, (_, index) => ({
-        path: `${String(index).padStart(3, "0")}/${"章".repeat(70)}/${"表".repeat(70)}.tex`,
-        sha256: "a".repeat(64),
-      }));
+      const files = Array.from(
+        { length: renderManifestInputFileLimit },
+        (_, index) => ({
+          path: `${String(index).padStart(3, "0")}/${"章".repeat(70)}/${"表".repeat(70)}.tex`,
+          sha256: "a".repeat(64),
+        }),
+      );
       const usage = () => f.database.jobs.storageUsageForUser(identity.userId);
       const before = usage();
       const legacy = JSON.stringify({ files, truncated: false });
@@ -776,10 +790,14 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
       expect(Buffer.byteLength(serialized)).toBeLessThanOrEqual(
         renderManifestInputFileBytesLimit,
       );
-      expect(Buffer.byteLength(JSON.stringify({
-        files: files.slice(0, bounded.files.length + 1),
-        truncated: true,
-      }))).toBeGreaterThan(renderManifestInputFileBytesLimit);
+      expect(
+        Buffer.byteLength(
+          JSON.stringify({
+            files: files.slice(0, bounded.files.length + 1),
+            truncated: true,
+          }),
+        ),
+      ).toBeGreaterThan(renderManifestInputFileBytesLimit);
 
       const now = new Date(Date.now() + 60_000).toISOString();
       const expires = new Date(Date.parse(now) + 60_000).toISOString();
@@ -788,8 +806,12 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
       const generation = defined(
         f.database.worker.claimExpiredLease(stale, recoveryOwner, now, expires),
       );
-      expect(f.database.worker.recoverQueued(job.id, recoveryOwner, generation, now)).toBe(1);
-      const claimed = defined(f.database.worker.claimNext(f.config.workerId, now, expires));
+      expect(
+        f.database.worker.recoverQueued(job.id, recoveryOwner, generation, now),
+      ).toBe(1);
+      const claimed = defined(
+        f.database.worker.claimNext(f.config.workerId, now, expires),
+      );
       expect(claimed.id).toBe(job.id);
       f.config.sourceTreeMaxBytes = 0;
       const prepared = await prepareSourceInput(
@@ -802,9 +824,11 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
       expect(await readFile(join(prepared.input, "main.tex"), "utf8")).toBe(
         pipelineDocument(),
       );
-      expect(f.database.raw.prepare(
-        "SELECT input_file_hashes_json AS json FROM jobs WHERE id=?",
-      ).get(job.id)).toEqual({ json: serialized });
+      expect(
+        f.database.raw
+          .prepare("SELECT input_file_hashes_json AS json FROM jobs WHERE id=?")
+          .get(job.id),
+      ).toEqual({ json: serialized });
       expect(f.database.jobs.inputFileHashes(job.id)).toEqual(bounded);
       expect(usage() - before).toBe(Buffer.byteLength(serialized));
     } finally {
@@ -851,14 +875,18 @@ describe("bounded owner-bound Source input reuse (fixture renderer, no Docker)",
       const before = usage();
       f.database.settings.upsert(
         "max_user_storage_bytes",
-        before + Buffer.byteLength(JSON.stringify({ files, truncated: false })) - 1,
+        before +
+          Buffer.byteLength(JSON.stringify({ files, truncated: false })) -
+          1,
         identity.userId,
         new Date().toISOString(),
       );
       await prepare();
       const expected = { files: files.slice(0, 1), truncated: true };
       expect(f.database.jobs.inputFileHashes(job.id)).toEqual(expected);
-      expect(usage() - before).toBe(Buffer.byteLength(JSON.stringify(expected)));
+      expect(usage() - before).toBe(
+        Buffer.byteLength(JSON.stringify(expected)),
+      );
     } finally {
       await f.close();
     }

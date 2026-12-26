@@ -10,16 +10,28 @@ function mapSubschemas(
   const mapChild = (child: JsonSchema | boolean) =>
     typeof child === "boolean" ? child : map(child);
 
-  for (const key of ["properties", "patternProperties", "dependentSchemas"] as const) {
+  for (const key of [
+    "properties",
+    "patternProperties",
+    "dependentSchemas",
+  ] as const) {
     const properties = schema[key];
     if (properties)
       result[key] = Object.fromEntries(
-        Object.entries(properties).map(([name, child]) => [name, mapChild(child)]),
+        Object.entries(properties).map(([name, child]) => [
+          name,
+          mapChild(child),
+        ]),
       );
   }
   for (const key of ["allOf", "anyOf", "oneOf"] as const)
     if (schema[key]) result[key] = schema[key].map(map);
-  for (const key of ["items", "propertyNames", "additionalProperties", "not"] as const) {
+  for (const key of [
+    "items",
+    "propertyNames",
+    "additionalProperties",
+    "not",
+  ] as const) {
     const child = schema[key];
     if (child && typeof child === "object" && !Array.isArray(child))
       result[key] = map(child);
@@ -47,7 +59,11 @@ function compactSchema(source: JsonSchema): JsonSchema {
   if (input.$schema === "https://json-schema.org/draft/2020-12/schema")
     delete input.$schema;
   // Keep existing reference scopes and pointers intact.
-  if (/"\$(?:id|ref|defs|anchor|dynamicAnchor|dynamicRef)":/.test(JSON.stringify(source)))
+  if (
+    /"\$(?:id|ref|defs|anchor|dynamicAnchor|dynamicRef)":/.test(
+      JSON.stringify(source),
+    )
+  )
     return input;
 
   const schema = mapSubschemas(input, omitRedundantStringType);
@@ -124,10 +140,15 @@ function compactSchema(source: JsonSchema): JsonSchema {
     JSON.stringify(expanded).length < JSON.stringify(result).length
       ? expanded
       : result;
-  return JSON.stringify(compacted).length < original.length ? compacted : schema;
+  return JSON.stringify(compacted).length < original.length
+    ? compacted
+    : schema;
 }
 
-function compactMcpJsonSchema<T extends z.ZodType>(schema: T, io: "input" | "output"): T {
+function compactMcpJsonSchema<T extends z.ZodType>(
+  schema: T,
+  io: "input" | "output",
+): T {
   const standard = schema["~standard"];
   schema["~standard"] = {
     ...standard,

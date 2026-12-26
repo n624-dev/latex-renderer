@@ -45,7 +45,9 @@ it("labels every actor and target type written to the audit log", () => {
       if (/^[\s?,]+$/.test(row)) continue;
       const values = row.split(",");
       const names = columns.split(",").map((name) => name.trim());
-      actors.add(values[names.indexOf("actor_type")]?.trim().slice(1, -1) ?? "");
+      actors.add(
+        values[names.indexOf("actor_type")]?.trim().slice(1, -1) ?? "",
+      );
       targets.add(
         values[names.indexOf("target_type")]?.trim().slice(1, -1) ?? "",
       );
@@ -64,9 +66,9 @@ it("labels every actor and target type written to the audit log", () => {
   expect([...targets]).toEqual(
     expect.arrayContaining(["api_key", "auth-configuration", "system_setting"]),
   );
-  expect(
-    [...actors].filter((type) => !auditTypeLabel("actor", type)),
-  ).toEqual([]);
+  expect([...actors].filter((type) => !auditTypeLabel("actor", type))).toEqual(
+    [],
+  );
   expect(
     [...targets].filter((type) => !auditTypeLabel("target", type)),
   ).toEqual([]);

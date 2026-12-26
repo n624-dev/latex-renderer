@@ -133,7 +133,9 @@ describe.skipIf(process.platform !== "linux")(
       f.config.maxFileCount = f.config.maxZipEntries = 1;
       f.config.maxOutputFileCount = f.config.maxOutputDirectoryCount = 1;
       await f.recover();
-      await expect(readFile(join(f.attempt, "output-0"))).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(readFile(join(f.attempt, "output-0"))).rejects.toMatchObject(
+        { code: "ENOENT" },
+      );
       expect(await readFile(join(f.pdf, "marker"), "utf8")).toBe("retained");
     });
     it("does not reclaim any directory while a download lease is active", async () => {

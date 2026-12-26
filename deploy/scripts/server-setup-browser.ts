@@ -13,7 +13,10 @@ import type {
 } from "../../packages/server-setup-core/src/index.mjs";
 import type { setupTexts } from "./setup-messages.mjs";
 import type { RendererOutputStatus } from "./renderer-output-settings.mjs";
-import { outputModeLabel, outputStatusRows } from "../../packages/server-setup-core/src/output-status-view.mjs";
+import {
+  outputModeLabel,
+  outputStatusRows,
+} from "../../packages/server-setup-core/src/output-status-view.mjs";
 import { resourceFindingText } from "../../packages/server-setup-core/src/resource-finding-view.mjs";
 import type { ResourceFinding } from "./host-resources.mjs";
 import type {
@@ -299,8 +302,11 @@ function installSetup() {
   ) {
     if (value == null) return t("notSet");
     if (typeof value === "string")
-      return item?.name === "backupSchedule" ? t(value)
-        : item?.name === "runtime.outputMode" ? t(outputModeLabel(value)) : value;
+      return item?.name === "backupSchedule"
+        ? t(value)
+        : item?.name === "runtime.outputMode"
+          ? t(outputModeLabel(value))
+          : value;
     if (typeof value === "boolean") return t(value ? "enabled" : "disabled");
     if (typeof value === "number")
       return (
@@ -374,7 +380,13 @@ function installSetup() {
       for (const value of (item.values ?? []).filter(
         (value) => value !== "cloudflare" || name !== tls,
       ))
-        option(input, value, name === "runtime.outputMode" ? t(outputModeLabel(value)) : t(choices[value] ?? value));
+        option(
+          input,
+          value,
+          name === "runtime.outputMode"
+            ? t(outputModeLabel(value))
+            : t(choices[value] ?? value),
+        );
     } else {
       input.type =
         item.type === "integer"
@@ -734,10 +746,24 @@ function installSetup() {
       add(details, "summary", t("environmentInventory"));
       const list = add(details, "ul");
       for (const row of state.inventory) {
-        const scopes = Object.entries(row.changes).map(([channel, values]) =>
-          `${channel.toUpperCase()} ${values.join(", ") || "—"}`).join(" / ");
-        add(list, "li", [`${row.environment} (${row.file})`, row.secret ? t("redacted") : format(undefined, row.effective),
-          row.source, `${t("defaultValue")} ${format(undefined, row.default)}`, scopes, t(row.reason)].join(" · "));
+        const scopes = Object.entries(row.changes)
+          .map(
+            ([channel, values]) =>
+              `${channel.toUpperCase()} ${values.join(", ") || "—"}`,
+          )
+          .join(" / ");
+        add(
+          list,
+          "li",
+          [
+            `${row.environment} (${row.file})`,
+            row.secret ? t("redacted") : format(undefined, row.effective),
+            row.source,
+            `${t("defaultValue")} ${format(undefined, row.default)}`,
+            scopes,
+            t(row.reason),
+          ].join(" · "),
+        );
       }
     }
     sync();
@@ -784,7 +810,12 @@ function installSetup() {
         (value != null || canReset)
       )
         values[name] = value ?? null;
-      if (item.host !== null && value === null && !canReset && controls.has(name))
+      if (
+        item.host !== null &&
+        value === null &&
+        !canReset &&
+        controls.has(name)
+      )
         throw new Error(t("invalidSettings"));
     }
     if (
@@ -862,8 +893,12 @@ function installSetup() {
         add(details, "dt", label);
         add(details, "dd", content);
       }
-      if (value.outputStorage.effectiveMode === "monitoring") add(summary, "p", t("outputMonitoringWarning"));
-      else if (value.outputStorage.configuredMode !== "tmpfs" && value.outputStorage.warning)
+      if (value.outputStorage.effectiveMode === "monitoring")
+        add(summary, "p", t("outputMonitoringWarning"));
+      else if (
+        value.outputStorage.configuredMode !== "tmpfs" &&
+        value.outputStorage.warning
+      )
         add(summary, "p", value.outputStorage.warning);
     }
     if (value.tmpfsOutputWarning) add(summary, "p", t("outputTmpfsWarning"));

@@ -12,11 +12,16 @@ const marker = JSON.parse(
 );
 if (marker.runId !== process.env.GITHUB_RUN_ID) throw new Error("Wrong CI run");
 // The flock process can exit while another process still holds its descriptor.
-const locks = ["/run/latex-renderer-mutation/mutation.lock", "/run/latex-renderer/mutation.lock"];
+const locks = [
+  "/run/latex-renderer-mutation/mutation.lock",
+  "/run/latex-renderer/mutation.lock",
+];
 const holders = [];
 const deadline = performance.now() + 5000;
 let truncated = false;
-scan: for (const pid of readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
+scan: for (const pid of readdirSync("/proc").filter((name) =>
+  /^\d+$/.test(name),
+)) {
   let descriptors;
   try {
     descriptors = readdirSync(`/proc/${pid}/fd`);
@@ -32,8 +37,11 @@ scan: for (const pid of readdirSync("/proc").filter((name) => /^\d+$/.test(name)
       const path = readlinkSync(`/proc/${pid}/fd/${fd}`);
       if (!locks.includes(path)) continue;
       const info = readFileSync(`/proc/${pid}/fdinfo/${fd}`, "utf8");
-      if (!/^lock:\s+\d+: FLOCK\s+ADVISORY\s+(?:WRITE|READ)\b/m.test(info)) continue;
-      const command = readFileSync(`/proc/${pid}/comm`, "utf8").trim().slice(0, 64);
+      if (!/^lock:\s+\d+: FLOCK\s+ADVISORY\s+(?:WRITE|READ)\b/m.test(info))
+        continue;
+      const command = readFileSync(`/proc/${pid}/comm`, "utf8")
+        .trim()
+        .slice(0, 64);
       holders.push({ pid, command, path });
       break;
     } catch {
@@ -41,34 +49,81 @@ scan: for (const pid of readdirSync("/proc").filter((name) => /^\d+$/.test(name)
     }
   }
 }
-let log = JSON.stringify({ event: "ci.mutation_lock", locks, holders, truncated });
+let log = JSON.stringify({
+  event: "ci.mutation_lock",
+  locks,
+  holders,
+  truncated,
+});
 const maintenance = [
-  "update-recovery-gc", "cleanup", "image-refresh", "update-refresh", "engine-idle",
-  "backup", "worker-reconcile", "image-operation-watchdog", "host-runtime-refresh",
+  "update-recovery-gc",
+  "cleanup",
+  "image-refresh",
+  "update-refresh",
+  "engine-idle",
+  "backup",
+  "worker-reconcile",
+  "image-operation-watchdog",
+  "host-runtime-refresh",
 ].flatMap((name) => [name + ".service", name + ".timer"]);
 const units = [
-  "host-mutation", "authentication-recovery", "host-runtime-recovery", "updater-activate",
-  "updater-recovery", "update-manager", "update-manager.socket", "image-manager",
-  "image-manager.socket", "worker", "api", "internal-api.service", "standalone-gateway",
-  "cleanup-follow-up.timer", "backup-verify.service", "host-runtime-refresh.path", ...maintenance,
+  "host-mutation",
+  "authentication-recovery",
+  "host-runtime-recovery",
+  "updater-activate",
+  "updater-recovery",
+  "update-manager",
+  "update-manager.socket",
+  "image-manager",
+  "image-manager.socket",
+  "worker",
+  "api",
+  "internal-api.service",
+  "standalone-gateway",
+  "cleanup-follow-up.timer",
+  "backup-verify.service",
+  "host-runtime-refresh.path",
+  ...maintenance,
 ].map((name) => "latex-renderer-" + name);
-const options = { encoding: "utf8", timeout: 5000, maxBuffer: 1024 * 1024, stdio: "pipe" };
+const options = {
+  encoding: "utf8",
+  timeout: 5000,
+  maxBuffer: 1024 * 1024,
+  stdio: "pipe",
+};
 for (const args of [
   ["list-timers", "--all", "--no-pager", "latex-renderer-*"],
-  ["show", "--no-pager", "--property=Id,ActiveState,ActiveEnterTimestamp,ExecMainStartTimestamp,LastTriggerUSec,Result",
-    ...maintenance.map((name) => "latex-renderer-" + name), "latex-renderer-image-manager.service",
-    "latex-renderer-image-manager.socket", "latex-renderer-internal-api.service"],
+  [
+    "show",
+    "--no-pager",
+    "--property=Id,ActiveState,ActiveEnterTimestamp,ExecMainStartTimestamp,LastTriggerUSec,Result",
+    ...maintenance.map((name) => "latex-renderer-" + name),
+    "latex-renderer-image-manager.service",
+    "latex-renderer-image-manager.socket",
+    "latex-renderer-internal-api.service",
+  ],
 ]) {
   try {
-    log += "\n" + execFileSync("/usr/bin/systemctl", args, options).slice(0, 8192);
+    log +=
+      "\n" + execFileSync("/usr/bin/systemctl", args, options).slice(0, 8192);
   } catch {
     log += `\n${args[0]} unavailable`;
   }
 }
 function journal(names, count, limit) {
-  const output = execFileSync("/usr/bin/journalctl", [
-    "--no-pager", "--output=short-iso", "-n", String(count), ...names.flatMap((unit) => ["-u", unit]),
-  ], options).trimEnd().replace(/\n(?!\d{4}-\d\d-\d\dT)/g, " ");
+  const output = execFileSync(
+    "/usr/bin/journalctl",
+    [
+      "--no-pager",
+      "--output=short-iso",
+      "-n",
+      String(count),
+      ...names.flatMap((unit) => ["-u", unit]),
+    ],
+    options,
+  )
+    .trimEnd()
+    .replace(/\n(?!\d{4}-\d\d-\d\dT)/g, " ");
   // Keep whole timestamped entries so the cut cannot split a credential.
   if (output.length <= limit) return output;
   const start = output.indexOf("\n", output.length - limit);
@@ -141,7 +196,13 @@ try {
   const describe = (target) => {
     try {
       const info = lstatSync(target);
-      return { uid: info.uid, gid: info.gid, mode: (info.mode & 0o7777).toString(8), nlink: info.nlink, size: info.size };
+      return {
+        uid: info.uid,
+        gid: info.gid,
+        mode: (info.mode & 0o7777).toString(8),
+        nlink: info.nlink,
+        size: info.size,
+      };
     } catch (error) {
       return { error: error.code };
     }
@@ -150,7 +211,9 @@ try {
   try {
     const info = lstatSync(path);
     if (info.isFile() && info.size <= 4096) {
-      const { at, pid, mode, stopping } = JSON.parse(readFileSync(path, "utf8"));
+      const { at, pid, mode, stopping } = JSON.parse(
+        readFileSync(path, "utf8"),
+      );
       record = { at, pid, mode, stopping };
     }
   } catch (error) {
@@ -158,16 +221,28 @@ try {
   }
   const unit = execFileSync(
     "/usr/bin/systemctl",
-    ["show", "--property=ActiveState,SubState,MainPID,NRestarts,Result", "--no-pager", "latex-renderer-worker.service"],
+    [
+      "show",
+      "--property=ActiveState,SubState,MainPID,NRestarts,Result",
+      "--no-pager",
+      "latex-renderer-worker.service",
+    ],
     { encoding: "utf8", timeout: 5000 },
-  ).trim().split("\n");
+  )
+    .trim()
+    .split("\n");
   let settings = [];
   try {
-    const database = new DatabaseSync("/var/lib/latex-renderer/renderer.sqlite3", { readOnly: true });
+    const database = new DatabaseSync(
+      "/var/lib/latex-renderer/renderer.sqlite3",
+      { readOnly: true },
+    );
     try {
       database.exec("PRAGMA busy_timeout=1000");
       settings = database
-        .prepare("SELECT key, substr(value_json, 1, 600) AS value FROM system_settings WHERE key IN ('worker_mode','worker_admission','worker_output_health','worker_heartbeat')")
+        .prepare(
+          "SELECT key, substr(value_json, 1, 600) AS value FROM system_settings WHERE key IN ('worker_mode','worker_admission','worker_output_health','worker_heartbeat')",
+        )
         .all();
     } finally {
       database.close();
@@ -208,9 +283,17 @@ try {
 }
 try {
   // Settings and authentication changes restart these managed services.
-  log += "\n" + journal([
-    "latex-renderer-ingress", "latex-renderer-admin-api", "latex-renderer-remote-mcp",
-  ], 120, 16 * 1024);
+  log +=
+    "\n" +
+    journal(
+      [
+        "latex-renderer-ingress",
+        "latex-renderer-admin-api",
+        "latex-renderer-remote-mcp",
+      ],
+      120,
+      16 * 1024,
+    );
 } catch {
   log += '\n{"event":"ci.service_journal_unavailable"}';
 }
@@ -230,4 +313,11 @@ for (const name of secretNames) {
     if (secret.length >= 16) log = log.replaceAll(secret, "[REDACTED]");
   }
 }
-console.log(log.replace(/Bearer\s+\S+|(?:lrk_|gh[pousr]_|github_pat_)[A-Za-z0-9_-]+/gi, "[REDACTED]").slice(0, 128 * 1024));
+console.log(
+  log
+    .replace(
+      /Bearer\s+\S+|(?:lrk_|gh[pousr]_|github_pat_)[A-Za-z0-9_-]+/gi,
+      "[REDACTED]",
+    )
+    .slice(0, 128 * 1024),
+);

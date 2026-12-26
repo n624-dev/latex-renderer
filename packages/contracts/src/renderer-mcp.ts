@@ -354,11 +354,14 @@ export const localMcpCapabilitiesPreference = "renderer-mcp-capabilities";
 export const localMcpOperationAvailabilityPreference = "operation-availability";
 export const localMcpRenderManifestPreference = "render-manifest-evidence";
 export const localMcpManifestResourcesPreference = "render-manifest-resources";
-export const localMcpManifestStageDatesPreference = "render-manifest-stage-dates";
+export const localMcpManifestStageDatesPreference =
+  "render-manifest-stage-dates";
 export const localMcpDiagnosticsLogDigestPreference = "diagnostics-log-digest";
 export const localMcpSplitPdfComparisonPreference = "split-pdf-comparison";
-export const localMcpPdfComparisonDatesPreference = "compare-pdf-execution-dates";
-export const localMcpDocumentRequirementsPreference = "document-requirements-evidence";
+export const localMcpPdfComparisonDatesPreference =
+  "compare-pdf-execution-dates";
+export const localMcpDocumentRequirementsPreference =
+  "document-requirements-evidence";
 export const localMcpCleanupRetentionPreference = "revision-cleanup-retention";
 export { storageDiagnosticsPreference } from "./storage-diagnostics.js";
 export const maxPreviewPagesPerRequest = 8;
@@ -369,7 +372,8 @@ export const maxRenderLogWindowBytes = 8_192;
 
 export const staleExportDescriptor = {
   code: "EXPORT_DESCRIPTOR_STALE",
-  message: "Export evidence changed or expired. Call get_project_revision_downloads again.",
+  message:
+    "Export evidence changed or expired. Call get_project_revision_downloads again.",
 } as const;
 
 export const rendererMcpResourceUris = {

@@ -1,4 +1,7 @@
-import { cookieSecretBytes, oauthLoginCookiePrefix as cookiePrefix } from "@latex-renderer/contracts/request-id";
+import {
+  cookieSecretBytes,
+  oauthLoginCookiePrefix as cookiePrefix,
+} from "@latex-renderer/contracts/request-id";
 import { randomBytes } from "node:crypto";
 import type { RendererDatabase } from "@latex-renderer/database";
 import { AppError, sha256Hex } from "@latex-renderer/shared";

@@ -41,14 +41,12 @@ it.skipIf(browserSettings().engine !== "chromium")(
         selectionEnd: 3,
       });
       await expect.poll(() => source.textContent()).toContain("日本語");
-      await page
-        .locator("#editor-language")
-        .evaluate((select) => {
-          if (!(select instanceof HTMLSelectElement))
-            throw new Error("Language picker is not a select element");
-          select.value = "de";
-          select.dispatchEvent(new Event("change", { bubbles: true }));
-        });
+      await page.locator("#editor-language").evaluate((select) => {
+        if (!(select instanceof HTMLSelectElement))
+          throw new Error("Language picker is not a select element");
+        select.value = "de";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
       await expect
         .poll(() => page.locator("#app-editor").getAttribute("lang"))
         .toBe("de");

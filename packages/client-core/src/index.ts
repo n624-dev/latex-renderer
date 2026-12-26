@@ -61,11 +61,7 @@ import {
 import ignore, { type Ignore } from "ignore";
 import { shouldExcludeProjectPath } from "./project-files.js";
 import { resolveLocalTexEngine } from "./tex-engine.js";
-import {
-  pollUntilTerminal,
-  readStatusWithRetry,
-  waitFor,
-} from "./polling.js";
+import { pollUntilTerminal, readStatusWithRetry, waitFor } from "./polling.js";
 import {
   maximumClientOperationTimeoutMs,
   validateClientOperationTimeout,
@@ -576,8 +572,7 @@ export async function readAcceptedJob(
     // The Job is already accepted; only the read-only status request is
     // repeated, with the same bounded retry as status polling.
     return await readStatusWithRetry(
-      () =>
-        client.job(ticket.jobId, ticket.jobTicket, { signal: readSignal }),
+      () => client.job(ticket.jobId, ticket.jobTicket, { signal: readSignal }),
       {
         signal: readSignal,
         assertDeadline: () => signal?.throwIfAborted(),
@@ -627,7 +622,11 @@ export function submitProjectRevisionRender(
   },
   projectId: string,
   revisionId: string,
-  { idempotencyKey = randomUUID(), outputs, signal }: Pick<
+  {
+    idempotencyKey = randomUUID(),
+    outputs,
+    signal,
+  }: Pick<
     RenderSubmissionOptions,
     "idempotencyKey" | "outputs" | "signal"
   > = {},
@@ -636,9 +635,15 @@ export function submitProjectRevisionRender(
     { idempotencyKey, projectId, revisionId },
     signal,
     () =>
-      client.renderProjectRevision(projectId, revisionId, idempotencyKey, outputs, {
-        signal,
-      }),
+      client.renderProjectRevision(
+        projectId,
+        revisionId,
+        idempotencyKey,
+        outputs,
+        {
+          signal,
+        },
+      ),
   );
 }
 
@@ -1135,9 +1140,16 @@ async function startSourceJob(
   }: RenderSubmissionOptions,
 ): Promise<SourceRenderResponse> {
   return submitRenderAdmission({ idempotencyKey, sourceId }, signal, () =>
-    client.createSourceJob(sourceId, entrypoint, idempotencyKey, outputs, engine, {
-      signal,
-    }),
+    client.createSourceJob(
+      sourceId,
+      entrypoint,
+      idempotencyKey,
+      outputs,
+      engine,
+      {
+        signal,
+      },
+    ),
   );
 }
 
@@ -1176,7 +1188,9 @@ async function submitRenderAdmission<T>(
       cause &&
       cause.status < 500 &&
       cause.status !== 408 &&
-      !["IDEMPOTENCY_INCOMPLETE", "IDEMPOTENCY_IN_PROGRESS"].includes(cause.code)
+      !["IDEMPOTENCY_INCOMPLETE", "IDEMPOTENCY_IN_PROGRESS"].includes(
+        cause.code,
+      )
     )
       throw error;
     const accepted = acceptedJobRecovery(error) ?? acceptedJobRecovery(cause);
@@ -1294,11 +1308,12 @@ export async function createProjectArchive(
         sourceZipChunks(
           files,
           maximum,
-          () => new AppError(
-            "ARCHIVE_TOO_LARGE",
-            `Source ZIP exceeds ${maximum} bytes`,
-            400,
-          ),
+          () =>
+            new AppError(
+              "ARCHIVE_TOO_LARGE",
+              `Source ZIP exceeds ${maximum} bytes`,
+              400,
+            ),
           signal,
         ),
       ),

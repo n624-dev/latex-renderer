@@ -6,14 +6,35 @@ import {
   type DisplayLocale,
 } from "@latex-renderer/shared/locale";
 import { languageName, siteCatalog, siteText } from "./site-messages.js";
-import { fontStylesheet, regionalFontStylesheets } from "./assets/font-assets.js";
+import {
+  fontStylesheet,
+  regionalFontStylesheets,
+} from "./assets/font-assets.js";
 
 const browserKeys = [
-  "themeLight", "themeDark", "themeSystem", "themeLabel", "themeAria",
-  "sessionError", "sessionReload", "signOutError", "table", "codeExample",
-  "copy", "copied", "copyError", "noMatches", "searchError",
-  "invalidResponse", "signInError", "cloudflareLogin", "loginName",
-  "password", "signIn", "or", "providerLogin",
+  "themeLight",
+  "themeDark",
+  "themeSystem",
+  "themeLabel",
+  "themeAria",
+  "sessionError",
+  "sessionReload",
+  "signOutError",
+  "table",
+  "codeExample",
+  "copy",
+  "copied",
+  "copyError",
+  "noMatches",
+  "searchError",
+  "invalidResponse",
+  "signInError",
+  "cloudflareLogin",
+  "loginName",
+  "password",
+  "signIn",
+  "or",
+  "providerLogin",
 ] as const;
 
 export function siteLanguagePicker(
@@ -21,9 +42,12 @@ export function siteLanguagePicker(
   url: (locale: DisplayLocale) => string,
 ): string {
   const label = siteText(locale)("language");
-  return `<details class="language-picker"><summary>${escapeHtml(label)}</summary><ul>${displayLocales.map((choice) =>
-    `<li><a href="${escapeHtml(url(choice))}" lang="${choice}" hreflang="${choice}"${choice === locale ? ' aria-current="true"' : ""}>${escapeHtml(languageName(choice))}</a></li>`,
-  ).join("")}</ul></details>`;
+  return `<details class="language-picker"><summary>${escapeHtml(label)}</summary><ul>${displayLocales
+    .map(
+      (choice) =>
+        `<li><a href="${escapeHtml(url(choice))}" lang="${choice}" hreflang="${choice}"${choice === locale ? ' aria-current="true"' : ""}>${escapeHtml(languageName(choice))}</a></li>`,
+    )
+    .join("")}</ul></details>`;
 }
 
 export function shell(
@@ -38,8 +62,10 @@ export function shell(
   },
 ): string {
   const t = siteText(language);
-  const root = options?.docsRoot ?? (language === "ja" ? "/docs/" : `/${language}/docs/`);
-  const languagePicker = options?.languageUrl && siteLanguagePicker(language, options.languageUrl);
+  const root =
+    options?.docsRoot ?? (language === "ja" ? "/docs/" : `/${language}/docs/`);
+  const languagePicker =
+    options?.languageUrl && siteLanguagePicker(language, options.languageUrl);
   const search =
     options?.search && options.languageUrl
       ? searchMetadata(language, options.languageUrl, options.search)
@@ -72,7 +98,9 @@ export function siteMessageMetadata(
   liveLocale = false,
 ): string {
   const catalog = siteCatalog(language);
-  const messages = Object.fromEntries(browserKeys.map((key) => [key, catalog[key]]));
+  const messages = Object.fromEntries(
+    browserKeys.map((key) => [key, catalog[key]]),
+  );
   const href =
     language === "ja" || language === "zh-CN" || language === "ko"
       ? regionalFontStylesheets[language]

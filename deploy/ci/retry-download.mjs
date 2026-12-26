@@ -5,23 +5,33 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 const [program, ...args] = process.argv.slice(2);
 const api =
-  program === "gh" && args[0] === "api" &&
-  args.every((arg) => !arg.startsWith("-") || ["--paginate", "--jq"].includes(arg));
-const asset = program === "gh" && args[0] === "release" && args[1] === "download";
-const verify = program === "gh" && args[0] === "attestation" && args[1] === "verify";
+  program === "gh" &&
+  args[0] === "api" &&
+  args.every(
+    (arg) => !arg.startsWith("-") || ["--paginate", "--jq"].includes(arg),
+  );
+const asset =
+  program === "gh" && args[0] === "release" && args[1] === "download";
+const verify =
+  program === "gh" && args[0] === "attestation" && args[1] === "verify";
 const pull = program === "docker" && args[0] === "pull";
 if (!(api || asset || verify || pull))
-  throw new Error("Expected a release lookup, download, attestation check or image pull");
+  throw new Error(
+    "Expected a release lookup, download, attestation check or image pull",
+  );
 
 function refused(stderr) {
-  const integrity = /certificate|x509|signature|checksum|\bhash\b|mismatch|integrity|verification failed|failed to verify|invalid (?:attestation|digest)/i;
-  const local = /permission|denied|forbidden|unauthorized|failed to (?:register|extract)|no space left/i;
+  const integrity =
+    /certificate|x509|signature|checksum|\bhash\b|mismatch|integrity|verification failed|failed to verify|invalid (?:attestation|digest)/i;
+  const local =
+    /permission|denied|forbidden|unauthorized|failed to (?:register|extract)|no space left/i;
   return integrity.test(stderr) || local.test(stderr);
 }
 
 function transient(stderr) {
   const line = stderr.trimEnd().split(/\r?\n/).at(-1);
-  const status = /\b(?:HTTP(?:\/\d(?:\.\d)?)? |status(?: code)?[: ]+|unexpected status(?: code)? from (?:GET|HEAD) request[^\n]*: )(\d{3})\b/ig;
+  const status =
+    /\b(?:HTTP(?:\/\d(?:\.\d)?)? |status(?: code)?[: ]+|unexpected status(?: code)? from (?:GET|HEAD) request[^\n]*: )(\d{3})\b/gi;
   for (const [, code] of stderr.matchAll(status))
     if (verify || (code !== "429" && !code.startsWith("5"))) return false;
   if (line.match(status)) return true;
@@ -29,7 +39,9 @@ function transient(stderr) {
   // for attestation lookups and never repeat a failed verification.
   if (verify && !/\b(?:Get|Head) "https:\/\/[^"]+": |\bdial tcp /i.test(line))
     return false;
-  return /(?:^|: )(?:unexpected EOF|EOF|connection reset by peer|connection refused|i\/o timeout|TLS handshake timeout|temporary failure in name resolution|network is unreachable|context deadline exceeded)$/i.test(line);
+  return /(?:^|: )(?:unexpected EOF|EOF|connection reset by peer|connection refused|i\/o timeout|TLS handshake timeout|temporary failure in name resolution|network is unreachable|context deadline exceeded)$/i.test(
+    line,
+  );
 }
 
 function attempt() {
@@ -39,7 +51,12 @@ function attempt() {
     const dir = args.indexOf("--dir");
     const pattern = args.indexOf("--pattern");
     name = args[pattern + 1];
-    if (dir < 0 || pattern < 0 || !name || !/^[a-z0-9][a-z0-9._-]*$/i.test(name))
+    if (
+      dir < 0 ||
+      pattern < 0 ||
+      !name ||
+      !/^[a-z0-9][a-z0-9._-]*$/i.test(name)
+    )
       throw new Error("Expected a single named release asset and destination");
     destination = join(args[dir + 1], name);
     stage = mkdtempSync(join(args[dir + 1], ".download-"));
@@ -69,8 +86,11 @@ for (let count = 1; ; count++) {
   }
   const timedOut = result.error?.code === "ETIMEDOUT";
   if (timedOut) console.error(`${program} ${args[0]} timed out`);
-  if (count === 3 || refused(result.stderr) ||
-      !(timedOut || (result.status === 1 && transient(result.stderr)))) {
+  if (
+    count === 3 ||
+    refused(result.stderr) ||
+    !(timedOut || (result.status === 1 && transient(result.stderr)))
+  ) {
     process.exitCode = result.status ?? 1;
     break;
   }

@@ -89,7 +89,10 @@ export class LocalRelayGrants {
          WHERE user_id = ? AND expires_at > ? ORDER BY expires_at DESC, id`,
       )
       .all(userId, now) as unknown as GrantRow[];
-    return rows.map((row) => ({ ...decode(row), clientLabel: row.client_label }));
+    return rows.map((row) => ({
+      ...decode(row),
+      clientLabel: row.client_label,
+    }));
   }
 
   revoke(id: string, userId?: string): boolean {

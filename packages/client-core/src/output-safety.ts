@@ -3,7 +3,10 @@ import { access, lstat, mkdir } from "node:fs/promises";
 import { AppError } from "@latex-renderer/shared";
 
 export function assertOutputDirectory(
-  info: Pick<Stats | BigIntStats, "isDirectory" | "isSymbolicLink" | "uid" | "mode">,
+  info: Pick<
+    Stats | BigIntStats,
+    "isDirectory" | "isSymbolicLink" | "uid" | "mode"
+  >,
 ): void {
   if (
     !info.isDirectory() ||
@@ -23,7 +26,12 @@ export async function assertWritableDirectory(path: string): Promise<void> {
   try {
     await access(path, constants.W_OK | constants.X_OK);
   } catch (error) {
-    if (!["EACCES", "EPERM", "EROFS"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+    if (
+      !["EACCES", "EPERM", "EROFS"].includes(
+        (error as NodeJS.ErrnoException).code ?? "",
+      )
+    )
+      throw error;
     throw new AppError(
       "UNSAFE_OUTPUT_DIRECTORY",
       "Artifact output parent directory must be writable by the current user",

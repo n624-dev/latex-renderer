@@ -138,7 +138,14 @@ describe.skipIf(process.platform === "win32")(
 
     it("exits with recovery information when persistence is unconfirmed", async () => {
       await withManager(
-        [accepted, { id: operationId, status: "unconfirmed", error: "Inspect the active release" }],
+        [
+          accepted,
+          {
+            id: operationId,
+            status: "unconfirmed",
+            error: "Inspect the active release",
+          },
+        ],
         async (execute, requests) => {
           await expect(execute()).rejects.toMatchObject({
             code: 1,
@@ -229,18 +236,37 @@ describe.skipIf(process.platform === "win32")(
       const root = await mkdtemp(join(tmpdir(), "refresh-start-"));
       const socketPath = join(root, "manager.sock");
       const server = createServer((_request, response) =>
-        response.end(JSON.stringify({ status: "up-to-date" })));
+        response.end(JSON.stringify({ status: "up-to-date" })),
+      );
       try {
-        const refresh = run(process.execPath, ["--input-type=module", "-e",
-          `import { runUpdateRefresh } from "./deploy/scripts/run-update-refresh.mjs";
+        const refresh = run(
+          process.execPath,
+          [
+            "--input-type=module",
+            "-e",
+            `import { runUpdateRefresh } from "./deploy/scripts/run-update-refresh.mjs";
            process.exitCode = await runUpdateRefresh(JSON.parse(process.argv[1]));`,
-          JSON.stringify({ socketPath, token, maximumWaitMs: 5_000, pollMs: 10, lockWaitMs: 5_000, lockRetryMs: 10 }),
-        ], { encoding: "utf8", timeout: 8_000 });
+            JSON.stringify({
+              socketPath,
+              token,
+              maximumWaitMs: 5_000,
+              pollMs: 10,
+              lockWaitMs: 5_000,
+              lockRetryMs: 10,
+            }),
+          ],
+          { encoding: "utf8", timeout: 8_000 },
+        );
         if (!refresh.child.stdout) throw new Error("Missing refresh output");
         await Promise.race([once(refresh.child.stdout, "data"), refresh]);
         server.listen(socketPath);
         const { stdout } = await refresh;
-        expect(stdout.trim().split("\n").map((line): unknown => JSON.parse(line))).toEqual([
+        expect(
+          stdout
+            .trim()
+            .split("\n")
+            .map((line): unknown => JSON.parse(line)),
+        ).toEqual([
           { event: "application_update.deferred", code: "ENOENT" },
           { event: "application_update.refresh", status: "up-to-date" },
         ]);

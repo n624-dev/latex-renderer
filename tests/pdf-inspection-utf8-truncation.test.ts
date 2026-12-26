@@ -53,9 +53,11 @@ describe("PDF inspection text truncation", () => {
 
     it(`keeps a ${label} character that ends exactly at the inline limit`, async () => {
       const prefix = "x".repeat(inlineLimit - width);
-      await expect(observe(`${prefix}${character}tail`, false)).resolves.toEqual(
-        [{ status: "observed", text: `${prefix}${character}`, truncated: true }],
-      );
+      await expect(
+        observe(`${prefix}${character}tail`, false),
+      ).resolves.toEqual([
+        { status: "observed", text: `${prefix}${character}`, truncated: true },
+      ]);
       await expect(observe(`${prefix}${character}`, false)).resolves.toEqual([
         { status: "observed", text: `${prefix}${character}`, truncated: false },
       ]);

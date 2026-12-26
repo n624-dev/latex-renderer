@@ -22,17 +22,20 @@ it("pins every current self-hosting entry to the same verified Stable", () => {
     validateSelfHostingVersion(stable, stable, documents),
   ).not.toThrow();
 });
-it.each(selfHostingVersionPaths)("detects stale version links in %s", (path) => {
-  expect(() =>
-    validateSelfHostingVersion(stable, candidate, {
-      ...documents,
-      [path]: (documents[path] ?? "").replace(
-        `/releases/tag/v${stable}`,
-        "/releases/tag/v0.0.1",
-      ),
-    }),
-  ).toThrow();
-});
+it.each(selfHostingVersionPaths)(
+  "detects stale version links in %s",
+  (path) => {
+    expect(() =>
+      validateSelfHostingVersion(stable, candidate, {
+        ...documents,
+        [path]: (documents[path] ?? "").replace(
+          `/releases/tag/v${stable}`,
+          "/releases/tag/v0.0.1",
+        ),
+      }),
+    ).toThrow();
+  },
+);
 
 it.each([
   [`/releases/tag/v${stable}`, `/releases/tag/v${stable}+wrong`],

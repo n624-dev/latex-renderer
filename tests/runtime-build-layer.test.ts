@@ -132,9 +132,14 @@ describe.skipIf(process.platform === "win32")(
     it("routes metadata-producing builds through Buildx without a named builder", () => {
       const f = fixture(),
         metadata = join(f.root, "metadata.json"),
-        built = f.build(undefined, { RUNTIME_BUILDX_BUILDER: "", RUNTIME_BUILD_METADATA_FILE: metadata });
+        built = f.build(undefined, {
+          RUNTIME_BUILDX_BUILDER: "",
+          RUNTIME_BUILD_METADATA_FILE: metadata,
+        });
       expect(built.result.status, built.result.stderr).toBe(0);
-      expect(readFileSync(f.trace, "utf8")).toMatch(/^buildx build --no-cache --metadata-file /m);
+      expect(readFileSync(f.trace, "utf8")).toMatch(
+        /^buildx build --no-cache --metadata-file /m,
+      );
       expect(built.args).toContain(`--metadata-file\n${metadata}\n`);
       const plain = fixture().build(undefined, { RUNTIME_BUILDX_BUILDER: "" });
       expect(plain.result.status, plain.result.stderr).toBe(0);

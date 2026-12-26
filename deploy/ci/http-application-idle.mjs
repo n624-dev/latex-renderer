@@ -92,7 +92,11 @@ export async function verifyHttpApplicationIdle() {
           "/opt/latex-renderer/current/deploy/scripts/http-services.mjs",
           "reconcile",
         ],
-        { encoding: "utf8", timeout: 16 * 60_000, stdio: ["ignore", "pipe", "pipe"] },
+        {
+          encoding: "utf8",
+          timeout: 16 * 60_000,
+          stdio: ["ignore", "pipe", "pipe"],
+        },
       ),
     );
   let results, failure;

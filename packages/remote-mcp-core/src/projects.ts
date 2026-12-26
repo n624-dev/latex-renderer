@@ -80,8 +80,16 @@ export class RemoteProjects {
     requireScope(identity.scopes, "mcp:delete");
     const storage = new ProjectStorage(this.database);
     const actor = projectActor(identity);
-    return withBackupSourceProtection(process.env.BACKUP_SOURCE_COORDINATION_DIR, (backupSources) =>
-      storage.applyCleanup(actor, projectId, revisionIds, planHash, backupSources),
+    return withBackupSourceProtection(
+      process.env.BACKUP_SOURCE_COORDINATION_DIR,
+      (backupSources) =>
+        storage.applyCleanup(
+          actor,
+          projectId,
+          revisionIds,
+          planHash,
+          backupSources,
+        ),
     );
   }
 

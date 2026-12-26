@@ -37,7 +37,9 @@ export async function openAdminPage(
     if (path === "/auth/session")
       return route.fulfill({ json: { csrfToken: "fixture-csrf" } });
     if (path === "/admin/api/v1/me")
-      return route.fulfill({ json: { role: "owner", userId: "user_owner", displayLocale: locale } });
+      return route.fulfill({
+        json: { role: "owner", userId: "user_owner", displayLocale: locale },
+      });
     if (path.startsWith("/admin/api/v1/")) {
       if (request.method() === "POST")
         expect(request.headers()["x-csrf-token"]).toBe("fixture-csrf");

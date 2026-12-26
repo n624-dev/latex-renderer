@@ -282,13 +282,29 @@ describe("shared runtime/setup OIDC discovery", () => {
   );
 
   it.each([
-    ["an unreachable provider", () => Promise.reject(new TypeError("fetch failed")), "transport"],
-    ["a transport timeout", () => Promise.reject(new DOMException("timed out", "TimeoutError")), "timeout"],
-    ["a 500 response", () => new Response("provider-fixture-secret", { status: 500 }), "status_5xx"],
+    [
+      "an unreachable provider",
+      () => Promise.reject(new TypeError("fetch failed")),
+      "transport",
+    ],
+    [
+      "a transport timeout",
+      () => Promise.reject(new DOMException("timed out", "TimeoutError")),
+      "timeout",
+    ],
+    [
+      "a 500 response",
+      () => new Response("provider-fixture-secret", { status: 500 }),
+      "status_5xx",
+    ],
     ["a 503 response", () => new Response(null, { status: 503 }), "status_5xx"],
     ["a 408 response", () => new Response(null, { status: 408 }), "status_408"],
     ["a 429 response", () => new Response(null, { status: 429 }), "status_429"],
-    ["a 302 response", () => new Response(null, { status: 302 }), "status_other"],
+    [
+      "a 302 response",
+      () => new Response(null, { status: 302 }),
+      "status_other",
+    ],
     [
       "a redirect that fetch refused to follow",
       () =>
@@ -299,31 +315,68 @@ describe("shared runtime/setup OIDC discovery", () => {
         ),
       "status_other",
     ],
-    ["a 404 response", () => new Response("provider-fixture-secret", { status: 404 }), "status_other"],
-    ["an empty 204 response", () => new Response(null, { status: 204 }), "body"],
-    ["text that is not JSON", () => new Response("invalid-provider-fixture-secret"), "body"],
+    [
+      "a 404 response",
+      () => new Response("provider-fixture-secret", { status: 404 }),
+      "status_other",
+    ],
+    [
+      "an empty 204 response",
+      () => new Response(null, { status: 204 }),
+      "body",
+    ],
+    [
+      "text that is not JSON",
+      () => new Response("invalid-provider-fixture-secret"),
+      "body",
+    ],
     ["JSON that is not an object", () => new Response("[]"), "body"],
-    ["bytes that are not UTF-8", () => new Response(new Uint8Array([0xff])), "body"],
-    ["a response over the size limit", () => new Response("x".repeat(65537)), "body"],
-    ["another issuer", () => Response.json({ ...metadata(), issuer: issuer + "/" }), "misconfigured"],
+    [
+      "bytes that are not UTF-8",
+      () => new Response(new Uint8Array([0xff])),
+      "body",
+    ],
+    [
+      "a response over the size limit",
+      () => new Response("x".repeat(65537)),
+      "body",
+    ],
+    [
+      "another issuer",
+      () => Response.json({ ...metadata(), issuer: issuer + "/" }),
+      "misconfigured",
+    ],
     [
       "no client_secret_basic support",
-      () => Response.json({ ...metadata(), token_endpoint_auth_methods_supported: ["client_secret_post"] }),
+      () =>
+        Response.json({
+          ...metadata(),
+          token_endpoint_auth_methods_supported: ["client_secret_post"],
+        }),
       "misconfigured",
     ],
     [
       "no PKCE S256 support",
-      () => Response.json({ ...metadata(), code_challenge_methods_supported: ["plain"] }),
+      () =>
+        Response.json({
+          ...metadata(),
+          code_challenge_methods_supported: ["plain"],
+        }),
       "misconfigured",
     ],
     [
       "no code response type",
-      () => Response.json({ ...metadata(), response_types_supported: ["token"] }),
+      () =>
+        Response.json({ ...metadata(), response_types_supported: ["token"] }),
       "misconfigured",
     ],
     [
       "an endpoint without HTTPS",
-      () => Response.json({ ...metadata(), jwks_uri: "http://identity.example.test/jwks" }),
+      () =>
+        Response.json({
+          ...metadata(),
+          jwks_uri: "http://identity.example.test/jwks",
+        }),
       "misconfigured",
     ],
   ] as const)(

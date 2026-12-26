@@ -35,7 +35,12 @@ const suffix = `-rc.${candidate ?? 1}`;
 const transition = `${policy.buildReceiptTransitionVersion}${suffix}`;
 const following = `${major}.${minor}.${patch + 1}${suffix}`;
 
-it.each([policy.buildReceiptTransitionVersion, transition, following, managedCandidate])(
+it.each([
+  policy.buildReceiptTransitionVersion,
+  transition,
+  following,
+  managedCandidate,
+])(
   "builds a deterministic release fixture with the expected manifest and Updater payload (%s)",
   async (version) => {
     const root = await mkdtemp(join(tmpdir(), "updater-release-fixture-"));
@@ -155,16 +160,22 @@ it.each([policy.buildReceiptTransitionVersion, transition, following, managedCan
         version,
         commit: git("rev-parse", "HEAD").toString().trim(),
       });
-      const python = ["deploy/scripts/privileged-runtime.py", "deploy/scripts/install-github-cli.py"];
+      const python = [
+        "deploy/scripts/privileged-runtime.py",
+        "deploy/scripts/install-github-cli.py",
+      ];
       expect(currentFiles).toEqual(expect.arrayContaining(python));
       expect(currentFiles).toContain("deploy/scripts/updater-slot-entry.mjs");
       expect(Object.keys(envelope.files)).toHaveLength(64);
-      for (const path of python) expect(content(path)).toEqual(await readFile(path));
+      for (const path of python)
+        expect(content(path)).toEqual(await readFile(path));
       expect(Object.keys(envelope.files)).toEqual([
         ...currentFiles.filter((path) => !python.includes(path)),
         "deploy/scripts/host-tools.mjs",
       ]);
-      expect(JSON.parse(content("deploy/updater-files.json").toString())).toEqual(Object.keys(envelope.files));
+      expect(
+        JSON.parse(content("deploy/updater-files.json").toString()),
+      ).toEqual(Object.keys(envelope.files));
       for (const [path, file] of Object.entries(envelope.files)) {
         const bytes = content(path);
         expect(bytes.length).toBe(file.bytes);

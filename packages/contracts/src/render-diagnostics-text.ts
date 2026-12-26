@@ -32,12 +32,16 @@ export function renderLogText(log: z.output<typeof renderLogSchema>): string {
     `Job ${jobId}, stage ${stage}, log SHA-256 ${sha256}`,
     `Bytes ${startByte}–${endByte} (exclusive) of ${totalBytes}; nextByte: ${String(nextByte)}.`,
     ...(startLine !== null && endLine !== undefined
-      ? [`Physical lines ${startLine}–${endLine} (inclusive). Requested line range ${rangeStatus}.`]
+      ? [
+          `Physical lines ${startLine}–${endLine} (inclusive). Requested line range ${rangeStatus}.`,
+        ]
       : startLine === null
         ? []
         : [`Starts at physical line ${startLine}.`]),
     ...(startLine === null && startByte > 0
-      ? ["Earlier bytes are available with read_render_log using startByte 0 and the same job, stage and sha256."]
+      ? [
+          "Earlier bytes are available with read_render_log using startByte 0 and the same job, stage and sha256.",
+        ]
       : []),
     ...(nextCursor !== undefined
       ? [

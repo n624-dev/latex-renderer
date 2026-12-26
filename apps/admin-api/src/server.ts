@@ -3,7 +3,10 @@ import { join } from "node:path";
 import { createAdaptorServer } from "@hono/node-server";
 import { readHttpServicesSnapshot } from "../../../deploy/scripts/http-services.mjs";
 import { waitingWork } from "../../../deploy/scripts/management-work.mjs";
-import { readHealthComponents, readWorkerHealthAsync } from "../../../deploy/scripts/worker-health.mjs";
+import {
+  readHealthComponents,
+  readWorkerHealthAsync,
+} from "../../../deploy/scripts/worker-health.mjs";
 import {
   startHttpService,
   createHttpActivity,
@@ -22,7 +25,10 @@ import {
 } from "@latex-renderer/shared";
 import { createAdminApp } from "./app.js";
 import { ImageManagerClient } from "./services/image-manager.js";
-import { recordPolicyEvents, UpdateManagerClient } from "./services/update-manager.js";
+import {
+  recordPolicyEvents,
+  UpdateManagerClient,
+} from "./services/update-manager.js";
 
 function required(name: string): string {
   const value = process.env[name];
@@ -75,7 +81,8 @@ const updateManager =
     : undefined;
 const app = createAdminApp({
   httpServices: readHttpServicesSnapshot,
-  managementWork: () => waitingWork({ imageStateDirectory: process.env.IMAGE_MANAGER_STATE_ROOT }),
+  managementWork: () =>
+    waitingWork({ imageStateDirectory: process.env.IMAGE_MANAGER_STATE_ROOT }),
   workerStatus: readWorkerHealthAsync,
   healthComponents: readHealthComponents,
   database,
@@ -149,7 +156,8 @@ async function syncPolicyAudit() {
   } catch {
     console.warn("Could not sync update policy audit events. Will retry.");
   }
-  if (!closing) policyTimer = setTimeout(() => void syncPolicyAudit(), 60 * 60_000).unref();
+  if (!closing)
+    policyTimer = setTimeout(() => void syncPolicyAudit(), 60 * 60_000).unref();
 }
 startHttpService(
   createAdaptorServer({

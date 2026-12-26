@@ -212,17 +212,28 @@ describe("normal-user CLI whole-Job retry", () => {
       { userId: "pipeline_user", scopes: ["mcp:render"] },
       [{ path: entrypoint, text: pipelineDocument() }],
     );
-    const submit = (key: string) => f.client.createSourceJob(source.id, entrypoint, key, ["pdf"], "xelatex");
+    const submit = (key: string) =>
+      f.client.createSourceJob(source.id, entrypoint, key, ["pdf"], "xelatex");
     const accepted = await submit("create-before-shortage");
     await f.runNext();
     measuredShortage(f.database);
-    const rejected = { code: "RESOURCE_SHORTAGE", status: 503, details: undefined };
-    await expect(submit("create-during-shortage")).rejects.toMatchObject(rejected);
-    await expect(f.client.retryJob(accepted.jobId, "retry-during-shortage")).rejects.toMatchObject(rejected);
+    const rejected = {
+      code: "RESOURCE_SHORTAGE",
+      status: 503,
+      details: undefined,
+    };
+    await expect(submit("create-during-shortage")).rejects.toMatchObject(
+      rejected,
+    );
+    await expect(
+      f.client.retryJob(accepted.jobId, "retry-during-shortage"),
+    ).rejects.toMatchObject(rejected);
     const result = await cli(f.origin, f.token)(accepted.jobId, "--json");
     expect(result).toMatchObject({ code: 1, stderr: "" });
     expect(JSON.parse(result.stdout) as unknown).toMatchObject({
-      success: false, command: "jobs.retry", error: { code: "RESOURCE_SHORTAGE", status: 503 },
+      success: false,
+      command: "jobs.retry",
+      error: { code: "RESOURCE_SHORTAGE", status: 503 },
     });
     expect(f.database.jobs.countActive()).toBe(0);
 
@@ -232,7 +243,12 @@ describe("normal-user CLI whole-Job retry", () => {
     const pdf = job.artifacts.find(({ type }) => type === "pdf");
     assert.ok(pdf);
     const target = join(f.root, "during-shortage.pdf");
-    await f.client.download(f.client.artifactUrl(replay.jobId, pdf.relativePath), replay.jobTicket, target, pdf);
+    await f.client.download(
+      f.client.artifactUrl(replay.jobId, pdf.relativePath),
+      replay.jobTicket,
+      target,
+      pdf,
+    );
     expect((await stat(target)).size).toBe(pdf.size);
   }, 30_000);
 });

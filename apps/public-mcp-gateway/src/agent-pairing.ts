@@ -94,7 +94,10 @@ export class GatewayAgentPairing {
     this.#codeKey = Buffer.from(key);
   }
 
-  start(session: ConsentSession, request: OAuthAuthorizationRequest | SwitchPairingRequest): string {
+  start(
+    session: ConsentSession,
+    request: OAuthAuthorizationRequest | SwitchPairingRequest,
+  ): string {
     const proof = consentProof(session, request),
       now = this.clock();
     for (let attempt = 0; attempt < 5; attempt++) {

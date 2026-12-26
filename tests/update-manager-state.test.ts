@@ -11,7 +11,8 @@ describe("Update Manager state commits", () => {
       policy: { mode: "notify" },
       available: null,
     };
-    const write = vi.fn<(next: typeof initial) => Promise<void>>()
+    const write = vi
+      .fn<(next: typeof initial) => Promise<void>>()
       .mockResolvedValue()
       .mockImplementationOnce(() => firstWrite);
     const state = createUpdateManagerState(initial, write);
@@ -24,7 +25,9 @@ describe("Update Manager state commits", () => {
     expect(state.current).toBe(initial);
 
     finish();
-    await expect(automatic).resolves.toMatchObject({ policy: { mode: "automatic" } });
+    await expect(automatic).resolves.toMatchObject({
+      policy: { mode: "automatic" },
+    });
     await expect(notify).resolves.toMatchObject({ policy: { mode: "notify" } });
     await release;
     expect(state.current).toEqual(write.mock.lastCall?.[0]);
@@ -35,15 +38,22 @@ describe("Update Manager state commits", () => {
   });
 
   it("preserves committed state after a failed write and allows later updates", async () => {
-    const write = vi.fn<() => Promise<void>>()
+    const write = vi
+      .fn<() => Promise<void>>()
       .mockResolvedValue()
       .mockRejectedValueOnce(new Error("disk full"));
-    const initial: { policy: { mode: string }; lastError?: string } = { policy: { mode: "notify" } };
+    const initial: { policy: { mode: string }; lastError?: string } = {
+      policy: { mode: "notify" },
+    };
     const state = createUpdateManagerState(initial, write);
 
-    await expect(state.update({ policy: { mode: "automatic" } })).rejects.toThrow("disk full");
+    await expect(
+      state.update({ policy: { mode: "automatic" } }),
+    ).rejects.toThrow("disk full");
     expect(state.current).toBe(initial);
-    await expect(state.update({ lastError: "disk full" })).resolves.toMatchObject({
+    await expect(
+      state.update({ lastError: "disk full" }),
+    ).resolves.toMatchObject({
       policy: { mode: "notify" },
       lastError: "disk full",
     });

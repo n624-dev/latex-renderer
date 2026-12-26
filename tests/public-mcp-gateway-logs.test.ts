@@ -289,9 +289,13 @@ it("keeps payloads out of gateway logs during requests and failed download strea
     };
     upstream
       .mockImplementationOnce(answer(metadata))
-      .mockImplementationOnce(answer({ ...metadata, data: pdf.toString("base64") }))
+      .mockImplementationOnce(
+        answer({ ...metadata, data: pdf.toString("base64") }),
+      )
       .mockImplementationOnce(answer(metadata))
-      .mockImplementationOnce(answer({ ...metadata, [upstreamBody]: pdf.toString() }));
+      .mockImplementationOnce(
+        answer({ ...metadata, [upstreamBody]: pdf.toString() }),
+      );
     expect(await download()).toEqual({ status: 200, body: pdf.toString() });
     // Every Renderer call made for one download, including streamed chunks,
     // carries that download's request ID.
@@ -338,10 +342,12 @@ it("keeps payloads out of gateway logs during requests and failed download strea
       expect.stringContaining('"event":"public_mcp_gateway.cleanup"'),
     );
     expect(error.mock.calls).toEqual([
-      [JSON.stringify({
-        event: "public_mcp_gateway.stream_failed",
-        requestId: upstreamRequestIds[2],
-      })],
+      [
+        JSON.stringify({
+          event: "public_mcp_gateway.stream_failed",
+          requestId: upstreamRequestIds[2],
+        }),
+      ],
     ]);
 
     // Keep the final write buffered after the download reader has closed.
@@ -349,7 +355,9 @@ it("keeps payloads out of gateway logs during requests and failed download strea
     const final = Buffer.alloc(512 * 1024);
     const large = { ...metadata, size: final.length };
     let release!: () => void;
-    const ready = new Promise<void>((resolve) => { release = resolve; });
+    const ready = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     upstream.mockResolvedValueOnce(large).mockImplementationOnce(async () => {
       await ready;
       return { ...large, data: final.toString("base64") };
@@ -361,7 +369,10 @@ it("keeps payloads out of gateway logs during requests and failed download strea
     const headers = once(client, "response");
     client.end();
     try {
-      const [, outgoing] = (await received) as [IncomingMessage, ServerResponse];
+      const [, outgoing] = (await received) as [
+        IncomingMessage,
+        ServerResponse,
+      ];
       const [response] = (await headers) as [IncomingMessage];
       const id = response.headers["x-request-id"];
       expect(id).toMatch(/^[a-f0-9-]{36}$/);
@@ -373,10 +384,12 @@ it("keeps payloads out of gateway logs during requests and failed download strea
       client.destroy();
       await closed;
       expect(error.mock.calls).toEqual([
-        [JSON.stringify({
-          event: "public_mcp_gateway.stream_failed",
-          requestId: id,
-        })],
+        [
+          JSON.stringify({
+            event: "public_mcp_gateway.stream_failed",
+            requestId: id,
+          }),
+        ],
       ]);
     } finally {
       release();
@@ -455,6 +468,11 @@ it("logs one correlated failure on cancellation during a pending read", async ()
   await reader.cancel("cancelled");
   await pending;
   expect(log.mock.calls).toEqual([
-    [JSON.stringify({ event: "public_mcp_gateway.stream_failed", requestId: "download" })],
+    [
+      JSON.stringify({
+        event: "public_mcp_gateway.stream_failed",
+        requestId: "download",
+      }),
+    ],
   ]);
 });

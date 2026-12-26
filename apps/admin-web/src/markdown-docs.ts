@@ -75,7 +75,6 @@ const sourceFiles = [
 
 const navigationGroups = [
   {
-
     slugs: [
       "index",
       "web",
@@ -91,7 +90,6 @@ const navigationGroups = [
     ],
   },
   {
-
     slugs: [
       "self-hosting",
       "server-setup",
@@ -102,7 +100,6 @@ const navigationGroups = [
     ],
   },
   {
-
     slugs: ["api", "security", "contributing", "reference"],
   },
 ];
@@ -167,12 +164,14 @@ function renderPage(
     document.slug === "contributing"
       ? ""
       : `<p><a href="${url("contributing")}">${escapeHtml(t("docsFeedback"))}</a></p>`;
-  const indexUrl = language === undefined
-    ? "/assets/docs-search.json"
-    : `/${language}/assets/docs-search.json`;
-  const html = language === "ja"
-    ? document.html.replaceAll('href="/docs/', 'href="/ja/docs/')
-    : document.html;
+  const indexUrl =
+    language === undefined
+      ? "/assets/docs-search.json"
+      : `/${language}/assets/docs-search.json`;
+  const html =
+    language === "ja"
+      ? document.html.replaceAll('href="/docs/', 'href="/ja/docs/')
+      : document.html;
   return shell(
     document.title,
     `<div class="docs-layout">
@@ -285,7 +284,11 @@ function loadPublicDoc(
 /** Identify what a reader sees. Commit IDs would not survive squash merges and
  * are absent from shallow clones and release archives. */
 export function documentRevision(
-  { slug, title, description }: Pick<PublicDoc, "slug" | "title" | "description">,
+  {
+    slug,
+    title,
+    description,
+  }: Pick<PublicDoc, "slug" | "title" | "description">,
   markdown: string,
 ): string {
   const text = markdown.replaceAll("\r\n", "\n").trim();
@@ -345,7 +348,10 @@ export function renderMarkdown(markdown: string): string {
 function renderMarkdownDocument(
   markdown: string,
   locale: DisplayLocale = "ja",
-): Pick<PublicDoc, "html" | "headings" | "searchableMarkdown" | "anchorAliases"> {
+): Pick<
+  PublicDoc,
+  "html" | "headings" | "searchableMarkdown" | "anchorAliases"
+> {
   const headings: PublicDocHeading[] = [];
   const marked = new Marked();
   const tokens = marked.lexer(markdown, { gfm: true });
@@ -450,7 +456,11 @@ function historicalDetails(token: Token): boolean {
   );
 }
 
-function headingId(text: string): { id: string; label: string; suffix: string } {
+function headingId(text: string): {
+  id: string;
+  label: string;
+  suffix: string;
+} {
   const explicit = text.match(
     / \{#([\p{Letter}\p{Number}][\p{Letter}\p{Number}-]*)\}$/u,
   );
@@ -490,4 +500,6 @@ export function getPublicDocs(locale: DisplayLocale): readonly PublicDoc[] {
   return localizedDocs.getOrCreate(locale, () => loadDocs(locale));
 }
 
-export const publicDocSlugs = sourceFiles.map((filename) => filename.slice(0, -3));
+export const publicDocSlugs = sourceFiles.map((filename) =>
+  filename.slice(0, -3),
+);

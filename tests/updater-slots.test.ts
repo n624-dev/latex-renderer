@@ -302,7 +302,9 @@ it("requires the release E2E before upload and grants it no publishing authority
     "deploy/scripts/update-manager-helper-launcher.sh",
     "utf8",
   );
-  expect(entry).toContain("/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py updater-helper");
+  expect(entry).toContain(
+    "/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py updater-helper",
+  );
   expect(entry).not.toContain("/current/");
   const production = await readFile(
     "deploy/scripts/updater-bootstrap.mjs",
@@ -330,7 +332,9 @@ it("packages the complete relative import closure of the runnable controllers", 
       ).toHaveProperty(`deploy/scripts/${match[1] ?? ""}`);
     }
     expect(() =>
-      execFileSync(process.execPath, ["--check", join(source, path)], { stdio: "pipe" }),
+      execFileSync(process.execPath, ["--check", join(source, path)], {
+        stdio: "pipe",
+      }),
     ).not.toThrow();
   }
 });
@@ -353,7 +357,10 @@ it.skipIf(process.platform !== "linux").each(["activate", "recover"])(
     const f = await fixture();
     const unused = join(f.slots.root, "slots", await f.stage("9.2.0"));
     // Model root ownership with the fixture user in the isolated policy copy.
-    const policy = await readFile("deploy/scripts/updater-slot-entry.mjs", "utf8");
+    const policy = await readFile(
+      "deploy/scripts/updater-slot-entry.mjs",
+      "utf8",
+    );
     await writeFile(
       join(f.root, "policy.mjs"),
       policy.replaceAll("uid = 0", "uid = process.getuid()"),
@@ -410,12 +417,21 @@ it("lets only recovery that stops services hold the MCP agent", () => {
   `;
   const allowed = (...args: string[]) =>
     JSON.parse(
-      execFileSync(process.execPath, ["--input-type=module", "-e", program, ...args], {
-        encoding: "utf8",
-      }),
+      execFileSync(
+        process.execPath,
+        ["--input-type=module", "-e", program, ...args],
+        {
+          encoding: "utf8",
+        },
+      ),
     ) as unknown;
   expect(allowed("helper")).toEqual([true, true, false, false]);
   // The program has no path in argv, so the operation is the third entry.
   expect(allowed("points", "-", "create")).toEqual([true, true, false, false]);
-  expect(allowed("points", "-", "acknowledge")).toEqual([false, false, false, false]);
+  expect(allowed("points", "-", "acknowledge")).toEqual([
+    false,
+    false,
+    false,
+    false,
+  ]);
 });

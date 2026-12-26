@@ -31,7 +31,11 @@ it("keeps Job metadata in Admin CLI quota diagnostics", () => {
     storageGuidance: "Review completed Jobs in History.",
   };
   const error = new AdminHttpError(429, {
-    error: { code: "USER_STORAGE_QUOTA", message: "User storage quota is exhausted", details },
+    error: {
+      code: "USER_STORAGE_QUOTA",
+      message: "User storage quota is exhausted",
+      details,
+    },
   });
   const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
   try {
@@ -65,7 +69,8 @@ const response = {
   reverseProxyWarning: {
     code: "REVERSE_PROXY_OUTDATED",
     message: "reverse proxy configuration is outdated",
-    guidance: "Re-run server setup --web --ingress or merge the documented routes.",
+    guidance:
+      "Re-run server setup --web --ingress or merge the documented routes.",
   },
 };
 const updateResult = {
@@ -326,7 +331,10 @@ const cases: Record<string, Case | null> = {
   "tex country": null,
   "tex country set": api("POST /tex-environment/country", "JP"),
   "tex country clear": api("POST /tex-environment/country"),
-  "tex policy": api("POST /tex-environment/update-policy", `--normal monthly --security off ${reason}`),
+  "tex policy": api(
+    "POST /tex-environment/update-policy",
+    `--normal monthly --security off ${reason}`,
+  ),
   "tex operation": api(
     `GET /tex-environment/operations/${tex}`,
     tex,
@@ -441,11 +449,22 @@ async function fixture(
     const path = req.url?.replace(/^\/admin\/api\/v1/, "") ?? "";
     const call = `${req.method ?? ""} ${path}`;
     requests.push(call);
-    if (["POST /tex-environment/update-policy", "POST /tex-environment/apply", "POST /tex-environment/rollback", "PATCH /system/config"].includes(call)) {
+    if (
+      [
+        "POST /tex-environment/update-policy",
+        "POST /tex-environment/apply",
+        "POST /tex-environment/rollback",
+        "PATCH /system/config",
+      ].includes(call)
+    ) {
       let body = "";
       req.setEncoding("utf8");
-      req.on("data", (chunk: string) => { body += chunk; });
-      req.on("end", () => { texBodies.push(JSON.parse(body) as unknown); });
+      req.on("data", (chunk: string) => {
+        body += chunk;
+      });
+      req.on("end", () => {
+        texBodies.push(JSON.parse(body) as unknown);
+      });
     }
     if (reply) return reply(call, res);
     if (req.headers.authorization !== "Bearer fixture-admin")
@@ -524,18 +543,25 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
       let stdout = "";
       let stderr = "";
       const stdin = Readable.from(input === undefined ? [] : [input]);
-      const out = vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
-        stdout += String(chunk);
-        return true;
-      });
-      const err = vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
-        stderr += String(chunk);
-        return true;
-      });
+      const out = vi
+        .spyOn(process.stdout, "write")
+        .mockImplementation((chunk) => {
+          stdout += String(chunk);
+          return true;
+        });
+      const err = vi
+        .spyOn(process.stderr, "write")
+        .mockImplementation((chunk) => {
+          stderr += String(chunk);
+          return true;
+        });
       try {
         for (const [key, value] of Object.entries(env))
           if (value !== process.env[key]) vi.stubEnv(key, value);
-        const code = await runAdminCli([process.execPath, entry, ...args], stdin);
+        const code = await runAdminCli(
+          [process.execPath, entry, ...args],
+          stdin,
+        );
         return { code, stdout, stderr };
       } finally {
         vi.unstubAllEnvs();
@@ -587,18 +613,32 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
       );
       expect(requests.splice(0), path).toEqual(test.requests);
       if (path === "system config set")
-        expect(texBodies.splice(0)).toEqual([{ key: "max_queue_length", value: 40, reason: "Maintenance" }]);
+        expect(texBodies.splice(0)).toEqual([
+          { key: "max_queue_length", value: 40, reason: "Maintenance" },
+        ]);
       if (path === "tex policy")
-        expect(texBodies.splice(0)).toEqual([{
-          normalAutoUpdateMode: "monthly", securityAutoUpdateEnabled: false, reason: "Maintenance",
-        }]);
+        expect(texBodies.splice(0)).toEqual([
+          {
+            normalAutoUpdateMode: "monthly",
+            securityAutoUpdateEnabled: false,
+            reason: "Maintenance",
+          },
+        ]);
       if (path === "tex apply")
-        expect(texBodies.splice(0)).toEqual([{
-          selector: { mode: "latest", value: null }, languages: [], autoUpdate: false,
-          overrideSecurityUpdate: true, rebuildIfMissing: true, reason: "Maintenance",
-        }]);
+        expect(texBodies.splice(0)).toEqual([
+          {
+            selector: { mode: "latest", value: null },
+            languages: [],
+            autoUpdate: false,
+            overrideSecurityUpdate: true,
+            rebuildIfMissing: true,
+            reason: "Maintenance",
+          },
+        ]);
       if (path === "tex rollback")
-        expect(texBodies.splice(0)).toEqual([{ overrideSecurityUpdate: true, reason: "Maintenance" }]);
+        expect(texBodies.splice(0)).toEqual([
+          { overrideSecurityUpdate: true, reason: "Maintenance" },
+        ]);
       expect(invoked.stdout + invoked.stderr, path).not.toContain(password);
       expect(invoked.stdout + invoked.stderr, path).not.toContain(loginKey);
       if (
@@ -624,11 +664,18 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
         ]);
       } else expect(invoked.stderr, path).toBe("");
     }
-    const preview = await invoke(["system", "config", "preview", "source_retention_hours", "336"]);
+    const preview = await invoke([
+      "system",
+      "config",
+      "preview",
+      "source_retention_hours",
+      "336",
+    ]);
     expect(preview).toEqual({
       code: 0,
       stderr: "",
-      stdout: "source_retention_hours · 168 hours → 336 hours\n" +
+      stdout:
+        "source_retention_hours · 168 hours → 336 hours\n" +
         "Existing items changed: 0. Applies to newly admitted jobs.\n" +
         "A future one-off render can extend the deadline of an existing shared Source.\n",
     });
@@ -638,32 +685,48 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
 });
 
 it("shows localized configured and capped retention durations", async () => {
-  await fixture(async (env) => {
-    const result = await run(
-      ["system", "config", "preview", "log_retention_hours", "48"],
-      { ...env, LC_ALL: "fr_FR.UTF-8" },
-    );
-    expect(result).toEqual({
-      code: 0,
-      stderr: "",
-      stdout: "log_retention_hours · Configuré · 24\u00a0heures → 48\u00a0heures\n" +
-        "Durée effective des tâches ponctuelles · 12\u00a0heures → 12\u00a0heures\n" +
-        "Durée effective des tâches de projet · 24\u00a0heures → 36\u00a0heures\n" +
-        "Éléments existants affectés : 0. S’applique aux nouvelles tâches acceptées.\n",
-    });
-  }, (call, res) => {
-    expect(call).toBe("GET /system/config/preview?key=log_retention_hours&value=48");
-    send(res, {
-      key: "log_retention_hours", currentValue: 24, proposedValue: 48, unit: "hours", existingItemsChanged: 0,
-      effectiveHours: { oneOff: { current: 12, proposed: 12 }, project: { current: 24, proposed: 36 } },
-    });
-  });
+  await fixture(
+    async (env) => {
+      const result = await run(
+        ["system", "config", "preview", "log_retention_hours", "48"],
+        { ...env, LC_ALL: "fr_FR.UTF-8" },
+      );
+      expect(result).toEqual({
+        code: 0,
+        stderr: "",
+        stdout:
+          "log_retention_hours · Configuré · 24\u00a0heures → 48\u00a0heures\n" +
+          "Durée effective des tâches ponctuelles · 12\u00a0heures → 12\u00a0heures\n" +
+          "Durée effective des tâches de projet · 24\u00a0heures → 36\u00a0heures\n" +
+          "Éléments existants affectés : 0. S’applique aux nouvelles tâches acceptées.\n",
+      });
+    },
+    (call, res) => {
+      expect(call).toBe(
+        "GET /system/config/preview?key=log_retention_hours&value=48",
+      );
+      send(res, {
+        key: "log_retention_hours",
+        currentValue: 24,
+        proposedValue: 48,
+        unit: "hours",
+        existingItemsChanged: 0,
+        effectiveHours: {
+          oneOff: { current: 12, proposed: 12 },
+          project: { current: 24, proposed: 36 },
+        },
+      });
+    },
+  );
 });
 
 it("accepts a percentage or off only for pressure limits", async () => {
   await fixture(async (env, _path, requests, bodies) => {
     const set = (key: string, value: string) =>
-      run(["system", "config", "set", key, value, "--reason", "review", "--yes"], env);
+      run(
+        ["system", "config", "set", key, value, "--reason", "review", "--yes"],
+        env,
+      );
     const key = "renderer_memory_psi_limit_percent";
     expect((await set(key, "12.5")).code).toBe(0);
     expect((await set(key, "off")).code).toBe(0);
@@ -689,22 +752,29 @@ it("shows the affected image warning in TeX status without changing JSON output"
       securityCheckedAt: "2026-12-03T12:00:00.000Z",
     },
     runningAffectedImage: {
-      message: "Running an affected image", advisoryIds: ["LR-CLI"], cves: ["CVE-2026-12345"],
+      message: "Running an affected image",
+      advisoryIds: ["LR-CLI"],
+      cves: ["CVE-2026-12345"],
       retryAt: "2026-12-03T13:00:00.000Z",
     },
   };
-  await fixture(async (env) => {
-    const human = await run(["tex", "status"], env);
-    expect(human.code).toBe(0);
-    expect(human.stderr).toContain("WARNING: Running an affected image (LR-CLI, CVE-2026-12345).");
-    const json = await run(["tex", "status", "--json"], env);
-    expect(json.code).toBe(0);
-    expect(json.stderr).toBe("");
-    expect(JSON.parse(json.stdout)).toEqual(state);
-  }, (call, res) => {
-    expect(call).toBe("GET /tex-environment/state");
-    send(res, state);
-  });
+  await fixture(
+    async (env) => {
+      const human = await run(["tex", "status"], env);
+      expect(human.code).toBe(0);
+      expect(human.stderr).toContain(
+        "WARNING: Running an affected image (LR-CLI, CVE-2026-12345).",
+      );
+      const json = await run(["tex", "status", "--json"], env);
+      expect(json.code).toBe(0);
+      expect(json.stderr).toBe("");
+      expect(JSON.parse(json.stdout)).toEqual(state);
+    },
+    (call, res) => {
+      expect(call).toBe("GET /tex-environment/state");
+      send(res, state);
+    },
+  );
 });
 
 it("reports safe codes for parser, local, authentication and transport failures", async () => {
@@ -832,24 +902,27 @@ it("keeps the TeX operation ID on reconnect and treats an unrelated snapshot as 
 it.each([
   ["C.UTF-8", "TeX environment: reconnecting to Admin API..."],
   ["ja_JP.UTF-8", "TeX環境：Admin APIへ再接続中…"],
-])("reports TeX reconnect progress in the %s locale", async (locale, message) => {
-  let polls = 0;
-  await fixture(
-    async (env) => {
-      const result = await run(["tex", "revalidate", ...words(reason)], {
-        ...env,
-        LC_ALL: locale,
-      });
-      expect(result.code).toBe(0);
-      expect(result.stderr.trimEnd().split("\n")).toContain(message);
-    },
-    (call, res) => {
-      if (call.startsWith("POST ")) send(res, { id: tex }, 202);
-      else if (polls++ === 0) res.destroy();
-      else send(res, texResult);
-    },
-  );
-});
+])(
+  "reports TeX reconnect progress in the %s locale",
+  async (locale, message) => {
+    let polls = 0;
+    await fixture(
+      async (env) => {
+        const result = await run(["tex", "revalidate", ...words(reason)], {
+          ...env,
+          LC_ALL: locale,
+        });
+        expect(result.code).toBe(0);
+        expect(result.stderr.trimEnd().split("\n")).toContain(message);
+      },
+      (call, res) => {
+        if (call.startsWith("POST ")) send(res, { id: tex }, 202);
+        else if (polls++ === 0) res.destroy();
+        else send(res, texResult);
+      },
+    );
+  },
+);
 
 it("does not resubmit an update when the acceptance reply is lost", async () => {
   await fixture(

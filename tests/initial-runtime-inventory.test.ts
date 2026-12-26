@@ -46,15 +46,22 @@ getent(){ printf 'fixture:x:10000:10000::%s:/bin/sh\n' "$FIXTURE_ROOT"; }
 `;
   const token = join(root, "token");
   await writeFile(token, "fixture".repeat(6));
-  await writeFile(join(root, "images.json"), JSON.stringify({
-    runtimes: [{ Id: image, Config: { Labels: {} } }],
-    bases: [],
-    languages: [],
-  }));
+  await writeFile(
+    join(root, "images.json"),
+    JSON.stringify({
+      runtimes: [{ Id: image, Config: { Labels: {} } }],
+      bases: [],
+      languages: [],
+    }),
+  );
   const run = (extra: Record<string, string> = {}) =>
     spawnSync("sh", ["-s", "--", "--cold"], {
       input:
-        mocks + source.replaceAll("/usr/local/bin/node", JSON.stringify(process.execPath)),
+        mocks +
+        source.replaceAll(
+          "/usr/local/bin/node",
+          JSON.stringify(process.execPath),
+        ),
       encoding: "utf8",
       timeout: 10000,
       env: {
@@ -97,7 +104,11 @@ describe.skipIf(process.platform === "win32")(
       "clears inherited setgid on first creation and interrupted directories (interrupted=%s)",
       async (interrupted) => {
         const f = await fixture();
-        await writeFile(join(f.root, "docker-build-proxies.json"), '{"proxies": {}}', { mode: 0o600 });
+        await writeFile(
+          join(f.root, "docker-build-proxies.json"),
+          '{"proxies": {}}',
+          { mode: 0o600 },
+        );
         await chmod(f.root, 0o2770);
         if (interrupted) {
           await mkdir(f.inventory);

@@ -8,9 +8,18 @@ import {
   REMOTE_MCP_MAX_INLINE_ARTIFACT_BYTES,
   type RemoteRenderService,
 } from "@latex-renderer/remote-mcp-core";
-import { rendererMcpResourceUris, sourceDownloadTargetSchema, staleExportDescriptor } from "@latex-renderer/contracts";
+import {
+  rendererMcpResourceUris,
+  sourceDownloadTargetSchema,
+  staleExportDescriptor,
+} from "@latex-renderer/contracts";
 import type { rendererMcpResourceDefinitions } from "@latex-renderer/contracts/renderer-mcp-definitions";
-import { AppError, publicPreviewErrorDetails, safeError, sha256Hex } from "@latex-renderer/shared";
+import {
+  AppError,
+  publicPreviewErrorDetails,
+  safeError,
+  sha256Hex,
+} from "@latex-renderer/shared";
 import {
   localizedDiagnostic,
   localizedStorageQuotaDetails,
@@ -61,21 +70,44 @@ export function registerSourceResources(
           path: paths[0],
         });
         const sha256 = resourceVariable(variables.sha256);
-        if (!target.success || !/^[a-f0-9]{64}$/.test(sha256) ||
-          paths.length !== (name === "source-file" ? 1 : 0) || uri.hash || uri.username || uri.password || uri.port)
-          throw new ProtocolError(ProtocolErrorCode.InvalidParams, "Invalid Source resource URI");
+        if (
+          !target.success ||
+          !/^[a-f0-9]{64}$/.test(sha256) ||
+          paths.length !== (name === "source-file" ? 1 : 0) ||
+          uri.hash ||
+          uri.username ||
+          uri.password ||
+          uri.port
+        )
+          throw new ProtocolError(
+            ProtocolErrorCode.InvalidParams,
+            "Invalid Source resource URI",
+          );
         const operation = "read_source_resource";
         try {
           renders.enforceRateLimit(identity.userId, operation, 60);
-          const result = binaryResource(uri, await renders.sourceResource(identity, target.data, sha256, signal));
-          renders.auditToolCall(identity, operation, "success", { sourceId: target.data.sourceId });
+          const result = binaryResource(
+            uri,
+            await renders.sourceResource(identity, target.data, sha256, signal),
+          );
+          renders.auditToolCall(identity, operation, "success", {
+            sourceId: target.data.sourceId,
+          });
           return result;
         } catch (error) {
           const { code, status } = safeError(error);
-          renders.auditToolCall(identity, operation, "failure", { sourceId: target.data.sourceId, code, status });
+          renders.auditToolCall(identity, operation, "failure", {
+            sourceId: target.data.sourceId,
+            code,
+            status,
+          });
           throw new ProtocolError(
-            status < 500 ? ProtocolErrorCode.InvalidParams : ProtocolErrorCode.InternalError,
-            code === "ARTIFACT_TOO_LARGE" ? "Use the protected Source download link" : "Source resource unavailable",
+            status < 500
+              ? ProtocolErrorCode.InvalidParams
+              : ProtocolErrorCode.InternalError,
+            code === "ARTIFACT_TOO_LARGE"
+              ? "Use the protected Source download link"
+              : "Source resource unavailable",
             { code },
           );
         }
@@ -294,7 +326,9 @@ async function readResourceArtifact(
           localizedDiagnostic(safe.message, identity.locale),
           quota.storageUsage,
           quota.storageGuidance,
-        ].filter(Boolean).join("\n"),
+        ]
+          .filter(Boolean)
+          .join("\n"),
         { code: safe.code, ...publicPreviewErrorDetails(error) },
       );
     throw error;

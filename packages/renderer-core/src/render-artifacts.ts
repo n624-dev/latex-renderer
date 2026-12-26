@@ -195,15 +195,20 @@ export class RendererArtifactReads {
       ["expired", "deleted", "deleting"].includes(job.status) ||
       (this.database.artifacts.hasPublishedLog(job.id, path) &&
         Date.parse(
-          renderArtifactExpiry(this.database, job, this.artifactRetentionHours, "log"),
+          renderArtifactExpiry(
+            this.database,
+            job,
+            this.artifactRetentionHours,
+            "log",
+          ),
         ) <= Date.now())
     )
-      throw new AppError(
-        "LOG_EXPIRED",
-        "The compile log has expired",
-        410,
-      );
-    throw new AppError("LOG_NOT_FOUND", "The compile log is not available", 404);
+      throw new AppError("LOG_EXPIRED", "The compile log has expired", 410);
+    throw new AppError(
+      "LOG_NOT_FOUND",
+      "The compile log is not available",
+      404,
+    );
   }
 
   private async logWindow(

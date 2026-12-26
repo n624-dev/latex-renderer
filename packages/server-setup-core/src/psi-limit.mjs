@@ -11,7 +11,8 @@ export const PSI_LIMIT_DEFAULTS = Object.freeze({ memory: 10, io: 50 });
 export function parsePsiLimit(value) {
   if (value === "off") return value;
   if (typeof value !== "string" && typeof value !== "number") return undefined;
-  if (!/^(?:0|[1-9]\d{0,2})(?:\.\d{1,2})?$/.test(String(value))) return undefined;
+  if (!/^(?:0|[1-9]\d{0,2})(?:\.\d{1,2})?$/.test(String(value)))
+    return undefined;
   const percent = Number(value);
   return percent > 0 && percent <= 100 ? percent : undefined;
 }

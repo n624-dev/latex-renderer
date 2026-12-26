@@ -63,7 +63,10 @@ function previewFailureDetails(row: PreviewRequest) {
 /** A failed page can be requested again after this delay, within its attempts. */
 const previewRetryDelayMs = 60_000;
 
-export function previewFailure(row: PreviewRequest, timestamp: string): AppError {
+export function previewFailure(
+  row: PreviewRequest,
+  timestamp: string,
+): AppError {
   const failure = previewFailureDetails(row);
   const waitMs =
     Date.parse(row.updated_at) + previewRetryDelayMs - Date.parse(timestamp);
@@ -73,16 +76,20 @@ export function previewFailure(row: PreviewRequest, timestamp: string): AppError
       ? { retryAfterSeconds: Math.ceil(waitMs / 1000) }
       : {}),
   };
-  let message = "Preview could not be generated. The original PDF is still available.";
+  let message =
+    "Preview could not be generated. The original PDF is still available.";
   if (details.previewErrorCode === "PREVIEW_RUNTIME_AFFECTED")
-    message = "The preview Runtime is affected by a security advisory and no verified replacement is available. The original PDF is still available.";
+    message =
+      "The preview Runtime is affected by a security advisory and no verified replacement is available. The original PDF is still available.";
   else if (details.previewErrorCode === "PREVIEW_RUNTIME_UNVERIFIED")
-    message = "The preview Runtime could not be verified against signed security advisories. The original PDF is still available.";
+    message =
+      "The preview Runtime could not be verified against signed security advisories. The original PDF is still available.";
   else if (
     details.previewErrorCode === "INSUFFICIENT_STORAGE" ||
     details.previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED"
   )
-    message = "Preview could not be generated because storage is insufficient. The original PDF is still available.";
+    message =
+      "Preview could not be generated because storage is insufficient. The original PDF is still available.";
   return new AppError("PREVIEW_FAILED", message, 409, details);
 }
 
@@ -149,7 +156,8 @@ export class PreviewsRepository {
   } {
     const document = this.document(jobId);
     if (!document || !this.matchingPdf(document, policy)) return {};
-    if (this.expiration(jobId, policy)) return { document, previewExpired: true };
+    if (this.expiration(jobId, policy))
+      return { document, previewExpired: true };
 
     // Regular renders generate page 1 eagerly. Draft previews are on demand.
     const artifacts = new ArtifactsRepository(this.db);
@@ -199,10 +207,15 @@ export class PreviewsRepository {
       new OutputStagesRepository(this.db).retentionStart(
         jobId,
         job.completed_at ?? job.updated_at,
-      ) > artifactAvailabilityCutoff({
-        ...policy,
-        retentionHours: artifactHoursForJob(job, policy.retentionHours, "preview"),
-      }) ||
+      ) >
+        artifactAvailabilityCutoff({
+          ...policy,
+          retentionHours: artifactHoursForJob(
+            job,
+            policy.retentionHours,
+            "preview",
+          ),
+        }) ||
       !new ArtifactsRepository(this.db).hasPublishedPdf(jobId)
     )
       return undefined;
@@ -238,7 +251,8 @@ export class PreviewsRepository {
       const failure = previewFailure(prior, timestamp);
       if (
         failure.details?.retryable !== true ||
-        Date.parse(timestamp) - Date.parse(prior.updated_at) < previewRetryDelayMs
+        Date.parse(timestamp) - Date.parse(prior.updated_at) <
+          previewRetryDelayMs
       )
         throw failure;
     }
@@ -284,16 +298,20 @@ export class PreviewsRepository {
     return changed.changes === 1 ? this.get(next.job_id, next.page) : undefined;
   }
   renew(request: PreviewRequest, workerId: string, timestamp: string): boolean {
-    return this.db.prepare(
-      `UPDATE job_preview_requests SET lease_expires_at=?
+    return (
+      this.db
+        .prepare(
+          `UPDATE job_preview_requests SET lease_expires_at=?
        WHERE sequence=? AND status='running' AND lease_owner=? AND attempt=? AND lease_expires_at>?`,
-    ).run(
-      new Date(Date.parse(timestamp) + previewLeaseMs).toISOString(),
-      request.sequence,
-      workerId,
-      request.attempt,
-      timestamp,
-    ).changes === 1;
+        )
+        .run(
+          new Date(Date.parse(timestamp) + previewLeaseMs).toISOString(),
+          request.sequence,
+          workerId,
+          request.attempt,
+          timestamp,
+        ).changes === 1
+    );
   }
   busy(): boolean {
     return (
@@ -374,11 +392,13 @@ export class PreviewsRepository {
     );
   }
   requeue(request: PreviewRequest, workerId: string, timestamp: string) {
-    this.db.prepare(
-      `UPDATE job_preview_requests SET status='queued',attempt=attempt-1,reserved_bytes=0,
+    this.db
+      .prepare(
+        `UPDATE job_preview_requests SET status='queued',attempt=attempt-1,reserved_bytes=0,
        lease_owner=NULL,lease_expires_at=NULL,updated_at=?
        WHERE sequence=? AND status='running' AND lease_owner=? AND attempt=?`,
-    ).run(timestamp, request.sequence, workerId, request.attempt);
+      )
+      .run(timestamp, request.sequence, workerId, request.attempt);
   }
 
   finish(

@@ -14,7 +14,11 @@ export class UpdateManagerWriteError extends Error {
   }
 }
 
-export function createUpdateManagerState(initial, write, now = () => new Date()) {
+export function createUpdateManagerState(
+  initial,
+  write,
+  now = () => new Date(),
+) {
   let current = initial;
   let pending = Promise.resolve();
   let recoveryError = null;
@@ -46,7 +50,10 @@ export function createUpdateManagerState(initial, write, now = () => new Date())
         current = next;
         return next;
       });
-      pending = commit.then(() => {}, () => {});
+      pending = commit.then(
+        () => {},
+        () => {},
+      );
       return commit;
     },
   };
@@ -56,8 +63,14 @@ export function createUpdateManagerState(initial, write, now = () => new Date())
 // decision may read them, and losing them must not change an operation.
 const stepId = /^[a-z][a-z0-9-]{0,39}$/;
 const stepStates = new Set([
-  "planned", "running", "succeeded", "skipped",
-  "not-run", "failed", "interrupted", "unconfirmed",
+  "planned",
+  "running",
+  "succeeded",
+  "skipped",
+  "not-run",
+  "failed",
+  "interrupted",
+  "unconfirmed",
 ]);
 
 /** Root-written steps of the privileged helper and its deployment driver. */
@@ -98,7 +111,11 @@ export function startStep(
 }
 
 /** Close every open step once the result of the operation is known. */
-export function settleProgress(progress, status, at = new Date().toISOString()) {
+export function settleProgress(
+  progress,
+  status,
+  at = new Date().toISOString(),
+) {
   for (const step of progress?.steps ?? []) {
     if (step.status === "running") closeStep(step, status, at);
     else if (step.status === "planned")
@@ -112,10 +129,13 @@ export function storedProgress(value) {
   const text = (entry) => typeof entry === "string" && entry.length <= 64;
   const count = (entry) => Number.isSafeInteger(entry) && entry >= 0;
   const pick = (source, keys, valid) =>
-    Object.fromEntries(keys.filter((key) => valid(source[key])).map((key) => [key, source[key]]));
+    Object.fromEntries(
+      keys.filter((key) => valid(source[key])).map((key) => [key, source[key]]),
+    );
   const steps = [];
   for (const step of value.steps) {
-    if (!stepId.test(step?.id ?? "") || !stepStates.has(step.status)) return undefined;
+    if (!stepId.test(step?.id ?? "") || !stepStates.has(step.status))
+      return undefined;
     steps.push({
       id: step.id,
       status: step.status,
@@ -144,9 +164,10 @@ export function mergeHelperProgress(progress, operationId, contents) {
  * so leave it out instead of calling it skipped or done. */
 export function dropUnreported(progress, before) {
   if (!progress) return;
-  const end = before === undefined
-    ? progress.steps.length
-    : progress.steps.findIndex((step) => step.id === before);
+  const end =
+    before === undefined
+      ? progress.steps.length
+      : progress.steps.findIndex((step) => step.id === before);
   progress.steps = progress.steps.filter(
     (step, index) => index >= end || step.status !== "planned",
   );
@@ -154,7 +175,11 @@ export function dropUnreported(progress, before) {
 
 /** Start the helper's record, or remove an earlier one when the caller did not
  * name an operation. Failing to write it never affects the deployment. */
-export function createHelperProgress(operationId, path, { writeFileSync, appendFileSync, rmSync }) {
+export function createHelperProgress(
+  operationId,
+  path,
+  { writeFileSync, appendFileSync, rmSync },
+) {
   let recording = false;
   try {
     if (/^updop_[A-Za-z0-9_-]{1,80}$/.test(operationId ?? "")) {
@@ -182,7 +207,9 @@ export function createProgressFile(path, { readFile, writeFile }) {
     save(id, progress) {
       if (!progress) return pending;
       const contents = JSON.stringify({ id, progress });
-      pending = pending.then(() => writeFile(path, contents, { mode: 0o640 })).catch(() => {});
+      pending = pending
+        .then(() => writeFile(path, contents, { mode: 0o640 }))
+        .catch(() => {});
       return pending;
     },
     async load(id) {

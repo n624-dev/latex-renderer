@@ -84,7 +84,9 @@ describe("Render Source and Project atomicity", () => {
         database.raw
           .prepare("UPDATE jobs SET user_id='other_user' WHERE id=?")
           .run(fixture.jobId);
-        database.raw.prepare("UPDATE sources SET render_retained_until=NULL WHERE id=?").run(sourceId);
+        database.raw
+          .prepare("UPDATE sources SET render_retained_until=NULL WHERE id=?")
+          .run(sourceId);
       } else {
         database.projects.insert({
           id: "other_project",
@@ -198,7 +200,9 @@ describe("Render Source and Project atomicity", () => {
       const fixture = setup();
       const { database, jobId, sourceId, userId, now } = fixture;
       const hour = 3_600_000;
-      const originalExpiry = new Date(Date.parse(now) + 24 * hour).toISOString();
+      const originalExpiry = new Date(
+        Date.parse(now) + 24 * hour,
+      ).toISOString();
       database.raw
         .prepare("UPDATE sources SET expires_at=? WHERE id=?")
         .run(originalExpiry, sourceId);
@@ -209,23 +213,37 @@ describe("Render Source and Project atomicity", () => {
         expect(insertQueued(fixture)).toBe(1);
       } else {
         database.jobs.insertReserved({
-          id: jobId, userId, sourceId, serviceAccountId: "sa_atomic", apiKeyId: "key_atomic",
-          rendererVersion: "renderer:test", sourceSize: 10, sourceSha256: "a".repeat(64),
-          timestamp: now, reservedOutputBytes: 0,
+          id: jobId,
+          userId,
+          sourceId,
+          serviceAccountId: "sa_atomic",
+          apiKeyId: "key_atomic",
+          rendererVersion: "renderer:test",
+          sourceSize: 10,
+          sourceSha256: "a".repeat(64),
+          timestamp: now,
+          reservedOutputBytes: 0,
         });
         database.transitionJob(jobId, ["reserved"], "uploading");
-        expect(database.sources.get(sourceId)?.render_retained_until).toBeNull();
-        database.transitionJob(jobId, ["uploading"], "queued", { queued_at: now });
+        expect(
+          database.sources.get(sourceId)?.render_retained_until,
+        ).toBeNull();
+        database.transitionJob(jobId, ["uploading"], "queued", {
+          queued_at: now,
+        });
       }
 
       expect(
-        database.raw.prepare("SELECT source_retention_hours FROM jobs WHERE id=?")
+        database.raw
+          .prepare("SELECT source_retention_hours FROM jobs WHERE id=?")
           .get(jobId),
       ).toEqual({ source_retention_hours: 1 });
       expect(database.sources.get(sourceId)?.render_retained_until).toBe(
         originalExpiry,
       );
-      database.transitionJob(jobId, ["queued"], "succeeded", { completed_at: now });
+      database.transitionJob(jobId, ["queued"], "succeeded", {
+        completed_at: now,
+      });
       expect(database.sources.blockingReferenceCount(sourceId)).toBe(0);
       const afterJobExpiry = new Date(Date.parse(now) + 2 * hour).toISOString();
       expect(
@@ -240,19 +258,36 @@ describe("Render Source and Project atomicity", () => {
   it("starts a reserved Job's Source clock at upload and protects in-flight use past expiry", () => {
     const { database, jobId, sourceId, userId, now } = setup();
     const uploadAt = new Date(Date.parse(now) + 60_000).toISOString();
-    const expiry = new Date(Date.parse(uploadAt) + 7 * 86_400_000).toISOString();
+    const expiry = new Date(
+      Date.parse(uploadAt) + 7 * 86_400_000,
+    ).toISOString();
     database.jobs.insertReserved({
-      id: jobId, userId, sourceId, serviceAccountId: "sa_atomic", apiKeyId: "key_atomic",
-      rendererVersion: "renderer:test", sourceSize: 10, sourceSha256: "a".repeat(64),
-      timestamp: now, reservedOutputBytes: 0,
+      id: jobId,
+      userId,
+      sourceId,
+      serviceAccountId: "sa_atomic",
+      apiKeyId: "key_atomic",
+      rendererVersion: "renderer:test",
+      sourceSize: 10,
+      sourceSha256: "a".repeat(64),
+      timestamp: now,
+      reservedOutputBytes: 0,
     });
-    database.raw.prepare("UPDATE sources SET expires_at=? WHERE id=?").run(uploadAt, sourceId);
+    database.raw
+      .prepare("UPDATE sources SET expires_at=? WHERE id=?")
+      .run(uploadAt, sourceId);
     expect(database.sources.get(sourceId)?.render_retained_until).toBeNull();
     database.transitionJob(jobId, ["reserved"], "uploading");
-    database.transitionJob(jobId, ["uploading"], "queued", { queued_at: uploadAt });
+    database.transitionJob(jobId, ["uploading"], "queued", {
+      queued_at: uploadAt,
+    });
     expect(database.sources.get(sourceId)?.render_retained_until).toBe(expiry);
-    expect(database.sources.getOwnedReady(sourceId, userId, expiry)).toBeUndefined();
-    expect(database.sources.getReadyForRender(sourceId, expiry)?.id).toBe(sourceId);
+    expect(
+      database.sources.getOwnedReady(sourceId, userId, expiry),
+    ).toBeUndefined();
+    expect(database.sources.getReadyForRender(sourceId, expiry)?.id).toBe(
+      sourceId,
+    );
     expect(database.sources.markDeleting(sourceId, expiry)).toBe(0);
   });
 

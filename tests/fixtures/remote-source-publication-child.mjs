@@ -27,7 +27,8 @@ if (["split-volume", "destination-space", "recovery-space"].includes(phase)) {
     if (phase !== "split-volume" && inSources(path)) result.bavail = 0n;
     if (phase === "recovery-space" && path === intake) {
       const limits = DEFAULT_RESOURCE_LIMITS;
-      const inodes = 2 + Math.min(limits.maxFileCount, limits.maxZipEntries) * 10;
+      const inodes =
+        2 + Math.min(limits.maxFileCount, limits.maxZipEntries) * 10;
       result.bavail =
         BigInt(limits.maxExtractedBytes) / result.bsize + BigInt(2 * inodes);
     }
@@ -42,7 +43,7 @@ if (phase === "small-source-space") {
   const { statfs } = filesystem;
   filesystem.statfs = async (path, options) => {
     const result = await statfs(path, options);
-    if (path === intake) result.bavail = (1024n ** 2n) / result.bsize;
+    if (path === intake) result.bavail = 1024n ** 2n / result.bsize;
     return result;
   };
 }
@@ -187,12 +188,18 @@ try {
             { expectedBytes: 5, sha256: "2".repeat(64) },
           ])
         : action === "direct"
-          ? await service.createSource(identity, phase === "small-source-space"
-              ? [
-                  { path: "main.tex", text: "Direct" },
-                  { path: "資料/画像.png", base64: randomBytes(64 * 1024 + 1).toString("base64") },
-                ]
-              : [{ path: "main.tex", text: "Direct" }])
+          ? await service.createSource(
+              identity,
+              phase === "small-source-space"
+                ? [
+                    { path: "main.tex", text: "Direct" },
+                    {
+                      path: "資料/画像.png",
+                      base64: randomBytes(64 * 1024 + 1).toString("base64"),
+                    },
+                  ]
+                : [{ path: "main.tex", text: "Direct" }],
+            )
           : action === "inline"
             ? await service.createRender(identity, { inlineSource: "Inline" })
             : await service.finalizeSourceUpload(identity, sourceId);

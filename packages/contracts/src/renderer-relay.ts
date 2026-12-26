@@ -4,7 +4,8 @@ import { rendererMcpScopes } from "./renderer-mcp.js";
 export const rendererRelayVersion = 1;
 export const rendererRelayOperationPath = "/mcp/relay/operation";
 export const rendererRelayAcceptBeforeHeader = "Renderer-Relay-Accept-Before";
-export const rendererRelayAcceptBudgetHeader = "Renderer-Relay-Accept-Budget-Ms";
+export const rendererRelayAcceptBudgetHeader =
+  "Renderer-Relay-Accept-Budget-Ms";
 export const rendererRelayMaintenanceHeader = "Renderer-Relay-Maintenance";
 export const rendererRelayPublicIdentityPath = "/mcp/relay/identity";
 export const rendererRelayRevokePath = "/mcp/relay/revoke";
@@ -21,14 +22,12 @@ export const rendererRelayDownloadTargetSchema = z.discriminatedUnion("kind", [
     .object({
       kind: z.literal("artifact"),
       jobId: z.string().regex(/^job_[a-f0-9]{32}$/),
-      path: z
-        .string()
-        .refine((path) => {
-          if (path === "result.pdf") return true;
-          const match = /^previews\/page-([0-9]{1,3})\.png$/.exec(path);
-          const page = Number(match?.[1]);
-          return page >= 1 && page <= 100;
-        }),
+      path: z.string().refine((path) => {
+        if (path === "result.pdf") return true;
+        const match = /^previews\/page-([0-9]{1,3})\.png$/.exec(path);
+        const page = Number(match?.[1]);
+        return page >= 1 && page <= 100;
+      }),
       sha256: z.string().regex(/^[a-f0-9]{64}$/),
     })
     .strict(),
@@ -91,7 +90,8 @@ export const rendererRelayAgentIdSchema = z
 export const attachmentRelayVersion = 1;
 export const attachmentChunkBytes = 128 * 1024;
 // Reserve space for the RPC id, JSON envelope and maximum decimal offset.
-export const attachmentFrameBytes = Math.ceil(attachmentChunkBytes / 3) * 4 + 128;
+export const attachmentFrameBytes =
+  Math.ceil(attachmentChunkBytes / 3) * 4 + 128;
 export const attachmentRelayHeader = "Renderer-Attachment-Relay";
 export const attachmentReadSchema = z.strictObject({
   handle: z.uuid(),
@@ -101,7 +101,10 @@ export const attachmentReadSchema = z.strictObject({
 export const attachmentReplySchema = z.union([
   z.strictObject({
     offset: z.int().nonnegative(),
-    data: z.string().min(1).max(Math.ceil(attachmentChunkBytes / 3) * 4),
+    data: z
+      .string()
+      .min(1)
+      .max(Math.ceil(attachmentChunkBytes / 3) * 4),
   }),
   z.strictObject({
     size: z.int().nonnegative(),
@@ -109,17 +112,22 @@ export const attachmentReplySchema = z.union([
   }),
   z.strictObject({
     error: z.enum([
-      "ATTACHMENT_ORIGIN_INVALID", "ATTACHMENT_EXPIRED", "ATTACHMENT_UNAVAILABLE",
-      "SOURCE_ARCHIVE_SIZE", "PDF_UPLOAD_SIZE",
+      "ATTACHMENT_ORIGIN_INVALID",
+      "ATTACHMENT_EXPIRED",
+      "ATTACHMENT_UNAVAILABLE",
+      "SOURCE_ARCHIVE_SIZE",
+      "PDF_UPLOAD_SIZE",
     ]),
   }),
 ]);
 
 export function isAttachmentCall(operation: RendererRelayOperation) {
-  return operation.method === "tools/call" &&
+  return (
+    operation.method === "tools/call" &&
     (operation.name === "import_source_attachment" ||
       operation.name === "request_attached_pdf_inspection") &&
-    ("file" in operation.arguments || "files" in operation.arguments);
+    ("file" in operation.arguments || "files" in operation.arguments)
+  );
 }
 
 export const rendererRelaySocketProofSchema = z
@@ -155,7 +163,9 @@ export function rendererRelaySocketMessage(
     proof.transportId,
     proof.generation,
     ...(proof.productionDownloads ? [proof.productionDownloads] : []),
-    ...(proof.attachmentRelay ? ["attachmentRelay", proof.attachmentRelay] : []),
+    ...(proof.attachmentRelay
+      ? ["attachmentRelay", proof.attachmentRelay]
+      : []),
   ]);
 }
 export const rendererRelayScopeSchema = z.enum(rendererMcpScopes);

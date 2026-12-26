@@ -133,7 +133,14 @@ describe("shared saved Project operations", () => {
     const { id: projectId } = (await created.json()) as { id: string };
     const finalPath = `/projects/${projectId}/final-version`;
     expect((await f.request(token, "GET", finalPath)).status).toBe(403);
-    expect((await f.request(token, "PATCH", finalPath, { expectedSelectionRevision: null, target: null })).status).toBe(403);
+    expect(
+      (
+        await f.request(token, "PATCH", finalPath, {
+          expectedSelectionRevision: null,
+          target: null,
+        })
+      ).status,
+    ).toBe(403);
     const revisionInput = {
       sourceId: f.sourceId,
       entrypoint: "main.tex",
@@ -210,71 +217,74 @@ describe("shared saved Project operations", () => {
     ).toBe(404);
   });
 
-  it.each(["pdflatex", "xelatex", "platex", "uplatex"])("shares Source bytes and preserves %s in the revision, job and worker", async (engine) => {
-    const f = fixture(),
-      token = f.tokens[0];
-    const response = await f.request(token, "POST", "/projects", {
-      displayName: "Engine settings",
-    });
-    const { id } = (await response.json()) as { id: string };
-    const path = `/projects/${id}/revisions`;
-    const input = {
-      sourceId: f.sourceId,
-      entrypoint: "main.tex",
-      displayName: "Example",
-      originalFilename: "main.tex",
-    };
-    const attach = async (settings: Record<string, unknown>) => {
-      const result = await f.request(token, "POST", path, {
-        ...input,
-        ...settings,
+  it.each(["pdflatex", "xelatex", "platex", "uplatex"])(
+    "shares Source bytes and preserves %s in the revision, job and worker",
+    async (engine) => {
+      const f = fixture(),
+        token = f.tokens[0];
+      const response = await f.request(token, "POST", "/projects", {
+        displayName: "Engine settings",
       });
-      expect(result.status).toBe(201);
-      return (await result.json()) as {
-        id: string;
-        engine: string;
-        outputs: string[];
+      const { id } = (await response.json()) as { id: string };
+      const path = `/projects/${id}/revisions`;
+      const input = {
+        sourceId: f.sourceId,
+        entrypoint: "main.tex",
+        displayName: "Example",
+        originalFilename: "main.tex",
       };
-    };
-    const legacy = await attach({});
-    const selected = await attach({ engine });
-    const withSvg = await attach({
-      engine,
-      outputs: ["svg", "pdf"],
-    });
-    expect(legacy.engine).toBe("lualatex");
-    expect((await attach({ engine: "lualatex" })).id).toBe(legacy.id);
-    expect(selected.engine).toBe(engine);
-    expect(withSvg.outputs).toEqual(["pdf", "svg"]);
-    expect(new Set([legacy.id, selected.id, withSvg.id]).size).toBe(3);
-    expect(
-      (await attach({ engine, outputs: ["pdf", "svg"] })).id,
-    ).toBe(withSvg.id);
-    expect(
-      f.database.projects.revisions(id).map((revision) => revision.source_id),
-    ).toEqual(Array(3).fill(f.sourceId));
+      const attach = async (settings: Record<string, unknown>) => {
+        const result = await f.request(token, "POST", path, {
+          ...input,
+          ...settings,
+        });
+        expect(result.status).toBe(201);
+        return (await result.json()) as {
+          id: string;
+          engine: string;
+          outputs: string[];
+        };
+      };
+      const legacy = await attach({});
+      const selected = await attach({ engine });
+      const withSvg = await attach({
+        engine,
+        outputs: ["svg", "pdf"],
+      });
+      expect(legacy.engine).toBe("lualatex");
+      expect((await attach({ engine: "lualatex" })).id).toBe(legacy.id);
+      expect(selected.engine).toBe(engine);
+      expect(withSvg.outputs).toEqual(["pdf", "svg"]);
+      expect(new Set([legacy.id, selected.id, withSvg.id]).size).toBe(3);
+      expect((await attach({ engine, outputs: ["pdf", "svg"] })).id).toBe(
+        withSvg.id,
+      );
+      expect(
+        f.database.projects.revisions(id).map((revision) => revision.source_id),
+      ).toEqual(Array(3).fill(f.sourceId));
 
-    const rendered = await f.request(
-      token,
-      "POST",
-      `${path}/${selected.id}/render`,
-      {},
-      "engine-render-123456789",
-    );
-    expect(rendered.status).toBe(201);
-    const { jobId } = (await rendered.json()) as { jobId: string };
-    expect(f.database.jobs.get(jobId)).toMatchObject({
-      engine,
-      project_revision_id: selected.id,
-    });
-    expect(
-      f.database.worker.claimNext(
-        "worker-test",
-        new Date().toISOString(),
-        new Date(Date.now() + 60000).toISOString(),
-      )?.engine,
-    ).toBe(engine);
-  });
+      const rendered = await f.request(
+        token,
+        "POST",
+        `${path}/${selected.id}/render`,
+        {},
+        "engine-render-123456789",
+      );
+      expect(rendered.status).toBe(201);
+      const { jobId } = (await rendered.json()) as { jobId: string };
+      expect(f.database.jobs.get(jobId)).toMatchObject({
+        engine,
+        project_revision_id: selected.id,
+      });
+      expect(
+        f.database.worker.claimNext(
+          "worker-test",
+          new Date().toISOString(),
+          new Date(Date.now() + 60000).toISOString(),
+        )?.engine,
+      ).toBe(engine);
+    },
+  );
 
   it("keeps a versioned Draft owner-scoped and retains only its referenced Sources", () => {
     const f = fixture(),

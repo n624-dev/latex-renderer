@@ -147,7 +147,9 @@ describe("Worker lease fencing", () => {
 
     expect(database.jobs.cancel(jobId, canceledAt)).toBe(1);
     expect(database.worker.ownedActiveJobIds("worker")).toEqual([jobId]);
-    expect(database.worker.markCanceled(jobId, "worker", 1, releasedAt)).toBe(1);
+    expect(database.worker.markCanceled(jobId, "worker", 1, releasedAt)).toBe(
+      1,
+    );
     expect(database.jobs.get(jobId)).toMatchObject({
       status: "canceled",
       completed_at: canceledAt,
@@ -182,7 +184,9 @@ describe("Worker lease fencing", () => {
       )
       .run(jobId);
     database.raw
-      .prepare("UPDATE jobs SET error_code='PROGRESS_NOTE',error_message='kept' WHERE id=?")
+      .prepare(
+        "UPDATE jobs SET error_code='PROGRESS_NOTE',error_message='kept' WHERE id=?",
+      )
       .run(jobId);
 
     expect(database.jobs.cancel(jobId, canceledAt)).toBe(1);

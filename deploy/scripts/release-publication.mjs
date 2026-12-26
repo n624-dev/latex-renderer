@@ -467,9 +467,18 @@ async function publishLocked({
 }) {
   const checkRecovery = (name) => {
     if (releasesRoot === "/opt/latex-renderer/releases")
-      execFileSync("/usr/bin/python3", [
-        "-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py", "check-release", name,
-      ], { stdio: ["ignore", "ignore", "inherit"] });
+      execFileSync(
+        "/usr/bin/python3",
+        [
+          "-I",
+          "-B",
+          "-S",
+          "/usr/local/libexec/privileged-runtime.py",
+          "check-release",
+          name,
+        ],
+        { stdio: ["ignore", "ignore", "inherit"] },
+      );
   };
   const target = join(releasesRoot, releaseId);
   const journalPath = join(journalRoot, `${releaseId}.json`);

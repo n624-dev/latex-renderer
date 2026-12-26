@@ -45,7 +45,10 @@ import {
 import { httpIdleConfiguration } from "../deploy/scripts/http-idle-server.mjs";
 import { managerIdleConfiguration } from "../deploy/scripts/runtime-mode.mjs";
 import { workerIdleConfiguration } from "../deploy/scripts/worker-demand.mjs";
-import { setupOutputStatus, wizardSettings } from "../deploy/scripts/server-setup-wizard.mjs";
+import {
+  setupOutputStatus,
+  wizardSettings,
+} from "../deploy/scripts/server-setup-wizard.mjs";
 import {
   SERVER_SETUP_SETTINGS,
   initialServerSetupDefaults,
@@ -77,40 +80,72 @@ describe("shared typed setup settings", () => {
     ["expired", 31_000, false, "monitoring-only", "pending"],
     ["stopping", 0, true, "monitoring-only", "pending"],
     ["future", -2_000, false, "monitoring-only", "pending"],
-  ] as const)("reports output protection with a %s database heartbeat", (_name, age, stopping, protection, result) => {
-    const runtime = { ...initialServerSetupDefaults().runtime, databasePath: setupState.setupDatabasePath };
-    const environment = Object.fromEntries(serverRuntimeReviewEnvironment(runtime));
-    const preparedAt = new Date(Date.now() - 60_000).toISOString();
-    const prepared = {
-      backend: "ext4-loop" as const,
-      configuredMode: "auto" as const,
-      profile: rendererOutputProfile(environment),
-      byteLimitEffective: true,
-      fileCountLimitEffective: true,
-      lastVerification: { result: "pending" as const, at: preparedAt, source: "host" as const },
-    };
-    vi.spyOn(outputPreparation, "reviewRendererOutput").mockReturnValue(prepared);
-    vi.spyOn(workerHealth, "readWorkerOutputState").mockReturnValue(undefined);
-    const database = new RendererDatabase(":memory:");
-    vi.spyOn(setupState, "readSetupDatabase").mockImplementation((_path, read) => read(database.raw));
-    try {
-      database.migrate();
-      const at = new Date(Date.now() - age).toISOString();
-      database.settings.upsert("worker_heartbeat", {
-        at, stopping,
-        output: { ...prepared, preparedAt, lastVerification: { result: "verified", at, source: "worker" } },
-      }, "test", at);
-      expect(setupOutputStatus(runtime)).toMatchObject({
-        backend: "ext4-loop", protection, lastVerification: { result },
-      });
-    } finally {
-      database.close();
-    }
-  });
+  ] as const)(
+    "reports output protection with a %s database heartbeat",
+    (_name, age, stopping, protection, result) => {
+      const runtime = {
+        ...initialServerSetupDefaults().runtime,
+        databasePath: setupState.setupDatabasePath,
+      };
+      const environment = Object.fromEntries(
+        serverRuntimeReviewEnvironment(runtime),
+      );
+      const preparedAt = new Date(Date.now() - 60_000).toISOString();
+      const prepared = {
+        backend: "ext4-loop" as const,
+        configuredMode: "auto" as const,
+        profile: rendererOutputProfile(environment),
+        byteLimitEffective: true,
+        fileCountLimitEffective: true,
+        lastVerification: {
+          result: "pending" as const,
+          at: preparedAt,
+          source: "host" as const,
+        },
+      };
+      vi.spyOn(outputPreparation, "reviewRendererOutput").mockReturnValue(
+        prepared,
+      );
+      vi.spyOn(workerHealth, "readWorkerOutputState").mockReturnValue(
+        undefined,
+      );
+      const database = new RendererDatabase(":memory:");
+      vi.spyOn(setupState, "readSetupDatabase").mockImplementation(
+        (_path, read) => read(database.raw),
+      );
+      try {
+        database.migrate();
+        const at = new Date(Date.now() - age).toISOString();
+        database.settings.upsert(
+          "worker_heartbeat",
+          {
+            at,
+            stopping,
+            output: {
+              ...prepared,
+              preparedAt,
+              lastVerification: { result: "verified", at, source: "worker" },
+            },
+          },
+          "test",
+          at,
+        );
+        expect(setupOutputStatus(runtime)).toMatchObject({
+          backend: "ext4-loop",
+          protection,
+          lastVerification: { result },
+        });
+      } finally {
+        database.close();
+      }
+    },
+  );
 
   it("displays a stored Draft override capped by the default artifact lifetime", () => {
     const review = initialServerSetupDefaults();
-    expect(setupSettingsView(review, { DRAFT_PREVIEW_RETENTION_HOURS: 72 }, [])).toContainEqual(
+    expect(
+      setupSettingsView(review, { DRAFT_PREVIEW_RETENTION_HOURS: 72 }, []),
+    ).toContainEqual(
       expect.objectContaining({
         name: "operator.draftPreviewRetentionHours",
         override: 72,
@@ -121,7 +156,11 @@ describe("shared typed setup settings", () => {
 
   it("declares every setting type", () => {
     const types: ServerSetupSettingSchema["type"][] = [
-      "string", "integer", "boolean", "string[]", "percent",
+      "string",
+      "integer",
+      "boolean",
+      "string[]",
+      "percent",
     ];
     for (const { type } of Object.values(SERVER_SETUP_SETTINGS))
       expect(types).toContain(type);
@@ -350,7 +389,11 @@ describe("shared typed setup settings", () => {
     expect(source).not.toContain("/dist/");
   });
 
-  it.each([[72, 72], [48, 48], [null, 24]])(
+  it.each([
+    [72, 72],
+    [48, 48],
+    [null, 24],
+  ])(
     "resolves stored Draft retention with a host cap of %s hours",
     async (artifactRetentionHours, expected) => {
       const path = join(await directory(), "renderer.sqlite3");
@@ -366,7 +409,10 @@ describe("shared typed setup settings", () => {
       const overrides = await readSetupRuntimeOverrides(review, path);
       expect(overrides).toEqual({ DRAFT_PREVIEW_RETENTION_HOURS: expected });
       expect(setupSettingsView(review, overrides)).toContainEqual(
-        expect.objectContaining({ name: "operator.draftPreviewRetentionHours", effective: expected }),
+        expect.objectContaining({
+          name: "operator.draftPreviewRetentionHours",
+          effective: expected,
+        }),
       );
     },
   );
@@ -546,25 +592,43 @@ describe("non-interactive approval and secret channels", () => {
       authorized: true,
       invokingUid: 0,
       machineIdentity: () => "1".repeat(32),
-      state: () => ({ configured: true, release: "fixture", preparation: null }),
+      state: () => ({
+        configured: true,
+        release: "fixture",
+        preparation: null,
+      }),
       installed: () => ({
         requireSetupIdle: vi.fn(),
         readSetupHost: () => ({ current }),
         setupApprovalKey: () => Buffer.alloc(32, 11),
-        inspectSetupOperation: () => ({ current, binding: {}, unchanged: false, units: [] }),
+        inspectSetupOperation: () => ({
+          current,
+          binding: {},
+          unchanged: false,
+          units: [],
+        }),
       }),
     };
-    const code = await runServerConfigCommand(["config", "preview", "--set", "runtime.outputMode=external-storage"], context, {
-      input: Readable.from([]), output: (record) => records.push(record),
-    });
+    const code = await runServerConfigCommand(
+      ["config", "preview", "--set", "runtime.outputMode=external-storage"],
+      context,
+      {
+        input: Readable.from([]),
+        output: (record) => records.push(record),
+      },
+    );
     expect(code).toBe(0);
     expect(records[0]).toMatchObject({
       ok: true,
       output: {
-        configuredMode: "external-storage", effectiveMode: null, reasonCode: "preparation-required",
+        configuredMode: "external-storage",
+        effectiveMode: null,
+        reasonCode: "preparation-required",
       },
     });
-    expect(JSON.stringify(records[0])).toContain("/var/lib/latex-renderer/output-storage");
+    expect(JSON.stringify(records[0])).toContain(
+      "/var/lib/latex-renderer/output-storage",
+    );
   });
   it("previews byte reserves through the shared schema with zero as an explicit reset", async () => {
     const current = patchServerSetupReview(
@@ -991,7 +1055,11 @@ describe("non-interactive approval and secret channels", () => {
   it("returns the failure class of a first apply through its own process", async () => {
     const binding = { envelope: { baseSha256: "a" }, pendingId: null };
     const request = {
-      candidate: {}, credentials: {}, machineId: "m", reviewed: { binding }, resumed: true,
+      candidate: {},
+      credentials: {},
+      machineId: "m",
+      reviewed: { binding },
+      resumed: true,
     };
     const attempt = async (error: Error, pending = false) => {
       const result = await runPublishedInitial(
@@ -1005,21 +1073,37 @@ describe("non-interactive approval and secret channels", () => {
       );
       expect(JSON.stringify(result)).not.toContain(error.message);
       try {
-        publishedInitialResult(JSON.parse(JSON.stringify(result)) as Record<string, unknown>);
+        publishedInitialResult(
+          JSON.parse(JSON.stringify(result)) as Record<string, unknown>,
+        );
       } catch (failure) {
         return failure;
       }
       return undefined;
     };
-    expect(await attempt(new Error("health"), true)).toMatchObject({ setupCode: "RECOVERY_REQUIRED" });
-    expect(await attempt(new Error("health"))).toMatchObject({
-      setupCode: "OPERATION_FAILED", message: "The first configuration could not be applied",
+    expect(await attempt(new Error("health"), true)).toMatchObject({
+      setupCode: "RECOVERY_REQUIRED",
     });
-    expect(await attempt(Object.assign(new Error("busy"), { code: "MUTATION_LOCK_BUSY" })))
-      .toMatchObject({ setupCode: "MUTATION_LOCK_BUSY" });
-    expect(await attempt(Object.assign(new Error("changed"), { setupCode: "STALE_APPROVAL", publicMessage: "Again" })))
-      .toMatchObject({ setupCode: "STALE_APPROVAL", publicMessage: "Again" });
-    expect(publishedInitialResult({ status: "applied" })).toEqual({ status: "applied" });
+    expect(await attempt(new Error("health"))).toMatchObject({
+      setupCode: "OPERATION_FAILED",
+      message: "The first configuration could not be applied",
+    });
+    expect(
+      await attempt(
+        Object.assign(new Error("busy"), { code: "MUTATION_LOCK_BUSY" }),
+      ),
+    ).toMatchObject({ setupCode: "MUTATION_LOCK_BUSY" });
+    expect(
+      await attempt(
+        Object.assign(new Error("changed"), {
+          setupCode: "STALE_APPROVAL",
+          publicMessage: "Again",
+        }),
+      ),
+    ).toMatchObject({ setupCode: "STALE_APPROVAL", publicMessage: "Again" });
+    expect(publishedInitialResult({ status: "applied" })).toEqual({
+      status: "applied",
+    });
   });
 
   it("rejects a staged initial approval if preparation changes the reviewed file snapshot", async () => {

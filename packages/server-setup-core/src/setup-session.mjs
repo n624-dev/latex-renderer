@@ -121,7 +121,9 @@ export function createServerSetupSession(host, options = {}) {
           )
             throw new Error("Owner preparation requires an existing host");
           if (options.patch) {
-            previous = installed ??= readServerSetupReview(await host.current());
+            previous = installed ??= readServerSetupReview(
+              await host.current(),
+            );
             candidate = patchServerSetupReview(
               previous,
               input,
@@ -132,7 +134,8 @@ export function createServerSetupSession(host, options = {}) {
             );
           } else {
             if (scope !== "initial-prepared-host")
-              previous = installed ?? readServerSetupReview(await host.current());
+              previous =
+                installed ?? readServerSetupReview(await host.current());
             candidate = validateServerSetupReview(input, { previous });
           }
         } catch (error) {

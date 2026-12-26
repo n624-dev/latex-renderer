@@ -1,8 +1,12 @@
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
+import ts from "typescript";
 import { adminCatalog } from "../../apps/admin-web/src/admin-messages.js";
 import { adminJobStatusMessages } from "../../apps/admin-web/src/assets/admin-render-messages.js";
-import { adminJobLabel, jobDocument } from "../../apps/admin-web/src/browser/admin/jobs.js";
+import {
+  adminJobLabel,
+  jobDocument,
+} from "../../apps/admin-web/src/browser/admin/jobs.js";
 import { cadenceLabels } from "../../apps/admin-web/src/browser/admin/tex.js";
 import {
   formText,
@@ -22,13 +26,26 @@ function source(name: string): string {
 // Isolated view fixtures inject a small DOM, API, and catalog. The end-to-end
 // suites separately load the bundled entrypoint through the real page.
 function feature(name: string): string {
-  const file = source(name + ".ts");
-  const start = file.indexOf(") {\n", file.indexOf("export function create"));
-  const end = file.lastIndexOf("\n  return { ");
-  if (start < 0 || end < start) throw new Error("Missing admin view " + name);
+  const file = ts.createSourceFile(
+    name + ".ts",
+    source(name + ".ts"),
+    ts.ScriptTarget.Latest,
+  );
+  const factory = file.statements.find(
+    (node): node is ts.FunctionDeclaration =>
+      ts.isFunctionDeclaration(node) &&
+      node.name?.text ===
+        "create" + name.charAt(0).toUpperCase() + name.slice(1),
+  );
+  const body = factory?.body;
+  const result = body?.statements.at(-1);
+  if (!body || !result || !ts.isReturnStatement(result))
+    throw new Error("Missing admin view " + name);
   const helpers = { required, requireElement, formText };
   return [
-    stripTypeScriptTypes(file.slice(start + 4, end)),
+    stripTypeScriptTypes(
+      file.text.slice(body.statements.pos, result.getStart(file)),
+    ),
     ...Object.entries(helpers).map(
       ([key, helper]) => `const ${key} = ${helper.toString()};`,
     ),

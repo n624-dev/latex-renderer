@@ -354,7 +354,9 @@ export class RemoteSourceRevisions {
           archive,
           verified.paths,
           {
-            oneOffDownload: saveProjectRevision === undefined && source.one_off_download === 1,
+            oneOffDownload:
+              saveProjectRevision === undefined &&
+              source.one_off_download === 1,
             ...(saveProjectRevision && { onReady: saveProjectRevision }),
           },
         );

@@ -52,7 +52,10 @@ export function periodPinStore(options: {
 }): PeriodPins;
 export interface BaseBindingArchive {
   read(digest: string): Promise<string[] | null>;
-  save(manifestBytes: string, registry: Pick<Registry, "manifest">): Promise<void>;
+  save(
+    manifestBytes: string,
+    registry: Pick<Registry, "manifest">,
+  ): Promise<void>;
 }
 export function baseBindingArchive(options?: {
   readHistorical?: (digest: string) => string | null | Promise<string | null>;

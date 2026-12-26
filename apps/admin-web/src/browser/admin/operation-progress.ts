@@ -38,7 +38,9 @@ interface ProgressContext {
 
 type Kind = "application" | "tex";
 
-const stepLabels: Readonly<Record<Kind, Readonly<Record<string, AdminMessage>>>> = {
+const stepLabels: Readonly<
+  Record<Kind, Readonly<Record<string, AdminMessage>>>
+> = {
   application: {
     check: "stepCheck",
     download: "stepDownload",
@@ -101,7 +103,9 @@ function readProgress(value: unknown) {
   if (!record(value) || !Array.isArray(value.steps)) return undefined;
   const steps = value.steps.filter(
     (step: unknown): step is Step =>
-      record(step) && typeof step.id === "string" && typeof step.status === "string",
+      record(step) &&
+      typeof step.id === "string" &&
+      typeof step.status === "string",
   );
   return {
     steps,
@@ -128,7 +132,11 @@ function duration(start: number, end: number): string {
  */
 export function createOperationProgress(
   kind: Kind,
-  { adminMessage, bytes, err }: Pick<AdminView, "adminMessage" | "bytes" | "err">,
+  {
+    adminMessage,
+    bytes,
+    err,
+  }: Pick<AdminView, "adminMessage" | "bytes" | "err">,
 ) {
   let view: ReturnType<typeof createCard> | undefined;
 
@@ -176,7 +184,11 @@ export function createOperationProgress(
     log.setAttribute("role", "region");
     log.setAttribute("aria-label", adminMessage("detailedLog"));
     details.append(
-      element("summary", "", adminMessage(kind === "tex" ? "showDetailedLog" : "detailedLog")),
+      element(
+        "summary",
+        "",
+        adminMessage(kind === "tex" ? "showDetailedLog" : "detailedLog"),
+      ),
       identifier,
       error,
       copy,
@@ -184,18 +196,37 @@ export function createOperationProgress(
     );
     card.append(heading, versions, elapsed, continues, list, failure, details);
     const created = {
-      id, card, status, current, versions, elapsed, continues, list, failure,
-      identifier, error, log, scrollTop: 0, focused: undefined as HTMLElement | undefined,
-      stepIds: "", rows: [] as Array<Record<"item" | "icon" | "label" | "state", HTMLElement>>,
+      id,
+      card,
+      status,
+      current,
+      versions,
+      elapsed,
+      continues,
+      list,
+      failure,
+      identifier,
+      error,
+      log,
+      scrollTop: 0,
+      focused: undefined as HTMLElement | undefined,
+      stepIds: "",
+      rows: [] as Array<
+        Record<"item" | "icon" | "label" | "state", HTMLElement>
+      >,
     };
     log.addEventListener("scroll", () => {
       created.scrollTop = log.scrollTop;
     });
     copy.addEventListener("click", () => {
-      const lines = [status, identifier, error, log].map((node) => node.textContent);
-      navigator.clipboard.writeText(lines.filter(Boolean).join("\n\n")).catch(() => {
-        err.textContent = adminMessage("copyFailedSelectTheTextIn");
-      });
+      const lines = [status, identifier, error, log].map(
+        (node) => node.textContent,
+      );
+      navigator.clipboard
+        .writeText(lines.filter(Boolean).join("\n\n"))
+        .catch(() => {
+          err.textContent = adminMessage("copyFailedSelectTheTextIn");
+        });
     });
     return created;
   }
@@ -205,7 +236,9 @@ export function createOperationProgress(
     const active = document.activeElement;
     if (view)
       view.focused =
-        active && view.card.contains(active) ? (active as HTMLElement) : undefined;
+        active && view.card.contains(active)
+          ? (active as HTMLElement)
+          : undefined;
   }
   function restore(target: Element | null, id: string | null | undefined) {
     if (!view || !target || view.id !== id) return;
@@ -219,7 +252,9 @@ export function createOperationProgress(
   function stepLabel(id: string, rollback: boolean) {
     if (kind === "application" && rollback && id === "switch")
       return adminMessage("stepSwitchBack");
-    const key = Object.hasOwn(stepLabels[kind], id) ? stepLabels[kind][id] : undefined;
+    const key = Object.hasOwn(stepLabels[kind], id)
+      ? stepLabels[kind][id]
+      : undefined;
     return key ? adminMessage(key) : adminMessage("stepOther", { step: id });
   }
 
@@ -237,7 +272,11 @@ export function createOperationProgress(
               { style: "percent" },
             ).format(Math.min(received / total, 1))})`
           : bytes(received);
-    return [adminMessage(state), duration(time(step.startedAt), end), transferred]
+    return [
+      adminMessage(state),
+      duration(time(step.startedAt), end),
+      transferred,
+    ]
       .filter(Boolean)
       .join(" · ");
   }
@@ -248,7 +287,8 @@ export function createOperationProgress(
       steps.find((step) => step.status === "failed") ??
       steps.find(
         (step) =>
-          ["interrupted", "unconfirmed"].includes(step.status) && text(step.startedAt),
+          ["interrupted", "unconfirmed"].includes(step.status) &&
+          text(step.startedAt),
       ) ??
       steps.findLast((step) => step.status === "succeeded")
     );
@@ -262,7 +302,9 @@ export function createOperationProgress(
   ) {
     const reached = (id: string) =>
       steps.some(
-        (step) => step.id === id && !["planned", "not-run", "skipped"].includes(step.status),
+        (step) =>
+          step.id === id &&
+          !["planned", "not-run", "skipped"].includes(step.status),
       );
     const restored = steps.some(
       (step) => step.id === "restore" && step.status === "succeeded",
@@ -286,13 +328,21 @@ export function createOperationProgress(
             ? "progressUnchanged"
             : "progressCheckRequired",
       ),
-      rollback && !restored && !unchanged && operation.status !== "succeeded" &&
+      rollback &&
+        !restored &&
+        !unchanged &&
+        operation.status !== "succeeded" &&
         operation.type !== "rollback" &&
         adminMessage("progressRollbackAvailable", { action: rollback }),
     ].filter((line) => typeof line === "string" && line !== "") as string[];
   }
 
-  function renderSteps(card: NonNullable<typeof view>, steps: readonly Step[], rollback: boolean, observedAt: number) {
+  function renderSteps(
+    card: NonNullable<typeof view>,
+    steps: readonly Step[],
+    rollback: boolean,
+    observedAt: number,
+  ) {
     const ids = JSON.stringify(steps.map((step) => step.id));
     if (card.stepIds !== ids) {
       card.stepIds = ids;
@@ -300,7 +350,11 @@ export function createOperationProgress(
         const item = element("li");
         const icon = element("span", "step-icon");
         icon.setAttribute("aria-hidden", "true");
-        const label = element("span", "step-label", stepLabel(step.id, rollback));
+        const label = element(
+          "span",
+          "step-label",
+          stepLabel(step.id, rollback),
+        );
         const state = element("span", "step-state muted");
         item.append(icon, label, state);
         return { item, icon, label, state };
@@ -313,7 +367,8 @@ export function createOperationProgress(
       if (!row) continue;
       row.item.dataset.step = step.id;
       row.item.dataset.status = step.status;
-      if (step.status === "running") row.item.setAttribute("aria-current", "step");
+      if (step.status === "running")
+        row.item.setAttribute("aria-current", "step");
       else row.item.removeAttribute("aria-current");
       setText(row.icon, stepStates[step.status]?.[0] ?? "?");
       setText(row.state, stepDetails(step, observedAt));
@@ -334,14 +389,19 @@ export function createOperationProgress(
     const steps = progress?.steps ?? [];
     const rollback = operation.type === "rollback";
     const interrupted =
-      operation.status === "failed" && steps.some((step) => step.status === "interrupted");
+      operation.status === "failed" &&
+      steps.some((step) => step.status === "interrupted");
     setText(
       card.status,
-      interrupted && kind === "tex" ? adminMessage("progressInterrupted") : context.status,
+      interrupted && kind === "tex"
+        ? adminMessage("progressInterrupted")
+        : context.status,
     );
     card.card.dataset.status = pending ? "running" : operation.status;
 
-    const running = pending ? steps.findLast((step) => step.status === "running") : undefined;
+    const running = pending
+      ? steps.findLast((step) => step.status === "running")
+      : undefined;
     const stopped = pending || complete ? undefined : stoppedStep(steps);
     setOptional(
       card.current,
@@ -349,7 +409,9 @@ export function createOperationProgress(
         ? stepLabel(running.id, rollback)
         : stopped
           ? adminMessage(
-              stopped.status === "failed" ? "progressFailedStep" : "progressLastStep",
+              stopped.status === "failed"
+                ? "progressFailedStep"
+                : "progressLastStep",
               { step: stepLabel(stopped.id, rollback) },
             )
           : "",
@@ -358,7 +420,10 @@ export function createOperationProgress(
       .filter(Boolean)
       .map((version) => (kind === "application" ? `v${version}` : version))
       .join(" → ");
-    setOptional(card.versions, versions && `${adminMessage("version")}: ${versions}`);
+    setOptional(
+      card.versions,
+      versions && `${adminMessage("version")}: ${versions}`,
+    );
     const observedAt = progress?.observedAt || Date.now();
     const total = duration(
       time(operation.startedAt),
@@ -368,16 +433,23 @@ export function createOperationProgress(
           ? observedAt
           : Number.NaN,
     );
-    setOptional(card.elapsed, total && `${adminMessage("progressElapsed")}: ${total}`);
+    setOptional(
+      card.elapsed,
+      total && `${adminMessage("progressElapsed")}: ${total}`,
+    );
     card.continues.hidden = !pending || operation.status === "unconfirmed";
     renderSteps(card, steps, rollback, observedAt);
 
     const lines =
-      pending || complete ? [] : failureLines(operation, steps, stopped, context);
+      pending || complete
+        ? []
+        : failureLines(operation, steps, stopped, context);
     const guidance = lines.join("\n");
     if (card.failure.dataset.lines !== guidance) {
       card.failure.dataset.lines = guidance;
-      card.failure.replaceChildren(...lines.map((line) => element("p", "", line)));
+      card.failure.replaceChildren(
+        ...lines.map((line) => element("p", "", line)),
+      );
     }
     card.failure.hidden = lines.length === 0;
 

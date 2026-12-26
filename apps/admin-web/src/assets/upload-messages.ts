@@ -13,7 +13,10 @@ type Replacement = Readonly<Record<string, number>>;
 export type UploadCatalog = Readonly<Record<Message, string>>;
 
 export class UploadDiagnostic extends Error {
-  private constructor(readonly code: Message, readonly values: Replacement) {
+  private constructor(
+    readonly code: Message,
+    readonly values: Replacement,
+  ) {
     super(code);
   }
 
@@ -38,7 +41,8 @@ export function uploadMessages(catalog: UploadCatalog, locale: string) {
       return format(key, args[0] ?? {});
     },
     error(error: unknown): string {
-      if (error instanceof UploadDiagnostic) return format(error.code, error.values);
+      if (error instanceof UploadDiagnostic)
+        return format(error.code, error.values);
       return error instanceof Error ? error.message : String(error);
     },
   };

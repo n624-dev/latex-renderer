@@ -65,7 +65,11 @@ it("refuses noninteractive secret input and never echoes a supplied value", () =
   const output = spawnSync(
     process.execPath,
     ["deploy/lan-https/prepare-eab.mjs", "--output", f.path],
-    { input: JSON.stringify(f.credentials), encoding: "utf8", timeout: fixtureCommandTimeout },
+    {
+      input: JSON.stringify(f.credentials),
+      encoding: "utf8",
+      timeout: fixtureCommandTimeout,
+    },
   );
   expect(output.status).not.toBe(0);
   expect(output.stdout + output.stderr).not.toContain(f.credentials.hmacKey);

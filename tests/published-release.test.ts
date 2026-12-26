@@ -194,7 +194,9 @@ it("reports the HTTP status and bounded numeric headers for asset download failu
       "retry-after": "secret response header",
     }),
   ]);
-  const error = await downloadPublishedRelease("1.3.4-rc.5", stage).catch((reason: unknown) => reason);
+  const error = await downloadPublishedRelease("1.3.4-rc.5", stage).catch(
+    (reason: unknown) => reason,
+  );
   expect(error).toBeInstanceOf(Error);
   expect((error as Error).message).toBe(
     "Release download failed: HTTP 403 (x-ratelimit-remaining=0, x-ratelimit-reset=1234567890)",
@@ -582,12 +584,24 @@ it("isolates retry state for overlapping downloads", async () => {
 });
 
 it("classifies only a broken metadata body as a network failure", async () => {
-  const reset = Object.assign(new TypeError("terminated"), { cause: Object.assign(new Error("closed"), { code: "UND_ERR_SOCKET" }) });
-  originalFetch.mockResolvedValueOnce(new Response(new ReadableStream({ start: (controller) => controller.error(reset) })));
-  await expect(downloadPublishedRelease("1.3.4-rc.5", "/unused")).rejects.toMatchObject({ releaseFailure: "network" });
-  const refused = Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("refused"), { code: "ECONNREFUSED" }) });
+  const reset = Object.assign(new TypeError("terminated"), {
+    cause: Object.assign(new Error("closed"), { code: "UND_ERR_SOCKET" }),
+  });
+  originalFetch.mockResolvedValueOnce(
+    new Response(
+      new ReadableStream({ start: (controller) => controller.error(reset) }),
+    ),
+  );
+  await expect(
+    downloadPublishedRelease("1.3.4-rc.5", "/unused"),
+  ).rejects.toMatchObject({ releaseFailure: "network" });
+  const refused = Object.assign(new TypeError("fetch failed"), {
+    cause: Object.assign(new Error("refused"), { code: "ECONNREFUSED" }),
+  });
   originalFetch.mockRejectedValueOnce(refused);
-  const error = await downloadPublishedRelease("1.3.4-rc.5", "/unused").catch((value: unknown) => value);
+  const error = await downloadPublishedRelease("1.3.4-rc.5", "/unused").catch(
+    (value: unknown) => value,
+  );
   expect(error).toBe(refused);
   expect(error).not.toHaveProperty("releaseFailure");
 });
@@ -841,39 +855,64 @@ it("rejects API redirects without requesting the external destination", async ()
       headers: { location: "https://untrusted.invalid/" },
     });
   });
-  await expect(
-    downloadPublishedRelease("1.3.4", "/unused"),
-  ).rejects.toThrow("HTTP 302");
+  await expect(downloadPublishedRelease("1.3.4", "/unused")).rejects.toThrow(
+    "HTTP 302",
+  );
   expect(originalFetch).toHaveBeenCalledTimes(1);
 });
 
 it("keeps the relay credential out of every driver and reports failures last", async () => {
-  for (const name of ["server-release", "server-update-validation", "installed-transition"]) {
+  for (const name of [
+    "server-release",
+    "server-update-validation",
+    "installed-transition",
+  ]) {
     const workflow = await readFile(`.github/workflows/${name}.yml`, "utf8");
     expect(workflow).toContain("CI_RELEASE_GITHUB_TOKEN: ${{ github.token }}");
     expect(workflow).not.toContain("--preserve-env=CI_RELEASE_GITHUB_TOKEN");
-    expect(workflow).toContain("Classify failed hosted cell\n        if: failure()");
+    expect(workflow).toContain(
+      "Classify failed hosted cell\n        if: failure()",
+    );
     expect(workflow).toContain("report-release-failure.sh");
     if (name === "installed-transition") {
-      const step = workflow.split("      - name: ").find(value => value.includes("CI_RELEASE_GITHUB_TOKEN:"));
-      expect(step).toContain('install-github-relay.mjs transition "$RUNNER_TEMP/transition-assets/ci-github.crt"');
+      const step = workflow
+        .split("      - name: ")
+        .find((value) => value.includes("CI_RELEASE_GITHUB_TOKEN:"));
+      expect(step).toContain(
+        'install-github-relay.mjs transition "$RUNNER_TEMP/transition-assets/ci-github.crt"',
+      );
       expect(step).not.toContain("container-restart.sh");
     } else {
       expect(workflow).toContain('provision-update-host.mjs "$BASELINE"');
       expect(workflow).toContain("install-github-relay.mjs");
-      expect(workflow.indexOf("install-github-relay.mjs")).toBeLessThan(workflow.indexOf("update-e2e.mjs"));
+      expect(workflow.indexOf("install-github-relay.mjs")).toBeLessThan(
+        workflow.indexOf("update-e2e.mjs"),
+      );
     }
   }
-  const guest = await readFile("deploy/ci/test-hosts/transition-container.sh", "utf8");
-  const docker = await readFile("deploy/ci/test-hosts/container-restart.sh", "utf8");
+  const guest = await readFile(
+    "deploy/ci/test-hosts/transition-container.sh",
+    "utf8",
+  );
+  const docker = await readFile(
+    "deploy/ci/test-hosts/container-restart.sh",
+    "utf8",
+  );
   expect(docker).toContain("--add-host api.github.com:host-gateway");
-  expect(guest + docker).not.toMatch(/CI_RELEASE_GITHUB_TOKEN|install-github-relay/);
+  expect(guest + docker).not.toMatch(
+    /CI_RELEASE_GITHUB_TOKEN|install-github-relay/,
+  );
   expect(guest).toContain("provision-update-host.mjs transition");
-  const installer = await readFile("deploy/ci/install-github-relay.mjs", "utf8");
-  expect(installer).toContain('"network", "inspect", "bridge"');
+  const installer = await readFile(
+    "deploy/ci/install-github-relay.mjs",
+    "utf8",
+  );
+  expect(installer).toMatch(/"network",\s*"inspect",\s*"bridge"/);
   expect(installer).toContain('"/usr/bin/mkfifo"');
   expect(installer).toContain("await unlink(pipe)");
   expect(installer).not.toContain('"/token"');
   for (const entry of ["update-e2e", "published-release", "update-baseline"])
-    expect(await readFile(`deploy/ci/${entry}.mjs`, "utf8")).not.toMatch(/CI_RELEASE_GITHUB_TOKEN|apiToken/);
+    expect(await readFile(`deploy/ci/${entry}.mjs`, "utf8")).not.toMatch(
+      /CI_RELEASE_GITHUB_TOKEN|apiToken/,
+    );
 });

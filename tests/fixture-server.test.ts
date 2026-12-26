@@ -8,11 +8,18 @@ it("replaces only a port that the child failed to bind", async () => {
   const held = createServer().listen(0, "127.0.0.1");
   await once(held, "listening");
   const address = held.address();
-  if (!address || typeof address === "string") throw new Error("Missing fixture address");
+  if (!address || typeof address === "string")
+    throw new Error("Missing fixture address");
   try {
-    const { child, port } = await startFixtureServer((port) => spawn(process.execPath, [
-      "-e", `require("node:net").createServer().listen(${port}, "127.0.0.1", () => console.log("ready"))`,
-    ]), "ready", address.port);
+    const { child, port } = await startFixtureServer(
+      (port) =>
+        spawn(process.execPath, [
+          "-e",
+          `require("node:net").createServer().listen(${port}, "127.0.0.1", () => console.log("ready"))`,
+        ]),
+      "ready",
+      address.port,
+    );
     try {
       expect(port).not.toBe(address.port);
       expect(port).toBeLessThan(32_768);
@@ -26,7 +33,11 @@ it("replaces only a port that the child failed to bind", async () => {
 });
 
 it("reports a listener permission failure without another launch", async () => {
-  const launch = vi.fn(() => spawn(process.execPath, ["-e", 'throw Error("listen EACCES")']));
-  await expect(startFixtureServer(launch, "ready")).rejects.toThrow("listen EACCES");
+  const launch = vi.fn(() =>
+    spawn(process.execPath, ["-e", 'throw Error("listen EACCES")']),
+  );
+  await expect(startFixtureServer(launch, "ready")).rejects.toThrow(
+    "listen EACCES",
+  );
   expect(launch).toHaveBeenCalledOnce();
 });

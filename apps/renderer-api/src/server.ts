@@ -61,21 +61,18 @@ const app = createRendererApp(
 );
 const port = validPortEnvironment(process.env, "PORT", 3100);
 const activity = createHttpActivity();
-startHttpService(
-  createRendererHttpServer(activity.track(app.fetch)),
-  {
-    activity,
-    port,
-    name: "renderer_api",
-    onIdle: () => database.close(),
-    onListening: (info) => {
-      console.log(
-        JSON.stringify({
-          event: "renderer_api.started",
-          address: info.address,
-          port: info.port,
-        }),
-      );
-    },
+startHttpService(createRendererHttpServer(activity.track(app.fetch)), {
+  activity,
+  port,
+  name: "renderer_api",
+  onIdle: () => database.close(),
+  onListening: (info) => {
+    console.log(
+      JSON.stringify({
+        event: "renderer_api.started",
+        address: info.address,
+        port: info.port,
+      }),
+    );
   },
-);
+});

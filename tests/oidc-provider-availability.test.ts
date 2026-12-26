@@ -226,7 +226,11 @@ describe("OIDC provider availability", () => {
     ["a 408 response", status(408), "status_408"],
     ["a 429 response", status(429), "status_429"],
     ["an interrupted response", interrupted, "body"],
-    ["a response that is not JSON", answers("<html>maintenance</html>"), "body"],
+    [
+      "a response that is not JSON",
+      answers("<html>maintenance</html>"),
+      "body",
+    ],
     ["an empty 204 response", status(204), "body"],
   ] as const)(
     "answers 503 when discovery fails with %s and recovers afterwards",
@@ -298,8 +302,16 @@ describe("OIDC provider availability", () => {
     ["a 408 response", status(408), "status_408"],
     ["a 429 response", status(429), "status_429"],
     ["an interrupted response", interrupted, "body"],
-    ["a 200 response that is not JSON", answers("<html>maintenance</html>"), "body"],
-    ["a 200 response that is not a JSON object", answers([providerMarker]), "body"],
+    [
+      "a 200 response that is not JSON",
+      answers("<html>maintenance</html>"),
+      "body",
+    ],
+    [
+      "a 200 response that is not a JSON object",
+      answers([providerMarker]),
+      "body",
+    ],
     [
       "a 200 response over the size limit",
       answers({ id_token: providerMarker.repeat(4096) }),
@@ -332,8 +344,16 @@ describe("OIDC provider availability", () => {
     ["an interrupted response", interrupted, "body"],
     ["an empty 204 response", status(204), "body"],
     ["a partial 206 response", status(206), "body"],
-    ["a 200 response that is not JSON", answers("<html>maintenance</html>"), "body"],
-    ["a 200 response that is not a JSON object", answers([providerMarker]), "body"],
+    [
+      "a 200 response that is not JSON",
+      answers("<html>maintenance</html>"),
+      "body",
+    ],
+    [
+      "a 200 response that is not a JSON object",
+      answers([providerMarker]),
+      "body",
+    ],
     [
       "a 200 response over the size limit",
       answers({ keys: [{ kty: providerMarker.repeat(16384) }] }),

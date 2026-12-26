@@ -44,7 +44,10 @@ const units = roles.map((name) => `latex-renderer-${name}.service`);
 async function until(check, message, timeout = 120000) {
   const deadline = Date.now() + timeout;
   while (!(await check())) {
-    assert(Date.now() < deadline, typeof message === "function" ? message() : message);
+    assert(
+      Date.now() < deadline,
+      typeof message === "function" ? message() : message,
+    );
     await delay(1000);
   }
 }
@@ -193,10 +196,13 @@ async function verifyBuildProtection(image, environment) {
     await until(
       () => {
         if (child.exitCode !== null)
-          throw new Error(`Build protection fixture exited ${child.exitCode}: ${buildDiagnostic}`);
+          throw new Error(
+            `Build protection fixture exited ${child.exitCode}: ${buildDiagnostic}`,
+          );
         return running();
       },
-      () => `Known build did not appear in BuildKit history: ${buildDiagnostic}`,
+      () =>
+        `Known build did not appear in BuildKit history: ${buildDiagnostic}`,
       30000,
     );
     await startLock.release();
@@ -232,17 +238,32 @@ async function verifyBuildProtection(image, environment) {
     await completed.catch(() => {});
     // Tag removal is an engine operation too. Exclude idle collection during
     // cleanup instead of racing the real timer after the build has settled.
-    if (!startLock) await until(async () => {
-      try { startLock = await acquireEngineLock(); return true; }
-      catch (error) { if (error.code === "ENGINE_BUSY") return false; throw error; }
-    }, "Engine fixture cleanup remained busy");
+    if (!startLock)
+      await until(async () => {
+        try {
+          startLock = await acquireEngineLock();
+          return true;
+        } catch (error) {
+          if (error.code === "ENGINE_BUSY") return false;
+          throw error;
+        }
+      }, "Engine fixture cleanup remained busy");
     try {
-      workerEngineCommand("/usr/bin/systemctl", ["--user", "start", "docker.service"]);
+      workerEngineCommand("/usr/bin/systemctl", [
+        "--user",
+        "start",
+        "docker.service",
+      ]);
       for (const reference of [tag, baseTag]) {
         const retained = workerEngineCommand("/usr/bin/docker", [
-          "image", "ls", "--filter", `reference=${reference}`, "--quiet",
+          "image",
+          "ls",
+          "--filter",
+          `reference=${reference}`,
+          "--quiet",
         ]).trim();
-        if (retained) workerEngineCommand("/usr/bin/docker", ["image", "rm", reference]);
+        if (retained)
+          workerEngineCommand("/usr/bin/docker", ["image", "rm", reference]);
       }
     } finally {
       await startLock?.release();
@@ -259,7 +280,11 @@ export async function probeCompactEngine(
   environment,
   { command = workerEngineCommand, ...lease } = {},
 ) {
-  assert.equal(runtimeMode(environment), "compact", "Engine probe requires compact mode");
+  assert.equal(
+    runtimeMode(environment),
+    "compact",
+    "Engine probe requires compact mode",
+  );
   return withScopedContainerEngine(
     () =>
       command("/usr/bin/env", [
@@ -292,8 +317,10 @@ export async function verifyCompactApplicationIdle() {
   assert(origin);
   const executable =
     "/opt/latex-renderer/current/deploy/scripts/http-services.mjs";
-  const reconcile = () => retryCiMutation(() =>
-    run("/usr/local/bin/node", [executable, "reconcile"], 16 * 60_000));
+  const reconcile = () =>
+    retryCiMutation(() =>
+      run("/usr/local/bin/node", [executable, "reconcile"], 16 * 60_000),
+    );
   const configured =
     before.replace(
       /^(?:HTTP_IDLE_ENABLED|HTTP_IDLE_TIMEOUT_SECONDS|WORKER_IDLE_ENABLED|WORKER_IDLE_TIMEOUT_SECONDS|RENDERER_RUNTIME_MODE|MANAGER_IDLE_TIMEOUT_SECONDS)=.*\n?/gm,
@@ -302,12 +329,20 @@ export async function verifyCompactApplicationIdle() {
     "\nHTTP_IDLE_ENABLED=true\nHTTP_IDLE_TIMEOUT_SECONDS=30\nWORKER_IDLE_ENABLED=true\nWORKER_IDLE_TIMEOUT_SECONDS=30\nRENDERER_RUNTIME_MODE=compact\nMANAGER_IDLE_TIMEOUT_SECONDS=30\n";
   let results, failure;
   try {
-    const modeTransition = JSON.parse(run(
-      "/usr/bin/python3",
-      ["-I", "-B", "-S", "/opt/latex-renderer/current/deploy/ci/compact-job-lifecycle.py", "--mode-transition"],
-      // Classic, compact and restoration can each spend 16 minutes reconciling.
-      75 * 60_000,
-    ));
+    const modeTransition = JSON.parse(
+      run(
+        "/usr/bin/python3",
+        [
+          "-I",
+          "-B",
+          "-S",
+          "/opt/latex-renderer/current/deploy/ci/compact-job-lifecycle.py",
+          "--mode-transition",
+        ],
+        // Classic, compact and restoration can each spend 16 minutes reconciling.
+        75 * 60_000,
+      ),
+    );
     assert.equal(modeTransition.listenersResumed, true);
     assert.equal(modeTransition.renderSucceeded, true);
     await writeFile(envPath, configured);
@@ -317,7 +352,8 @@ export async function verifyCompactApplicationIdle() {
     run("/usr/bin/env", smokeArgs, 15 * 60_000);
     await until(
       () => units.every((unit) => httpServiceStatus(unit).state === "idle"),
-      () => `Compact application process did not become idle: ${JSON.stringify(units.map((unit) => httpServiceStatus(unit)))}`,
+      () =>
+        `Compact application process did not become idle: ${JSON.stringify(units.map((unit) => httpServiceStatus(unit)))}`,
     );
     const asleep = await processSnapshot();
     assert(asleep.every((row) => row.pid === 0));
@@ -338,8 +374,10 @@ export async function verifyCompactApplicationIdle() {
       assert.equal(response.status, 200, "Passive/static request failed");
       await response.arrayBuffer();
       const after = await processSnapshot();
-      assert(after.every((row) => row.pid === 0),
-        `Passive/static request ${path} woke: ${JSON.stringify(after.filter((row) => row.pid !== 0))}`);
+      assert(
+        after.every((row) => row.pid === 0),
+        `Passive/static request ${path} woke: ${JSON.stringify(after.filter((row) => row.pid !== 0))}`,
+      );
     }
     assert(
       (await processSnapshot()).every((row) => row.pid === 0),
@@ -372,7 +410,14 @@ export async function verifyCompactApplicationIdle() {
     // must consume the queued socket hint, exit successfully and leave Docker
     // asleep. An unread hint used to exhaust systemd's start limit here.
     for (let attempt = 0; attempt < 2; attempt++) {
-      run("/usr/sbin/runuser", ["-u", "latex-renderer", "--", "/usr/local/bin/node", "--input-type=module", "-e", `
+      run("/usr/sbin/runuser", [
+        "-u",
+        "latex-renderer",
+        "--",
+        "/usr/local/bin/node",
+        "--input-type=module",
+        "-e",
+        `
         import assert from 'node:assert/strict';
         import {DatabaseSync} from 'node:sqlite';
         process.umask(0o007);
@@ -380,17 +425,29 @@ export async function verifyCompactApplicationIdle() {
         try { db.exec('PRAGMA busy_timeout=5000');
           assert.equal(db.prepare("UPDATE system_settings SET value_json=? WHERE key='worker_maintenance'").run(JSON.stringify({completedAt:'1970-01-01T00:00:00.000Z'})).changes,1);
         } finally { db.close(); }
-      `]);
+      `,
+      ]);
       // A concurrent timer may already be finishing a no-work invocation.
       // The second start runs after it, so the forced demand is rechecked.
       for (let n = 0; n < 2; n++)
-        run("/usr/bin/systemctl", ["start", "latex-renderer-worker-reconcile.service"]);
+        run("/usr/bin/systemctl", [
+          "start",
+          "latex-renderer-worker-reconcile.service",
+        ]);
       await until(
-        () => httpServiceStatus("latex-renderer-worker.service").state === "idle",
+        () =>
+          httpServiceStatus("latex-renderer-worker.service").state === "idle",
         "Maintenance-only Worker did not exit successfully",
         15000,
       );
-      run("/usr/sbin/runuser", ["-u", "latex-renderer", "--", "/usr/local/bin/node", "--input-type=module", "-e", `
+      run("/usr/sbin/runuser", [
+        "-u",
+        "latex-renderer",
+        "--",
+        "/usr/local/bin/node",
+        "--input-type=module",
+        "-e",
+        `
         import assert from 'node:assert/strict';
         import {DatabaseSync} from 'node:sqlite';
         process.umask(0o007);
@@ -398,8 +455,19 @@ export async function verifyCompactApplicationIdle() {
         try { const value=JSON.parse(db.prepare("SELECT value_json FROM system_settings WHERE key='worker_maintenance'").get().value_json);
           assert(Date.now()-Date.parse(value.completedAt)<30000);
         } finally { db.close(); }
-      `]);
-      assert.equal(workerEngineCommand("/usr/bin/systemctl", ["--user", "show", "--property=ActiveState", "--value", "docker.service"]).trim(), "inactive", "Maintenance-only activation started Docker");
+      `,
+      ]);
+      assert.equal(
+        workerEngineCommand("/usr/bin/systemctl", [
+          "--user",
+          "show",
+          "--property=ActiveState",
+          "--value",
+          "docker.service",
+        ]).trim(),
+        "inactive",
+        "Maintenance-only activation started Docker",
+      );
     }
     const coldStart = performance.now();
     run("/usr/bin/env", smokeArgs, 15 * 60_000);
@@ -414,14 +482,24 @@ export async function verifyCompactApplicationIdle() {
       "idle",
       "Rendering woke update management",
     );
-    const jobLifecycle = JSON.parse(run(
-      "/usr/bin/python3",
-      ["-I", "-B", "-S", "/opt/latex-renderer/current/deploy/ci/compact-job-lifecycle.py"],
-      15 * 60_000,
-    ));
+    const jobLifecycle = JSON.parse(
+      run(
+        "/usr/bin/python3",
+        [
+          "-I",
+          "-B",
+          "-S",
+          "/opt/latex-renderer/current/deploy/ci/compact-job-lifecycle.py",
+        ],
+        15 * 60_000,
+      ),
+    );
     assert.equal(jobLifecycle.idleBoundaryVerified, true);
     const probeStart = performance.now();
-    const probe = await probeCompactEngine(image, runtimeEnvironment(configured));
+    const probe = await probeCompactEngine(
+      image,
+      runtimeEnvironment(configured),
+    );
     const peak = Number(/container_memory_peak_bytes=(\d+)/.exec(probe)?.[1]);
     assert(Number.isFinite(peak) && peak > 0);
     results = {

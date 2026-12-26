@@ -12,7 +12,10 @@ import {
   tmpfsOutputWarning,
 } from "./renderer-output-settings.mjs";
 import { reviewRendererOutput } from "./prepare-renderer-output.mjs";
-import { isWorkerHeartbeatFresh, readWorkerOutputState } from "./worker-health.mjs";
+import {
+  isWorkerHeartbeatFresh,
+  readWorkerOutputState,
+} from "./worker-health.mjs";
 import { outputModeLabel } from "../../packages/server-setup-core/src/output-status-view.mjs";
 import { setupResourceFindings } from "./setup-resource-review.mjs";
 import { readSetupDatabase, setupDatabasePath } from "./server-setup-state.mjs";
@@ -97,7 +100,10 @@ const definitions = {
   "operator.memoryPsiLimitPercent": ["memoryPsiLimit", "psiLimitHelp"],
   "operator.ioPsiLimitPercent": ["ioPsiLimit", "psiLimitHelp"],
   "operator.metricsEnabled": ["metricsOutput", "metricsOutputHelp"],
-  "operator.resourceShortageLimitMinutes": ["shortageLimit", "shortageLimitHelp"],
+  "operator.resourceShortageLimitMinutes": [
+    "shortageLimit",
+    "shortageLimitHelp",
+  ],
   "idle.runtimeMode": ["runtimeMode", "runtimeModeHelp"],
   "idle.httpEnabled": ["httpIdle", "httpIdleHelp"],
   "idle.httpTimeoutSeconds": ["httpIdleTimeout", "httpIdleTimeoutHelp"],
@@ -179,8 +185,13 @@ export function wizardSettings(state) {
     settings?.configuredEnvironment,
   ).map((item) => {
     const { name } = item;
-    const [label, description] = definitions[name] ?? [item.environment ?? name, item.description ?? ""];
-    const group = /^(backup|operator\.)/.test(name) ? "runtime" : name.split(".")[0];
+    const [label, description] = definitions[name] ?? [
+      item.environment ?? name,
+      item.description ?? "",
+    ];
+    const group = /^(backup|operator\.)/.test(name)
+      ? "runtime"
+      : name.split(".")[0];
     return {
       ...item,
       ...(name === "ingress.lanHttps.provider.keylessFallback" &&
@@ -235,14 +246,19 @@ export function wizardConfirmation(state, checked) {
         shadowed: item.shadowed && item.after !== item.effective,
       }));
   const nextMethods = methods(review);
-  const environment = Object.fromEntries(serverRuntimeReviewEnvironment(review.runtime));
+  const environment = Object.fromEntries(
+    serverRuntimeReviewEnvironment(review.runtime),
+  );
   const outputStorage = setupOutputStatus(review.runtime);
   return {
     review,
     confirmation,
     outputStorage,
     ...(outputStorage.backend === "tmpfs" && {
-      outputMemoryWarning: tmpfsOutputPreflight(environment, Math.min(totalmem(), process.constrainedMemory() || Infinity)),
+      outputMemoryWarning: tmpfsOutputPreflight(
+        environment,
+        Math.min(totalmem(), process.constrainedMemory() || Infinity),
+      ),
     }),
     tmpfsOutputWarning,
     resourceFindings: setupResourceFindings(review, overrides),
@@ -276,19 +292,31 @@ export function wizardConfirmation(state, checked) {
 }
 
 export function setupOutputStatus(runtime) {
-  const environment = Object.fromEntries(serverRuntimeReviewEnvironment(runtime));
+  const environment = Object.fromEntries(
+    serverRuntimeReviewEnvironment(runtime),
+  );
   const prepared = reviewRendererOutput(environment);
-  if (!prepared?.profile) return rendererOutputStatus(prepared, runtime.outputMode);
+  if (!prepared?.profile)
+    return rendererOutputStatus(prepared, runtime.outputMode);
   let worker = readWorkerOutputState();
   if (!worker && runtime.databasePath === setupDatabasePath) {
     try {
       worker = readSetupDatabase(setupDatabasePath, (database) => {
-        const row = database.prepare("SELECT value_json FROM system_settings WHERE key='worker_heartbeat'").get();
+        const row = database
+          .prepare(
+            "SELECT value_json FROM system_settings WHERE key='worker_heartbeat'",
+          )
+          .get();
         const heartbeat = row ? JSON.parse(row.value_json) : undefined;
-        if (isWorkerHeartbeatFresh(heartbeat?.at) && heartbeat?.stopping !== true)
+        if (
+          isWorkerHeartbeatFresh(heartbeat?.at) &&
+          heartbeat?.stopping !== true
+        )
           return heartbeat.output;
       });
-    } catch { /* The setup record is available before the first worker heartbeat. */ }
+    } catch {
+      /* The setup record is available before the first worker heartbeat. */
+    }
   }
   return rendererOutputStatus(
     rendererOutputReportedState(environment, worker, prepared),
@@ -306,7 +334,8 @@ export function canReuseWizardTls(state) {
 export function wizardValue(item, value, translate) {
   if (value === null || value === undefined) return translate("notSet");
   if (item?.name === "backupSchedule") return translate(value);
-  if (item?.name === "runtime.outputMode") return translate(outputModeLabel(value));
+  if (item?.name === "runtime.outputMode")
+    return translate(outputModeLabel(value));
   if (typeof value === "boolean")
     return translate(value ? "enabled" : "disabled");
   if (typeof value === "number")

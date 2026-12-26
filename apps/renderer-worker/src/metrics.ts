@@ -3,13 +3,22 @@ import type { ContainerObservation } from "./container-memory.js";
 
 // Upper bounds in seconds. The default Job timeout is 420 seconds.
 const jobDurationBounds = [5, 15, 30, 60, 120, 300, 600, 1800] as const;
-const jobResults = ["succeeded", "failed", "timeout", "canceled", "rejected"] as const;
+const jobResults = [
+  "succeeded",
+  "failed",
+  "timeout",
+  "canceled",
+  "rejected",
+] as const;
 type JobResult = (typeof jobResults)[number];
 
 /** Counters of one Worker process for the optional metrics output. They are
  * kept in memory only and start at zero with every process. `clock` returns
  * monotonic milliseconds. */
-export function createWorkerMetrics(clock: () => number, startedAt = Date.now()) {
+export function createWorkerMetrics(
+  clock: () => number,
+  startedAt = Date.now(),
+) {
   let waitedMs = 0;
   let waitingSince: number | undefined;
   let oomContainers: number | undefined;
@@ -39,7 +48,8 @@ export function createWorkerMetrics(clock: () => number, startedAt = Date.now())
       job.sum += seconds;
       job.count += 1;
       jobDurationBounds.forEach((bound, index) => {
-        if (seconds <= bound) job.buckets[index] = (job.buckets[index] ?? 0) + 1;
+        if (seconds <= bound)
+          job.buckets[index] = (job.buckets[index] ?? 0) + 1;
       });
     },
     /** `oomKills` is the kernel's own count for one render container. */
@@ -56,7 +66,10 @@ export function createWorkerMetrics(clock: () => number, startedAt = Date.now())
         jobDurations: Object.fromEntries(
           jobResults.map((result) => [
             result,
-            { ...jobs[result], sum: Math.round(jobs[result].sum * 1000) / 1000 },
+            {
+              ...jobs[result],
+              sum: Math.round(jobs[result].sum * 1000) / 1000,
+            },
           ]),
         ),
       };
@@ -72,7 +85,9 @@ export function containerOomKills(
 ): number | undefined {
   const counts = [
     observation?.oomKills,
-    ...Object.values(telemetry?.runtimeBoundarySamples ?? {}).map(({ oomKills }) => oomKills),
+    ...Object.values(telemetry?.runtimeBoundarySamples ?? {}).map(
+      ({ oomKills }) => oomKills,
+    ),
   ].filter((count) => typeof count === "number");
   return counts.length ? Math.max(...counts) : undefined;
 }

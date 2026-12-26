@@ -334,7 +334,9 @@ export class DraftsRepository {
         ORDER BY j.completed_at DESC, j.id LIMIT 1`,
       )
       .get(
-        artifactAvailabilityParameters({ retentionHours: input.retentionHours }),
+        artifactAvailabilityParameters({
+          retentionHours: input.retentionHours,
+        }),
         input.projectId,
         input.userId,
         input.entrypoint,

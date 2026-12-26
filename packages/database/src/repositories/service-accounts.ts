@@ -43,7 +43,11 @@ export class ServiceAccountsRepository {
     } = {},
   ): Page<ServiceAccountRow> {
     const limit = options.limit ?? 50,
-      cursor = decodePageCursor(options.cursor, ["createdAt", "id"], "admin-service-accounts"),
+      cursor = decodePageCursor(
+        options.cursor,
+        ["createdAt", "id"],
+        "admin-service-accounts",
+      ),
       conditions: string[] = ["purpose='user'", external],
       params: Array<string | number> = [],
       query = options.query?.trim().toLowerCase();

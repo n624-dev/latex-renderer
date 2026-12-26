@@ -56,18 +56,38 @@ export function startStandaloneNginx(run) {
     run("/usr/bin/systemctl", ["start", "nginx"]);
   } catch (error) {
     try {
-      const journal = run("/usr/bin/journalctl", [
-        "--no-pager", "-b", "-u", "nginx.service", "-n", "15", "-o", "cat",
-      ], { encoding: "utf8", stdio: "pipe", timeout: 5000, maxBuffer: 32 * 1024 });
-      const lines = journal.split("\n").filter((line) => /nginx:|\[emerg\]/.test(line));
+      const journal = run(
+        "/usr/bin/journalctl",
+        ["--no-pager", "-b", "-u", "nginx.service", "-n", "15", "-o", "cat"],
+        {
+          encoding: "utf8",
+          stdio: "pipe",
+          timeout: 5000,
+          maxBuffer: 32 * 1024,
+        },
+      );
+      const lines = journal
+        .split("\n")
+        .filter((line) => /nginx:|\[emerg\]/.test(line));
       console.error((lines.join("\n") || journal).trim().slice(-1200));
     } catch {
       console.error("Nginx startup journal unavailable");
     }
     try {
-      const listeners = run("/usr/bin/ss", ["-H", "-ltnp", "( sport = :80 or sport = :443 )"],
-        { encoding: "utf8", stdio: "pipe", timeout: 5000, maxBuffer: 32 * 1024 });
-      console.error("TCP listeners on 80 and 443:", listeners.trim().slice(0, 4096) || "none");
+      const listeners = run(
+        "/usr/bin/ss",
+        ["-H", "-ltnp", "( sport = :80 or sport = :443 )"],
+        {
+          encoding: "utf8",
+          stdio: "pipe",
+          timeout: 5000,
+          maxBuffer: 32 * 1024,
+        },
+      );
+      console.error(
+        "TCP listeners on 80 and 443:",
+        listeners.trim().slice(0, 4096) || "none",
+      );
     } catch {
       console.error("TCP listeners on 80 and 443 unavailable");
     }

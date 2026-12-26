@@ -118,7 +118,10 @@ export async function recordFailure(
       );
       artifacts = await validateArtifacts(config, staging, false);
       await publishArtifacts(staging, candidateOutput, artifacts);
-      await syncArtifactTree(candidateOutput, artifacts.map(({ path }) => path));
+      await syncArtifactTree(
+        candidateOutput,
+        artifacts.map(({ path }) => path),
+      );
       if (!renewLease()) return;
       await mkdir(join(root, "outputs"), { recursive: true, mode: 0o770 });
       await rename(candidateOutput, output);

@@ -76,7 +76,9 @@ describe("request diagnostics", () => {
       `ordinary=${"a".repeat(43)}`,
       "x".repeat(128),
     ]) {
-      expect(requestIdOptions.generator({ req: { header: () => id } })).toBe(id);
+      expect(requestIdOptions.generator({ req: { header: () => id } })).toBe(
+        id,
+      );
     }
   });
 

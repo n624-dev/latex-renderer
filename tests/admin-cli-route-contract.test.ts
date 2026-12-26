@@ -71,8 +71,7 @@ function documentedOperations(file: string, base: string) {
         const values = operation.parameters?.find(
           (p) => p.in === "path" && p.name === part,
         )?.schema?.enum;
-        if (values)
-          return `(?:${values.map(escapeRegExp).join("|")})`;
+        if (values) return `(?:${values.map(escapeRegExp).join("|")})`;
         return part === "path" ? ".+" : "[^/]+";
       })
       .join("");

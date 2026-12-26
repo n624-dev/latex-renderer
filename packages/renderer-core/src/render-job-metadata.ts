@@ -63,8 +63,8 @@ export function summarizeRenderJob(
   now = Date.now(),
 ): RenderJobSummary {
   const stages = database.outputStages.publicState(row.id);
-  const pdfPublished = stages?.pdf.status === "succeeded" &&
-    stages.pdf.completedAt !== null;
+  const pdfPublished =
+    stages?.pdf.status === "succeeded" && stages.pdf.completedAt !== null;
   const authoringProfile = database.projects.authoringProfile(
     row.project_revision_id,
   );
@@ -100,7 +100,7 @@ export function summarizeRenderJob(
     finishedAt: row.completed_at,
     retentionExpiresAt:
       !database.artifacts.isFinalJob(row.id) &&
-        (pdfPublished || artifacts.length > 0 || row.completed_at !== null)
+      (pdfPublished || artifacts.length > 0 || row.completed_at !== null)
         ? renderArtifactExpiry(database, row, retentionHours)
         : null,
     exitCode: row.exit_code,
@@ -122,7 +122,8 @@ export function summarizeRenderJob(
       relativePath: artifact.relative_path,
       size: artifact.size,
       sha256: artifact.sha256,
-      pageCount: artifact.type === "pdf" ? (document?.page_count ?? null) : null,
+      pageCount:
+        artifact.type === "pdf" ? (document?.page_count ?? null) : null,
       resourceUri: resourceUri(row.id, artifact.relative_path),
     })),
     webResultUrl: new URL(
@@ -273,11 +274,13 @@ export function renderJobManifest(
               timeZone: "UTC" as const,
               dateMechanism: "SOURCE_DATE_EPOCH+FORCE_SOURCE_DATE" as const,
               templateSeed: null,
-              ...(stageDateEvidence && dateProfile?.mode === "latest" && {
-                latestDatePolicy: dateProfile.policyVersion === 1
-                  ? ("job_admission" as const)
-                  : ("execution_start" as const),
-              }),
+              ...(stageDateEvidence &&
+                dateProfile?.mode === "latest" && {
+                  latestDatePolicy:
+                    dateProfile.policyVersion === 1
+                      ? ("job_admission" as const)
+                      : ("execution_start" as const),
+                }),
             }
           : null,
     }),
@@ -305,9 +308,11 @@ export function renderJobManifest(
                 : null),
             runtimeBoundarySamples: telemetry?.runtimeBoundarySamples ?? {},
             containerLimits: telemetry?.containerLimits ?? null,
-            ...(stageDateEvidence && reproducibility && {
-              appliedReproducibility: telemetry?.appliedReproducibility ?? null,
-            }),
+            ...(stageDateEvidence &&
+              reproducibility && {
+                appliedReproducibility:
+                  telemetry?.appliedReproducibility ?? null,
+              }),
             ...(resourceEvidence && {
               recorderResources: telemetry?.recorderResources ?? null,
             }),
@@ -345,13 +350,10 @@ export async function readRenderJobManifest(
   evidence: { resourceEvidence?: boolean; stageDateEvidence?: boolean } = {},
 ) {
   const reference = await inventory.reference(readJob().runtime_digest);
-  return renderJobManifest(
-    database,
-    readJob(),
-    retentionHours,
-    publicOrigin,
-    { inventory: reference, ...evidence },
-  );
+  return renderJobManifest(database, readJob(), retentionHours, publicOrigin, {
+    inventory: reference,
+    ...evidence,
+  });
 }
 
 export function artifactMimeType(type: string): string {
@@ -373,7 +375,11 @@ export function webArtifactRoute(relativePath: string): string | null {
     const page = previewPage(relativePath);
     return page !== null && page >= 1 && page <= 100 ? relativePath : null;
   }
-  if (/^(?:result\.pdf|compile\.log|errors\.json|dependencies\.json|svg\/(?:compile\.log|errors\.json|dependencies\.json|manifest\.json)|svg\/objects\/(?:math|tikz)-[0-9]{6}\.svg)$/.test(relativePath))
+  if (
+    /^(?:result\.pdf|compile\.log|errors\.json|dependencies\.json|svg\/(?:compile\.log|errors\.json|dependencies\.json|manifest\.json)|svg\/objects\/(?:math|tikz)-[0-9]{6}\.svg)$/.test(
+      relativePath,
+    )
+  )
     return `artifacts/${relativePath}`;
   return null;
 }

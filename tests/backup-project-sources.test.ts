@@ -46,7 +46,10 @@ import {
   claimUnprotectedSources,
   protectBackupSources,
 } from "../deploy/scripts/backup-source-protection.mjs";
-import { backupRecords, readWorkRecords } from "../deploy/scripts/management-work.mjs";
+import {
+  backupRecords,
+  readWorkRecords,
+} from "../deploy/scripts/management-work.mjs";
 import { gatewayRoute } from "../packages/gateway-core/src/index.js";
 import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
 import { applyMigrationsThrough } from "./fixtures/database-migrations.js";
@@ -54,7 +57,11 @@ import { previewPng } from "./fixtures/preview-png.js";
 import { legacyTestBrowserAuth } from "./helpers/browser-auth.js";
 
 const roots: string[] = [];
-const backupActor = { userId: "user_backup_owner", type: "user", id: "user_backup_owner" };
+const backupActor = {
+  userId: "user_backup_owner",
+  type: "user",
+  id: "user_backup_owner",
+};
 const svgManifest = JSON.stringify({
   objects: [{ artifact: "svg/objects/math-000001.svg" }],
 });
@@ -76,7 +83,14 @@ it.skipIf(!linuxDescriptorAccess || !ageAvailable).each(["idle", "writer"])(
     const fixture = backupFixture();
     const result = spawnSync(
       "/usr/bin/python3",
-      ["-I", "-B", "-S", "tests/fixtures/restricted-backup.py", process.execPath, scenario],
+      [
+        "-I",
+        "-B",
+        "-S",
+        "tests/fixtures/restricted-backup.py",
+        process.execPath,
+        scenario,
+      ],
       {
         env: backupEnvironment(fixture, { TMPDIR: join(fixture.root, "tmp") }),
         encoding: "utf8",
@@ -91,13 +105,17 @@ it.skipIf(!linuxDescriptorAccess || !ageAvailable).each(["idle", "writer"])(
       expect(file).toMatchObject({ uid, gid });
       expect(file.mode & 0o777).toBe(0o660);
     }
-    const snapshot = new DatabaseSync(join(decryptBackup(fixture), "renderer.sqlite3"));
+    const snapshot = new DatabaseSync(
+      join(decryptBackup(fixture), "renderer.sqlite3"),
+    );
     try {
-      expect(snapshot.prepare("PRAGMA integrity_check").get()?.integrity_check).toBe("ok");
+      expect(
+        snapshot.prepare("PRAGMA integrity_check").get()?.integrity_check,
+      ).toBe("ok");
       if (scenario === "writer")
-        expect(snapshot.prepare("SELECT value FROM generations").all()).toEqual([
-          { value: 1 }, { value: 1 },
-        ]);
+        expect(snapshot.prepare("SELECT value FROM generations").all()).toEqual(
+          [{ value: 1 }, { value: 1 }],
+        );
     } finally {
       snapshot.close();
     }
@@ -314,9 +332,9 @@ describe("backup capacity preflight", () => {
       expect(staged).toBeLessThanOrEqual(6 * 1024 ** 2 - 64 * 1024);
       if (reusedMiB === 4) expect(staged).toBeGreaterThan(4 * 1024 ** 2);
       expect(readdirSync(join(fixture.root, "tmp"))).toEqual([]);
-      expect(
-        leaseFiles(join(fixture.root, "coordination")),
-      ).not.toContainEqual(expect.stringMatching(/^lease-/));
+      expect(leaseFiles(join(fixture.root, "coordination"))).not.toContainEqual(
+        expect.stringMatching(/^lease-/),
+      );
       expect(readdirSync(fixture.backupDirectory)).toEqual([
         "existing.tar.age",
       ]);
@@ -372,7 +390,9 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
       expect(created.status, created.stderr).toBe(0);
       const restored = runRestore(fixture, backupArchive(fixture));
       expect(restored.status, restored.stderr).toBe(0);
-      const report = JSON.parse(restored.stdout) as { migrations: { version: number }[] };
+      const report = JSON.parse(restored.stdout) as {
+        migrations: { version: number }[];
+      };
       expect(report).toMatchObject({
         event: "restore_test.completed",
         projectSourceCount: 1,
@@ -611,7 +631,10 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
         const readings = join(fixture.root, "readings");
         mkdirSync(coordination);
         mkdirSync(readings);
-        writeFileSync(join(readings, "io"), "some avg10=95.00\nfull avg10=90.00 avg60=90.00\n");
+        writeFileSync(
+          join(readings, "io"),
+          "some avg10=95.00\nfull avg10=90.00 avg60=90.00\n",
+        );
         if (scheduled) writeFileSync(join(readings, "timer-stamp"), "");
         const environment = {
           BACKUP_SOURCE_COORDINATION_DIR: coordination,
@@ -619,18 +642,29 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
           HOST_READINGS_DIRECTORY: readings,
           NODE_OPTIONS: `--import=${new URL("./fixtures/host-readings.mjs", import.meta.url).href}`,
         };
-        const record = () => readWorkRecords(backupRecords(coordination)).backup;
+        const record = () =>
+          readWorkRecords(backupRecords(coordination)).backup;
         const wait = async () => {
           const child = spawn(process.execPath, ["deploy/scripts/backup.mjs"], {
-            env: backupEnvironment(fixture, environment), stdio: ["ignore", "pipe", "inherit"],
-            timeout: 20_000, killSignal: "SIGKILL",
+            env: backupEnvironment(fixture, environment),
+            stdio: ["ignore", "pipe", "inherit"],
+            timeout: 20_000,
+            killSignal: "SIGKILL",
           });
           const closed = once(child, "close");
           let output = "";
-          child.stdout.setEncoding("utf8").on("data", (chunk: string) => { output += chunk; });
-          await vi.waitFor(() => {
-            expect(record()).toMatchObject({ state: "waiting", reasons: ["io_pressure"] });
-          }, { timeout: 10_000 });
+          child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+            output += chunk;
+          });
+          await vi.waitFor(
+            () => {
+              expect(record()).toMatchObject({
+                state: "waiting",
+                reasons: ["io_pressure"],
+              });
+            },
+            { timeout: 10_000 },
+          );
           // It waits before it takes the snapshot lock or creates a file.
           expect(readdirSync(coordination)).toEqual(["management-backup.json"]);
           expect(readdirSync(fixture.backupDirectory)).toEqual([]);
@@ -644,7 +678,9 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
         const { child, closed, output } = await wait();
         child.kill("SIGCONT");
         expect((await closed)[0]).toBe(0);
-        expect(output()).toContain('"event":"backup.wait_ended","outcome":"requested"');
+        expect(output()).toContain(
+          '"event":"backup.wait_ended","outcome":"requested"',
+        );
         expect(record()?.state).toBe("finished");
         expect(readdirSync(fixture.backupDirectory)).toHaveLength(1);
       }, 30_000);
@@ -664,13 +700,18 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
         const { fixture, environment, record } = loadedBackup(false);
         const readings = environment.HOST_READINGS_DIRECTORY;
         const child = spawn(process.execPath, ["deploy/scripts/backup.mjs"], {
-          env: backupEnvironment(fixture, environment), stdio: "ignore",
-          timeout: 20_000, killSignal: "SIGKILL",
+          env: backupEnvironment(fixture, environment),
+          stdio: "ignore",
+          timeout: 20_000,
+          killSignal: "SIGKILL",
         });
         const closed = once(child, "close");
-        await vi.waitFor(() => {
-          expect(record()?.state).toBe("running");
-        }, { timeout: 10_000, interval: 5 });
+        await vi.waitFor(
+          () => {
+            expect(record()?.state).toBe("running");
+          },
+          { timeout: 10_000, interval: 5 },
+        );
         writeFileSync(join(readings, "timer-stamp"), "");
         expect((await closed)[0]).toBe(0);
         expect(record()?.state).toBe("finished");
@@ -690,7 +731,11 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
     it("copies exact final output generations and protects them from cleanup after a live unmark", async () => {
       const fixture = backupFixture();
       const { projectId, revisionId, sourceId, storageRoot } = fixture;
-      const actor = { userId: "user_backup_owner", type: "user", id: "user_backup_owner" };
+      const actor = {
+        userId: "user_backup_owner",
+        type: "user",
+        id: "user_backup_owner",
+      };
       const jobId = `job_${"b".repeat(32)}`;
       const timestamp = new Date().toISOString();
       const storage = `jobs/${jobId}/outputs`;
@@ -699,7 +744,10 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
         ["svg_manifest", 2, "svg/manifest.json"],
         ["svg", 2, "svg/objects/math-000001.svg"],
       ] as const;
-      const auxiliary = [["log", 1, "compile.log"], ["preview", 1, "previews/page-1.png"]] as const;
+      const auxiliary = [
+        ["log", 1, "compile.log"],
+        ["preview", 1, "previews/page-1.png"],
+      ] as const;
       const coordination = join(fixture.root, "coordination");
       mkdirSync(coordination);
       const database = new RendererDatabase(fixture.databasePath);
@@ -707,32 +755,76 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
       try {
         const principal = database.webPrincipals.ensure(actor.userId);
         database.jobs.insertQueued({
-          id: jobId, userId: actor.userId, sourceId, timestamp, entrypoint: "main.tex",
-          projectRevisionId: revisionId, rendererVersion: "test", reservedOutputBytes: 0,
-          outputs: ["pdf", "svg"], serviceAccountId: principal.service_account_id, apiKeyId: principal.api_key_id,
+          id: jobId,
+          userId: actor.userId,
+          sourceId,
+          timestamp,
+          entrypoint: "main.tex",
+          projectRevisionId: revisionId,
+          rendererVersion: "test",
+          reservedOutputBytes: 0,
+          outputs: ["pdf", "svg"],
+          serviceAccountId: principal.service_account_id,
+          apiKeyId: principal.api_key_id,
         });
-        database.transitionJob(jobId, ["queued"], "succeeded", { completed_at: timestamp });
-        for (const [type, generation, relativePath] of [...outputs, ...auxiliary]) {
-          const path = join(storageRoot, storage, String(generation), relativePath);
+        database.transitionJob(jobId, ["queued"], "succeeded", {
+          completed_at: timestamp,
+        });
+        for (const [type, generation, relativePath] of [
+          ...outputs,
+          ...auxiliary,
+        ]) {
+          const path = join(
+            storageRoot,
+            storage,
+            String(generation),
+            relativePath,
+          );
           mkdirSync(dirname(path), { recursive: true });
           const content = type === "svg_manifest" ? svgManifest : relativePath;
           writeFileSync(path, content);
           database.artifacts.insert({
-            id: `artifact_${type}`, job_id: jobId, type, storage_generation: generation, relative_path: relativePath,
-            sha256: createHash("sha256").update(content).digest("hex"), size: content.length, created_at: timestamp,
+            id: `artifact_${type}`,
+            job_id: jobId,
+            type,
+            storage_generation: generation,
+            relative_path: relativePath,
+            sha256: createHash("sha256").update(content).digest("hex"),
+            size: content.length,
+            created_at: timestamp,
           });
         }
-        const selected = await projects.updateFinalVersion(actor, projectId, { expectedSelectionRevision: null, target: { revisionId, jobId } }, storageRoot);
-        database.raw.prepare("UPDATE jobs SET completed_at=? WHERE id=?")
+        const selected = await projects.updateFinalVersion(
+          actor,
+          projectId,
+          { expectedSelectionRevision: null, target: { revisionId, jobId } },
+          storageRoot,
+        );
+        database.raw
+          .prepare("UPDATE jobs SET completed_at=? WHERE id=?")
           .run(new Date(Date.now() - 31 * 86_400_000).toISOString(), jobId);
 
-        expect(runCleanup(fixture, coordination)).toMatchObject({ cleanupBacklog: { count: 0 } });
+        expect(runCleanup(fixture, coordination)).toMatchObject({
+          cleanupBacklog: { count: 0 },
+        });
         for (const [, generation, relativePath] of auxiliary)
-          expect(existsSync(join(storageRoot, storage, String(generation), relativePath))).toBe(false);
+          expect(
+            existsSync(
+              join(storageRoot, storage, String(generation), relativePath),
+            ),
+          ).toBe(false);
         const paused = startPausedBackup(fixture, coordination);
         try {
           await paused.waitUntilCopying();
-          await projects.updateFinalVersion(actor, projectId, { expectedSelectionRevision: selected.selectionRevision, target: null }, storageRoot);
+          await projects.updateFinalVersion(
+            actor,
+            projectId,
+            {
+              expectedSelectionRevision: selected.selectionRevision,
+              target: null,
+            },
+            storageRoot,
+          );
           runCleanup(fixture, coordination);
           expect(database.jobs.get(jobId)?.status).toBe("succeeded");
           await paused.finish();
@@ -744,22 +836,36 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
         expect(database.jobs.get(jobId)?.status).toBe("deleted");
         const restored = runRestore(fixture, backupArchive(fixture));
         expect(restored.status, restored.stderr).toBe(0);
-        expect(JSON.parse(restored.stdout)).toMatchObject({ projectFinalArtifactCount: 3 });
+        expect(JSON.parse(restored.stdout)).toMatchObject({
+          projectFinalArtifactCount: 3,
+        });
         const work = decryptBackup(fixture);
         for (const [type, generation, relativePath] of outputs)
-          expect(readFileSync(join(work, storage, String(generation), relativePath), "utf8")).toBe(type === "svg_manifest" ? svgManifest : relativePath);
+          expect(
+            readFileSync(
+              join(work, storage, String(generation), relativePath),
+              "utf8",
+            ),
+          ).toBe(type === "svg_manifest" ? svgManifest : relativePath);
         for (const [, generation, relativePath] of auxiliary)
-          expect(existsSync(join(work, storage, String(generation), relativePath))).toBe(false);
+          expect(
+            existsSync(join(work, storage, String(generation), relativePath)),
+          ).toBe(false);
         const copy = new RendererDatabase(join(work, "renderer.sqlite3"));
         try {
-          expect(new ProjectOperations(copy).finalVersion(actor, projectId).finalVersion).toMatchObject({ jobId, revisionId, sourceId });
+          expect(
+            new ProjectOperations(copy).finalVersion(actor, projectId)
+              .finalVersion,
+          ).toMatchObject({ jobId, revisionId, sourceId });
         } finally {
           copy.close();
         }
         writeFileSync(join(work, storage, "1", "result.pdf"), "RESULT.pdf");
         const tampered = runRestore(fixture, encryptBackup(fixture, work));
         expect(tampered.status).toBe(1);
-        expect(tampered.stderr).toContain("Project final artifact backup file is invalid");
+        expect(tampered.stderr).toContain(
+          "Project final artifact backup file is invalid",
+        );
       } finally {
         database.close();
       }
@@ -772,7 +878,9 @@ describe.runIf(ageAvailable && linuxDescriptorAccess)(
         const temporaryRoot = join(fixture.root, "tmp");
         mkdirSync(temporaryRoot);
         const hook = join(fixture.root, "replace-svg-directory.mjs");
-        writeFileSync(hook, `
+        writeFileSync(
+          hook,
+          `
 import fs from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { dirname, join } from "node:path";
@@ -798,7 +906,8 @@ fs.stat = async (path, ...args) => {
   return result;
 };
 syncBuiltinESMExports();
-`);
+`,
+        );
 
         const backup = runBackup(fixture, {
           NODE_OPTIONS: `--import=${pathToFileURL(hook).href}`,
@@ -958,7 +1067,8 @@ syncBuiltinESMExports();
           jobId,
           "previews/page-1.png",
         );
-        if (!pdf || !eager) throw new Error("Missing preview fixture artifacts");
+        if (!pdf || !eager)
+          throw new Error("Missing preview fixture artifacts");
         const now = new Date().toISOString();
         database.previews.register({
           job_id: jobId,
@@ -1006,14 +1116,15 @@ syncBuiltinESMExports();
       const restored = new RendererDatabase(databasePath);
       const convert = vi
         .spyOn(rendererStage, "runRendererStage")
-        .mockImplementation(
-          (_db, _config, _job, _input, output, options) => {
-            const directory = join(output, "previews");
-            mkdirSync(directory, { recursive: true });
-            writeFileSync(join(directory, `page-${options.page}.png`), previewPng);
-            return Promise.resolve({ exitCode: 0, timedOut: false, stderr: "" });
-          },
-        );
+        .mockImplementation((_db, _config, _job, _input, output, options) => {
+          const directory = join(output, "previews");
+          mkdirSync(directory, { recursive: true });
+          writeFileSync(
+            join(directory, `page-${options.page}.png`),
+            previewPng,
+          );
+          return Promise.resolve({ exitCode: 0, timedOut: false, stderr: "" });
+        });
       try {
         vi.stubEnv("DATABASE_PATH", databasePath);
         vi.stubEnv("STORAGE_ROOT", storageRoot);
@@ -1037,7 +1148,9 @@ syncBuiltinESMExports();
             restored.previews.claim(config.workerId, now),
           );
           if (!request)
-            throw new Error(`Missing restored preview request for page ${page}`);
+            throw new Error(
+              `Missing restored preview request for page ${page}`,
+            );
           expect(request).toMatchObject({ page, attempt: 1 });
           await processPreview(restored, config, request);
           expect(restored.previews.get(jobId, page)?.status).toBe("succeeded");
@@ -1099,18 +1212,27 @@ syncBuiltinESMExports();
           undefined,
           `job_${"c".repeat(32)}`,
         );
-        database.raw.prepare(
-          "UPDATE jobs SET project_revision_id=NULL,source_id=NULL,source_size=0 WHERE id=?",
-        ).run(draftId);
-        database.raw.prepare(
-          "INSERT INTO job_draft_inputs(job_id,project_id,draft_version) VALUES (?,?,1)",
-        ).run(draftId, fixture.projectId);
+        database.raw
+          .prepare(
+            "UPDATE jobs SET project_revision_id=NULL,source_id=NULL,source_size=0 WHERE id=?",
+          )
+          .run(draftId);
+        database.raw
+          .prepare(
+            "INSERT INTO job_draft_inputs(job_id,project_id,draft_version) VALUES (?,?,1)",
+          )
+          .run(draftId, fixture.projectId);
         const pdf = database.artifacts.recordedPdf(draftId);
         if (!pdf) throw new Error("Missing Draft PDF");
         draftPdfId = pdf.id;
         const paths = ["main.tex", "chapter.tex"];
         database.transaction(() =>
-          database.artifacts.recordSourceMap(draftPdfId, "a".repeat(64), 1, paths),
+          database.artifacts.recordSourceMap(
+            draftPdfId,
+            "a".repeat(64),
+            1,
+            paths,
+          ),
         );
         const charge = database.raw.prepare(
           "UPDATE jobs SET output_size=? WHERE id=?",
@@ -1150,9 +1272,14 @@ syncBuiltinESMExports();
       try {
         expect(restored.jobs.get(finalId)?.output_size).toBe(retainedBytes);
         expect(restored.jobs.get(draftId)?.output_size).toBe(0);
-        expect(restored.raw.prepare("SELECT 1 FROM pdf_source_maps WHERE artifact_id=?").get(draftPdfId))
-          .toBeUndefined();
-        expect(restored.jobs.storageBreakdownForUser(backupActor.userId)).toMatchObject({
+        expect(
+          restored.raw
+            .prepare("SELECT 1 FROM pdf_source_maps WHERE artifact_id=?")
+            .get(draftPdfId),
+        ).toBeUndefined();
+        expect(
+          restored.jobs.storageBreakdownForUser(backupActor.userId),
+        ).toMatchObject({
           outputBytes: retainedBytes,
           totalBytes: sourceBytes + retainedBytes,
         });
@@ -1958,7 +2085,8 @@ setTimeout(() => process.exit(1), 15_000);
         }
         const manifest = readManifest(work);
         manifest.format = format;
-        if (format === 1) rmSync(join(work, "project-sources"), { recursive: true });
+        if (format === 1)
+          rmSync(join(work, "project-sources"), { recursive: true });
         const bytes = readFileSync(join(work, "renderer.sqlite3"));
         manifest.database = {
           size: bytes.length,
@@ -2384,7 +2512,18 @@ setTimeout(() => process.exit(1), 15_000);
       } else if (kind === "unexpected-file") {
         writeFileSync(join(work, "extra-secret"), "excluded");
       } else if (kind === "unexpected-directory") {
-        mkdirSync(join(work, "jobs", `job_${"a".repeat(32)}`, "outputs", "1", "svg", "objects"), { recursive: true });
+        mkdirSync(
+          join(
+            work,
+            "jobs",
+            `job_${"a".repeat(32)}`,
+            "outputs",
+            "1",
+            "svg",
+            "objects",
+          ),
+          { recursive: true },
+        );
       }
       const transform =
         kind === "traversal"
@@ -2477,7 +2616,9 @@ setTimeout(() => process.exit(1), 15_000);
       // Exercise the actual files, manifest and tar, while avoiding a disk
       // flush for each plaintext SVG in this large inventory fixture.
       const hook = join(fixture.root, "staging-sync.mjs");
-      writeFileSync(hook, `
+      writeFileSync(
+        hook,
+        `
 import fs from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -2492,11 +2633,17 @@ fs.open = async (path, flags, ...args) => {
   return handle;
 };
 syncBuiltinESMExports();
-`);
-      const created = runBackup(fixture, {
-        ...archiveEnvironment,
-        NODE_OPTIONS: `--import=${pathToFileURL(hook).href}`,
-      }, process.cwd(), archiveTimeoutMs);
+`,
+      );
+      const created = runBackup(
+        fixture,
+        {
+          ...archiveEnvironment,
+          NODE_OPTIONS: `--import=${pathToFileURL(hook).href}`,
+        },
+        process.cwd(),
+        archiveTimeoutMs,
+      );
       expect(created.status, created.error?.message ?? created.stderr).toBe(0);
       expect(backupEvents(created.stdout)[0]).toMatchObject({
         projectFinalArtifactCount,
@@ -2526,9 +2673,14 @@ syncBuiltinESMExports();
       expect(Number(listing.stdout)).toBeGreaterThan(16 * 1024 * 1024);
       rmSync(tarPath);
       const restored = runRestore(
-        fixture, backupArchive(fixture), archiveEnvironment, archiveTimeoutMs,
+        fixture,
+        backupArchive(fixture),
+        archiveEnvironment,
+        archiveTimeoutMs,
       );
-      expect(restored.status, restored.error?.message ?? restored.stderr).toBe(0);
+      expect(restored.status, restored.error?.message ?? restored.stderr).toBe(
+        0,
+      );
       expect(JSON.parse(restored.stdout)).toMatchObject({
         projectFinalArtifactCount,
       });
@@ -2693,9 +2845,13 @@ async function finalSvgBackupFixture() {
   try {
     const jobId = addBackupJob(fixture, database, [
       ["pdf", "result.pdf", "PDF"],
-      ["svg_manifest", "svg/manifest.json", JSON.stringify({
-        objects: [{ artifact: first }, { artifact: second }],
-      })],
+      [
+        "svg_manifest",
+        "svg/manifest.json",
+        JSON.stringify({
+          objects: [{ artifact: first }, { artifact: second }],
+        }),
+      ],
       ["svg", first, "<svg/>"],
       ["svg", second, "<svg/>"],
     ]);
@@ -2794,7 +2950,9 @@ function addBackupJob(
 
 /** The files that protect Sources, without the record of the backup state. */
 function leaseFiles(coordination: string) {
-  return readdirSync(coordination).filter((name) => name !== basename(backupRecords(coordination)));
+  return readdirSync(coordination).filter(
+    (name) => name !== basename(backupRecords(coordination)),
+  );
 }
 
 function runBackup(

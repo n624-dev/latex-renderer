@@ -16,7 +16,12 @@ import {
   type ProjectActor,
   type RendererDatabase,
 } from "@latex-renderer/database";
-import { AppError, nowIso, sha256Hex, type ResourceLimits } from "@latex-renderer/shared";
+import {
+  AppError,
+  nowIso,
+  sha256Hex,
+  type ResourceLimits,
+} from "@latex-renderer/shared";
 import {
   documentProbeEvidence,
   DocumentRequirementInventory,
