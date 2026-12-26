@@ -173,7 +173,12 @@ export async function updateFromCurrentStable({
     ["list-units", "--failed", "--no-legend", "--no-pager", "--plain"],
     { encoding: "utf8", stdio: "pipe" },
   );
-  assert.equal(failed.trim(), "", "Failed systemd units");
+  // The hosted runner's temporary disk is outside the product. Its mount can
+  // fail at boot; every other failed unit counts.
+  const units = failed
+    .split("\n")
+    .filter((line) => line.trim() && !line.startsWith("mnt.mount "));
+  assert.deepEqual(units, [], "Failed systemd units");
   console.log(
     JSON.stringify({
       event: "release.update_e2e.passed",
