@@ -1391,75 +1391,73 @@ function installSetup() {
         const reason = add(add(target, "label", msg("ticketReason")), "input");
         reason.required = true;
         reason.maxLength = 500;
-        function control(action: string, kid: string) {
+        function control(parent: HTMLElement, action: string, kid: string) {
           const title = kid ? "ticketRemove" : "rotate";
-          button(
-            target,
-            () => t(title) + " " + kid,
-            async () => {
-              if (!reason.reportValidity()) return;
-              const request = {
-                action,
-                kid,
-                reason: reason.value.trim(),
-                approval: "",
-              };
-              try {
-                const plan = await post("/api/ticket-keys", request);
-                if (page !== name) return;
-                const approval = plan.approval;
-                if (!approval) {
-                  status(plan.error ?? "operationFailed");
-                  return;
-                }
-                ask(
-                  title,
-                  [
-                    [msg("currentSigningKey"), plan.activeKid],
-                    [msg("affectedKey"), plan.kid || kid || msg("notSet")],
-                    [msg("ticketReason"), request.reason],
-                    [
-                      msg("servicesRestart"),
-                      (plan.units ?? []).join(", ") || msg("notSet"),
-                    ],
-                  ],
-                  async () => {
-                    target.inert = true;
-                    foreground(true);
-                    open("home", false);
-                    try {
-                      const result = await post("/api/ticket-keys", {
-                        ...request,
-                        approval,
-                      });
-                      if (result.error) {
-                        status(result.error);
-                        return;
-                      }
-                      await tools(name);
-                      status(
-                        action === "rotate" ? "ticketRotated" : "ticketRemoved",
-                      );
-                    } catch {
-                      status("ticketRecover");
-                    } finally {
-                      foreground(false);
-                      target.inert = false;
-                      open("home");
-                    }
-                  },
-                );
-              } catch {
-                status("operationFailed");
+          return button(parent, msg(kid ? "ticketDelete" : title), async () => {
+            if (!reason.reportValidity()) return;
+            const request = {
+              action,
+              kid,
+              reason: reason.value.trim(),
+              approval: "",
+            };
+            try {
+              const plan = await post("/api/ticket-keys", request);
+              if (page !== name) return;
+              const approval = plan.approval;
+              if (!approval) {
+                status(plan.error ?? "operationFailed");
+                return;
               }
-            },
-          );
+              ask(
+                title,
+                [
+                  [msg("currentSigningKey"), plan.activeKid],
+                  [msg("affectedKey"), plan.kid || kid || msg("notSet")],
+                  [msg("ticketReason"), request.reason],
+                  [
+                    msg("ticketServices"),
+                    (plan.units ?? []).join(", ") || msg("notSet"),
+                  ],
+                ],
+                async () => {
+                  target.inert = true;
+                  foreground(true);
+                  open("home", false);
+                  try {
+                    const result = await post("/api/ticket-keys", {
+                      ...request,
+                      approval,
+                    });
+                    if (result.error) {
+                      status(result.error);
+                      return;
+                    }
+                    await tools(name);
+                    status(
+                      action === "rotate" ? "ticketRotated" : "ticketRemoved",
+                    );
+                  } catch {
+                    status("ticketRecover");
+                  } finally {
+                    foreground(false);
+                    target.inert = false;
+                    open("home");
+                  }
+                },
+              );
+            } catch {
+              status("operationFailed");
+            }
+          });
         }
-        control("rotate", "");
+        control(target, "rotate", "");
         for (const key of state.verification) {
-          add(
-            target,
-            "p",
+          const row = add(target, "div");
+          row.className = "ticket-key";
+          const nameLabel = add(
+            row,
+            "span",
             () =>
               key.kid +
               " " +
@@ -1473,7 +1471,13 @@ function installSetup() {
                     formatDate(key.removeAfter, language)
                   : ""),
           );
-          if (key.removable) control("remove", key.kid);
+          if (key.removable) {
+            nameLabel.id = "verification-key-" + key.kid;
+            control(row, "remove", key.kid).setAttribute(
+              "aria-describedby",
+              nameLabel.id,
+            );
+          }
         }
         watch("return");
         return;
@@ -2346,13 +2350,17 @@ function installSetup() {
         }
       }
     } else if (value.unchanged) add(summary, "p", t("noChanges"));
+    const outputChanged = value.diff.some(
+      ({ name }) =>
+        name.startsWith("runtime.") && runtimeGroup(name) === "outputGroup",
+    );
     if (value.outputStorage) {
       let details: HTMLElement | undefined;
       for (const [label, content, detail, shared] of outputStatusFields(
         value.outputStorage,
         t,
         formatBytes,
-        initial,
+        initial || !outputChanged,
       )) {
         details ??= add(summary, "dl");
         const row = labelRow(details, label, content);
@@ -2362,11 +2370,13 @@ function installSetup() {
           add(row, "small", detail);
         }
       }
-      const warning = outputWarning(value.outputStorage, t);
+      const warning = outputChanged && outputWarning(value.outputStorage, t);
       if (warning) add(summary, "p", warning);
     }
-    if (value.tmpfsOutputWarning) add(summary, "p", t("outputTmpfsWarning"));
-    if (value.outputMemoryWarning) add(summary, "p", t("outputLowMemory"));
+    if (outputChanged && value.tmpfsOutputWarning)
+      add(summary, "p", t("outputTmpfsWarning"));
+    if (outputChanged && value.outputMemoryWarning)
+      add(summary, "p", t("outputLowMemory"));
     for (const finding of value.resourceFindings ?? [])
       add(summary, "p", resourceFindingText(finding, t));
     if (

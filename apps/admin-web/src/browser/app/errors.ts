@@ -9,7 +9,7 @@ export function friendly(error: unknown): { message: string; detail: string } {
   const value = (error ?? {}) as { code?: string; message?: string },
     messages: Record<string, string> = {
       FONT_ENGINE: appMessage("fontRequirement"),
-      FONT_LIMIT: appMessage("fontRequirement"),
+      FONT_LIMIT: appMessage("fontLimit"),
       FONT_CONFLICT: appMessage("fontConflict"),
       FONT_NOT_FOUND: appMessage("fontUnavailable"),
       FONT_DISABLED: appMessage("fontUnavailable"),

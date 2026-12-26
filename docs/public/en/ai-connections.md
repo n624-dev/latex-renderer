@@ -6,8 +6,8 @@ description: Connect ChatGPT or Claude to your own Renderer and manage access.
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "d4a8265e9cf5"
-translatedFrom: "b94b6463cbe0"
+revision: "1d9aace502b8"
+translatedFrom: "b603d0658bd2"
 ---
 
 Use this guide to connect to your own server through the public gateway. [AI connections (This site)](/en/docs/mcp/)
@@ -54,7 +54,7 @@ If your administrator has enabled the relay over public HTTPS on port 443, enter
 Make sure you can open your Renderer, for example over your LAN or VPN.
 
 1. For a private server, your administrator must register and run an agent that connects out to the gateway. Choose **My server is not reachable from the internet** → **Get a connection code**.
-2. Sign in to your Renderer and open **AI connections** at `/oauth/relay`. Enter the eight digits under **Connection code** and choose **Continue**. By default, you have five minutes to approve access from the moment the consent page opens. The code expires at that deadline.
+2. Sign in to Renderer and open **AI connections** from your account menu. If it’s missing, add `/oauth/relay` to the end of your server address and open that page. Enter the eight digits under **Connection code** and choose **Continue**. By default, you have five minutes to approve access from the moment the consent page opens. The code expires at that deadline.
 3. Review the app and permissions and choose **Approve access**. Return to the original browser and choose **Check approval**.
 
 ### Permissions {#権限}

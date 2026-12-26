@@ -6,8 +6,8 @@ description: Ligue o ChatGPT ou o Claude ao seu Renderer e faça a gestão dos a
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "99e359dead77"
-translatedFrom: "b94b6463cbe0"
+revision: "b674a5360177"
+translatedFrom: "b603d0658bd2"
 ---
 
 Use este guia para se ligar ao seu servidor através do gateway público. [Ligações a serviços de IA (Este site)](/pt/docs/mcp/)
@@ -54,7 +54,7 @@ Se o administrador configurou o acesso público por HTTPS na porta 443, introduz
 Confirme que consegue abrir o Renderer, por exemplo através da rede local ou de uma VPN.
 
 1. Num servidor privado, o administrador tem de registar e iniciar um agente que se liga ao gateway. Escolha **O meu servidor não está acessível pela Internet** → **Obter um código de ligação**.
-2. Inicie sessão no Renderer e abra **Ligações a serviços de IA** em `/oauth/relay`. Introduza os oito algarismos em **Código de ligação** e escolha **Continuar**. Por predefinição, dispõe de cinco minutos para autorizar o acesso a partir da abertura da página de consentimento. O código expira no fim desse prazo.
+2. Inicie sessão no Renderer e abra **Ligações a serviços de IA** no menu da conta. Se a opção não aparecer, acrescente `/oauth/relay` ao fim do endereço do servidor e abra esse endereço. Introduza os oito algarismos em **Código de ligação** e escolha **Continuar**. Por predefinição, dispõe de cinco minutos para autorizar o acesso a partir da abertura da página de consentimento. O código expira no fim desse prazo.
 3. Confira a aplicação e as permissões. Escolha **Autorizar acesso** e volte ao navegador inicial para selecionar **Verificar a aprovação**.
 
 ### Permissões {#権限}

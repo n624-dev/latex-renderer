@@ -48,6 +48,8 @@
   "ticketKeys": "Bilet imzalama anahtarları",
   "ticketRotated": "İmzalama anahtarı yenilendi.",
   "ticketRemoved": "İmzalama anahtarı silindi.",
+  "ticketServices": "Yeniden başlatılacak hizmetler",
+  "ticketDelete": "Sil",
   "ticketRemove": "Anahtarı sil",
   "ticketHelp": "API’lerin yeniden başlaması birkaç dakika sürebilir. Devam eden işleme görevleri sürer.",
   "ticketWait": "Normalde eski anahtarı 35 dakika sonra silin.",

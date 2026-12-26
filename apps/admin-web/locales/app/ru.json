@@ -60,6 +60,8 @@
   "retentionSaved": "Условия хранения обновлены.",
   "backupInputUnavailable": "Задание отменено, так как в резервной копии нет входных данных.",
   "extraFonts": "Дополнительные шрифты",
+  "fontWorksWith": "Шрифт {font} работает только с {engines}.",
+  "fontLimit": "До 16 файлов, всего до 64 МиБ.",
   "fontRequirement": "Нужен LuaLaTeX или XeLaTeX. Для вариативных шрифтов нужен LuaLaTeX. До 16 файлов, всего до 64 МиБ.",
   "fontEmpty": "Нет дополнительных шрифтов.",
   "fontUnavailable": "Недоступно",

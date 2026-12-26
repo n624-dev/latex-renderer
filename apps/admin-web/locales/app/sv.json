@@ -60,6 +60,8 @@
   "retentionSaved": "Lagringen har uppdaterats.",
   "backupInputUnavailable": "Jobbet avbröts eftersom indata saknades i säkerhetskopian.",
   "extraFonts": "Extra teckensnitt",
+  "fontWorksWith": "{font} fungerar bara med {engines}.",
+  "fontLimit": "Högst 16 filer, totalt 64 MiB.",
   "fontRequirement": "Kräver LuaLaTeX eller XeLaTeX. Variabla teckensnitt kräver LuaLaTeX. Högst 16 filer, totalt 64 MiB.",
   "fontEmpty": "Inga extra teckensnitt.",
   "fontUnavailable": "Inte tillgängligt",

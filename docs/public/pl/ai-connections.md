@@ -6,8 +6,8 @@ description: Połącz ChatGPT lub Claude z własnym serwerem Renderer i zarządz
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "e382b6546708"
-translatedFrom: "b94b6463cbe0"
+revision: "14d80b33e076"
+translatedFrom: "b603d0658bd2"
 ---
 
 Ten poradnik opisuje łączenie się z własnym serwerem przez publiczną bramę. [Połączenia z usługami AI (Ta strona)](/pl/docs/mcp/)
@@ -54,7 +54,7 @@ Jeśli administrator włączył publiczny dostęp HTTPS na porcie 443, w polu **
 Upewnij się, że możesz otworzyć Renderer, np. w sieci lokalnej lub przez VPN.
 
 1. Na prywatnym serwerze administrator musi zarejestrować i uruchomić agenta, który łączy się z bramą. Wybierz **Mój serwer jest niedostępny z internetu** → **Pobierz kod połączenia**.
-2. Zaloguj się do Renderera i otwórz **Połączenia z usługami AI** pod adresem `/oauth/relay`. Wpisz osiem cyfr w polu **Kod połączenia** i wybierz **Dalej**. Domyślnie masz pięć minut na zatwierdzenie dostępu od otwarcia strony zgody. Po tym czasie kod wygasa.
+2. Zaloguj się do Renderera i otwórz **Połączenia z usługami AI** w menu konta. Jeśli nie ma takiej opcji, dodaj `/oauth/relay` na końcu adresu serwera i otwórz ten adres. Wpisz osiem cyfr w polu **Kod połączenia** i wybierz **Dalej**. Domyślnie masz pięć minut na zatwierdzenie dostępu od otwarcia strony zgody. Po tym czasie kod wygasa.
 3. Sprawdź aplikację i uprawnienia. Wybierz **Zezwól na dostęp**, a w pierwotnej przeglądarce **Sprawdź zatwierdzenie**.
 
 ### Uprawnienia {#権限}

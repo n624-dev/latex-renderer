@@ -6,8 +6,8 @@ description: Připojte ChatGPT nebo Claude k vlastnímu serveru Renderer a sprav
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "704f0007cb28"
-translatedFrom: "b94b6463cbe0"
+revision: "02819bf785e7"
+translatedFrom: "b603d0658bd2"
 ---
 
 Tento návod je pro připojení k vlastnímu serveru přes veřejnou bránu. [Připojení k AI (Tento web)](/cs/docs/mcp/)
@@ -54,7 +54,7 @@ Pokud správce nastavil veřejný přístup přes HTTPS na portu 443, do pole **
 Ověřte, že Renderer otevřete například přes místní síť nebo VPN.
 
 1. Pro soukromý server musí správce zaregistrovat a spustit agenta, který se připojí k bráně. Zvolte **Můj server není dostupný z internetu** → **Získat kód připojení**.
-2. Přihlaste se k Rendereru a otevřete **Připojení k AI** na `/oauth/relay`. Do pole **Kód připojení** zadejte osm číslic a zvolte **Pokračovat**. Na schválení máte standardně pět minut od otevření stránky se žádostí. Pak kód vyprší.
+2. Přihlaste se k Rendereru a v nabídce účtu otevřete **Připojení k AI**. Pokud položka chybí, přidejte na konec adresy serveru `/oauth/relay` a otevřete tuto adresu. Do pole **Kód připojení** zadejte osm číslic a zvolte **Pokračovat**. Na schválení máte standardně pět minut od otevření stránky se žádostí. Pak kód vyprší.
 3. Ověřte aplikaci a oprávnění. Zvolte **Povolit přístup** a v původním prohlížeči **Zkontrolovat schválení**.
 
 ### Oprávnění {#権限}

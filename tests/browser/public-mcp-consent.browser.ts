@@ -61,8 +61,8 @@ it.each([
         await checkConsentLayout(page);
         await page.locator('button[value="pair"]').click();
         const code = await page.locator(".code").innerText();
-        expect(await page.locator(".code + p").innerText()).toContain(
-          "AI connections",
+        expect(await page.locator(".code + p").innerText()).toMatch(
+          /AI connections.*\/oauth\/relay/,
         );
         expect(code).toMatch(/^\d{8}$/);
         expect(await page.locator(".code span").innerText()).toBe(

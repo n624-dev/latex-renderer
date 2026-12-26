@@ -4,6 +4,8 @@ export default {
   messages: {
     myEdits: "我的修改（未保存）",
     extraFonts: "附加字体",
+    fontWorksWith: "{font} 仅支持 {engines}。",
+    fontLimit: "最多 16 个文件，共 64 MiB。",
     fontRequirement: "需要 LuaLaTeX 或 XeLaTeX。可变字体仅支持 LuaLaTeX。最多 16 个文件，共 64 MiB。",
     fontEmpty: "没有附加字体。",
     fontUnavailable: "不可用",

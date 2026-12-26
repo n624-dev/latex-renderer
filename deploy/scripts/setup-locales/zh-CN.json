@@ -48,6 +48,8 @@
   "ticketKeys": "票据签名密钥",
   "ticketRotated": "已轮换签名密钥。",
   "ticketRemoved": "已删除签名密钥。",
+  "ticketServices": "要重启的服务",
+  "ticketDelete": "删除",
   "ticketRemove": "删除密钥",
   "ticketHelp": "重启 API 需要几分钟。正在进行的渲染会继续。",
   "ticketWait": "通常在 35 分钟后删除旧密钥。",

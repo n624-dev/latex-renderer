@@ -48,6 +48,8 @@
   "ticketKeys": "Claves de firma de tickets",
   "ticketRotated": "Se ha rotado la clave de firma.",
   "ticketRemoved": "Se ha eliminado la clave de firma.",
+  "ticketServices": "Servicios que se reiniciarán",
+  "ticketDelete": "Eliminar",
   "ticketRemove": "Eliminar clave",
   "ticketHelp": "Reserve unos minutos para reiniciar las API. Los renderizados en curso continúan.",
   "ticketWait": "Normalmente, elimine la clave anterior después de 35 minutos.",

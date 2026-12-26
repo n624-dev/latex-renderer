@@ -60,6 +60,8 @@
   "retentionSaved": "Conservation mise à jour.",
   "backupInputUnavailable": "La tâche a été annulée car ses données d’entrée ne figuraient pas dans la sauvegarde.",
   "extraFonts": "Polices supplémentaires",
+  "fontWorksWith": "{font} fonctionne uniquement avec {engines}.",
+  "fontLimit": "16 fichiers et 64 Mio au total maximum.",
   "fontRequirement": "LuaLaTeX ou XeLaTeX requis. Polices variables avec LuaLaTeX uniquement. 16 fichiers et 64 Mio au total maximum.",
   "fontEmpty": "Aucune police supplémentaire.",
   "fontUnavailable": "Indisponible",

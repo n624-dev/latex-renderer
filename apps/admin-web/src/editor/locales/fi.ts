@@ -4,6 +4,8 @@ export default {
   messages: {
     myEdits: "Tallentamattomat muutokseni",
     extraFonts: "Lisäfontit",
+    fontWorksWith: "Vain {engines} tukee fonttia {font}.",
+    fontLimit: "Enintään 16 tiedostoa, yhteensä 64 MiB.",
     fontRequirement: "Vaatii LuaLaTeXin tai XeLaTeXin. Muuttuvat fontit vaativat LuaLaTeXin. Enintään 16 tiedostoa, yhteensä 64 MiB.",
     fontEmpty: "Ei lisäfontteja.",
     fontUnavailable: "Ei käytettävissä",

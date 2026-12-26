@@ -6,8 +6,8 @@ description: Slut ChatGPT eller Claude til din egen Renderer, og administrer adg
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "f6dee2dff97e"
-translatedFrom: "b94b6463cbe0"
+revision: "8c1f0b667ae4"
+translatedFrom: "b603d0658bd2"
 ---
 
 Brug denne vejledning til at oprette forbindelse til din egen server via den offentlige gateway. [AI-forbindelser (Dette websted)](/da/docs/mcp/)
@@ -54,7 +54,7 @@ Hvis administratoren har konfigureret offentlig HTTPS på port 443, skal du angi
 Tjek, at du kan åbne Renderer, f.eks. via lokalnettet eller VPN.
 
 1. Til en privat server skal administratoren registrere og starte en agent, som opretter forbindelse til gatewayen. Vælg **Min server kan ikke nås fra internettet** → **Hent en forbindelseskode**.
-2. Log ind på Renderer, og åbn **AI-forbindelser** på `/oauth/relay`. Angiv de otte cifre under **Forbindelseskode**, og vælg **Fortsæt**. Som standard har du fem minutter til at godkende, fra du åbner godkendelsessiden. Derefter udløber koden.
+2. Log ind på Renderer, og åbn **AI-forbindelser** i kontomenuen. Hvis punktet mangler, skal du tilføje `/oauth/relay` sidst i serveradressen og åbne den. Angiv de otte cifre under **Forbindelseskode**, og vælg **Fortsæt**. Som standard har du fem minutter til at godkende, fra du åbner godkendelsessiden. Derefter udløber koden.
 3. Kontrollér app og tilladelser. Vælg **Tillad adgang** og derefter **Tjek godkendelsen** i den oprindelige browser.
 
 ### Tilladelser {#権限}

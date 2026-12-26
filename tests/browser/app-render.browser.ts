@@ -715,6 +715,13 @@ it("checks the engine and pins selected fonts on the project conversion and Job 
       .last()
       .evaluate((el) => getComputedStyle(el).gridColumnStart),
   ).toBe("2");
+  const status = page.locator("#app-render-fonts [role=status]");
+  await page.locator("#app-render-engine").selectOption("xelatex");
+  expect(await status.innerText()).toBe(
+    "Demo Italic works only with LuaLaTeX.",
+  );
+  await page.locator("#app-render-engine").selectOption("lualatex");
+  expect(await status.textContent()).toBe("");
   // After a lost response, even a now-incompatible form selection must
   // leave the original request and its font versions intact.
   await page.route("**/app/api/v1/render-tickets", (route) => route.abort(), {

@@ -6,8 +6,8 @@ description: Relier ChatGPT ou Claude à votre propre serveur Renderer et gérer
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "f9378cc368e2"
-translatedFrom: "b94b6463cbe0"
+revision: "97f5def1f64c"
+translatedFrom: "b603d0658bd2"
 ---
 
 Ce guide vous explique comment accéder à votre serveur via la passerelle publique. [Connexions aux services d’IA (Ce site)](/fr/docs/mcp/)
@@ -54,7 +54,7 @@ Si l’administrateur a activé le relais HTTPS public sur le port 443, saisisse
 Vérifiez que vous pouvez ouvrir Renderer, par exemple via le réseau local ou un VPN.
 
 1. Pour un serveur privé, l’administrateur doit enregistrer et démarrer un agent qui contacte la passerelle. Choisissez **Mon serveur est inaccessible depuis Internet** → **Obtenir un code de connexion**.
-2. Connectez-vous à Renderer et ouvrez **Connexions aux services d’IA** sur `/oauth/relay`. Saisissez les huit chiffres dans **Code de connexion** et choisissez **Continuer**. Par défaut, vous avez cinq minutes pour autoriser l’accès à compter de l’ouverture de la page de consentement. Le code expire à la fin de ce délai.
+2. Connectez-vous à Renderer et ouvrez **Connexions aux services d’IA** dans le menu de votre compte. Si cette option manque, ajoutez `/oauth/relay` à la fin de l’adresse du serveur et ouvrez cette adresse. Saisissez les huit chiffres dans **Code de connexion** et choisissez **Continuer**. Par défaut, vous avez cinq minutes pour autoriser l’accès à compter de l’ouverture de la page de consentement. Le code expire à la fin de ce délai.
 3. Vérifiez l’application et les droits. Choisissez **Autoriser l’accès** puis, dans le navigateur initial, **Vérifier l’approbation**.
 
 ### Autorisations {#権限}

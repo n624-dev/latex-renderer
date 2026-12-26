@@ -4,6 +4,8 @@ export default {
   messages: {
     myEdits: "Mis cambios sin guardar",
     extraFonts: "Fuentes adicionales",
+    fontWorksWith: "{font} solo funciona con {engines}.",
+    fontLimit: "Hasta 16 archivos y 64 MiB en total.",
     fontRequirement: "Se requiere LuaLaTeX o XeLaTeX. Las fuentes variables requieren LuaLaTeX. Hasta 16 archivos y 64 MiB en total.",
     fontEmpty: "No hay fuentes adicionales.",
     fontUnavailable: "No disponible",

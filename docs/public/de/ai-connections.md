@@ -6,8 +6,8 @@ description: ChatGPT oder Claude mit dem eigenen Renderer verbinden und Zugriffe
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "ceb7b8acff6e"
-translatedFrom: "b94b6463cbe0"
+revision: "4d92cabc7078"
+translatedFrom: "b603d0658bd2"
 ---
 
 So verbinden Sie Ihren eigenen Server über das öffentliche Gateway. [KI-Verbindungen (Diese Website)](/de/docs/mcp/)
@@ -54,7 +54,7 @@ Bei öffentlichem HTTPS mit Weiterleitung über Port 443 geben Sie unter **Ihre 
 Stellen Sie sicher, dass Sie Renderer etwa über LAN oder VPN erreichen.
 
 1. Für private Server muss die Administration einen Agenten registrieren und starten, der das Gateway kontaktiert. Wählen Sie **Mein Server ist über das Internet nicht erreichbar** → **Verbindungscode anfordern**.
-2. Melden Sie sich am Renderer an. Öffnen Sie **KI-Verbindungen** unter `/oauth/relay`, geben Sie unter **Verbindungscode** die acht Ziffern ein und wählen Sie **Weiter**. Ab dem Öffnen der Zustimmungsseite haben Sie standardmäßig fünf Minuten für die Freigabe. Dann verfällt der Code.
+2. Melden Sie sich bei Renderer an und öffnen Sie **KI-Verbindungen** im Kontomenü. Fehlt der Eintrag, hängen Sie `/oauth/relay` an die Serveradresse an und öffnen Sie diese Adresse. Geben Sie unter **Verbindungscode** die acht Ziffern ein und wählen Sie **Weiter**. Ab dem Öffnen der Zustimmungsseite haben Sie standardmäßig fünf Minuten für die Freigabe. Dann verfällt der Code.
 3. Prüfen Sie App und Rechte. Wählen Sie **Zugriff erlauben** und im ursprünglichen Browser **Genehmigung prüfen**.
 
 ### Berechtigungen {#権限}

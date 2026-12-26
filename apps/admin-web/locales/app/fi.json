@@ -60,6 +60,8 @@
   "retentionSaved": "Säilytys päivitetty.",
   "backupInputUnavailable": "Työ peruttiin, koska sen syöte puuttui varmuuskopiosta.",
   "extraFonts": "Lisäfontit",
+  "fontWorksWith": "Vain {engines} tukee fonttia {font}.",
+  "fontLimit": "Enintään 16 tiedostoa, yhteensä 64 MiB.",
   "fontRequirement": "Vaatii LuaLaTeXin tai XeLaTeXin. Muuttuvat fontit vaativat LuaLaTeXin. Enintään 16 tiedostoa, yhteensä 64 MiB.",
   "fontEmpty": "Ei lisäfontteja.",
   "fontUnavailable": "Ei käytettävissä",

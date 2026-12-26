@@ -6,8 +6,8 @@ description: Yhdistä ChatGPT tai Claude omaan Rendereriin ja hallitse käyttöo
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "a73ecd889a1c"
-translatedFrom: "b94b6463cbe0"
+revision: "fba96573138b"
+translatedFrom: "b603d0658bd2"
 ---
 
 Tämä ohje on sinulle, jos muodostat yhteyden omaan palvelimeesi julkisen yhdyskäytävän kautta. [Tekoäly-yhteydet (Tämä sivusto)](/fi/docs/mcp/)
@@ -54,7 +54,7 @@ Jos ylläpitäjä on määrittänyt julkisen HTTPS-yhteyden porttiin 443, kirjoi
 Varmista, että pääset Rendereriin esimerkiksi lähiverkon tai VPN:n kautta.
 
 1. Yksityisellä palvelimella ylläpitäjän on rekisteröitävä ja käynnistettävä agentti, joka ottaa yhteyden yhdyskäytävään. Valitse **Palvelimeeni ei saa yhteyttä internetistä** → **Hae yhteyskoodi**.
-2. Kirjaudu Rendereriin ja avaa **Tekoäly-yhteydet** osoitteessa `/oauth/relay`. Syötä kahdeksan numeroa kohtaan **Yhteyskoodi** ja valitse **Jatka**. Hyväksymisaika on oletuksena viisi minuuttia hyväksymissivun avaamisesta. Sen jälkeen koodi vanhenee.
+2. Kirjaudu Rendereriin ja avaa tilivalikosta **Tekoäly-yhteydet**. Jos valinta puuttuu, lisää palvelimen osoitteen loppuun `/oauth/relay` ja avaa osoite. Syötä kahdeksan numeroa kohtaan **Yhteyskoodi** ja valitse **Jatka**. Hyväksymisaika on oletuksena viisi minuuttia hyväksymissivun avaamisesta. Sen jälkeen koodi vanhenee.
 3. Tarkista sovellus ja oikeudet. Valitse **Salli käyttö** ja alkuperäisessä selaimessa **Tarkista hyväksyntä**.
 
 ### Käyttöoikeudet {#権限}

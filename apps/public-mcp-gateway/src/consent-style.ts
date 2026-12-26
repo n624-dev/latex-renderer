@@ -177,6 +177,7 @@ dl { display:grid; grid-template-columns:minmax(7rem,1fr) minmax(0,2fr); gap:.5r
 
 main { max-width:calc(28rem + 2 * var(--gutter)); padding-block-start:clamp(2rem,9vh,6rem) }
 main:has(form + form) { max-width:var(--shell) }
+main > form:has(#code) { max-inline-size:28rem }
 form { display:flex; flex-wrap:wrap; align-items:center; gap:.75rem; justify-content:flex-end }
 form > * { margin:0 }
 form > :is(p,ul,dl,label,details,.field) { flex:1 1 100%; max-width:none; width:100% }

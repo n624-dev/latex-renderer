@@ -2,6 +2,7 @@ import { watchNotificationCount } from "./admin/notification-count.js";
 import { recordSignIn } from "./login-link.js";
 
 // Only the service handling connection codes knows whether it is configured.
+// Returns false when nothing answered, so that the next opening asks again.
 async function checkConnection(link: HTMLAnchorElement) {
   const path = "/oauth/relay";
   try {
@@ -20,8 +21,10 @@ async function checkConnection(link: HTMLAnchorElement) {
       link.href = path;
       link.hidden = false;
     }
+    return true;
   } catch {
     // No route, offline, or an external sign-in challenge.
+    return false;
   }
 }
 
@@ -50,7 +53,9 @@ export function showAccount(person: {
       const check = () => {
         if (!menu.open) return;
         menu.removeEventListener("toggle", check);
-        void checkConnection(link);
+        void checkConnection(link).then((answered) => {
+          if (!answered) menu.addEventListener("toggle", check);
+        });
       };
       menu.addEventListener("toggle", check);
       check();

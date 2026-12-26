@@ -48,6 +48,8 @@
   "ticketKeys": "Signaturschlüssel für Tickets",
   "ticketRotated": "Der Signaturschlüssel wurde rotiert.",
   "ticketRemoved": "Der Signaturschlüssel wurde entfernt.",
+  "ticketServices": "Neu zu startende Dienste",
+  "ticketDelete": "Entfernen",
   "ticketRemove": "Schlüssel entfernen",
   "ticketHelp": "Der API-Neustart dauert einige Minuten. Laufende Renderaufträge werden fortgesetzt.",
   "ticketWait": "Entfernen Sie den alten Schlüssel im Normalfall nach 35 Minuten.",

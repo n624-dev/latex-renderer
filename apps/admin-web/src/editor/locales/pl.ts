@@ -4,6 +4,8 @@ export default {
   messages: {
     myEdits: "Moje niezapisane zmiany",
     extraFonts: "Dodatkowe czcionki",
+    fontWorksWith: "Czcionka {font} działa tylko z {engines}.",
+    fontLimit: "Do 16 plików i łącznie 64 MiB.",
     fontRequirement: "Wymagany LuaLaTeX lub XeLaTeX. Czcionki zmienne wymagają LuaLaTeX. Do 16 plików i łącznie 64 MiB.",
     fontEmpty: "Brak dodatkowych czcionek.",
     fontUnavailable: "Niedostępne",

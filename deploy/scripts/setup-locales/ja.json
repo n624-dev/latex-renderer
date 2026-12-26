@@ -48,6 +48,8 @@
   "ticketKeys": "チケット署名鍵",
   "ticketRotated": "署名鍵を交換しました。",
   "ticketRemoved": "署名鍵を削除しました。",
+  "ticketServices": "再起動するサービス",
+  "ticketDelete": "削除",
   "ticketRemove": "鍵を削除",
   "ticketHelp": "API の再起動に数分かかります。実行中のレンダリングは続きます。",
   "ticketWait": "通常は35分後に旧鍵を削除します。",

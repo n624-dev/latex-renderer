@@ -48,6 +48,8 @@
   "ticketKeys": "티켓 서명 키",
   "ticketRotated": "서명 키를 교체했습니다.",
   "ticketRemoved": "서명 키를 삭제했습니다.",
+  "ticketServices": "다시 시작할 서비스",
+  "ticketDelete": "삭제",
   "ticketRemove": "키 삭제",
   "ticketHelp": "API 재시작에 몇 분이 걸립니다. 실행 중인 렌더링은 계속됩니다.",
   "ticketWait": "일반적으로 35분 후에 이전 키를 삭제하세요.",

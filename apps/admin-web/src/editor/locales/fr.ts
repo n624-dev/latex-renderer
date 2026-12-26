@@ -4,6 +4,8 @@ export default {
   messages: {
     myEdits: "Mes modifications non enregistrées",
     extraFonts: "Polices supplémentaires",
+    fontWorksWith: "{font} fonctionne uniquement avec {engines}.",
+    fontLimit: "16 fichiers et 64 Mio au total maximum.",
     fontRequirement: "LuaLaTeX ou XeLaTeX requis. Polices variables avec LuaLaTeX uniquement. 16 fichiers et 64 Mio au total maximum.",
     fontEmpty: "Aucune police supplémentaire.",
     fontUnavailable: "Indisponible",

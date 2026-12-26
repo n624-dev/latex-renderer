@@ -50,6 +50,39 @@ it.each(["/app/", "/admin/"])(
   },
 );
 
+it("asks again for AI connections after the first check got no answer", async () => {
+  const { page, origin } = await open();
+  try {
+    let checks = 0;
+    await page.route(origin + "/oauth/relay", (route) =>
+      ++checks === 1
+        ? route.abort()
+        : route.fulfill({
+            status: 204,
+            headers: { "X-Renderer-Connection-Codes": "available" },
+          }),
+    );
+    await page.goto(origin + "/app/");
+    await page
+      .locator(".top [data-account]:not([hidden])")
+      .waitFor({ state: "attached" });
+    const menu = page.locator(".top .menu > summary").first();
+    const failed = page.waitForEvent("requestfailed");
+    await menu.click();
+    await failed;
+    const link = page.locator('.top a[href="/oauth/relay"]');
+    await expect
+      .poll(async () => {
+        await menu.click();
+        return link.count();
+      })
+      .toBe(1);
+    expect(checks).toBe(2);
+  } finally {
+    await page.close();
+  }
+});
+
 it.each(["admin: rotate API key", "admin: revoke API key"])(
   "identifies the key by name and separates the warning on %s",
   async (name) => {

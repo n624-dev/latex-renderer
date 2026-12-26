@@ -339,8 +339,11 @@ export function useScreenFixture() {
     browser = await launchTestBrowser();
     return () => browser.close();
   });
-  return (extraAnswers?: Screen["answers"], locale?: string) =>
-    openPage(browser, fixture.origin, extraAnswers, locale);
+  return (
+    extraAnswers?: Screen["answers"],
+    locale?: string,
+    timezoneId?: string,
+  ) => openPage(browser, fixture.origin, extraAnswers, locale, timezoneId);
 }
 
 async function openPage(
@@ -348,8 +351,12 @@ async function openPage(
   origin: string,
   extraAnswers: Screen["answers"] = {},
   locale = "en-US",
+  timezoneId?: string,
 ) {
-  const page = await newTestPage(browser, { locale });
+  const page = await newTestPage(browser, {
+    locale,
+    ...(timezoneId && { timezoneId }),
+  });
   page.setDefaultTimeout(8_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

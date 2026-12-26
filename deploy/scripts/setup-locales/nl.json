@@ -48,6 +48,8 @@
   "ticketKeys": "Ondertekeningssleutels voor tickets",
   "ticketRotated": "De ondertekeningssleutel is geroteerd.",
   "ticketRemoved": "De ondertekeningssleutel is verwijderd.",
+  "ticketServices": "Opnieuw te starten services",
+  "ticketDelete": "Verwijderen",
   "ticketRemove": "Sleutel verwijderen",
   "ticketHelp": "Reken op enkele minuten voor de herstart van de API’s. Lopende rendertaken gaan door.",
   "ticketWait": "Verwijder de oude sleutel normaal gesproken na 35 minuten.",

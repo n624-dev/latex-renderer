@@ -4,6 +4,8 @@ export default {
   messages: {
     myEdits: "Mine ikke-gemte ændringer",
     extraFonts: "Ekstra skrifttyper",
+    fontWorksWith: "{font} fungerer kun med {engines}.",
+    fontLimit: "Højst 16 filer og 64 MiB i alt.",
     fontRequirement: "Kræver LuaLaTeX eller XeLaTeX. Variable skrifttyper kræver LuaLaTeX. Højst 16 filer og 64 MiB i alt.",
     fontEmpty: "Ingen ekstra skrifttyper.",
     fontUnavailable: "Ikke tilgængelig",

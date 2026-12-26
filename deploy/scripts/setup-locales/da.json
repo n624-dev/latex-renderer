@@ -48,6 +48,8 @@
   "ticketKeys": "Signeringsnøgler til billetter",
   "ticketRotated": "Signeringsnøglen er roteret.",
   "ticketRemoved": "Signeringsnøglen er fjernet.",
+  "ticketServices": "Tjenester, der genstartes",
+  "ticketDelete": "Fjern",
   "ticketRemove": "Fjern nøgle",
   "ticketHelp": "Afsæt et par minutter til genstart af API’erne. Igangværende gengivelser fortsætter.",
   "ticketWait": "Fjern normalt den gamle nøgle efter 35 minutter.",

@@ -48,6 +48,8 @@
   "ticketKeys": "Klucze podpisywania biletów",
   "ticketRotated": "Zmieniono klucz podpisu.",
   "ticketRemoved": "Usunięto klucz podpisu.",
+  "ticketServices": "Usługi do ponownego uruchomienia",
+  "ticketDelete": "Usuń",
   "ticketRemove": "Usuń klucz",
   "ticketHelp": "Ponowne uruchomienie API zajmie kilka minut. Trwające renderowanie będzie kontynuowane.",
   "ticketWait": "Zwykle stary klucz można usunąć po 35 minutach.",

@@ -6,8 +6,8 @@ description: Verbind ChatGPT of Claude met je eigen Renderer en beheer de toegan
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "7995981ba776"
-translatedFrom: "b94b6463cbe0"
+revision: "bb417276c0f7"
+translatedFrom: "b603d0658bd2"
 ---
 
 Gebruik deze handleiding om via de openbare gateway verbinding te maken met je eigen server. [AI-verbindingen (Deze site)](/nl/docs/mcp/)
@@ -54,7 +54,7 @@ Heeft de beheerder openbare HTTPS-toegang op poort 443 ingesteld? Vul dan bij **
 Controleer of je Renderer kunt bereiken, bijvoorbeeld via je lokale netwerk of VPN.
 
 1. Voor een besloten server moet de beheerder een agent registreren en starten die verbinding maakt met de gateway. Kies **Mijn server is niet bereikbaar via internet** → **Verbindingscode aanvragen**.
-2. Meld je aan bij Renderer en open **AI-verbindingen** op `/oauth/relay`. Vul bij **Verbindingscode** de acht cijfers in en kies **Doorgaan**. Vanaf het openen van de toestemmingspagina heb je standaard vijf minuten om toegang te verlenen. Daarna verloopt de code.
+2. Meld je aan bij Renderer en open **AI-verbindingen** in je accountmenu. Ontbreekt die optie, voeg dan `/oauth/relay` toe aan het einde van het serveradres en open dat adres. Vul bij **Verbindingscode** de acht cijfers in en kies **Doorgaan**. Vanaf het openen van de toestemmingspagina heb je standaard vijf minuten om toegang te verlenen. Daarna verloopt de code.
 3. Controleer de app en rechten. Kies **Toegang toestaan** en ga terug naar de oorspronkelijke browser voor **Goedkeuring controleren**.
 
 ### Machtigingen {#権限}

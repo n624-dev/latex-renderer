@@ -403,7 +403,12 @@ describe("display locale", () => {
       expect(clientSetupMessages(locale).aiIntegrations, locale).toBe(
         browserMessages[locale].connections,
       );
-      expect(browserMessages[locale].enterCode).not.toContain("/oauth/relay");
+      const { enterCode, connections } = browserMessages[locale];
+      expect(enterCode).toContain(connections);
+      expect(enterCode.indexOf("/oauth/relay")).toBeGreaterThan(
+        enterCode.indexOf(connections),
+      );
+      expect(clientSetupMessages(locale).exitSetup).toBe(messages.webExit);
       expect(browserMessages[locale].allowConnection).not.toBe(
         browserMessages[locale].confirm,
       );

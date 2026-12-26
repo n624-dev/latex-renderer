@@ -126,6 +126,13 @@ describe("Markdown public documentation", () => {
       const guide = getPublicDocs(locale).find(
         ({ slug }) => slug === "ai-connections",
       );
+      const step =
+        guide?.markdown
+          .split("\n")
+          .find((line) => line.includes("/oauth/relay")) ?? "";
+      const menu = adminCatalog(locale).aiIntegrations;
+      expect(step).toContain(menu);
+      expect(step.indexOf("/oauth/relay")).toBeGreaterThan(step.indexOf(menu));
       const pages = getPublicDocs(locale);
       const direct = pages.find(({ slug }) => slug === "mcp");
       const index = pages.find(({ slug }) => slug === "index");

@@ -48,6 +48,8 @@
   "ticketKeys": "Chaves de assinatura de tickets",
   "ticketRotated": "A chave de assinatura foi rodada.",
   "ticketRemoved": "A chave de assinatura foi eliminada.",
+  "ticketServices": "Serviços a reiniciar",
+  "ticketDelete": "Eliminar",
   "ticketRemove": "Remover chave",
   "ticketHelp": "Reserve alguns minutos para reiniciar as APIs. As renderizações em andamento continuam.",
   "ticketWait": "Normalmente, remova a chave antiga após 35 minutos.",

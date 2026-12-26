@@ -347,18 +347,19 @@ it.each([
 
 it("shows the server retry time in the reader's zone", async () => {
   const { page, origin } = await open(
-    { "/auth/request": { state: "cooldown", retryAt: "2027-01-02T12:34:00Z" } },
+    { "/auth/request": { state: "cooldown", retryAt: "2027-01-02T15:34:00Z" } },
     "ja-JP",
+    "Asia/Tokyo",
   );
   try {
     await page.goto(origin + "/login/?locale=ja&request=1");
     const text = await page
       .locator('[data-request-state="cooldown"]')
       .innerText();
-    expect(text).toContain("2027/01/");
+    // The date changes with the zone as well.
+    expect(text).toMatch(/2027\/01\/03 0?0:34(?![\d:])/);
     expect(text).toContain("から再申請できます。");
     expect(text).not.toContain("7日後");
-    expect(text).toMatch(/\d{1,2}:\d{2}(?![\d:])/);
     expect(text).not.toMatch(/\d+:\d+:\d+/);
   } finally {
     await page.close();

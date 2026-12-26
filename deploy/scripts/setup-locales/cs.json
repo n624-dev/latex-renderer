@@ -48,6 +48,8 @@
   "ticketKeys": "Klíče pro podepisování tiketů",
   "ticketRotated": "Podpisový klíč byl obměněn.",
   "ticketRemoved": "Podpisový klíč byl odstraněn.",
+  "ticketServices": "Služby k restartování",
+  "ticketDelete": "Odstranit",
   "ticketRemove": "Odstranit klíč",
   "ticketHelp": "Restart API zabere několik minut. Probíhající vykreslování pokračuje.",
   "ticketWait": "Starý klíč běžně odstraňte po 35 minutách.",

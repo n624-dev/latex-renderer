@@ -46,12 +46,14 @@ export async function checkScreenSpacing(page: Page) {
           `${row.outerHTML.slice(0, 90)} icon offset ${middle - line}px`,
         );
     }
-    // These neighbours use the 0.75rem section gap. Measure boxes so a change
-    // to layout or margin collapsing is caught too.
+    // Terms use the 0.5rem field gap, other neighbours the 0.75rem section gap.
+    // Measure boxes to catch changes in layout and margin collapsing.
     const adjacent = [
       ".dialog-summary > dl + .notice",
       "#retention-summary dl + .notice",
       "dialog summary.btn + fieldset",
+      "#impact dl + p",
+      ".setting > .terms",
       "#tex-history",
       "#tex-fingerprints",
       "#app-file-added:not(:empty)",
@@ -66,13 +68,59 @@ export async function checkScreenSpacing(page: Page) {
     ];
     for (const selector of adjacent) {
       for (const item of document.querySelectorAll(selector)) {
-        const before = item.previousElementSibling;
+        let before = item.previousElementSibling;
+        // The current value is hidden when it matches the input.
+        if (item.matches(".terms") && before?.matches(".current-value[hidden]"))
+          before = before.previousElementSibling;
         if (!before || !visible(item) || !visible(before)) continue;
         const gap =
           item.getBoundingClientRect().top -
           before.getBoundingClientRect().bottom;
-        if (gap < 11.5) issues.push(`${selector} gap ${gap}px`);
+        const minimum = item.matches(".terms") ? 8 : 12;
+        if (gap < minimum - 0.5) issues.push(`${selector} gap ${gap}px`);
       }
+    }
+    const close = document.querySelector("header #close");
+    const menu = document.querySelector("header details.menu > summary");
+    if (
+      innerWidth === 390 &&
+      close &&
+      menu &&
+      visible(close) &&
+      visible(menu)
+    ) {
+      // Long labels, for example in English, may need a second row.
+      const header = close.closest("header") ?? close;
+      const style = getComputedStyle(header);
+      // The product name is plain text beside the controls.
+      const widths = [...header.childNodes].flatMap((node) => {
+        const range = document.createRange();
+        range.selectNode(node);
+        const { width } = range.getBoundingClientRect();
+        if (!width) return [];
+        const margin =
+          node instanceof Element
+            ? parseFloat(getComputedStyle(node).marginInlineStart) || 0
+            : 0;
+        return [width + (node === close ? 0 : margin)];
+      });
+      const fits =
+        widths.reduce(
+          (sum, width) => sum + width,
+          (widths.length - 1) * parseFloat(style.columnGap),
+        ) <=
+        header.clientWidth -
+          parseFloat(style.paddingLeft) -
+          parseFloat(style.paddingRight);
+      if (
+        getComputedStyle(close).fontSize !== getComputedStyle(menu).fontSize ||
+        (fits &&
+          Math.abs(
+            close.getBoundingClientRect().top -
+              menu.getBoundingClientRect().top,
+          ) > 2)
+      )
+        issues.push("Setup header controls differ in size or wrap");
     }
     const key = document.querySelector("#controls .secret-field");
     if (key && visible(key)) {

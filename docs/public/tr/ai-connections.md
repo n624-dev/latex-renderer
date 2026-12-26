@@ -6,8 +6,8 @@ description: ChatGPT veya Claude’u kendi Renderer sunucunuza bağlayın ve eri
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "e1fdf7d8331c"
-translatedFrom: "b94b6463cbe0"
+revision: "5fb23043ba4f"
+translatedFrom: "b603d0658bd2"
 ---
 
 Bu kılavuz, ortak ağ geçidi üzerinden kendi sunucunuza bağlanmanız içindir. [Yapay zekâ bağlantıları (Bu site)](/tr/docs/mcp/)
@@ -54,7 +54,7 @@ Yönetici 443 numaralı bağlantı noktasında herkese açık HTTPS erişimini y
 Örneğin yerel ağ veya VPN üzerinden Renderer’a erişebildiğinizi doğrulayın.
 
 1. Özel sunucuda yöneticinin ağ geçidine bağlanan bir aracı kaydetmesi ve başlatması gerekir. **Sunucuma internetten erişilemiyor** → **Bağlantı kodu al** seçeneğini kullanın.
-2. Renderer oturumunu açın. `/oauth/relay` adresinde **Yapay zekâ bağlantıları** bölümünü açın. **Bağlantı kodu** alanına sekiz rakamı girin ve **Devam et** seçeneğini kullanın. Varsayılan olarak onay sayfasını açtığınız andan itibaren erişimi onaylamak için beş dakikanız vardır. Süre dolduğunda kod da geçerliliğini yitirir.
+2. Renderer oturumunu açın ve hesap menüsünden **Yapay zekâ bağlantıları** bölümünü açın. Menüde yoksa sunucu adresinin sonuna `/oauth/relay` ekleyip bu adresi açın. **Bağlantı kodu** alanına sekiz rakamı girin ve **Devam et** seçeneğini kullanın. Varsayılan olarak onay sayfasını açtığınız andan itibaren erişimi onaylamak için beş dakikanız vardır. Süre dolduğunda kod da geçerliliğini yitirir.
 3. Uygulamayı ve izinleri kontrol edin. **Erişime izin ver** seçeneğini, ardından ilk tarayıcıda **Onayı kontrol et** seçeneğini kullanın.
 
 ### İzinler {#権限}

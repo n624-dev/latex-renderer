@@ -48,6 +48,8 @@
   "ticketKeys": "Lippujen allekirjoitusavaimet",
   "ticketRotated": "Allekirjoitusavain on vaihdettu.",
   "ticketRemoved": "Allekirjoitusavain on poistettu.",
+  "ticketServices": "Uudelleen käynnistettävät palvelut",
+  "ticketDelete": "Poista",
   "ticketRemove": "Poista avain",
   "ticketHelp": "Varaa rajapintojen uudelleenkäynnistykseen muutama minuutti. Käynnissä olevat renderöinnit jatkuvat.",
   "ticketWait": "Poista vanha avain normaalisti 35 minuutin kuluttua.",

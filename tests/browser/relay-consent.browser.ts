@@ -196,6 +196,9 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
       expect(await form?.headerValue("referrer-policy")).toBe("same-origin");
       await checkConsentLayout(page);
       const codeInput = page.getByLabel("Connection code");
+      const codeWidth = () =>
+        codeInput.evaluate((node) => node.getBoundingClientRect().width);
+      const firstWidth = await codeWidth();
       expect(await codeInput.getAttribute("aria-describedby")).toBe(
         "code-hint",
       );
@@ -241,6 +244,12 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
       ]);
 
       await page.goto(url);
+      expect(await codeWidth()).toBe(firstWidth);
+      expect(
+        await page
+          .locator('button[value="claim"]')
+          .evaluate((node) => node.getBoundingClientRect().width),
+      ).toBeLessThanOrEqual(firstWidth + 1);
       await page.locator("details summary").click();
       await checkConsentLayout(page);
       expect((await submit("Disconnect", origin)).status()).toBe(303);

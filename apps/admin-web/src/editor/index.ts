@@ -732,11 +732,9 @@ export async function installEditor(
     ) {
       conflicted = true;
       saveFailure();
-    } else if (
-      failure?.code === "FONT_ENGINE" ||
-      failure?.code === "FONT_LIMIT"
-    )
+    } else if (failure?.code === "FONT_ENGINE")
       setText(target, "fontRequirement");
+    else if (failure?.code === "FONT_LIMIT") setText(target, "fontLimit");
     else if (failure?.code === "FONT_CONFLICT") setText(target, "fontConflict");
     else if (
       failure?.code === "FONT_DISABLED" ||

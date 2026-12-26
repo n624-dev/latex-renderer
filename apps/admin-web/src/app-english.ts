@@ -9,6 +9,8 @@ export const english = {
   selectDocument: "Select a document to convert.",
   backupInputUnavailable: "The Job was canceled because the backup did not include its input.",
   extraFonts: "Additional fonts",
+  fontWorksWith: "{font} works only with {engines}.",
+  fontLimit: "Up to 16 files, 64 MiB total.",
   fontRequirement: "Requires LuaLaTeX or XeLaTeX. Variable fonts require LuaLaTeX. Up to 16 files, 64 MiB total.",
   fontEmpty: "No additional fonts.",
   fontUnavailable: "Unavailable",

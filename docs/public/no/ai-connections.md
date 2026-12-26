@@ -6,8 +6,8 @@ description: Koble ChatGPT eller Claude til din egen Renderer og administrer til
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "43506b17d898"
-translatedFrom: "b94b6463cbe0"
+revision: "66594f69f56c"
+translatedFrom: "b603d0658bd2"
 ---
 
 Bruk denne veiledningen for å koble til din egen server via den offentlige gatewayen. [KI-tilkoblinger (Dette nettstedet)](/no/docs/mcp/)
@@ -54,7 +54,7 @@ Hvis administratoren har satt opp offentlig HTTPS på port 443, skriver du inn e
 Sjekk at du kan åpne Renderer, for eksempel via lokalnettet eller VPN.
 
 1. For en privat server må administratoren registrere og starte en agent som kobler seg til gatewayen. Velg **Serveren min er ikke tilgjengelig fra internett** → **Hent en tilkoblingskode**.
-2. Logg på Renderer og åpne **KI-tilkoblinger** på `/oauth/relay`. Oppgi de åtte sifrene under **Tilkoblingskode** og velg **Fortsett**. Som standard har du fem minutter på å godkjenne fra du åpner godkjenningssiden. Deretter utløper koden.
+2. Logg inn på Renderer og åpne **KI-tilkoblinger** i kontomenyen. Hvis valget mangler, legger du til `/oauth/relay` på slutten av serveradressen og åpner den. Oppgi de åtte sifrene under **Tilkoblingskode** og velg **Fortsett**. Som standard har du fem minutter på å godkjenne fra du åpner godkjenningssiden. Deretter utløper koden.
 3. Sjekk appen og tillatelsene. Velg **Tillat tilgang** og deretter **Sjekk godkjenningen** i den opprinnelige nettleseren.
 
 ### Tillatelser {#権限}

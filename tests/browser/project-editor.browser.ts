@@ -724,6 +724,9 @@ describe("Project editor", () => {
           .locator("#editor-revision-fonts [role=status]")
           .textContent(),
       ).toContain("LuaLaTeX");
+      expect(
+        await page.locator("#editor-revision-fonts [role=status]").innerText(),
+      ).toContain("Sample");
       expect(savedOutputs).toBeUndefined();
       const fontChoice = page.locator("#editor-revision-fonts input");
       await fontChoice.waitFor();

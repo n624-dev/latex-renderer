@@ -4,6 +4,8 @@ export default {
   messages: {
     myEdits: "Moje neuložené úpravy",
     extraFonts: "Další písma",
+    fontWorksWith: "Písmo {font} funguje jen s {engines}.",
+    fontLimit: "Nejvýše 16 souborů, celkem 64 MiB.",
     fontRequirement: "Vyžaduje LuaLaTeX nebo XeLaTeX. Variabilní písma jen s LuaLaTeXem. Nejvýše 16 souborů, celkem 64 MiB.",
     fontEmpty: "Žádná další písma.",
     fontUnavailable: "Nedostupné",

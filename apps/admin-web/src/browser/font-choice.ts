@@ -33,7 +33,10 @@ type Translate = (
     | "fontLoadError"
     | "fontPrivate"
     | "fontShared"
+    | "fontLimit"
+    | "fontWorksWith"
     | "fontConflict",
+  values?: Record<string, string>,
 ) => string;
 export const engineNames = (font: Pick<FontItem, "engines">, t: Translate) =>
   font.engines === undefined
@@ -67,10 +70,11 @@ export function fontChoice(
   function checked() {
     return [...inputs].filter(([, input]) => input.checked).map(([id]) => id);
   }
+  const supported = ["lualatex", "xelatex"];
   function compatible(item: FontItem) {
     return (
       item.state === "ready" &&
-      (item.engines ?? ["lualatex", "xelatex"]).includes(engine.value)
+      (item.engines ?? supported).includes(engine.value)
     );
   }
   function changed(ids: string[]) {
@@ -80,27 +84,41 @@ export function fontChoice(
   }
   function problem(ids: string[]) {
     if (!ids.length) return "";
-    if (!["lualatex", "xelatex"].includes(engine.value))
-      return t("fontRequirement");
     const unchanged = !changed(ids);
-    let size = 0;
+    const problems: string[] = [];
     const names = new Set<string>();
+    let size = 0;
+    let duplicate = false;
     for (const id of ids) {
       const item = items.get(id);
-      if (unchanged) {
-        const engines = item?.engines ?? inheritedEngines[id];
-        if (engines && !engines.includes(engine.value))
-          return t("fontUnavailable") + ": " + t("fontRequirement");
+      const font = item ? faceNames(item) : id;
+      const engines =
+        item?.engines ??
+        (unchanged ? inheritedEngines[id] : undefined) ??
+        supported;
+      if (!engines.length || (!unchanged && item?.state !== "ready")) {
+        problems.push(`${font} (${t("fontUnavailable")})`);
         continue;
       }
-      if (!item || !compatible(item))
-        return t("fontUnavailable") + ": " + t("fontRequirement");
+      if (!supported.includes(engine.value) || !engines.includes(engine.value))
+        problems.push(
+          t("fontWorksWith", {
+            font,
+            engines: new Intl.ListFormat(
+              document.documentElement.lang || "en",
+              { type: "disjunction" },
+            ).format(engines.map(formatEngine)),
+          }),
+        );
+      if (unchanged || !item) continue;
       const filename = item.filename.toLowerCase();
-      if (names.has(filename)) return t("fontConflict");
+      if (names.has(filename)) duplicate = true;
       names.add(filename);
       size += item.size;
     }
-    return ids.length > 16 || size > 64 * 1024 ** 2 ? t("fontRequirement") : "";
+    if (problems.length) return problems.join(" ");
+    if (duplicate) return t("fontConflict");
+    return ids.length > 16 || size > 64 * 1024 ** 2 ? t("fontLimit") : "";
   }
   function update() {
     const ids = checked();

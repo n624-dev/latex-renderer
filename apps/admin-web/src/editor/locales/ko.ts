@@ -4,6 +4,8 @@ export default {
   messages: {
     myEdits: "내 편집 내용(저장 전)",
     extraFonts: "추가 글꼴",
+    fontWorksWith: "{font} 글꼴은 {engines}에서만 사용할 수 있습니다.",
+    fontLimit: "최대 16개, 총 64 MiB입니다.",
     fontRequirement: "LuaLaTeX 또는 XeLaTeX가 필요합니다. 가변 글꼴은 LuaLaTeX만 지원합니다. 최대 16개, 총 64 MiB입니다.",
     fontEmpty: "추가 글꼴이 없습니다.",
     fontUnavailable: "사용 불가",

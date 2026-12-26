@@ -4,6 +4,8 @@ export default {
   messages: {
     myEdits: "Mijn niet-opgeslagen wijzigingen",
     extraFonts: "Extra lettertypen",
+    fontWorksWith: "{font} werkt alleen met {engines}.",
+    fontLimit: "Maximaal 16 bestanden en 64 MiB in totaal.",
     fontRequirement: "Vereist LuaLaTeX of XeLaTeX. Variabele lettertypen vereisen LuaLaTeX. Maximaal 16 bestanden en 64 MiB in totaal.",
     fontEmpty: "Geen extra lettertypen.",
     fontUnavailable: "Niet beschikbaar",

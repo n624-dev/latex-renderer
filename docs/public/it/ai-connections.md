@@ -6,8 +6,8 @@ description: Collega ChatGPT o Claude al tuo Renderer e gestisci gli accessi.
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "d6fdf6d36551"
-translatedFrom: "b94b6463cbe0"
+revision: "87359eeece20"
+translatedFrom: "b603d0658bd2"
 ---
 
 Usa questa guida per connetterti al tuo server tramite il gateway pubblico. [Connessioni ai servizi di IA (Questo sito)](/it/docs/mcp/)
@@ -54,7 +54,7 @@ Se l’amministratore ha configurato il relay HTTPS pubblico sulla porta 443, in
 Verifica di poter accedere a Renderer, ad esempio dalla rete locale o tramite VPN.
 
 1. Per un server privato, l’amministratore deve registrare e avviare un agente che si collega al gateway. Scegli **Il mio server non è raggiungibile da Internet** → **Ottieni un codice di connessione**.
-2. Accedi a Renderer e apri **Connessioni ai servizi di IA** in `/oauth/relay`. Inserisci le otto cifre in **Codice di connessione** e scegli **Continua**. Per impostazione predefinita hai cinque minuti per autorizzare l’accesso dall’apertura della pagina di consenso. Poi il codice scade.
+2. Accedi a Renderer e apri **Connessioni ai servizi di IA** nel menu del tuo account. Se la voce manca, aggiungi `/oauth/relay` alla fine dell’indirizzo del server e apri la pagina. Inserisci le otto cifre in **Codice di connessione** e scegli **Continua**. Per impostazione predefinita hai cinque minuti per autorizzare l’accesso dall’apertura della pagina di consenso. Poi il codice scade.
 3. Verifica app e permessi. Scegli **Consenti accesso** e torna al browser iniziale per selezionare **Controlla l’approvazione**.
 
 ### Autorizzazioni {#権限}

@@ -4,6 +4,8 @@ export default {
   messages: {
     myEdits: "Mina osparade ändringar",
     extraFonts: "Extra teckensnitt",
+    fontWorksWith: "{font} fungerar bara med {engines}.",
+    fontLimit: "Högst 16 filer, totalt 64 MiB.",
     fontRequirement: "Kräver LuaLaTeX eller XeLaTeX. Variabla teckensnitt kräver LuaLaTeX. Högst 16 filer, totalt 64 MiB.",
     fontEmpty: "Inga extra teckensnitt.",
     fontUnavailable: "Inte tillgängligt",

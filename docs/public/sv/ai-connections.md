@@ -6,8 +6,8 @@ description: Anslut ChatGPT eller Claude till din egen Renderer och hantera åtk
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "caf69d081020"
-translatedFrom: "b94b6463cbe0"
+revision: "2ec46ab5a5db"
+translatedFrom: "b603d0658bd2"
 ---
 
 Använd den här guiden för att ansluta till din egen server via den offentliga gatewayen. [AI-anslutningar (Den här webbplatsen)](/sv/docs/mcp/)
@@ -54,7 +54,7 @@ Om administratören har aktiverat offentlig HTTPS på port 443 anger du ett vär
 Se till att du kan nå Renderer, till exempel via LAN eller VPN.
 
 1. För en privat server måste administratören registrera och starta en agent som ansluter till gatewayen. Välj **Min server kan inte nås från internet** → **Hämta en anslutningskod**.
-2. Logga in i Renderer och öppna **AI-anslutningar** på `/oauth/relay`. Ange de åtta siffrorna under **Anslutningskod** och välj **Fortsätt**. Som standard har du fem minuter på dig att godkänna åtkomsten från det att du öppnar sidan för samtycke. Därefter upphör koden att gälla.
+2. Logga in i Renderer och öppna **AI-anslutningar** i kontomenyn. Om alternativet saknas lägger du till `/oauth/relay` i slutet av serveradressen och öppnar den. Ange de åtta siffrorna under **Anslutningskod** och välj **Fortsätt**. Som standard har du fem minuter på dig att godkänna åtkomsten från det att du öppnar sidan för samtycke. Därefter upphör koden att gälla.
 3. Kontrollera app och behörigheter. Välj **Tillåt åtkomst** och sedan **Kontrollera godkännandet** i den ursprungliga webbläsaren.
 
 ### Behörigheter {#権限}

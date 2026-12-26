@@ -4,6 +4,8 @@ export default {
   messages: {
     myEdits: "自分の編集（未保存）",
     extraFonts: "追加フォント",
+    fontWorksWith: "{font} は {engines} でのみ使えます。",
+    fontLimit: "最大16件、合計64 MiB。",
     fontRequirement: "LuaLaTeX または XeLaTeX が必要です。可変書体は LuaLaTeX のみ。最大16件、合計64 MiB。",
     fontEmpty: "追加フォントはありません。",
     fontUnavailable: "使用できません",

@@ -412,6 +412,11 @@ details[open] > summary svg {transform:rotate(90deg)}
 #backup-preview, #legacy button {margin-block-start:var(--space-2)}
 :is(#outcome, #issues, #problem, .terms) > a {display:inline-flex; align-items:center; min-block-size:var(--control); min-inline-size:var(--control)}
 #issues button + a {margin-inline-start:var(--space-2)}
+#impact dl + p {margin-block-start:var(--space-3)}
+@media(min-width:541px){#impact dl {grid-template-columns:fit-content(50%) minmax(0,1fr)}}
+.setting > .terms {margin-block-start:var(--space-2)}
+#tools .ticket-key {display:flex; align-items:center; gap:var(--space-3)}
+#tools .ticket-key span {min-width:0; overflow-wrap:anywhere}
 #tools > dl + dl {margin-block-start:1.5rem}
 #summary .actions {justify-content:flex-start}
 #authentication-metadata small {display:block; color:var(--text-muted)}
@@ -430,7 +435,9 @@ details[open] > summary svg {transform:rotate(90deg)}
 .sr{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
 #settings .actions,#summary+button {margin-top:1.5rem}
 #summary dl {margin-block:1rem}
-@media(max-width:720px){main{padding-block-start:1rem}.actions button{flex:1 1 auto}header{flex-wrap:wrap}}
+@media(max-width:720px){main{padding-block-start:1rem}.actions button{flex:1 1 auto}header{flex-wrap:wrap;gap:var(--space-1)}
+header details.menu > summary,header button#close {font-size:var(--font-sm)}
+header button#close {padding-inline:var(--space-2);min-inline-size:var(--control)}}
 `;
 
 export const setupScript = readFileSync(

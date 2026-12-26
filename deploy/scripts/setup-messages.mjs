@@ -56,6 +56,8 @@ const english = {
   ticketKeys: "Ticket signing keys",
   ticketRotated: "The signing key was rotated.",
   ticketRemoved: "The signing key was removed.",
+  ticketServices: "Services to restart",
+  ticketDelete: "Remove",
   ticketRemove: "Remove key",
   ticketHelp: "Allow a few minutes for API restarts. Running renders continue.",
   ticketWait: "Normally, remove the old key after 35 minutes.",

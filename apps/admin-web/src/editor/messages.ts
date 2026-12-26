@@ -1,6 +1,8 @@
 export const english = {
   myEdits: "My edits (unsaved)",
   extraFonts: "Additional fonts",
+  fontWorksWith: "{font} works only with {engines}.",
+  fontLimit: "Up to 16 files, 64 MiB total.",
   fontRequirement: "Requires LuaLaTeX or XeLaTeX. Variable fonts require LuaLaTeX. Up to 16 files, 64 MiB total.",
   fontEmpty: "No additional fonts.",
   fontUnavailable: "Unavailable",

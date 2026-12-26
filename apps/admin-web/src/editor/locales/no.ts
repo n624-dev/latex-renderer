@@ -4,6 +4,8 @@ export default {
   messages: {
     myEdits: "Mine ulagrede endringer",
     extraFonts: "Ekstra skrifter",
+    fontWorksWith: "{font} fungerer bare med {engines}.",
+    fontLimit: "Maks 16 filer og 64 MiB totalt.",
     fontRequirement: "Krever LuaLaTeX eller XeLaTeX. Variable skrifter krever LuaLaTeX. Maks 16 filer og 64 MiB totalt.",
     fontEmpty: "Ingen ekstra skrifter.",
     fontUnavailable: "Utilgjengelig",

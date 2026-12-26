@@ -218,6 +218,16 @@ describe("real server-settings Web flow", () => {
     await page.locator("#confirmation").waitFor();
     const english = setupText("en");
     await changeLanguage(page, "en");
+    const reviewText = await page.locator("#summary").textContent();
+    for (const key of [
+      "outputEffective",
+      "outputFilesystem",
+      "outputVerification",
+      "outputAutomaticWarning",
+      "outputMonitoringWarning",
+      "outputTmpfsWarning",
+    ])
+      expect(reviewText).not.toContain(english(key));
     expect(await page.locator("#summary").textContent()).toContain(
       english("queuedJobs"),
     );
@@ -301,6 +311,27 @@ describe("real server-settings Web flow", () => {
       expect(f.errors).toEqual([]);
     },
   );
+
+  it("keeps a storage refusal without the status table when only the queue changes", async () => {
+    const current = patchServerSetupReview(
+      model(),
+      { "runtime.outputMode": "zfs-quota" },
+      "existing",
+    );
+    const { page } = await fixture(false, {
+      current: () => current,
+      preview: (review) => ({ review }),
+      apply: vi.fn(),
+    });
+    await page.locator('[id="setting-runtime.maxQueueLength"]').fill("42");
+    await page.locator("#review").click();
+    await page.locator("#confirmation").waitFor();
+    const summary = await page.locator("#summary").innerText();
+    const t = setupText("ja");
+    expect(summary).toContain(t("outputUnavailable"));
+    expect(summary).not.toContain(t("outputEffective"));
+    expect(summary).not.toContain(t("outputVerification"));
+  });
 
   it("submits an explicit reset when the Source retention override is cleared", async () => {
     const current = patchServerSetupReview(
@@ -844,6 +875,7 @@ it("retries failed terms on request and enables acceptance only for a valid link
   const checkbox = page.locator("#lan-terms");
   const retry = page.locator(".terms button");
   await retry.waitFor();
+  await checkScreenSpacing(page);
   expect(await retry.textContent()).toBe(setupText("ja")("retry"));
   expect(await checkbox.isDisabled()).toBe(true);
   await page.locator("#lan-interface").dispatchEvent("change");
@@ -859,6 +891,7 @@ it("retries failed terms on request and enables acceptance only for a valid link
   await retry.press("Enter");
   const link = page.locator(".terms a");
   await link.waitFor();
+  await checkScreenSpacing(page);
   expect(await link.getAttribute("href")).toBe("https://ca.example.test/terms");
   expect(await link.evaluate((node) => node === document.activeElement)).toBe(
     true,
@@ -2137,7 +2170,24 @@ it.each(["rotate", "remove"])(
     });
     await page.locator("#home").click();
     await page.locator("#open-ticketKeys").click();
+    if (action === "remove")
+      await page.setViewportSize({ width: 390, height: 844 });
     await page.locator("#tools input").fill("routine");
+    const row = page.locator("#tools .ticket-key");
+    expect(await row.locator("span").innerText()).toBe("old");
+    expect(await row.locator("button").innerText()).toBe("削除");
+    const nameBox = await row.locator("span").boundingBox();
+    const buttonBox = await row.locator("button").boundingBox();
+    if (!nameBox || !buttonBox) throw new Error("Missing key controls");
+    expect(buttonBox.x - nameBox.x - nameBox.width).toBeGreaterThanOrEqual(
+      11.5,
+    );
+    expect(
+      Math.abs(
+        buttonBox.y + buttonBox.height / 2 - nameBox.y - nameBox.height / 2,
+      ),
+    ).toBeLessThan(2);
+    await checkScreenSpacing(page);
     await page
       .locator("#tools button")
       .nth(action === "rotate" ? 0 : 1)
@@ -2148,8 +2198,10 @@ it.each(["rotate", "remove"])(
       t("currentSigningKey"),
       t("affectedKey"),
       t("ticketReason"),
-      t("servicesRestart"),
+      t("ticketServices"),
     ]);
+    await page.locator("#impact dl + p").waitFor();
+    await checkScreenSpacing(page);
     expect(await page.locator("#impact dd").allTextContents()).toEqual([
       "current",
       action === "rotate" ? "new" : "old",

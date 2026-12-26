@@ -4,6 +4,8 @@ export default {
   messages: {
     myEdits: "Мои несохранённые правки",
     extraFonts: "Дополнительные шрифты",
+    fontWorksWith: "Шрифт {font} работает только с {engines}.",
+    fontLimit: "До 16 файлов, всего до 64 МиБ.",
     fontRequirement: "Нужен LuaLaTeX или XeLaTeX. Для вариативных шрифтов нужен LuaLaTeX. До 16 файлов, всего до 64 МиБ.",
     fontEmpty: "Нет дополнительных шрифтов.",
     fontUnavailable: "Недоступно",

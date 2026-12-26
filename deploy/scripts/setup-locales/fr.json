@@ -48,6 +48,8 @@
   "ticketKeys": "Clés de signature des tickets",
   "ticketRotated": "La clé de signature a été renouvelée.",
   "ticketRemoved": "La clé de signature a été supprimée.",
+  "ticketServices": "Services à redémarrer",
+  "ticketDelete": "Supprimer",
   "ticketRemove": "Supprimer la clé",
   "ticketHelp": "Prévoyez quelques minutes pour le redémarrage des API. Les rendus en cours continuent.",
   "ticketWait": "En temps normal, supprimez l’ancienne clé après 35 minutes.",

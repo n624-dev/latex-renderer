@@ -60,6 +60,8 @@
   "retentionSaved": "保存設定を更新しました。",
   "backupInputUnavailable": "入力がバックアップに含まれないため、ジョブをキャンセルしました。",
   "extraFonts": "追加フォント",
+  "fontWorksWith": "{font} は {engines} でのみ使えます。",
+  "fontLimit": "最大16件、合計64 MiB。",
   "fontRequirement": "LuaLaTeX または XeLaTeX が必要です。可変書体は LuaLaTeX のみ。最大16件、合計64 MiB。",
   "fontEmpty": "追加フォントはありません。",
   "fontUnavailable": "使用できません",

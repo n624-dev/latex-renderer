@@ -4,6 +4,8 @@ export default {
   messages: {
     myEdits: "Kaydedilmemiş değişikliklerim",
     extraFonts: "Ek yazı tipleri",
+    fontWorksWith: "{font} yalnızca {engines} ile kullanılabilir.",
+    fontLimit: "En fazla 16 dosya ve toplam 64 MiB.",
     fontRequirement: "LuaLaTeX veya XeLaTeX gerekir. Değişken yazı tipleri için LuaLaTeX gerekir. En fazla 16 dosya ve toplam 64 MiB.",
     fontEmpty: "Ek yazı tipi yok.",
     fontUnavailable: "Kullanılamıyor",
