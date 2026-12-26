@@ -11,6 +11,7 @@ const docs = await readdir(new URL("./dist/docs/", import.meta.url), {
   withFileTypes: true,
 });
 const routes = [
+  "/downloads/",
   "/docs/",
   ...docs
     .filter((entry) => entry.isDirectory())
@@ -38,8 +39,12 @@ const selfHosting = await (await request("/docs/self-hosting/")).text();
 if (!selfHosting.includes("sudo /usr/bin/n624-latex server setup"))
   throw new Error("The public self-hosting guide is missing the setup command");
 
-const downloads = await (await request("/downloads/")).text();
-for (const text of [`クライアント ${client.version}`, "Debian / Ubuntu</a>"]) {
+// The page itself is compared above, in whatever language it is built.
+const downloads = await readFile(
+  new URL("./dist/downloads/index.html", import.meta.url),
+  "utf8",
+);
+for (const text of [client.version, client.archive]) {
   if (!downloads.includes(text))
     throw new Error(`Download page is missing ${text}`);
 }
@@ -78,7 +83,7 @@ for (const name of [
 }
 
 globalThis.console.log(
-  `Verified ${routes.length} public guides and the exact v${client.version} client assets.`,
+  `Verified ${routes.length} public pages and the exact v${client.version} client assets.`,
 );
 
 async function verifyDownload(route, expected) {

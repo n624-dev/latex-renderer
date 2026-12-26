@@ -91,7 +91,7 @@ assert_oauth_consent_authentication() {
     -D "$temporary_root/$name.headers" -o "$temporary_root/$name.body" \
     --write-out '%{http_code}' "$origin/oauth/authorize")
   case "$public_status" in
-    302|403) ;;
+    302|401|403) ;;
     *) echo "unexpected public OAuth consent status: $public_status" >&2; exit 1 ;;
   esac
   if grep -qi '^X-LaTeX-Renderer-Serving: workers-static' "$temporary_root/$name.headers"; then
@@ -99,7 +99,16 @@ assert_oauth_consent_authentication() {
     exit 1
   fi
 
-  # The public authorization route is protected by Cloudflare Access, which
+  # With password or OpenID Connect sign-in the app itself answers here.
+  if [ "$public_status" = "401" ]; then
+    if ! grep -q 'A browser login is required' "$temporary_root/$name.body"; then
+      echo "OAuth consent did not stop at browser authentication (public status: 401)" >&2
+      exit 1
+    fi
+    return
+  fi
+
+  # When Cloudflare Access protects the public authorization route, it
   # redirects an unauthenticated smoke request before it reaches the app. Probe
   # the deployed loopback service as well: POST consent must authenticate the
   # browser before it reads the form or checks same-origin CSRF. Authenticated
