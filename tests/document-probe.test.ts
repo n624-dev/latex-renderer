@@ -81,6 +81,13 @@ describe("isolated document requirements probe", () => {
       expect(
         documentProbeSchema.safeParse({ engine: "lualatex", font }).success,
       ).toBe(success);
+    expect(
+      documentProbeSchema.safeParse({ engine: "lualatex", font: "Name{x}" })
+        .error?.issues[0],
+    ).toMatchObject({
+      path: ["font"],
+      message: expect.stringContaining("letters, digits") as unknown,
+    });
   });
 
   it("bounds face and character requests and puts only numbers into the glyph fixture", () => {
