@@ -20,9 +20,9 @@ it("uses the signing settings from installed service configuration", async () =>
     "deploy/scripts/updater-host-settings.mjs",
     "utf8",
   );
-  const readSettings = source.slice(
-    source.indexOf("export async function readUpdaterSettings("),
-  ).replace("export ", "");
+  const readSettings = source
+    .slice(source.indexOf("export async function readUpdaterSettings("))
+    .replace("export ", "");
   const certificateSetting = "MCPB_SIGNING_CERT_FILE";
   const keySetting = "MCPB_SIGNING_KEY_FILE";
   const file = "/etc/latex-renderer/publisher.env";
@@ -47,7 +47,9 @@ it("uses the signing settings from installed service configuration", async () =>
       );
     },
   }) as (names: string[], managed: boolean) => Promise<Record<string, unknown>>;
-  await expect(resolve([certificateSetting, keySetting], true)).resolves.toEqual({
+  await expect(
+    resolve([certificateSetting, keySetting], true),
+  ).resolves.toEqual({
     [certificateSetting]: "/host/publisher.pem",
     [keySetting]: "/host/publisher.key",
   });

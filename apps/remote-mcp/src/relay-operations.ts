@@ -78,7 +78,11 @@ export async function dispatchRelayOperation(options: {
         clientId: options.clientId,
         scopes: [...scopes],
         resource,
-        extra: { userId: options.userId, relay: true, attachments: options.attachments },
+        extra: {
+          userId: options.userId,
+          relay: true,
+          attachments: options.attachments,
+        },
       },
     },
   );

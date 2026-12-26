@@ -1,4 +1,7 @@
-import { SecurityRepository, type RendererDatabase } from "@latex-renderer/database";
+import {
+  SecurityRepository,
+  type RendererDatabase,
+} from "@latex-renderer/database";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { expect, vi } from "vitest";
 import legacySchemas from "../fixtures/legacy-local-mcp-storage.schema.json" with { type: "json" };
@@ -7,11 +10,17 @@ import { legacyLocalMcpStorageParsers } from "../fixtures/legacy-local-mcp-stora
 type StorageTool = keyof typeof legacyLocalMcpStorageParsers;
 const ajv = new Ajv2020({ strict: false });
 const legacyValidators = {
-  get_project_storage_usage: ajv.compile(legacySchemas.get_project_storage_usage),
+  get_project_storage_usage: ajv.compile(
+    legacySchemas.get_project_storage_usage,
+  ),
   apply_project_changes: ajv.compile(legacySchemas.apply_project_changes),
 };
 
-export function expectLegacyStorageOutput(tool: StorageTool, output: unknown, compatible = true) {
+export function expectLegacyStorageOutput(
+  tool: StorageTool,
+  output: unknown,
+  compatible = true,
+) {
   const parsed = legacyLocalMcpStorageParsers[tool].safeParse(output);
   expect(parsed.success).toBe(compatible);
   if (parsed.success) expect(parsed.data).toEqual(output);
@@ -20,8 +29,14 @@ export function expectLegacyStorageOutput(tool: StorageTool, output: unknown, co
   expect(valid, ajv.errorsText(validate.errors)).toBe(compatible);
 }
 
-export function expectAdvertisedStorageOutput(catalogue: unknown, tool: StorageTool, result: unknown) {
-  const { tools } = catalogue as { tools: { name: string; outputSchema?: object }[] };
+export function expectAdvertisedStorageOutput(
+  catalogue: unknown,
+  tool: StorageTool,
+  result: unknown,
+) {
+  const { tools } = catalogue as {
+    tools: { name: string; outputSchema?: object }[];
+  };
   const schema = tools.find(({ name }) => name === tool)?.outputSchema;
   expect(schema, tool).toBeDefined();
   if (!schema) throw new Error(`No advertised output schema for ${tool}`);
@@ -30,12 +45,20 @@ export function expectAdvertisedStorageOutput(catalogue: unknown, tool: StorageT
   expect(valid, ajv.errorsText(validate.errors)).toBe(true);
 }
 
-export function seedJobStorageMetadata(database: RendererDatabase, jobId: string) {
+export function seedJobStorageMetadata(
+  database: RendererDatabase,
+  jobId: string,
+) {
   const sha256 = "a".repeat(64);
   const paths = ["章.tex"];
-  const manifest = JSON.stringify({ files: [{ path: paths[0], sha256 }], truncated: false });
+  const manifest = JSON.stringify({
+    files: [{ path: paths[0], sha256 }],
+    truncated: false,
+  });
   const artifactId = `metadata-pdf-${jobId}`;
-  database.raw.prepare("UPDATE jobs SET input_file_hashes_json=? WHERE id=?").run(manifest, jobId);
+  database.raw
+    .prepare("UPDATE jobs SET input_file_hashes_json=? WHERE id=?")
+    .run(manifest, jobId);
   database.artifacts.insert({
     id: artifactId,
     job_id: jobId,
@@ -53,12 +76,19 @@ export function draftReplyPressureFixture(database: RendererDatabase) {
   const limits = { replyBytes: 16_384, userBytes: 4_096, totalBytes: 16_384 };
   const repository = new SecurityRepository(database.raw, limits);
   const spies = [
-    vi.spyOn(database.security, "hasDraftReplyCapacity")
-      .mockImplementation((...args) => repository.hasDraftReplyCapacity(...args)),
-    vi.spyOn(database.security, "makeDraftReplyRoom")
+    vi
+      .spyOn(database.security, "hasDraftReplyCapacity")
+      .mockImplementation((...args) =>
+        repository.hasDraftReplyCapacity(...args),
+      ),
+    vi
+      .spyOn(database.security, "makeDraftReplyRoom")
       .mockImplementation((...args) => repository.makeDraftReplyRoom(...args)),
-    vi.spyOn(database.security, "draftReplyStorageUsage")
-      .mockImplementation((...args) => repository.draftReplyStorageUsage(...args)),
+    vi
+      .spyOn(database.security, "draftReplyStorageUsage")
+      .mockImplementation((...args) =>
+        repository.draftReplyStorageUsage(...args),
+      ),
   ];
   return {
     fillServerQuota(requests = 2) {

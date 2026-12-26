@@ -9,7 +9,10 @@ import type {
 } from "@latex-renderer/database";
 import type { TicketService } from "@latex-renderer/ticket";
 import type { WaitingWork } from "../../../deploy/scripts/management-work.mjs";
-import type { HealthComponents, WorkerHealth } from "../../../deploy/scripts/worker-health.mjs";
+import type {
+  HealthComponents,
+  WorkerHealth,
+} from "../../../deploy/scripts/worker-health.mjs";
 import type { ImageManagerClient } from "./services/image-manager.js";
 import type { UpdateManagerClient } from "./services/update-manager.js";
 

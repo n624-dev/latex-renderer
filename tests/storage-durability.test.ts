@@ -118,7 +118,9 @@ describe("directory sync support", () => {
       failOn("", code);
       await syncDirectory(storage);
       await syncDirectory(storage);
-      expect(warning.mock.calls.map(([line]) => JSON.parse(String(line)) as unknown)).toEqual([
+      expect(
+        warning.mock.calls.map(([line]) => JSON.parse(String(line)) as unknown),
+      ).toEqual([
         { event: "storage.directory_sync_unsupported", path: storage, code },
       ]);
     },
@@ -195,7 +197,10 @@ describe("attached PDF uploads", () => {
       .prepare("SELECT id,pdf_sha256 FROM pdf_inspection_uploads")
       .all() as { id: string; pdf_sha256: string | null }[];
   const root = () =>
-    relative(storage, dirname(pdfInspectionUploadDirectory(storage, newId("pdfupload"))));
+    relative(
+      storage,
+      dirname(pdfInspectionUploadDirectory(storage, newId("pdfupload"))),
+    );
 
   it("syncs the PDF and its directories before recording it as received", async () => {
     let before: string[] | undefined;
@@ -261,9 +266,14 @@ describe("attached PDF uploads", () => {
 describe("unpublished Source removal", () => {
   const publish = {
     buffer: async () =>
-      sourceStore().storeReadySource("user", await sourceArchive(), ["main.tex"], {
-        oneOffDownload: false,
-      }),
+      sourceStore().storeReadySource(
+        "user",
+        await sourceArchive(),
+        ["main.tex"],
+        {
+          oneOffDownload: false,
+        },
+      ),
     archive: async () => {
       const path = join(storage, "staged.zip");
       await writeFile(path, await sourceArchive());
@@ -331,9 +341,18 @@ describe("unpublished Source removal", () => {
   it("keeps an oversized chunk upload row until its removal is durable", async () => {
     const limits = { ...DEFAULT_RESOURCE_LIMITS, maxFileCount: 1 };
     const store = new RendererSourceStore(database, storage, limits, quota);
-    const uploads = new RemoteSourceUploads(database, storage, store, limits, quota);
+    const uploads = new RemoteSourceUploads(
+      database,
+      storage,
+      store,
+      limits,
+      quota,
+    );
     const bytes = await zipFiles(
-      ["main.tex", "other.tex"].map((path) => ({ path, bytes: Buffer.from(path) })),
+      ["main.tex", "other.tex"].map((path) => ({
+        path,
+        bytes: Buffer.from(path),
+      })),
       sourceStore().zipLimits(),
     );
     const { uploadId } = await uploads.beginSourceUpload(
@@ -341,11 +360,16 @@ describe("unpublished Source removal", () => {
       bytes.length,
       sha256Hex(bytes),
     );
-    await uploads.uploadSourceChunk(identity, uploadId, 0, bytes.toString("base64"));
-    failOn("sources");
-    await expect(uploads.finalizeSourceUpload(identity, uploadId)).rejects.toThrow(
-      "Injected EIO",
+    await uploads.uploadSourceChunk(
+      identity,
+      uploadId,
+      0,
+      bytes.toString("base64"),
     );
+    failOn("sources");
+    await expect(
+      uploads.finalizeSourceUpload(identity, uploadId),
+    ).rejects.toThrow("Injected EIO");
     expect(database.sources.get(uploadId)?.status).toBe("uploading");
   });
 });
@@ -361,7 +385,18 @@ it("keeps a cached Source tree row until its removal is durable", async () => {
   const time = nowIso();
   database.raw
     .prepare("INSERT INTO source_trees VALUES (?,?,?,?,?,?,?,?,?,?)")
-    .run(id, "identity", source.id, "user", "invalid", 1, "{}", time, time, time);
+    .run(
+      id,
+      "identity",
+      source.id,
+      "user",
+      "invalid",
+      1,
+      "{}",
+      time,
+      time,
+      time,
+    );
   await mkdir(join(storage, "source-trees", id, "input"), { recursive: true });
   const row = () =>
     database.raw.prepare("SELECT status FROM source_trees WHERE id=?").get(id);
@@ -403,7 +438,9 @@ it.each([false, true])(
       });
       database.sources.transition(sourceId, ["reserved"], "expired", time);
     }
-    await mkdir(join(storage, "jobs", jobId, "outputs", "1"), { recursive: true });
+    await mkdir(join(storage, "jobs", jobId, "outputs", "1"), {
+      recursive: true,
+    });
     await mkdir(join(storage, "jobs", jobId, "input"));
     await writeFile(join(storage, archive), "x");
     const cleanup = (failed: string) => {
@@ -438,7 +475,9 @@ it.each([false, true])(
     };
     const jobRoot = join(storage, "jobs", jobId);
     await cleanup(legacySource ? jobRoot : dirname(jobRoot));
-    expect(database.jobs.get(jobId)).toMatchObject({ deletion_status: "retry" });
+    expect(database.jobs.get(jobId)).toMatchObject({
+      deletion_status: "retry",
+    });
     if (legacySource)
       expect(database.sources.get(sourceId)?.status).not.toBe("deleted");
     database.raw.exec(

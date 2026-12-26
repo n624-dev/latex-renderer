@@ -19,9 +19,16 @@ export async function stageRenderer(root, target, base) {
   const renderer = join(root, "renderer");
   if (!guarded) return cp(renderer, target, { recursive: true });
   const files = base
-    ? ["Dockerfile.base", "install-debian-packages.sh", "TeXLivePrefetch.pm", "TeXLiveDatabaseBatch.pm"]
+    ? [
+        "Dockerfile.base",
+        "install-debian-packages.sh",
+        "TeXLivePrefetch.pm",
+        "TeXLiveDatabaseBatch.pm",
+      ]
     : RENDERER_RUNTIME_FILES;
   await mkdir(target);
   for (const file of files)
-    await writeFile(join(target, file), guarded.source(join(renderer, file)), { flag: "wx" });
+    await writeFile(join(target, file), guarded.source(join(renderer, file)), {
+      flag: "wx",
+    });
 }

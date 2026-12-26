@@ -31,7 +31,9 @@ function assertCiHost() {
     !/^\d+$/.test(process.env.GITHUB_RUN_ID ?? "") ||
     !import.meta.filename.startsWith("/home/runner/work/")
   )
-    throw new Error("Runtime registration requires a disposable GitHub-hosted runner");
+    throw new Error(
+      "Runtime registration requires a disposable GitHub-hosted runner",
+    );
 }
 
 export async function registerCiRuntime(version) {
@@ -68,8 +70,13 @@ export async function prepareUnregisteredRuntime() {
   const modules = "/usr/local/lib/node_modules";
   await mkdir(modules, { recursive: true, mode: 0o755 });
   await chmod("/usr/local/lib", 0o755);
-  await cp(join(runtime, "corepack"), join(modules, "corepack"), { recursive: true });
-  await symlink("../lib/node_modules/corepack/dist/corepack.js", "/usr/local/bin/corepack.next");
+  await cp(join(runtime, "corepack"), join(modules, "corepack"), {
+    recursive: true,
+  });
+  await symlink(
+    "../lib/node_modules/corepack/dist/corepack.js",
+    "/usr/local/bin/corepack.next",
+  );
   await rename("/usr/local/bin/corepack.next", "/usr/local/bin/corepack");
   await cp(join(runtime, "bin/node"), node + ".next");
   await rename(node + ".next", node);
@@ -177,7 +184,9 @@ export function restoreInitialInventory(run, args) {
     run("/usr/bin/systemd-run", args);
   } catch (error) {
     if (error.status !== 75) throw error;
-    throw new Error("Initial Runtime inventory blocked by /run/latex-renderer-mutation/mutation.lock (exit 75)",
-      { cause: error });
+    throw new Error(
+      "Initial Runtime inventory blocked by /run/latex-renderer-mutation/mutation.lock (exit 75)",
+      { cause: error },
+    );
   }
 }

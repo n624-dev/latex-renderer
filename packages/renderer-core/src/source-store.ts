@@ -170,13 +170,10 @@ export class RendererSourceStore {
         409,
       );
     const findMatch = () =>
-      this.database.sources.findReady(
-        userId,
-        sha256,
-        metadata.size,
-        nowIso(),
-        { oneOffDownload, allowUnknownLegacyOrigin },
-      );
+      this.database.sources.findReady(userId, sha256, metadata.size, nowIso(), {
+        oneOffDownload,
+        allowUnknownLegacyOrigin,
+      });
     const canReuseLegacySource = oneOffDownload && allowUnknownLegacyOrigin;
     const existing = canReuseLegacySource ? undefined : findMatch();
     if (existing !== undefined) {

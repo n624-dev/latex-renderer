@@ -69,9 +69,7 @@ function expectMigrated(db: DatabaseSync) {
   // octet_length() needs SQLite 3.43, so no schema object may depend on it.
   expect(
     db
-      .prepare(
-        "SELECT name FROM sqlite_master WHERE sql LIKE '%octet_length%'",
-      )
+      .prepare("SELECT name FROM sqlite_master WHERE sql LIKE '%octet_length%'")
       .all(),
   ).toEqual([]);
   expect(

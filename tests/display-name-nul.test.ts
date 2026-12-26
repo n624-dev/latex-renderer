@@ -15,7 +15,12 @@ import {
   projectNameRequestSchema,
 } from "../apps/internal-api/src/routes.js";
 
-const withNul = ["\u0000", "\u0000Leading", "Embedded\u0000Name", "Trailing\u0000"];
+const withNul = [
+  "\u0000",
+  "\u0000Leading",
+  "Embedded\u0000Name",
+  "Trailing\u0000",
+];
 
 describe("display name NUL validation", () => {
   it("rejects NUL in the shared user and Project display-name schemas", () => {
@@ -27,7 +32,9 @@ describe("display name NUL validation", () => {
     }
     expect(userDisplayNameSchema.parse(" Spaced ")).toBe(" Spaced ");
     expect(projectDisplayNameSchema.parse(" Spaced ")).toBe("Spaced");
-    expect(userDisplayNameSchema.safeParse("x".repeat(201)).success).toBe(false);
+    expect(userDisplayNameSchema.safeParse("x".repeat(201)).success).toBe(
+      false,
+    );
     expect(projectDisplayNameSchema.safeParse("   ").success).toBe(false);
   });
 
@@ -71,7 +78,11 @@ describe("display name NUL validation", () => {
             outputs: ["pdf"],
           },
         ],
-        ["Remote MCP create", tools.create_project.inputSchema, { displayName }],
+        [
+          "Remote MCP create",
+          tools.create_project.inputSchema,
+          { displayName },
+        ],
         [
           "Remote MCP rename",
           tools.rename_project.inputSchema,
@@ -79,8 +90,9 @@ describe("display name NUL validation", () => {
         ],
       ] as const)
         expect(
-          (schema as { safeParse(value: unknown): { success: boolean } })
-            .safeParse(value).success,
+          (
+            schema as { safeParse(value: unknown): { success: boolean } }
+          ).safeParse(value).success,
           `${label} ${JSON.stringify(displayName)}`,
         ).toBe(displayName === "Valid");
     }
@@ -128,8 +140,9 @@ describe("display name NUL validation", () => {
         ],
       ] as const)
         expect(
-          (schema as { safeParse(value: unknown): { success: boolean } })
-            .safeParse(input).success,
+          (
+            schema as { safeParse(value: unknown): { success: boolean } }
+          ).safeParse(input).success,
           `${label} ${JSON.stringify(value)}`,
         ).toBe(value === "Valid");
     }

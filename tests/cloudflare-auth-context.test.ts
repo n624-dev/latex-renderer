@@ -48,7 +48,9 @@ describe("Cloudflare OAuth deployment build context", () => {
           encoding: "utf8",
         },
       );
-      expect(result.status === 0, result.stderr).toBe(status === 0 || status === 2);
+      expect(result.status === 0, result.stderr).toBe(
+        status === 0 || status === 2,
+      );
       expect(result.stdout.includes("PREFLIGHT_PASS")).toBe(
         status === 0 || status === 2,
       );

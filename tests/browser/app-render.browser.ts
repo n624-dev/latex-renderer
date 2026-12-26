@@ -266,7 +266,8 @@ async function fixture(
       });
       if (state.ticketError) {
         const quota = state.ticketError === "USER_STORAGE_QUOTA";
-        if (quota) expect(request.headers().prefer).toBe(storageDiagnosticsPreference);
+        if (quota)
+          expect(request.headers().prefer).toBe(storageDiagnosticsPreference);
         await json(
           {
             error: {
@@ -275,8 +276,10 @@ async function fixture(
                 ? {
                     message: "User storage quota is exhausted",
                     details: {
-                      storageUsage: "Quota usage is 12 of 12 bytes. Source archives 8, Job input metadata 4.",
-                      storageGuidance: "Waiting alone will not free referenced Source archives.",
+                      storageUsage:
+                        "Quota usage is 12 of 12 bytes. Source archives 8, Job input metadata 4.",
+                      storageGuidance:
+                        "Waiting alone will not free referenced Source archives.",
                     },
                   }
                 : {}),
@@ -363,14 +366,13 @@ async function fixture(
       if (state.complete) state.active.delete(id);
       await json({
         id,
-        status:
-          state.svgFailed
-            ? "failed"
-            : state.resourceWait
-              ? "queued"
-              : state.complete
-                ? "succeeded"
-                : "running",
+        status: state.svgFailed
+          ? "failed"
+          : state.resourceWait
+            ? "queued"
+            : state.complete
+              ? "succeeded"
+              : "running",
         errorCode: state.resourceWait ? "HOST_RESOURCE_WAIT" : null,
         errorMessage: state.resourceWait
           ? "Waiting for host resources (reason=memory_low; longWait=false). The Job starts automatically when resources are available. Cancel it if it is no longer needed."
@@ -540,7 +542,8 @@ describe("Owned Job detail actions in the selected browser", () => {
   async function openJob(
     status: "queued" | "failed" | "succeeded",
     visitor: "user" | "other" = "user",
-    eligibility: "ready" | "no source" | "expired source" | "read only" = "ready",
+    eligibility:
+      "ready" | "no source" | "expired source" | "read only" = "ready",
   ) {
     const { page, errors } = await fixture();
     const origin = new URL(page.url()).origin;
@@ -782,7 +785,9 @@ describe("Owned Job detail actions in the selected browser", () => {
       const before = (await timers.delays()).length,
         previousReads = reads;
       await action();
-      await expect.poll(async () => (await timers.delays()).length).toBe(before + 1);
+      await expect
+        .poll(async () => (await timers.delays()).length)
+        .toBe(before + 1);
       expect(reads).toBe(previousReads + 1);
       return (await timers.delays()).at(-1) ?? 0;
     };
@@ -847,16 +852,21 @@ describe("Owned Job detail actions in the selected browser", () => {
   });
 
   it("links to the localized final-version guide when a Job is protected", async () => {
-    const { database, jobId, page, projectId, url } = await openJob("succeeded");
+    const { database, jobId, page, projectId, url } =
+      await openJob("succeeded");
     database.raw
       .prepare(
         "INSERT INTO project_final_versions(project_id,job_id,marked_at) VALUES (?,?,?)",
       )
       .run(projectId, jobId, new Date().toISOString());
     page.once("dialog", (dialog) => dialog.accept());
-    await page.getByRole("button", { name: "ジョブを削除", exact: true }).click();
+    await page
+      .getByRole("button", { name: "ジョブを削除", exact: true })
+      .click();
     const error = page.locator("#app-error");
-    const guide = error.getByRole("link", { name: "プロジェクトの最終版の使い方" });
+    const guide = error.getByRole("link", {
+      name: "プロジェクトの最終版の使い方",
+    });
     await guide.waitFor();
     expect(await error.textContent()).toContain(
       "このジョブを削除する前に、プロジェクトの最終版の指定を解除してください。",
@@ -1080,52 +1090,74 @@ describe("Owned Job detail actions in the selected browser", () => {
 });
 
 describe("App render in the selected browser", () => {
-  it.each([false, true])("loads projects by keyboard with earlier markup: %s", async (earlier) => {
-    const { page, errors } = await fixture(undefined, "en");
-    if (earlier) {
-      await page.route("**/app/", async (route) => {
-        const html = await (await web.request("/app/", {
-          headers: { "Accept-Language": "en" },
-        })).text();
+  it.each([false, true])(
+    "loads projects by keyboard with earlier markup: %s",
+    async (earlier) => {
+      const { page, errors } = await fixture(undefined, "en");
+      if (earlier) {
+        await page.route("**/app/", async (route) => {
+          const html = await (
+            await web.request("/app/", {
+              headers: { "Accept-Language": "en" },
+            })
+          ).text();
+          await route.fulfill({
+            contentType: "text/html",
+            body: html.replace(
+              /<button [^>]*id="app-project-more".*?<\/span>/,
+              "",
+            ),
+          });
+        });
+      }
+      const cursors: (string | null)[] = [];
+      await page.route("**/app/api/v1/projects**", async (route) => {
+        const cursor = new URL(route.request().url()).searchParams.get(
+          "cursor",
+        );
+        cursors.push(cursor);
+        if (cursors.length === 2)
+          return route.fulfill({
+            status: 503,
+            json: { message: "Unavailable" },
+          });
         await route.fulfill({
-          contentType: "text/html",
-          body: html.replace(/<button [^>]*id="app-project-more".*?<\/span>/, ""),
+          json: {
+            items: cursor
+              ? [{ id: "older", displayName: "Older" }]
+              : [{ id: "recent", displayName: "Recent" }],
+            hasMore: !cursor,
+            nextCursor: cursor ? null : "next",
+          },
         });
       });
-    }
-    const cursors: (string | null)[] = [];
-    await page.route("**/app/api/v1/projects**", async (route) => {
-      const cursor = new URL(route.request().url()).searchParams.get("cursor");
-      cursors.push(cursor);
-      if (cursors.length === 2)
-        return route.fulfill({ status: 503, json: { message: "Unavailable" } });
-      await route.fulfill({ json: {
-        items: cursor ? [{ id: "older", displayName: "Older" }]
-          : [{ id: "recent", displayName: "Recent" }],
-        hasMore: !cursor,
-        nextCursor: cursor ? null : "next",
-      } });
-    });
-    await page.reload();
-    await page.locator("#app-render-options > summary").click();
-    const select = page.locator("#app-project-select");
-    await select.selectOption("recent");
-    expect(cursors).toEqual([null]);
-    const more = page.getByRole("button", { name: "Load more projects" });
-    const status = page.locator("#app-project-count");
-    const alert = page.locator("#app-error");
-    await alert.evaluate((node) => { node.textContent = "Other message"; });
-    await more.press("Enter");
-    await expect.poll(() => status.textContent()).toContain("Could not complete the operation.");
-    expect(await alert.textContent()).toBe("Other message");
-    await more.press("Enter");
-    await expect.poll(() => status.textContent()).toBe("Projects loaded: 2");
-    expect(cursors).toEqual([null, "next", "next"]);
-    expect(await select.inputValue()).toBe("recent");
-    expect(await select.evaluate((node) => node === document.activeElement)).toBe(true);
-    expect(await alert.textContent()).toBe("Other message");
-    expect(errors).toEqual([]);
-  });
+      await page.reload();
+      await page.locator("#app-render-options > summary").click();
+      const select = page.locator("#app-project-select");
+      await select.selectOption("recent");
+      expect(cursors).toEqual([null]);
+      const more = page.getByRole("button", { name: "Load more projects" });
+      const status = page.locator("#app-project-count");
+      const alert = page.locator("#app-error");
+      await alert.evaluate((node) => {
+        node.textContent = "Other message";
+      });
+      await more.press("Enter");
+      await expect
+        .poll(() => status.textContent())
+        .toContain("Could not complete the operation.");
+      expect(await alert.textContent()).toBe("Other message");
+      await more.press("Enter");
+      await expect.poll(() => status.textContent()).toBe("Projects loaded: 2");
+      expect(cursors).toEqual([null, "next", "next"]);
+      expect(await select.inputValue()).toBe("recent");
+      expect(
+        await select.evaluate((node) => node === document.activeElement),
+      ).toBe(true);
+      expect(await alert.textContent()).toBe("Other message");
+      expect(errors).toEqual([]);
+    },
+  );
 
   it.each([
     [false, "Les fichiers sélectionnés ne contiennent aucun document TeX."],

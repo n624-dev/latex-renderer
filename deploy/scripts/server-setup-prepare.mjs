@@ -356,7 +356,12 @@ export async function prepareServerApplication() {
     // Source metadata and frozen-bootstrap equality are checked by the
     // existing independent Updater installer. No tool download/OS preparation.
     run("/usr/bin/python3", [
-      "-I", "-B", "-S", `${release}/deploy/scripts/privileged-runtime.py`, "install-updater", release,
+      "-I",
+      "-B",
+      "-S",
+      `${release}/deploy/scripts/privileged-runtime.py`,
+      "install-updater",
+      release,
     ]);
     for (const [slot, contents, before] of entries)
       if (before === null) await store.write(slot, contents);

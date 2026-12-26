@@ -8,7 +8,10 @@ export const authenticationUnits: readonly [
   "latex-renderer-remote-mcp.service",
 ];
 export const serverSetupUnits: readonly string[];
-export function serverSetupChangeUnits(before: string, after: string): readonly string[];
+export function serverSetupChangeUnits(
+  before: string,
+  after: string,
+): readonly string[];
 export function serverSetupConsumerUnits(contents: string): readonly string[];
 export interface ServerSetupChangeEnvelope {
   readonly format: 2;
@@ -112,7 +115,9 @@ export class AuthenticationChangeStore {
   clear(): Promise<void>;
 }
 export interface AuthenticationChangeHost {
-  refreshTimers?: ReturnType<typeof import("./http-services.mjs").refreshTimerGuard>;
+  refreshTimers?: ReturnType<
+    typeof import("./http-services.mjs").refreshTimerGuard
+  >;
   prepareBackupSchedule?(contents: string): Promise<void>;
   prepareServices?(
     this: void,

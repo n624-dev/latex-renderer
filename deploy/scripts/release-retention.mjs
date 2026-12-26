@@ -278,7 +278,9 @@ export async function collectReleases({
       // the sole record authorizing cleanup of this trash on a later run.
       if (!(await optional(original, lstat)) || (await optional(trash, lstat)))
         continue;
-      nextLedger.deleting = nextLedger.deleting.filter((e) => e.id !== entry.id);
+      nextLedger.deleting = nextLedger.deleting.filter(
+        (e) => e.id !== entry.id,
+      );
       await atomic(statePath, nextLedger, uid);
       continue;
     }
@@ -293,7 +295,9 @@ export async function collectReleases({
       await rm(trash, { recursive: true, force: true });
       await sync(releasesRoot);
       await checkpoint("deleted");
-      nextLedger.deleting = nextLedger.deleting.filter((e) => e.id !== entry.id);
+      nextLedger.deleting = nextLedger.deleting.filter(
+        (e) => e.id !== entry.id,
+      );
       await atomic(statePath, nextLedger, uid);
       removed++;
     } finally {

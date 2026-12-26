@@ -187,7 +187,11 @@ describe.skipIf(process.platform !== "linux")(
     });
 
     it("prepares a supported verifier before activating with a newer legacy regular gh", async () => {
-      await writeFile(host.root + local, "#!/bin/sh\necho 'gh version 2.99.0'\n", { mode: 0o755 });
+      await writeFile(
+        host.root + local,
+        "#!/bin/sh\necho 'gh version 2.99.0'\n",
+        { mode: 0o755 },
+      );
       await rm(host.root + distro);
       const install = vi.fn(() => {
         const packageBytes = "#!/bin/sh\necho 'gh version 2.98.0'\n";
@@ -200,13 +204,14 @@ describe.skipIf(process.platform !== "linux")(
       await ensureActivationVerifier(env, install);
       await ensureActivationVerifier(env, install);
       expect(install).toHaveBeenCalledExactlyOnceWith(
-        "/usr/bin/python3", ["-I", "-B", "-S", "/usr/local/libexec/install-github-cli.py"],
+        "/usr/bin/python3",
+        ["-I", "-B", "-S", "/usr/local/libexec/install-github-cli.py"],
         expect.objectContaining({ env }),
       );
       await rm(host.root + distro);
-      await expect(ensureActivationVerifier(env, () => Buffer.alloc(0))).rejects.toThrow(
-        "GitHub CLI 2.98.0 or newer",
-      );
+      await expect(
+        ensureActivationVerifier(env, () => Buffer.alloc(0)),
+      ).rejects.toThrow("GitHub CLI 2.98.0 or newer");
     });
 
     it.each([distro, "../../bin/gh"])(

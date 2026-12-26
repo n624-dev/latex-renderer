@@ -1,13 +1,25 @@
 import { spawnSync } from "node:child_process";
 import { constants } from "node:fs";
-import { cp, lstat, mkdtemp, open, readdir, rename, rm, symlink } from "node:fs/promises";
+import {
+  cp,
+  lstat,
+  mkdtemp,
+  open,
+  readdir,
+  rename,
+  rm,
+  symlink,
+} from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { validStableVersion } from "./release-version.mjs";
 
 const nodeRelative = "bin/node";
 const corepackRelative = "corepack/dist/corepack.js";
-const versionPattern = "(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)";
-const generationPattern = new RegExp(`^node-${versionPattern}-corepack-${versionPattern}$`);
+const versionPattern =
+  "(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)";
+const generationPattern = new RegExp(
+  `^node-${versionPattern}-corepack-${versionPattern}$`,
+);
 
 export function isHostRuntimeGeneration(name) {
   return typeof name === "string" && generationPattern.test(name);
@@ -32,11 +44,16 @@ export async function stageHostRuntime({
   const stage = await mkdtemp(join(root, ".runtime-stage-"));
   try {
     await cp(join(library, "bin"), join(stage, "bin"), { recursive: true });
-    await cp(join(library, "corepack"), join(stage, "corepack"), { recursive: true });
+    await cp(join(library, "corepack"), join(stage, "corepack"), {
+      recursive: true,
+    });
     await verifyGeneration(stage, owner, verify, nodeVersion, corepackVersion);
     await syncTree(stage);
     // The service identities must be able to traverse the published generation.
-    const directory = await open(stage, constants.O_RDONLY | constants.O_DIRECTORY);
+    const directory = await open(
+      stage,
+      constants.O_RDONLY | constants.O_DIRECTORY,
+    );
     try {
       await directory.chmod(0o755);
       await directory.sync();
@@ -51,7 +68,13 @@ export async function stageHostRuntime({
   }
 }
 
-async function verifyGeneration(root, owner, verify, nodeVersion, corepackVersion) {
+async function verifyGeneration(
+  root,
+  owner,
+  verify,
+  nodeVersion,
+  corepackVersion,
+) {
   await assertTrustedTree(root, owner);
   await verify({
     node: join(root, nodeRelative),
@@ -98,16 +121,24 @@ function verifyExecutables({ node, corepack, nodeVersion, corepackVersion }) {
     [[corepack, "--version"], corepackVersion],
   ]) {
     const guarded = globalThis[Symbol.for("latex-renderer.runRecovery")];
-    const result = guarded ? guarded.probeVersion(node, args) : spawnSync(node, args, {
-      cwd: "/",
-      env: { PATH: "/usr/bin:/bin", LANG: "C.UTF-8" },
-      timeout: 10_000,
-      maxBuffer: 64 * 1024,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    if (result.error || result.status !== 0 || result.stdout.trim() !== expected) {
-      throw new Error("Installed APT toolchain executables do not match their version metadata");
+    const result = guarded
+      ? guarded.probeVersion(node, args)
+      : spawnSync(node, args, {
+          cwd: "/",
+          env: { PATH: "/usr/bin:/bin", LANG: "C.UTF-8" },
+          timeout: 10_000,
+          maxBuffer: 64 * 1024,
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+    if (
+      result.error ||
+      result.status !== 0 ||
+      result.stdout.trim() !== expected
+    ) {
+      throw new Error(
+        "Installed APT toolchain executables do not match their version metadata",
+      );
     }
   }
 }
@@ -150,7 +181,10 @@ async function syncTree(path) {
 }
 
 async function syncDirectory(path) {
-  const directory = await open(path, constants.O_RDONLY | constants.O_DIRECTORY);
+  const directory = await open(
+    path,
+    constants.O_RDONLY | constants.O_DIRECTORY,
+  );
   try {
     await directory.sync();
   } finally {

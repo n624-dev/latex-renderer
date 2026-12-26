@@ -1,7 +1,10 @@
 import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { compareReleaseVersions, parseReleaseVersion } from "./release-version.mjs";
+import {
+  compareReleaseVersions,
+  parseReleaseVersion,
+} from "./release-version.mjs";
 
 const hostRuntimeRoot = "/opt/latex-renderer/host-runtime/";
 const aptRuntimeManifest = "/usr/lib/n624-latex/server/node-runtime.json";
@@ -25,9 +28,10 @@ export async function serverToolchainStatus({
     nodeSource === "managed-copy" && corepackSource === "managed-copy"
       ? await aptCandidate(aptManifestPath, owner, nodeVersion, corepackRelease)
       : undefined;
-  const result = nodeSource === "managed-copy" && corepackSource === "managed-copy"
-    ? await readTrustedJson(join(managedRoot, "last-result.json"), owner)
-    : undefined;
+  const result =
+    nodeSource === "managed-copy" && corepackSource === "managed-copy"
+      ? await readTrustedJson(join(managedRoot, "last-result.json"), owner)
+      : undefined;
   return {
     node: {
       version: nodeVersion,
@@ -42,13 +46,11 @@ export async function serverToolchainStatus({
       source: corepackSource,
     },
     ...(candidate && { apt: candidate }),
-    ...(
-      (result?.status === "applied" || result?.status === "rolled-back") &&
-      typeof result.checkedAt === "string" &&
-      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(result.checkedAt)
-        ? { update: { status: result.status, checkedAt: result.checkedAt } }
-        : {}
-    ),
+    ...((result?.status === "applied" || result?.status === "rolled-back") &&
+    typeof result.checkedAt === "string" &&
+    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(result.checkedAt)
+      ? { update: { status: result.status, checkedAt: result.checkedAt } }
+      : {}),
   };
 }
 
@@ -68,7 +70,9 @@ async function corepackVersion(path, owner) {
     join(dirname(dirname(path)), "package.json"),
     owner,
   );
-  return value?.name === "corepack" ? stableVersion(value.version)?.value ?? null : null;
+  return value?.name === "corepack"
+    ? (stableVersion(value.version)?.value ?? null)
+    : null;
 }
 
 async function aptCandidate(path, owner, runningNode, runningCorepack) {
@@ -78,10 +82,14 @@ async function aptCandidate(path, owner, runningNode, runningCorepack) {
   if (node === undefined || corepack === undefined) return undefined;
 
   const current = stableVersion(runningNode);
-  const nodeOrder = current === undefined ? -1 : compareReleaseVersions(node.value, current.value);
-  const corepackOrder = runningCorepack === null
-    ? -1
-    : compareReleaseVersions(corepack.value, runningCorepack);
+  const nodeOrder =
+    current === undefined
+      ? -1
+      : compareReleaseVersions(node.value, current.value);
+  const corepackOrder =
+    runningCorepack === null
+      ? -1
+      : compareReleaseVersions(corepack.value, runningCorepack);
   const compatible =
     current !== undefined &&
     supportedNodeMajors.includes(current.major) &&
@@ -91,7 +99,11 @@ async function aptCandidate(path, owner, runningNode, runningCorepack) {
   return {
     nodeVersion: node.value,
     corepackVersion: corepack.value,
-    status: !compatible ? "incompatible" : nodeOrder || corepackOrder ? "available" : "current",
+    status: !compatible
+      ? "incompatible"
+      : nodeOrder || corepackOrder
+        ? "available"
+        : "current",
   };
 }
 

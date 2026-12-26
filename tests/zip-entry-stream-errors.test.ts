@@ -58,15 +58,20 @@ describe("ZIP entry stream errors", () => {
       const output = join(root, "output");
       await mkdir(output);
       await writeFile(join(output, name), "");
-      const error: unknown = await validateAndExtract(archive, output, limits).catch(
-        (cause: unknown) => cause,
-      );
+      const error: unknown = await validateAndExtract(
+        archive,
+        output,
+        limits,
+      ).catch((cause: unknown) => cause);
       const fields = errorLogFields(error, "extract");
       if (name.includes("\n")) {
         expect(error).toMatchObject({ code: "ZIP_CONTROL_CHARACTER" });
         expect(fields).toEqual({ requestId: "extract" });
       } else {
-        expect(error).toMatchObject({ code: "EEXIST", path: join(output, name) });
+        expect(error).toMatchObject({
+          code: "EEXIST",
+          path: join(output, name),
+        });
         expect(fields).toEqual({
           requestId: "extract",
           errorName: "Error",
@@ -74,8 +79,12 @@ describe("ZIP entry stream errors", () => {
           syscall: "open",
           errno: -constants.errno.EEXIST,
           stack: [
-            expect.stringMatching(/^async writeEntry \(packages\/zip-validation\/(src|dist)\/index\.[jt]s:\d+:\d+\)$/),
-            expect.stringMatching(/^async validateAndExtract \(packages\/zip-validation\/(src|dist)\/index\.[jt]s:\d+:\d+\)$/),
+            expect.stringMatching(
+              /^async writeEntry \(packages\/zip-validation\/(src|dist)\/index\.[jt]s:\d+:\d+\)$/,
+            ),
+            expect.stringMatching(
+              /^async validateAndExtract \(packages\/zip-validation\/(src|dist)\/index\.[jt]s:\d+:\d+\)$/,
+            ),
           ],
         });
       }

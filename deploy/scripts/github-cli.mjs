@@ -1,7 +1,15 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, mkdtemp, open, readFile, readlink, rm } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  open,
+  readFile,
+  readlink,
+  rm,
+} from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { compareReleaseVersions } from "./release-version.mjs";
 
@@ -118,8 +126,17 @@ export async function openGitHubCli(candidate, { allowLink = true } = {}) {
   });
   try {
     await checkPackage(path, file);
-    const release = globalThis[Symbol.for("latex-renderer.githubCli")]?.(file.fd);
-    return { path, fd: file.fd, close() { release?.(); return file.close(); } };
+    const release = globalThis[Symbol.for("latex-renderer.githubCli")]?.(
+      file.fd,
+    );
+    return {
+      path,
+      fd: file.fd,
+      close() {
+        release?.();
+        return file.close();
+      },
+    };
   } catch (error) {
     await file.close();
     throw error;
@@ -241,15 +258,25 @@ export async function githubCliEnvironment(root) {
 }
 
 // Check the target's fixed verifier requirement before scheduling rollback.
-export async function requireRollbackVerifier(target, staging, resolve = resolveGitHubCli) {
-  const manifest = JSON.parse(await readFile(join(target, ".latex-renderer-release.json"), "utf8"));
+export async function requireRollbackVerifier(
+  target,
+  staging,
+  resolve = resolveGitHubCli,
+) {
+  const manifest = JSON.parse(
+    await readFile(join(target, ".latex-renderer-release.json"), "utf8"),
+  );
   if (manifest.version !== "1.7.4") return;
   const stage = await mkdtemp(join(staging, ".gh-check-"));
   try {
-    const candidate = await resolve(await githubCliEnvironment(stage), { bootstrap: true });
+    const candidate = await resolve(await githubCliEnvironment(stage), {
+      bootstrap: true,
+    });
     await candidate.close();
   } catch {
-    throw new Error("Rollback to v1.7.4 requires a supported, root-owned /usr/local/bin/gh regular executable.");
+    throw new Error(
+      "Rollback to v1.7.4 requires a supported, root-owned /usr/local/bin/gh regular executable.",
+    );
   } finally {
     await rm(stage, { recursive: true, force: true });
   }

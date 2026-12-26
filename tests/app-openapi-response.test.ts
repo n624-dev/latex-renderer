@@ -109,7 +109,12 @@ it("validates a successful reply from every Browser App operation", async () => 
   const { sourceId, uploadTicket } = await check<{
     sourceId: string;
     uploadTicket: string;
-  }>("POST /source-tickets", 201, {}, { size: zip.length, sha256: sha256Hex(zip) });
+  }>(
+    "POST /source-tickets",
+    201,
+    {},
+    { size: zip.length, sha256: sha256Hex(zip) },
+  );
   const uploaded = await createRendererApp({
     database,
     tickets,
@@ -132,9 +137,9 @@ it("validates a successful reply from every Browser App operation", async () => 
     availability: "ready",
     paths: ["main.tex"],
   });
-  await expect(check("GET /sources/{id}/archive", 200, source)).resolves.toEqual(
-    zip,
-  );
+  await expect(
+    check("GET /sources/{id}/archive", 200, source),
+  ).resolves.toEqual(zip);
   await expect(
     check("GET /sources/{id}/file", 200, source, undefined, "?path=main.tex"),
   ).resolves.toEqual(tex);
@@ -166,7 +171,9 @@ it("validates a successful reply from every Browser App operation", async () => 
     ],
   });
   await check("GET /projects/{id}/document-state", 200, project);
-  await expect(check("GET /projects/{id}/draft", 200, project)).resolves.toBeNull();
+  await expect(
+    check("GET /projects/{id}/draft", 200, project),
+  ).resolves.toBeNull();
   await check("POST /projects/{id}/draft", 200, project);
   await check("PUT /projects/{id}/draft/file", 200, project, {
     version: 1,
@@ -209,7 +216,9 @@ it("validates a successful reply from every Browser App operation", async () => 
     project,
     { version: 4, displayName: "First" },
   );
-  await check("POST /projects/{id}/draft/preview", 202, project, { version: 4 });
+  await check("POST /projects/{id}/draft/preview", 202, project, {
+    version: 4,
+  });
   await check("GET /projects/{id}/draft/preview", 200, project);
   await check("POST /projects/{id}/draft/replace", 200, project, {
     revisionId,
@@ -236,7 +245,10 @@ it("validates a successful reply from every Browser App operation", async () => 
   await check("POST /jobs/{id}/access-ticket", 200, job);
   await check("GET /jobs/{id}/archive", 200, job);
   await expect(
-    check("GET /jobs/{id}/artifacts/{path}", 200, { ...job, path: "result.pdf" }),
+    check("GET /jobs/{id}/artifacts/{path}", 200, {
+      ...job,
+      path: "result.pdf",
+    }),
   ).resolves.toEqual(pdf);
   await expect(
     check("GET /jobs/{id}/previews/{name}", 200, {

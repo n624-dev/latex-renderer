@@ -23,7 +23,10 @@ import type {
 import type { RevisionJobSummary } from "./repositories/jobs.js";
 import { ProjectDocumentState } from "./project-document-state.js";
 import { cleanupTerminalJobStatuses } from "./cleanup-backlog.js";
-import { artifactStoragePath, type ArtifactRow } from "./repositories/artifacts.js";
+import {
+  artifactStoragePath,
+  type ArtifactRow,
+} from "./repositories/artifacts.js";
 import { verifyStorageFile } from "./storage-file.js";
 
 export interface ProjectActor {
@@ -178,8 +181,16 @@ export class ProjectOperations {
       this.assertWritable();
       if (this.database.projects.softDelete(id, actor.userId, nowIso()) !== 1)
         throw new AppError("PROJECT_NOT_FOUND", "Project does not exist", 404);
-      if (this.database.raw.prepare("SELECT 1 FROM project_final_versions WHERE project_id=?").get(id))
-        throw new AppError("PROJECT_HAS_FINAL_VERSION", "Clear the final version before deleting this Project", 409);
+      if (
+        this.database.raw
+          .prepare("SELECT 1 FROM project_final_versions WHERE project_id=?")
+          .get(id)
+      )
+        throw new AppError(
+          "PROJECT_HAS_FINAL_VERSION",
+          "Clear the final version before deleting this Project",
+          409,
+        );
       this.database.drafts.delete(id);
       new ProjectDocumentState(this.database).clearDeletedProjectContent(id);
       this.database.audit({
@@ -235,13 +246,15 @@ export class ProjectOperations {
               artifacts: rows.flatMap((row) =>
                 row.relative_path === null
                   ? []
-                  : [{
-                      relativePath: row.relative_path,
-                      type: row.type,
-                      size: row.size,
-                      sha256: row.sha256,
-                      generation: row.storage_generation ?? null,
-                    }],
+                  : [
+                      {
+                        relativePath: row.relative_path,
+                        type: row.type,
+                        size: row.size,
+                        sha256: row.sha256,
+                        generation: row.storage_generation ?? null,
+                      },
+                    ],
               ),
             },
     };
@@ -301,7 +314,12 @@ export class ProjectOperations {
             );
             assertFinalSvgObjects(Buffer.concat(chunks), artifacts);
           } else {
-            await verifyStorageFile(root, path, artifact, "Project final output");
+            await verifyStorageFile(
+              root,
+              path,
+              artifact,
+              "Project final output",
+            );
           }
         }
       } catch {
@@ -637,11 +655,12 @@ export class ProjectOperations {
     stages: ReadonlyMap<string, JobStages>,
   ) {
     const reader = actor.jobReader;
-    const canReadDetails = actor.userId === job.user_id && (
-      reader === undefined ||
-      (reader.serviceAccountId === job.service_account_id &&
-        (reader.kind === "mcp" || reader.credentialOwnerId === job.credential_owner_id))
-    );
+    const canReadDetails =
+      actor.userId === job.user_id &&
+      (reader === undefined ||
+        (reader.serviceAccountId === job.service_account_id &&
+          (reader.kind === "mcp" ||
+            reader.credentialOwnerId === job.credential_owner_id)));
     return {
       id: job.id,
       status: job.status,
@@ -652,7 +671,9 @@ export class ProjectOperations {
       outputs: this.database.jobs.outputs(job),
       engine: job.engine,
       runtimeDigest: job.runtime_digest,
-      detailAccess: canReadDetails ? "available" as const : "different_connection" as const,
+      detailAccess: canReadDetails
+        ? ("available" as const)
+        : ("different_connection" as const),
       ...(stages.has(job.id) ? { stages: stages.get(job.id) } : {}),
     };
   }
@@ -682,5 +703,7 @@ function assertFinalSvgObjects(
     ) ||
     paths.size !== 0
   )
-    throw new Error("The SVG manifest does not match the published SVG objects");
+    throw new Error(
+      "The SVG manifest does not match the published SVG objects",
+    );
 }

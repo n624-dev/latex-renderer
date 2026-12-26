@@ -88,7 +88,9 @@ export function deploymentJsonDiagnostic(value) {
   else if (message === "Client manifest is invalid")
     result.category = "invalid-manifest";
   else if (
-    /^(?:Manifest|Archive) response (?:body is unavailable|length does not match Content-Length)$/.test(message)
+    /^(?:Manifest|Archive) response (?:body is unavailable|length does not match Content-Length)$/.test(
+      message,
+    )
   )
     result.category = "incomplete-download";
   else if (
@@ -281,14 +283,23 @@ export async function runDeploymentJsonCheck(
   });
 }
 
-function retryableDistribution({ code, phase, category, httpStatus, systemCode }) {
+function retryableDistribution({
+  code,
+  phase,
+  category,
+  httpStatus,
+  systemCode,
+}) {
   if (code !== "SETUP_FAILED" || phase !== "distribution") return false;
   if (category === "manifest-http" || category === "archive-http")
     return httpStatus === 404 || httpStatus === 429 || httpStatus >= 500;
   // A bare "fetch failed" can also mean a TLS or redirect policy failure.
-  if (category === "download-body" || category === "invalid-manifest") return false;
+  if (category === "download-body" || category === "invalid-manifest")
+    return false;
   if (systemCode) return transportCodes.has(systemCode);
-  return category === "incomplete-download" || category === "archive-verification";
+  return (
+    category === "incomplete-download" || category === "archive-verification"
+  );
 }
 
 // fetchDistribution only buffers and verifies bytes. Installation starts in

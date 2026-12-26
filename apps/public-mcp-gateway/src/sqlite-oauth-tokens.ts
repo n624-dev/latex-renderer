@@ -157,14 +157,16 @@ export class SqliteOAuthTokens implements TokenExchangeStore {
             Math.min(input.expiresAt, grant.expiresAt),
           ).changes === 1;
       if (stored) {
-        this.db.prepare("UPDATE authorizations SET oauth_client_id=? WHERE id=?")
+        this.db
+          .prepare("UPDATE authorizations SET oauth_client_id=? WHERE id=?")
           .run(clientId, grant.id);
         this.db
-          .prepare("INSERT OR REPLACE INTO authorization_callbacks VALUES (?, ?)")
+          .prepare(
+            "INSERT OR REPLACE INTO authorization_callbacks VALUES (?, ?)",
+          )
           .run(grant.id, callbackHost(redirectUri));
         this.consumeConsent(input.consent, input.now);
-      }
-      else if (paired)
+      } else if (paired)
         throw new Error("Paired authorization could not be issued");
       return stored ? grant : undefined;
     });
@@ -218,7 +220,9 @@ export class SqliteOAuthTokens implements TokenExchangeStore {
       const grant = old && this.#active(old.authorization_id, input.now);
       if (!old || !grant) return undefined;
       const originalScopes = decodeStoredScopes(old.scopes);
-      const previousScopes = originalScopes.filter((scope) => grant.scopes.includes(scope));
+      const previousScopes = originalScopes.filter((scope) =>
+        grant.scopes.includes(scope),
+      );
       const scopes = input.requestedScopes ?? previousScopes;
       if (
         !scopes.length ||
@@ -249,14 +253,20 @@ export class SqliteOAuthTokens implements TokenExchangeStore {
         if (!replay) return undefined;
         // Compare explicit retries with the original reply before applying a later reduction.
         const issued = decodeStoredScopes(replay.scopes);
-        const grantedScopes = issued.filter((scope) => grant.scopes.includes(scope));
+        const grantedScopes = issued.filter((scope) =>
+          grant.scopes.includes(scope),
+        );
         const expected = input.requestedScopes ? issued : grantedScopes;
-        return grantedScopes.length > 0 && expected.length === scopes.length &&
+        return grantedScopes.length > 0 &&
+          expected.length === scopes.length &&
           expected.every((scope) => scopes.includes(scope))
           ? { scopes: grantedScopes, accessExpiresAt: replay.access_expires_at }
           : undefined;
       }
-      if (old.sequence !== old.current_sequence || scopes.some((scope) => !grant.scopes.includes(scope)))
+      if (
+        old.sequence !== old.current_sequence ||
+        scopes.some((scope) => !grant.scopes.includes(scope))
+      )
         return undefined;
       const sequence = old.sequence + 1;
       // Reserve one slot for the current pair. Each successful rotation uses

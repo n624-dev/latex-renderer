@@ -176,10 +176,9 @@ describe("documentation implementation contracts", () => {
   });
 
   it("documents the compile and whole-job timeout defaults", () => {
-    const compileMatch =
-      /^[ \t]*run_latex (\d+) "" >> "\$renderer_log"/m.exec(
-        read("renderer/compile.sh"),
-      );
+    const compileMatch = /^[ \t]*run_latex (\d+) "" >> "\$renderer_log"/m.exec(
+      read("renderer/compile.sh"),
+    );
     const jobMatch = /^RENDERER_JOB_TIMEOUT_SECONDS=(\d+)$/m.exec(
       read(".env.example"),
     );

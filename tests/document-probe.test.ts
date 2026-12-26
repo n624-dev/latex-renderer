@@ -519,18 +519,25 @@ describe("isolated document requirements probe", () => {
       ).toBe(first.id);
       const previousVersion = DOCUMENT_CHECKER_VERSION - 1;
       const oldFingerprint = documentProbeFingerprint(
-        "runtime-one", input, previousVersion,
+        "runtime-one",
+        input,
+        previousVersion,
       );
-      db.raw.prepare(
-        `UPDATE document_probes SET status='ready', result_code='DOCUMENT_PROBE_COMPILED',
+      db.raw
+        .prepare(
+          `UPDATE document_probes SET status='ready', result_code='DOCUMENT_PROBE_COMPILED',
          fingerprint=?, input_json=? WHERE id=?`,
-      ).run(
-        oldFingerprint,
-        JSON.stringify({ checkerVersion: previousVersion, input }),
-        first.id,
-      );
+        )
+        .run(
+          oldFingerprint,
+          JSON.stringify({ checkerVersion: previousVersion, input }),
+          first.id,
+        );
       const replacement = db.documentProbes.request(
-        "user_fixture", "runtime-one", input, time,
+        "user_fixture",
+        "runtime-one",
+        input,
+        time,
       );
       expect(replacement).toMatchObject({
         fingerprint: first.fingerprint,
@@ -539,7 +546,9 @@ describe("isolated document requirements probe", () => {
       expect(replacement.id).not.toBe(first.id);
       expect(replacement.fingerprint).not.toBe(oldFingerprint);
       expect(
-        db.raw.prepare("SELECT id FROM document_probes WHERE id=?").get(first.id),
+        db.raw
+          .prepare("SELECT id FROM document_probes WHERE id=?")
+          .get(first.id),
       ).toBeUndefined();
       expect(
         db.documentProbes.request("user_fixture", "runtime-two", input, time)

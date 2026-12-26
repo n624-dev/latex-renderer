@@ -63,7 +63,11 @@ describe("administrator user provisioning", () => {
     const account = await app.request("/admin/api/v1/service-accounts", {
       method: "POST",
       headers: mutationHeaders("subject-admin"),
-      body: JSON.stringify({ ownerUserId: id, name: "Web", clientType: "generic" }),
+      body: JSON.stringify({
+        ownerUserId: id,
+        name: "Web",
+        clientType: "generic",
+      }),
     });
     expect(account.status).toBe(201);
     expect(database.webPrincipals.get(id)).toEqual(principal);
@@ -174,7 +178,8 @@ describe("administrator user provisioning", () => {
             "SELECT actor_id,action,result FROM audit_logs WHERE target_id='other_owner' AND action IN ('user.enabled','user.disabled')",
           )
           .all();
-      const securityVersion = database.users.get("other_owner")?.security_version;
+      const securityVersion =
+        database.users.get("other_owner")?.security_version;
 
       await expectError(await change("subject-admin"), 403, "OWNER_REQUIRED");
       expect(database.users.get("other_owner")).toMatchObject({
@@ -195,7 +200,11 @@ describe("administrator user provisioning", () => {
         status: after,
       });
       expect(audits()).toEqual([
-        { actor_id: "user_owner", action: `user.${action}d`, result: "success" },
+        {
+          actor_id: "user_owner",
+          action: `user.${action}d`,
+          result: "success",
+        },
       ]);
     },
   );
@@ -275,8 +284,14 @@ describe("administrator user provisioning", () => {
 
       // Callers that bypass the HTTP schema receive the same client error.
       expect(() =>
-        database.users.update("user_owner", { displayName }, "2026-01-01T00:00:00.000Z"),
-      ).toThrow(expect.objectContaining({ code: "INVALID_REQUEST", status: 400 }));
+        database.users.update(
+          "user_owner",
+          { displayName },
+          "2026-01-01T00:00:00.000Z",
+        ),
+      ).toThrow(
+        expect.objectContaining({ code: "INVALID_REQUEST", status: 400 }),
+      );
       expect(() =>
         database.users.insertInvitation({
           id: "user_nul",
@@ -285,7 +300,9 @@ describe("administrator user provisioning", () => {
           createdBy: "test",
           timestamp: "2026-01-01T00:00:00.000Z",
         }),
-      ).toThrow(expect.objectContaining({ code: "INVALID_REQUEST", status: 400 }));
+      ).toThrow(
+        expect.objectContaining({ code: "INVALID_REQUEST", status: 400 }),
+      );
       expect(database.users.get("user_owner")).toEqual(target);
       expect(count()).toBe(before);
     },

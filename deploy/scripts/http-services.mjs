@@ -52,7 +52,8 @@ function properties(unit, run, extra = "") {
   const text = run(
     "show",
     "--no-pager",
-    "--property=LoadState,ActiveState,SubState,Result,UnitFileState,MainPID" + extra,
+    "--property=LoadState,ActiveState,SubState,Result,UnitFileState,MainPID" +
+      extra,
     unit,
   );
   return Object.fromEntries(
@@ -258,7 +259,12 @@ function activationEnabledFor(unit, options = {}) {
 export function controlService(
   action,
   unit,
-  { run = systemctl, source, values, enabled = activationEnabledFor(unit, { source, values }) } = {},
+  {
+    run = systemctl,
+    source,
+    values,
+    enabled = activationEnabledFor(unit, { source, values }),
+  } = {},
 ) {
   if (action === "stop" && unit === "latex-renderer-web.service") {
     for (const name of [unit, "latex-renderer-admin-web.service"]) {
@@ -382,15 +388,21 @@ export function refreshTimerGuard(run, settingsRoot = "/etc/latex-renderer") {
   return {
     pause(units = managerUnits) {
       if (!units.some((unit) => managerUnits.includes(unit))) return;
-      const boot = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+      const boot = readFileSync(
+        "/proc/sys/kernel/random/boot_id",
+        "utf8",
+      ).trim();
       if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(boot))
         throw new Error("Invalid boot identity");
       for (const timer of refreshTimers) {
         const marker = join(settingsRoot, ".resume-" + timer);
         const { ActiveState } = properties(timer, run);
-        const running = ["active", "activating", "reloading"].includes(ActiveState);
+        const running = ["active", "activating", "reloading"].includes(
+          ActiveState,
+        );
         if (existsSync(marker)) {
-          if (readFileSync(marker, "utf8") === boot + "\n") pending.set(timer, marker);
+          if (readFileSync(marker, "utf8") === boot + "\n")
+            pending.set(timer, marker);
           else unlinkSync(marker);
         }
         if (!running) continue;
@@ -431,9 +443,17 @@ function checkCompactTransport(source) {
   const options = { timeout: 30000, stdio: ["ignore", "pipe", "pipe"] };
   const guarded = globalThis[Symbol.for("latex-renderer.runRecovery")];
   if (guarded) return guarded(args, options);
-  return execFileSync("/usr/bin/python3", [
-    "-I", "-B", "-S", "/usr/local/libexec/privileged-runtime.py", "updater-check",
-  ], options);
+  return execFileSync(
+    "/usr/bin/python3",
+    [
+      "-I",
+      "-B",
+      "-S",
+      "/usr/local/libexec/privileged-runtime.py",
+      "updater-check",
+    ],
+    options,
+  );
 }
 
 // Called only inside the existing privileged, quiesced host preparation. An
@@ -569,7 +589,10 @@ export function prepareHttpActivation(
     // controller kept by an application rollback has no listener to pull in.
     if (compact && !managerUnits.includes(filename))
       for (const manager of managerUnits)
-        if (!preserveUpdater || manager !== "latex-renderer-update-manager.service")
+        if (
+          !preserveUpdater ||
+          manager !== "latex-renderer-update-manager.service"
+        )
           text = text.replaceAll(manager, httpSocketUnit(manager));
     if (compact && filename === "latex-renderer-worker.service")
       text = text.replace(/^PartOf=.*\n/gm, "");
@@ -590,9 +613,12 @@ export function prepareHttpActivation(
       continue;
     const socket = properties(httpSocketUnit(service), run);
     if (socket.ActiveState === "active") continue;
-    if (["active", "activating", "reloading", "deactivating"].includes(
-      properties(service, run).ActiveState,
-    )) run("stop", service);
+    if (
+      ["active", "activating", "reloading", "deactivating"].includes(
+        properties(service, run).ActiveState,
+      )
+    )
+      run("stop", service);
   }
   return { enabled };
 }
@@ -740,8 +766,7 @@ export function resumeFailureReason(error) {
       : "";
   const text = (
     code +
-    (detail ||
-      (error instanceof Error ? error.message : "unknown failure"))
+    (detail || (error instanceof Error ? error.message : "unknown failure"))
   )
     .replace(/\p{Cc}+/gu, " ")
     .replace(/[A-Za-z0-9+/=_]{32,}/g, "[withheld]")
@@ -764,7 +789,11 @@ function resumeFailureStates(service, run, collect) {
     .filter(Boolean)
     .map((unit) =>
       collect((timeout) => {
-        const value = read(unit, timeout, unit === service ? ",ExecMainStartTimestamp" : "");
+        const value = read(
+          unit,
+          timeout,
+          unit === service ? ",ExecMainStartTimestamp" : "",
+        );
         if (unit === service) started = value.ExecMainStartTimestamp;
         return `${unit}=${value.ActiveState ?? "unknown"}/${value.SubState ?? "unknown"}/${value.Result || "none"}`;
       }, unit),
@@ -943,7 +972,8 @@ export async function reconcileHttpServices({
       // Each diagnostic read is skipped once the shared budget is spent.
       const collect = (read, unit) => {
         const remaining = diagnosticDeadline - now();
-        if (remaining <= 0) return unit ? `${unit}=not collected` : "not collected";
+        if (remaining <= 0)
+          return unit ? `${unit}=not collected` : "not collected";
         try {
           return read(Math.min(5000, remaining));
         } catch {

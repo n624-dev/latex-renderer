@@ -51,10 +51,22 @@ const repository = resolve(import.meta.dirname, ".."),
       repository,
       "packages/contracts/src/index.ts",
     ),
-    "@latex-renderer/contracts/authoring-guide": join(repository, "packages/contracts/src/authoring-guide.ts"),
-    "@latex-renderer/contracts/renderer-mcp-definitions": join(repository, "packages/contracts/src/renderer-mcp-definitions.ts"),
-    "@latex-renderer/contracts/renderer-mcp-messages": join(repository, "packages/contracts/src/renderer-mcp-messages.ts"),
-    "@latex-renderer/contracts/host-resource-wait": join(repository, "packages/contracts/src/host-resource-wait.ts"),
+    "@latex-renderer/contracts/authoring-guide": join(
+      repository,
+      "packages/contracts/src/authoring-guide.ts",
+    ),
+    "@latex-renderer/contracts/renderer-mcp-definitions": join(
+      repository,
+      "packages/contracts/src/renderer-mcp-definitions.ts",
+    ),
+    "@latex-renderer/contracts/renderer-mcp-messages": join(
+      repository,
+      "packages/contracts/src/renderer-mcp-messages.ts",
+    ),
+    "@latex-renderer/contracts/host-resource-wait": join(
+      repository,
+      "packages/contracts/src/host-resource-wait.ts",
+    ),
     "@latex-renderer/mcp-core": join(
       repository,
       "packages/mcp-core/src/index.ts",
@@ -68,7 +80,10 @@ const repository = resolve(import.meta.dirname, ".."),
       repository,
       "packages/shared/src/source-zip-node.ts",
     ),
-    "@latex-renderer/shared/locale": join(repository, "packages/shared/src/locale.ts"),
+    "@latex-renderer/shared/locale": join(
+      repository,
+      "packages/shared/src/locale.ts",
+    ),
     "@latex-renderer/shared/draft-reply-quota": join(
       repository,
       "packages/shared/src/draft-reply-quota.ts",

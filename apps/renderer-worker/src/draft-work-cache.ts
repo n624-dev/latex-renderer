@@ -34,7 +34,11 @@ export async function identifyDraftWorkCache(
   input: string,
 ): Promise<DraftWorkCacheIdentity | undefined> {
   const runtime = rendererRuntimeDigest(config.image);
-  if (!config.draftWorkCacheBytes || !runtime || !/\.tex$/i.test(job.entrypoint))
+  if (
+    !config.draftWorkCacheBytes ||
+    !runtime ||
+    !/\.tex$/i.test(job.entrypoint)
+  )
     return;
   const draft = database.drafts.renderInput(job.id);
   const owner = database.jobs.get(job.id)?.user_id;
@@ -125,7 +129,9 @@ export async function loadDraftWorkCache(
   database: RendererDatabase,
   config: WorkerConfig,
   identity: DraftWorkCacheIdentity,
-): Promise<"loaded" | "seed_unavailable" | "seed_invalid" | "seed_load_failed"> {
+): Promise<
+  "loaded" | "seed_unavailable" | "seed_invalid" | "seed_load_failed"
+> {
   const id = newId("lease");
   let release = () => {};
   const lease = { lost: false };

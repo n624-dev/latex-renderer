@@ -1,12 +1,22 @@
 import { AppError, nowIso } from "@latex-renderer/shared";
 import type { MaintenanceMode } from "@latex-renderer/contracts";
-import { rendererOutputReportedState, rendererOutputStatus, type RendererOutputState } from "../../../../deploy/scripts/renderer-output-settings.mjs";
+import {
+  rendererOutputReportedState,
+  rendererOutputStatus,
+  type RendererOutputState,
+} from "../../../../deploy/scripts/renderer-output-settings.mjs";
 import {
   isWorkerHeartbeatFresh,
   isWorkerOutputUnavailable,
 } from "../../../../deploy/scripts/worker-health.mjs";
-import { parsePsiLimit, type PsiLimit } from "../../../../packages/server-setup-core/src/psi-limit.mjs";
-import { admissionStatus, type AdmissionSnapshot } from "../../../../deploy/scripts/host-resources.mjs";
+import {
+  parsePsiLimit,
+  type PsiLimit,
+} from "../../../../packages/server-setup-core/src/psi-limit.mjs";
+import {
+  admissionStatus,
+  type AdmissionSnapshot,
+} from "../../../../deploy/scripts/host-resources.mjs";
 import type { AdminActor, AdminDependencies } from "../types.js";
 import { createReverseProxyStatus } from "./reverse-proxy-status.js";
 import {
@@ -47,12 +57,20 @@ function effectiveConfigEntry<K extends RuntimeSettingKey>(
 
 function validateConfigValue(
   value: PsiLimit,
-  { minimum, maximum, minimumEnabled = 0, allowOff }: RuntimeSettingDefinition<PsiLimit>,
+  {
+    minimum,
+    maximum,
+    minimumEnabled = 0,
+    allowOff,
+  }: RuntimeSettingDefinition<PsiLimit>,
 ) {
   if (
     allowOff
       ? parsePsiLimit(value) !== value
-      : typeof value !== "number" || !Number.isSafeInteger(value) || value < minimum || value > maximum ||
+      : typeof value !== "number" ||
+        !Number.isSafeInteger(value) ||
+        value < minimum ||
+        value > maximum ||
         (value !== 0 && value < minimumEnabled)
   )
     throw new AppError(
@@ -70,7 +88,9 @@ function requireOwnerToRaiseLimit(
 ): void {
   // Turning a check off is less restrictive than every other value.
   const allowed = (limit: PsiLimit) =>
-    limit === "off" || (limit === 0 && minimumEnabled !== undefined) ? Infinity : limit;
+    limit === "off" || (limit === 0 && minimumEnabled !== undefined)
+      ? Infinity
+      : limit;
   if (allowed(value) > allowed(previous) && actor.role !== "owner")
     throw new AppError(
       "OWNER_REQUIRED",
@@ -95,9 +115,15 @@ export class AdminSystemService {
       this.deps.healthComponents?.() ?? null,
       this.deps.httpServices?.() ?? { managed: false, services: [] },
     ]);
-    const heartbeat = this.deps.database.settings.value<{ at?: string; stopping?: boolean; output?: RendererOutputState } | null>("worker_heartbeat", null);
-    const output = isWorkerHeartbeatFresh(heartbeat?.at) && heartbeat?.stopping !== true
-      ? heartbeat?.output : undefined;
+    const heartbeat = this.deps.database.settings.value<{
+      at?: string;
+      stopping?: boolean;
+      output?: RendererOutputState;
+    } | null>("worker_heartbeat", null);
+    const output =
+      isWorkerHeartbeatFresh(heartbeat?.at) && heartbeat?.stopping !== true
+        ? heartbeat?.output
+        : undefined;
     return {
       writeEnabled: this.deps.writeEnabled,
       maintenance: this.deps.database.settings.value<MaintenanceMode>(
@@ -109,10 +135,15 @@ export class AdminSystemService {
         ...rendering,
         queues: this.deps.database.worker.queueStatus(),
         admission: admissionStatus(
-          this.deps.database.settings.value<Partial<AdmissionSnapshot> | null>("worker_admission", null),
+          this.deps.database.settings.value<Partial<AdmissionSnapshot> | null>(
+            "worker_admission",
+            null,
+          ),
         ),
         shortageLimit: resourceShortageLimit(this.deps.database),
-        output: rendererOutputStatus(rendererOutputReportedState(process.env, output)),
+        output: rendererOutputStatus(
+          rendererOutputReportedState(process.env, output),
+        ),
       },
       jobs: this.deps.database.jobs.statusCounts(),
       cleanupBacklog: this.deps.database.cleanupBacklog(
@@ -168,8 +199,11 @@ export class AdminSystemService {
       isWorkerOutputUnavailable(heartbeat?.output);
     const reason = outputUnavailable ? "output_unavailable" : status?.reason;
     return {
-      operational: (status?.operational ?? (fresh && !outputUnavailable)) && mode === "running",
-      state: status?.state ?? (fresh && !outputUnavailable ? mode : "unavailable"),
+      operational:
+        (status?.operational ?? (fresh && !outputUnavailable)) &&
+        mode === "running",
+      state:
+        status?.state ?? (fresh && !outputUnavailable ? mode : "unavailable"),
       ...(reason && { reason }),
       mode,
       fresh,
@@ -182,13 +216,22 @@ export class AdminSystemService {
     const definition = definitions[key];
     if (value !== undefined) validateConfigValue(value, definition);
     const rows = this.deps.database.settings.listMutable([
-      key, "artifact_retention_hours", "project_artifact_retention_hours",
+      key,
+      "artifact_retention_hours",
+      "project_artifact_retention_hours",
     ]);
     const configured = (setting: RetentionSettingKey) =>
-      effectiveConfigEntry(setting, definitions[setting], rows.find((row) => row.key === setting)).value;
+      effectiveConfigEntry(
+        setting,
+        definitions[setting],
+        rows.find((row) => row.key === setting),
+      ).value;
     const currentValue = configured(key);
     const proposedValue = value ?? definition.fallback;
-    const cappedHours = (artifactKey: "artifact_retention_hours" | "project_artifact_retention_hours") => {
+    const cappedHours = (
+      artifactKey:
+        "artifact_retention_hours" | "project_artifact_retention_hours",
+    ) => {
       const cap = configured(artifactKey);
       return {
         current: Math.min(currentValue, cap),
@@ -201,13 +244,17 @@ export class AdminSystemService {
       proposedValue,
       unit: definition.unit,
       existingItemsChanged: 0,
-      ...(key === "log_retention_hours" || key === "preview_retention_hours" ? {
-        effectiveHours: {
-          oneOff: cappedHours("artifact_retention_hours"),
-          project: cappedHours("project_artifact_retention_hours"),
-        },
-      } : {}),
-      ...(key === "source_retention_hours" ? { sharedSourceDeadlineMayExtend: true as const } : {}),
+      ...(key === "log_retention_hours" || key === "preview_retention_hours"
+        ? {
+            effectiveHours: {
+              oneOff: cappedHours("artifact_retention_hours"),
+              project: cappedHours("project_artifact_retention_hours"),
+            },
+          }
+        : {}),
+      ...(key === "source_retention_hours"
+        ? { sharedSourceDeadlineMayExtend: true as const }
+        : {}),
     };
   }
 
@@ -223,7 +270,9 @@ export class AdminSystemService {
     validateConfigValue(input.value, definition);
     this.deps.database.transaction(() => {
       const previous = effectiveConfigEntry(
-        input.key, definition, this.deps.database.settings.get(input.key),
+        input.key,
+        definition,
+        this.deps.database.settings.get(input.key),
       ).value;
       if (!definition.appliesToNewJobs)
         requireOwnerToRaiseLimit(actor, previous, input.value, definition);
@@ -233,7 +282,12 @@ export class AdminSystemService {
         actor.id,
         nowIso(),
       );
-      this.advanceDraftRetentionPolicy(input.key, previous, input.value, actor.id);
+      this.advanceDraftRetentionPolicy(
+        input.key,
+        previous,
+        input.value,
+        actor.id,
+      );
       this.auditConfigChange(actor, "system.config_updated", input.key, {
         oldValue: previous,
         newValue: input.value,
@@ -250,9 +304,14 @@ export class AdminSystemService {
     const { database } = this.deps;
     const definition = runtimeSettingDefinitions(this.deps)[key];
     return database.transaction(() => {
-      const previous = effectiveConfigEntry(key, definition, database.settings.get(key)).value;
+      const previous = effectiveConfigEntry(
+        key,
+        definition,
+        database.settings.get(key),
+      ).value;
       const entry = effectiveConfigEntry(key, definition);
-      if (!definition.appliesToNewJobs) requireOwnerToRaiseLimit(actor, previous, entry.value, definition);
+      if (!definition.appliesToNewJobs)
+        requireOwnerToRaiseLimit(actor, previous, entry.value, definition);
       database.settings.delete(key);
       this.advanceDraftRetentionPolicy(key, previous, entry.value, actor.id);
       this.auditConfigChange(actor, "system.config.reset", key, {
@@ -266,13 +325,18 @@ export class AdminSystemService {
   }
 
   private advanceDraftRetentionPolicy(
-    key: RuntimeSettingKey, previous: PsiLimit, next: PsiLimit, actorId: string,
+    key: RuntimeSettingKey,
+    previous: PsiLimit,
+    next: PsiLimit,
+    actorId: string,
   ): void {
-    if (previous === next || (
-      key !== "draft_preview_retention_hours" &&
-      key !== "draft_preview_keep_generations" &&
-      key !== "draft_preview_max_retained_bytes_per_project"
-    )) return;
+    if (
+      previous === next ||
+      (key !== "draft_preview_retention_hours" &&
+        key !== "draft_preview_keep_generations" &&
+        key !== "draft_preview_max_retained_bytes_per_project")
+    )
+      return;
     const { settings } = this.deps.database;
     settings.upsert(
       draftRetentionPolicyRevisionKey,
@@ -286,7 +350,12 @@ export class AdminSystemService {
     actor: AdminActor,
     action: "system.config_updated" | "system.config.reset",
     key: RuntimeSettingKey,
-    metadata: { oldValue: PsiLimit; newValue: PsiLimit; reason: string; existingItemsChanged?: number },
+    metadata: {
+      oldValue: PsiLimit;
+      newValue: PsiLimit;
+      reason: string;
+      existingItemsChanged?: number;
+    },
   ): void {
     this.deps.database.audit({
       actorType: actor.type,

@@ -1,4 +1,7 @@
-import type { HealthComponent, HealthComponents } from "../../../../../deploy/scripts/worker-health.mjs";
+import type {
+  HealthComponent,
+  HealthComponents,
+} from "../../../../../deploy/scripts/worker-health.mjs";
 import type { AdminMessage } from "../../admin-messages.js";
 import { resourceReasonMessages } from "./resource-status.js";
 import type { AdminView } from "./view.js";
@@ -60,26 +63,40 @@ export function healthStatus(
   ) =>
     [
       // The resource reasons already say that renders are waiting.
-      state === "waiting" && reasons.length ? "" : t(labels[state] ?? "couldNotVerify"),
+      state === "waiting" && reasons.length
+        ? ""
+        : t(labels[state] ?? "couldNotVerify"),
       ...[...(reason === undefined ? [] : [reason]), ...reasons].map((code) =>
-        t(code === "storage_low" ? storageLow : (reasonMessages[code] ?? "unknown")),
+        t(
+          code === "storage_low"
+            ? storageLow
+            : (reasonMessages[code] ?? "unknown"),
+        ),
       ),
       checkedAt === undefined ? "" : new Date(checkedAt).toLocaleString(locale),
     ]
       .filter(Boolean)
       .join(" · ");
-  const service = (component: HealthComponent) => describe(component, stateMessages);
+  const service = (component: HealthComponent) =>
+    describe(component, stateMessages);
   const rows: [string, string][] = [
     [t("rendererApi"), service(health.api)],
     [t("adminApi"), service(health.authentication)],
-    ...(health.gateway ? [["Gateway", service(health.gateway)] satisfies [string, string]] : []),
+    ...(health.gateway
+      ? [["Gateway", service(health.gateway)] satisfies [string, string]]
+      : []),
     [t("worker"), service(health.worker)],
     ["Docker", service(health.docker)],
-    [t("healthJobIntake"), describe(health.jobIntake, intakeMessages, "healthStorageLow")],
+    [
+      t("healthJobIntake"),
+      describe(health.jobIntake, intakeMessages, "healthStorageLow"),
+    ],
     [t("healthRenderStart"), describe(health.renderStart, startMessages)],
     [
       t("healthMetrics"),
-      health.metrics.enabled ? `${t("enabled")} · ${t("healthMetricsHostOnly")}` : t("disabled"),
+      health.metrics.enabled
+        ? `${t("enabled")} · ${t("healthMetricsHostOnly")}`
+        : t("disabled"),
     ],
   ];
   return `<dl class="details">${rows.map(([name, value]) => `<dt>${esc(name)}</dt><dd>${esc(value)}</dd>`).join("")}</dl>`;

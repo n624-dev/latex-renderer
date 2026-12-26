@@ -77,11 +77,15 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
     );
     expect(config).toContain("ssl_protocols TLSv1.2 TLSv1.3;");
     expect(config).toContain("gzip off;");
-    const compressed = config.split("  location ").filter((block) => block.includes("gzip on;"));
+    const compressed = config
+      .split("  location ")
+      .filter((block) => block.includes("gzip on;"));
     expect(compressed).toHaveLength(2);
     for (const block of compressed) {
       expect(block.split("{")[0]).toContain("assets");
-      expect(block).toContain("gzip_types text/css text/javascript application/javascript application/json;");
+      expect(block).toContain(
+        "gzip_types text/css text/javascript application/javascript application/json;",
+      );
     }
     const existing = readFileSync(currentTemplate, "utf8");
     const routes = (value: string) =>
@@ -141,10 +145,14 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
               "/run/latex-renderer-status/status.sock",
               "fixture-status.sock",
             )
-            .replaceAll("/opt/latex-renderer/current/apps/public-web/dist", root)
+            .replaceAll(
+              "/opt/latex-renderer/current/apps/public-web/dist",
+              root,
+            )
             .replace(
               /http:\/\/127\.0\.0\.1:310[0-5]/g,
-              (url) => `http://127.0.0.1:${url.endsWith("3105") ? gatewayPort : rendererPort}`,
+              (url) =>
+                `http://127.0.0.1:${url.endsWith("3105") ? gatewayPort : rendererPort}`,
             );
           writeFileSync(configPath, nginxHttpConfig(root, config));
         };
@@ -158,8 +166,13 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
           expect(result.error).toBeUndefined();
           expect(result.status, result.stderr).toBe(0);
         };
-        const original = new URL("./fixtures/nginx-v1.7.2.conf", import.meta.url);
-        const started = await startNginx(root, (port) => writeTemplate(original, port));
+        const original = new URL(
+          "./fixtures/nginx-v1.7.2.conf",
+          import.meta.url,
+        );
+        const started = await startNginx(root, (port) =>
+          writeTemplate(original, port),
+        );
         master = started.child;
         const httpsPort = started.port;
         const routeUpstream = () =>
@@ -196,13 +209,16 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
         runNginx("-s", "reload");
         // A successful signal only confirms delivery. The new route proves a
         // worker from the reloaded configuration is serving requests.
-        await vi.waitUntil(async () => {
-          expect(started.output()).not.toMatch(/\[emerg\]/);
-          const route = await routeUpstream();
-          if (route === "renderer") return false;
-          expect(route).toBe("gateway");
-          return true;
-        }, { timeout: 10_000, message: "Reload still routes to renderer" });
+        await vi.waitUntil(
+          async () => {
+            expect(started.output()).not.toMatch(/\[emerg\]/);
+            const route = await routeUpstream();
+            if (route === "renderer") return false;
+            expect(route).toBe("gateway");
+            return true;
+          },
+          { timeout: 10_000, message: "Reload still routes to renderer" },
+        );
         expect(readPid()).toBe(master.pid);
       } finally {
         if (master && master.exitCode === null && master.signalCode === null) {
@@ -270,14 +286,30 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
           upstream.listen(0, "127.0.0.1");
           await once(upstream, "listening");
         }
-        const started = await startFixtureServer((port) => spawn(process.execPath, [
-          fileURLToPath(new URL("../apps/standalone-gateway/dist/server.js", import.meta.url)),
-        ], { env: { DEPLOYMENT_MODE: "standalone", PORT: String(port) } }), '"event":"http_service.listening"');
+        const started = await startFixtureServer(
+          (port) =>
+            spawn(
+              process.execPath,
+              [
+                fileURLToPath(
+                  new URL(
+                    "../apps/standalone-gateway/dist/server.js",
+                    import.meta.url,
+                  ),
+                ),
+              ],
+              { env: { DEPLOYMENT_MODE: "standalone", PORT: String(port) } },
+            ),
+          '"event":"http_service.listening"',
+        );
         gateway = started.child;
         const gatewayPort = started.port;
-        const directHealth = await fetch(`http://127.0.0.1:${gatewayPort}/api/v1/health`, {
-          signal: AbortSignal.timeout(10_000),
-        });
+        const directHealth = await fetch(
+          `http://127.0.0.1:${gatewayPort}/api/v1/health`,
+          {
+            signal: AbortSignal.timeout(10_000),
+          },
+        );
         await directHealth.body?.cancel();
         expect(directHealth.status).toBe(200);
         const assetBody = "static content ".repeat(200);
@@ -286,40 +318,41 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
         for (const file of files)
           writeFileSync(join(root, "assets", file), assetBody);
         mkdirSync(join(root, "docs"));
-        writeFileSync(
-          join(root, "docs", "routing-fixture.html"),
-          assetBody,
-        );
-        const config = (port: number) => renderServerIngressNginx({
-          ...local,
-          publicOrigin: `https://localhost:${port}`,
-        })
-          // Keep the burst unchanged and make refill irrelevant to the assertions.
-          .replaceAll("rate=120r/m;", "rate=1r/m;")
-          .replaceAll(
-            "http://unix:/run/latex-renderer-status/status.sock",
-            `http://unix:${statusSocket}`,
-          )
-          .replaceAll(
-            "/etc/latex-renderer/secrets/https-cert.pem",
-            fixture.certificatePath,
-          )
-          .replaceAll(
-            "/etc/latex-renderer/secrets/https-key.pem",
-            fixture.keyPath,
-          )
-          .replaceAll("/opt/latex-renderer/current/apps/public-web/dist", root)
-          .replace(
-            /http:\/\/127\.0\.0\.1:(310[0-5])/g,
-            (_, originalPort: string) => {
-              if (originalPort === "3105")
-                return `http://127.0.0.1:${gatewayPort}`;
-              const address = upstreams.get(originalPort)?.address();
-              if (!address || typeof address === "string")
-                throw new Error(`Missing fixture upstream ${originalPort}`);
-              return `http://127.0.0.1:${address.port}`;
-            },
-          );
+        writeFileSync(join(root, "docs", "routing-fixture.html"), assetBody);
+        const config = (port: number) =>
+          renderServerIngressNginx({
+            ...local,
+            publicOrigin: `https://localhost:${port}`,
+          })
+            // Keep the burst unchanged and make refill irrelevant to the assertions.
+            .replaceAll("rate=120r/m;", "rate=1r/m;")
+            .replaceAll(
+              "http://unix:/run/latex-renderer-status/status.sock",
+              `http://unix:${statusSocket}`,
+            )
+            .replaceAll(
+              "/etc/latex-renderer/secrets/https-cert.pem",
+              fixture.certificatePath,
+            )
+            .replaceAll(
+              "/etc/latex-renderer/secrets/https-key.pem",
+              fixture.keyPath,
+            )
+            .replaceAll(
+              "/opt/latex-renderer/current/apps/public-web/dist",
+              root,
+            )
+            .replace(
+              /http:\/\/127\.0\.0\.1:(310[0-5])/g,
+              (_, originalPort: string) => {
+                if (originalPort === "3105")
+                  return `http://127.0.0.1:${gatewayPort}`;
+                const address = upstreams.get(originalPort)?.address();
+                if (!address || typeof address === "string")
+                  throw new Error(`Missing fixture upstream ${originalPort}`);
+                return `http://127.0.0.1:${address.port}`;
+              },
+            );
         const path = join(root, "nginx.conf");
         const writeConfig = (server: string) =>
           writeFileSync(
@@ -333,7 +366,9 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
             ),
           );
         const nginxArgs = ["-e", "stderr", "-p", root, "-c", path];
-        const proxy = await startNginx(root, (port) => writeConfig(config(port)));
+        const proxy = await startNginx(root, (port) =>
+          writeConfig(config(port)),
+        );
         child = proxy.child;
         let port = proxy.port;
         const get = (
@@ -412,12 +447,18 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
           expect(response.status).toBe(200);
           expect(response.headers["content-encoding"]).toBe("gzip");
           expect(response.headers.vary).toContain("Accept-Encoding");
-          expect(response.headers["cache-control"]).toBe("public, max-age=0, must-revalidate");
+          expect(response.headers["cache-control"]).toBe(
+            "public, max-age=0, must-revalidate",
+          );
           expect(gunzipSync(response.bytes).toString()).toBe(assetBody);
         }
         for (const routing of publicRoutingCases) {
           const { method, path, standalone } = routing;
-          const response = await get(standalone === "static" ? gzip : {}, path, method);
+          const response = await get(
+            standalone === "static" ? gzip : {},
+            path,
+            method,
+          );
           const label = `${method} ${path}`;
           const target = response.headers["x-fixture-upstream"];
           if (standalone === "redirect") {
@@ -434,8 +475,10 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
               "no-store",
             );
             if (routing.gatewayStatus === 401)
-              expect(response.headers[standaloneGatewayHeader.toLowerCase()], label)
-                .toBe(await standaloneGatewayMarker(method, path));
+              expect(
+                response.headers[standaloneGatewayHeader.toLowerCase()],
+                label,
+              ).toBe(await standaloneGatewayMarker(method, path));
           } else if (standalone === "static") {
             expect(response.status, label).toBe(200);
             expect(response.body, label).toBe(assetBody);
@@ -468,9 +511,13 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
             await standaloneGatewayMarker(method, target),
           );
         }
-        expect((await get(probeHeaders, gatewayPath, "GET", probePeer)).status).toBe(429);
+        expect(
+          (await get(probeHeaders, gatewayPath, "GET", probePeer)).status,
+        ).toBe(429);
         for (let count = 0; count < 21; count++)
-          expect((await get({}, gatewayPath, "GET", probePeer)).status).toBe(401);
+          expect((await get({}, gatewayPath, "GET", probePeer)).status).toBe(
+            401,
+          );
         expect((await get({}, gatewayPath, "GET", probePeer)).status).toBe(429);
 
         const loginStatuses: number[] = [];
@@ -535,27 +582,30 @@ describe("standalone Nginx configuration and actual HTTPS proxy", () => {
         // Prove LAN denial is not bypassed by an inherited realip configuration.
         child.kill("SIGTERM");
         await once(child, "exit");
-        const lan = (port: number) => renderServerIngressNginx({
-          ...local,
-          publicOrigin: `https://localhost:${port}`,
-          accessScope: "lan",
-          listenAddress: "10.1.2.3",
-          allowedNetworks: ["10.0.0.0/8"],
-        })
-          .replaceAll(
-            "http://unix:/run/latex-renderer-status/status.sock",
-            `http://unix:${statusSocket}`,
-          )
-          .replace(`listen 10.1.2.3:${port}`, `listen 127.0.0.1:${port}`)
-          .replaceAll(
-            "/etc/latex-renderer/secrets/https-cert.pem",
-            fixture.certificatePath,
-          )
-          .replaceAll(
-            "/etc/latex-renderer/secrets/https-key.pem",
-            fixture.keyPath,
-          );
-        const restricted = await startNginx(root, (port) => writeConfig(lan(port)));
+        const lan = (port: number) =>
+          renderServerIngressNginx({
+            ...local,
+            publicOrigin: `https://localhost:${port}`,
+            accessScope: "lan",
+            listenAddress: "10.1.2.3",
+            allowedNetworks: ["10.0.0.0/8"],
+          })
+            .replaceAll(
+              "http://unix:/run/latex-renderer-status/status.sock",
+              `http://unix:${statusSocket}`,
+            )
+            .replace(`listen 10.1.2.3:${port}`, `listen 127.0.0.1:${port}`)
+            .replaceAll(
+              "/etc/latex-renderer/secrets/https-cert.pem",
+              fixture.certificatePath,
+            )
+            .replaceAll(
+              "/etc/latex-renderer/secrets/https-key.pem",
+              fixture.keyPath,
+            );
+        const restricted = await startNginx(root, (port) =>
+          writeConfig(lan(port)),
+        );
         child = restricted.child;
         port = restricted.port;
         expect((await get({ "X-Forwarded-For": "10.1.2.3" })).status).toBe(403);

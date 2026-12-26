@@ -44,16 +44,21 @@ export function validationVerifierArgs(command, args, fixture) {
   const verifier = fixture.legacyVerifier
     ? /^\/usr\/(?:local\/)?bin\/gh$/
     : /^\/proc\/self\/fd\/[34]$/;
-  const bootstrap = /^\/opt\/latex-renderer\/updater\/stage-[a-f0-9-]{36}$/.test(dirname(args?.[2] ?? ""));
+  const bootstrap =
+    /^\/opt\/latex-renderer\/updater\/stage-[a-f0-9-]{36}$/.test(
+      dirname(args?.[2] ?? ""),
+    );
   if (
     !validationArgs ||
     !verifier.test(command) ||
     args?.length !== releaseArgs.length ||
     basename(args[2]) !== name ||
-    (!bootstrap && !/^\/(?:var\/lib\/latex-renderer\/update-manager\/staging|opt\/latex-renderer\/update-staging)\/[A-Za-z0-9.-]+$/.test(
-      dirname(args[2]),
-    )) ||
-    args[4] !== `${dirname(args[2])}/${bootstrap ? "attestation" : "release-attestations"}.jsonl` ||
+    (!bootstrap &&
+      !/^\/(?:var\/lib\/latex-renderer\/update-manager\/staging|opt\/latex-renderer\/update-staging)\/[A-Za-z0-9.-]+$/.test(
+        dirname(args[2]),
+      )) ||
+    args[4] !==
+      `${dirname(args[2])}/${bootstrap ? "attestation" : "release-attestations"}.jsonl` ||
     !releaseArgs.every(
       (value, index) => index === 2 || index === 4 || args[index] === value,
     )

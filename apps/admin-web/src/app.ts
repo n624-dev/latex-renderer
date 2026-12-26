@@ -16,7 +16,11 @@ import {
 } from "./assets/admin-script.js";
 import { localizedAppScript } from "./assets/localized-app-script.js";
 import { readBrowserAsset } from "./browser-assets.js";
-import { adminBrowserPages, adminPageRoutes, appBrowserPages } from "./browser-pages.js";
+import {
+  adminBrowserPages,
+  adminPageRoutes,
+  appBrowserPages,
+} from "./browser-pages.js";
 import { styles } from "./assets/styles.js";
 import { isVersionedWebFont, webFontAsset } from "./assets/font-assets.js";
 import { sharedContentSecurityPolicy } from "./content-security-policy.js";
@@ -98,18 +102,21 @@ export function createWebApp(
   function asset(c: Context, content: string) {
     const version = c.req.query("v");
     // Earlier HTML can still load the current bundle during a rollout.
-    staticRequests.set(c.req.raw, version !== undefined && version === assetHash(content));
+    staticRequests.set(
+      c.req.raw,
+      version !== undefined && version === assetHash(content),
+    );
     return c.body(content);
   }
 
   app.use("*", async (c, next) => {
     await next();
-    const isAsset = c.res.status === 200 && (
-      staticRequests.has(c.req.raw) ||
-      c.req.path === "/favicon.svg" ||
-      c.req.path.startsWith("/assets/fonts/") ||
-      c.req.path.startsWith("/app/assets/")
-    );
+    const isAsset =
+      c.res.status === 200 &&
+      (staticRequests.has(c.req.raw) ||
+        c.req.path === "/favicon.svg" ||
+        c.req.path.startsWith("/assets/fonts/") ||
+        c.req.path.startsWith("/app/assets/"));
     const immutable =
       c.res.status === 200 &&
       (staticRequests.get(c.req.raw) ||
@@ -171,8 +178,12 @@ export function createWebApp(
     });
   }
   publicAsset("/assets/styles.css", "text/css", () => styles);
-  publicAsset("/assets/site.js", "text/javascript", () => readBrowserAsset("site"));
-  publicAsset("/assets/docs-search.json", "application/json", () => publicDocsSearchJson());
+  publicAsset("/assets/site.js", "text/javascript", () =>
+    readBrowserAsset("site"),
+  );
+  publicAsset("/assets/docs-search.json", "application/json", () =>
+    publicDocsSearchJson(),
+  );
   app.get(
     "/assets/fonts/:name",
     async (c) =>
@@ -224,7 +235,13 @@ export function createWebApp(
   app.get("/app/assets/app.js", (c) => {
     const locale = resolveDisplayLocale({ selected: c.req.query("locale") });
     c.header("Content-Type", "text/javascript; charset=utf-8");
-    return asset(c, localizedAppScript(locale, appBrowserPages.find((page) => page === c.req.query("page"))));
+    return asset(
+      c,
+      localizedAppScript(
+        locale,
+        appBrowserPages.find((page) => page === c.req.query("page")),
+      ),
+    );
   });
   app.get("/app/assets/site.js", (c) => {
     c.header("Content-Type", "text/javascript; charset=utf-8");
@@ -240,22 +257,13 @@ export function createWebApp(
   app.get("/app/assets/editor/:version/*", (c) => {
     if (!editorPrefix || c.req.param("version") !== editorVersion)
       return c.notFound();
-    return editorAssets.serve(
-      c.req.path.slice(editorPrefix.length),
-      c.req.raw,
-    );
+    return editorAssets.serve(c.req.path.slice(editorPrefix.length), c.req.raw);
   });
   app.get("/app/assets/editor-locales/:dictionary", (c) =>
-    editorAssets.serve(
-      `locales/${c.req.param("dictionary")}`,
-      c.req.raw,
-    ),
+    editorAssets.serve(`locales/${c.req.param("dictionary")}`, c.req.raw),
   );
   app.get("/app/assets/pdf/*", (c) =>
-    editorAssets.serve(
-      c.req.path.slice("/app/assets/".length),
-      c.req.raw,
-    ),
+    editorAssets.serve(c.req.path.slice("/app/assets/".length), c.req.raw),
   );
 
   app.get("/", (c) => c.html(homePage(pageLocale(c), origin)));
@@ -280,7 +288,9 @@ export function createWebApp(
     app.get(url, (c) => c.html(render(origin)));
   }
   for (const locale of displayLocales) {
-    app.get(`/${locale}/`, (c) => c.html(homePage(pageLocale(c, locale), origin)));
+    app.get(`/${locale}/`, (c) =>
+      c.html(homePage(pageLocale(c, locale), origin)),
+    );
     app.get(`/${locale}/downloads/`, (c) =>
       c.html(
         downloadsPage(

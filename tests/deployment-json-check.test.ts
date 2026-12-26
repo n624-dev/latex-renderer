@@ -159,7 +159,9 @@ describe("bounded deployment JSON receipts", () => {
       const pidPath = join(root, "descendant-pid");
       const child = `require('node:fs').writeFileSync(${JSON.stringify(pidPath)},String(process.pid));process.on('SIGTERM',()=>{});process.stdout.write('x'.repeat(65537));setInterval(()=>{},1000);`;
       const parent = `const {spawn}=require('node:child_process');spawn(process.execPath,['-e',${JSON.stringify(child)}],{stdio:'inherit'});process.on('SIGTERM',()=>process.exit(0));setInterval(()=>{},1000);`;
-      expect((await request(parent, { timeoutMs: fixtureCommandTimeout })).exitCode).toBe(125);
+      expect(
+        (await request(parent, { timeoutMs: fixtureCommandTimeout })).exitCode,
+      ).toBe(125);
       const pid = Number(await readFile(pidPath, "utf8"));
       expect(pid).toBeGreaterThan(1);
       const stat = await readFile(`/proc/${pid}/stat`, "utf8").catch(() => "");
@@ -234,18 +236,29 @@ describe("bounded deployment JSON receipts", () => {
     ["Manifest response body is unavailable", undefined, true],
     ["Archive response length does not match Content-Length", undefined, true],
     ["Manifest response Content-Length is invalid", undefined, false],
-    ["Archive response exceeds the 26214400-byte download limit", undefined, false],
-  ] as const)("classifies distribution failure %s (%s)", async (message, systemCode, retry) => {
-    const receipt = {
-      success: false,
-      error: { code: "SETUP_FAILED", message, diagnostic: { phase: "distribution", systemCode } },
-    };
-    const result = await request(
-      `console.log(JSON.stringify(${JSON.stringify(receipt)})); process.exitCode = 1;`,
-      { classifyDistribution: true },
-    );
-    expect(Boolean(result.retryable)).toBe(retry);
-  });
+    [
+      "Archive response exceeds the 26214400-byte download limit",
+      undefined,
+      false,
+    ],
+  ] as const)(
+    "classifies distribution failure %s (%s)",
+    async (message, systemCode, retry) => {
+      const receipt = {
+        success: false,
+        error: {
+          code: "SETUP_FAILED",
+          message,
+          diagnostic: { phase: "distribution", systemCode },
+        },
+      };
+      const result = await request(
+        `console.log(JSON.stringify(${JSON.stringify(receipt)})); process.exitCode = 1;`,
+        { classifyDistribution: true },
+      );
+      expect(Boolean(result.retryable)).toBe(retry);
+    },
+  );
 
   it("finds bounded allowlisted causal codes without serializing causes or cycles", () => {
     for (const code of [
@@ -315,7 +328,10 @@ describe("bounded deployment JSON receipts", () => {
       source.indexOf("cleanup() {"),
       source.indexOf("\nenvironment_file="),
     );
-    const checks = await readFile("deploy/scripts/deployment-checks.sh", "utf8");
+    const checks = await readFile(
+      "deploy/scripts/deployment-checks.sh",
+      "utf8",
+    );
     const result = spawnSync(
       "/bin/sh",
       ["-s", "--", root, process.cwd(), process.execPath],

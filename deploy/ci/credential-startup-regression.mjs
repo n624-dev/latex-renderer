@@ -5,15 +5,22 @@ import { lstat, readFile, mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 
 export function assertImageManagerCommands(unit, retained) {
-  const guard = "/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py legacy-unit";
+  const guard =
+    "/usr/bin/python3 -I -B -S /usr/local/libexec/privileged-runtime.py legacy-unit";
   for (const [key, command] of [
     ["ExecStart", "start-image-manager"],
     ["ExecStartPost", "wait-image-manager-http"],
   ]) {
-    const expected = retained ? `${guard} ${command}` : `/bin/sh deploy/scripts/${command}.sh`;
+    const expected = retained
+      ? `${guard} ${command}`
+      : `/bin/sh deploy/scripts/${command}.sh`;
     assert.deepEqual(
-      Array.from(unit[key].matchAll(/path=(\S+) ; argv\[\]=(.*?) ; ignore_errors=(\w+)/g),
-        ([, path, args, ignore]) => [path, args, ignore]),
+      Array.from(
+        unit[key].matchAll(
+          /path=(\S+) ; argv\[\]=(.*?) ; ignore_errors=(\w+)/g,
+        ),
+        ([, path, args, ignore]) => [path, args, ignore],
+      ),
       [[retained ? "/usr/bin/python3" : "/bin/sh", expected, "no"]],
       key,
     );
@@ -61,7 +68,10 @@ export async function verifyCredentialStartup(candidate, root, retained) {
       "/usr/bin/env",
       "-i",
       "PATH=/usr/local/bin:/usr/bin:/bin",
-      "/usr/bin/python3", "-I", "-B", "-S",
+      "/usr/bin/python3",
+      "-I",
+      "-B",
+      "-S",
       join(candidate, "deploy/scripts/install-github-cli.py"),
     ],
     { stdio: "pipe", timeout: 150000 },
@@ -134,9 +144,16 @@ export async function verifyCredentialStartup(candidate, root, retained) {
     const current = show();
     assert.equal(current.ActiveState, "active");
     assert.equal(current.SubState, "running");
-    assert.equal(current.NRestarts, "0", "An automatic retry masked a startup failure");
+    assert.equal(
+      current.NRestarts,
+      "0",
+      "An automatic retry masked a startup failure",
+    );
     assert.match(current.InvocationID, /^[a-f0-9]{32}$/);
-    assert(!invocations.has(current.InvocationID), "A fresh process must start");
+    assert(
+      !invocations.has(current.InvocationID),
+      "A fresh process must start",
+    );
     invocations.add(current.InvocationID);
   }
   console.log(

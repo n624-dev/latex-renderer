@@ -109,9 +109,15 @@ describe("Base-only package and local Runtime delivery", () => {
   it("proves GHCR push scope before starting the expensive image build", () => {
     const workflow = read(".github/workflows/renderer-image-daily.yml");
     const accessWorkflow = read(".github/workflows/ghcr-publish-access.yml");
-    expect(workflow).toContain("uses: ./.github/workflows/ghcr-publish-access.yml");
-    expect(workflow).toContain("needs: [validate-source, check-publish-access]");
-    expect(workflow).toContain("needs.check-publish-access.result == 'success'");
+    expect(workflow).toContain(
+      "uses: ./.github/workflows/ghcr-publish-access.yml",
+    );
+    expect(workflow).toContain(
+      "needs: [validate-source, check-publish-access]",
+    );
+    expect(workflow).toContain(
+      "needs.check-publish-access.result == 'success'",
+    );
     expect(accessWorkflow).toContain("workflow_dispatch:");
     expect(accessWorkflow).toContain("workflow_call:");
     expect(accessWorkflow).toContain("packages: write");
@@ -152,7 +158,9 @@ describe("release-based application updates", () => {
     expect(manager).toContain("manifest?.requiredNodeMajor !== 24");
     const worker = read("deploy/scripts/release-build-worker.mjs");
     expect(manager).toContain("packageManager");
-    expect(worker).toContain('const corepack = process.env.LATEX_RENDERER_COREPACK');
+    expect(worker).toContain(
+      "const corepack = process.env.LATEX_RENDERER_COREPACK",
+    );
     expect(worker).toContain('"--install-directory", pnpmBin, "pnpm"');
     expect(worker).toContain('execFileSync(join(pnpmBin, "pnpm"),');
     expect(worker).not.toContain('"--global"');
@@ -248,7 +256,9 @@ describe("release-based application updates", () => {
     expect(manager).not.toContain("chown(stage");
     expect(manager).toContain('const verified = join(stage, "verified")');
     expect(helper).toContain('"isolated-build"');
-    expect(read("deploy/scripts/privileged-runtime.py")).toContain("DynamicUser=yes");
+    expect(read("deploy/scripts/privileged-runtime.py")).toContain(
+      "DynamicUser=yes",
+    );
     expect(helper).toContain('const assembly = join(rootStage, "assembly")');
     expect(helper).toContain(
       "Privileged release metadata does not match GitHub",
@@ -306,7 +316,9 @@ describe("release-based application updates", () => {
       "Legacy transition requires the explicit root bootstrap launcher",
     );
     expect(helper).toContain('"isolated-build"');
-    expect(read("deploy/scripts/privileged-runtime.py")).toContain("DynamicUser=yes");
+    expect(read("deploy/scripts/privileged-runtime.py")).toContain(
+      "DynamicUser=yes",
+    );
     expect(helper).toContain("verifiedSource: source");
     expect(helper).toContain(
       "Bootstrap control files do not match the attested immutable release",
@@ -328,7 +340,9 @@ describe("release-based application updates", () => {
     expect(transition).toContain('"verb":"bootstrap"');
     expect(transition).toContain("LATEX_RENDERER_LEGACY_BOOTSTRAP=1");
     expect(transition).not.toContain("flock");
-    expect(helper).toMatch(/mutationLock = await acquireRootControllerMutationLock\(\);\s+serial = await acquireInheritedMutationLockForPath/);
+    expect(helper).toMatch(
+      /mutationLock = await acquireRootControllerMutationLock\(\);\s+serial = await acquireInheritedMutationLockForPath/,
+    );
     expect(transition).not.toContain("deploy-production-release.sh");
   });
 
@@ -573,7 +587,9 @@ describe("release-based application updates", () => {
     const recoveryGc = read(
       "deploy/systemd/latex-renderer-update-recovery-gc.service",
     );
-    expect(lock).toContain('HOST_MUTATION_DIRECTORY = "/run/latex-renderer-mutation"');
+    expect(lock).toContain(
+      'HOST_MUTATION_DIRECTORY = "/run/latex-renderer-mutation"',
+    );
     expect(lock).toContain("--nonblock");
     expect(lock).toContain("O_NOFOLLOW");
     expect(recoveryGc).toContain("User=root");
@@ -723,7 +739,11 @@ it("pins Node 26 LTS and the historical migration fixture while preserving exist
     const source = read(`.github/workflows/${name}`);
     for (const match of source.matchAll(/node-version:\s*"([^"]+)"/g))
       expect(
-        ["server-release.yml", "server-update-validation.yml", "installed-transition.yml"].includes(name)
+        [
+          "server-release.yml",
+          "server-update-validation.yml",
+          "installed-transition.yml",
+        ].includes(name)
           ? ["24.15.0", "26.13.0"]
           : ["26.13.0"],
         name,

@@ -142,7 +142,8 @@ function dispatchFixture(
 describe("downstream HTTPS OAuth", () => {
   it("records reported maintenance and recovers on normal contact without requiring sign-in", async () => {
     let now = 1000;
-    const request = vi.fn<HttpsJsonClient>()
+    const request = vi
+      .fn<HttpsJsonClient>()
       .mockImplementationOnce(({ onMaintenance }) => {
         onMaintenance?.(true);
         return Promise.resolve({ result: { isError: true } });
@@ -154,7 +155,8 @@ describe("downstream HTTPS OAuth", () => {
       });
     using fixture = dispatchFixture(request, () => now);
     const { store, authorization } = fixture;
-    const status = () => store.transport(authorization.transportId)?.httpsMaintenance;
+    const status = () =>
+      store.transport(authorization.transportId)?.httpsMaintenance;
     await fixture.call();
     expect(status()).toBe(true);
     now++;
@@ -168,7 +170,8 @@ describe("downstream HTTPS OAuth", () => {
   });
 
   it("reports a confirmed rejection at the acceptance deadline without replaying the operation", async () => {
-    const request = vi.fn<HttpsJsonClient>()
+    const request = vi
+      .fn<HttpsJsonClient>()
       .mockRejectedValueOnce(new HttpsAcceptanceExpired());
     using fixture = dispatchFixture(request, () => 1000);
     await expect(fixture.call("create_project")).rejects.toMatchObject({
@@ -179,31 +182,43 @@ describe("downstream HTTPS OAuth", () => {
     expect(fixture.lastContact()).toBeNull();
   });
 
-  it.each([750, 2_000])("counts %i ms of credential refresh against the acceptance window", async (refreshTime) => {
-    let elapsed = 0;
-    let wallTime = originalExpiry;
-    const request = vi.fn<HttpsJsonClient>()
-      .mockImplementationOnce(() => {
-        elapsed += refreshTime;
-        wallTime -= 5_000;
-        return Promise.resolve({ ...approved, scope: "mcp:read mcp:render" });
-      })
-      .mockImplementationOnce(({ acceptance }) => {
-        expect(acceptance?.before).toBe(originalExpiry + 2_000);
-        expect(acceptance?.remainingMs()).toBe(1_250);
-        return Promise.resolve({ accepted: true });
-      });
-    using fixture = dispatchFixture(request, () => wallTime, () => elapsed);
-    if (refreshTime < 2_000) {
-      await expect(fixture.call("create_project")).resolves.toEqual({ accepted: true });
-      expect(request).toHaveBeenCalledTimes(2);
-      expect(fixture.lastContact()).toBe(wallTime);
-    } else {
-      await expect(fixture.call("create_project")).rejects.toMatchObject({ code: "operation_expired" });
-      expect(request).toHaveBeenCalledOnce();
-      expect(fixture.lastContact()).toBeNull();
-    }
-  });
+  it.each([750, 2_000])(
+    "counts %i ms of credential refresh against the acceptance window",
+    async (refreshTime) => {
+      let elapsed = 0;
+      let wallTime = originalExpiry;
+      const request = vi
+        .fn<HttpsJsonClient>()
+        .mockImplementationOnce(() => {
+          elapsed += refreshTime;
+          wallTime -= 5_000;
+          return Promise.resolve({ ...approved, scope: "mcp:read mcp:render" });
+        })
+        .mockImplementationOnce(({ acceptance }) => {
+          expect(acceptance?.before).toBe(originalExpiry + 2_000);
+          expect(acceptance?.remainingMs()).toBe(1_250);
+          return Promise.resolve({ accepted: true });
+        });
+      using fixture = dispatchFixture(
+        request,
+        () => wallTime,
+        () => elapsed,
+      );
+      if (refreshTime < 2_000) {
+        await expect(fixture.call("create_project")).resolves.toEqual({
+          accepted: true,
+        });
+        expect(request).toHaveBeenCalledTimes(2);
+        expect(fixture.lastContact()).toBe(wallTime);
+      } else {
+        await expect(fixture.call("create_project")).rejects.toMatchObject({
+          code: "operation_expired",
+        });
+        expect(request).toHaveBeenCalledOnce();
+        expect(fixture.lastContact()).toBeNull();
+      }
+    },
+  );
 
   it.each([true, false])(
     "refreshes after a stale access token and only repeats reads (%s)",
@@ -286,28 +301,45 @@ describe("downstream HTTPS OAuth", () => {
     ["renewed", { ...approved, scope: "mcp:read mcp:render" }],
     ["temporarily unavailable", new HttpsResponseError(503)],
     ["revoked", new HttpsResponseError(400, "invalid_grant")],
-  ] as const)("renews before a write when its token could expire in transit (%s)", async (outcome, reply) => {
-    let now = originalExpiry - 2_000;
-    const operations: unknown[] = [];
-    const request = vi.fn<HttpsJsonClient>().mockImplementation(({ url, bearer }) => {
-      if (url.href === connection.tokenEndpoint)
-        return reply instanceof Error ? Promise.reject(reply) : Promise.resolve(reply);
-      operations.push(bearer);
-      // The request reaches the Renderer after a transfer delay.
-      now += 1_999;
-      return Promise.resolve({ accepted: true });
-    });
-    using fixture = dispatchFixture(request, () => now);
-    const call = fixture.call("create_project");
-    if (outcome === "revoked")
-      await expect(call).rejects.toMatchObject({ code: "reauthentication_required" });
-    else await expect(call).resolves.toEqual({ accepted: true });
-    expect(operations).toEqual(
-      outcome === "revoked" ? [] : [outcome === "renewed" ? approved.access_token : "stale-token"],
-    );
-    expect(request.mock.calls.filter(([input]) => input.url.href === connection.tokenEndpoint)).toHaveLength(1);
-    expect(fixture.store.authorization(fixture.authorization.id)?.reauthRequired).toBe(outcome === "revoked");
-  });
+  ] as const)(
+    "renews before a write when its token could expire in transit (%s)",
+    async (outcome, reply) => {
+      let now = originalExpiry - 2_000;
+      const operations: unknown[] = [];
+      const request = vi
+        .fn<HttpsJsonClient>()
+        .mockImplementation(({ url, bearer }) => {
+          if (url.href === connection.tokenEndpoint)
+            return reply instanceof Error
+              ? Promise.reject(reply)
+              : Promise.resolve(reply);
+          operations.push(bearer);
+          // The request reaches the Renderer after a transfer delay.
+          now += 1_999;
+          return Promise.resolve({ accepted: true });
+        });
+      using fixture = dispatchFixture(request, () => now);
+      const call = fixture.call("create_project");
+      if (outcome === "revoked")
+        await expect(call).rejects.toMatchObject({
+          code: "reauthentication_required",
+        });
+      else await expect(call).resolves.toEqual({ accepted: true });
+      expect(operations).toEqual(
+        outcome === "revoked"
+          ? []
+          : [outcome === "renewed" ? approved.access_token : "stale-token"],
+      );
+      expect(
+        request.mock.calls.filter(
+          ([input]) => input.url.href === connection.tokenEndpoint,
+        ),
+      ).toHaveLength(1);
+      expect(
+        fixture.store.authorization(fixture.authorization.id)?.reauthRequired,
+      ).toBe(outcome === "revoked");
+    },
+  );
 
   it("coalesces overlapping 401 recoveries and commits the rotated credentials once", async () => {
     const rejected = deferred<undefined>();
@@ -462,9 +494,9 @@ describe("downstream HTTPS OAuth", () => {
         ),
       );
       const revoked = fixture.revoke();
-      expect(fixture.store.disconnect(fixture.authorization.id, now, true)).toBe(
-        true,
-      );
+      expect(
+        fixture.store.disconnect(fixture.authorization.id, now, true),
+      ).toBe(true);
       refresh.resolve(approved);
       // The operation waiting for the same refresh is not served.
       expect(await settled).toMatchObject({ code: "connection_revoked" });
@@ -474,7 +506,9 @@ describe("downstream HTTPS OAuth", () => {
       );
       expect(request.mock.lastCall?.[0].bearer).toBe(approved.access_token);
       expect(request).toHaveBeenCalledTimes(rejected ? 3 : 2);
-      expect(fixture.store.authorization(fixture.authorization.id)).toBeUndefined();
+      expect(
+        fixture.store.authorization(fixture.authorization.id),
+      ).toBeUndefined();
     },
   );
 
@@ -495,29 +529,32 @@ describe("downstream HTTPS OAuth", () => {
     ).toBe(true);
   });
 
-  it.each([400, 401, 503])("keeps the refresh grant after an unclassified token endpoint HTTP %i", async (status) => {
-    const request = vi
-      .fn<HttpsJsonClient>()
-      .mockRejectedValueOnce(new HttpsResponseError(401))
-      .mockRejectedValueOnce(new HttpsResponseError(status))
-      .mockRejectedValueOnce(new HttpsResponseError(401))
-      .mockResolvedValueOnce(approved)
-      .mockResolvedValueOnce({ accepted: true });
-    using fixture = dispatchFixture(request, () => originalExpiry - 1);
-    await expect(fixture.call()).rejects.toMatchObject({
-      code: "connection_offline",
-    });
-    expect(request).toHaveBeenCalledTimes(2);
-    expect(fixture.credentials()).toMatchObject({
-      generation: 1,
-      refreshToken: "test-refresh",
-    });
-    expect(
-      fixture.store.authorization(fixture.authorization.id)?.reauthRequired,
-    ).toBe(false);
-    await expect(fixture.call()).resolves.toEqual({ accepted: true });
-    expect(fixture.credentials().generation).toBe(2);
-  });
+  it.each([400, 401, 503])(
+    "keeps the refresh grant after an unclassified token endpoint HTTP %i",
+    async (status) => {
+      const request = vi
+        .fn<HttpsJsonClient>()
+        .mockRejectedValueOnce(new HttpsResponseError(401))
+        .mockRejectedValueOnce(new HttpsResponseError(status))
+        .mockRejectedValueOnce(new HttpsResponseError(401))
+        .mockResolvedValueOnce(approved)
+        .mockResolvedValueOnce({ accepted: true });
+      using fixture = dispatchFixture(request, () => originalExpiry - 1);
+      await expect(fixture.call()).rejects.toMatchObject({
+        code: "connection_offline",
+      });
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(fixture.credentials()).toMatchObject({
+        generation: 1,
+        refreshToken: "test-refresh",
+      });
+      expect(
+        fixture.store.authorization(fixture.authorization.id)?.reauthRequired,
+      ).toBe(false);
+      await expect(fixture.call()).resolves.toEqual({ accepted: true });
+      expect(fixture.credentials().generation).toBe(2);
+    },
+  );
 
   it("applies narrowed permissions before retrying a read and only forwards the remaining scopes", async () => {
     const request = vi
@@ -526,14 +563,25 @@ describe("downstream HTTPS OAuth", () => {
       .mockResolvedValueOnce({ ...approved, scope: "mcp:render" })
       .mockResolvedValueOnce({ accepted: true });
     using fixture = dispatchFixture(request, () => 1000);
-    await expect(fixture.call()).rejects.toMatchObject({ code: "insufficient_scope" });
+    await expect(fixture.call()).rejects.toMatchObject({
+      code: "insufficient_scope",
+    });
     expect(request).toHaveBeenCalledTimes(2);
-    expect(fixture.credentials()).toMatchObject({ generation: 2, scopes: ["mcp:render"] });
-    expect(fixture.store.authorization(fixture.authorization.id)?.reauthRequired).toBe(false);
+    expect(fixture.credentials()).toMatchObject({
+      generation: 2,
+      scopes: ["mcp:render"],
+    });
+    expect(
+      fixture.store.authorization(fixture.authorization.id)?.reauthRequired,
+    ).toBe(false);
 
-    await expect(fixture.call("create_project")).resolves.toEqual({ accepted: true });
+    await expect(fixture.call("create_project")).resolves.toEqual({
+      accepted: true,
+    });
     expect(request.mock.calls[2]?.[0].bearer).toBe(approved.access_token);
-    expect(JSON.parse(request.mock.calls[2]?.[0].body?.text ?? "{}")).toMatchObject({
+    expect(
+      JSON.parse(request.mock.calls[2]?.[0].body?.text ?? "{}"),
+    ).toMatchObject({
       scopes: ["mcp:render"],
     });
   });
@@ -576,7 +624,10 @@ describe("downstream HTTPS OAuth", () => {
           );
           return refreshUnavailable
             ? Promise.reject(new HttpsResponseError(401))
-            : Promise.resolve({ ...approved, refresh_token: "rotated-refresh" });
+            : Promise.resolve({
+                ...approved,
+                refresh_token: "rotated-refresh",
+              });
         }
         expect(url.pathname).toBe(rendererRelayDownloadPath);
         if (bearer === "stale-token")
@@ -626,17 +677,22 @@ describe("downstream HTTPS OAuth", () => {
   it.each([
     [403, "insufficient_scope"],
     [404, "renderer_upgrade_required"],
-  ])("keeps the operation error after refreshing and retrying a read (HTTP %i)", async (status, code) => {
-    const request = vi
-      .fn<HttpsJsonClient>()
-      .mockRejectedValueOnce(new HttpsResponseError(401))
-      .mockResolvedValueOnce(approved)
-      .mockRejectedValueOnce(new HttpsResponseError(status));
-    using fixture = dispatchFixture(request, () => 1000);
-    await expect(fixture.call()).rejects.toMatchObject({ code });
-    expect(request).toHaveBeenCalledTimes(3);
-    expect(fixture.store.authorization(fixture.authorization.id)?.reauthRequired).toBe(false);
-  });
+  ])(
+    "keeps the operation error after refreshing and retrying a read (HTTP %i)",
+    async (status, code) => {
+      const request = vi
+        .fn<HttpsJsonClient>()
+        .mockRejectedValueOnce(new HttpsResponseError(401))
+        .mockResolvedValueOnce(approved)
+        .mockRejectedValueOnce(new HttpsResponseError(status));
+      using fixture = dispatchFixture(request, () => 1000);
+      await expect(fixture.call()).rejects.toMatchObject({ code });
+      expect(request).toHaveBeenCalledTimes(3);
+      expect(
+        fixture.store.authorization(fixture.authorization.id)?.reauthRequired,
+      ).toBe(false);
+    },
+  );
 
   it("registers the gateway callback and exchanges a bound code for scoped credentials", async () => {
     let now = 0;

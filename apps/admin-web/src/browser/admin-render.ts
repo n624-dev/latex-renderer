@@ -3,7 +3,10 @@ import {
   responseError,
 } from "../assets/render-script.js";
 import type { AdminRenderMessage } from "../assets/admin-render-messages.js";
-import { uploadMessages, type UploadCatalog } from "../assets/upload-messages.js";
+import {
+  uploadMessages,
+  type UploadCatalog,
+} from "../assets/upload-messages.js";
 
 interface RenderConfig {
   messages: Readonly<Record<AdminRenderMessage, string>>;

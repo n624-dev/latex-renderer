@@ -1,5 +1,12 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -122,31 +129,42 @@ else writeFileSync(target+'.png', png);`,
         if (stage === "blocked-preview")
           await mkdir(join(output, "previews/page-1.png"), { recursive: true });
         const render = execute("sh", [scriptPath], {
-            timeout: 10_000,
-            env: {
-              ...process.env,
-              PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
-              LATEX_ENTRYPOINT: "main.tex",
-              LATEX_OUTPUTS: outputs,
-              ...(code === 0 || stage === "memory-before-preview"
-                ? { LATEX_RENDER_STAGE: "pdf" }
-                : {}),
-              TEST_TIMEOUT_STAGE: stage,
-              TEST_CGROUP_ROOT: cgroup,
-            },
-          });
+          timeout: 10_000,
+          env: {
+            ...process.env,
+            PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+            LATEX_ENTRYPOINT: "main.tex",
+            LATEX_OUTPUTS: outputs,
+            ...(code === 0 || stage === "memory-before-preview"
+              ? { LATEX_RENDER_STAGE: "pdf" }
+              : {}),
+            TEST_TIMEOUT_STAGE: stage,
+            TEST_CGROUP_ROOT: cgroup,
+          },
+        });
         if (code === 0) {
           await render;
-          expect(await readFile(join(output, "result.pdf"), "utf8")).toMatch(/^%PDF-/);
-          expect(JSON.parse(await readFile(join(output, ".preview-info.json"), "utf8"))).toEqual(
+          expect(await readFile(join(output, "result.pdf"), "utf8")).toMatch(
+            /^%PDF-/,
+          );
+          expect(
+            JSON.parse(
+              await readFile(join(output, ".preview-info.json"), "utf8"),
+            ),
+          ).toEqual(
             stage === "valid-preview"
               ? { schemaVersion: 1, pages: 1, dpi: 150 }
-              : { schemaVersion: 2, pages: 1, dpi: 150, firstPage: "on-demand" },
+              : {
+                  schemaVersion: 2,
+                  pages: 1,
+                  dpi: 150,
+                  firstPage: "on-demand",
+                },
           );
           if (stage === "valid-preview")
-            expect(await readFile(join(output, "previews/page-1.png"), "hex")).toBe(
-              "89504e470d0a1a0a",
-            );
+            expect(
+              await readFile(join(output, "previews/page-1.png"), "hex"),
+            ).toBe("89504e470d0a1a0a");
           expect(await readdir(join(output, "previews"))).toEqual(
             stage === "blocked-preview" || stage === "valid-preview"
               ? ["page-1.png"]

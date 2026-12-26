@@ -35,7 +35,12 @@ export class ProjectStorage {
     includeRetainedJobMetadataInTotals = false,
   ) {
     return this.db.readSnapshot(() =>
-      this.readUsage(actor, projectId, defaultMaxBytes, includeRetainedJobMetadataInTotals),
+      this.readUsage(
+        actor,
+        projectId,
+        defaultMaxBytes,
+        includeRetainedJobMetadataInTotals,
+      ),
     );
   }
 
@@ -90,7 +95,11 @@ export class ProjectStorage {
     SELECT visible_references.*,totals.* FROM visible_references CROSS JOIN totals
     ORDER BY sourceId,kind,projectId,referenceId LIMIT :limit`,
       )
-      .all({ projectId, userId: actor.userId, limit: MAX_SOURCE_REFERENCES + 1 }) as ({
+      .all({
+        projectId,
+        userId: actor.userId,
+        limit: MAX_SOURCE_REFERENCES + 1,
+      }) as ({
       sourceId: string;
       archiveBytes: number;
       referenceId: string;
@@ -134,7 +143,9 @@ export class ProjectStorage {
     const { visible, quotaOnly, retainedVisibleJobMetadataBytes } =
       this.db.jobs.describeStorageQuota(actor.userId, enforced);
     // v1.7.4 included metadata from expired and deleted Jobs in the account totals.
-    const retainedBytes = includeRetainedJobMetadataInTotals ? retainedVisibleJobMetadataBytes : 0;
+    const retainedBytes = includeRetainedJobMetadataInTotals
+      ? retainedVisibleJobMetadataBytes
+      : 0;
     return {
       projectId,
       measuredAt: nowIso(),
@@ -326,7 +337,10 @@ export class ProjectStorage {
       const timestamp = nowIso();
       const requestHash = sha256Hex(JSON.stringify([...revisions].sort()));
       const receipt = this.cleanupReceipt(
-        actor, projectId, expectedHash, timestamp,
+        actor,
+        projectId,
+        expectedHash,
+        timestamp,
       );
       if (receipt) {
         if (receipt.requestHash !== requestHash)
@@ -495,7 +509,11 @@ export class ProjectStorage {
     timestamp: string,
   ) {
     const record = this.db.security.idempotency(
-      "user", actor.userId, cleanupOperation, planHash, timestamp,
+      "user",
+      actor.userId,
+      cleanupOperation,
+      planHash,
+      timestamp,
     );
     if (record?.resource_id !== projectId || record.response_json === null)
       return undefined;

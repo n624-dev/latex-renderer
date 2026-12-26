@@ -32,17 +32,23 @@ const sourcePaths = new Set([
 
 function editResult(...inputs: string[]) {
   return `SyncTeX result begin
-${inputs.map((input, index) => `Output:/work/pdf/result.pdf
+${inputs
+  .map(
+    (input, index) => `Output:/work/pdf/result.pdf
 Input:${input}
 Line:${index + 1}
 Column:1
-`).join("")}SyncTeX result end
+`,
+  )
+  .join("")}SyncTeX result end
 `;
 }
 
 function lookupRecordedInputs(path: string, inputs: string[]) {
   const result = spawnSync("awk", [syncInputLookupProgram], {
-    input: inputs.map((input, index) => `Input:${index + 1}:${input}\n`).join(""),
+    input: inputs
+      .map((input, index) => `Input:${index + 1}:${input}\n`)
+      .join(""),
     env: { ...process.env, SYNC_PATH: path },
     encoding: "utf8",
   });
@@ -198,9 +204,9 @@ SyncTeX result end
 
   it("passes the requested path to awk without escape processing", () => {
     const path = String.raw`dir\name\t.tex`;
-    expect(lookupRecordedInputs(path, [`./${path}`, "dir\\name\t.tex"])).toEqual(
-      [`./${path}`],
-    );
+    expect(
+      lookupRecordedInputs(path, [`./${path}`, "dir\\name\t.tex"]),
+    ).toEqual([`./${path}`]);
   });
 
   it("lists each distinct spelling of the requested file in map order, bounded", () => {
@@ -249,7 +255,9 @@ SyncTeX result end
     await writeFile(
       join(work, "pdf/result.synctex.gz"),
       gzipSync(
-        spellings.map((input, index) => `Input:${index + 1}:${input}\n`).join(""),
+        spellings
+          .map((input, index) => `Input:${index + 1}:${input}\n`)
+          .join(""),
       ),
     );
     await writeFile(
@@ -267,10 +275,7 @@ input=\${3#10:0:}
 printf '%s\\n' "$input" >> "${root}/queries"
 page=0
 ${spellings
-  .map(
-    (input, index) =>
-      `[ "$input" = '${input}' ] && page=${index + 1}`,
-  )
+  .map((input, index) => `[ "$input" = '${input}' ] && page=${index + 1}`)
   .join("\n")}
 printf 'SyncTeX result begin\\nOutput:result.pdf\\nPage:%s\\nx:10\\ny:20\\nSyncTeX result end\\n' "$page"
 case " ${failing.join(" ")} " in *" $page "*) exit 1 ;; esac
@@ -325,7 +330,10 @@ exit 0
       "./chapter.tex",
     ]);
     expect(run.status, run.stderr).toBe(0);
-    expect(run.queries).toEqual([`${run.work}/input/./chapter.tex`, "./chapter.tex"]);
+    expect(run.queries).toEqual([
+      `${run.work}/input/./chapter.tex`,
+      "./chapter.tex",
+    ]);
     expect(run.result).toMatchObject({
       state: "candidate",
       locations: [
@@ -336,7 +344,11 @@ exit 0
   });
 
   it("keeps the other spellings when one query fails and fails only when all do", async () => {
-    const spellings = ["./chapter.tex", "chapter.tex", "{work}/input/chapter.tex"];
+    const spellings = [
+      "./chapter.tex",
+      "chapter.tex",
+      "{work}/input/chapter.tex",
+    ];
     const partial = await runSyncLookup(spellings, [1]);
     expect(partial.status, partial.stderr).toBe(0);
     expect(partial.queries).toHaveLength(3);
@@ -394,7 +406,9 @@ exit 0
       );
       await rm(join(root, "second-link"));
       await rm(join(root, "source-map-result"));
-      expect(spawnSync("mkfifo", [join(root, "source-map-result")]).status).toBe(0);
+      expect(
+        spawnSync("mkfifo", [join(root, "source-map-result")]).status,
+      ).toBe(0);
       await expect(readSyncResult(root, query, new Set())).rejects.toThrow(
         "Invalid SyncTeX response",
       );

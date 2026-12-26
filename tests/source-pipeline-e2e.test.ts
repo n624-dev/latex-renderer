@@ -24,7 +24,15 @@ import type { AdminDependencies } from "../apps/admin-api/src/types.js";
 import { defined } from "./helpers/assert-defined.js";
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdir, open, readFile, readdir, stat, writeFile, type FileHandle } from "node:fs/promises";
+import {
+  mkdir,
+  open,
+  readFile,
+  readdir,
+  stat,
+  writeFile,
+  type FileHandle,
+} from "node:fs/promises";
 import { zipIntakeWorkspaces } from "./fixtures/zip-intake.js";
 import { dirname, join } from "node:path";
 import {
@@ -70,8 +78,17 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
       try {
         const result = await runRendererStage(
           f.database,
-          { ...f.config, maxOutputBytes: 3 * 65_536, maxOutputFileCount: 2, maxOutputDirectoryCount: 2 },
-          { id: "job_output_capacity", lease_generation: 1, entrypoint: "main.tex" },
+          {
+            ...f.config,
+            maxOutputBytes: 3 * 65_536,
+            maxOutputFileCount: 2,
+            maxOutputDirectoryCount: 2,
+          },
+          {
+            id: "job_output_capacity",
+            lease_generation: 1,
+            entrypoint: "main.tex",
+          },
           f.root,
           staging,
           {
@@ -93,7 +110,12 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         expect(result).toMatchObject({ exitCode: 0, timedOut: false });
         expect((await stat(join(staging, "first"))).size).toBe(2 * 65_536);
         expect((await stat(join(staging, "second"))).size).toBe(65_536);
-        expect((await readdir(staging)).sort()).toEqual(["first", "one", "second", "two"]);
+        expect((await readdir(staging)).sort()).toEqual([
+          "first",
+          "one",
+          "second",
+          "two",
+        ]);
       } finally {
         await f.close();
       }
@@ -124,7 +146,11 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
       [{ path: "main.tex", text: pipelineDocument() }],
     );
     const admitJobs = async () => {
-      const upload = await f.client.createTicket(1, "a".repeat(64), randomUUID());
+      const upload = await f.client.createTicket(
+        1,
+        "a".repeat(64),
+        randomUUID(),
+      );
       const ready = await f.sibling.createSourceJob(
         source.id,
         "main.tex",
@@ -133,13 +159,19 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
       return [upload.jobId, ready.jobId];
     };
     const before = await admitJobs();
-    system.updateConfig(actor, { key, value: 12, reason: "Shorten result retention" });
+    system.updateConfig(actor, {
+      key,
+      value: 12,
+      reason: "Shorten result retention",
+    });
     const after = await admitJobs();
     system.resetConfig(actor, { key, reason: "Restore host retention" });
     const reset = await admitJobs();
 
     const recorded = (ids: string[]) =>
-      ids.map((id) => defined(f.database.jobs.get(id)).artifact_retention_hours);
+      ids.map(
+        (id) => defined(f.database.jobs.get(id)).artifact_retention_hours,
+      );
     expect(recorded(before)).toEqual([48, 48]);
     expect(recorded(after)).toEqual([12, 12]);
     expect(recorded(reset)).toEqual([48, 48]);
@@ -159,7 +191,8 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           outputs: ["pdf", "svg"],
         });
         const schema =
-          rendererMcpToolDefinitions(1_000_000).get_render_manifest.outputSchema;
+          rendererMcpToolDefinitions(1_000_000).get_render_manifest
+            .outputSchema;
         const manifest = async () => {
           const result = await f.renders.renderManifest(identity, id);
           schema.parse({
@@ -258,7 +291,9 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
       const expected = (offset: number) => ({
         mode,
         epochSeconds:
-          mode === "latest" ? admittedAt + offset : Date.parse(fixedDate) / 1000,
+          mode === "latest"
+            ? admittedAt + offset
+            : Date.parse(fixedDate) / 1000,
       });
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(admittedAt * 1000);
@@ -266,7 +301,8 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         const { id } = await f.renders.createRender(identity, {
           inlineSource: pipelineDocument(),
           outputs: ["pdf", "svg"],
-          reproducibility: mode === "latest" ? { mode } : { mode, date: fixedDate },
+          reproducibility:
+            mode === "latest" ? { mode } : { mode, date: fixedDate },
         });
         const manifest = () => f.renders.renderManifest(identity, id);
         expect((await manifest()).workerObservations).toEqual([]);
@@ -286,7 +322,9 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           { stage: "svg", svgAttempt: 1, appliedReproducibility: expected(4) },
         ]);
         f.renders.retrySvgRender(identity, id, randomUUID());
-        expect((await manifest()).workerObservations).toEqual(first.workerObservations);
+        expect((await manifest()).workerObservations).toEqual(
+          first.workerObservations,
+        );
         vi.setSystemTime((admittedAt + 6) * 1000);
         await f.runNext();
         const retried = await manifest();
@@ -296,17 +334,25 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           version: 1,
           sha256: expect.stringMatching(/^[a-f0-9]{64}$/) as unknown,
         });
-        expect(retried.appliedPdfSettingsFingerprint).toEqual(first.appliedPdfSettingsFingerprint);
-        expect(retried.workerObservations[0]).toEqual(first.workerObservations[0]);
+        expect(retried.appliedPdfSettingsFingerprint).toEqual(
+          first.appliedPdfSettingsFingerprint,
+        );
+        expect(retried.workerObservations[0]).toEqual(
+          first.workerObservations[0],
+        );
         expect(retried.workerObservations[1]).toMatchObject({
           svgAttempt: 2,
           appliedReproducibility: expected(6),
         });
         expect(retried.pdfSvgMatch).toBe("not_checked");
-        expect(vi.mocked(docker.spawnRenderer).mock.calls.map(
-          ([config]) => config.reproducibilityEpoch,
-        )).toEqual([2, 4, 6].map((offset) => expected(offset).epochSeconds));
-        rendererMcpToolDefinitions(1_000_000).get_render_manifest.outputSchema.parse({
+        expect(
+          vi
+            .mocked(docker.spawnRenderer)
+            .mock.calls.map(([config]) => config.reproducibilityEpoch),
+        ).toEqual([2, 4, 6].map((offset) => expected(offset).epochSeconds));
+        rendererMcpToolDefinitions(
+          1_000_000,
+        ).get_render_manifest.outputSchema.parse({
           operation: "get_render_manifest",
           success: true,
           result: retried,
@@ -339,9 +385,10 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         f.config.reproducibilityEpoch = admittedAt;
         f.failNextSvg(83);
         await f.runNext();
-        const spawnedEpochs = () => vi.mocked(docker.spawnRenderer).mock.calls.map(
-          ([config]) => config.reproducibilityEpoch,
-        );
+        const spawnedEpochs = () =>
+          vi
+            .mocked(docker.spawnRenderer)
+            .mock.calls.map(([config]) => config.reproducibilityEpoch);
         expect(spawnedEpochs()).toEqual([admittedAt, admittedAt]);
         delete f.config.reproducibilityEpoch;
         const original = await f.renders.renderManifest(identity, staged.id);
@@ -385,7 +432,9 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         const retried = await f.renders.renderManifest(identity, staged.id);
         expect(retried.status).toBe("succeeded");
         expect(retried.canonicalPdf).toEqual(original.canonicalPdf);
-        expect(retried.reproducibilityPolicy?.latestDatePolicy).toBe("job_admission");
+        expect(retried.reproducibilityPolicy?.latestDatePolicy).toBe(
+          "job_admission",
+        );
         expect(retried.workerObservations).toMatchObject([
           { stage: "pdf", appliedReproducibility: null },
           { stage: "svg", svgAttempt: 2, appliedReproducibility: expected },
@@ -428,10 +477,12 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
       ] as const) {
         const manifest = await f.renders.renderManifest(identity, jobId);
         expect(manifest.status).toBe("succeeded");
-        expect(manifest.workerObservations).toMatchObject([{
-          stage: "pdf",
-          appliedReproducibility: { mode: "latest", epochSeconds },
-        }]);
+        expect(manifest.workerObservations).toMatchObject([
+          {
+            stage: "pdf",
+            appliedReproducibility: { mode: "latest", epochSeconds },
+          },
+        ]);
         targets.push({ jobId, pdfSha256: defined(manifest.pdfSha256) });
         if (realPipelineImage !== undefined) {
           const date = new Date(epochSeconds * 1000);
@@ -443,7 +494,8 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
       }
       const before = defined(targets[0]);
       const after = defined(targets[1]);
-      const compare = () => f.renders.comparePdfInspections(identity, before, after);
+      const compare = () =>
+        f.renders.comparePdfInspections(identity, before, after);
       expect(compare().appliedDateComparison).toEqual({
         status: "changed_observation",
         beforeEpochSeconds: admittedAt + 60,
@@ -451,10 +503,14 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
       });
       // A legacy observation does not establish when the PDF compiler ran.
       f.database.raw
-        .prepare("UPDATE job_stage_observations SET container_sample_json=NULL WHERE job_id=? AND stage='pdf'")
+        .prepare(
+          "UPDATE job_stage_observations SET container_sample_json=NULL WHERE job_id=? AND stage='pdf'",
+        )
         .run(id);
       const legacy = await f.renders.renderManifest(identity, id);
-      expect(legacy.workerObservations[0]).toMatchObject({ appliedReproducibility: null });
+      expect(legacy.workerObservations[0]).toMatchObject({
+        appliedReproducibility: null,
+      });
       expect(legacy.settingsFingerprint).toMatch(/^[a-f0-9]{64}$/);
       expect(legacy.appliedPdfSettingsFingerprint).toBeUndefined();
       expect(compare().appliedDateComparison).toEqual({
@@ -772,7 +828,11 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
               path: "main.tex",
               text: [
                 "\\documentclass{article}",
-                "\\usepackage[" + paper + ",left=" + left + ",right=20mm]{geometry}",
+                "\\usepackage[" +
+                  paper +
+                  ",left=" +
+                  left +
+                  ",right=20mm]{geometry}",
                 "\\usepackage{unicode-math}",
                 "\\usepackage{hyperref}",
                 "\\input{body-font.tex}",
@@ -1168,9 +1228,11 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         });
         expect(
           f.database.raw
-            .prepare(`SELECT (SELECT count(*) FROM jobs) AS jobs,
+            .prepare(
+              `SELECT (SELECT count(*) FROM jobs) AS jobs,
                              (SELECT count(*) FROM projects) AS projects,
-                             (SELECT count(*) FROM sources) AS sources`)
+                             (SELECT count(*) FROM sources) AS sources`,
+            )
             .get(),
         ).toMatchObject({ jobs: 0, projects: 0, sources: 0 });
 
@@ -1300,7 +1362,10 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         await preview(false, "First paragraph.");
         await cache.editDocument({ body: "Edited paragraph." });
         await preview(true, "Edited paragraph.");
-        await cache.saveText("refs.bib", cacheBibliography("Updated Reference"));
+        await cache.saveText(
+          "refs.bib",
+          cacheBibliography("Updated Reference"),
+        );
         const withBlack = await preview(false, "Updated Reference");
         await cache.replaceImage();
         const withWhite = await preview(false, "Updated Reference");
@@ -1320,8 +1385,13 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
       try {
         const original = await cache.preview(false);
         cache.database.raw
-          .prepare("UPDATE jobs SET completed_at=?,artifact_retention_hours=72 WHERE id=?")
-          .run(new Date(Date.now() - 48 * 3_600_000).toISOString(), original.jobId);
+          .prepare(
+            "UPDATE jobs SET completed_at=?,artifact_retention_hours=72 WHERE id=?",
+          )
+          .run(
+            new Date(Date.now() - 48 * 3_600_000).toISOString(),
+            original.jobId,
+          );
         expect(cache.queue()).toMatchObject({
           jobId: original.jobId,
           reused: true,
@@ -2254,7 +2324,10 @@ Measured sandbox. $x^2+y^2=z^2$
       expect(discovered).toEqual(limits);
       expect(archive.length).toBeGreaterThan(20 * MIB);
       expect(() => inspectZipCandidates(archive)).toThrow(
-        expect.objectContaining({ code: "zipSize", values: { limit: 20 * MIB } }),
+        expect.objectContaining({
+          code: "zipSize",
+          values: { limit: 20 * MIB },
+        }),
       );
       expect(inspectZipCandidates(archive, discovered)).toMatchObject({
         files: 501,
@@ -2348,8 +2421,16 @@ Measured sandbox. $x^2+y^2=z^2$
         expect(archive.length).toBeLessThan(limits.maxUploadBytes);
         expect(() => inspectZipCandidates(archive, limits)).toThrow(
           expect.objectContaining({
-            code: boundary === "individual file" ? "zipMemberSize" : "zipExpandedSize",
-            values: { limit: boundary === "individual file" ? limits.maxUploadBytes : limits.maxExtractedBytes },
+            code:
+              boundary === "individual file"
+                ? "zipMemberSize"
+                : "zipExpandedSize",
+            values: {
+              limit:
+                boundary === "individual file"
+                  ? limits.maxUploadBytes
+                  : limits.maxExtractedBytes,
+            },
           }),
         );
         await expect(uploadProjectSource(f.client, path)).rejects.toMatchObject(
@@ -2458,31 +2539,49 @@ Measured sandbox. $x^2+y^2=z^2$
 
   it("reports the limit and keeps the reservation when removing a rejected upload is not durable", async () => {
     const f = await sourcePipelineFixture(
-      { maxUploadBytes: 1024, maxExtractedBytes: 1024, maxFileCount: 1, maxZipEntries: 1 },
+      {
+        maxUploadBytes: 1024,
+        maxExtractedBytes: 1024,
+        maxFileCount: 1,
+        maxZipEntries: 1,
+      },
       { inProcess: true },
     );
     try {
       const archive = zipStoredFiles(
-        ["main.tex", "other.tex"].map((name) => ({ name, bytes: Buffer.from("x") })), 2,
+        ["main.tex", "other.tex"].map((name) => ({
+          name,
+          bytes: Buffer.from("x"),
+        })),
+        2,
       );
       const path = join(f.root, "rejected.zip");
       await writeFile(path, archive);
       const source = await f.client.createSource(
-        archive.length, createHash("sha256").update(archive).digest("hex"), randomUUID(),
+        archive.length,
+        createHash("sha256").update(archive).digest("hex"),
+        randomUUID(),
       );
       const probe = await open(path);
-      const prototype = Object.getPrototypeOf(probe) as Pick<FileHandle, "sync">;
+      const prototype = Object.getPrototypeOf(probe) as Pick<
+        FileHandle,
+        "sync"
+      >;
       await probe.close();
-      using sync = vi.spyOn(prototype, "sync").mockRejectedValue(
-        Object.assign(new Error("Injected EIO"), { code: "EIO" }),
-      );
+      using sync = vi
+        .spyOn(prototype, "sync")
+        .mockRejectedValue(
+          Object.assign(new Error("Injected EIO"), { code: "EIO" }),
+        );
       await expect(
         f.client.uploadSource(source, path, archive.length),
       ).rejects.toMatchObject({ code: "ZIP_TOO_MANY_ENTRIES" });
       expect(sync).toHaveBeenCalled();
       expect(f.database.sources.get(source.sourceId)?.status).toBe("reserved");
       expect(
-        f.database.raw.prepare("SELECT state, claim_owner FROM source_upload_nonces").all(),
+        f.database.raw
+          .prepare("SELECT state, claim_owner FROM source_upload_nonces")
+          .all(),
       ).toEqual([{ state: "released", claim_owner: null }]);
     } finally {
       await f.close();
@@ -2695,7 +2794,10 @@ async function draftCacheFixture(externalBibliography = false) {
       },
       async preview(
         warm: boolean,
-        { clean = false, cacheStored = !clean }: {
+        {
+          clean = false,
+          cacheStored = !clean,
+        }: {
           clean?: boolean;
           cacheStored?: boolean;
         } = {},
@@ -2734,7 +2836,9 @@ async function draftCacheFixture(externalBibliography = false) {
           console.log(JSON.stringify(stages[0]));
         if (realPipelineImage !== undefined)
           expect(
-            compileLog.includes("renderer: work cache used (input media checks)"),
+            compileLog.includes(
+              "renderer: work cache used (input media checks)",
+            ),
             compileLog,
           ).toBe(warm);
         const pdf = defined(

@@ -26,4 +26,7 @@ export function assertApplicationUpdatePath(
 export function serverDirectory(version: string): string;
 export function managedRelease(version: string): boolean;
 export function serverArchive(version: string): string;
-export function serverAsset<T extends { name: string }>(assets: readonly T[], expected: string): T | null;
+export function serverAsset<T extends { name: string }>(
+  assets: readonly T[],
+  expected: string,
+): T | null;

@@ -108,8 +108,10 @@ describe("admin API cleanup", () => {
     );
     for (const [scope, label] of Object.entries(projectScopes)) {
       expect(apiKeyScopeSchema.parse(scope)).toBe(scope);
-      expect(adminScript).toContain(
-        `['${scope}', adminMessage("${label}"), false]`,
+      expect(adminScript).toMatch(
+        new RegExp(
+          String.raw`\[\s*["']${scope}["'],\s*adminMessage\(["']${label}["']\),\s*false,?\s*\]`,
+        ),
       );
       expect(
         createApiKeySchema.parse({ name: "project", scopes: [scope] }).scopes,
@@ -155,19 +157,25 @@ describe("admin API cleanup", () => {
       "Content-Type": "application/json",
     };
 
-    const enable = await app.request("/admin/api/v1/users/user_disabled/enable", {
-      method: "POST",
-      headers,
-      body: "{}",
-    });
+    const enable = await app.request(
+      "/admin/api/v1/users/user_disabled/enable",
+      {
+        method: "POST",
+        headers,
+        body: "{}",
+      },
+    );
     expect(enable.status).toBe(200);
     expect(database.users.get("user_disabled")?.status).toBe("active");
 
-    const unlock = await app.request("/admin/api/v1/users/user_disabled/unlock", {
-      method: "POST",
-      headers,
-      body: "{}",
-    });
+    const unlock = await app.request(
+      "/admin/api/v1/users/user_disabled/unlock",
+      {
+        method: "POST",
+        headers,
+        body: "{}",
+      },
+    );
     expect(unlock.status).toBe(404);
     expect(
       database.raw
@@ -751,38 +759,49 @@ describe("admin API cleanup", () => {
       totalPages: 0,
       items: [],
     });
-    const keys = await app.request("/admin/api/v1/system/ticket-keys", { headers });
+    const keys = await app.request("/admin/api/v1/system/ticket-keys", {
+      headers,
+    });
     await expect(keys.json()).resolves.toEqual({
       activeKid: "v2",
       verificationKids: ["v1"],
       minRevocationSeconds: 2100,
     });
-    const active = await app.request("/admin/api/v1/system/ticket-keys/v2/revoke", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        reason: "rotation",
-        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-      }),
-    });
+    const active = await app.request(
+      "/admin/api/v1/system/ticket-keys/v2/revoke",
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          reason: "rotation",
+          expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        }),
+      },
+    );
     expect(active.status).toBe(409);
-    const short = await app.request("/admin/api/v1/system/ticket-keys/v1/revoke", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        reason: "rotation",
-        expiresAt: new Date(Date.now() + 1_800_000).toISOString(),
-      }),
-    });
+    const short = await app.request(
+      "/admin/api/v1/system/ticket-keys/v1/revoke",
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          reason: "rotation",
+          expiresAt: new Date(Date.now() + 1_800_000).toISOString(),
+        }),
+      },
+    );
     expect(short.status).toBe(400);
-    const old = await app.request("/admin/api/v1/system/ticket-keys/v1/revoke", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        reason: "rotation",
-        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-      }),
-    });
+    const old = await app.request(
+      "/admin/api/v1/system/ticket-keys/v1/revoke",
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          reason: "rotation",
+          expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        }),
+      },
+    );
     expect(old.status).toBe(200);
   });
 });
@@ -1052,12 +1071,16 @@ describe("public and administrative Web", () => {
     expect(adminScript).toContain("showModal()");
     expect(adminScript).toContain("renderScopes");
     expect(adminScript).toContain("adminScopes");
-    expect(adminScript).toContain("pageSize:'50'");
-    expect(adminScript).toContain("jobTerminal.has(job.status)&&job.source_id");
-    expect(adminScript).toContain(
-      "jobTerminal=new Set(['succeeded','failed','timeout','canceled','rejected','expired'])",
+    expect(adminScript).toMatch(
+      /new URLSearchParams\(\{\s*pageSize:\s*["']50["']\s*\}\)/,
     );
-    expect(adminScript).toContain("params.get('job')");
+    expect(adminScript).toMatch(
+      /jobTerminal\.has\(job\.status\)\s*&&\s*job\.source_id/,
+    );
+    expect(adminScript).toMatch(
+      /jobTerminal\s*=\s*new Set\(\[\s*["']succeeded["'],\s*["']failed["'],\s*["']timeout["'],\s*["']canceled["'],\s*["']rejected["'],\s*["']expired["'],?\s*\]\)/,
+    );
+    expect(adminScript).toMatch(/params\.get\(["']job["']\)/);
     expect(adminScript).toContain("await jobDetail(requested)");
     const markup = adminScript.replaceAll(String.raw`\"`, '"');
     expect(markup).toContain('name="actor"');

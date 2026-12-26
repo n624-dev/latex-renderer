@@ -173,7 +173,8 @@ it("exits nonzero with the original operation ID when persistence is unconfirmed
   const operation = {
     id,
     status: "unconfirmed",
-    error: "Restart the Update Manager and inspect the active release before retrying",
+    error:
+      "Restart the Update Manager and inspect the active release before retrying",
     outcome: { application: "unconfirmed", complete: false },
   };
   const result = await run("apply", [operation]);
@@ -222,7 +223,8 @@ it.each([
   {
     status: 503,
     code: "UPDATE_STATE_RECOVERY_REQUIRED",
-    message: "Update Manager could not confirm durable storage. Restart the Update Manager and verify its state before retrying",
+    message:
+      "Update Manager could not confirm durable storage. Restart the Update Manager and verify its state before retrying",
   },
 ])(
   "reports the $code policy error and reads back manager state",
@@ -242,7 +244,10 @@ it.each([
     const persisted = {
       policy: { channel: "stable", mode: "automatic" },
       lastOperationId: id,
-      persistenceError: failure.code === "UPDATE_STATE_RECOVERY_REQUIRED" ? failure.message : null,
+      persistenceError:
+        failure.code === "UPDATE_STATE_RECOVERY_REQUIRED"
+          ? failure.message
+          : null,
     };
     const status = await run("status", [persisted]);
     expect(status.code).toBe(0);
@@ -254,13 +259,18 @@ it.each([
 );
 
 it("explains notify mode and preserves machine-readable status", async () => {
-  const state = { policy: { mode: "notify", channel: "stable" }, policyReason: "preflight" };
+  const state = {
+    policy: { mode: "notify", channel: "stable" },
+    policyReason: "preflight",
+  };
   const human = await run("status", [state]);
   expect(human.stderr).toContain("Preflight switched updates to notify only");
   expect(human.stderr).toContain("Automatic updates resume");
   const json = await run("status", [state], undefined, true);
   expect(json.stderr).toBe("");
   expect(JSON.parse(json.stdout)).toEqual(state);
-  const rollback = await run("status", [{ ...state, policyReason: "rollback" }]);
+  const rollback = await run("status", [
+    { ...state, policyReason: "rollback" },
+  ]);
   expect(rollback.stderr).toContain("Rollback switched updates to notify only");
 });

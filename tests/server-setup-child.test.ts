@@ -128,7 +128,8 @@ describe.skipIf(process.platform !== "linux")(
       await expect(
         request(
           "process.on('SIGTERM',()=>process.exit(0)); setInterval(()=>{},1000);",
-          "", { timeoutMs: 2000 },
+          "",
+          { timeoutMs: 2000 },
         ),
       ).rejects.toThrow("timed out");
     });
@@ -154,7 +155,9 @@ describe.skipIf(process.platform !== "linux")(
       const wrapper = `require('node:fs').writeFileSync(${JSON.stringify(join(root, "leader"))},String(process.pid));
       require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(descendant)}],{stdio:'ignore'});
       process.on('SIGTERM',()=>process.exit(0)); setInterval(()=>{},1000);`;
-      await expect(request(wrapper, "", { timeoutMs: 2000 })).rejects.toThrow("timed out");
+      await expect(request(wrapper, "", { timeoutMs: 2000 })).rejects.toThrow(
+        "timed out",
+      );
       await assertNotRunning(
         Number(await readFile(join(root, "leader"), "utf8")),
       );
@@ -210,7 +213,11 @@ describe.skipIf(process.platform !== "linux")(
       const hook = Symbol.for("latex-renderer.runRecovery");
       const scope = globalThis as unknown as Record<symbol, unknown>;
       scope[hook] = {
-        spawnSystem: (command: string, args: string[], options: SpawnOptions) => {
+        spawnSystem: (
+          command: string,
+          args: string[],
+          options: SpawnOptions,
+        ) => {
           const child = spawn(command, args, options);
           // The caller attaches its handlers before the next tick.
           process.nextTick(() =>

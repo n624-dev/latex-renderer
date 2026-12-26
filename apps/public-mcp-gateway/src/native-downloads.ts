@@ -10,12 +10,23 @@ export function declaresFiles(
   envelope: Record<string, unknown> | undefined,
   direction: "upload" | "download",
 ): boolean {
-  if (envelope?.["io.modelcontextprotocol/protocolVersion"] !== fileProtocolVersion)
+  if (
+    envelope?.["io.modelcontextprotocol/protocolVersion"] !==
+    fileProtocolVersion
+  )
     return false;
   const capabilities = envelope["io.modelcontextprotocol/clientCapabilities"];
-  const extensions = isRecord(capabilities) ? capabilities.extensions : undefined;
-  const settings = isRecord(extensions) ? extensions[filesExtension] : undefined;
-  return isRecord(settings) && !("revision" in settings) && isRecord(settings[direction]);
+  const extensions = isRecord(capabilities)
+    ? capabilities.extensions
+    : undefined;
+  const settings = isRecord(extensions)
+    ? extensions[filesExtension]
+    : undefined;
+  return (
+    isRecord(settings) &&
+    !("revision" in settings) &&
+    isRecord(settings[direction])
+  );
 }
 
 export interface GatewayDownload {
@@ -30,7 +41,11 @@ export function withNativeDownloads(
   envelope: Record<string, unknown> | undefined,
   maxBytes: number,
 ): CallToolResult {
-  if (!links.length || envelope?.["io.modelcontextprotocol/protocolVersion"] !== fileProtocolVersion)
+  if (
+    !links.length ||
+    envelope?.["io.modelcontextprotocol/protocolVersion"] !==
+      fileProtocolVersion
+  )
     return result;
   if (declaresFiles(envelope, "download")) {
     const available = links.flatMap(({ target, file, url }) => {

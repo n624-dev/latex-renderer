@@ -140,17 +140,20 @@ describe("server setup runtime review", () => {
       expect(f.active.has("latex-renderer-worker.service")).toBe(false);
       expect(await f.store.environment()).toBe(contents);
       const environment = parseEnv(contents);
-      const { configuredMode } = outputSettings.rendererOutputSettings(environment);
+      const { configuredMode } =
+        outputSettings.rendererOutputSettings(environment);
       attempts.push(configuredMode);
       vi.spyOn(outputSettings, "readRendererOutputState").mockReturnValue({
-        backend: configuredMode === "project-quota" ? "unavailable" : "monitored",
+        backend:
+          configuredMode === "project-quota" ? "unavailable" : "monitored",
         configuredMode,
         profile: outputSettings.rendererOutputProfile(environment),
       });
       prepareRendererOutputIfChanged(environment);
     };
-    await expect(applyServerSetupChange(f.store, f.host, prepared.envelope))
-      .rejects.toThrow("recovery completed");
+    await expect(
+      applyServerSetupChange(f.store, f.host, prepared.envelope),
+    ).rejects.toThrow("recovery completed");
     expect(attempts).toEqual(["project-quota", "auto"]);
     expect(await f.store.environment()).toBe(before);
     expect(await f.store.journal()).toBeNull();
@@ -159,9 +162,8 @@ describe("server setup runtime review", () => {
 
   it("applies a settings change on a host with managed ingress settings (mocked services)", async () => {
     const f = await fixture();
-    const { managedIngressFixtureEnvironment } = await import(
-      "../deploy/ci/retained-ingress-fixture.mjs"
-    );
+    const { managedIngressFixtureEnvironment } =
+      await import("../deploy/ci/retained-ingress-fixture.mjs");
     const managed = managedIngressFixtureEnvironment(before);
     await writeFile(f.environmentPath, managed);
     const current = importServerSetupReview(managed);
@@ -170,28 +172,41 @@ describe("server setup runtime review", () => {
       ...current,
       runtime: {
         ...current.runtime,
-        limits: { ...current.runtime.limits, maxQueueLength: current.runtime.limits.maxQueueLength + 1 },
+        limits: {
+          ...current.runtime.limits,
+          maxQueueLength: current.runtime.limits.maxQueueLength + 1,
+        },
       },
     });
     await applyServerSetupChange(f.store, f.host, prepared.envelope);
-    expect(importServerSetupReview(await f.store.environment()).runtime.limits.maxQueueLength).toBe(
-      current.runtime.limits.maxQueueLength + 1,
-    );
+    expect(
+      importServerSetupReview(await f.store.environment()).runtime.limits
+        .maxQueueLength,
+    ).toBe(current.runtime.limits.maxQueueLength + 1);
   });
 
   it("publishes an output mode change before rechecking and starting the worker (mocked services)", async () => {
     const f = await fixture();
     const current = importServerSetupReview(before);
     const prepared = serverSetupChangeReview(before, {
-      ...current, runtime: { ...current.runtime, outputMode: "monitoring" },
+      ...current,
+      runtime: { ...current.runtime, outputMode: "monitoring" },
     });
-    const prepareServices = vi.fn(async (units: readonly string[], contents: string) => {
-      expect(units).toContain("latex-renderer-worker.service");
-      expect(f.active.has("latex-renderer-worker.service")).toBe(false);
-      expect(await f.store.environment()).toBe(contents);
-      expect(importServerSetupReview(contents).runtime.outputMode).toBe("monitoring");
-    });
-    await applyServerSetupChange(f.store, { ...f.host, prepareServices }, prepared.envelope);
+    const prepareServices = vi.fn(
+      async (units: readonly string[], contents: string) => {
+        expect(units).toContain("latex-renderer-worker.service");
+        expect(f.active.has("latex-renderer-worker.service")).toBe(false);
+        expect(await f.store.environment()).toBe(contents);
+        expect(importServerSetupReview(contents).runtime.outputMode).toBe(
+          "monitoring",
+        );
+      },
+    );
+    await applyServerSetupChange(
+      f.store,
+      { ...f.host, prepareServices },
+      prepared.envelope,
+    );
     expect(prepareServices).toHaveBeenCalledOnce();
     expect(f.active.has("latex-renderer-worker.service")).toBe(true);
   });
@@ -250,10 +265,12 @@ describe("server setup runtime review", () => {
             "\\documentclass{article}\\begin{document}test\\end{document}",
         },
       );
-      const policy = database.raw.prepare(
-        `SELECT artifact_retention_hours, auxiliary_retention_hours,
+      const policy = database.raw
+        .prepare(
+          `SELECT artifact_retention_hours, auxiliary_retention_hours,
            source_retention_hours FROM jobs WHERE id=?`,
-      ).get(job.id);
+        )
+        .get(job.id);
       expect(policy).toEqual({
         artifact_retention_hours: 72,
         auxiliary_retention_hours: 72,
@@ -962,22 +979,34 @@ describe("server setup runtime review", () => {
       ...candidate(),
       operator: { jobHistoryRetentionDays: 200_000_000 },
     };
-    expect(() => reviewServerSetupReadiness(model)).toThrow(/JOB_HISTORY_RETENTION_DAYS/);
-    const installed = importServerSetupReview(before.replace(
-      "JOB_HISTORY_RETENTION_DAYS=73",
-      "JOB_HISTORY_RETENTION_DAYS=200000000",
-    ));
-    expect(reviewServerSetupReadiness(model, { previous: installed }).review).toEqual(model);
-    expect(() => reviewServerSetupReadiness(
-      { ...model, operator: { jobHistoryRetentionDays: 200_000_001 } },
-      { previous: installed },
-    )).toThrow(/JOB_HISTORY_RETENTION_DAYS/);
-    const run = spawnSync(process.execPath, ["deploy/scripts/server-setup-review.mjs"], {
-      cwd: new URL("..", import.meta.url),
-      input: JSON.stringify(model),
-      encoding: "utf8",
-      timeout: fixtureCommandTimeout,
-    });
+    expect(() => reviewServerSetupReadiness(model)).toThrow(
+      /JOB_HISTORY_RETENTION_DAYS/,
+    );
+    const installed = importServerSetupReview(
+      before.replace(
+        "JOB_HISTORY_RETENTION_DAYS=73",
+        "JOB_HISTORY_RETENTION_DAYS=200000000",
+      ),
+    );
+    expect(
+      reviewServerSetupReadiness(model, { previous: installed }).review,
+    ).toEqual(model);
+    expect(() =>
+      reviewServerSetupReadiness(
+        { ...model, operator: { jobHistoryRetentionDays: 200_000_001 } },
+        { previous: installed },
+      ),
+    ).toThrow(/JOB_HISTORY_RETENTION_DAYS/);
+    const run = spawnSync(
+      process.execPath,
+      ["deploy/scripts/server-setup-review.mjs"],
+      {
+        cwd: new URL("..", import.meta.url),
+        input: JSON.stringify(model),
+        encoding: "utf8",
+        timeout: fixtureCommandTimeout,
+      },
+    );
     expect(run.status).toBe(1);
     expect(run.stderr).toContain("JOB_HISTORY_RETENTION_DAYS");
   });

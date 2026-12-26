@@ -7,7 +7,9 @@ import { getPublicDocs, docUrl } from "./markdown-docs.js";
 /** Origin for absolute links in public pages. An unset or invalid origin gives
  * pages without such links instead of links to another instance. */
 export function siteOrigin(value: string | undefined): string | undefined {
-  return value !== undefined && /^https?:\/\//.test(value) && URL.canParse(value)
+  return value !== undefined &&
+    /^https?:\/\//.test(value) &&
+    URL.canParse(value)
     ? new URL(value).origin
     : undefined;
 }

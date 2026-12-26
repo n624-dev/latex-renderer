@@ -18,7 +18,10 @@ import {
 } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { configureDockerRepository, installCiPackages } from "./docker-repository.mjs";
+import {
+  configureDockerRepository,
+  installCiPackages,
+} from "./docker-repository.mjs";
 import { verifySetupBootRecovery } from "./setup-boot-recovery.mjs";
 import {
   sealHostToolDirectories,
@@ -99,17 +102,25 @@ await writeFile(
 for (const key of userEnvironmentKeys) delete process.env[key];
 await sealHostToolDirectories();
 const sealed = await provisionCiRuntime(source, "26.13.0");
-run("/bin/bash", [resolve(source, "deploy/ci/prepare-apt.sh"), "host", sealed], {
-  timeout: 1_800_000,
-});
+run(
+  "/bin/bash",
+  [resolve(source, "deploy/ci/prepare-apt.sh"), "host", sealed],
+  {
+    timeout: 1_800_000,
+  },
+);
 run("/bin/sh", [resolve(sealed, "deploy/scripts/install-host.sh")]);
 for (const directory of ["/run/latex-renderer", "/run/latex-renderer-mutation"])
   await assert.rejects(lstat(directory), { code: "ENOENT" });
 const rendererEnvironment = "/etc/latex-renderer/renderer.env";
-await writeFile(rendererEnvironment, "AUTH_MODE=password\nDEPLOYMENT_MODE=invalid\n", {
-  flag: "wx",
-  mode: 0o640,
-});
+await writeFile(
+  rendererEnvironment,
+  "AUTH_MODE=password\nDEPLOYMENT_MODE=invalid\n",
+  {
+    flag: "wx",
+    mode: 0o640,
+  },
+);
 try {
   run("/usr/bin/chown", ["root:latex-renderer", rendererEnvironment]);
   run("/usr/bin/chmod", ["0640", rendererEnvironment]);
@@ -120,7 +131,10 @@ try {
   const deploy = () =>
     spawnSync(
       "/bin/sh",
-      [join(sealed, "deploy/scripts/deploy-production-release.sh"), "ci-preflight"],
+      [
+        join(sealed, "deploy/scripts/deploy-production-release.sh"),
+        "ci-preflight",
+      ],
       { env, encoding: "utf8", timeout: 10_000 },
     );
   const invalid = deploy();
@@ -149,10 +163,7 @@ try {
   await rm(rendererEnvironment);
 }
 await configureDockerRepository(run);
-installCiPackages(run, [
-  "nginx",
-  "docker-ce-rootless-extras",
-]);
+installCiPackages(run, ["nginx", "docker-ce-rootless-extras"]);
 run("/usr/bin/systemctl", ["stop", "nginx"]);
 execFileSync(
   "/bin/sh",

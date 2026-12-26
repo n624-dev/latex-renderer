@@ -237,7 +237,10 @@ describe("Local MCP parity Internal API routes", () => {
   it("negotiates storage diagnostics through the Local MCP tools and HTTP gateway", async () => {
     const f = await fixture();
     const owner = { type: "user", id: "user_local", userId: "user_local" };
-    const { id: projectId } = new ProjectOperations(f.database).create(owner, "Storage");
+    const { id: projectId } = new ProjectOperations(f.database).create(
+      owner,
+      "Storage",
+    );
     const projectPath = `/api/v1/projects/${projectId}`;
     const storageOperation = "GET /api/v1/projects/{projectId}/storage-usage";
     const editOperation = "POST /api/v1/projects/{projectId}/draft/changes";
@@ -255,12 +258,16 @@ describe("Local MCP parity Internal API routes", () => {
       response.headers.set("X-Request-Id", "storage-tests");
       return response;
     };
-    const fetchSpy = vi.spyOn(globalThis, "fetch")
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
       .mockImplementation((input, init) => {
         const request = new Request(input, init);
         // Node's HTTP transport supplies this header for a string body.
         if (typeof init?.body === "string")
-          request.headers.set("Content-Length", String(Buffer.byteLength(init.body)));
+          request.headers.set(
+            "Content-Length",
+            String(Buffer.byteLength(init.body)),
+          );
         return gateway(request);
       });
     const pressure = draftReplyPressureFixture(f.database);
@@ -275,8 +282,13 @@ describe("Local MCP parity Internal API routes", () => {
         ...(body && { method: "POST", body: JSON.stringify(body) }),
       });
     const internal = (path: string, extended: boolean, body?: object) =>
-      f.request(f.author.token, body === undefined ? "GET" : "POST", `/projects/${projectId}${path}`,
-        body, extended ? storageDiagnosticsPreference : undefined);
+      f.request(
+        f.author.token,
+        body === undefined ? "GET" : "POST",
+        `/projects/${projectId}${path}`,
+        body,
+        extended ? storageDiagnosticsPreference : undefined,
+      );
     const client = new RendererClient(origin, f.author.token);
     const server = createLatexRendererMcpServer(
       createMcpOperations({ clientFactory: () => Promise.resolve(client) }),
@@ -286,12 +298,20 @@ describe("Local MCP parity Internal API routes", () => {
       const mcp = await connectLocalMcp(server);
       const catalogue = await mcp("tools/list", {});
       const call = (name: string, args: Record<string, unknown> = {}) =>
-        mcp("tools/call", { name, arguments: { projectId, ...args } }) as Promise<{
+        mcp("tools/call", {
+          name,
+          arguments: { projectId, ...args },
+        }) as Promise<{
           isError?: boolean;
           structuredContent: unknown;
           content: { type: "text"; text: string }[];
         }>;
-      const edit = { files: [], idempotencyKey: "storage-first-edit", version: 1, engine: "xelatex" };
+      const edit = {
+        files: [],
+        idempotencyKey: "storage-first-edit",
+        version: 1,
+        engine: "xelatex",
+      };
       const revisionId = `revision_${"a".repeat(32)}`;
       f.database.projects.insertRevision({
         id: revisionId,
@@ -302,25 +322,38 @@ describe("Local MCP parity Internal API routes", () => {
         entrypoint: "main.tex",
         timestamp: new Date().toISOString(),
       });
-      f.database.raw.prepare("UPDATE sources SET paths_json=? WHERE id=?")
+      f.database.raw
+        .prepare("UPDATE sources SET paths_json=? WHERE id=?")
         .run(JSON.stringify(["main.tex"]), sourceId);
       const opened = await call("open_project_draft", { revisionId });
       expect(opened, JSON.stringify(opened.structuredContent)).toMatchObject({
         structuredContent: { success: true },
       });
       const outputBytes = 7;
-      f.database.raw.prepare("UPDATE jobs SET project_revision_id=?,output_size=? WHERE id=?")
+      f.database.raw
+        .prepare(
+          "UPDATE jobs SET project_revision_id=?,output_size=? WHERE id=?",
+        )
         .run(revisionId, outputBytes, jobId);
-      f.database.raw.prepare("UPDATE jobs SET project_revision_id=?,status='deleted' WHERE id=?")
+      f.database.raw
+        .prepare(
+          "UPDATE jobs SET project_revision_id=?,status='deleted' WHERE id=?",
+        )
         .run(revisionId, secondJob);
       const metadataBytes = seedJobStorageMetadata(f.database, jobId);
-      const retainedMetadataBytes = seedJobStorageMetadata(f.database, secondJob);
+      const retainedMetadataBytes = seedJobStorageMetadata(
+        f.database,
+        secondJob,
+      );
       const sourceBytes = 10;
-      const legacyJobBytes = outputBytes + metadataBytes + retainedMetadataBytes;
+      const legacyJobBytes =
+        outputBytes + metadataBytes + retainedMetadataBytes;
       const legacyTotalBytes = sourceBytes + legacyJobBytes;
       const visibleJobBytes = outputBytes + metadataBytes;
       const visibleTotalBytes = sourceBytes + visibleJobBytes;
-      expect(f.database.jobs.storageUsageForUser(owner.userId)).toBe(legacyTotalBytes);
+      expect(f.database.jobs.storageUsageForUser(owner.userId)).toBe(
+        legacyTotalBytes,
+      );
       const quotaOnly = {
         retainedJobMetadataBytes: retainedMetadataBytes,
         otherInternalBytes: 0,
@@ -331,14 +364,23 @@ describe("Local MCP parity Internal API routes", () => {
         const result = await gatewayResponse(storageOperation, response, 200);
         const httpOutput = { success: true, operation: usageTool, result };
         expectLegacyStorageOutput(usageTool, httpOutput, !extended);
-        const { structuredContent } = await call(usageTool, extended ? { storageDiagnostics: "v2" } : {});
+        const { structuredContent } = await call(
+          usageTool,
+          extended ? { storageDiagnostics: "v2" } : {},
+        );
         expectAdvertisedStorageOutput(catalogue, usageTool, structuredContent);
         expectLegacyStorageOutput(usageTool, structuredContent, !extended);
         const internalResult = await internal("/storage-usage", extended);
         expect(internalResult.status).toBe(200);
-        const expectedResult = { ...(result as object), measuredAt: expect.any(String) as unknown };
+        const expectedResult = {
+          ...(result as object),
+          measuredAt: expect.any(String) as unknown,
+        };
         expect(await internalResult.json()).toEqual(expectedResult);
-        expect(structuredContent).toEqual({ ...httpOutput, result: expectedResult });
+        expect(structuredContent).toEqual({
+          ...httpOutput,
+          result: expectedResult,
+        });
         const expected = {
           project: {
             sourceCount: 1,
@@ -364,8 +406,16 @@ describe("Local MCP parity Internal API routes", () => {
       }
 
       const editTool = "apply_project_changes";
-      f.database.settings.upsert("max_user_storage_bytes", legacyTotalBytes, owner.id, new Date().toISOString());
-      const blockedEdit = { ...edit, files: [{ path: "new.tex", text: "New Draft content" }] };
+      f.database.settings.upsert(
+        "max_user_storage_bytes",
+        legacyTotalBytes,
+        owner.id,
+        new Date().toISOString(),
+      );
+      const blockedEdit = {
+        ...edit,
+        files: [{ path: "new.tex", text: "New Draft content" }],
+      };
       for (const extended of [false, true]) {
         const expectedQuota = {
           used: legacyTotalBytes,
@@ -385,31 +435,55 @@ describe("Local MCP parity Internal API routes", () => {
         const response = await http("/draft/changes", extended, blockedEdit);
         const result = await gatewayResponse(editOperation, response, 429);
         expect(result).toMatchObject({ error: { code: "USER_STORAGE_QUOTA" } });
-        expect(result).toHaveProperty("error.details.storageQuota", expectedQuota);
+        expect(result).toHaveProperty(
+          "error.details.storageQuota",
+          expectedQuota,
+        );
         const direct = await internal("/draft/changes", extended, blockedEdit);
         expect(direct.status).toBe(429);
-        expect(withoutRequestId(await direct.json())).toEqual(withoutRequestId(result));
+        expect(withoutRequestId(await direct.json())).toEqual(
+          withoutRequestId(result),
+        );
 
-        const failure = await call(editTool, { ...blockedEdit, ...(extended && { storageDiagnostics: "v2" }) });
-        expect(failure).toMatchObject({ isError: true, structuredContent: { error: { code: "USER_STORAGE_QUOTA", status: 429 } } });
-        expect(failure.structuredContent).toHaveProperty("error.details.storageQuota", expectedQuota);
-        expectAdvertisedStorageOutput(catalogue, editTool, failure.structuredContent);
+        const failure = await call(editTool, {
+          ...blockedEdit,
+          ...(extended && { storageDiagnostics: "v2" }),
+        });
+        expect(failure).toMatchObject({
+          isError: true,
+          structuredContent: {
+            error: { code: "USER_STORAGE_QUOTA", status: 429 },
+          },
+        });
+        expect(failure.structuredContent).toHaveProperty(
+          "error.details.storageQuota",
+          expectedQuota,
+        );
+        expectAdvertisedStorageOutput(
+          catalogue,
+          editTool,
+          failure.structuredContent,
+        );
         const text = failure.content[0]?.text;
-        expect(text).toContain(`Quota usage is ${legacyTotalBytes} of ${legacyTotalBytes} bytes`);
+        expect(text).toContain(
+          `Quota usage is ${legacyTotalBytes} of ${legacyTotalBytes} bytes`,
+        );
         if (extended) {
           for (const diagnostic of [
             `, Job input metadata ${metadataBytes},`,
             `Quota-only usage in bytes: retained Job input metadata ${retainedMetadataBytes}, other internal usage 0`,
           ]) {
             expect(result).toHaveProperty(
-              "error.details.storageUsage", expect.stringContaining(diagnostic),
+              "error.details.storageUsage",
+              expect.stringContaining(diagnostic),
             );
             expect(text).toContain(diagnostic);
           }
         } else {
           const extendedFields = /Job input metadata|Quota-only usage/;
           expect(result).toHaveProperty(
-            "error.details.storageUsage", expect.not.stringMatching(extendedFields),
+            "error.details.storageUsage",
+            expect.not.stringMatching(extendedFields),
           );
           expect(text).not.toMatch(extendedFields);
           expectLegacyStorageOutput(editTool, failure.structuredContent);
@@ -432,32 +506,63 @@ describe("Local MCP parity Internal API routes", () => {
         },
       });
       expectLegacyStorageOutput(editTool, accepted.structuredContent);
-      const replay = await call(editTool, { ...edit, storageDiagnostics: "v2" });
+      const replay = await call(editTool, {
+        ...edit,
+        storageDiagnostics: "v2",
+      });
       expect(replay.structuredContent).toEqual(accepted.structuredContent);
       for (const extended of [false, true]) {
         const httpReplay = await http("/draft/changes", extended, edit);
         const result = await gatewayResponse(editOperation, httpReplay, 200);
         const direct = await internal("/draft/changes", extended, edit);
         expect(direct.status).toBe(200);
-        expect(withoutRequestId(await direct.json())).toEqual(withoutRequestId(result));
-        expect(accepted.structuredContent).toEqual({ success: true, operation: editTool, result });
+        expect(withoutRequestId(await direct.json())).toEqual(
+          withoutRequestId(result),
+        );
+        expect(accepted.structuredContent).toEqual({
+          success: true,
+          operation: editTool,
+          result,
+        });
       }
 
       for (const { status, code, reason, quotaBytes } of [
-        { status: 429, code: "DRAFT_REPLY_STORAGE_QUOTA", reason: "account", quotaBytes: 4_096 },
-        { status: 503, code: "DRAFT_REPLY_STORAGE_RETRY", reason: "server", quotaBytes: 16_384 },
+        {
+          status: 429,
+          code: "DRAFT_REPLY_STORAGE_QUOTA",
+          reason: "account",
+          quotaBytes: 4_096,
+        },
+        {
+          status: 503,
+          code: "DRAFT_REPLY_STORAGE_RETRY",
+          reason: "server",
+          quotaBytes: 16_384,
+        },
       ]) {
         if (status === 503) pressure.fillServerQuota(6);
-        const next = { ...edit, version: 2, idempotencyKey: "storage-next-edit" };
+        const next = {
+          ...edit,
+          version: 2,
+          idempotencyKey: "storage-next-edit",
+        };
         const legacy = await call(editTool, next);
-        expect(legacy).toMatchObject({ isError: true, structuredContent: { error: { code, status } } });
+        expect(legacy).toMatchObject({
+          isError: true,
+          structuredContent: { error: { code, status } },
+        });
         expect(legacy.structuredContent).not.toHaveProperty("error.details");
         expectLegacyStorageOutput(editTool, legacy.structuredContent);
         const legacyText = legacy.content[0]?.text;
         expect(legacyText).toContain(code);
-        expect(legacyText).not.toMatch(/Retained Draft replies|Draft reply limit/);
+        expect(legacyText).not.toMatch(
+          /Retained Draft replies|Draft reply limit/,
+        );
 
-        const extended = await call(editTool, { ...next, storageDiagnostics: "v2" });
+        const extended = await call(editTool, {
+          ...next,
+          storageDiagnostics: "v2",
+        });
         expect(extended).toMatchObject({
           isError: true,
           structuredContent: { error: { code, status } },
@@ -466,21 +571,39 @@ describe("Local MCP parity Internal API routes", () => {
           draftReplyQuota: { usedBytes: 4_096, quotaBytes, reason },
         });
         const extendedText = extended.content[0]?.text;
-        expect(extendedText).toContain(`Retained Draft replies use 4096 of ${quotaBytes} bytes`);
-        expect(extendedText).toContain(reason === "account"
-          ? "Your account's Draft reply limit blocked this request."
-          : "The server-wide Draft reply limit blocked this request.");
-        expectAdvertisedStorageOutput(catalogue, editTool, extended.structuredContent);
+        expect(extendedText).toContain(
+          `Retained Draft replies use 4096 of ${quotaBytes} bytes`,
+        );
+        expect(extendedText).toContain(
+          reason === "account"
+            ? "Your account's Draft reply limit blocked this request."
+            : "The server-wide Draft reply limit blocked this request.",
+        );
+        expectAdvertisedStorageOutput(
+          catalogue,
+          editTool,
+          extended.structuredContent,
+        );
         expectLegacyStorageOutput(editTool, extended.structuredContent, false);
 
         for (const versioned of [false, true]) {
-          const result = await gatewayResponse(editOperation, await http("/draft/changes", versioned, next), status);
+          const result = await gatewayResponse(
+            editOperation,
+            await http("/draft/changes", versioned, next),
+            status,
+          );
           const direct = await internal("/draft/changes", versioned, next);
           expect(direct.status).toBe(status);
-          expect(withoutRequestId(await direct.json())).toEqual(withoutRequestId(result));
+          expect(withoutRequestId(await direct.json())).toEqual(
+            withoutRequestId(result),
+          );
           expect(result).toHaveProperty("error.code", code);
           if (versioned) {
-            expect(result).toHaveProperty("error.details.draftReplyQuota", { usedBytes: 4_096, quotaBytes, reason });
+            expect(result).toHaveProperty("error.details.draftReplyQuota", {
+              usedBytes: 4_096,
+              quotaBytes,
+              reason,
+            });
           } else {
             expect(result).not.toHaveProperty("error.details");
           }
@@ -502,7 +625,13 @@ describe("Local MCP parity Internal API routes", () => {
     );
     const path = `/projects/${project.id}/draft`;
     const post = (suffix: string, payload: object) =>
-      f.request(f.author.token, "POST", path + suffix, payload, storageDiagnosticsPreference);
+      f.request(
+        f.author.token,
+        "POST",
+        path + suffix,
+        payload,
+        storageDiagnosticsPreference,
+      );
     expect((await post("/open", {})).status).toBe(200);
 
     const limits = {
@@ -540,8 +669,13 @@ describe("Local MCP parity Internal API routes", () => {
           error: {
             code: "DRAFT_REPLY_STORAGE_QUOTA",
             details: {
-              draftReplyQuota: { usedBytes: 4_096, quotaBytes: limits.userBytes, reason: "account" },
-              storageUsage: "Retained Draft replies use 4096 of 4096 bytes in your Draft reply quota.",
+              draftReplyQuota: {
+                usedBytes: 4_096,
+                quotaBytes: limits.userBytes,
+                reason: "account",
+              },
+              storageUsage:
+                "Retained Draft replies use 4096 of 4096 bytes in your Draft reply quota.",
             },
           },
         });
@@ -551,7 +685,9 @@ describe("Local MCP parity Internal API routes", () => {
       expect(f.database.sources.storageUsageForUser(owner.userId)).toBe(
         sourceUsage,
       );
-      expect(f.database.drafts.getOwned(project.id, owner.userId)).toMatchObject({
+      expect(
+        f.database.drafts.getOwned(project.id, owner.userId),
+      ).toMatchObject({
         version: 2,
       });
       expect(await (await post("/changes", edit)).json()).toEqual(original);
@@ -588,7 +724,13 @@ describe("Local MCP parity Internal API routes", () => {
       expect(await result.json()).toMatchObject({
         error: {
           code: "DRAFT_REPLY_STORAGE_QUOTA",
-          details: { draftReplyQuota: { usedBytes: 0, quotaBytes: limits.userBytes, reason: "account" } },
+          details: {
+            draftReplyQuota: {
+              usedBytes: 0,
+              quotaBytes: limits.userBytes,
+              reason: "account",
+            },
+          },
         },
       });
       expect(capacity).toHaveLastReturnedWith(true);
@@ -600,7 +742,9 @@ describe("Local MCP parity Internal API routes", () => {
         draftBefore,
       );
       expect(
-        f.database.raw.prepare("SELECT key_hash FROM idempotency_records").all(),
+        f.database.raw
+          .prepare("SELECT key_hash FROM idempotency_records")
+          .all(),
       ).toEqual([]);
     } finally {
       read.mockRestore();
@@ -679,32 +823,71 @@ describe("Local MCP parity Internal API routes", () => {
   it("reports Local MCP operations and preview limits for the authenticated key", async () => {
     const f = await fixture();
     const get = async (token: string, prefer?: string): Promise<unknown> =>
-      (await proxyGatewayJson({
-        request: new Request("https://renderer.example.test/api/v1/environment", {
-          headers: { Authorization: `Bearer ${token}`, ...(prefer ? { Prefer: prefer } : {}) },
-        }),
-        upstreamPath: "/internal/v1/environment",
-        requestId: "capability-test",
-        bodyRequired: false,
-        fetchUpstream: async (_url, init) =>
-          f.request(token, "GET", "/environment", undefined, new Headers(init.headers).get("Prefer") ?? undefined),
-      })).json();
+      (
+        await proxyGatewayJson({
+          request: new Request(
+            "https://renderer.example.test/api/v1/environment",
+            {
+              headers: {
+                Authorization: `Bearer ${token}`,
+                ...(prefer ? { Prefer: prefer } : {}),
+              },
+            },
+          ),
+          upstreamPath: "/internal/v1/environment",
+          requestId: "capability-test",
+          bodyRequired: false,
+          fetchUpstream: async (_url, init) =>
+            f.request(
+              token,
+              "GET",
+              "/environment",
+              undefined,
+              new Headers(init.headers).get("Prefer") ?? undefined,
+            ),
+        })
+      ).json();
     const connection = "capabilities.connection";
     expect(await get(f.successor.token)).not.toHaveProperty(connection);
-    const limited = await get(f.createOnly.token, localMcpCapabilitiesPreference);
+    const limited = await get(
+      f.createOnly.token,
+      localMcpCapabilitiesPreference,
+    );
     expect(limited).toHaveProperty(connection + ".previewLimits", {});
-    for (const operation of ["get_project_revision_file", "get_project_revision_diff", "apply_project_changes", "download_render_artifacts", "get_render_preview_sheet"])
-      expect(limited).not.toHaveProperty(connection + ".operations", expect.arrayContaining([operation]));
+    for (const operation of [
+      "get_project_revision_file",
+      "get_project_revision_diff",
+      "apply_project_changes",
+      "download_render_artifacts",
+      "get_render_preview_sheet",
+    ])
+      expect(limited).not.toHaveProperty(
+        connection + ".operations",
+        expect.arrayContaining([operation]),
+      );
     const full = await get(f.author.token, localMcpCapabilitiesPreference);
     expect(full).toHaveProperty(connection, {
       operations: expect.arrayContaining([
-        "get_project_revision_file", "get_project_revision_diff", "apply_project_changes", "render_project_draft",
-        "download_render_artifacts", "get_render_preview_pages", "get_render_preview_sheet",
+        "get_project_revision_file",
+        "get_project_revision_diff",
+        "apply_project_changes",
+        "render_project_draft",
+        "download_render_artifacts",
+        "get_render_preview_pages",
+        "get_render_preview_sheet",
       ]) as unknown,
       deliveryModes: ["local_file", "inline_image"],
-      previewLimits: { selectedPagesPerRequest: 8, sheetPagesPerRequest: 4, downloadPagesPerRequest: 100, inspectionImageBytes: 40_000 },
+      previewLimits: {
+        selectedPagesPerRequest: 8,
+        sheetPagesPerRequest: 4,
+        downloadPagesPerRequest: 100,
+        inspectionImageBytes: 40_000,
+      },
     });
-    expect(full).not.toHaveProperty(connection + ".operations", expect.arrayContaining(["get_render_preview"]));
+    expect(full).not.toHaveProperty(
+      connection + ".operations",
+      expect.arrayContaining(["get_render_preview"]),
+    );
 
     const combined = await get(
       f.author.token,
@@ -736,33 +919,49 @@ describe("Local MCP parity Internal API routes", () => {
       alternative: { surface: "api_key" },
     });
     expect(scoped).not.toHaveProperty("capabilities");
-    expect(scoped).toHaveProperty("operationAvailability.get_project_revision_diff", {
-      status: "missing_scope",
-      missingScopes: ["render:project:read"],
-      alternative: { surface: "api_key" },
-    });
+    expect(scoped).toHaveProperty(
+      "operationAvailability.get_project_revision_diff",
+      {
+        status: "missing_scope",
+        missingScopes: ["render:project:read"],
+        alternative: { surface: "api_key" },
+      },
+    );
   });
 
   it("omits storage-dependent operations when Internal API storage is unavailable", async () => {
     const f = await fixture(false);
     const result: unknown = await (
-      await f.request(f.author.token, "GET", "/environment", undefined, localMcpOperationAvailabilityPreference)
+      await f.request(
+        f.author.token,
+        "GET",
+        "/environment",
+        undefined,
+        localMcpOperationAvailabilityPreference,
+      )
     ).json();
-    expect(result).toHaveProperty("capabilities.connection.deliveryModes", ["local_file"]);
+    expect(result).toHaveProperty("capabilities.connection.deliveryModes", [
+      "local_file",
+    ]);
     expect(result).toHaveProperty("capabilities.connection.previewLimits", {
       selectedPagesPerRequest: 8,
       downloadPagesPerRequest: 100,
     });
     expect(result).not.toHaveProperty(
-      "capabilities.connection.operations", expect.arrayContaining(["get_project_revision_file"]),
+      "capabilities.connection.operations",
+      expect.arrayContaining(["get_project_revision_file"]),
     );
     expect(result).not.toHaveProperty(
-      "capabilities.connection.operations", expect.arrayContaining(["get_project_revision_diff"]),
+      "capabilities.connection.operations",
+      expect.arrayContaining(["get_project_revision_diff"]),
     );
-    expect(result).toHaveProperty("operationAvailability.get_project_revision_diff", {
-      status: "server_storage_unavailable",
-      alternative: { surface: "web" },
-    });
+    expect(result).toHaveProperty(
+      "operationAvailability.get_project_revision_diff",
+      {
+        status: "server_storage_unavailable",
+        alternative: { surface: "web" },
+      },
+    );
   });
 
   it("gates all environment operations on render:create and queues a deduplicated synthetic probe", async () => {
@@ -1356,7 +1555,13 @@ describe("Local MCP parity Internal API routes", () => {
     const read = async (prefer: string) =>
       gatewayResponse(
         "GET /api/v1/job-tickets/{jobId}/manifest",
-        await f.request(f.successor.token, "GET", `/jobs/${jobId}/manifest`, undefined, prefer),
+        await f.request(
+          f.successor.token,
+          "GET",
+          `/jobs/${jobId}/manifest`,
+          undefined,
+          prefer,
+        ),
         200,
       );
     const before = await read(localMcpManifestStageDatesPreference);
@@ -1397,12 +1602,15 @@ describe("Local MCP parity Internal API routes", () => {
     const path = `/jobs/${jobId}/manifest`;
     const requestManifest = (prefer?: string) =>
       proxyGatewayJson({
-        request: new Request(`https://renderer.example.test/api/v1/job-tickets/${jobId}/manifest`, {
-          headers: {
-            Authorization: `Bearer ${f.successor.token}`,
-            ...(prefer && { Prefer: prefer }),
+        request: new Request(
+          `https://renderer.example.test/api/v1/job-tickets/${jobId}/manifest`,
+          {
+            headers: {
+              Authorization: `Bearer ${f.successor.token}`,
+              ...(prefer && { Prefer: prefer }),
+            },
           },
-        }),
+        ),
         upstreamPath: `/internal/v1${path}`,
         requestId: "manifest-test",
         bodyRequired: false,
@@ -1425,7 +1633,10 @@ describe("Local MCP parity Internal API routes", () => {
       );
     const manifest = () => manifestResponse(localMcpRenderManifestPreference);
     const pdf = await f.artifact(jobId, "result.pdf", "pdf", pdfBytes);
-    const appliedReproducibility = { mode: "latest", epochSeconds: 1_700_000_030 } as const;
+    const appliedReproducibility = {
+      mode: "latest",
+      epochSeconds: 1_700_000_030,
+    } as const;
     f.database.jobs.setReproducibility(jobId, "latest", 1_700_000_000);
     f.database.jobs.recordStageObservation({
       jobId,
@@ -1440,12 +1651,18 @@ describe("Local MCP parity Internal API routes", () => {
         recorderResources: {
           evidence: "tex_recorder_final_pass",
           truncated: false,
-          items: [{
-            scope: "runtime",
-            path: "/opt/texlive/2026/texmf-dist/fonts/font.otf",
-            state: "read",
-            inventory: { state: "installed", packageId: "font-package", texLiveRevision: "23" },
-          }],
+          items: [
+            {
+              scope: "runtime",
+              path: "/opt/texlive/2026/texmf-dist/fonts/font.otf",
+              state: "read",
+              inventory: {
+                state: "installed",
+                packageId: "font-package",
+                texLiveRevision: "23",
+              },
+            },
+          ],
         },
       },
     });
@@ -1457,48 +1674,76 @@ describe("Local MCP parity Internal API routes", () => {
     expect(legacyManifest).not.toHaveProperty("inputFiles");
     expect(legacyManifest).not.toHaveProperty("settingsFingerprint");
     expect(legacyManifest).not.toHaveProperty("canonicalPdf");
-    expect(legacyManifest).not.toHaveProperty("workerObservations.0.queueWaitMs");
+    expect(legacyManifest).not.toHaveProperty(
+      "workerObservations.0.queueWaitMs",
+    );
     expect(await manifest()).not.toHaveProperty("pdfFontResources");
-    const resources = () => manifestResponse(localMcpManifestResourcesPreference);
-    expect(await resources()).not.toHaveProperty("workerObservations.0.appliedReproducibility");
-    expect(await manifestResponse(localMcpManifestStageDatesPreference)).toMatchObject({
+    const resources = () =>
+      manifestResponse(localMcpManifestResourcesPreference);
+    expect(await resources()).not.toHaveProperty(
+      "workerObservations.0.appliedReproducibility",
+    );
+    expect(
+      await manifestResponse(localMcpManifestStageDatesPreference),
+    ).toMatchObject({
       reproducibility: { mode: "latest", epochSeconds: 1_700_000_000 },
-      workerObservations: [{
-        stage: "pdf",
-        appliedReproducibility,
-        recorderResources: { items: [{ state: "read" }] },
-      }],
+      workerObservations: [
+        {
+          stage: "pdf",
+          appliedReproducibility,
+          recorderResources: { items: [{ state: "read" }] },
+        },
+      ],
     });
     expect(await resources()).toMatchObject({
-      workerObservations: [{
-        stage: "pdf",
-        generation: 1,
-        recorderResources: { items: [{ state: "read", inventory: { state: "installed" } }] },
-      }],
+      workerObservations: [
+        {
+          stage: "pdf",
+          generation: 1,
+          recorderResources: {
+            items: [{ state: "read", inventory: { state: "installed" } }],
+          },
+        },
+      ],
       pdfFontResources: { status: "unknown" },
     });
     const quality = f.database.pdfInspections.request(
-      pdf, new Date(Date.now() + 60_000).toISOString(), new Date().toISOString(),
+      pdf,
+      new Date(Date.now() + 60_000).toISOString(),
+      new Date().toISOString(),
     );
     f.database.raw
-      .prepare("UPDATE pdf_inspections SET status='ready',result_json=? WHERE id=?")
-      .run(JSON.stringify({
-        checks: {
-          "font-info": {
-            text: "name                                 type              encoding         emb sub uni object ID\n" +
-              "------------------------------------ ----------------- ---------------- --- --- --- ---------\n" +
-              "ABCDEF+Embedded".padEnd(37) + "Type 1            Custom           yes yes yes 1 0\n",
-            truncated: false,
+      .prepare(
+        "UPDATE pdf_inspections SET status='ready',result_json=? WHERE id=?",
+      )
+      .run(
+        JSON.stringify({
+          checks: {
+            "font-info": {
+              text:
+                "name                                 type              encoding         emb sub uni object ID\n" +
+                "------------------------------------ ----------------- ---------------- --- --- --- ---------\n" +
+                "ABCDEF+Embedded".padEnd(37) +
+                "Type 1            Custom           yes yes yes 1 0\n",
+              truncated: false,
+            },
           },
-        },
-      }), quality.id);
+        }),
+        quality.id,
+      );
     expect(await resources()).toMatchObject({
       pdfFontResources: {
         status: "observed",
         evidence: "pdffonts",
         pdfSha256,
         truncated: false,
-        items: [{ name: "ABCDEF+Embedded", state: "used_in_pdf", sourceFile: "unknown" }],
+        items: [
+          {
+            name: "ABCDEF+Embedded",
+            state: "used_in_pdf",
+            sourceFile: "unknown",
+          },
+        ],
       },
     });
     await writeFile(
@@ -1515,17 +1760,24 @@ describe("Local MCP parity Internal API routes", () => {
       canonicalPdf: { sha256: pdfSha256, generation: null, downloadable: true },
       workerObservations: [{ queueWaitMs: 10, errorCode: null }],
     });
-    const setDigest = f.database.raw.prepare("UPDATE jobs SET runtime_digest=? WHERE id=?");
+    const setDigest = f.database.raw.prepare(
+      "UPDATE jobs SET runtime_digest=? WHERE id=?",
+    );
     setDigest.run(runtimeDigest, jobId);
     expect(await manifest()).toMatchObject({
       runtimeInventory: { runtimeDigest, version: 1, scope: "installed" },
     });
     setDigest.run("sha256:" + "b".repeat(64), jobId);
-    f.database.raw.prepare("UPDATE jobs SET completed_at=? WHERE id=?")
+    f.database.raw
+      .prepare("UPDATE jobs SET completed_at=? WHERE id=?")
       .run("2000-01-01T00:00:00.000Z", jobId);
     expect(await manifest()).toMatchObject({
       runtimeInventory: null,
-      canonicalPdf: { sha256: pdfSha256, generation: null, downloadable: false },
+      canonicalPdf: {
+        sha256: pdfSha256,
+        generation: null,
+        downloadable: false,
+      },
       pdfSha256: null,
       artifacts: [],
     });
@@ -1536,9 +1788,10 @@ describe("Local MCP parity Internal API routes", () => {
     const pdf = await f.artifact(jobId, "result.pdf", "pdf", pdfBytes);
     const usage = () => f.database.jobs.storageUsageForUser("user_local");
     const before = usage();
-    const paths = Array.from({ length: 120 }, (_, index) => (
-      `${index}/${"章".repeat(60)}/${"表".repeat(60)}.tex`
-    ));
+    const paths = Array.from(
+      { length: 120 },
+      (_, index) => `${index}/${"章".repeat(60)}/${"表".repeat(60)}.tex`,
+    );
     const sha256 = "f".repeat(64);
     f.database.transaction(() =>
       f.database.artifacts.recordSourceMap(pdf.id, sha256, 10, paths),
@@ -1676,11 +1929,22 @@ describe("Local MCP parity Internal API routes", () => {
 
   it("compares metadata and paged page observations independently", async () => {
     const f = await fixture();
-    f.database.raw.prepare("UPDATE jobs SET api_key_id=? WHERE id=?")
+    f.database.raw
+      .prepare("UPDATE jobs SET api_key_id=? WHERE id=?")
       .run(f.successor.id, secondJob);
     const left = await f.artifact(jobId, "result.pdf", "pdf", pdfBytes);
-    const right = await f.artifact(secondJob, "result.pdf", "pdf", pdfBytes + "\n");
-    const report = (title: string, size: number, xmp = "", omitTail = false) => {
+    const right = await f.artifact(
+      secondJob,
+      "result.pdf",
+      "pdf",
+      pdfBytes + "\n",
+    );
+    const report = (
+      title: string,
+      size: number,
+      xmp = "",
+      omitTail = false,
+    ) => {
       // Text inside the Info dictionary can contain lines that look like
       // structural output. The real page block follows them.
       const heading = `Title: ${title}\nPages: 9\nEncrypted: no\nPage 1 size: 999 x 999 pts\n`;
@@ -1698,9 +1962,14 @@ describe("Local MCP parity Internal API routes", () => {
     };
     const save = (pdf: typeof left, data: ReturnType<typeof report>) => {
       const row = f.database.pdfInspections.request(
-        pdf, new Date(Date.now() + 60_000).toISOString(), new Date().toISOString(),
+        pdf,
+        new Date(Date.now() + 60_000).toISOString(),
+        new Date().toISOString(),
       );
-      f.database.raw.prepare("UPDATE pdf_inspections SET status='ready',result_json=? WHERE id=?")
+      f.database.raw
+        .prepare(
+          "UPDATE pdf_inspections SET status='ready',result_json=? WHERE id=?",
+        )
         .run(JSON.stringify(data), row.id);
     };
     const compare = async (prefer?: string) => {
@@ -1722,28 +1991,34 @@ describe("Local MCP parity Internal API routes", () => {
     save(right, report("Different title", 612));
     expect(await compare()).not.toHaveProperty("pdfMetadata");
     expect(await compare(localMcpSplitPdfComparisonPreference)).toMatchObject({
-      pdfMetadata: "changed_observation", pageInfo: "same_observation",
+      pdfMetadata: "changed_observation",
+      pageInfo: "same_observation",
     });
     save(right, report("Baseline", 600));
     expect(await compare(localMcpSplitPdfComparisonPreference)).toMatchObject({
-      pdfMetadata: "same_observation", pageInfo: "changed_observation",
+      pdfMetadata: "same_observation",
+      pageInfo: "changed_observation",
     });
     save(right, report("Baseline", 612, "<xmp>changed</xmp>", true));
     expect(await compare(localMcpSplitPdfComparisonPreference)).toMatchObject({
-      pdfMetadata: "changed_observation", pageInfo: "not_checked",
+      pdfMetadata: "changed_observation",
+      pageInfo: "not_checked",
     });
   });
 
   it("reports a legacy latest versus fixed mode change with missing epoch evidence", async () => {
     const f = await fixture();
-    f.database.raw.prepare("UPDATE jobs SET api_key_id=? WHERE id=?")
+    f.database.raw
+      .prepare("UPDATE jobs SET api_key_id=? WHERE id=?")
       .run(f.successor.id, secondJob);
     await f.artifact(jobId, "result.pdf", "pdf", pdfBytes);
     await f.artifact(secondJob, "result.pdf", "pdf", pdfBytes, 1);
     const epoch = 1_700_000_000;
-    f.database.raw.prepare(
-      "INSERT INTO job_reproducibility(job_id,mode,epoch_seconds) VALUES (?, 'latest', ?)",
-    ).run(jobId, epoch);
+    f.database.raw
+      .prepare(
+        "INSERT INTO job_reproducibility(job_id,mode,epoch_seconds) VALUES (?, 'latest', ?)",
+      )
+      .run(jobId, epoch);
     f.database.jobs.setReproducibility(secondJob, "fixed", epoch);
     f.database.jobs.recordStageObservation({
       jobId: secondJob,
@@ -1760,7 +2035,13 @@ describe("Local MCP parity Internal API routes", () => {
     const compare = async (prefer: string, left = before) =>
       gatewayResponse(
         "POST /api/v1/pdf-inspections/compare",
-        await f.request(f.successor.token, "POST", "/pdf-inspections/compare", { before: left, after }, prefer),
+        await f.request(
+          f.successor.token,
+          "POST",
+          "/pdf-inspections/compare",
+          { before: left, after },
+          prefer,
+        ),
         200,
       );
     const dateProfile = {
@@ -1775,7 +2056,9 @@ describe("Local MCP parity Internal API routes", () => {
         afterEpochSeconds: epoch,
       },
     });
-    expect(await compare(localMcpPdfComparisonDatesPreference, after)).toMatchObject({
+    expect(
+      await compare(localMcpPdfComparisonDatesPreference, after),
+    ).toMatchObject({
       appliedDateComparison: {
         status: "same_observation",
         beforeEpochSeconds: epoch,

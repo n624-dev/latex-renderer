@@ -12,8 +12,14 @@ export function stageHostRuntime(options: {
     corepackVersion: string;
   }) => void | Promise<void>;
 }): Promise<string>;
-export function replaceHostRuntimeLink(path: string, target: string): Promise<void>;
-export function recordHostRuntimeResult(root: string, value: {
-  status: "applied" | "rolled-back";
-  checkedAt: string;
-}): Promise<void>;
+export function replaceHostRuntimeLink(
+  path: string,
+  target: string,
+): Promise<void>;
+export function recordHostRuntimeResult(
+  root: string,
+  value: {
+    status: "applied" | "rolled-back";
+    checkedAt: string;
+  },
+): Promise<void>;

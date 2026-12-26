@@ -17,7 +17,13 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { execFileSync, type ExecFileSyncOptions } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { readFileSync, readlinkSync, symlinkSync, writeFileSync, statSync } from "node:fs";
+import {
+  readFileSync,
+  readlinkSync,
+  symlinkSync,
+  writeFileSync,
+  statSync,
+} from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   capturePredecessorHost,
@@ -290,7 +296,9 @@ it("checks each hop against its pre-apply schema, migration ledger, owner, crede
     "Baseline owner local credential changed",
   );
   await f.store.discard(missingCredential.id);
-  db.exec("INSERT INTO local_credentials VALUES ('owner-id', 'release-e2e', 'password-hash', '2026-12-04')");
+  db.exec(
+    "INSERT INTO local_credentials VALUES ('owner-id', 'release-e2e', 'password-hash', '2026-12-04')",
+  );
 
   db.exec(
     "ALTER TABLE jobs ADD COLUMN transition_only TEXT; INSERT INTO schema_migrations VALUES (2, 'transition')",
@@ -500,15 +508,25 @@ it("restores predecessor ingress, systemd configuration and active units, client
   await stageLegacyUnitPolicy(async (name: string, template: string) => {
     const path = join(unitRoot, name);
     await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, template.replaceAll("@TOOLS@", tools), { mode: 0o644 });
+    await writeFile(path, template.replaceAll("@TOOLS@", tools), {
+      mode: 0o644,
+    });
   });
   const { uid } = await lstat(unitRoot);
   const retain = (generation = tools) =>
     retainUnitPolicy(host.systemd, generation, unitRoot, uid);
-  await expect(retain(tools.replace(/a{64}$/, "b".repeat(64)))).rejects.toThrow();
-  const binding = join(unitRoot, "latex-renderer-image-manager.service.d/zz-host-policy.conf");
+  await expect(
+    retain(tools.replace(/a{64}$/, "b".repeat(64))),
+  ).rejects.toThrow();
+  const binding = join(
+    unitRoot,
+    "latex-renderer-image-manager.service.d/zz-host-policy.conf",
+  );
   const policy = await readFile(binding, "utf8");
-  await writeFile(binding, policy.replace("wait-image-manager-http", "start-image-manager"));
+  await writeFile(
+    binding,
+    policy.replace("wait-image-manager-http", "start-image-manager"),
+  );
   await expect(retain()).rejects.toThrow();
   await writeFile(binding, policy);
   await chmod(binding, 0o640);
@@ -525,14 +543,11 @@ it("restores predecessor ingress, systemd configuration and active units, client
   });
   const recoveryUnit = "latex-renderer-authentication-recovery.service";
   const mutationUnit = "latex-renderer-host-mutation.service";
+  await expect(readFile(join(unitRoot, mutationUnit), "utf8")).resolves.toMatch(
+    /^ExecStart=.*privileged-runtime\.py host-boot provision$/m,
+  );
   await expect(
-    readFile(join(unitRoot, mutationUnit), "utf8"),
-  ).resolves.toMatch(/^ExecStart=.*privileged-runtime\.py host-boot provision$/m);
-  await expect(
-    readFile(
-      join(unitRoot, `${recoveryUnit}.d/30-host-mutation.conf`),
-      "utf8",
-    ),
+    readFile(join(unitRoot, `${recoveryUnit}.d/30-host-mutation.conf`), "utf8"),
   ).resolves.toContain(`Requires=${mutationUnit}`);
   const node = join(root, "node");
   const hostRuntime = join(root, "host-runtime");
@@ -550,35 +565,63 @@ it("restores predecessor ingress, systemd configuration and active units, client
       if (args[0] === "show") {
         const unit = args.at(-1);
         if (!unit) throw new Error("Missing systemd unit");
-        const policy = unit === "latex-renderer-updater-recovery.service" ||
+        const policy =
+          unit === "latex-renderer-updater-recovery.service" ||
           unit === "latex-renderer-update-manager.service";
         const file = policy ? "zz-host-policy.conf" : "30-host-mutation.conf";
-        const override = readFileSync(unit === mutationUnit ? join(unitRoot, unit) :
-          join(unitRoot, unit + ".d", file), "utf8");
+        const override = readFileSync(
+          unit === mutationUnit
+            ? join(unitRoot, unit)
+            : join(unitRoot, unit + ".d", file),
+          "utf8",
+        );
         const argv = /^ExecStart=!?(.+)$/m.exec(override)?.[1];
         return `{ path=/usr/bin/python3 ; argv[]=${argv} ; ignore_errors=no ; }`;
       }
       expect(readFileSync(node, "utf8")).toBe("baseline node");
       expect(statSync(hostRuntime).mode & 0o022).toBe(0);
       expect(readlinkSync(node)).toBe(join(hostRuntime, "bin/node"));
-      expect(readlinkSync(corepack)).toBe(join(hostRuntime, "corepack/dist/corepack.js"));
+      expect(readlinkSync(corepack)).toBe(
+        join(hostRuntime, "corepack/dist/corepack.js"),
+      );
       expect(readFileSync(corepack, "utf8")).toBe("baseline corepack");
       if (args[0] === "restart") {
-        symlinkSync(readlinkSync(join(hostRuntime, "confirmed")), join(hostRuntime, "active"));
-        writeFileSync(join(hostRuntime, "last-result.json"), '{"status":"rolled-back"}', { flag: "wx" });
+        symlinkSync(
+          readlinkSync(join(hostRuntime, "confirmed")),
+          join(hostRuntime, "active"),
+        );
+        writeFileSync(
+          join(hostRuntime, "last-result.json"),
+          '{"status":"rolled-back"}',
+          { flag: "wx" },
+        );
       }
       starts.push(args);
     };
     const options = { node, corepack, runtime: hostRuntime };
-    await expect(startPredecessorRecovery((command: string, args: string[]) => {
-      const result = control(command, args);
-      if (args.at(-1) === "latex-renderer-host-runtime-refresh.service")
-        return String(result).replace("runtime-refresh ;", "runtime-refresh --recover ;");
-      return result;
-    }, version, options)).rejects.toThrow("Expected the installed recovery command");
+    await expect(
+      startPredecessorRecovery(
+        (command: string, args: string[]) => {
+          const result = control(command, args);
+          if (args.at(-1) === "latex-renderer-host-runtime-refresh.service")
+            return String(result).replace(
+              "runtime-refresh ;",
+              "runtime-refresh --recover ;",
+            );
+          return result;
+        },
+        version,
+        options,
+      ),
+    ).rejects.toThrow("Expected the installed recovery command");
     await startPredecessorRecovery(control, version, options);
     expect(starts).toEqual([
-      ["start", "latex-renderer-host-runtime-recovery.service", "latex-renderer-updater-recovery.service", recoveryUnit],
+      [
+        "start",
+        "latex-renderer-host-runtime-recovery.service",
+        "latex-renderer-updater-recovery.service",
+        recoveryUnit,
+      ],
       ["start", "latex-renderer-host-runtime-refresh.service"],
       ["restart", "latex-renderer-host-runtime-recovery.service"],
       ["restart", "latex-renderer-host-runtime-refresh.service"],
@@ -621,7 +664,11 @@ it("restores predecessor ingress, systemd configuration and active units, client
   unitsStart = true;
   run.mockClear();
   restorePredecessorUnits(host, run);
-  expect(run.mock.calls.map(([, args]) => args).filter(([action]) => action === "start")).toEqual([
+  expect(
+    run.mock.calls
+      .map(([, args]) => args)
+      .filter(([action]) => action === "start"),
+  ).toEqual([
     ["start", socket],
     ["start", pathUnit, timer],
   ]);
@@ -642,7 +689,9 @@ it("restores predecessor ingress, systemd configuration and active units, client
 
 it("uses the captured pre-update Nginx configuration in the managed rollback row", async () => {
   const source = await readFile("deploy/ci/update-e2e.mjs", "utf8");
-  const rollback = /await restorePredecessor\(\{([\s\S]*?)\}\);/.exec(source)?.[1];
+  const rollback = /await restorePredecessor\(\{([\s\S]*?)\}\);/.exec(
+    source,
+  )?.[1];
   expect(rollback).toMatch(/^\s+managedIngress,$/m);
 });
 
@@ -698,9 +747,11 @@ it("requires the restored owner's original password to start a session over HTTP
   await expect(verifyRestoredOwnerLogin(options, request)).rejects.toThrow(
     "SameSite=Lax",
   );
-  request.mockClear().mockResolvedValueOnce(
-    loggedIn(["Secure", "HttpOnly", "Path=/=other", "SameSite=Lax"]),
-  );
+  request
+    .mockClear()
+    .mockResolvedValueOnce(
+      loggedIn(["Secure", "HttpOnly", "Path=/=other", "SameSite=Lax"]),
+    );
   await expect(verifyRestoredOwnerLogin(options, request)).rejects.toThrow(
     "Path=/",
   );
@@ -727,9 +778,9 @@ it("requires the restored owner's original password to start a session over HTTP
     .mockClear()
     .mockResolvedValueOnce(loggedIn())
     .mockResolvedValueOnce(Response.json(session));
-  await expect(
-    verifyRestoredOwnerLogin(options, request),
-  ).resolves.toBe(cookie.split(";", 1)[0]);
+  await expect(verifyRestoredOwnerLogin(options, request)).resolves.toBe(
+    cookie.split(";", 1)[0],
+  );
   expect(request).toHaveBeenNthCalledWith(
     1,
     "https://latex-renderer-ci.test/auth/password/login",
@@ -762,14 +813,30 @@ it("replays the restored owner's session with its CSRF cookie and keeps a rotate
   await writeFile(passwordFile, "original-password\n");
   const options = {
     passwordFile,
-    fixture: { owner: { id: "owner-id" }, credential: { login_name: "release-e2e" } },
+    fixture: {
+      owner: { id: "owner-id" },
+      credential: { login_name: "release-e2e" },
+    },
   };
-  const session = { authenticated: true, authMode: "password", user: { id: "owner-id", role: "owner" } };
+  const session = {
+    authenticated: true,
+    authMode: "password",
+    user: { id: "owner-id", role: "owner" },
+  };
   const headers = new Headers();
-  headers.append("Set-Cookie", "__Host-latex_renderer_session=first; Secure; HttpOnly; Path=/; SameSite=Lax");
-  headers.append("Set-Cookie", "__Host-latex_renderer_csrf=token; Secure; Path=/; SameSite=Lax");
+  headers.append(
+    "Set-Cookie",
+    "__Host-latex_renderer_session=first; Secure; HttpOnly; Path=/; SameSite=Lax",
+  );
+  headers.append(
+    "Set-Cookie",
+    "__Host-latex_renderer_csrf=token; Secure; Path=/; SameSite=Lax",
+  );
   const rotated = new Headers();
-  rotated.append("Set-Cookie", "__Host-latex_renderer_session=second; Secure; HttpOnly; Path=/; SameSite=Lax");
+  rotated.append(
+    "Set-Cookie",
+    "__Host-latex_renderer_session=second; Secure; HttpOnly; Path=/; SameSite=Lax",
+  );
   const request = vi
     .fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json(session, { headers }))
@@ -780,7 +847,10 @@ it("replays the restored owner's session with its CSRF cookie and keeps a rotate
   expect(request).toHaveBeenLastCalledWith(
     "https://latex-renderer-ci.test/auth/session",
     expect.objectContaining({
-      headers: { Cookie: "__Host-latex_renderer_session=first; __Host-latex_renderer_csrf=token" },
+      headers: {
+        Cookie:
+          "__Host-latex_renderer_session=first; __Host-latex_renderer_csrf=token",
+      },
     }),
   );
 });
@@ -789,7 +859,14 @@ it("keeps published generations and reports while excluding renderer work trees 
   const job = `jobs/job_${"a".repeat(32)}`;
   const inspection = `pdf-inspections/inspect_${"b".repeat(32)}`;
   const probe = `pdf-inspections/probe_${"c".repeat(32)}`;
-  for (const directory of [`${job}/attempts/1`, `${job}/preview-attempts/2`, `${job}/outputs/3`, `${inspection}/input`, `${inspection}/output`, `${probe}/output.incoming-abc123`]) {
+  for (const directory of [
+    `${job}/attempts/1`,
+    `${job}/preview-attempts/2`,
+    `${job}/outputs/3`,
+    `${inspection}/input`,
+    `${inspection}/output`,
+    `${probe}/output.incoming-abc123`,
+  ]) {
     await mkdir(join(f.storage, directory), { recursive: true });
     await writeFile(join(f.storage, directory, "data"), "fixture");
   }
@@ -797,10 +874,15 @@ it("keeps published generations and reports while excluding renderer work trees 
   const point = await f.store.create(f);
   const archive = join(f.store.root, "points", point.id, "recovery.tar.age");
   const tar = execFileSync("age", ["-d", "-i", f.identity, archive]);
-  const listing = execFileSync("tar", ["-tf", "-"], { input: tar, encoding: "utf8" });
+  const listing = execFileSync("tar", ["-tf", "-"], {
+    input: tar,
+    encoding: "utf8",
+  });
   expect(listing).toContain(`./storage/${job}/outputs/3/data`);
   expect(listing).toContain(`./storage/${inspection}/report.json`);
-  expect(listing).not.toMatch(/\/(?:attempts|preview-attempts|input|output|output\.incoming-abc123)\//);
+  expect(listing).not.toMatch(
+    /\/(?:attempts|preview-attempts|input|output|output\.incoming-abc123)\//,
+  );
 });
 it("retains the original predecessor ciphertext through the three CI upgrades", async () => {
   const f = await fixture();
@@ -808,10 +890,15 @@ it("retains the original predecessor ciphertext through the three CI upgrades", 
   const path = join(f.root, "update-recovery.json");
   expect((await lstat(path)).mode & 0o777).toBe(0o600);
   expect(JSON.parse(await readFile(path, "utf8"))).toEqual(policy);
-  const store = new RecoveryStore(f.store.root, recoveryPolicy({ ...policy, minFreeBytes: 0 }));
+  const store = new RecoveryStore(
+    f.store.root,
+    recoveryPolicy({ ...policy, minFreeBytes: 0 }),
+  );
   const create = async (patch: number) => {
     const point = await store.create({
-      ...f, release: { ...f.release, version: [1, 7, patch].join(".") }, now: now + patch,
+      ...f,
+      release: { ...f.release, version: [1, 7, patch].join(".") },
+      now: now + patch,
     });
     await store.collect({ now: now + patch, protectedId: point.id });
     return point;
@@ -1228,47 +1315,57 @@ it.each([
   { state: "active", file: "enabled", held: false },
   { state: "failed", file: "enabled", held: false },
   { state: "activating", file: "enabled", held: false },
-])("holds an agent with state=$state file=$file: $held", async ({ state, file, held }) => {
-  const root = await mkdtemp(join(tmpdir(), "update-recovery-"));
-  roots.push(root);
-  const directory = join(root, "agent.service.d");
-  const run = vi.fn((verb: string) =>
-    verb === "show" ? `ActiveState=${state}\nUnitFileState=${file}\n` : "",
-  );
-  const release = await holdStoppedAgent(run, directory);
-  expect(release !== undefined).toBe(held);
-  if (!release) {
-    expect(run).toHaveBeenCalledOnce();
-    return;
-  }
-  const path = join(directory, "90-recovery.conf");
-  expect(await readFile(path, "utf8")).toBe(
-    `[Unit]\nConditionPathExists=!/proc/${process.pid}\n`,
-  );
-  await release();
-  await expect(lstat(path)).rejects.toMatchObject({ code: "ENOENT" });
-  expect(run.mock.calls.filter(([verb]) => verb === "daemon-reload")).toHaveLength(2);
-});
-it.each([true, false])("holds the agent from before the stop until after the restore, with its socket active: %s", async (listening) => {
-  const f = await quiescedFixture();
-  const remote = "latex-renderer-remote-mcp.service";
-  if (listening) f.enabled.add(remote);
-  const holdAgent = vi.fn(() => {
-    expect(f.calls).toEqual([]);
-    return Promise.resolve(() => {
-      expect(f.calls.at(-1)?.[0]).toBe("start");
-      expect(f.enabled.has(remote)).toBe(true);
-      f.calls.push(["released"]);
-      return Promise.resolve();
+])(
+  "holds an agent with state=$state file=$file: $held",
+  async ({ state, file, held }) => {
+    const root = await mkdtemp(join(tmpdir(), "update-recovery-"));
+    roots.push(root);
+    const directory = join(root, "agent.service.d");
+    const run = vi.fn((verb: string) =>
+      verb === "show" ? `ActiveState=${state}\nUnitFileState=${file}\n` : "",
+    );
+    const release = await holdStoppedAgent(run, directory);
+    expect(release !== undefined).toBe(held);
+    if (!release) {
+      expect(run).toHaveBeenCalledOnce();
+      return;
+    }
+    const path = join(directory, "90-recovery.conf");
+    expect(await readFile(path, "utf8")).toBe(
+      `[Unit]\nConditionPathExists=!/proc/${process.pid}\n`,
+    );
+    await release();
+    await expect(lstat(path)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(
+      run.mock.calls.filter(([verb]) => verb === "daemon-reload"),
+    ).toHaveLength(2);
+  },
+);
+it.each([true, false])(
+  "holds the agent from before the stop until after the restore, with its socket active: %s",
+  async (listening) => {
+    const f = await quiescedFixture();
+    const remote = "latex-renderer-remote-mcp.service";
+    if (listening) f.enabled.add(remote);
+    const holdAgent = vi.fn(() => {
+      expect(f.calls).toEqual([]);
+      return Promise.resolve(() => {
+        expect(f.calls.at(-1)?.[0]).toBe("start");
+        expect(f.enabled.has(remote)).toBe(true);
+        f.calls.push(["released"]);
+        return Promise.resolve();
+      });
     });
-  });
-  await expect(withQuiescedRecovery({ ...f.options, holdAgent }, () => {
-    expect(f.calls).not.toContainEqual(["released"]);
-    return Promise.reject(new Error("Deployment fixture failed"));
-  })).rejects.toThrow("Deployment fixture failed");
-  expect(holdAgent).toHaveBeenCalledTimes(listening ? 1 : 0);
-  expect(f.calls.some(([verb]) => verb === "released")).toBe(listening);
-});
+    await expect(
+      withQuiescedRecovery({ ...f.options, holdAgent }, () => {
+        expect(f.calls).not.toContainEqual(["released"]);
+        return Promise.reject(new Error("Deployment fixture failed"));
+      }),
+    ).rejects.toThrow("Deployment fixture failed");
+    expect(holdAgent).toHaveBeenCalledTimes(listening ? 1 : 0);
+    expect(f.calls.some(([verb]) => verb === "released")).toBe(listening);
+  },
+);
 it("finds the custom-TLS listener in the live v1.7.2 snapshot journal", async () => {
   const f = await quiescedFixture();
   const ingress = "latex-renderer-ingress.service";
@@ -1277,11 +1374,20 @@ it("finds the custom-TLS listener in the live v1.7.2 snapshot journal", async ()
     JSON.parse(await readFile(join(f.store.root, "operation.json"), "utf8"));
   await withQuiescedRecovery(f.options, async () => {
     expect(f.enabled.has(ingress)).toBe(false);
-    await expect(wasIngressActiveBeforeSnapshot({ readJournal, owner: f.options.owner })).resolves.toBe(true);
-    const staleOwner = async (pid: number) => ({ ...await f.options.owner(pid), start: "124" });
-    await expect(wasIngressActiveBeforeSnapshot({ readJournal, owner: staleOwner })).resolves.toBe(false);
+    await expect(
+      wasIngressActiveBeforeSnapshot({ readJournal, owner: f.options.owner }),
+    ).resolves.toBe(true);
+    const staleOwner = async (pid: number) => ({
+      ...(await f.options.owner(pid)),
+      start: "124",
+    });
+    await expect(
+      wasIngressActiveBeforeSnapshot({ readJournal, owner: staleOwner }),
+    ).resolves.toBe(false);
   });
-  await expect(wasIngressActiveBeforeSnapshot({ readJournal })).resolves.toBe(false);
+  await expect(wasIngressActiveBeforeSnapshot({ readJournal })).resolves.toBe(
+    false,
+  );
 });
 it("reclaims an abandoned ZIP workspace before snapshotting an update and restores the original units", async () => {
   const f = await quiescedFixture();
@@ -1291,39 +1397,48 @@ it("reclaims an abandoned ZIP workspace before snapshotting an update and restor
   await writeFile(join(workspace, "abandoned.zip"), "Staged ZIP");
   await writeFile(reservation, "{}");
   const releasePath = cwd();
-  const runReclaimer = vi.fn((
-    command: string,
-    args: readonly string[],
-    options: ExecFileSyncOptions,
-  ) => {
-    expect(f.enabled.size).toBe(0);
-    expect(f.options.create).not.toHaveBeenCalled();
-    expect(command).toBe("/usr/sbin/runuser");
-    expect(args).toEqual([
-      "-u", "latex-renderer", "--", process.execPath,
-      join(releasePath, "deploy/scripts/reclaim-zip-intake.mjs"),
-    ]);
-    expect(options.env).toEqual({ STORAGE_ROOT: f.storage });
-    execFileSync(execPath, args.slice(4), {
-      ...options,
-      env: { ...process.env, ...options.env },
-    });
-  });
+  const runReclaimer = vi.fn(
+    (
+      command: string,
+      args: readonly string[],
+      options: ExecFileSyncOptions,
+    ) => {
+      expect(f.enabled.size).toBe(0);
+      expect(f.options.create).not.toHaveBeenCalled();
+      expect(command).toBe("/usr/sbin/runuser");
+      expect(args).toEqual([
+        "-u",
+        "latex-renderer",
+        "--",
+        process.execPath,
+        join(releasePath, "deploy/scripts/reclaim-zip-intake.mjs"),
+      ]);
+      expect(options.env).toEqual({ STORAGE_ROOT: f.storage });
+      execFileSync(execPath, args.slice(4), {
+        ...options,
+        env: { ...process.env, ...options.env },
+      });
+    },
+  );
   const create = async () => {
     await expect(lstat(workspace)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(lstat(reservation)).rejects.toMatchObject({ code: "ENOENT" });
     return f.options.create();
   };
-  await withQuiescedRecovery({
-    ...f.options,
-    create,
-    zipIntake: { releasePath, storage: f.storage, run: runReclaimer },
-  }, async () => {
-    expect(runReclaimer).toHaveBeenCalledOnce();
-    expect(f.enabled.size).toBe(0);
-    await expect(readFile(join(f.storage, "jobs/result/output.pdf"), "utf8"))
-      .resolves.toBe("PDF fixture");
-  });
+  await withQuiescedRecovery(
+    {
+      ...f.options,
+      create,
+      zipIntake: { releasePath, storage: f.storage, run: runReclaimer },
+    },
+    async () => {
+      expect(runReclaimer).toHaveBeenCalledOnce();
+      expect(f.enabled.size).toBe(0);
+      await expect(
+        readFile(join(f.storage, "jobs/result/output.pdf"), "utf8"),
+      ).resolves.toBe("PDF fixture");
+    },
+  );
   expect([...f.enabled].sort()).toEqual(f.original.sort());
   expect(f.calls).toContainEqual(["stop", "latex-renderer-web.service"]);
   expect(f.calls).toContainEqual(["start", "latex-renderer-web.service"]);

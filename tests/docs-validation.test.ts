@@ -33,10 +33,13 @@ describe("public documentation CI validation", () => {
   }, 240_000);
 
   it("keeps preview downloads in the Job's output directory across the Skill and public MCP guides", () => {
-    const local = readFileSync(new URL(
-      "../integrations/latex-renderer/skills/latex-renderer/references/workflow.md",
-      import.meta.url,
-    ), "utf8");
+    const local = readFileSync(
+      new URL(
+        "../integrations/latex-renderer/skills/latex-renderer/references/workflow.md",
+        import.meta.url,
+      ),
+      "utf8",
+    );
     const { localizedDocs = [] } = repositoryDocsValidationInput();
     const guides = localizedDocs.map(
       ({ docs }) => docs.find(({ slug }) => slug === "mcp")?.markdown ?? "",
@@ -48,12 +51,14 @@ describe("public documentation CI validation", () => {
 
     for (const markdown of [local, ...guides]) {
       expect(markdown).toContain("`structuredContent.result.outputDirectory`");
-      const preview = markdown.split("\n").find(
-        (line) => line.includes("--preview-page 2 3"),
-      );
+      const preview = markdown
+        .split("\n")
+        .find((line) => line.includes("--preview-page 2 3"));
       expect(preview).toContain("`download_render_artifacts`");
       expect(preview).toContain("`outputDirectory`");
-      expect(preview).toContain("--output <job-output-directory> --preview-page 2 3");
+      expect(preview).toContain(
+        "--output <job-output-directory> --preview-page 2 3",
+      );
     }
   });
 
@@ -64,9 +69,9 @@ describe("public documentation CI validation", () => {
       "../docs/public/en/mcp.md",
     ]) {
       const markdown = readFileSync(new URL(file, import.meta.url), "utf8");
-      const guidance = markdown.split("\n").find(
-        (line) => line.includes("`conditions.version`"),
-      );
+      const guidance = markdown
+        .split("\n")
+        .find((line) => line.includes("`conditions.version`"));
       expect(guidance).toContain("`get_project_document_state`");
       expect(guidance).toContain("`update_project_file`");
       expect(guidance).toContain("`save_project_draft`");

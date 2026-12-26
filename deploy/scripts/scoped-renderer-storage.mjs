@@ -233,7 +233,9 @@ export function projectIdentity(path) {
   return positive(id) ? id : null;
 }
 
-const quotaReader = fileURLToPath(new URL("./renderer-project-quota.py", import.meta.url));
+const quotaReader = fileURLToPath(
+  new URL("./renderer-project-quota.py", import.meta.url),
+);
 
 export const PROJECT_LIMITS_DELAYED = "ERR_PROJECT_LIMITS_DELAYED";
 
@@ -242,22 +244,31 @@ export function readProjectHardLimits(pool, project) {
   const info = lstatSync(path, { bigint: true });
   const mount = mountEntry(path);
   if (!mount || mount.options.includes("ro"))
-    throw new Error("The renderer output project mount is read-only or unavailable");
+    throw new Error(
+      "The renderer output project mount is read-only or unavailable",
+    );
   let quota;
   try {
     const guarded = globalThis[Symbol.for("latex-renderer.runRecovery")];
     const reader = guarded
       ? ["-I", "-B", "-S", "-c", guarded.source(quotaReader).toString()]
       : ["-I", "-B", "-S", quotaReader];
-    quota = JSON.parse(command("/usr/bin/python3", [
-      ...reader, ...(process.getuid() === 0 ? ["read", path] : ["client"]),
-    ]));
+    quota = JSON.parse(
+      command("/usr/bin/python3", [
+        ...reader,
+        ...(process.getuid() === 0 ? ["read", path] : ["client"]),
+      ]),
+    );
   } catch (error) {
     // A busy host can delay the reader. That says nothing about the limits, so
     // let callers tell it apart from a refused or changed quota.
-    const delayed = error?.code === "ETIMEDOUT" || /^timed out\s*$/m.test(String(error?.stderr ?? ""));
+    const delayed =
+      error?.code === "ETIMEDOUT" ||
+      /^timed out\s*$/m.test(String(error?.stderr ?? ""));
     throw Object.assign(
-      new Error("The renderer output project hard limits could not be read", { cause: error }),
+      new Error("The renderer output project hard limits could not be read", {
+        cause: error,
+      }),
       delayed ? { code: PROJECT_LIMITS_DELAYED } : {},
     );
   }
@@ -268,7 +279,10 @@ export function readProjectHardLimits(pool, project) {
     quota.project !== String(project)
   )
     throw new Error("Renderer output project identity or enforcement changed");
-  return { bytes: positive(quota.hardBytes), files: positive(quota.hardInodes) };
+  return {
+    bytes: positive(quota.hardBytes),
+    files: positive(quota.hardInodes),
+  };
 }
 
 function checkDirectory(path) {
@@ -277,7 +291,9 @@ function checkDirectory(path) {
     info = lstatSync(path, { bigint: true });
   } catch (error) {
     if (error.code === "ENOENT")
-      throw new Error(`Prepare an output storage directory at ${path}`, { cause: error });
+      throw new Error(`Prepare an output storage directory at ${path}`, {
+        cause: error,
+      });
     throw error;
   }
   if (
@@ -409,7 +425,8 @@ export function inspectScopedRendererStorage(mode, root = rendererScopedRoot) {
       const dedicated =
         mount.target === root &&
         mount.root === "/" &&
-        String(lstatSync(dirname(root), { bigint: true }).dev) !== location.device &&
+        String(lstatSync(dirname(root), { bigint: true }).dev) !==
+          location.device &&
         mount.source.startsWith("/dev/");
       const project = inheritedProject(root);
       if (dedicated && project === null) {
@@ -418,7 +435,11 @@ export function inspectScopedRendererStorage(mode, root = rendererScopedRoot) {
         const parent = statfsSync(dirname(root), { bigint: true });
         // These counters identify a quota directory during preparation.
         // The Worker reads the hard fields separately to verify protection.
-        if (dedicated || stats.blocks < parent.blocks || stats.files < parent.files)
+        if (
+          dedicated ||
+          stats.blocks < parent.blocks ||
+          stats.files < parent.files
+        )
           quota = { kind: "project", project };
       }
     }
@@ -442,7 +463,11 @@ function projectIsEnforced(mount) {
   );
 }
 
-export function verifyScopedRendererWorkspace(storage, root = rendererScopedRoot, currentDevice = true) {
+export function verifyScopedRendererWorkspace(
+  storage,
+  root = rendererScopedRoot,
+  currentDevice = true,
+) {
   const info = checkDirectory(root);
   const mount = mountEntry(root);
   const stats = statfsSync(root, { bigint: true });
@@ -473,7 +498,12 @@ export function verifyScopedRendererWorkspace(storage, root = rendererScopedRoot
   return { pool, mount, stats };
 }
 
-export function verifyScopedRendererStorage(storage, maximumBytes, maximumFiles, root = rendererScopedRoot) {
+export function verifyScopedRendererStorage(
+  storage,
+  maximumBytes,
+  maximumFiles,
+  root = rendererScopedRoot,
+) {
   const { pool, mount, stats } = verifyScopedRendererWorkspace(storage, root);
   try {
     return scopedOutputEffectiveness(
@@ -493,7 +523,9 @@ export function verifyScopedRendererStorage(storage, maximumBytes, maximumFiles,
         error instanceof Error
           ? error.message
           : "The shared storage limits could not be verified.",
-      ...(error?.code === PROJECT_LIMITS_DELAYED ? { limitsDelayed: true } : {}),
+      ...(error?.code === PROJECT_LIMITS_DELAYED
+        ? { limitsDelayed: true }
+        : {}),
     };
   }
 }
@@ -565,7 +597,9 @@ function readLimits(quota, root, pool, mount, stats) {
     }
     case "filesystem-capacity":
       if (inheritedProject(root) !== null || inheritedProject(pool) !== null)
-        throw new Error("Project quotas can change the reported output filesystem capacity");
+        throw new Error(
+          "Project quotas can change the reported output filesystem capacity",
+        );
       bytes = capacity;
       if (filesystemType(stats) === "ext4") files = stats.files;
       accounting = "filesystem-capacity";

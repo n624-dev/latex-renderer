@@ -1,7 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
-import { runtimeSettingKeys, type RuntimeSettingKey } from "../runtime-settings.js";
+import {
+  runtimeSettingKeys,
+  type RuntimeSettingKey,
+} from "../runtime-settings.js";
 
-export const draftRetentionPolicyRevisionKey = "draft_retention_policy_revision";
+export const draftRetentionPolicyRevisionKey =
+  "draft_retention_policy_revision";
 
 export interface SettingRow {
   key: string;
@@ -26,7 +30,9 @@ export class SettingsRepository {
     return row === undefined ? fallback : (JSON.parse(row.value_json) as T);
   }
 
-  listMutable(keys: readonly RuntimeSettingKey[] = runtimeSettingKeys): SettingRow[] {
+  listMutable(
+    keys: readonly RuntimeSettingKey[] = runtimeSettingKeys,
+  ): SettingRow[] {
     return this.db
       .prepare(
         `SELECT key,value_json,updated_by,updated_at FROM system_settings WHERE key IN (${keys.map(() => "?").join(",")}) ORDER BY key`,

@@ -113,16 +113,20 @@ describe("common server setup session", () => {
   });
   it("accepts an existing retention value during a preview and rejects new out-of-bound values", async () => {
     const f = fixture();
-    const installed = importServerSetupReview(env + "JOB_HISTORY_RETENTION_DAYS=36501\n");
+    const installed = importServerSetupReview(
+      env + "JOB_HISTORY_RETENTION_DAYS=36501\n",
+    );
     f.current.mockReturnValue(installed);
     const session = createServerSetupSession(f.host);
     await expect(session.preview(installed)).resolves.toMatchObject({
       readiness: { review: installed },
     });
-    await expect(session.preview({
-      ...installed,
-      operator: { jobHistoryRetentionDays: 36_502 },
-    })).rejects.toThrow("INVALID_REVIEW");
+    await expect(
+      session.preview({
+        ...installed,
+        operator: { jobHistoryRetentionDays: 36_502 },
+      }),
+    ).rejects.toThrow("INVALID_REVIEW");
     expect(f.preview).toHaveBeenCalledOnce();
   });
   it("binds one-use approval to the exact reviewed candidate and never reuses approval", async () => {
@@ -223,7 +227,10 @@ describe("common server setup session", () => {
     expect(f.preview).not.toHaveBeenCalled();
     // Any other refused value keeps the general message.
     await expect(
-      session.preview({ "operator.artifactRetentionHours": "48" }, { patch: true }),
+      session.preview(
+        { "operator.artifactRetentionHours": "48" },
+        { patch: true },
+      ),
     ).rejects.toMatchObject({ code: "INVALID_REVIEW" });
 
     // One review may change the label together with the other setting.
@@ -589,7 +596,10 @@ describe("CUI adapter", () => {
       ];
       return Promise.resolve(answers[step++]?.() ?? "");
     });
-    await runServerSetupCui(f.host, { ask, print: (line) => printed.push(line) });
+    await runServerSetupCui(f.host, {
+      ask,
+      print: (line) => printed.push(line),
+    });
     expect(
       f.preview.mock.calls[0]?.[0].operator?.sourceRetentionHours,
     ).toBeNull();

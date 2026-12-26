@@ -28,10 +28,13 @@ export class RendererJobsService {
       const item = artifactItem(id, artifact);
       (artifact.type === "preview" ? previews : artifacts).push(item);
     }
-    const { document: previewDocument, recovery, previewExpired } =
-      this.deps.database.previews.resultMetadata(id, {
-        retentionHours: this.deps.artifactRetentionHours,
-      });
+    const {
+      document: previewDocument,
+      recovery,
+      previewExpired,
+    } = this.deps.database.previews.resultMetadata(id, {
+      retentionHours: this.deps.artifactRetentionHours,
+    });
     return {
       id: row.id,
       status: row.status,
@@ -45,17 +48,19 @@ export class RendererJobsService {
       updatedAt: row.updated_at,
       errorCode: row.error_code,
       errorMessage: row.error_message,
-      retentionExpiresAt: this.deps.database.artifacts.isFinalJob(id) ? null : retentionExpiresAt(
-        stages?.pdf.status === "succeeded" &&
-          !["deleting", "deleted"].includes(row.status)
-          ? "succeeded"
-          : row.status,
-        this.deps.database.outputStages.retentionStart(
-          id,
-          row.completed_at ?? row.updated_at,
-        ),
-        artifactHoursForJob(row, this.deps.artifactRetentionHours),
-      ),
+      retentionExpiresAt: this.deps.database.artifacts.isFinalJob(id)
+        ? null
+        : retentionExpiresAt(
+            stages?.pdf.status === "succeeded" &&
+              !["deleting", "deleted"].includes(row.status)
+              ? "succeeded"
+              : row.status,
+            this.deps.database.outputStages.retentionStart(
+              id,
+              row.completed_at ?? row.updated_at,
+            ),
+            artifactHoursForJob(row, this.deps.artifactRetentionHours),
+          ),
       artifacts,
       previews,
       ...(previewDocument && !previewExpired

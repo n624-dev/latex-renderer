@@ -1,5 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
-import { internalPrincipalLabelSql, separateFromInternalPrincipals, userServiceAccountSql } from "../user-visible.js";
+import {
+  internalPrincipalLabelSql,
+  separateFromInternalPrincipals,
+  userServiceAccountSql,
+} from "../user-visible.js";
 import { jobCredentialId, sameJobCredential } from "../job-credentials.js";
 import {
   decodePageCursor,
@@ -58,8 +62,15 @@ export class ApiKeysRepository {
     } = {},
   ): Page<ApiKeyRow> {
     const limit = options.limit ?? 50,
-      cursor = decodePageCursor(options.cursor, ["createdAt", "id"], "admin-api-keys"),
-      conditions: string[] = [userServiceAccountSql("service_account_id"), external],
+      cursor = decodePageCursor(
+        options.cursor,
+        ["createdAt", "id"],
+        "admin-api-keys",
+      ),
+      conditions: string[] = [
+        userServiceAccountSql("service_account_id"),
+        external,
+      ],
       params: Array<string | number> = [],
       query = options.query?.trim().toLowerCase();
     if (query !== undefined && query !== "") {
@@ -68,7 +79,10 @@ export class ApiKeysRepository {
       );
       params.push(query, query, query, query);
     }
-    if (options.serviceAccountId !== undefined && options.serviceAccountId !== "") {
+    if (
+      options.serviceAccountId !== undefined &&
+      options.serviceAccountId !== ""
+    ) {
       conditions.push("service_account_id=?");
       params.push(options.serviceAccountId);
     }
@@ -230,19 +244,31 @@ export class ApiKeysRepository {
   }
 
   jobOwnerId(id: string): string | undefined {
-    return this.db.prepare(`SELECT ${jobCredentialId("k")} AS owner FROM api_keys k WHERE k.id=?`)
+    return this.db
+      .prepare(
+        `SELECT ${jobCredentialId("k")} AS owner FROM api_keys k WHERE k.id=?`,
+      )
       .get(id)?.owner as string | undefined;
   }
 
   matchesJobOwner(originalId: string, currentId: string): boolean {
-    return this.db.prepare(`
+    return (
+      this.db
+        .prepare(
+          `
       SELECT 1 FROM api_keys owner JOIN api_keys k ON ${sameJobCredential("owner", "k")}
       WHERE owner.id=? AND k.id=? AND k.revoked_at IS NULL
-    `).get(originalId, currentId) !== undefined;
+    `,
+        )
+        .get(originalId, currentId) !== undefined
+    );
   }
 
   recordRotation(previous: string, successor: string): boolean {
-    return this.db.prepare(`
+    return (
+      this.db
+        .prepare(
+          `
       UPDATE api_keys AS k SET rotation_root_id=(
         SELECT ${jobCredentialId("owner")} FROM api_keys owner WHERE owner.id=?
       )
@@ -251,7 +277,10 @@ export class ApiKeysRepository {
           SELECT 1 FROM api_keys owner WHERE owner.id=? AND owner.revoked_at IS NOT NULL
             AND owner.service_account_id=k.service_account_id AND owner.kind=k.kind
         )
-    `).run(previous, successor, previous).changes === 1;
+    `,
+        )
+        .run(previous, successor, previous).changes === 1
+    );
   }
 
   insert(input: {
@@ -310,7 +339,9 @@ export class ApiKeysRepository {
   revokeAll(timestamp: string): number {
     return Number(
       this.db
-        .prepare(`UPDATE api_keys SET revoked_at=? WHERE revoked_at IS NULL AND ${external}`)
+        .prepare(
+          `UPDATE api_keys SET revoked_at=? WHERE revoked_at IS NULL AND ${external}`,
+        )
         .run(timestamp).changes,
     );
   }

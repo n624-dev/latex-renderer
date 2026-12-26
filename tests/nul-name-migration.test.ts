@@ -106,7 +106,9 @@ describe("migration 49 removes NUL from stored names", () => {
         const accounts = Object.fromEntries(
           (
             db.raw
-              .prepare("SELECT id,name FROM service_accounts WHERE id LIKE 'sa_%'")
+              .prepare(
+                "SELECT id,name FROM service_accounts WHERE id LIKE 'sa_%'",
+              )
               .all() as { id: string; name: string }[]
           ).map(({ id, name }) => [id, name]),
         );
@@ -144,22 +146,40 @@ describe("migration 49 removes NUL from stored names", () => {
         CREATE TABLE project_revisions(id TEXT PRIMARY KEY,display_name TEXT,original_filename TEXT);
         CREATE TABLE api_keys(id TEXT PRIMARY KEY,name TEXT);
         CREATE TABLE service_accounts(id TEXT PRIMARY KEY,owner_user_id TEXT,name TEXT);`);
-      db.prepare("INSERT INTO users VALUES ('user_1',?)").run("Ada\u0000Lovelace");
+      db.prepare("INSERT INTO users VALUES ('user_1',?)").run(
+        "Ada\u0000Lovelace",
+      );
       db.prepare("INSERT INTO projects VALUES ('project_1','Paper')").run();
-      db.prepare("INSERT INTO project_revisions VALUES ('revision_1','First','a.zip')").run();
+      db.prepare(
+        "INSERT INTO project_revisions VALUES ('revision_1','First','a.zip')",
+      ).run();
       db.prepare("INSERT INTO api_keys VALUES ('key_1','Laptop')").run();
-      db.prepare("INSERT INTO service_accounts VALUES ('sa_1','user_1','Bot')").run();
+      db.prepare(
+        "INSERT INTO service_accounts VALUES ('sa_1','user_1','Bot')",
+      ).run();
       db.exec(numbered);
       expect(db.prepare("SELECT display_name FROM users").get()).toEqual({
         display_name: "Ada\u0000Lovelace",
       });
-      expect(db.prepare("SELECT display_name FROM projects").get()).toEqual({ display_name: "Paper" });
-      expect(db.prepare("SELECT display_name,original_filename FROM project_revisions").get()).toEqual({
+      expect(db.prepare("SELECT display_name FROM projects").get()).toEqual({
+        display_name: "Paper",
+      });
+      expect(
+        db
+          .prepare(
+            "SELECT display_name,original_filename FROM project_revisions",
+          )
+          .get(),
+      ).toEqual({
         display_name: "First",
         original_filename: "a.zip",
       });
-      expect(db.prepare("SELECT name FROM api_keys").get()).toEqual({ name: "Laptop" });
-      expect(db.prepare("SELECT name FROM service_accounts").get()).toEqual({ name: "Bot" });
+      expect(db.prepare("SELECT name FROM api_keys").get()).toEqual({
+        name: "Laptop",
+      });
+      expect(db.prepare("SELECT name FROM service_accounts").get()).toEqual({
+        name: "Bot",
+      });
     } finally {
       db.close();
     }

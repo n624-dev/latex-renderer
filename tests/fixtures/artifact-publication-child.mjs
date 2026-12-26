@@ -7,7 +7,8 @@ import { DatabaseSync } from "node:sqlite";
 
 const [jobId, mode, phase, kind, targetJson] = process.argv.slice(2);
 const storageRoot = process.env.STORAGE_ROOT;
-const { candidate, output, relativePath, inspectionId } = JSON.parse(targetJson);
+const { candidate, output, relativePath, inspectionId } =
+  JSON.parse(targetJson);
 const reportCandidate = (path) =>
   typeof path === "string" &&
   dirname(path) === candidate &&

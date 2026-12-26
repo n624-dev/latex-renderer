@@ -224,30 +224,38 @@ describe("shared mutation lock", () => {
   );
 });
 
-it.each(["directory", "file"])("resumes lock preparation after creating the %s", async (step) => {
-  const { chmod, mkdir, stat, writeFile } = await import("node:fs/promises");
-  const { prepareRuntimeMutationLockForPath, openHostMutationLockForPath, acquireMutationLockOnHandle } =
-    await import("../deploy/scripts/mutation-lock.mjs");
-  const root = await mkdtemp(join(tmpdir(), "mutation-retry-"));
-  const directory = join(root, "protected");
-  const path = join(directory, "mutation.lock");
-  const rootUid = (process.getuid?.() ?? 0);
-  const gid = (process.getgid?.() ?? 0);
-  try {
-    await mkdir(directory, { mode: 0o700 });
-    if (step === "file") {
-      await chmod(directory, 0o750);
-      await writeFile(path, "", { mode: 0o600 });
+it.each(["directory", "file"])(
+  "resumes lock preparation after creating the %s",
+  async (step) => {
+    const { chmod, mkdir, stat, writeFile } = await import("node:fs/promises");
+    const {
+      prepareRuntimeMutationLockForPath,
+      openHostMutationLockForPath,
+      acquireMutationLockOnHandle,
+    } = await import("../deploy/scripts/mutation-lock.mjs");
+    const root = await mkdtemp(join(tmpdir(), "mutation-retry-"));
+    const directory = join(root, "protected");
+    const path = join(directory, "mutation.lock");
+    const rootUid = process.getuid?.() ?? 0;
+    const gid = process.getgid?.() ?? 0;
+    try {
+      await mkdir(directory, { mode: 0o700 });
+      if (step === "file") {
+        await chmod(directory, 0o750);
+        await writeFile(path, "", { mode: 0o600 });
+      }
+      await prepareRuntimeMutationLockForPath(directory, { rootUid, gid });
+      expect((await stat(directory)).mode & 0o7777).toBe(0o750);
+      expect((await stat(path)).mode & 0o7777).toBe(0o440);
+      const selected = await openHostMutationLockForPath(directory, rootUid);
+      const { rename } = await import("node:fs/promises");
+      await rename(path, path + ".previous");
+      await prepareRuntimeMutationLockForPath(directory, { rootUid, gid });
+      await expect(acquireMutationLockOnHandle(selected)).rejects.toThrow(
+        /identity changed/,
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
     }
-    await prepareRuntimeMutationLockForPath(directory, { rootUid, gid });
-    expect((await stat(directory)).mode & 0o7777).toBe(0o750);
-    expect((await stat(path)).mode & 0o7777).toBe(0o440);
-    const selected = await openHostMutationLockForPath(directory, rootUid);
-    const { rename } = await import("node:fs/promises");
-    await rename(path, path + ".previous");
-    await prepareRuntimeMutationLockForPath(directory, { rootUid, gid });
-    await expect(acquireMutationLockOnHandle(selected)).rejects.toThrow(/identity changed/);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
+  },
+);

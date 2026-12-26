@@ -63,9 +63,7 @@ function controlQueue(size: number, waitMs: number, totalMs: number) {
     if (next) next();
     else running--;
   };
-  return async (
-    run: (timeoutMs: number) => Control,
-  ): Promise<object> => {
+  return async (run: (timeoutMs: number) => Control): Promise<object> => {
     const deadline = Date.now() + totalMs;
     if (running < size) running++;
     else if (waiting.length >= maxWaitingControls) throw unavailable();
@@ -98,11 +96,7 @@ function requestRetention(
   proposedPolicy?: z.infer<typeof limits>,
 ) {
   const options = { minFreeStorageBytes, proposedPolicy };
-  return requestBackup(
-    timeoutMs,
-    `retention ${JSON.stringify(options)}`,
-    true,
-  );
+  return requestBackup(timeoutMs, `retention ${JSON.stringify(options)}`, true);
 }
 
 function requestBackup(
@@ -168,10 +162,7 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
     changeWaitMs + controlTimeoutMs,
   );
   const reads = new Map<string, Promise<object>>();
-  const read = (
-    key: string,
-    request: (timeoutMs: number) => Control,
-  ) => {
+  const read = (key: string, request: (timeoutMs: number) => Control) => {
     const running = reads.get(key);
     if (running) return running;
     const result = readQueue(request).finally(() => {
@@ -291,16 +282,14 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
 
     const prune = await change((timeoutMs) =>
       requestBackup(timeoutMs, "prune", true),
-    ).catch(
-      (error: unknown) => {
-        if (
-          !(error instanceof AppError) ||
-          error.code !== "BACKUP_CONTROL_UNAVAILABLE"
-        )
-          throw error;
-        return { status: "failed", warnings: [error.code] };
-      },
-    );
+    ).catch((error: unknown) => {
+      if (
+        !(error instanceof AppError) ||
+        error.code !== "BACKUP_CONTROL_UNAVAILABLE"
+      )
+        throw error;
+      return { status: "failed", warnings: [error.code] };
+    });
     return c.json({ policy, prune });
   });
   return router;

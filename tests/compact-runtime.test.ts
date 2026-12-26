@@ -284,7 +284,10 @@ it("treats an operation record removed by retention as idle and keeps reporting 
   expect(await imageManagerNeedsRecovery(expired.path)).toBe(true);
   writeFileSync(expired.record, "broken");
   await expect(imageManagerNeedsRecovery(expired.path)).rejects.toThrow();
-  writeFileSync(expired.record, JSON.stringify({ id: "imgop_other", status: "failed" }));
+  writeFileSync(
+    expired.record,
+    JSON.stringify({ id: "imgop_other", status: "failed" }),
+  );
   await expect(imageManagerNeedsRecovery(expired.path)).rejects.toThrow(
     "Corrupt image operation record",
   );
@@ -323,11 +326,19 @@ it.skipIf(process.platform === "win32")(
     );
     const command = /^ExecStart=\/bin\/sh -c '([^']+)'$/m.exec(unit)?.[1];
     if (!command) throw new Error("Missing cleanup command");
-    const rule = new RegExp(`^e ${installed}/operations - - - (\\d+)d$`, "m").exec(
-      readFileSync("deploy/tmpfiles.d/latex-renderer-image-manager.conf", "utf8"),
+    const rule = new RegExp(
+      `^e ${installed}/operations - - - (\\d+)d$`,
+      "m",
+    ).exec(
+      readFileSync(
+        "deploy/tmpfiles.d/latex-renderer-image-manager.conf",
+        "utf8",
+      ),
     );
     // Neither policy may remove a record sooner than the demand check assumes.
-    expect(command).toContain(`find ${installed}/operations -xdev -type f -mtime +30 -delete`);
+    expect(command).toContain(
+      `find ${installed}/operations -xdev -type f -mtime +30 -delete`,
+    );
     expect(rule?.[1]).toBe("30");
 
     const finished = (issuedAt: number) => {

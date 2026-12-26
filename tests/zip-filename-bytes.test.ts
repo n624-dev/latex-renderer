@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "vitest";
-import { validateEntrypointPath, validateSourceFilePath } from "@latex-renderer/zip-validation";
+import {
+  validateEntrypointPath,
+  validateSourceFilePath,
+} from "@latex-renderer/zip-validation";
 
 for (const [name, validate] of [
   ["entrypoint", validateEntrypointPath],
@@ -13,7 +16,10 @@ for (const [name, validate] of [
       `${"あ".repeat(86)}/main.tex`,
     ]) {
       it(`rejects an overlong component (${Buffer.byteLength(path, "utf8")} path bytes)`, () => {
-        assert.throws(() => validate(path), { code: "ZIP_UNSAFE_NAME", status: 422 });
+        assert.throws(() => validate(path), {
+          code: "ZIP_UNSAFE_NAME",
+          status: 422,
+        });
       });
     }
     for (const path of [

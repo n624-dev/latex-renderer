@@ -4,7 +4,11 @@ export const rendererScopedPool: string;
 export const rendererScopedProfile: string;
 export function btrfsOutputProfile(profile: unknown): unknown;
 export function btrfsProfileIdentity(path: string): string;
-export function verifyScopedRendererWorkspace(storage: ScopedStorage, root?: string, currentDevice?: boolean): unknown;
+export function verifyScopedRendererWorkspace(
+  storage: ScopedStorage,
+  root?: string,
+  currentDevice?: boolean,
+): unknown;
 export function verifyBtrfsOutputProfile(
   storage: ScopedStorage,
   basePath: string,
@@ -86,5 +90,8 @@ export function zfsOutputLimits(
 };
 
 export const PROJECT_LIMITS_DELAYED: "ERR_PROJECT_LIMITS_DELAYED";
-export function readProjectHardLimits(pool: string, project: string | number): { bytes: bigint | null; files: bigint | null };
+export function readProjectHardLimits(
+  pool: string,
+  project: string | number,
+): { bytes: bigint | null; files: bigint | null };
 export function projectIdentity(path: string): string | null;

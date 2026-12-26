@@ -81,110 +81,127 @@ describe("public supply-chain controls", () => {
     expect(lint?.if).toBeUndefined();
     expect(lint?.["continue-on-error"]).toBeUndefined();
     const script = read("deploy/ci/lint-scripts.sh");
-    const downloads = [...script.matchAll(/^fetch "https:\/\/github\.com\/.*$/gm)];
+    const downloads = [
+      ...script.matchAll(/^fetch "https:\/\/github\.com\/.*$/gm),
+    ];
     expect(downloads).toHaveLength(2);
     expect(script.match(/^ {2}[a-f0-9]{64} \\$/gm)).toHaveLength(2);
     expect(script).toContain("sha256sum --strict --check -");
   });
 
-  describe.skipIf(process.platform !== "linux")("signer checksum contracts", () => {
-    it.each([
-      { workflow: "server-release", version: "1.2.3" },
-      { workflow: "server-release", version: "1.2.3-rc.1" },
-      { workflow: "server-update-validation", version: "1.2.3-rc.1" },
-    ])("checks the exact assets for $workflow $version", ({ workflow, version }) => {
-      const { jobs } = parse(
-        read(`.github/workflows/${workflow}.yml`),
-      ) as Workflow;
-      const steps = jobs.attest?.steps ?? [];
-      const index = steps.findIndex((step) =>
-        step.uses?.startsWith("actions/attest-build-provenance@"),
-      );
-      const check = steps[index - 1];
-      if (!check?.run) throw new Error("Missing signer checksum check");
-      const script = check.run;
-      expect(check.if).toBeUndefined();
-      expect(check["continue-on-error"]).toBeUndefined();
-      expect(steps[index]?.if).toBeUndefined();
-      expect(steps[index]?.with?.["subject-checksums"]).toBe(
-        "${{ runner.temp }}/attestation-checksums",
-      );
+  describe.skipIf(process.platform !== "linux")(
+    "signer checksum contracts",
+    () => {
+      it.each([
+        { workflow: "server-release", version: "1.2.3" },
+        { workflow: "server-release", version: "1.2.3-rc.1" },
+        { workflow: "server-update-validation", version: "1.2.3-rc.1" },
+      ])(
+        "checks the exact assets for $workflow $version",
+        ({ workflow, version }) => {
+          const { jobs } = parse(
+            read(`.github/workflows/${workflow}.yml`),
+          ) as Workflow;
+          const steps = jobs.attest?.steps ?? [];
+          const index = steps.findIndex((step) =>
+            step.uses?.startsWith("actions/attest-build-provenance@"),
+          );
+          const check = steps[index - 1];
+          if (!check?.run) throw new Error("Missing signer checksum check");
+          const script = check.run;
+          expect(check.if).toBeUndefined();
+          expect(check["continue-on-error"]).toBeUndefined();
+          expect(steps[index]?.if).toBeUndefined();
+          expect(steps[index]?.with?.["subject-checksums"]).toBe(
+            "${{ runner.temp }}/attestation-checksums",
+          );
 
-      const release = workflow === "server-release";
-      expect(check.env).toEqual(
-        release
-          ? { RELEASE_TAG: "${{ inputs.version }}" }
-          : { GH_TOKEN: "${{ github.token }}" },
-      );
-      const commit = "a".repeat(40);
-      const fixtureApi = `gh() {
+          const release = workflow === "server-release";
+          expect(check.env).toEqual(
+            release
+              ? { RELEASE_TAG: "${{ inputs.version }}" }
+              : { GH_TOKEN: "${{ github.token }}" },
+          );
+          const commit = "a".repeat(40);
+          const fixtureApi = `gh() {
         [[ "$*" == 'api repos/workflow/fixture/contents/package.json?ref=${commit} -H Accept: application/vnd.github.raw+json' ]] || return 2
         printf '%s\\n' '${JSON.stringify({ version })}'
       }
 `;
-      const names = [
-        `latex-renderer-server-${version}-managed.tar.gz`,
-        `latex-renderer-client-${version}.zip`,
-        `latex-renderer-local-${version}.mcpb`,
-      ];
-      if (release)
-        names.push(
-          `latex-renderer-authoring-plugin-${version}.zip`,
-          `latex-renderer-chatgpt-plugin-${version}.zip`,
-          `latex-renderer-claude-plugin-${version}.zip`,
-          `n624-latex-${version}-windows-x64.zip`,
-          `n624-latex-${version}-windows-arm64.zip`,
-        );
-      const root = mkdtempSync(join(tmpdir(), "subject-checks-"));
-      try {
-        const assets = join(root, "assets");
-        mkdirSync(assets);
-        const checksum = (name: string) => {
-          writeFileSync(join(assets, name), name);
-          return `${createHash("sha256").update(name).digest("hex")}  ${name}`;
-        };
-        const expected = names.map(checksum).sort();
-        const transferred = [...expected].reverse();
-        const run = (checksums: string[]) => {
-          writeFileSync(join(assets, "SHA256SUMS"), checksums.join("\n") + "\n");
-          return spawnSync("bash", ["-s"], {
-            input: fixtureApi + script,
-            cwd: assets,
-            encoding: "utf8",
-            env: {
-              PATH: process.env.PATH,
-              TMPDIR: root,
-              RUNNER_TEMP: root,
-              RELEASE_TAG: `v${version}`,
-              GITHUB_REF: release ? `refs/tags/v${version}` : "refs/heads/fixture",
-              GITHUB_REPOSITORY: "workflow/fixture",
-              GITHUB_SHA: commit,
-            },
-          });
-        };
+          const names = [
+            `latex-renderer-server-${version}-managed.tar.gz`,
+            `latex-renderer-client-${version}.zip`,
+            `latex-renderer-local-${version}.mcpb`,
+          ];
+          if (release)
+            names.push(
+              `latex-renderer-authoring-plugin-${version}.zip`,
+              `latex-renderer-chatgpt-plugin-${version}.zip`,
+              `latex-renderer-claude-plugin-${version}.zip`,
+              `n624-latex-${version}-windows-x64.zip`,
+              `n624-latex-${version}-windows-arm64.zip`,
+            );
+          const root = mkdtempSync(join(tmpdir(), "subject-checks-"));
+          try {
+            const assets = join(root, "assets");
+            mkdirSync(assets);
+            const checksum = (name: string) => {
+              writeFileSync(join(assets, name), name);
+              return `${createHash("sha256").update(name).digest("hex")}  ${name}`;
+            };
+            const expected = names.map(checksum).sort();
+            const transferred = [...expected].reverse();
+            const run = (checksums: string[]) => {
+              writeFileSync(
+                join(assets, "SHA256SUMS"),
+                checksums.join("\n") + "\n",
+              );
+              return spawnSync("bash", ["-s"], {
+                input: fixtureApi + script,
+                cwd: assets,
+                encoding: "utf8",
+                env: {
+                  PATH: process.env.PATH,
+                  TMPDIR: root,
+                  RUNNER_TEMP: root,
+                  RELEASE_TAG: `v${version}`,
+                  GITHUB_REF: release
+                    ? `refs/tags/v${version}`
+                    : "refs/heads/fixture",
+                  GITHUB_REPOSITORY: "workflow/fixture",
+                  GITHUB_SHA: commit,
+                },
+              });
+            };
 
-        const valid = run(transferred);
-        expect(valid.status, valid.stderr).toBe(0);
-        expect(read(join(root, "attestation-checksums"))).toBe(
-          expected.join("\n") + "\n",
-        );
-        const historical = `latex-renderer-server-${version}.tar.gz`;
-        checksum(historical);
-        expect(run(transferred).status).not.toBe(0);
-        rmSync(join(assets, historical));
-        expect(run([...transferred, checksum("extra.zip")]).status).toBe(65);
-        expect(run(transferred.slice(1)).status).toBe(65);
-        expect(run([...transferred, ...transferred.slice(0, 1)]).status).toBe(65);
-        writeFileSync(
-          join(assets, `latex-renderer-client-${version}.zip`),
-          "changed",
-        );
-        expect(run(transferred).status).toBe(65);
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    });
-  });
+            const valid = run(transferred);
+            expect(valid.status, valid.stderr).toBe(0);
+            expect(read(join(root, "attestation-checksums"))).toBe(
+              expected.join("\n") + "\n",
+            );
+            const historical = `latex-renderer-server-${version}.tar.gz`;
+            checksum(historical);
+            expect(run(transferred).status).not.toBe(0);
+            rmSync(join(assets, historical));
+            expect(run([...transferred, checksum("extra.zip")]).status).toBe(
+              65,
+            );
+            expect(run(transferred.slice(1)).status).toBe(65);
+            expect(
+              run([...transferred, ...transferred.slice(0, 1)]).status,
+            ).toBe(65);
+            writeFileSync(
+              join(assets, `latex-renderer-client-${version}.zip`),
+              "changed",
+            );
+            expect(run(transferred).status).toBe(65);
+          } finally {
+            rmSync(root, { recursive: true, force: true });
+          }
+        },
+      );
+    },
+  );
 
   it("grants write scopes only to the jobs that use them", () => {
     const permittedWrites = {
@@ -195,7 +212,12 @@ describe("public supply-chain controls", () => {
       "renderer-image-daily.yml:publish-index": ["contents", "packages"],
       "renderer-image-daily.yml:registry-maintenance": ["contents"],
       "renderer-image-daily.yml:upload-base": ["packages"],
-      "renderer-security-advisories.yml:publish": ["attestations", "contents", "id-token", "packages"],
+      "renderer-security-advisories.yml:publish": [
+        "attestations",
+        "contents",
+        "id-token",
+        "packages",
+      ],
       "security.yml:codeql": ["security-events"],
       "server-release.yml:attest": ["attestations", "id-token"],
       "server-release.yml:upload-draft": ["contents"],
@@ -283,7 +305,9 @@ describe("public supply-chain controls", () => {
     ["ci", "validate"],
     ["security", "secret-scan"],
   ])("uses base-revision leak scan controls in %s/%s", (workflow, job) => {
-    const jobs = read(`.github/workflows/${workflow}.yml`).split("\njobs:\n")[1];
+    const jobs = read(`.github/workflows/${workflow}.yml`).split(
+      "\njobs:\n",
+    )[1];
     const jobBody = jobs?.split(`\n  ${job}:\n`)[1]?.split(/^ {2}\S/m)[0];
     expect(jobBody).toBeDefined();
     expect(jobBody).toContain("fetch-depth: 0");
@@ -334,7 +358,9 @@ describe("public supply-chain controls", () => {
     const script = read("deploy/ci/scan-pr-leaks.sh");
     expect(script).toContain("version=8.24.3");
     expect(script).toContain("sha256sum --strict --check");
-    expect(script).toContain('git init --bare --quiet --template= "$repository"');
+    expect(script).toContain(
+      'git init --bare --quiet --template= "$repository"',
+    );
     expect(script).toContain('git --config "$controls_dir/.gitleaks.toml"');
     expect(script).toContain(
       '--gitleaks-ignore-path "$controls_dir/.gitleaksignore" --verbose --redact=100 "$repository"',
@@ -346,9 +372,13 @@ describe("public supply-chain controls", () => {
       '--log-opts="-p --diff-merges=remerge --merges ${base_sha}..${head_sha}"',
     );
     // Octopus merges are scanned without content that already matches the base.
-    expect(script).toContain('git rev-list --min-parents=3 "${base_sha}..${head_sha}"');
-    expect(script).toContain('git diff-tree -z -r --no-renames "$base_sha" "$octopus"');
-    expect(script).toContain('git update-index -z --index-info');
+    expect(script).toContain(
+      'git rev-list --min-parents=3 "${base_sha}..${head_sha}"',
+    );
+    expect(script).toContain(
+      'git diff-tree -z -r --no-renames "$base_sha" "$octopus"',
+    );
+    expect(script).toContain("git update-index -z --index-info");
     expect(script).toContain('--log-opts="-p --max-count=1 ${added}"');
     expect(script).toContain(
       '--log-opts="-p --diff-merges=1 --max-count=1 ${merge_sha}"',
@@ -385,7 +415,9 @@ describe("public supply-chain controls", () => {
   it("locks Base by digest and never publishes a derived Runtime", () => {
     const manager = read("deploy/scripts/image-manager.mjs");
     expect(manager).toContain("RUNTIME_EXPECTED_BASE_ID: base.imageId");
-    expect(manager).toContain("await resolveBaseIdentity(imageId, record");
+    expect(manager).toMatch(
+      /await resolveBaseIdentity\(\s*imageId,\s*record\b/,
+    );
     expect(read("deploy/scripts/base-native-identity.mjs")).toContain(
       "buildRef: buildDigest ? prefix + buildDigest : imageId",
     );

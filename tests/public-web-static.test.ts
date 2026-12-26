@@ -31,7 +31,9 @@ describe("public web static build", () => {
 
     const paths = [...assets.keys()].sort();
     const fontPaths = publicWebFontFiles.map(({ path }) => path).sort();
-    expect(paths.filter((path) => path.startsWith("assets/fonts/"))).toEqual(fontPaths);
+    expect(paths.filter((path) => path.startsWith("assets/fonts/"))).toEqual(
+      fontPaths,
+    );
     const localPaths = new Set<string>();
     expect(assets.get("_headers")).toContain(
       "/assets/styles.css\n  ! Cache-Control\n  Cache-Control: public, max-age=60, must-revalidate",
@@ -42,18 +44,29 @@ describe("public web static build", () => {
       expect(index).toMatch(/\?v=[a-f0-9]{24}$/);
       expect(index.split("?")[0]).toBe(`${locale}/assets/docs-search.json`);
       const guides = paths.filter((path) => path.startsWith(`${locale}/docs/`));
-      expect(guides).toEqual(paths.filter((path) => path.startsWith("docs/"))
-        .map((path) => `${locale}/${path}`));
+      expect(guides).toEqual(
+        paths
+          .filter((path) => path.startsWith("docs/"))
+          .map((path) => `${locale}/${path}`),
+      );
       for (const path of guides) {
         expect(assets.get(path)).toContain(`<html lang="${locale}">`);
         localPaths.add(path);
       }
-      for (const path of ["assets/docs-search.json", "index.html", "downloads/index.html"]) {
+      for (const path of [
+        "assets/docs-search.json",
+        "index.html",
+        "downloads/index.html",
+      ]) {
         expect(assets.has(`${locale}/${path}`)).toBe(true);
         localPaths.add(`${locale}/${path}`);
       }
     }
-    expect(paths.filter((path) => !localPaths.has(path) && !fontPaths.includes(path))).toEqual([
+    expect(
+      paths.filter(
+        (path) => !localPaths.has(path) && !fontPaths.includes(path),
+      ),
+    ).toEqual([
       "404.html",
       "_headers",
       "_redirects",

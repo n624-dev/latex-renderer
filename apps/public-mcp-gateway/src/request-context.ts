@@ -30,7 +30,10 @@ export function bodyWithGatewayRequestId(
 ): ReadableStream<Uint8Array> {
   const reader = body.getReader();
   let cancelled = false;
-  const failure = JSON.stringify({ event: "public_mcp_gateway.stream_failed", requestId });
+  const failure = JSON.stringify({
+    event: "public_mcp_gateway.stream_failed",
+    requestId,
+  });
   let reported = false;
   function reportFailure() {
     if (reported) return;

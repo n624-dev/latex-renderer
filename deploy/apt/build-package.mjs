@@ -68,7 +68,10 @@ try {
       break;
     } catch (error) {
       // DNS, connection, partial transfer, timeout, empty reply and HTTP/2 errors.
-      if (attempt >= 3 || ![5, 6, 7, 16, 18, 28, 52, 55, 56, 92].includes(error.status))
+      if (
+        attempt >= 3 ||
+        ![5, 6, 7, 16, 18, 28, 52, 55, 56, 92].includes(error.status)
+      )
         throw error;
       await rm(archive, { force: true });
       await sleep(attempt * 1000);
@@ -178,22 +181,39 @@ try {
     await chmod(path, name.endsWith(".py") ? 0o755 : 0o644);
   }
   const units = {};
-  await stageLegacyUnitPolicy((name, contents) => { units[name] = contents; });
+  await stageLegacyUnitPolicy((name, contents) => {
+    units[name] = contents;
+  });
   // Keep the isolated guard independent of the installed application's catalogs.
   const messages = {};
   const catalogs = join(repository, "apps/admin-web/locales/admin");
   for (const file of await readdir(catalogs)) {
     if (!file.endsWith(".json")) continue;
-    const { policyPreflight, preflightNotifyOnly, completedSuccessfully, updatePolicy, applyAutomatically } =
-      JSON.parse(await readFile(join(catalogs, file), "utf8"));
+    const {
+      policyPreflight,
+      preflightNotifyOnly,
+      completedSuccessfully,
+      updatePolicy,
+      applyAutomatically,
+    } = JSON.parse(await readFile(join(catalogs, file), "utf8"));
     if (!completedSuccessfully || !updatePolicy || !applyAutomatically)
       throw new Error(`Missing automatic update policy labels in ${file}`);
     const preflightAutomatic = `${completedSuccessfully} · ${updatePolicy} — ${applyAutomatically}`;
-    messages[file.slice(0, -5)] = { policyPreflight, preflightNotifyOnly, preflightAutomatic };
+    messages[file.slice(0, -5)] = {
+      policyPreflight,
+      preflightNotifyOnly,
+      preflightAutomatic,
+    };
   }
-  await writeFile(join(server, "deploy/scripts/preflight.json"), JSON.stringify({
-    version, units, messages, verifier: { x86_64: upstream.get("x64"), aarch64: upstream.get("arm64") },
-  }));
+  await writeFile(
+    join(server, "deploy/scripts/preflight.json"),
+    JSON.stringify({
+      version,
+      units,
+      messages,
+      verifier: { x86_64: upstream.get("x64"), aarch64: upstream.get("arm64") },
+    }),
+  );
   const setupCore = "packages/server-setup-core/src";
   await mkdir(join(server, setupCore), { recursive: true });
   for (const name of await readdir(join(repository, setupCore))) {
@@ -215,9 +235,15 @@ try {
     await cp(join(repository, "deploy/apt/launcher.sh"), path);
     await chmod(path, 0o755);
   }
-  const completions = join(packageRoot, "usr/share/bash-completion/completions");
+  const completions = join(
+    packageRoot,
+    "usr/share/bash-completion/completions",
+  );
   await mkdir(completions, { recursive: true });
-  await cp(join(repository, "deploy/apt/n624-latex.bash"), join(completions, "n624-latex"));
+  await cp(
+    join(repository, "deploy/apt/n624-latex.bash"),
+    join(completions, "n624-latex"),
+  );
   const installedSize = execFileSync(
     "du",
     ["--apparent-size", "-sk", library],

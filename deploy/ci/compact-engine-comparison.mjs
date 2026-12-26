@@ -2,13 +2,25 @@ import { installCiPackages } from "./docker-repository.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { pipeline } from "node:stream/promises";
-import { readFile, writeFile, lstat, statfs, mkdir, copyFile, chmod, unlink } from "node:fs/promises";
+import {
+  readFile,
+  writeFile,
+  lstat,
+  statfs,
+  mkdir,
+  copyFile,
+  chmod,
+  unlink,
+} from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { setTimeout, clearTimeout } from "node:timers";
 import { workerEngineCommand } from "../scripts/on-demand-engine.mjs";
-import { quiesceProbeAccount, probeFailureReason } from "./compact-probe-cleanup.mjs";
+import {
+  quiesceProbeAccount,
+  probeFailureReason,
+} from "./compact-probe-cleanup.mjs";
 
 assert.equal(process.getuid(), 0);
 assert.equal(process.env.GITHUB_ACTIONS, "true");
@@ -50,7 +62,11 @@ const results = {
   sourceCommit: release.commit,
   image,
   architecture: process.arch,
-  dockerVersion: workerEngineCommand("/usr/bin/docker", ["version", "--format", "{{.Server.Version}}"]).trim(),
+  dockerVersion: workerEngineCommand("/usr/bin/docker", [
+    "version",
+    "--format",
+    "{{.Server.Version}}",
+  ]).trim(),
   docker: [],
   podman: { eligible: false },
 };
@@ -127,13 +143,22 @@ try {
   // A separate account cannot traverse the application's sealed release.
   // Copy only the fixed probe and its policy, never credentials or app state.
   const fixture = `/home/${user}/fixture`;
-  for (const path of [fixture, `${fixture}/experiments`, `${fixture}/experiments/compact-runtime`, `${fixture}/deploy`, `${fixture}/deploy/security`]) {
+  for (const path of [
+    fixture,
+    `${fixture}/experiments`,
+    `${fixture}/experiments/compact-runtime`,
+    `${fixture}/deploy`,
+    `${fixture}/deploy/security`,
+  ]) {
     await mkdir(path, { recursive: true, mode: 0o755 });
     await chmod(path, 0o755);
   }
   const podmanProbe = `${fixture}/experiments/compact-runtime/probe.sh`;
   await copyFile(probe, podmanProbe);
-  await copyFile("/opt/latex-renderer/current/deploy/security/seccomp.json", `${fixture}/deploy/security/seccomp.json`);
+  await copyFile(
+    "/opt/latex-renderer/current/deploy/security/seccomp.json",
+    `${fixture}/deploy/security/seccomp.json`,
+  );
   await chmod(podmanProbe, 0o444);
   await chmod(`${fixture}/deploy/security/seccomp.json`, 0o444);
   const env = [
@@ -147,12 +172,11 @@ try {
   ];
   const prefix = ["-u", user, "--", "/usr/bin/env", "-i", ...env];
   podman = (...args) =>
-    run("/usr/sbin/runuser", [
-      ...prefix,
-      "/usr/bin/podman",
-      "--remote=false",
-      ...args,
-    ], { cwd: `/home/${user}` });
+    run(
+      "/usr/sbin/runuser",
+      [...prefix, "/usr/bin/podman", "--remote=false", ...args],
+      { cwd: `/home/${user}` },
+    );
   assert.equal(
     podman(
       "info",
@@ -189,14 +213,29 @@ try {
     [...prefix, "/usr/bin/podman", "--remote=false", "load"],
     { stdio: ["pipe", "ignore", "ignore"], cwd: `/home/${user}` },
   );
-  const identityPath = resolve(process.env.RUNNER_TEMP, `compact-image-identity-${process.pid}.json`);
-  const inspectArchive = spawn("/usr/bin/python3", [
-    "-I", "-B", "-S", "/opt/latex-renderer/current/deploy/ci/image_archive_identity.py",
-    identityPath, image, process.arch === "x64" ? "amd64" : "arm64", "linux",
-  ], { stdio: ["pipe", "pipe", "pipe"] });
+  const identityPath = resolve(
+    process.env.RUNNER_TEMP,
+    `compact-image-identity-${process.pid}.json`,
+  );
+  const inspectArchive = spawn(
+    "/usr/bin/python3",
+    [
+      "-I",
+      "-B",
+      "-S",
+      "/opt/latex-renderer/current/deploy/ci/image_archive_identity.py",
+      identityPath,
+      image,
+      process.arch === "x64" ? "amd64" : "arm64",
+      "linux",
+    ],
+    { stdio: ["pipe", "pipe", "pipe"] },
+  );
   let identityDiagnostic = "";
   inspectArchive.stderr.setEncoding("utf8");
-  inspectArchive.stderr.on("data", (chunk) => { identityDiagnostic = (identityDiagnostic + chunk).slice(-4096); });
+  inspectArchive.stderr.on("data", (chunk) => {
+    identityDiagnostic = (identityDiagnostic + chunk).slice(-4096);
+  });
   const saved = new Promise((resolve, reject) => {
     save.once("error", reject);
     save.once("close", resolve);
@@ -216,18 +255,31 @@ try {
   }, 300000);
   let identity;
   try {
-    await Promise.all([pipeline(save.stdout, inspectArchive.stdin), pipeline(inspectArchive.stdout, load.stdin)]);
+    await Promise.all([
+      pipeline(save.stdout, inspectArchive.stdin),
+      pipeline(inspectArchive.stdout, load.stdin),
+    ]);
     assert.equal(await saved, 0);
     assert.equal(await loaded, 0);
     assert.equal(await inspected, 0, identityDiagnostic);
     const file = await lstat(identityPath);
-    assert(file.isFile() && file.uid === 0 && file.nlink === 1 && !(file.mode & 0o077) && file.size < 2048);
+    assert(
+      file.isFile() &&
+        file.uid === 0 &&
+        file.nlink === 1 &&
+        !(file.mode & 0o077) &&
+        file.size < 2048,
+    );
     identity = JSON.parse(await readFile(identityPath, "utf8"));
     assert.equal(identity.sourceImageId, image);
     assert.equal(identity.descriptorChainVerified, true);
     assert(/^sha256:[a-f0-9]{64}$/.test(identity.configDigest));
   } catch (error) {
-    if (identityDiagnostic) throw new Error(`Image identity verification failed: ${identityDiagnostic}`, { cause: error });
+    if (identityDiagnostic)
+      throw new Error(
+        `Image identity verification failed: ${identityDiagnostic}`,
+        { cause: error },
+      );
     throw error;
   } finally {
     clearTimeout(timeout);
@@ -235,7 +287,11 @@ try {
     if (load.exitCode === null) load.kill("SIGKILL");
     if (inspectArchive.exitCode === null) inspectArchive.kill("SIGKILL");
     await Promise.allSettled([saved, loaded, inspected]);
-    try { await unlink(identityPath); } catch (error) { if (error.code !== "ENOENT") cleanupFailures.push(error); }
+    try {
+      await unlink(identityPath);
+    } catch (error) {
+      if (error.code !== "ENOENT") cleanupFailures.push(error);
+    }
   }
   results.imageIdentity = identity;
   assert.equal(
@@ -247,7 +303,11 @@ try {
   const samples = [];
   for (let n = 0; n < 2; n++) {
     const started = performance.now();
-    const text = run("/usr/sbin/runuser", [...prefix, "/bin/sh", podmanProbe, identity.configDigest], { cwd: `/home/${user}` });
+    const text = run(
+      "/usr/sbin/runuser",
+      [...prefix, "/bin/sh", podmanProbe, identity.configDigest],
+      { cwd: `/home/${user}` },
+    );
     const containerPeakBytes = Number(
       /container_memory_peak_bytes=(\d+)/.exec(text)?.[1],
     );
@@ -270,16 +330,35 @@ try {
 } finally {
   if (created) {
     for (const cleanup of [
-      () => { if (podmanReady) podman("system", "reset", "--force"); },
-      () => quiesceProbeAccount({ uid: probeUid,
-        workerUid: Number(run("/usr/bin/id", ["-u", "latex-render-worker"]).trim()), run,
-        alive: (uid) => {
-          try { return run("/usr/bin/pgrep", ["--uid", String(uid)]).trim().length > 0; }
-          catch (error) { if (error.status === 1) return false; throw error; }
-        }, wait: delay }),
+      () => {
+        if (podmanReady) podman("system", "reset", "--force");
+      },
+      () =>
+        quiesceProbeAccount({
+          uid: probeUid,
+          workerUid: Number(
+            run("/usr/bin/id", ["-u", "latex-render-worker"]).trim(),
+          ),
+          run,
+          alive: (uid) => {
+            try {
+              return (
+                run("/usr/bin/pgrep", ["--uid", String(uid)]).trim().length > 0
+              );
+            } catch (error) {
+              if (error.status === 1) return false;
+              throw error;
+            }
+          },
+          wait: delay,
+        }),
       () => run("/usr/sbin/userdel", ["--remove", user]),
     ]) {
-      try { await cleanup(); } catch (error) { cleanupFailures.push(error); }
+      try {
+        await cleanup();
+      } catch (error) {
+        cleanupFailures.push(error);
+      }
     }
   }
 }
@@ -288,9 +367,14 @@ const output = resolve(
   process.env.RUNNER_TEMP,
   "compact-engine-comparison.json",
 );
-await writeFile(output, JSON.stringify(results, null, 2) + "\n", { mode: 0o644 });
+await writeFile(output, JSON.stringify(results, null, 2) + "\n", {
+  mode: 0o644,
+});
 console.log(
   JSON.stringify({ event: "compact_engine_comparison.completed", ...results }),
 );
 if (cleanupFailures.length)
-  throw new AggregateError(cleanupFailures, "Disposable engine probe cleanup failed");
+  throw new AggregateError(
+    cleanupFailures,
+    "Disposable engine probe cleanup failed",
+  );

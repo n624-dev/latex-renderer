@@ -482,24 +482,35 @@ async function checkMobileSafari(device) {
       assert.equal(ui.buttonFont, ui.uiFont);
       assert.match(ui.codeFont, /monospace/);
       assert.ok(ui.overflow <= 0, "Workspace overflows horizontally");
-      assert.ok(ui.codeTop < (compact ? 240 : 173), "Code starts below the workspace toolbar");
+      assert.ok(
+        ui.codeTop < (compact ? 240 : 173),
+        "Code starts below the workspace toolbar",
+      );
       assert.equal(ui.previewVisible, !compact);
       assert.equal(ui.tabsVisible, compact);
       assert.equal(ui.cancelVisible, false);
       assert.equal(ui.errorTabVisible, false);
       await diagnostics.screenshot("editor-ready", safari);
 
-      await safari.execute('document.querySelector("[data-editor-dialog=editor-settings-dialog]").click()');
+      await safari.execute(
+        'document.querySelector("[data-editor-dialog=editor-settings-dialog]").click()',
+      );
       try {
         assert.equal(
-          await safari.execute('return document.querySelector("#editor-settings-dialog").matches(":modal") && getComputedStyle(document.querySelector("#editor-language")).fontFamily === getComputedStyle(document.body).fontFamily'),
+          await safari.execute(
+            'return document.querySelector("#editor-settings-dialog").matches(":modal") && getComputedStyle(document.querySelector("#editor-language")).fontFamily === getComputedStyle(document.body).fontFamily',
+          ),
           true,
         );
         await diagnostics.screenshot("editor-settings", safari);
       } finally {
-        await safari.execute('document.querySelector("#editor-settings-dialog button[type=submit]").click()');
+        await safari.execute(
+          'document.querySelector("#editor-settings-dialog button[type=submit]").click()',
+        );
       }
-      console.log(`${label}: workspace layout, shared UI font, and settings passed`);
+      console.log(
+        `${label}: workspace layout, shared UI font, and settings passed`,
+      );
     });
 
     await check("keyboard", async () => {
@@ -594,8 +605,12 @@ async function checkMobileSafari(device) {
           throw error;
         // Appium can keep deleting the session after the HTTP client times out.
         // Check that the process exits and its Simulator shuts down below.
-        diagnostics.event("safari.session-close.timeout", { error: String(error) });
-        console.warn(`${label}: session close timed out; checking Simulator shutdown`);
+        diagnostics.event("safari.session-close.timeout", {
+          error: String(error),
+        });
+        console.warn(
+          `${label}: session close timed out; checking Simulator shutdown`,
+        );
       }
     });
   await finish("close the Web fixture", () => fixture?.close());
@@ -610,7 +625,9 @@ async function checkMobileSafari(device) {
       await waitFor("the Simulator to shut down", () =>
         Object.values(simulatorInventory("devices"))
           .flat()
-          .some((item) => item.udid === device.udid && item.state === "Shutdown"),
+          .some(
+            (item) => item.udid === device.udid && item.state === "Shutdown",
+          ),
       );
   });
   if (failure) throw failure;

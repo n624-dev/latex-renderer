@@ -72,7 +72,9 @@ export function createAppApiFixture(
       browserAuth: legacyTestBrowserAuth(database, access),
       deploymentMode: "cloudflare",
       publicOrigin: "https://latex.example.com",
-      allowedOrigins: new Set(browserOrigin === undefined ? [] : [browserOrigin]),
+      allowedOrigins: new Set(
+        browserOrigin === undefined ? [] : [browserOrigin],
+      ),
       writeEnabled: true,
       storageRoot: root,
       environmentRoot,

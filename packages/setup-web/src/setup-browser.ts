@@ -94,7 +94,8 @@ function installSetup(): void {
     summary.append(message);
     if (typeof details?.legacyFilePath === "string") {
       const notice = document.createElement("p");
-      notice.textContent = setupMessage("legacyRemains") + " (" + details.legacyFilePath + ")";
+      notice.textContent =
+        setupMessage("legacyRemains") + " (" + details.legacyFilePath + ")";
       summary.append(notice);
     }
     if (typeof job?.errorMessage === "string" && job.errorMessage) {
@@ -264,7 +265,9 @@ function installSetup(): void {
     }),
   );
   onClick("remove-key", () => run(() => api("/api/auth/logout")));
-  onClick("remove-legacy", () => run(() => api("/api/auth/logout", { target: "legacy" })));
+  onClick("remove-legacy", () =>
+    run(() => api("/api/auth/logout", { target: "legacy" })),
+  );
   if (skillTarget && mcpTarget) {
     const targets = () => ({
       skillTarget: skillTarget.value,

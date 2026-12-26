@@ -22,7 +22,9 @@ export interface StaticAsset {
 function headers(archiveName: string, mcpbName?: string): string {
   // Workers match paths only. Replace the HTML default for known files.
   const cache = (paths: string[], policy: string) =>
-    paths.map((path) => `${path}\n  ! Cache-Control\n  Cache-Control: ${policy}`).join("\n\n");
+    paths
+      .map((path) => `${path}\n  ! Cache-Control\n  Cache-Control: ${policy}`)
+      .join("\n\n");
   return `/*
   Cache-Control: no-store, no-transform
   Content-Security-Policy: ${staticContentSecurityPolicy}
@@ -122,7 +124,10 @@ export function createPublicStaticAssets(
       content: publicDocsSearchJson(locale),
     })),
   ];
-  const docAsset = ({ url, render }: {
+  const docAsset = ({
+    url,
+    render,
+  }: {
     url: string;
     render: (origin?: string) => string;
   }) => ({
@@ -130,29 +135,38 @@ export function createPublicStaticAssets(
     content: render(origin),
   });
   return [
-    { path: "index.html", content: localizedEntry(homePage("en", origin), "/") },
+    {
+      path: "index.html",
+      content: localizedEntry(homePage("en", origin), "/"),
+    },
     ...publicDocumentationPages.map(docAsset),
     ...localizedDocumentation.flatMap(({ locale, pages }) => [
       ...pages.map(docAsset),
       { path: `${locale}/index.html`, content: homePage(locale, origin) },
-      { path: `${locale}/downloads/index.html`, content: downloadsPage(
-        distribution.version,
-        distribution.archiveName,
-        distribution.mcpbName,
-        locale,
-        origin,
-      ) },
+      {
+        path: `${locale}/downloads/index.html`,
+        content: downloadsPage(
+          distribution.version,
+          distribution.archiveName,
+          distribution.mcpbName,
+          locale,
+          origin,
+        ),
+      },
     ]),
     ...assets,
     {
       path: "downloads/index.html",
-      content: localizedEntry(downloadsPage(
-        distribution.version,
-        distribution.archiveName,
-        distribution.mcpbName,
-        "en",
-        origin,
-      ), "/downloads/"),
+      content: localizedEntry(
+        downloadsPage(
+          distribution.version,
+          distribution.archiveName,
+          distribution.mcpbName,
+          "en",
+          origin,
+        ),
+        "/downloads/",
+      ),
     },
     {
       path: "downloads/client/manifest.json",
@@ -235,5 +249,8 @@ export function createPublicStaticAssets(
 }
 
 function localizedEntry(html: string, pathname: "/" | "/downloads/"): string {
-  return html.replace("<head>", `<head><meta name="public-locale-entry" content="${pathname}">`);
+  return html.replace(
+    "<head>",
+    `<head><meta name="public-locale-entry" content="${pathname}">`,
+  );
 }

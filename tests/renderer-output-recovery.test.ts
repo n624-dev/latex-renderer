@@ -14,8 +14,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import * as rendererOutput from "../apps/renderer-worker/src/renderer-output.js";
-import { rendererOutputCleanupCommand, rendererOutputTerminator } from "../apps/renderer-worker/src/renderer-output.js";
-import { assertRendererAdmission, diskOutputNeedsReset } from "../apps/renderer-worker/src/docker.js";
+import {
+  rendererOutputCleanupCommand,
+  rendererOutputTerminator,
+} from "../apps/renderer-worker/src/renderer-output.js";
+import {
+  assertRendererAdmission,
+  diskOutputNeedsReset,
+} from "../apps/renderer-worker/src/docker.js";
 import { recoverOutputPools } from "../apps/renderer-worker/src/output-recovery.js";
 import { loadWorkerConfig } from "../apps/renderer-worker/src/config.js";
 import {
@@ -134,8 +140,11 @@ it("stops only a previously interrupted cleanup container before reopening its e
 it("stops the legacy whole-pool probe before reclaiming an older attempt (mocked upgrade and daemon)", async () => {
   const f = await fixture();
   await f.create(job);
-  const list = vi.fn<typeof import("../apps/renderer-worker/src/docker.js").runDocker>()
-    .mockResolvedValueOnce("").mockResolvedValueOnce("latex-render-output-probe-g0").mockResolvedValueOnce("");
+  const list = vi
+    .fn<typeof import("../apps/renderer-worker/src/docker.js").runDocker>()
+    .mockResolvedValueOnce("")
+    .mockResolvedValueOnce("latex-render-output-probe-g0")
+    .mockResolvedValueOnce("");
   const stop = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
   await recoverOutputPools(f.config, { list, stop, clear: f.clear });
   expect(stop).toHaveBeenCalledExactlyOnceWith("latex-render-output-probe-g0");
@@ -153,27 +162,38 @@ it("retains former pools across a mode change and a rollback state without alloc
       root,
       previous,
     ),
-  ).toEqual([{ pool: rendererOutputPool, inode: "7", filesystem: "ext4", project: 1847 }]);
+  ).toEqual([
+    { pool: rendererOutputPool, inode: "7", filesystem: "ext4", project: 1847 },
+  ]);
 });
-
 
 it("recovers an overlong attempt tree and makes its pool available again", async () => {
   const f = await fixture();
   await f.create(job);
   const attempt = join(f.pool, job);
-  execFileSync("/usr/bin/perl", ["-e", `
+  execFileSync("/usr/bin/perl", [
+    "-e",
+    `
     chdir($ARGV[0]) or die $!;
     for (1..24) {
       my $name = "x" x 200;
       mkdir($name) && chdir($name) or die $!;
     }
     mkdir("leaf", 0000) or die $!;
-  `, attempt]);
+  `,
+    attempt,
+  ]);
   const [flag, script, , mode] = rendererOutputCleanupCommand();
-  const list = vi.fn<typeof import("../apps/renderer-worker/src/docker.js").runDocker>().mockResolvedValue("");
+  const list = vi
+    .fn<typeof import("../apps/renderer-worker/src/docker.js").runDocker>()
+    .mockResolvedValue("");
   const clear: typeof import("../apps/renderer-worker/src/docker.js").clearRendererOutputAttempt =
     async (_config, _name, directory) => {
-      const marker = execFileSync("/usr/bin/perl", [defined(flag), defined(script), directory, defined(mode)], { encoding: "utf8" });
+      const marker = execFileSync(
+        "/usr/bin/perl",
+        [defined(flag), defined(script), directory, defined(mode)],
+        { encoding: "utf8" },
+      );
       expect(marker).toBe(rendererOutputTerminator);
       await rm(directory, { recursive: true });
     };
@@ -186,11 +206,22 @@ it("recovers an overlong attempt tree and makes its pool available again", async
     expect(diskOutputNeedsReset(f.config)).toBe(false);
     const bin = join(f.root, "bin");
     await mkdir(bin);
-    await writeFile(join(bin, "docker"), "#!/bin/sh\nif [ \"$1\" = run ]; then printf '\\0%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13; fi\n", { mode: 0o755 });
+    await writeFile(
+      join(bin, "docker"),
+      "#!/bin/sh\nif [ \"$1\" = run ]; then printf '\\0%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13; fi\n",
+      { mode: 0o755 },
+    );
     vi.stubEnv("PATH", `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`);
-    const effective = { byteLimitEffective: true, fileCountLimitEffective: true };
-    const verify = vi.spyOn(rendererOutput, "assertRendererOutputDisk").mockReturnValue(effective);
-    const read = vi.spyOn(rendererOutput, "readOutputLimits").mockReturnValue(effective);
+    const effective = {
+      byteLimitEffective: true,
+      fileCountLimitEffective: true,
+    };
+    const verify = vi
+      .spyOn(rendererOutput, "assertRendererOutputDisk")
+      .mockReturnValue(effective);
+    const read = vi
+      .spyOn(rendererOutput, "readOutputLimits")
+      .mockReturnValue(effective);
     try {
       await expect(assertRendererAdmission(f.config)).resolves.toBeUndefined();
       expect(await readdir(f.pool)).toEqual([]);
@@ -200,13 +231,17 @@ it("recovers an overlong attempt tree and makes its pool available again", async
     }
   } finally {
     // Component-wise fixture removal also works when the implementation fails.
-    execFileSync("/usr/bin/perl", ["-e", `
+    execFileSync("/usr/bin/perl", [
+      "-e",
+      `
       exit unless chdir($ARGV[0]);
       my $name = "x" x 200;
       my $depth = 0;
       $depth++ while chdir($name);
       rmdir("leaf");
       while ($depth--) { chdir("..") or die $!; rmdir($name) or die $!; }
-    `, attempt]);
+    `,
+      attempt,
+    ]);
   }
 });

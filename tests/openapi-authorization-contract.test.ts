@@ -40,7 +40,10 @@ function operation(file: string, method: string, path: string) {
   return paths[path]?.[method.toLowerCase()] ?? {};
 }
 
-function documentedScopes(description: string | undefined, kind: "admin" | "render") {
+function documentedScopes(
+  description: string | undefined,
+  kind: "admin" | "render",
+) {
   const names = description?.match(/\b(?:admin|render)(?::[a-z][a-z-]*)+/g);
   return [...new Set(names)]
     .filter((name) => name.startsWith(`${kind}:`))
@@ -103,8 +106,7 @@ describe("Admin OpenAPI authorization", () => {
         },
       );
       const reply = (await response.json().catch(() => undefined)) as
-        | { error?: { code?: string } }
-        | undefined;
+        { error?: { code?: string } } | undefined;
       const { description = "" } = operation(adminFile, method, path);
       expect(documentedScopes(description, "admin")).toEqual(
         [...enforced].sort(),

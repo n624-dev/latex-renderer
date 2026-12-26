@@ -37,8 +37,7 @@ function shareStatusProbe(probe: StatusProbe, deadlineMs: number): StatusProbe {
   return () => {
     const now = Date.now(),
       age = now - (settledAt ?? startedAt),
-      limit =
-        settledAt === undefined ? deadlineMs : statusSnapshotTtlMs;
+      limit = settledAt === undefined ? deadlineMs : statusSnapshotTtlMs;
     if (latest && age >= 0 && age < limit) return latest;
     const current = withDeadline(probe(), deadlineMs);
     const settle = () => {
@@ -76,7 +75,9 @@ export function createStatusProbe(
   dependencies: ProbeDependencies = {},
 ): StatusProbe {
   return shareStatusProbe(async () => {
-    const snapshot = await (dependencies.services ?? readHttpServicesSnapshot)();
+    const snapshot = await (
+      dependencies.services ?? readHttpServicesSnapshot
+    )();
     const downloads =
       distribution.archive.byteLength > 0 &&
       distribution.manifest.byteLength > 0 &&

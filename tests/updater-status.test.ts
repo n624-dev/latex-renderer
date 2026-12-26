@@ -284,7 +284,8 @@ async function exerciseUpdateReconnect(
                   lastError: interrupted ? interruption : null,
                 }
               : {
-                  activeOperationId: operation.id, policy: { channel: "stable", mode: "notify" },
+                  activeOperationId: operation.id,
+                  policy: { channel: "stable", mode: "notify" },
                   policyReason: interrupted ? "rollback" : "preflight",
                 },
           ),

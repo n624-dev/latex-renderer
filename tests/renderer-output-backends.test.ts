@@ -201,11 +201,19 @@ describe("renderer output backends (mocked host commands)", () => {
     const scratch = mkdtempSync(join(tmpdir(), "output-record-"));
     const logger = { warn: vi.fn<(message: string) => void>(), log: vi.fn() };
     try {
-      const state = prepareRendererOutput({ ALLOW_ROOTFUL_DOCKER: "true", STORAGE_ROOT: scratch }, {
-        statePath: join(scratch, "missing-parent", "output.json"), logger,
-      });
+      const state = prepareRendererOutput(
+        { ALLOW_ROOTFUL_DOCKER: "true", STORAGE_ROOT: scratch },
+        {
+          statePath: join(scratch, "missing-parent", "output.json"),
+          logger,
+        },
+      );
       expect(state.backend).toBe("monitored");
-      expect(logger.warn.mock.calls.some(([message]) => message.includes("Could not record renderer output verification"))).toBe(true);
+      expect(
+        logger.warn.mock.calls.some(([message]) =>
+          message.includes("Could not record renderer output verification"),
+        ),
+      ).toBe(true);
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }

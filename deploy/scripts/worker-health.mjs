@@ -45,7 +45,10 @@ export function isWorkerOutputUnavailable(output) {
 
 // Volatile liveness and aggregate queue data. The dedicated RuntimeDirectory
 // is owned by the worker and readable, never writable, by the Web service's group.
-export function writeWorkerHealth(path, { at, mode, stopping, queues, output, engine }) {
+export function writeWorkerHealth(
+  path,
+  { at, mode, stopping, queues, output, engine },
+) {
   if (!workerModes.has(mode)) throw new Error("Invalid worker health mode");
   writeRuntimeRecord(path, { at, mode, stopping, queues, output, engine });
 }
@@ -68,11 +71,10 @@ function writeRuntimeRecord(path, record) {
     throw new Error("Unsafe worker health directory");
   const temporary = `${path}.${randomUUID()}`;
   try {
-    writeFileSync(
-      temporary,
-      JSON.stringify({ pid: process.pid, ...record }),
-      { mode: 0o640, flag: "wx" },
-    );
+    writeFileSync(temporary, JSON.stringify({ pid: process.pid, ...record }), {
+      mode: 0o640,
+      flag: "wx",
+    });
     chmodSync(temporary, 0o640);
     renameSync(temporary, path);
   } finally {
@@ -84,7 +86,9 @@ function writeRuntimeRecord(path, record) {
   }
 }
 
-export function readWorkerOutputState(path = "/run/latex-renderer-worker-health/state.json") {
+export function readWorkerOutputState(
+  path = "/run/latex-renderer-worker-health/state.json",
+) {
   try {
     const heartbeat = readWorkerHeartbeat(path);
     if (isWorkerHeartbeatFresh(heartbeat.at) && heartbeat.stopping !== true)
@@ -142,7 +146,13 @@ export async function readPassiveWorkerHealth() {
 }
 
 const healthComponentNames = [
-  "api", "authentication", "worker", "docker", "jobIntake", "renderStart", "metrics",
+  "api",
+  "authentication",
+  "worker",
+  "docker",
+  "jobIntake",
+  "renderStart",
+  "metrics",
 ];
 
 /** The separate service states, or null while the passive responder cannot
@@ -151,7 +161,9 @@ export async function readHealthComponents() {
   const value = await requestPassiveStatus("/health/components", [200]);
   // The responder of another release can answer while an update runs.
   return typeof value?.checkedAt === "string" &&
-    healthComponentNames.every((name) => typeof value[name] === "object" && value[name] !== null)
+    healthComponentNames.every(
+      (name) => typeof value[name] === "object" && value[name] !== null,
+    )
     ? value
     : null;
 }

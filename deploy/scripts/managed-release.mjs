@@ -1,5 +1,9 @@
 import { githubCliEnvironment, resolveGitHubCli } from "./github-cli.mjs";
-import { serverArchive, serverAsset, serverDirectory } from "./release-build-policy.mjs";
+import {
+  serverArchive,
+  serverAsset,
+  serverDirectory,
+} from "./release-build-policy.mjs";
 import { createHash } from "node:crypto";
 import { open, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
@@ -148,5 +152,10 @@ export async function downloadPublishedRelease(
     ["-xzf", artifact, "--no-same-owner", "--no-same-permissions", "-C", stage],
     { timeout: 120_000 },
   );
-  return { source: join(stage, topLevel), version, commit: object.sha, releaseId: release.id };
+  return {
+    source: join(stage, topLevel),
+    version,
+    commit: object.sha,
+    releaseId: release.id,
+  };
 }

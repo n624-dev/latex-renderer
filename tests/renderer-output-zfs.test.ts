@@ -19,7 +19,8 @@ it("uses the tighter ZFS dataset allocation ceiling (mocked properties)", () => 
   );
   expect(
     rendererOutputStatus({
-      backend: "zfs-quota", ...flags,
+      backend: "zfs-quota",
+      ...flags,
       lastVerification: { result: "verified", source: "worker", at: null },
     }),
   ).toMatchObject({
@@ -51,7 +52,8 @@ it("reports ZFS project object and byte limits without treating asynchronous acc
     20,
   );
   const status = rendererOutputStatus({
-    backend: "zfs-quota", ...flags,
+    backend: "zfs-quota",
+    ...flags,
     lastVerification: { result: "monitoring", source: "worker", at: null },
   });
   expect(status).toMatchObject({

@@ -2,8 +2,10 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 export { openStorageFile as openBackupFile } from "../../packages/database/src/storage-file.ts";
 
-const finalOutputPath = /^jobs\/job_[a-f0-9]{32}\/(?:output|outputs\/[1-9][0-9]*)\/(?:result\.pdf|svg\/(?:manifest\.json|objects\/(?:math|tikz)-[0-9]{6}\.svg))$/;
-const backupFilePath = /^(?:manifest\.json|renderer\.sqlite3|project-sources\/source_[a-f0-9]{32}\/source\.zip)$/;
+const finalOutputPath =
+  /^jobs\/job_[a-f0-9]{32}\/(?:output|outputs\/[1-9][0-9]*)\/(?:result\.pdf|svg\/(?:manifest\.json|objects\/(?:math|tikz)-[0-9]{6}\.svg))$/;
+const backupFilePath =
+  /^(?:manifest\.json|renderer\.sqlite3|project-sources\/source_[a-f0-9]{32}\/source\.zip)$/;
 const maxArchiveEntries = 1_000_000;
 
 export const availableUnbackedArtifactSql = `a.storage_available=1 AND NOT EXISTS (
@@ -11,30 +13,60 @@ export const availableUnbackedArtifactSql = `a.storage_available=1 AND NOT EXIST
 )`;
 
 export function projectFinalArtifactRows(database) {
-  if (!database.prepare("SELECT 1 FROM sqlite_schema WHERE name='project_final_versions'").get()) return [];
-  const invalid = database.prepare(`SELECT f.project_id FROM project_final_versions f
+  if (
+    !database
+      .prepare(
+        "SELECT 1 FROM sqlite_schema WHERE name='project_final_versions'",
+      )
+      .get()
+  )
+    return [];
+  const invalid = database
+    .prepare(
+      `SELECT f.project_id FROM project_final_versions f
     WHERE NOT EXISTS (SELECT 1 FROM project_final_version_artifacts s
       WHERE s.project_id=f.project_id AND s.type='pdf' AND s.relative_path='result.pdf')
     OR EXISTS (SELECT 1 FROM project_final_output_candidates a WHERE a.job_id=f.job_id
       AND NOT EXISTS (SELECT 1 FROM project_final_version_artifacts s
         WHERE s.project_id=f.project_id AND s.relative_path=a.relative_path))
-    LIMIT 1`).get();
-  if (invalid) throw new Error("Project final artifact selection is incomplete or changed");
-  return database.prepare(`SELECT f.project_id AS projectId,j.project_revision_id AS revisionId,j.source_id AS sourceId,
+    LIMIT 1`,
+    )
+    .get();
+  if (invalid)
+    throw new Error(
+      "Project final artifact selection is incomplete or changed",
+    );
+  return database
+    .prepare(
+      `SELECT f.project_id AS projectId,j.project_revision_id AS revisionId,j.source_id AS sourceId,
     f.job_id AS jobId,s.storage_generation AS generation,s.relative_path AS relativePath,s.size,s.sha256,m.id AS matchedId
     FROM project_final_versions f LEFT JOIN jobs j ON j.id=f.job_id
     JOIN project_final_version_artifacts s ON s.project_id=f.project_id
     LEFT JOIN project_final_output_matches m ON m.project_id=s.project_id AND m.relative_path=s.relative_path
-    ORDER BY f.project_id,s.relative_path`).all().map(({ matchedId, ...row }) => {
-    if (matchedId === null || row.revisionId === null || row.sourceId === null)
-      throw new Error("Project final artifact selection is incomplete or changed");
-    const output = row.generation === null ? "output" : `outputs/${row.generation}`;
-    const storagePath = `jobs/${row.jobId}/${output}/${row.relativePath}`;
-    if (!finalOutputPath.test(storagePath) || !Number.isSafeInteger(row.size) || row.size < 0 ||
-        !/^[a-f0-9]{64}$/.test(row.sha256))
-      throw new Error("Project final artifact metadata is invalid");
-    return { ...row, storagePath };
-  });
+    ORDER BY f.project_id,s.relative_path`,
+    )
+    .all()
+    .map(({ matchedId, ...row }) => {
+      if (
+        matchedId === null ||
+        row.revisionId === null ||
+        row.sourceId === null
+      )
+        throw new Error(
+          "Project final artifact selection is incomplete or changed",
+        );
+      const output =
+        row.generation === null ? "output" : `outputs/${row.generation}`;
+      const storagePath = `jobs/${row.jobId}/${output}/${row.relativePath}`;
+      if (
+        !finalOutputPath.test(storagePath) ||
+        !Number.isSafeInteger(row.size) ||
+        row.size < 0 ||
+        !/^[a-f0-9]{64}$/.test(row.sha256)
+      )
+        throw new Error("Project final artifact metadata is invalid");
+      return { ...row, storagePath };
+    });
 }
 
 // integrity_check does not check references: both are required, including for
@@ -49,28 +81,40 @@ export function assertBackupDatabase(database) {
 
 export function readBackupApplicationIdentity(manifest) {
   if (manifest == null) return null;
-  const { version, commit, rendererRuntimeFingerprint, rendererRuntimeIdentity } = manifest;
+  const {
+    version,
+    commit,
+    rendererRuntimeFingerprint,
+    rendererRuntimeIdentity,
+  } = manifest;
   if (
     typeof version !== "string" ||
     !/^\d+\.\d+\.\d+(?:-rc\.[1-9]\d*)?$/.test(version) ||
-    typeof commit !== "string" || !/^[a-f0-9]{40}$/.test(commit) ||
-    typeof rendererRuntimeFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(rendererRuntimeFingerprint)
-  ) throw new Error("Invalid backup application release identity");
-  if (rendererRuntimeIdentity !== undefined &&
-      (rendererRuntimeIdentity?.schemaVersion !== 2 ||
-       typeof rendererRuntimeIdentity.fingerprint !== "string" ||
-       !/^[a-f0-9]{64}$/.test(rendererRuntimeIdentity.fingerprint)))
+    typeof commit !== "string" ||
+    !/^[a-f0-9]{40}$/.test(commit) ||
+    typeof rendererRuntimeFingerprint !== "string" ||
+    !/^[a-f0-9]{64}$/.test(rendererRuntimeFingerprint)
+  )
+    throw new Error("Invalid backup application release identity");
+  if (
+    rendererRuntimeIdentity !== undefined &&
+    (rendererRuntimeIdentity?.schemaVersion !== 2 ||
+      typeof rendererRuntimeIdentity.fingerprint !== "string" ||
+      !/^[a-f0-9]{64}$/.test(rendererRuntimeIdentity.fingerprint))
+  )
     throw new Error("Invalid backup Runtime identity");
   return {
     version,
     commit,
     rendererRuntimeFingerprint,
-    ...(rendererRuntimeIdentity === undefined ? {} : {
-      rendererRuntimeIdentity: {
-        schemaVersion: rendererRuntimeIdentity.schemaVersion,
-        fingerprint: rendererRuntimeIdentity.fingerprint,
-      },
-    }),
+    ...(rendererRuntimeIdentity === undefined
+      ? {}
+      : {
+          rendererRuntimeIdentity: {
+            schemaVersion: rendererRuntimeIdentity.schemaVersion,
+            fingerprint: rendererRuntimeIdentity.fingerprint,
+          },
+        }),
   };
 }
 
@@ -97,14 +141,22 @@ function expectedBackupEntries(manifest) {
   const files = new Map([["manifest.json", null]]);
   const directories = new Set();
   const add = (path, size) => {
-    if (typeof path !== "string" ||
-        (!backupFilePath.test(path) && !finalOutputPath.test(path)) ||
-        files.has(path) || !Number.isSafeInteger(size) || size < 0)
+    if (
+      typeof path !== "string" ||
+      (!backupFilePath.test(path) && !finalOutputPath.test(path)) ||
+      files.has(path) ||
+      !Number.isSafeInteger(size) ||
+      size < 0
+    )
       throw new Error("Backup manifest file entries are invalid");
     files.set(path, size);
     // A directory entry is optional, but it must be an ancestor of a
     // recorded file. Siblings with many SVGs share the same directory budget.
-    for (let end = path.lastIndexOf("/"); end !== -1; end = path.lastIndexOf("/", end - 1)) {
+    for (
+      let end = path.lastIndexOf("/");
+      end !== -1;
+      end = path.lastIndexOf("/", end - 1)
+    ) {
       const directory = path.slice(0, end + 1);
       if (directories.has(directory)) break;
       directories.add(directory);
@@ -164,8 +216,7 @@ export async function validateBackupArchive(path, manifest) {
             );
           const [, type, bytes, entry] = fields;
           const size = Number(bytes);
-          if (type === "d" && size === 0 && directories.delete(entry))
-            continue;
+          if (type === "d" && size === 0 && directories.delete(entry)) continue;
           if (
             type === "-" &&
             Number.isSafeInteger(size) &&

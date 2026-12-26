@@ -17,7 +17,10 @@ import {
   matchDisplayLocale,
 } from "@latex-renderer/shared/locale";
 import { isHostResourceWait } from "@latex-renderer/client-core/status-interval";
-import { checkJobStatusNow, jobStatusWait } from "../browser/job-status-wait.js";
+import {
+  checkJobStatusNow,
+  jobStatusWait,
+} from "../browser/job-status-wait.js";
 import {
   formatEditorMessage,
   loadEditorCatalog,
@@ -289,7 +292,9 @@ export async function installEditor(
     engines.add(new Option(engine, engine));
   const refreshDraftSettings = (value: Draft) => {
     if (
-      !Array.from(engines.options).some((option) => option.value === value.engine)
+      !Array.from(engines.options).some(
+        (option) => option.value === value.engine,
+      )
     )
       engines.add(new Option(value.engine, value.engine));
     engines.value = value.engine;

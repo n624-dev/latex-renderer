@@ -26,20 +26,29 @@ it("decodes font names split across stdout chunks", async () => {
 });
 
 it("rejects PATH-resolved executables and shell execution", async () => {
-  await expect(runCapture("printf", ["%s", "literal"]))
-    .rejects.toThrow("absolute executable path and no shell");
-  await expect(runCapture("/usr/bin/printf", ["%s", "literal"], { shell: true }))
-    .rejects.toThrow("absolute executable path and no shell");
+  await expect(runCapture("printf", ["%s", "literal"])).rejects.toThrow(
+    "absolute executable path and no shell",
+  );
+  await expect(
+    runCapture("/usr/bin/printf", ["%s", "literal"], { shell: true }),
+  ).rejects.toThrow("absolute executable path and no shell");
 });
 
-it.skipIf(process.platform !== "linux")("preserves argument boundaries and output limits", async () => {
-  const argument = "a literal value with spaces";
-  await expect(runCapture("/usr/bin/printf", ["%s", argument])).resolves.toBe(argument);
-  await expect(runCapture("/usr/bin/printf", ["%s", argument], { maxOutputBytes: 1 }))
-    .rejects.toThrow("configured capture limit");
-  await expect(runCapture("/bin/sleep", ["1"], { timeoutMs: 10 }))
-    .rejects.toMatchObject({ code: "COMMAND_TIMEOUT" });
-});
+it.skipIf(process.platform !== "linux")(
+  "preserves argument boundaries and output limits",
+  async () => {
+    const argument = "a literal value with spaces";
+    await expect(runCapture("/usr/bin/printf", ["%s", argument])).resolves.toBe(
+      argument,
+    );
+    await expect(
+      runCapture("/usr/bin/printf", ["%s", argument], { maxOutputBytes: 1 }),
+    ).rejects.toThrow("configured capture limit");
+    await expect(
+      runCapture("/bin/sleep", ["1"], { timeoutMs: 10 }),
+    ).rejects.toMatchObject({ code: "COMMAND_TIMEOUT" });
+  },
+);
 
 const started: { directory: string; pidFile: string }[] = [];
 function pidFile() {
@@ -56,7 +65,9 @@ function startedPid(path: string) {
 function running(pid: number) {
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z";
+    return (
+      stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z"
+    );
   } catch {
     return false;
   }
@@ -94,7 +105,9 @@ it.skipIf(process.platform !== "linux")(
       ["-c", '/bin/sleep 60 & echo "$!" > "$1"; wait', "sh", path],
       { timeoutMs: 1_000 },
     );
-    await expect(settled(capture)).rejects.toMatchObject({ code: "COMMAND_TIMEOUT" });
+    await expect(settled(capture)).rejects.toMatchObject({
+      code: "COMMAND_TIMEOUT",
+    });
     const pid = startedPid(path);
     await expect.poll(() => running(pid), { timeout: 5_000 }).toBe(false);
   },
@@ -108,7 +121,12 @@ it.skipIf(process.platform !== "linux")(
     const capture = runCapture(
       "/bin/sh",
       // The child writes nothing until its pid is recorded, so the limit cannot end the wrapper first.
-      ["-c", '{ until [ -s "$1" ]; do /bin/sleep 0.01; done; exec /usr/bin/yes; } & echo "$!" > "$1"; wait', "sh", path],
+      [
+        "-c",
+        '{ until [ -s "$1" ]; do /bin/sleep 0.01; done; exec /usr/bin/yes; } & echo "$!" > "$1"; wait',
+        "sh",
+        path,
+      ],
       { maxOutputBytes: 64 * 1024 },
     );
     await expect(settled(capture)).rejects.toThrow("configured capture limit");
@@ -124,10 +142,17 @@ it.skipIf(process.platform !== "linux")(
     const path = pidFile();
     const capture = runCapture(
       "/bin/sh",
-      ["-c", '/usr/bin/setsid /bin/sleep 60 & echo "$!" > "$1"; wait', "sh", path],
+      [
+        "-c",
+        '/usr/bin/setsid /bin/sleep 60 & echo "$!" > "$1"; wait',
+        "sh",
+        path,
+      ],
       { timeoutMs: 1_000 },
     );
-    await expect(settled(capture)).rejects.toMatchObject({ code: "COMMAND_TIMEOUT" });
+    await expect(settled(capture)).rejects.toMatchObject({
+      code: "COMMAND_TIMEOUT",
+    });
     // The holder left the group before the timeout, so it is removed afterwards.
     startedPid(path);
   },
@@ -144,7 +169,9 @@ it.skipIf(process.platform !== "linux")(
       ["-c", '/bin/sleep 60 & echo "$!" > "$1"; exit 0', "sh", path],
       { timeoutMs: 1_000 },
     );
-    await expect(settled(capture)).rejects.toMatchObject({ code: "COMMAND_TIMEOUT" });
+    await expect(settled(capture)).rejects.toMatchObject({
+      code: "COMMAND_TIMEOUT",
+    });
     const pid = startedPid(path);
     await expect.poll(() => running(pid), { timeout: 5_000 }).toBe(false);
   },
@@ -164,15 +191,26 @@ it.skipIf(process.platform !== "linux").each([
       ["-c", `/bin/sleep 60 & echo "$!" > "$1"; ${ending}`, "sh", path],
       { signal: caller.signal },
     );
-    await expect.poll(() => existsSync(path) && readFileSync(path, "utf8").endsWith("\n"), { timeout: 5_000 }).toBe(true);
+    await expect
+      .poll(
+        () => existsSync(path) && readFileSync(path, "utf8").endsWith("\n"),
+        { timeout: 5_000 },
+      )
+      .toBe(true);
     const pid = startedPid(path);
     const wrapper = vi.mocked(spawn).mock.results.at(-1);
     if (wrapper?.type !== "return") throw new Error("Missing shell wrapper");
     if (ending === "wait") expect(wrapper.value.exitCode).toBeNull();
-    else await expect.poll(() => wrapper.value.exitCode, { timeout: 5_000 }).toBe(0);
+    else
+      await expect
+        .poll(() => wrapper.value.exitCode, { timeout: 5_000 })
+        .toBe(0);
     expect(running(pid)).toBe(true);
     caller.abort();
-    await expect(settled(capture)).rejects.toMatchObject({ name: "AbortError", code: "ABORT_ERR" });
+    await expect(settled(capture)).rejects.toMatchObject({
+      name: "AbortError",
+      code: "ABORT_ERR",
+    });
     await expect.poll(() => running(pid), { timeout: 5_000 }).toBe(false);
   },
   15_000,
@@ -181,8 +219,13 @@ it.skipIf(process.platform !== "linux").each([
 it.skipIf(process.platform !== "linux")(
   "rejects without leaving the command running when the caller had already aborted",
   async () => {
-    const capture = runCapture("/bin/sleep", ["60"], { signal: AbortSignal.abort() });
-    await expect(settled(capture)).rejects.toMatchObject({ name: "AbortError", code: "ABORT_ERR" });
+    const capture = runCapture("/bin/sleep", ["60"], {
+      signal: AbortSignal.abort(),
+    });
+    await expect(settled(capture)).rejects.toMatchObject({
+      name: "AbortError",
+      code: "ABORT_ERR",
+    });
   },
   15_000,
 );
@@ -196,10 +239,17 @@ it.skipIf(process.platform !== "linux")(
       // The wrapper exits after its only pipe holder has left the group.
       const capture = runCapture(
         "/bin/sh",
-        ["-c", '/usr/bin/setsid /bin/sleep 60 & echo "$!" > "$1"; /bin/sleep 0.5; exit 0', "sh", path],
+        [
+          "-c",
+          '/usr/bin/setsid /bin/sleep 60 & echo "$!" > "$1"; /bin/sleep 0.5; exit 0',
+          "sh",
+          path,
+        ],
         { timeoutMs: 2_000 },
       );
-      await expect(settled(capture)).rejects.toMatchObject({ code: "COMMAND_TIMEOUT" });
+      await expect(settled(capture)).rejects.toMatchObject({
+        code: "COMMAND_TIMEOUT",
+      });
       const groupSignals = kill.mock.calls.filter(([pid]) => pid < 0);
       expect(groupSignals.length).toBeGreaterThan(0);
       expect(groupSignals.every(([, signal]) => signal === 0)).toBe(true);

@@ -1,6 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { constants, type BigIntStats, type Stats } from "node:fs";
-import { chmod, lstat, mkdir, open, rename, rm, unlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  lstat,
+  mkdir,
+  open,
+  rename,
+  rm,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { dirname } from "node:path";
 import { AppError } from "@latex-renderer/shared";
 import { ownershipError, runWindowsCredential } from "./windows-credential.js";
@@ -64,7 +73,11 @@ function checkPrivateFile(info: Stats | BigIntStats): void {
     throw permissionsError();
 }
 
-export async function deleteCredentialFile({ platform, path, env }: CredentialFile) {
+export async function deleteCredentialFile({
+  platform,
+  path,
+  env,
+}: CredentialFile) {
   const info = await lstat(path, { bigint: true }).catch((error: unknown) => {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     return null;
@@ -75,9 +88,14 @@ export async function deleteCredentialFile({ platform, path, env }: CredentialFi
     runWindowsCredential("checkOwner", path, env);
   } else checkPrivateFile(info);
   const current = await lstat(path, { bigint: true });
-  if (!current.isFile() || current.dev !== info.dev || current.ino !== info.ino ||
-      current.ctimeNs !== info.ctimeNs || current.mtimeNs !== info.mtimeNs ||
-      current.size !== info.size)
+  if (
+    !current.isFile() ||
+    current.dev !== info.dev ||
+    current.ino !== info.ino ||
+    current.ctimeNs !== info.ctimeNs ||
+    current.mtimeNs !== info.mtimeNs ||
+    current.size !== info.size
+  )
     throw ownershipError();
   await unlink(path);
   return true;

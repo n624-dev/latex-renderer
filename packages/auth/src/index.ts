@@ -35,10 +35,21 @@ export class ApiKeyService {
     private readonly peppers: ReadonlyMap<string, Uint8Array>,
     private readonly activePepperId: string,
   ) {
-    if (!peppers.has(activePepperId)) throw new AppError("PEPPER_CONFIG_INVALID", "Active API key pepper is missing");
+    if (!peppers.has(activePepperId))
+      throw new AppError(
+        "PEPPER_CONFIG_INVALID",
+        "Active API key pepper is missing",
+      );
   }
 
-  create(kind: "render" | "admin"): { token: string; id: string; prefix: string; kind: "render" | "admin"; secretHash: string; pepperId: string } {
+  create(kind: "render" | "admin"): {
+    token: string;
+    id: string;
+    prefix: string;
+    kind: "render" | "admin";
+    secretHash: string;
+    pepperId: string;
+  } {
     const keyId = randomBytes(16).toString("hex");
     const secret = randomBytes(32).toString("base64url");
     const prefix = kind === "render" ? "lrk" : "lra";
@@ -59,16 +70,21 @@ export class ApiKeyService {
     { recordUsage = true }: { recordUsage?: boolean } = {},
   ): AuthenticatedServiceAccount {
     const parsed = /^(lrk|lra)_([a-f0-9]{32})_([A-Za-z0-9_-]{43})$/.exec(token);
-    if (parsed === null) throw new AppError("INVALID_API_KEY", "API key is invalid", 401);
+    if (parsed === null)
+      throw new AppError("INVALID_API_KEY", "API key is invalid", 401);
     const credentialPrefix = String(parsed[1]);
     const credentialKind = credentialPrefix === "lrk" ? "render" : "admin";
     const id = `key_${String(parsed[2])}`;
     const secret = String(parsed[3]);
-    const row = this.database.raw.prepare(`SELECT k.id,k.prefix,k.kind,k.service_account_id,k.secret_hash,k.pepper_id,k.scopes_json,
+    const row = this.database.raw
+      .prepare(
+        `SELECT k.id,k.prefix,k.kind,k.service_account_id,k.secret_hash,k.pepper_id,k.scopes_json,
       k.expires_at,k.revoked_at,s.status AS service_account_status,s.security_version AS service_account_security_version,
       s.owner_user_id,u.status AS user_status,u.security_version AS user_security_version
       FROM api_keys k JOIN service_accounts s ON s.id=k.service_account_id JOIN users u ON u.id=s.owner_user_id
-      WHERE k.id=?`).get(id) as ApiKeyRow | undefined;
+      WHERE k.id=?`,
+      )
+      .get(id) as ApiKeyRow | undefined;
     if (
       row === undefined ||
       row.kind !== credentialKind ||
@@ -77,21 +93,47 @@ export class ApiKeyService {
     ) {
       throw new AppError("INVALID_API_KEY", "API key is invalid", 401);
     }
-    if (row.revoked_at !== null || (row.expires_at !== null && row.expires_at <= nowIso())) {
-      throw new AppError("API_KEY_INACTIVE", "API key is expired or revoked", 401);
+    if (
+      row.revoked_at !== null ||
+      (row.expires_at !== null && row.expires_at <= nowIso())
+    ) {
+      throw new AppError(
+        "API_KEY_INACTIVE",
+        "API key is expired or revoked",
+        401,
+      );
     }
-    if (row.service_account_status !== "active" || row.user_status !== "active") {
+    if (
+      row.service_account_status !== "active" ||
+      row.user_status !== "active"
+    ) {
       throw new AppError("ACCOUNT_DISABLED", "Account is disabled", 403);
     }
     const scopes = JSON.parse(row.scopes_json) as unknown;
-    if (!Array.isArray(scopes) || !scopes.every((scope): scope is string => typeof scope === "string")) {
-      throw new AppError("INVALID_SCOPE_DATA", "Stored API key scopes are invalid");
+    if (
+      !Array.isArray(scopes) ||
+      !scopes.every((scope): scope is string => typeof scope === "string")
+    ) {
+      throw new AppError(
+        "INVALID_SCOPE_DATA",
+        "Stored API key scopes are invalid",
+      );
     }
-    if (requiredScope !== undefined && !scopes.includes(requiredScope) && !scopes.includes("admin:*")) {
-      throw new AppError("INSUFFICIENT_SCOPE", "API key lacks the required scope", 403);
+    if (
+      requiredScope !== undefined &&
+      !scopes.includes(requiredScope) &&
+      !scopes.includes("admin:*")
+    ) {
+      throw new AppError(
+        "INSUFFICIENT_SCOPE",
+        "API key lacks the required scope",
+        403,
+      );
     }
     if (recordUsage)
-      this.database.raw.prepare("UPDATE api_keys SET last_used_at=? WHERE id=?").run(nowIso(), row.id);
+      this.database.raw
+        .prepare("UPDATE api_keys SET last_used_at=? WHERE id=?")
+        .run(nowIso(), row.id);
     return {
       apiKeyId: row.id,
       serviceAccountId: row.service_account_id,
@@ -105,14 +147,21 @@ export class ApiKeyService {
 
   private hash(secret: string, pepperId: string): string {
     const pepper = this.peppers.get(pepperId);
-    if (pepper === undefined) throw new AppError("PEPPER_NOT_FOUND", "API key pepper is unavailable");
+    if (pepper === undefined)
+      throw new AppError("PEPPER_NOT_FOUND", "API key pepper is unavailable");
     return createHmac("sha256", pepper).update(secret).digest("hex");
   }
 
-  private verify(secret: string, expectedHex: string, pepperId: string): boolean {
+  private verify(
+    secret: string,
+    expectedHex: string,
+    pepperId: string,
+  ): boolean {
     const actual = Buffer.from(this.hash(secret, pepperId), "hex");
     const expected = Buffer.from(expectedHex, "hex");
-    return actual.length === expected.length && timingSafeEqual(actual, expected);
+    return (
+      actual.length === expected.length && timingSafeEqual(actual, expected)
+    );
   }
 }
 

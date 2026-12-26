@@ -38,7 +38,8 @@ export function readSetupDatabase(path, read) {
   for (let attempt = 0; attempt < setupDatabaseReadAttempts; attempt++) {
     // Services commit briefly while a setup change is applied. Back off so a
     // retry can observe a quiet database instead of the same burst.
-    if (attempt > 0) Atomics.wait(pause, 0, 0, Math.min(200, 10 * 2 ** (attempt - 1)));
+    if (attempt > 0)
+      Atomics.wait(pause, 0, 0, Math.min(200, 10 * 2 ** (attempt - 1)));
     const before = identity();
     let result;
     let failure;

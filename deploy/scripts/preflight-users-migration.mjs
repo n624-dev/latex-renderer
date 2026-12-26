@@ -66,8 +66,8 @@ try {
     assertSchema(db);
     assertNullAndUniqueBehavior(db);
     const targetVersion = Number(
-      db.prepare("SELECT MAX(version) AS version FROM schema_migrations")
-        .get().version,
+      db.prepare("SELECT MAX(version) AS version FROM schema_migrations").get()
+        .version,
     );
     report = {
       event: "migration.preflight_completed",

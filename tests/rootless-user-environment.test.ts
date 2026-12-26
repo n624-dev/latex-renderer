@@ -40,13 +40,7 @@ it.each([
   );
   const result = spawnSync(
     "sh",
-    [
-      "-eu",
-      "-s",
-      "--",
-      process.execPath,
-      workerHome,
-    ],
+    ["-eu", "-s", "--", process.execPath, workerHome],
     {
       input: `
 worker_user=latex-render-worker
@@ -115,15 +109,21 @@ it("removes group and other write access from host tool directories", async () =
     await mkdir(directory);
     await chmod(directory, 0o2777);
     // Not every test filesystem supports ACLs.
-    const acl = spawnSync("setfacl", ["-m", "u:0:rwx,d:u:0:rwx,d:g::rwx,d:m::rwx", directory]).status === 0;
+    const acl =
+      spawnSync("setfacl", [
+        "-m",
+        "u:0:rwx,d:u:0:rwx,d:g::rwx,d:m::rwx",
+        directory,
+      ]).status === 0;
     await sealHostToolDirectories([directory], {
       uid: process.getuid?.() ?? 0,
       gid: process.getgid?.() ?? 0,
     });
     expect((await stat(directory)).mode & 0o7777).toBe(0o2755);
     if (acl)
-      expect(spawnSync("getfacl", ["-cp", directory], { encoding: "utf8" }).stdout)
-        .toBe("user::rwx\ngroup::r-x\nother::r-x\n\n");
+      expect(
+        spawnSync("getfacl", ["-cp", directory], { encoding: "utf8" }).stdout,
+      ).toBe("user::rwx\ngroup::r-x\nother::r-x\n\n");
     await expect(
       sealHostToolDirectories([join(root, "missing")]),
     ).rejects.toMatchObject({ code: "ENOENT" });

@@ -97,7 +97,9 @@ const protectedFallbackSchema = z.strictObject({
 });
 const revisionDeliveryFields = {
   ...artifactDeliveryFields,
-  fallbackUnavailableReason: z.enum(["gateway_size_limit", "agent_upgrade_required"]).optional(),
+  fallbackUnavailableReason: z
+    .enum(["gateway_size_limit", "agent_upgrade_required"])
+    .optional(),
   protectedFallback: protectedFallbackSchema
     .extend({
       archiveEntry: z.string().optional(),
@@ -145,7 +147,9 @@ export const mcpConnectionCapabilitiesSchema = z.strictObject({
 
 export function mcpConnectionCapabilities(
   operations: string[],
-  deliveryModes: z.infer<typeof mcpConnectionCapabilitiesSchema>["deliveryModes"],
+  deliveryModes: z.infer<
+    typeof mcpConnectionCapabilitiesSchema
+  >["deliveryModes"],
 ): z.infer<typeof mcpConnectionCapabilitiesSchema> {
   return {
     operations: operations.toSorted(),
@@ -379,11 +383,26 @@ const cleanupRetentionSchema = z.strictObject({
   retainedSources: retainedSourcesSchema,
 });
 const cleanupReasons = new Set([
-  "latest", "adopted", "protected", "reviewed", "linked_job", "draft_origin",
-  "plan_changed", "selection_protected",
-  "revision_reference", "draft_reference", "job_reference", "draft_input_reference",
-  "job_lease", "download_lease", "backup_protection", "backup_check_pending",
-  "source_expiry", "cleanup_retry", "cleanup_failed", "awaiting_source_cleanup",
+  "latest",
+  "adopted",
+  "protected",
+  "reviewed",
+  "linked_job",
+  "draft_origin",
+  "plan_changed",
+  "selection_protected",
+  "revision_reference",
+  "draft_reference",
+  "job_reference",
+  "draft_input_reference",
+  "job_lease",
+  "download_lease",
+  "backup_protection",
+  "backup_check_pending",
+  "source_expiry",
+  "cleanup_retry",
+  "cleanup_failed",
+  "awaiting_source_cleanup",
 ]);
 
 export function cleanupRecovery(code: string, retention: unknown) {
@@ -434,12 +453,13 @@ const quotaErrorSchema = errorSchema.extend({
   details: quotaToolDetailsSchema.optional(),
 });
 const draftEditQuotaErrorSchema = errorSchema.extend({
-  details: z.object({
-    storageQuota: quotaToolDetailsSchema.shape.storageQuota
-      .extend({ quotaOnly: quotaOnlyStorageSchema.optional() })
-      .optional(),
-    draftReplyQuota: storageQuotaDiagnosticSchema.shape.draftReplyQuota,
-  })
+  details: z
+    .object({
+      storageQuota: quotaToolDetailsSchema.shape.storageQuota
+        .extend({ quotaOnly: quotaOnlyStorageSchema.optional() })
+        .optional(),
+      draftReplyQuota: storageQuotaDiagnosticSchema.shape.draftReplyQuota,
+    })
     .optional(),
 });
 
@@ -449,15 +469,21 @@ const bytes = z.number().int().nonnegative();
 const sourceAttributionSchema = z.strictObject({
   sourceId,
   archiveBytes: bytes,
-  revisions: z.array(z.strictObject({
-    projectId: projectIdSchema,
-    revisionId: projectRevisionIdSchema,
-  })),
+  revisions: z.array(
+    z.strictObject({
+      projectId: projectIdSchema,
+      revisionId: projectRevisionIdSchema,
+    }),
+  ),
   draftProjectIds: z.array(projectIdSchema),
-  jobs: z.array(z.strictObject({
-    jobId,
-    kind: z.enum(["source", "draft_input"]),
-  })).optional(),
+  jobs: z
+    .array(
+      z.strictObject({
+        jobId,
+        kind: z.enum(["source", "draft_input"]),
+      }),
+    )
+    .optional(),
 });
 
 const legacyProjectBreakdownSchema = z.object({
@@ -467,7 +493,10 @@ const legacyProjectBreakdownSchema = z.object({
   reservedOutputBytes: bytes,
   previewReservationBytes: bytes.optional(),
   sourceAttribution: z.array(sourceAttributionSchema).optional(),
-  sourceAttributionTruncated: z.boolean().optional().describe("The reference list is partial."),
+  sourceAttributionTruncated: z
+    .boolean()
+    .optional()
+    .describe("The reference list is partial."),
 });
 const legacyAccountBreakdownSchema = z.object({
   sourceBytes: bytes,
@@ -489,19 +518,23 @@ const legacyProjectStorageUsageSchema = z.object({
   user: legacyAccountBreakdownSchema,
   physicalBytes: z.null(),
 });
-const projectStorageUsageSchema = legacyProjectStorageUsageSchema.strict().extend({
-  project: legacyProjectBreakdownSchema.strict().extend({
-    jobMetadataBytes: bytes.optional(),
-  }),
-  user: legacyAccountBreakdownSchema.strict().extend({
-    jobMetadataBytes: bytes.optional(),
-    quotaOnly: quotaOnlyStorageSchema.optional(),
-    draftReplyQuota: draftReplyQuotaUsageSchema.optional(),
-  }),
-});
+const projectStorageUsageSchema = legacyProjectStorageUsageSchema
+  .strict()
+  .extend({
+    project: legacyProjectBreakdownSchema.strict().extend({
+      jobMetadataBytes: bytes.optional(),
+    }),
+    user: legacyAccountBreakdownSchema.strict().extend({
+      jobMetadataBytes: bytes.optional(),
+      quotaOnly: quotaOnlyStorageSchema.optional(),
+      draftReplyQuota: draftReplyQuotaUsageSchema.optional(),
+    }),
+  });
 
 /** Project the response onto the fields published in v1.7.4. */
-export function legacyProjectStorageUsage(usage: z.input<typeof legacyProjectStorageUsageSchema>) {
+export function legacyProjectStorageUsage(
+  usage: z.input<typeof legacyProjectStorageUsageSchema>,
+) {
   return legacyProjectStorageUsageSchema.parse(usage);
 }
 
@@ -563,7 +596,10 @@ const zipExpansionLimitsSchema = sourceLimitsSchema.pick({
 });
 
 const operationAlternativeSchema = z.union([
-  z.strictObject({ surface: z.literal("local_mcp"), tools: z.array(z.string()) }),
+  z.strictObject({
+    surface: z.literal("local_mcp"),
+    tools: z.array(z.string()),
+  }),
   z.strictObject({ surface: z.enum(["web", "remote_mcp", "api_key"]) }),
 ]);
 export const localOperationAvailabilitySchema = z.record(
@@ -647,9 +683,7 @@ export const authoringGuideToolDefinition = {
   title: "Get the LaTeX authoring guide",
   description:
     "Read one topic of the LaTeX authoring guide before creating or revising a document. Start with overview, then request remote or local for the connected interface. The result contains the full topic, guide version, and topic names for further calls. Use renderer capabilities to check the actual environment.",
-  inputSchema: z
-    .object({ topic: authoringTopic.default("overview") })
-    .strict(),
+  inputSchema: z.object({ topic: authoringTopic.default("overview") }).strict(),
   outputSchema: operationOutput(
     "get_authoring_guide",
     z
@@ -691,7 +725,10 @@ export const renderDiagnosticsSchema = z
         .strict(),
     ),
     logExcerpt: z.string(),
-    logSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+    logSha256: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
     coverage: z
       .object({
         parser: diagnosticCoverageSchema.nullable(),
@@ -1411,12 +1448,16 @@ function rendererMcpRenderToolDefinitions(
             extractedText: inspectionComparison,
             fontInventory: inspectionComparison,
             pageInfoAndMetadata: inspectionComparison,
-            pdfMetadata: inspectionComparison.optional().describe(
-              "Observed PDF Info dictionary and XMP stream output. Older reports may lack these observations.",
-            ),
-            pageInfo: inspectionComparison.optional().describe(
-              "Physical page count, size, rotation and boxes from a complete page observation.",
-            ),
+            pdfMetadata: inspectionComparison
+              .optional()
+              .describe(
+                "Observed PDF Info dictionary and XMP stream output. Older reports may lack these observations.",
+              ),
+            pageInfo: inspectionComparison
+              .optional()
+              .describe(
+                "Physical page count, size, rotation and boxes from a complete page observation.",
+              ),
             navigation: inspectionComparison,
             visual: inspectionComparison,
             visualCoverage: z
@@ -1454,13 +1495,16 @@ function rendererMcpRenderToolDefinitions(
                 authoringProfile: settingChange(z.string().nullable()),
               })
               .optional(),
-            appliedDateComparison: z.strictObject({
-              status: inspectionComparison,
-              beforeEpochSeconds: z.int().nonnegative().nullable(),
-              afterEpochSeconds: z.int().nonnegative().nullable(),
-            }).optional().describe(
-              "Execution dates recorded for the exact PDFs. A null epoch means no applied date was recorded for that side.",
-            ),
+            appliedDateComparison: z
+              .strictObject({
+                status: inspectionComparison,
+                beforeEpochSeconds: z.int().nonnegative().nullable(),
+                afterEpochSeconds: z.int().nonnegative().nullable(),
+              })
+              .optional()
+              .describe(
+                "Execution dates recorded for the exact PDFs. A null epoch means no applied date was recorded for that side.",
+              ),
             documentMeaning: z.literal("not_checked"),
             sameEngine: z.boolean(),
             sameRuntime: z.boolean().nullable(),
@@ -1496,20 +1540,23 @@ function rendererMcpRenderToolDefinitions(
             inputFiles: renderManifestInputFilesSchema
               .nullable()
               .optional()
-              .describe(
-                "Input hashes in path order, if recorded.",
-              ),
+              .describe("Input hashes in path order, if recorded."),
             settingsFingerprint: z
               .string()
               .regex(/^[a-f0-9]{64}$/)
               .optional()
-              .describe("Job settings hash, including the requested date profile."),
-            appliedPdfSettingsFingerprint: z.strictObject({
-              version: z.literal(1),
-              sha256: z.string().regex(/^[a-f0-9]{64}$/),
-            }).optional().describe(
-              "Canonical PDF settings hash using the recorded execution date.",
-            ),
+              .describe(
+                "Job settings hash, including the requested date profile.",
+              ),
+            appliedPdfSettingsFingerprint: z
+              .strictObject({
+                version: z.literal(1),
+                sha256: z.string().regex(/^[a-f0-9]{64}$/),
+              })
+              .optional()
+              .describe(
+                "Canonical PDF settings hash using the recorded execution date.",
+              ),
             entrypoint: z.string(),
             engine: renderEngineSchema,
             runtimeDigest: z.string().nullable(),
@@ -1521,24 +1568,35 @@ function rendererMcpRenderToolDefinitions(
               })
               .nullable()
               .optional()
-              .describe("Exact installed Runtime inventory reference, if available."),
+              .describe(
+                "Exact installed Runtime inventory reference, if available.",
+              ),
             outputs: z.array(z.enum(["pdf", "svg"])),
             pdfSha256: z.string().nullable(),
-            pdfFontResources: z.discriminatedUnion("status", [
-              z.strictObject({ status: z.literal("unknown") }),
-              z.strictObject({
-                status: z.literal("observed"),
-                evidence: z.literal("pdffonts"),
-                pdfSha256: z.string().regex(/^[a-f0-9]{64}$/),
-                generation: z.int().positive().nullable(),
-                truncated: z.boolean(),
-                items: z.array(z.strictObject({
-                  name: z.string().min(1).max(240),
-                  state: z.literal("used_in_pdf"),
-                  sourceFile: z.literal("unknown"),
-                })).max(96),
-              }),
-            ]).optional().describe("Fonts observed in the canonical PDF quality inspection."),
+            pdfFontResources: z
+              .discriminatedUnion("status", [
+                z.strictObject({ status: z.literal("unknown") }),
+                z.strictObject({
+                  status: z.literal("observed"),
+                  evidence: z.literal("pdffonts"),
+                  pdfSha256: z.string().regex(/^[a-f0-9]{64}$/),
+                  generation: z.int().positive().nullable(),
+                  truncated: z.boolean(),
+                  items: z
+                    .array(
+                      z.strictObject({
+                        name: z.string().min(1).max(240),
+                        state: z.literal("used_in_pdf"),
+                        sourceFile: z.literal("unknown"),
+                      }),
+                    )
+                    .max(96),
+                }),
+              ])
+              .optional()
+              .describe(
+                "Fonts observed in the canonical PDF quality inspection.",
+              ),
             canonicalPdf: z
               .strictObject({
                 sha256: z.string().regex(/^[a-f0-9]{64}$/),
@@ -1570,34 +1628,55 @@ function rendererMcpRenderToolDefinitions(
               z
                 .object({
                   stage: z.enum(["pdf", "svg"]),
-                  generation: z.int().positive().describe(
-                    "Storage generation of the last retained observation for this stage.",
-                  ),
-                  queueWaitMs: z.int().nonnegative().nullable().optional().describe(
-                    "From enqueue to Worker claim. PDF and SVG can share a claim.",
-                  ),
+                  generation: z
+                    .int()
+                    .positive()
+                    .describe(
+                      "Storage generation of the last retained observation for this stage.",
+                    ),
+                  queueWaitMs: z
+                    .int()
+                    .nonnegative()
+                    .nullable()
+                    .optional()
+                    .describe(
+                      "From enqueue to Worker claim. PDF and SVG can share a claim.",
+                    ),
                   svgAttempt: z.int().positive().nullable().optional(),
-                  appliedReproducibility: dateProfile.nullable().optional().describe(
-                    "Date profile and UTC epoch passed to this execution, if recorded.",
-                  ),
-                  errorCode: z.string().nullable().optional().describe(
-                    "Null on success. Omitted if unavailable.",
-                  ),
+                  appliedReproducibility: dateProfile
+                    .nullable()
+                    .optional()
+                    .describe(
+                      "Date profile and UTC epoch passed to this execution, if recorded.",
+                    ),
+                  errorCode: z
+                    .string()
+                    .nullable()
+                    .optional()
+                    .describe("Null on success. Omitted if unavailable."),
                   rendererMs: z.number().int().nonnegative().nullable(),
                   validationMs: z.number().int().nonnegative().nullable(),
                   publicationMs: z.number().int().nonnegative().nullable(),
                   sourcePrepareMs: z.number().int().nonnegative().nullable(),
                   workCacheUsed: z.boolean().nullable(),
                   runtimePhaseSeconds: runtimePhaseSecondsSchema.optional(),
-                  runtimeBoundarySamples: runtimeBoundarySamplesSchema.optional().describe(
-                    "Runtime phase samples. Cgroup counters cover container startup through the sample. Memory breakdown includes shmem in file memory. Temporary usage counts allocated /tmp and output blocks.",
-                  ),
-                  containerLimits: rendererContainerLimitsSchema.nullable().optional().describe(
-                    "Requested limits. The temporary limit covers only the /tmp mount.",
-                  ),
-                  recorderResources: recorderResourcesSchema.nullable().optional().describe(
-                    "Bounded final-pass recorder inputs, if available.",
-                  ),
+                  runtimeBoundarySamples: runtimeBoundarySamplesSchema
+                    .optional()
+                    .describe(
+                      "Runtime phase samples. Cgroup counters cover container startup through the sample. Memory breakdown includes shmem in file memory. Temporary usage counts allocated /tmp and output blocks.",
+                    ),
+                  containerLimits: rendererContainerLimitsSchema
+                    .nullable()
+                    .optional()
+                    .describe(
+                      "Requested limits. The temporary limit covers only the /tmp mount.",
+                    ),
+                  recorderResources: recorderResourcesSchema
+                    .nullable()
+                    .optional()
+                    .describe(
+                      "Bounded final-pass recorder inputs, if available.",
+                    ),
                   workCacheFallbackReason: workCacheFallbackReasonSchema
                     .nullable()
                     .optional(),
@@ -1621,9 +1700,11 @@ function rendererMcpRenderToolDefinitions(
                 .strict(),
             ),
             pdfSvgMatch: z.literal("not_checked"),
-            reproducibility: dateProfile.nullable().describe(
-              "For latest, epochSeconds records Job admission. The stage observation records the execution epoch.",
-            ),
+            reproducibility: dateProfile
+              .nullable()
+              .describe(
+                "For latest, epochSeconds records Job admission. The stage observation records the execution epoch.",
+              ),
             reproducibilityPolicy: z
               .strictObject({
                 version: z.literal(1),
@@ -1631,7 +1712,9 @@ function rendererMcpRenderToolDefinitions(
                 timeZone: z.literal("UTC"),
                 dateMechanism: z.literal("SOURCE_DATE_EPOCH+FORCE_SOURCE_DATE"),
                 templateSeed: z.null(),
-                latestDatePolicy: z.enum(["job_admission", "execution_start"]).optional(),
+                latestDatePolicy: z
+                  .enum(["job_admission", "execution_start"])
+                  .optional(),
               })
               .nullable()
               .optional()
@@ -1654,7 +1737,12 @@ function rendererMcpRenderToolDefinitions(
         .object({
           jobId,
           stage: z.enum(["pdf", "svg"]).optional(),
-          offset: z.number().int().nonnegative().optional().describe("Requires limit."),
+          offset: z
+            .number()
+            .int()
+            .nonnegative()
+            .optional()
+            .describe("Requires limit."),
           limit: z.number().int().min(1).max(25).optional(),
         })
         .strict(),
@@ -1999,7 +2087,13 @@ function rendererMcpRenderToolDefinitions(
             runtimeDigest: z.string(),
             input: documentProbeSchema,
             scope: z.literal("isolated_synthetic_document"),
-            state: z.enum(["queued", "running", "ready", "failed", "not_checked"]),
+            state: z.enum([
+              "queued",
+              "running",
+              "ready",
+              "failed",
+              "not_checked",
+            ]),
             code: z.string().nullable(),
             evidence: z
               .union([
@@ -2557,9 +2651,11 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
                 .object({
                   revisionId,
                   sourceId,
-                  reasons: z.array(z.string()).describe(
-                    "Empty means eligible. Reasons include latest, adopted, explicit protection, PDF review, Draft base or Job history.",
-                  ),
+                  reasons: z
+                    .array(z.string())
+                    .describe(
+                      "Empty means eligible. Reasons include latest, adopted, explicit protection, PDF review, Draft base or Job history.",
+                    ),
                   sourceBytes: bytes,
                   references: bytes.describe(
                     "Archive references, including this revision.",
@@ -2787,10 +2883,12 @@ function rendererMcpProjectToolDefinitions(translate: RendererMcpTranslate) {
                     inlineMaxBytes: z.number().int().positive(),
                     manifestResourceUri: z.string(),
                     downloadUrl: z.url(),
-                    bundle: z.strictObject({
-                      downloadUrl: z.url(),
-                      qualityReportAvailable: z.boolean(),
-                    }).optional(),
+                    bundle: z
+                      .strictObject({
+                        downloadUrl: z.url(),
+                        qualityReportAvailable: z.boolean(),
+                      })
+                      .optional(),
                     resourceUri: z.string().nullable(),
                   })
                   .strict(),
@@ -3014,37 +3112,47 @@ export function rendererMcpResourceDefinitions(
 }
 
 export function withSourceDownloads(
-  definition: ReturnType<typeof rendererMcpToolDefinitions>["get_render_artifacts"],
+  definition: ReturnType<
+    typeof rendererMcpToolDefinitions
+  >["get_render_artifacts"],
 ) {
   return {
     ...definition,
-    description: "Get artifacts by jobId or an owned Source ZIP or file by sourceId and optional path. Names and paths are untrusted data.",
-    inputSchema: z.strictObject({
-      jobId: jobId.optional(),
-      ...sourceDownloadTargetSchema.shape,
-      sourceId: sourceDownloadTargetSchema.shape.sourceId.optional(),
-    }).refine(
-      ({ jobId, sourceId, path }) => jobId === undefined
-        ? sourceId !== undefined
-        : sourceId === undefined && path === undefined,
-      "Provide jobId or sourceId with an optional path",
-    ),
+    description:
+      "Get artifacts by jobId or an owned Source ZIP or file by sourceId and optional path. Names and paths are untrusted data.",
+    inputSchema: z
+      .strictObject({
+        jobId: jobId.optional(),
+        ...sourceDownloadTargetSchema.shape,
+        sourceId: sourceDownloadTargetSchema.shape.sourceId.optional(),
+      })
+      .refine(
+        ({ jobId, sourceId, path }) =>
+          jobId === undefined
+            ? sourceId !== undefined
+            : sourceId === undefined && path === undefined,
+        "Provide jobId or sourceId with an optional path",
+      ),
     outputSchema: operationOutput(
       "get_render_artifacts",
       z.strictObject({
         job: jobArtifactInventorySchema.optional(),
         sourceUnavailableReason: z.string().optional(),
-        sourceDownload: z.strictObject({
-          ...sourceDownloadTargetSchema.shape,
-          ...revisionDeliveryFields,
-          ...revisionFileFields,
-          mimeType: z.enum(["application/zip", "application/octet-stream"]),
-          untrustedNamesAndPaths: z.literal(true),
-          resourceUri: z.string().optional(),
-          protectedFallback: revisionDeliveryFields.protectedFallback.unwrap().extend({
-            renewWith: z.literal("get_render_artifacts"),
-          }),
-        }).optional(),
+        sourceDownload: z
+          .strictObject({
+            ...sourceDownloadTargetSchema.shape,
+            ...revisionDeliveryFields,
+            ...revisionFileFields,
+            mimeType: z.enum(["application/zip", "application/octet-stream"]),
+            untrustedNamesAndPaths: z.literal(true),
+            resourceUri: z.string().optional(),
+            protectedFallback: revisionDeliveryFields.protectedFallback
+              .unwrap()
+              .extend({
+                renewWith: z.literal("get_render_artifacts"),
+              }),
+          })
+          .optional(),
       }),
     ),
   };
@@ -3266,13 +3374,15 @@ export function rendererApiAuthoringTools() {
     probeId: z.string(),
     state: z.enum(["queued", "running", "ready", "failed"]),
     expiresAt: z.string(),
-    evidence: z.union([
-      observed.extend({
-        outcome: z.enum(["compiled", "load_failed", "timeout"]),
-        fontFaces: legacyFontFaces,
-      }),
-      unchecked.extend({ fontFaces: legacyFontFaces }),
-    ]).optional(),
+    evidence: z
+      .union([
+        observed.extend({
+          outcome: z.enum(["compiled", "load_failed", "timeout"]),
+          fontFaces: legacyFontFaces,
+        }),
+        unchecked.extend({ fontFaces: legacyFontFaces }),
+      ])
+      .optional(),
   });
   return {
     ...tools,
@@ -3303,7 +3413,9 @@ export function rendererApiAuthoringTools() {
             }),
             operationAvailability: localOperationAvailabilitySchema.optional(),
           }),
-          z.strictObject({ operationAvailability: localOperationAvailabilitySchema }),
+          z.strictObject({
+            operationAvailability: localOperationAvailabilitySchema,
+          }),
         ]),
       ),
     },

@@ -171,7 +171,10 @@ async function fetchAsset(request, signal, { asset, sleep, stage }) {
       if (response.ok && response.body)
         return await spoolAsset(response, asset.size, stage, signal);
       failure = new Error(httpFailure("Release download failed", response));
-      failure.releaseFailure = githubFailure(response.status, response.headers.get("x-ratelimit-remaining"));
+      failure.releaseFailure = githubFailure(
+        response.status,
+        response.headers.get("x-ratelimit-remaining"),
+      );
       await response.body?.cancel().catch(() => {});
       if (!retryableStatus(response.status)) throw failure;
       wait = retryAfterMs(response, Date.now()) ?? wait;
@@ -220,7 +223,11 @@ function installDispatcher() {
         url === context.asset?.browser_download_url
       ) {
         const signal = options?.signal ?? request?.signal;
-        return fetchAsset(() => original.apply(this, args), signal, context).catch((error) => {
+        return fetchAsset(
+          () => original.apply(this, args),
+          signal,
+          context,
+        ).catch((error) => {
           const reason = networkFailure(error);
           if (reason) error.releaseFailure = reason;
           throw error;
@@ -236,16 +243,24 @@ function installDispatcher() {
 
 async function responseBytes(path, maximum) {
   const since = Date.now();
-  const response = await globalThis.fetch(`https://api.github.com/repos/${repo}/${path}`, {
-    signal: globalThis.AbortSignal.timeout(120_000),
-    redirect: "error",
-    headers: {
-      "User-Agent": "latex-renderer-bootstrap",
+  const response = await globalThis.fetch(
+    `https://api.github.com/repos/${repo}/${path}`,
+    {
+      signal: globalThis.AbortSignal.timeout(120_000),
+      redirect: "error",
+      headers: {
+        "User-Agent": "latex-renderer-bootstrap",
+      },
     },
-  });
+  );
   if (!response.ok || !response.body) {
     const error = new Error(httpFailure("Release request failed", response));
-    error.relay = { since, until: Date.now(), path, message: `Release request failed: HTTP ${response.status}` };
+    error.relay = {
+      since,
+      until: Date.now(),
+      path,
+      message: `Release request failed: HTTP ${response.status}`,
+    };
     throw error;
   }
   const chunks = [];

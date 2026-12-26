@@ -91,9 +91,10 @@ export function workerEngineCommand(
         stdio: ["ignore", "pipe", "pipe"],
       });
     const guarded = globalThis[Symbol.for("latex-renderer.runRecovery")];
-    const execute = guarded && command === "/usr/bin/systemctl"
-      ? (_file, argv, options) => guarded.spawnAsUser(argv, options)
-      : run;
+    const execute =
+      guarded && command === "/usr/bin/systemctl"
+        ? (_file, argv, options) => guarded.spawnAsUser(argv, options)
+        : run;
     return execute(
       "/usr/sbin/runuser",
       [

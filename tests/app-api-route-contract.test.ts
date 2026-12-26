@@ -313,7 +313,9 @@ describe("App API route contract", () => {
       physicalBytes: null,
     });
     expectLegacyStorageOutput("get_project_storage_usage", {
-      success: true, operation: "get_project_storage_usage", result,
+      success: true,
+      operation: "get_project_storage_usage",
+      result,
     });
     const extended = await app.request(path, {
       headers: { ...headers, Prefer: storageDiagnosticsPreference },

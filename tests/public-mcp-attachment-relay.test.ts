@@ -255,20 +255,20 @@ async function fixture(
       token = bearer,
     ) => {
       const incoming = new Request(origin + "/mcp", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json, text/event-stream",
-            Authorization: "Bearer " + token,
-          },
-          ...(signal && { signal }),
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            method: "tools/call",
-            params: { name, arguments: args },
-          }),
-        });
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          Authorization: "Bearer " + token,
+        },
+        ...(signal && { signal }),
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name, arguments: args },
+        }),
+      });
       // Like the HTTP server, keep the caller's own signal.
       if (signal) Object.defineProperty(incoming, "signal", { value: signal });
       const response = await gateway.fetch(incoming);
@@ -410,13 +410,27 @@ it("imports ZIP, loose files and PDF through the authenticated file socket witho
     expect(JSON.stringify(output.mock.calls)).not.toMatch(privateValues);
 });
 
-it.each(["lost", "pending", "received", "unsupported", "busy", "relay busy", "interrupted", "duplicate", "cancelled"])("checks the local grant during pairing (%s)", async (ack) => {
+it.each([
+  "lost",
+  "pending",
+  "received",
+  "unsupported",
+  "busy",
+  "relay busy",
+  "interrupted",
+  "duplicate",
+  "cancelled",
+])("checks the local grant during pairing (%s)", async (ack) => {
   const events = new EventEmitter();
   const f = await fixture((_req, res) => res.end(zip), {
     concurrency: 1,
     relayFetch: async (url, init) => {
       const reply = await fetch(url, init);
-      if (url instanceof URL && url.pathname === "/pair/approve" && (ack === "lost" || ack === "pending")) {
+      if (
+        url instanceof URL &&
+        url.pathname === "/pair/approve" &&
+        (ack === "lost" || ack === "pending")
+      ) {
         expect(await reply.json()).toBe(true);
         events.emit("recorded");
         if (ack === "pending") await once(events, "release");
@@ -443,13 +457,17 @@ it.each(["lost", "pending", "received", "unsupported", "busy", "relay busy", "in
   f.switchRoute();
   const user = f.database.users.get("user");
   if (!user) throw new Error("Missing test account");
-  vi.spyOn(f.browserAuth, "authenticateSession").mockReturnValue({ user, authMode: "cloudflare-access" });
+  vi.spyOn(f.browserAuth, "authenticateSession").mockReturnValue({
+    user,
+    authMode: "cloudflare-access",
+  });
   const references = new RelayReferences(Buffer.alloc(32, 7));
   const id = f.auth.id;
   let cookie = `relay_manage_${id}=${references.seal(f.auth, "manage-connection", id)}`;
   const manage = (action: string, flow = "", signal?: AbortSignal) => {
     const request = new Request(f.origin + "/oauth/connection", {
-      method: "POST", headers: { Origin: f.origin, Cookie: cookie, "Accept-Language": "ja" },
+      method: "POST",
+      headers: { Origin: f.origin, Cookie: cookie, "Accept-Language": "ja" },
       body: new URLSearchParams({ id, action, flow }),
     });
     if (signal) Object.defineProperty(request, "signal", { value: signal });
@@ -462,21 +480,29 @@ it.each(["lost", "pending", "received", "unsupported", "busy", "relay busy", "in
   const code = /class="code">([0-9]{8})/.exec(await start.text())?.[1] ?? "";
   const csrf = "a".repeat(43);
   const post = (fields: Record<string, string>) =>
-    f.local.handle(new Request("https://renderer.example.test/oauth/relay", {
-      method: "POST", headers: { Cookie: "relay_csrf=" + csrf },
-      body: new URLSearchParams({ csrf, ...fields }),
-    }));
+    f.local.handle(
+      new Request("https://renderer.example.test/oauth/relay", {
+        method: "POST",
+        headers: { Cookie: "relay_csrf=" + csrf },
+        body: new URLSearchParams({ csrf, ...fields }),
+      }),
+    );
   expect((await post({ action: "claim", code })).status).toBe(200);
   const approval = post({ action: "approve", claim: flow });
   try {
     if (ack === "pending") await once(events, "recorded");
     else expect((await approval).status).toBe(ack === "lost" ? 503 : 200);
-    expect(await (await manage("switch-status", flow)).text()).toContain("switch-confirm");
+    expect(await (await manage("switch-status", flow)).text()).toContain(
+      "switch-confirm",
+    );
     const confirm = () => manage("switch-confirm", flow);
-    if (ack === "unsupported") f.localFetch.mockResolvedValueOnce(new Response(null, { status: 400 }));
+    if (ack === "unsupported")
+      f.localFetch.mockResolvedValueOnce(new Response(null, { status: 400 }));
     if (ack === "busy" || ack === "relay busy" || ack === "interrupted") {
-      if (ack === "interrupted") f.localFetch.mockRejectedValueOnce(new Error("Renderer unavailable"));
-      if (ack === "busy") f.localFetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
+      if (ack === "interrupted")
+        f.localFetch.mockRejectedValueOnce(new Error("Renderer unavailable"));
+      if (ack === "busy")
+        f.localFetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
       const busy = await confirm();
       events.emit("release");
       if (inFlight) await inFlight;
@@ -493,7 +519,9 @@ it.each(["lost", "pending", "received", "unsupported", "busy", "relay busy", "in
       controller.abort();
       expect((await cancelled).status).toBe(503);
       events.emit("release");
-      expect(f.gateway.tokens.authenticate(f.bearer)?.localGrantId).toBe("https-grant");
+      expect(f.gateway.tokens.authenticate(f.bearer)?.localGrantId).toBe(
+        "https-grant",
+      );
     }
     if (ack === "duplicate") pauseNextCall();
     const confirmation = confirm();
@@ -504,14 +532,30 @@ it.each(["lost", "pending", "received", "unsupported", "busy", "relay busy", "in
       expect.soft(duplicate.status).toBe(503);
     }
     const result = await confirmation;
-    if (ack === "received" || ack === "busy" || ack === "relay busy" || ack === "interrupted" || ack === "duplicate" || ack === "cancelled") {
-      expect(f.gateway.tokens.authenticate(f.bearer)?.transportId).toBe(f.auth.transportId);
+    if (
+      ack === "received" ||
+      ack === "busy" ||
+      ack === "relay busy" ||
+      ack === "interrupted" ||
+      ack === "duplicate" ||
+      ack === "cancelled"
+    ) {
+      expect(f.gateway.tokens.authenticate(f.bearer)?.transportId).toBe(
+        f.auth.transportId,
+      );
     } else {
       expect(result.status).toBe(409);
-      expect(await result.text()).toContain(ack === "unsupported"
-        ? browserMessages.ja.updateRequired : browserMessages.ja.connectionUnavailable);
-      expect(f.gateway.tokens.authenticate(f.bearer)?.localGrantId).toBe("https-grant");
-      expect(f.store.httpsCredentials(id, Date.now())?.envelope).toBe("fixture-credentials");
+      expect(await result.text()).toContain(
+        ack === "unsupported"
+          ? browserMessages.ja.updateRequired
+          : browserMessages.ja.connectionUnavailable,
+      );
+      expect(f.gateway.tokens.authenticate(f.bearer)?.localGrantId).toBe(
+        "https-grant",
+      );
+      expect(f.store.httpsCredentials(id, Date.now())?.envelope).toBe(
+        "fixture-credentials",
+      );
     }
   } finally {
     events.emit("release");
@@ -520,31 +564,39 @@ it.each(["lost", "pending", "received", "unsupported", "busy", "relay busy", "in
 });
 
 it.each(["get_renderer_capabilities", "import_source_attachment"])(
-  "keeps HTTPS active on a delayed 401 from the previous agent for %s", async (name) => {
+  "keeps HTTPS active on a delayed 401 from the previous agent for %s",
+  async (name) => {
     const f = await fixture((_req, res) => res.end(zip));
     f.localFetch.mockImplementationOnce(() => {
       f.switchRoute();
       return Promise.resolve(new Response(null, { status: 401 }));
     });
-    const reply = name === "import_source_attachment" ? await f.call("test.zip")
-      : await f.invoke(name, {});
+    const reply =
+      name === "import_source_attachment"
+        ? await f.call("test.zip")
+        : await f.invoke(name, {});
     expect(reply.error?.code).toBe("reauthentication_required");
-    expect(f.gateway.tokens.authenticate(f.bearer)?.localGrantId).toBe("https-grant");
+    expect(f.gateway.tokens.authenticate(f.bearer)?.localGrantId).toBe(
+      "https-grant",
+    );
   },
 );
 
 it("stops a pending attachment read when its route changes", async () => {
   const replies: unknown[] = [];
-  const f = await fixture((_req, res) => {
-    f.switchRoute();
-    res.end(zip);
-  }, {
-    relayFetch: async (url, init) => {
-      const reply = await fetch(url, init);
-      replies.push(await reply.clone().json());
-      return reply;
+  const f = await fixture(
+    (_req, res) => {
+      f.switchRoute();
+      res.end(zip);
     },
-  });
+    {
+      relayFetch: async (url, init) => {
+        const reply = await fetch(url, init);
+        replies.push(await reply.clone().json());
+        return reply;
+      },
+    },
+  );
   expect((await f.call("test.zip")).error?.code).toBe("ATTACHMENT_UNAVAILABLE");
   expect(replies[0]).not.toHaveProperty("data");
   expect(f.database.sources.list()).toHaveLength(0);
@@ -1031,7 +1083,9 @@ it("overrides direct import even without a valid operations list", async () => {
       }),
     );
     const reply = await f.invoke("get_renderer_capabilities", {});
-    expect(reply.result?.capabilities).toMatchObject({ attachmentImport: false });
+    expect(reply.result?.capabilities).toMatchObject({
+      attachmentImport: false,
+    });
   }
 });
 
@@ -1062,7 +1116,10 @@ const { prototype } = createRequire(
   prototype: { send: Write; readonly bufferedAmount: number };
 };
 
-function nativeUploads(f: Awaited<ReturnType<typeof fixture>>, data: Uint8Array<ArrayBuffer>) {
+function nativeUploads(
+  f: Awaited<ReturnType<typeof fixture>>,
+  data: Uint8Array<ArrayBuffer>,
+) {
   const digest = Buffer.from(sha256Hex(data), "hex").toString("base64url");
   async function reserve() {
     const name = "import_attached_tex_zip";
@@ -1145,65 +1202,87 @@ it("keeps the first native upload running when the second exceeds the file chann
   expect((await put(second)).status).toBe(204);
 });
 
-it.each(["before", "during"])("completes an attachment and a native upload queued %s its read", async (order) => {
-  const frame = 256 * 1024;
-  const large = Buffer.from(
-    zipStoredFiles(
-      [
-        { name: "main.tex", bytes: Buffer.from("\\documentclass{article}\\begin{document}x\\end{document}") },
-        { name: "data.txt", bytes: Buffer.alloc(attachmentChunkBytes, "x") },
-      ],
-      2,
-    ),
-  );
-  const requested = vi.fn();
-  const isRequested = () => vi.waitFor(() => expect(requested).toHaveBeenCalled());
-  let queue = () => {};
-  const queued = new Promise<void>((resolve) => { queue = resolve; });
-  const f = await fixture(
-    (_req, res) => {
-      requested();
-      void queued.then(() => res.end(large));
-    },
-    {
-      gatewayFrame: frame,
-      agentFrame: frame,
-      relayFetch: async (url, init) => {
-        if (order === "before" && typeof init?.body === "string" && init.body.includes('"offset":')) {
-          requested();
-          await queued;
-        }
-        return fetch(url, init);
+it.each(["before", "during"])(
+  "completes an attachment and a native upload queued %s its read",
+  async (order) => {
+    const frame = 256 * 1024;
+    const large = Buffer.from(
+      zipStoredFiles(
+        [
+          {
+            name: "main.tex",
+            bytes: Buffer.from(
+              "\\documentclass{article}\\begin{document}x\\end{document}",
+            ),
+          },
+          { name: "data.txt", bytes: Buffer.alloc(attachmentChunkBytes, "x") },
+        ],
+        2,
+      ),
+    );
+    const requested = vi.fn();
+    const isRequested = () =>
+      vi.waitFor(() => expect(requested).toHaveBeenCalled());
+    let queue = () => {};
+    const queued = new Promise<void>((resolve) => {
+      queue = resolve;
+    });
+    const f = await fixture(
+      (_req, res) => {
+        requested();
+        void queued.then(() => res.end(large));
       },
-    },
-  );
-  const data = new Uint8Array(188 * 1024);
-  const { reserve, put } = nativeUploads(f, data);
-  const url = await reserve();
-  const send = prototype.send;
-  const held = new WeakMap<object, number>();
-  let release = () => {};
-  vi.spyOn(prototype, "bufferedAmount", "get").mockImplementation(function (this: object) {
-    return held.get(this) ?? 0;
-  });
-  vi.spyOn(prototype, "send").mockImplementation(function (this: object, message, callback) {
-    if (message.length < data.length) return send.call(this, message, callback);
-    held.set(this, message.length);
-    release = () => {
-      held.delete(this);
-      send.call(this, message, callback);
-    };
-    queue();
-  });
-  const attachment = f.call("figures.zip");
-  await isRequested();
-  const upload = put(url);
-  await queued;
-  await delay(150);
-  release();
-  expect((await upload).status).toBe(204);
-  expect((await attachment).error).toBeUndefined();
-});
+      {
+        gatewayFrame: frame,
+        agentFrame: frame,
+        relayFetch: async (url, init) => {
+          if (
+            order === "before" &&
+            typeof init?.body === "string" &&
+            init.body.includes('"offset":')
+          ) {
+            requested();
+            await queued;
+          }
+          return fetch(url, init);
+        },
+      },
+    );
+    const data = new Uint8Array(188 * 1024);
+    const { reserve, put } = nativeUploads(f, data);
+    const url = await reserve();
+    const send = prototype.send;
+    const held = new WeakMap<object, number>();
+    let release = () => {};
+    vi.spyOn(prototype, "bufferedAmount", "get").mockImplementation(function (
+      this: object,
+    ) {
+      return held.get(this) ?? 0;
+    });
+    vi.spyOn(prototype, "send").mockImplementation(function (
+      this: object,
+      message,
+      callback,
+    ) {
+      if (message.length < data.length)
+        return send.call(this, message, callback);
+      held.set(this, message.length);
+      release = () => {
+        held.delete(this);
+        send.call(this, message, callback);
+      };
+      queue();
+    });
+    const attachment = f.call("figures.zip");
+    await isRequested();
+    const upload = put(url);
+    await queued;
+    await delay(150);
+    release();
+    expect((await upload).status).toBe(204);
+    expect((await attachment).error).toBeUndefined();
+  },
+);
 
 it("bounds replies when the agent requests offsets without reading and stops on write failure", async () => {
   let handle = "";

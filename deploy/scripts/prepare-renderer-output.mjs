@@ -129,9 +129,18 @@ function installQuotaTools(installTools) {
 
 function mountedOutput() {
   try {
-    return run("/usr/bin/findmnt", [
-      "--mountpoint", rendererOutputVolume, "--noheadings", "--output", "SOURCE",
-    ], undefined, 2000);
+    return run(
+      "/usr/bin/findmnt",
+      [
+        "--mountpoint",
+        rendererOutputVolume,
+        "--noheadings",
+        "--output",
+        "SOURCE",
+      ],
+      undefined,
+      2000,
+    );
   } catch (error) {
     if (error.status !== 1) throw error;
   }
@@ -139,31 +148,39 @@ function mountedOutput() {
 
 function availableLoop() {
   const current = mountedOutput();
-  if (current === undefined) run("/usr/sbin/losetup", ["--find"], undefined, 2000);
+  if (current === undefined)
+    run("/usr/sbin/losetup", ["--find"], undefined, 2000);
   return current;
 }
 
 export function rendererLoopMinimumBytes(limits, current) {
   const fixed = 64 * 1024 ** 2;
   // Creation doubles the inode limit, and each inode takes 256 bytes.
-  const content = limits.blocks * rendererOutputBlockSize + limits.inodes * 1024;
+  const content =
+    limits.blocks * rendererOutputBlockSize + limits.inodes * 1024;
   // The fixed part covers the smallest journal and the blocks ext4 withholds
   // from unprivileged writers. The journal grows to 1/32 of the volume, up to
   // 1 GiB. Group descriptors, their copies and the bitmaps need the rest.
-  let bytes = fixed + content + Math.min(content / 24, 1.25 * 1024 ** 3) + content / 4096;
+  let bytes =
+    fixed + content + Math.min(content / 24, 1.25 * 1024 ** 3) + content / 4096;
   if (current) {
     if (current.files < limits.inodes && current.files > 0) {
       // Growth adds whole groups, each with the inode count set on creation.
       // The last existing group can be shorter than the others.
       const groupBytes = 8 * rendererOutputBlockSize ** 2;
       const groups = Math.ceil(current.size / groupBytes);
-      bytes = Math.max(bytes, fixed + Math.ceil(limits.inodes * groups / current.files) * groupBytes);
+      bytes = Math.max(
+        bytes,
+        fixed +
+          Math.ceil((limits.inodes * groups) / current.files) * groupBytes,
+      );
     }
     // Added space receives inode tables at the density set on creation.
-    bytes *= 1 + current.files * 256 / (current.blocks * current.bsize);
+    bytes *= 1 + (current.files * 256) / (current.blocks * current.bsize);
   }
   bytes = Math.ceil(bytes);
-  if (!Number.isSafeInteger(bytes)) throw new Error("Output volume size exceeds supported limits");
+  if (!Number.isSafeInteger(bytes))
+    throw new Error("Output volume size exceeds supported limits");
   return bytes;
 }
 
@@ -178,13 +195,20 @@ function allocateBacking(path, bytes, allocated = 0) {
   // A failed fallocate can leave the host without free space.
   const { bavail, bsize } = statfsSync(backingRoot);
   if (bavail * bsize < bytes - allocated)
-    throw new Error(`The managed output volume needs ${Math.ceil((bytes - allocated) / 1024 ** 2)} MiB of free space in ${backingRoot}`);
+    throw new Error(
+      `The managed output volume needs ${Math.ceil((bytes - allocated) / 1024 ** 2)} MiB of free space in ${backingRoot}`,
+    );
   run("/usr/bin/fallocate", ["-l", String(bytes), path]);
 }
 
 function mountOutputLoop(image) {
   run("/usr/bin/mount", [
-    "-t", "ext4", "-o", "loop,prjquota,nodev,nosuid,noexec", image, rendererOutputVolume,
+    "-t",
+    "ext4",
+    "-o",
+    "loop,prjquota,nodev,nosuid,noexec",
+    image,
+    rendererOutputVolume,
   ]);
 }
 
@@ -192,7 +216,11 @@ function verifyOutputLoop(image, mounted) {
   if (
     !/^\/dev\/loop\d+$/.test(mounted ?? "") ||
     run("/usr/sbin/losetup", [
-      "--list", "--noheadings", "--output", "BACK-FILE", mounted,
+      "--list",
+      "--noheadings",
+      "--output",
+      "BACK-FILE",
+      mounted,
     ]) !== image
   )
     throw new Error("Unexpected renderer output mount");
@@ -247,8 +275,15 @@ function prepareLoop(environment, limits, ensureQuotaTools) {
           "quotatype=prjquota,nodiscard",
           pending,
         ]);
-        const prepared = openSync(pending, constants.O_RDONLY | constants.O_NOFOLLOW);
-        try { fsyncSync(prepared); } finally { closeSync(prepared); }
+        const prepared = openSync(
+          pending,
+          constants.O_RDONLY | constants.O_NOFOLLOW,
+        );
+        try {
+          fsyncSync(prepared);
+        } finally {
+          closeSync(prepared);
+        }
         renameSync(pending, image);
         syncParent(image);
       } finally {
@@ -270,16 +305,28 @@ function prepareLoop(environment, limits, ensureQuotaTools) {
   confirmPreparedPoolIdle(rendererOutputPool);
 
   const capacity = statfsSync(rendererOutputVolume);
-  if (capacity.blocks * capacity.bsize < limits.blocks * rendererOutputBlockSize || capacity.files < limits.inodes) {
+  if (
+    capacity.blocks * capacity.bsize <
+      limits.blocks * rendererOutputBlockSize ||
+    capacity.files < limits.inodes
+  ) {
     const info = backingFile(image);
-    const bytes = rendererLoopMinimumBytes(limits, { ...capacity, size: info.size });
+    const bytes = rendererLoopMinimumBytes(limits, {
+      ...capacity,
+      size: info.size,
+    });
     if (bytes > info.size) allocateBacking(image, bytes, info.size);
     // Retrying after a process or host stop also completes a partially grown image.
     run("/usr/sbin/losetup", ["--set-capacity", mounted]);
     run("/usr/sbin/resize2fs", [mounted]);
     const grown = statfsSync(rendererOutputVolume);
-    if (grown.files < limits.inodes || grown.blocks * grown.bsize < limits.blocks * rendererOutputBlockSize)
-      throw new Error("The managed output volume cannot accommodate the requested capacity");
+    if (
+      grown.files < limits.inodes ||
+      grown.blocks * grown.bsize < limits.blocks * rendererOutputBlockSize
+    )
+      throw new Error(
+        "The managed output volume cannot accommodate the requested capacity",
+      );
   }
 
   assignQuota(
@@ -291,8 +338,11 @@ function prepareLoop(environment, limits, ensureQuotaTools) {
     environment,
   );
   return {
-    backend: "ext4-loop", filesystem: "ext4", inode: String(lstatSync(rendererOutputPool, { bigint: true }).ino),
-    byteLimitEffective: true, fileCountLimitEffective: true,
+    backend: "ext4-loop",
+    filesystem: "ext4",
+    inode: String(lstatSync(rendererOutputPool, { bigint: true }).ino),
+    byteLimitEffective: true,
+    fileCountLimitEffective: true,
   };
 }
 
@@ -312,7 +362,11 @@ function assignQuota(path, mount, filesystem, id, limits, environment, cwd) {
     String(limits.inodes),
     mount,
   ]);
-  const result = verifyRendererOutputQuota(path, { ...limits, filesystem, project: id }, false);
+  const result = verifyRendererOutputQuota(
+    path,
+    { ...limits, filesystem, project: id },
+    false,
+  );
   if (!result.byteLimitEffective || !result.fileCountLimitEffective)
     throw new Error(
       "The filesystem did not establish both configured project limits",
@@ -345,15 +399,34 @@ function allowOutputWriters(path, environment, cwd) {
 }
 
 function confirmPreparedPoolIdle(pool) {
-  if (!readdirSync(pool).some((name) => /^latex-render-.*-g\d+$/.test(name))) return;
+  if (!readdirSync(pool).some((name) => /^latex-render-.*-g\d+$/.test(name)))
+    return;
   const uid = run("/usr/bin/id", ["-u", worker], undefined, 2000);
-  if (!/^\d+$/.test(uid)) throw new Error("Cannot identify the renderer worker account");
+  if (!/^\d+$/.test(uid))
+    throw new Error("Cannot identify the renderer worker account");
   const socket = `/run/user/${uid}/docker.sock`;
   if (!lstatSync(socket, { throwIfNoEntry: false })) return;
-  const active = run("/usr/sbin/runuser", ["-u", worker, "--", "/usr/bin/docker", "--host", `unix://${socket}`,
-    "ps", "-a", "--format", "{{.Names}}"], undefined, 5000);
+  const active = run(
+    "/usr/sbin/runuser",
+    [
+      "-u",
+      worker,
+      "--",
+      "/usr/bin/docker",
+      "--host",
+      `unix://${socket}`,
+      "ps",
+      "-a",
+      "--format",
+      "{{.Names}}",
+    ],
+    undefined,
+    5000,
+  );
   if (active.split("\n").some((name) => /^latex-render-.*-g\d+$/.test(name)))
-    throw new Error("Renderer output settings cannot change while a renderer workspace is in use");
+    throw new Error(
+      "Renderer output settings cannot change while a renderer workspace is in use",
+    );
 }
 
 function storageMount(storage) {
@@ -386,24 +459,39 @@ function projectQuotasEnabled(volume) {
   }
 }
 
-export function reviewRendererOutput(environment, recorded = readRendererOutputState()) {
+export function reviewRendererOutput(
+  environment,
+  recorded = readRendererOutputState(),
+) {
   const { configuredMode } = rendererOutputSettings(environment);
   if (recorded?.profile === rendererOutputProfile(environment)) return recorded;
   const { STORAGE_ROOT: storage } = environment;
   if (isScopedOutput(configuredMode)) {
-    try { inspectScopedRendererStorage(configuredMode); }
-    catch (error) { return unavailableRendererOutput(configuredMode, outputErrorReason(error)); }
+    try {
+      inspectScopedRendererStorage(configuredMode);
+    } catch (error) {
+      return unavailableRendererOutput(
+        configuredMode,
+        outputErrorReason(error),
+      );
+    }
   }
   if (configuredMode === "ext4-volume" || configuredMode === "project-quota") {
     try {
       if (configuredMode === "ext4-volume") availableLoop();
       else if (!projectQuotasEnabled(storageMount(storage)))
-        throw new Error("Storage does not have enabled ext4 or XFS project quotas");
+        throw new Error(
+          "Storage does not have enabled ext4 or XFS project quotas",
+        );
     } catch (error) {
-      return unavailableRendererOutput(configuredMode, outputErrorReason(error));
+      return unavailableRendererOutput(
+        configuredMode,
+        outputErrorReason(error),
+      );
     }
   }
-  if (configuredMode !== "auto") return rendererOutputRuntimeState(environment, null);
+  if (configuredMode !== "auto")
+    return rendererOutputRuntimeState(environment, null);
   try {
     if (
       !readdirSync("/dev").some((name) =>
@@ -412,8 +500,12 @@ export function reviewRendererOutput(environment, recorded = readRendererOutputS
       !projectQuotasEnabled(storageMount(storage))
     )
       return {
-        backend: "monitored", configuredMode, filesystem: rendererOutputFilesystem(storage),
-        reasonCode: "no-automatic-backend", fallbackReason: "Loop devices and enabled storage project quotas are unavailable.",
+        backend: "monitored",
+        configuredMode,
+        filesystem: rendererOutputFilesystem(storage),
+        reasonCode: "no-automatic-backend",
+        fallbackReason:
+          "Loop devices and enabled storage project quotas are unavailable.",
       };
   } catch {
     /* Review can precede creation of the storage mount. */
@@ -426,7 +518,13 @@ function outputErrorReason(error) {
   return (error?.stderr?.trim() || message).split("\n")[0].slice(0, 240);
 }
 
-function prepareProject(environment, limits, previous, ensureQuotaTools, remember) {
+function prepareProject(
+  environment,
+  limits,
+  previous,
+  ensureQuotaTools,
+  remember,
+) {
   const storage = environment.STORAGE_ROOT ?? "/var/lib/latex-renderer/storage";
   if (
     !storage.startsWith("/") ||
@@ -485,7 +583,10 @@ function prepareProject(environment, limits, previous, ensureQuotaTools, remembe
       const identity = run("/usr/bin/lsattr", ["-p", "-d", "."], cwd).split(
         /\s+/,
       )[0];
-      if (Number(identity) !== id && !(Number(identity) === 0 && readdirSync(cwd).length === 0))
+      if (
+        Number(identity) !== id &&
+        !(Number(identity) === 0 && readdirSync(cwd).length === 0)
+      )
         throw new Error("The output project identifier changed");
     } else {
       if (readdirSync(cwd).length !== 0)
@@ -526,7 +627,15 @@ function prepareProject(environment, limits, previous, ensureQuotaTools, remembe
     );
     if (realpathSync(cwd) !== pool)
       throw new Error("The output quota directory moved");
-    return { backend, pool, project: id, inode, filesystem: volume.fstype, byteLimitEffective: true, fileCountLimitEffective: true };
+    return {
+      backend,
+      pool,
+      project: id,
+      inode,
+      filesystem: volume.fstype,
+      byteLimitEffective: true,
+      fileCountLimitEffective: true,
+    };
   } finally {
     if (fd !== undefined) closeSync(fd);
     closeSync(parentFd);
@@ -538,58 +647,111 @@ function prepareOutputLock() {
   chmodSync(rendererOutputVolume, 0o755);
 }
 
-function prepareScopedOutput(mode, environment, { maxOutputBytes, maxOutputFileCount }) {
-  const storage = resolve(environment.STORAGE_ROOT ?? "/var/lib/latex-renderer/storage");
-  if (storage === rendererScopedRoot || storage.startsWith(rendererScopedRoot + "/") || rendererScopedRoot.startsWith(storage + "/"))
-    throw new Error("Render output workspace must be separate from saved document storage");
+function prepareScopedOutput(
+  mode,
+  environment,
+  { maxOutputBytes, maxOutputFileCount },
+) {
+  const storage = resolve(
+    environment.STORAGE_ROOT ?? "/var/lib/latex-renderer/storage",
+  );
+  if (
+    storage === rendererScopedRoot ||
+    storage.startsWith(rendererScopedRoot + "/") ||
+    rendererScopedRoot.startsWith(storage + "/")
+  )
+    throw new Error(
+      "Render output workspace must be separate from saved document storage",
+    );
   const scoped = inspectScopedRendererStorage(mode);
-  const flags = constants.O_DIRECTORY | constants.O_RDONLY | constants.O_NOFOLLOW;
+  const flags =
+    constants.O_DIRECTORY | constants.O_RDONLY | constants.O_NOFOLLOW;
   const root = openSync(rendererScopedRoot, flags);
   let namespace, work;
   try {
     const pinned = `/proc/${process.pid}/fd/${root}`;
     const identity = fstatSync(root, { bigint: true });
-    if (String(identity.dev) !== scoped.device || String(identity.ino) !== scoped.inode ||
-        realpathSync(pinned) !== rendererScopedRoot)
+    if (
+      String(identity.dev) !== scoped.device ||
+      String(identity.ino) !== scoped.inode ||
+      realpathSync(pinned) !== rendererScopedRoot
+    )
       throw new Error("The prepared renderer storage moved");
     prepareOutputLock();
     const location = join(pinned, basename(dirname(rendererScopedPool)));
-    try { mkdirSync(location, { mode: 0o755 }); }
-    catch (error) { if (error.code !== "EEXIST") throw error; }
+    try {
+      mkdirSync(location, { mode: 0o755 });
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+    }
     namespace = openSync(location, flags);
     const owned = `/proc/${process.pid}/fd/${namespace}`;
     const marker = join(owned, ".workspace");
     const owner = fstatSync(namespace, { bigint: true });
-    if (owner.uid !== 0n || owner.mode & 0o022n || owner.dev !== identity.dev ||
-        realpathSync(owned) !== dirname(rendererScopedPool))
+    if (
+      owner.uid !== 0n ||
+      owner.mode & 0o022n ||
+      owner.dev !== identity.dev ||
+      realpathSync(owned) !== dirname(rendererScopedPool)
+    )
       throw new Error("The renderer workspace parent is not sealed");
-    if (!lstatSync(marker, { throwIfNoEntry: false }) && readdirSync(owned).length === 0) {
+    if (
+      !lstatSync(marker, { throwIfNoEntry: false }) &&
+      readdirSync(owned).length === 0
+    ) {
       chmodSync(owned, 0o755);
-      writeFileSync(marker, "renderer output\n", { flag: "wx", mode: 0o600, flush: true });
+      writeFileSync(marker, "renderer output\n", {
+        flag: "wx",
+        mode: 0o600,
+        flush: true,
+      });
       fsyncSync(namespace);
       fsyncSync(root);
     }
     const registration = lstatSync(marker);
-    if (!registration.isFile() || registration.nlink !== 1 || registration.uid !== 0 ||
-        registration.mode & 0o077 || registration.size !== 16 || readFileSync(marker, "utf8") !== "renderer output\n")
+    if (
+      !registration.isFile() ||
+      registration.nlink !== 1 ||
+      registration.uid !== 0 ||
+      registration.mode & 0o077 ||
+      registration.size !== 16 ||
+      readFileSync(marker, "utf8") !== "renderer output\n"
+    )
       throw new Error("The renderer workspace is not registered");
     const directory = join(owned, "work");
-    try { mkdirSync(directory, { mode: 0o700 }); }
-    catch (error) { if (error.code !== "EEXIST") throw error; }
+    try {
+      mkdirSync(directory, { mode: 0o700 });
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+    }
     work = openSync(directory, flags);
     const cwd = `/proc/${process.pid}/fd/${work}`;
     scoped.workspaceInode = String(fstatSync(work, { bigint: true }).ino);
-    const protection = verifyScopedRendererStorage(scoped, maxOutputBytes, maxOutputFileCount);
+    const protection = verifyScopedRendererStorage(
+      scoped,
+      maxOutputBytes,
+      maxOutputFileCount,
+    );
     confirmPreparedPoolIdle(cwd);
     allowOutputWriters(cwd, environment, cwd);
     if (scoped.filesystem === "btrfs") {
-      const source = environment.RENDERER_SECCOMP_PROFILE ?? "/etc/latex-renderer/seccomp.json";
+      const source =
+        environment.RENDERER_SECCOMP_PROFILE ??
+        "/etc/latex-renderer/seccomp.json";
       scoped.baseProfileHash = btrfsProfileIdentity(source);
-      const profile = btrfsOutputProfile(JSON.parse(readFileSync(source, "utf8")));
+      const profile = btrfsOutputProfile(
+        JSON.parse(readFileSync(source, "utf8")),
+      );
       recordOutputBackend(profile, rendererScopedProfile);
       scoped.outputProfileHash = btrfsProfileIdentity(rendererScopedProfile);
     }
-    return { backend: mode, pool: rendererScopedPool, filesystem: scoped.filesystem, scoped, ...protection };
+    return {
+      backend: mode,
+      pool: rendererScopedPool,
+      filesystem: scoped.filesystem,
+      scoped,
+      ...protection,
+    };
   } finally {
     if (work !== undefined) closeSync(work);
     if (namespace !== undefined) closeSync(namespace);
@@ -597,10 +759,15 @@ function prepareScopedOutput(mode, environment, { maxOutputBytes, maxOutputFileC
   }
 }
 
-export function selectRendererOutputBackend(configuredMode, backends, unavailable) {
-  const order = configuredMode === "auto"
-    ? ["ext4-volume", "project-quota", "zfs-quota", "btrfs-quota"]
-    : [configuredMode];
+export function selectRendererOutputBackend(
+  configuredMode,
+  backends,
+  unavailable,
+) {
+  const order =
+    configuredMode === "auto"
+      ? ["ext4-volume", "project-quota", "zfs-quota", "btrfs-quota"]
+      : [configuredMode];
   const reasons = [];
   for (const mode of order) {
     const prepare = backends[mode];
@@ -612,20 +779,36 @@ export function selectRendererOutputBackend(configuredMode, backends, unavailabl
     }
     try {
       const state = prepare();
-      if (configuredMode === "auto" && (isScopedOutput(state.backend) || !(state.byteLimitEffective && state.fileCountLimitEffective)))
-        throw new Error("Both output limits must be verified for automatic selection");
+      if (
+        configuredMode === "auto" &&
+        (isScopedOutput(state.backend) ||
+          !(state.byteLimitEffective && state.fileCountLimitEffective))
+      )
+        throw new Error(
+          "Both output limits must be verified for automatic selection",
+        );
       return {
-        ...state, configuredMode,
-        ...(reasons.length && { reasonCode: "automatic-alternative", fallbackReason: reasons.join(" · ") }),
+        ...state,
+        configuredMode,
+        ...(reasons.length && {
+          reasonCode: "automatic-alternative",
+          fallbackReason: reasons.join(" · "),
+        }),
       };
     } catch (error) {
       const reason = outputErrorReason(error);
       unavailable(reason);
-      if (configuredMode !== "auto") return unavailableRendererOutput(mode, reason);
+      if (configuredMode !== "auto")
+        return unavailableRendererOutput(mode, reason);
       reasons.push(`${mode}: ${reason}`);
     }
   }
-  return { ...backends.monitoring(), configuredMode, reasonCode: "no-automatic-backend", fallbackReason: reasons.join(" · ") };
+  return {
+    ...backends.monitoring(),
+    configuredMode,
+    reasonCode: "no-automatic-backend",
+    fallbackReason: reasons.join(" · "),
+  };
 }
 
 function recordOutputBackend(state, statePath) {
@@ -645,8 +828,15 @@ function recordOutputBackend(state, statePath) {
 }
 
 function syncParent(path) {
-  const parent = openSync(dirname(path), constants.O_RDONLY | constants.O_DIRECTORY);
-  try { fsyncSync(parent); } finally { closeSync(parent); }
+  const parent = openSync(
+    dirname(path),
+    constants.O_RDONLY | constants.O_DIRECTORY,
+  );
+  try {
+    fsyncSync(parent);
+  } finally {
+    closeSync(parent);
+  }
 }
 
 export function prepareRendererOutput(
@@ -660,10 +850,18 @@ export function prepareRendererOutput(
   const settings = rendererOutputSettings(environment);
   const { outputDisk, configuredMode } = settings;
   const previous = readRendererOutputState(statePath);
-  const saved = statePath === rendererOutputStatePath ? readRendererOutputAllocations() : null;
-  let projectAllocation = saved?.projectAllocation ?? previous?.projectAllocation;
+  const saved =
+    statePath === rendererOutputStatePath
+      ? readRendererOutputAllocations()
+      : null;
+  let projectAllocation =
+    saved?.projectAllocation ?? previous?.projectAllocation;
   const rememberProject = (allocation) => {
-    if (statePath === rendererOutputStatePath) recordOutputBackend({ ...saved, projectAllocation: allocation }, rendererOutputAllocationPath);
+    if (statePath === rendererOutputStatePath)
+      recordOutputBackend(
+        { ...saved, projectAllocation: allocation },
+        rendererOutputAllocationPath,
+      );
     projectAllocation = allocation;
   };
   let attempted = false;
@@ -681,38 +879,82 @@ export function prepareRendererOutput(
     // These backends cap shared allocations, with no synchronous job-level
     // object and byte pair. Auto leaves operator storage untouched.
     if (configuredMode === "auto")
-      throw new Error("This quota does not guarantee both per-job limits and requires explicit selection");
+      throw new Error(
+        "This quota does not guarantee both per-job limits and requires explicit selection",
+      );
     return prepareScopedOutput(mode, environment, settings);
   };
-  let state = selectRendererOutputBackend(configuredMode, {
-    "ext4-volume": () => {
-      requireRootless();
-      return prepareLoop(environment, outputDisk, ensureQuotaTools);
+  let state = selectRendererOutputBackend(
+    configuredMode,
+    {
+      "ext4-volume": () => {
+        requireRootless();
+        return prepareLoop(environment, outputDisk, ensureQuotaTools);
+      },
+      "project-quota": () => {
+        requireRootless();
+        return prepareProject(
+          environment,
+          outputDisk,
+          projectAllocation ?? previous,
+          ensureQuotaTools,
+          rememberProject,
+        );
+      },
+      "zfs-quota": scoped("zfs-quota"),
+      "btrfs-quota": scoped("btrfs-quota"),
+      "external-storage": scoped("external-storage"),
+      tmpfs: () => ({ backend: "tmpfs", filesystem: "tmpfs" }),
+      monitoring: () => ({
+        backend: "monitored",
+        filesystem: rendererOutputFilesystem(
+          environment.STORAGE_ROOT ?? "/var/lib/latex-renderer/storage",
+        ),
+      }),
     },
-    "project-quota": () => {
-      requireRootless();
-      return prepareProject(environment, outputDisk, projectAllocation ?? previous, ensureQuotaTools, rememberProject);
-    },
-    "zfs-quota": scoped("zfs-quota"),
-    "btrfs-quota": scoped("btrfs-quota"),
-    "external-storage": scoped("external-storage"),
-    tmpfs: () => ({ backend: "tmpfs", filesystem: "tmpfs" }),
-    monitoring: () => ({ backend: "monitored", filesystem: rendererOutputFilesystem(environment.STORAGE_ROOT ?? "/var/lib/latex-renderer/storage") }),
-  }, (reason) => logger.warn(`Renderer output preparation: ${reason}`));
+    (reason) => logger.warn(`Renderer output preparation: ${reason}`),
+  );
   if (state.backend.endsWith("-project"))
-    state.projectAllocation = { backend: state.backend, pool: state.pool, inode: state.inode, project: state.project };
+    state.projectAllocation = {
+      backend: state.backend,
+      pool: state.pool,
+      inode: state.inode,
+      project: state.project,
+    };
   else state.projectAllocation = projectAllocation;
-  if (state.backend === "ext4-loop") state.loopAllocation = { backend: state.backend, inode: state.inode };
+  if (state.backend === "ext4-loop")
+    state.loopAllocation = { backend: state.backend, inode: state.inode };
   else if (previous?.loopAllocation || previous?.backend === "ext4-loop")
-    state.loopAllocation = previous.loopAllocation ?? { backend: previous.backend, inode: previous.inode };
+    state.loopAllocation = previous.loopAllocation ?? {
+      backend: previous.backend,
+      inode: previous.inode,
+    };
   else state.loopAllocation = saved?.loopAllocation;
-  if (statePath === rendererOutputStatePath && state.backend !== "ext4-loop" && state.loopAllocation) {
-    try { remountRetiredOutputLoop(); }
-    catch (error) { logger.warn(`Previous renderer output cleanup deferred: ${outputErrorReason(error)}`); }
+  if (
+    statePath === rendererOutputStatePath &&
+    state.backend !== "ext4-loop" &&
+    state.loopAllocation
+  ) {
+    try {
+      remountRetiredOutputLoop();
+    } catch (error) {
+      logger.warn(
+        `Previous renderer output cleanup deferred: ${outputErrorReason(error)}`,
+      );
+    }
   }
-  if (isScopedOutput(state.backend)) state.scopedAllocation = { backend: state.backend, pool: state.pool, scoped: state.scoped };
+  if (isScopedOutput(state.backend))
+    state.scopedAllocation = {
+      backend: state.backend,
+      pool: state.pool,
+      scoped: state.scoped,
+    };
   else if (previous?.scopedAllocation || isScopedOutput(previous?.backend))
-    state.scopedAllocation = previous.scopedAllocation ?? { backend: previous.backend, pool: previous.pool, scoped: previous.scoped };
+    state.scopedAllocation = previous.scopedAllocation ?? {
+      backend: previous.backend,
+      pool: previous.pool,
+      scoped: previous.scoped,
+    };
   else state.scopedAllocation = saved?.scopedAllocation;
   const verified = state.byteLimitEffective || state.fileCountLimitEffective;
   Object.assign(state, {
@@ -720,20 +962,36 @@ export function prepareRendererOutput(
     byteLimitEffective: state.byteLimitEffective ?? false,
     fileCountLimitEffective: state.fileCountLimitEffective ?? false,
     lastVerification: {
-      result: verified ? "pending" : state.backend === "unavailable" ? "failed"
-        : state.backend === "monitored" || isScopedOutput(state.backend) ? "monitoring" : "pending",
-      at: new Date().toISOString(), source: "host",
+      result: verified
+        ? "pending"
+        : state.backend === "unavailable"
+          ? "failed"
+          : state.backend === "monitored" || isScopedOutput(state.backend)
+            ? "monitoring"
+            : "pending",
+      at: new Date().toISOString(),
+      source: "host",
     },
   });
   try {
-    if (statePath === rendererOutputStatePath && (state.projectAllocation || state.loopAllocation || state.scopedAllocation)) {
+    if (
+      statePath === rendererOutputStatePath &&
+      (state.projectAllocation ||
+        state.loopAllocation ||
+        state.scopedAllocation)
+    ) {
       const { loopAllocation, projectAllocation, scopedAllocation } = state;
-      recordOutputBackend({ loopAllocation, projectAllocation, scopedAllocation }, rendererOutputAllocationPath);
+      recordOutputBackend(
+        { loopAllocation, projectAllocation, scopedAllocation },
+        rendererOutputAllocationPath,
+      );
     }
     recordOutputBackend(state, statePath);
   } catch (error) {
     if (configuredMode !== "auto") throw error;
-    logger.warn(`Could not record renderer output verification: ${outputErrorReason(error)}`);
+    logger.warn(
+      `Could not record renderer output verification: ${outputErrorReason(error)}`,
+    );
   }
   const status = rendererOutputStatus(state);
   logger.log(`Renderer output: ${status.label}`);
@@ -750,15 +1008,17 @@ export function prepareRendererOutput(
 }
 
 export function withRendererOutputPreparation(action) {
-  const flags = constants.O_DIRECTORY | constants.O_RDONLY | constants.O_NOFOLLOW;
+  const flags =
+    constants.O_DIRECTORY | constants.O_RDONLY | constants.O_NOFOLLOW;
   sealedDirectory(rendererOutputLock, 0o755);
   chmodSync(rendererOutputLock, 0o755);
   const handles = [];
   try {
     for (const path of [rendererOutputLock, rendererOutputVolume]) {
       let fd;
-      try { fd = openSync(path, flags); }
-      catch (error) {
+      try {
+        fd = openSync(path, flags);
+      } catch (error) {
         if (path === rendererOutputVolume && error.code === "ENOENT") continue;
         throw error;
       }
@@ -767,7 +1027,8 @@ export function withRendererOutputPreparation(action) {
       if (info.uid !== 0 || info.mode & 0o022 || realpathSync(path) !== path)
         throw new Error("Untrusted renderer output lock directory");
       execFileSync("/usr/bin/flock", ["--exclusive", "--timeout", "10", "3"], {
-        stdio: ["ignore", "ignore", "ignore", fd], timeout: 11_000,
+        stdio: ["ignore", "ignore", "ignore", fd],
+        timeout: 11_000,
       });
     }
     return action();
@@ -798,9 +1059,11 @@ if (isMainModule(import.meta.url)) {
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
-    withRendererOutputPreparation(() => prepareRendererOutput(environment, {
-      installTools: process.argv.includes("--install-tools"),
-    }));
+    withRendererOutputPreparation(() =>
+      prepareRendererOutput(environment, {
+        installTools: process.argv.includes("--install-tools"),
+      }),
+    );
   } catch (error) {
     console.error(`Renderer output preflight failed: ${error.message}`);
     process.exitCode = 1;

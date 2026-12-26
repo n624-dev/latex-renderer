@@ -157,21 +157,35 @@ async function stop(host, units) {
   for (const unit of units)
     if (await host.active(unit)) throw new Error("Consumer did not stop");
 }
-async function publishInitialInstallation(store, host, journal, recover = false) {
+async function publishInitialInstallation(
+  store,
+  host,
+  journal,
+  recover = false,
+) {
   if (journal.kind === "initial" && host.confirmInitialRuntime) {
     const { environment } = await store.snapshotFiles({ environment: null });
     if (environment !== journal.after.environment) {
-      const publish = (files) => store.replace(files, (name) => {
-        if (name === "environment") return host.confirmInitialRuntime(files);
-      });
+      const publish = (files) =>
+        store.replace(files, (name) => {
+          if (name === "environment") return host.confirmInitialRuntime(files);
+        });
       try {
         await publish(journal.after);
       } catch (error) {
-        if (!recover || environment !== journal.before.environment ||
-            error.code !== "AFFECTED_INITIAL_RUNTIME" || !host.replaceAffectedInitialRuntime)
+        if (
+          !recover ||
+          environment !== journal.before.environment ||
+          error.code !== "AFFECTED_INITIAL_RUNTIME" ||
+          !host.replaceAffectedInitialRuntime
+        )
           throw error;
         const after = await host.replaceAffectedInitialRuntime(journal.after);
-        journal = validateInstallationJournal({ ...journal, phase: "owner-ready", after });
+        journal = validateInstallationJournal({
+          ...journal,
+          phase: "owner-ready",
+          after,
+        });
         await store.saveJournal(journal);
         await publish(after);
       }
@@ -324,7 +338,12 @@ export async function recoverInstallation(
       for (const unit of journal.units)
         if (await host.active(unit))
           throw new Error("Boot recovery requires stopped services");
-      const updated = await publishInitialInstallation(store, host, journal, true);
+      const updated = await publishInitialInstallation(
+        store,
+        host,
+        journal,
+        true,
+      );
       await host.validatePublished(updated.after, true);
       await host.prepareServices?.(updated.after, updated.units, true);
       // Keep the journal until an explicit foreground recovery proves health.
@@ -374,7 +393,12 @@ export async function applyInstallation(
   credentials =
     (await host.validateCredentials(envelope.candidate, credentials, before)) ??
     credentials;
-  const after = await host.files(envelope.candidate, credentials, before, pending);
+  const after = await host.files(
+    envelope.candidate,
+    credentials,
+    before,
+    pending,
+  );
   if (
     !pending &&
     host.kind === "ingress" &&
@@ -399,8 +423,11 @@ export async function applyInstallation(
   // A pending journal may predate the replacement or already record it.
   if (
     pending &&
-    (![after, appliedAfter].some((snapshot) =>
-      installationSnapshotDigest(pending.after) === installationSnapshotDigest(snapshot)) ||
+    (![after, appliedAfter].some(
+      (snapshot) =>
+        installationSnapshotDigest(pending.after) ===
+        installationSnapshotDigest(snapshot),
+    ) ||
       installationSnapshotDigest(pending.before) !==
         installationSnapshotDigest(before))
   )

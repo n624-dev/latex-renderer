@@ -17,8 +17,10 @@ export async function retryCiMutation(
         (error?.code !== "MUTATION_LOCK_BUSY" &&
           !String(error?.stderr ?? "").includes("code: 'MUTATION_LOCK_BUSY'") &&
           // The host launcher refuses the command before running it.
-          !(error?.status === 75 &&
-            String(error.stderr ?? "").trim() === "Host operation in progress."))
+          !(
+            error?.status === 75 &&
+            String(error.stderr ?? "").trim() === "Host operation in progress."
+          ))
       )
         throw error;
       if (attempt === 1 || attempt % 10 === 0)

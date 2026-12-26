@@ -140,7 +140,9 @@ describe("documentation revisions", () => {
       expect(notice).not.toContain("{language}");
       expect(
         outdatedTranslations({
-          localizedDocs: [{ root: `/${locale}/docs/`, docs: [current, behind] }],
+          localizedDocs: [
+            { root: `/${locale}/docs/`, docs: [current, behind] },
+          ],
         }),
       ).toEqual([page.sourcePath]);
     }

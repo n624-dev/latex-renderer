@@ -119,8 +119,7 @@ console.log(
 console.log("RENDERER_METRIC stage=pdfinfo elapsed_seconds=1");
 await mkdir(join(output, "previews"), { recursive: true });
 await writeFile(join(output, "result.pdf"), "%PDF-1.7\n" + source);
-if (draftPreview === "1")
-  await writeFile(join(output, ".input-checks"), "1");
+if (draftPreview === "1") await writeFile(join(output, ".input-checks"), "1");
 if (mode === "pdf")
   await writeFile(
     join(output, "result.synctex.gz"),
@@ -134,7 +133,12 @@ await writeFile(
 if (draftPreview === "1") {
   await writeFile(
     join(output, ".preview-info.json"),
-    JSON.stringify({ schemaVersion: 2, pages, dpi: 150, firstPage: "on-demand" }),
+    JSON.stringify({
+      schemaVersion: 2,
+      pages,
+      dpi: 150,
+      firstPage: "on-demand",
+    }),
   );
   process.exit(0);
 }

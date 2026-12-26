@@ -93,16 +93,13 @@ export async function pollUntilTerminal(
   const wait = (milliseconds: number) =>
     waitFor(milliseconds, signal, customSleep);
   const readStatus = (jobTicket: string): Promise<JobResponse> =>
-    readStatusWithRetry(
-      () => client.job(ticket.jobId, jobTicket, { signal }),
-      {
-        signal,
-        assertDeadline,
-        remainingMs: () =>
-          timeout === undefined ? undefined : timeout - (now() - startedAt),
-        wait,
-      },
-    );
+    readStatusWithRetry(() => client.job(ticket.jobId, jobTicket, { signal }), {
+      signal,
+      assertDeadline,
+      remainingMs: () =>
+        timeout === undefined ? undefined : timeout - (now() - startedAt),
+      wait,
+    });
   const adaptiveInterval = createStatusInterval({
     now,
     random: options.random,
@@ -206,7 +203,9 @@ export function retryAfterMs(
   if (/^[0-9]{1,10}$/.test(text)) return Number(text) * 1000;
   // Accept only the RFC 9110 date forms, not arbitrary Date.parse input. The
   // asctime form has no zone and is always GMT.
-  const asctime = /^[A-Za-z]{3} [A-Za-z]{3} [ 0-9]{2} [0-9:]{8} [0-9]{4}$/.test(text);
+  const asctime = /^[A-Za-z]{3} [A-Za-z]{3} [ 0-9]{2} [0-9:]{8} [0-9]{4}$/.test(
+    text,
+  );
   if (!asctime && !/^[A-Za-z]{3,9}, [0-9A-Za-z :-]+ GMT$/.test(text))
     return undefined;
   const at = Date.parse(asctime ? `${text} GMT` : text);
@@ -249,7 +248,10 @@ const rateLimitStatusCodes = new Set([
 export function isTransientStatusError(error: unknown): boolean {
   if (isRetryableConnectionFailure(error)) return true;
   if (!(error instanceof AppError)) return false;
-  if ([502, 503, 504].includes(error.status) && transientStatusCodes.has(error.code))
+  if (
+    [502, 503, 504].includes(error.status) &&
+    transientStatusCodes.has(error.code)
+  )
     return true;
   // 520-524 are CDN origin connection and timeout failures.
   if (error.status >= 520 && error.status <= 524)

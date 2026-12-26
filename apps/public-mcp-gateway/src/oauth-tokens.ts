@@ -1,4 +1,7 @@
-import { consentIdBytes, cookieSecretBytes } from "@latex-renderer/contracts/request-id";
+import {
+  consentIdBytes,
+  cookieSecretBytes,
+} from "@latex-renderer/contracts/request-id";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import {
   parsePublicMcpRequestedScopes,
@@ -374,18 +377,27 @@ export function consentProof(
     requestHash: createHmac("sha256", session.browserSecret)
       .update("latex-renderer-consent-v1\0")
       .update(
-        JSON.stringify("authorizationId" in request ? [
-          "switch", request.authorizationId, request.transportId, request.clientId,
-          request.callbackHost, request.resource, request.scopes,
-        ] : [
-          request.clientId,
-          request.redirectUri,
-          request.resource,
-          request.codeChallenge,
-          request.state,
-          request.scopes,
-          ...(request.publicCimd ? ["public-cimd"] : []),
-        ]),
+        JSON.stringify(
+          "authorizationId" in request
+            ? [
+                "switch",
+                request.authorizationId,
+                request.transportId,
+                request.clientId,
+                request.callbackHost,
+                request.resource,
+                request.scopes,
+              ]
+            : [
+                request.clientId,
+                request.redirectUri,
+                request.resource,
+                request.codeChallenge,
+                request.state,
+                request.scopes,
+                ...(request.publicCimd ? ["public-cimd"] : []),
+              ],
+        ),
       )
       .digest("hex"),
   };

@@ -40,13 +40,16 @@ type Fetcher = (
   init?: RequestInit,
 ) => Promise<Response>;
 function fixture(elements: Map<string, Element>, pathname = "/app/render/") {
-  vi.stubGlobal("Option", class extends Element {
-    constructor(label: string, value: string) {
-      super();
-      this.textContent = label;
-      this.value = value;
-    }
-  });
+  vi.stubGlobal(
+    "Option",
+    class extends Element {
+      constructor(label: string, value: string) {
+        super();
+        this.textContent = label;
+        this.value = value;
+      }
+    },
+  );
   vi.stubGlobal("CSS", { escape: (value: string) => value });
   vi.stubGlobal("document", {
     documentElement: { lang: "ja" },
@@ -190,8 +193,9 @@ describe("audit Web pagination and retained previews", () => {
       );
     });
     await vi.waitFor(() =>
-      expect(elements.get("project-select")?.children.map((item) => item.value))
-        .toEqual(["first"]),
+      expect(
+        elements.get("project-select")?.children.map((item) => item.value),
+      ).toEqual(["first"]),
     );
     expect(requests).toBe(1);
     elements.get("project-more")?.onclick?.();

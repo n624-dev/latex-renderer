@@ -200,7 +200,10 @@ export async function processJob(
       const appliedReproducibility = resolveRenderDate(database, job);
       const spawned = spawnRenderer(
         appliedReproducibility
-          ? { ...renderConfig, reproducibilityEpoch: appliedReproducibility.epochSeconds }
+          ? {
+              ...renderConfig,
+              reproducibilityEpoch: appliedReproducibility.epochSeconds,
+            }
           : renderConfig,
         job.id,
         job.lease_generation,
@@ -247,9 +250,16 @@ export async function processJob(
               nowIso(),
             );
           if (!rendererClosed()) spawned.verifyOutput?.();
-          if (config.outputMonitored) await inspectOutputTree(renderConfig, staging);
+          if (config.outputMonitored)
+            await inspectOutputTree(renderConfig, staging);
           if (spawned.monitoredDirectory)
-            await inspectLiveScopedOutput(renderConfig, spawned.monitoredDirectory, () => spawned.process.exitCode !== null || spawned.process.signalCode !== null);
+            await inspectLiveScopedOutput(
+              renderConfig,
+              spawned.monitoredDirectory,
+              () =>
+                spawned.process.exitCode !== null ||
+                spawned.process.signalCode !== null,
+            );
           await monitorJob(database, config, job, spawned.containerName);
         })()
           .catch(async (error: unknown) => {
@@ -301,13 +311,19 @@ export async function processJob(
         clearTimeout(timeout);
       }
       await monitorRun;
-      const oomKills = containerOomKills(spawned.observation?.(), readTelemetry());
+      const oomKills = containerOomKills(
+        spawned.observation?.(),
+        readTelemetry(),
+      );
       if (oomKills !== undefined) config.observeContainerOomKills?.(oomKills);
       // A failed Docker CLI is not proof that its daemon container stopped.
       // Do this before cancel/finalization can release the durable Job lease.
       if (rendererState.uncertain || spawned.releaseOutput) {
         try {
-          await dockerStopVerified(spawned.containerName, !rendererState.uncertain);
+          await dockerStopVerified(
+            spawned.containerName,
+            !rendererState.uncertain,
+          );
           rendererState.uncertain = false;
           await spawned.releaseOutput?.();
         } catch (error) {
@@ -342,7 +358,8 @@ export async function processJob(
         );
         return;
       }
-      if (!rendererState.timedOut) assertRendererOutput(rendererOutput, exitCode, config);
+      if (!rendererState.timedOut)
+        assertRendererOutput(rendererOutput, exitCode, config);
       const result = classifyRenderResult(
         exitCode,
         rendererState.timedOut,

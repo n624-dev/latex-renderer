@@ -234,7 +234,8 @@ export async function readLogWindow(
       )
         begin++;
     let lineRange: { endLine: number; lineRangeComplete: boolean } | undefined;
-    let continuation: { byte: number; line: number; endLine: number } | undefined;
+    let continuation:
+      { byte: number; line: number; endLine: number } | undefined;
     if (startLine !== undefined && endLine !== undefined) {
       const limit = boundLogLines(
         bytes.subarray(0, end),
@@ -257,7 +258,8 @@ export async function readLogWindow(
       totalBytes: size,
       startLine: startLine ?? (start === 0 ? 1 : null),
       ...lineRange,
-      nextByte: lineRange === undefined && start + end < size ? start + end : null,
+      nextByte:
+        lineRange === undefined && start + end < size ? start + end : null,
       continuation,
       text: sanitizeLog(bytes.subarray(begin, end).toString("utf8")),
     };
@@ -300,7 +302,12 @@ function boundLogLines(
   for (let lf = bytes.indexOf(10); lf >= 0; lf = bytes.indexOf(10, position)) {
     position = lf + 1;
     if (line === requestedEnd)
-      return { end: position, endLine: line, nextLine: line + 1, complete: true };
+      return {
+        end: position,
+        endLine: line,
+        nextLine: line + 1,
+        complete: true,
+      };
     line++;
   }
   const endLine = position === bytes.length ? line - 1 : line;

@@ -60,7 +60,9 @@ function main() {
   try {
     lstatSync("/etc/latex-renderer/installation-transaction/journal.json");
     throw new Error("Recover the initial installation before deployment");
-  } catch (error) { if (error.code !== "ENOENT") throw error; }
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
   try {
     lstatSync("/etc/latex-renderer/authentication-transaction/journal.json");
     throw new Error("Recover the authentication transaction before deployment");

@@ -1,6 +1,9 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { adminMutationReasonRequestSchema, adminMutationReasonSchema } from "@latex-renderer/contracts";
+import {
+  adminMutationReasonRequestSchema,
+  adminMutationReasonSchema,
+} from "@latex-renderer/contracts";
 import { AppError } from "@latex-renderer/shared";
 import { requireActor, requireOwnerActor } from "../auth/actor.js";
 import type { AdminActor, AdminDependencies } from "../types.js";
@@ -12,7 +15,9 @@ const versionSchema = z
   .regex(
     /^v?(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-rc\.[1-9]\d*)?$/,
   );
-export const updateCheckRequestSchema = z.object({ version: versionSchema.optional() }).strict();
+export const updateCheckRequestSchema = z
+  .object({ version: versionSchema.optional() })
+  .strict();
 export const updateApplyRequestSchema = updateCheckRequestSchema.extend({
   reason: adminMutationReasonSchema,
 });
@@ -80,7 +85,10 @@ export function createUpdatesRouter(deps: AdminDependencies): Hono {
   });
   router.post("/refresh", async (context) => {
     const actor = await requireOwnerActor(deps, context, "admin:update:write");
-    const input = parse(adminMutationReasonRequestSchema, await readJson(context));
+    const input = parse(
+      adminMutationReasonRequestSchema,
+      await readJson(context),
+    );
     const result = await manager().refresh();
     audit(
       deps,
@@ -94,10 +102,7 @@ export function createUpdatesRouter(deps: AdminDependencies): Hono {
   });
   router.post("/apply", async (context) => {
     const actor = await requireOwnerActor(deps, context, "admin:update:write");
-    const input = parse(
-      updateApplyRequestSchema,
-      await readJson(context),
-    );
+    const input = parse(updateApplyRequestSchema, await readJson(context));
     if (
       deps.database.settings.value<unknown>("maintenance_mode", "normal") !==
       "normal"
@@ -120,7 +125,10 @@ export function createUpdatesRouter(deps: AdminDependencies): Hono {
   });
   router.post("/rollback", async (context) => {
     const actor = await requireOwnerActor(deps, context, "admin:update:write");
-    const input = parse(adminMutationReasonRequestSchema, await readJson(context));
+    const input = parse(
+      adminMutationReasonRequestSchema,
+      await readJson(context),
+    );
     const result = (await manager().rollback()) as OperationResponse;
     audit(
       deps,

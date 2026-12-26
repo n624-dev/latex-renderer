@@ -30,7 +30,11 @@ import {
   rendererOutputStatus,
   tmpfsOutputWarning,
 } from "./renderer-output-settings.mjs";
-import { publishedInitialResult, runPublishedInitial, runServerConfigCommand } from "./server-config-cli.mjs";
+import {
+  publishedInitialResult,
+  runPublishedInitial,
+  runServerConfigCommand,
+} from "./server-config-cli.mjs";
 import {
   assertFreshInstallationBinding,
   freshInstallationBinding,
@@ -132,7 +136,9 @@ async function installedRelease() {
   if (!link) return undefined;
   // A concurrent first setup may have published current after package dispatch.
   if (selected === bootstrapRoot)
-    throw new Error("The installed release changed. Retry through the guarded server launcher.");
+    throw new Error(
+      "The installed release changed. Retry through the guarded server launcher.",
+    );
   if (!link.isSymbolicLink() || link.uid !== 0)
     throw new Error("Invalid current release link");
   const path = await realpath(current);
@@ -230,10 +236,15 @@ async function readState(path) {
 }
 
 async function setupCommand(args, options) {
-  const guard = scriptRoot.replace(/\/$/, "") === bootstrapRoot
-    ? join(bootstrapRoot, "deploy/scripts/privileged-runtime.py")
-    : recovery;
-  return run("/usr/bin/python3", ["-I", "-B", "-S", await controlled(guard), ...args], options);
+  const guard =
+    scriptRoot.replace(/\/$/, "") === bootstrapRoot
+      ? join(bootstrapRoot, "deploy/scripts/privileged-runtime.py")
+      : recovery;
+  return run(
+    "/usr/bin/python3",
+    ["-I", "-B", "-S", await controlled(guard), ...args],
+    options,
+  );
 }
 
 async function ensureLocalRuntime() {
@@ -271,12 +282,21 @@ async function ensureLocalRuntime() {
         if (file === "corepack") {
           // Publish the matching receipt before the package. A retry retains
           // both together, even if the APT client has since been upgraded.
-          const metadata = await controlled(join(bootstrapRoot, "node-runtime.json"));
+          const metadata = await controlled(
+            join(bootstrapRoot, "node-runtime.json"),
+          );
           const receipt = JSON.parse(await readFile(metadata, "utf8"));
-          const manifest = await controlled(join(stage, "payload/package.json"));
+          const manifest = await controlled(
+            join(stage, "payload/package.json"),
+          );
           const copied = JSON.parse(await readFile(manifest, "utf8"));
-          if (copied.name !== "corepack" || copied.version !== receipt.corepack.version)
-            throw new Error("The copied Corepack package differs from the APT runtime");
+          if (
+            copied.name !== "corepack" ||
+            copied.version !== receipt.corepack.version
+          )
+            throw new Error(
+              "The copied Corepack package differs from the APT runtime",
+            );
           await writeState(join(target, "node-runtime.json"), receipt);
         }
         await rename(join(stage, "payload"), join(target, file));
@@ -297,8 +317,7 @@ async function ensureLocalRuntime() {
 
 async function downloadSetupRelease(version, stage, quiet) {
   if (!quiet) {
-    const { downloadPublishedRelease } =
-      await import("./managed-release.mjs");
+    const { downloadPublishedRelease } = await import("./managed-release.mjs");
     return downloadPublishedRelease(version, stage);
   }
 
@@ -380,7 +399,9 @@ async function initialise(identity, version, quiet = false, verifyFiles) {
     await writeState(journal, { version, user: identity.deployUser });
     work = await mkdtemp(join(staging, "n624-initial-"));
     prepareRun("/usr/bin/python3", [
-      "-I", "-B", "-S",
+      "-I",
+      "-B",
+      "-S",
       await controlled(
         join(bootstrapRoot, "deploy/scripts/install-github-cli.py"),
       ),
@@ -481,13 +502,18 @@ async function prepareInitialApplication(
     console.log(
       "Preparing and validating the first TeX Runtime. This can take several minutes.",
     );
-  const proxyEnvironment = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-    /^(?:HTTPS?|FTP|ALL|NO)_PROXY$|^(?:https?|ftp|all|no)_proxy$/.test(key)));
-  const image = (await setupCommand(["setup", "image", release], {
-    env: { ...environment, ...proxyEnvironment },
-    stdio: ["ignore", "pipe", announce ? "inherit" : "ignore"],
-    encoding: "utf8",
-  })).trim();
+  const proxyEnvironment = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) =>
+      /^(?:HTTPS?|FTP|ALL|NO)_PROXY$|^(?:https?|ftp|all|no)_proxy$/.test(key),
+    ),
+  );
+  const image = (
+    await setupCommand(["setup", "image", release], {
+      env: { ...environment, ...proxyEnvironment },
+      stdio: ["ignore", "pipe", announce ? "inherit" : "ignore"],
+      encoding: "utf8",
+    })
+  ).trim();
   if (!/^sha256:[a-f0-9]{64}$/.test(image))
     throw new Error("Invalid prepared TeX Runtime identity");
   return image;
@@ -504,7 +530,10 @@ async function finishSetup(release, quiet = false) {
       "deploy/scripts/install-n624-latex.sh",
     );
     if (await optional(launcherInstaller)) {
-      await setupCommand(["setup", "install-launcher", release], quiet ? { stdio: "ignore" } : {});
+      await setupCommand(
+        ["setup", "install-launcher", release],
+        quiet ? { stdio: "ignore" } : {},
+      );
     }
     await rm(preparationJournal, {
       force: true,
@@ -557,7 +586,10 @@ const configContext = {
     return publishedInitialResult(JSON.parse(output));
   },
   async installed(release) {
-    if (release !== scriptRoot.replace(/\/$/, "") && release !== process.env.LATEX_RENDERER_PREPARED_RELEASE)
+    if (
+      release !== scriptRoot.replace(/\/$/, "") &&
+      release !== process.env.LATEX_RENDERER_PREPARED_RELEASE
+    )
       throw new Error("Expected a guarded application release");
     return import(
       pathToFileURL(
@@ -636,12 +668,9 @@ const configContext = {
       );
     }
     const image = candidate.runtime.rendererImage;
-    const rendererImage = await prepareInitialApplication(
-      release,
-      {
-        rendererImage: image === `sha256:${"0".repeat(64)}` ? undefined : image,
-      },
-    );
+    const rendererImage = await prepareInitialApplication(release, {
+      rendererImage: image === `sha256:${"0".repeat(64)}` ? undefined : image,
+    });
     return {
       release,
       candidate: {
@@ -659,7 +688,12 @@ async function main() {
   if (published && args.length === 0 && configContext.authorized) {
     const api = await configContext.installed(published);
     const request = JSON.parse(await text(process.stdin));
-    const result = await runPublishedInitial(configContext, api, published, request);
+    const result = await runPublishedInitial(
+      configContext,
+      api,
+      published,
+      request,
+    );
     process.stdout.write(JSON.stringify(result));
     return;
   }
@@ -674,7 +708,9 @@ async function main() {
     return;
   }
   if (args.join(" ") === "setup --help") {
-    console.log([usage, "", ...rendererOutputModeHelp, tmpfsOutputWarning].join("\n"));
+    console.log(
+      [usage, "", ...rendererOutputModeHelp, tmpfsOutputWarning].join("\n"),
+    );
     return;
   }
   if (args[0] === "config" || args[0] === "auth") {
@@ -688,11 +724,19 @@ async function main() {
     throw new Error(
       "Run server commands from the system installation with sudo on Debian or Ubuntu",
     );
-  if (args[0] === "recovery" && (
-    (args.length === 2 && args[1] === "status") ||
-    (args.length === 3 && args[1] === "acknowledge")
-  )) {
-    run("/usr/bin/python3", ["-I", "-B", "-S", await controlled(recovery), "recovery-point", ...args.slice(1)]);
+  if (
+    args[0] === "recovery" &&
+    ((args.length === 2 && args[1] === "status") ||
+      (args.length === 3 && args[1] === "acknowledge"))
+  ) {
+    run("/usr/bin/python3", [
+      "-I",
+      "-B",
+      "-S",
+      await controlled(recovery),
+      "recovery-point",
+      ...args.slice(1),
+    ]);
     return;
   }
   if (ai) {
@@ -727,8 +771,14 @@ async function main() {
       throw new Error(aiUsage);
     const release = await installedRelease();
     if (!release) throw new Error("Complete Renderer setup first.");
-    await setupCommand(["setup", "agent", release, "--connect", origin,
-      ...(rotate ? ["--rotate-agent-key"] : [])]);
+    await setupCommand([
+      "setup",
+      "agent",
+      release,
+      "--connect",
+      origin,
+      ...(rotate ? ["--rotate-agent-key"] : []),
+    ]);
     return;
   }
   if (args[0] !== "setup") throw new Error(usage);
@@ -826,7 +876,9 @@ async function main() {
     if (missing.length)
       console.log(`Prerequisites: install ${missing.join(", ")}`);
     const api = release ? await configContext.installed(release) : null;
-    const output = (await api?.setupHostOutputStatus?.()) ?? rendererOutputStatus(readRendererOutputState());
+    const output =
+      (await api?.setupHostOutputStatus?.()) ??
+      rendererOutputStatus(readRendererOutputState());
     console.log(JSON.stringify({ output }, null, 2));
     if (output.warning) console.log(output.warning);
     if (output.backend !== "tmpfs") console.log(tmpfsOutputWarning);
@@ -888,7 +940,8 @@ try {
   await main();
 } catch (error) {
   console.error(`n624-latex: ${error.message}`);
-  process.exitCode = Number.isInteger(error.status) && error.status > 0 && error.status <= 255
-    ? error.status
-    : 1;
+  process.exitCode =
+    Number.isInteger(error.status) && error.status > 0 && error.status <= 255
+      ? error.status
+      : 1;
 }

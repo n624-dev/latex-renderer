@@ -128,15 +128,29 @@ await import(join(slot, "deploy/scripts/update-manager.mjs"));
 if (point === "policy") {
   const failure = await run(point, pid).catch((error) => error);
   const selected = await slots.state();
-  assert.equal(selected.current, previous, "policy race must abort before switching");
-  assert.match(failure.stderr, /Keep updates in Check and notify only until application cutover/);
-  await assert.rejects(readFile(join(root, "host-policy-bootstrap.json")), { code: "ENOENT" });
+  assert.equal(
+    selected.current,
+    previous,
+    "policy race must abort before switching",
+  );
+  assert.match(
+    failure.stderr,
+    /Keep updates in Check and notify only until application cutover/,
+  );
+  await assert.rejects(readFile(join(root, "host-policy-bootstrap.json")), {
+    code: "ENOENT",
+  });
   assert.equal(selected.pending, null);
   assert.equal(selected.candidate, null);
   assert.deepEqual(JSON.parse(await readFile(join(root, "units.json"))), {
-    socket: true, service: true,
+    socket: true,
+    service: true,
   });
-  const state = await readControllerState({ full: true, tokenFile, socketPath });
+  const state = await readControllerState({
+    full: true,
+    tokenFile,
+    socketPath,
+  });
   assert.equal(state.policy.mode, "automatic");
   process.exit(0);
 }
@@ -179,14 +193,23 @@ while (performance.now() < deadline) {
   failed = await state();
   if (performance.now() >= releaseAt) reply.resolve();
   // Tagged controllers read the outcome before slot verification and the ID after it.
-  if (failed.activeOperationId === null && failed.lastOperationOutcome === "failed") break;
+  if (
+    failed.activeOperationId === null &&
+    failed.lastOperationOutcome === "failed"
+  )
+    break;
   await delay(20);
 }
-assert(failed?.activeOperationId === null && failed.lastOperationOutcome === "failed",
-  "Historical operation did not finish: " + JSON.stringify({
-    activeOperationId: failed?.activeOperationId, outcome: failed?.lastOperationOutcome,
-    lastError: failed?.lastError,
-  }));
+assert(
+  failed?.activeOperationId === null &&
+    failed.lastOperationOutcome === "failed",
+  "Historical operation did not finish: " +
+    JSON.stringify({
+      activeOperationId: failed?.activeOperationId,
+      outcome: failed?.lastOperationOutcome,
+      lastError: failed?.lastError,
+    }),
+);
 assert.ok(
   failed.lastError.includes(
     point === "rollback"

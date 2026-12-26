@@ -175,12 +175,7 @@ export function createGateway(options: {
       : { lifetimeMs: limits.downloadLinkLifetimeMs }),
     pull: (authorization, transport, input, signal) =>
       transport.endpoint.kind === "https"
-        ? https.download(
-            authorization.id,
-            transport,
-            input,
-            signal,
-          )
+        ? https.download(authorization.id, transport, input, signal)
         : agent.download(transport.id, input, signal),
   });
   const uploads = createNativeUploads({
@@ -233,7 +228,10 @@ export function createGateway(options: {
     }
   }
 
-  async function fetch(incoming: Request, outgoing?: ServerResponse): Promise<Response> {
+  async function fetch(
+    incoming: Request,
+    outgoing?: ServerResponse,
+  ): Promise<Response> {
     const requestId = newGatewayRequestId();
     const startedAt = performance.now();
     const response = await withGatewayRequestId(requestId, () =>
@@ -313,7 +311,10 @@ export function createGateway(options: {
 
   const server = createAdaptorServer({
     fetch: (incoming, { outgoing }) =>
-      fetch(incoming, outgoing instanceof ServerResponse ? outgoing : undefined),
+      fetch(
+        incoming,
+        outgoing instanceof ServerResponse ? outgoing : undefined,
+      ),
     hostname: "127.0.0.1",
   });
   if (!(server instanceof Server))

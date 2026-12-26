@@ -1,4 +1,7 @@
-import { OPERATOR_SETTINGS, operatorSettingValues } from "./operator-settings.mjs";
+import {
+  OPERATOR_SETTINGS,
+  operatorSettingValues,
+} from "./operator-settings.mjs";
 import {
   initialServerSetupDefaults,
   SERVER_RUNTIME_LIMITS,
@@ -145,8 +148,12 @@ export const SERVER_SETUP_SETTINGS = Object.freeze({
     values: rendererOutputModes,
     default: "auto",
   }),
-  ...Object.fromEntries(Object.entries(OPERATOR_SETTINGS).map(([name, definition]) =>
-    [`operator.${name}`, field(definition.type, allScopes, definition)])),
+  ...Object.fromEntries(
+    Object.entries(OPERATOR_SETTINGS).map(([name, definition]) => [
+      `operator.${name}`,
+      field(definition.type, allScopes, definition),
+    ]),
+  ),
 });
 
 function readPath(root, name) {
@@ -165,7 +172,10 @@ export function setupSettingsValues(review) {
         : review.runtime.rendererImage,
     authentication: profile.authentication,
     ingress: review.deployment.ingress,
-    runtime: { ...review.runtime.limits, outputMode: review.runtime.outputMode ?? "auto" },
+    runtime: {
+      ...review.runtime.limits,
+      outputMode: review.runtime.outputMode ?? "auto",
+    },
     operator: operatorSettingValues(review.operator),
     idle: review.idle ?? SERVER_IDLE_DEFAULTS,
     backupSchedule: review.backupSchedule ?? DEFAULT_BACKUP_SCHEDULE,
@@ -368,7 +378,8 @@ export function patchServerSetupReview(
   const { outputMode, ...limits } = group("runtime");
   const operator = { ...base.operator };
   for (const name of Object.keys(OPERATOR_SETTINGS))
-    if (supplied(`operator.${name}`)) operator[name] = values[`operator.${name}`];
+    if (supplied(`operator.${name}`))
+      operator[name] = values[`operator.${name}`];
   const candidate = {
     ...base,
     ...(Object.keys(operator).length ? { operator } : {}),
@@ -428,11 +439,15 @@ export function setupSettingsView(
       ...schema,
       host,
       override,
-      effective: name === "operator.draftPreviewRetentionHours"
-        ? Math.min(override ?? host ?? Infinity, values["operator.artifactRetentionHours"])
-        : schema.inherits && readPath(review, name) == null
-          ? override ?? review.operator?.artifactRetentionHours ?? host
-        : override ?? host ?? fallback,
+      effective:
+        name === "operator.draftPreviewRetentionHours"
+          ? Math.min(
+              override ?? host ?? Infinity,
+              values["operator.artifactRetentionHours"],
+            )
+          : schema.inherits && readPath(review, name) == null
+            ? (override ?? review.operator?.artifactRetentionHours ?? host)
+            : (override ?? host ?? fallback),
       ...(schema.environment
         ? {
             hostConfigured:
@@ -447,7 +462,10 @@ export function setupSettingsDiff(base, candidate, overrides = {}) {
   const previous = base ? setupSettingsValues(base) : {};
   const draftRetention = "operator.draftPreviewRetentionHours";
   const artifactRetention = "operator.artifactRetentionHours";
-  const previousDraftHost = Math.min(previous[draftRetention] ?? Infinity, previous[artifactRetention]);
+  const previousDraftHost = Math.min(
+    previous[draftRetention] ?? Infinity,
+    previous[artifactRetention],
+  );
   const mergedCandidate = {
     ...candidate,
     operator: { ...base?.operator, ...candidate.operator },
@@ -458,16 +476,20 @@ export function setupSettingsDiff(base, candidate, overrides = {}) {
     },
   };
   const proposed = setupSettingsValues(mergedCandidate);
-  const draftHost = Math.min(proposed[draftRetention] ?? Infinity, proposed[artifactRetention]);
+  const draftHost = Math.min(
+    proposed[draftRetention] ?? Infinity,
+    proposed[artifactRetention],
+  );
   return setupSettingsView(mergedCandidate, overrides)
     .filter(
       (item) =>
         JSON.stringify(previous[item.name] ?? null) !==
-        JSON.stringify(item.host) || (base && (
-          item.name === draftRetention && previousDraftHost !== draftHost ||
-          item.allowUnset && (readPath(base, item.name) ?? null) !==
-            (readPath(mergedCandidate, item.name) ?? null)
-        )),
+          JSON.stringify(item.host) ||
+        (base &&
+          ((item.name === draftRetention && previousDraftHost !== draftHost) ||
+            (item.allowUnset &&
+              (readPath(base, item.name) ?? null) !==
+                (readPath(mergedCandidate, item.name) ?? null)))),
     )
     .map(({ name, host, effective, override }) => ({
       name,
@@ -475,12 +497,19 @@ export function setupSettingsDiff(base, candidate, overrides = {}) {
       after: host,
       effective,
       shadowed: override !== null,
-      ...(base && (
-        name === draftRetention ? draftHost < previousDraftHost :
-        /^operator\.(artifactRetentionHours|(?:jobHistory|sourceHistory|auditLog)RetentionDays)$/.test(name)
-          ? host < previous[name] :
-        /^operator\.draftPreview(?:KeepGenerations|MaxRetainedBytesPerProject)$/.test(name) &&
-          host > 0 && (previous[name] === 0 || host < previous[name])
-      ) ? { retentionReduced: true } : {}),
+      ...(base &&
+      (name === draftRetention
+        ? draftHost < previousDraftHost
+        : /^operator\.(artifactRetentionHours|(?:jobHistory|sourceHistory|auditLog)RetentionDays)$/.test(
+              name,
+            )
+          ? host < previous[name]
+          : /^operator\.draftPreview(?:KeepGenerations|MaxRetainedBytesPerProject)$/.test(
+              name,
+            ) &&
+            host > 0 &&
+            (previous[name] === 0 || host < previous[name]))
+        ? { retentionReduced: true }
+        : {}),
     }));
 }

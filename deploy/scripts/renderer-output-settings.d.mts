@@ -70,9 +70,18 @@ export interface RendererOutputPool {
   inode?: string | undefined;
   scoped?: ScopedStorage;
 }
-export type RendererOutputAllocations = Pick<RendererOutputState, "loopAllocation" | "projectAllocation" | "scopedAllocation">;
-export function readRendererOutputAllocations(path?: string): RendererOutputAllocations | null;
-export function rendererOutputPools(state: RendererOutputState | null, storage: string, saved?: RendererOutputAllocations | null): RendererOutputPool[];
+export type RendererOutputAllocations = Pick<
+  RendererOutputState,
+  "loopAllocation" | "projectAllocation" | "scopedAllocation"
+>;
+export function readRendererOutputAllocations(
+  path?: string,
+): RendererOutputAllocations | null;
+export function rendererOutputPools(
+  state: RendererOutputState | null,
+  storage: string,
+  saved?: RendererOutputAllocations | null,
+): RendererOutputPool[];
 export interface RendererOutputStatus extends OutputEffectiveness {
   backend: RendererOutputBackend | "pending";
   label: string;
@@ -102,7 +111,12 @@ export function rendererOutputDiskLocation(
   state: RendererOutputState | null,
   storage: string,
 ):
-  | { pool: string; filesystem: "ext4" | "xfs"; inode?: string | undefined; project?: number | undefined }
+  | {
+      pool: string;
+      filesystem: "ext4" | "xfs";
+      inode?: string | undefined;
+      project?: number | undefined;
+    }
   | undefined;
 export function isScopedOutput(mode: unknown): mode is ScopedOutputMode;
 export function rendererScopedDiskLocation(

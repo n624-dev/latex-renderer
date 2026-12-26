@@ -264,11 +264,13 @@ function fixture(): Fixture {
   seedUser(database, "admin", "admin@example.test", "admin", "subject-admin");
   seedUser(database, "target", "target@example.test", "user");
   seedRunningJob(database);
-  const identities: Record<string, Pick<AccessIdentity, "subject" | "email">> =
-    {
-      owner: { subject: "subject-owner", email: "owner@example.test" },
-      admin: { subject: "subject-admin", email: "admin@example.test" },
-    };
+  const identities: Record<
+    string,
+    Pick<AccessIdentity, "subject" | "email">
+  > = {
+    owner: { subject: "subject-owner", email: "owner@example.test" },
+    admin: { subject: "subject-admin", email: "admin@example.test" },
+  };
   const access = {
     verify: (assertion: string) => {
       const identity = identities[assertion];
@@ -398,9 +400,7 @@ async function issueGrants(f: Fixture): Promise<Grants> {
         code_challenge_method: "S256",
       }),
     );
-    const code = f.oauth
-      .authorize("target", request)
-      .searchParams.get("code");
+    const code = f.oauth.authorize("target", request).searchParams.get("code");
     if (code === null) throw new Error("Authorization code was not issued");
     return code;
   };

@@ -31,8 +31,11 @@ import {
 
 function outputStatus(api, runtime) {
   if (api?.setupOutputStatus) return api.setupOutputStatus(runtime);
-  const environment = Object.fromEntries(serverRuntimeReviewEnvironment(runtime));
-  if (environment.RENDERER_OUTPUT_MODE === "auto") return rendererOutputStatus(null);
+  const environment = Object.fromEntries(
+    serverRuntimeReviewEnvironment(runtime),
+  );
+  if (environment.RENDERER_OUTPUT_MODE === "auto")
+    return rendererOutputStatus(null);
   return rendererOutputStatus(rendererOutputRuntimeState(environment, null));
 }
 
@@ -536,10 +539,9 @@ function previewResult(
       valid: true,
       ownerReady: reviewed.ownerReady ?? null,
       hostPreflight: reviewed.unchanged ? "not-needed" : "deferred-until-apply",
-      requiredCredentialFiles: reviewServerSetupReadiness(
-        candidate,
-        { previous: scope === "initial" ? undefined : reviewed.current },
-      ).requiredCredentialFiles.map((file) => file.id),
+      requiredCredentialFiles: reviewServerSetupReadiness(candidate, {
+        previous: scope === "initial" ? undefined : reviewed.current,
+      }).requiredCredentialFiles.map((file) => file.id),
     },
     diff: reviewed.unchanged ? [] : diff,
     credentialChanges: reviewed.credentialChanges ?? [],
@@ -551,11 +553,16 @@ function previewResult(
       : [
           ...diff
             .filter(({ shadowed }) => shadowed)
-            .map(({ name }) => ({ code: "HOST_VALUE_SHADOWED", setting: name })),
-          ...setupResourceFindings(candidate, reviewed.overrides).map(({ code, ...finding }) => ({
-            code: code.toUpperCase(),
-            ...finding,
-          })),
+            .map(({ name }) => ({
+              code: "HOST_VALUE_SHADOWED",
+              setting: name,
+            })),
+          ...setupResourceFindings(candidate, reviewed.overrides).map(
+            ({ code, ...finding }) => ({
+              code: code.toUpperCase(),
+              ...finding,
+            }),
+          ),
         ],
     impact: {
       changes: !reviewed.unchanged,
@@ -577,17 +584,16 @@ function previewResult(
   };
 }
 
-export async function applyPreparedInitial(context, api, release, {
-  candidate, credentials, machineId, reviewed, resumed,
-}) {
+export async function applyPreparedInitial(
+  context,
+  api,
+  release,
+  { candidate, credentials, machineId, reviewed, resumed },
+) {
   const scope = "initial";
   let expected = reviewed;
   if (!resumed)
-    expected = await api.inspectSetupOperation(
-      scope,
-      candidate,
-      credentials,
-    );
+    expected = await api.inspectSetupOperation(scope, candidate, credentials);
   if (
     expected.binding.envelope.baseSha256 !==
       (reviewed.binding.preparedBaseSha256 ??
@@ -600,22 +606,29 @@ export async function applyPreparedInitial(context, api, release, {
     candidate,
     credentials,
     async (actual) => {
-      if (machineId !== (await context.machineIdentity())) fail("STALE_APPROVAL");
-      if (
-        JSON.stringify(expected.binding) !== JSON.stringify(actual.binding)
-      )
+      if (machineId !== (await context.machineIdentity()))
+        fail("STALE_APPROVAL");
+      if (JSON.stringify(expected.binding) !== JSON.stringify(actual.binding))
         fail("STALE_APPROVAL");
     },
     release,
   );
   await context.finish(release);
-  return { status: result.unchanged ? "unchanged" : "applied", scope, output: outputStatus(api, candidate.runtime) };
+  return {
+    status: result.unchanged ? "unchanged" : "applied",
+    scope,
+    output: outputStatus(api, candidate.runtime),
+  };
 }
 
 async function execute(parsed, context, input, phase) {
   const { action, values = {}, name } = parsed;
   if (action === "help")
-    return { usage, outputModeHelp: rendererOutputModeHelp, outputModeWarning: tmpfsOutputWarning };
+    return {
+      usage,
+      outputModeHelp: rendererOutputModeHelp,
+      outputModeWarning: tmpfsOutputWarning,
+    };
   if (action === "schema")
     return {
       usage,
@@ -677,7 +690,8 @@ async function execute(parsed, context, input, phase) {
       preparationPending: state.preparation !== null,
       installationPending: state.installationPending,
       configured: state.configured,
-      output: (await api?.setupHostOutputStatus?.()) ?? rendererOutputStatus(null),
+      output:
+        (await api?.setupHostOutputStatus?.()) ?? rendererOutputStatus(null),
     };
   if (action === "recover") {
     if (state.installationPending && !api) fail("RECOVERY_REQUIRED");
@@ -736,7 +750,9 @@ async function execute(parsed, context, input, phase) {
           current: resumed ?? initialServerSetupDefaults(),
           overrides: {},
         }
-      : await api.readSetupHost({ includeInventory: action === "list" || action === "get" });
+      : await api.readSetupHost({
+          includeInventory: action === "list" || action === "get",
+        });
   if (action === "list" || action === "get") {
     if (scope !== "initial" && !Array.isArray(base.inventory))
       fail("HOST_INVENTORY_UNAVAILABLE");
@@ -763,9 +779,16 @@ async function execute(parsed, context, input, phase) {
     const setting = settings.find(
       (item) => item.name === name || item.environment === name,
     );
-    const entry = inventory.find((item) => item.environment === name || `${item.file}:${item.environment}` === name);
+    const entry = inventory.find(
+      (item) =>
+        item.environment === name ||
+        `${item.file}:${item.environment}` === name,
+    );
     if (!setting && !entry)
-      fail("INVALID_INPUT", "Unknown setting. Use server config list or schema.");
+      fail(
+        "INVALID_INPUT",
+        "Unknown setting. Use server config list or schema.",
+      );
     return {
       scope,
       setting: setting ?? entry,
@@ -996,12 +1019,23 @@ async function execute(parsed, context, input, phase) {
             candidate,
             reviewed.binding,
           );
-      const request = { candidate: prepared.candidate, credentials, machineId, reviewed, resumed: Boolean(resumed) };
+      const request = {
+        candidate: prepared.candidate,
+        credentials,
+        machineId,
+        reviewed,
+        resumed: Boolean(resumed),
+      };
       if (!state.release && context.applyPublished)
         return context.applyPublished(prepared.release, request);
       api = await context.installed(prepared.release);
       phase.api = api;
-      return await applyPreparedInitial(context, api, prepared.release, request);
+      return await applyPreparedInitial(
+        context,
+        api,
+        prepared.release,
+        request,
+      );
     }
     const result = await api.applySetupOperation(
       scope,
@@ -1010,7 +1044,11 @@ async function execute(parsed, context, input, phase) {
       confirm,
       state.release,
     );
-    return { status: result.unchanged ? "unchanged" : "applied", scope, output: outputStatus(api, candidate.runtime) };
+    return {
+      status: result.unchanged ? "unchanged" : "applied",
+      scope,
+      output: outputStatus(api, candidate.runtime),
+    };
   } finally {
     key.fill(0);
   }
@@ -1040,7 +1078,9 @@ export async function runPublishedInitial(context, api, release, request) {
   } catch (error) {
     return {
       failure: {
-        code: (await classifyFailure(error, { value: "apply", api })) ?? "OPERATION_FAILED",
+        code:
+          (await classifyFailure(error, { value: "apply", api })) ??
+          "OPERATION_FAILED",
         publicMessage: error.publicMessage,
         status: error.status,
       },
@@ -1051,7 +1091,10 @@ export async function runPublishedInitial(context, api, release, request) {
 export function publishedInitialResult(result) {
   if (!result.failure) return result;
   const { code, publicMessage, status } = result.failure;
-  throw Object.assign(new Error("The first configuration could not be applied"), { setupCode: code, publicMessage, status });
+  throw Object.assign(
+    new Error("The first configuration could not be applied"),
+    { setupCode: code, publicMessage, status },
+  );
 }
 
 export async function runServerConfigCommand(args, context, { input, output }) {

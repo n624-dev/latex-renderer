@@ -8,8 +8,16 @@ import type { AppMessage } from "../app-messages.js";
 import { english } from "../app-english.js";
 import { synchronizeDisplayLocale } from "../browser-locale.js";
 import type { AppBrowserPage } from "../browser-pages.js";
-import { checkJobStatusNow, jobStatusWait } from "../browser/job-status-wait.js";
-import { UploadDiagnostic, uploadMessages, type UploadCatalog, type UploadMessages } from "./upload-messages.js";
+import {
+  checkJobStatusNow,
+  jobStatusWait,
+} from "../browser/job-status-wait.js";
+import {
+  UploadDiagnostic,
+  uploadMessages,
+  type UploadCatalog,
+  type UploadMessages,
+} from "./upload-messages.js";
 import {
   formatBytes,
   inspectZipCandidates,
@@ -111,7 +119,10 @@ async function json(
         error?: { code?: string; message?: string; details?: unknown };
       };
       code = body.error?.code ?? code;
-      message = storageDiagnosticMessage(body.error?.message ?? message, body.error?.details);
+      message = storageDiagnosticMessage(
+        body.error?.message ?? message,
+        body.error?.details,
+      );
     } catch {
       // Use the safe status message.
     }
@@ -564,7 +575,8 @@ function artifactButton(
             } | null;
             if (
               (body?.error?.previewErrorCode === "PREVIEW_RUNTIME_AFFECTED" ||
-                body?.error?.previewErrorCode === "PREVIEW_RUNTIME_UNVERIFIED") &&
+                body?.error?.previewErrorCode ===
+                  "PREVIEW_RUNTIME_UNVERIFIED") &&
               typeof body.error.message === "string"
             )
               throw new Error(body.error.message);
@@ -573,7 +585,12 @@ function artifactButton(
               typeof body.error.message === "string"
             )
               throw Object.assign(
-                new Error(storageDiagnosticMessage(body.error.message, body.error.details)),
+                new Error(
+                  storageDiagnosticMessage(
+                    body.error.message,
+                    body.error.details,
+                  ),
+                ),
                 { code: "USER_STORAGE_QUOTA" },
               );
           }
@@ -1219,9 +1236,10 @@ function installRender(
       start.disabled = true;
       const output = document.querySelector("#app-error");
       if (!output) return;
-      fileNotices = error instanceof UploadDiagnostic
-        ? [document.createTextNode(upload.error(error))]
-        : errorNodes(error);
+      fileNotices =
+        error instanceof UploadDiagnostic
+          ? [document.createTextNode(upload.error(error))]
+          : errorNodes(error);
       output.replaceChildren(...fileNotices);
     }
   };
@@ -1248,7 +1266,8 @@ function installRender(
     };
   }
   // Earlier render pages have only the selector and the name field.
-  const more = document.querySelector<HTMLButtonElement>("#app-project-more") ??
+  const more =
+    document.querySelector<HTMLButtonElement>("#app-project-more") ??
     document.createElement("button");
   if (!more.id) {
     more.type = "button";
@@ -1259,7 +1278,8 @@ function installRender(
     more.hidden = true;
     projectNameField.before(more);
   }
-  const count = document.querySelector<HTMLElement>("#app-project-count") ??
+  const count =
+    document.querySelector<HTMLElement>("#app-project-count") ??
     document.createElement("span");
   if (!count.id) {
     count.id = "app-project-count";
@@ -1297,7 +1317,9 @@ function installRender(
       if (cursor) seen.add(cursor);
       if (!cursor && document.activeElement === more) projectSelect.focus();
       more.hidden = !cursor;
-      count.textContent = appMessage("projectsLoaded", { count: projects.size });
+      count.textContent = appMessage("projectsLoaded", {
+        count: projects.size,
+      });
     } catch (error) {
       more.hidden = false;
       count.replaceChildren(...errorNodes(error));
@@ -1980,7 +2002,8 @@ export function installApp(
       const page = document.body.dataset.appPage;
       if (
         (typeof __APP_BROWSER_PAGE__ === "undefined" ||
-          __APP_BROWSER_PAGE__ === "all" || __APP_BROWSER_PAGE__ === "render") &&
+          __APP_BROWSER_PAGE__ === "all" ||
+          __APP_BROWSER_PAGE__ === "render") &&
         page === "render"
       ) {
         if (config.jobDetails === undefined || config.upload === undefined)
@@ -1994,7 +2017,8 @@ export function installApp(
       }
       if (
         (typeof __APP_BROWSER_PAGE__ === "undefined" ||
-          __APP_BROWSER_PAGE__ === "all" || __APP_BROWSER_PAGE__ === "history") &&
+          __APP_BROWSER_PAGE__ === "all" ||
+          __APP_BROWSER_PAGE__ === "history") &&
         page === "history"
       ) {
         const history = document.querySelector<HTMLElement>("#app-history");
@@ -2007,28 +2031,34 @@ export function installApp(
       }
       if (
         (typeof __APP_BROWSER_PAGE__ === "undefined" ||
-          __APP_BROWSER_PAGE__ === "all" || __APP_BROWSER_PAGE__ === "source") &&
+          __APP_BROWSER_PAGE__ === "all" ||
+          __APP_BROWSER_PAGE__ === "source") &&
         page === "source"
       ) {
         const panel = document.querySelector<HTMLElement>("#app-source-detail"),
-          id = /^\/app\/sources\/(source_[a-f0-9]{32})\/$/.exec(location.pathname)?.[1];
+          id = /^\/app\/sources\/(source_[a-f0-9]{32})\/$/.exec(
+            location.pathname,
+          )?.[1];
         if (panel && id) loadSourceDownloads(fetcher, panel, id);
       }
       if (
         (typeof __APP_BROWSER_PAGE__ === "undefined" ||
-          __APP_BROWSER_PAGE__ === "all" || __APP_BROWSER_PAGE__ === "projects") &&
+          __APP_BROWSER_PAGE__ === "all" ||
+          __APP_BROWSER_PAGE__ === "projects") &&
         page === "projects"
       )
         installProjects(fetcher);
       if (
         (typeof __APP_BROWSER_PAGE__ === "undefined" ||
-          __APP_BROWSER_PAGE__ === "all" || __APP_BROWSER_PAGE__ === "environment") &&
+          __APP_BROWSER_PAGE__ === "all" ||
+          __APP_BROWSER_PAGE__ === "environment") &&
         page === "environment"
       )
         installEnvironment(fetcher);
       if (
         (typeof __APP_BROWSER_PAGE__ === "undefined" ||
-          __APP_BROWSER_PAGE__ === "all" || __APP_BROWSER_PAGE__ === "editor") &&
+          __APP_BROWSER_PAGE__ === "all" ||
+          __APP_BROWSER_PAGE__ === "editor") &&
         page === "editor"
       ) {
         const path =

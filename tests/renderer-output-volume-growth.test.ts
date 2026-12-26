@@ -17,8 +17,12 @@ vi.mock("node:fs", async (original) => {
   const managed = (path: unknown) =>
     String(path).startsWith("/var/lib/latex-renderer-output");
   const directory = {
-    uid: 0, nlink: 1, mode: 0o700, size: 264 * 1024 ** 2,
-    isDirectory: () => true, isFile: () => true,
+    uid: 0,
+    nlink: 1,
+    mode: 0o700,
+    size: 264 * 1024 ** 2,
+    isDirectory: () => true,
+    isFile: () => true,
   };
   return {
     ...fs,
@@ -29,8 +33,9 @@ vi.mock("node:fs", async (original) => {
     },
     lstatSync: (path: string, options: object) =>
       managed(path) ? directory : fs.lstatSync(path, options),
-    realpathSync: (path: string) => managed(path) ? path : fs.realpathSync(path),
-    readdirSync: (path: string) => managed(path) ? [] : fs.readdirSync(path),
+    realpathSync: (path: string) =>
+      managed(path) ? path : fs.realpathSync(path),
+    readdirSync: (path: string) => (managed(path) ? [] : fs.readdirSync(path)),
     statfsSync: mocks.statfs,
   };
 });
@@ -60,7 +65,10 @@ function prepare(freeBytes: number) {
   const scratch = mkdtempSync(join(tmpdir(), "renderer-output-growth-"));
   try {
     return prepareRendererOutput(
-      { RENDERER_OUTPUT_MODE: "ext4-volume", MAX_OUTPUT_BYTES: String(requested) },
+      {
+        RENDERER_OUTPUT_MODE: "ext4-volume",
+        MAX_OUTPUT_BYTES: String(requested),
+      },
       {
         statePath: join(scratch, "state.json"),
         logger: { log: vi.fn(), warn: vi.fn() } as unknown as Console,

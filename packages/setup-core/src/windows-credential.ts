@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { AppError } from "@latex-renderer/shared";
 
-type Operation = "checkOwner" | "save" | "load" | "probe" | "protect" | "unprotect";
+type Operation =
+  "checkOwner" | "save" | "load" | "probe" | "protect" | "unprotect";
 
 // Resolve only modules belonging to the Windows PowerShell process itself.
 // A PowerShell 7 -> Node -> powershell.exe chain otherwise inherits PS7 modules.
@@ -84,8 +85,7 @@ export function runWindowsCredential(
   // PowerShell errors can include command text, file contents, or decrypted
   // input. Return only fixed stage diagnostics, never stdout/stderr/error text.
   if (!result.error) {
-    if (result.status === 25)
-      throw ownershipError();
+    if (result.status === 25) throw ownershipError();
     if (result.status === 20)
       throw new AppError(
         "CREDENTIAL_NOT_FOUND",

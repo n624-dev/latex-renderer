@@ -34,7 +34,9 @@ export const releasedAdvisoryIndex = JSON.stringify({
   schemaVersion: 2,
   mediaType: indexTypes[0],
   manifests: [],
-  annotations: { "org.opencontainers.image.description": "Released renderer advisory holds" },
+  annotations: {
+    "org.opencontainers.image.description": "Released renderer advisory holds",
+  },
 });
 export const releasedAdvisoryDigest = hash(releasedAdvisoryIndex);
 const architectures = ["amd64", "arm64"];
@@ -96,7 +98,8 @@ export function basePlatforms(manifest) {
 
 export async function baseDigestIdentities(digest, registry) {
   const root = await registry.manifest(digest);
-  if (root?.digest !== digest) throw new Error("Cannot verify advisory Base digest");
+  if (root?.digest !== digest)
+    throw new Error("Cannot verify advisory Base digest");
   if (imageTypes.includes(root.manifest.mediaType)) {
     const configDigest = root.manifest.config?.digest;
     if (!digestPattern.test(configDigest ?? ""))
@@ -104,40 +107,67 @@ export async function baseDigestIdentities(digest, registry) {
     return [configDigest];
   }
   const descriptors = Object.values(basePlatforms(root.manifest));
-  const identities = await Promise.all(descriptors.map(async (descriptor) => {
-    const child = await registry.manifest(descriptor.digest);
-    const configDigest = child?.manifest.config?.digest;
-    if (child?.digest !== descriptor.digest || child.size !== descriptor.size ||
-        child.manifest.mediaType !== descriptor.mediaType || !digestPattern.test(configDigest ?? ""))
-      throw new Error("Cannot verify advisory Base platform manifest");
-    return [descriptor.digest, configDigest];
-  }));
+  const identities = await Promise.all(
+    descriptors.map(async (descriptor) => {
+      const child = await registry.manifest(descriptor.digest);
+      const configDigest = child?.manifest.config?.digest;
+      if (
+        child?.digest !== descriptor.digest ||
+        child.size !== descriptor.size ||
+        child.manifest.mediaType !== descriptor.mediaType ||
+        !digestPattern.test(configDigest ?? "")
+      )
+        throw new Error("Cannot verify advisory Base platform manifest");
+      return [descriptor.digest, configDigest];
+    }),
+  );
   return [...new Set(identities.flat())].sort();
 }
 
-export async function nativeBaseIdentities(digest, arch, registry, { local = false } = {}) {
-  if (!architectures.includes(arch)) throw new Error("Unsupported native Base architecture");
+export async function nativeBaseIdentities(
+  digest,
+  arch,
+  registry,
+  { local = false } = {},
+) {
+  if (!architectures.includes(arch))
+    throw new Error("Unsupported native Base architecture");
   const root = await registry.manifest(digest);
-  if (root?.digest !== digest || root.manifest.schemaVersion !== 2) throw new Error("Cannot verify advisory Base digest");
+  if (root?.digest !== digest || root.manifest.schemaVersion !== 2)
+    throw new Error("Cannot verify advisory Base digest");
   const index = indexTypes.includes(root.manifest.mediaType);
   let selected;
   if (index && local) {
-    const candidates = root.manifest.manifests.filter(({ platform }) =>
-      platform?.os === "linux" && platform.architecture === arch &&
-      (!platform.variant || (arch === "arm64" && platform.variant === "v8")));
-    if (candidates.length !== 1) throw new Error("Cannot verify local Base platform");
+    const candidates = root.manifest.manifests.filter(
+      ({ platform }) =>
+        platform?.os === "linux" &&
+        platform.architecture === arch &&
+        (!platform.variant || (arch === "arm64" && platform.variant === "v8")),
+    );
+    if (candidates.length !== 1)
+      throw new Error("Cannot verify local Base platform");
     selected = descriptor(candidates[0]);
   } else if (index) {
     selected = basePlatforms(root.manifest)[arch];
   }
   const native = selected ? await registry.manifest(selected.digest) : root;
   const config = native?.manifest.config?.digest;
-  if (!native || native.manifest.schemaVersion !== 2 || !imageTypes.includes(native.manifest.mediaType) ||
-      !digestPattern.test(config ?? "") ||
-      (selected && (native.digest !== selected.digest || native.size !== selected.size ||
-        native.manifest.mediaType !== selected.mediaType)))
+  if (
+    !native ||
+    native.manifest.schemaVersion !== 2 ||
+    !imageTypes.includes(native.manifest.mediaType) ||
+    !digestPattern.test(config ?? "") ||
+    (selected &&
+      (native.digest !== selected.digest ||
+        native.size !== selected.size ||
+        native.manifest.mediaType !== selected.mediaType))
+  )
     throw new Error("Cannot verify advisory Base platform manifest");
-  return { ...(index ? { index: digest } : {}), manifest: native.digest, config };
+  return {
+    ...(index ? { index: digest } : {}),
+    manifest: native.digest,
+    config,
+  };
 }
 
 // Metadata only, with bounded bodies/timeouts. Only an actual manifest 404
@@ -311,7 +341,8 @@ export function periodPinStore({
       return digest;
     },
     claim(tag, digest) {
-      if (!digestPattern.test(digest)) throw new Error("Invalid period pin identity");
+      if (!digestPattern.test(digest))
+        throw new Error("Invalid period pin identity");
       return tags.claim(periodPinTagName(tag), digest);
     },
   };
@@ -320,18 +351,21 @@ export function periodPinStore({
 function publicationTags({ token, commit, fetchImpl }) {
   const gitSha = /^[a-f0-9]{40}$/;
   function request(path, body) {
-    return fetchImpl(`https://api.github.com/repos/${pinRepository}/git/${path}`, {
-      method: body ? "POST" : "GET",
-      body: body ? JSON.stringify(body) : undefined,
-      headers: {
-        Accept: "application/vnd.github+json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        "Content-Type": "application/json",
-        "X-GitHub-Api-Version": "2022-11-28",
+    return fetchImpl(
+      `https://api.github.com/repos/${pinRepository}/git/${path}`,
+      {
+        method: body ? "POST" : "GET",
+        body: body ? JSON.stringify(body) : undefined,
+        headers: {
+          Accept: "application/vnd.github+json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          "Content-Type": "application/json",
+          "X-GitHub-Api-Version": "2022-11-28",
+        },
+        redirect: "error",
+        signal: globalThis.AbortSignal.timeout(30_000),
       },
-      redirect: "error",
-      signal: globalThis.AbortSignal.timeout(30_000),
-    });
+    );
   }
   async function read(tagName) {
     const response = await request(`ref/tags/${tagName}`);
@@ -402,30 +436,55 @@ function publicationTags({ token, commit, fetchImpl }) {
 
 // Archive the original OCI bytes. The reviewed index digest authenticates the
 // index, and its descriptors authenticate each platform's manifest bytes.
-export function baseBindingArchive({ token, commit, fetchImpl = globalThis.fetch, readHistorical } = {}) {
+export function baseBindingArchive({
+  token,
+  commit,
+  fetchImpl = globalThis.fetch,
+  readHistorical,
+} = {}) {
   const tags = publicationTags({ token, commit, fetchImpl });
   function name(digest) {
-    if (!digestPattern.test(digest)) throw new Error("Invalid archived Base digest");
+    if (!digestPattern.test(digest))
+      throw new Error("Invalid archived Base digest");
     return `ghcr-base-bindings/${digest.slice(7)}`;
   }
   async function verify(digest, contents) {
     const bytes = JSON.parse(contents);
-    if (!Array.isArray(bytes) || ![1, 3].includes(bytes.length) || bytes.some((item) => typeof item !== "string") ||
-        hash(bytes[0]) !== digest)
+    if (
+      !Array.isArray(bytes) ||
+      ![1, 3].includes(bytes.length) ||
+      bytes.some((item) => typeof item !== "string") ||
+      hash(bytes[0]) !== digest
+    )
       throw new Error("Invalid archived Base manifest");
     const root = JSON.parse(bytes[0]);
-    if (root.schemaVersion !== 2 ||
-        !(bytes.length === 1 ? imageTypes : indexTypes).includes(root.mediaType))
+    if (
+      root.schemaVersion !== 2 ||
+      !(bytes.length === 1 ? imageTypes : indexTypes).includes(root.mediaType)
+    )
       throw new Error("Invalid archived Base manifest type");
-    const manifests = new Map(bytes.map((item) => {
-      const digest = hash(item);
-      return [digest, { digest, bytes: item, size: Buffer.byteLength(item), manifest: JSON.parse(item) }];
-    }));
-    return baseDigestIdentities(digest, { manifest: (reference) => manifests.get(reference) });
+    const manifests = new Map(
+      bytes.map((item) => {
+        const digest = hash(item);
+        return [
+          digest,
+          {
+            digest,
+            bytes: item,
+            size: Buffer.byteLength(item),
+            manifest: JSON.parse(item),
+          },
+        ];
+      }),
+    );
+    return baseDigestIdentities(digest, {
+      manifest: (reference) => manifests.get(reference),
+    });
   }
   return {
     async read(digest) {
-      const contents = await tags.read(name(digest)) ?? await readHistorical?.(digest);
+      const contents =
+        (await tags.read(name(digest))) ?? (await readHistorical?.(digest));
       return contents == null ? null : verify(digest, contents);
     },
     async save(manifestBytes, registry) {
@@ -435,9 +494,16 @@ export function baseBindingArchive({ token, commit, fetchImpl = globalThis.fetch
       let contents = existing;
       if (contents === null) {
         const root = JSON.parse(manifestBytes);
-        const platforms = imageTypes.includes(root.mediaType) ? [] : Object.values(basePlatforms(root));
-        const children = await Promise.all(platforms.map((item) => registry.manifest(item.digest)));
-        contents = JSON.stringify([manifestBytes, ...children.map((child) => child?.bytes)]);
+        const platforms = imageTypes.includes(root.mediaType)
+          ? []
+          : Object.values(basePlatforms(root));
+        const children = await Promise.all(
+          platforms.map((item) => registry.manifest(item.digest)),
+        );
+        contents = JSON.stringify([
+          manifestBytes,
+          ...children.map((child) => child?.bytes),
+        ]);
         await verify(digest, contents);
         contents = await tags.claim(tag, contents);
       }
@@ -445,7 +511,9 @@ export function baseBindingArchive({ token, commit, fetchImpl = globalThis.fetch
       // Backfill these even if the parent was archived by an older publisher.
       for (const child of JSON.parse(contents).slice(1)) {
         const id = hash(child);
-        const entry = await tags.read(name(id)) ?? await tags.claim(name(id), JSON.stringify([child]));
+        const entry =
+          (await tags.read(name(id))) ??
+          (await tags.claim(name(id), JSON.stringify([child])));
         await verify(id, entry);
       }
     },
@@ -809,14 +877,20 @@ async function confirmTag(tag, digest, registry, pause, previous) {
     observed = (await registry.manifest(tag))?.digest;
     if (observed === digest) return;
     if (observed && observed !== previous)
-      throw new Error(`${tag} promotion digest not confirmed: expected ${digest}, found ${observed}`);
+      throw new Error(
+        `${tag} promotion digest not confirmed: expected ${digest}, found ${observed}`,
+      );
   }
-  throw new Error(`${tag} promotion digest not confirmed after 6 reads: expected ${digest}, found ${observed ?? "absent"}`);
+  throw new Error(
+    `${tag} promotion digest not confirmed after 6 reads: expected ${digest}, found ${observed ?? "absent"}`,
+  );
 }
 
 function requirePeriodPin(tag, digest, recorded) {
   if (!recorded)
-    throw new Error(`${tag} already exists without a period pin. Review its original publication and create the annotated Git tag at refs/tags/${periodPinTagName(tag)} before continuing`);
+    throw new Error(
+      `${tag} already exists without a period pin. Review its original publication and create the annotated Git tag at refs/tags/${periodPinTagName(tag)} before continuing`,
+    );
   if (recorded !== digest)
     throw new Error(`${tag} does not match its recorded period pin`);
 }
@@ -937,7 +1011,10 @@ async function main() {
         actor: process.env.GHCR_ACTOR,
         token: process.env.GHCR_TOKEN,
       }),
-      baseBindingArchive({ token: process.env.GHCR_TOKEN, commit: expected.commit }),
+      baseBindingArchive({
+        token: process.env.GHCR_TOKEN,
+        commit: expected.commit,
+      }),
     );
     await appendFile(process.env.GITHUB_OUTPUT, `digest=${digest}\n`);
   } else if (verb === "promote") {

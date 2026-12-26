@@ -104,7 +104,9 @@ describe("client core", () => {
     expect(retry).not.toHaveBeenCalled();
   });
 
-  it.skipIf(process.platform === "win32" || process.getuid?.() === 0).each([0o775, 0o555])(
+  it
+    .skipIf(process.platform === "win32" || process.getuid?.() === 0)
+    .each([0o775, 0o555])(
     "checks POSIX parents before rendering artifacts or a PDF (%o)",
     async (mode) => {
       const root = await temporaryRoot();
@@ -237,34 +239,39 @@ describe("client core", () => {
   it.each([
     ["ENOSPC", "There is not enough disk space to save the PDF."],
     ["EACCES", "Permission to save the PDF was denied."],
-  ])("keeps Job recovery and explains a PDF write failure with %s", async (code, message) => {
-    const root = await temporaryRoot();
-    await writeFile(join(root, "main.tex"), "document");
-    const destination = join(root, "main.pdf");
-    await writeFile(destination, "prior PDF");
-    const jobId = `job_${"6".repeat(32)}`;
-    const client = new FakeClient([{ ...job("succeeded"), id: jobId }]);
-    client.createSourceJob = () => Promise.resolve({
-      jobId,
-      jobTicket: "private-job-ticket",
-      expiresAt: new Date(Date.now() + 60_000).toISOString(),
-    });
-    client.download = async (_url, _ticket, path) => {
-      await writeFile(path, "partial PDF");
-      throw Object.assign(new Error(`write ${path}`), { code, path });
-    };
-    const failure = await compileProjectPdf(client, "main.tex", { projectRoot: root })
-      .catch((error: unknown) => error);
-    expect(failure).toMatchObject({
-      code: "PDF_PUBLICATION_FAILED",
-      message: expect.stringContaining(message) as unknown,
-      details: { jobId, lastStatus: "succeeded" },
-    });
-    expect(failure).not.toHaveProperty("details.path");
-    expect((failure as Error).message).not.toContain(root);
-    expect(await readFile(destination, "utf8")).toBe("prior PDF");
-    expect((await readdir(root)).sort()).toEqual(["main.pdf", "main.tex"]);
-  });
+  ])(
+    "keeps Job recovery and explains a PDF write failure with %s",
+    async (code, message) => {
+      const root = await temporaryRoot();
+      await writeFile(join(root, "main.tex"), "document");
+      const destination = join(root, "main.pdf");
+      await writeFile(destination, "prior PDF");
+      const jobId = `job_${"6".repeat(32)}`;
+      const client = new FakeClient([{ ...job("succeeded"), id: jobId }]);
+      client.createSourceJob = () =>
+        Promise.resolve({
+          jobId,
+          jobTicket: "private-job-ticket",
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        });
+      client.download = async (_url, _ticket, path) => {
+        await writeFile(path, "partial PDF");
+        throw Object.assign(new Error(`write ${path}`), { code, path });
+      };
+      const failure = await compileProjectPdf(client, "main.tex", {
+        projectRoot: root,
+      }).catch((error: unknown) => error);
+      expect(failure).toMatchObject({
+        code: "PDF_PUBLICATION_FAILED",
+        message: expect.stringContaining(message) as unknown,
+        details: { jobId, lastStatus: "succeeded" },
+      });
+      expect(failure).not.toHaveProperty("details.path");
+      expect((failure as Error).message).not.toContain(root);
+      expect(await readFile(destination, "utf8")).toBe("prior PDF");
+      expect((await readdir(root)).sort()).toEqual(["main.pdf", "main.tex"]);
+    },
+  );
 
   it("renews an expired ticket between artifacts without restarting the publication", async () => {
     const root = await temporaryRoot();
@@ -479,7 +486,11 @@ describe("client core", () => {
           : { retentionExpiresAt: "2026-01-01T00:00:00.000Z" }),
       } as unknown as JobResponse;
       const client = new FakeClient([other, expired]);
-      const { artifacts } = await downloadJobArtifacts(client, other.id, output);
+      const { artifacts } = await downloadJobArtifacts(
+        client,
+        other.id,
+        output,
+      );
       const previous = await readFile(artifacts.job, "utf8");
       await expect(
         downloadJobArtifacts(client, expired.id, output, options),

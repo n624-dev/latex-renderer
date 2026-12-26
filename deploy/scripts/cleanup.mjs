@@ -5,9 +5,16 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { SecurityRepository } from "../../packages/database/dist/repositories/security.js";
-import { ArtifactsRepository, artifactStoragePath } from "../../packages/database/dist/repositories/artifacts.js";
+import {
+  ArtifactsRepository,
+  artifactStoragePath,
+} from "../../packages/database/dist/repositories/artifacts.js";
 import { pruneServiceDiagnostics } from "./service-diagnostics.mjs";
-import { artifactAvailabilityParameters, artifactExpirySql, jobIsFinalSql } from "../../packages/database/dist/artifact-availability.js";
+import {
+  artifactAvailabilityParameters,
+  artifactExpirySql,
+  jobIsFinalSql,
+} from "../../packages/database/dist/artifact-availability.js";
 import {
   auxiliaryCleanupEligibleSql,
   cleanupTerminalJobStatuses as terminalStatuses,
@@ -16,14 +23,29 @@ import {
   sourceCleanupEligibleAtSql,
   sourceCleanupEligibleSql,
 } from "../../packages/database/dist/cleanup-backlog.js";
-import { sourceExpirySql, sourceReferenceCountSql } from "../../packages/database/dist/source-lifecycle.js";
-import { StorageFileMismatchError, verifyStorageFile } from "../../packages/database/dist/storage-file.js";
+import {
+  sourceExpirySql,
+  sourceReferenceCountSql,
+} from "../../packages/database/dist/source-lifecycle.js";
+import {
+  StorageFileMismatchError,
+  verifyStorageFile,
+} from "../../packages/database/dist/storage-file.js";
 import { scrubDeletedProjectContent } from "../../packages/database/dist/project-document-state.js";
 import { reclaimZipIntake } from "../../packages/zip-validation/dist/intake.js";
 import { JobsRepository } from "../../packages/database/dist/repositories/jobs.js";
 import { collectSourceTrees } from "./source-tree-gc.mjs";
-import { claimUnprotectedSources, withBackupJobProtection } from "./backup-source-protection.mjs";
-import { cleanupRecords, createStartCheck, decideStart, readWorkRecords, saveWorkRecord } from "./management-work.mjs";
+import {
+  claimUnprotectedSources,
+  withBackupJobProtection,
+} from "./backup-source-protection.mjs";
+import {
+  cleanupRecords,
+  createStartCheck,
+  decideStart,
+  readWorkRecords,
+  saveWorkRecord,
+} from "./management-work.mjs";
 import { syncDirectory, syncRemovedAncestors } from "./durable-storage.mjs";
 import { acquireInheritedMutationLockForPath } from "./inherited-mutation-lock.mjs";
 import {
@@ -230,7 +252,10 @@ for (const row of selectDeletedProjectBatch.all(cleanupBatchSize)) {
 }
 
 const jobCleanupParameters = (timestamp) => ({
-  ...artifactAvailabilityParameters({ retentionHours: artifactHours, now: Date.parse(timestamp) }),
+  ...artifactAvailabilityParameters({
+    retentionHours: artifactHours,
+    now: Date.parse(timestamp),
+  }),
   now: timestamp,
 });
 const maxCleanupAttempts = 10;
@@ -305,7 +330,8 @@ const coordination = process.env.BACKUP_SOURCE_COORDINATION_DIR;
 const unprotectedJobSql = `${jobCleanupEligibleSql}
   AND j.id NOT IN (SELECT value FROM json_each(:protectedIds))`;
 const unprotectedJobParameters = (timestamp, ids) => ({
-  ...jobCleanupParameters(timestamp), protectedIds: JSON.stringify(ids),
+  ...jobCleanupParameters(timestamp),
+  protectedIds: JSON.stringify(ids),
 });
 const selectJobBatch = db.prepare(
   `WITH eligible AS (
@@ -328,7 +354,8 @@ const claimJob = db.prepare(
    WHERE id=? AND ${unprotectedJobSql} RETURNING id`,
 );
 async function selectJobs() {
-  const select = (ids) => selectJobBatch.all(unprotectedJobParameters(now, ids), cleanupBatchSize);
+  const select = (ids) =>
+    selectJobBatch.all(unprotectedJobParameters(now, ids), cleanupBatchSize);
   try {
     return (await withBackupJobProtection(coordination, select)) ?? [];
   } catch (error) {
@@ -369,8 +396,7 @@ for await (const record of cleanupCandidates(selectJobs)) {
           recursive: true,
           force: true,
         });
-    } else
-      await rm(jobRoot, { recursive: true, force: true });
+    } else await rm(jobRoot, { recursive: true, force: true });
     // A retired row no longer leads back to files that reappear after a crash.
     await syncRemovedAncestors(
       jobSource ? join(jobRoot, "outputs") : jobRoot,
@@ -476,27 +502,42 @@ const finishSourceRecovery = db.prepare(
 );
 let sourceRecoveryMadeProgress = false;
 for await (const source of cleanupCandidates(() =>
-  selectSourceRecoveryBatch.all({ now: new Date().toISOString() }, cleanupBatchSize),
+  selectSourceRecoveryBatch.all(
+    { now: new Date().toISOString() },
+    cleanupBatchSize,
+  ),
 )) {
-  const { deadline, deletion_error, deletion_next_attempt_at, ...snapshot } = source;
+  const { deadline, deletion_error, deletion_next_attempt_at, ...snapshot } =
+    source;
   const verification = await inspectSourceArchive(source);
-  const { state, error } = verification.state === "valid" && source.uploaded_at === null
-    ? { state: "retry", error: "Source upload was incomplete" }
-    : verification;
+  const { state, error } =
+    verification.state === "valid" && source.uploaded_at === null
+      ? { state: "retry", error: "Source upload was incomplete" }
+      : verification;
   try {
     const checkedAt = Date.now();
     const result = finishSourceRecovery.run({
-      ...snapshot, now: new Date(checkedAt).toISOString(), state, error,
-      nextAttempt: state === "retry"
-        ? sourceVerificationRetryAt(deletion_error, deletion_next_attempt_at, snapshot.updated_at,
-          checkedAt, Date.parse(deadline))
-        : null,
+      ...snapshot,
+      now: new Date(checkedAt).toISOString(),
+      state,
+      error,
+      nextAttempt:
+        state === "retry"
+          ? sourceVerificationRetryAt(
+              deletion_error,
+              deletion_next_attempt_at,
+              snapshot.updated_at,
+              checkedAt,
+              Date.parse(deadline),
+            )
+          : null,
     });
     if (result.changes === 1) sourceRecoveryMadeProgress = true;
   } catch (failure) {
     recordFailure("source-recovery", source.id, failure);
   }
-  if (error !== null) recordFailure("source-archive-verification", source.id, error);
+  if (error !== null)
+    recordFailure("source-archive-verification", source.id, error);
 }
 
 let sourcesProcessed = 0;
@@ -541,14 +582,22 @@ const finishSourceDeletion = db.prepare(
 );
 for await (const source of cleanupCandidates(claimSourceBatch)) {
   sourcesProcessed += 1;
-  const { id, storage_key: storageKey, deletion_attempts: attempts, claimedAt } = source;
+  const {
+    id,
+    storage_key: storageKey,
+    deletion_attempts: attempts,
+    claimedAt,
+  } = source;
   const claim = { id, claimedAt, claimAttempt: attempts + 1 };
   try {
     assertSafeSourceStorageKey(storageKey);
     // Fence ownership and references across removal. The status is visible
     // to other connections only after the file has been removed.
     db.exec("BEGIN IMMEDIATE");
-    const deleted = finishSourceDeletion.run({ ...claim, now: new Date().toISOString() });
+    const deleted = finishSourceDeletion.run({
+      ...claim,
+      now: new Date().toISOString(),
+    });
     if (deleted.changes !== 1)
       throw new Error("Source deletion ownership changed concurrently");
     if (storageKey === `sources/${id}/source.zip`) {
@@ -571,9 +620,12 @@ for await (const source of cleanupCandidates(claimSourceBatch)) {
     try {
       const retry = claim.claimAttempt < maxCleanupAttempts;
       const result = recordSourceDeletionFailure.run({
-        ...claim, deletionStatus: retry ? "retry" : "failed",
-        origin: source.deletion_origin ?? "automatic", attempts: claim.claimAttempt,
-        error: errorMessage(error), nextAttempt: retry ? nextRetry(claim.claimAttempt) : null,
+        ...claim,
+        deletionStatus: retry ? "retry" : "failed",
+        origin: source.deletion_origin ?? "automatic",
+        attempts: claim.claimAttempt,
+        error: errorMessage(error),
+        nextAttempt: retry ? nextRetry(claim.claimAttempt) : null,
         now: new Date().toISOString(),
       });
       if (result.changes === 1) sourceCleanupMadeProgress = true;
@@ -721,8 +773,11 @@ try {
 }
 if (auxiliaryArtifactsDeleted > 0) {
   try {
-    auxiliaryCleanupFollowUp = selectAuxiliaryBatch
-      .get(jobCleanupParameters(new Date().toISOString()), 1) !== undefined;
+    auxiliaryCleanupFollowUp =
+      selectAuxiliaryBatch.get(
+        jobCleanupParameters(new Date().toISOString()),
+        1,
+      ) !== undefined;
   } catch (error) {
     recordFailure("auxiliary-artifact-follow-up", "auxiliary-backlog", error);
   }
@@ -732,9 +787,11 @@ if (jobCleanupMadeProgress) {
   try {
     const checkedAt = new Date();
     jobCleanupFollowUp =
-      (await withBackupJobProtection(coordination, (ids) => db
-        .prepare(`SELECT 1 FROM jobs j WHERE ${unprotectedJobSql} LIMIT 1`)
-        .get(unprotectedJobParameters(checkedAt.toISOString(), ids)))) !== undefined ||
+      (await withBackupJobProtection(coordination, (ids) =>
+        db
+          .prepare(`SELECT 1 FROM jobs j WHERE ${unprotectedJobSql} LIMIT 1`)
+          .get(unprotectedJobParameters(checkedAt.toISOString(), ids)),
+      )) !== undefined ||
       (draftPreviewsScheduled === cleanupBatchSize &&
         db
           .prepare(`${eligibleDraftPreviewsSql} LIMIT 1`)
@@ -748,7 +805,8 @@ if (jobCleanupMadeProgress) {
 if (sourceCleanupMadeProgress || sourceRecoveryMadeProgress) {
   try {
     const checkedAt = new Date().toISOString();
-    sourceCleanupFollowUp = sourceRecoveryMadeProgress &&
+    sourceCleanupFollowUp =
+      sourceRecoveryMadeProgress &&
       selectSourceRecoveryBatch.get({ now: checkedAt }, 1) !== undefined;
     if (sourceCleanupMadeProgress && !sourceCleanupFollowUp) {
       const pending = await claimUnprotectedSources(
@@ -827,9 +885,21 @@ function postponeFollowUp(followUp) {
       storagePath: storageRoot,
       previous,
     })(work);
-    const { outcome, since, until } = decideStart(work, result, previous?.since);
-    if (outcome === "wait" &&
-        saveWorkRecord(path, work, { ...result, state: "waiting", since, until, checkedAt: new Date().toISOString() }))
+    const { outcome, since, until } = decideStart(
+      work,
+      result,
+      previous?.since,
+    );
+    if (
+      outcome === "wait" &&
+      saveWorkRecord(path, work, {
+        ...result,
+        state: "waiting",
+        since,
+        until,
+        checkedAt: new Date().toISOString(),
+      })
+    )
       return result.reasons;
   }
   saveWorkRecord(path, work, null);
@@ -869,21 +939,27 @@ async function* cleanupCandidates(loadBatch) {
 
 async function claimSourceBatch() {
   try {
-    return await claimUnprotectedSources(
-      coordination,
-      (protectedIds) => {
-        db.exec("BEGIN IMMEDIATE");
-        const claimedAt = new Date().toISOString();
-        const batch = selectSourceBatch.all({
-          now: claimedAt, protectedIds: JSON.stringify(protectedIds), batchSize: cleanupBatchSize,
-        });
-        const claimed = new Set(claimSources.all({
-          now: claimedAt, ids: JSON.stringify(batch.map(({ id }) => id)),
-        }).map(({ id }) => id));
-        db.exec("COMMIT");
-        return batch.filter(({ id }) => claimed.has(id)).map((source) => ({ ...source, claimedAt }));
-      },
-    );
+    return await claimUnprotectedSources(coordination, (protectedIds) => {
+      db.exec("BEGIN IMMEDIATE");
+      const claimedAt = new Date().toISOString();
+      const batch = selectSourceBatch.all({
+        now: claimedAt,
+        protectedIds: JSON.stringify(protectedIds),
+        batchSize: cleanupBatchSize,
+      });
+      const claimed = new Set(
+        claimSources
+          .all({
+            now: claimedAt,
+            ids: JSON.stringify(batch.map(({ id }) => id)),
+          })
+          .map(({ id }) => id),
+      );
+      db.exec("COMMIT");
+      return batch
+        .filter(({ id }) => claimed.has(id))
+        .map((source) => ({ ...source, claimedAt }));
+    });
   } catch (error) {
     if (db.isTransaction) db.exec("ROLLBACK");
     recordFailure("source-claim", "bounded-batch", error);
@@ -894,10 +970,16 @@ async function claimSourceBatch() {
 async function inspectSourceArchive(source) {
   try {
     assertSafeSourceStorageKey(source.storage_key);
-    await verifyStorageFile(resolve(storageRoot), source.storage_key, source, "Source archive");
+    await verifyStorageFile(
+      resolve(storageRoot),
+      source.storage_key,
+      source,
+      "Source archive",
+    );
     return { state: "valid", error: null };
   } catch (error) {
-    const invalid = error instanceof StorageFileMismatchError || error?.code === "ENOENT";
+    const invalid =
+      error instanceof StorageFileMismatchError || error?.code === "ENOENT";
     return { state: invalid ? "invalid" : "retry", error: errorMessage(error) };
   }
 }
@@ -907,12 +989,19 @@ function assertSafeSourceStorageKey(storageKey) {
     throw new Error("Unsafe source storage key");
 }
 
-function sourceVerificationRetryAt(previousError, previousRetryAt, previousCheckAt, checkedAt, deadline) {
+function sourceVerificationRetryAt(
+  previousError,
+  previousRetryAt,
+  previousCheckAt,
+  checkedAt,
+  deadline,
+) {
   // Reuse the previous scheduled delay so verification failures do not spend
   // the retry budget for file removal.
-  const previousDelay = previousError && previousRetryAt
-    ? Date.parse(previousRetryAt) - Date.parse(previousCheckAt)
-    : 0;
+  const previousDelay =
+    previousError && previousRetryAt
+      ? Date.parse(previousRetryAt) - Date.parse(previousCheckAt)
+      : 0;
   const delay = Math.min(15 * 60_000, Math.max(5 * 60_000, 2 * previousDelay));
   return new Date(Math.min(checkedAt + delay, deadline)).toISOString();
 }

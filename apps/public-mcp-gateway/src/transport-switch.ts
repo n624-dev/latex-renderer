@@ -4,12 +4,23 @@ import {
   cookieSecretBytes,
   relayConsentCookiePrefix,
 } from "@latex-renderer/contracts/request-id";
-import type { BrowserOptions, PendingFlow, SwitchRouting } from "./browser-consent.js";
+import type {
+  BrowserOptions,
+  PendingFlow,
+  SwitchRouting,
+} from "./browser-consent.js";
 import type { BrowserMessage } from "./browser-messages.js";
-import { isActiveAuthorization, type ConnectionAuthorization, type SwitchTarget } from "./connections.js";
+import {
+  isActiveAuthorization,
+  type ConnectionAuthorization,
+  type SwitchTarget,
+} from "./connections.js";
 import type { HttpsCredentials } from "./https-credential-keys.js";
 import type { verifyHttpsRenderer } from "./https-dispatch.js";
-import { registeredCallbackHosts, registeredClientLabel } from "./oauth-clients.js";
+import {
+  registeredCallbackHosts,
+  registeredClientLabel,
+} from "./oauth-clients.js";
 import { consentProof, type SwitchPairingRequest } from "./oauth-tokens.js";
 import { peerKey } from "./rate-limit.js";
 import { DispatchFailure } from "./renderer-dispatch.js";
@@ -24,7 +35,10 @@ export interface PendingSwitch extends PendingFlow {
   summary?: string;
 }
 
-export function createTransportSwitch(options: BrowserOptions, routing: SwitchRouting) {
+export function createTransportSwitch(
+  options: BrowserOptions,
+  routing: SwitchRouting,
+) {
   const { store, tokens } = options;
   const { pending, browserView, escape, redirect } = routing;
   const delivering = new Set<string>();
@@ -40,7 +54,11 @@ export function createTransportSwitch(options: BrowserOptions, routing: SwitchRo
           store.acknowledgeHttpsRevocation(item.id);
         } catch {
           // Leave the sealed credentials available to the next cleanup run.
-          console.error(JSON.stringify({ event: "public_mcp_gateway.https_revocation_pending" }));
+          console.error(
+            JSON.stringify({
+              event: "public_mcp_gateway.https_revocation_pending",
+            }),
+          );
           if (id) return false;
         } finally {
           delivering.delete(item.id);
@@ -48,12 +66,19 @@ export function createTransportSwitch(options: BrowserOptions, routing: SwitchRo
       }
       return true;
     } catch {
-      console.error(JSON.stringify({ event: "public_mcp_gateway.https_revocation_pending" }));
+      console.error(
+        JSON.stringify({
+          event: "public_mcp_gateway.https_revocation_pending",
+        }),
+      );
       return false;
     }
   }
 
-  function current(entry: PendingSwitch, grant: ConnectionAuthorization | undefined) {
+  function current(
+    entry: PendingSwitch,
+    grant: ConnectionAuthorization | undefined,
+  ) {
     return (
       grant &&
       grant.id === entry.original.id &&
@@ -72,11 +97,18 @@ export function createTransportSwitch(options: BrowserOptions, routing: SwitchRo
   async function abandon(entry: PendingSwitch) {
     pending.delete(entry.session.id);
     if (entry.pairing)
-      tokens.storage.consumeConsent(consentProof(entry.session, entry.pairing), tokens.clock());
+      tokens.storage.consumeConsent(
+        consentProof(entry.session, entry.pairing),
+        tokens.clock(),
+      );
     else await cleanup(tokens.clock(), entry.session.id);
   }
 
-  async function refuse(request: Request, entry: PendingSwitch, reason: BrowserMessage) {
+  async function refuse(
+    request: Request,
+    entry: PendingSwitch,
+    reason: BrowserMessage,
+  ) {
     await abandon(entry);
     const { page, connectionsLink } = browserView(request);
     return page(reason, connectionsLink, 409);
@@ -88,11 +120,18 @@ export function createTransportSwitch(options: BrowserOptions, routing: SwitchRo
     const transport = store.transport(original.transportId);
     const client = store.authorizationClient(original.id);
     const now = tokens.clock();
-    if (!isActiveAuthorization(original, now) || transport?.disabledAt !== null || !client)
+    if (
+      !isActiveAuthorization(original, now) ||
+      transport?.disabledAt !== null ||
+      !client
+    )
       return page("connectionUnavailable", "", 409);
     const peer = peerKey(request);
     if (routing.atCapacity(peer)) return page("busy", "", 503);
-    const lifetimeMs = Math.min(options.pairing.lifetimeMs, original.expiresAt - now);
+    const lifetimeMs = Math.min(
+      options.pairing.lifetimeMs,
+      original.expiresAt - now,
+    );
     const pairing =
       transport.endpoint.kind === "https"
         ? {
@@ -101,7 +140,9 @@ export function createTransportSwitch(options: BrowserOptions, routing: SwitchRo
             clientId: client.id,
             resource: tokens.resource,
             scopes: original.scopes,
-            ...(client.callbackHost ? { callbackHost: client.callbackHost } : {}),
+            ...(client.callbackHost
+              ? { callbackHost: client.callbackHost }
+              : {}),
           }
         : undefined;
     const session = pairing
@@ -140,7 +181,11 @@ export function createTransportSwitch(options: BrowserOptions, routing: SwitchRo
     pending.set(session.id, entry);
     response.headers.append(
       "Set-Cookie",
-      routing.cookie(`${relayConsentCookiePrefix}${session.id}`, session.browserSecret, lifetimeMs),
+      routing.cookie(
+        `${relayConsentCookiePrefix}${session.id}`,
+        session.browserSecret,
+        lifetimeMs,
+      ),
     );
     return response;
   }
@@ -180,18 +225,33 @@ export function createTransportSwitch(options: BrowserOptions, routing: SwitchRo
     const client = store.authorizationClient(original.id);
     const host =
       client &&
-      (URL.parse(client.id)?.hostname || (client.callbackHost && registeredClientLabel(client.callbackHost)));
-    const registration = client && !host ? store.dcrClient(client.id) : undefined;
-    const identity = host ? escape(host) : registration
-      ? `${text("registeredHosts")} · ${escape(registeredCallbackHosts(registration))}`
-      : text("unknownClient");
-    const route = target.kind === "agent" ? `HTTPS → ${text("agent")}` : `${text("agent")} → HTTPS`;
+      (URL.parse(client.id)?.hostname ||
+        (client.callbackHost && registeredClientLabel(client.callbackHost)));
+    const registration =
+      client && !host ? store.dcrClient(client.id) : undefined;
+    const identity = host
+      ? escape(host)
+      : registration
+        ? `${text("registeredHosts")} · ${escape(registeredCallbackHosts(registration))}`
+        : text("unknownClient");
+    const route =
+      target.kind === "agent"
+        ? `HTTPS → ${text("agent")}`
+        : `${text("agent")} → HTTPS`;
     entry.target = target;
     entry.summary = `<p><strong>${label}</strong> · ${identity}<br>${route}<br>${text("installation")} · ${escape(mcpUrl ?? instanceId)}<br>${text("account")} · ${escape(localProfileId)}<br>${text("permissions")} · ${permissions(target.scopes)}</p>`;
-    return page("changeMethod", entry.summary + form(request, entry, button("switch-confirm", "changeMethod")));
+    return page(
+      "changeMethod",
+      entry.summary +
+        form(request, entry, button("switch-confirm", "changeMethod")),
+    );
   }
 
-  async function stage(entry: PendingSwitch, mcpUrl: string, credentials: HttpsCredentials) {
+  async function stage(
+    entry: PendingSwitch,
+    mcpUrl: string,
+    credentials: HttpsCredentials,
+  ) {
     const authorizationId = entry.original.id;
     entry.expiresAt = Math.min(entry.expiresAt, credentials.expiresAt);
     try {
@@ -215,7 +275,11 @@ export function createTransportSwitch(options: BrowserOptions, routing: SwitchRo
       try {
         await options.revokeHttps(authorizationId, mcpUrl, credentials);
       } catch {
-        console.error(JSON.stringify({ event: "public_mcp_gateway.https_revocation_failed" }));
+        console.error(
+          JSON.stringify({
+            event: "public_mcp_gateway.https_revocation_failed",
+          }),
+        );
       }
       throw error;
     }
@@ -246,8 +310,13 @@ export function createTransportSwitch(options: BrowserOptions, routing: SwitchRo
     );
   }
 
-  async function failed(request: Request, entry: PendingSwitch, error: unknown) {
-    if (error instanceof RendererScopeMismatch) return refuse(request, entry, "switchPermissions");
+  async function failed(
+    request: Request,
+    entry: PendingSwitch,
+    error: unknown,
+  ) {
+    if (error instanceof RendererScopeMismatch)
+      return refuse(request, entry, "switchPermissions");
     await abandon(entry);
     return undefined;
   }
@@ -261,12 +330,14 @@ export function createTransportSwitch(options: BrowserOptions, routing: SwitchRo
     const { page, paragraph, button, connectionsLink } = browserView(request);
     if (action === "switch") return start(request, grant);
     const entry = routing.get(request, fields.get("flow"));
-    if (entry?.purpose !== "switch" || entry.original.id !== grant.id) return page("requestExpired", "", 400);
+    if (entry?.purpose !== "switch" || entry.original.id !== grant.id)
+      return page("requestExpired", "", 400);
     if (action === "switch-cancel") {
       await abandon(entry);
       return redirect(`${tokens.issuer}/oauth/connection`);
     }
-    if (!current(entry, grant)) return refuse(request, entry, "connectionUnavailable");
+    if (!current(entry, grant))
+      return refuse(request, entry, "connectionUnavailable");
     if (action === "switch-https" && entry.view.kind === "choose") {
       const renderer = fields.get("renderer");
       if (!renderer) return page("enterUrl", "", 400);
@@ -276,11 +347,20 @@ export function createTransportSwitch(options: BrowserOptions, routing: SwitchRo
         return refuse(request, entry, "rendererNotVerified");
       }
     }
-    if (action === "switch-status" && entry.pairing && entry.view.kind === "pair") {
-      if (store.pairingRefused(entry.session.id)) return refuse(request, entry, "switchPermissions");
+    if (
+      action === "switch-status" &&
+      entry.pairing &&
+      entry.view.kind === "pair"
+    ) {
+      if (store.pairingRefused(entry.session.id))
+        return refuse(request, entry, "switchPermissions");
       const proof = consentProof(entry.session, entry.pairing);
       const approved = options.pairing.approvedGrant(proof);
-      if (!approved) return page("waiting", form(request, entry, button("switch-status", "checkApproval")));
+      if (!approved)
+        return page(
+          "waiting",
+          form(request, entry, button("switch-status", "checkApproval")),
+        );
       return review(
         request,
         entry,
@@ -289,17 +369,27 @@ export function createTransportSwitch(options: BrowserOptions, routing: SwitchRo
         approved.localProfileId,
       );
     }
-    if (action !== "switch-confirm" || !entry.target) return page("invalidRequest", "", 400);
+    if (action !== "switch-confirm" || !entry.target)
+      return page("invalidRequest", "", 400);
     const target = entry.target;
     if (target.kind === "agent") {
-      const busy = () => page("busy", (entry.summary ?? "") + form(request, entry, button("switch-confirm", "changeMethod")), 503);
+      const busy = () =>
+        page(
+          "busy",
+          (entry.summary ?? "") +
+            form(request, entry, button("switch-confirm", "changeMethod")),
+          503,
+        );
       if (entry.verifying) return busy();
       entry.verifying = true;
       let verified;
       try {
         verified = await options.verifyAgentGrant?.(target, request.signal);
       } catch (error) {
-        if (error instanceof DispatchFailure && error.code === "renderer_upgrade_required")
+        if (
+          error instanceof DispatchFailure &&
+          error.code === "renderer_upgrade_required"
+        )
           return await refuse(request, entry, "updateRequired");
         // Without an answer the approval still stands, so it can be confirmed again.
         return busy();
@@ -314,9 +404,13 @@ export function createTransportSwitch(options: BrowserOptions, routing: SwitchRo
     if (!store.switchTransport(entry.original, target, tokens.clock()))
       return refuse(request, entry, "connectionUnavailable");
     pending.delete(entry.session.id);
-    if (target.kind === "https") void options.deliverAgentRevocations(grant.transportId);
+    if (target.kind === "https")
+      void options.deliverAgentRevocations(grant.transportId);
     else if (!(await cleanup(tokens.clock(), entry.session.id)))
-      return page("changeMethod", paragraph("switchRevocationPending") + connectionsLink);
+      return page(
+        "changeMethod",
+        paragraph("switchRevocationPending") + connectionsLink,
+      );
     return redirect(`${tokens.issuer}/oauth/connection`);
   }
 

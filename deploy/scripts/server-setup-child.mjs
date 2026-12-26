@@ -51,9 +51,12 @@ export async function runServerSetupChild(
         },
         stdio: ["pipe", maxOutputBytes ? "pipe" : "ignore", "ignore"],
       };
-      const child = guarded && command === "/usr/sbin/runuser"
-        ? guarded.spawnAsUser(args, options)
-        : guarded ? guarded.spawnSystem(command, args, options) : spawn(command, args, options);
+      const child =
+        guarded && command === "/usr/sbin/runuser"
+          ? guarded.spawnAsUser(args, options)
+          : guarded
+            ? guarded.spawnSystem(command, args, options)
+            : spawn(command, args, options);
       const chunks = [];
       let length = 0,
         failure = null,

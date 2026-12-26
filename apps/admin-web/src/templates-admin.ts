@@ -1,34 +1,43 @@
 import { readBrowserAsset } from "./browser-assets.js";
 import { styles } from "./assets/styles.js";
 import { assetHash } from "./asset-url.js";
-import { localizedAdminScript, localizedAdminRenderScript } from "./assets/admin-script.js";
+import {
+  localizedAdminScript,
+  localizedAdminRenderScript,
+} from "./assets/admin-script.js";
 import { adminBrowserPages } from "./browser-pages.js";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { adminLabels, type AdminMessage } from "./admin-messages.js";
 import { appLabels } from "./app-messages.js";
-import { escapeHtml, siteLanguagePicker, siteMessageMetadata } from "./templates-shared.js";
+import {
+  escapeHtml,
+  siteLanguagePicker,
+  siteMessageMetadata,
+} from "./templates-shared.js";
 
 function header(page: string, controls: string, locale: DisplayLocale): string {
   const t = adminLabels(locale);
   const links = [
-  ["dashboard", t("overview"), "/admin/"],
-  ["users", t("users"), "/admin/users/"],
-  ["accounts", t("serviceAccounts"), "/admin/service-accounts/"],
-  ["keys", t("apiKeys"), "/admin/api-keys/"],
-  ["jobs", t("jobs"), "/admin/jobs/"],
-  ["sources", t("inputFiles"), "/admin/sources/"],
-  ["tex", t("texEnvironment"), "/admin/tex-environment/"],
-  ["updates", t("updates"), "/admin/updates/"],
-  ["system", t("system"), "/admin/system/"],
-  ["audit", t("auditLog"), "/admin/audit-logs/"],
-  ["docs", t("apiDocumentation"), "/admin/docs/"],
-] as const;
+    ["dashboard", t("overview"), "/admin/"],
+    ["users", t("users"), "/admin/users/"],
+    ["accounts", t("serviceAccounts"), "/admin/service-accounts/"],
+    ["keys", t("apiKeys"), "/admin/api-keys/"],
+    ["jobs", t("jobs"), "/admin/jobs/"],
+    ["sources", t("inputFiles"), "/admin/sources/"],
+    ["tex", t("texEnvironment"), "/admin/tex-environment/"],
+    ["updates", t("updates"), "/admin/updates/"],
+    ["system", t("system"), "/admin/system/"],
+    ["audit", t("auditLog"), "/admin/audit-logs/"],
+    ["docs", t("apiDocumentation"), "/admin/docs/"],
+  ] as const;
   return `<header class="site-header"><strong><a href="/admin/">${escapeHtml(t("latexRendererAdministration"))}</a></strong><nav class="admin-nav" aria-label="${escapeHtml(t("administrationNavigation"))}">${links.map(([id, label, url]) => `<a href="${url}"${id === page ? ' aria-current="page"' : ""}>${escapeHtml(label)}</a>`).join("")}</nav><div class="header-meta">${siteLanguagePicker(locale, (choice) => `?locale=${choice}`)}<a class="button secondary" href="/app/">${escapeHtml(t("convertToPdf"))}</a>${controls ? `<button type="button" id="refresh" class="secondary">${escapeHtml(t("refresh"))}</button>` : ""}<details class="header-options"><summary>${escapeHtml(t("accountAndAppearance"))}</summary><div class="stack">${controls}<button type="button" class="secondary" data-theme-toggle>${escapeHtml(t("themeSystem"))}</button><button ${page === "docs" || page === "render" ? "data-session-logout" : 'id="logout"'} type="button" class="secondary">${escapeHtml(t("signOut"))}</button></div></details></div></header>`;
 }
 
 export function adminPage(page: string, locale: DisplayLocale = "ja"): string {
   const t = adminLabels(locale);
-  const scriptQuery = new URLSearchParams(locale === "ja" ? { page } : { locale, page });
+  const scriptQuery = new URLSearchParams(
+    locale === "ja" ? { page } : { locale, page },
+  );
   const view = adminBrowserPages.find((name) => name === page);
   scriptQuery.set("v", assetHash(localizedAdminScript(locale, view)));
   const engineLabel =
@@ -48,15 +57,25 @@ export function adminRenderPage(locale: DisplayLocale = "ja"): string {
 
 export function adminDocsPage(locale: DisplayLocale = "ja"): string {
   const t = adminLabels(locale);
-  const text = (key: AdminMessage, slots: Readonly<Record<string, string>> = {}) =>
-    escapeHtml(t(key)).replaceAll(/\{([a-zA-Z][a-zA-Z0-9]*)\}/g, (match, name: string) =>
-      Object.hasOwn(slots, name) ? slots[name] ?? match : match,
+  const text = (
+    key: AdminMessage,
+    slots: Readonly<Record<string, string>> = {},
+  ) =>
+    escapeHtml(t(key)).replaceAll(
+      /\{([a-zA-Z][a-zA-Z0-9]*)\}/g,
+      (match, name: string) =>
+        Object.hasOwn(slots, name) ? (slots[name] ?? match) : match,
     );
   const code = (value: string) => `<code>${escapeHtml(value)}</code>`;
   const adminScopes = [
-    "admin:users:read/write", "admin:service-accounts:read/write",
-    "admin:api-keys:read/write", "admin:jobs:read/write",
-    "admin:system:read/write", "admin:audit:read",
-  ].map(code).join(", ");
+    "admin:users:read/write",
+    "admin:service-accounts:read/write",
+    "admin:api-keys:read/write",
+    "admin:jobs:read/write",
+    "admin:system:read/write",
+    "admin:audit:read",
+  ]
+    .map(code)
+    .join(", ");
   return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8">${siteMessageMetadata(locale)}<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escapeHtml(t("adminApiDocumentationLatexRenderer"))}</title><link rel="stylesheet" href="/admin/assets/styles.css?v=${assetHash(styles)}"><script data-cfasync="false" src="/admin/assets/site.js?v=${assetHash(readBrowserAsset("site"))}"></script></head><body><a class="skip-link" href="#main-content">${escapeHtml(t("skipToContent"))}</a>${header("docs", "", locale)}<main id="main-content"><p id="session-error" role="alert"></p><div class="hero docs-hero"><h1>${escapeHtml(t("adminApiDocumentation"))}</h1></div><section><h2>${escapeHtml(t("authentication"))}</h2><p>${text("adminCliAuthentication")}</p><details><summary>${escapeHtml(t("authenticationAndPermissions"))}</summary><p>${text("browserAuthenticationDetails")}</p></details><div class="actions"><a class="button secondary" href="/admin/openapi/admin.openapi.yaml" download>${escapeHtml(t("downloadAdminOpenapiSpecification"))}</a></div></section><section><h2>${escapeHtml(t("features"))}</h2><div class="grid"><article><h3>${escapeHtml(t("users"))}</h3><p>${escapeHtml(t("addUsersChangeDisplayNamesAnd"))}</p></article><article><h3>${escapeHtml(t("serviceAccounts"))}</h3><p>${escapeHtml(t("addAndEditAccountsChangeTheir"))}</p></article><article><h3>${escapeHtml(t("apiKeys"))}</h3><p>${escapeHtml(t("issueRotateAndRevokeKeysOnly"))}</p></article><article><h3>${escapeHtml(t("jobs"))}</h3><p>${escapeHtml(t("viewDetailsCancelRetryOrDelete"))}</p></article><article><h3>${escapeHtml(t("texEnvironment"))}</h3><p>${escapeHtml(t("manageTexLiveImagesLanguagesUpdates"))}</p></article><article><h3>${escapeHtml(t("system"))}</h3><p>${escapeHtml(t("limitsMaintenanceWorkerStatusAndSigning"))}</p></article><article><h3>${escapeHtml(t("auditLog"))}</h3><p>${escapeHtml(t("reviewTheActorTargetResultAnd"))}</p></article></div></section><section><h2>${escapeHtml(t("apiKeyScopePolicy"))}</h2><p>${escapeHtml(t("unknownScopesAndKeysCombiningRender"))}</p><ul><li>${text("renderCreateScope", { scope: code("render:create") })}</li><li>${text("renderReadScope", { scope: code("render:read:own") })}</li><li>${text("administrativeScopes", { scopes: adminScopes, systemScope: code("admin:system:*") })}</li><li>${text("appUpdateScope", { scope: code("admin:update:read/write") })}</li><li>${text("texEnvironmentScope", { scope: code("admin:tex-environment:read/write") })}</li><li>${text("emergencyAdminScope", { scope: code("admin:*") })}</li></ul></section><section><h2>${escapeHtml(t("signingKeyRotation"))}</h2><details><summary>${escapeHtml(t("keyRotationProcedureAndPrecautions"))}</summary><ol><li>${escapeHtml(t("installANewKeyIdAnd"))}</li><li>${text("changeSigningKeyId")}</li><li>${escapeHtml(t("keepTheOldKeyFileFor"))}</li><li>${escapeHtml(t("deleteTheOldKeyFileAfter"))}</li></ol><p>${escapeHtml(t("theApiRejectsRevocationOfThe"))}</p></details></section><section><h2>${escapeHtml(t("removedRoutes"))}</h2><ul><li>${text("removedUnlockRoute", { oldRoute: code("POST /users/{id}/unlock"), enable: code("enable"), disable: code("disable") })}</li><li>${text("removedDeleteKeyRoute", { oldRoute: code("DELETE /api-keys/{id}"), revokeRoute: code("POST /api-keys/{id}/revoke") })}</li></ul></section></main></body></html>`;
 }

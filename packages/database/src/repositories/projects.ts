@@ -296,8 +296,7 @@ export class ProjectsRepository {
     const row = this.db
       .prepare("SELECT authoring_profile FROM project_revisions WHERE id=?")
       .get(revisionId) as
-      | Pick<ProjectRevisionRow, "authoring_profile">
-      | undefined;
+      Pick<ProjectRevisionRow, "authoring_profile"> | undefined;
     return row?.authoring_profile ?? undefined;
   }
 

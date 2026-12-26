@@ -58,11 +58,16 @@ import { setupOutputStatus } from "./server-setup-wizard.mjs";
 export { setupOutputStatus };
 
 export async function setupHostOutputStatus() {
-  const contents = await readFile("/etc/latex-renderer/renderer.env", "utf8").catch((error) => {
+  const contents = await readFile(
+    "/etc/latex-renderer/renderer.env",
+    "utf8",
+  ).catch((error) => {
     if (error.code !== "ENOENT") throw error;
     return null;
   });
-  return contents === null ? null : setupOutputStatus(importServerRuntimeReview(contents));
+  return contents === null
+    ? null
+    : setupOutputStatus(importServerRuntimeReview(contents));
 }
 
 const slots = [
@@ -142,7 +147,9 @@ export async function readSetupHost({ includeInventory = false } = {}) {
     throw new Error("Server setup requires the existing managed database path");
   return {
     current,
-    ...(includeInventory ? { inventory: await readSettingsInventory(contents, gid) } : {}),
+    ...(includeInventory
+      ? { inventory: await readSettingsInventory(contents, gid) }
+      : {}),
     overrides: await readSetupRuntimeOverrides(current),
     configuredEnvironment: [...contents.matchAll(/^([A-Z][A-Z0-9_]*)=/gm)].map(
       ([, name]) => name,
@@ -289,7 +296,8 @@ export function createExistingSetupWizardHost(
     apply = applySetupOperation,
     requireIdle = requireSetupIdle,
     settings = async () => {
-      const { overrides, configuredEnvironment, inventory } = await readSetupHost({ includeInventory: true });
+      const { overrides, configuredEnvironment, inventory } =
+        await readSetupHost({ includeInventory: true });
       return { overrides, configuredEnvironment, inventory };
     },
   } = {},

@@ -151,17 +151,20 @@ export class RendererClient {
     zipPath: string,
     size: number,
   ): Promise<void> {
-    const response = await transportFetch(this.credentialTarget(ticket.uploadUrl), {
-      method: "PUT",
-      headers: {
-        Authorization: `Bearer ${ticket.uploadTicket}`,
-        "Content-Type": "application/zip",
-        "Content-Length": String(size),
-      },
-      body: Readable.toWeb(createReadStream(zipPath)) as ReadableStream,
-      duplex: "half",
-      redirect: "error",
-    } as RequestInit & { duplex: "half" });
+    const response = await transportFetch(
+      this.credentialTarget(ticket.uploadUrl),
+      {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${ticket.uploadTicket}`,
+          "Content-Type": "application/zip",
+          "Content-Length": String(size),
+        },
+        body: Readable.toWeb(createReadStream(zipPath)) as ReadableStream,
+        duplex: "half",
+        redirect: "error",
+      } as RequestInit & { duplex: "half" },
+    );
     if (!response.ok) await throwResponse(response);
   }
   async sourceLimits(
@@ -328,14 +331,24 @@ export class RendererClient {
     });
     return projectDetailSchema.parse(await responseJson(response));
   }
-  async projectFinalVersion(projectId: string, update?: ProjectFinalVersionUpdate) {
-    const url = new URL(`${PUBLIC_API_PREFIX}/projects/${encodeURIComponent(projectId)}/final-version`, this.#baseUrl);
+  async projectFinalVersion(
+    projectId: string,
+    update?: ProjectFinalVersionUpdate,
+  ) {
+    const url = new URL(
+      `${PUBLIC_API_PREFIX}/projects/${encodeURIComponent(projectId)}/final-version`,
+      this.#baseUrl,
+    );
     const response = await transportFetch(url, {
-      ...(update === undefined ? { headers: noStoreRequestHeaders(this.headers()) } : {
-        method: "PATCH", headers: this.headers({ "Content-Type": "application/json" }),
-        body: JSON.stringify(update),
-      }),
-      cache: "no-store", redirect: "error",
+      ...(update === undefined
+        ? { headers: noStoreRequestHeaders(this.headers()) }
+        : {
+            method: "PATCH",
+            headers: this.headers({ "Content-Type": "application/json" }),
+            body: JSON.stringify(update),
+          }),
+      cache: "no-store",
+      redirect: "error",
     });
     return projectFinalVersionSchema.parse(await responseJson(response));
   }
@@ -447,55 +460,66 @@ export class RendererClient {
           url.searchParams.set(key, JSON.stringify(value));
       }
     const hasBody = route.method !== "GET";
-    const evidence = operation === "get_render_manifest"
-      ? {
-          prefer: localMcpManifestStageDatesPreference,
-          fallback: localMcpManifestResourcesPreference,
-          field: "pdfFontResources",
-        }
-      : operation === "compare_render_quality"
+    const evidence =
+      operation === "get_render_manifest"
         ? {
-            prefer: localMcpPdfComparisonDatesPreference,
-            fallback: localMcpSplitPdfComparisonPreference,
-            field: "pageInfo",
+            prefer: localMcpManifestStageDatesPreference,
+            fallback: localMcpManifestResourcesPreference,
+            field: "pdfFontResources",
           }
-        : undefined;
-    const request = (prefer?: string) => transportFetch(url, {
-      method: route.method,
-      headers: noStoreRequestHeaders(
-        this.headers({
-          ...(hasBody ? { "Content-Type": "application/json" } : {}),
-          ...(prefer ? { Prefer: prefer } : {}),
-          ...(operation === "get_renderer_capabilities"
-            ? { Prefer: localMcpOperationAvailabilityPreference }
-            : {}),
-          ...(operation === "get_render_diagnostics"
-            ? { Prefer: localMcpDiagnosticsLogDigestPreference }
-            : {}),
-          ...(operation === "check_document_requirements" ||
-          operation === "probe_document_requirements"
-            ? { Prefer: localMcpDocumentRequirementsPreference }
-            : {}),
-          ...(operation === "apply_project_revision_cleanup" ||
-          operation === "get_project_revision_cleanup_status"
-            ? { Prefer: localMcpCleanupRetentionPreference }
-            : {}),
-        }),
-      ),
-      cache: "no-store",
-      redirect: "error",
-      ...(hasBody ? { body: JSON.stringify(body) } : {}),
-      ...(options.signal === undefined ? {} : { signal: options.signal }),
-    });
-    const response = await request(evidence?.prefer ??
-      (storageDiagnostics === "v2" ? storageDiagnosticsPreference : undefined));
+        : operation === "compare_render_quality"
+          ? {
+              prefer: localMcpPdfComparisonDatesPreference,
+              fallback: localMcpSplitPdfComparisonPreference,
+              field: "pageInfo",
+            }
+          : undefined;
+    const request = (prefer?: string) =>
+      transportFetch(url, {
+        method: route.method,
+        headers: noStoreRequestHeaders(
+          this.headers({
+            ...(hasBody ? { "Content-Type": "application/json" } : {}),
+            ...(prefer ? { Prefer: prefer } : {}),
+            ...(operation === "get_renderer_capabilities"
+              ? { Prefer: localMcpOperationAvailabilityPreference }
+              : {}),
+            ...(operation === "get_render_diagnostics"
+              ? { Prefer: localMcpDiagnosticsLogDigestPreference }
+              : {}),
+            ...(operation === "check_document_requirements" ||
+            operation === "probe_document_requirements"
+              ? { Prefer: localMcpDocumentRequirementsPreference }
+              : {}),
+            ...(operation === "apply_project_revision_cleanup" ||
+            operation === "get_project_revision_cleanup_status"
+              ? { Prefer: localMcpCleanupRetentionPreference }
+              : {}),
+          }),
+        ),
+        cache: "no-store",
+        redirect: "error",
+        ...(hasBody ? { body: JSON.stringify(body) } : {}),
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+      });
+    const response = await request(
+      evidence?.prefer ??
+        (storageDiagnostics === "v2"
+          ? storageDiagnosticsPreference
+          : undefined),
+    );
     const value = await authoringResponse(response, route.resource === "job");
     if (
-      evidence && response.status === 200 &&
-      typeof value === "object" && value !== null &&
+      evidence &&
+      response.status === 200 &&
+      typeof value === "object" &&
+      value !== null &&
       !Object.hasOwn(value, evidence.field)
     )
-      return authoringResponse(await request(evidence.fallback), route.resource === "job");
+      return authoringResponse(
+        await request(evidence.fallback),
+        route.resource === "job",
+      );
     return value;
   }
   async downloadProjectRevisionSource(
@@ -565,18 +589,27 @@ export class RendererClient {
       response.headers.get("Content-Digest") ?? "",
     )?.[1];
     if (
-      response.status !== 200 || response.headers.get("Content-Type") !== mimeType ||
-      !/^\d+$/.test(length) || !Number.isSafeInteger(size) || digest === undefined
+      response.status !== 200 ||
+      response.headers.get("Content-Type") !== mimeType ||
+      !/^\d+$/.test(length) ||
+      !Number.isSafeInteger(size) ||
+      digest === undefined
     ) {
       await response.body?.cancel();
-      throw new AppError("INVALID_ARTIFACT_METADATA", "Source size and SHA-256 are required", 502);
+      throw new AppError(
+        "INVALID_ARTIFACT_METADATA",
+        "Source size and SHA-256 are required",
+        502,
+      );
     }
     const sha256 = Buffer.from(digest, "base64").toString("hex");
     const body = response.body;
     if (body === null)
       throw new AppError("EMPTY_DOWNLOAD", "Source response body is empty");
     try {
-      await save((output) => writeVerifiedDownload(body, output, { size, sha256 }, options.signal));
+      await save((output) =>
+        writeVerifiedDownload(body, output, { size, sha256 }, options.signal),
+      );
     } catch (error) {
       await body.cancel().catch(() => undefined);
       throw error;
@@ -767,7 +800,9 @@ export class RendererClient {
     const response = await transportFetch(
       freshUrl(this.credentialTarget(new URL(path, base))),
       {
-        headers: noStoreRequestHeaders(this.headers({ Authorization: `Bearer ${ticket}` })),
+        headers: noStoreRequestHeaders(
+          this.headers({ Authorization: `Bearer ${ticket}` }),
+        ),
         cache: "no-store",
         redirect: "error",
         ...(options?.signal === undefined ? {} : { signal: options.signal }),
@@ -874,7 +909,9 @@ export class RendererClient {
           ? AbortSignal.any([options.signal, timeout])
           : timeout;
       const response = await transportFetch(freshUrl(target), {
-        headers: noStoreRequestHeaders(this.headers({ Authorization: `Bearer ${ticket}` })),
+        headers: noStoreRequestHeaders(
+          this.headers({ Authorization: `Bearer ${ticket}` }),
+        ),
         cache: "no-store",
         redirect: "error",
         signal,
@@ -942,7 +979,9 @@ export class RendererClient {
         502,
       );
     const response = await transportFetch(freshUrl(target), {
-      headers: noStoreRequestHeaders(this.headers({ Authorization: `Bearer ${ticket}` })),
+      headers: noStoreRequestHeaders(
+        this.headers({ Authorization: `Bearer ${ticket}` }),
+      ),
       cache: "no-store",
       redirect: "error",
       ...(options?.signal === undefined ? {} : { signal: options.signal }),
@@ -1012,8 +1051,12 @@ export class RendererClient {
   ): Record<string, string> {
     return {
       Authorization: `Bearer ${this.apiKey}`,
-      ...(this.#displayLocale ? { "Accept-Language": this.#displayLocale } : {}),
-      ...(this.#storageDiagnostics === "v2" ? { Prefer: storageDiagnosticsPreference } : {}),
+      ...(this.#displayLocale
+        ? { "Accept-Language": this.#displayLocale }
+        : {}),
+      ...(this.#storageDiagnostics === "v2"
+        ? { Prefer: storageDiagnosticsPreference }
+        : {}),
       ...extra,
     };
   }
@@ -1030,14 +1073,22 @@ async function writeVerifiedDownload(
     transform(chunk: Buffer, _encoding, callback) {
       size += chunk.length;
       if (size > expected.size)
-        return callback(new AppError("ARTIFACT_INTEGRITY_MISMATCH", "Artifact exceeds its advertised size", 502));
+        return callback(
+          new AppError(
+            "ARTIFACT_INTEGRITY_MISMATCH",
+            "Artifact exceeds its advertised size",
+            502,
+          ),
+        );
       hash.update(chunk);
       callback(null, chunk);
     },
   });
   try {
     await pipeline(
-      Readable.fromWeb(body as import("node:stream/web").ReadableStream<Uint8Array>),
+      Readable.fromWeb(
+        body as import("node:stream/web").ReadableStream<Uint8Array>,
+      ),
       verifier,
       output,
       signal === undefined ? {} : { signal },
@@ -1117,7 +1168,8 @@ function readJsonBody(response: Response): Promise<unknown> {
   return (response.json() as Promise<unknown>).catch((error: unknown) => {
     // Only a body that is not JSON is an invalid response. A connection
     // that fails while the body is read stays a transport failure.
-    if (!(error instanceof SyntaxError)) throw normalizeConnectionFailure(error);
+    if (!(error instanceof SyntaxError))
+      throw normalizeConnectionFailure(error);
     return {
       error: {
         code: "INVALID_RESPONSE",
@@ -1193,12 +1245,13 @@ function throwFromValue(status: number, value: unknown): never {
       }
     ).error;
     if (typeof error?.code === "string" && typeof error.message === "string") {
-      const quota = error.code === "USER_STORAGE_QUOTA" ||
+      const quota =
+        error.code === "USER_STORAGE_QUOTA" ||
         isDraftReplyQuotaErrorCode(error.code) ||
         (error.code === "PREVIEW_FAILED" &&
           error.previewErrorCode === "USER_STORAGE_QUOTA_EXCEEDED")
-        ? storageQuotaDiagnosticSchema.safeParse(error.details).data
-        : undefined;
+          ? storageQuotaDiagnosticSchema.safeParse(error.details).data
+          : undefined;
       throw new AppError(
         error.code,
         error.message,

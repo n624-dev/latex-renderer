@@ -318,7 +318,10 @@ describe.skipIf(process.platform === "win32")(
       const f = await fixture();
       const { result, output } = await f.run(
         {
-          [`${origin}/latest.json`]: { ...pointer, canonicalDate: "2027-12-31" },
+          [`${origin}/latest.json`]: {
+            ...pointer,
+            canonicalDate: "2027-12-31",
+          },
         },
         "latest",
         { FIXTURE_NOW: "2028-01-01T00:00:00.000Z" },
@@ -346,7 +349,11 @@ describe.skipIf(process.platform === "win32")(
 describe.skipIf(process.platform === "win32")(
   "snapshot selection from the archive",
   () => {
-    const select = async (requested: string, today: string, release: number) => {
+    const select = async (
+      requested: string,
+      today: string,
+      release: number,
+    ) => {
       const root = await mkdtemp(join(tmpdir(), "texlive-archive-"));
       roots.push(root);
       await writeFile(
