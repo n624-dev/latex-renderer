@@ -496,6 +496,7 @@ const probeFontNamePattern = /^[\p{L}\p{N} ._+-]{1,100}$/u;
 const probeFontName = z
   .string()
   .min(1)
+  .max(100)
   .refine((name) => probeFontNamePattern.test(name) && name.trim() === name);
 // Bump when document check or probe semantics change. Wire and inventory
 // format versions are independent of this cache version.

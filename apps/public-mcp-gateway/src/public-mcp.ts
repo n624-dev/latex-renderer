@@ -799,7 +799,8 @@ function describeRecovery(result: unknown): string | undefined {
   return lines.length ? lines.join("\n") : undefined;
 }
 
-const maxResultTextLength = 80_000;
+// Lists without pages, such as the files of a large draft, must fit.
+const maxResultTextLength = 400_000;
 
 /** The structured result as JSON for clients that show the model only text. */
 function resultText(structuredContent: Record<string, unknown>): string {
