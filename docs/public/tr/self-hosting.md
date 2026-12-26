@@ -253,13 +253,13 @@ Makineye özgü ayar ve sırlar uygulamanın ve Git çalışma ağacının dış
 
 ## Tar arşivinden elle kurulum ve eski sürümler {#手動配置-旧版向けの構築手順-tarball-導入}
 
-APT ve `sudo /usr/bin/n624-latex server setup` kullanıldığında sihirbaz arşiv çıkarma, ana makine hazırlığı ve sahip kaydını yürütür veya yönlendirir. `v1.8.2` dağıtımını elle yapıyorsanız ya da erişim sınırlarını veya kimlik doğrulama değişikliğini inceleyecekseniz aşağıdaki bölümü açın.
+APT ve `sudo /usr/bin/n624-latex server setup` kullanıldığında sihirbaz arşiv çıkarma, ana makine hazırlığı ve sahip kaydını yürütür veya yönlendirir. `v1.9.0` dağıtımını elle yapıyorsanız ya da erişim sınırlarını veya kimlik doğrulama değişikliğini inceleyecekseniz aşağıdaki bölümü açın.
 
-> [!DETAILS] v1.8.2 ile indirme, doğrulama, dağıtma ve sahip kaydı
+> [!DETAILS] v1.9.0 ile indirme, doğrulama, dağıtma ve sahip kaydı
 >
-> Yeni elle kurulumda kararlı [v1.8.2](https://github.com/n624-dev/latex-renderer/releases/tag/v1.8.2) sürümünün `latex-renderer-server-1.8.2-managed.tar.gz` arşivini kullanın. Yayımlanınca etiket ve dosyalar değişmez. Geliştirme dalı `main` üzerinden doğrudan dağıtım ve TeX’in yerel `docker build` işlemi desteklenen işletim kapsamında değildir.
+> Yeni elle kurulumda kararlı [v1.9.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.9.0) sürümünün `latex-renderer-server-1.9.0-managed.tar.gz` arşivini kullanın. Yayımlanınca etiket ve dosyalar değişmez. Geliştirme dalı `main` üzerinden doğrudan dağıtım ve TeX’in yerel `docker build` işlemi desteklenen işletim kapsamında değildir.
 >
-> ### v1.8.2 sürümünü indirip doğrulama {#v1-6-9をダウンロードして検証}
+> ### v1.9.0 sürümünü indirip doğrulama {#v1-6-9をダウンロードして検証}
 >
 > `asset=` değerini `version=` ile eşleştirin. v1.8 ve sonraki sürümlerde `latex-renderer-server-$version-managed.tar.gz` kullanın. Önceki sürümlerde dosya adından `-managed` kısmını çıkarın.
 >
@@ -268,7 +268,7 @@ APT ve `sudo /usr/bin/n624-latex server setup` kullanıldığında sihirbaz arş
 > Normal kullanıcı olarak aşağıdakileri aynı Bash oturumunda çalıştırın. GitHub Releases SHA-256 değeri ve GitHub Actions kaynak imzası doğrulanır. Kaynak doğrulama verileri GitHub hesabı veya belirteci gerekmeden genel API’den `gh` aracına iletilir. Bir adım başarısız olursa `bundle_root` tanımsız kalır. Nedeni düzeltip yeniden deneyin.
 >
 > ```bash
-> version=1.8.2
+> version=1.9.0
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root
