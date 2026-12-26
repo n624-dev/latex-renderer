@@ -1,3 +1,4 @@
+import { browserFetch } from "../request-error.js";
 import { bindPassword, passwordError, passwordField } from "./password.js";
 import { statusBadge } from "../status.js";
 import {
@@ -47,14 +48,14 @@ export function createUsers({
   const userLabel = (user: UserRow) =>
     user.display_name + (user.email ? " (" + user.email + ")" : "");
   const userSearch = (prefix: string, label: string) =>
-    `<div class="wide"><label>${esc(label)}<input data-${prefix}-query maxlength="200" autocomplete="off"></label>
+    `<div class="wide stack"><label>${esc(label)}<input data-${prefix}-query maxlength="200" autocomplete="off"></label>
     <div class="actions"><button type="button" class="secondary" data-${prefix}-search>${esc(adminMessage("search"))}</button>
     <button type="button" class="secondary" data-${prefix}-next>${esc(adminMessage("nextUsers"))}</button></div>
     <p data-${prefix}-error role="status"></p></div>`;
   async function users() {
     out.replaceChildren();
     dailyHeader(out);
-    const response = await fetch("/auth/config", {
+    const response = await browserFetch("/auth/config", {
       credentials: "same-origin",
       cache: "no-store",
     });
@@ -460,7 +461,7 @@ export function createUsers({
             </div>`,
                   summary: adminMessage("requestAdvanced"),
                   fields: `<input type="hidden" name="authenticationType" value="external">
-              <dl class="details"><dt>${esc(adminMessage("identityProvider"))}</dt><dd>${esc(providerName(oidc ? "oidc" : "cloudflare-access"))}</dd></dl>
+              <dl class="details after-block"><dt>${esc(adminMessage("identityProvider"))}</dt><dd>${esc(providerName(oidc ? "oidc" : "cloudflare-access"))}</dd></dl>
               ${fields}
               <label>${esc(adminMessage("externalUserIdentifierSubject"))}<input name="subject" required maxlength="500" autocomplete="off"></label>
               <label>${esc(adminMessage("usernameAtTheIdentityProviderOptional"))}<input name="preferredUsername" maxlength="500" autocomplete="off"></label>`,
@@ -908,7 +909,7 @@ export function createUsers({
         ],
         [
           adminMessage("owner"),
-          "sub",
+          "sub named",
           (x) =>
             esc(owners.get(x.owner_user_id)?.display_name || x.owner_user_id),
         ],

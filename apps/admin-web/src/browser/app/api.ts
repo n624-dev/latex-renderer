@@ -1,3 +1,4 @@
+import { requestError } from "../request-error.js";
 import { loginLink, recordSignIn } from "../login-link.js";
 import {
   sessionRecovery,
@@ -59,7 +60,7 @@ export async function json(
         status: response.status,
       });
     try {
-      const body = (await response.json()) as {
+      const body = (await response.json().catch(requestError)) as {
         error?: {
           code?: string;
           message?: string;
@@ -85,7 +86,9 @@ export async function json(
     error.status = response.status;
     throw error;
   }
-  return response.status === 204 ? null : ((await response.json()) as unknown);
+  return response.status === 204
+    ? null
+    : ((await response.json().catch(requestError)) as unknown);
 }
 
 export async function establishSession(fetcher: Fetcher) {
@@ -97,7 +100,7 @@ export async function establishSession(fetcher: Fetcher) {
     location.replace(loginLink());
     return false;
   }
-  const session = (await response.json()) as {
+  const session = (await response.json().catch(requestError)) as {
     csrfToken?: string;
     error?: { message?: string; code?: string };
   };

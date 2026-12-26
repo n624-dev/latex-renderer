@@ -91,7 +91,8 @@ it.each(["pdf.mjs", "pdf.worker.mjs"])(
       });
       try {
         const editorUrl = fixture.origin + fixture.editorPath;
-        await page.clock.install();
+        const start = Date.now();
+        await page.clock.install({ time: start });
         await page.addInitScript(() => {
           const preference = "latex-renderer-editor-preview-format";
           if (localStorage.getItem(preference) === null)
@@ -140,9 +141,7 @@ it.each(["pdf.mjs", "pdf.worker.mjs"])(
         );
 
         const saved = fixture.state.text;
-        await page.clock.pauseAt(
-          (await page.evaluate(() => Date.now())) + 1000,
-        );
+        await page.clock.pauseAt(start + 60_000);
         await source.focus();
         await page.keyboard.insertText("% Unsaved during update\n");
         const edited = await source.textContent();

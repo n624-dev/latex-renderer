@@ -7,7 +7,7 @@ navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
 revision: "506831c6b6d7"
-translatedFrom: "3f8a74ba9d41"
+translatedFrom: "a9517fa46538"
 ---
 
 ## PDF-tiedoston luominen selaimessa {#ブラウザでpdfへ変換}

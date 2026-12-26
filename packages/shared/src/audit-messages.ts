@@ -228,7 +228,7 @@ const ja: typeof en = {
   "worker.resumed": "ワーカーを再開しました",
   "worker.drained": "ワーカーが新規受付を停止しました",
   "api_key.revoked": "APIキーを失効しました",
-  "api_key.rotated": "APIキーをローテーションしました",
+  "api_key.rotated": "APIキーを交換しました",
   "user.password_reset": "パスワードとセッションを更新しました",
   "service_account.created": "サービスアカウントを作成しました",
   "service_account.updated": "サービスアカウントを更新しました",

@@ -586,7 +586,9 @@ describe("CUI adapter", () => {
         () => "2",
         () => {
           const setting = printed.findLast((line) =>
-            /^\d+\. SOURCE_RETENTION_HOURS /.test(line),
+            line.includes(
+              terminalSetupText("web_SOURCE_RETENTION_HOURS") + " [",
+            ),
           );
           if (!setting) throw new Error("Source retention menu item missing");
           return setting.split(".")[0];
@@ -695,7 +697,7 @@ describe("CUI adapter", () => {
       });
       expect(result.applied).toBe(answer === "APPLY");
       expect(f.apply).toHaveBeenCalledTimes(answer === "APPLY" ? 1 : 0);
-      expect(lines.join("\n")).toContain("100 count → 42 count");
+      expect(lines.join("\n")).toContain("100 → 42");
       expect(lines.join("\n")).toContain("latex-renderer-worker.service");
       expect(lines.join("\n")).toContain(
         "admin system config reset max_queue_length",
@@ -801,7 +803,7 @@ describe("CUI adapter", () => {
       );
       expect(lines.join("\n")).not.toContain(secret);
       expect(lines.join("\n")).toContain(
-        "Sessions for these sign-in methods will be invalidated · Access",
+        "Sessions for these sign-in methods will be invalidated  Access",
       );
     },
   );

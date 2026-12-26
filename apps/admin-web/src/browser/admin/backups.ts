@@ -216,7 +216,7 @@ export function createBackups(view: AdminView) {
           reasons.push(label("backupKeepVerified"));
       }
       return `<tr role="row" id="backup-${esc(archiveTime(name) ?? name)}"><td class="main num" role="cell">${archiveDate(name, data, true)}</td>
-      <td class="r1 r num" role="cell">${formatBytes(bytes)}</td><td role="cell">${reasons.length ? `<span class="phone-only muted">${label("backupKeepReason")} </span>${reasons.join("<br>")}` : ""}</td><td role="cell">${fileDetails(name, true)}</td></tr>`;
+      <td class="r1 r num" role="cell">${formatBytes(bytes)}</td><td role="cell">${reasons.length ? `<span class="phone-only muted">${label("backupKeepReason")} </span>${reasons.join("<br>")}` : label(data.plan.delete.includes(name) ? "backupWillDelete" : "backupWillKeep")}</td><td role="cell">${fileDetails(name, true)}</td></tr>`;
     });
     return `<section class="sec" id="stored-backups"><div class="sec-head"><h2>${label("storedBackups")} <span class="small muted">${count(entries.length)} (${formatBytes(entries.reduce((sum, item) => sum + item.bytes, 0))})</span></h2><span class="tz">${esc(t("dailyZone", { zone: timeZoneLabel(locale) }))}</span></div>
       <table class="list stack" role="table"><thead role="rowgroup"><tr role="row">${(["created", "size", "backupKeepReason", "details"] as const).map((key) => `<th role="columnheader" scope="col" class="${key === "size" ? "r" : ""}">${label(key)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${rows.join("")}</tbody></table>
@@ -268,6 +268,11 @@ export function createBackups(view: AdminView) {
           t(verify ? "backupChecking" : "backupCreating"),
         );
       if (!failed(unit)) return "";
+      if (unit.result === "timeout")
+        return statusBadge(
+          "failed",
+          t(verify ? "backupVerifyTimeout" : "backupCreateTimeout"),
+        );
       const reason = ["success", "unknown"].includes(unit.result)
         ? ""
         : ` (${unit.result})`;

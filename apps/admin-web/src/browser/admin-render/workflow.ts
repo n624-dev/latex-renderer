@@ -1,3 +1,4 @@
+import { browserFetch } from "../request-error.js";
 import type { Identity } from "../session-recovery.js";
 import {
   startRefresh,
@@ -235,12 +236,17 @@ export function installRenderWorkflow(
     );
     headers.set("Accept-Language", document.documentElement.lang || "en");
     headers.set("Prefer", storageDiagnosticsPreference);
-    return globalThis.fetch(input, { ...init, headers });
+    return browserFetch(input, { ...init, headers });
   };
   const origin = globalThis.location.origin,
     sleep = (ms: number) =>
       new Promise((resolve) => globalThis.setTimeout(resolve, ms));
   let renderTargets = fetchAdminRenderTargets(fetcher, origin);
+  const hint = document.createElement("small");
+  hint.id = "render-start-hint";
+  hint.setAttribute("role", "status");
+  start.after(hint);
+  start.setAttribute("aria-describedby", hint.id);
   const updateStart = () => {
     const chosen = prepared.filter((item) => item.selected);
     const registerOnly = !renderNow.checked,
@@ -259,6 +265,10 @@ export function installRenderWorkflow(
       (registerOnly && sharedBlob
         ? prepared.length === 0
         : chosen.length === 0);
+    hint.hidden = running || !targetsReady || !start.disabled;
+    hint.textContent = hint.hidden
+      ? ""
+      : message(target.value === "" ? "chooseRenderKey" : "selectDocument");
     engineSelect.disabled = running || registerOnly;
     svgOutput.disabled = engineSelect.disabled || svgUnavailable;
     engineNotice.hidden = registerOnly || !svgUnavailable;
@@ -508,9 +518,7 @@ export function installRenderWorkflow(
       form.hidden = true;
       step(1);
       summary.hidden = false;
-      status.textContent = upload.text("candidatesReady", {
-        count: prepared.length,
-      });
+      status.textContent = "";
       document.dispatchEvent(
         new CustomEvent("latex-renderer:preflight-ready", {
           detail: { count: prepared.length },

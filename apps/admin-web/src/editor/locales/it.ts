@@ -2,6 +2,7 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    myEdits: "Le mie modifiche non salvate",
     extraFonts: "Font aggiuntivi",
     fontRequirement: "Serve LuaLaTeX o XeLaTeX. I font variabili richiedono LuaLaTeX. Fino a 16 file e 64 MiB in totale.",
     fontEmpty: "Nessun font aggiuntivo.",
@@ -124,7 +125,6 @@ export default {
     stalePdf:
       "È mostrata la bozza {version}. Il PDF non include le ultime modifiche.",
     currentPdf: "PDF della bozza {version}",
-    connectionFailed: "Impossibile connettersi al server.",
     saving: "Salvataggio…",
     saved: "Bozza salvata",
     unsaved: "Modifiche non salvate",

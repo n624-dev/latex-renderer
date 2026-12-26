@@ -4,10 +4,10 @@ category: 自托管
 title: 在自己的服务器上运行
 description: 了解支持的部署架构，准备服务器，并完成初始设置、更新和备份。
 navOrder: 63
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.2.0"
-revision: "6563f6c2f1ea"
-translatedFrom: "d9ba14af9a6b"
+revision: "8ec027babd5c"
+translatedFrom: "1789c12e7ebb"
 ---
 
 ## 安装方式 {#現在の提供状況}
@@ -80,7 +80,7 @@ APT 支持在运行 `systemd` 的单台 Debian 12、13 或 Ubuntu 24.04、26.04 
 成功以所有者身份登录 `/admin/` 后，即可注册用户。
 
 - 使用密码登录时，请输入至少 12 个字符，或选择**生成密码**。创建用户前，选择**复制**并妥善保存生成的密码。之后将无法再次查看。
-- **Cloudflare Access / OIDC** — 先发送应用网址。登录后选择**申请访问**。在**管理 → 用户**核实身份，选择角色并批准或拒绝。只有所有者可以按姓名或邮箱选择已有用户。关联后将获得该账号的全部权限。批准后重新登录。申请 14 天后过期，拒绝后须等 7 天。如果申请已关闭，创建用户时请选择**通过标识符添加**。
+- **Cloudflare Access / OIDC**：先发送应用网址。登录后选择**申请访问**。在**管理 → 用户**核实身份，选择角色并批准或拒绝。只有所有者可以按姓名或邮箱选择已有用户。关联后将获得该账号的全部权限。批准后重新登录。申请 14 天后过期，拒绝后须等 7 天。如果申请已关闭，创建用户时请选择**通过标识符添加**。
 - **Web 和 Remote MCP 用户。** 在管理界面的**用户**中创建账号，登记对应登录方式的身份信息，并向用户提供 Web 应用 URL。
 - **CLI、Local MCP 和 HTTP API 用户。** 在管理界面创建与用户关联的**服务账号**。在 **API 密钥 → 签发 API 密钥**中，签发具有 `render:create` 和 `render:read:own` 权限的渲染密钥（`lrk_...`），通过安全渠道交给用户。
 
@@ -177,14 +177,14 @@ MemoryMax=2G
 
 | 模式 | 主机条件与输出保护 |
 | --- | --- |
-| `auto` — 自动（推荐） | 依次尝试 **ext4 卷** 和**项目配额**，两项文件系统上限都必须通过验证。如果都不可用，则使用**监控**，使渲染能在没有可用 loop 设备或项目配额的主机（例如 LXC 客户机）上继续进行。 |
-| `ext4-volume` — ext4 卷 | 经 Worker 验证后为**完整**。需要可用的 loop 设备、磁盘空间以及 `e2fsprogs` 和 `quota` 工具。主机服务会准备一个带有字节和 inode 上限的专用 ext4 卷。 |
-| `project-quota` — 项目配额 | Worker 确认现有 ext4 或 XFS 文件系统强制执行字节和 inode 硬性上限后为**完整**。设置向导会将上限分配给专用目录。如果是软配额，或 Worker 无法读取配额，则相应上限视为未验证。XFS 可使用 `prjquota`。ext4 需要 `project` 和 `quota` 功能，并启用项目配额。 |
-| `zfs-quota` — ZFS 配额 | 最高为**部分**。需要 OpenZFS 工具和 POSIX ACL 支持。经过验证的数据集 `quota` 或 `refquota` 可提供共享的字节上限。ZFS 项目的字节和对象上限采用异步方式执行，因此单独显示。 |
-| `btrfs-quota` — Btrfs 配额 | 最高为**部分**。需要 `btrfs-progs`、专用子卷以及 Worker 可读取的配额信息。经过验证的 qgroup 或简单配额可提供共享的字节上限。Btrfs 在此不提供文件数量上限。配额统计可能增加开销，尤其是在使用共享 extent 和快照时。 |
-| `external-storage` — 外部存储 | 根据 Worker 能够验证的内容，为**部分**或**仅监控**。请使用预先准备的挂载点或目录，例如 Proxmox LXC 挂载点、专用分区、LVM 卷、数据集、子卷或配额目录。上限适用于共享的存储空间。 |
-| `tmpfs` — tmpfs（不推荐） | Worker 验证挂载后为**完整**。TeX 与其输出共用主机内存，因此大型文档可能会耗尽内存。设置向导会将输出额度分别加到 TeX 内存上限和可用内存阈值上，如果主机内存上限无法同时满足两者，则会发出警告。 |
-| `monitoring` — 监控 | **仅监控**。Worker 在渲染期间检查输出，并停止超过上限的阶段。两次检查之间，用量可能超过上限。 |
+| `auto`：自动（推荐） | 依次尝试 **ext4 卷** 和**项目配额**，两项文件系统上限都必须通过验证。如果都不可用，则使用**监控**，使渲染能在没有可用 loop 设备或项目配额的主机（例如 LXC 客户机）上继续进行。 |
+| `ext4-volume`：ext4 卷 | 经 Worker 验证后为**完整**。需要可用的 loop 设备、磁盘空间以及 `e2fsprogs` 和 `quota` 工具。主机服务会准备一个带有字节和 inode 上限的专用 ext4 卷。 |
+| `project-quota`：项目配额 | Worker 确认现有 ext4 或 XFS 文件系统强制执行字节和 inode 硬性上限后为**完整**。设置向导会将上限分配给专用目录。如果是软配额，或 Worker 无法读取配额，则相应上限视为未验证。XFS 可使用 `prjquota`。ext4 需要 `project` 和 `quota` 功能，并启用项目配额。 |
+| `zfs-quota`：ZFS 配额 | 最高为**部分**。需要 OpenZFS 工具和 POSIX ACL 支持。经过验证的数据集 `quota` 或 `refquota` 可提供共享的字节上限。ZFS 项目的字节和对象上限采用异步方式执行，因此单独显示。 |
+| `btrfs-quota`：Btrfs 配额 | 最高为**部分**。需要 `btrfs-progs`、专用子卷以及 Worker 可读取的配额信息。经过验证的 qgroup 或简单配额可提供共享的字节上限。Btrfs 在此不提供文件数量上限。配额统计可能增加开销，尤其是在使用共享 extent 和快照时。 |
+| `external-storage`：外部存储 | 根据 Worker 能够验证的内容，为**部分**或**仅监控**。请使用预先准备的挂载点或目录，例如 Proxmox LXC 挂载点、专用分区、LVM 卷、数据集、子卷或配额目录。上限适用于共享的存储空间。 |
+| `tmpfs`：tmpfs（不推荐） | Worker 验证挂载后为**完整**。TeX 与其输出共用主机内存，因此大型文档可能会耗尽内存。设置向导会将输出额度分别加到 TeX 内存上限和可用内存阈值上，如果主机内存上限无法同时满足两者，则会发出警告。 |
+| `monitoring`：监控 | **仅监控**。Worker 在渲染期间检查输出，并停止超过上限的阶段。两次检查之间，用量可能超过上限。 |
 
 **完整**表示文件系统对工作区强制执行字节上限，以及文件和目录的 inode 上限。**部分**表示在共享存储上至少有一项适用的上限已通过验证。**仅监控**表示对于所配置的输出额度，两项文件系统上限均未通过验证。自动模式优先使用专用卷，因为这样无需更改现有文件系统即可设置两项上限。使用项目配额时，可以利用已启用项目配额的文件系统。ZFS、Btrfs 和外部存储模式使用共享空间，必须明确选择。若要将 `tmpfs` 用于完整渲染，也必须明确选择。对于使用磁盘的 Worker，输出额度较小的阶段可以使用私有 tmpfs，它具有自己的字节上限，占用的内存也会计入统计。
 
@@ -206,11 +206,11 @@ MemoryMax=2G
 | 语言 | `collection-langenglish`、`collection-langjapanese` |
 | 常规自动更新 | `weekly` |
 
-**选择方式 → 日期** · **版本** `2026-12-03-r2` (`-r2`–`-r99`). 应用后，常规更新将改为手动。 仅指定日期时，缺少镜像可在本地构建。此选项默认开启。 启用 `operator.managerBuilder=true` 时，必须使用已发布的基础镜像。
+选择**选择方式 → 日期**，然后在**版本**中输入 `2026-12-03-r2` (`-r2`–`-r99`)。 应用后，常规更新将改为手动。 仅指定日期时，缺少镜像可在本地构建。此选项默认开启。 启用 `operator.managerBuilder=true` 时，必须使用已发布的基础镜像。
 
 - `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
-- `n624-latex admin tex status` · `current.debianSnapshot`
-- `n624-latex admin tex history` · `n624-latex admin tex operation <id>`
+- 在 `n624-latex admin tex status` 的输出中检查 `current.debianSnapshot`。
+- 使用 `n624-latex admin tex history` 查找 ID，再使用 `n624-latex admin tex operation <id>` 查看详情。
 
 常规更新可选 `daily`、`weekly`、`monthly` 或 `manual`。每周和每月的标签保持不变。单独启用安全更新后，即使使用手动模式或固定镜像，也可应用已签名的修复版本。用 `n624-latex admin tex status` 查看严重程度和候选修复版本，用 `n624-latex admin tex history` 查看操作历史。
 
@@ -263,13 +263,13 @@ MemoryMax=2G
 
 ## 手动及旧版部署（tarball 安装） {#手動配置-旧版向けの構築手順-tarball-導入}
 
-通过 APT 软件包和 `sudo /usr/bin/n624-latex server setup` 安装时，手动解压、准备主机及运行所有者注册脚本均由向导引导或执行。如需从 `v1.10.0` 发行包手动部署，或查看公开入口和更改认证方法的细节，请展开以下内容。
+通过 APT 软件包和 `sudo /usr/bin/n624-latex server setup` 安装时，手动解压、准备主机及运行所有者注册脚本均由向导引导或执行。如需从 `v1.10.1` 发行包手动部署，或查看公开入口和更改认证方法的细节，请展开以下内容。
 
-> [!DETAILS] 手动下载、验证和部署 v1.10.0 并注册所有者
+> [!DETAILS] 手动下载、验证和部署 v1.10.1 并注册所有者
 >
-> 新的手动安装使用正式版 [v1.10.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.10.0)（`latex-renderer-server-1.10.0-managed.tar.gz`）。发布后无法替换标签或发行文件。常规运维不支持直接从开发分支 `main` 部署或在本地通过 `docker build` 构建 TeX 镜像。
+> 新的手动安装使用正式版 [v1.10.1](https://github.com/n624-dev/latex-renderer/releases/tag/v1.10.1)（`latex-renderer-server-1.10.1-managed.tar.gz`）。发布后无法替换标签或发行文件。常规运维不支持直接从开发分支 `main` 部署或在本地通过 `docker build` 构建 TeX 镜像。
 >
-> ### 下载并验证 v1.10.0 {#v1-6-9をダウンロードして検証}
+> ### 下载并验证 v1.10.1 {#v1-6-9をダウンロードして検証}
 >
 > 请根据 `version=` 调整 `asset=`。 v1.8 及更高版本使用 `latex-renderer-server-$version-managed.tar.gz`，更早的版本请去掉文件名中的 `-managed`。
 >
@@ -278,7 +278,7 @@ MemoryMax=2G
 > 以普通用户在同一 Bash 会话中执行以下命令。它们会验证 GitHub Releases 的 SHA-256 和 GitHub Actions 的构建来源证明。通过公开 API 将证明数据传入 `gh`，无需 GitHub 登录或令牌。任一步骤失败时，`bundle_root` 不会被设置，请排除原因后重试。
 >
 > ```bash
-> version=1.10.0
+> version=1.10.1
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root

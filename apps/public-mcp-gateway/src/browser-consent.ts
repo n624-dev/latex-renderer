@@ -200,7 +200,7 @@ export function createBrowserConsent(options: BrowserOptions) {
         redirectUri,
       );
     const cancel = button("deny", "cancel");
-    const confirm = button("approve", "confirm") + cancel;
+    const confirm = button("approve", "allowConnection") + cancel;
     if (entry.view.kind === "choose")
       return form(
         "connect",
@@ -1039,8 +1039,11 @@ function browserView(request: Request) {
   const formatDate = (iso: string) =>
     escape(
       new Intl.DateTimeFormat(locale, {
-        dateStyle: "medium",
-        timeStyle: "medium",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
         timeZone: "UTC",
       }).format(new Date(iso)),
     );

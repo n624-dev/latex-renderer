@@ -4,10 +4,10 @@ category: İşletim ve geliştirme
 title: İşletim ve geliştirme başvuru kılavuzu
 description: İstemcinin çıktıları saklama ve kurtarma davranışını, MCP kimlik doğrulamasını ve geçiş işlemlerini inceleyin.
 navOrder: 90
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "e65b3613bc41"
-translatedFrom: "ffc21f201516"
+revision: "cc20105a1491"
+translatedFrom: "229685a8abae"
 ---
 
 ## Çıktıları saklama ve kurtarma {#成果物の保存-復旧の仕様}
@@ -94,23 +94,23 @@ v1.7.4–v1.7.8 sürümlerinden yükseltirken önce ön denetimi çalıştırıp
 
 > [!DETAILS] 履歴資料　Eski güncelleyiciyi taşıma ve çıkarma hatalarını giderme
 >
-> ### Eski sürümlerden güncelleme için ön koşullar · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Eski sürümlerden güncelleme için ön koşullar (≤ v1.6.9) {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > Bu kılavuz v1.0.0–v1.1.6 / v1.3.0 sürümlerinden yerinde yükseltmeyi kapsamaz. Eski sunucuyu ve verilerini koruyup [ayrı bir sunucu kurun](/tr/docs/self-hosting/#初回導入の順序).
 >
-> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3** — Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > `/etc/latex-renderer/update-manager.env` dosyasında `UPDATE_DEPLOY_USER` için dağıtım kimlik bilgilerine sahip, UID değeri `latex-renderer-update` hesabından farklı olan mevcut bir kullanıcı hesabı seçin. Bu hesap root olmamalıdır.
 >
 > v1.3.3–v1.3.4 dağıtımı için dağıtım hesabı `$HOME/.local/share/pnpm/bin/pnpm` dosyasının `11.24.0` sürümünü çalıştırabilmelidir.
 >
-> **v1.2.x / v1.3.1–v1.3.9** · İlk güncellemeden önce bu paketleri kurun. v1.7.3 için `/usr/bin/bsdtar` gereklidir.
+> **v1.2.x / v1.3.1–v1.3.9** — İlk güncellemeden önce bu paketleri kurun. v1.7.3 için `/usr/bin/bsdtar` gereklidir.
 >
 > ```bash
 > sudo apt-get install acl libarchive-tools unzip
 > ```
 >
-> **v1.2.x / v1.3.1–v1.6.9** · Yedek oluşturmak ve doğrulamak için yönetim paneli yerine aşağıdaki komutları kullanın.
+> **v1.2.x / v1.3.1–v1.6.9** — Yedek oluşturmak ve doğrulamak için yönetim paneli yerine aşağıdaki komutları kullanın.
 >
 > Her adımdan önce depolama içeriğini ve yapılandırmayı ayrı olarak kaydedin. `BACKUP_DIRECTORY` içindeki yeni arşivi güvenilir kurulu sürümle doğrulayın. `restore_test.completed` iletisini bekleyin. v1.2.x yalnızca SQLite veritabanını yedekler.
 >
@@ -131,11 +131,11 @@ v1.7.4–v1.7.8 sürümlerinden yükseltirken önce ön denetimi çalıştırıp
 > sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
 > ```
 >
-> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → Güncellemeler → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+> **v1.3.1–v1.3.2 → v1.3.3** — Admin Web → Güncellemeler → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
 >
 > Web ve API sudo ayrıcalığı veya GitHub belirteci almaz.
 >
-> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
+> **v1.3.3** — `User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current
@@ -246,4 +246,4 @@ Yalnızca geri yüklenen veritabanındaki satırlar yeniden dışa aktarılır. 
 
 ## Bilet imzalama anahtarları {#ticket-keys}
 
-`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). TICKET_SIGNING_KEY_FILE olmadan varsayılan ticket-keys dizinini kullanın. Anahtarı sunucu kurulumunda değiştirin. `sudo n624-latex server ticket-keys status --format text`
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). TICKET_SIGNING_KEY_FILE olmadan varsayılan ticket-keys dizinini kullanın. Anahtarı sunucu kurulumunda yenileyin. `sudo n624-latex server ticket-keys status --format text`

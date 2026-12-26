@@ -1,14 +1,16 @@
 ---
 slug: ai-connections
 category: AI 和 MCP
-title: AI 连接
+title: AI 连接（自己的服务器）
 description: 将 ChatGPT 或 Claude 连接到自己的 Renderer 并管理访问权限。
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "57fce8279917"
-translatedFrom: "e7a2c84d9c54"
+revision: "4ad441efb308"
+translatedFrom: "b94b6463cbe0"
 ---
+
+如果你要通过公共网关连接自己的服务器，请按以下步骤操作。 [AI 连接（本站）](/zh-CN/docs/mcp/)
 
 托管网关负责转发请求。要处理文档，你需要在自托管的 LaTeX Renderer 上拥有账号，且服务器已启用 AI 连接。文档、任务和输出文件保存在所连接的 Renderer 上。
 
@@ -81,17 +83,17 @@ Claude 原生文件传输需要目录收录、文件主机获批和符合条件�
 
 在授权时使用的浏览器中打开网关的 [/oauth/connection](https://latex-mcp.n624.jp/oauth/connection)。授权最长有效 30 天，到期后从 AI 应用重新连接。
 
-- **断开连接** · 停止此次连接的访问，保留已保存的文档。随后可用 **删除连接记录** 删除记录。
-- **更改连接方式** · 在同一台 Renderer 上使用原账号批准另一种方式并确认切换。不能增加权限或延长有效期。
-- **重新登录** · HTTPS 提示重新登录时，用原账号批准原有权限并选择 **确认登录**。
+- **断开连接**：停止此次连接的访问，保留已保存的文档。随后可用 **删除连接记录** 删除记录。
+- **更改连接方式**：在同一台 Renderer 上使用原账号批准另一种方式并确认切换。不能增加权限或延长有效期。
+- **重新登录**：HTTPS 提示重新登录时，用原账号批准原有权限并选择 **确认登录**。
 
 网关保存连接信息、账号标识符、Renderer 提供的显示名称（如有）、授权记录和加密的 HTTPS 凭据。代理私钥留在自己的服务器上。网关转发源文件、附件和结果，不做永久保存。另请查阅 AI 服务的数据政策。
 
 ## 排查问题 {#接続できないとき}
 
-- **无法验证与 Renderer 的连接** · 请检查公开的 HTTPS 网址、Renderer 版本和中继设置，然后重试。
-- `agent_upgrade_required` / `renderer_upgrade_required` · 请管理员更新代理和 Renderer。
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` · 请管理员检查附件导入设置。链接过期时，先确认是否已成功导入，再重新附上相同文件。
+- **无法验证与 Renderer 的连接**：请检查公开的 HTTPS 网址、Renderer 版本和中继设置，然后重试。
+- `agent_upgrade_required` / `renderer_upgrade_required`：请管理员更新代理和 Renderer。
+- `attachment_unsupported` / `ATTACHMENT_EXPIRED`：请管理员检查附件导入设置。链接过期时，先确认是否已成功导入，再重新附上相同文件。
 - 遇到 `invalid_client` 时，请核对地址并重新注册应用。
 - 连接码无效时请重新开始。显示 **离线** 时，请管理员检查代理。
 - 显示 **维护中** 或 `429` 时请稍后重试。如果响应中断，重新提交前先检查任务状态。
@@ -100,4 +102,4 @@ Claude 原生文件传输需要目录收录、文件主机获批和符合条件�
 
 `server ai` 仍支持旧名称 `server chatgpt`。用 `--skip` 跳过设置。用 `sudo n624-latex server ai --connect https://latex-mcp.n624.jp` 注册代理，然后另行配置并启动服务。用 `sudo n624-latex server ai --status` 查看状态。
 
-`--stop` 停止并禁用服务。`--retire-key` 会先撤销密钥再停止并禁用服务。如需更换密钥，请在注册命令后加上 `--rotate-agent-key`。成功更换密钥后，请重启代理服务。如果在 `--retire-key` 之后重新注册，请改为运行 `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`。
+`--stop` 停止并禁用服务。`--retire-key` 会先撤销密钥再停止并禁用服务。如需轮换密钥，请在注册命令后加上 `--rotate-agent-key`。成功轮换密钥后，请重启代理服务。如果在 `--retire-key` 之后重新注册，请改为运行 `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`。

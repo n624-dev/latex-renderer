@@ -7,7 +7,7 @@ navOrder: 55
 updated: "2026-12-26"
 since: "v1.5.0"
 revision: "47b5c65e228c"
-translatedFrom: "dd06b3f4aaa9"
+translatedFrom: "1d5631962c95"
 ---
 
 ## Ouvrir et enregistrer un PDF {#pdf-を開く-保存する}

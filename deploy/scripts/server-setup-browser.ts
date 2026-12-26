@@ -1,3 +1,4 @@
+import { requestError } from "../../apps/admin-web/src/browser/request-error.js";
 import { installSecretField } from "../../apps/admin-web/src/browser/secret-field.js";
 import { installPreferences } from "../../packages/setup-web/src/preferences.js";
 import {
@@ -31,9 +32,13 @@ import type {
 import type { setupTexts } from "./setup-messages.mjs";
 import type { RendererOutputStatus } from "./renderer-output-settings.mjs";
 import {
-  outputModeLabel,
   outputStatusFields,
+  outputWarning,
 } from "../../packages/server-setup-core/src/output-status-view.mjs";
+import {
+  settingOptionLabel,
+  settingValue,
+} from "../../packages/server-setup-core/src/setting-display.mjs";
 import { resourceFindingText } from "../../packages/server-setup-core/src/resource-finding-view.mjs";
 import type { ResourceFinding } from "./host-resources.mjs";
 import type {
@@ -46,12 +51,12 @@ type Settings = Record<string, ServerSetupSettingValue | undefined>;
 type Field = ReturnType<typeof setupSettingsView>[number] & {
   label: string;
   description: string;
-  activeBuilder?: string;
   category: "network" | "authentication" | "runtime" | "idle";
   when: readonly (readonly [string, string | boolean])[];
   advanced: boolean;
   editable: boolean;
   scale: number;
+  minimumEnabled?: number;
   draft?: ServerSetupSettingValue | undefined;
   unit?: string | undefined;
   overrideKey?: string | undefined;
@@ -389,13 +394,13 @@ function installSetup() {
           : {}),
       },
       body: JSON.stringify(body),
-    });
+    }).catch(requestError);
     const received = Date.now();
     deadlines.observe(response.headers, working ? received : sent);
     const lifetime = response.headers.get("X-Setup-Lifetime-Ms");
     if (lifetime !== null)
       end = Math.min(end, (working ? received : sent) + Number(lifetime));
-    const value: unknown = await response.json();
+    const value: unknown = await response.json().catch(requestError);
     if (
       (path === "/api/apply" || path === "/api/recover") &&
       value &&
@@ -496,7 +501,9 @@ function installSetup() {
       return;
     }
     if (working)
-      el("elapsed").textContent = `${Math.floor((now - started) / 1000)} s`;
+      el("elapsed").textContent = t("elapsedTime", {
+        seconds: String(Math.floor((now - started) / 1000)),
+      });
     open("expiry", !working && remaining.warning);
     open("continue", remaining.canContinue);
     if (remaining.warning) {
@@ -534,13 +541,25 @@ function installSetup() {
     });
     return button;
   }
-  function ask(title: string, detail: Label, run?: () => unknown) {
+  function ask(
+    title: string,
+    detail: Label | [Label, Label][],
+    run?: () => unknown,
+  ) {
     if (dialog.open || expired) return;
     setText(el("question"), msg(title));
     const impact = el("impact");
     impact.replaceChildren();
-    add(impact, "p", detail);
+    if (Array.isArray(detail)) {
+      const list = add(impact, "dl");
+      for (const [name, value] of detail) labelRow(list, name, value);
+      add(impact, "p", msg("ticketHelp"));
+    } else add(impact, "p", detail);
     setText(el("confirm"), msg(title));
+    el("confirm").className =
+      title === "retire" || title === "ticketRemove"
+        ? "danger solid"
+        : "primary";
     open("confirm", Boolean(run));
     dialog.returnValue = "";
     dialog.addEventListener(
@@ -945,11 +964,11 @@ function installSetup() {
           : t("password")
         : "Cloudflare Access";
     const network = gateway
-      ? t(choices[gateway.accessScope] ?? gateway.accessScope)
-      : authentication.deployment.mode;
-    const cert = gateway
-      ? t(choices[gateway.tlsProvider] ?? gateway.tlsProvider)
-      : "—";
+      ? optionLabel(scope, gateway.accessScope)
+      : authentication.deployment.mode === "cloudflare"
+        ? "Cloudflare"
+        : t("couldNotVerify");
+    const cert = gateway ? optionLabel(tls, gateway.tlsProvider) : "—";
     const checks = el("checks"),
       issues = el("issues"),
       readings = el("readings");
@@ -1099,7 +1118,7 @@ function installSetup() {
       network: network + "\n" + cert,
       authentication: login,
       runtime: t(data.review.backupSchedule ?? "daily"),
-      idle: data.review.idle?.runtimeMode ?? "—",
+      idle: data.review.idle ? t(data.review.idle.runtimeMode) : "—",
       agent: agent
         ? agent.origin
           ? agent.origin + "\n" + t(agent.active ? "running" : "healthStopped")
@@ -1294,6 +1313,11 @@ function installSetup() {
       }
     });
   }
+  function actions(parent: HTMLElement) {
+    const group = add(parent, "div");
+    group.className = "actions";
+    return group;
+  }
   function action(
     parent: HTMLElement,
     key: string,
@@ -1301,48 +1325,45 @@ function installSetup() {
     detail: string,
   ) {
     const title = key === "stop" ? "pause" : key;
-    button(
-      parent,
-      () => t(title),
-      () => {
-        const target = value();
-        if (key === "register") {
-          const url = URL.parse(target);
-          if (url?.protocol !== "https:" || url.origin !== target) {
-            status("invalidSettings");
-            parent.querySelector("input")?.focus();
-            return;
-          }
+    const trigger = button(parent, msg(title), () => {
+      const target = value();
+      if (key === "register") {
+        const url = URL.parse(target);
+        if (url?.protocol !== "https:" || url.origin !== target) {
+          status("invalidSettings");
+          parent.querySelector("input")?.focus();
+          return;
         }
-        ask(
-          title,
-          () => target + " " + t(detail),
-          async () => {
-            foreground(true);
-            parent.inert = true;
-            open("home", false);
-            try {
-              await post("/api/action", { action: key, value: target });
-              await tools(key === "acknowledge" ? "points" : "agent");
-              status("outputCheck-verified");
-            } catch {
-              status("operationFailed");
-              command(
-                el("problem"),
-                key === "acknowledge"
-                  ? "sudo n624-latex server recovery status"
-                  : "sudo systemctl status latex-renderer-public-mcp-agent",
-              );
-              watch("return");
-            } finally {
-              foreground(false);
-              parent.inert = false;
-              open("home");
-            }
-          },
-        );
-      },
-    );
+      }
+      ask(
+        title,
+        () => target + " " + t(detail),
+        async () => {
+          foreground(true);
+          parent.inert = true;
+          open("home", false);
+          try {
+            await post("/api/action", { action: key, value: target });
+            await tools(key === "acknowledge" ? "points" : "agent");
+            status("outputCheck-verified");
+          } catch {
+            status("operationFailed");
+            command(
+              el("problem"),
+              key === "acknowledge"
+                ? "sudo n624-latex server recovery status"
+                : "sudo systemctl status latex-renderer-public-mcp-agent",
+            );
+            watch("return");
+          } finally {
+            foreground(false);
+            parent.inert = false;
+            open("home");
+          }
+        },
+      );
+    });
+    if (key === "retire") trigger.className = "danger";
   }
   async function tools(name: string) {
     screen(name, name === "agent" ? "optionalChatGptConnection" : name);
@@ -1393,14 +1414,15 @@ function installSetup() {
                 }
                 ask(
                   title,
-                  () =>
+                  [
+                    [msg("currentSigningKey"), plan.activeKid],
+                    [msg("affectedKey"), plan.kid || kid || msg("notSet")],
+                    [msg("ticketReason"), request.reason],
                     [
-                      plan.activeKid,
-                      plan.kid ?? kid,
-                      request.reason,
-                      ...(plan.units ?? []),
-                      t("ticketHelp"),
-                    ].join(" "),
+                      msg("servicesRestart"),
+                      (plan.units ?? []).join(", ") || msg("notSet"),
+                    ],
+                  ],
                   async () => {
                     target.inert = true;
                     foreground(true);
@@ -1415,7 +1437,9 @@ function installSetup() {
                         return;
                       }
                       await tools(name);
-                      status("outputCheck-verified");
+                      status(
+                        action === "rotate" ? "ticketRotated" : "ticketRemoved",
+                      );
                     } catch {
                       status("ticketRecover");
                     } finally {
@@ -1459,7 +1483,26 @@ function installSetup() {
         if (page !== name) return;
         toolState = serialized(Boolean(pending));
         watch("return");
-        if (!pending) add(target, "p", msg("outputCheck-verified"));
+        for (const point of points) {
+          const row = add(target, "dl");
+          labelRow(row, msg("pointCreated"), () =>
+            formatDate(new Date(point.createdAt).toISOString(), language),
+          );
+          labelRow(
+            row,
+            msg("status"),
+            msg(
+              pending?.id === point.id
+                ? "outputCheck-pending"
+                : "recoveryClear",
+            ),
+          );
+          labelRow(row, msg("pointSize"), formatBytes(point.bytes));
+          labelRow(row, "ID", point.id);
+        }
+        labelRow(add(target, "dl"), msg("pointTotal"), formatBytes(bytes));
+        if (!pending && !points.length)
+          add(target, "p", msg("outputCheck-verified"));
         if (pending) {
           add(target, "p", msg("pointWarning"));
           if (pending.id)
@@ -1470,20 +1513,6 @@ function installSetup() {
               "pointWarning",
             );
         }
-        const list = add(target, "ul");
-        list.className = "attributes";
-        for (const point of points) {
-          const row = add(list, "li");
-          add(row, "span", point.id);
-          add(row, "time", () =>
-            formatDate(new Date(point.createdAt).toISOString(), language),
-          );
-          add(row, "span", () =>
-            pending?.id === point.id ? t("outputCheck-pending") : "",
-          );
-          add(row, "span", formatBytes(point.bytes)).className = "num";
-        }
-        add(target, "p", formatBytes(bytes));
         return;
       }
       const { agent } = await post("/api/overview", {});
@@ -1516,11 +1545,12 @@ function installSetup() {
             target,
             "sudo systemctl status latex-renderer-public-mcp-agent",
           );
-        if (!agent.active) action(target, "start", value, "start");
-        action(target, "rotate", value, "rotateHelp");
+        const group = actions(target);
+        if (!agent.active) action(group, "start", value, "start");
+        action(group, "rotate", value, "rotateHelp");
         if (agent.active || agent.enabled)
-          action(target, "stop", value, "stopHelp");
-        action(target, "retire", value, "retireHelp");
+          action(group, "stop", value, "stopHelp");
+        action(group, "retire", value, "retireHelp");
       } else {
         const label = add(target, "label", msg("relay"));
         const input = add(label, "input");
@@ -1544,52 +1574,49 @@ function installSetup() {
     item: Field | undefined,
     value: ServerSetupSettingValue | undefined,
   ) {
-    if (value == null) return t("notSet");
-    if (typeof value === "string")
-      return item?.name === "backupSchedule"
-        ? t(value)
-        : item?.name === "runtime.outputMode"
-          ? t(outputModeLabel(value))
-          : value;
-    if (typeof value === "boolean") return t(value ? "enabled" : "disabled");
-    if (typeof value === "number")
-      return (
-        String(value / (item?.scale ?? 1)) + (item?.unit ? " " + item.unit : "")
-      );
-    return value.join(", ");
+    return settingValue(item, value, t, language, formatBytes);
   }
+  const currentValues = new Map<
+    string,
+    { element: HTMLElement; value: ServerSetupSettingValue }
+  >();
   function metadata(parent: HTMLElement, item: Field) {
-    const source =
-      item.override !== null
-        ? "databaseSource"
-        : item.hostConfigured === false || item.host === null
-          ? "defaultValue"
-          : "hostSource";
-    const description = add(parent, "small", msg(item.description));
-    description.id = `description-${item.name}`;
-    const list = add(parent, "dl");
-    list.className = "small";
-    if (item.description === "managerBuilderHelp")
-      labelRow(list, msg("activeRuntime"), item.activeBuilder ?? "unknown");
-    labelRow(list, msg("currentValue"), () => format(item, item.host));
-    labelRow(list, msg("defaultValue"), () => format(item, item.default));
-    labelRow(list, msg("effectiveValue"), () => format(item, item.effective));
-    labelRow(list, msg("settingSource"), msg(source));
-    if (item.values?.length || item.minimum !== undefined)
-      labelRow(
-        list,
-        msg("allowedValues"),
-        () =>
-          item.values?.map((value) => format(item, value)).join(", ") ??
-          `${format(item, item.minimum)} – ${format(item, item.maximum)}`,
-      );
+    const ids: string[] = [];
+    if (item.description) {
+      const description = add(parent, "small", msg(item.description));
+      description.id = `description-${item.name}`;
+      ids.push(description.id);
+    }
+    const { minimum, maximum } = item;
     if (
-      item.overrideKey &&
-      item.override !== null &&
-      item.override !== item.host
+      minimum !== undefined &&
+      maximum !== undefined &&
+      maximum < Number.MAX_SAFE_INTEGER
     ) {
-      const warning = add(parent, "p", () => overrideWarning(item));
-      warning.className = "setting-warning";
+      const range = add(parent, "small", () => {
+        const start =
+          item.minimumEnabled === undefined
+            ? item.unit === "bytes"
+              ? formatBytes(minimum)
+              : String(minimum / item.scale)
+            : `${minimum}, ${item.minimumEnabled}`;
+        return t("allowedValues") + " " + start + "–" + format(item, maximum);
+      });
+      range.id = `range-${item.name}`;
+      ids.push(range.id);
+    }
+    if (ids.length)
+      controls
+        .get(item.name)
+        ?.input.setAttribute("aria-describedby", ids.join(" "));
+    if (!initial && item.effective != null && item.effective !== "") {
+      const element = add(
+        parent,
+        "small",
+        () => t("currentValue") + " " + format(item, item.effective),
+      );
+      element.className = "current-value";
+      currentValues.set(item.name, { element, value: item.effective });
     }
   }
   function overrideWarning(item: Field) {
@@ -1597,40 +1624,46 @@ function installSetup() {
       command: `n624-latex admin system config reset ${item.overrideKey} --reason "Use host value" --yes`,
     });
   }
-  const choices: Readonly<Record<string, string>> = {
-    local: "thisComputerOnly",
-    lan: "localNetwork",
-    internet: "internet",
-    custom: "supplyYourOwnCertificate",
-    automatic: "automaticLanHttps",
-    "akebi-keyless": "akebiKeylessSigning",
-    "akebi-local-acme": "akebiObtainALocalCertificateAutomatically",
-  };
+  function optionLabel(name: string, value: string) {
+    return settingOptionLabel(name, value, t);
+  }
   function setting(parent: HTMLElement, item: Field) {
     const { name } = item;
     const row = add(parent, "div");
     row.className = "setting";
-    const label = add(row, "label", msg(item.label));
+    const label = add(row, "label", () => {
+      const unit = item.unit;
+      if (
+        !name.startsWith("operator.") ||
+        item.label === "shortageLimit" ||
+        !unit ||
+        unit === "count" ||
+        unit === "%"
+      )
+        return t(item.label);
+      const suffix =
+        unit === "bytes"
+          ? "B"
+          : new Intl.NumberFormat(language, {
+              style: "unit",
+              unit: unit.slice(0, -1),
+              unitDisplay: "short",
+            })
+              .formatToParts(1)
+              .find((part) => part.type === "unit")?.value;
+      return suffix ? `${t(item.label)} (${suffix})` : t(item.label);
+    });
     const input = add(
       label,
       item.values && item.type === "string" ? "select" : "input",
     );
     input.id = ids[name] ?? `setting-${name}`;
-    input.setAttribute("aria-describedby", `description-${name}`);
     if (!("checked" in input)) {
       if (name !== "backupSchedule") option(input, "", msg("selectAnOption"));
       for (const value of (item.values ?? []).filter(
         (value) => value !== "cloudflare" || name !== tls,
       ))
-        option(
-          input,
-          value,
-          msg(
-            name === "runtime.outputMode"
-              ? outputModeLabel(value)
-              : (choices[value] ?? value),
-          ),
-        );
+        option(input, value, () => optionLabel(name, value));
     } else {
       input.type =
         item.type === "integer"
@@ -1822,6 +1855,13 @@ function installSetup() {
       if (initialProvider !== selected) clearInitialProviderCredentials();
       initialProvider = selected;
     }
+    for (const [name, { element, value }] of currentValues) {
+      const entered = name === backend ? authChoice(draft) : draft[name];
+      element.hidden =
+        fields.get(name)?.type === "percent" && typeof value === "number"
+          ? Number(entered) === value
+          : serialized(entered) === serialized(value);
+    }
     const standalone = draft.deploymentMode === "standalone";
     const automatic = draft[scope] === "lan" && draft[tls] === "automatic";
     for (const [name, { row, input, item }] of controls) {
@@ -1875,7 +1915,8 @@ function installSetup() {
     requirements = options;
     const select = el("prepare-method");
     select.replaceChildren();
-    for (const method of options.methods) option(select, method);
+    for (const method of options.methods)
+      option(select, method, () => optionLabel(backend, method));
     setText(
       el("prepare-prompt"),
       msg(optional ? "optionalOwnerPreparation" : "ownerRequired"),
@@ -1943,14 +1984,12 @@ function installSetup() {
     state = value;
     initial = state.scope === "initial-prepared-host";
     ingress = state.scope === "ingress-prepared-host";
+    currentValues.clear();
     fields = new Map(
       (state.fields ?? []).map((item) => [
         item.name,
         {
           ...item,
-          label: messages["web_" + item.label]
-            ? "web_" + item.label
-            : item.label,
           category:
             initial && item.name === "rendererImage"
               ? "runtime"
@@ -2078,20 +2117,50 @@ function installSetup() {
     if (state.inventory?.length) {
       const list = add(el("inventory"), "ul");
       list.className = "attributes";
+      const byEnvironment = new Map(
+        [...fields.values()].map((item) => [
+          item.environment ?? item.name,
+          item,
+        ]),
+      );
+      for (const [key, name] of Object.entries({
+        DEPLOYMENT_MODE: "deploymentMode",
+        AUTH_BACKEND: backend,
+        INGRESS_ACCESS_SCOPE: scope,
+        INGRESS_TLS_PROVIDER: tls,
+        INGRESS_LAN_PROVIDER: provider,
+      })) {
+        const field = fields.get(name);
+        if (field) byEnvironment.set(key, field);
+      }
       for (const row of state.inventory) {
+        const field = byEnvironment.get(row.environment);
         const li = add(list, "li");
         add(li, "span", `${row.environment} (${row.file})`);
-        add(li, "span", () =>
-          row.secret ? t("redacted") : format(undefined, row.effective),
+        const effective = add(li, "span");
+        add(effective, "small", () => t("effectiveValue") + " ");
+        add(effective, "span", () =>
+          row.secret ? t("redacted") : format(field, row.effective),
         );
-        add(li, "span", row.source);
+        const source = add(li, "span");
+        add(source, "small", () => t("settingSource") + " ");
+        add(
+          source,
+          "span",
+          row.source === "default" ? msg("defaultValue") : row.source,
+        );
         const info = add(li, "div");
         const values = add(info, "dl");
-        labelRow(values, msg("defaultValue"), () =>
-          format(undefined, row.default),
-        );
+        labelRow(values, msg("defaultValue"), () => format(field, row.default));
         for (const [channel, items] of Object.entries(row.changes))
           labelRow(values, channel.toUpperCase(), items.join(", ") || "—");
+        if (
+          field?.overrideKey &&
+          field.override !== null &&
+          field.override !== field.host
+        )
+          add(info, "p", () => overrideWarning(field)).className =
+            "setting-warning";
         add(info, "small", msg(row.reason));
       }
     }
@@ -2214,30 +2283,60 @@ function installSetup() {
         t("existingNonRootUserForUpdater"),
         el("deployment-user").value,
       );
+      const group = actions(summary);
       for (const [index, key] of [
         "network",
         "administratorAndCredentials",
         "advancedSettings",
       ].entries())
-        button(summary, t("change") + " (" + t(key) + ")", () => {
+        button(group, t("change") + " (" + t(key) + ")", () => {
           invalidate();
           edit("install", index + 1);
         });
     }
     if (value.diff.length) {
       const list = add(summary, "dl");
+      let defaults: HTMLElement | undefined;
       for (const item of value.diff) {
         const field = fields.get(item.name);
-        add(list, "dt", t(field?.label ?? item.name));
+        if (!field) continue;
+        if (initial && [password, oidc].includes(item.name)) continue;
+        const chosen =
+          !initial ||
+          item.shadowed ||
+          item.retentionReduced ||
+          [
+            backend,
+            scope,
+            tls,
+            provider,
+            "publicOrigin",
+            "deploymentMode",
+            "runtime.outputMode",
+          ].includes(item.name) ||
+          changed(item.name) ||
+          serialized(item.after) !== serialized(field.default);
+        if (!chosen && !defaults) {
+          const disclosure = add(summary, "details");
+          decorate(
+            add(disclosure, "summary", t("unchangedDefaults")),
+            "disclose",
+          );
+          defaults = add(disclosure, "dl");
+        }
+        const group = chosen ? list : (defaults ?? list);
+        add(group, "dt", t(field.label));
         const row = add(
-          list,
+          group,
           "dd",
           initial
-            ? format(field, item.after)
+            ? item.name === backend
+              ? optionLabel(backend, authChoice(draft))
+              : format(field, item.after)
             : `${format(field, item.before)} → ${format(field, item.after)}`,
         );
         if (item.retentionReduced) add(row, "p", t("retentionReduced"));
-        if (item.shadowed && field) {
+        if (item.shadowed) {
           labelRow(
             add(row, "dl"),
             t("effectiveValue"),
@@ -2248,11 +2347,14 @@ function installSetup() {
       }
     } else if (value.unchanged) add(summary, "p", t("noChanges"));
     if (value.outputStorage) {
-      const details = add(summary, "dl");
+      let details: HTMLElement | undefined;
       for (const [label, content, detail, shared] of outputStatusFields(
         value.outputStorage,
         t,
+        formatBytes,
+        initial,
       )) {
+        details ??= add(summary, "dl");
         const row = labelRow(details, label, content);
         if (detail && shared) labelRow(details, shared, detail);
         else if (detail) {
@@ -2260,16 +2362,11 @@ function installSetup() {
           add(row, "small", detail);
         }
       }
-      if (value.outputStorage.effectiveMode === "monitoring")
-        add(summary, "p", t("outputMonitoringWarning"));
-      else if (
-        value.outputStorage.configuredMode !== "tmpfs" &&
-        value.outputStorage.warning
-      )
-        add(summary, "p", value.outputStorage.warning);
+      const warning = outputWarning(value.outputStorage, t);
+      if (warning) add(summary, "p", warning);
     }
     if (value.tmpfsOutputWarning) add(summary, "p", t("outputTmpfsWarning"));
-    if (value.outputMemoryWarning) add(summary, "p", value.outputMemoryWarning);
+    if (value.outputMemoryWarning) add(summary, "p", t("outputLowMemory"));
     for (const finding of value.resourceFindings ?? [])
       add(summary, "p", resourceFindingText(finding, t));
     if (
@@ -2279,7 +2376,7 @@ function installSetup() {
       const field = fields.get("operator.trustLoopbackProxy");
       labelRow(
         add(summary, "dl"),
-        t(field?.label ?? "STANDALONE_TRUST_LOOPBACK_PROXY"),
+        t(field?.label ?? "trustProxy"),
         format(field, value.trustLoopbackProxy),
       );
     }
@@ -2301,13 +2398,25 @@ function installSetup() {
       labelRow(
         add(summary, "dl"),
         t("sessionImpact"),
-        value.sessions.join(", "),
+        value.sessions
+          .map((method) =>
+            method === "Password"
+              ? t("password")
+              : method === "Access"
+                ? "Cloudflare Access"
+                : method,
+          )
+          .join(", "),
       );
     if (ingress && value.diff.some((item) => item.name === "publicOrigin"))
       add(summary, "p", t("originSessionImpact"));
     if (value.ownerPreparation) {
       const owner = add(summary, "dl");
-      labelRow(owner, t("prepareOwnerImpact"), value.ownerPreparation.method);
+      labelRow(
+        owner,
+        t("prepareOwnerImpact"),
+        optionLabel(backend, value.ownerPreparation.method),
+      );
       if (value.ownerPreparation.ownerId)
         labelRow(owner, t("owner"), value.ownerPreparation.ownerId);
       if (value.ownerPreparation.revokesOwnerSessions)
@@ -2369,7 +2478,9 @@ function installSetup() {
       );
       if (value.requirements && !token) {
         openPreparation(value.requirements);
-        status("ownerRequired");
+        status("");
+        el("fields").disabled = false;
+        el("prepare-method").focus();
         return;
       }
       requirements = null;
@@ -2420,7 +2531,7 @@ function installSetup() {
     invalidate();
     edit("authentication");
     openPreparation(optionalPreparation, true);
-    status("optionalOwnerPreparation");
+    el("prepare-method").focus();
   });
   el("cancel-prepare").addEventListener("click", () => {
     requirements = null;
@@ -2538,11 +2649,11 @@ function installSetup() {
     information.replaceChildren();
     const info = add(information, "dl");
     labelRow(info, msg("backupSchedule"), msg(review.schedule));
-    labelRow(info, msg("backupFreeSpace"), String(review.freeBytes) + " B");
+    labelRow(info, msg("backupFreeSpace"), formatBytes(review.freeBytes));
     labelRow(
       info,
       msg("backupSize"),
-      review.firstBackup ? String(review.firstBackup.bytes) + " B" : "—",
+      review.firstBackup ? formatBytes(review.firstBackup.bytes) : "—",
     );
     el("backup-create").hidden =
       review.status !== "awaiting-backup" ||
@@ -2562,7 +2673,7 @@ function installSetup() {
         [
           t("backupDeleteCount", { count: String(plan.delete.length) }),
           ...plan.warnings.map((warning) => t(warning)),
-        ].join(" "),
+        ].join("\n"),
       );
       el("backup-deletions").textContent = plan.delete.join("\n");
       el("backup-deletions").hidden = plan.delete.length === 0;
@@ -2828,15 +2939,17 @@ function installSetup() {
     );
     command(el("impact"), launch);
   });
-  onClick("close", () =>
-    ask("webExit", msg("exitAndDiscardUnappliedChanges"), async () => {
-      try {
-        await post("/api/close", {});
-      } finally {
-        expire("closed");
-      }
-    }),
-  );
+  async function closeSetup() {
+    try {
+      await post("/api/close", {});
+    } finally {
+      expire("closed");
+    }
+  }
+  onClick("close", () => {
+    if (page === "done") return void closeSetup();
+    ask("webExit", msg("exitAndDiscardUnappliedChanges"), closeSetup);
+  });
   setInterval(tick, 1000);
   void (async () => {
     try {

@@ -4,10 +4,10 @@ category: Webb och CLI
 title: Hämta PDF, PNG och SVG
 description: Spara PDF-filen, hämta sidbilder och exportera formler och TikZ-bilder som SVG eller gör om extraktionen.
 navOrder: 55
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.5.0"
-revision: "94d2ee97b222"
-translatedFrom: "dd06b3f4aaa9"
+revision: "1beb2f4210ca"
+translatedFrom: "1d5631962c95"
 ---
 
 ## Öppna och spara en PDF {#pdf-を開く-保存する}
@@ -69,6 +69,6 @@ n624-latex jobs retry-svg <jobId> --output .render
 **Villkor och antal försök**
 - Du kan göra **högst 8 försök** inklusive det första, så länge det ursprungliga underlaget och den färdiga PDF-filen finns kvar och serverns TeX-miljö är oförändrad. Nya försök förlänger inte filernas lagringstid.
 - Kvarstår felet, läs diagnostiken på resultatsidan eller i `.render/svg/errors.json`.
-- Om TeX-miljön ändras (`SVG_RUNTIME_CHANGED`) kan du skapa PDF och SVG i ett nytt jobb på webben. Den tidigare PDF-filen finns kvar. Om alternativet saknas, [starta en ny konvertering från originaldokumentet eller en sparad revision](/sv/docs/web/#以前の文書や結果を開く).
+- Om TeX-miljön ändras (`SVG_RUNTIME_CHANGED`) kan du skapa PDF och SVG i ett nytt jobb på webben. Den tidigare PDF-filen finns kvar. Om alternativet saknas, [starta en ny konvertering från originaldokumentet eller en sparad version](/sv/docs/web/#以前の文書や結果を開く).
 
 Se även [Hämta och försök igen via HTTP-API:t](/sv/docs/api/#pdfの先行公開とsvgの再試行) och [specifikationen för utdatahantering](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-output-stages.md).

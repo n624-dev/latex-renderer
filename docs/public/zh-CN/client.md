@@ -4,15 +4,15 @@ category: 安装
 title: 安装 CLI
 description: 在 Windows、macOS 或 Linux 上安装 CLI，并在终端中生成第一份 PDF。
 navOrder: 15
-updated: "2026-12-25"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "5491327ef77d"
-translatedFrom: "9aa702b4b152"
+revision: "d589f9ae75d9"
+translatedFrom: "3cbdd80d25a7"
 ---
 
 ## 支持的平台 {#対応環境}
 
-别名 — `latex-render` → `n624-latex`, `latex-render-admin` → `n624-latex admin`
+别名：`latex-render` → `n624-latex`, `latex-render-admin` → `n624-latex admin`
 
 按操作系统选择安装方式，并注册服务器管理员提供的 API 密钥（`lrk_...`）。LaTeX 文档由服务器编译。
 

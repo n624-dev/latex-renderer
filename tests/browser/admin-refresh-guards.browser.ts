@@ -1,3 +1,4 @@
+import { checkScreenSpacing } from "../helpers/browser-layout.js";
 import type { Browser, Page, Route } from "playwright";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { adminCatalog } from "../../apps/admin-web/src/admin-messages.js";
@@ -280,6 +281,8 @@ it.each([
         offline ? { status: 503, json: {} } : { json: management[url] },
       );
     });
+    if (trigger === "#update-refresh")
+      await page.locator("#update-candidates summary").click();
     await page.locator(trigger).click();
     const dialog = page.locator("dialog[open]");
     const reason = dialog.locator("[name=reason]");
@@ -537,6 +540,7 @@ it("distinguishes idle, running and failed backups from a successful check", asy
   inventory.freeBytes = 2047;
   await refresh();
   await panel.getByText(labels.backupSpaceRisk, { exact: true }).waitFor();
+  await checkScreenSpacing(page);
   await panel.getByText(labels.backupCreateFailed, { exact: false }).waitFor();
   expect(await panel.innerText()).toContain("Last cleanup failed at");
   expect(await panel.innerText()).not.toContain(

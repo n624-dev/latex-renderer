@@ -11,12 +11,12 @@ export const fields = `
 .field { display: grid; gap: 0.25rem; min-inline-size: 0; }
 .field > span, .field > label { font-size: var(--font-sm); font-weight: 500; }
 .field > small { color: var(--text-muted); font-size: var(--font-sm); }
-:where(.input, select, textarea, input:not([type=checkbox],[type=radio])) { inline-size: 100%; min-block-size: var(--control); padding: 0.25rem 0.625rem; border: var(--border-control); border-radius: var(--radius); background: var(--bg); color: var(--text); font: 400 var(--font-md)/1.5 var(--font-ui); }
+:where(select, textarea, input:not([type=checkbox],[type=radio])) { inline-size: 100%; min-block-size: var(--control); padding: 0.25rem 0.625rem; border: var(--border-control); border-radius: var(--radius); background: var(--bg); color: var(--text); font: 400 var(--font-md)/1.5 var(--font-ui); }
 select { appearance: none; padding-inline-end: 1.875rem; background: var(--bg) url("/assets/icons/chevron.svg") no-repeat right 0.5rem center / 1.125rem; text-overflow: ellipsis; }
 :is(input, textarea)::placeholder { color: var(--text-muted); opacity: 1; }
 .check { display: flex; gap: 0.625rem; align-items: flex-start; min-block-size: 1.75rem; padding-block: 0.125rem; cursor: pointer; }
 .check input { inline-size: 1.0625rem; block-size: 1.0625rem; margin: 0.25rem 0 0; flex: none; }
-@media (any-pointer: coarse), (max-width: 720px) { .input { font-size: 1rem; } .check { min-block-size: 2.75rem; align-items: center; } .check input { margin: 0; } }
+@media (any-pointer: coarse), (max-width: 720px) { :is(input,select,textarea).input { font-size: 1rem; } .check { min-block-size: 2.75rem; align-items: center; } .check input { margin: 0; } }
 
 
 label { display:grid; gap:var(--space-1); font-size:var(--font-sm); }
@@ -26,6 +26,8 @@ input:disabled, select:disabled, textarea:disabled { background:var(--bg-subtle)
 input[type=file]::file-selector-button { font: inherit; font-weight:500; box-shadow:var(--shadow-control); min-height:var(--control); margin-inline-end:var(--space-2); padding:var(--space-1) var(--space-3); border:var(--border-control); border-radius:var(--radius); background:var(--bg); color:var(--text); cursor:pointer; }
 input:is([type=checkbox],[type=radio]) { inline-size:1.125rem; block-size:1.125rem; flex:none; margin:0; }
 label:has(> input:is([type=checkbox],[type=radio])) { display:flex; align-items:center; gap:var(--space-2); min-height:var(--control); cursor:pointer; }
+#app-render-fonts .font-options { grid-template-columns:auto minmax(0,1fr); }
+#app-render-fonts .font-options > label > :not(input) { grid-column:2; text-align:start; }
 .font-options { display:grid; grid-template-columns:auto minmax(0,2fr) repeat(2,minmax(0,1fr)) fit-content(25%); gap:.5rem; }
 .font-options > label.check { display:grid; min-inline-size:0; grid-column:1/-1; grid-template-columns:subgrid; align-items:start; }
 .font-options > label > small { min-inline-size:0; text-align:end; font-variant-numeric:tabular-nums; }

@@ -4,10 +4,10 @@ category: Projecten
 title: TeX- en ZIP-bestanden voorbereiden
 description: Kies de bestanden die je verstuurt, controleer de limieten en stel sjablonen en bibliografieën per engine in.
 navOrder: 50
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "74f12eb40f35"
-translatedFrom: "b9ceacad0b81"
+revision: "d74ed96ef7b9"
+translatedFrom: "26f06487f778"
 ---
 
 ## Projectstructuur {#構成}
@@ -68,7 +68,9 @@ Documenten die in de webapp (`/app/`) worden geconverteerd, worden in projecten 
 
 In het revisiemenu (…) bekijkt u conversies en kiest u een eindversie. Het concept verdwijnt als u het project verwijdert. De ZIP van de laatste revisie bevat alleen opgeslagen wijzigingen.
 
-**[Opslag en revisies opruimen](/app/storage/)** · Kies zo nodig een project en verwijder oude revisies. Revisies verdwijnen direct en voorgoed. Ruimte komt vrij na afloop van bewaartermijn en back-upbescherming.
+**[Opslag en revisies opruimen](/app/storage/)**
+
+Kies zo nodig een project en verwijder oude revisies. Revisies verdwijnen direct en voorgoed. Ruimte komt vrij na afloop van bewaartermijn en back-upbescherming.
 
 ### Bewaarinstellingen wijzigen {#project-output-retention}
 

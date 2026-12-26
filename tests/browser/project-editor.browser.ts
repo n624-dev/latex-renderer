@@ -11,6 +11,7 @@ import {
 } from "../../apps/admin-web/src/editor/messages.js";
 import {
   browserSettings,
+  triggerRefreshAndWaitForBody,
   launchTestBrowser,
   newTestPage,
 } from "../helpers/browser-engine.js";
@@ -204,16 +205,11 @@ describe("Project editor", () => {
         return;
       }
       response.writeHead(200, { ...headers, "Content-Length": pdf.length });
-      response.flushHeaders();
-      let offset = 0;
-      const timer = setInterval(() => {
-        const chunk = pdf.subarray(offset, offset + 16384);
-        offset += chunk.length;
-        initialBytes += chunk.length;
-        if (offset >= pdf.length) response.end(chunk);
-        else response.write(chunk);
-      }, 20);
-      response.on("close", () => clearInterval(timer));
+      // Hold the full transfer after one chunk. The viewer cancels it and
+      // requests ranges, independent of how quickly the worker starts.
+      const chunk = pdf.subarray(0, 16384);
+      initialBytes += chunk.length;
+      response.write(chunk);
     });
     const editorOrigin = await listen(server);
     const templateSave = holdEditorRequest();
@@ -637,9 +633,10 @@ describe("Project editor", () => {
         ),
       );
       const saveTiming = defined(measures[0]?.[0]);
-      expect(defined(measures[1]?.[0]).startTime).toBeGreaterThanOrEqual(
-        saveTiming.startTime + saveTiming.duration,
-      );
+      // Compare intervals to avoid rounding the reconstructed end time up.
+      expect(
+        defined(measures[1]?.[0]).startTime - saveTiming.startTime,
+      ).toBeGreaterThanOrEqual(saveTiming.duration);
       if (process.env.EDITOR_PREVIEW_BENCHMARK === "1")
         console.log(
           JSON.stringify({
@@ -1217,6 +1214,10 @@ describe("Project editor failure recovery", () => {
         document.dispatchEvent(new Event("visibilitychange")),
       );
       await (await errors).finished();
+      // The editor marks the source line even while the list is deferred.
+      await page
+        .locator(".cm-content .editor-error-line")
+        .waitFor({ state: "attached" });
       expect(
         await page.locator("#editor-preview-status").getAttribute("data-state"),
       ).toBe("failed");
@@ -1387,6 +1388,8 @@ describe("Project editor failure recovery", () => {
         pausedClock: true,
         extraFiles: { [path]: "Original chapter" },
       });
+      const check = holdEditorRequest();
+      f.state.holdDraftCheck = check.promise;
       const files = f.page.locator("#editor-files");
       const dialog = f.page.locator("#editor-conflict-dialog");
       const saveCopy = dialog.getByRole("button", {
@@ -1410,8 +1413,21 @@ describe("Project editor failure recovery", () => {
         if (change === "renamed")
           f.state.files.set("parts/renamed.tex", "Original chapter");
         f.state.version++;
-        await f.page.clock.runFor(1500);
-        await f.page.locator("#editor-review-conflict").click();
+        // The first clock advance also starts the background draft check.
+        // Only the rejected autosave should open conflict review here.
+        const [save] = await Promise.all([
+          f.page.waitForResponse(
+            (response) =>
+              response.url() === origin + draftPath + "/file" &&
+              response.request().method() === "PUT",
+          ),
+          f.page.clock.runFor(1500),
+        ]);
+        expect(save.status()).toBe(409);
+        const review = f.page.locator("#editor-review-conflict");
+        await review.waitFor();
+        check.resolve();
+        await review.click();
         await saveCopy.waitFor();
         expect(
           await dialog.locator("#editor-conflict-path").textContent(),
@@ -1474,6 +1490,7 @@ describe("Project editor failure recovery", () => {
           );
         expect(navigations).toEqual([]);
       } finally {
+        check.resolve();
         await f.page.close();
       }
     },
@@ -1496,7 +1513,6 @@ describe("Project editor failure recovery", () => {
           // The close event is still queued here.
           if (move) document.querySelector<HTMLElement>(".cm-content")?.focus();
           await closed;
-          await new Promise((resolve) => setTimeout(resolve));
           return document.activeElement?.className;
         }, move);
       await f.openOptions("settings");
@@ -1569,20 +1585,11 @@ describe("Project editor failure recovery", () => {
       expect(await f.source.textContent()).toBe("Original local");
       const user = f.state.userId;
       f.state.userId = "another-user";
-      const check = f.page.waitForResponse((r) =>
-        r.url().endsWith("/api/v1/me"),
-      );
-      await f.page.evaluate(() => window.dispatchEvent(new Event("focus")));
-      await check;
+      await triggerRefreshAndWaitForBody(f.page, "/app/api/v1/me", "focus");
       expect(await f.page.locator("#editor-build").isDisabled()).toBe(true);
       f.state.userId = user;
-      // The page prepares its next check just after the rejected reply.
-      await expect
-        .poll(async () => {
-          await f.page.evaluate(() => window.dispatchEvent(new Event("focus")));
-          return login.isHidden();
-        })
-        .toBe(true);
+      await f.page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await login.waitFor({ state: "hidden" });
       await expect
         .poll(() => f.state.files.get("main.tex"))
         .toBe("Original local");
@@ -2080,6 +2087,7 @@ describe("Project editor failure recovery", () => {
       ]);
       await select("pdf");
       await page.getByRole("img", { name: "PDF page 2 of 2" }).waitFor();
+      await expect.poll(live).toBe(1);
       await page.evaluate(() =>
         window.dispatchEvent(new PageTransitionEvent("pagehide")),
       );
@@ -2350,6 +2358,7 @@ async function editorRecoveryFixture({
     writes: [] as Array<{ version: number; path: string; text: string }>,
     failRead: undefined as string | undefined,
     holdRead: undefined as Promise<void> | undefined,
+    holdDraftCheck: undefined as Promise<void> | undefined,
     failSaves: 0,
     holdSave: undefined as Promise<void> | undefined,
     holdPng: undefined as Promise<void> | undefined,
@@ -2367,8 +2376,12 @@ async function editorRecoveryFixture({
     "base64",
   );
   try {
-    if (pausedClock)
+    if (pausedClock) {
+      // Pause on the blank page. Advancing after startup fires the editor's
+      // initial auto-compile timer before the first edit can replace it.
       await page.clock.install({ time: new Date("2026-11-28T00:00:00Z") });
+      await page.clock.pauseAt(new Date("2026-11-28T00:01:00Z"));
+    }
     await page.addInitScript(
       (value) =>
         localStorage.setItem("latex-renderer-editor-preview-format", value),
@@ -2414,6 +2427,11 @@ async function editorRecoveryFixture({
       if (path === otherDraft + "/preview")
         return json({ latest: null, successful: null });
       if (path === draftPath) {
+        if (
+          request.headers()["x-background-refresh"] === "1" &&
+          state.holdDraftCheck
+        )
+          await state.holdDraftCheck;
         if (request.method() === "PATCH") {
           const edit = request.postDataJSON() as {
             version: number;
@@ -2524,10 +2542,9 @@ async function editorRecoveryFixture({
       await openOptions("settings");
       await page.locator("#editor-auto").uncheck();
       await page.keyboard.press("Escape");
-    }
-    if (pausedClock) {
-      const now = await page.evaluate(() => Date.now());
-      await page.clock.pauseAt(now + 100);
+      await page
+        .locator("#editor-settings-dialog")
+        .waitFor({ state: "hidden" });
     }
     return {
       page,

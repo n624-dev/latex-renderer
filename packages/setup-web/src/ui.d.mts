@@ -11,3 +11,4 @@ export function installSecretField(
 export function statusIcon(status: string): string;
 export function installMenus(): void;
 export const displayLocales: readonly string[];
+export function requestError(error: unknown): never;

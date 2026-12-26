@@ -4,10 +4,10 @@ category: 运维与开发
 title: 运维与开发参考
 description: 查询客户端存储与恢复机制、MCP 认证及旧版迁移流程。
 navOrder: 90
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "879744f9344f"
-translatedFrom: "ffc21f201516"
+revision: "aa17043dd4ae"
+translatedFrom: "229685a8abae"
 ---
 
 ## 输出文件的保存与恢复 {#成果物の保存-復旧の仕様}
@@ -94,23 +94,23 @@ translatedFrom: "ffc21f201516"
 
 > [!DETAILS] 履歴資料　旧版更新程序迁移和解压错误
 >
-> ### 从旧版本升级前的准备工作 · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### 从旧版本升级前的准备工作（≤ v1.6.9） {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > 本指南不涵盖 v1.0.0–v1.1.6 / v1.3.0 的原地升级。请保留原服务器及其数据，并[另行搭建新服务器](/zh-CN/docs/self-hosting/#初回導入の順序)。
 >
-> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3**：Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > 在 `/etc/latex-renderer/update-manager.env` 中将 `UPDATE_DEPLOY_USER` 设为已有的非 root 账号。该账号须具备部署凭据，且 UID 与 `latex-renderer-update` 不同。
 >
 > 部署 v1.3.3–v1.3.4 时，部署账户必须能运行 `$HOME/.local/share/pnpm/bin/pnpm`，且版本必须为 `11.24.0`。
 >
-> **v1.2.x / v1.3.1–v1.3.9** · 首次更新前请安装以下软件包。v1.7.3 需要 `/usr/bin/bsdtar`。
+> **v1.2.x / v1.3.1–v1.3.9**：首次更新前请安装以下软件包。v1.7.3 需要 `/usr/bin/bsdtar`。
 >
 > ```bash
 > sudo apt-get install acl libarchive-tools unzip
 > ```
 >
-> **v1.2.x / v1.3.1–v1.6.9** · 请使用以下命令创建并验证备份，无需通过管理界面操作。
+> **v1.2.x / v1.3.1–v1.6.9**：请使用以下命令创建并验证备份，无需通过管理界面操作。
 >
 > 每一步前都要单独备份存储内容和配置。使用已安装且可信的版本验证 `BACKUP_DIRECTORY` 中的新归档，确认出现 `restore_test.completed`。v1.2.x 仅备份 SQLite。
 >
@@ -131,11 +131,11 @@ translatedFrom: "ffc21f201516"
 > sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
 > ```
 >
-> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → 更新 → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+> **v1.3.1–v1.3.2 → v1.3.3**：Admin Web → 更新 → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
 >
 > 不向 Web 或 API 提供 sudo 权限或 GitHub 令牌。
 >
-> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
+> **v1.3.3**：`User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current
@@ -246,4 +246,4 @@ translatedFrom: "ffc21f201516"
 
 ## 票据签名密钥 {#ticket-keys}
 
-`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). 请使用默认的 ticket-keys 目录，不要设置 TICKET_SIGNING_KEY_FILE。 在服务器设置中更换密钥。 `sudo n624-latex server ticket-keys status --format text`
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). 请使用默认的 ticket-keys 目录，不要设置 TICKET_SIGNING_KEY_FILE。 在服务器设置中轮换密钥。 `sudo n624-latex server ticket-keys status --format text`

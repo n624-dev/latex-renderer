@@ -4,10 +4,10 @@ category: Projekty
 title: Przygotowanie plików TeX i ZIP
 description: Wybierz pliki do wysłania, sprawdź limity i skonfiguruj szablony oraz bibliografię dla każdego silnika.
 navOrder: 50
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "8ea440ab6352"
-translatedFrom: "b9ceacad0b81"
+revision: "5ff8b05a43c4"
+translatedFrom: "26f06487f778"
 ---
 
 ## Struktura projektu {#構成}
@@ -68,7 +68,9 @@ Dokumenty konwertowane w aplikacji internetowej (`/app/`) są zapisywane w proje
 
 W menu wersji (…) znajdziesz konwersje i wybierzesz wersję końcową. Usunięcie projektu usuwa szkic. ZIP najnowszej wersji pomija niezapisane zmiany.
 
-**[Miejsce i porządkowanie wersji](/app/storage/)** · W razie potrzeby wybierz projekt i usuń stare wersje. Wersje znikną natychmiast i trwale. Miejsce zwolni się po upływie terminu i ochrony kopii.
+**[Miejsce i porządkowanie wersji](/app/storage/)**
+
+W razie potrzeby wybierz projekt i usuń stare wersje. Wersje znikną natychmiast i trwale. Miejsce zwolni się po upływie terminu i ochrony kopii.
 
 ### Zmień zasady przechowywania wyników {#project-output-retention}
 
@@ -116,12 +118,12 @@ Tabela dotyczy zwykłych zadań przypisanych do zapisanej rewizji. Właściciel 
 | --------------------- | ------------------------------ | ----------------------------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Aplikacja internetowa | Zalogowany właściciel projektu | Wszystkie zadania danego użytkownika                                                      | Wszystkie zadania danego użytkownika       | Użytkownik może anulować lub usuwać własne zadania. Ponowienie wymaga aktywnych danych uwierzytelniających używanych do renderowania zadania, w tym wewnętrznej tożsamości Remote MCP, jeśli ma zastosowanie. |
 | Remote MCP            | `mcp:read`                     | `mcp:read` i dedykowane konto usługi Remote MCP danego użytkownika                        | Takie same wymagania jak dla odczytu stanu | To samo konto usługi z `mcp:cancel` do anulowania, `mcp:delete` do usuwania lub `mcp:render` do ponawiania.                                                                                                   |
-| Local MCP             | `render:read:own`              | Token zadania odnowiony kluczem z tego samego łańcucha rotacji co pierwotny klucz zadania | Takie same wymagania jak dla odczytu stanu | Ten sam łańcuch rotacji. Anulowanie i usuwanie wymagają odnowionego tokenu zadania, a ponawianie wymaga `render:create`.                                                                                      |
-| API HTTP              | `render:read:own`              | Ważny token danego zadania                                                                | Takie same wymagania jak dla odczytu stanu | Anulowanie i usuwanie wymagają ważnego tokenu zadania. Ponowienie wymaga `render:create` i klucza z tego samego łańcucha rotacji co pierwotny klucz zadania.                                                  |
+| Local MCP             | `render:read:own`              | Token zadania odnowiony kluczem z tego samego łańcucha zmian co pierwotny klucz zadania | Takie same wymagania jak dla odczytu stanu | Ten sam łańcuch zmian. Anulowanie i usuwanie wymagają odnowionego tokenu zadania, a ponawianie wymaga `render:create`.                                                                                      |
+| API HTTP              | `render:read:own`              | Ważny token danego zadania                                                                | Takie same wymagania jak dla odczytu stanu | Anulowanie i usuwanie wymagają ważnego tokenu zadania. Ponowienie wymaga `render:create` i klucza z tego samego łańcucha zmian co pierwotny klucz zadania.                                                  |
 
 Aby anulować lub usunąć zadanie za pomocą odnowionego biletu, klucz potrzebuje też `render:create`.
 
-Odnowienie tokenu przez HTTP wymaga `render:read:own` i klucza z tego samego łańcucha rotacji co pierwotny klucz zadania. Podczas tworzenia zadania można wydać token z użyciem `render:create`. Przy zwykłej rotacji klucza API po wprowadzeniu rejestrowania rotacji aktywny klucz zastępczy przejmuje dostęp w zakresie swoich uprawnień. Stary klucz i jego tokeny przestają działać. Niezależnie wydane klucze tego samego konta usługi mogą odczytywać wspólną historię z uprawnieniem do odczytu oraz tworzyć nowe zadania ze współdzielonych rewizji z uprawnieniem do tworzenia. Operacje na istniejących zadaniach są zastrzeżone dla pierwotnego łańcucha rotacji. Samo unieważnienie klucza nie przenosi dostępu. Dostęp nie jest również dziedziczony w wyniku rotacji sprzed wprowadzenia ich rejestrowania.
+Odnowienie tokenu przez HTTP wymaga `render:read:own` i klucza z tego samego łańcucha zmian co pierwotny klucz zadania. Podczas tworzenia zadania można wydać token z użyciem `render:create`. Przy zwykłej zmianie klucza API po wprowadzeniu rejestrowania zmian aktywny klucz zastępczy przejmuje dostęp w zakresie swoich uprawnień. Stary klucz i jego tokeny przestają działać. Niezależnie wydane klucze tego samego konta usługi mogą odczytywać wspólną historię z uprawnieniem do odczytu oraz tworzyć nowe zadania ze współdzielonych rewizji z uprawnieniem do tworzenia. Operacje na istniejących zadaniach są zastrzeżone dla pierwotnego łańcucha zmian. Samo unieważnienie klucza nie przenosi dostępu. Dostęp nie jest również dziedziczony w wyniku zmian sprzed wprowadzenia ich rejestrowania.
 
 Nadal obowiązują ograniczenia wynikające ze stanu zadania i okresu przechowywania plików wynikowych. Podglądy wersji roboczych mają odrębne reguły odczytu.
 

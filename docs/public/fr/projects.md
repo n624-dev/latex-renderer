@@ -4,10 +4,10 @@ category: Projets
 title: Préparer les fichiers TeX et ZIP
 description: Choisissez les fichiers à envoyer, vérifiez les limites et configurez les modèles et bibliographies pour chaque moteur.
 navOrder: 50
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "799565a205c9"
-translatedFrom: "b9ceacad0b81"
+revision: "27853f2e4182"
+translatedFrom: "26f06487f778"
 ---
 
 ## Structure du projet {#構成}
@@ -68,7 +68,9 @@ Les documents convertis dans l’application web (`/app/`) sont enregistrés dan
 
 Le menu de la révision (…) affiche les conversions et permet de choisir la version finale. Supprimer le projet efface son brouillon. Le ZIP de la dernière révision exclut les modifications non enregistrées.
 
-**[Stockage et nettoyage des révisions](/app/storage/)** · Si nécessaire, choisissez un projet et supprimez ses anciennes révisions. Suppression immédiate et définitive. L’espace sera libéré après expiration et fin de la protection des sauvegardes.
+**[Stockage et nettoyage des révisions](/app/storage/)**
+
+Si nécessaire, choisissez un projet et supprimez ses anciennes révisions. Suppression immédiate et définitive. L’espace sera libéré après expiration et fin de la protection des sauvegardes.
 
 ### Modifier la conservation des résultats {#project-output-retention}
 
@@ -116,12 +118,12 @@ Le tableau concerne les tâches ordinaires associées à une révision enregistr
 | ------------ | ------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Web          | Propriétaire du projet connecté | Toutes les tâches de cet utilisateur                                                                | Toutes les tâches de cet utilisateur | Annuler ou supprimer ses propres tâches. Une relance exige des informations d’authentification actives pour le rendu de la tâche, y compris l’identité interne de Remote MCP le cas échéant. |
 | Remote MCP   | `mcp:read`                      | `mcp:read` et le compte de service Remote MCP dédié à l’utilisateur                                 | Mêmes conditions que pour l’état     | Même compte de service avec `mcp:cancel` pour annuler, `mcp:delete` pour supprimer ou `mcp:render` pour relancer.                                                                            |
-| Local MCP    | `render:read:own`               | Jeton de tâche renouvelé par une clé de la même chaîne de rotation que la clé d’origine de la tâche | Mêmes conditions que pour l’état     | Même chaîne de rotation. Un jeton de tâche renouvelé permet d’annuler ou de supprimer. La relance exige `render:create`.                                                                     |
-| API HTTP     | `render:read:own`               | Jeton valide pour la tâche concernée                                                                | Mêmes conditions que pour l’état     | Un jeton valide permet d’annuler ou de supprimer la tâche. La relance exige `render:create` et une clé de la même chaîne de rotation que la clé d’origine de la tâche.                       |
+| Local MCP    | `render:read:own`               | Jeton de tâche renouvelé par une clé de la même chaîne de renouvellement que la clé d’origine de la tâche | Mêmes conditions que pour l’état     | Même chaîne de renouvellement. Un jeton de tâche renouvelé permet d’annuler ou de supprimer. La relance exige `render:create`.                                                                     |
+| API HTTP     | `render:read:own`               | Jeton valide pour la tâche concernée                                                                | Mêmes conditions que pour l’état     | Un jeton valide permet d’annuler ou de supprimer la tâche. La relance exige `render:create` et une clé de la même chaîne de renouvellement que la clé d’origine de la tâche.                       |
 
 Pour annuler ou supprimer une tâche avec un jeton renouvelé, la clé doit aussi avoir `render:create`.
 
-Le renouvellement du jeton via HTTP exige `render:read:own` et une clé de la même chaîne de rotation que la clé d’origine de la tâche. Un jeton peut être délivré à la création d’une tâche avec `render:create`. Lors d’une rotation ordinaire de clé API après la mise en place du suivi des rotations, la clé de remplacement active hérite de l’accès dans les limites de ses autorisations. L’ancienne clé et ses jetons cessent de fonctionner. Les clés émises indépendamment pour le même compte de service peuvent consulter l’historique partagé avec l’autorisation de lecture et créer de nouvelles tâches à partir des révisions partagées avec l’autorisation de création. Les opérations sur les tâches existantes restent réservées à la chaîne de rotation d’origine. La révocation seule ne transfère aucun accès. Les rotations antérieures à la mise en place du suivi ne transmettent aucun droit non plus.
+Le renouvellement du jeton via HTTP exige `render:read:own` et une clé de la même chaîne de renouvellement que la clé d’origine de la tâche. Un jeton peut être délivré à la création d’une tâche avec `render:create`. Lors d’un renouvellement ordinaire de clé API après la mise en place du suivi des renouvellements, la clé de remplacement active hérite de l’accès dans les limites de ses autorisations. L’ancienne clé et ses jetons cessent de fonctionner. Les clés émises indépendamment pour le même compte de service peuvent consulter l’historique partagé avec l’autorisation de lecture et créer de nouvelles tâches à partir des révisions partagées avec l’autorisation de création. Les opérations sur les tâches existantes restent réservées à la chaîne de renouvellement d’origine. La révocation seule ne transfère aucun accès. Les renouvellements antérieurs à la mise en place du suivi ne transmettent aucun droit non plus.
 
 L’état de la tâche et la durée de conservation des fichiers de sortie restent applicables. Les aperçus de brouillon suivent des règles de lecture distinctes.
 

@@ -1,3 +1,4 @@
+import { browserFetch, requestError } from "../request-error.js";
 import type { AuditLabels } from "@latex-renderer/shared/audit";
 import { sessionMatches } from "../session-recovery.js";
 import { loginLink, recordSignIn, finishSignOut } from "../login-link.js";
@@ -100,7 +101,7 @@ export function installAdmin(
       headers.set("X-CSRF-Token", csrfToken);
     }
     const url = "/admin/api/v1" + path;
-    const pending = fetch(url, {
+    const pending = browserFetch(url, {
       credentials: "same-origin",
       cache: "no-store",
       ...options,
@@ -133,7 +134,7 @@ export function installAdmin(
             {
               url,
               async read(path, init) {
-                const result = await fetch(path, init);
+                const result = await browserFetch(path, init);
                 // Offline notifications are coalesced, so check every reply.
                 if (
                   !init.signal?.aborted &&
@@ -181,7 +182,7 @@ export function installAdmin(
   }
 
   async function readResponse(response: Response): Promise<unknown> {
-    const text = await response.text();
+    const text = await response.text().catch(requestError);
     let value: unknown = null;
     if (text) {
       try {
@@ -272,7 +273,7 @@ export function installAdmin(
     keys?.invalidateKeys();
     err.textContent = "";
     try {
-      const response = await fetch("/auth/session", {
+      const response = await browserFetch("/auth/session", {
         credentials: "same-origin",
         cache: "no-store",
       });
@@ -328,7 +329,7 @@ export function installAdmin(
       const locale = synchronizeDisplayLocale(
         me.displayLocale,
         (language) =>
-          fetch("/app/api/v1/me/locale", {
+          browserFetch("/app/api/v1/me/locale", {
             method: "PATCH",
             credentials: "same-origin",
             headers: {
@@ -387,7 +388,7 @@ export function installAdmin(
   }
   document.querySelector("#logout")?.addEventListener("click", () => {
     stop();
-    void fetch("/auth/logout", {
+    void browserFetch("/auth/logout", {
       method: "POST",
       credentials: "same-origin",
       headers: { "X-CSRF-Token": csrfToken },

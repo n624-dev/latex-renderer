@@ -1,4 +1,5 @@
 import { keyPermissions, type Scope } from "../../key-permissions.js";
+import { timeZoneLabel } from "../format.js";
 import { statusBadge } from "../status.js";
 import { patchReadout } from "@latex-renderer/client-core/browser-refresh";
 import {
@@ -178,19 +179,19 @@ export function createKeys({
       ],
       [
         adminMessage("serviceAccount"),
-        "sub",
+        "sub named",
         (x) =>
           `<span data-key-account="${esc(x.service_account_id)}">${esc(accountName(x))}</span>`,
       ],
       [
         adminMessage("expires"),
-        "sub num",
+        "sub num named",
         (x) =>
           esc(x.expires_at ? listDate(x.expires_at) : adminMessage("none")),
       ],
       [
         adminMessage("lastUsed"),
-        "sub num",
+        "sub num named",
         (x) => esc(listDate(x.last_used_at)),
       ],
       [
@@ -301,8 +302,8 @@ export function createKeys({
           : "") +
         "</select></label>";
       const accountPicker =
-        '<div class="wide"><label>' +
-        esc(adminMessage("search")) +
+        '<div class="wide stack"><label>' +
+        esc(adminMessage("searchServiceAccounts")) +
         '<input data-account-query maxlength="200" autocomplete="off"></label><div class="actions">' +
         '<button type="button" class="secondary" data-account-search>' +
         esc(adminMessage("search")) +
@@ -329,6 +330,7 @@ export function createKeys({
           (me.role === "owner" ? scopeFields(adminScopes, "admin") : "") +
           "<label>" +
           esc(adminMessage("expires")) +
+          ` (${esc(timeZoneLabel(document.documentElement.lang))})` +
           '<input name="expiresAt" type="datetime-local"></label>',
         submitLabel: adminMessage("issue"),
         successMessage: adminMessage("apiKeyIssued"),
@@ -393,7 +395,6 @@ export function createKeys({
       const id = String(button.dataset.kRotate);
       return confirmDialog({
         title: adminMessage("rotateApiKey"),
-        description: id,
         summary:
           summary(id) +
           `<div class="notice warning">${esc(adminMessage("theOldKeyWillBeRevoked"))}</div>`,
@@ -414,7 +415,6 @@ export function createKeys({
     bindAction("[data-k-revoke]", (b) =>
       confirmDialog({
         title: adminMessage("revokeApiKey"),
-        description: b.dataset.kRevoke,
         summary:
           summary(String(b.dataset.kRevoke)) +
           '<div class="notice warning">' +

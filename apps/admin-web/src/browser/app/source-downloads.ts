@@ -21,6 +21,7 @@ export function loadSourceDownloads(
   resultPage = false,
   onReady?: (archive: string | null) => void,
   revisionZip?: string,
+  projectId?: string | null,
 ) {
   const status =
     panel.querySelector<HTMLElement>('[role="status"]') ??
@@ -31,12 +32,15 @@ export function loadSourceDownloads(
     status.insertAdjacentHTML("beforebegin", `<h2>${m("inputs")}</h2>`);
   const body = panel.appendChild(document.createElement("div")),
     actions = panel.querySelector<HTMLElement>(".head .actions");
+  const project = projectId
+    ? `<a href="/app/projects/${encodeURIComponent(projectId)}/">${m("projectDetails")}</a>`
+    : "";
   const saved = revisionZip
     ? `<a class="btn" href="${escape(revisionZip)}" download>${m("inputZip")}</a>`
     : "";
   if (!sourceId || !/^source_[a-f0-9]{32}$/.test(sourceId)) {
-    if (saved) body.innerHTML = saved;
-    else status.textContent = appMessage("sourceDownloadNotEligible");
+    body.innerHTML = saved || project;
+    if (!saved) status.textContent = appMessage("sourceDownloadNotEligible");
     return;
   }
   const base = "/app/api/v1/sources/" + sourceId;
@@ -61,13 +65,16 @@ export function loadSourceDownloads(
     const availability = permanent ?? source.availability;
     const signature = JSON.stringify([availability, source.paths]);
     const ready = availability === "ready";
-    const text = ready
-      ? source.expiresAt === null
-        ? appMessage("sourceDownloadRetained")
-        : appMessage("sourceDownloadExpiresAt", {
-            date: formatDate(source.expiresAt, appLanguage()),
-          })
-      : appMessage(unavailable[availability]);
+    const text =
+      availability === "not_eligible" && saved
+        ? ""
+        : ready
+          ? source.expiresAt === null
+            ? appMessage("sourceDownloadRetained")
+            : appMessage("sourceDownloadExpiresAt", {
+                date: formatDate(source.expiresAt, appLanguage()),
+              })
+          : appMessage(unavailable[availability]);
     if (
       signature !== previous &&
       previous &&
@@ -75,12 +82,19 @@ export function loadSourceDownloads(
     )
       return false;
     if (!patchReadout(status, text)) return false;
+    if (!resultPage && ready && source.paths.length) {
+      const heading = panel.querySelector("h1");
+      if (heading)
+        heading.textContent =
+          source.paths.find((path) => path === "main.tex") ??
+          source.paths[0] ??
+          appMessage("inputs");
+    }
     if (previous === signature) return;
     previous = signature;
     actions?.replaceChildren();
     onReady?.(ready ? base + "/archive" : null);
     if (availability === "not_eligible" && saved) {
-      status.textContent = "";
       body.innerHTML = saved;
       return;
     }
@@ -88,7 +102,9 @@ export function loadSourceDownloads(
       status.className = "notice";
       status.dataset.icon = "warning";
       body.innerHTML = resultPage
-        ? detail
+        ? availability === "not_eligible"
+          ? project
+          : detail
         : `<a class="btn primary" href="/app/">${m("convertToPdf")}</a>`;
       return;
     }
@@ -110,16 +126,15 @@ export function loadSourceDownloads(
   }
   if (!resultPage) {
     const from = document.referrer ? new URL(document.referrer) : null;
-    if (
+    const fromJob =
       from?.origin === location.origin &&
-      /^\/app\/jobs\/job_[a-f0-9]{32}\/$/.test(from.pathname)
-    )
-      panel
-        .querySelector("h1")
-        ?.insertAdjacentHTML(
-          "beforebegin",
-          `<a class="crumb" data-icon="back" href="${from.pathname}">${m("conversionResult")}</a>`,
-        );
+      /^\/app\/jobs\/job_[a-f0-9]{32}\/$/.test(from.pathname);
+    panel
+      .querySelector("h1")
+      ?.insertAdjacentHTML(
+        "beforebegin",
+        `<a class="crumb" data-icon="back" href="${fromJob ? from.pathname : "/app/storage/?inputs=true"}">${m(fromJob ? "conversionResult" : "storageInputs")}</a>`,
+      );
     const controller = watchConversion({
       mode: "list",
       sources: [{ url: base, read: fetcher, change: apply }],

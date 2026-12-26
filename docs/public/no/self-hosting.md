@@ -4,10 +4,10 @@ category: Egen server
 title: Drift av LaTeX Renderer på egen server
 description: Velg et støttet oppsett, klargjør verten og installer tjenesten med oppdateringer og sikkerhetskopier.
 navOrder: 63
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.2.0"
-revision: "92f37738db66"
-translatedFrom: "d9ba14af9a6b"
+revision: "b6e8b149dbe5"
+translatedFrom: "1789c12e7ebb"
 ---
 
 ## Installasjonsalternativer {#現在の提供状況}
@@ -206,11 +206,11 @@ Det første oppsettet klargjør kompileringsmiljøet. For å legge til språk el
 | Språk | `collection-langenglish`, `collection-langjapanese` |
 | Vanlige automatiske oppdateringer | `weekly` |
 
-**Valgmetode → Dato** · **Versjon** `2026-12-03-r2` (`-r2`–`-r99`). Vanlige oppdateringer blir manuelle. Bare en dato uten suffiks tillater lokal bygging av et manglende avtrykk. Valget er på som standard. Med `operator.managerBuilder=true` kreves et publisert basisbilde.
+Velg **Valgmetode → Dato** og skriv inn `2026-12-03-r2` (`-r2`–`-r99`) i **Versjon**. Vanlige oppdateringer blir manuelle. Bare en dato uten suffiks tillater lokal bygging av et manglende avtrykk. Valget er på som standard. Med `operator.managerBuilder=true` kreves et publisert basisbilde.
 
 - `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
-- `n624-latex admin tex status` · `current.debianSnapshot`
-- `n624-latex admin tex history` · `n624-latex admin tex operation <id>`
+- Kontroller `current.debianSnapshot` i resultatet av `n624-latex admin tex status`.
+- Finn ID-en med `n624-latex admin tex history` og se detaljer med `n624-latex admin tex operation <id>`.
 
 Velg `daily`, `weekly`, `monthly` eller `manual` for vanlige oppdateringer. Uke- og månedsmerker er faste. Aktiverer du sikkerhetsoppdateringer separat, kan signerte rettelser også brukes i manuell modus eller med et låst avtrykk. Se alvorlighetsgrad og foreslåtte rettelser med `n624-latex admin tex status` og historikken med `n624-latex admin tex history`.
 
@@ -263,13 +263,13 @@ Vertsspesifikke innstillinger og hemmeligheter oppbevares utenfor applikasjonen 
 
 ## Manuell installasjon fra tar-arkiv og eldre versjoner {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Med APT og `sudo /usr/bin/n624-latex server setup` utfører eller beskriver veiviseren utpakking, klargjøring av vert og registrering av eier. Åpne de følgende avsnittene hvis du ruller ut `v1.10.0` manuelt eller trenger å kontrollere tilgangsgrensene eller endre autentisering.
+Med APT og `sudo /usr/bin/n624-latex server setup` utfører eller beskriver veiviseren utpakking, klargjøring av vert og registrering av eier. Åpne de følgende avsnittene hvis du ruller ut `v1.10.1` manuelt eller trenger å kontrollere tilgangsgrensene eller endre autentisering.
 
-> [!DETAILS] Last ned, verifiser, rull ut og registrer eier med v1.10.0
+> [!DETAILS] Last ned, verifiser, rull ut og registrer eier med v1.10.1
 >
-> Bruk den stabile versjonen [v1.10.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.10.0), arkivet `latex-renderer-server-1.10.0-managed.tar.gz`, ved ny manuell installasjon. Tagg og filer er uforanderlige etter publisering. Direkte utrulling fra utviklingsgrenen `main` og lokal `docker build` for TeX er ikke støttede driftsmetoder.
+> Bruk den stabile versjonen [v1.10.1](https://github.com/n624-dev/latex-renderer/releases/tag/v1.10.1), arkivet `latex-renderer-server-1.10.1-managed.tar.gz`, ved ny manuell installasjon. Tagg og filer er uforanderlige etter publisering. Direkte utrulling fra utviklingsgrenen `main` og lokal `docker build` for TeX er ikke støttede driftsmetoder.
 >
-> ### Last ned og verifiser v1.10.0 {#v1-6-9をダウンロードして検証}
+> ### Last ned og verifiser v1.10.1 {#v1-6-9をダウンロードして検証}
 >
 > Tilpass `asset=` til `version=`. Fra og med v1.8 bruker du `latex-renderer-server-$version-managed.tar.gz`. Utelat `-managed` for eldre versjoner.
 >
@@ -278,7 +278,7 @@ Med APT og `sudo /usr/bin/n624-latex server setup` utfører eller beskriver veiv
 > Kjør følgende som vanlig bruker i samme Bash-økt. Både SHA-256 fra GitHub Releases og opphavssignaturen fra GitHub Actions verifiseres. Opphavsdata fra det offentlige API-et sendes til `gh` uten GitHub-konto eller token. Ved feil blir `bundle_root` stående uten verdi. Rett årsaken og prøv på nytt.
 >
 > ```bash
-> version=1.10.0
+> version=1.10.1
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root

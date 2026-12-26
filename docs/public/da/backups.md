@@ -4,10 +4,10 @@ category: Egen server
 title: Opret, verificer og gendan sikkerhedskopier
 description: Sammenlign periodiske sikkerhedskopier og gendannelsespunkter ved opdatering, verificer et arkiv, og gendan data.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "b1f5b1329fae"
-translatedFrom: "530294b88cda"
+revision: "1699e4d65117"
+translatedFrom: "811486560638"
 ---
 
 ## Hvad gemmes? {#何が保存されるか}
@@ -16,7 +16,7 @@ Planlagte sikkerhedskopier indeholder langtidsopbevarede PDF- og SVG-originaler.
 
 | Type | Indhold | Formål |
 | --- | --- | --- |
-| **Periodisk sikkerhedskopi** | SQLite-databasen og de input-ZIP'er, som aktive revisioner, kladder og igangværende forhåndsvisninger henviser til, PDF- og SVG-filer gemt uden udløb i projekter | Beskytte databasen, projekter og dokumenter under redigering |
+| **Periodisk sikkerhedskopi** | SQLite-databasen og de input-ZIP'er, som aktive versioner, kladder og igangværende forhåndsvisninger henviser til, PDF- og SVG-filer gemt uden udløb i projekter | Beskytte databasen, projekter og dokumenter under redigering |
 | **Gendannelsespunkt før opdatering** | SQLite umiddelbart før opdateringen, hele applikationslageret og tidligere versionsoplysninger | Undersøge fejl og gendanne den tidligere tilstand |
 | **Særskilt kopi af værtskonfigurationen** | Filer som `/etc/latex-renderer/`, private nøgler, TLS-certifikater og Akebi-tilstand | Genopbygge værten efter nedbrud |
 
@@ -65,7 +65,7 @@ Meddelelsen `restore_test.completed` betyder, at verificeringen er færdig. Test
 
 - `projectFinalArtifactCount` — PDF- og SVG-filer gemt uden udløb i projekter
 
-## v1.7.2 · Gem en kopi {#save-172}
+## v1.7.2 Gem en kopi {#save-172}
 
 Efter første opdatering til v1.7.3 skal du kopiere det verificerede gendannelsespunkt for v1.7.2 uden for automatisk oprydning, før du fortsætter. Som standard gemmes to punkter. Erstat `POINT_ID` med ID’et for `release.version = 1.7.2`.
 
@@ -93,7 +93,7 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Kontroller status i tidligere versioner
 >
-> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Før forhåndskontrollen)
+> v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Før forhåndskontrollen)
 >
 > `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
@@ -106,13 +106,17 @@ sudo /usr/bin/n624-latex server recovery status
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
-v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Før forhåndskontrollen) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
+**v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Før forhåndskontrollen)**
+
+`sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` afslutter gennemgangen og genoptager tjenesterne, hvis betingelserne er opfyldt. Skal du gendanne data, så behold punktet beskyttet, og følg næste fremgangsmåde.
 
 ## Gendan data {#データを復旧する場合}
 
-**Gendan sikkerhedskopi** · `sudo n624-latex server setup --cui`
+**Gendan sikkerhedskopi**
+
+`sudo n624-latex server setup --cui`
 
 Brug kun et lokalt arkiv fra en placering, du har tillid til. Dekryptering med `age` og kontrol af integriteten beviser ikke, hvem der har oprettet arkivet.
 

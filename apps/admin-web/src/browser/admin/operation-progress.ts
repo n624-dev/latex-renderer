@@ -83,8 +83,7 @@ const causes: Readonly<Record<string, AdminMessage>> = {
   check: "progressCauseCheck",
   download: "progressCauseDownload",
   pull: "progressCauseDownload",
-  verify: "progressCauseVerify",
-  build: "progressCauseVerify",
+
   backup: "progressCausePrepare",
   preflight: "progressCausePrepare",
   switch: "progressCauseSwitch",
@@ -200,12 +199,13 @@ export function createOperationProgress(
         "",
         adminMessage(kind === "tex" ? "showDetailedLog" : "detailedLog"),
       ),
+      identifier,
       error,
       copy,
       log,
     );
     const meta = element("div", "small muted opline");
-    meta.append(elapsed, identifier);
+    meta.append(elapsed);
     card.append(heading, versions, continues, failure, list, meta, details);
     const created = {
       id,
@@ -413,7 +413,6 @@ export function createOperationProgress(
       )
         return false;
       view = createCard(operation.id);
-      view.details.open = operation.status === "failed";
     }
     const card = view;
     restore(target, operation.id);
@@ -427,6 +426,7 @@ export function createOperationProgress(
     if (reconnecting) {
       // Keep the last confirmed progress as it is.
       card.heading.dataset.icon = "warning";
+      card.status.hidden = false;
       card.continues.hidden = true;
       setText(card.status, adminMessage("reconnectingToAdminApi"));
       return;
@@ -450,12 +450,17 @@ export function createOperationProgress(
         ? adminMessage("progressInterrupted")
         : context.status,
     );
+    // A running operation can fail without reporting any steps. Reveal its
+    // error once, then respect a reader who closes the log during refresh.
+    if (operation.status === "failed" && card.card.dataset.status !== "failed")
+      card.details.open = true;
     card.card.dataset.status = pending ? "running" : operation.status;
 
     const running = pending
       ? steps.findLast((step) => step.status === "running")
       : undefined;
     const stopped = pending || complete ? undefined : stoppedStep(steps);
+    card.status.hidden = stopped?.status === "failed";
     setOptional(
       card.current,
       running
@@ -506,10 +511,7 @@ export function createOperationProgress(
     }
     card.failure.hidden = lines.length === 0;
 
-    setText(
-      card.identifier,
-      `${adminMessage("operationId")} ${operation.id}${operation.type ? ` (${operation.type})` : ""}`,
-    );
+    setText(card.identifier, `${adminMessage("operationId")} ${operation.id}`);
     setOptional(card.error, operation.error ?? "");
     const log = operation.log || adminMessage("noLogEntriesYet");
     if (card.log.textContent !== log) {

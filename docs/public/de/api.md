@@ -4,10 +4,10 @@ category: API
 title: Öffentliche API
 description: Senden Sie ein ZIP über HTTP, fragen Sie den Status der Umwandlung ab und laden Sie das PDF herunter.
 navOrder: 70
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "be2c9f09773e"
-translatedFrom: "844a18847977"
+revision: "678b89fc6015"
+translatedFrom: "33c1ed78b0cb"
 ---
 
 ## Ablauf {#利用の流れ}
@@ -87,9 +87,9 @@ Unabhängig ausgestellte Schlüssel erhalten bei diesen Vorgängen `404`, auch w
 | `GET` | `/api/v1/environment/packages/search` | Paketnamen suchen |
 | `GET` | `/api/v1/fonts` | Schriften auflisten (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Benötigte Schriften prüfen (`render:fonts:read` + `render:project:read`) |
-| `POST` | `/api/v1/fonts/import` | Schriftpaket importieren (Nur für Administratoren · `render:fonts:share` + `render:fonts:write`) |
-| `POST` | `/api/v1/fonts/export` | Schriftpaket exportieren (Nur für Administratoren · `render:fonts:share` + `render:fonts:write`) |
-| `POST` | `/api/v1/fonts/diagnose` | Schriftspeicher prüfen (Nur für Administratoren · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/import` | Schriftpaket importieren (Nur für Administratoren, `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/export` | Schriftpaket exportieren (Nur für Administratoren, `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/diagnose` | Schriftspeicher prüfen (Nur für Administratoren, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts` | Schrift hochladen (`render:fonts:write`) |
 | `GET` | `/api/v1/fonts/{fontId}` | Schriftdetails anzeigen (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/{fontId}/share` | Für alle freigeben (nur Administratoren) (`render:fonts:share`) |
@@ -123,10 +123,10 @@ Für Ausführungsdetails senden Sie bei beiden Anfragen den Header `Prefer: rend
 | `GET` | `/api/v1/projects/{projectId}/document-state` | Bedingungen, Übernahme und optional den Änderungsverlauf der Revisionen lesen |
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Bedingungen bei der erwarteten Version ersetzen |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Übernommene Revision festlegen oder aufheben |
-| `GET` | `/api/v1/projects/{projectId}/output-retention` | [Aufbewahrung der Projektergebnisse anzeigen](/de/docs/projects/#project-output-retention) · `render:project:state:read` |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Auswirkungen prüfen und erklären. Erst nach Bestätigung mit `planHash` wiederholen. Bei Freigabe können Ergebnisse sofort ablaufen. `release-all` hebt alle zusätzlichen Schutzregeln auf. Die Endfassung bleibt geschützt. · `render:project:state:write` |
-| `GET` | `/api/v1/projects/{projectId}/final-version` | [Endfassung eines Projekts](/de/docs/projects/#project-final-version) · `render:project:state:read` |
-| `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Endfassung eines Projekts](/de/docs/projects/#project-final-version) · `render:project:state:write` |
+| `GET` | `/api/v1/projects/{projectId}/output-retention` | [Aufbewahrung der Projektergebnisse anzeigen](/de/docs/projects/#project-output-retention) (`render:project:state:read`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Auswirkungen prüfen und erklären. Erst nach Bestätigung mit `planHash` wiederholen. Bei Freigabe können Ergebnisse sofort ablaufen. `release-all` hebt alle zusätzlichen Schutzregeln auf. Die Endfassung bleibt geschützt. (`render:project:state:write`) |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | [Endfassung eines Projekts](/de/docs/projects/#project-final-version) (`render:project:state:read`) |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Endfassung eines Projekts](/de/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | PDF-Prüfungen des Projekts auflisten oder festhalten |
 | `GET` | `/api/v1/projects/{projectId}/storage-usage` | Speicherverbrauch des Projekts, für den Eigentümer sichtbare Source-Verweise und Kontokontingent abrufen |
 | `POST` | `/api/v1/projects/{projectId}/revision-protection` | Ausdrücklichen Schutz einer gespeicherten Revision setzen oder aufheben |
@@ -148,7 +148,7 @@ Für Ausführungsdetails senden Sie bei beiden Anfragen den Header `Prefer: rend
 
 Nach der automatischen Bereinigung bleiben Aufträge bis zum Ablauf der Aufbewahrungsfrist im Verlauf. Wenn `status` und `detailAccess` den Wert `expired` haben, sind keine Details mehr verfügbar.
 
-**`POST /api/v1/projects`** Der Header `Idempotency-Key` ist optional. Senden Sie denselben Namen und Schlüssel innerhalb von 24 Stunden erneut, um die Projekt-ID zu erhalten. `409 IDEMPOTENCY_CONFLICT` (`displayName`) · `410 IDEMPOTENT_RESOURCE_GONE`.
+**`POST /api/v1/projects`** Der Header `Idempotency-Key` ist optional. Senden Sie denselben Namen und Schlüssel innerhalb von 24 Stunden erneut, um die Projekt-ID zu erhalten. Eine Änderung von `displayName` ergibt `409 IDEMPOTENCY_CONFLICT`. Wurde das Projekt gelöscht, antwortet der Server mit `410 IDEMPOTENT_RESOURCE_GONE`.
 
 ## Quelle für ein einmaliges Rendering herunterladen {#単発sourceのダウンロード}
 
@@ -244,7 +244,7 @@ Hinweise für Web und CLI stehen unter [PDF, PNG und SVG abrufen](/de/docs/outpu
 - **Vorabzugriff und `stages`.** Bei einem Auftrag für PDF und SVG sind geprüftes PDF und Vorschauen schon vor Abschluss der SVGs verfügbar. Der globale `status` beschreibt das Gesamtergebnis. `stages.pdf` (mit `sha256`) und `stages.svg` (mit `attempt`) geben Status, Abschlusszeit und Fehler der einzelnen Phasen an. Für ältere Aufträge werden die Felder nicht nachträglich abgeleitet.
 - **Nur SVG wiederholen.** Verwenden Sie `POST /api/v1/render-tickets` mit API-Schlüssel-Authentifizierung (`jobTicket` ist nicht zulässig), dem Request-Body `{"retrySvgJobId":"job_..."}` und einer `Idempotency-Key`. Die Antwort enthält die ursprüngliche `jobTicket`. Die Extraktion wird ohne erneute PDF-Kompilierung und ohne Fristverlängerung wiederholt. Höchstens 8 Versuche einschließlich des ersten sind bei übereinstimmenden Quellen, PDF und Laufzeitumgebung möglich. SVG-Diagnosen stehen in `svg/compile.log`, `svg/errors.json` und `svg/dependencies.json`.
 
-> [!DETAILS] Koordinaten und Schema von `svg/manifest.json` (schemaVersion 2)
+> [!DETAILS] Koordinaten und Schema von svg/manifest.json (schemaVersion 2)
 >
 > SVGs werden als `svg/objects/math-NNNNNN.svg` oder `tikz-NNNNNN.svg` mit `Content-Type: image/svg+xml` und `Content-Disposition: attachment` gespeichert. Bei abweichender Objektzahl oder aktivem Inhalt (externe Verweise, Skripte oder Ereignisattribute) schlägt der gesamte Auftrag fehl. `svg/manifest.json` enthält die Zuordnungen. Neue Ausgaben verwenden immer `schemaVersion: 2`. Version `1` bleibt lesbar.
 >
@@ -468,7 +468,7 @@ Hochgeladene Schriften sind privat. Nur Administratoren können eigene Schriften
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-`POST /api/v1/fonts` · `application/octet-stream` · TTF/OTF/TTC/OTC ≤ 32 MiB · `licenseText` ≤ 64 KiB.
+Senden Sie eine TTF/OTF/TTC/OTC-Datei bis 32 MiB als `application/octet-stream` an `POST /api/v1/fonts`. Für `licenseText` gilt eine Grenze von 64 KiB.
 
 Verwenden Sie einen ASCII-Dateinamen mit höchstens 128 Byte einschließlich der Erweiterung.
 Senden Sie eine JSON-Zeile in UTF-8, LF und die Schriftdaten. Setzen Sie Content-Length auf die Gesamtgröße in Bytes.
@@ -483,11 +483,11 @@ Beim erneuten Speichern desselben Entwurfs ist die Reihenfolge in `fontIds` egal
 
 Regular und Bold derselben Familie können in separaten Dateien liegen. Datei- und Stilnamen müssen eindeutig sein. Stärke, Neigung oder Breite müssen sich unterscheiden. Wählen Sie eine variable Schrift als einzige ihrer Familie.
 
-Benötigte Schriften prüfen · `POST /api/v1/fonts/check` · `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` / `{"projectId":"project_…","revisionId":"revision_…"}` → `items`, `candidates`, `unavailable`, `truncated`.
+Senden Sie zur Schriftprüfung `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` oder `{"projectId":"project_…","revisionId":"revision_…"}` an `POST /api/v1/fonts/check`. Die Antwort enthält `items`, `candidates`, `unavailable`, `truncated`.
 
-`GET /api/v1/job-tickets/{jobId}/diagnostics` · `Prefer: diagnostics-fonts` → `diagnostics.missingFonts`.
+Senden Sie `GET /api/v1/job-tickets/{jobId}/diagnostics` mit `Prefer: diagnostics-fonts`, um `diagnostics.missingFonts` zu erhalten.
 
-Nur für Administratoren · `/fonts/export` `{"fontIds":["font_…"]}` → `application/octet-stream` → `/fonts/import` (≤ 16, 32 MiB). `/fonts/diagnose` `{}` → `plan` → `{"repair":"…"}` (Abgelaufene Uploads entfernen).
+Administratoren können `{"fontIds":["font_…"]}` an `/fonts/export` senden und die erhaltene `application/octet-stream`-Datei an `/fonts/import` (≤ 16 Schriftarten, 32 MiB) übertragen. Senden Sie zum Bereinigen abgelaufener Uploads `{}` an `/fonts/diagnose` und verwenden Sie den zurückgegebenen `plan` in `{"repair":"…"}`.
 
 Beim Speichern wird auch geprüft, ob übernommene Schriften zur gewählten Engine passen. Pro Prozess können zwei Pakete gleichzeitig exportiert werden. `503 FONT_EXPORT_BUSY` bedeutet, dass Sie vor einem neuen Versuch die in `Retry-After` angegebene Anzahl Sekunden warten müssen.
 

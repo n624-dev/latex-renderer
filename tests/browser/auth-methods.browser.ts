@@ -559,9 +559,11 @@ describe("shipped login UI", () => {
       expect(buttonBounds.y + buttonBounds.height).toBeLessThanOrEqual(600);
       await f.page.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
-      expect(
-        await opener.evaluate((element) => document.activeElement === element),
-      ).toBe(true);
+      await expect
+        .poll(() =>
+          opener.evaluate((element) => document.activeElement === element),
+        )
+        .toBe(true);
       expect(f.errors).toEqual([]);
     },
   );

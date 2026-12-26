@@ -4,10 +4,10 @@ category: 自托管
 title: 服务器设置向导
 description: 从浏览器或终端为已准备好的服务器配置身份验证、HTTPS 和运行限制。
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "8902dd136756"
-translatedFrom: "b310a88c9b6e"
+revision: "7392ba5b9504"
+translatedFrom: "3e80c4b9cb27"
 ---
 
 ## 选择设置方式 {#どの手順を使うか}
@@ -46,7 +46,7 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 首次搭建并同时启用密码和 OIDC 时，先通过密码注册所有者，再为其注册 OIDC 的 `issuer` 和 `subject`。运行限制中的内存启动条件是作业启动前必须有的可用 RAM，运行内存上限是容器可用的 RAM。
 
-Access 默认开启，OIDC 默认关闭。 `authentication.accessRequestsEnabled` (Cloudflare Access) · `authentication.oidc.requestsEnabled` (OIDC). 批准仅关联已验证的身份。提交申请要求同源，不创建会话。
+Access 默认开启，OIDC 默认关闭。 `authentication.accessRequestsEnabled` (Cloudflare Access)、`authentication.oidc.requestsEnabled` (OIDC). 批准仅关联已验证的身份。提交申请要求同源，不创建会话。
 
 如果向导提示无法写入审计日志，请检查操作结果。写入失败不会撤销已应用的更改。
 
@@ -132,7 +132,7 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 
 ### 使用 Image Manager 构建 {#runtime-builder}
 
-默认关闭。启用前请先准备构建环境。当前 Runtime 将继续使用。 [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md) · `renderer.env` · `RENDERER_MANAGER_BUILDER`
+默认关闭。启用前请先准备构建环境。当前 Runtime 将继续使用。 [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md)、`renderer.env`、`RENDERER_MANAGER_BUILDER`
 
 ```bash
 sudo n624-latex server config get operator.managerBuilder
@@ -190,7 +190,7 @@ n624-latex admin system config preview allow_project_artifact_pinning 0 --json
 
 ## 票据签名密钥 {#ticket-keys}
 
-在服务器设置中更换密钥。 `server setup --web` / `server setup --cui`. 重启 API 需要几分钟。正在进行的渲染会继续。 通常在 35 分钟后删除旧密钥。 如有泄露，所有者应立即在管理 → 系统中吊销旧密钥。该密钥签发的未过期票据将失效。
+在服务器设置中轮换密钥。 `server setup --web` / `server setup --cui`. 重启 API 需要几分钟。正在进行的渲染会继续。 通常在 35 分钟后删除旧密钥。 如有泄露，所有者应立即在管理 → 系统中吊销旧密钥。该密钥签发的未过期票据将失效。
 
 ```sh
 sudo n624-latex server ticket-keys status
@@ -200,4 +200,4 @@ sudo n624-latex server ticket-keys remove KID --reason TEXT
 sudo n624-latex server ticket-keys remove KID --reason TEXT --approval ID
 ```
 
-等待恢复 — `sudo n624-latex server config recover`
+等待恢复：`sudo n624-latex server config recover`

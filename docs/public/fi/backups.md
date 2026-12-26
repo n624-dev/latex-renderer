@@ -4,10 +4,10 @@ category: Oma palvelin
 title: Varmuuskopioiden luominen, tarkistaminen ja palauttaminen
 description: Vertaile ajastettuja varmuuskopioita ja päivitysten palautuspisteitä, tarkista arkisto ja palauta tiedot.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "0e0d248f4d32"
-translatedFrom: "530294b88cda"
+revision: "dc3f45563205"
+translatedFrom: "811486560638"
 ---
 
 ## Varmuuskopion sisältö {#何が保存されるか}
@@ -65,7 +65,7 @@ Kun näkyviin tulee `restore_test.completed`, tarkistus on valmistunut. Testi ta
 
 - `projectFinalArtifactCount` — projekteissa pysyvästi säilytettävät PDF- ja SVG-tiedostot
 
-## v1.7.2 · Tallenna kopio {#save-172}
+## v1.7.2 Tallenna kopio {#save-172}
 
 Kun olet päivittänyt versioon v1.7.3, kopioi version v1.7.2 tarkistettu palautuspiste automaattisen siivouksen ulkopuolelle ennen jatkamista. Oletuksena säilytetään kaksi pistettä. Korvaa `POINT_ID` kohteen `release.version = 1.7.2` tunnuksella.
 
@@ -93,7 +93,7 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Tilan tarkistaminen vanhemmissa versioissa
 >
-> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Ennen ennakkotarkistusta)
+> v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Ennen ennakkotarkistusta)
 >
 > `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
@@ -106,13 +106,17 @@ sudo /usr/bin/n624-latex server recovery status
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
-v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Ennen ennakkotarkistusta) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
+**v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Ennen ennakkotarkistusta)**
+
+`sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` päättää tarkistuksen ja jatkaa palvelujen toimintaa, jos tarvittavat ehdot täyttyvät. Jos palautat tietoja, jätä piste suojatuksi ja jatka seuraavaan kohtaan.
 
 ## Tietojen palauttaminen {#データを復旧する場合}
 
-**Palauta varmuuskopio** · `sudo n624-latex server setup --cui`
+**Palauta varmuuskopio**
+
+`sudo n624-latex server setup --cui`
 
 Käytä vain luotettavasta sijainnista peräisin olevaa paikallista arkistoa. Salauksen purkaminen `age`-ohjelmalla ja eheyden tarkistus eivät todista, kuka arkiston loi.
 

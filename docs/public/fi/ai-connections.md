@@ -1,14 +1,16 @@
 ---
 slug: ai-connections
 category: Tekoäly ja MCP
-title: Tekoäly-yhteydet
+title: Tekoäly-yhteydet (Oma palvelin)
 description: Yhdistä ChatGPT tai Claude omaan Rendereriin ja hallitse käyttöoikeuksia.
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "cd6c4b3d1f19"
-translatedFrom: "e7a2c84d9c54"
+revision: "a73ecd889a1c"
+translatedFrom: "b94b6463cbe0"
 ---
+
+Tämä ohje on sinulle, jos muodostat yhteyden omaan palvelimeesi julkisen yhdyskäytävän kautta. [Tekoäly-yhteydet (Tämä sivusto)](/fi/docs/mcp/)
 
 Yhteinen yhdyskäytävä välittää pyynnöt. Asiakirjojen käsittelyyn tarvitset tilin omalla LaTeX Renderer -palvelimella, jolla tekoäly-yhteydet ovat käytössä. Asiakirjat, työt ja tulokset tallentuvat omaan Rendereriin.
 
@@ -81,17 +83,17 @@ Esimerkkiasetuksilla agentin kautta voi tuoda kerralla yhteensä 20 MiB ja ladat
 
 Avaa [/oauth/connection](https://latex-mcp.n624.jp/oauth/connection) selaimessa, jossa hyväksyit yhteyden. Muodosta yhteys sovelluksesta uudelleen luvan vanhennuttua (enintään 30 päivää).
 
-- **Katkaise yhteys** · Katkaisee yhteyden ja säilyttää asiakirjat. Poista sitten merkintä valitsemalla **Unohda yhteys**.
-- **Vaihda yhteystapaa** · Vahvista toinen tapa samassa asennuksessa samalla tilillä. Oikeuksia ei voi laajentaa eikä voimassaoloa jatkaa.
-- **Kirjaudu uudelleen** · Hyväksy pyydettäessä samat HTTPS-oikeudet alkuperäisellä tilillä ja valitse **Vahvista kirjautuminen**.
+- **Katkaise yhteys** — Katkaisee yhteyden ja säilyttää asiakirjat. Poista sitten merkintä valitsemalla **Unohda yhteys**.
+- **Vaihda yhteystapaa** — Vahvista toinen tapa samassa asennuksessa samalla tilillä. Oikeuksia ei voi laajentaa eikä voimassaoloa jatkaa.
+- **Kirjaudu uudelleen** — Hyväksy pyydettäessä samat HTTPS-oikeudet alkuperäisellä tilillä ja valitse **Vahvista kirjautuminen**.
 
 Yhdyskäytävä tallentaa yhteystiedot, tilien tunnisteet, mahdolliset Rendererin ilmoittamat näyttönimet, valtuutukset ja salatut HTTPS-tunnukset. Agentin yksityinen avain pysyy palvelimellasi. Yhdyskäytävä välittää lähdetiedostot, liitteet ja tulokset tallentamatta niitä pysyvästi. Tarkista myös tekoälypalvelun tietosuojakäytäntö.
 
 ## Vianmääritys {#接続できないとき}
 
-- **Yhteyttä Rendereriin ei voitu vahvistaa** · Tarkista julkinen HTTPS-osoite, Renderer-versio ja välitysasetukset ja yritä uudelleen.
-- `agent_upgrade_required` / `renderer_upgrade_required` · Pyydä ylläpitäjää päivittämään agentti ja Renderer.
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` · Pyydä ylläpitäjää tarkistamaan tuontiasetukset. Jos linkki on vanhentunut, tarkista tuonnin onnistuminen ennen kuin liität samat tiedostot uudelleen.
+- **Yhteyttä Rendereriin ei voitu vahvistaa** — Tarkista julkinen HTTPS-osoite, Renderer-versio ja välitysasetukset ja yritä uudelleen.
+- `agent_upgrade_required` / `renderer_upgrade_required` — Pyydä ylläpitäjää päivittämään agentti ja Renderer.
+- `attachment_unsupported` / `ATTACHMENT_EXPIRED` — Pyydä ylläpitäjää tarkistamaan tuontiasetukset. Jos linkki on vanhentunut, tarkista tuonnin onnistuminen ennen kuin liität samat tiedostot uudelleen.
 - Jos saat virheen `invalid_client`, tarkista osoite ja rekisteröi sovellus uudelleen.
 - Jos koodi ei kelpaa, aloita alusta. Jos näet tilan **Ei verkkoyhteyttä**, pyydä ylläpitäjää tarkistamaan agentti.
 - Odota, jos näet ilmoituksen **Huolto käynnissä** tai `429`. Tarkista työn tila katkoksen jälkeen ennen uutta lähetystä.

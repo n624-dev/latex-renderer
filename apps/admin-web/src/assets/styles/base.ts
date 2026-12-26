@@ -43,9 +43,9 @@ pre { overflow:auto; padding:var(--space-3); border-radius:var(--radius); backgr
 .job-technical code { white-space: pre-wrap; display:block; }
 .touch { display: none; }
 @media (hover: none), (max-width: 720px) { .touch { display: inline; } .mouse { display: none; } }
-main p a:not(.btn,.button,.item),main td a:not(.button,.btn),main li a:not(.btn,.button) {display:inline-block; min-block-size:1.5rem;line-height:1.5rem;}
+main :is(p,td,li,dd) a:where(:not(.btn,.button,.item,.inline-link)) {display:inline-block; min-block-size:1.5rem;line-height:1.5rem;}
 @media(any-pointer:coarse),(max-width:720px){
- main :is(td,li,p,dd) a:not(.button,.btn) {min-block-size:var(--control); padding-block:.625rem;}
- td > input[type=checkbox]{width:var(--control);height:var(--control);}
+ main :is(td,li,p,dd) a:where(:not(.button,.btn,.item,.inline-link)) {min-block-size:var(--control); padding-block:.625rem;}
+
 }
 `;

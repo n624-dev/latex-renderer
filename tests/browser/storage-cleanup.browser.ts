@@ -184,7 +184,19 @@ it("keeps storage order in the URL across reload, pagination and Back without lo
   const params = () => new URL(page.url()).searchParams;
   const rows = page.locator("#storage-rows");
   const checked = rows.getByRole("checkbox", { name: "size.tex" });
-  await checked.check();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await checked.waitFor();
+  expect(
+    await page
+      .locator(".usage .source-size")
+      .evaluate((node) => getComputedStyle(node).borderTopWidth),
+  ).toBe("0px");
+  expect((await checked.boundingBox())?.width).toBe(18);
+  const target = rows.locator(".ck label").first();
+  expect((await target.boundingBox())?.width).toBeGreaterThanOrEqual(44);
+  expect((await target.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await target.click({ position: { x: 4, y: 4 } });
+  expect(await checked.isChecked()).toBe(true);
   expect(await order.inputValue()).toBe("size");
   expect(await order.locator("option").allTextContents()).toEqual([
     text.storageLargest,
@@ -201,7 +213,9 @@ it("keeps storage order in the URL across reload, pagination and Back without lo
   expect(params().get("sort")).toBe("newest");
   expect(params().get("projects")).toBe("project-page");
   await checked.click();
-  expect(await rows.locator("label").allTextContents()).toEqual(["newest.tex"]);
+  expect(await rows.locator(".main label").allTextContents()).toEqual([
+    "newest.tex",
+  ]);
   await page.reload();
   await rows.getByText("newest.tex").waitFor();
   expect(await order.inputValue()).toBe("newest");
@@ -232,7 +246,7 @@ it("inserts newly completed results in the selected order on refresh", async () 
     ).map(result),
     nextCursor: null,
   }));
-  const labels = page.locator("#storage-rows label");
+  const labels = page.locator("#storage-rows .main label");
   await labels.nth(1).waitFor();
   names = ["first", "second", "third", "fourth"];
   await page.evaluate(() =>
@@ -317,6 +331,7 @@ it("reviews exact results and one-off inputs, excludes final and separately kept
     text.projectCancel,
   );
   await page.keyboard.press("Escape");
+  await page.locator("dialog").waitFor({ state: "detached" });
   expect(deletes).toEqual([]);
   await page.locator(".sum button").click();
   await dialog.locator("[type=submit]").click();
@@ -381,6 +396,7 @@ it.each(["success", "changed", "lost"])(
     await page.locator("dialog[open]").waitFor();
     expect(calls).toEqual(["plan"]);
     await page.keyboard.press("Escape");
+    await page.locator("dialog").waitFor({ state: "detached" });
     await page.locator(".sum button").click();
     await page.locator("dialog[open] [type=submit]").click();
     await page
@@ -517,6 +533,7 @@ it("retains per-job output formats and submits the selected SVG option", async (
   await page.locator("[data-history]").click();
   expect(await page.locator("dialog").innerText()).toContain("PDF＋SVG");
   await page.keyboard.press("Escape");
+  await page.locator("dialog").waitFor({ state: "detached" });
   await page.locator("#revisions summary").click();
   await page.locator('[data-rerender="svg"]').click();
   await expect.poll(() => body).toEqual({ outputs: ["pdf", "svg"] });
@@ -561,6 +578,7 @@ it("keeps a checked result and disables confirmation if it becomes final", async
   await page.locator("dialog[open] [type=submit]:disabled").waitFor();
   expect(await box.isChecked()).toBe(true);
   await page.keyboard.press("Escape");
+  await page.locator("dialog").waitFor({ state: "detached" });
   expect(await page.locator(".sum button").isDisabled()).toBe(true);
   await box.uncheck();
   expect(await box.isDisabled()).toBe(true);
@@ -589,6 +607,7 @@ it("keeps an edited name when the project changes and offers the latest ZIP befo
   await dialog.locator("[type=submit]:disabled").waitFor();
   expect(await dialog.locator("input").inputValue()).toBe("Unsaved title");
   await page.keyboard.press("Escape");
+  await page.locator("dialog").waitFor({ state: "detached" });
   await more.click();
   await page.locator("[data-delete]").click();
   expect(await dialog.innerText()).toContain(name);
@@ -596,4 +615,5 @@ it("keeps an edited name when the project changes and offers the latest ZIP befo
     `/app/api/v1/projects/${projectId}/revisions/${revisionId}/source.zip`,
   );
   await page.keyboard.press("Escape");
+  await page.locator("dialog").waitFor({ state: "detached" });
 });

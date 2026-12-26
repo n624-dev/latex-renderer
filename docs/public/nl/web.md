@@ -7,7 +7,7 @@ navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
 revision: "17cf8d4dbb93"
-translatedFrom: "3f8a74ba9d41"
+translatedFrom: "a9517fa46538"
 ---
 
 ## Een PDF maken in de browser {#ブラウザでpdfへ変換}

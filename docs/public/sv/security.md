@@ -4,10 +4,10 @@ category: Felsökning och säkerhet
 title: Säkerhet för konton och dokument
 description: Skydda inloggningsuppgifter och inskickade filer och förstå åtkomstgränserna för renderaren och administrationen.
 navOrder: 71
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "ab95b3f14608"
-translatedFrom: "54f4a17de4dc"
+revision: "69b644ac2916"
+translatedFrom: "2ab665266fea"
 ---
 
 - Om en API-nyckel läcker, be genast administratören att återkalla den och utfärda en ny.
@@ -43,4 +43,4 @@ Publika guider och nedladdningar, inloggningsskyddade sidor (`/app/` och `/admin
 
 ## Signeringsnycklar för biljetter {#ticket-keys}
 
-Byt nyckel i serverinställningarna. Ta normalt bort den gamla nyckeln efter 35 minuter. Vid en läcka ska ägaren genast återkalla den under Administration → System. Dess öppna biljetter slutar gälla. `n624-latex admin ticket-keys revoke --help`
+Rotera nyckeln i serverinställningarna. Ta normalt bort den gamla nyckeln efter 35 minuter. Vid en läcka ska ägaren genast återkalla den under Administration → System. Dess öppna biljetter slutar gälla. `n624-latex admin ticket-keys revoke --help`

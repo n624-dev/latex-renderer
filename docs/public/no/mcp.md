@@ -1,18 +1,18 @@
 ---
 slug: mcp
 category: KI og MCP
-title: Koble til ChatGPT eller Claude
+title: KI-tilkoblinger (Dette nettstedet)
 description: Koble til Remote MCP med OAuth eller arbeid direkte med lokale filer via Local MCP.
 navOrder: 45
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "d7e96f2b627f"
-translatedFrom: "97ce9f174373"
+revision: "52a937277a0e"
+translatedFrom: "7208b0ee3c3b"
 ---
 
-## Koble til via Remote MCP {#通常はremote-mcpを使う}
+Følg disse trinnene hvis du har en konto på dette nettstedet. [KI-tilkoblinger (Egen server)](/no/docs/ai-connections/)
 
-Se [KI-tilkoblinger](/no/docs/ai-connections/) for tilgang til din egen server gjennom den offentlige gatewayen.
+## Koble til via Remote MCP {#通常はremote-mcpを使う}
 
 Bruk **Remote MCP** til å koble ChatGPT eller Claude (nett eller skrivebord) til serveren. Du trenger en konto med tilgang til nettappen, men ingen API-nøkkel. For å lese fra eller skrive til en lokal mappe, se [Arbeid med lokale filer](#ローカルファイルを直接扱う).
 
@@ -29,7 +29,7 @@ Bruk **Remote MCP** til å koble ChatGPT eller Claude (nett eller skrivebord) ti
 
 ### Fortsett med lagret TeX {#保存したtexを続けて編集する}
 
-Les `get_authoring_guide` · `remote`. Velg versjon med `get_project`. Les filene med `list_project_revision_files` og `get_project_revision_file` og følg `nextOffset` helt til slutt.
+Les `get_authoring_guide`, `remote`. Velg versjon med `get_project`. Les filene med `list_project_revision_files` og `get_project_revision_file` og følg `nextOffset` helt til slutt.
 
 Send `conditions.version` fra `get_project_document_state` som `conditionsVersion` til `update_project_file` eller `save_project_draft`. Ved `conditions: null` bruker du `conditionsVersion: null`.
 
@@ -90,11 +90,11 @@ Send teksten til assistenten for å generere PDF og SVG, diagnostisere feil, se 
 > - **Identitet og rettigheter.** `get_profile` returnerer bare en stabil, ugjennomsiktig ID for den autentiserte brukeren. Den er uendret ved tokenfornyelse og ny tilkobling og inneholder ikke e-post eller visningsnavn. Hvert verktøy oppgir sine OAuth-tilgangsomfang i listen og kontrollerer dem ved kjøring.
 > - **Opprett inndata og kontroller grenser**
 >   - For små inndatasett med flere filer, kall `create_source` med tekst eller base64. Grensene er 4 MiB totalt, 1 MiB per fil og 100 filer. Lavere servergrenser har forrang. Den endelige ZIP-filen kontrolleres også.
->   - `import_source_attachment` · `archiveReceipt` gir ZIP-navn (`null` hvis ukjent) og SHA-256, `source.paths` gir stiene. `receipts` oppgir navn, sti og SHA-256 per enkeltfil. `nonUtf8Paths` viser tekster med ugyldig UTF-8. Mangler feltet, er ingen kontroll registrert. Byteinnholdet bevares.
+>   - `import_source_attachment` — `archiveReceipt` gir ZIP-navn (`null` hvis ukjent) og SHA-256, `source.paths` gir stiene. `receipts` oppgir navn, sti og SHA-256 per enkeltfil. `nonUtf8Paths` viser tekster med ugyldig UTF-8. Mangler feltet, er ingen kontroll registrert. Byteinnholdet bevares.
 >   - Reserver en større ZIP med `begin_source_upload`, send base64-deler på høyst 512 KiB med `upload_source_chunk` i rekkefølge etter forskyvning, og avslutt med `finalize_source_upload`. Standardgrenser er 20 MiB per ZIP, 100 MiB utpakket, 500 filer og 20 MiB per fil. Ufullførte opplastinger utløper etter 10 minutter. I `get_renderer_capabilities` ser du de direkte grensene `directBytes`, `directFiles`, `directFileBytes` og ZIP-grensene `uploadBytes`, `files`, `fileBytes`.
->   - Hvis en filendring i en revisjon overskrider størrelsesgrensen, oppgir feilmeldingen grensen i byte og viser til opplasting i deler. Hvis `finalize_source_upload` avviser en ZIP som overskrider en grense, fjernes reservasjonen og delene straks.
->   - `update_source_file` og `delete_source_file` beholder de tidligere inndataene og returnerer en ny uforanderlig revisjon. Inndata opprettet med Remote MCP kan rendres direkte med `sourceId`. Bruk `create_source_ref` til å opprette et `sourceRef` bare når du må overføre tilgang mellom grensesnitt for samme eier i 15 minutter.
-> - **Prosjekter og revisjoner.** Opprett målprosjektet med `create_project` og lagre klargjorte inndata som en fast revisjon med `attach_project_revision`. Rediger med `update_project_file` eller `delete_project_file` for å registrere nye inndata og en ny revisjon sammen og beholde den gamle. `render_project_revision` lager en konvertering som knyttes til historikken. Prosjektene til en bruker deles med nettappen, CLI og det offentlige API-et. Dette kan kombineres med midlertidige inndata og jobber. Slett bare på uttrykkelig forespørsel fra brukeren.
+>   - Hvis en filendring i en versjon overskrider størrelsesgrensen, oppgir feilmeldingen grensen i byte og viser til opplasting i deler. Hvis `finalize_source_upload` avviser en ZIP som overskrider en grense, fjernes reservasjonen og delene straks.
+>   - `update_source_file` og `delete_source_file` beholder de tidligere inndataene og returnerer en ny uforanderlig versjon. Inndata opprettet med Remote MCP kan rendres direkte med `sourceId`. Bruk `create_source_ref` til å opprette et `sourceRef` bare når du må overføre tilgang mellom grensesnitt for samme eier i 15 minutter.
+> - **Prosjekter og versjoner.** Opprett målprosjektet med `create_project` og lagre klargjorte inndata som en fast versjon med `attach_project_revision`. Rediger med `update_project_file` eller `delete_project_file` for å registrere nye inndata og en ny versjon sammen og beholde den gamle. `render_project_revision` lager en konvertering som knyttes til historikken. Prosjektene til en bruker deles med nettappen, CLI og det offentlige API-et. Dette kan kombineres med midlertidige inndata og jobber. Slett bare på uttrykkelig forespørsel fra brukeren.
 > - **Tidlig PDF og nye SVG-forsøk.** Last ned PDF-filen så snart den er ferdig. `stages.pdf` og `stages.svg` viser de enkelte fasene, mens jobbstatusen viser samlet resultat. Mislykkes bare SVG, prøver `retry_svg_render` uthentingen på nytt og beholder PDF, jobb-ID og inndata. Bruk samme `idempotencyKey` ved ny sending av samme forespørsel og en annen for et nytt forsøk. Grensen er 8 forsøk inkludert det første, uten at lagringstiden for PDF forlenges. For eldre jobber uten kontrollpunkt, bruk `retry_render`. I `get_render_diagnostics` setter du `stage` til `pdf` eller `svg` for å lese loggen for en fase. Uten verdi prioriteres SVG-feilen.
 > - For `create_render`, `render_project_revision`, `retry_render`, `render_project_draft`, `save_project_draft` kan du hente resultatet med samme inndata og `idempotencyKey` innen 24 timer. Deretter får du `IDEMPOTENCY_EXPIRED` frem til dag sju. Bruk ny nøkkel for nye handlinger. `retry_render` fungerer for utløpte jobber med tilgjengelig kilde. Frigjør plass ved `STORAGE_PRESSURE` (`503`).
 > - **Forhåndsvisninger og ressurser.** Første side genereres til å begynne med. Be om andre sider med `get_render_preview` eller via forhåndsvisningsressursen. Hvis en side klargjøres, be om samme jobb og side igjen. Eldre jobber med alle sider ferdig generert støttes også. `previewPages` og PDF-filens `pageCount` viser totalantallet. Fillisten returnerer faktiske størrelser og SHA-256 bare for filer som finnes. Klienter med støtte kan hente fullstendige PDF-filer, logger og SVG-er som ressurser. Se [MCP-resultater og ressurser](/no/docs/reference/#mcpの結果とresource).
@@ -105,11 +105,11 @@ Send teksten til assistenten for å generere PDF og SVG, diagnostisere feil, se 
 > - `get_render_manifest` — Se inndata, vilkår og målinger per trinn. Angi `limit` og bruk `page.nextOffset` som `offset` for neste side. En hashverdi alene garanterer ikke at resultatet kan gjenskapes. PDF og SVG kan være ulike.
 > - **Grenser og feil.** Overskrides minuttgrensen for et verktøy, returneres `REMOTE_MCP_RATE_LIMIT` (status `429`) med ventetid i sekunder i både `structuredContent` og standard `content`. Jobber og inndata som tilhører andre, behandles som om de ikke finnes.
 
-`get_project_revision_jobs` · `{"account":true,"status":"failed","pageSize":20}` — Filtrer kontoens jobber etter status, inkludert engangsjobber. Forhåndsvisninger av utkast er utelatt. `pageSize` 1–50 · `nextCursor` → `cursor`
+Kall `get_project_revision_jobs` med `{"account":true,"status":"failed","pageSize":20}`. Filtrer kontoens jobber etter status, inkludert engangsjobber. Forhåndsvisninger av utkast er utelatt. Sett `pageSize` til 1–50 og oppgi `nextCursor` som `cursor` for neste side.
 
 Etter automatisk opprydding blir jobbene i loggen til oppføringen utløper. Når både `status` og `detailAccess` er `expired`, er detaljene utilgjengelige.
 
-`create_project` · `idempotencyKey` — Hvis svaret uteblir, prøv igjen innen 24 timer med samme navn og nøkkel.
+Oppgi `idempotencyKey` i `create_project`. Hvis svaret uteblir, prøv igjen innen 24 timer med samme navn og nøkkel.
 
 ### Rettigheter per tilkobling {#接続方式ごとの操作と権限}
 
@@ -148,7 +148,7 @@ For å reparere uendrede registreringer opprettet av det nedlastbare installasjo
 
 ## Verktøy i Local MCP {#local-mcpのツール}
 
-Les `get_authoring_guide` · `local`. Sjekk diagnostikk og alle sider (`get_render_status` → `previewPageCount`). For flere sider sender du `jobId`, `previewPages` og verdien `structuredContent.result.outputDirectory` som `outputDirectory` til `download_render_artifacts`. Velg en egen jobbmappe hvis målet er ukjent eller opptatt. CLI-eksempel · `n624-latex jobs download <job-id> --output <job-output-directory> --preview-page 2 3`
+Les `get_authoring_guide`, `local`. Sjekk diagnostikk og alle sider (`get_render_status` → `previewPageCount`). For flere sider sender du `jobId`, `previewPages` og verdien `structuredContent.result.outputDirectory` som `outputDirectory` til `download_render_artifacts`. Velg en egen jobbmappe hvis målet er ukjent eller opptatt. CLI-eksempel, `n624-latex jobs download <job-id> --output <job-output-directory> --preview-page 2 3`
 
 | Verktøy                                                                                                    | Operasjon                                                                                                                                |
 | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
@@ -156,7 +156,7 @@ Les `get_authoring_guide` · `local`. Sjekk diagnostikk og alle sider (`get_rend
 | `create_render_job`                                                                                        | Opprett en jobb fra `sourceId + entrypoint` og be eventuelt om SVG i `outputs`                                                           |
 | `render_project`                                                                                           | Klargjør inndata, konverter og last ned i ett kall, med valgfri SVG i `outputs`                                                          |
 | `get_authoring_guide` | Les veiledningen |
-| `list_projects` / `get_project` / `get_project_revision_jobs`                                              | Les prosjekter, revisjoner og jobbhistorikk                                                                                              |
+| `list_projects` / `get_project` / `get_project_revision_jobs`                                              | Les prosjekter, versjoner og jobbhistorikk                                                                                              |
 | `list_project_revision_files` / `get_project_revision_file` | Vis og les filer (`render:project:read`) |
 | `get_project_revision_diff` | Sammenlign én fil og fortsett med `nextOffset` (`render:project:read`) |
 | `get_project_revision_downloads` | Lagre `<revisionId>.zip` i `outputDirectory` (vanligvis `.render`), hent sti og SHA-256 (`render:project:read`). Bruk `download_render_artifacts` for PDF (`render:read:own`) |
@@ -166,16 +166,16 @@ Les `get_authoring_guide` · `local`. Sjekk diagnostikk og alle sider (`get_rend
 | `protect_project_revision` | Endre beskyttelse (`render:create`) |
 | `apply_project_revision_cleanup` | Fjern bekreftede referanser og logg handlingen. Sjekk hvorfor data beholdes. Gjenta utvalg og `planHash` innen 24 timer (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Sjekk fjerninger med `projectId` og `planHash` innen 24 timer (`render:project:read`) |
-| `get_project_output_retention` | [Vis hvordan prosjektresultater lagres](/no/docs/projects/#project-output-retention) · `render:project:state:read` |
-| `update_project_output_retention` | `hours` angir tiden for nye jobber. `inherit` gjenoppretter gjeldende standard. Sjekk `plan.job` før du endrer én jobb med `target`. En kortere frist kan utløpe med en gang. Se gjennom og forklar konsekvensene. Gjenta med `planHash` først etter bekreftelse. Resultater kan utløpe straks beskyttelsen fjernes. `release-all` fjerner all ekstra beskyttelse. Sluttversjonen er fortsatt beskyttet. · `render:project:state:write` |
+| `get_project_output_retention` | [Vis hvordan prosjektresultater lagres](/no/docs/projects/#project-output-retention) (`render:project:state:read`) |
+| `update_project_output_retention` | `hours` angir tiden for nye jobber. `inherit` gjenoppretter gjeldende standard. Sjekk `plan.job` før du endrer én jobb med `target`. En kortere frist kan utløpe med en gang. Se gjennom og forklar konsekvensene. Gjenta med `planHash` først etter bekreftelse. Resultater kan utløpe straks beskyttelsen fjernes. `release-all` fjerner all ekstra beskyttelse. Sluttversjonen er fortsatt beskyttet. (`render:project:state:write`) |
 | `get_project_final_version` | Les sluttversjonen og `selectionRevision` (`render:project:state:read`) |
-| `update_project_final_version` | [Sluttversjon av et prosjekt](/no/docs/projects/#project-final-version) · `render:project:state:write` |
+| `update_project_final_version` | [Sluttversjon av et prosjekt](/no/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Les delt utkast (`render:draft:read`) |
 | `open_project_draft` / `apply_project_changes` / `save_project_draft` | Åpne, endre og lagre utkast (`render:draft:write`) |
 | `render_project_draft` | Forhåndsvis det delte utkastet (`render:create` + `render:draft:write`) |
 | `request_render_quality_report` / `get_render_quality_report` | Kontroller egne PDF-filer (`render:pdf:inspect`) |
 | `create_project` / `rename_project` / `delete_project`                                                     | Administrer lagrede prosjekter                                                                                                           |
-| `attach_project_revision` / `render_project_revision`                                                      | Lagre opplastede inndata og opprett jobb fra en fast revisjon                                                                            |
+| `attach_project_revision` / `render_project_revision`                                                      | Lagre opplastede inndata og opprett jobb fra en fast versjon                                                                            |
 | `get_render_status`                                                                                        | Kontroller jobbstatus                                                                                                                    |
 | `get_renderer_capabilities` / `list_authoring_profiles`                                                    | Se rendringsmiljøet og forfatterprofiler (`render:create`)                                                                               |
 | `check_packages` / `search_packages` / `check_fonts` / `search_fonts`                                      | Kontrollere eller søke etter pakker og skrifter (`render:create`)                                                                        |
@@ -186,13 +186,13 @@ Les `get_authoring_guide` · `local`. Sjekk diagnostikk og alle sider (`get_rend
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | Beskjære eller sette sammen PDF-forhåndsvisninger, slå opp posisjoner med SyncTeX eller sammenligne PDF-rapporter (`render:pdf:inspect`) |
 | `download_render_artifacts`                                                                                | Last ned PDF, SVG, logger og strukturerte feil (`render:read:own`) |
 | `download_source` | Lagrer enkeltstående inndata som `<sourceId>.zip` eller en enkeltfil angitt med `path`. Den relative mappestrukturen under `outputDirectory` bevares (standard `.render`). Kontrollerer størrelse og SHA-256 og returnerer `OUTPUT_CONFLICT` hvis målet allerede finnes. Krever `render:read:own` og en Renderer som støtter nedlasting av inndata. |
-| `cancel_render`                                                                                            | Avbryt en aktiv jobb · `render:read:own` + `render:create` |
-| `delete_render`                                                                                            | Slett en avsluttet jobb · `render:read:own` + `render:create` |
+| `cancel_render`                                                                                            | Avbryt en aktiv jobb, `render:read:own` + `render:create` |
+| `delete_render`                                                                                            | Slett en avsluttet jobb, `render:read:own` + `render:create` |
 
 > [!DETAILS] Regler for verktøyene i Local MCP
 >
 > - **Ett eller flere dokumenter.** For ett dokument utfører `render_project` hele prosessen. Standardverdien for `entrypoint` er `main.tex` og for `outputs` er den `["pdf"]`. Bruk `["pdf","svg"]` for også å få SVG. Hvis brukeren oppgir flere hoveddokumenter, kall `upload_source` én gang og gjenbruk returnert `sourceId` for å kalle `create_render_job` for hvert dokument. Ikke kompiler på eget initiativ alle `.tex` i mappen.
-> - **Lagrede prosjekter.** Etter `upload_source` bruker du `attach_project_revision` til å lagre en revisjon. Dette kan kombineres med midlertidige `render_project`-operasjoner uten å lagre et prosjekt.
+> - **Lagrede prosjekter.** Etter `upload_source` bruker du `attach_project_revision` til å lagre en versjon. Dette kan kombineres med midlertidige `render_project`-operasjoner uten å lagre et prosjekt.
 > - **Forhåndsvisninger.** `download_render_artifacts` lagrer normalt bare PNG-filer som allerede finnes. Oppgi for eksempel `outputDirectory: "<job-output-directory>", previewPages: [2, 5]` for flere sider. Alle sider genereres ikke automatisk. Mislykkes ventingen, beholdes lokale filer som er lagret fra før.
 > - **Svar.** Hvert verktøy publiserer et `outputSchema` med et objekt på øverste nivå. Det returnerer maskinlesbart `structuredContent` (blant annet status, inndata- og jobb-ID, stier og strukturerte feil) og en kort TextContent for eldre klienter. For å holde listen kort viser skjemaet bare noen av begrensningene for nøstede felt. Serveren kontrollerer alle begrensningene.
 > - **Destruktive operasjoner.** Kall `cancel_render` og `delete_render` bare på uttrykkelig forespørsel fra brukeren.
@@ -226,7 +226,10 @@ Regular og Bold i samme familie kan ha egne filer. Bruk unike filnavn og stilnav
 - Remote — `create_render`
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
-Kontroller nødvendige skrifter · `search_fonts` → `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` / `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` → `report` (Local `render:fonts:read` + `render:project:read`, Remote `mcp:read`).
+Kontroller skrifter ved å kalle `search_fonts` med `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` eller `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` og lese `report`.
+
+- Local MCP (`render:fonts:read` + `render:project:read`)
+- Remote MCP (`mcp:read`)
 
 `get_render_diagnostics` → `diagnostics.missingFonts`.
 

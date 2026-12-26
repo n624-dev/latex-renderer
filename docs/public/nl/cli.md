@@ -6,8 +6,8 @@ description: Compileer TeX vanuit de terminal en download PDF's, logboeken en vo
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "d8d473907ebc"
-translatedFrom: "7f0c9f8b450e"
+revision: "5103d8c3c126"
+translatedFrom: "c2338acf1948"
 ---
 
 Voer in de map met `main.tex` de opdracht `n624-latex main.tex` uit om de PDF in diezelfde map op te slaan. [Installeer bij het eerste gebruik de CLI](/nl/docs/client/) en stel de verbinding in.
@@ -304,7 +304,7 @@ n624-latex projects cleanup-status <project-id> <planHash>
 
 In het menu Jobs kunt u de productiegegevens bekijken. Laat bij het vergelijken van pdf’s een SHA-256-veld leeg om de waarde uit het manifest te lezen. De opdracht vereist beide hashes.
 
-`jobs list` · `render:read:own` · Volgende pagina — `--cursor <nextCursor>` · `--page-size` 1–100 (standaard 50)
+`jobs list` vereist `render:read:own`. Gebruik `--cursor <nextCursor>` voor de volgende pagina. Kies voor `--page-size` een waarde van 1 tot 100 (standaard 50).
 
 Na automatisch opschonen blijven taken in de geschiedenis staan tot de bewaartermijn van de vermelding verstrijkt. Als `status` en `detailAccess` beide `expired` zijn, zijn de details niet meer beschikbaar.
 
@@ -379,19 +379,22 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 `--font <id>` — Kies op ID. Herhaal voor meer lettertypen. Extra lettertypen vereisen LuaLaTeX of XeLaTeX. Kies maximaal 16 lettertypen (64 MiB).
 
 Gebruik gerust aparte bestanden voor Regular en Bold van één familie. Kies unieke bestandsnamen en stijlnamen. Gewicht, helling of breedte moet verschillen. Kies een variabel lettertype als enige uit zijn familie.
-`fonts list --cursor <nextCursor>` · `fonts disable <id>` · `fonts delete <id> --yes` · `fonts share <id> --yes`.
+- `fonts list --cursor <nextCursor>`
+- `fonts disable <id>`
+- `fonts delete <id> --yes`
+- `fonts share <id> --yes`
 
 - `render:fonts:read` — Lettertypen weergeven en bekijken
 - `render:fonts:write` — Lettertypen uploaden, uitschakelen en verwijderen
 - `render:fonts:share` — Delen met iedereen (alleen beheerders)
 
-- Vereiste lettertypen controleren (`render:fonts:read` + `render:project:read`) · `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+- Vereiste lettertypen controleren (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Alleen beheerders (`render:fonts:write` + `render:fonts:share`)
-  - Lettertypepakket exporteren · `fonts export pack.bin <id> [ids...]`
-  - Lettertypepakket importeren · `fonts import pack.bin`
-  - Lettertypeopslag controleren · `fonts diagnose` → `plan`
-  - Verlopen uploads opruimen · `fonts diagnose --repair <plan>`
+  - Lettertypepakket exporteren — `fonts export pack.bin <id> [ids...]`
+  - Lettertypepakket importeren — `fonts import pack.bin`
+  - Lettertypeopslag controleren — `fonts diagnose` → `plan`
+  - Verlopen uploads opruimen — `fonts diagnose --repair <plan>`
 
 Controleer of de licentie servergebruik, insluiten en delen toestaat. Upload één bestand tegelijk, zonder archief.
 

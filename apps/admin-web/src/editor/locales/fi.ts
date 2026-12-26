@@ -2,6 +2,7 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    myEdits: "Tallentamattomat muutokseni",
     extraFonts: "Lisäfontit",
     fontRequirement: "Vaatii LuaLaTeXin tai XeLaTeXin. Muuttuvat fontit vaativat LuaLaTeXin. Enintään 16 tiedostoa, yhteensä 64 MiB.",
     fontEmpty: "Ei lisäfontteja.",
@@ -125,7 +126,6 @@ export default {
     stalePdf:
       "Näytetään luonnosta {version}. PDF ei vielä sisällä viimeisimpiä muutoksia.",
     currentPdf: "Luonnoksen {version} PDF",
-    connectionFailed: "Palvelimeen ei saatu yhteyttä.",
     saving: "Tallennetaan…",
     saved: "Luonnos tallennettu",
     unsaved: "Tallentamattomia muutoksia",

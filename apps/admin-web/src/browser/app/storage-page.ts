@@ -126,7 +126,7 @@ const estimate = (size: number) =>
 const crumb = (url: string, title: string) =>
   `<a class="crumb" data-icon="back" href="${escape(url)}">${escape(title)}</a>`;
 const summary = (project = false) =>
-  `<section class="usage" aria-label="${t("storageTitle")}"><div><p class="left"><span></span></p><progress aria-label="${t("storageTitle")}"></progress><p class="num"></p><p class="small need"></p><p class="small muted stamp"></p></div><div><dl class="kv">${project ? `<dt>${t("project")}</dt><dd class="total"></dd>` : ""}<dt>${t("conversionResult")}</dt><dd class="output"></dd><dt class="inputs"></dt><dd class="input"></dd><dt class="reserved"></dt><dd class="reserve"></dd><dt class="other">${t("storageOther")}</dt><dd class="other"></dd></dl></div></section><p class="after-block wait-note"></p>`;
+  `<section class="usage" aria-label="${t("storageTitle")}"><div><p class="left"><span></span></p><progress aria-label="${t("storageTitle")}"></progress><p class="num"></p><p class="small need"></p><p class="small muted stamp"></p></div><div><dl class="kv">${project ? `<dt>${t("project")}</dt><dd class="total"></dd>` : ""}<dt>${t("conversionResult")}</dt><dd class="output"></dd><dt class="inputs"></dt><dd class="source-size"></dd><dt class="reserved"></dt><dd class="reserve"></dd><dt class="other">${t("storageOther")}</dt><dd class="other"></dd></dl></div></section><p class="after-block wait-note"></p>`;
 const heading = (id: string, label: AppMessage) =>
   `<div class="sec-head"><h2 id="${id}">${t(label)} <span class="small muted"></span></h2></div>`;
 
@@ -190,8 +190,10 @@ function showUsage(
     ".output": bytes(data.outputBytes),
     ".inputs":
       msg("storageInputs") +
-      (project ? ` (${project.revisionCount} ${msg("projectRevisions")})` : ""),
-    ".input": bytes(data.sourceBytes),
+      (project
+        ? ` (${msg("projectRevisionCount", { count: project.revisionCount })})`
+        : ""),
+    ".source-size": bytes(data.sourceBytes),
     ".reserved": msg("storageReserved", {
       count: project ? reservations : account.reservationCount,
     }),
@@ -245,7 +247,7 @@ function choices(root: HTMLElement, project: string | undefined) {
           `<button class="item" data-protect>${t(item.reasons.includes("protected") ? "storageUnprotect" : "storageProtect")}</button><a class="item" href="/app/projects/${project}/edit/?revision=${encodeURIComponent(item.id)}">${t("editFromThisRevision")}</a>`,
         )
       : "";
-    return `<td class="ck"><input type="checkbox" id="pick-${id}" ${reason ? "disabled" : ""} aria-describedby="why-${id}"></td><td class="main"><label for="pick-${id}">${escape(item.name)}</label></td>${project ? "" : `<td class="sub">${projectCell(item)}</td>`}<td class="sub why" id="why-${id}">${reason ? `<span class="phone-only">${t("storageWhy")}<br></span>${reason}` : ""}</td><td class="sub">${escape(date(item.createdAt))}</td><td class="r1 r num nowrap">${bytes(item.size)}</td>${project ? `<td class="act">${actions}</td>` : ""}`;
+    return `<td class="ck"><label class="check"><input type="checkbox" id="pick-${id}" ${reason ? "disabled" : ""} aria-describedby="why-${id}"></label></td><td class="main"><label for="pick-${id}">${escape(item.name)}</label></td>${project ? "" : `<td class="sub">${projectCell(item)}</td>`}<td class="sub why" id="why-${id}">${reason ? `<span class="phone-only">${t("storageWhy")}<br></span>${reason}` : ""}</td><td class="sub">${escape(date(item.createdAt))}</td><td class="r1 r num nowrap">${bytes(item.size)}</td>${project ? `<td class="act">${actions}</td>` : ""}`;
   };
   const entries = rows<Choice>(body, render, (row, item) => {
     const box = required(row.querySelector("input"), "input");
@@ -466,10 +468,15 @@ function installAccount(
   const projects = rows<Account["items"][number]>(
     required(root.querySelector("#storage-projects"), "#storage-projects"),
     (item) =>
-      `<td class="main"><a href="/app/projects/${encodeURIComponent(item.id)}/storage/">${escape(item.displayName)}</a></td><td class="sub num">${item.revisionCount}</td><td class="r1 r num nowrap">${bytes(item.sourceBytes)}</td>`,
+      `<td class="main"><a href="/app/projects/${encodeURIComponent(item.id)}/storage/">${escape(item.displayName)}</a></td><td class="sub num"><span class="phone-only">${escape(msg("projectRevisionCount", { count: item.revisionCount }))}</span><span class="wide-count">${item.revisionCount}</span></td><td class="r1 r num nowrap">${bytes(item.sourceBytes)}</td>`,
     (row, item) =>
       readout(row, "a", item.displayName) &&
-      readout(row, ".sub", String(item.revisionCount)) &&
+      readout(
+        row,
+        ".phone-only",
+        msg("projectRevisionCount", { count: item.revisionCount }),
+      ) &&
+      readout(row, ".wide-count", String(item.revisionCount)) &&
       readout(row, ".r1", bytes(item.sourceBytes)),
   );
   const accountCursor = query.get("projects") ?? "";

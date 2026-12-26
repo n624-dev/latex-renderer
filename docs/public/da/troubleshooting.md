@@ -4,10 +4,10 @@ category: Fejlfinding og sikkerhed
 title: Fejlfinding
 description: Find årsagen til problemer med login, installation, konvertering og download.
 navOrder: 60
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "a8321a480aa2"
-translatedFrom: "c7ee2d57b70d"
+revision: "00422bb3d3bd"
+translatedFrom: "af8be4538ef1"
 ---
 
 ## Begynd her {#確認する順序}
@@ -51,7 +51,7 @@ Administratorer kan køre `n624-latex admin notifications list` eller vælge `no
 - **Destinationen er i brug, eller `OUTPUT_BUSY` vises.**
   Luk det program, der viser outputfilen, eller vent på at den proces, der skriver til mappen, bliver færdig. Prøv derefter at hente igen.
 - **Resultatet er udløbet, eller der mangler lagerplads.**
-  Hvis resultatet er udløbet, skal du konvertere den gemte revision eller de lokale filer igen. Har du opbrugt din kvote, skal du slette afsluttede job, som du ikke længere har brug for. Kontakt administratoren, hvis serverens disk er fuld. Du kan også [planlægge og fjerne gemte revisioner](/da/docs/cli/#revision-cleanup), som du ikke længere har brug for.
+  Hvis resultatet er udløbet, skal du konvertere den gemte version eller de lokale filer igen. Har du opbrugt din kvote, skal du slette afsluttede job, som du ikke længere har brug for. Kontakt administratoren, hvis serverens disk er fuld. Du kan også [planlægge og fjerne gemte versioner](/da/docs/cli/#revision-cleanup), som du ikke længere har brug for.
 
 ## Lager til renderingsoutput på din egen server {#output-storage}
 

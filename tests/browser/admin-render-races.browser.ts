@@ -8,6 +8,7 @@ import {
   browserSettings,
   launchTestBrowser,
   newTestPage,
+  routeConnectionCheck,
 } from "../helpers/browser-engine.js";
 import { routeWebFonts } from "../helpers/browser-web-fonts.js";
 import { holdLongTimers } from "../helpers/held-timers.js";
@@ -162,6 +163,7 @@ async function fixture(
     errors.push(`Unexpected request: ${url.pathname}`);
     return route.abort();
   });
+  await routeConnectionCheck(page, origin);
   await routeWebFonts(page, origin);
   await page.goto(`${origin}/admin/render/`);
   return { page, errors };
@@ -392,9 +394,12 @@ it("shows the French ZIP limit in the admin alert and reports readiness after re
     mimeType: "application/zip",
     buffer: zip(),
   });
-  await expect
-    .poll(() => page.locator("#render-status").textContent())
-    .toBe("Documents disponibles à la sélection (1)");
+  await page.locator("#render-summary:visible").waitFor();
+  expect(await page.locator("#render-status").textContent()).toBe("");
+  expect(await page.locator("#chosen-count").textContent()).toBe(
+    adminLabels("fr")("selectedCount").replace("{count}", "1"),
+  );
+  expect(await page.locator("#no-key").isVisible()).toBe(true);
   expect(await alert.textContent()).toBe("");
   expect(errors).toEqual([]);
 });

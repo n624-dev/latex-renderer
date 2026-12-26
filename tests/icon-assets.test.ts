@@ -34,7 +34,7 @@ it("pins the approved Lucide 1.89.0 subset and licence, including offline copies
     );
   }
   expect(combined.digest("hex")).toBe(
-    "43d1bdcff7e0d503299cd03a95d535aa52417ae1289cef3a5d5a750cbc84f8e9",
+    "207138781b3ce25f980d21d66efcab7d0b2814215c40bad85fb58ad2ad431fec",
   );
   expect(server).toBe(read("chevron-right.svg"));
   expect(client).toBe(server);

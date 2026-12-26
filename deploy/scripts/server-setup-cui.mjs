@@ -9,9 +9,20 @@ import {
   setupEnvironmentInventory,
 } from "./server-settings-inventory.mjs";
 import { networkInterfaces } from "node:os";
-import { outputStatusRows } from "../../packages/server-setup-core/src/output-status-view.mjs";
+import { formatBytes } from "../../packages/shared/src/locale.ts";
+import {
+  outputStatusRows,
+  outputWarning,
+} from "../../packages/server-setup-core/src/output-status-view.mjs";
 import { resourceFindingText } from "../../packages/server-setup-core/src/resource-finding-view.mjs";
-import { terminalSetupText as t } from "./setup-messages.mjs";
+import {
+  settingOptionLabel,
+  settingValue,
+} from "../../packages/server-setup-core/src/setting-display.mjs";
+import {
+  terminalSetupLocale,
+  terminalSetupText as t,
+} from "./setup-messages.mjs";
 import {
   createServerSetupSession,
   lanHttpsInterfaceChoices,
@@ -45,22 +56,23 @@ function warnOverride(io, item) {
 async function editSetting(io, item, draft, edited) {
   const { name } = item;
   const current = draft[name];
-  io.print(
-    t(item.description) +
-      (item.description === "managerBuilderHelp"
-        ? ` ${t("activeRuntime")} · ${item.activeBuilder ?? "unknown"}`
-        : ""),
-  );
+  if (item.description)
+    io.print(
+      t(item.description) +
+        (item.description === "managerBuilderHelp"
+          ? ` ${t("activeRuntime")}  ${item.activeBuilder ?? "unknown"}`
+          : ""),
+    );
   for (const [label, value] of [
     ["currentValue", item.host],
     ["defaultValue", item.default],
     ["effectiveValue", item.effective],
   ])
-    io.print(`${t(label)} · ${wizardValue(item, value, t)}`);
-  io.print(`${t("settingSource")} · ${t(wizardSource(item))}`);
-  if (item.minimum !== undefined)
+    io.print(`${t(label)}  ${wizardValue(item, value, t)}`);
+  io.print(`${t("settingSource")}  ${t(wizardSource(item))}`);
+  if (item.minimum !== undefined && item.maximum < Number.MAX_SAFE_INTEGER)
     io.print(
-      `${t("allowedValues")} · ${wizardValue(item, item.minimum, t)} – ${wizardValue(item, item.maximum, t)}`,
+      `${t("allowedValues")}  ${wizardValue(item, item.minimum, t)} – ${wizardValue(item, item.maximum, t)}`,
     );
   if (name === "backupSchedule" || name === "runtime.outputMode") {
     const selected = await choose(
@@ -270,14 +282,14 @@ function showConfirmation(io, fields, value, initial, ingress) {
   if (value.unchanged) io.print(t("noChanges"));
   for (const change of value.diff) {
     const item = fields.get(change.name);
-    const before = wizardValue(item, change.before, t);
-    const after = wizardValue(item, change.after, t);
-    io.print(`${t(item.label)} · ${initial ? after : `${before} → ${after}`}`);
+    const display = (value) =>
+      settingValue(item, value, t, terminalSetupLocale(), formatBytes);
+    const before = display(change.before);
+    const after = display(change.after);
+    io.print(`${t(item.label)}  ${initial ? after : `${before} → ${after}`}`);
     if (change.retentionReduced) io.print(t("retentionReduced"));
     if (change.shadowed) {
-      io.print(
-        `${t("effectiveValue")} · ${wizardValue(item, change.effective, t)}`,
-      );
+      io.print(`${t("effectiveValue")}  ${display(change.effective)}`);
       warnOverride(io, item);
     }
   }
@@ -287,7 +299,7 @@ function showConfirmation(io, fields, value, initial, ingress) {
   ) {
     const field = fields.get("operator.trustLoopbackProxy");
     io.print(
-      `${t(field?.label ?? "STANDALONE_TRUST_LOOPBACK_PROXY")} · ${wizardValue(field, value.trustLoopbackProxy, t)}`,
+      `${t(field?.label ?? "trustProxy")}  ${wizardValue(field, value.trustLoopbackProxy, t)}`,
     );
   }
   for (const [heading, changes] of [
@@ -298,17 +310,17 @@ function showConfirmation(io, fields, value, initial, ingress) {
     io.print(t(heading));
     for (const change of changes) io.print(`  ${t(change)}`);
   }
-  for (const [label, content] of outputStatusRows(value.outputStorage, t))
-    io.print(`${label} · ${content}`);
-  if (value.outputStorage.effectiveMode === "monitoring")
-    io.print(t("outputMonitoringWarning"));
-  else if (
-    value.outputStorage.configuredMode !== "tmpfs" &&
-    value.outputStorage.warning
-  )
-    io.print(value.outputStorage.warning);
-  io.print(t("outputTmpfsWarning"));
-  if (value.outputMemoryWarning) io.print(value.outputMemoryWarning);
+  for (const [label, content] of outputStatusRows(
+    value.outputStorage,
+    t,
+    formatBytes,
+    initial,
+  ))
+    io.print(`${label}  ${content}`);
+  const warning = outputWarning(value.outputStorage, t);
+  if (warning) io.print(warning);
+  if (value.tmpfsOutputWarning) io.print(t("outputTmpfsWarning"));
+  if (value.outputMemoryWarning) io.print(t("outputLowMemory"));
   for (const finding of value.resourceFindings)
     io.print(resourceFindingText(finding, t));
   if (value.services.length) {
@@ -316,12 +328,14 @@ function showConfirmation(io, fields, value, initial, ingress) {
     for (const service of value.services) io.print(`  ${service}`);
   }
   if (value.sessions.length)
-    io.print(`${t("sessionImpact")} · ${value.sessions.join(", ")}`);
+    io.print(
+      `${t("sessionImpact")}  ${value.sessions.map((method) => (method === "Password" ? t("password") : method)).join(", ")}`,
+    );
   if (ingress && value.diff.some((change) => change.name === "publicOrigin"))
     io.print(t("originSessionImpact"));
   if (value.ownerPreparation) {
     io.print(
-      `${t("prepareOwnerImpact")} · ${value.ownerPreparation.method} · ${value.ownerPreparation.ownerId ?? ""}`,
+      `${t("prepareOwnerImpact")}  ${settingOptionLabel(backend, value.ownerPreparation.method, t)}  ${value.ownerPreparation.ownerId ?? ""}`,
     );
     if (value.ownerPreparation.revokesOwnerSessions)
       io.print(t("ownerSessionImpact"));
@@ -645,9 +659,9 @@ export async function runSetupBackupCui(retention, io) {
       io.print(
         [
           t(review.schedule),
-          t("backupFreeBytes", { free: review.freeBytes }),
-          t("backupSizeBytes", { size: review.firstBackup?.bytes ?? "—" }),
-        ].join(" · "),
+          `${t("backupFreeSpace")}  ${formatBytes(review.freeBytes)}`,
+          `${t("backupSize")}  ${formatBytes(review.firstBackup?.bytes)}`,
+        ].join("\n"),
       );
       if (review.status === "review") break;
       io.print(

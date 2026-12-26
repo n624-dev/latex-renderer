@@ -26,8 +26,18 @@ it.each(Object.values(widths))(
       await page
         .getByText(/You’re signed in, but you don’t have access yet/)
         .waitFor();
+      const notice = page.locator("#login-message");
+      const neutral = () =>
+        notice.evaluate(
+          (el) =>
+            getComputedStyle(el).backgroundColor ===
+            getComputedStyle(document.querySelector("#login-expired") ?? el)
+              .backgroundColor,
+        );
+      expect(await neutral()).toBe(true);
       await page.getByRole("button", { name: "Request access" }).press("Enter");
       await page.locator('[data-request-state="waiting"]').waitFor();
+      expect(await neutral()).toBe(true);
       expect(await page.locator("#login-message").textContent()).toContain(
         "then sign in again",
       );
@@ -199,6 +209,28 @@ it("requires an explicit eligible account and fresh confirmation across searches
     expect(sent).toEqual([]);
     await select.selectOption("same");
     const confirm = dialog.locator('[name="confirmLink"]');
+    expect(
+      await confirm.evaluate((el) => {
+        const box = el.getBoundingClientRect(),
+          text = el.nextElementSibling?.getBoundingClientRect();
+        return (
+          !!text &&
+          text.left >= box.right + 7 &&
+          Math.abs(text.top - box.top) < 5
+        );
+      }),
+    ).toBe(true);
+    expect(
+      await query.evaluate((el) => {
+        const search = document.querySelector("[data-link-search]");
+        return (
+          !!search &&
+          search.getBoundingClientRect().top -
+            el.getBoundingClientRect().bottom >=
+            7
+        );
+      }),
+    ).toBe(true);
     await confirm.press("Space");
     await query.fill("Robin");
     await query.press("Enter");
@@ -266,7 +298,7 @@ it.each([
   ],
   [
     "cooldown",
-    "申請は承認されませんでした。必要な場合は管理者に連絡してください。7日後にもう一度申請できます。",
+    "申請は承認されませんでした。必要な場合は管理者に連絡してください。",
   ],
   ["busy", unavailable],
   ["full", unavailable],
@@ -312,3 +344,23 @@ it.each([
     }
   },
 );
+
+it("shows the server retry time in the reader's zone", async () => {
+  const { page, origin } = await open(
+    { "/auth/request": { state: "cooldown", retryAt: "2027-01-02T12:34:00Z" } },
+    "ja-JP",
+  );
+  try {
+    await page.goto(origin + "/login/?locale=ja&request=1");
+    const text = await page
+      .locator('[data-request-state="cooldown"]')
+      .innerText();
+    expect(text).toContain("2027/01/");
+    expect(text).toContain("から再申請できます。");
+    expect(text).not.toContain("7日後");
+    expect(text).toMatch(/\d{1,2}:\d{2}(?![\d:])/);
+    expect(text).not.toMatch(/\d+:\d+:\d+/);
+  } finally {
+    await page.close();
+  }
+});

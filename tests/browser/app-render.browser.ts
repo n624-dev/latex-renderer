@@ -13,7 +13,7 @@ import {
 import { createWebApp } from "../../apps/admin-web/src/app.js";
 import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
 import { createServer, type Server } from "node:http";
-import { cssPixels } from "../helpers/browser-layout.js";
+import { checkScreenSpacing, cssPixels } from "../helpers/browser-layout.js";
 import type { Browser, Locator, Page } from "playwright";
 import {
   sourceArchiveBenchmarkFiles,
@@ -23,6 +23,7 @@ import {
 import { previewPng } from "../fixtures/preview-png.js";
 import {
   browserSettings,
+  triggerRefreshAndWaitForBody,
   launchTestBrowser,
   newTestPage,
 } from "../helpers/browser-engine.js";
@@ -662,7 +663,8 @@ it.each([true, false])(
       await page
         .getByRole("link", { name: "Choose corrected files" })
         .waitFor();
-      await page.getByRole("link", { name: "Save input files" }).waitFor();
+      await page.getByRole("link", { name: "Download Source ZIP" }).waitFor();
+      expect(await page.locator('a[href$="/archive"]').count()).toBe(1);
     }
     pastDeadline = true;
     await page.evaluate(() =>
@@ -707,6 +709,12 @@ it("checks the engine and pins selected fonts on the project conversion and Job 
   expect(await choice.isDisabled()).toBe(true);
   await page.locator("#app-render-engine").selectOption("lualatex");
   await choice.check();
+  expect(
+    await page
+      .locator("#app-render-fonts .font-options > label > span")
+      .last()
+      .evaluate((el) => getComputedStyle(el).gridColumnStart),
+  ).toBe("2");
   // After a lost response, even a now-incompatible form selection must
   // leave the original request and its font versions intact.
   await page.route("**/app/api/v1/render-tickets", (route) => route.abort(), {
@@ -765,7 +773,7 @@ it("preserves the selected file and form during sign-in and resumes only for the
     (route) => route.fulfill({ json: { userId: "other" } }),
     { times: 1 },
   );
-  await Promise.all([page.waitForResponse("**/app/api/v1/me"), focus()]);
+  await triggerRefreshAndWaitForBody(page, "/app/api/v1/me", "focus");
   expect(await start(page).isDisabled()).toBe(true);
   await focus();
   await ready(page);
@@ -1490,6 +1498,21 @@ describe("Owned Job detail actions in the selected browser", () => {
       dropResponse();
     }
     await page.locator("#app-error summary").waitFor();
+    const alert = page.locator("#app-error");
+    expect(await alert.innerText()).toContain(
+      "通信を確認して、もう一度お試しください。",
+    );
+    expect(await alert.innerText()).not.toMatch(
+      /Failed to fetch|Load failed|NetworkError/,
+    );
+    expect(
+      await alert.evaluate((el) => getComputedStyle(el).borderTopWidth),
+    ).toBe("0px");
+    expect(
+      await alert
+        .locator(":scope > .notice")
+        .evaluate((el) => getComputedStyle(el).borderTopWidth),
+    ).toBe("1px");
     expect(await retry.isEnabled()).toBe(true);
     expect(page.url()).toBe(url);
 
@@ -1816,9 +1839,14 @@ describe("Missing file warnings before upload", () => {
     try {
       await start(page).click();
       await expect.poll(() => state.sources.length).toBe(3);
+      await checkScreenSpacing(page);
       const chooser = page.waitForEvent("filechooser");
       await notice.getByRole("button", { name: /Add file/ }).click();
       await (await chooser).setFiles(tex("chapter.tex"));
+      await page
+        .locator("#app-render-form #app-file-added", { hasText: "chapter.tex" })
+        .waitFor();
+      await checkScreenSpacing(page);
       await expect.poll(() => notice.textContent()).toBe("");
     } finally {
       release();
@@ -2553,8 +2581,8 @@ describe("App render in the selected browser", () => {
         await pending.waitFor();
         expect(await pending.isDisabled()).toBe(true);
         expect(await pdf.isEnabled()).toBe(true);
+        await expect.poll(timers.delays).toEqual([2000]);
         expect(state.previewCalls).toEqual([1]);
-        expect(await timers.delays()).toEqual([2000]);
         await timers.endLast();
 
         await expect
@@ -2786,12 +2814,19 @@ describe("App render in the selected browser", () => {
     await start(page).click();
 
     const cards = page.locator("#app-render-items .render-result-card");
-    const links = cards.getByRole("link", { name: "変換結果" });
+    const links = cards.getByRole("link", { name: "変換の詳細" });
     await expect.poll(() => links.count()).toBe(2);
     // A reload must not replace the batch with one of its Jobs.
     expect(new URL(page.url()).pathname).toBe("/app/");
     state.complete = true;
     await finish(page);
+    const announcement = page.locator("#app-render-status[role=status]");
+    expect(await announcement.textContent()).toContain(".tex");
+    expect(
+      await announcement.evaluate(
+        (node) => node.getBoundingClientRect().height,
+      ),
+    ).toBeLessThanOrEqual(1);
 
     for (const [index, request] of state.requests.entries()) {
       const id = `job_${(index + 1).toString(16).padStart(32, "0")}`;
@@ -2802,7 +2837,10 @@ describe("App render in the selected browser", () => {
         }),
       });
       expect(
-        await card.getByRole("link", { name: "変換結果" }).getAttribute("href"),
+        await card
+          .locator(".head")
+          .getByRole("link", { name: "変換の詳細" })
+          .getAttribute("href"),
       ).toBe(`/app/jobs/${id}/`);
       expect(
         await card
@@ -3038,6 +3076,8 @@ describe("App render in the selected browser", () => {
       name: "Send again",
       exact: true,
     });
+    await resume.waitFor();
+    await checkScreenSpacing(page);
     const accepted = (await page.locator("#app-entrypoints input").all()).slice(
       0,
       3,
@@ -3141,11 +3181,11 @@ describe("App render in the selected browser", () => {
       await expect.poll(() => choices.getByRole("checkbox").count()).toBe(4);
       expect(await start(page).isDisabled()).toBe(true);
       expect(await page.locator("#app-selection-status").textContent()).toBe(
-        "Files to send: 6 Documents ready to select (4)",
+        "Files to send: 6",
       );
-      expect(
-        await page.locator("#app-selection-status .muted").textContent(),
-      ).toBe("Documents ready to select (4)");
+      expect(await page.locator("#app-start-hint").innerText()).toBe(
+        "Select a document to convert.",
+      );
       expect(await page.locator("#app-output-summary.kv dt").count()).toBe(3);
       const root = basename(folder);
       // WebKit does not pass hidden files of a chosen folder to the page.
@@ -3158,13 +3198,14 @@ describe("App render in the selected browser", () => {
         .click();
       expect(
         await page
-          .locator("#app-selection-files details")
+          .locator("#app-selection-files details[open]")
           .locator("li")
           .allTextContents(),
       ).toEqual(omitted);
       await choices
         .getByRole("checkbox", { name: sourceArchiveEntrypoint })
         .check();
+      expect(await page.locator("#app-start-hint").isHidden()).toBe(true);
       await start(page).click();
       await finish(page);
       expect(state.sources).toHaveLength(1);

@@ -146,10 +146,12 @@ it("shows faces and licence text safely and limits changes to private fonts", as
     await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth),
   ).toBe(true);
   await page.keyboard.press("Escape");
+  await page.locator("dialog").waitFor({ state: "detached" });
   await row.locator("summary").click();
   await row.locator("[data-action=disable]").click();
   expect(await dialog.innerText()).toContain(text.fontPins);
   await page.keyboard.press("Escape");
+  await page.locator("dialog").waitFor({ state: "detached" });
   expect(writes).toHaveLength(0);
   await row.locator("summary").click();
   await row.locator("[data-action=delete]").click();
@@ -172,7 +174,7 @@ it("requires an explicit redistribution check before sharing", async () => {
   await dialog.locator("[type=submit]").click();
   await dialog.waitFor({ state: "hidden" });
   expect(writes[0]?.url()).toBe(origin + path + "/" + own.id + "/share");
-  const second = page.locator("#font-list tr").last();
+  const second = page.locator(`#font-list tr[data-id="${shared.id}"]`);
   await second.locator("summary").click();
   await second.locator("[data-action=disable]").click();
   await dialog.locator("[type=submit]").click();

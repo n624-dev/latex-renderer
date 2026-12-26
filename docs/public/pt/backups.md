@@ -4,10 +4,10 @@ category: Hospedagem própria
 title: Criar, verificar e restaurar backups
 description: Conheça as diferenças entre backups periódicos e pontos de recuperação de atualizações, verifique um arquivo e restaure os dados.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "b5c1b7dd99fa"
-translatedFrom: "530294b88cda"
+revision: "835e18a210e3"
+translatedFrom: "811486560638"
 ---
 
 ## O que é salvo {#何が保存されるか}
@@ -65,7 +65,7 @@ A mensagem `restore_test.completed` indica que a verificação terminou. O teste
 
 - `projectFinalArtifactCount` — PDFs e SVGs retidos a longo prazo nos projetos
 
-## v1.7.2 · Guardar uma cópia {#save-172}
+## v1.7.2 Guardar uma cópia {#save-172}
 
 Após a primeira atualização para a v1.7.3, copie o ponto de recuperação verificado da v1.7.2 para fora da pasta sujeita a limpeza automática antes de avançar. Por padrão, são mantidos dois pontos. Substitua `POINT_ID` pelo ID de `release.version = 1.7.2`.
 
@@ -93,7 +93,7 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Consultar o estado em versões anteriores
 >
-> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Antes da verificação prévia)
+> v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Antes da verificação prévia)
 >
 > `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
@@ -106,13 +106,17 @@ sudo /usr/bin/n624-latex server recovery status
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
-v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Antes da verificação prévia) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
+**v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Antes da verificação prévia)**
+
+`sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` encerra a análise e retoma os serviços se as condições forem atendidas. Para restaurar dados, mantenha o ponto protegido e siga o procedimento abaixo.
 
 ## Restaurar dados {#データを復旧する場合}
 
-**Restaurar backup** · `sudo n624-latex server setup --cui`
+**Restaurar backup**
+
+`sudo n624-latex server setup --cui`
 
 Use apenas um arquivo local de uma origem confiável. A descriptografia com `age` e a verificação de integridade não comprovam quem criou o arquivo.
 

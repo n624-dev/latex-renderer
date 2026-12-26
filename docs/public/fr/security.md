@@ -4,10 +4,10 @@ category: Dépannage et sécurité
 title: Sécurité des comptes et des documents
 description: Protégez vos identifiants et vos fichiers et découvrez les limites d’accès au moteur de rendu et à l’administration.
 navOrder: 71
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "29bd8eedf54b"
-translatedFrom: "54f4a17de4dc"
+revision: "3006935e1570"
+translatedFrom: "2ab665266fea"
 ---
 
 - Si une clé d’API est divulguée, demandez immédiatement à l’administrateur de la révoquer et d’en émettre une autre.
@@ -43,4 +43,4 @@ La documentation et les téléchargements publics, les pages authentifiées (`/a
 
 ## Clés de signature des tickets {#ticket-keys}
 
-Changez la clé dans la configuration du serveur. En temps normal, supprimez l’ancienne clé après 35 minutes. En cas de fuite, le propriétaire doit la révoquer immédiatement dans Administration → Système. Ses tickets en cours deviennent invalides. `n624-latex admin ticket-keys revoke --help`
+Renouvelez la clé dans la configuration du serveur. En temps normal, supprimez l’ancienne clé après 35 minutes. En cas de fuite, le propriétaire doit la révoquer immédiatement dans Administration → Système. Ses tickets en cours deviennent invalides. `n624-latex admin ticket-keys revoke --help`

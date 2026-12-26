@@ -1,18 +1,18 @@
 ---
 slug: mcp
 category: AI and MCP
-title: Connect ChatGPT or Claude
+title: AI connections (This site)
 description: Connect Remote MCP with OAuth, or use Local MCP to work directly with local files.
 navOrder: 45
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "f6d83604ab7e"
-translatedFrom: "97ce9f174373"
+revision: "2ac0b2948b32"
+translatedFrom: "7208b0ee3c3b"
 ---
 
-## Connect with Remote MCP {#通常はremote-mcpを使う}
+Follow these steps if you have an account on this site. [AI connections (Your own server)](/en/docs/ai-connections/)
 
-To reach a self-hosted Renderer through the hosted gateway, see [AI connections](/en/docs/ai-connections/).
+## Connect with Remote MCP {#通常はremote-mcpを使う}
 
 Use **Remote MCP** to connect ChatGPT or Claude (web or desktop) to the server. You need an account that can sign in to the web app. No API key is required. To read and write files in a local folder, see [Work directly with local files](#ローカルファイルを直接扱う).
 
@@ -111,11 +111,11 @@ Send document text to your AI client to generate PDFs and SVGs, diagnose errors,
 > - **Document probe results.** Repeat `probe_document_requirements` with the same input to poll. Results are scoped to the Runtime, engine, inputs, and `checkerVersion`. A recognized engine error returns `incompatible_engine`, and a missing class or package import returns `missing_import`. Capacity exhaustion returns `not_checked` with `DOCUMENT_PROBE_BUSY` and can be retried later. A timed-out probe returns `not_checked` with `DOCUMENT_PROBE_TIMEOUT`. Combining sequences, variation sequences, and joined emoji remain unchecked even when a standalone occurrence supplies glyph evidence. Local MCP requests these fields with `Prefer: document-requirements-evidence` and accepts the legacy response from older servers.
 > - **Rate limits and errors.** Exceeding a tool’s per-minute limit returns `REMOTE_MCP_RATE_LIMIT` (status `429`) and a retry delay in seconds in both `structuredContent` and standard `content`. Another user’s sources and jobs are treated as nonexistent.
 
-`get_project_revision_jobs` · `{"account":true,"status":"failed","pageSize":20}` — Filter account Jobs by status, including one-off renders. Draft previews are excluded. `pageSize` 1–50 · `nextCursor` → `cursor`
+Call `get_project_revision_jobs` with `{"account":true,"status":"failed","pageSize":20}`. Filter account Jobs by status, including one-off renders. Draft previews are excluded. Set `pageSize` from 1 to 50 and pass `nextCursor` as `cursor` for the next page.
 
 After automatic cleanup, Jobs stay in history until the record expires. When `status` and `detailAccess` are `expired`, details are unavailable.
 
-`create_project` · `idempotencyKey` — If the reply is lost, retry within 24 hours with the same name and key.
+Pass `idempotencyKey` to `create_project`. If the reply is lost, retry within 24 hours with the same name and key.
 
 ### Operations and permissions by connection {#接続方式ごとの操作と権限}
 
@@ -174,10 +174,10 @@ Read `get_authoring_guide` with topic `local` for the authoring workflow. Check 
 | `protect_project_revision`                                                                                 | Set or clear explicit protection for a revision with `render:create` |
 | `apply_project_revision_cleanup`                                                                           | Remove the user-confirmed revision references with `render:project:delete` and record the removal in the audit log. The result reports why affected Source archives remain. A stale or protected selection reports which revisions remained and why. Replay the same selection and `planHash` within 24 hours to recover the original result. |
 | `get_project_revision_cleanup_status`                                                                      | Read which revisions were removed using `projectId` and `planHash` with `render:project:read`. The result is available for 24 hours after cleanup. |
-| `get_project_output_retention` | [Show Project output retention](/en/docs/projects/#project-output-retention) · `render:project:state:read` |
-| `update_project_output_retention` | `hours` sets the lifetime for new Jobs. `inherit` restores the current default. With `target`, check `plan.job` before changing one Job. A shorter lifetime can expire it immediately. Preview first. Explain the effect and repeat with `planHash` only after confirmation. Release can expire outputs immediately. `release-all` removes all separate holds. The final version stays protected. · `render:project:state:write` |
+| `get_project_output_retention` | [Show Project output retention](/en/docs/projects/#project-output-retention) (`render:project:state:read`) |
+| `update_project_output_retention` | `hours` sets the lifetime for new Jobs. `inherit` restores the current default. With `target`, check `plan.job` before changing one Job. A shorter lifetime can expire it immediately. Preview first. Explain the effect and repeat with `planHash` only after confirmation. Release can expire outputs immediately. `release-all` removes all separate holds. The final version stays protected. (`render:project:state:write`) |
 | `get_project_final_version` | Read the Project final version and `selectionRevision` with `render:project:state:read` |
-| `update_project_final_version` | [Project final version](/en/docs/projects/#project-final-version) · `render:project:state:write` |
+| `update_project_final_version` | [Project final version](/en/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file`                                                             | Read shared draft metadata and text with `render:draft:read`                                                                  |
 | `open_project_draft` / `apply_project_changes` / `save_project_draft`                                      | Open, edit, and save shared drafts with `render:draft:write`                                                                  |
 | `render_project_draft` | Preview a shared draft (`render:create` + `render:draft:write`) |
@@ -194,8 +194,8 @@ Read `get_authoring_guide` with topic `local` for the authoring workflow. Check 
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | Crop or arrange PDF previews, query SyncTeX, or compare PDF inspection reports (`render:pdf:inspect`)                         |
 | `download_render_artifacts`                                                                                | Download PDFs, SVGs, logs, and structured errors locally (`render:read:own`) |
 | `download_source` | Save a one-off Source as `<sourceId>.zip` or pass `path` to save one file, preserving its relative directories under `outputDirectory` (default `.render`). Verifies size and SHA-256 and returns `OUTPUT_CONFLICT` for an existing destination. Requires `render:read:own` and a Renderer that supports Source downloads. |
-| `cancel_render`                                                                                            | Cancel an active job · `render:read:own` + `render:create` |
-| `delete_render`                                                                                            | Delete a finished job · `render:read:own` + `render:create` |
+| `cancel_render`                                                                                            | Cancel an active job, `render:read:own` + `render:create` |
+| `delete_render`                                                                                            | Delete a finished job, `render:read:own` + `render:create` |
 
 > [!DETAILS] Local MCP tool conventions
 >
@@ -234,7 +234,10 @@ One family can use separate Regular and Bold files. Use unique filenames and sty
 - Remote — `create_render`
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
-Check font dependencies · `search_fonts` → `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` / `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` → `report` (Local `render:fonts:read` + `render:project:read`, Remote `mcp:read`).
+To check fonts, call `search_fonts` with `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` or `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` and read `report`.
+
+- Local MCP (`render:fonts:read` + `render:project:read`)
+- Remote MCP (`mcp:read`)
 
 `get_render_diagnostics` → `diagnostics.missingFonts`.
 

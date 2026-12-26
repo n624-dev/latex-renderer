@@ -84,8 +84,8 @@ export function createControls({
     const value = textValue(v);
     return /^(?:[a-z]+_[a-f0-9]{32}|[a-f0-9]{64}|[a-f0-9-]{36})$/.test(value)
       ? '<details class="identifier"><summary>' +
-          esc(value.slice(0, 14)) +
-          "…</summary><code>" +
+          esc(value.slice(0, 10) + "…" + value.slice(-4)) +
+          "</summary><code>" +
           esc(value) +
           "</code></details>"
       : esc(value);
@@ -101,18 +101,18 @@ export function createControls({
       "</section>"
     );
   }
-  function nextPage(
-    cursor: string | null | undefined,
-    label = adminMessage("nextPage"),
-  ) {
-    if (!cursor) return "";
+  function nextPage(cursor: string | null | undefined, summary = "") {
+    if (!cursor && !summary) return "";
+    if (!cursor) return '<div class="pager">' + summary + "</div>";
     const query = new URLSearchParams(location.search);
     query.set("cursor", cursor);
     return (
-      '<div class="actions"><a class="button secondary" href="' +
+      '<div class="pager">' +
+      summary +
+      '<a class="button secondary" href="' +
       esc(location.pathname + "?" + query.toString()) +
       '">' +
-      esc(label) +
+      esc(adminMessage("nextPage")) +
       "</a></div>"
     );
   }
@@ -146,11 +146,11 @@ export function createControls({
             (select
               ? '<td role="cell" data-label="' +
                 esc(adminMessage("select")) +
-                '"><input type="checkbox" data-select="' +
+                '"><label class="check"><input type="checkbox" data-select="' +
                 esc(id) +
                 '" aria-label="' +
                 esc(adminMessage("selectRow", { id })) +
-                '"></td>'
+                '"></label></td>'
               : "") +
             cols
               .map(
@@ -689,6 +689,7 @@ export function createControls({
     value: unknown,
     title = adminMessage("details"),
     summaryHtml?: string,
+    setting?: string,
   ) {
     const labels: Readonly<Record<string, string>> = {
         id: adminMessage("identifier"),
@@ -724,6 +725,8 @@ export function createControls({
         action: adminMessage("actions"),
         result: adminMessage("result"),
         reason: adminMessage("reason"),
+        oldValue: adminMessage("oldValue"),
+        newValue: adminMessage("newValue"),
       },
       entries =
         value && typeof value === "object" && !Array.isArray(value)
@@ -740,7 +743,33 @@ export function createControls({
               },
             )
           : [],
-      summary = entries.length
+      record = value as {
+        action?: string;
+        metadata_json?: string;
+        metadata?: unknown;
+      } | null;
+    if (
+      record &&
+      (record.action === "system.config_updated" ||
+        record.action === "system.config.reset")
+    ) {
+      try {
+        const metadata: unknown =
+          record.metadata ?? JSON.parse(record.metadata_json ?? "{}");
+        if (metadata && typeof metadata === "object") {
+          const target = entries.find(([key]) => key === "target_type");
+          if (setting && target) target[1] = setting;
+          for (const key of ["oldValue", "newValue", "reason"]) {
+            const item = (metadata as Record<string, unknown>)[key];
+            if (typeof item === "number" || typeof item === "string")
+              entries.push([key, item]);
+          }
+        }
+      } catch {
+        // The original record remains available for older log formats.
+      }
+    }
+    const summary = entries.length
         ? '<dl class="details">' +
           entries
             .map(

@@ -4,14 +4,14 @@ category: インストール
 title: CLI のインストール
 description: Windows、macOS、LinuxにCLIを導入し、ターミナルから最初のPDFを作ります。
 navOrder: 15
-updated: "2026-12-25"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "9aa702b4b152"
+revision: "3cbdd80d25a7"
 ---
 
 ## 対応環境
 
-別名 — `latex-render` → `n624-latex`, `latex-render-admin` → `n624-latex admin`
+別名：`latex-render` → `n624-latex`, `latex-render-admin` → `n624-latex admin`
 
 OSに合う方法でインストールし、サーバー管理者から受け取った API キー（`lrk_...`）を登録します。LaTeX の変換処理はサーバーで行います。
 
@@ -25,7 +25,7 @@ OSに合う方法でインストールし、サーバー管理者から受け取
 ## Debian / Ubuntu の APT パッケージ
 
 1. [`n624-latex.sources` をダウンロード](https://apt.n624.jp/latex-renderer/n624-latex.sources)します。ファイルには LaTeX Renderer の APT 署名公開鍵が含まれています。
-2. ファイルを保存したフォルダで次を実行し、パッケージをインストールします。
+2. ファイルを保存したフォルダーで次を実行し、パッケージをインストールします。
 
 ```sh
 sudo install -m 0644 n624-latex.sources /etc/apt/sources.list.d/n624-latex.sources
@@ -78,7 +78,7 @@ fi
 
 ## Linux / macOS
 
-ターミナルでインストーラーを一時フォルダにダウンロードし、Node.js で実行します。
+ターミナルでインストーラーを一時フォルダーにダウンロードし、Node.js で実行します。
 
 ```sh
 installer_dir=$(mktemp -d) &&
@@ -90,19 +90,19 @@ installer_dir=$(mktemp -d) &&
 
 ## 最初の PDF を作る
 
-1. 普段使うユーザーで設定画面を開き、API キーを保存します。セルフホスト環境に接続するときは、先に[接続先サーバーを指定](/docs/cli/#接続先サーバー)します。ブラウザのない環境では[標準入力からキーを登録](/docs/cli/#認証)できます。
+1. 普段使うユーザーで設定画面を開き、API キーを保存します。セルフホスト環境に接続するときは、先に[接続先サーバーを指定](/docs/cli/#接続先サーバー)します。ブラウザーのない環境では[標準入力からキーを登録](/docs/cli/#認証)できます。
 
 ```sh
 n624-latex setup
 ```
 
-2. `main.tex` があるフォルダで次を実行します。[最初のサンプル文書](/docs/#最短でpdfを作る)も使えます。
+2. `main.tex` があるフォルダーで次を実行します。[最初のサンプル文書](/docs/#最短でpdfを作る)も使えます。
 
 ```sh
 n624-latex main.tex
 ```
 
-同じフォルダに `main.pdf` ができます。出力先の指定や、ZIP・PDF・SVG を扱うコマンドは[CLI で変換と結果取得](/docs/cli/#レンダリング)を参照してください。
+同じフォルダーに `main.pdf` ができます。出力先の指定や、ZIP・PDF・SVG を扱うコマンドは[CLI で変換と結果取得](/docs/cli/#レンダリング)を参照してください。
 
 ## Windows
 
@@ -168,7 +168,7 @@ n624-latex doctor --json
 
 ## 成果物の保存と復旧
 
-`n624-latex main.tex` で作った PDF は現在のフォルダに保存されます。`render` や `jobs download` で保存するPDF、ログ、画像については[CLI の成果物](/docs/cli/#成果物)を参照してください。保存先が使用中の場合は[問題解決ガイド](/docs/troubleshooting/#成果物の取得)を確認してください。
+`n624-latex main.tex` で作った PDF は現在のフォルダーに保存されます。`render` や `jobs download` で保存するPDF、ログ、画像については[CLI の成果物](/docs/cli/#成果物)を参照してください。保存先が使用中の場合は[問題解決ガイド](/docs/troubleshooting/#成果物の取得)を確認してください。
 
 ## アンインストール
 

@@ -2,6 +2,7 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    myEdits: "Meine ungespeicherten Änderungen",
     extraFonts: "Zusätzliche Schriften",
     fontRequirement: "Erfordert LuaLaTeX oder XeLaTeX. Variable Schriften nur mit LuaLaTeX. Bis zu 16 Dateien, insgesamt 64 MiB.",
     fontEmpty: "Keine zusätzlichen Schriften.",
@@ -125,7 +126,6 @@ export default {
     stalePdf:
       "Entwurf {version} wird angezeigt. Die neuesten Änderungen fehlen in diesem PDF.",
     currentPdf: "PDF für Entwurf {version}",
-    connectionFailed: "Verbindung zum Server fehlgeschlagen.",
     saving: "Wird gespeichert…",
     saved: "Entwurf gespeichert",
     unsaved: "Ungespeicherte Änderungen",

@@ -5,6 +5,16 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { auditTypeLabel } from "../apps/admin-web/src/browser/admin/system.js";
+import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
+
+it.each(displayLocales)(
+  "uses the API key rotation message in the %s audit log",
+  (locale) => {
+    expect(auditLabels(locale, []).actions["api_key.rotated"]).toBe(
+      adminCatalog(locale).apiKeyRotated.replace(/[.。]$/u, ""),
+    );
+  },
+);
 
 /** Production sources that can write audit entries. */
 function sources(directory: string): string[] {

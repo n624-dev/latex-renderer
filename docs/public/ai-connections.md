@@ -1,13 +1,15 @@
 ---
 slug: ai-connections
 category: AI・MCP
-title: AI連携
+title: AI連携（自分のサーバー）
 description: ChatGPT や Claude から自分の Renderer に接続し、権限や接続方式を管理します。
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "e7a2c84d9c54"
+revision: "b94b6463cbe0"
 ---
+
+自分のサーバーに公開ゲートウェイ経由で接続する方の手順です。 [AI連携（このサイト）](/docs/mcp/)
 
 公開ゲートウェイは AI からの依頼を中継します。文書を処理するには、AI連携を有効にしたセルフホストの LaTeX Renderer と、そのアカウントが必要です。文書、ジョブ、成果物は接続先の Renderer に保存されます。
 
@@ -80,17 +82,17 @@ Claude のカスタム接続だけではファイルを直接送受信できま�
 
 承認時のブラウザーでゲートウェイの [/oauth/connection](https://latex-mcp.n624.jp/oauth/connection) を開きます。承認は最長 30 日です。期限が切れたら AI 側から新たに接続します。
 
-- **接続を解除** · この連携だけを停止します。保存文書は残ります。解除後は **接続情報を削除** で記録を削除できます。
-- **接続方式を変更** · 同じ Renderer とアカウントでもう一方の方式を承認し、切り替えを確定します。権限の追加や期限の延長はできません。
-- **再ログイン** · HTTPS で求められたら、元のアカウントで同じ権限を承認し、**ログインを確認** を選びます。
+- **接続を解除**：この連携だけを停止します。保存文書は残ります。解除後は **接続情報を削除** で記録を削除できます。
+- **接続方式を変更**：同じ Renderer とアカウントでもう一方の方式を承認し、切り替えを確定します。権限の追加や期限の延長はできません。
+- **再ログイン**：HTTPS で求められたら、元のアカウントで同じ権限を承認し、**ログインを確認** を選びます。
 
 ゲートウェイは接続先、アカウントの識別子、Renderer から提供された場合は表示名、認可情報、HTTPS 用の暗号化した認証情報を保存します。エージェントの秘密鍵は手元のサーバーに残ります。原稿、添付、出力は中継時に処理し、永続保存しません。AI サービス側の取り扱いも確認してください。
 
 ## 接続できないとき
 
-- **Renderer への接続を確認できませんでした** · 公開 HTTPS URL、Renderer のバージョン、リレーの設定を確認し、もう一度接続してください。
-- `agent_upgrade_required` / `renderer_upgrade_required` · 管理者にエージェントと Renderer の更新を依頼します。
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` · 管理者に添付の取り込み設定を確認してもらいます。リンクが失効した場合は、取り込み済みか確認してから同じファイルを添付し直します。
+- **Renderer への接続を確認できませんでした**：公開 HTTPS URL、Renderer のバージョン、リレーの設定を確認し、もう一度接続してください。
+- `agent_upgrade_required` / `renderer_upgrade_required`：管理者にエージェントと Renderer の更新を依頼します。
+- `attachment_unsupported` / `ATTACHMENT_EXPIRED`：管理者に添付の取り込み設定を確認してもらいます。リンクが失効した場合は、取り込み済みか確認してから同じファイルを添付し直します。
 - `invalid_client` なら URL を確認し、アプリを登録し直します。
 - コードが無効なら最初からやり直します。**オフライン** なら管理者にエージェントの確認を依頼します。
 - **メンテナンス中** や `429` では待ってから再試行します。応答が途切れたら再送前にジョブを確認します。
@@ -99,4 +101,4 @@ Claude のカスタム接続だけではファイルを直接送受信できま�
 
 `server ai` の旧名 `server chatgpt` も使えます。`--skip` で設定を見送れます。`sudo n624-latex server ai --connect https://latex-mcp.n624.jp` で登録し、サービスを別途設定して起動します。`sudo n624-latex server ai --status` で状態を確認します。
 
-`--stop` は停止と無効化、`--retire-key` は鍵の失効後に停止と無効化を行います。鍵を更新するには登録コマンドに `--rotate-agent-key` を追加します。更新に成功したらエージェントを再起動します。`--retire-key` の後に登録し直した場合は、代わりに `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` を実行します。
+`--stop` は停止と無効化、`--retire-key` は鍵の失効後に停止と無効化を行います。鍵を交換するには登録コマンドに `--rotate-agent-key` を追加します。交換に成功したらエージェントを再起動します。`--retire-key` の後に登録し直した場合は、代わりに `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` を実行します。

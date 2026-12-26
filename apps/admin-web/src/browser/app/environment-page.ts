@@ -44,7 +44,14 @@ export function installEnvironment(fetcher: Fetcher) {
               shellEscape: boolean;
               networkAccess: boolean;
             };
-            if (held(summary) || held(limits)) return false;
+            // Replacing the table above a pressed button can move it before
+            // pointerup and cancel the click. Let the refresh controller defer it.
+            if (
+              held(summary) ||
+              held(limits) ||
+              form.querySelector("button:active")
+            )
+              return false;
             const headers = ["PDF", "SVG", m("svgPlacement")];
             const rows = v.engines
               .map((engine) => {

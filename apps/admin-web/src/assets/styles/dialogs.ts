@@ -19,6 +19,7 @@ dialog.wide { inline-size:min(54rem,100% - 2rem); }
 .dialog-actions { flex-wrap:wrap; justify-content:flex-end; margin-block-start:var(--space-3); }
 .dialog-description { color:var(--text-muted); margin-block-end:var(--space-3); }
 .dialog-fields { align-items:start; }
+.dialog-summary > dl + .notice, dialog summary.btn + fieldset { margin-block-start:var(--space-3); }
 .dialog-json { max-height:65vh; }
 .credential { user-select:all; padding:var(--space-3); border-radius:var(--radius); background:var(--bg-subtle); }
 /* The button keeps its full size while the symbol lines up with the content. */

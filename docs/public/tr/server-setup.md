@@ -4,10 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: Sunucu kurulum sihirbazı
 description: Hazırlanmış sunucuda kimlik doğrulamayı, HTTPS’yi ve çalıştırma sınırlarını tarayıcıdan veya terminalden ayarlayın.
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "7f2d8215ddc2"
-translatedFrom: "b310a88c9b6e"
+revision: "d9878ca499f4"
+translatedFrom: "3e80c4b9cb27"
 ---
 
 ## Yöntem seçimi {#どの手順を使うか}
@@ -46,7 +46,7 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 Yeni kurulumda hem parola hem OIDC etkinse önce sahibi parolayla kaydedin ve OIDC’nin `issuer` ile `subject` değerlerini o hesaba ekleyin. Çalıştırma sınırlarında başlatma eşiği iş başlamadan önce gereken boş RAM’i, çalışma sırasındaki sınır ise kapsayıcının kullanabileceği RAM’i gösterir.
 
-Varsayılan olarak Access için açık, OIDC için kapalıdır. `authentication.accessRequestsEnabled` (Cloudflare Access) · `authentication.oidc.requestsEnabled` (OIDC). Onay yalnızca doğrulanmış kimliği bağlar. İstek aynı kaynaktan gelmelidir ve oturum oluşturmaz.
+Varsayılan olarak Access için açık, OIDC için kapalıdır. `authentication.accessRequestsEnabled` (Cloudflare Access), `authentication.oidc.requestsEnabled` (OIDC). Onay yalnızca doğrulanmış kimliği bağlar. İstek aynı kaynaktan gelmelidir ve oturum oluşturmaz.
 
 Sihirbaz denetim günlüğüne yazılamadığı uyarısını verirse işlemin sonucunu kontrol edin. Kayıt hatası uygulanmış değişiklikleri geri almaz.
 
@@ -132,7 +132,7 @@ Her değerin anlamı, Prometheus node exporter için bir örnek ve sınırlar i�
 
 ### Image Manager ile derle {#runtime-builder}
 
-Varsayılan olarak kapalıdır. Açmadan önce derleme ortamını hazırlayın. Etkin Runtime kullanılmaya devam eder. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md) · `renderer.env` · `RENDERER_MANAGER_BUILDER`
+Varsayılan olarak kapalıdır. Açmadan önce derleme ortamını hazırlayın. Etkin Runtime kullanılmaya devam eder. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md), `renderer.env`, `RENDERER_MANAGER_BUILDER`
 
 ```bash
 sudo n624-latex server config get operator.managerBuilder
@@ -190,7 +190,7 @@ Geçerli ayarları ve değişikliklerin etkisini [yönetimdeki Ayarlar sayfasın
 
 ## Bilet imzalama anahtarları {#ticket-keys}
 
-Anahtarı sunucu kurulumunda değiştirin. `server setup --web` / `server setup --cui`. API’lerin yeniden başlaması birkaç dakika sürebilir. Devam eden işleme görevleri sürer. Normalde eski anahtarı 35 dakika sonra silin. Sızıntı varsa sahip, Yönetim → Sistem bölümünden anahtarı hemen iptal etmelidir. Bu anahtarla imzalanmış açık biletler geçersiz olur.
+Anahtarı sunucu kurulumunda yenileyin. `server setup --web` / `server setup --cui`. API’lerin yeniden başlaması birkaç dakika sürebilir. Devam eden işleme görevleri sürer. Normalde eski anahtarı 35 dakika sonra silin. Sızıntı varsa sahip, Yönetim → Sistem bölümünden anahtarı hemen iptal etmelidir. Bu anahtarla imzalanmış açık biletler geçersiz olur.
 
 ```sh
 sudo n624-latex server ticket-keys status

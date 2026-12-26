@@ -5453,6 +5453,17 @@ describe("Remote MCP HTTP server", () => {
       ...dependencies,
       localRelay: localRelay.handle,
     });
+    const probe = { method: "HEAD", headers: { Host: new URL(ORIGIN).host } };
+    const unavailable = await f.app.request("/oauth/relay", probe);
+    expect(unavailable.status).toBe(404);
+    expect(unavailable.headers.has("X-Renderer-Connection-Codes")).toBe(false);
+    const available = await app.request("/oauth/relay", probe);
+    expect(available.status).toBe(204);
+    expect(available.headers.get("X-Renderer-Connection-Codes")).toBe(
+      "available",
+    );
+    expect(available.headers.has("Set-Cookie")).toBe(false);
+    expect(await available.text()).toBe("");
     const token = issueAccessToken(f.oauth, "user_test", "mcp:read mcp:render");
     const post = (
       path: string,
@@ -5675,6 +5686,15 @@ describe("Remote MCP HTTP server", () => {
       form.headers.get("Set-Cookie") ?? "",
     )?.[1];
     if (!csrf) throw new Error("Missing fixture CSRF token");
+    const check = await app.request("/oauth/relay", {
+      method: "HEAD",
+      headers: {
+        Host: new URL(ORIGIN).host,
+        Cookie: `test_browser_session=1; relay_csrf=${csrf}`,
+      },
+    });
+    expect(check.status).toBe(204);
+    expect(check.headers.has("Set-Cookie")).toBe(false);
     const disconnect = (origin: string) =>
       app.request("/oauth/relay", {
         method: "POST",

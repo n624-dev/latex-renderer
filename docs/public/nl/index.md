@@ -4,10 +4,10 @@ category: Aan de slag
 title: Handleiding voor LaTeX Renderer
 description: Zet LaTeX-documenten om naar PDF in de browser, vanuit de terminal of met een AI-assistent.
 navOrder: 10
-updated: "2026-12-12"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "21bee839ae23"
-translatedFrom: "76ae4ece5608"
+revision: "6d6fe2534405"
+translatedFrom: "6aaa8f02aaef"
 ---
 
 ## Maak je eerste PDF {#最短でpdfを作る}
@@ -37,7 +37,7 @@ Werk je liever in een terminal, [installeer dan de CLI voor je besturingssysteem
 | --- | --- | --- |
 | **Documenten omzetten in de browser** | Webapp | [Omzetten in de browser](/nl/docs/web/) |
 | **Documenten omzetten vanuit de terminal en de resultaten lokaal opslaan** | CLI voor Windows, macOS of Linux | [De CLI installeren](/nl/docs/client/) |
-| **Documenten omzetten vanuit ChatGPT of Claude** | Remote MCP met OAuth | [ChatGPT of Claude verbinden](/nl/docs/mcp/) |
+| **Documenten omzetten vanuit ChatGPT of Claude** | Remote MCP met OAuth | [AI-verbindingen (Deze site)](/nl/docs/mcp/) / [AI-verbindingen (Je eigen server)](/nl/docs/ai-connections/) |
 | **Lokale documenten verwerken met Codex of Claude Code** | CLI, Local MCP en skill | [Codex of Claude Code gebruiken](/nl/docs/integrations/) |
 | **Conversies in je eigen toepassing automatiseren** | HTTP-API | [Openbare API](/nl/docs/api/) |
 | **De dienst op je eigen Linux-server draaien** | Eigen server | [Een eigen server beheren](/nl/docs/self-hosting/) |

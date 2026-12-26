@@ -4,10 +4,10 @@ category: Projects
 title: Prepare TeX files and ZIP archives
 description: Choose files to upload, check limits, and set up templates and bibliographies for each engine.
 navOrder: 50
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "c29b495b0d26"
-translatedFrom: "b9ceacad0b81"
+revision: "eb7b27bf2b2c"
+translatedFrom: "26f06487f778"
 ---
 
 ## Project layout {#構成}
@@ -68,7 +68,9 @@ The web app (`/app/`) saves converted documents in projects.
 
 Open a revision’s menu (…) to view conversions and choose a final version. Deleting the project removes its draft. The latest revision ZIP excludes unsaved changes.
 
-**[Storage and revision cleanup](/app/storage/)** · Still short of space? Choose a project to remove old revisions. Revisions disappear immediately and cannot be restored. Space is released after expiry and backup protection end.
+**[Storage and revision cleanup](/app/storage/)**
+
+Still short of space? Choose a project to remove old revisions. Revisions disappear immediately and cannot be restored. Space is released after expiry and backup protection end.
 
 ### Change Project output retention {#project-output-retention}
 

@@ -1,14 +1,16 @@
 ---
 slug: ai-connections
 category: AI i MCP
-title: Połączenia z usługami AI
+title: Połączenia z usługami AI (Własny serwer)
 description: Połącz ChatGPT lub Claude z własnym serwerem Renderer i zarządzaj dostępem.
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "976b985dda27"
-translatedFrom: "e7a2c84d9c54"
+revision: "e382b6546708"
+translatedFrom: "b94b6463cbe0"
 ---
+
+Ten poradnik opisuje łączenie się z własnym serwerem przez publiczną bramę. [Połączenia z usługami AI (Ta strona)](/pl/docs/mcp/)
 
 Hostowana brama przekazuje żądania. Do przetwarzania dokumentów potrzebne jest konto na własnym serwerze LaTeX Renderer z włączonymi połączeniami z AI. Dokumenty, zadania i wyniki są przechowywane na podłączonym serwerze Renderer.
 
@@ -81,17 +83,17 @@ Przykładowa konfiguracja dopuszcza łącznie 20 MiB na import przez agenta i 20
 
 Otwórz [/oauth/connection](https://latex-mcp.n624.jp/oauth/connection) w przeglądarce użytej do zatwierdzenia. Gdy dostęp wygaśnie (maksymalnie 30 dni), połącz się ponownie z aplikacji.
 
-- **Rozłącz** · Kończy ten dostęp i zachowuje dokumenty. Następnie usuń wpis opcją **Zapomnij połączenie**.
-- **Zmień sposób połączenia** · Potwierdź drugą metodę na tej samej instalacji i tym samym koncie. Nie można zwiększyć uprawnień ani wydłużyć dostępu.
-- **Zaloguj się ponownie** · Na żądanie przy HTTPS zatwierdź dotychczasowe uprawnienia na pierwotnym koncie i wybierz **Potwierdź logowanie**.
+- **Rozłącz** — Kończy ten dostęp i zachowuje dokumenty. Następnie usuń wpis opcją **Zapomnij połączenie**.
+- **Zmień sposób połączenia** — Potwierdź drugą metodę na tej samej instalacji i tym samym koncie. Nie można zwiększyć uprawnień ani wydłużyć dostępu.
+- **Zaloguj się ponownie** — Na żądanie przy HTTPS zatwierdź dotychczasowe uprawnienia na pierwotnym koncie i wybierz **Potwierdź logowanie**.
 
 Brama przechowuje dane połączeń, identyfikatory kont, nazwy wyświetlane udostępnione przez Renderer (jeśli są dostępne), zgody i zaszyfrowane dane uwierzytelniające HTTPS. Klucz prywatny agenta pozostaje na serwerze. Brama przesyła źródła, załączniki i wyniki bez trwałego zapisu. Sprawdź też zasady prywatności usługi AI.
 
 ## Rozwiązywanie problemów {#接続できないとき}
 
-- **Nie udało się zweryfikować połączenia z Rendererem** · Sprawdź publiczny adres HTTPS, wersję Renderera i ustawienia przekazywania, a następnie spróbuj ponownie.
-- `agent_upgrade_required` / `renderer_upgrade_required` · Poproś administratora o aktualizację agenta i Renderera.
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` · Poproś administratora o sprawdzenie ustawień importu. Jeśli link wygaśnie, przed ponownym załączeniem tych samych plików sprawdź, czy import się powiódł.
+- **Nie udało się zweryfikować połączenia z Rendererem** — Sprawdź publiczny adres HTTPS, wersję Renderera i ustawienia przekazywania, a następnie spróbuj ponownie.
+- `agent_upgrade_required` / `renderer_upgrade_required` — Poproś administratora o aktualizację agenta i Renderera.
+- `attachment_unsupported` / `ATTACHMENT_EXPIRED` — Poproś administratora o sprawdzenie ustawień importu. Jeśli link wygaśnie, przed ponownym załączeniem tych samych plików sprawdź, czy import się powiódł.
 - Przy `invalid_client` sprawdź adres i ponownie zarejestruj aplikację.
 - Jeśli kod jest nieprawidłowy, zacznij od nowa. Przy **Brak połączenia** poproś o sprawdzenie agenta.
 - Przy **Przerwa techniczna** lub `429` poczekaj. Po przerwie sprawdź zadanie przed ponowieniem.
@@ -100,4 +102,4 @@ Brama przechowuje dane połączeń, identyfikatory kont, nazwy wyświetlane udos
 
 `server ai` działa też pod dawną nazwą `server chatgpt`. Użyj `--skip`, aby odłożyć konfigurację. Zarejestruj agenta poleceniem `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Osobno skonfiguruj i uruchom usługę. Sprawdź stan poleceniem `sudo n624-latex server ai --status`.
 
-`--stop` zatrzymuje i wyłącza usługę. `--retire-key` najpierw unieważnia klucz, a potem zatrzymuje i wyłącza usługę. Aby wymienić klucz, dodaj `--rotate-agent-key` do polecenia rejestracji. Po pomyślnej wymianie klucza uruchom ponownie usługę agenta. Jeśli rejestrujesz ponownie po `--retire-key`, uruchom zamiast tego `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.
+`--stop` zatrzymuje i wyłącza usługę. `--retire-key` najpierw unieważnia klucz, a potem zatrzymuje i wyłącza usługę. Aby zmienić klucz, dodaj `--rotate-agent-key` do polecenia rejestracji. Po pomyślnej zmianie klucza uruchom ponownie usługę agenta. Jeśli rejestrujesz ponownie po `--retire-key`, uruchom zamiast tego `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.

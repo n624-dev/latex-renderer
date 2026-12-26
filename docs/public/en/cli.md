@@ -6,8 +6,8 @@ description: Compile TeX in a terminal and download PDFs, logs, and previews.
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "5adc95d21c42"
-translatedFrom: "7f0c9f8b450e"
+revision: "41ccd0ec59d0"
+translatedFrom: "c2338acf1948"
 ---
 
 Run `n624-latex main.tex` in the folder containing `main.tex` to save the PDF in that folder. If this is your first run, [install the CLI and configure the connection](/en/docs/client/).
@@ -304,7 +304,7 @@ n624-latex projects cleanup-status <project-id> <planHash>
 
 In the Jobs menu, you can view production details. When comparing PDFs, leave a SHA-256 field blank to read it from the manifest. The command requires both hashes.
 
-`jobs list` · `render:read:own` · Next page — `--cursor <nextCursor>` · `--page-size` 1–100 (default 50)
+`jobs list` requires `render:read:own`. Use `--cursor <nextCursor>` for the next page. Set `--page-size` from 1 to 100 (default 50).
 
 After automatic cleanup, Jobs stay in history until the record expires. When `status` and `detailAccess` are `expired`, details are unavailable.
 
@@ -379,19 +379,22 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 `--font <id>` — Select a font by ID. Repeat for more. Additional fonts require LuaLaTeX or XeLaTeX. Select at most 16 fonts (64 MiB).
 
 One family can use separate Regular and Bold files. Use unique filenames and style names. Weight, slant or width must differ. Choose a variable font alone within its family.
-`fonts list --cursor <nextCursor>` · `fonts disable <id>` · `fonts delete <id> --yes` · `fonts share <id> --yes`.
+- `fonts list --cursor <nextCursor>`
+- `fonts disable <id>`
+- `fonts delete <id> --yes`
+- `fonts share <id> --yes`
 
 - `render:fonts:read` — List and inspect fonts
 - `render:fonts:write` — Upload, disable and delete fonts
 - `render:fonts:share` — Share with everyone (administrators only)
 
-- Check font dependencies (`render:fonts:read` + `render:project:read`) · `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+- Check font dependencies (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Administrators only (`render:fonts:write` + `render:fonts:share`)
-  - Export a font pack · `fonts export pack.bin <id> [ids...]`
-  - Import a font pack · `fonts import pack.bin`
-  - Check font storage · `fonts diagnose` → `plan`
-  - Clean expired uploads · `fonts diagnose --repair <plan>`
+  - Export a font pack — `fonts export pack.bin <id> [ids...]`
+  - Import a font pack — `fonts import pack.bin`
+  - Check font storage — `fonts diagnose` → `plan`
+  - Clean expired uploads — `fonts diagnose --repair <plan>`
 
 Check the licence for server use, embedding and sharing. Upload one file at a time without an archive.
 

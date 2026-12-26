@@ -1,18 +1,18 @@
 ---
 slug: mcp
 category: AI a MCP
-title: Připojení ChatGPT nebo Claude
+title: Připojení k AI (Tento web)
 description: Připojte Remote MCP přes OAuth nebo pomocí Local MCP pracujte přímo s místními soubory.
 navOrder: 45
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "84e89ca74f04"
-translatedFrom: "97ce9f174373"
+revision: "58aa33138ba4"
+translatedFrom: "7208b0ee3c3b"
 ---
 
-## Připojení přes Remote MCP {#通常はremote-mcpを使う}
+Pokud máte účet na tomto webu, postupujte podle následujících kroků. [Připojení k AI (Vlastní server)](/cs/docs/ai-connections/)
 
-Připojení vlastního serveru přes veřejnou bránu popisuje návod [Připojení k AI](/cs/docs/ai-connections/).
+## Připojení přes Remote MCP {#通常はremote-mcpを使う}
 
 **Remote MCP** připojí ChatGPT nebo Claude (webovou i desktopovou aplikaci) k serveru. Potřebujete účet s přístupem do webové aplikace, klíč API není nutný. Pro čtení a zápis v místní složce viz [Práce s místními soubory](#ローカルファイルを直接扱う).
 
@@ -29,7 +29,7 @@ Připojení vlastního serveru přes veřejnou bránu popisuje návod [Připojen
 
 ### Další úpravy uloženého TeXu {#保存したtexを続けて編集する}
 
-Přečtěte si `get_authoring_guide` · `remote`. Vyberte revizi pomocí `get_project`. Soubory přečtěte pomocí `list_project_revision_files` a `get_project_revision_file` až do konce podle `nextOffset`.
+Přečtěte si `get_authoring_guide`, `remote`. Vyberte revizi pomocí `get_project`. Soubory přečtěte pomocí `list_project_revision_files` a `get_project_revision_file` až do konce podle `nextOffset`.
 
 Hodnotu `conditions.version` z `get_project_document_state` předejte jako `conditionsVersion` nástroji `update_project_file` nebo `save_project_draft`. Při `conditions: null` zadejte `conditionsVersion: null`.
 
@@ -90,7 +90,7 @@ Předejte asistentovi text dokumentu pro vytvoření PDF a SVG, diagnostiku chyb
 > - **Identita a oprávnění.** `get_profile` vrací pouze neprůhledné stabilní ID ověřeného uživatele. Zůstává stejné při obnovení tokenů i opětovném připojení. E-mail a zobrazované jméno se nevracejí. Každý nástroj v seznamu uvádí své rozsahy OAuth a ověřuje je při spuštění.
 > - **Vytváření vstupů a limity**
 >   - Pro malý vstup s více soubory zavolejte `create_source` s textem nebo base64. Platí nejvýše 4 MiB celkem, 1 MiB na soubor a 100 souborů. Jsou-li limity serveru přísnější, mají přednost. Kontroluje se i výsledný ZIP.
->   - `import_source_attachment` · `archiveReceipt` uvádí název ZIP (`null` bez názvu) a SHA-256, `source.paths` uvádí cesty. `receipts` uvádí název, cestu a SHA-256 jednotlivých souborů. `nonUtf8Paths` vypisuje texty s neplatným UTF-8. Bez pole není kontrola doložena. Bajty se nemění.
+>   - `import_source_attachment` — `archiveReceipt` uvádí název ZIP (`null` bez názvu) a SHA-256, `source.paths` uvádí cesty. `receipts` uvádí název, cestu a SHA-256 jednotlivých souborů. `nonUtf8Paths` vypisuje texty s neplatným UTF-8. Bez pole není kontrola doložena. Bajty se nemění.
 >   - Větší ZIP rezervujte přes `begin_source_upload`, posílejte části v base64 do 512 KiB pomocí `upload_source_chunk` v pořadí posunů a nahrání dokončete přes `finalize_source_upload`. Výchozí limity jsou 20 MiB na ZIP, 100 MiB po rozbalení, 500 souborů a 20 MiB na soubor. Nedokončené nahrávání vyprší po 10 minutách. V `get_renderer_capabilities` zjistíte přímé limity `directBytes`, `directFiles`, `directFileBytes` a limity ZIP `uploadBytes`, `files`, `fileBytes`.
 >   - Při překročení limitu velikosti souboru v revizi chyba uvede limit v bajtech a odkáže na nahrávání po částech. Pokud `finalize_source_upload` odmítne ZIP kvůli překročení limitu, rezervace i nahrané části se ihned odstraní.
 >   - `update_source_file` a `delete_source_file` ponechají původní vstup a vrátí novou neměnnou revizi. Vstupy vytvořené v Remote MCP lze rovnou vykreslit pomocí `sourceId`. Přes `create_source_ref` vytvořte `sourceRef` pouze tehdy, když potřebujete na 15 minut předat přístup jinému rozhraní v rámci stejného vlastníka.
@@ -105,11 +105,11 @@ Předejte asistentovi text dokumentu pro vytvoření PDF a SVG, diagnostiku chyb
 > - `get_render_manifest` — Zkontrolujte vstupy, podmínky a měření jednotlivých fází. Nastavte `limit` a pro další stránku předejte `page.nextOffset` jako `offset`. Samotný otisk nezaručuje opakovatelnost. PDF a SVG se mohou lišit.
 > - **Limity a chyby.** Po překročení minutového limitu nástroje se vrátí `REMOTE_MCP_RATE_LIMIT` (stav `429`) s počtem sekund čekání v `structuredContent` i v běžném `content`. Úlohy a vstupy jiných vlastníků se považují za neexistující.
 
-`get_project_revision_jobs` · `{"account":true,"status":"failed","pageSize":20}` — Filtrujte úlohy účtu podle stavu včetně jednorázových úloh. Náhledy konceptů se nezobrazují. `pageSize` 1–50 · `nextCursor` → `cursor`
+Zavolejte `get_project_revision_jobs` s parametry `{"account":true,"status":"failed","pageSize":20}`. Filtrujte úlohy účtu podle stavu včetně jednorázových úloh. Náhledy konceptů se nezobrazují. Nastavte `pageSize` na 1 až 50 a pro další stránku předejte `nextCursor` jako `cursor`.
 
 Po automatickém úklidu zůstávají úlohy v historii až do vypršení platnosti záznamu. Když mají `status` a `detailAccess` hodnotu `expired`, podrobnosti nejsou dostupné.
 
-`create_project` · `idempotencyKey` — Pokud odpověď nedorazí, opakujte požadavek do 24 hodin se stejným názvem a klíčem.
+Předejte `idempotencyKey` volání `create_project`. Pokud odpověď nedorazí, opakujte požadavek do 24 hodin se stejným názvem a klíčem.
 
 ### Oprávnění podle připojení {#接続方式ごとの操作と権限}
 
@@ -148,7 +148,7 @@ Pro opravu nezměněných registrací vytvořených staženým instalátorem pou
 
 ## Nástroje Local MCP {#local-mcpのツール}
 
-Přečtěte si `get_authoring_guide` · `local`. Ověřte diagnostiku a všechny stránky (`get_render_status` → `previewPageCount`). Pro další stránky předejte nástroji `download_render_artifacts` údaje `jobId`, `previewPages` a hodnotu `structuredContent.result.outputDirectory` jako `outputDirectory`. Při nejasném či obsazeném cíli zvolte vlastní složku úlohy. Příklad CLI · `n624-latex jobs download <job-id> --output <job-output-directory> --preview-page 2 3`
+Přečtěte si `get_authoring_guide`, `local`. Ověřte diagnostiku a všechny stránky (`get_render_status` → `previewPageCount`). Pro další stránky předejte nástroji `download_render_artifacts` údaje `jobId`, `previewPages` a hodnotu `structuredContent.result.outputDirectory` jako `outputDirectory`. Při nejasném či obsazeném cíli zvolte vlastní složku úlohy. Příklad CLI, `n624-latex jobs download <job-id> --output <job-output-directory> --preview-page 2 3`
 
 | Nástroj                                                                                                    | Operace                                                                                                               |
 | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -166,10 +166,10 @@ Přečtěte si `get_authoring_guide` · `local`. Ověřte diagnostiku a všechny
 | `protect_project_revision` | Změnit ochranu (`render:create`) |
 | `apply_project_revision_cleanup` | Odstranit potvrzené odkazy a zaznamenat akci. Ověřit důvody uchování. Zopakovat výběr a `planHash` do 24 hodin (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Ověřit odstranění přes `projectId` a `planHash` do 24 hodin (`render:project:read`) |
-| `get_project_output_retention` | [Zobrazit uchování výstupů projektu](/cs/docs/projects/#project-output-retention) · `render:project:state:read` |
-| `update_project_output_retention` | `hours` nastaví dobu pro nové úlohy. `inherit` obnoví aktuální výchozí hodnotu. Při použití `target` před změnou úlohy zkontrolujte `plan.job`. Zkrácení může způsobit okamžité vypršení. Zkontrolujte a vysvětlete dopady. Až po potvrzení zopakujte s `planHash`. Po zrušení ochrany může platnost ihned skončit. `release-all` zruší veškerou dodatečnou ochranu. Finální verze zůstane chráněná. · `render:project:state:write` |
+| `get_project_output_retention` | [Zobrazit uchování výstupů projektu](/cs/docs/projects/#project-output-retention) (`render:project:state:read`) |
+| `update_project_output_retention` | `hours` nastaví dobu pro nové úlohy. `inherit` obnoví aktuální výchozí hodnotu. Při použití `target` před změnou úlohy zkontrolujte `plan.job`. Zkrácení může způsobit okamžité vypršení. Zkontrolujte a vysvětlete dopady. Až po potvrzení zopakujte s `planHash`. Po zrušení ochrany může platnost ihned skončit. `release-all` zruší veškerou dodatečnou ochranu. Finální verze zůstane chráněná. (`render:project:state:write`) |
 | `get_project_final_version` | Přečíst finální verzi a `selectionRevision` (`render:project:state:read`) |
-| `update_project_final_version` | [Finální verze projektu](/cs/docs/projects/#project-final-version) · `render:project:state:write` |
+| `update_project_final_version` | [Finální verze projektu](/cs/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Číst sdílený koncept (`render:draft:read`) |
 | `open_project_draft` / `apply_project_changes` / `save_project_draft` | Otevřít, upravit a uložit koncept (`render:draft:write`) |
 | `render_project_draft` | Náhled sdíleného konceptu (`render:create` + `render:draft:write`) |
@@ -186,8 +186,8 @@ Přečtěte si `get_authoring_guide` · `local`. Ověřte diagnostiku a všechny
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | Získat výřez nebo přehled stránek PDF, vyhledat pozici přes SyncTeX nebo porovnat kontroly PDF (`render:pdf:inspect`) |
 | `download_render_artifacts`                                                                                | Stáhne PDF, SVG, protokoly a strukturované chyby (`render:read:own`) |
 | `download_source` | Uloží jednorázový vstup jako `<sourceId>.zip` nebo jednotlivý soubor zadaný přes `path`. V adresáři `outputDirectory` (výchozí `.render`) zachová relativní adresářovou strukturu. Ověří velikost a SHA-256. Pokud cíl už existuje, vrátí `OUTPUT_CONFLICT`. Vyžaduje `render:read:own` a Renderer podporující stahování vstupů. |
-| `cancel_render`                                                                                            | Zruší aktivní úlohu · `render:read:own` + `render:create` |
-| `delete_render`                                                                                            | Odstraní dokončenou úlohu · `render:read:own` + `render:create` |
+| `cancel_render`                                                                                            | Zruší aktivní úlohu, `render:read:own` + `render:create` |
+| `delete_render`                                                                                            | Odstraní dokončenou úlohu, `render:read:own` + `render:create` |
 
 > [!DETAILS] Pravidla nástrojů Local MCP
 >
@@ -226,7 +226,10 @@ V jedné rodině lze použít samostatné soubory Regular a Bold. Názvy soubor�
 - Remote — `create_render`
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
-Zkontrolovat potřebná písma · `search_fonts` → `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` / `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` → `report` (Local `render:fonts:read` + `render:project:read`, Remote `mcp:read`).
+Pro kontrolu písem zavolejte `search_fonts` s `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` nebo `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` a přečtěte `report`.
+
+- Local MCP (`render:fonts:read` + `render:project:read`)
+- Remote MCP (`mcp:read`)
 
 `get_render_diagnostics` → `diagnostics.missingFonts`.
 

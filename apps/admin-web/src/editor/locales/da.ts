@@ -2,6 +2,7 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    myEdits: "Mine ikke-gemte ændringer",
     extraFonts: "Ekstra skrifttyper",
     fontRequirement: "Kræver LuaLaTeX eller XeLaTeX. Variable skrifttyper kræver LuaLaTeX. Højst 16 filer og 64 MiB i alt.",
     fontEmpty: "Ingen ekstra skrifttyper.",
@@ -123,7 +124,6 @@ export default {
     stalePdf:
       "Viser udkast {version}. De seneste ændringer er ikke med i PDF-filen.",
     currentPdf: "PDF af udkast {version}",
-    connectionFailed: "Kunne ikke oprette forbindelse til serveren.",
     saving: "Gemmer…",
     saved: "Udkast gemt",
     unsaved: "Ændringer ikke gemt",

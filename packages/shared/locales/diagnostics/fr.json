@@ -123,7 +123,7 @@
   "Draft text exceeds the direct file limit": "Texte du brouillon : limite dépassée (limite des fichiers transmis directement).",
   "Draft text must be UTF-8": "Texte du brouillon : valeur attendue : UTF-8.",
   "Each Source file must contain exactly one of text or base64": "Fichier source : doit contenir exactement un des champs text et base64.",
-  "Expired API keys cannot be rotated": "La rotation des clés API expirées est impossible",
+  "Expired API keys cannot be rotated": "Impossible de renouveler une clé API expirée",
   "External identity is already assigned": "Identité externe : déjà attribué.",
   "Failed to write Source chunk": "écriture du bloc de source : échec de l’opération.",
   "Filename is invalid": "Valeur incorrecte : nom de fichier",

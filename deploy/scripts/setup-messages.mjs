@@ -7,6 +7,44 @@ import {
 } from "../../packages/shared/src/locale.ts";
 
 const english = {
+  "trustProxyHelp": "Enable only if every local proxy replaces X-Latex-Renderer-Client-IP with the actual client address.",
+  "disableLimit": "Set to 0 to disable this limit.",
+  "outputLiveMonitoring": "The worker monitors output because storage limits may not stop a job in time.",
+  "sourceCache": "Source cache",
+  "userCache": "Source cache per user",
+  "cacheLifetime": "Source cache lifetime",
+  "draftCache": "Draft cache",
+  "previewDelay": "Delay before replacing a preview",
+  "sharedRetention": "Shared retention period",
+  "unusedRetention": "Unused input retention",
+  "inputHistory": "Input history retention",
+  "auditRetention": "Audit log retention",
+  "cleanupDuration": "Cleanup time limit",
+  "auditBatch": "Audit entries per cleanup",
+  "clockTolerance": "Relay clock tolerance",
+  "trustProxy": "Trust the local proxy",
+  "currentSigningKey": "Current signing key",
+  "affectedKey": "Affected key",
+  "unchangedDefaults": "Unchanged defaults",
+  "outputUnavailable": "The selected storage is unavailable.",
+  "outputPrepare": "Prepare the output storage first.",
+  "outputNoBackend": "No storage could enforce both limits.",
+  "outputAlternative": "Another storage method was selected.",
+  "outputLimitsLost": "Storage limits no longer apply.",
+  "outputProbe": "The storage check failed.",
+  "outputAutomaticWarning": "If both limits cannot be verified, automatic mode uses monitoring.",
+  "outputLowMemory": "There is too little memory for TeX and tmpfs. Use automatic storage or increase memory.",
+  "managed": "Managed image",
+  elapsedTime: "Elapsed {seconds} s",
+  pointCreated: "Created",
+  pointSize: "Size",
+  pointTotal: "Total",
+  standalone: "Standalone",
+  classic: "Standard",
+  compact: "Compact",
+  builtInLogin: "Built-in login",
+  certificateMethod: "Certificate method",
+  certificateMethodHelp: "Choose a local certificate or remote signing.",
   showPassword: "Show password",
   hidePassword: "Hide password",
   showKey: "Show key",
@@ -16,6 +54,8 @@ const english = {
   showCode: "Show code",
   hideCode: "Hide code",
   ticketKeys: "Ticket signing keys",
+  ticketRotated: "The signing key was rotated.",
+  ticketRemoved: "The signing key was removed.",
   ticketRemove: "Remove key",
   ticketHelp: "Allow a few minutes for API restarts. Running renders continue.",
   ticketWait: "Normally, remove the old key after 35 minutes.",
@@ -53,7 +93,7 @@ const english = {
   localSchemaMismatch: "Database version mismatch. Finish the update or use the matching release.",
   hostFailure: "Could not confirm the result. Check the status before retrying.",
   agentRegister: "Register the agent with the gateway",
-  agentRotate: "Replace the agent key at the gateway",
+  agentRotate: "Rotate the agent key at the gateway",
   agentStatus: "Check the agent service",
   agentStop: "Stop and disable the agent",
   agentRetire: "Retire the key, then stop and disable the agent",
@@ -156,7 +196,7 @@ const english = {
   acknowledge: "Mark as checked",
   pointWarning: "Check the version, sign-in and a render first. This allows automatic deletion and further updates.",
   register: "Register and start",
-  rotate: "Replace key and restart",
+  rotate: "Rotate key and restart",
   retire: "Permanently revoke key and stop",
   start: "Start automatically",
   relay: "Relay server URL",
@@ -434,7 +474,7 @@ const english = {
   managerIdleTimeout: "Manager idle timeout",
   managerIdleTimeoutHelp: "Idle time before managers stop in Compact mode.",
 
-  optionalChatGptConnection: "AI connections (optional)",
+  optionalChatGptConnection: "AI connections",
   enableChatGptFromTerminal:
     "To enable the connection, run this command on the server:",
   skipChatGptConnection: "Skip for now",
@@ -659,14 +699,15 @@ export function setupTexts(locale) {
 export function browserSetupLocale(header) {
   return resolveDisplayLocale({ preferred: preferredDisplayLanguages(header) });
 }
-export function terminalSetupText(key, values = {}) {
-  const catalog = setupTexts(
-    terminalDisplayLocale(
+export function terminalSetupLocale() {
+  return terminalDisplayLocale(
       process.env.N624_SETUP_LOCALE
         ? { LANG: process.env.N624_SETUP_LOCALE }
         : process.env,
-    ),
-  );
+    );
+}
+export function terminalSetupText(key, values = {}) {
+  const catalog = setupTexts(terminalSetupLocale());
   return (catalog[key] ?? key).replaceAll(
     /\{([a-zA-Z][a-zA-Z0-9]*)\}/g,
     (match, name) =>

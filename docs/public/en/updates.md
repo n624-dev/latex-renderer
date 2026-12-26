@@ -4,10 +4,10 @@ category: Self-hosting
 title: Update or roll back the server
 description: Apply a stable release, verify the update, and choose a recovery or rollback procedure if it fails.
 navOrder: 68
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "5899bacd3a78"
-translatedFrom: "a22060f56b6b"
+revision: "b18ba94d4691"
+translatedFrom: "acf2f759367d"
 ---
 
 ## Before updating {#更新する前に}
@@ -36,7 +36,7 @@ Preflight automatically registers separately installed tools when the Node.js ex
 Check the active Updater version after each step.
 
 1. v1.3.3 → v1.3.4
-2. v1.3.4–v1.7.2 → v1.7.3 ([Save a copy · v1.7.2](/en/docs/backups/#save-172))
+2. v1.3.4–v1.7.2 → v1.7.3 ([Save a copy, v1.7.2](/en/docs/backups/#save-172))
 3. v1.7.3 → v1.7.4 → [steps above](#update-preflight)
 
 ## If an update stops {#更新が失敗した場合}

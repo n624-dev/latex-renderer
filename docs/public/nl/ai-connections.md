@@ -1,14 +1,16 @@
 ---
 slug: ai-connections
 category: AI en MCP
-title: AI-verbindingen
+title: AI-verbindingen (Je eigen server)
 description: Verbind ChatGPT of Claude met je eigen Renderer en beheer de toegang.
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "7c6340e0703c"
-translatedFrom: "e7a2c84d9c54"
+revision: "7995981ba776"
+translatedFrom: "b94b6463cbe0"
 ---
+
+Gebruik deze handleiding om via de openbare gateway verbinding te maken met je eigen server. [AI-verbindingen (Deze site)](/nl/docs/mcp/)
 
 De beheerde gateway stuurt verzoeken door. Voor de verwerking heb je een account nodig op een zelf gehoste LaTeX Renderer waarop AI-verbindingen zijn ingeschakeld. Je Renderer bewaart de documenten, taken en resultaten.
 
@@ -81,17 +83,17 @@ De voorbeeldconfiguratie staat in totaal 20 MiB per import via de agent en 200 M
 
 Open [/oauth/connection](https://latex-mcp.n624.jp/oauth/connection) in de browser waarin je toestemming gaf. Maak na afloop (uiterlijk na 30 dagen) opnieuw verbinding vanuit de app.
 
-- **Verbinding verbreken** · Stopt deze toegang en behoudt je documenten. Verwijder daarna de vermelding met **Verbinding vergeten**.
-- **Verbindingsmethode wijzigen** · Bevestig de andere methode op dezelfde installatie met hetzelfde account. Je kunt de rechten niet uitbreiden of de looptijd verlengen.
-- **Opnieuw aanmelden** · Geef bij een HTTPS-verzoek opnieuw dezelfde rechten met het oorspronkelijke account en kies **Aanmelding bevestigen**.
+- **Verbinding verbreken** — Stopt deze toegang en behoudt je documenten. Verwijder daarna de vermelding met **Verbinding vergeten**.
+- **Verbindingsmethode wijzigen** — Bevestig de andere methode op dezelfde installatie met hetzelfde account. Je kunt de rechten niet uitbreiden of de looptijd verlengen.
+- **Opnieuw aanmelden** — Geef bij een HTTPS-verzoek opnieuw dezelfde rechten met het oorspronkelijke account en kies **Aanmelding bevestigen**.
 
 De gateway bewaart verbindingsgegevens, account-ID’s, eventuele weergavenamen van Renderer, toestemmingen en versleutelde HTTPS-inloggegevens. De privésleutel van de agent blijft lokaal. De gateway stuurt bronbestanden, bijlagen en resultaten door zonder ze blijvend op te slaan. Lees ook het privacybeleid van de AI-dienst.
 
 ## Problemen oplossen {#接続できないとき}
 
-- **De verbinding met Renderer kon niet worden geverifieerd** · Controleer de openbare HTTPS-URL, de Renderer-versie en de relayinstellingen en probeer het opnieuw.
-- `agent_upgrade_required` / `renderer_upgrade_required` · Vraag de beheerder de agent en Renderer bij te werken.
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` · Vraag de beheerder de importinstellingen te controleren. Kijk bij een verlopen link eerst of de import gelukt is voordat je dezelfde bestanden opnieuw toevoegt.
+- **De verbinding met Renderer kon niet worden geverifieerd** — Controleer de openbare HTTPS-URL, de Renderer-versie en de relayinstellingen en probeer het opnieuw.
+- `agent_upgrade_required` / `renderer_upgrade_required` — Vraag de beheerder de agent en Renderer bij te werken.
+- `attachment_unsupported` / `ATTACHMENT_EXPIRED` — Vraag de beheerder de importinstellingen te controleren. Kijk bij een verlopen link eerst of de import gelukt is voordat je dezelfde bestanden opnieuw toevoegt.
 - Controleer bij `invalid_client` het adres en registreer de app opnieuw.
 - Begin opnieuw bij een ongeldige code. Laat bij **Offline** de agent controleren.
 - Wacht bij **In onderhoud** of `429`. Controleer na een onderbreking de taak voordat je deze opnieuw indient.
@@ -100,4 +102,4 @@ De gateway bewaart verbindingsgegevens, account-ID’s, eventuele weergavenamen 
 
 `server ai` accepteert ook de oude naam `server chatgpt`. Stel de configuratie uit met `--skip`. Registreer de agent met `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Configureer en start de dienst apart en controleer deze met `sudo n624-latex server ai --status`.
 
-`--stop` stopt de dienst en schakelt deze uit. `--retire-key` trekt eerst de sleutel in, stopt daarna de dienst en schakelt deze uit. Voeg `--rotate-agent-key` toe aan de registratieopdracht om de sleutel te vervangen. Start de agentservice opnieuw zodra de sleutel is vervangen. Als je na `--retire-key` opnieuw registreert, voer dan in plaats daarvan `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` uit.
+`--stop` stopt de dienst en schakelt deze uit. `--retire-key` trekt eerst de sleutel in, stopt daarna de dienst en schakelt deze uit. Voeg `--rotate-agent-key` toe aan de registratieopdracht om de sleutel te roteren. Start de agentservice opnieuw zodra de sleutel is geroteerd. Als je na `--retire-key` opnieuw registreert, voer dan in plaats daarvan `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` uit.

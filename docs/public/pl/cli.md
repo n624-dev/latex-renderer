@@ -6,8 +6,8 @@ description: Kompiluj TeX w terminalu i pobieraj PDF, dzienniki i podglądy.
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "cae9161e27ab"
-translatedFrom: "7f0c9f8b450e"
+revision: "60e15e603501"
+translatedFrom: "c2338acf1948"
 ---
 
 W katalogu zawierającym `main.tex` wykonaj `n624-latex main.tex`, aby zapisać PDF w tym samym katalogu. Przy pierwszym użyciu [zainstaluj CLI](/pl/docs/client/) i skonfiguruj połączenie.
@@ -304,7 +304,7 @@ n624-latex projects cleanup-status <project-id> <planHash>
 
 W menu Jobs możesz sprawdzić szczegóły tworzenia dokumentu. Podczas porównywania plików PDF pozostaw pole SHA-256 puste, aby odczytać wartość z manifestu. Polecenie wymaga obu skrótów.
 
-`jobs list` · `render:read:own` · Następna strona — `--cursor <nextCursor>` · `--page-size` 1–100 (domyślnie 50)
+`jobs list` wymaga `render:read:own`. Aby pobrać kolejną stronę, użyj `--cursor <nextCursor>`. Ustaw `--page-size` od 1 do 100 (domyślnie 50).
 
 Po automatycznym czyszczeniu zadania pozostają w historii do wygaśnięcia wpisu. Gdy `status` i `detailAccess` mają wartość `expired`, szczegóły są niedostępne.
 
@@ -328,7 +328,7 @@ n624-latex jobs delete <jobId> --yes
 
 - **Pobieranie i oczekiwanie.** Te polecenia używają klucza API do odnowienia krótkotrwałego tokenu. `jobs download` czeka na ukończenie zadania przed zastąpieniem zapisanego zestawu. Jeśli oczekiwanie się nie powiedzie lub zostanie przerwane, poprzedni zestaw pozostaje na dysku. `delete` dotyczy wyłącznie zakończonych zadań.
 - **Zapis danych wejściowych razem z wynikami.** `jobs download --include-source` zapisuje obok wyników oryginalny ZIP danych wejściowych jako `<sourceId>.zip`. Jeśli dane wejściowe są niedostępne, polecenie podaje przyczynę i niczego nie zapisuje.
-- **Ponowienie całego zadania.** `jobs retry` dodaje do kolejki nowe zadanie z danymi wejściowymi, plikiem głównym, silnikiem i wynikami zakończonego zadania. Dane wejściowe muszą być nadal przechowywane, a aktywny klucz renderowania zadania (także jego następca po rotacji) musi mieć uprawnienie `render:create`. Powtórzenie w ciągu 24 godzin tego samego identyfikatora zadania i `--idempotency-key` zwraca to samo nowe zadanie. Klucz ma 16–200 liter ASCII, cyfr oraz znaków `.`, `_`, `:` lub `-` i zaczyna się literą lub cyfrą. Jeśli go pominiesz, CLI utworzy klucz i poda go w błędzie, gdy nie może potwierdzić przyjęcia. Z `--json` wynik zawiera `jobId`, `retryOfJobId` i bieżący `status`. Kod zakończenia `0` oznacza przyjęcie lub udane powtórzenie żądania, `1` błąd CLI lub API, a `130` naciśnięcie Ctrl+C podczas wysyłania. Ukończenie sprawdzisz poleceniem `jobs get` z nowym identyfikatorem.
+- **Ponowienie całego zadania.** `jobs retry` dodaje do kolejki nowe zadanie z danymi wejściowymi, plikiem głównym, silnikiem i wynikami zakończonego zadania. Dane wejściowe muszą być nadal przechowywane, a aktywny klucz renderowania zadania (także jego następca po zmianie) musi mieć uprawnienie `render:create`. Powtórzenie w ciągu 24 godzin tego samego identyfikatora zadania i `--idempotency-key` zwraca to samo nowe zadanie. Klucz ma 16–200 liter ASCII, cyfr oraz znaków `.`, `_`, `:` lub `-` i zaczyna się literą lub cyfrą. Jeśli go pominiesz, CLI utworzy klucz i poda go w błędzie, gdy nie może potwierdzić przyjęcia. Z `--json` wynik zawiera `jobId`, `retryOfJobId` i bieżący `status`. Kod zakończenia `0` oznacza przyjęcie lub udane powtórzenie żądania, `1` błąd CLI lub API, a `130` naciśnięcie Ctrl+C podczas wysyłania. Ukończenie sprawdzisz poleceniem `jobs get` z nowym identyfikatorem.
 - **Limit czasu operacji.** Przesyłanie, renderowanie i pobieranie mają łączny limit 30 minut. Serwer może potem nadal przetwarzać przyjęte zadanie. Kontynuuj z tym samym identyfikatorem zadania przez `jobs get` lub `jobs download`.
 - **Pobieranie dodatkowych podglądów PNG.** Na początku generowana jest tylko pierwsza strona. Zwykłe pobieranie obejmuje istniejące PNG. Użyj na przykład `--preview-page 2 5`, aby wygenerować wskazane strony, sprawdzić ich rozmiar i SHA-256 i je zapisać. Operacja nie kompiluje ponownie PDF ani nie przedłuża przechowywania.
 - **Wcześniejsze pobranie PDF i ponowienie SVG.** Przy zadaniu PDF i SVG użyj `--pdf-only`, by pobrać PDF przed ukończeniem SVG. Jeśli zawiedzie tylko SVG, PDF zostaje zachowany, a wynik jest częściowy. `retry-svg` ponawia samo wyodrębnianie. Limit wynosi 8 prób łącznie z pierwszą, bez przedłużania czasu przechowywania. Jeśli środowisko wykonawcze uległo zmianie, utwórz nowe zadanie. Zobacz [Pobranie gotowego PDF i ponowienie SVG](/pl/docs/api/#pdfの先行公開とsvgの再試行).
@@ -379,19 +379,22 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 `--font <id>` — Wybierz według ID. Powtórz, aby dodać kolejne. Dodatkowe czcionki wymagają LuaLaTeX lub XeLaTeX. Wybierz najwyżej 16 czcionek (64 MiB).
 
 Można użyć osobnych plików Regular i Bold z jednej rodziny. Nazwy plików i stylów muszą być różne. Musi się różnić grubość, pochylenie lub szerokość. Czcionkę zmienną wybierz bez innych czcionek z tej rodziny.
-`fonts list --cursor <nextCursor>` · `fonts disable <id>` · `fonts delete <id> --yes` · `fonts share <id> --yes`.
+- `fonts list --cursor <nextCursor>`
+- `fonts disable <id>`
+- `fonts delete <id> --yes`
+- `fonts share <id> --yes`
 
 - `render:fonts:read` — Lista i szczegóły czcionek
 - `render:fonts:write` — Przesyłanie, wyłączanie i usuwanie czcionek
 - `render:fonts:share` — Udostępnij wszystkim (tylko administratorzy)
 
-- Sprawdź wymagane czcionki (`render:fonts:read` + `render:project:read`) · `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+- Sprawdź wymagane czcionki (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Tylko administratorzy (`render:fonts:write` + `render:fonts:share`)
-  - Eksportuj pakiet czcionek · `fonts export pack.bin <id> [ids...]`
-  - Importuj pakiet czcionek · `fonts import pack.bin`
-  - Sprawdź magazyn czcionek · `fonts diagnose` → `plan`
-  - Usuń wygasłe przesyłania · `fonts diagnose --repair <plan>`
+  - Eksportuj pakiet czcionek — `fonts export pack.bin <id> [ids...]`
+  - Importuj pakiet czcionek — `fonts import pack.bin`
+  - Sprawdź magazyn czcionek — `fonts diagnose` → `plan`
+  - Usuń wygasłe przesyłania — `fonts diagnose --repair <plan>`
 
 Sprawdź, czy licencja pozwala na użycie na serwerze, osadzanie i udostępnianie. Przesyłaj pliki pojedynczo, bez archiwum.
 

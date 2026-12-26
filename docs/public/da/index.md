@@ -4,10 +4,10 @@ category: Kom i gang
 title: Vejledning til LaTeX Renderer
 description: Konvertér LaTeX-dokumenter til PDF i browseren, i terminalen eller med en AI-assistent.
 navOrder: 10
-updated: "2026-12-12"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "eeb6cdf85ce0"
-translatedFrom: "76ae4ece5608"
+revision: "7becbbe5c90e"
+translatedFrom: "6aaa8f02aaef"
 ---
 
 ## Lav din første PDF {#最短でpdfを作る}
@@ -37,7 +37,7 @@ Vil du bruge terminalen, skal du [installere kommandolinjeværktøjet til dit sy
 | --- | --- | --- |
 | **Konvertere dokumenter i browseren** | Webapp | [Konvertér i browseren](/da/docs/web/) |
 | **Konvertere fra terminalen og gemme resultater lokalt** | CLI til Windows, macOS eller Linux | [Installér CLI](/da/docs/client/) |
-| **Konvertere fra ChatGPT eller Claude** | Remote MCP med OAuth | [Forbind ChatGPT eller Claude](/da/docs/mcp/) |
+| **Konvertere fra ChatGPT eller Claude** | Remote MCP med OAuth | [AI-forbindelser (Dette websted)](/da/docs/mcp/) / [AI-forbindelser (Egen server)](/da/docs/ai-connections/) |
 | **Arbejde med lokale dokumenter i Codex eller Claude Code** | CLI, Local MCP og en skill | [Brug Codex eller Claude Code](/da/docs/integrations/) |
 | **Automatisere konvertering i din applikation** | HTTP-API | [Offentligt API](/da/docs/api/) |
 | **Køre tjenesten på din egen Linux-server** | Egen server | [Drift af egen server](/da/docs/self-hosting/) |

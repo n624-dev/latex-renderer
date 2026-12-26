@@ -4,10 +4,10 @@ category: 자체 호스팅
 title: 백업 생성, 검증 및 복구
 description: 정기 백업과 업데이트 복구 지점을 구분하고 백업을 검증한 뒤 데이터를 복구합니다.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "b7bf344f4223"
-translatedFrom: "530294b88cda"
+revision: "9253630ea2d5"
+translatedFrom: "811486560638"
 ---
 
 ## 백업에 포함되는 내용 {#何が保存されるか}
@@ -16,7 +16,7 @@ translatedFrom: "530294b88cda"
 
 | 종류 | 포함 항목 | 용도 |
 | --- | --- | --- |
-| **정기 백업** | SQLite 데이터베이스와 유효한 버전·초안·처리 중인 미리 보기가 참조하는 입력 ZIP, 프로젝트에서 장기 보관하는 PDF와 SVG | DB, 저장된 프로젝트, 편집 중인 문서 보호 |
+| **정기 백업** | SQLite 데이터베이스와 유효한 버전, 초안, 처리 중인 미리 보기가 참조하는 입력 ZIP, 프로젝트에서 장기 보관하는 PDF와 SVG | DB, 저장된 프로젝트, 편집 중인 문서 보호 |
 | **업데이트 복구 지점** | 업데이트 직전의 SQLite, 애플리케이션 저장소 전체, 업데이트 전 버전 정보 | 업데이트 실패 조사 및 이전 상태 복구 |
 | **별도의 호스트 설정 백업** | `/etc/latex-renderer/` 등의 구성 파일, 개인 키, TLS 인증서, Akebi 상태 등 | 서버 장애 후 호스트 재구축 |
 
@@ -65,7 +65,7 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 
 - `projectFinalArtifactCount` — 프로젝트에서 장기 보관하는 PDF와 SVG
 
-## v1.7.2 · 복사본 저장 {#save-172}
+## v1.7.2 복사본 저장 {#save-172}
 
 처음 v1.7.3으로 업데이트한 후 다음 단계로 넘어가기 전에 검증된 v1.7.2 복구 지점을 자동 삭제 대상이 아닌 위치에 복사하세요. 기본 보존 개수는 두 개입니다. `POINT_ID` 대신 `release.version = 1.7.2`의 ID를 입력하세요.
 
@@ -93,7 +93,7 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　이전 버전에서 상태 확인
 >
-> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (사전 점검 전)
+> v1.7.2–v1.7.3, v1.7.4–v1.7.8 (사전 점검 전)
 >
 > `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
@@ -106,13 +106,17 @@ sudo /usr/bin/n624-latex server recovery status
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
-v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (사전 점검 전) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
+**v1.7.2–v1.7.3, v1.7.4–v1.7.8 (사전 점검 전)**
+
+`sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge`는 복구 검토를 종료하고 조건이 맞으면 서비스를 재개합니다. 데이터를 되돌려야 한다면 복구 지점을 보호한 채 다음 절차를 따릅니다.
 
 ## 데이터 복구 {#データを復旧する場合}
 
-**백업 복원** · `sudo n624-latex server setup --cui`
+**백업 복원**
+
+`sudo n624-latex server setup --cui`
 
 신뢰할 수 있는 위치에서 가져온 로컬 아카이브만 사용하세요. `age`로 복호화하고 무결성을 확인해도 누가 만들었는지는 알 수 없습니다.
 
@@ -135,7 +139,7 @@ sudo n624-latex server restore recover
 1. **대상 확인과 현 상태 보존.** 복구할 백업과 해당 DB 스키마에 맞는 애플리케이션 버전을 확인합니다. 운영 작업 전에 현재 DB, 저장소, 설정도 별도 위치에 보관합니다.
 2. **서비스 중지.** 업데이트와 정기 정리를 피하기 위해 공유 관리 잠금을 확보한 상태에서 DB나 저장소에 쓰는 모든 서비스 및 타이머를 중지합니다.
 3. **압축 해제와 검증.** 비어 있는 비공개 작업 디렉터리에 아카이브를 복호화하고 풀어 무결성을 검사합니다. 업데이트 복구 지점을 쓰는 경우 root가 관리하는 `summary.json`과 내부 매니페스트도 대조합니다.
-4. **동일 시점으로 복구.** SQLite와 입력·결과 저장소를 반드시 **같은 복구 시점**에 맞춰 배치합니다. 정기 백업에서는 복구한 DB가 지정하는 검증된 `storage_key`에 해당 입력 ZIP을 둡니다. 애플리케이션 버전, 설정 파일, 소유권, 권한도 맞춥니다. `projectFinalArtifacts`의 각 파일은 저장소 루트 아래의 검증된 `storagePath`에 복원합니다.
+4. **동일 시점으로 복구.** SQLite와 입력, 결과 저장소를 반드시 **같은 복구 시점**에 맞춰 배치합니다. 정기 백업에서는 복구한 DB가 지정하는 검증된 `storage_key`에 해당 입력 ZIP을 둡니다. 애플리케이션 버전, 설정 파일, 소유권, 권한도 맞춥니다. `projectFinalArtifacts`의 각 파일은 저장소 루트 아래의 검증된 `storagePath`에 복원합니다.
 5. **등록 글꼴 복원.** `manifest.fonts`의 각 글꼴을 저장소 루트 기준으로 검증된 `storagePath`에 복원합니다. 소유자와 권한은 저장소의 다른 파일과 동일하게 설정합니다. 글꼴이 없는 이전 백업을 복원할 때는 `storage/fonts/`를 그대로 둡니다.
 6. **시작과 확인.** 서비스를 시작해 로그인, 저장 프로젝트 재변환, 결과 다운로드, 새 백업 실행을 점검합니다. 감사 로그 출력 위치가 맞지 않아 내보내기가 중단됐다면 [감사 로그 복구](/ko/docs/reference/#監査ログの復旧)를 따르세요.
 

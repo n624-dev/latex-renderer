@@ -7,7 +7,7 @@ navOrder: 71
 updated: "2026-12-26"
 since: "v1.0.0"
 revision: "a3c909abde16"
-translatedFrom: "54f4a17de4dc"
+translatedFrom: "2ab665266fea"
 ---
 
 - Если ключ API раскрыт, немедленно попросите администратора отозвать его и выдать новый.

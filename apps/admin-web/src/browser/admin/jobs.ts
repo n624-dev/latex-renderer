@@ -1,3 +1,5 @@
+import { browserFetch } from "../request-error.js";
+import { jobFailure } from "../job-failure.js";
 import { formatDate, formatEngine, formatBytes } from "../format.js";
 import { runBoundedBatch } from "../render/batch.js";
 import { statusBadge as badge } from "../status.js";
@@ -147,17 +149,18 @@ export function adminJobLabel(
 export function jobState(
   t: AdminInput["adminMessage"],
   job: Pick<JobRow, "status" | "stages" | "error_code">,
+  detail = false,
 ) {
   const partial =
     job.stages?.pdf.status === "succeeded" &&
     ["failed", "timeout", "canceled"].includes(job.stages.svg.status);
   const reason =
-    job.status === "failed" && job.error_code
+    !detail && job.status === "failed" && job.error_code
       ? '<br><span class="small muted">' +
         escape(
           job.error_code === "LATEX_COMPILE_FAILED"
             ? t("dailyTexError")
-            : job.error_code,
+            : t(jobFailure(job.error_code, job.status)),
         ) +
         "</span>"
       : "";
@@ -206,9 +209,9 @@ export function jobTable(
       [t("status"), "", (job) => jobState(t, job)],
       [
         t("user"),
-        "sub",
+        "sub named",
         (job) =>
-          `<span data-user="${escape(job.user_id)}">${escape(job.user_display_name || job.user_id || "—")}</span>`,
+          `<span data-user="${escape(job.user_id)}">${escape(job.user_display_name || job.user_id || "")}</span>`,
       ],
       [
         t("dailyEngine"),
@@ -398,7 +401,7 @@ export function createJobs({
   }
 
   function fetchArtifactResponse(url: string) {
-    return fetch(url, { credentials: "same-origin", cache: "no-store" });
+    return browserFetch(url, { credentials: "same-origin", cache: "no-store" });
   }
 
   async function readArtifact(response: Response) {
@@ -695,7 +698,7 @@ export function createJobs({
         adminMessage("jobIdInputIdDocumentName"),
         filter,
       ) +
-      `<div class="actions"><button class="quiet" id="select-all">${esc(adminMessage("selectAll"))}</button><button class="quiet" id="select-none">${esc(adminMessage("deselectAll"))}</button><button class="danger" id="delete-selected" hidden></button></div>${list.html}<div class="pager"><span id="jobs-total" class="muted small num">${typeof total === "number" ? esc(adminMessage("itemCount", { count: total })) : ""}</span>${nextPage(d.nextCursor)}</div>`;
+      `<div class="actions"><button class="quiet" id="select-all">${esc(adminMessage("selectAll"))}</button><button class="quiet" id="select-none">${esc(adminMessage("deselectAll"))}</button><button class="danger" id="delete-selected" hidden></button></div>${list.html}${nextPage(d.nextCursor, `<span id="jobs-total" class="muted small num">${typeof total === "number" ? esc(adminMessage("itemCount", { count: total })) : ""}</span>`)}`;
     const form = requireElement<HTMLFormElement>(document, "#job-filter");
     form.onsubmit = (e) => {
       e.preventDefault();
@@ -856,7 +859,7 @@ export function createJobs({
         const image = () => out.querySelector<HTMLImageElement>("#job-preview");
         pngSize = pngSizeControl({
           message: adminMessage,
-          fetcher: (...args) => fetch(...args),
+          fetcher: (...args) => browserFetch(...args),
           jobUrl: "/admin/api/v1" + jobPath,
           page: () => Number(image()?.dataset.page ?? 0) + 1,
           pageSize: () => {
@@ -1110,7 +1113,7 @@ export function createJobs({
       const element = slot(key);
       if (element.innerHTML !== value) element.innerHTML = value;
     };
-    update("job-state", jobState(adminMessage, job));
+    update("job-state", jobState(adminMessage, job, true));
     const buttons =
       (job.source_id && job.status !== "expired"
         ? `<button class="item" data-job-reference="${esc(job.source_id)}">${esc(adminMessage("issueAReferenceForAiIntegration"))}</button>`
@@ -1120,18 +1123,27 @@ export function createJobs({
       links.join("") +
         sourceLink(job, "btn") +
         (buttons
-          ? `<details class="menu"><summary class="btn" data-icon="expand">${esc(adminMessage("other"))}</summary><div>${buttons}</div></details>`
+          ? `<details class="menu"><summary class="btn">${esc(adminMessage("other"))}<span data-icon="expand"></span></summary><div>${buttons}</div></details>`
           : ""),
     );
     update(
       "job-message",
       expired +
-        (job.error_message || job.error_code === "HOST_RESOURCE_WAIT"
-          ? `<p class="error-summary">${esc(jobErrorSummary(job))}</p>`
-          : ""),
+        (["failed", "timeout", "rejected"].includes(job.status) &&
+        job.stages?.pdf.status !== "succeeded"
+          ? `<h2 class="error-summary">${esc(adminMessage(jobFailure(job.error_code, job.status)))}</h2>${jobFailure(job.error_code, job.status) === "conversionFailed" ? `<p>${esc(adminMessage("renderFailureHelp"))}</p>` : ""}`
+          : job.status === "queued" && job.error_code === "HOST_RESOURCE_WAIT"
+            ? `<p class="error-summary">${esc(jobErrorSummary(job))}</p>`
+            : ""),
     );
     update("relation", relation);
-    update("job-code", esc(job.error_code || "—"));
+    update(
+      "job-code",
+      [job.error_code, job.error_message]
+        .filter(Boolean)
+        .map(esc)
+        .join("<br>") || "—",
+    );
     update(
       "job-info",
       [
@@ -1366,9 +1378,10 @@ export function createJobs({
           issues
             .map((item) => {
               const where = [item.file, item.line].filter(Boolean).join(":");
-              const help = hints.get(item.message);
+              const message = item.message.trim().replace(/\.?$/, ".");
+              const help = hints.get(message);
               const reason =
-                item.message === "Undefined control sequence."
+                message === "Undefined control sequence."
                   ? adminMessage("dailyUndefined")
                   : help;
               return `<div class="issue err lead"><h2 data-icon="failure">${esc(reason || item.message)}</h2><div><p class="where">${esc(where)}</p>${texErrorHtml(text, item.logLine ?? -1)}${help && reason !== help ? `<p class="help">${esc(help)}</p>` : ""}${reason ? `<p class="orig"><code>${esc(item.message)}</code></p>` : ""}</div></div>`;
@@ -1446,12 +1459,12 @@ export function createJobs({
         [adminMessage("size"), "sub r r1 nowrap", (x) => bytes(x.size)],
         [
           adminMessage("convert"),
-          "sub",
+          "sub named",
           (x) => String(x.jobCount ?? x.jobs?.length ?? "—"),
         ],
         [
           adminMessage("retentionDeadline2"),
-          "sub num nowrap",
+          "sub num named",
           (x) => esc(listDate(x.expires_at)),
         ],
       ],
@@ -1598,7 +1611,7 @@ export function createJobs({
       `${statusBadge(x.status)}<span>${bytes(x.size)}</span><span>${esc(adminMessage("retentionDeadline2"))} ${esc(fmt(x.expires_at))}</span>`;
     out.innerHTML = `<div class="head"><div><a class="crumb" data-icon="back" href="/admin/sources/">${esc(adminMessage("inputFiles"))}</a><h1>${esc(sourceName(adminMessage, source))}</h1><div class="meta" id="source-meta">${meta(source)}</div></div>
     <div class="actions"><button class="primary" id="source-render" ${!entryOptions || !targetOptions ? "disabled" : ""}>${esc(adminMessage("convertThisInput"))}</button>
-    <details class="menu"><summary class="btn" data-icon="expand">${esc(adminMessage("other"))}</summary><div><button class="item" id="source-ref" ${targetOptions ? "" : "disabled"}>${esc(adminMessage("issueAReferenceForAiIntegration"))}</button><button class="item danger" id="source-delete">${esc(adminMessage("delete"))}</button></div></details></div></div>
+    <details class="menu"><summary class="btn">${esc(adminMessage("other"))}<span data-icon="expand"></span></summary><div><button class="item" id="source-ref" ${targetOptions ? "" : "disabled"}>${esc(adminMessage("issueAReferenceForAiIntegration"))}</button><button class="item danger" id="source-delete">${esc(adminMessage("delete"))}</button></div></details></div></div>
     ${!targetOptions ? `<p class="notice warn" data-icon="warning">${esc(adminMessage("noSourceOwnerKeys"))}</p>` : ""}
     <section class="sec"><h2>${esc(adminMessage("relatedConversions"))}</h2>${list.html}${nextPage(source.jobsNextCursor)}<p id="source-used">${esc(adminMessage("dailyInUse"))}</p></section>
     <section class="sec"><h2>${esc(adminMessage("file"))} <span class="small muted">${source.paths.length}</span></h2><ul class="source-tree">${source.paths.map((x) => `<li><code>${esc(x)}</code></li>`).join("")}</ul></section>

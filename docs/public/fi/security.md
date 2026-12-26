@@ -7,7 +7,7 @@ navOrder: 71
 updated: "2026-12-26"
 since: "v1.0.0"
 revision: "22b12e303a17"
-translatedFrom: "54f4a17de4dc"
+translatedFrom: "2ab665266fea"
 ---
 
 - Jos API-avain paljastuu, pyydä ylläpitäjää heti mitätöimään se ja myöntämään uusi avain.

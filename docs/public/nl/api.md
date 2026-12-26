@@ -4,10 +4,10 @@ category: API
 title: Openbare API
 description: Verstuur een ZIP via HTTP, volg de conversie en download de PDF.
 navOrder: 70
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "fb5c91c1fb65"
-translatedFrom: "844a18847977"
+revision: "5e83e04fb938"
+translatedFrom: "33c1ed78b0cb"
 ---
 
 ## Werkwijze {#利用の流れ}
@@ -87,9 +87,9 @@ Afzonderlijk uitgegeven sleutels krijgen bij deze bewerkingen `404`, ook als ze 
 | `GET` | `/api/v1/environment/packages/search` | Pakketnamen zoeken |
 | `GET` | `/api/v1/fonts` | Lettertypen tonen (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Vereiste lettertypen controleren (`render:fonts:read` + `render:project:read`) |
-| `POST` | `/api/v1/fonts/import` | Lettertypepakket importeren (Alleen beheerders · `render:fonts:share` + `render:fonts:write`) |
-| `POST` | `/api/v1/fonts/export` | Lettertypepakket exporteren (Alleen beheerders · `render:fonts:share` + `render:fonts:write`) |
-| `POST` | `/api/v1/fonts/diagnose` | Lettertypeopslag controleren (Alleen beheerders · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/import` | Lettertypepakket importeren (Alleen beheerders, `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/export` | Lettertypepakket exporteren (Alleen beheerders, `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/diagnose` | Lettertypeopslag controleren (Alleen beheerders, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts` | Lettertype uploaden (`render:fonts:write`) |
 | `GET` | `/api/v1/fonts/{fontId}` | Details van lettertype tonen (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/{fontId}/share` | Delen met iedereen (alleen beheerders) (`render:fonts:share`) |
@@ -123,10 +123,10 @@ Stuur bij beide verzoeken de header `Prefer: render-production-v1` mee voor uitv
 | `GET` | `/api/v1/projects/{projectId}/document-state` | Voorwaarden, goedkeuring en desgewenst de wijzigingsgeschiedenis van revisies lezen |
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Voorwaarden vervangen bij de verwachte versie |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | De goedgekeurde revisie instellen of wissen |
-| `GET` | `/api/v1/projects/{projectId}/output-retention` | [Bewaarinstellingen van projectresultaten tonen](/nl/docs/projects/#project-output-retention) · `render:project:state:read` |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Controleer en leg de gevolgen uit. Herhaal pas na bevestiging met `planHash`. Na vrijgave kunnen resultaten direct verlopen. `release-all` heft alle extra bescherming op. De definitieve versie blijft beschermd. · `render:project:state:write` |
-| `GET` | `/api/v1/projects/{projectId}/final-version` | [Definitieve projectversie](/nl/docs/projects/#project-final-version) · `render:project:state:read` |
-| `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Definitieve projectversie](/nl/docs/projects/#project-final-version) · `render:project:state:write` |
+| `GET` | `/api/v1/projects/{projectId}/output-retention` | [Bewaarinstellingen van projectresultaten tonen](/nl/docs/projects/#project-output-retention) (`render:project:state:read`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Controleer en leg de gevolgen uit. Herhaal pas na bevestiging met `planHash`. Na vrijgave kunnen resultaten direct verlopen. `release-all` heft alle extra bescherming op. De definitieve versie blijft beschermd. (`render:project:state:write`) |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | [Definitieve projectversie](/nl/docs/projects/#project-final-version) (`render:project:state:read`) |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Definitieve projectversie](/nl/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | PDF-beoordelingen van het project weergeven of vastleggen |
 | `GET` | `/api/v1/projects/{projectId}/storage-usage` | Opslaggebruik van het project, voor de eigenaar zichtbare Source-verwijzingen en accountquotum opvragen |
 | `POST` | `/api/v1/projects/{projectId}/revision-protection` | Expliciete bescherming van een opgeslagen revisie instellen of opheffen |
@@ -148,7 +148,7 @@ Stuur bij beide verzoeken de header `Prefer: render-production-v1` mee voor uitv
 
 Na automatisch opschonen blijven taken in de geschiedenis staan tot de bewaartermijn van de vermelding verstrijkt. Als `status` en `detailAccess` beide `expired` zijn, zijn de details niet meer beschikbaar.
 
-**`POST /api/v1/projects`** De header `Idempotency-Key` is optioneel. Stuur dezelfde naam en sleutel binnen 24 uur opnieuw om de project-ID op te vragen. `409 IDEMPOTENCY_CONFLICT` (`displayName`) · `410 IDEMPOTENT_RESOURCE_GONE`.
+**`POST /api/v1/projects`** De header `Idempotency-Key` is optioneel. Stuur dezelfde naam en sleutel binnen 24 uur opnieuw om de project-ID op te vragen. Bij een andere `displayName` geeft de server `409 IDEMPOTENCY_CONFLICT` terug. Als het project is verwijderd, geeft hij `410 IDEMPOTENT_RESOURCE_GONE` terug.
 
 ## Een bron voor een losse renderopdracht downloaden {#単発sourceのダウンロード}
 
@@ -244,7 +244,7 @@ Zie [PDF, PNG en SVG downloaden](/nl/docs/outputs/) voor de werkwijze op het web
 - **Vroege toegang en `stages`.** Bij een taak met PDF en SVG zijn de geverifieerde PDF en voorbeelden al beschikbaar voordat de SVG's klaar zijn. De overkoepelende `status` geeft het resultaat van de set aan. `stages.pdf` (met `sha256`) en `stages.svg` (met `attempt`) geven de status, het voltooiingstijdstip en de fouten per fase. Voor oudere taken worden deze velden niet afgeleid.
 - **Alleen SVG opnieuw proberen.** Gebruik `POST /api/v1/render-tickets` met API-sleutelauthenticatie (`jobTicket` wordt geweigerd), de inhoud `{"retrySvgJobId":"job_..."}` en een `Idempotency-Key`. De oorspronkelijke `jobTicket` wordt teruggegeven en de extractie wordt herhaald zonder de PDF opnieuw te compileren of de bewaartermijn te verlengen. Er zijn maximaal 8 pogingen inclusief de eerste mogelijk als invoer, PDF en uitvoeringsomgeving overeenkomen. SVG-diagnostiek staat in `svg/compile.log`, `svg/errors.json` en `svg/dependencies.json`.
 
-> [!DETAILS] Coördinaten en schema van `svg/manifest.json` (schemaVersion 2)
+> [!DETAILS] Coördinaten en schema van svg/manifest.json (schemaVersion 2)
 >
 > SVG's worden opgeslagen als `svg/objects/math-NNNNNN.svg` of `tikz-NNNNNN.svg` met `Content-Type: image/svg+xml` en `Content-Disposition: attachment`. Een afwijkend aantal objecten of actieve inhoud (externe verwijzingen, scripts of gebeurtenisattributen) laat de hele taak mislukken. `svg/manifest.json` legt de koppelingen vast. Nieuwe uitvoer gebruikt altijd `schemaVersion: 2`, terwijl versie `1` leesbaar blijft.
 >
@@ -468,7 +468,7 @@ Uploads zijn privé. Alleen beheerders kunnen hun eigen lettertypen delen. Ander
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-`POST /api/v1/fonts` · `application/octet-stream` · TTF/OTF/TTC/OTC ≤ 32 MiB · `licenseText` ≤ 64 KiB.
+Stuur een TTF/OTF/TTC/OTC-bestand van maximaal 32 MiB als `application/octet-stream` naar `POST /api/v1/fonts`. De limiet voor `licenseText` is 64 KiB.
 
 Gebruik een ASCII-bestandsnaam van maximaal 128 bytes inclusief de extensie.
 Stuur één JSON-regel in UTF-8, LF en de bytes van het lettertype. Zet de totale grootte in Content-Length.
@@ -483,11 +483,11 @@ Bij een nieuwe poging om het concept op te slaan maakt de volgorde van `fontIds`
 
 Gebruik gerust aparte bestanden voor Regular en Bold van één familie. Kies unieke bestandsnamen en stijlnamen. Gewicht, helling of breedte moet verschillen. Kies een variabel lettertype als enige uit zijn familie.
 
-Vereiste lettertypen controleren · `POST /api/v1/fonts/check` · `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` / `{"projectId":"project_…","revisionId":"revision_…"}` → `items`, `candidates`, `unavailable`, `truncated`.
+Stuur `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` of `{"projectId":"project_…","revisionId":"revision_…"}` naar `POST /api/v1/fonts/check` om lettertypen te controleren. Het antwoord bevat `items`, `candidates`, `unavailable`, `truncated`.
 
-`GET /api/v1/job-tickets/{jobId}/diagnostics` · `Prefer: diagnostics-fonts` → `diagnostics.missingFonts`.
+Stuur `GET /api/v1/job-tickets/{jobId}/diagnostics` met `Prefer: diagnostics-fonts` om `diagnostics.missingFonts` te krijgen.
 
-Alleen beheerders · `/fonts/export` `{"fontIds":["font_…"]}` → `application/octet-stream` → `/fonts/import` (≤ 16, 32 MiB). `/fonts/diagnose` `{}` → `plan` → `{"repair":"…"}` (Verlopen uploads opruimen).
+Beheerders kunnen `{"fontIds":["font_…"]}` naar `/fonts/export` sturen en het ontvangen `application/octet-stream`-bestand naar `/fonts/import` (≤ 16 lettertypen, 32 MiB) sturen. Stuur `{}` naar `/fonts/diagnose` en gebruik de ontvangen `plan` in `{"repair":"…"}` om verlopen uploads op te ruimen.
 
 Bij het opslaan wordt ook gecontroleerd of overgenomen lettertypen met de gekozen engine werken. Elk proces kan twee pakketten tegelijk exporteren. `503 FONT_EXPORT_BUSY` betekent dat u het aantal seconden in `Retry-After` moet wachten voordat u het opnieuw probeert.
 

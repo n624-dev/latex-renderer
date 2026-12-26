@@ -4,10 +4,10 @@ category: Beheer en ontwikkeling
 title: Naslag voor beheerders en ontwikkelaars
 description: Lees hoe de client resultaten opslaat en herstelt, hoe MCP-authenticatie werkt en hoe je versies migreert.
 navOrder: 90
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "01c380fd9428"
-translatedFrom: "ffc21f201516"
+revision: "77fa703ae1b3"
+translatedFrom: "229685a8abae"
 ---
 
 ## Resultaten opslaan en herstellen {#成果物の保存-復旧の仕様}
@@ -94,23 +94,23 @@ Voer bij een upgrade vanaf v1.7.4 t/m v1.7.8 eerst de voorcontrole uit en werk d
 
 > [!DETAILS] 履歴資料　Een verouderde updater migreren en uitpakfouten oplossen
 >
-> ### Voorbereiding op een update vanaf een oudere versie · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Voorbereiding op een update vanaf een oudere versie (≤ v1.6.9) {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > Deze handleiding behandelt geen upgrade op dezelfde host vanaf v1.0.0–v1.1.6 / v1.3.0. Bewaar de oude server met alle gegevens en [richt een aparte server in](/nl/docs/self-hosting/#初回導入の順序).
 >
-> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3** — Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > Stel `UPDATE_DEPLOY_USER` in `/etc/latex-renderer/update-manager.env` in op een bestaand account zonder rootrechten met de inloggegevens voor implementatie en een andere UID dan `latex-renderer-update`.
 >
 > Bij de uitrol van v1.3.3–v1.3.4 moet het implementatieaccount `$HOME/.local/share/pnpm/bin/pnpm` in versie `11.24.0` kunnen uitvoeren.
 >
-> **v1.2.x / v1.3.1–v1.3.9** · Installeer deze pakketten vóór de eerste update. Voor v1.7.3 is `/usr/bin/bsdtar` vereist.
+> **v1.2.x / v1.3.1–v1.3.9** — Installeer deze pakketten vóór de eerste update. Voor v1.7.3 is `/usr/bin/bsdtar` vereist.
 >
 > ```bash
 > sudo apt-get install acl libarchive-tools unzip
 > ```
 >
-> **v1.2.x / v1.3.1–v1.6.9** · Maak en controleer de back-up met de onderstaande opdrachten in plaats van via het beheerpaneel.
+> **v1.2.x / v1.3.1–v1.6.9** — Maak en controleer de back-up met de onderstaande opdrachten in plaats van via het beheerpaneel.
 >
 > Bewaar vóór elke stap de inhoud van de opslag en de configuratie apart. Controleer het nieuwe archief uit `BACKUP_DIRECTORY` met de vertrouwde geïnstalleerde versie. Wacht op `restore_test.completed`. v1.2.x maakt alleen een back-up van SQLite.
 >
@@ -131,11 +131,11 @@ Voer bij een upgrade vanaf v1.7.4 t/m v1.7.8 eerst de voorcontrole uit en werk d
 > sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
 > ```
 >
-> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → Updates → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+> **v1.3.1–v1.3.2 → v1.3.3** — Admin Web → Updates → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
 >
 > De webapp en de API krijgen geen sudo-rechten of GitHub-tokens.
 >
-> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
+> **v1.3.3** — `User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current
@@ -246,4 +246,4 @@ Alleen rijen die daadwerkelijk in de herstelde database staan, worden opnieuw ge
 
 ## Ondertekeningssleutels voor tickets {#ticket-keys}
 
-`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Gebruik de standaardmap ticket-keys zonder TICKET_SIGNING_KEY_FILE. Vervang de sleutel in de serverconfiguratie. `sudo n624-latex server ticket-keys status --format text`
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Gebruik de standaardmap ticket-keys zonder TICKET_SIGNING_KEY_FILE. Roteer de sleutel in de serverconfiguratie. `sudo n624-latex server ticket-keys status --format text`

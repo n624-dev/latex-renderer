@@ -4,10 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: Yedek oluşturma, doğrulama ve geri yükleme
 description: Düzenli yedeklerle güncelleme kurtarma noktalarını karşılaştırın, arşivi doğrulayın ve verileri geri yükleyin.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "679a9972968b"
-translatedFrom: "530294b88cda"
+revision: "379bfcda0340"
+translatedFrom: "811486560638"
 ---
 
 ## Neler kaydedilir {#何が保存されるか}
@@ -65,7 +65,7 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 
 - `projectFinalArtifactCount` — projelerde süresiz saklanan PDF ve SVG dosyaları
 
-## v1.7.2 · Kopyasını kaydet {#save-172}
+## v1.7.2 Kopyasını kaydet {#save-172}
 
 İlk olarak v1.7.3 sürümüne güncelledikten sonra devam etmeden önce doğrulanmış v1.7.2 kurtarma noktasını otomatik temizleme kapsamı dışına kopyalayın. Varsayılan olarak iki nokta tutulur. `POINT_ID` yerine `release.version = 1.7.2` için gösterilen kimliği yazın.
 
@@ -93,7 +93,7 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Önceki sürümlerde duruma bakma
 >
-> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Ön kontrolden önce)
+> v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Ön kontrolden önce)
 >
 > `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
@@ -106,13 +106,17 @@ sudo /usr/bin/n624-latex server recovery status
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
-v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Ön kontrolden önce) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
+**v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Ön kontrolden önce)**
+
+`sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` incelemeyi tamamlar ve koşullar karşılanıyorsa hizmetleri sürdürür. Verileri geri yükleyecekseniz noktayı korumalı bırakıp aşağıdaki işleme geçin.
 
 ## Verileri geri yükleme {#データを復旧する場合}
 
-**Yedeği geri yükle** · `sudo n624-latex server setup --cui`
+**Yedeği geri yükle**
+
+`sudo n624-latex server setup --cui`
 
 Yalnızca güvenilir bir konumdan alınmış yerel bir arşiv kullanın. `age` ile şifreyi çözmek ve bütünlüğü doğrulamak, arşivi kimin oluşturduğunu kanıtlamaz.
 

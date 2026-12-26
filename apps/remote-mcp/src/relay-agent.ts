@@ -127,6 +127,16 @@ export function createLocalRelay(
 
   async function handle(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
+    // This route is only mounted when the local agent is configured. Checking
+    // availability must not create a form or replace another tab's CSRF cookie.
+    if (pathname === localApprovalPath && request.method === "HEAD")
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "X-Renderer-Connection-Codes": "available",
+          "Cache-Control": "no-store",
+        },
+      });
     if (
       pathname === rendererRelayAgentOperationPath ||
       pathname === rendererRelayAgentRevokePath ||
@@ -292,7 +302,7 @@ export function createLocalRelay(
         )
         .join("");
       const result = response(
-        `${form(csrf, `<label>${text("code")} <input name="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required></label><button name="action" value="claim">${text("continue")}</button>`)}${list}`,
+        `${form(csrf, `<div class="field"><label for="code">${text("code")}</label><small id="code-hint">${text("codeHint")}</small><input id="code" aria-describedby="code-hint" name="code" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required></div><button name="action" value="claim">${text("continue")}</button>`)}${list}`,
       );
       result.headers.append(
         "Set-Cookie",

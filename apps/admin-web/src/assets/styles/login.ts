@@ -10,7 +10,7 @@ export const login = `
 .auth button { inline-size: 100%; min-block-size: 2.75rem; }
 .auth input { min-block-size: 2.75rem; font-size: 1rem; }
 .or { display: flex; align-items: center; gap: 0.75rem; margin-block: 1.25rem; color: var(--text-muted); font-size: var(--font-sm); }
-.auth #login-methods { margin-block-start: 0; }
+.auth #login-methods { display:grid; gap:.5rem; margin-block-start: 0; }
 .top.full:has(+ .auth) .menu > summary > .only-phone { display: none; }
 .top.full:has(+ .auth) .menu > summary > .not-phone { display: inline-flex; white-space: normal; }
 `;

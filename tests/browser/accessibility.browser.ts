@@ -1,3 +1,4 @@
+import { checkScreenSpacing } from "../helpers/browser-layout.js";
 import { adminPageRoutes } from "../../apps/admin-web/src/browser-pages.js";
 import { describe, expect, it } from "vitest";
 import { staticContentSecurityPolicy } from "../../apps/admin-web/src/content-security-policy.js";
@@ -103,6 +104,7 @@ describe("Accessibility", () => {
         for (const [size, colorScheme] of views) {
           await page.setViewportSize({ width: widths[size], height });
           await page.emulateMedia({ colorScheme });
+          await checkScreenSpacing(page);
           const violations = await accessibilityViolations(page, exceptions);
           const unclear = await page
             .locator("a[href], button:enabled")

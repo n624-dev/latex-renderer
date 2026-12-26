@@ -1,14 +1,16 @@
 ---
 slug: ai-connections
 category: AI and MCP
-title: AI connections
+title: AI connections (Your own server)
 description: Connect ChatGPT or Claude to your own Renderer and manage access.
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "6fee945c54c7"
-translatedFrom: "e7a2c84d9c54"
+revision: "d4a8265e9cf5"
+translatedFrom: "b94b6463cbe0"
 ---
+
+Use this guide to connect to your own server through the public gateway. [AI connections (This site)](/en/docs/mcp/)
 
 The hosted gateway relays requests from your AI app. You need an account on a self-hosted LaTeX Renderer with AI connections enabled. That server processes your documents. Your Renderer stores the documents, jobs and output files.
 
@@ -81,17 +83,17 @@ The example configuration allows 20 MiB total per agent import and 200 MiB per d
 
 Open [/oauth/connection](https://latex-mcp.n624.jp/oauth/connection) on the gateway in the browser you used for approval. Access lasts up to 30 days. Once it expires, reconnect from your AI app.
 
-- **Disconnect** · Stops this connection and leaves saved documents in place. Then use **Forget connection** to remove the record.
-- **Change connection method** · Approve the other method on the same Renderer with the same account and confirm the switch. This cannot add permissions or extend access.
-- **Sign in again** · When prompted for HTTPS, approve the existing permissions with the original account and choose **Confirm sign-in**.
+- **Disconnect** — Stops this connection and leaves saved documents in place. Then use **Forget connection** to remove the record.
+- **Change connection method** — Approve the other method on the same Renderer with the same account and confirm the switch. This cannot add permissions or extend access.
+- **Sign in again** — When prompted for HTTPS, approve the existing permissions with the original account and choose **Confirm sign-in**.
 
 The gateway stores connection details, account IDs, display names when supplied by Renderer, authorizations and encrypted HTTPS credentials. The agent’s private key stays on your server. The gateway processes source files, attachments and results in transit without saving them permanently. Check your AI provider’s data policy as well.
 
 ## Troubleshooting {#接続できないとき}
 
-- **Renderer connection could not be verified** · Check the public HTTPS URL, Renderer version and relay settings, then try again.
-- `agent_upgrade_required` / `renderer_upgrade_required` · Ask the administrator to update the agent and Renderer.
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` · Ask your administrator to check the import settings. If an attachment link expires, check whether the import succeeded before attaching the same files again.
+- **Renderer connection could not be verified** — Check the public HTTPS URL, Renderer version and relay settings, then try again.
+- `agent_upgrade_required` / `renderer_upgrade_required` — Ask the administrator to update the agent and Renderer.
+- `attachment_unsupported` / `ATTACHMENT_EXPIRED` — Ask your administrator to check the import settings. If an attachment link expires, check whether the import succeeded before attaching the same files again.
 - For `invalid_client`, check the URL and register the app again.
 - If the code is invalid, start over. For **Offline**, ask the administrator to check the agent.
 - For **Under maintenance** or `429`, wait before retrying. If the response was interrupted, check the job before resubmitting.
@@ -100,4 +102,4 @@ The gateway stores connection details, account IDs, display names when supplied 
 
 `server ai` also accepts its earlier name `server chatgpt`. Use `--skip` to defer setup. Register with `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`, then configure and start the service separately. Check it with `sudo n624-latex server ai --status`.
 
-`--stop` stops and disables the service. `--retire-key` revokes the key first, then stops and disables the service. To replace the key, add `--rotate-agent-key` to the registration command. After rotation succeeds, restart the agent service. If you register again after `--retire-key`, run `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` instead.
+`--stop` stops and disables the service. `--retire-key` revokes the key first, then stops and disables the service. To rotate the key, add `--rotate-agent-key` to the registration command. After rotation succeeds, restart the agent service. If you register again after `--retire-key`, run `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` instead.

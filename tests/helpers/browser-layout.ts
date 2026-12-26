@@ -8,12 +8,98 @@ export function cssPixels(value: number) {
   return Math.round(value * 1000) / 1000;
 }
 
+/** Measure rendered neighbours, including the variants reached through screen.prepare. */
+export async function checkScreenSpacing(page: Page) {
+  const failures = await page.evaluate(() => {
+    const issues: string[] = [];
+    const visible = (node: Element) => node.getClientRects().length > 0;
+    const contentTop = (node: Element) => {
+      const style = getComputedStyle(node);
+      return (
+        node.getBoundingClientRect().top +
+        parseFloat(style.borderTopWidth) +
+        parseFloat(style.paddingTop)
+      );
+    };
+    // Compare the icon centre to the first line, even when a button makes its row taller.
+    const headings =
+      ".lead-state[data-icon], .warnline[data-icon], .state.big[data-icon], .alerts li[data-icon], :is(h2,h3)[data-icon], #health [data-icon], #checks [data-icon], #controls .lead[data-icon]";
+    for (const row of document.querySelectorAll(headings)) {
+      if (!visible(row)) continue;
+      const title =
+        row.querySelector(
+          ":scope > div > :is(strong,h2):not([hidden]), :scope > strong, :scope > span",
+        ) ?? row;
+      const svg = row.querySelector(":scope > svg.i");
+      const icon = getComputedStyle(row, "::before");
+      if (!svg && icon.display === "none") continue;
+      const middle = svg
+        ? svg.getBoundingClientRect().top +
+          svg.getBoundingClientRect().height / 2
+        : contentTop(row) +
+          parseFloat(icon.marginTop) +
+          parseFloat(icon.height) / 2;
+      const line =
+        contentTop(title) + parseFloat(getComputedStyle(title).lineHeight) / 2;
+      if (!(Math.abs(middle - line) < 2))
+        issues.push(
+          `${row.outerHTML.slice(0, 90)} icon offset ${middle - line}px`,
+        );
+    }
+    // These neighbours use the 0.75rem section gap. Measure boxes so a change
+    // to layout or margin collapsing is caught too.
+    const adjacent = [
+      ".dialog-summary > dl + .notice",
+      "#retention-summary dl + .notice",
+      "dialog summary.btn + fieldset",
+      "#tex-history",
+      "#tex-fingerprints",
+      "#app-file-added:not(:empty)",
+      "#app-file-added:not(:empty) + #app-selection-files",
+      "#app-render-items [data-resume-batch]",
+      ".render-result-card > div > p + .btn",
+      ".render-result-card > [data-source]",
+      "#controls section > h2 + p",
+      "#legacy > p + button",
+      "#no-key p + a",
+      "#create-source-ref",
+    ];
+    for (const selector of adjacent) {
+      for (const item of document.querySelectorAll(selector)) {
+        const before = item.previousElementSibling;
+        if (!before || !visible(item) || !visible(before)) continue;
+        const gap =
+          item.getBoundingClientRect().top -
+          before.getBoundingClientRect().bottom;
+        if (gap < 11.5) issues.push(`${selector} gap ${gap}px`);
+      }
+    }
+    const key = document.querySelector("#controls .secret-field");
+    if (key && visible(key)) {
+      for (const label of document.querySelectorAll("#controls label[for]")) {
+        const input = label.nextElementSibling;
+        if (!input || !visible(input)) continue;
+        const box = input.getBoundingClientRect();
+        const gap = box.top - label.getBoundingClientRect().bottom;
+        if (
+          Math.abs(gap - 4) > 0.5 ||
+          Math.abs(box.width - key.getBoundingClientRect().width) > 1
+        )
+          issues.push(
+            `${label.textContent} gap ${gap}px, width ${box.width}px`,
+          );
+      }
+    }
+    return issues;
+  });
+  expect(failures).toEqual([]);
+}
+
 export async function checkLayout(page: Page) {
-  // Firefox never settles this promise in a page without JavaScript.
-  if (!(await page.evaluate(() => document.fonts.status === "loaded")))
-    await page.evaluate(async () => {
-      await document.fonts.ready;
-    });
+  // Firefox can leave fonts.ready pending when page scripts are disabled.
+  await expect
+    .poll(() => page.evaluate(() => document.fonts.status))
+    .toBe("loaded");
   const issues = await page.evaluate((touch) => {
     const found: string[] = [];
     const root = document.documentElement;
@@ -87,7 +173,7 @@ export async function checkLayout(page: Page) {
             report(link, "small row target");
         }
       for (const el of visible(
-        "button, .btn, .button, summary, select, textarea, input:not([type=hidden],[type=file],[type=checkbox],[type=radio]), label.check, .group a, .tabs a, .auth .links a, .brand, .item, .crumb, .sec-head > a, .sec-head .actions > a, #storage-rows input",
+        "button, .btn, .button, summary, select, textarea, input:not([type=hidden],[type=file],[type=checkbox],[type=radio]), label.check, .group a, .tabs a, .auth .links a, .brand, .item, .crumb, .sec-head > a, .sec-head .actions > a, #storage-rows .ck label",
       )) {
         const box = el.getBoundingClientRect();
         if (box.width < 43.99 || box.height < 43.99)

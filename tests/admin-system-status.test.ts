@@ -374,8 +374,16 @@ describe("admin system status and dashboard contract", () => {
           expect(out.innerHTML).toContain(">正常に稼働中</span>");
         else {
           expect(out.innerHTML).toContain(`>${expected}</strong>`);
-          expect(out.innerHTML).toContain(`<dd>${maintenanceLabel}</dd>`);
-          expect(out.innerHTML).toContain(`<dd>${workerLabel}</dd>`);
+          expect(out.innerHTML.includes(`<dd>${maintenanceLabel}</dd>`)).toBe(
+            maintenance !== "normal",
+          );
+          expect(out.innerHTML.includes(`<dd>${workerLabel}</dd>`)).toBe(
+            status.worker !== "running" || workerState === "unavailable",
+          );
+          if (!writeEnabled)
+            expect(out.innerHTML).toContain(
+              `<dt>${japaneseAdminMessage("writes")}</dt><dd>${japaneseAdminMessage("disabled")}</dd>`,
+            );
         }
         expect(out.innerHTML).not.toContain("[object Object]");
         // Reading status must not populate missing settings or change configured modes.

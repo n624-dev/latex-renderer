@@ -4,10 +4,10 @@ category: Auto-hébergement
 title: Mettre à jour le serveur ou revenir à la version précédente
 description: Appliquez une version stable, vérifiez le résultat et choisissez une procédure de récupération en cas d’échec.
 navOrder: 68
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "f6152eb8b838"
-translatedFrom: "a22060f56b6b"
+revision: "206dbccf7393"
+translatedFrom: "acf2f759367d"
 ---
 
 ## Avant la mise à jour {#更新する前に}
@@ -36,7 +36,7 @@ Le contrôle préalable enregistre automatiquement les outils installés sépar�
 Vérifiez la version active d’Updater après chaque étape.
 
 1. v1.3.3 → v1.3.4
-2. v1.3.4–v1.7.2 → v1.7.3 ([Garder une copie · v1.7.2](/fr/docs/backups/#save-172))
+2. v1.3.4–v1.7.2 → v1.7.3 ([Garder une copie, v1.7.2](/fr/docs/backups/#save-172))
 3. v1.7.3 → v1.7.4 → [étapes ci-dessus](#update-preflight)
 
 ## Si la mise à jour s’interrompt {#更新が失敗した場合}

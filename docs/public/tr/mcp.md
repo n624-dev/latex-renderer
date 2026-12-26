@@ -1,18 +1,18 @@
 ---
 slug: mcp
 category: Yapay zekâ ve MCP
-title: ChatGPT veya Claude’u bağlama
+title: Yapay zekâ bağlantıları (Bu site)
 description: Remote MCP’yi OAuth ile bağlayın veya yerel dosyalarda doğrudan çalışmak için Local MCP kullanın.
 navOrder: 45
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "e1a03f800fa6"
-translatedFrom: "97ce9f174373"
+revision: "c456c9c61d30"
+translatedFrom: "7208b0ee3c3b"
 ---
 
-## Remote MCP ile bağlanma {#通常はremote-mcpを使う}
+Bu sitede hesabınız varsa aşağıdaki adımları izleyin. [Yapay zekâ bağlantıları (Kendi sunucunuz)](/tr/docs/ai-connections/)
 
-Kendi sunucunuza ortak ağ geçidi üzerinden erişmek için [Yapay zekâ bağlantıları](/tr/docs/ai-connections/) kılavuzuna bakın.
+## Remote MCP ile bağlanma {#通常はremote-mcpを使う}
 
 ChatGPT veya Claude’u (web ya da masaüstü) sunucuya bağlamak için **Remote MCP** kullanın. Web uygulamasına giriş yapabilen bir hesap yeterlidir, API anahtarı gerekmez. Yerel klasörlerde okuma ve yazma için [Yerel dosyalarla çalışma](#ローカルファイルを直接扱う) bölümüne bakın.
 
@@ -29,7 +29,7 @@ ChatGPT veya Claude’u (web ya da masaüstü) sunucuya bağlamak için **Remote
 
 ### Kayıtlı TeX belgesini düzenlemeye devam etme {#保存したtexを続けて編集する}
 
-`get_authoring_guide` · `remote` konusunu okuyun. `get_project` ile sürümü seçin. `list_project_revision_files` ve `get_project_revision_file` ile gerekli dosyaları `nextOffset` değerini izleyerek sonuna kadar okuyun.
+`get_authoring_guide`, `remote` konusunu okuyun. `get_project` ile sürümü seçin. `list_project_revision_files` ve `get_project_revision_file` ile gerekli dosyaları `nextOffset` değerini izleyerek sonuna kadar okuyun.
 
 `get_project_document_state` sonucundaki `conditions.version` değerini `update_project_file` veya `save_project_draft` aracına `conditionsVersion` olarak iletin. `conditions: null` için `conditionsVersion: null` kullanın.
 
@@ -90,7 +90,7 @@ PDF ve SVG üretmek, hataları incelemek, sayfaları görmek ve kullanılabilir 
 > - **Kimlik ve izinler.** `get_profile` yalnızca giriş yapan kullanıcının sabit, içeriği anlam taşımayan kimliğini döndürür. Belirteç yenilenince veya yeniden bağlanılınca değişmez, e-posta ve görünen adı içermez. Her araç OAuth kapsamlarını listede bildirir ve çağrıldığında denetler.
 > - **Girdi oluşturma ve sınırlar**
 >   - Birden fazla dosyalı küçük girdiler için `create_source` aracını metin veya base64 ile çağırın. Sınır toplam 4 MiB, dosya başına 1 MiB ve 100 dosyadır. Sunucu sınırı daha düşükse o geçerlidir. Son ZIP de denetlenir.
->   - `import_source_attachment` · `archiveReceipt` ZIP adını (yoksa `null`) ve SHA-256 değerini, `source.paths` yolları gösterir. `receipts` her ayrı dosyanın adını, yolunu ve SHA-256 değerini verir. `nonUtf8Paths` geçersiz UTF-8 metinlerini listeler. Alan yoksa kontrol kaydı yoktur. Baytlar korunur.
+>   - `import_source_attachment` — `archiveReceipt` ZIP adını (yoksa `null`) ve SHA-256 değerini, `source.paths` yolları gösterir. `receipts` her ayrı dosyanın adını, yolunu ve SHA-256 değerini verir. `nonUtf8Paths` geçersiz UTF-8 metinlerini listeler. Alan yoksa kontrol kaydı yoktur. Baytlar korunur.
 >   - Daha büyük ZIP için `begin_source_upload` ile yer ayırın, en fazla 512 KiB’lik base64 parçalarını `upload_source_chunk` ile konum sırasına göre gönderip `finalize_source_upload` ile bitirin. Varsayılan sınırlar ZIP başına 20 MiB, açıldıktan sonra toplam 100 MiB, 500 dosya ve dosya başına 20 MiB’dir. Tamamlanmamış yüklemeler 10 dakikada sona erer. `get_renderer_capabilities` aracından doğrudan gönderim sınırlarını (`directBytes`, `directFiles`, `directFileBytes`) ve ZIP sınırlarını (`uploadBytes`, `files`, `fileBytes`) öğrenebilirsiniz.
 >   - Bir revizyondaki dosya güncellemesi boyut sınırını aşarsa hata, sınırı bayt olarak belirtir ve parçalı yüklemeye yönlendirir. `finalize_source_upload` bir sınırı aşan ZIP dosyasını reddederse rezervasyon ve yüklenen parçalar hemen silinir.
 >   - `update_source_file` ve `delete_source_file` önceki girdiyi koruyup yeni bir değişmez revizyon döndürür. Remote MCP’de oluşturulan girdiler `sourceId` ile doğrudan işlenebilir. Yalnızca erişimi aynı sahibin başka bir arayüzüne 15 dakika için devredecekseniz `create_source_ref` ile bir `sourceRef` oluşturun.
@@ -105,11 +105,11 @@ PDF ve SVG üretmek, hataları incelemek, sayfaları görmek ve kullanılabilir 
 > - `get_render_manifest` — Girdileri, koşulları ve aşama ölçümlerini inceleyin. Sayıyı `limit` ile ayarlayın ve sonraki sayfa için `page.nextOffset` değerini `offset` olarak iletin. Özet değeri tek başına aynı sonucu garanti etmez. PDF ve SVG farklı olabilir.
 > - **Sınırlar ve hatalar.** Bir aracın dakika sınırı aşılırsa `REMOTE_MCP_RATE_LIMIT` (`429` durumu) ve bekleme süresi saniye cinsinden hem `structuredContent` hem de standart `content` içinde döner. Başkasına ait işler ve girdiler yokmuş gibi işlenir.
 
-`get_project_revision_jobs` · `{"account":true,"status":"failed","pageSize":20}` — Tek seferlik işler dahil hesap işlerini duruma göre filtreleyin. Taslak önizlemeleri hariçtir. `pageSize` 1–50 · `nextCursor` → `cursor`
+`get_project_revision_jobs` aracını `{"account":true,"status":"failed","pageSize":20}` ile çağırın. Tek seferlik işler dahil hesap işlerini duruma göre filtreleyin. Taslak önizlemeleri hariçtir. `pageSize` değerini 1 ile 50 arasında ayarlayın ve sonraki sayfa için `nextCursor` değerini `cursor` olarak iletin.
 
 Otomatik temizlikten sonra işler kayıt süresi dolana kadar geçmişte kalır. `status` ve `detailAccess` değerleri `expired` ise ayrıntılar açılamaz.
 
-`create_project` · `idempotencyKey` — Yanıt gelmezse 24 saat içinde aynı ad ve anahtarla tekrar deneyin.
+`create_project` aracına `idempotencyKey` iletin. Yanıt gelmezse 24 saat içinde aynı ad ve anahtarla tekrar deneyin.
 
 ### Bağlantıya göre izinler {#接続方式ごとの操作と権限}
 
@@ -148,7 +148,7 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 
 ## Local MCP araçları {#local-mcpのツール}
 
-`get_authoring_guide` · `local` konusunu okuyun. Tanı bilgilerini ve tüm sayfaları (`get_render_status` → `previewPageCount`) inceleyin. Ek sayfalar için `download_render_artifacts` aracına `jobId`, `previewPages` ile birlikte `outputDirectory` olarak `structuredContent.result.outputDirectory` değerini verin. Hedef belirsiz veya doluysa işe özel klasör seçin. CLI örneği · `n624-latex jobs download <job-id> --output <job-output-directory> --preview-page 2 3`
+`get_authoring_guide`, `local` konusunu okuyun. Tanı bilgilerini ve tüm sayfaları (`get_render_status` → `previewPageCount`) inceleyin. Ek sayfalar için `download_render_artifacts` aracına `jobId`, `previewPages` ile birlikte `outputDirectory` olarak `structuredContent.result.outputDirectory` değerini verin. Hedef belirsiz veya doluysa işe özel klasör seçin. CLI örneği, `n624-latex jobs download <job-id> --output <job-output-directory> --preview-page 2 3`
 
 | Araç                                                                                                       | İşlem                                                                                                                           |
 | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
@@ -166,10 +166,10 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 | `protect_project_revision` | Korumayı değiştirme (`render:create`) |
 | `apply_project_revision_cleanup` | Onaylı başvuruları kaldırma ve günlüğe yazma. Saklama nedenlerini inceleyin. Seçimi ve `planHash` değerini 24 saat içinde yineleyin (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Kaldırılanları `projectId` ve `planHash` ile 24 saat içinde kontrol etme (`render:project:read`) |
-| `get_project_output_retention` | [Proje çıktılarının saklama ayarlarını göster](/tr/docs/projects/#project-output-retention) · `render:project:state:read` |
-| `update_project_output_retention` | `hours` yeni işlerin süresini ayarlar. `inherit` geçerli varsayılana döner. `target` ile tek bir işi değiştirmeden önce `plan.job` değerini kontrol edin. Süreyi kısaltmak işi hemen sona erdirebilir. Önce etkisini inceleyip açıklayın. Onaydan sonra `planHash` ile tekrarlayın. Koruma kalkınca süre hemen dolabilir. `release-all` tüm ek korumaları kaldırır. Son sürüm korunur. · `render:project:state:write` |
+| `get_project_output_retention` | [Proje çıktılarının saklama ayarlarını göster](/tr/docs/projects/#project-output-retention) (`render:project:state:read`) |
+| `update_project_output_retention` | `hours` yeni işlerin süresini ayarlar. `inherit` geçerli varsayılana döner. `target` ile tek bir işi değiştirmeden önce `plan.job` değerini kontrol edin. Süreyi kısaltmak işi hemen sona erdirebilir. Önce etkisini inceleyip açıklayın. Onaydan sonra `planHash` ile tekrarlayın. Koruma kalkınca süre hemen dolabilir. `release-all` tüm ek korumaları kaldırır. Son sürüm korunur. (`render:project:state:write`) |
 | `get_project_final_version` | Son sürümü ve `selectionRevision` değerini okuma (`render:project:state:read`) |
-| `update_project_final_version` | [Projenin son sürümü](/tr/docs/projects/#project-final-version) · `render:project:state:write` |
+| `update_project_final_version` | [Projenin son sürümü](/tr/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Ortak taslağı okuma (`render:draft:read`) |
 | `open_project_draft` / `apply_project_changes` / `save_project_draft` | Taslağı açma, düzenleme ve kaydetme (`render:draft:write`) |
 | `render_project_draft` | Ortak taslağı önizleme (`render:create` + `render:draft:write`) |
@@ -186,8 +186,8 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | PDF önizlemelerini kırpma veya gruplama, SyncTeX ile konum arama veya inceleme raporlarını karşılaştırma (`render:pdf:inspect`) |
 | `download_render_artifacts`                                                                                | PDF, SVG, günlük ve yapılandırılmış hataları indirme (`render:read:own`) |
 | `download_source` | Tek seferlik render kaynağını `<sourceId>.zip` olarak ya da `path` ile belirtilen tek dosyayı kaydeder. `outputDirectory` (varsayılan `.render`) altında göreli dizin yapısını korur. Boyutu ve SHA-256’yı doğrular, hedef zaten varsa `OUTPUT_CONFLICT` döndürür. `render:read:own` yetkisi ve kaynak indirmelerini destekleyen bir Renderer gerekir. |
-| `cancel_render`                                                                                            | Etkin işi iptal etme · `render:read:own` + `render:create` |
-| `delete_render`                                                                                            | Tamamlanmış işi silme · `render:read:own` + `render:create` |
+| `cancel_render`                                                                                            | Etkin işi iptal etme, `render:read:own` + `render:create` |
+| `delete_render`                                                                                            | Tamamlanmış işi silme, `render:read:own` + `render:create` |
 
 > [!DETAILS] Local MCP araçlarının kullanım kuralları
 >
@@ -216,7 +216,7 @@ Local MCP’de `operationAvailability`, çalışma ortamında arama (`search_fon
 
 fontIds için kimlikleri listelemek üzere query olmadan collection=registered kullanın. `search_fonts` → `{"collection":"registered"}` (Local `render:fonts:read`, Remote `mcp:read`). Genel ağ geçidinde `fontIds` için aynı bağlantıdan gelen referansları kullanın.
 
-Source işlerken ve sürüm kaydederken `fontIds` kullanın. Düzenlemeler ve taslak önizlemeleri seçimi devralır. MCP ile yazı tipi yüklenemez. Ek yazı tipleri LuaLaTeX veya XeLaTeX gerektirir. En çok 16 yazı tipi seçin (64 MiB).
+Source işlerken ve revizyon kaydederken `fontIds` kullanın. Düzenlemeler ve taslak önizlemeleri seçimi devralır. MCP ile yazı tipi yüklenemez. Ek yazı tipleri LuaLaTeX veya XeLaTeX gerektirir. En çok 16 yazı tipi seçin (64 MiB).
 
 Taslağı kaydetmeyi yeniden denerken `fontIds` sırası önemli değildir. Yazı tiplerini devralmak için alanı atlayın veya seçimi temizlemek için `[]` gönderin.
 
@@ -226,7 +226,10 @@ Aynı ailede Regular ve Bold için ayrı dosyalar kullanabilirsiniz. Dosya ve st
 - Remote — `create_render`
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
-Gerekli yazı tiplerini denetle · `search_fonts` → `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` / `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` → `report` (Local `render:fonts:read` + `render:project:read`, Remote `mcp:read`).
+Yazı tiplerini denetlemek için `search_fonts` aracını `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` veya `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` ile çağırıp `report` alanını okuyun.
+
+- Local MCP (`render:fonts:read` + `render:project:read`)
+- Remote MCP (`mcp:read`)
 
 `get_render_diagnostics` → `diagnostics.missingFonts`.
 

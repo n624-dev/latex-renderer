@@ -6,8 +6,8 @@ description: 터미널에서 TeX를 컴파일하고 PDF, 로그 및 미리 보�
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "e5a9262f0281"
-translatedFrom: "7f0c9f8b450e"
+revision: "023c205465b4"
+translatedFrom: "c2338acf1948"
 ---
 
 `main.tex`가 있는 폴더에서 `n624-latex main.tex`을 실행하면 같은 폴더에 PDF가 저장됩니다. 처음이라면 [CLI 설치](/ko/docs/client/)에 따라 연결을 설정하세요.
@@ -186,7 +186,7 @@ n624-latex source download <sourceId> --file main.tex --output .render/source
 >
 > - 출력 전용 디렉터리를 사용하세요. 클라이언트는 업로드 또는 작업 제출 전과 저장 시에 출력 위치를 확인합니다. 다른 파일의 내용을 복사하고 디렉터리 전체를 교체합니다. inode가 바뀌므로 파일 감시를 다시 시작하세요. 하드 링크가 여러 개인 파일은 허용되지 않습니다. POSIX에서는 교체 후 디렉터리 권한이 0700으로 설정됩니다. 파일 시스템이 지원하면 파일 타임스탬프를 복원하지만 정밀도가 낮아질 수 있습니다.
 > - **이전 출력 정리.** 같은 작업의 결과를 다시 다운로드하면 서버 목록에서 사라진 파일도 로컬에 남습니다. 성공한 작업의 모든 결과가 보관 기간 만료 상태이면 파일을 변경하지 않고 종료 코드 `1`을 반환합니다. 다른 작업의 결과를 다운로드할 때는 이전 `job.json`에 기록된 생성 파일 중 새 결과에 없는 파일만 삭제합니다.
-> - **대상 경로 검증.** 심볼릭 링크가 있는 출력 경로는 거부합니다. POSIX에서는 소유권과 그룹·기타 사용자의 쓰기 권한도 확인합니다. Windows에는 POSIX 모드 비트 검사를 적용하지 않습니다.
+> - **대상 경로 검증.** 심볼릭 링크가 있는 출력 경로는 거부합니다. POSIX에서는 소유권과 그룹, 기타 사용자의 쓰기 권한도 확인합니다. Windows에는 POSIX 모드 비트 검사를 적용하지 않습니다.
 > - **출력 자동 제외.** `--output`로 프로젝트의 하위 폴더를 지정하면 다음 입력 ZIP에서 그 폴더만 제외합니다. 이름이 비슷한 다른 폴더는 포함하며 프로젝트 루트 자체는 출력 경로로 지정할 수 없습니다.
 > - **중복 전송 생략.** 동일 소유자의 유효한 ZIP과 SHA-256이 같으면 `uploadRequired: false`를 반환하고 재전송을 생략합니다. 반환된 소스 ID는 같은 소유자의 후속 작업에만 사용할 수 있습니다.
 
@@ -304,7 +304,7 @@ n624-latex projects cleanup-status <project-id> <planHash>
 
 Jobs 메뉴에서 제작 정보를 볼 수 있습니다. PDF를 비교할 때 SHA-256을 비워 두면 제작 정보에서 값을 읽습니다. 명령에는 두 해시가 모두 필요합니다.
 
-`jobs list` · `render:read:own` · 다음 페이지 — `--cursor <nextCursor>` · `--page-size` 1–100 (기본값 50)
+`jobs list`에는 `render:read:own` 권한이 필요합니다. 다음 페이지에는 `--cursor <nextCursor>`을 사용합니다. `--page-size`는 1~100으로 설정합니다(기본값 50).
 
 결과물이 자동으로 삭제돼도 기록 보관 기간까지 작업이 목록에 남습니다. `status`와 `detailAccess`가 모두 `expired`이면 세부 정보를 열 수 없습니다.
 
@@ -332,7 +332,7 @@ n624-latex jobs delete <jobId> --yes
 - **작업 제한 시간.** 업로드, 렌더링, 다운로드를 합쳐 30분의 제한 시간이 적용됩니다. 서버는 접수한 작업을 그 이후에도 계속 처리할 수 있습니다. 같은 작업 ID로 `jobs get` 또는 `jobs download`를 실행해 이어서 진행하세요.
 - **PNG 추가 다운로드.** 처음에는 1페이지만 생성합니다. 일반 다운로드는 이미 생성된 PNG만 받습니다. `--preview-page 2 5`처럼 지정하면 해당 페이지를 생성하고 크기와 SHA-256을 검증한 뒤 저장합니다. PDF를 다시 컴파일하거나 보관 기한을 늘리지 않습니다.
 - **PDF 먼저 받기 및 SVG 재시도.** PDF와 SVG를 요청한 경우 `--pdf-only`로 SVG 완료 전 PDF를 받습니다. SVG만 실패하면 PDF가 유지되고 부분 성공으로 표시됩니다. `retry-svg`는 확정된 PDF를 유지하고 SVG만 다시 시도합니다. 최초 시도를 포함해 최대 8회이며 보관 기한은 늘어나지 않습니다. 런타임이 변경됐다면 새 작업을 만드세요. [PDF 조기 제공과 SVG 재시도](/ko/docs/api/#pdfの先行公開とsvgの再試行)를 참고하세요.
-- **통신 오류 재시도.** 상태 확인 중 일시적 통신 장애는 자동 재시도합니다. 인증·권한 오류는 즉시 반환합니다. CLI가 대기를 중단해도 서버에서 처리가 계속될 수 있으므로 새로 만들기 전에 같은 `<jobId>`를 조회하세요. [CLI 대기 및 재시도](/ko/docs/reference/#cliの待機と再試行)를 참고하세요.
+- **통신 오류 재시도.** 상태 확인 중 일시적 통신 장애는 자동 재시도합니다. 인증, 권한 오류는 즉시 반환합니다. CLI가 대기를 중단해도 서버에서 처리가 계속될 수 있으므로 새로 만들기 전에 같은 `<jobId>`를 조회하세요. [CLI 대기 및 재시도](/ko/docs/reference/#cliの待機と再試行)를 참고하세요.
 
 ## 결과 파일 {#成果物}
 
@@ -345,7 +345,7 @@ PDF를 먼저 받거나 특정 페이지의 PNG를 받고 SVG 추출을 재시�
 | `.render/errors.json` | 구조화된 오류 정보 |
 | `.render/job.json` | 최종 작업 상태 |
 | `.render/previews/page-N.png` | 페이지 미리 보기 이미지(최대 100페이지) |
-| `.render/svg/manifest.json` | SVG와 소스 위치·PDF 좌표의 대응 관계 |
+| `.render/svg/manifest.json` | SVG와 소스 위치, PDF 좌표의 대응 관계 |
 | `.render/svg/objects/*.svg` | 수식 또는 TikZ 그림별 독립 SVG |
 
 ## JSON 출력 {#json出力}
@@ -362,7 +362,7 @@ n624-latex jobs download <jobId> --output .render --json
 n624-latex doctor --json
 ```
 
-성공·실패 시의 스키마와 종료 코드는 [CLI JSON 형식](/ko/docs/reference/#cliのjson形式)을 참고하세요.
+성공, 실패 시의 스키마와 종료 코드는 [CLI JSON 형식](/ko/docs/reference/#cliのjson形式)을 참고하세요.
 
 ## 추가 글꼴 {#追加フォント}
 
@@ -379,19 +379,22 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 `--font <id>` — ID로 글꼴을 선택합니다. 여러 번 지정할 수 있습니다. 추가 글꼴에는 LuaLaTeX 또는 XeLaTeX가 필요합니다. 글꼴을 최대 16개까지 선택하세요 (64 MiB).
 
 같은 글꼴 모음의 Regular와 Bold를 별도 파일로 쓸 수 있습니다. 파일 이름과 스타일 이름이 달라야 하며 굵기, 기울기 또는 너비도 달라야 합니다. 가변 글꼴은 같은 글꼴 모음에서 단독으로 선택하세요.
-`fonts list --cursor <nextCursor>` · `fonts disable <id>` · `fonts delete <id> --yes` · `fonts share <id> --yes`.
+- `fonts list --cursor <nextCursor>`
+- `fonts disable <id>`
+- `fonts delete <id> --yes`
+- `fonts share <id> --yes`
 
 - `render:fonts:read` — 글꼴 목록과 세부 정보 보기
 - `render:fonts:write` — 글꼴 업로드, 비활성화 및 삭제
 - `render:fonts:share` — 모두와 공유(관리자 전용)
 
-- 글꼴 의존성 확인 (`render:fonts:read` + `render:project:read`) · `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+- 글꼴 의존성 확인 (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - 관리자 전용 (`render:fonts:write` + `render:fonts:share`)
-  - 글꼴 팩 내보내기 · `fonts export pack.bin <id> [ids...]`
-  - 글꼴 팩 가져오기 · `fonts import pack.bin`
-  - 글꼴 저장소 확인 · `fonts diagnose` → `plan`
-  - 만료된 업로드 정리 · `fonts diagnose --repair <plan>`
+  - 글꼴 팩 내보내기 — `fonts export pack.bin <id> [ids...]`
+  - 글꼴 팩 가져오기 — `fonts import pack.bin`
+  - 글꼴 저장소 확인 — `fonts diagnose` → `plan`
+  - 만료된 업로드 정리 — `fonts diagnose --repair <plan>`
 
 서버 사용, 임베딩, 공유가 허용되는지 확인하세요. 압축하지 않고 한 파일씩 올리세요.
 

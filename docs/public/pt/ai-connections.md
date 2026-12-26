@@ -1,14 +1,16 @@
 ---
 slug: ai-connections
 category: IA e MCP
-title: Ligações a serviços de IA
+title: Ligações a serviços de IA (O seu servidor)
 description: Ligue o ChatGPT ou o Claude ao seu Renderer e faça a gestão dos acessos.
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "fce11bc56f66"
-translatedFrom: "e7a2c84d9c54"
+revision: "99e359dead77"
+translatedFrom: "b94b6463cbe0"
 ---
+
+Use este guia para se ligar ao seu servidor através do gateway público. [Ligações a serviços de IA (Este site)](/pt/docs/mcp/)
 
 O gateway alojado encaminha os pedidos. Para processar documentos, precisa de uma conta numa instalação própria do LaTeX Renderer com ligações a serviços de IA ativadas. O seu Renderer guarda os documentos, as tarefas e os resultados.
 
@@ -81,17 +83,17 @@ A configuração de exemplo permite 20 MiB no total por importação pelo agente
 
 Abra [/oauth/connection](https://latex-mcp.n624.jp/oauth/connection) no navegador da autorização. Quando expirar (no máximo 30 dias), volte a ligar a partir da aplicação.
 
-- **Desligar** · Termina este acesso e mantém os documentos. Depois, remova o registo com **Esquecer a ligação**.
-- **Alterar o método de conexão** · Confirme o outro método na mesma instalação e conta. Não pode aumentar as permissões nem prolongar o acesso.
-- **Iniciar sessão novamente** · Se solicitado por HTTPS, autorize as mesmas permissões com a conta original e escolha **Confirmar o início de sessão**.
+- **Desligar** — Termina este acesso e mantém os documentos. Depois, remova o registo com **Esquecer a ligação**.
+- **Alterar o método de conexão** — Confirme o outro método na mesma instalação e conta. Não pode aumentar as permissões nem prolongar o acesso.
+- **Iniciar sessão novamente** — Se solicitado por HTTPS, autorize as mesmas permissões com a conta original e escolha **Confirmar o início de sessão**.
 
 O gateway guarda dados de ligação, identificadores de conta, nomes de apresentação quando fornecidos pelo Renderer, autorizações e credenciais HTTPS cifradas. A chave privada do agente fica no servidor local. O gateway encaminha originais, anexos e resultados sem os guardar permanentemente. Consulte também a política do serviço de IA.
 
 ## Resolver problemas {#接続できないとき}
 
-- **Não foi possível verificar a ligação ao Renderer** · Verifique o URL HTTPS público, a versão do Renderer e as definições de retransmissão e tente novamente.
-- `agent_upgrade_required` / `renderer_upgrade_required` · Peça ao administrador que atualize o agente e o Renderer.
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` · Peça ao administrador que confira as definições de importação. Se uma ligação expirar, verifique se os ficheiros foram importados antes de voltar a anexá-los.
+- **Não foi possível verificar a ligação ao Renderer** — Verifique o URL HTTPS público, a versão do Renderer e as definições de retransmissão e tente novamente.
+- `agent_upgrade_required` / `renderer_upgrade_required` — Peça ao administrador que atualize o agente e o Renderer.
+- `attachment_unsupported` / `ATTACHMENT_EXPIRED` — Peça ao administrador que confira as definições de importação. Se uma ligação expirar, verifique se os ficheiros foram importados antes de voltar a anexá-los.
 - Para `invalid_client`, confira o endereço e registe novamente a aplicação.
 - Se o código for inválido, recomece. Se aparecer **Offline**, peça a verificação do agente.
 - Com **Em manutenção** ou `429`, aguarde. Após uma interrupção, verifique a tarefa antes de a reenviar.
@@ -100,4 +102,4 @@ O gateway guarda dados de ligação, identificadores de conta, nomes de apresent
 
 `server ai` também aceita o nome anterior `server chatgpt`. Use `--skip` para adiar a configuração. Registe o agente com `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`, configure e inicie o serviço separadamente. Verifique o estado com `sudo n624-latex server ai --status`.
 
-`--stop` para e desativa o serviço. `--retire-key` revoga primeiro a chave e depois para e desativa o serviço. Para substituir a chave, acrescente `--rotate-agent-key` ao comando de registo. Após a substituição bem-sucedida da chave, reinicie o serviço do agente. Se voltar a registar após `--retire-key`, execute em vez disso `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.
+`--stop` para e desativa o serviço. `--retire-key` revoga primeiro a chave e depois para e desativa o serviço. Para rodar a chave, acrescente `--rotate-agent-key` ao comando de registo. Após a rotação bem-sucedida da chave, reinicie o serviço do agente. Se voltar a registar após `--retire-key`, execute em vez disso `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.

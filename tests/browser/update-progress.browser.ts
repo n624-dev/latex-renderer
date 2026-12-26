@@ -438,7 +438,7 @@ const failures: Array<{
     at: "verify",
     status: "failed",
     heading: "failed",
-    lines: [text.progressCauseVerify, text.progressUnchanged],
+    lines: [text.progressUnchanged],
     offer: false,
   },
   {
@@ -534,8 +534,8 @@ it.each(
       expect(await card.locator(".operation-error").innerText()).toBe(
         "Internal error text",
       );
-      expect(await card.locator(".opline .mono").textContent()).toBe(
-        "Operation ID: op-1 (apply)",
+      expect(await card.locator("details .mono").textContent()).toBe(
+        "Operation ID op-1",
       );
 
       server.state = kinds[kind].noRollback;
@@ -713,7 +713,7 @@ it("copies the state, operation ID, error and log", async () => {
     });
     await card.getByRole("button", { name: text.copyAllFields }).click();
     expect(await page.evaluate(() => document.body.dataset.copied)).toBe(
-      "Failed\n\nOperation ID: op-1 (rollback)\n\nInternal error text\n\nFailure log",
+      "Failed\n\nOperation ID op-1\n\nInternal error text\n\nFailure log",
     );
     expect(await card.locator(".notice p").allTextContents()).toEqual([
       kinds.tex.current,

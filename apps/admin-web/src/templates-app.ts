@@ -35,7 +35,7 @@ function appHeader(page: string, locale: DisplayLocale): string {
   const phone =
     navigation(true) +
     `<a class="item" id="admin-phone" href="/admin/" hidden>${icon("administration")}${admin}</a>`;
-  return `<header class="top">${brand("/app/")}${navigation(false)}<div class="top-end"><a id="admin-link" class="btn quiet not-phone" href="/admin/" hidden>${admin}</a>${preferences(locale, { phone, logout: "app-logout", accountLinks: `<a class="item" href="/app/fonts/">${icon("environment")}<span>${escapeHtml(t("extraFonts"))}</span></a><a class="item" href="/app/storage/">${icon("storage")}<span>${escapeHtml(t("storageTitle"))}</span></a>` })}</div></header>`;
+  return `<header class="top">${brand("/app/")}${navigation(false)}<div class="top-end"><a id="admin-link" class="btn quiet not-phone" href="/admin/" hidden>${admin}</a>${preferences(locale, { phone, logout: "app-logout", accountLinks: `<a class="item" href="/app/fonts/">${icon("fonts")}<span>${escapeHtml(t("extraFonts"))}</span></a><a class="item" href="/app/storage/">${icon("storage")}<span>${escapeHtml(t("storageTitle"))}</span></a>` })}</div></header>`;
 }
 
 function shell(
@@ -76,7 +76,7 @@ export function appRenderPage(locale: DisplayLocale = "ja"): string {
     <form id="app-render-form" class="chosen" hidden>
       <div><div class="sec-head"><h2><span id="app-selection-status" role="status"></span> <span class="small muted" id="app-selection-size"></span></h2>
         <button class="btn quiet" type="button" id="app-reselect">${escapeHtml(t("reselect"))}</button></div>
-        <div id="app-selection-files"></div></div>
+        <p id="app-file-added" role="status"></p><div id="app-selection-files"></div></div>
       <div class="set">
         <fieldset id="app-file-mode" class="choice" hidden><legend>${escapeHtml(t("convertTheseTexFiles"))}</legend>
           <label class="check"><input type="radio" name="fileMode" value="together"><span>${escapeHtml(t("texFilesTogether"))}</span></label>
@@ -97,7 +97,7 @@ export function appRenderPage(locale: DisplayLocale = "ja"): string {
         </div></details>
       </div>
     </form>
-    <div id="app-render-results" class="sec" hidden><div id="app-render-items" class="stack"></div></div>
+    <div id="app-render-results" class="sec" hidden><p id="app-render-status" class="sr" role="status"></p><div id="app-render-items" class="stack"></div></div>
     <section class="sec"><div class="sec-head"><h2>${escapeHtml(t("recentConversions"))}</h2><a class="small" href="/app/history/">${escapeHtml(t("allConversionHistory"))}</a></div><div id="app-recent-jobs">${loadingStatus(t("loading"))}</div></section>`,
     locale,
   );

@@ -69,7 +69,7 @@ ${["network", "authentication", "runtime", "idle", "agent", "points", "ticketKey
 <section id="network-settings" hidden><h2 id="network-heading">${label("publicExposure")}</h2>
 <div id="network-fields"></div></section>
 <section id="authentication-settings" hidden><h2>${escapeSetupHtml(t("authentication"))}</h2>
-<label>${escapeSetupHtml(t("signInMethod"))}<select id="setup-auth"><option value="password">${escapeSetupHtml(t("password"))}</option><option value="oidc">OIDC</option><option value="both">${escapeSetupHtml(t("passwordAndOidc"))}</option><option value="cloudflare-access">Cloudflare Access</option></select></label>
+<label>${escapeSetupHtml(t("signInMethod"))}<select id="setup-auth" aria-describedby="description-authentication.backend"><option value="password">${escapeSetupHtml(t("password"))}</option><option value="oidc">OIDC</option><option value="both">${escapeSetupHtml(t("passwordAndOidc"))}</option><option value="cloudflare-access">Cloudflare Access</option></select></label>
 <div id="authentication-metadata"></div><div id="authentication-fields"></div></section>
 <section id="runtime-settings"><div id="limits"></div></section>
 <section id="idle-settings"><h2>${escapeSetupHtml(t("idle"))}</h2><div id="idle-fields"></div></section>
@@ -81,10 +81,10 @@ ${["network", "authentication", "runtime", "idle", "agent", "points", "ticketKey
 <div id="owner-command"></div>
 <label>${escapeSetupHtml(t("prepareOwnerId"))}<input id="prepare-id" autocomplete="off"></label>
 <label>${escapeSetupHtml(t("secretOnly"))}<input id="prepare-secret-only" type="checkbox"></label>
-<label>${escapeSetupHtml(t("ownerLoginName"))}<input id="prepare-login" autocomplete="off"></label>
+<label>${escapeSetupHtml(t("ownerLoginName").replace(/\s*[:：]$/, ""))}<input id="prepare-login" autocomplete="off"></label>
 ${secretField("prepare-password", "ownerPassword")}
 ${secretField("prepare-confirm", "confirmPassword")}
-<label>${escapeSetupHtml(t("exactProviderSubjectNotEmail"))}<input id="prepare-subject" autocomplete="off"></label>
+<label>${escapeSetupHtml(t("exactProviderSubjectNotEmail").replace(/\s*[:：]$/, ""))}<input id="prepare-subject" autocomplete="off"></label>
 ${secretField("prepare-secret", "oidcClientSecret", "Secret")}
 </section>
 <section id="initial" hidden><h2 id="credentials-heading">${escapeSetupHtml(t("administratorAndCredentials"))}</h2>
@@ -103,7 +103,7 @@ ${secretField("oidc-secret", "oidcClientSecret", "Secret")}
 ${secretField("tls-key", "privateKeyPem", "Key")}
 </section>
 <div class="actions"><button type="button" id="back">${label("back")}</button><button type="submit" id="review" class="primary">${label("reviewSettings")}</button></div></fieldset></form>
-<section id="confirmation" hidden><h2>${escapeSetupHtml(t("reviewBeforeApplying"))}</h2>
+<section id="confirmation" hidden>
 <div id="summary"></div><button type="button" id="optional-prepare" hidden>${escapeSetupHtml(t("optionalOwnerPreparation"))}</button><div class="actions"><button type="button" id="edit">${label("back")}</button><button class="primary" id="apply" type="button">${escapeSetupHtml(t("applyTheseSettings"))}</button></div></section>
 <output id="elapsed" hidden></output><div id="outcome"></div>
 <section id="backup-retention" hidden>
@@ -237,9 +237,9 @@ pre { overflow:auto; padding:var(--space-3); border-radius:var(--radius); backgr
 .job-technical code { white-space: pre-wrap; display:block; }
 .touch { display: none; }
 @media (hover: none), (max-width: 720px) { .touch { display: inline; } .mouse { display: none; } }
-main p a:not(.btn,.button,.item),main td a:not(.button,.btn),main li a:not(.btn,.button) {display:inline-block; min-block-size:1.5rem;line-height:1.5rem;}
+main :where(td, ul > li, dd) > a:only-child:where(:not(.btn,.button,.item)) { display:inline-flex; align-items:center; min-block-size:1.5rem; }
 @media(any-pointer:coarse),(max-width:720px){
- main :is(td,li,p,dd) a:not(.button,.btn) {min-block-size:var(--control); padding-block:.625rem;}
+ main :where(td, ul > li, dd) > a:only-child:where(:not(.btn,.button,.item)) { min-block-size:var(--control); min-inline-size:var(--control); }
  td > input[type=checkbox]{width:var(--control);height:var(--control);}
 }
 
@@ -323,7 +323,11 @@ main { width:min(100%,49rem); margin:auto; padding:2rem var(--gutter) 5rem }
 main > * + *, section > * + *, form > * + * { margin-block-start:1rem }
 section { margin-block-start:2.25rem }
 label { max-width:28rem; font-weight:500; margin-block-start:.75rem }
+#controls label + :is(input,select,.secret-field) { margin-block-start:var(--space-1); max-inline-size:min(28rem,100%); width:100% }
+#controls label + :is(input,select) {display:block}
+#legacy p + button {margin-block-start:var(--space-3)}
 input,select,textarea { min-width:0; max-width:100%; font:400 1rem/1.5 var(--font-ui) }
+label > input[type=checkbox] { order:-1 }
 label:has(input[type=checkbox]),label:has(input[type=radio]) { display:flex; align-items:center; gap:.5rem; min-height:var(--control); cursor:pointer }
 summary { color:var(--text); min-block-size:var(--control); cursor:pointer; align-content:center }
 summary:hover { text-decoration:underline }
@@ -372,10 +376,9 @@ main:has(#steps:not([hidden])) { max-width:49rem }
 [data-icon=success] svg {color:var(--success)}
 [data-icon=warning] svg {color:var(--warning)}
 [data-icon] {display:flex; align-items:start; gap:.5rem}
-[data-icon] svg { margin-top:.22em }
+[data-icon] > svg.i { inline-size:var(--status-icon,1.125rem); block-size:var(--status-icon,1.125rem); margin-block-start:calc((1lh - var(--status-icon,1.125rem))/2) }
 .stale [data-icon] svg {color:var(--text-muted)}
-.lead { font-size:var(--font-lg);font-weight:600 }
-.lead svg {width:1.5rem;height:1.5rem;margin-top:.1em}
+.lead { --status-icon:1.5rem; font-size:var(--font-lg);font-weight:600 }
 .setting input:disabled { color:var(--text-muted) }
 pre { max-height:22rem; white-space:pre-wrap }
 table { width:100%; border-collapse:collapse; font-size:var(--font-sm) }
@@ -402,17 +405,23 @@ details[open] > summary svg {transform:rotate(90deg)}
 #limits summary svg {transform:none}
 #limits details[open] > summary svg {transform:rotate(90deg)}
 #settings .actions,#confirmation .actions {justify-content:flex-end}
-#health [data-icon],#checks [data-icon] {display:flex;gap:.5rem;align-items:baseline}
 #checks [data-icon] {display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr);padding-block:.5rem;border-bottom:var(--border)}
 #readings dd,.line small {white-space:pre-line}
-dl.small {font-size:var(--font-sm)}
+#home {margin-inline-start:-.5rem; padding-inline-start:.5rem; text-align:start}
+#backup-plan, #decision #impact > p {white-space:pre-line}
+#backup-preview, #legacy button {margin-block-start:var(--space-2)}
+:is(#outcome, #issues, #problem, .terms) > a {display:inline-flex; align-items:center; min-block-size:var(--control); min-inline-size:var(--control)}
+#issues button + a {margin-inline-start:var(--space-2)}
+#tools > dl + dl {margin-block-start:1.5rem}
+#summary .actions {justify-content:flex-start}
+#authentication-metadata small {display:block; color:var(--text-muted)}
+#inventory li > span > small {display:none}
 .attributes {display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,2fr);gap:.75rem;padding:0;list-style:none}
 .attributes > li {display:grid;grid-template-columns:subgrid;grid-column:1/-1;row-gap:.25rem}
-.attributes .num {text-align:end;font-variant-numeric:tabular-nums}
 .attributes dl {grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(max-width:720px){
  .attributes > li,.attributes dl {grid-template-columns:minmax(0,1fr)}
- .attributes .num {text-align:start}
+ #inventory li > span > small {display:inline}
  #checks [data-icon] {grid-template-columns:auto minmax(0,1fr)}
  #checks [data-icon] span {grid-column:2}
 }

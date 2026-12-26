@@ -4,10 +4,10 @@ category: Własny serwer
 title: Aktualizacja serwera i powrót do poprzedniej wersji
 description: Jak zastosować wydanie stabilne, sprawdzić wynik i wybrać metodę odzyskiwania po awarii.
 navOrder: 68
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "5a771fd00d42"
-translatedFrom: "a22060f56b6b"
+revision: "f9ac0c4128e6"
+translatedFrom: "acf2f759367d"
 ---
 
 ## Przed aktualizacją {#更新する前に}
@@ -36,7 +36,7 @@ Kontrola wstępna automatycznie rejestruje narzędzia zainstalowane osobno, jeś
 Po każdym kroku sprawdź aktywną wersję Updatera.
 
 1. v1.3.3 → v1.3.4
-2. v1.3.4–v1.7.2 → v1.7.3 ([Zapisz kopię · v1.7.2](/pl/docs/backups/#save-172))
+2. v1.3.4–v1.7.2 → v1.7.3 ([Zapisz kopię, v1.7.2](/pl/docs/backups/#save-172))
 3. v1.7.3 → v1.7.4 → [kroki powyżej](#update-preflight)
 
 ## Gdy aktualizacja się zatrzyma {#更新が失敗した場合}

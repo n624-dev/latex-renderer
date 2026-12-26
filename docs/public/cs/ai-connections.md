@@ -1,14 +1,16 @@
 ---
 slug: ai-connections
 category: AI a MCP
-title: Připojení k AI
+title: Připojení k AI (Vlastní server)
 description: Připojte ChatGPT nebo Claude k vlastnímu serveru Renderer a spravujte přístup.
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "60a1b4a4b911"
-translatedFrom: "e7a2c84d9c54"
+revision: "704f0007cb28"
+translatedFrom: "b94b6463cbe0"
 ---
+
+Tento návod je pro připojení k vlastnímu serveru přes veřejnou bránu. [Připojení k AI (Tento web)](/cs/docs/mcp/)
 
 Hostovaná brána předává požadavky. Ke zpracování dokumentů potřebujete účet na vlastním serveru LaTeX Renderer s povoleným připojením k AI. Dokumenty, úlohy a výstupy ukládá připojený Renderer.
 
@@ -81,17 +83,17 @@ Ukázková konfigurace povoluje celkem 20 MiB na import přes agenta a 200 MiB n
 
 Otevřete [/oauth/connection](https://latex-mcp.n624.jp/oauth/connection) v prohlížeči použitém ke schválení. Po vypršení přístupu (nejvýše 30 dní) se z aplikace připojte znovu.
 
-- **Odpojit** · Ukončí tento přístup a zachová dokumenty. Poté záznam odstraňte volbou **Zapomenout připojení**.
-- **Změnit způsob připojení** · Potvrďte druhý způsob na stejné instalaci se stejným účtem. Oprávnění nelze rozšířit ani prodloužit platnost.
-- **Přihlásit se znovu** · Na výzvu u HTTPS schvalte původní oprávnění pod stejným účtem a zvolte **Potvrdit přihlášení**.
+- **Odpojit** — Ukončí tento přístup a zachová dokumenty. Poté záznam odstraňte volbou **Zapomenout připojení**.
+- **Změnit způsob připojení** — Potvrďte druhý způsob na stejné instalaci se stejným účtem. Oprávnění nelze rozšířit ani prodloužit platnost.
+- **Přihlásit se znovu** — Na výzvu u HTTPS schvalte původní oprávnění pod stejným účtem a zvolte **Potvrdit přihlášení**.
 
 Brána ukládá údaje o připojení, identifikátory účtů, případná zobrazovaná jména z Rendereru, oprávnění a šifrované přihlašovací údaje HTTPS. Soukromý klíč agenta zůstává na serveru. Brána přenáší zdroje, přílohy a výsledky bez trvalého uložení. Ověřte i pravidla služby AI.
 
 ## Řešení potíží {#接続できないとき}
 
-- **Připojení k Rendereru se nepodařilo ověřit** · Zkontrolujte veřejnou adresu HTTPS, verzi Rendereru a nastavení předávání a zkuste to znovu.
-- `agent_upgrade_required` / `renderer_upgrade_required` · Požádejte správce o aktualizaci agenta a Rendereru.
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` · Požádejte správce o kontrolu nastavení importu. Pokud platnost odkazu vyprší, před opětovným přiložením souborů ověřte, zda se import zdařil.
+- **Připojení k Rendereru se nepodařilo ověřit** — Zkontrolujte veřejnou adresu HTTPS, verzi Rendereru a nastavení předávání a zkuste to znovu.
+- `agent_upgrade_required` / `renderer_upgrade_required` — Požádejte správce o aktualizaci agenta a Rendereru.
+- `attachment_unsupported` / `ATTACHMENT_EXPIRED` — Požádejte správce o kontrolu nastavení importu. Pokud platnost odkazu vyprší, před opětovným přiložením souborů ověřte, zda se import zdařil.
 - Při `invalid_client` zkontrolujte adresu a znovu zaregistrujte aplikaci.
 - Při neplatném kódu začněte znovu. Při stavu **Offline** požádejte správce o kontrolu agenta.
 - Při **Probíhá údržba** nebo `429` počkejte. Po přerušení před opakováním zkontrolujte úlohu.
@@ -100,4 +102,4 @@ Brána ukládá údaje o připojení, identifikátory účtů, případná zobra
 
 `server ai` funguje i pod starším názvem `server chatgpt`. Volba `--skip` odloží nastavení. Zaregistrujte agenta příkazem `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Službu nastavte a spusťte zvlášť. Stav ověříte příkazem `sudo n624-latex server ai --status`.
 
-`--stop` zastaví a zakáže službu. `--retire-key` nejprve zneplatní klíč a potom službu zastaví a zakáže. Pro výměnu klíče přidejte k registraci `--rotate-agent-key`. Po úspěšné výměně restartujte službu agenta. Pokud ji znovu registrujete po `--retire-key`, spusťte místo toho `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.
+`--stop` zastaví a zakáže službu. `--retire-key` nejprve zneplatní klíč a potom službu zastaví a zakáže. Pro obměnu klíče přidejte k registraci `--rotate-agent-key`. Po úspěšné obměně restartujte službu agenta. Pokud ji znovu registrujete po `--retire-key`, spusťte místo toho `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.

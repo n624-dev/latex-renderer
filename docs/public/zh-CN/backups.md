@@ -4,10 +4,10 @@ category: 自托管
 title: 创建、验证和恢复备份
 description: 了解定期备份与更新恢复点的区别，验证备份并恢复数据。
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "a82f87f1618d"
-translatedFrom: "530294b88cda"
+revision: "28f6bc0d594f"
+translatedFrom: "811486560638"
 ---
 
 ## 备份包含哪些内容 {#何が保存されるか}
@@ -63,9 +63,9 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 
 显示 `restore_test.completed` 即表示验证完成。测试会在临时目录解压并校验 SQLite 与输入 ZIP 的一致性。较新的备份可通过 `application.version` 和 `application.commit` 确认创建备份的版本。对于 `application: null` 的旧备份，请从自己的记录中查找当时使用的版本。已转移到外部存储的备份也可从保存位置取回验证。
 
-- `projectFinalArtifactCount` — 项目长期保留的 PDF 和 SVG
+- `projectFinalArtifactCount`：项目长期保留的 PDF 和 SVG
 
-## v1.7.2 · 保存副本 {#save-172}
+## v1.7.2 保存副本 {#save-172}
 
 首次升级到 v1.7.3 后，请先将已验证的 v1.7.2 恢复点复制到自动清理范围之外，再继续升级。默认只保留两个恢复点。将 `POINT_ID` 替换为 `release.version = 1.7.2` 对应的 ID。
 
@@ -93,7 +93,7 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　在旧版本上查看状态
 >
-> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (预检前)
+> v1.7.2–v1.7.3、v1.7.4–v1.7.8 (预检前)
 >
 > `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
@@ -106,13 +106,17 @@ sudo /usr/bin/n624-latex server recovery status
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
-v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (预检前) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
+**v1.7.2–v1.7.3、v1.7.4–v1.7.8 (预检前)**
+
+`sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` 会结束恢复审查，并在条件允许时恢复服务。如需回滚数据，请保留恢复点保护并按下文操作。
 
 ## 恢复数据 {#データを復旧する場合}
 
-**从备份恢复** · `sudo n624-latex server setup --cui`
+**从备份恢复**
+
+`sudo n624-latex server setup --cui`
 
 只使用来自可信位置的本地归档。用 `age` 解密并检查完整性，无法证明归档由谁创建。
 
@@ -120,7 +124,7 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (预检前) · `sudo /usr/local/bin/node /usr
 
 `server restore` 会从与数据库相同的备份中恢复已验证的注册字体，替换 `storage/fonts/`。如果旧备份不含字体，预览会显示 `restoreFonts: false`，并保留当前字体。
 
-`BACKUP_INPUT_UNAVAILABLE` — 备份中缺少输入文件，任务已取消。
+`BACKUP_INPUT_UNAVAILABLE`：备份中缺少输入文件，任务已取消。
 
 ```sh
 sudo n624-latex server restore preview ARCHIVE.tar.age

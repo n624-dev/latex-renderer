@@ -473,6 +473,7 @@ it("rechecks automatic updates before refreshing the candidate list", async () =
   });
   try {
     await page.goto(`${origin}/admin/updates/?locale=en`);
+    await page.locator("#update-candidates summary").click();
     await page.locator("#update-refresh").click();
     const dialog = page.locator("dialog[open]");
     const submit = dialog.locator("[type=submit]");

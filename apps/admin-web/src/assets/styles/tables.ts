@@ -1,7 +1,7 @@
 export const tables = `
 /* Tables become two-line lists on narrow screens. */
 .list { inline-size: 100%; border-collapse: collapse; font-size: var(--font-sm); }
-.list tbody tr:first-child td { border-block-start-color: var(--line-control); }
+.list tbody tr:first-child :is(th,td) { border-block-start-color: var(--line-control); }
 .tz { color: var(--text-muted); font-size: var(--font-sm); }
 .list th { padding: 0.375rem 0.75rem; color: var(--text); font-size: var(--font-sm); font-weight: 600; text-align: start; white-space: nowrap; }
 .list td { padding: 0.5rem 0.75rem; border-block-start: var(--border); block-size: 2.875rem; vertical-align: middle; }
@@ -84,7 +84,8 @@ tbody tr:is([aria-selected=true], :has(input[type=checkbox]:checked)) { backgrou
 .usage progress.near::-webkit-progress-value { background: var(--warning); } .usage progress.near::-moz-progress-bar { background: var(--warning); }
 .usage progress.full::-webkit-progress-value { background: var(--danger); } .usage progress.full::-moz-progress-bar { background: var(--danger); }
 .sel { margin-block-start: 0.75rem; }
-.sel .ck { inline-size: 2.25rem; }
+.sel .ck { inline-size: var(--control); padding:0; }
+.sel .ck label { position:relative; z-index:1; min-inline-size:var(--control); justify-content:center; }
 .sel input { display: block; inline-size: 1.125rem; block-size: 1.125rem; margin: 0; }
 .sel tr:has(input:disabled) .main { color: var(--text-muted); font-weight: 400; }
 .sel .main label { cursor: pointer; } .sel tr:has(input:disabled) label { cursor: default; }
@@ -93,13 +94,13 @@ tbody tr:is([aria-selected=true], :has(input[type=checkbox]:checked)) { backgrou
 .reasons .kv { grid-template-columns: fit-content(40%) minmax(0, 44rem); }
 .reasons > summary { min-block-size: 2.75rem; }
 .kv.end dd { text-align: end; }
-@media (max-width: 720px) { .phone-only { display: inline; } .reasons .kv { grid-template-columns: minmax(0, 1fr); gap: 0; } .reasons dd { margin-block-end: 0.75rem; }
+@media (max-width: 720px) { .wide-count {display:none} .phone-only { display: inline; } .reasons .kv { grid-template-columns: minmax(0, 1fr); gap: 0; } .reasons dd { margin-block-end: 0.75rem; }
   /* A revision title may take two lines, so its date always sits on the next line with the state. */
   .list.revs .when { order: 3; }
   .usage { grid-template-columns: minmax(0, 1fr); }
   .list.sel tr { padding-inline-start: 2.75rem; }
   .list.sel td.ck { position: absolute; inset-inline-start: 0; inset-block-start: 0.6875rem; inline-size: 2.75rem; }
-  .list.sel .why { flex: 1 1 100%; } .sel input { inline-size: 1.5rem; block-size: 1.5rem; } }
+  .list.sel .why { flex: 1 1 100%; } }
 .fin { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1.5rem; margin-block-start: 0.25rem; }
 body:is([data-app-page="storage"],[data-app-page="projects"]) .list.stack {display:table}
 body:is([data-app-page="storage"],[data-app-page="projects"]) .list th {white-space:normal}
@@ -118,6 +119,6 @@ main:has(.livebar.stale) .state[data-icon]::before {color:var(--text-muted)}
 body:is([data-app-page="storage"],[data-app-page="projects"]) .list.stack {display:block}
 #app-storage .reasons .kv {grid-template-columns:minmax(0,1fr)}
 #app-storage .list.sel .ck {padding:0;inset-inline-start:0;inset-block-start:0}
-#app-storage .list.sel input {position:relative;z-index:1;inline-size:var(--control);block-size:var(--control)}
+
 }
 `;

@@ -2,6 +2,7 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    myEdits: "Mijn niet-opgeslagen wijzigingen",
     extraFonts: "Extra lettertypen",
     fontRequirement: "Vereist LuaLaTeX of XeLaTeX. Variabele lettertypen vereisen LuaLaTeX. Maximaal 16 bestanden en 64 MiB in totaal.",
     fontEmpty: "Geen extra lettertypen.",
@@ -124,7 +125,6 @@ export default {
     stalePdf:
       "Concept {version} wordt weergegeven. Recente wijzigingen staan nog niet in deze PDF.",
     currentPdf: "PDF van concept {version}",
-    connectionFailed: "Kan geen verbinding maken met de server.",
     saving: "Opslaan…",
     saved: "Concept opgeslagen",
     unsaved: "Niet-opgeslagen wijzigingen",

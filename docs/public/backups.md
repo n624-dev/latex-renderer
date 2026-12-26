@@ -4,9 +4,9 @@ category: セルフホスト
 title: バックアップを作成・検証・復旧する
 description: 定期バックアップと更新時の復旧点の違い、確認方法、データ復旧の流れです。
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "530294b88cda"
+revision: "811486560638"
 ---
 
 ## 何が保存されるか
@@ -62,9 +62,9 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 
 `restore_test.completed` が表示されれば検証は完了です。一時領域に展開したデータベースと入力 ZIP、保存中の成果物の整合性を検証します。新しいバックアップでは、出力の `application.version` と `application.commit` で作成元を確認できます。古いバックアップの `application` が `null` の場合は、作成時の記録で対応する版を確認してください。外部ストレージへ移したバックアップも、その保管先から取り出して検証できます。
 
-- `projectFinalArtifactCount` — 検証した長期保存分の PDF・SVG のファイル数
+- `projectFinalArtifactCount`：検証した長期保存分の PDF・SVG のファイル数
 
-## v1.7.2 · 復旧点を保存 {#save-172}
+## v1.7.2 復旧点を保存 {#save-172}
 
 最初に v1.7.3 に更新したら、次に進む前に検証済みの v1.7.2 の復旧点を自動削除の対象外にコピーします。既定の保持数は 2 件です。`POINT_ID` は `release.version = 1.7.2` の ID に置き換えます。
 
@@ -92,7 +92,7 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　旧版で状態を確認する
 >
-> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (事前確認前)
+> v1.7.2–v1.7.3、v1.7.4–v1.7.8 (事前確認前)
 >
 > `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
@@ -105,13 +105,17 @@ sudo /usr/bin/n624-latex server recovery status
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
-v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (事前確認前) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
+**v1.7.2–v1.7.3、v1.7.4–v1.7.8 (事前確認前)**
+
+`sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` は復旧レビューを終了し、条件に応じてサービスを再開します。データを戻す場合は、復旧点を保護した状態で次の手順へ進みます。
 
 ## データを復旧する場合
 
-**バックアップから復元** · `sudo n624-latex server setup --cui`
+**バックアップから復元**
+
+`sudo n624-latex server setup --cui`
 
 信頼できる場所にあるローカルアーカイブだけを使ってください。`age` で復号し、整合性を確認しても、作成者は特定できません。
 
@@ -119,7 +123,7 @@ DB、アカウント、ジョブ、入力を置き換えます。新しい変更
 
 `server restore` は DB と同じバックアップから検証済みの登録フォントを `storage/fonts/` に復元します。フォントを含まない古いバックアップでは、プレビューに `restoreFonts: false` と表示し、現在のフォントを残します。
 
-`BACKUP_INPUT_UNAVAILABLE` — 入力がバックアップに含まれないため、ジョブをキャンセルしました。
+`BACKUP_INPUT_UNAVAILABLE`：入力がバックアップに含まれないため、ジョブをキャンセルしました。
 
 ```sh
 sudo n624-latex server restore preview ARCHIVE.tar.age
@@ -138,7 +142,7 @@ sudo n624-latex server restore recover
 5. **登録フォントの復元**：`manifest.fonts` の各フォントを、ストレージのルートから検証済みの `storagePath` に復元します。所有者と権限は他のストレージファイルに合わせます。フォントを含まない古いバックアップの場合は、`storage/fonts/` を変更しません。
 6. **起動と確認**：サービスを起動し、ログイン、保存プロジェクトの再変換、成果物取得、バックアップの再実行を確認します。監査ログの出力位置不一致でエクスポートが止まった場合は[監査ログの復旧](/docs/reference/#監査ログの復旧)を実施します。
 
-詳細資料：[運用時のバックアップ形式と検査条件（OPERATIONS.md）](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) · [更新時の復旧点の設計](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md)
+詳細資料：[運用時のバックアップ形式と検査条件（OPERATIONS.md）](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries)、[更新時の復旧点の設計](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md)
 
 ## チケット署名鍵 {#ticket-keys}
 

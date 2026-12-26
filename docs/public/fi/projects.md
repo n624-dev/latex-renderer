@@ -4,10 +4,10 @@ category: Projektit
 title: TeX- ja ZIP-tiedostojen valmisteleminen
 description: Valitse lähetettävät tiedostot, tarkista rajoitukset ja määritä mallipohjat ja lähdeluettelot kullekin moottorille.
 navOrder: 50
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "69a31fa0027e"
-translatedFrom: "b9ceacad0b81"
+revision: "5c03e825122b"
+translatedFrom: "26f06487f778"
 ---
 
 ## Projektin rakenne {#構成}
@@ -68,7 +68,9 @@ Verkkosovelluksessa (`/app/`) muunnetut asiakirjat tallennetaan projekteihin.
 
 Versiovalikosta (…) näet muunnokset ja voit valita lopullisen version. Projektin poisto poistaa myös luonnoksen. Uusimman version ZIP ei sisällä tallentamattomia muutoksia.
 
-**[Tallennustila ja versioiden siivous](/app/storage/)** · Valitse tarvittaessa projekti ja poista vanhoja versioita. Versiot poistuvat heti ja pysyvästi. Tila vapautuu säilytysajan ja varmuuskopiosuojauksen päätyttyä.
+**[Tallennustila ja versioiden siivous](/app/storage/)**
+
+Valitse tarvittaessa projekti ja poista vanhoja versioita. Versiot poistuvat heti ja pysyvästi. Tila vapautuu säilytysajan ja varmuuskopiosuojauksen päätyttyä.
 
 ### Muuta tulosten säilytysasetuksia {#project-output-retention}
 
@@ -116,12 +118,12 @@ Taulukko koskee tavallisia töitä, jotka liittyvät tallennettuun versioon. Pro
 | -------------- | ------------------------------ | ------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Verkkosovellus | Kirjautunut projektin omistaja | Kaikki käyttäjän omat työt                                                                  | Kaikki käyttäjän omat työt              | Käyttäjä voi peruuttaa tai poistaa omia töitään. Uusi yritys edellyttää työn aktiivista renderöintitunnistetta, tarvittaessa Remote MCP:n sisäistä identiteettiä.              |
 | Remote MCP     | `mcp:read`                     | `mcp:read` ja käyttäjälle varattu Remote MCP -palvelutili                                   | Samat ehdot kuin työn tilan lukemisessa | Sama palvelutili sekä `mcp:cancel` peruuttamiseen, `mcp:delete` poistamiseen tai `mcp:render` uuteen yritykseen.                                                               |
-| Local MCP      | `render:read:own`              | Työn tunniste, joka on uusittu työn alkuperäisen avaimen kiertoketjuun kuuluvalla avaimella | Samat ehdot kuin työn tilan lukemisessa | Sama avainten kiertoketju. Peruutus ja poisto edellyttävät uusittua työn tunnistetta, uusi yritys `render:create`-oikeutta.                                                    |
-| HTTP API       | `render:read:own`              | Kyseiselle työlle voimassa oleva tunniste                                                   | Samat ehdot kuin työn tilan lukemisessa | Peruutus ja poisto edellyttävät voimassa olevaa työn tunnistetta. Uusi yritys edellyttää `render:create`-oikeutta ja työn alkuperäisen avaimen kiertoketjuun kuuluvaa avainta. |
+| Local MCP      | `render:read:own`              | Työn tunniste, joka on uusittu työn alkuperäisen avaimen vaihtoketjuun kuuluvalla avaimella | Samat ehdot kuin työn tilan lukemisessa | Sama avainten vaihtoketju. Peruutus ja poisto edellyttävät uusittua työn tunnistetta, uusi yritys `render:create`-oikeutta.                                                    |
+| HTTP API       | `render:read:own`              | Kyseiselle työlle voimassa oleva tunniste                                                   | Samat ehdot kuin työn tilan lukemisessa | Peruutus ja poisto edellyttävät voimassa olevaa työn tunnistetta. Uusi yritys edellyttää `render:create`-oikeutta ja työn alkuperäisen avaimen vaihtoketjuun kuuluvaa avainta. |
 
 Peruminen tai poistaminen uusitulla lipulla vaatii avaimelta myös oikeuden `render:create`.
 
-Työn tunnisteen uusiminen HTTP:n kautta edellyttää `render:read:own`-oikeutta ja työn alkuperäisen avaimen kiertoketjuun kuuluvaa avainta. Työtä luotaessa tunniste voidaan myöntää `render:create`-oikeudella. Kun API-avain vaihdetaan tavanomaisessa avainkierrossa kierron seurannan käyttöönoton jälkeen, aktiivinen seuraaja-avain perii pääsyn omien oikeuksiensa rajoissa. Vanha avain ja sillä myönnetyt tunnisteet lakkaavat toimimasta. Saman palvelutilin erikseen myönnetyillä avaimilla voi lukuoikeudella tarkastella jaettua historiaa ja luontioikeudella luoda uusia töitä jaetuista versioista. Olemassa olevien töiden toiminnot kuuluvat alkuperäiseen kiertoketjuun. Pelkkä avaimen mitätöinti ei siirrä pääsyä. Käyttöoikeudet eivät myöskään siirry ennen seurannan käyttöönottoa tehdyissä avainkierroissa.
+Työn tunnisteen uusiminen HTTP:n kautta edellyttää `render:read:own`-oikeutta ja työn alkuperäisen avaimen vaihtoketjuun kuuluvaa avainta. Työtä luotaessa tunniste voidaan myöntää `render:create`-oikeudella. Kun API-avain vaihdetaan tavalliseen tapaan vaihtojen seurannan käyttöönoton jälkeen, aktiivinen seuraaja-avain perii pääsyn omien oikeuksiensa rajoissa. Vanha avain ja sillä myönnetyt tunnisteet lakkaavat toimimasta. Saman palvelutilin erikseen myönnetyillä avaimilla voi lukuoikeudella tarkastella jaettua historiaa ja luontioikeudella luoda uusia töitä jaetuista versioista. Olemassa olevien töiden toiminnot kuuluvat alkuperäiseen vaihtoketjuun. Pelkkä avaimen mitätöinti ei siirrä pääsyä. Käyttöoikeudet eivät myöskään siirry ennen seurannan käyttöönottoa tehdyissä avainten vaihdoissa.
 
 Työn tilaa ja tulostiedostojen säilytysaikaa koskevat rajoitukset ovat edelleen voimassa. Luonnosten esikatseluilla on omat lukusääntönsä.
 

@@ -289,8 +289,13 @@ export function dailyList<T extends { id: string }>(
   // fresh list instead of presenting a partial set as all the new rows.
   let pending: T[] | undefined = [];
   const row = (item: T) =>
-    `<tr role="row" data-row="${escape(item.id)}">${columns.map(([label, style, html]) => `<td role="cell" data-label="${escape(label)}" class="${style}">${html(item)}</td>`).join("")}</tr>`;
-  const html = `${options.dates === false ? "" : `<p class="tz">${escape(t("dailyZone", { zone: timeZoneLabel(options.locale || document.documentElement.lang || "en") }))}</p>`}<table role="table" class="list stack ${options.classes ?? ""}" data-daily ${items.length ? "" : "hidden"}><thead role="rowgroup"><tr role="row">${columns.map(([label, style]) => `<th scope="col" role="columnheader" class="${style.includes("jid") ? "jid" : style.includes(" r ") ? "r" : ""}">${style === "act" ? `<span class="sr">${escape(label)}</span>` : escape(label)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${items.map(row).join("")}</tbody></table><p class="empty" data-empty ${items.length ? "hidden" : ""}>${escape(options.empty ?? t("noData"))}</p>`;
+    `<tr role="row" data-row="${escape(item.id)}">${columns
+      .map(([label, style, html]) => {
+        const value = html(item);
+        return `<td role="cell" data-label="${escape(label)}" class="${style}${value === "—" ? " absent" : ""}">${value}</td>`;
+      })
+      .join("")}</tr>`;
+  const html = `${options.dates === false ? "" : `<p class="tz">${escape(t("dailyZone", { zone: timeZoneLabel(options.locale || document.documentElement.lang || "en") }))}</p>`}<table role="table" class="list stack ${options.classes ?? ""}" data-daily ${items.length ? "" : "hidden"}><thead role="rowgroup"><tr role="row">${columns.map(([label, style]) => `<th scope="col" role="columnheader" class="${style.includes("jid") ? "jid" : style.includes(" r ") ? "r" : ""}">${style === "act" || style === "pick" ? `<span class="sr">${escape(label)}</span>` : escape(label)}</th>`).join("")}</tr></thead><tbody role="rowgroup">${items.map(row).join("")}</tbody></table><p class="empty" data-empty ${items.length ? "hidden" : ""}>${escape(options.empty ?? t("noData"))}</p>`;
   function update(incoming: T[], complete = options.complete) {
     const table = requireElement<HTMLTableElement>(
       document,
@@ -364,6 +369,7 @@ export function dailyList<T extends { id: string }>(
         }
         const fragment = document.createElement("template");
         fragment.innerHTML = value;
+        cell.classList.toggle("absent", value === "—");
         if (
           cell.childElementCount === 0 &&
           !fragment.content.childElementCount

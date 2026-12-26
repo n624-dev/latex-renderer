@@ -72,7 +72,7 @@ export function clientSetupHtml(
       ${packageManager ? `<p class="help">${escapeSetupHtml(t("packageUpdate"))}</p>` : ""}</section>
     </div>
     <section>
-      <div><h2>${escapeSetupHtml(t("sampleRender"))}</h2><p>${escapeSetupHtml(t("testTheFullPathFromAuthentication"))}</p></div>
+      <h2>${escapeSetupHtml(t("sampleRender"))}</h2><p>${escapeSetupHtml(t("testTheFullPathFromAuthentication"))}</p>
       <div id="result-summary" role="status" aria-live="polite">${escapeSetupHtml(t("notRun"))}</div>
       <button id="sample" type="button">${escapeSetupHtml(t("run"))}</button><details id="result-details" hidden><summary><span aria-hidden="true">${disclosureIcon}</span>${escapeSetupHtml(t("detailedResultData"))}</summary><pre id="result"></pre></details>
     </section>

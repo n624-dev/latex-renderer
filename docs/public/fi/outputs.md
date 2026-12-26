@@ -7,7 +7,7 @@ navOrder: 55
 updated: "2026-12-26"
 since: "v1.5.0"
 revision: "80d6a74e6a52"
-translatedFrom: "dd06b3f4aaa9"
+translatedFrom: "1d5631962c95"
 ---
 
 ## PDF:n avaaminen ja tallentaminen {#pdf-を開く-保存する}

@@ -4,10 +4,10 @@ category: Risoluzione dei problemi e sicurezza
 title: Sicurezza di account e documenti
 description: Proteggi le credenziali e i file inviati e scopri i limiti di accesso al renderer e all’amministrazione.
 navOrder: 71
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "6841fb987e2d"
-translatedFrom: "54f4a17de4dc"
+revision: "9c956171d61a"
+translatedFrom: "2ab665266fea"
 ---
 
 - In caso di divulgazione di una chiave API, chiedi subito all’amministratore di revocarla e di emetterne un’altra.
@@ -43,4 +43,4 @@ Documentazione e download pubblici, pagine autenticate (`/app/` e `/admin/`) e A
 
 ## Chiavi di firma dei ticket {#ticket-keys}
 
-Cambia la chiave nella configurazione del server. Di norma, elimina la vecchia chiave dopo 35 minuti. In caso di fuga, il proprietario deve revocarla subito in Amministrazione → Sistema. I suoi ticket aperti non saranno più validi. `n624-latex admin ticket-keys revoke --help`
+Ruota la chiave nella configurazione del server. Di norma, elimina la vecchia chiave dopo 35 minuti. In caso di fuga, il proprietario deve revocarla subito in Amministrazione → Sistema. I suoi ticket aperti non saranno più validi. `n624-latex admin ticket-keys revoke --help`

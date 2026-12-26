@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- API key dialogs identify the service account and time zone. The audit log, setup screens and guides use the same wording for key rotation.
+- Setup shows only relevant storage warnings before installation and confirms signing key changes. Conversion results, editor search and setup controls have clearer labels and spacing.
+
+- Server setup puts your choices first, folds unchanged defaults and translates output storage warnings. Signing key confirmations identify both keys and the services that restart.
+- Web pages explain connection failures, distinguish revision counts on phones and keep conversion results beside the document name. The guides use the same revision terms as the web app.
+
+- Signed-in users can open AI connections from the account menu when the server offers connection codes. Declined access requests show when to apply again.
+- Web and administration pages name values on phones, explain conversion failures and show which services need attention. Failed updates open their logs even when no steps were reported. The editor separates conflict actions, and the audit log shows setting changes and reasons.
+- Server settings show ranges and changed values beside the inputs. Recovery points show their size and status, and private connections now show where to enter the code.
+- The public guides distinguish direct and gateway connections and stack table entries on narrow screens.
+- Refreshing the rendering environment keeps the Search button in place while you press it.
 - Show or hide passwords and setup secrets as you type. In Administration → Users, you can also generate and copy a password when creating a user or changing a password.
 - The public MCP gateway accepts your usual Renderer address, explains private connection codes and shows the server, account and permissions for each connection.
 - Administration → Backups shows whether the latest backup passed verification, when cleanup runs, which backups it will delete and why others are kept.
@@ -86,6 +97,16 @@
 - The authoring guide has a new `troubleshooting` topic with before and after examples for gaps around formulas, blank areas, headings, lost references, figure labels, circuit diagrams and font settings. The `diagnostics` topic covers MCP connections as well as the CLI, and separates source errors from environment problems and pending previews (#363).
 - Render diagnostics keep every line of a multi-line LaTeX warning, and the input line that LaTeX adds at its end (#363).
 - The Japanese tagged PDF example no longer has extra spaces around inline formulas. If you installed `authoring-profiles.json`, run the `tagged-ja` check again. Until then the profile is shown as not checked (#363).
+
+## 1.10.1 - 2026-12-27
+
+**Before updating a server**
+
+- On v1.8.0–v1.10.0, create and verify a backup, then apply `1.10.1` under Administration → Updates.
+- On v1.7.x or earlier, update to v1.8.2 first with the [update guide](https://latex-render.n624.jp/en/docs/updates/).
+
+- ChatGPT can finish connecting through the public MCP gateway. The document probe no longer publishes a font name pattern that ChatGPT cannot read, which made it refuse the whole tool list.
+- Claude and other clients that read only the text of a tool result now receive the full result through the public MCP gateway instead of a reference to the structured data.
 
 ## 1.10.1-rc.1 - 2026-12-27
 

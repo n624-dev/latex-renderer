@@ -6,7 +6,8 @@ const narrowLists = `
   .list tbody tr + tr { border-block-start: var(--border); }
   .list tbody tr:where(:has(.main a):hover) { background: none; box-shadow: none; }
   .list td, .list td:first-child, .list td:last-child { display: block; block-size: auto; padding: 0; border: 0; }
-  .list td:empty { display: none; }
+  .list td.named:not(:empty)::before { content:attr(data-label) " "; color:var(--text-muted); }
+  .list td:empty, .list td.absent { display: none; }
   .list .main { flex: 1 1 100%; font-size: var(--font-md); }
   /* Title at the left and the date or size at the right of the first line, everything else below. */
   .list.stack tr::after { content: ""; order: 2; flex: 1 1 100%; }
@@ -18,6 +19,7 @@ const narrowLists = `
   .list .sub { font-size: var(--font-sm); }
   .list .hide { display: none; }
   .list .act { position: absolute; z-index: 1; inset-inline-end: -0.75rem; inset-block-start: 0.25rem; inline-size: auto; }
+  .list.stack:where(:not(.proj)) tr:has(.main a) .act { inset-block-start:.6875rem; }
   .list .act:has([open]) { z-index: 5; }
   .list:has(.act) tr { padding-inline-end: 2.25rem; }
 `;
@@ -55,6 +57,7 @@ export const responsive = `
   .filter .actions .btn { flex: 1; }
   .filter .field.q { max-inline-size: none; }
   .kv { grid-template-columns: fit-content(50%) minmax(0, 1fr); gap: 0.375rem 0.75rem; }
+  .alerts:not(.plain) li > .btn { grid-column:2; justify-self:start; }
   .alerts li { grid-template-columns: auto minmax(0, 1fr); }
 }
 /* Zoom can leave only a phone-width column beside the administration sidebar. */

@@ -4,10 +4,10 @@ category: Egen server
 title: Opdater serveren, eller gå tilbage til en tidligere version
 description: Installér en stabil version, kontroller resultatet, og vælg en gendannelsesmetode ved fejl.
 navOrder: 68
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "30477b83ae1e"
-translatedFrom: "a22060f56b6b"
+revision: "b88f8e34a5b2"
+translatedFrom: "acf2f759367d"
 ---
 
 ## Før opdatering {#更新する前に}
@@ -36,7 +36,7 @@ Forhåndskontrollen registrerer automatisk separat installerede værktøjer, hvi
 Kontrollér den aktive Updater efter hvert trin.
 
 1. v1.3.3 → v1.3.4
-2. v1.3.4–v1.7.2 → v1.7.3 ([Gem en kopi · v1.7.2](/da/docs/backups/#save-172))
+2. v1.3.4–v1.7.2 → v1.7.3 ([Gem en kopi, v1.7.2](/da/docs/backups/#save-172))
 3. v1.7.3 → v1.7.4 → [trinnene ovenfor](#update-preflight)
 
 ## Hvis opdateringen stopper {#更新が失敗した場合}

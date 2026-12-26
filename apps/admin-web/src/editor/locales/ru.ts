@@ -2,6 +2,7 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    myEdits: "Мои несохранённые правки",
     extraFonts: "Дополнительные шрифты",
     fontRequirement: "Нужен LuaLaTeX или XeLaTeX. Для вариативных шрифтов нужен LuaLaTeX. До 16 файлов, всего до 64 МиБ.",
     fontEmpty: "Нет дополнительных шрифтов.",
@@ -123,7 +124,6 @@ export default {
     stalePdf:
       "Показан черновик {version}. Последние изменения не вошли в этот PDF.",
     currentPdf: "PDF черновика {version}",
-    connectionFailed: "Не удалось подключиться к серверу.",
     saving: "Сохранение…",
     saved: "Черновик сохранён",
     unsaved: "Несохранённые изменения",

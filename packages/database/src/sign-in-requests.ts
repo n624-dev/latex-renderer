@@ -97,7 +97,15 @@ export class SignInRequests {
       new Date(now.getTime() + 7 * day).toISOString(),
     );
   }
-  status(key: Key, now: Date): "waiting" | "cooldown" | "busy" | "available" {
+  status(key: Key, now: Date) {
+    return this.requestStatus(key, now).state;
+  }
+  requestStatus(
+    key: Key,
+    now: Date,
+  ):
+    | { state: "waiting" | "busy" | "available" }
+    | { state: "cooldown"; retryAt: string } {
     const db = this.database.raw,
       at = now.toISOString();
     if (
@@ -107,7 +115,7 @@ export class SignInRequests {
         )
         .get(key.provider, key.issuer, key.subject, at)
     )
-      return "waiting";
+      return { state: "waiting" };
     const limit = db
       .prepare(
         "SELECT requested_at,retry_at FROM sign_in_limits WHERE identity_hash=? AND retry_at>?",
@@ -117,9 +125,9 @@ export class SignInRequests {
       return Date.parse(String(limit.retry_at)) -
         Date.parse(String(limit.requested_at)) >
         hour
-        ? "cooldown"
-        : "busy";
-    return "available";
+        ? { state: "cooldown", retryAt: String(limit.retry_at) }
+        : { state: "busy" };
+    return { state: "available" };
   }
   submit(
     input: Key & { displayName: string; email: string | null },

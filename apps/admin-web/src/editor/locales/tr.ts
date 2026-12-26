@@ -2,6 +2,7 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    myEdits: "Kaydedilmemiş değişikliklerim",
     extraFonts: "Ek yazı tipleri",
     fontRequirement: "LuaLaTeX veya XeLaTeX gerekir. Değişken yazı tipleri için LuaLaTeX gerekir. En fazla 16 dosya ve toplam 64 MiB.",
     fontEmpty: "Ek yazı tipi yok.",
@@ -123,7 +124,6 @@ export default {
     stalePdf:
       "{version} numaralı taslak gösteriliyor. Son değişiklikler bu PDF’de yer almıyor.",
     currentPdf: "{version} numaralı taslağın PDF’si",
-    connectionFailed: "Sunucuya bağlanılamadı.",
     saving: "Kaydediliyor…",
     saved: "Taslak kaydedildi",
     unsaved: "Kaydedilmemiş değişiklikler",

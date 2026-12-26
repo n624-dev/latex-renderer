@@ -687,7 +687,9 @@ export class BrowserAuthenticationService {
       }
       const queue = new SignInRequests(db);
       if (!submit) {
-        const state = queue.status(identity, now);
+        const status = queue.requestStatus(identity, now);
+        if (status.state === "cooldown") return status;
+        const { state } = status;
         return {
           state:
             state === "available" && offer?.unavailable

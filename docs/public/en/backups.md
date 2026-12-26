@@ -4,10 +4,10 @@ category: Self-hosting
 title: Create, verify, and restore backups
 description: Compare scheduled backups with update recovery points, verify an archive, and restore data.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "d8d10eb78e1a"
-translatedFrom: "530294b88cda"
+revision: "baf54db4eac1"
+translatedFrom: "811486560638"
 ---
 
 ## What each backup contains {#何が保存されるか}
@@ -65,7 +65,7 @@ Verification is complete when you see `restore_test.completed`. The test checks 
 
 - `projectFinalArtifactCount` — Number of retained PDF and SVG files verified
 
-## v1.7.2 · Save a copy {#save-172}
+## v1.7.2 Save a copy {#save-172}
 
 After the first update to v1.7.3, copy the verified v1.7.2 point outside managed retention before continuing. Only two points are kept by default. Replace `POINT_ID` with the ID for `release.version = 1.7.2`.
 
@@ -93,7 +93,7 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Check status on older versions
 >
-> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Before preflight)
+> v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Before preflight)
 >
 > `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
@@ -106,13 +106,17 @@ sudo /usr/bin/n624-latex server recovery status
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
-v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Before preflight) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
+**v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Before preflight)**
+
+`sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` ends the recovery review and resumes services when conditions allow. If you need to restore data, keep the recovery point protected and follow the steps below.
 
 ## Restore data {#データを復旧する場合}
 
-**Restore a backup** · `sudo n624-latex server setup --cui`
+**Restore a backup**
+
+`sudo n624-latex server setup --cui`
 
 Use only a local archive from a trusted location. Decryption with `age` and integrity checks do not prove who created it.
 

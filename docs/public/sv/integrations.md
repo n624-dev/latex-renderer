@@ -7,7 +7,7 @@ navOrder: 40
 updated: "2026-11-25"
 since: "v1.0.0"
 revision: "3ec1bd7f8340"
-translatedFrom: "8628438c4d0c"
+translatedFrom: "04e5df50cc56"
 ---
 
 ## Installera en skill {#skillの導入}

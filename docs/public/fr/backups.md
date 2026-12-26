@@ -4,10 +4,10 @@ category: Auto-hébergement
 title: Créer, vérifier et restaurer des sauvegardes
 description: Distinguez sauvegardes périodiques et points de récupération avant mise à jour, vérifiez une archive et restaurez les données.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "d54f32921ede"
-translatedFrom: "530294b88cda"
+revision: "717da8ff5b18"
+translatedFrom: "811486560638"
 ---
 
 ## Contenu des sauvegardes {#何が保存されるか}
@@ -65,7 +65,7 @@ Le message `restore_test.completed` confirme la fin de la vérification. Le test
 
 - `projectFinalArtifactCount` — PDF et SVG conservés à long terme dans les projets
 
-## v1.7.2 · Garder une copie {#save-172}
+## v1.7.2 Garder une copie {#save-172}
 
 Après la première mise à jour vers la v1.7.3, copiez le point vérifié de la v1.7.2 hors du répertoire soumis au nettoyage automatique avant de poursuivre. Par défaut, deux points sont conservés. Remplacez `POINT_ID` par l’identifiant de `release.version = 1.7.2`.
 
@@ -93,7 +93,7 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Consulter l’état avec les anciennes versions
 >
-> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Avant le contrôle préalable)
+> v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Avant le contrôle préalable)
 >
 > `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
@@ -106,13 +106,17 @@ sudo /usr/bin/n624-latex server recovery status
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
-v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Avant le contrôle préalable) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
+**v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Avant le contrôle préalable)**
+
+`sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` clôt l’examen et redémarre les services si les conditions sont remplies. Pour restaurer les données, gardez le point protégé et suivez la procédure ci-dessous.
 
 ## Restaurer les données {#データを復旧する場合}
 
-**Restaurer une sauvegarde** · `sudo n624-latex server setup --cui`
+**Restaurer une sauvegarde**
+
+`sudo n624-latex server setup --cui`
 
 Utilisez uniquement une archive locale provenant d’un emplacement de confiance. Le déchiffrement avec `age` et le contrôle d’intégrité ne prouvent pas qui a créé l’archive.
 

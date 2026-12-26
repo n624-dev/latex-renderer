@@ -4,10 +4,10 @@ category: Začínáme
 title: Průvodce službou LaTeX Renderer
 description: Převádějte dokumenty LaTeX do PDF v prohlížeči, terminálu nebo s pomocí asistenta AI.
 navOrder: 10
-updated: "2026-12-12"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "1dbe658571c0"
-translatedFrom: "76ae4ece5608"
+revision: "1ae634c60687"
+translatedFrom: "6aaa8f02aaef"
 ---
 
 ## Vytvořte první PDF {#最短でpdfを作る}
@@ -37,7 +37,7 @@ Chcete-li pracovat v terminálu, [nainstalujte CLI pro svůj systém](/cs/docs/c
 | --- | --- | --- |
 | **Převést dokument v prohlížeči** | Webová aplikace | [Převod v prohlížeči](/cs/docs/web/) |
 | **Převést dokument v terminálu a uložit výsledky do počítače** | CLI pro Windows, macOS nebo Linux | [Instalace CLI](/cs/docs/client/) |
-| **Převádět dokumenty z ChatGPT nebo Claude** | Remote MCP s OAuth | [Připojení ChatGPT nebo Claude](/cs/docs/mcp/) |
+| **Převádět dokumenty z ChatGPT nebo Claude** | Remote MCP s OAuth | [Připojení k AI (Tento web)](/cs/docs/mcp/) / [Připojení k AI (Vlastní server)](/cs/docs/ai-connections/) |
 | **Pracovat s místními dokumenty v Codex nebo Claude Code** | CLI, Local MCP a dovednost | [Použití Codex nebo Claude Code](/cs/docs/integrations/) |
 | **Automatizovat převod ve vlastní aplikaci** | HTTP API | [Veřejné API](/cs/docs/api/) |
 | **Provozovat službu na vlastním serveru s Linuxem** | Vlastní server | [Správa vlastního serveru](/cs/docs/self-hosting/) |

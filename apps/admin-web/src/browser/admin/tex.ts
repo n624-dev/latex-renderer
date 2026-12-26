@@ -398,6 +398,7 @@ export function createTex(view: AdminView) {
               if (started && unconfirmedReceipt === undefined) {
                 if (op.status === "succeeded")
                   ok.textContent = t("texEnvironmentOperationSucceeded");
+                else if (op.status === "failed") ok.textContent = "";
                 else
                   err.textContent =
                     op.error || t("texEnvironmentOperationFailed");
@@ -565,11 +566,11 @@ export function createTex(view: AdminView) {
         securityEnabled == null ? "" : String(securityEnabled);
 
       const info = `${advisoryNotices}${downgradeNotice}
-    ${state.lastApplyError ? `<div class="notice warning" data-icon="warning"><div><strong>${label("thePreviousTexEnvironmentChangeFailed")}</strong><p>${esc(state.lastApplyError)}</p></div></div>` : ""}
+    ${state.lastApplyError ? `<div class="notice warning previous-failure" data-icon="warning"><div><strong>${label("thePreviousTexEnvironmentChangeFailed")}</strong><p>${esc(state.lastApplyError)}</p></div></div>` : ""}
     <div class="pair" id="tex-environments"><section><h2>${label("currentEnvironment")}</h2>${runtime(state.current)}</section>
     <section><h2>${label("previousWorkingEnvironment")}</h2>${runtime(state.previous)}
     ${owner ? `<div class="actions after-block"><button data-tex-action type="button" id="tex-rollback" ${state.previous ? "" : "disabled"}>${label("restoreThePreviousWorkingEnvironment")}</button></div>` : ""}</section></div>
-    <details id="tex-fingerprints"><summary>${label("environmentDetails")}</summary>${fingerprint(state.current, t("currentEnvironment"))}${fingerprint(state.previous, t("previousWorkingEnvironment"))}<p>${label("distributionSourceDetails")} <code>${esc(images.repository || "—")}</code></p></details>
+    <details class="after-block" id="tex-fingerprints"><summary>${label("environmentDetails")}</summary>${fingerprint(state.current, t("currentEnvironment"))}${fingerprint(state.previous, t("previousWorkingEnvironment"))}<p>${label("distributionSourceDetails")} <code>${esc(images.repository || "—")}</code></p></details>
     <section class="sec" id="tex-policy"><h2>${label("updatePolicy")}</h2>
     <dl class="kv"><dt>${label("selectionMethod")}</dt><dd><code>${esc(texSelectorDisplay(desired.periodSelector ?? desired.selector))}</code></dd>
     <dt>${label("normalTexUpdates")}</dt><dd>${label(cadenceLabels[normalMode])}</dd>
@@ -593,7 +594,7 @@ export function createTex(view: AdminView) {
         out.innerHTML = `${owner ? "" : `<p class="meta">${label("ownerChanges")}</p>`}
     <p id="tex-receipt-warning" class="notice warning" role="alert" hidden>${label("updateOperationReceiptUnconfirmed")}</p>
     <div id="tex-operation"></div><div id="tex-info">${info}</div>
-    <details id="tex-history"><summary>${label("texHistory")}</summary><div aria-live="polite"></div></details>
+    <details class="after-block" id="tex-history"><summary>${label("texHistory")}</summary><div aria-live="polite"></div></details>
     <p id="tex-changed" class="notice" data-icon="warning" role="alert" hidden>${label("managementChanged")} <a href="">${label("refresh")}</a></p>
     ${
       owner

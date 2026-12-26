@@ -1,5 +1,6 @@
 import { installPreferences } from "./preferences.js";
 import {
+  requestError,
   installSecretField,
   openDialog,
   installDialogTriggers,
@@ -227,12 +228,12 @@ function installSetup(): void {
         ...headers,
       },
       body: JSON.stringify(body),
-    });
+    }).catch(requestError);
   const readResult = async (
     response: Response,
     errorMessage: (message: string | undefined) => string,
   ): Promise<unknown> => {
-    const payload: unknown = await response.json();
+    const payload: unknown = await response.json().catch(requestError);
     const value = asRecord(payload);
     if (!response.ok || value?.success !== true) {
       const message = asRecord(value?.error)?.message;

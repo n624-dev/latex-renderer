@@ -4,10 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: LaTeX Renderer’ı kendi sunucunuzda işletme
 description: Desteklenen bir yapılandırma seçin, ana makineyi hazırlayın ve hizmeti güncelleme ve yedeklemeleriyle birlikte kurun.
 navOrder: 63
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.2.0"
-revision: "6711b2cfbd6a"
-translatedFrom: "d9ba14af9a6b"
+revision: "05ff76dba596"
+translatedFrom: "1789c12e7ebb"
 ---
 
 ## Kurulum seçenekleri {#現在の提供状況}
@@ -206,11 +206,11 @@ Modu değiştirmek için `sudo /usr/bin/n624-latex server setup --web` veya `--c
 | Dil | `collection-langenglish`, `collection-langjapanese` |
 | Normal otomatik güncellemeler | `weekly` |
 
-**Seçim yöntemi → Tarih** · **Sürüm** `2026-12-03-r2` (`-r2`–`-r99`). Normal güncellemeler elle yapılacak. Eksik imaj yalnızca ek içermeyen bir tarih seçildiğinde yerel olarak derlenebilir. Bu seçenek varsayılan olarak açıktır. `operator.managerBuilder=true` ayarı için yayımlanmış bir temel imaj gerekir.
+**Seçim yöntemi → Tarih** seçeneğini seçin ve **Sürüm** alanına `2026-12-03-r2` (`-r2`–`-r99`) girin. Normal güncellemeler elle yapılacak. Eksik imaj yalnızca ek içermeyen bir tarih seçildiğinde yerel olarak derlenebilir. Bu seçenek varsayılan olarak açıktır. `operator.managerBuilder=true` ayarı için yayımlanmış bir temel imaj gerekir.
 
 - `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
-- `n624-latex admin tex status` · `current.debianSnapshot`
-- `n624-latex admin tex history` · `n624-latex admin tex operation <id>`
+- `n624-latex admin tex status` çıktısında `current.debianSnapshot` değerini kontrol edin.
+- Kimliği `n624-latex admin tex history` ile bulun ve ayrıntıları `n624-latex admin tex operation <id>` ile görüntüleyin.
 
 Normal güncellemeler için `daily`, `weekly`, `monthly` veya `manual` seçin. Haftalık ve aylık etiketler sabittir. Güvenlik güncellemelerini ayrıca açarsanız elle güncelleme modunda veya sabitlenmiş bir imajda bile imzalı bir düzeltme uygulanabilir. Önem düzeyi ve önerilen düzeltmeler için `n624-latex admin tex status`, geçmiş için `n624-latex admin tex history` kullanın.
 
@@ -263,13 +263,13 @@ Makineye özgü ayar ve sırlar uygulamanın ve Git çalışma ağacının dış
 
 ## Tar arşivinden elle kurulum ve eski sürümler {#手動配置-旧版向けの構築手順-tarball-導入}
 
-APT ve `sudo /usr/bin/n624-latex server setup` kullanıldığında sihirbaz arşiv çıkarma, ana makine hazırlığı ve sahip kaydını yürütür veya yönlendirir. `v1.10.0` dağıtımını elle yapıyorsanız ya da erişim sınırlarını veya kimlik doğrulama değişikliğini inceleyecekseniz aşağıdaki bölümü açın.
+APT ve `sudo /usr/bin/n624-latex server setup` kullanıldığında sihirbaz arşiv çıkarma, ana makine hazırlığı ve sahip kaydını yürütür veya yönlendirir. `v1.10.1` dağıtımını elle yapıyorsanız ya da erişim sınırlarını veya kimlik doğrulama değişikliğini inceleyecekseniz aşağıdaki bölümü açın.
 
-> [!DETAILS] v1.10.0 ile indirme, doğrulama, dağıtma ve sahip kaydı
+> [!DETAILS] v1.10.1 ile indirme, doğrulama, dağıtma ve sahip kaydı
 >
-> Yeni elle kurulumda kararlı [v1.10.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.10.0) sürümünün `latex-renderer-server-1.10.0-managed.tar.gz` arşivini kullanın. Yayımlanınca etiket ve dosyalar değişmez. Geliştirme dalı `main` üzerinden doğrudan dağıtım ve TeX’in yerel `docker build` işlemi desteklenen işletim kapsamında değildir.
+> Yeni elle kurulumda kararlı [v1.10.1](https://github.com/n624-dev/latex-renderer/releases/tag/v1.10.1) sürümünün `latex-renderer-server-1.10.1-managed.tar.gz` arşivini kullanın. Yayımlanınca etiket ve dosyalar değişmez. Geliştirme dalı `main` üzerinden doğrudan dağıtım ve TeX’in yerel `docker build` işlemi desteklenen işletim kapsamında değildir.
 >
-> ### v1.10.0 sürümünü indirip doğrulama {#v1-6-9をダウンロードして検証}
+> ### v1.10.1 sürümünü indirip doğrulama {#v1-6-9をダウンロードして検証}
 >
 > `asset=` değerini `version=` ile eşleştirin. v1.8 ve sonraki sürümlerde `latex-renderer-server-$version-managed.tar.gz` kullanın. Önceki sürümlerde dosya adından `-managed` kısmını çıkarın.
 >
@@ -278,7 +278,7 @@ APT ve `sudo /usr/bin/n624-latex server setup` kullanıldığında sihirbaz arş
 > Normal kullanıcı olarak aşağıdakileri aynı Bash oturumunda çalıştırın. GitHub Releases SHA-256 değeri ve GitHub Actions kaynak imzası doğrulanır. Kaynak doğrulama verileri GitHub hesabı veya belirteci gerekmeden genel API’den `gh` aracına iletilir. Bir adım başarısız olursa `bundle_root` tanımsız kalır. Nedeni düzeltip yeniden deneyin.
 >
 > ```bash
-> version=1.10.0
+> version=1.10.1
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root

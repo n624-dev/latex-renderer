@@ -4,10 +4,10 @@ category: Alojamiento propio
 title: Crear, verificar y restaurar copias de seguridad
 description: Compara copias periódicas y puntos de recuperación de actualizaciones, verifica un archivo y restaura datos.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "8de18e031484"
-translatedFrom: "530294b88cda"
+revision: "7b06cedd93b0"
+translatedFrom: "811486560638"
 ---
 
 ## Qué se guarda {#何が保存されるか}
@@ -65,7 +65,7 @@ La aparición de `restore_test.completed` indica que se ha completado la verific
 
 - `projectFinalArtifactCount` — PDF y SVG conservados a largo plazo en los proyectos
 
-## v1.7.2 · Guardar una copia {#save-172}
+## v1.7.2 Guardar una copia {#save-172}
 
 Tras la primera actualización a v1.7.3, copie el punto verificado de v1.7.2 fuera del directorio de limpieza automática antes de continuar. Por defecto se conservan dos puntos. Sustituya `POINT_ID` por el ID de `release.version = 1.7.2`.
 
@@ -93,7 +93,7 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Consultar el estado en versiones anteriores
 >
-> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Antes de la comprobación previa)
+> v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Antes de la comprobación previa)
 >
 > `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
@@ -106,13 +106,17 @@ sudo /usr/bin/n624-latex server recovery status
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
-v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Antes de la comprobación previa) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
+**v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Antes de la comprobación previa)**
+
+`sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` termina la revisión y reanuda los servicios si se cumplen las condiciones. Si vas a restaurar datos, conserva el punto protegido y continúa con el siguiente procedimiento.
 
 ## Restaurar datos {#データを復旧する場合}
 
-**Restaurar una copia** · `sudo n624-latex server setup --cui`
+**Restaurar una copia**
+
+`sudo n624-latex server setup --cui`
 
 Usa solo un archivo local de una ubicación de confianza. El descifrado con `age` y la comprobación de integridad no demuestran quién lo creó.
 

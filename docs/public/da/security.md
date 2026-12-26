@@ -4,10 +4,10 @@ category: Fejlfinding og sikkerhed
 title: Sikkerhed for konti og dokumenter
 description: Beskyt loginoplysninger og indsendte filer, og se, hvordan adgangen til rendereren og administrationen er afgrænset.
 navOrder: 71
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "bda51a40a5e5"
-translatedFrom: "54f4a17de4dc"
+revision: "fdeac1b75121"
+translatedFrom: "2ab665266fea"
 ---
 
 - Hvis en API-nøgle lækker, skal du straks bede administratoren om at tilbagekalde den og udstede en ny.
@@ -43,4 +43,4 @@ Offentlig dokumentation og downloads, loginbeskyttede sider (`/app/` og `/admin/
 
 ## Signeringsnøgler til billetter {#ticket-keys}
 
-Skift nøgle i serveropsætningen. Fjern normalt den gamle nøgle efter 35 minutter. Ved en lækage skal ejeren straks tilbagekalde den under Administration → System. Dens åbne billetter bliver ugyldige. `n624-latex admin ticket-keys revoke --help`
+Rotér nøglen i serveropsætningen. Fjern normalt den gamle nøgle efter 35 minutter. Ved en lækage skal ejeren straks tilbagekalde den under Administration → System. Dens åbne billetter bliver ugyldige. `n624-latex admin ticket-keys revoke --help`

@@ -4,10 +4,10 @@ category: Alojamiento propio
 title: Actualizar el servidor o volver a una versión anterior
 description: Aplica una versión estable, comprueba el resultado y elige una vía de recuperación si falla.
 navOrder: 68
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "7707a885231d"
-translatedFrom: "a22060f56b6b"
+revision: "2c342b9c1804"
+translatedFrom: "acf2f759367d"
 ---
 
 ## Antes de actualizar {#更新する前に}
@@ -36,7 +36,7 @@ La comprobación previa registra automáticamente las herramientas instaladas po
 Compruebe la versión activa de Updater tras cada paso.
 
 1. v1.3.3 → v1.3.4
-2. v1.3.4–v1.7.2 → v1.7.3 ([Guardar una copia · v1.7.2](/es/docs/backups/#save-172))
+2. v1.3.4–v1.7.2 → v1.7.3 ([Guardar una copia, v1.7.2](/es/docs/backups/#save-172))
 3. v1.7.3 → v1.7.4 → [pasos anteriores](#update-preflight)
 
 ## Si se detiene la actualización {#更新が失敗した場合}

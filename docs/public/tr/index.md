@@ -4,10 +4,10 @@ category: Başlarken
 title: LaTeX Renderer kılavuzu
 description: LaTeX belgelerini tarayıcıdan, terminalden veya bir yapay zekâ asistanından PDF’ye dönüştürün.
 navOrder: 10
-updated: "2026-12-12"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "ce37eacfef9f"
-translatedFrom: "76ae4ece5608"
+revision: "a740ee58ddf1"
+translatedFrom: "6aaa8f02aaef"
 ---
 
 ## İlk PDF’nizi oluşturun {#最短でpdfを作る}
@@ -37,7 +37,7 @@ Terminalde çalışmak için [sisteminize uygun CLI’yi kurun](/tr/docs/client/
 | --- | --- | --- |
 | **Belgeleri tarayıcıda dönüştürme** | Web uygulaması | [Tarayıcıda dönüştürme](/tr/docs/web/) |
 | **Terminalden dönüştürüp sonuçları bilgisayara kaydetme** | Windows, macOS veya Linux için CLI | [CLI kurulumu](/tr/docs/client/) |
-| **ChatGPT veya Claude üzerinden dönüştürme** | OAuth ile Remote MCP | [ChatGPT veya Claude’u bağlama](/tr/docs/mcp/) |
+| **ChatGPT veya Claude üzerinden dönüştürme** | OAuth ile Remote MCP | [Yapay zekâ bağlantıları (Bu site)](/tr/docs/mcp/) / [Yapay zekâ bağlantıları (Kendi sunucunuz)](/tr/docs/ai-connections/) |
 | **Codex veya Claude Code ile yerel belgeler üzerinde çalışma** | CLI, Local MCP ve beceri | [Codex veya Claude Code kullanımı](/tr/docs/integrations/) |
 | **Uygulamanızdan dönüşümleri otomatikleştirme** | HTTP API | [Genel API](/tr/docs/api/) |
 | **Hizmeti kendi Linux sunucunuzda çalıştırma** | Kendi sunucunuzda barındırma | [Sunucunuzu yönetme](/tr/docs/self-hosting/) |

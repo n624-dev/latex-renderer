@@ -1,4 +1,4 @@
-import type { Browser, Locator, Page } from "playwright";
+import type { Browser, Locator, Page, Request } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createWebApp } from "../../apps/admin-web/src/app.js";
 import {
@@ -10,6 +10,8 @@ import {
   holdResponse,
   launchTestBrowser,
   newTestPage,
+  routeConnectionCheck,
+  triggerRefreshAndWaitForBody,
 } from "../helpers/browser-engine.js";
 
 const origin = "http://127.0.0.1:43172";
@@ -121,6 +123,7 @@ async function openPage(locale: DisplayLocale) {
       body: Buffer.from(await response.arrayBuffer()),
     });
   });
+  await routeConnectionCheck(page, origin);
   return { page, errors };
 }
 
@@ -129,6 +132,61 @@ function distinctMessage(locale: DisplayLocale, key: AppMessage) {
   if (locale !== "en")
     expect(value, `${locale} ${key}`).not.toBe(appCatalog("en")[key]);
   return value;
+}
+
+async function submitSearch(
+  input: Locator,
+  button: Locator,
+  kind: "package" | "font",
+  query: string,
+) {
+  const page = input.page();
+  await input.fill(query);
+  expect(await input.inputValue()).toBe(query);
+  // The table and notices above the form can wrap differently after a font swap.
+  const events = await button.evaluateHandle(
+    async (node: HTMLButtonElement) => {
+      await document.fonts.ready;
+      const seen = { clicked: false, submitted: false };
+      node.addEventListener(
+        "click",
+        () => {
+          seen.clicked = true;
+        },
+        { once: true },
+      );
+      node.form?.addEventListener(
+        "submit",
+        (event) => {
+          seen.submitted = event.submitter === node && event.defaultPrevented;
+        },
+        { once: true },
+      );
+      return seen;
+    },
+  );
+  const prefix = `${origin}/app/api/v1/environment/`;
+  const requests: string[] = [];
+  const record = (request: Request) => {
+    if (request.url().startsWith(prefix)) requests.push(request.url());
+  };
+  page.on("request", record);
+  try {
+    await button.click();
+    // Distinguish a missed click from a rejected submit or a wrong request.
+    await expect
+      .poll(async () => ({ ...(await events.jsonValue()), requests }))
+      .toEqual({
+        clicked: true,
+        submitted: true,
+        requests: [
+          `${prefix}${kind}s/search?query=${encodeURIComponent(query)}`,
+        ],
+      });
+  } finally {
+    page.off("request", record);
+    await events.dispose();
+  }
 }
 
 async function expectHttpError(
@@ -371,18 +429,17 @@ describe("Localized user Web states", () => {
             exact: true,
           });
           const result = page.locator("#app-environment-results");
-          await search.fill("no matches");
-          await button.click();
+          const submit = (query: string) =>
+            submitSearch(search, button, kind, query);
+          await submit("no matches");
           await expect
             .poll(() => result.textContent())
             .toContain(messages.fileMissing.replace("{file}", "no matches"));
-          await search.fill("matches");
-          await button.click();
+          await submit("matches");
           await expect
             .poll(() => result.locator("li").allTextContents())
             .toEqual(names);
-          await search.fill("unavailable");
-          await button.click();
+          await submit("unavailable");
           await expectHttpError(page, locale, status);
           expect(await result.textContent()).toBe("");
           await page.locator("#app-error summary").click();
@@ -394,8 +451,13 @@ describe("Localized user Web states", () => {
         expect(await summary.innerText()).toBe("");
         // A successful search must not hide that the environment is missing.
         const form = page.locator("#app-environment-search");
-        await form.getByRole("searchbox").fill("matches");
-        await form.locator("button[type=submit]").click();
+        await form.locator("select").selectOption("packages");
+        await submitSearch(
+          form.getByRole("searchbox"),
+          form.locator("button[type=submit]"),
+          "package",
+          "matches",
+        );
         await page.locator("#app-environment-results li").first().waitFor();
         expect(await page.locator("#app-error code").count()).toBe(1);
         expect(errors).toEqual([]);
@@ -405,6 +467,44 @@ describe("Localized user Web states", () => {
       }
     },
   );
+
+  it("keeps the search button in place when the environment changes during a click", async () => {
+    const { page, errors } = await openPage("de");
+    const path = "/app/api/v1/environment";
+    let engines = environment.engines;
+    try {
+      await page.route(origin + path, (route) =>
+        route.fulfill({ json: { ...environment, engines } }),
+      );
+      await page.route(origin + path + "/packages/search?query=tikz", (route) =>
+        route.fulfill({ json: { matches: ["tikz"] } }),
+      );
+      await page.goto(origin + "/app/environment/");
+      const rows = page.locator("#app-environment-summary tbody tr");
+      await rows.first().waitFor();
+      const form = page.locator("#app-environment-search");
+      await form.getByRole("searchbox").fill("tikz");
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+      await form.getByRole("button").hover();
+      await page.mouse.down();
+      try {
+        engines = [...environment.engines, "xelatex", "pdflatex"];
+        await triggerRefreshAndWaitForBody(page, path, "visibilitychange");
+        expect(await rows.count()).toBe(1);
+      } finally {
+        await page.mouse.up();
+      }
+      const result = page.locator("#app-environment-results li");
+      await expect.poll(() => result.allTextContents()).toEqual(["tikz"]);
+      await expect.poll(() => rows.count()).toBe(engines.length);
+      expect(await result.allTextContents()).toEqual(["tikz"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
 
   it.each([200, 503])(
     "keeps the latest search result after an older search returns HTTP %s",
@@ -420,7 +520,8 @@ describe("Localized user Web states", () => {
           const fetchResponse = window.fetch.bind(window);
           window.fetch = async (input, init) => {
             const response = await fetchResponse(input, init);
-            if (response.url.endsWith("?query=older")) {
+            const query = new URL(response.url).searchParams.get("query");
+            if (query === "previous" || query === "older") {
               const read = response.json.bind(response);
               response.json = async () => {
                 try {
@@ -428,7 +529,7 @@ describe("Localized user Web states", () => {
                 } finally {
                   // Wait for the app's promise handlers to run after the body is read.
                   requestAnimationFrame(() => {
-                    document.body.dataset.olderSearchSettled = "true";
+                    document.body.dataset.searchSettled = query;
                   });
                 }
               };
@@ -462,37 +563,26 @@ describe("Localized user Web states", () => {
         const input = form.getByRole("searchbox");
         const button = form.getByRole("button");
         const result = page.locator("#app-environment-results li");
-        await input.fill("previous");
-        await button.click();
-        await expect.poll(() => result.textContent()).toBe("previous-package");
+        await submitSearch(input, button, "package", "previous");
+        await page.locator('body[data-search-settled="previous"]').waitFor();
+        expect(await result.allTextContents()).toEqual(["previous-package"]);
 
-        await input.fill("older");
-        await Promise.all([
-          page.waitForRequest(`${origin}${searchPath}?query=older`),
-          button.click(),
-        ]);
+        await submitSearch(input, button, "package", "older");
         expect(await result.count()).toBe(0);
 
-        const fontForm = form;
         await form.locator("select").selectOption("fonts");
-        await fontForm.getByRole("searchbox").fill("Harano");
-        await Promise.all([
-          page.waitForRequest(fontSearchPath),
-          fontForm.getByRole("button").click(),
-        ]);
+        await submitSearch(input, button, "font", "Harano");
         await form.locator("select").selectOption("packages");
-        await input.fill("latest");
-        await button.click();
+        await submitSearch(input, button, "package", "latest");
         await expect.poll(() => result.textContent()).toBe("latest-package");
         older.release();
-        await page.locator("body[data-older-search-settled]").waitFor();
+        await page.locator('body[data-search-settled="older"]').waitFor();
         expect(await result.textContent()).toBe("latest-package");
         expect(await input.inputValue()).toBe("latest");
         expect(await page.getByRole("alert").textContent()).toBe("");
         font.release();
         await form.locator("select").selectOption("fonts");
-        await input.fill("Harano");
-        await button.click();
+        await submitSearch(input, button, "font", "Harano");
         await expect.poll(() => result.textContent()).toBe("Harano Aji Gothic");
         expect(errors).toEqual([]);
       } finally {
@@ -542,8 +632,7 @@ describe("Localized user Web states", () => {
           name: messages.search,
           exact: true,
         });
-        await search.fill("Harano Aji");
-        await button.click();
+        await submitSearch(search, button, "font", "Harano Aji");
         await expectHttpError(page, locale);
         await expectPageFits(page, [
           search,

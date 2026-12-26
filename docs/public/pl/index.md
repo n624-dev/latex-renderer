@@ -4,10 +4,10 @@ category: Pierwsze kroki
 title: Podręcznik LaTeX Renderer
 description: Konwertuj dokumenty LaTeX na PDF w przeglądarce, w terminalu lub za pomocą asystenta AI.
 navOrder: 10
-updated: "2026-12-12"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "1928d759a9b4"
-translatedFrom: "76ae4ece5608"
+revision: "261028c39e81"
+translatedFrom: "6aaa8f02aaef"
 ---
 
 ## Utwórz pierwszy PDF {#最短でpdfを作る}
@@ -37,7 +37,7 @@ Aby pracować w terminalu, [zainstaluj CLI dla swojego systemu](/pl/docs/client/
 | --- | --- | --- |
 | **Konwersja dokumentów w przeglądarce** | Aplikacja internetowa | [Konwersja w przeglądarce](/pl/docs/web/) |
 | **Konwersja w terminalu i zapis wyników na komputerze** | CLI dla Windows, macOS lub Linux | [Instalacja CLI](/pl/docs/client/) |
-| **Konwersja z ChatGPT lub Claude** | Remote MCP z OAuth | [Podłączanie ChatGPT lub Claude](/pl/docs/mcp/) |
+| **Konwersja z ChatGPT lub Claude** | Remote MCP z OAuth | [Połączenia z usługami AI (Ta strona)](/pl/docs/mcp/) / [Połączenia z usługami AI (Własny serwer)](/pl/docs/ai-connections/) |
 | **Praca nad lokalnymi dokumentami w Codex lub Claude Code** | CLI, Local MCP i umiejętność | [Korzystanie z Codex lub Claude Code](/pl/docs/integrations/) |
 | **Automatyzacja konwersji we własnej aplikacji** | API HTTP | [Publiczne API](/pl/docs/api/) |
 | **Uruchomienie usługi na własnym serwerze Linux** | Własny serwer | [Administrowanie własnym serwerem](/pl/docs/self-hosting/) |

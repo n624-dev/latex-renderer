@@ -4,10 +4,10 @@ category: Vlastní server
 title: Provoz LaTeX Renderer na vlastním serveru
 description: Vyberte podporovanou konfiguraci, připravte hostitele a nainstalujte službu s aktualizacemi a zálohami.
 navOrder: 63
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.2.0"
-revision: "1441d93dfa65"
-translatedFrom: "d9ba14af9a6b"
+revision: "8a8d594e5eaa"
+translatedFrom: "1789c12e7ebb"
 ---
 
 ## Možnosti instalace {#現在の提供状況}
@@ -206,11 +206,11 @@ První nastavení připraví překladové prostředí. Pro přidání jazyků ne
 | Jazyk | `collection-langenglish`, `collection-langjapanese` |
 | Běžné automatické aktualizace | `weekly` |
 
-**Způsob výběru → Datum** · **Verze** `2026-12-03-r2` (`-r2`–`-r99`). Běžné aktualizace se přepnou na ruční. Chybějící obraz lze sestavit místně jen při zadání data bez přípony. Volba je ve výchozím nastavení zapnutá. Při nastavení `operator.managerBuilder=true` je nutný publikovaný základní obraz.
+Vyberte **Způsob výběru → Datum** a do pole **Verze** zadejte `2026-12-03-r2` (`-r2`–`-r99`). Běžné aktualizace se přepnou na ruční. Chybějící obraz lze sestavit místně jen při zadání data bez přípony. Volba je ve výchozím nastavení zapnutá. Při nastavení `operator.managerBuilder=true` je nutný publikovaný základní obraz.
 
 - `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
-- `n624-latex admin tex status` · `current.debianSnapshot`
-- `n624-latex admin tex history` · `n624-latex admin tex operation <id>`
+- Ve výstupu `n624-latex admin tex status` zkontrolujte `current.debianSnapshot`.
+- Pomocí `n624-latex admin tex history` zjistíte ID a pomocí `n624-latex admin tex operation <id>` zobrazíte podrobnosti.
 
 Pro běžné aktualizace vyberte `daily`, `weekly`, `monthly` nebo `manual`. Týdenní a měsíční značky se nemění. Samostatné povolení bezpečnostních aktualizací umožní použít podepsanou opravu i v ručním režimu nebo u pevně zvoleného obrazu. Závažnost a návrhy oprav zobrazí `n624-latex admin tex status`, historii operací `n624-latex admin tex history`.
 
@@ -263,13 +263,13 @@ Konfiguraci a tajné údaje daného hostitele uchovávejte mimo aplikaci a praco
 
 ## Ruční instalace z archivu tar a starší verze {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Při použití APT a `sudo /usr/bin/n624-latex server setup` průvodce provede rozbalení, přípravu hostitele a registraci vlastníka nebo vás jimi provede. Následující části otevřete při ručním nasazení `v1.10.0` nebo kontrole hranic přístupu a změny přihlášení.
+Při použití APT a `sudo /usr/bin/n624-latex server setup` průvodce provede rozbalení, přípravu hostitele a registraci vlastníka nebo vás jimi provede. Následující části otevřete při ručním nasazení `v1.10.1` nebo kontrole hranic přístupu a změny přihlášení.
 
-> [!DETAILS] Stažení, ověření, nasazení a registrace vlastníka pro v1.10.0
+> [!DETAILS] Stažení, ověření, nasazení a registrace vlastníka pro v1.10.1
 >
-> Pro novou ruční instalaci použijte stabilní vydání [v1.10.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.10.0), archiv `latex-renderer-server-1.10.0-managed.tar.gz`. Značka a soubory se po zveřejnění nemění. Přímé nasazení z vývojové větve `main` a místní `docker build` pro TeX nejsou podporovaným způsobem provozu.
+> Pro novou ruční instalaci použijte stabilní vydání [v1.10.1](https://github.com/n624-dev/latex-renderer/releases/tag/v1.10.1), archiv `latex-renderer-server-1.10.1-managed.tar.gz`. Značka a soubory se po zveřejnění nemění. Přímé nasazení z vývojové větve `main` a místní `docker build` pro TeX nejsou podporovaným způsobem provozu.
 >
-> ### Stažení a ověření v1.10.0 {#v1-6-9をダウンロードして検証}
+> ### Stažení a ověření v1.10.1 {#v1-6-9をダウンロードして検証}
 >
 > Přizpůsobte `asset=` hodnotě `version=`. Od verze v1.8 používejte `latex-renderer-server-$version-managed.tar.gz`. U starších verzí vynechte `-managed`.
 >
@@ -278,7 +278,7 @@ Při použití APT a `sudo /usr/bin/n624-latex server setup` průvodce provede r
 > Jako běžný uživatel spusťte následující příkazy v jedné relaci Bashe. Ověří se SHA-256 z GitHub Releases a podpis původu z GitHub Actions. Údaje o původu se z veřejného API předají do `gh` bez účtu či tokenu GitHub. Při chybě zůstane `bundle_root` nenastavené. Opravte příčinu a pokus zopakujte.
 >
 > ```bash
-> version=1.10.0
+> version=1.10.1
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root

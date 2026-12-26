@@ -4,10 +4,10 @@ category: Eigen server
 title: LaTeX Renderer op een eigen server beheren
 description: Kies een ondersteunde configuratie, bereid de host voor en installeer de dienst met updates en back-ups.
 navOrder: 63
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.2.0"
-revision: "7b02e65eea15"
-translatedFrom: "d9ba14af9a6b"
+revision: "d9725e910132"
+translatedFrom: "1789c12e7ebb"
 ---
 
 ## Installatiemethoden {#現在の提供状況}
@@ -206,11 +206,11 @@ De eerste installatie bereidt de compilatieomgeving voor. Open **Beheer → TeX-
 | Taal | `collection-langenglish`, `collection-langjapanese` |
 | Reguliere automatische updates | `weekly` |
 
-**Selectiemethode → Datum** · **Versie** `2026-12-03-r2` (`-r2`–`-r99`). Normale updates worden op handmatig gezet. Alleen bij een datum zonder achtervoegsel kan een ontbrekende image lokaal worden gebouwd. Deze optie staat standaard aan. Bij `operator.managerBuilder=true` is een gepubliceerde basisimage vereist.
+Kies **Selectiemethode → Datum** en vul `2026-12-03-r2` (`-r2`–`-r99`) in bij **Versie**. Normale updates worden op handmatig gezet. Alleen bij een datum zonder achtervoegsel kan een ontbrekende image lokaal worden gebouwd. Deze optie staat standaard aan. Bij `operator.managerBuilder=true` is een gepubliceerde basisimage vereist.
 
 - `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
-- `n624-latex admin tex status` · `current.debianSnapshot`
-- `n624-latex admin tex history` · `n624-latex admin tex operation <id>`
+- Controleer `current.debianSnapshot` in de uitvoer van `n624-latex admin tex status`.
+- Zoek de ID met `n624-latex admin tex history` en bekijk de details met `n624-latex admin tex operation <id>`.
 
 Kies `daily`, `weekly`, `monthly` of `manual` voor gewone updates. Week- en maandtags blijven vast. Schakel beveiligingsupdates apart in om ondertekende oplossingen ook in de handmatige modus of bij een vastgezet image toe te staan. Bekijk de ernst en voorgestelde oplossingen met `n624-latex admin tex status` en de geschiedenis met `n624-latex admin tex history`.
 
@@ -263,13 +263,13 @@ Hostgebonden instellingen en geheimen staan buiten de applicatie en de Git-werkm
 
 ## Handmatige installatie uit een tar-archief en eerdere versies {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Met APT en `sudo /usr/bin/n624-latex server setup` verzorgt de wizard het uitpakken, het voorbereiden van de host en het registreren van de eigenaar of begeleidt hij je daarbij. Open de onderstaande onderdelen als je `v1.10.0` handmatig installeert of de toegangsgrenzen of wijziging van authenticatie wilt nagaan.
+Met APT en `sudo /usr/bin/n624-latex server setup` verzorgt de wizard het uitpakken, het voorbereiden van de host en het registreren van de eigenaar of begeleidt hij je daarbij. Open de onderstaande onderdelen als je `v1.10.1` handmatig installeert of de toegangsgrenzen of wijziging van authenticatie wilt nagaan.
 
-> [!DETAILS] v1.10.0 downloaden, verifiëren en installeren en de eigenaar registreren
+> [!DETAILS] v1.10.1 downloaden, verifiëren en installeren en de eigenaar registreren
 >
-> Gebruik voor een nieuwe handmatige installatie de stabiele release [v1.10.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.10.0), archief `latex-renderer-server-1.10.0-managed.tar.gz`. Tag en bestanden blijven na publicatie ongewijzigd. Rechtstreeks installeren vanaf de ontwikkeltak `main` en lokale `docker build` voor TeX vallen buiten de ondersteunde werkwijze.
+> Gebruik voor een nieuwe handmatige installatie de stabiele release [v1.10.1](https://github.com/n624-dev/latex-renderer/releases/tag/v1.10.1), archief `latex-renderer-server-1.10.1-managed.tar.gz`. Tag en bestanden blijven na publicatie ongewijzigd. Rechtstreeks installeren vanaf de ontwikkeltak `main` en lokale `docker build` voor TeX vallen buiten de ondersteunde werkwijze.
 >
-> ### v1.10.0 downloaden en verifiëren {#v1-6-9をダウンロードして検証}
+> ### v1.10.1 downloaden en verifiëren {#v1-6-9をダウンロードして検証}
 >
 > Stem `asset=` af op `version=`. Gebruik vanaf v1.8 `latex-renderer-server-$version-managed.tar.gz`. Laat bij eerdere versies `-managed` weg.
 >
@@ -278,7 +278,7 @@ Met APT en `sudo /usr/bin/n624-latex server setup` verzorgt de wizard het uitpak
 > Voer de volgende opdrachten als gewone gebruiker uit in dezelfde Bash-sessie. Zowel de SHA-256 van GitHub Releases als de herkomsthandtekening van GitHub Actions wordt gecontroleerd. Herkomstgegevens gaan vanuit de openbare API naar `gh`, zonder GitHub-account of -token. Mislukt een stap, dan blijft `bundle_root` ongedefinieerd. Los de oorzaak op en probeer het opnieuw.
 >
 > ```bash
-> version=1.10.0
+> version=1.10.1
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root

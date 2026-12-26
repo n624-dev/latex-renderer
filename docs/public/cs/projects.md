@@ -4,10 +4,10 @@ category: Projekty
 title: Příprava souborů TeX a ZIP
 description: Vyberte soubory k odeslání, zkontrolujte limity a nastavte šablony a bibliografii pro jednotlivé překladače.
 navOrder: 50
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "a3b881dc7b7e"
-translatedFrom: "b9ceacad0b81"
+revision: "f0a144311bf5"
+translatedFrom: "26f06487f778"
 ---
 
 ## Struktura projektu {#構成}
@@ -68,7 +68,9 @@ Dokumenty převedené ve webové aplikaci (`/app/`) se ukládají do projektů.
 
 V nabídce revize (…) najdete převody a vyberete finální verzi. Smazání projektu odstraní i koncept. ZIP nejnovější revize neobsahuje neuložené změny.
 
-**[Úložiště a úklid revizí](/app/storage/)** · Podle potřeby vyberte projekt a smažte staré revize. Revize se ihned nevratně smažou. Místo se uvolní po uplynutí lhůt a ochrany záloh.
+**[Úložiště a úklid revizí](/app/storage/)**
+
+Podle potřeby vyberte projekt a smažte staré revize. Revize se ihned nevratně smažou. Místo se uvolní po uplynutí lhůt a ochrany záloh.
 
 ### Změnit uchování výstupů {#project-output-retention}
 
@@ -116,12 +118,12 @@ Tabulka platí pro běžné úlohy přiřazené k uložené revizi. Vlastník pr
 | --------------- | ---------------------------- | -------------------------------------------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Web             | Přihlášený vlastník projektu | Všechny úlohy tohoto uživatele                                             | Všechny úlohy tohoto uživatele | Uživatel může rušit a mazat vlastní úlohy. Opakování vyžaduje platné přihlašovací údaje pro vykreslování dané úlohy, případně interní identitu Remote MCP. |
 | Remote MCP      | `mcp:read`                   | `mcp:read` a vyhrazený servisní účet Remote MCP daného uživatele           | Stejně jako u stavu            | Stejný servisní účet a oprávnění `mcp:cancel` pro zrušení, `mcp:delete` pro smazání nebo `mcp:render` pro opakování.                                       |
-| Local MCP       | `render:read:own`            | Token úlohy obnovený klíčem ze stejné rotační řady jako původní klíč úlohy | Stejně jako u stavu            | Stejná rotační řada klíčů. Zrušení a smazání vyžadují obnovený token úlohy, opakování oprávnění `render:create`.                                           |
-| HTTP API        | `render:read:own`            | Platný token pro danou úlohu                                               | Stejně jako u stavu            | Zrušení a smazání vyžadují platný token úlohy. Opakování vyžaduje `render:create` a klíč ze stejné rotační řady jako původní klíč úlohy.                   |
+| Local MCP       | `render:read:own`            | Token úlohy obnovený klíčem ze stejné řady obměn jako původní klíč úlohy | Stejně jako u stavu            | Stejná řada obměn klíčů. Zrušení a smazání vyžadují obnovený token úlohy, opakování oprávnění `render:create`.                                           |
+| HTTP API        | `render:read:own`            | Platný token pro danou úlohu                                               | Stejně jako u stavu            | Zrušení a smazání vyžadují platný token úlohy. Opakování vyžaduje `render:create` a klíč ze stejné řady obměn jako původní klíč úlohy.                   |
 
 Ke zrušení nebo odstranění úlohy s obnoveným lístkem potřebuje klíč také `render:create`.
 
-Obnovení tokenu přes HTTP vyžaduje `render:read:own` a klíč ze stejné rotační řady jako původní klíč úlohy. Při vytvoření úlohy lze token vydat s oprávněním `render:create`. Při běžné rotaci klíče API po zavedení evidence rotací přebírá přístup aktivní nástupnický klíč v rozsahu svých oprávnění. Původní klíč a jeho tokeny přestanou fungovat. Nezávisle vydané klíče téhož servisního účtu mohou s oprávněním ke čtení zobrazit sdílenou historii a s oprávněním k vytváření zakládat nové úlohy ze sdílených revizí. Operace s existujícími úlohami zůstávají omezené na původní rotační řadu klíčů. Samotné odvolání klíče přístup nepřenáší. Přístup se nedědí ani při rotacích provedených před zavedením jejich evidence.
+Obnovení tokenu přes HTTP vyžaduje `render:read:own` a klíč ze stejné řady obměn jako původní klíč úlohy. Při vytvoření úlohy lze token vydat s oprávněním `render:create`. Při běžné obměně klíče API po zavedení evidence obměn přebírá přístup aktivní nástupnický klíč v rozsahu svých oprávnění. Původní klíč a jeho tokeny přestanou fungovat. Nezávisle vydané klíče téhož servisního účtu mohou s oprávněním ke čtení zobrazit sdílenou historii a s oprávněním k vytváření zakládat nové úlohy ze sdílených revizí. Operace s existujícími úlohami zůstávají omezené na původní řadu obměn klíčů. Samotné odvolání klíče přístup nepřenáší. Přístup se nedědí ani při obměnách provedených před zavedením jejich evidence.
 
 Nadále platí omezení podle stavu úlohy a doby uchování výstupů. Náhledy konceptů mají vlastní pravidla přístupu ke čtení.
 

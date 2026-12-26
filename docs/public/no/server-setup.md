@@ -4,10 +4,10 @@ category: Egen server
 title: Veiviser for serveroppsett
 description: Konfigurer autentisering, HTTPS og kjøregrenser på en klargjort server fra nettleseren eller terminalen.
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "a72711fa9e5c"
-translatedFrom: "b310a88c9b6e"
+revision: "b1b425e5cbbe"
+translatedFrom: "3e80c4b9cb27"
 ---
 
 ## Velg fremgangsmåte {#どの手順を使うか}
@@ -46,7 +46,7 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 Aktiverer du både passord og OIDC i en ny installasjon, registrer først eieren med passord og legg deretter OIDC-verdiene `issuer` og `subject` til kontoen. I kjøregrensene angir oppstartsterskelen hvor mye RAM som må være ledig før jobben starter, mens kjøregrensen angir hvor mye RAM containeren kan bruke.
 
-På som standard for Access og av for OIDC. `authentication.accessRequestsEnabled` (Cloudflare Access) · `authentication.oidc.requestsEnabled` (OIDC). Godkjenning kobler bare den bekreftede identiteten. Forespørselen krever samme opprinnelse og oppretter ingen økt.
+På som standard for Access og av for OIDC. `authentication.accessRequestsEnabled` (Cloudflare Access), `authentication.oidc.requestsEnabled` (OIDC). Godkjenning kobler bare den bekreftede identiteten. Forespørselen krever samme opprinnelse og oppretter ingen økt.
 
 Hvis veiviseren varsler om at den ikke kunne skrive til revisjonsloggen, må du sjekke resultatet av operasjonen. Skrivefeilen opphever ikke endringer som allerede er gjort.
 
@@ -132,7 +132,7 @@ Se [driftsstatus og måleverdier (på engelsk)](https://github.com/n624-dev/late
 
 ### Bygg med Image Manager {#runtime-builder}
 
-Av som standard. Klargjør byggeren før du slår den på. Aktiv Runtime beholdes. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md) · `renderer.env` · `RENDERER_MANAGER_BUILDER`
+Av som standard. Klargjør byggeren før du slår den på. Aktiv Runtime beholdes. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md), `renderer.env`, `RENDERER_MANAGER_BUILDER`
 
 ```bash
 sudo n624-latex server config get operator.managerBuilder
@@ -190,7 +190,7 @@ Se [spesifikasjonen for inndata og gjenoppretting i veiviseren](https://github.c
 
 ## Signeringsnøkler for billetter {#ticket-keys}
 
-Bytt nøkkel i serveroppsettet. `server setup --web` / `server setup --cui`. Sett av noen minutter til å starte API-ene på nytt. Pågående gjengivelser fortsetter. Fjern vanligvis den gamle nøkkelen etter 35 minutter. Ved lekkasje må eieren straks tilbakekalle den under Administrasjon → System. Åpne billetter med nøkkelen blir ugyldige.
+Roter nøkkelen i serveroppsettet. `server setup --web` / `server setup --cui`. Sett av noen minutter til å starte API-ene på nytt. Pågående gjengivelser fortsetter. Fjern vanligvis den gamle nøkkelen etter 35 minutter. Ved lekkasje må eieren straks tilbakekalle den under Administrasjon → System. Åpne billetter med nøkkelen blir ugyldige.
 
 ```sh
 sudo n624-latex server ticket-keys status

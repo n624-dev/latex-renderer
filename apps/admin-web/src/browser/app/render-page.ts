@@ -207,11 +207,20 @@ export function installRender(
     tasks.every((task) => task.bytes === tasks[0]?.bytes)
       ? tasks[0]?.bytes
       : undefined;
+  const hint = document.createElement("p");
+  hint.id = "app-start-hint";
+  hint.className = "small muted";
+  hint.setAttribute("role", "status");
+  hint.hidden = true;
+  start.after(hint);
+  start.setAttribute("aria-describedby", hint.id);
   const updateStart = () => {
     const blocked =
       !!form.closest("[data-readonly]") || busy || adding !== undefined;
-    start.disabled =
-      blocked || !tasks.some((task) => task.selected) || availableSlots() <= 0;
+    const selected = tasks.some((task) => task.selected);
+    start.disabled = blocked || !selected || availableSlots() <= 0;
+    hint.hidden = blocked || selected || tasks.length < 2;
+    hint.textContent = hint.hidden ? "" : appMessage("selectDocument");
     const resume = items.querySelector<HTMLButtonElement>(
       "[data-resume-batch]",
     );
@@ -232,14 +241,6 @@ export function installRender(
   const filesSummary = (count: number) => {
     if (!selectionStatus) return;
     selectionStatus.textContent = appMessage("filesToSend", { count });
-    if (tasks.length > 1) {
-      const note = document.createElement("span");
-      note.className = "small muted";
-      note.textContent = upload.text("candidatesReady", {
-        count: tasks.length,
-      });
-      selectionStatus.append(" ", note);
-    }
   };
   const warnings = missingFileNotice(
     limits,
@@ -286,7 +287,7 @@ export function installRender(
       }
       addedBytes += selected.file.size;
       describeSize();
-      const status = document.querySelector("#app-status");
+      const status = document.querySelector("#app-file-added");
       if (status)
         status.textContent = appMessage("fileAdded", { file: selected.path });
       start.focus();
@@ -298,7 +299,7 @@ export function installRender(
   };
   const beginSelection = () => {
     warnings.clear();
-    const status = document.querySelector("#app-status");
+    const status = document.querySelector("#app-file-added");
     if (status) status.textContent = "";
     addedBytes = 0;
     if (!selection.files.length) showSelection(false);
@@ -461,6 +462,18 @@ export function installRender(
         });
       }
       if (!lists.length) lists.push(listFiles(files.map((f) => f.path)));
+      // Keep the complete upload manifest available even for unchecked documents.
+      if (
+        tasks.length > 1 &&
+        lists.length === 1 &&
+        (lists[0]?.querySelectorAll("li").length ?? 0) > 4
+      ) {
+        const manifest = document.createElement("details");
+        const title = document.createElement("summary");
+        title.textContent = appMessage("showFileNames");
+        manifest.append(title, ...lists);
+        lists.splice(0, lists.length, manifest);
+      }
       if (omitted.size) lists.push(omissions());
       selectionFiles?.replaceChildren(...lists);
       describeSize();
@@ -667,6 +680,7 @@ export function installRender(
       message.setAttribute("role", "status");
       message.innerHTML = `${m("uploading")} <span class="small muted">${formatBytes(bytes.length)}</span>`;
       card.append(message);
+      results.querySelector("#app-render-status")?.replaceChildren();
       items.replaceChildren(card);
       results.hidden = false;
       try {
@@ -720,6 +734,7 @@ export function installRender(
     document.querySelector("#app-error")?.replaceChildren();
     updateStart();
     results.hidden = false;
+    results.querySelector("#app-render-status")?.replaceChildren();
     items.replaceChildren();
     const cards = selected.flatMap((task) => {
       let submission = previous(task);
@@ -872,22 +887,26 @@ export function installRender(
         const { jobId, ticket } = await admit(card, source);
         container.className = "";
         const detailPath = `/app/jobs/${encodeURIComponent(jobId)}/`;
-        const actions = document.createElement("div");
-        actions.className = "actions";
+        const completion = followJob(
+          fetcher,
+          jobId,
+          container,
+          task.label,
+          ticket,
+        );
         const detail = document.createElement("a");
-        detail.className = "btn quiet";
         detail.href = detailPath;
         detail.textContent = appMessage("resultLink");
         detail.title = jobDetails;
-        actions.append(detail);
-        container.after(actions);
+        required(container.querySelector(".head .meta"), ".head .meta").prepend(
+          detail,
+        );
         refreshDownloads?.();
         // A reload must not lose the other documents of a batch.
         if (!submission.multiple && selected.length === 1)
           history.replaceState(null, "", detailPath);
 
-        if (await followJob(fetcher, jobId, container, task.label, ticket))
-          submission.state = { kind: "finished" };
+        if (await completion) submission.state = { kind: "finished" };
         else {
           const notice = document.createElement("p");
           notice.textContent = appMessage("taskTheStatusCheckWasInterrupted", {
@@ -913,6 +932,7 @@ export function installRender(
             task: task.label,
           },
         );
+        container.className = "";
         container.replaceChildren(failed);
         showError(error);
         if (

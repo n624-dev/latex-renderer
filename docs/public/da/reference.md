@@ -4,10 +4,10 @@ category: Drift og udvikling
 title: Reference til drift og udvikling
 description: Find oplysninger om lagring og gendannelse af klientoutput, MCP-godkendelse og migrering.
 navOrder: 90
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "68cd45789e48"
-translatedFrom: "ffc21f201516"
+revision: "4f8d061f1376"
+translatedFrom: "229685a8abae"
 ---
 
 ## Gem og gendan resultater {#成果物の保存-復旧の仕様}
@@ -85,7 +85,7 @@ translatedFrom: "ffc21f201516"
 >     }
 >   }
 >   ```
->   Når det er uklart, om jobbet blev accepteret, indeholder renderingsfejl `admissionUncertain` og `idempotencyKey` samt id’et for det relevante input, den gemte revision eller det gentagne job. Når et job-id er kendt, kan du fortsat følge jobbet med `jobId` og `lastStatus`. Hvis `lastStatus` er null, har klienten endnu ikke læst status.
+>   Når det er uklart, om jobbet blev accepteret, indeholder renderingsfejl `admissionUncertain` og `idempotencyKey` samt id’et for det relevante input, den gemte version eller det gentagne job. Når et job-id er kendt, kan du fortsat følge jobbet med `jobId` og `lastStatus`. Hvis `lastStatus` er null, har klienten endnu ikke læst status.
 > - **Job afsluttet med fejl, f.eks. en LaTeX-fejl (afslutningskode `2`).** `result` indeholder jobdata og gemte stier. Svaret indeholder `success: false`.
 
 ## Migrering og gendannelse af tidligere versioner {#旧版からの移行と特殊復旧}
@@ -94,23 +94,23 @@ Ved opgradering fra v1.7.4 til og med v1.7.8 skal du først køre forhåndskontr
 
 > [!DETAILS] 履歴資料　Migrer et ældre opdateringsværktøj, og løs udpakningsfejl
 >
-> ### Forberedelse til opdatering fra ældre versioner · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Forberedelse til opdatering fra ældre versioner (≤ v1.6.9) {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > Denne vejledning dækker ikke direkte opgradering fra v1.0.0–v1.1.6 / v1.3.0. Bevar den gamle server og dens data, og [konfigurer en separat server](/da/docs/self-hosting/#初回導入の順序).
 >
-> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3** — Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > Angiv i `/etc/latex-renderer/update-manager.env` en eksisterende konto uden root-rettigheder for `UPDATE_DEPLOY_USER`. Den skal have adgang til udrulning og et andet UID end `latex-renderer-update`.
 >
 > Ved installation af v1.3.3–v1.3.4 skal udrulningskontoen kunne køre `$HOME/.local/share/pnpm/bin/pnpm` i version `11.24.0`.
 >
-> **v1.2.x / v1.3.1–v1.3.9** · Installer disse pakker før den første opdatering. v1.7.3 kræver `/usr/bin/bsdtar`.
+> **v1.2.x / v1.3.1–v1.3.9** — Installer disse pakker før den første opdatering. v1.7.3 kræver `/usr/bin/bsdtar`.
 >
 > ```bash
 > sudo apt-get install acl libarchive-tools unzip
 > ```
 >
-> **v1.2.x / v1.3.1–v1.6.9** · Brug kommandoerne nedenfor til at oprette og kontrollere sikkerhedskopien i stedet for at bruge administrationssiden.
+> **v1.2.x / v1.3.1–v1.6.9** — Brug kommandoerne nedenfor til at oprette og kontrollere sikkerhedskopien i stedet for at bruge administrationssiden.
 >
 > Gem lagerindhold og konfiguration separat før hvert trin. Kontrollér det nye arkiv fra `BACKUP_DIRECTORY` med den installerede version, du har tillid til. Vent på `restore_test.completed`. v1.2.x sikkerhedskopierer kun SQLite.
 >
@@ -131,11 +131,11 @@ Ved opgradering fra v1.7.4 til og med v1.7.8 skal du først køre forhåndskontr
 > sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
 > ```
 >
-> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → Opdateringer → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+> **v1.3.1–v1.3.2 → v1.3.3** — Admin Web → Opdateringer → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
 >
 > Webappen og API'et får ikke sudo-rettigheder eller GitHub-tokens.
 >
-> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
+> **v1.3.3** — `User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current
@@ -205,11 +205,11 @@ Ved opgradering fra v1.7.4 til og med v1.7.8 skal du først køre forhåndskontr
 
 > [!DETAILS] Regler for deling og opbevaring
 >
-> - Webappen (`/app/`), CLI, det offentlige API, Local MCP og Remote MCP deler hver brugers projekter og historik med uforanderlige revisioner. Flere API-nøgler eller tjenestekonti for samme bruger kan læse og opdatere dem. Du kan også bruge midlertidige input og job uden at gemme dem i et projekt.
-> - Kombinationen af input, hoveddokument, motor og outputformater identificerer revisionen. Revisioner med forskelligt output kan dele input. Formater valgt under **Konverter igen** gælder kun for den pågældende kørsel. Vælg de oprindelige indstillinger for at bruge revisionens gemte output.
-> - **Sletning af projekt.** Når sletningen er gennemført, forsvinder projektet. Samme transaktion sletter kladden, rydder ændringsbeskrivelser og PDF-gennemgangsnoter og fjerner dokumentbetingelser, som ingen ændring eller gennemgang henviser til. Teksten i refererede betingelser samt revisions-, gennemgangs- og auditposter bevares. For projekter slettet før migrering 034 behandler planlagt oprydning op til 100 projekter pr. kørsel på samme måde.
-> - **Inputfiler og kvote.** ZIP-filer, som aktive revisioner, kladder eller bevarede job bruger, kan bevares efter deres udløb. Efter udløb kan automatisk oprydning fjerne en ZIP-fil, når aktive referencer og backupbeskyttelse ophører. Ved en tilladt sletteanmodning fra en administrator fjerner oprydningen filen. Projektmetadata tæller ikke med i kvoten. Inputfilens størrelse tæller med, indtil filen er slettet.
-> - **Databaserækker for input.** Som standard kan en række fjernes 30 dage efter filsletning (`SOURCE_HISTORY_RETENTION_DAYS`). Oprydning sletter op til 1.000 rækker pr. kørsel. Referencer fra revisioner af slettede projekter eller stadig gyldige poster for gentagne anmodninger bevarer rækken. Rækker med slettede filer bruger ingen kvote.
+> - Webappen (`/app/`), CLI, det offentlige API, Local MCP og Remote MCP deler hver brugers projekter og historik med uforanderlige versioner. Flere API-nøgler eller tjenestekonti for samme bruger kan læse og opdatere dem. Du kan også bruge midlertidige input og job uden at gemme dem i et projekt.
+> - Kombinationen af input, hoveddokument, motor og outputformater identificerer versionen. Versioner med forskelligt output kan dele input. Formater valgt under **Konverter igen** gælder kun for den pågældende kørsel. Vælg de oprindelige indstillinger for at bruge versionens gemte output.
+> - **Sletning af projekt.** Når sletningen er gennemført, forsvinder projektet. Samme transaktion sletter kladden, rydder ændringsbeskrivelser og PDF-gennemgangsnoter og fjerner dokumentbetingelser, som ingen ændring eller gennemgang henviser til. Teksten i refererede betingelser samt versions-, gennemgangs- og auditposter bevares. For projekter slettet før migrering 034 behandler planlagt oprydning op til 100 projekter pr. kørsel på samme måde.
+> - **Inputfiler og kvote.** ZIP-filer, som aktive versioner, kladder eller bevarede job bruger, kan bevares efter deres udløb. Efter udløb kan automatisk oprydning fjerne en ZIP-fil, når aktive referencer og backupbeskyttelse ophører. Ved en tilladt sletteanmodning fra en administrator fjerner oprydningen filen. Projektmetadata tæller ikke med i kvoten. Inputfilens størrelse tæller med, indtil filen er slettet.
+> - **Databaserækker for input.** Som standard kan en række fjernes 30 dage efter filsletning (`SOURCE_HISTORY_RETENTION_DAYS`). Oprydning sletter op til 1.000 rækker pr. kørsel. Referencer fra versioner af slettede projekter eller stadig gyldige poster for gentagne anmodninger bevarer rækken. Rækker med slettede filer bruger ingen kvote.
 > - **Gendannelse.** Brugere kan ikke fortryde en projektsletning. Tidligere sikkerhedskopier kan indeholde de data, der fandtes ved kopieringen, så længe kopierne beholdes. [Opret, verificer og gendan sikkerhedskopier](/da/docs/backups/)
 
 ## Grænsefladesprog {#表示言語}
@@ -239,11 +239,11 @@ Efter gendannelse af databasen kan eksportpositionen (`export_database_id`, ræk
 
 1. Stop tjenester og timere for eksport og oprydning under undersøgelsen og gendannelsen.
 2. Bevar den gendannede database, eksisterende krypterede eksporter og alle nuværende og ældre kontrolpunktfiler separat. Kontroller integritet, fremmednøgler og migreringstilstand i den gendannede database.
-3. Hvis der ikke findes et kompatibelt kontrolpunkt, og du vil eksportere de tilgængelige rækker igen, skal du flytte kontrolpunktfilerne væk fra de aktive stier. Kontroller også stien til `AUDIT_EXPORT_CHECKPOINT`, hvis den er angivet. Bevar revisionsrækkerne, SQLite-sekvenserne og `export.lock`.
+3. Hvis der ikke findes et kompatibelt kontrolpunkt, og du vil eksportere de tilgængelige rækker igen, skal du flytte kontrolpunktfilerne væk fra de aktive stier. Kontroller også stien til `AUDIT_EXPORT_CHECKPOINT`, hvis den er angivet. Bevar versionsrækkerne, SQLite-sekvenserne og `export.lock`.
 4. Udfør en manuel eksport med produktionstjenestens loginoplysninger. Kontroller, at outputtet kan dekrypteres, og at et nyt kontrolpunkt i format 3 er oprettet, før du genstarter timerne.
 
 Kun rækker, som er til stede i den gendannede database, bliver eksporteret igen. Brug `export_database_id`, `export_sequence` og `export_token` sammen for at identificere dubletter. Dato og klokkeslæt identificerer ikke alene en række.
 
 ## Signeringsnøgler til billetter {#ticket-keys}
 
-`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Brug standardmappen ticket-keys uden TICKET_SIGNING_KEY_FILE. Skift nøgle i serveropsætningen. `sudo n624-latex server ticket-keys status --format text`
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Brug standardmappen ticket-keys uden TICKET_SIGNING_KEY_FILE. Rotér nøglen i serveropsætningen. `sudo n624-latex server ticket-keys status --format text`

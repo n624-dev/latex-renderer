@@ -4,10 +4,10 @@ category: Fehlerbehebung und Sicherheit
 title: Sicherheit von Konten und Dokumenten
 description: Schützen Sie Zugangsdaten und hochgeladene Dateien und lernen Sie die Zugriffsgrenzen für Renderer und Verwaltung kennen.
 navOrder: 71
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "038c1a9493ba"
-translatedFrom: "54f4a17de4dc"
+revision: "dfaaf1f35b19"
+translatedFrom: "2ab665266fea"
 ---
 
 - Wurde ein API-Schlüssel offengelegt, lassen Sie ihn unverzüglich von der Administration widerrufen und ersetzen.
@@ -43,4 +43,4 @@ Alle LaTeX-Quellen und Anhänge gelten als nicht vertrauenswürdige Eingaben. Sy
 
 ## Signaturschlüssel für Tickets {#ticket-keys}
 
-Wechseln Sie den Schlüssel in der Servereinrichtung. Entfernen Sie den alten Schlüssel im Normalfall nach 35 Minuten. Bei einem Leck muss der Eigentümer ihn sofort unter Verwaltung → System sperren. Seine offenen Tickets werden ungültig. `n624-latex admin ticket-keys revoke --help`
+Rotieren Sie den Schlüssel in der Servereinrichtung. Entfernen Sie den alten Schlüssel im Normalfall nach 35 Minuten. Bei einem Leck muss der Eigentümer ihn sofort unter Verwaltung → System sperren. Seine offenen Tickets werden ungültig. `n624-latex admin ticket-keys revoke --help`

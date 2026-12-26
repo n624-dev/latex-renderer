@@ -4,10 +4,10 @@ category: Web og CLI
 title: Hent PDF, PNG og SVG
 description: Gem PDF-filen, hent sidebilleder, og eksportér formler og TikZ-figurer til SVG eller gentag udtrækket.
 navOrder: 55
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.5.0"
-revision: "01bacf4964c4"
-translatedFrom: "dd06b3f4aaa9"
+revision: "08861e4722b8"
+translatedFrom: "1d5631962c95"
 ---
 
 ## Åbn og gem en PDF {#pdf-を開く-保存する}
@@ -69,6 +69,6 @@ n624-latex jobs retry-svg <jobId> --output .render
 **Betingelser og antal forsøg**
 - Du har **højst 8 forsøg** inklusive det første, så længe det oprindelige input og den færdige PDF er tilgængelige, og serverens TeX-miljø ikke er ændret. Nye forsøg forlænger ikke filernes opbevaringstid.
 - Hvis problemet fortsætter, se diagnostikken på resultatsiden eller i `.render/svg/errors.json`.
-- Hvis TeX-miljøet ændres (`SVG_RUNTIME_CHANGED`), kan du oprette PDF og SVG i et nyt job på nettet. Den tidligere PDF er stadig tilgængelig. Hvis muligheden mangler, skal du [starte en ny konvertering fra det oprindelige dokument eller en gemt revision](/da/docs/web/#以前の文書や結果を開く).
+- Hvis TeX-miljøet ændres (`SVG_RUNTIME_CHANGED`), kan du oprette PDF og SVG i et nyt job på nettet. Den tidligere PDF er stadig tilgængelig. Hvis muligheden mangler, skal du [starte en ny konvertering fra det oprindelige dokument eller en gemt version](/da/docs/web/#以前の文書や結果を開く).
 
 Se også [Hent og prøv igen via HTTP-API'et](/da/docs/api/#pdfの先行公開とsvgの再試行) og [specifikationen for behandling af output](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-output-stages.md).

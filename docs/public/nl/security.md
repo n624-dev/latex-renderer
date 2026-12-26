@@ -4,10 +4,10 @@ category: Problemen oplossen en beveiliging
 title: Beveiliging van accounts en documenten
 description: Bescherm inloggegevens en ingezonden bestanden en lees hoe de toegang tot de renderer en het beheer is afgebakend.
 navOrder: 71
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "8ed59edc48cf"
-translatedFrom: "54f4a17de4dc"
+revision: "8929324f3ab3"
+translatedFrom: "2ab665266fea"
 ---
 
 - Vraag de beheerder onmiddellijk om een gelekte API-sleutel in te trekken en een nieuwe uit te geven.
@@ -43,4 +43,4 @@ Openbare documentatie en downloads, afgeschermde pagina's (`/app/` en `/admin/`)
 
 ## Ondertekeningssleutels voor tickets {#ticket-keys}
 
-Vervang de sleutel in de serverconfiguratie. Verwijder de oude sleutel normaal gesproken na 35 minuten. Bij een lek moet de eigenaar de sleutel direct intrekken via Beheer → Systeem. Openstaande tickets met die sleutel vervallen. `n624-latex admin ticket-keys revoke --help`
+Roteer de sleutel in de serverconfiguratie. Verwijder de oude sleutel normaal gesproken na 35 minuten. Bij een lek moet de eigenaar de sleutel direct intrekken via Beheer → Systeem. Openstaande tickets met die sleutel vervallen. `n624-latex admin ticket-keys revoke --help`

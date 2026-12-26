@@ -1,10 +1,12 @@
 export const english = {
+  automaticNode: "Node.js is installed automatically.",
+  requestRetryAt: "Your request was declined. You can apply again from {date}.",
   showPassword: "Show password",
   hidePassword: "Hide password",
   requestAccess: "Request access",
   requestIntro: "You’re signed in, but you don’t have access yet. Request access and you can start once an administrator approves your request.",
   requestWaiting: "We received your request. Please wait for an administrator to approve it, then sign in again.",
-  requestDeclined: "Your request wasn’t approved. Contact an administrator if you need help. You can try again in 7 days.",
+  requestDeclined: "Your request wasn’t approved. Contact an administrator if you need help.",
   requestFull: "We can’t accept requests right now. Please try again later.",
   requestOtherAccount: "Sign in with another account",
   menu: "Menu",
@@ -60,7 +62,7 @@ export const english = {
   homeSignIn:
     "To use the web app, sign in with the account provided by your administrator.",
   webApp: "Web app",
-  aiIntegrations: "AI integrations",
+  aiIntegrations: "AI connections",
   homeMethods: "Choose how to use it: {web}, {cli}, {ai}, or {api}.",
   homeFailure:
     "If compilation fails, you can inspect the logs and structured error details.",
@@ -107,7 +109,7 @@ export const english = {
   statusItem: "{label}: {state}",
   cliName: "Command line",
   cliUse: "Convert local files with one command.",
-  externalName: "Integrations",
+  externalName: "AI connections",
   externalUse: "Create and convert documents in supported apps.",
   apiUse: "Convert documents from your own program.",
   os: "Operating system",

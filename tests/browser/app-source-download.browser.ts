@@ -458,9 +458,7 @@ it("downloads a Source with its results and the Source ZIP of a saved revision",
     .prepare("UPDATE sources SET one_off_download=0 WHERE id=?")
     .run(input.id);
   await page.reload();
-  await page
-    .getByText("This source is not eligible for one-off downloads.")
-    .waitFor();
+  await page.getByText("You can’t save these input files here.").waitFor();
   expect(await both.count()).toBe(0);
   const projectId = newId("project");
   const revisionId = newId("revision");
@@ -494,7 +492,7 @@ it("shows a single file for a standalone Source and localizes its unavailable re
   const page = await openPage(userId, "ja");
   const input = await source([tex]);
   await page.goto(origin + input.path);
-  await page.getByRole("heading", { name: "入力ファイル" }).waitFor();
+  await page.getByRole("heading", { name: "main.tex" }).waitFor();
   await page.getByText(/^.+まで保存$/).waitFor();
   await downloaded(
     page.getByRole("link", { name: "保存: main.tex" }),
@@ -529,7 +527,9 @@ it("shows a single file for a standalone Source and localizes its unavailable re
     .run(ineligible.id);
   await page.goto(origin + ineligible.path);
   await page
-    .getByText("このソースは単発ダウンロードの対象外です。", { exact: true })
+    .getByText("この変換の入力ファイルはここからは保存できません。", {
+      exact: true,
+    })
     .waitFor();
   expect(await zip.count()).toBe(0);
   const denied = await page.request.get(

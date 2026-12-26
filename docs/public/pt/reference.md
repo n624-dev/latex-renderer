@@ -4,10 +4,10 @@ category: Operações e desenvolvimento
 title: Referência de operações e desenvolvimento
 description: Consulte detalhes de armazenamento e recuperação do cliente, autenticação MCP e procedimentos de migração.
 navOrder: 90
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "f61aa3c18439"
-translatedFrom: "ffc21f201516"
+revision: "80675cc975d1"
+translatedFrom: "229685a8abae"
 ---
 
 ## Armazenar e recuperar resultados {#成果物の保存-復旧の仕様}
@@ -94,23 +94,23 @@ Da v1.7.4 à v1.7.8, faça a verificação prévia e atualize primeiro o Updater
 
 > [!DETAILS] 履歴資料　Migrar um atualizador antigo e resolver erros de extração
 >
-> ### Requisitos para atualizar a partir de versões anteriores · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Requisitos para atualizar a partir de versões anteriores (≤ v1.6.9) {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > Este guia não abrange a atualização de v1.0.0–v1.1.6 / v1.3.0 no mesmo servidor. Preserve o servidor antigo e os dados e [configure um servidor separado](/pt/docs/self-hosting/#初回導入の順序).
 >
-> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3** — Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > Em `/etc/latex-renderer/update-manager.env`, defina `UPDATE_DEPLOY_USER` como uma conta existente sem privilégios de root, com credenciais de implantação e UID diferente do de `latex-renderer-update`.
 >
 > Para implantar v1.3.3–v1.3.4, a conta de implantação deve conseguir executar `$HOME/.local/share/pnpm/bin/pnpm` na versão `11.24.0`.
 >
-> **v1.2.x / v1.3.1–v1.3.9** · Instale estes pacotes antes da primeira atualização. A versão v1.7.3 requer `/usr/bin/bsdtar`.
+> **v1.2.x / v1.3.1–v1.3.9** — Instale estes pacotes antes da primeira atualização. A versão v1.7.3 requer `/usr/bin/bsdtar`.
 >
 > ```bash
 > sudo apt-get install acl libarchive-tools unzip
 > ```
 >
-> **v1.2.x / v1.3.1–v1.6.9** · Use os comandos abaixo em vez do painel de administração para criar e verificar o backup.
+> **v1.2.x / v1.3.1–v1.6.9** — Use os comandos abaixo em vez do painel de administração para criar e verificar o backup.
 >
 > Antes de cada etapa, guarde à parte o conteúdo do armazenamento e a configuração. Verifique o novo arquivo em `BACKUP_DIRECTORY` com a versão de confiança instalada. Aguarde `restore_test.completed`. A v1.2.x só inclui SQLite na cópia de segurança.
 >
@@ -131,11 +131,11 @@ Da v1.7.4 à v1.7.8, faça a verificação prévia e atualize primeiro o Updater
 > sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
 > ```
 >
-> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → Atualizações → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+> **v1.3.1–v1.3.2 → v1.3.3** — Admin Web → Atualizações → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
 >
 > A web e a API não recebem privilégios sudo nem tokens do GitHub.
 >
-> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
+> **v1.3.3** — `User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current
@@ -246,4 +246,4 @@ Somente as linhas presentes no banco restaurado serão reexportadas. Para compar
 
 ## Chaves de assinatura de tickets {#ticket-keys}
 
-`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Use a pasta padrão ticket-keys sem TICKET_SIGNING_KEY_FILE. Troque a chave na configuração do servidor. `sudo n624-latex server ticket-keys status --format text`
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Use a pasta padrão ticket-keys sem TICKET_SIGNING_KEY_FILE. Rode a chave na configuração do servidor. `sudo n624-latex server ticket-keys status --format text`

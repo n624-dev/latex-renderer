@@ -4,15 +4,15 @@ category: Web・CLI
 title: PDF・PNG・SVG を取得する
 description: PDF の保存、ページ画像の取得、数式や TikZ の SVG 出力と再試行の手順です。
 navOrder: 55
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.5.0"
-revision: "dd06b3f4aaa9"
+revision: "1d5631962c95"
 ---
 
 ## PDF を開く・保存する
 
 - **Web アプリ**：[履歴](/app/history/)から対象の文書を選び、結果画面の成果物一覧から `result.pdf` を開きます（PDF＋SVG を指定した場合も、PDF は完成した時点で先に取得できます）。
-- **CLI**：表示された `<jobId>` を指定してダウンロードします（`--pdf-only` を付けると SVG の完了を待たずに PDF を取得します）。別の文書の成果物を上書きしないよう、必要に応じて専用の `--output` フォルダを指定してください。
+- **CLI**：表示された `<jobId>` を指定してダウンロードします（`--pdf-only` を付けると SVG の完了を待たずに PDF を取得します）。別の文書の成果物を上書きしないよう、必要に応じて専用の `--output` フォルダーを指定してください。
 
 ```sh
 n624-latex jobs download <jobId> --pdf-only --output .render
@@ -68,6 +68,6 @@ n624-latex jobs retry-svg <jobId> --output .render
 **再試行の条件と上限**：
 - 元の入力データと確定 PDF が残っており、サーバーの TeX 実行環境（Runtime）が変わっていない場合に、初回を含めて**最大 8 回**まで実行できます（再試行しても成果物の保存期限は延長されません）。
 - 失敗が続く場合は、結果画面の診断表示または `.render/svg/errors.json` を確認してください。
-- TeX環境が変わった場合（`SVG_RUNTIME_CHANGED`）、Webで操作が表示されれば、新しいジョブでPDFとSVGを生成できます。前のPDFは引き続き取得できます。操作が表示されない場合は、[元の文書や保存済みの改訂から新しく変換](/docs/web/#以前の文書や結果を開く)してください。
+- TeX環境が変わった場合（`SVG_RUNTIME_CHANGED`）、Webで操作が表示されれば、新しいジョブでPDFとSVGを生成できます。前のPDFは引き続き取得できます。操作が表示されない場合は、[元の文書や改訂から新しく変換](/docs/web/#以前の文書や結果を開く)してください。
 
-関連資料：[HTTP API からの成果物取得と再試行](/docs/api/#pdfの先行公開とsvgの再試行) · [出力処理の実装仕様](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-output-stages.md)
+関連資料：[HTTP API からの成果物取得と再試行](/docs/api/#pdfの先行公開とsvgの再試行)、[出力処理の実装仕様](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-output-stages.md)

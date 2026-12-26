@@ -2,6 +2,7 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    myEdits: "我的修改（未保存）",
     extraFonts: "附加字体",
     fontRequirement: "需要 LuaLaTeX 或 XeLaTeX。可变字体仅支持 LuaLaTeX。最多 16 个文件，共 64 MiB。",
     fontEmpty: "没有附加字体。",
@@ -118,7 +119,6 @@ export default {
     mainFile: "{path}（主文件）",
     stalePdf: "当前显示草稿 {version} 的 PDF，其中不含最新修改。",
     currentPdf: "草稿 {version} 的 PDF",
-    connectionFailed: "无法连接到服务器。",
     saving: "正在保存…",
     saved: "草稿已保存",
     unsaved: "有未保存的修改",

@@ -1,18 +1,18 @@
 ---
 slug: mcp
 category: AI en MCP
-title: ChatGPT of Claude verbinden
+title: AI-verbindingen (Deze site)
 description: Verbind Remote MCP via OAuth of werk rechtstreeks met lokale bestanden via Local MCP.
 navOrder: 45
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "efd792d1ffeb"
-translatedFrom: "97ce9f174373"
+revision: "4c18ed01e50c"
+translatedFrom: "7208b0ee3c3b"
 ---
 
-## Verbinding maken via Remote MCP {#通常はremote-mcpを使う}
+Volg deze stappen als je een account op deze site hebt. [AI-verbindingen (Je eigen server)](/nl/docs/ai-connections/)
 
-Zie [AI-verbindingen](/nl/docs/ai-connections/) voor toegang tot je eigen server via de openbare gateway.
+## Verbinding maken via Remote MCP {#通常はremote-mcpを使う}
 
 Gebruik **Remote MCP** om ChatGPT of Claude (web of desktop) met de server te verbinden. Je hebt een account met toegang tot de webapp nodig, maar geen API-sleutel. Zie [Werken met lokale bestanden](#ローカルファイルを直接扱う) als je een lokale map wilt lezen of er bestanden wilt opslaan.
 
@@ -29,7 +29,7 @@ Gebruik **Remote MCP** om ChatGPT of Claude (web of desktop) met de server te ve
 
 ### Opgeslagen TeX verder bewerken {#保存したtexを続けて編集する}
 
-Lees `get_authoring_guide` · `remote`. Kies de revisie met `get_project`. Lees met `list_project_revision_files` en `get_project_revision_file` alle benodigde bestanden tot het einde via `nextOffset`.
+Lees `get_authoring_guide`, `remote`. Kies de revisie met `get_project`. Lees met `list_project_revision_files` en `get_project_revision_file` alle benodigde bestanden tot het einde via `nextOffset`.
 
 Geef `conditions.version` uit `get_project_document_state` als `conditionsVersion` door aan `update_project_file` of `save_project_draft`. Gebruik bij `conditions: null` de waarde `conditionsVersion: null`.
 
@@ -90,7 +90,7 @@ Stuur de tekst naar de assistent om PDF en SVG te genereren, fouten te onderzoek
 > - **Identiteit en rechten.** `get_profile` retourneert alleen een stabiel, ondoorzichtig ID van de aangemelde gebruiker. Dit blijft hetzelfde bij tokenvernieuwing en opnieuw verbinden en bevat geen e-mailadres of weergavenaam. Elke tool vermeldt zijn OAuth-scopes in de lijst en controleert ze bij uitvoering.
 > - **Invoer maken en limieten**
 >   - Roep voor een kleine set bestanden `create_source` aan met tekst of base64. De maxima zijn 4 MiB totaal, 1 MiB per bestand en 100 bestanden. Lagere serverlimieten hebben voorrang. Ook de uiteindelijke ZIP wordt gecontroleerd.
->   - `import_source_attachment` · `archiveReceipt` geeft de zipnaam (`null` indien onbekend) en SHA-256, `source.paths` de paden. `receipts` geeft naam, pad en SHA-256 per los bestand. `nonUtf8Paths` noemt teksten met ongeldige UTF-8. Ontbreekt dit veld, dan is geen controle vastgelegd. De bytes blijven behouden.
+>   - `import_source_attachment` — `archiveReceipt` geeft de zipnaam (`null` indien onbekend) en SHA-256, `source.paths` de paden. `receipts` geeft naam, pad en SHA-256 per los bestand. `nonUtf8Paths` noemt teksten met ongeldige UTF-8. Ontbreekt dit veld, dan is geen controle vastgelegd. De bytes blijven behouden.
 >   - Reserveer een grotere ZIP met `begin_source_upload`, stuur base64-delen van maximaal 512 KiB met `upload_source_chunk` op volgorde van offset en sluit af met `finalize_source_upload`. De standaardlimieten zijn 20 MiB per ZIP, 100 MiB uitgepakt, 500 bestanden en 20 MiB per bestand. Onvoltooide uploads verlopen na 10 minuten. Raadpleeg `get_renderer_capabilities` voor de directe limieten `directBytes`, `directFiles`, `directFileBytes` en de ZIP-limieten `uploadBytes`, `files`, `fileBytes`.
 >   - Als een bestandswijziging in een revisie de groottelimiet overschrijdt, vermeldt de fout de limiet in bytes en verwijst deze naar uploaden in delen. Als `finalize_source_upload` een ZIP weigert wegens overschrijding van een limiet, worden de reservering en de delen direct verwijderd.
 >   - `update_source_file` en `delete_source_file` behouden de eerdere invoer en geven een nieuwe onveranderlijke revisie terug. Invoer uit Remote MCP is rechtstreeks te renderen met `sourceId`. Gebruik `create_source_ref` alleen om een `sourceRef` te maken als je toegang voor dezelfde eigenaar gedurende 15 minuten wilt overdragen aan een andere interface.
@@ -105,11 +105,11 @@ Stuur de tekst naar de assistent om PDF en SVG te genereren, fouten te onderzoek
 > - `get_render_manifest` — Bekijk invoer, omstandigheden en metingen per fase. Stel `limit` in en geef `page.nextOffset` als `offset` door voor de volgende pagina. Een hash alleen garandeert geen reproduceerbaarheid. PDF en SVG kunnen verschillen.
 > - **Limieten en fouten.** Bij overschrijding van het maximum per minuut voor een tool wordt `REMOTE_MCP_RATE_LIMIT` (status `429`) geretourneerd, met het aantal te wachten seconden in zowel `structuredContent` als de standaard-`content`. Taken en invoer van anderen worden behandeld alsof ze niet bestaan.
 
-`get_project_revision_jobs` · `{"account":true,"status":"failed","pageSize":20}` — Filter de taken van het account op status, inclusief eenmalige taken. Voorbeelden van concepten zijn uitgesloten. `pageSize` 1–50 · `nextCursor` → `cursor`
+Roep `get_project_revision_jobs` aan met `{"account":true,"status":"failed","pageSize":20}`. Filter de taken van het account op status, inclusief eenmalige taken. Voorbeelden van concepten zijn uitgesloten. Stel `pageSize` in op 1 tot 50 en geef `nextCursor` door als `cursor` voor de volgende pagina.
 
 Na automatisch opschonen blijven taken in de geschiedenis staan tot de bewaartermijn van de vermelding verstrijkt. Als `status` en `detailAccess` beide `expired` zijn, zijn de details niet meer beschikbaar.
 
-`create_project` · `idempotencyKey` — Blijft het antwoord uit, probeer het dan binnen 24 uur opnieuw met dezelfde naam en sleutel.
+Geef `idempotencyKey` door aan `create_project`. Blijft het antwoord uit, probeer het dan binnen 24 uur opnieuw met dezelfde naam en sleutel.
 
 ### Rechten per verbinding {#接続方式ごとの操作と権限}
 
@@ -148,7 +148,7 @@ Gebruik `n624-latex setup repair` om ongewijzigde registraties van het downloadb
 
 ## Local MCP-tools {#local-mcpのツール}
 
-Lees `get_authoring_guide` · `local`. Controleer diagnostiek en alle pagina’s (`get_render_status` → `previewPageCount`). Geef voor extra pagina’s `jobId`, `previewPages` en de waarde `structuredContent.result.outputDirectory` als `outputDirectory` door aan `download_render_artifacts`. Kies een eigen taakmap bij een onbekende of bezette bestemming. CLI-voorbeeld · `n624-latex jobs download <job-id> --output <job-output-directory> --preview-page 2 3`
+Lees `get_authoring_guide`, `local`. Controleer diagnostiek en alle pagina’s (`get_render_status` → `previewPageCount`). Geef voor extra pagina’s `jobId`, `previewPages` en de waarde `structuredContent.result.outputDirectory` als `outputDirectory` door aan `download_render_artifacts`. Kies een eigen taakmap bij een onbekende of bezette bestemming. CLI-voorbeeld, `n624-latex jobs download <job-id> --output <job-output-directory> --preview-page 2 3`
 
 | Tool                                                                                                       | Bewerking                                                                                                                       |
 | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
@@ -166,10 +166,10 @@ Lees `get_authoring_guide` · `local`. Controleer diagnostiek en alle pagina’s
 | `protect_project_revision` | Bescherming wijzigen (`render:create`) |
 | `apply_project_revision_cleanup` | Bevestigde verwijzingen verwijderen en actie vastleggen. Redenen voor behoud controleren. Selectie en `planHash` binnen 24 uur herhalen (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Verwijderingen binnen 24 uur bekijken met `projectId` en `planHash` (`render:project:read`) |
-| `get_project_output_retention` | [Bewaarinstellingen van projectresultaten tonen](/nl/docs/projects/#project-output-retention) · `render:project:state:read` |
-| `update_project_output_retention` | `hours` bepaalt de termijn voor nieuwe taken. `inherit` herstelt de huidige standaard. Controleer bij `target` eerst `plan.job` voordat je een taak wijzigt. Een kortere termijn kan direct verlopen. Controleer en leg de gevolgen uit. Herhaal pas na bevestiging met `planHash`. Na vrijgave kunnen resultaten direct verlopen. `release-all` heft alle extra bescherming op. De definitieve versie blijft beschermd. · `render:project:state:write` |
+| `get_project_output_retention` | [Bewaarinstellingen van projectresultaten tonen](/nl/docs/projects/#project-output-retention) (`render:project:state:read`) |
+| `update_project_output_retention` | `hours` bepaalt de termijn voor nieuwe taken. `inherit` herstelt de huidige standaard. Controleer bij `target` eerst `plan.job` voordat je een taak wijzigt. Een kortere termijn kan direct verlopen. Controleer en leg de gevolgen uit. Herhaal pas na bevestiging met `planHash`. Na vrijgave kunnen resultaten direct verlopen. `release-all` heft alle extra bescherming op. De definitieve versie blijft beschermd. (`render:project:state:write`) |
 | `get_project_final_version` | Definitieve versie en `selectionRevision` lezen (`render:project:state:read`) |
-| `update_project_final_version` | [Definitieve projectversie](/nl/docs/projects/#project-final-version) · `render:project:state:write` |
+| `update_project_final_version` | [Definitieve projectversie](/nl/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Gedeeld concept lezen (`render:draft:read`) |
 | `open_project_draft` / `apply_project_changes` / `save_project_draft` | Concept openen, bewerken en opslaan (`render:draft:write`) |
 | `render_project_draft` | Een voorbeeld van het gedeelde concept weergeven (`render:create` + `render:draft:write`) |
@@ -186,8 +186,8 @@ Lees `get_authoring_guide` · `local`. Controleer diagnostiek en alle pagina’s
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | PDF-voorbeelden bijsnijden of groeperen, posities opzoeken met SyncTeX of inspectierapporten vergelijken (`render:pdf:inspect`) |
 | `download_render_artifacts`                                                                                | PDF, SVG, logboeken en gestructureerde fouten downloaden (`render:read:own`) |
 | `download_source` | Slaat een bron voor een losse renderopdracht op als `<sourceId>.zip` of slaat met `path` één bestand op, met behoud van de relatieve mappenstructuur onder `outputDirectory` (standaard `.render`). Controleert de grootte en SHA-256 en geeft `OUTPUT_CONFLICT` terug als de bestemming al bestaat. Vereist `render:read:own` en een Renderer die het downloaden van bronnen ondersteunt. |
-| `cancel_render`                                                                                            | Een actieve taak annuleren · `render:read:own` + `render:create` |
-| `delete_render`                                                                                            | Een voltooide taak verwijderen · `render:read:own` + `render:create` |
+| `cancel_render`                                                                                            | Een actieve taak annuleren, `render:read:own` + `render:create` |
+| `delete_render`                                                                                            | Een voltooide taak verwijderen, `render:read:own` + `render:create` |
 
 > [!DETAILS] Conventies voor Local MCP-tools
 >
@@ -226,7 +226,10 @@ Gebruik gerust aparte bestanden voor Regular en Bold van één familie. Kies uni
 - Remote — `create_render`
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
-Vereiste lettertypen controleren · `search_fonts` → `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` / `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` → `report` (Local `render:fonts:read` + `render:project:read`, Remote `mcp:read`).
+Roep `search_fonts` aan met `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` of `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` en lees `report` om lettertypen te controleren.
+
+- Local MCP (`render:fonts:read` + `render:project:read`)
+- Remote MCP (`mcp:read`)
 
 `get_render_diagnostics` → `diagnostics.missingFonts`.
 

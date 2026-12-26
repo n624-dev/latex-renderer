@@ -6,8 +6,8 @@ description: Kompilieren Sie TeX im Terminal und laden Sie PDF, Protokolle und V
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "1525a14b9e2c"
-translatedFrom: "7f0c9f8b450e"
+revision: "35bae3e781d1"
+translatedFrom: "c2338acf1948"
 ---
 
 Führen Sie im Ordner mit `main.tex` den Befehl `n624-latex main.tex` aus, um das PDF dort zu speichern. Bei der ersten Verwendung [installieren Sie die CLI](/de/docs/client/) und richten die Verbindung ein.
@@ -304,7 +304,7 @@ n624-latex projects cleanup-status <project-id> <planHash>
 
 Im Menü Jobs finden Sie die Produktionsdetails. Lassen Sie beim PDF-Vergleich ein SHA-256-Feld leer, um den Wert aus dem Manifest zu lesen. Der Befehl benötigt beide Hashwerte.
 
-`jobs list` · `render:read:own` · Nächste Seite — `--cursor <nextCursor>` · `--page-size` 1–100 (Standard 50)
+`jobs list` erfordert `render:read:own`. Für die nächste Seite verwenden Sie `--cursor <nextCursor>`. Für `--page-size` sind 1 bis 100 zulässig (Standard 50).
 
 Nach der automatischen Bereinigung bleiben Aufträge bis zum Ablauf der Aufbewahrungsfrist im Verlauf. Wenn `status` und `detailAccess` den Wert `expired` haben, sind keine Details mehr verfügbar.
 
@@ -379,19 +379,22 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 `--font <id>` — Schrift per ID wählen. Für weitere wiederholen. Zusätzliche Schriften erfordern LuaLaTeX oder XeLaTeX. Höchstens 16 Schriften auswählen (64 MiB).
 
 Regular und Bold derselben Familie können in separaten Dateien liegen. Datei- und Stilnamen müssen eindeutig sein. Stärke, Neigung oder Breite müssen sich unterscheiden. Wählen Sie eine variable Schrift als einzige ihrer Familie.
-`fonts list --cursor <nextCursor>` · `fonts disable <id>` · `fonts delete <id> --yes` · `fonts share <id> --yes`.
+- `fonts list --cursor <nextCursor>`
+- `fonts disable <id>`
+- `fonts delete <id> --yes`
+- `fonts share <id> --yes`
 
 - `render:fonts:read` — Schriften auflisten und prüfen
 - `render:fonts:write` — Schriften hochladen, deaktivieren und löschen
 - `render:fonts:share` — Für alle freigeben (nur Administratoren)
 
-- Benötigte Schriften prüfen (`render:fonts:read` + `render:project:read`) · `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+- Benötigte Schriften prüfen (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Nur für Administratoren (`render:fonts:write` + `render:fonts:share`)
-  - Schriftpaket exportieren · `fonts export pack.bin <id> [ids...]`
-  - Schriftpaket importieren · `fonts import pack.bin`
-  - Schriftspeicher prüfen · `fonts diagnose` → `plan`
-  - Abgelaufene Uploads entfernen · `fonts diagnose --repair <plan>`
+  - Schriftpaket exportieren — `fonts export pack.bin <id> [ids...]`
+  - Schriftpaket importieren — `fonts import pack.bin`
+  - Schriftspeicher prüfen — `fonts diagnose` → `plan`
+  - Abgelaufene Uploads entfernen — `fonts diagnose --repair <plan>`
 
 Prüfen Sie die Lizenz für Servernutzung, Einbettung und Freigabe. Laden Sie die Dateien einzeln ohne Archiv hoch.
 

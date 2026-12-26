@@ -1,3 +1,4 @@
+import { aiMessages } from "../packages/shared/src/ai-messages.js";
 import { cliCatalog } from "../apps/cli/src/messages.js";
 import { readdir, readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
@@ -92,6 +93,15 @@ function keyedBySource(messages: Catalog): Record<string, string> {
 }
 
 describe("display locale", () => {
+  it.each(displayLocales)(
+    "uses the connection page name throughout the web menus in %s",
+    (locale) => {
+      const name = aiMessages[locale].connections;
+      expect(siteCatalog(locale).aiIntegrations).toBe(name);
+      expect(siteCatalog(locale).externalName).toBe(name);
+      expect(adminCatalog(locale).aiIntegrations).toBe(name);
+    },
+  );
   it("checks web catalogues before English fallback", () => {
     expect(validateAppCatalogs()).toEqual([]);
     expect(validateAdminCatalogs()).toEqual([]);
@@ -171,10 +181,8 @@ describe("display locale", () => {
   it.each(displayLocales)(
     "describes the same emergency stop in the confirmation and CLI in %s",
     (locale) => {
-      const { lockdownEffect, emergencyLockdown, stopAllUse } =
-        adminCatalog(locale);
-      expect(lockdownEffect).toContain(emergencyLockdown);
-      expect(lockdownEffect).toContain(stopAllUse);
+      const { emergencyLockdown, stopAllUse } = adminCatalog(locale);
+      expect(stopAllUse.startsWith(emergencyLockdown)).toBe(false);
       expect(adminCliCatalog(locale).emergencyStop).toContain(stopAllUse);
     },
   );
@@ -192,6 +200,7 @@ describe("display locale", () => {
       for (const message of [
         app.historyDays,
         app.countRevisionsDate,
+        app.projectRevisionCount,
         app.storageLoseTex,
         admin.retryJobsCreated,
         admin.retentionDeletionList,
@@ -388,6 +397,18 @@ describe("display locale", () => {
       expect(file.match(/^\s*"([^"]+)":/gm), locale).toHaveLength(
         Object.keys(messages).length,
       );
+      expect(messages.optionalChatGptConnection, locale).toBe(
+        browserMessages[locale].connections,
+      );
+      expect(clientSetupMessages(locale).aiIntegrations, locale).toBe(
+        browserMessages[locale].connections,
+      );
+      expect(browserMessages[locale].enterCode).not.toContain("/oauth/relay");
+      expect(browserMessages[locale].allowConnection).not.toBe(
+        browserMessages[locale].confirm,
+      );
+      expect(browserMessages[locale].codeHint).toContain("8");
+      expect(messages.certificateMethod).not.toBe(messages.httpsMethod);
       expect(messages.retire, locale).not.toBe(messages.retireLegacyKey);
       if (locale === "en") expect(messages).toEqual(setupEnglish);
       else checkCatalog(locale, setupEnglish, messages);

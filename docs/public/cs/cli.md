@@ -6,8 +6,8 @@ description: Překládejte TeX v terminálu a stahujte PDF, protokoly a náhledy
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "1f4af1412047"
-translatedFrom: "7f0c9f8b450e"
+revision: "6a46a2d7e08f"
+translatedFrom: "c2338acf1948"
 ---
 
 Ve složce obsahující `main.tex` spusťte `n624-latex main.tex` a PDF se uloží do stejné složky. Při prvním použití [nainstalujte CLI](/cs/docs/client/) a nastavte připojení.
@@ -304,7 +304,7 @@ n624-latex projects cleanup-status <project-id> <planHash>
 
 V nabídce Jobs můžete zobrazit podrobnosti o vytvoření dokumentu. Při porovnávání PDF nechte pole SHA-256 prázdné pro načtení hodnoty z manifestu. Příkaz vyžaduje oba otisky.
 
-`jobs list` · `render:read:own` · Další stránka — `--cursor <nextCursor>` · `--page-size` 1–100 (výchozí hodnota 50)
+Příkaz `jobs list` vyžaduje `render:read:own`. Pro další stránku použijte `--cursor <nextCursor>`. Hodnota `--page-size` je 1 až 100 (výchozí 50).
 
 Po automatickém úklidu zůstávají úlohy v historii až do vypršení platnosti záznamu. Když mají `status` a `detailAccess` hodnotu `expired`, podrobnosti nejsou dostupné.
 
@@ -328,7 +328,7 @@ n624-latex jobs delete <jobId> --yes
 
 - **Stažení a čekání.** Tyto příkazy používají klíč API pro obnovení krátkodobého tokenu. `jobs download` vyčká na konec úlohy, než nahradí uloženou sadu. Při selhání nebo přerušení čekání zůstane původní sada zachována. `delete` lze použít jen u dokončených úloh.
 - **Uložení vstupu spolu s výstupy.** `jobs download --include-source` uloží k výstupům také původní ZIP vstupu jako `<sourceId>.zip`. Pokud vstup není dostupný, příkaz uvede důvod a nic neuloží.
-- **Zopakování celé úlohy.** `jobs retry` zařadí do fronty novou úlohu se vstupem, hlavním souborem, enginem a výstupy dokončené úlohy. Vyžaduje dosud uložený vstup a aktivní klíč pro vykreslování dané úlohy (i jeho nástupce po rotaci) s oprávněním `render:create`. Když do 24 hodin zopakujete stejné ID úlohy a `--idempotency-key`, získáte tutéž novou úlohu. Klíč má 16–200 písmen ASCII, číslic a znaků `.`, `_`, `:` nebo `-` a začíná písmenem nebo číslicí. Pokud ho vynecháte, CLI ho vygeneruje a uvede v chybě, když nemůže potvrdit přijetí. S `--json` obsahuje výsledek `jobId`, `retryOfJobId` a aktuální `status`. Návratový kód `0` znamená přijetí nebo úspěšné zopakování požadavku, `1` chybu CLI nebo API a `130` stisk Ctrl+C během odesílání. Dokončení ověříte příkazem `jobs get` s novým ID.
+- **Zopakování celé úlohy.** `jobs retry` zařadí do fronty novou úlohu se vstupem, hlavním souborem, enginem a výstupy dokončené úlohy. Vyžaduje dosud uložený vstup a aktivní klíč pro vykreslování dané úlohy (i jeho nástupce po obměně) s oprávněním `render:create`. Když do 24 hodin zopakujete stejné ID úlohy a `--idempotency-key`, získáte tutéž novou úlohu. Klíč má 16–200 písmen ASCII, číslic a znaků `.`, `_`, `:` nebo `-` a začíná písmenem nebo číslicí. Pokud ho vynecháte, CLI ho vygeneruje a uvede v chybě, když nemůže potvrdit přijetí. S `--json` obsahuje výsledek `jobId`, `retryOfJobId` a aktuální `status`. Návratový kód `0` znamená přijetí nebo úspěšné zopakování požadavku, `1` chybu CLI nebo API a `130` stisk Ctrl+C během odesílání. Dokončení ověříte příkazem `jobs get` s novým ID.
 - **Časový limit operace.** Nahrání, vykreslení a stažení mají společný limit 30 minut. Server může přijatou úlohu zpracovávat i potom. Pokračujte se stejným ID úlohy pomocí `jobs get` nebo `jobs download`.
 - **Stažení dalších náhledů PNG.** Na začátku se generuje jen první strana. Běžné stažení získá již vytvořené PNG. Použijte například `--preview-page 2 5`, chcete-li tyto strany vygenerovat, zkontrolovat jejich velikost a SHA-256 a uložit je. PDF se nepřekládá znovu a doba uchování se neprodlužuje.
 - **Dřívější stažení PDF a zopakování SVG.** U úlohy s PDF a SVG použijte `--pdf-only` pro stažení PDF bez čekání na SVG. Selže-li jen SVG, PDF zůstane k dispozici a výsledek je částečný. `retry-svg` zopakuje pouze extrakci. Je povoleno 8 pokusů včetně prvního bez prodloužení doby uchování. Pokud se prostředí změnilo, vytvořte novou úlohu. Viz [Stažení hotového PDF a opakování SVG](/cs/docs/api/#pdfの先行公開とsvgの再試行).
@@ -379,19 +379,22 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 `--font <id>` — Vyberte podle ID. Lze zadat opakovaně. Další písma vyžadují LuaLaTeX nebo XeLaTeX. Vyberte nejvýše 16 písem (64 MiB).
 
 V jedné rodině lze použít samostatné soubory Regular a Bold. Názvy souborů a stylů musí být různé. Musí se lišit tloušťka, sklon nebo šířka. Variabilní písmo vyberte jako jediné z dané rodiny.
-`fonts list --cursor <nextCursor>` · `fonts disable <id>` · `fonts delete <id> --yes` · `fonts share <id> --yes`.
+- `fonts list --cursor <nextCursor>`
+- `fonts disable <id>`
+- `fonts delete <id> --yes`
+- `fonts share <id> --yes`
 
 - `render:fonts:read` — Seznam a podrobnosti písem
 - `render:fonts:write` — Nahrávat, zakázat a mazat písma
 - `render:fonts:share` — Sdílet se všemi (jen správci)
 
-- Zkontrolovat potřebná písma (`render:fonts:read` + `render:project:read`) · `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+- Zkontrolovat potřebná písma (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Pouze správci (`render:fonts:write` + `render:fonts:share`)
-  - Exportovat balíček písem · `fonts export pack.bin <id> [ids...]`
-  - Importovat balíček písem · `fonts import pack.bin`
-  - Zkontrolovat úložiště písem · `fonts diagnose` → `plan`
-  - Odstranit prošlá nahrávání · `fonts diagnose --repair <plan>`
+  - Exportovat balíček písem — `fonts export pack.bin <id> [ids...]`
+  - Importovat balíček písem — `fonts import pack.bin`
+  - Zkontrolovat úložiště písem — `fonts diagnose` → `plan`
+  - Odstranit prošlá nahrávání — `fonts diagnose --repair <plan>`
 
 Ověřte, zda licence dovoluje použití na serveru, vložení a sdílení. Nahrávejte soubory jednotlivě bez archivu.
 

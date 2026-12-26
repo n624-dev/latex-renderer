@@ -6,8 +6,8 @@ description: Kompiler TeX i terminalen og hent PDF-filer, logger og forhåndsvis
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "6db878d239b4"
-translatedFrom: "7f0c9f8b450e"
+revision: "8c11f68d6052"
+translatedFrom: "c2338acf1948"
 ---
 
 I mappen med `main.tex` kjører du `n624-latex main.tex` for å lagre PDF-filen i samme mappe. Ved første gangs bruk, [installer CLI](/no/docs/client/) og sett opp tilkoblingen.
@@ -173,7 +173,7 @@ n624-latex render --source source_... --entrypoint reports/a.tex --output .rende
 n624-latex render --source source_... --entrypoint reports/b.tex --output .render/b
 ```
 
-Du kan også se når opplastede inndata utløper, vise filene og lagre den opprinnelige ZIP-filen eller én enkelt fil. Hvis det allerede finnes en fil med samme navn, stopper kommandoen uten å erstatte den. Bruk `projects source` for en revisjon av et lagret prosjekt.
+Du kan også se når opplastede inndata utløper, vise filene og lagre den opprinnelige ZIP-filen eller én enkelt fil. Hvis det allerede finnes en fil med samme navn, stopper kommandoen uten å erstatte den. Bruk `projects source` for en versjon av et lagret prosjekt.
 
 ```sh
 n624-latex source list [--cursor <nextCursor>]
@@ -190,9 +190,9 @@ n624-latex source download <sourceId> --file main.tex --output .render/source
 > - **Utelat utdatamappen.** Peker `--output` på en undermappe i prosjektet, utelates akkurat denne mappen fra neste ZIP. Mapper med lignende navn blir med. Prosjektroten kan ikke være mål.
 > - **Dupliserte opplastinger.** Har serveren en gyldig ZIP fra samme eier med samme SHA-256, returnerer den `uploadRequired: false` og hopper over overføringen. Bare eieren kan bruke inndata-ID-en i senere jobber.
 
-## Lagrede prosjekter og revisjoner {#保存projectと改訂}
+## Lagrede prosjekter og versjoner {#保存projectと改訂}
 
-Bruk CLI til å administrere og kompilere prosjekter og revisjoner på serveren på nytt. Nettappen, API-et, MCP og andre nøkler fra samme bruker deler prosjektene. Midlertidige operasjoner med `render` og `source upload` krever ikke at prosjektet lagres.
+Bruk CLI til å administrere og kompilere prosjekter og versjoner på serveren på nytt. Nettappen, API-et, MCP og andre nøkler fra samme bruker deler prosjektene. Midlertidige operasjoner med `render` og `source upload` krever ikke at prosjektet lagres.
 
 ```sh
 n624-latex projects list
@@ -207,8 +207,8 @@ n624-latex projects delete <projectId> --yes
 ```
 
 - **`create`** Hvis svaret uteblir, kjør `projects create` på nytt innen 24 timer med samme navn og nøkkel (`--idempotency-key`). Uten nøkkel lager CLI en og viser den ved tilkoblingsfeil.
-- **`save`** klargjør en mappe eller ZIP som inndata og lagrer en uforanderlig revisjon i prosjektet. Med `--svg` blir revisjonens opprinnelige utdata PDF og SVG.
-- **`render`** oppretter en jobb fra en lagret revisjon. Bare `--svg` overstyrer utdatainnstillingene. Hvis svaret på innsendingen går tapt, gjentar du kommandoen innen 24 timer med de samme valgene og verdien for `--idempotency-key` som vises i feilen. Bruk en ny nøkkel for å be om en ny jobb.
+- **`save`** klargjør en mappe eller ZIP som inndata og lagrer en uforanderlig versjon i prosjektet. Med `--svg` blir versjonens opprinnelige utdata PDF og SVG.
+- **`render`** oppretter en jobb fra en lagret versjon. Bare `--svg` overstyrer utdatainnstillingene. Hvis svaret på innsendingen går tapt, gjentar du kommandoen innen 24 timer med de samme valgene og verdien for `--idempotency-key` som vises i feilen. Bruk en ny nøkkel for å be om en ny jobb.
 - **`list`, `get` og `jobs`** godtar `--cursor` for å hente neste side.
 - **`delete`** skjuler prosjektet i listen. Eksisterende jobber slettes ikke med en gang.
 
@@ -283,7 +283,7 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 
 [Sluttversjon av et prosjekt](/no/docs/projects/#project-final-version)
 
-### Kontroller lagringsplass og rydd i revisjoner {#revision-cleanup}
+### Kontroller lagringsplass og rydd i versjoner {#revision-cleanup}
 
 ```sh
 n624-latex projects storage <project-id>
@@ -294,17 +294,17 @@ n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash
 n624-latex projects cleanup-status <project-id> <planHash>
 ```
 
-- **`storage`** viser størrelsen på kilder, resultater og reservasjoner, revisjonene, utkastene og jobbene som bruker hver kilde, og grensen for kontoen din. Faktisk diskbruk måles ikke.
-- **`plan-cleanup`** kontrollerer bare de valgte revisjonene og fjerner ingenting. En revisjon med tom `reasons` kan fjernes. `estimatedSourceBytes` er plassen som kan frigjøres senere. `sharedSourceBytes` blir værende fordi andre revisjoner, utkast eller jobber bruker de samme kildene.
-- **Revisjoner som beholdes.** Den nyeste og den godkjente revisjonen, revisjoner beskyttet med `protect`, revisjoner med registrert PDF-kontroll, startrevisjonen til et utkast og revisjoner som jobbhistorikken fortsatt viser til, kan ikke fjernes.
-- **`cleanup`** krever de samme revisjonene som planen og tilhørende `planHash`. Hvis referanser eller beskyttelse er endret siden da, fjernes ingenting, og årsakene vises. Plassen frigjøres når lagringstiden og sikkerhetskopibeskyttelsen er over. `cleanup-status` viser resultatet i 24 timer.
+- **`storage`** viser størrelsen på kilder, resultater og reservasjoner, versjonene, utkastene og jobbene som bruker hver kilde, og grensen for kontoen din. Faktisk diskbruk måles ikke.
+- **`plan-cleanup`** kontrollerer bare de valgte versjonene og fjerner ingenting. En versjon med tom `reasons` kan fjernes. `estimatedSourceBytes` er plassen som kan frigjøres senere. `sharedSourceBytes` blir værende fordi andre versjoner, utkast eller jobber bruker de samme kildene.
+- **Versjoner som beholdes.** Den nyeste og den godkjente versjonen, versjoner beskyttet med `protect`, versjoner med registrert PDF-kontroll, startversjonen til et utkast og versjoner som jobbhistorikken fortsatt viser til, kan ikke fjernes.
+- **`cleanup`** krever de samme versjonene som planen og tilhørende `planHash`. Hvis referanser eller beskyttelse er endret siden da, fjernes ingenting, og årsakene vises. Plassen frigjøres når lagringstiden og sikkerhetskopibeskyttelsen er over. `cleanup-status` viser resultatet i 24 timer.
 - **Tillatelser.** Kontroll og planlegging krever `render:project:read`, `cleanup` krever `render:project:delete`, og endring av beskyttelse krever `render:create`.
 
 ## Behandle jobber {#ジョブ操作}
 
 I Jobs-menyen kan du se produksjonsdetaljer. Når du sammenligner PDF-filer, kan du la et SHA-256-felt stå tomt for å lese verdien fra manifestet. Kommandoen krever begge verdiene.
 
-`jobs list` · `render:read:own` · Neste side — `--cursor <nextCursor>` · `--page-size` 1–100 (standard 50)
+`jobs list` krever `render:read:own`. Bruk `--cursor <nextCursor>` for neste side. Sett `--page-size` til 1–100 (standard 50).
 
 Etter automatisk opprydding blir jobbene i loggen til oppføringen utløper. Når både `status` og `detailAccess` er `expired`, er detaljene utilgjengelige.
 
@@ -379,19 +379,22 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 `--font <id>` — Velg etter ID. Gjenta for flere. Ekstra skrifter krever LuaLaTeX eller XeLaTeX. Velg opptil 16 skrifter (64 MiB).
 
 Regular og Bold i samme familie kan ha egne filer. Bruk unike filnavn og stilnavn. Vekt, helling eller bredde må være forskjellig. Velg en variabel skrift som den eneste i familien.
-`fonts list --cursor <nextCursor>` · `fonts disable <id>` · `fonts delete <id> --yes` · `fonts share <id> --yes`.
+- `fonts list --cursor <nextCursor>`
+- `fonts disable <id>`
+- `fonts delete <id> --yes`
+- `fonts share <id> --yes`
 
 - `render:fonts:read` — Vis og undersøk skrifter
 - `render:fonts:write` — Last opp, deaktiver og slett skrifter
 - `render:fonts:share` — Del med alle (kun administratorer)
 
-- Kontroller nødvendige skrifter (`render:fonts:read` + `render:project:read`) · `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+- Kontroller nødvendige skrifter (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Kun administratorer (`render:fonts:write` + `render:fonts:share`)
-  - Eksporter skriftpakke · `fonts export pack.bin <id> [ids...]`
-  - Importer skriftpakke · `fonts import pack.bin`
-  - Kontroller skriftlageret · `fonts diagnose` → `plan`
-  - Fjern utløpte opplastinger · `fonts diagnose --repair <plan>`
+  - Eksporter skriftpakke — `fonts export pack.bin <id> [ids...]`
+  - Importer skriftpakke — `fonts import pack.bin`
+  - Kontroller skriftlageret — `fonts diagnose` → `plan`
+  - Fjern utløpte opplastinger — `fonts diagnose --repair <plan>`
 
 Sjekk at lisensen tillater bruk på serveren, innebygging og deling. Last opp én fil om gangen uten arkiv.
 

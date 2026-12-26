@@ -1,3 +1,5 @@
+import { browserFetch, requestError } from "./request-error.js";
+import { formatStatusTime } from "../status-time.js";
 import { installPasswordField } from "./secret-field.js";
 import { recordSignIn } from "./login-link.js";
 import { displayError } from "./errors.js";
@@ -20,10 +22,11 @@ async function installLogin(): Promise<void> {
   );
   const get = { credentials: "same-origin", cache: "no-store" } as const;
   const showError = (error: unknown) => {
+    delete message.dataset.requestState;
     message.setAttribute("role", "alert");
     displayError(
       message,
-      error instanceof Error && !(error instanceof TypeError)
+      error instanceof Error
         ? error.message
         : text("signInError", "ログインできませんでした。"),
     );
@@ -33,8 +36,8 @@ async function installLogin(): Promise<void> {
     url: string,
     init: RequestInit = get,
   ): Promise<unknown> => {
-    const response = await fetch(url, init);
-    const data = await response.text();
+    const response = await browserFetch(url, init);
+    const data = await response.text().catch(requestError);
     let body: { error?: { message?: unknown; code?: string } } | null;
     try {
       body = data ? (JSON.parse(data) as typeof body) : {};
@@ -88,7 +91,16 @@ async function installLogin(): Promise<void> {
       "/auth/oidc/start?return_to=" + encodeURIComponent(target);
     if (query.get("request") === "1") {
       const present = (value: unknown) => {
-        const state = (value as { state: string }).state;
+        const { state, retryAt } = value as { state: string; retryAt?: string };
+        const retry =
+          typeof retryAt === "string" &&
+          formatStatusTime(
+            retryAt,
+            document.documentElement.lang,
+            undefined,
+            "minute",
+          );
+        message.setAttribute("role", "status");
         message.dataset.requestState = state;
         methods.replaceChildren();
         if (state === "available") {
@@ -120,10 +132,15 @@ async function installLogin(): Promise<void> {
                   "申請を受け付けました。管理者の承認をお待ちください。承認されたら、もう一度ログインすると使えます。",
                 )
               : state === "cooldown"
-                ? text(
-                    "requestDeclined",
-                    "申請は承認されませんでした。必要な場合は管理者に連絡してください。7日後にもう一度申請できます。",
-                  )
+                ? retry
+                  ? text(
+                      "requestRetryAt",
+                      "申請は承認されませんでした。{date}から再申請できます。",
+                    ).replace("{date}", retry)
+                  : text(
+                      "requestDeclined",
+                      "申請は承認されませんでした。必要な場合は管理者に連絡してください。",
+                    )
                 : text(
                     "requestFull",
                     "いまは申請を受け付けられません。しばらくしてからもう一度お試しください。",

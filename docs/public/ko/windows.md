@@ -4,10 +4,10 @@ category: 설치
 title: Windows에 CLI 설치하기
 description: PowerShell에서 CLI를 설치하고 API 키를 등록하여 PDF를 만듭니다.
 navOrder: 20
-updated: "2026-12-22"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "6f8daa5d0f50"
-translatedFrom: "0c13c21554ae"
+revision: "2a4e6dfa3f60"
+translatedFrom: "6edc96b779af"
 ---
 
 ## 설치 {#インストール}
@@ -61,4 +61,4 @@ Invoke-WebRequest https://latex-render.n624.jp/downloads/windows/uninstall.ps1 -
 powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\uninstall-latex-renderer.ps1
 ```
 
-기본적으로 클라이언트, 저장된 API 키 및 설치 프로그램이 관리하는 Codex·Claude 스킬이 삭제됩니다. 키나 스킬을 유지하려면 각각 `-KeepCredential` 또는 `-KeepSkills`를 명령 끝에 추가하세요.
+기본적으로 클라이언트, 저장된 API 키 및 설치 프로그램이 관리하는 Codex, Claude 스킬이 삭제됩니다. 키나 스킬을 유지하려면 각각 `-KeepCredential` 또는 `-KeepSkills`를 명령 끝에 추가하세요.

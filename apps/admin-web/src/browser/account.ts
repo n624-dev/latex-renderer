@@ -1,6 +1,30 @@
 import { watchNotificationCount } from "./admin/notification-count.js";
 import { recordSignIn } from "./login-link.js";
 
+// Only the service handling connection codes knows whether it is configured.
+async function checkConnection(link: HTMLAnchorElement) {
+  const path = "/oauth/relay";
+  try {
+    const response = await fetch(path, {
+      method: "HEAD",
+      credentials: "same-origin",
+      redirect: "error",
+      mode: "same-origin",
+      cache: "no-store",
+      signal: AbortSignal.timeout(5000),
+    });
+    if (
+      response.status === 204 &&
+      response.headers.get("X-Renderer-Connection-Codes") === "available"
+    ) {
+      link.href = path;
+      link.hidden = false;
+    }
+  } catch {
+    // No route, offline, or an external sign-in challenge.
+  }
+}
+
 export function showAccount(person: {
   role?: string;
   displayName?: string;
@@ -17,6 +41,21 @@ export function showAccount(person: {
   role.textContent = role.dataset[key] ?? "";
   identity.textContent = person.displayName || person.userId || "";
   name.textContent = identity.textContent || role.textContent;
+  if (account.hidden) {
+    const link = document.querySelector<HTMLAnchorElement>(
+      "[data-ai-connection]",
+    );
+    const menu = link?.closest("details");
+    if (link && menu) {
+      const check = () => {
+        if (!menu.open) return;
+        menu.removeEventListener("toggle", check);
+        void checkConnection(link);
+      };
+      menu.addEventListener("toggle", check);
+      check();
+    }
+  }
   account.hidden = false;
   for (const link of document.querySelectorAll<HTMLElement>(
     "[data-owner-only]",

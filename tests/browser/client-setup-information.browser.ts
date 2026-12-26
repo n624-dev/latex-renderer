@@ -1,3 +1,5 @@
+import { checkScreenSpacing } from "../helpers/browser-layout.js";
+import { startClientFixture } from "../helpers/client-screen.js";
 import type { Browser, Request, Response } from "playwright";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
@@ -52,44 +54,7 @@ it.each([
       locale: "ja-JP",
       viewport: { width, height: 844 },
     });
-    const unexpectedAction = () =>
-      Promise.reject(new Error("Unexpected setup action"));
-    const web = await createSetupWebServer({
-      ...(packageManager === undefined ? {} : { packageManager }),
-      actions: {
-        status: () =>
-          Promise.resolve({
-            status: "healthy",
-            ...(packageManager === "apt"
-              ? {}
-              : { state: { skillTarget: "codex", mcpTarget: "none" } }),
-          }),
-        doctor: () =>
-          Promise.resolve({
-            status: "degraded",
-            checks: [
-              {
-                id: "credential",
-                status: "pass",
-                message: "Renderer connection: work · https://work.example",
-              },
-              {
-                id: "credential.store",
-                status: "warn",
-                message: "Fixture credential warning",
-              },
-            ],
-          }),
-        sampleRender: () =>
-          Promise.resolve({
-            job: { status: "failed", errorMessage: "<b>Fixture failure</b>" },
-          }),
-        saveApiKey: unexpectedAction,
-        removeApiKey: unexpectedAction,
-        update: unexpectedAction,
-        repair: unexpectedAction,
-      },
-    });
+    const web = await startClientFixture(packageManager, "both");
     const requests = new Map<string, Request>();
     const responses = new Map<string, Response>();
     page.on("request", (request) => {
@@ -107,6 +72,7 @@ it.each([
           .querySelector("#status-summary")
           ?.textContent.includes("要確認"),
       );
+      await checkScreenSpacing(page);
       expect(page.url()).toBe(`${web.origin}/`);
       const controller = responses.get("/assets/setup.js");
       expect(controller?.status()).toBe(200);
@@ -128,9 +94,20 @@ it.each([
             .count(),
         ).toBe(0);
       } else {
-        expect(await page.locator("#skill-target").inputValue()).toBe("codex");
+        expect(await page.locator("#repair").innerText()).toBe(
+          "選んだ連携を設定",
+        );
+        expect(await page.locator("#update").innerText()).toBe(
+          "クライアントを更新",
+        );
+        expect(await page.locator("#skill-target").inputValue()).toBe("both");
         expect(await page.locator("#mcp-target").inputValue()).toBe("none");
       }
+      expect(
+        await page
+          .getByRole("heading", { name: "AI連携", exact: true })
+          .isVisible(),
+      ).toBe(true);
       const key = page.locator("#api-key");
       const toggle = page.locator('button[aria-controls="api-key"]');
       expect(await key.getAttribute("type")).toBe("password");

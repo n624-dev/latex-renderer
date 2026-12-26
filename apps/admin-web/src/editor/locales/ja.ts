@@ -2,6 +2,7 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    myEdits: "自分の編集（未保存）",
     extraFonts: "追加フォント",
     fontRequirement: "LuaLaTeX または XeLaTeX が必要です。可変書体は LuaLaTeX のみ。最大16件、合計64 MiB。",
     fontEmpty: "追加フォントはありません。",
@@ -126,7 +127,6 @@ export default {
     stalePdf:
       "表示中のPDFは下書き版 {version} です。最新の編集は反映されていません。",
     currentPdf: "下書き版 {version} のPDF",
-    connectionFailed: "接続に失敗しました。",
     saving: "保存中…",
     saved: "保存済み",
     unsaved: "未保存の変更があります",

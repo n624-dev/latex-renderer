@@ -7,3 +7,4 @@ export { installSecretField } from "../../../apps/admin-web/src/browser/secret-f
 export { statusIcon } from "../../../apps/admin-web/src/browser/status.js";
 export { installMenus } from "../../../apps/admin-web/src/browser/menus.js";
 export { displayLocales } from "../../shared/src/locale.js";
+export { requestError } from "../../../apps/admin-web/src/browser/request-error.js";

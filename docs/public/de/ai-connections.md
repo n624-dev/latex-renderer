@@ -1,14 +1,16 @@
 ---
 slug: ai-connections
 category: KI und MCP
-title: KI-Verbindungen
+title: KI-Verbindungen (Eigener Server)
 description: ChatGPT oder Claude mit dem eigenen Renderer verbinden und Zugriffe verwalten.
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "b2b520c8fdd7"
-translatedFrom: "e7a2c84d9c54"
+revision: "ceb7b8acff6e"
+translatedFrom: "b94b6463cbe0"
 ---
+
+So verbinden Sie Ihren eigenen Server über das öffentliche Gateway. [KI-Verbindungen (Diese Website)](/de/docs/mcp/)
 
 Das gehostete Gateway leitet Anfragen weiter. Für die Verarbeitung benötigen Sie ein Konto auf einem selbst gehosteten LaTeX Renderer mit aktivierter KI-Anbindung. Ihr Renderer speichert Dokumente, Aufträge und Ergebnisse.
 
@@ -81,17 +83,17 @@ Die Beispielkonfiguration erlaubt insgesamt 20 MiB je Agentenimport und 200 MiB 
 
 Öffnen Sie [/oauth/connection](https://latex-mcp.n624.jp/oauth/connection) im Browser der Freigabe. Nach spätestens 30 Tagen ist eine neue Verbindung über die App nötig.
 
-- **Verbindung trennen** · Beendet diesen Zugriff. Dokumente bleiben erhalten. Mit **Verbindung vergessen** löschen Sie anschließend den Eintrag.
-- **Verbindungsart ändern** · Bestätigen Sie die andere Methode mit demselben Konto am selben Renderer. Rechte und Laufzeit lassen sich dabei nicht erweitern.
-- **Erneut anmelden** · Bestätigen Sie bei HTTPS auf Aufforderung die bisherigen Rechte mit dem ursprünglichen Konto und wählen Sie **Anmeldung bestätigen**.
+- **Verbindung trennen** — Beendet diesen Zugriff. Dokumente bleiben erhalten. Mit **Verbindung vergessen** löschen Sie anschließend den Eintrag.
+- **Verbindungsart ändern** — Bestätigen Sie die andere Methode mit demselben Konto am selben Renderer. Rechte und Laufzeit lassen sich dabei nicht erweitern.
+- **Erneut anmelden** — Bestätigen Sie bei HTTPS auf Aufforderung die bisherigen Rechte mit dem ursprünglichen Konto und wählen Sie **Anmeldung bestätigen**.
 
 Das Gateway speichert Verbindungsdaten, Kontokennungen, gegebenenfalls die von Renderer übermittelten Anzeigenamen, Freigaben und verschlüsselte HTTPS-Zugangsdaten. Der private Agentenschlüssel bleibt lokal. Quellen, Anhänge und Ergebnisse werden weitergeleitet und nicht dauerhaft gespeichert. Beachten Sie auch die Datenschutzregeln des KI-Dienstes.
 
 ## Fehler beheben {#接続できないとき}
 
-- **Die Verbindung zu Renderer konnte nicht überprüft werden** · Prüfen Sie die öffentliche HTTPS-URL, die Renderer-Version und die Relay-Einstellungen und versuchen Sie es erneut.
-- `agent_upgrade_required` / `renderer_upgrade_required` · Bitten Sie die Administration, Agent und Renderer zu aktualisieren.
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` · Lassen Sie die Importeinstellungen prüfen. Prüfen Sie bei einem abgelaufenen Link vor dem erneuten Anhängen derselben Dateien, ob der Import bereits erfolgreich war.
+- **Die Verbindung zu Renderer konnte nicht überprüft werden** — Prüfen Sie die öffentliche HTTPS-URL, die Renderer-Version und die Relay-Einstellungen und versuchen Sie es erneut.
+- `agent_upgrade_required` / `renderer_upgrade_required` — Bitten Sie die Administration, Agent und Renderer zu aktualisieren.
+- `attachment_unsupported` / `ATTACHMENT_EXPIRED` — Lassen Sie die Importeinstellungen prüfen. Prüfen Sie bei einem abgelaufenen Link vor dem erneuten Anhängen derselben Dateien, ob der Import bereits erfolgreich war.
 - Bei `invalid_client` URL prüfen und App erneut registrieren.
 - Bei ungültigem Code neu beginnen. Bei **Offline** den Agenten prüfen lassen.
 - Bei **In Wartung** oder `429` warten. Nach einer Unterbrechung vor dem erneuten Absenden den Auftrag prüfen.
@@ -100,4 +102,4 @@ Das Gateway speichert Verbindungsdaten, Kontokennungen, gegebenenfalls die von R
 
 `server ai` akzeptiert weiterhin den alten Namen `server chatgpt`. `--skip` verschiebt die Einrichtung. Registrieren Sie den Agenten mit `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Richten Sie den Dienst separat ein und starten Sie ihn. Prüfen Sie ihn mit `sudo n624-latex server ai --status`.
 
-`--stop` stoppt und deaktiviert den Dienst. `--retire-key` widerruft zuerst den Schlüssel und stoppt und deaktiviert dann den Dienst. Für einen neuen Schlüssel ergänzen Sie den Registrierungsbefehl um `--rotate-agent-key`. Starten Sie nach erfolgreichem Schlüsselwechsel den Agentendienst neu. Wenn Sie sich nach `--retire-key` erneut registrieren, führen Sie stattdessen `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` aus.
+`--stop` stoppt und deaktiviert den Dienst. `--retire-key` widerruft zuerst den Schlüssel und stoppt und deaktiviert dann den Dienst. Zur Schlüsselrotation ergänzen Sie den Registrierungsbefehl um `--rotate-agent-key`. Starten Sie nach erfolgreicher Schlüsselrotation den Agentendienst neu. Wenn Sie sich nach `--retire-key` erneut registrieren, führen Sie stattdessen `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` aus.

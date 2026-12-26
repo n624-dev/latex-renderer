@@ -1,14 +1,16 @@
 ---
 slug: ai-connections
 category: AI och MCP
-title: AI-anslutningar
+title: AI-anslutningar (Egen server)
 description: Anslut ChatGPT eller Claude till din egen Renderer och hantera åtkomsten.
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "ccaedad9520e"
-translatedFrom: "e7a2c84d9c54"
+revision: "caf69d081020"
+translatedFrom: "b94b6463cbe0"
 ---
+
+Använd den här guiden för att ansluta till din egen server via den offentliga gatewayen. [AI-anslutningar (Den här webbplatsen)](/sv/docs/mcp/)
 
 Den centrala gatewayen vidarebefordrar förfrågningar. För att bearbeta dokument behöver du ett konto på en egen installation av LaTeX Renderer med AI-anslutningar aktiverade. Din Renderer sparar dokument, jobb och resultat.
 
@@ -81,17 +83,17 @@ Exempelinställningarna tillåter totalt 20 MiB per agentimport och 200 MiB per 
 
 Öppna [/oauth/connection](https://latex-mcp.n624.jp/oauth/connection) i webbläsaren där du godkände åtkomsten. Anslut igen från appen när tiden löpt ut (högst 30 dagar).
 
-- **Koppla från** · Avslutar anslutningen och behåller dokumenten. Ta sedan bort posten med **Glöm anslutningen**.
-- **Ändra anslutningssätt** · Bekräfta det andra sättet på samma installation och konto. Du kan inte utöka behörigheterna eller förlänga giltighetstiden.
-- **Logga in igen** · Godkänn vid behov samma HTTPS-behörigheter med det ursprungliga kontot och välj **Bekräfta inloggningen**.
+- **Koppla från** — Avslutar anslutningen och behåller dokumenten. Ta sedan bort posten med **Glöm anslutningen**.
+- **Ändra anslutningssätt** — Bekräfta det andra sättet på samma installation och konto. Du kan inte utöka behörigheterna eller förlänga giltighetstiden.
+- **Logga in igen** — Godkänn vid behov samma HTTPS-behörigheter med det ursprungliga kontot och välj **Bekräfta inloggningen**.
 
 Gatewayen sparar anslutningsuppgifter, konto-ID, visningsnamn om Renderer anger dem, godkännanden och krypterade HTTPS-uppgifter. Agentens privata nyckel stannar på servern. Gatewayen förmedlar källfiler, bilagor och resultat utan att lagra dem permanent. Läs även AI-tjänstens integritetspolicy.
 
 ## Felsökning {#接続できないとき}
 
-- **Anslutningen till Renderer kunde inte verifieras** · Kontrollera den publika HTTPS-adressen, Renderer-versionen och reläinställningarna och försök igen.
-- `agent_upgrade_required` / `renderer_upgrade_required` · Be administratören uppdatera agenten och Renderer.
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` · Be administratören kontrollera importinställningarna. Om en länk har gått ut, kontrollera om importen lyckades innan du bifogar samma filer igen.
+- **Anslutningen till Renderer kunde inte verifieras** — Kontrollera den publika HTTPS-adressen, Renderer-versionen och reläinställningarna och försök igen.
+- `agent_upgrade_required` / `renderer_upgrade_required` — Be administratören uppdatera agenten och Renderer.
+- `attachment_unsupported` / `ATTACHMENT_EXPIRED` — Be administratören kontrollera importinställningarna. Om en länk har gått ut, kontrollera om importen lyckades innan du bifogar samma filer igen.
 - Vid `invalid_client`, kontrollera adressen och registrera appen igen.
 - Börja om vid ogiltig kod. Be administratören kontrollera agenten vid **Frånkopplad från nätet**.
 - Vänta vid **Under underhåll** eller `429`. Kontrollera jobbet efter ett avbrott innan du skickar det igen.
@@ -100,4 +102,4 @@ Gatewayen sparar anslutningsuppgifter, konto-ID, visningsnamn om Renderer anger 
 
 `server ai` godtar även det tidigare namnet `server chatgpt`. Skjut upp inställningen med `--skip`. Registrera agenten med `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Konfigurera och starta tjänsten separat och kontrollera den med `sudo n624-latex server ai --status`.
 
-`--stop` stoppar och inaktiverar tjänsten. `--retire-key` återkallar först nyckeln och stoppar och inaktiverar sedan tjänsten. Lägg till `--rotate-agent-key` i registreringskommandot för att byta nyckel. Starta om agenttjänsten när nyckeln har bytts ut. Om du registrerar på nytt efter `--retire-key` kör du i stället `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.
+`--stop` stoppar och inaktiverar tjänsten. `--retire-key` återkallar först nyckeln och stoppar och inaktiverar sedan tjänsten. Lägg till `--rotate-agent-key` i registreringskommandot för att rotera nyckeln. Starta om agenttjänsten när nyckeln har roterats. Om du registrerar på nytt efter `--retire-key` kör du i stället `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.

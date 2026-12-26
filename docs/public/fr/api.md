@@ -4,10 +4,10 @@ category: API
 title: API publique
 description: Envoyez un ZIP par HTTP, suivez l’état de la conversion et téléchargez le PDF.
 navOrder: 70
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "6bdbc7002e6c"
-translatedFrom: "844a18847977"
+revision: "f5dcd01523e7"
+translatedFrom: "33c1ed78b0cb"
 ---
 
 ## Déroulement d’une conversion {#利用の流れ}
@@ -42,7 +42,7 @@ Sélectionnez explicitement, lors de l’émission de la clé, les autorisations
 > [!WARNING]
 > Gardez la clé d’API, `uploadTicket` et `jobTicket` hors des journaux, des paramètres de requête des URL et des ZIP d’entrée.
 
-Lorsqu’une clé API est renouvelée par rotation dans l’administration, la nouvelle clé peut, pour les tâches existantes, renouveler les jetons, récupérer la réponse de création avec la même `Idempotency-Key` et relancer l’extraction SVG. L’ancienne clé et ses jetons expirent immédiatement. Les tâches en attente peuvent continuer si la nouvelle clé dispose de l’autorisation de rendu. Cela concerne les rotations effectuées après la mise à niveau.
+Lorsqu’une clé API est renouvelée dans l’administration, la nouvelle clé peut, pour les tâches existantes, renouveler les jetons, récupérer la réponse de création avec la même `Idempotency-Key` et relancer l’extraction SVG. L’ancienne clé et ses jetons expirent immédiatement. Les tâches en attente peuvent continuer si la nouvelle clé dispose de l’autorisation de rendu. Cela concerne les renouvellements effectués après la mise à niveau.
 
 Les clés émises séparément reçoivent `404` pour ces opérations, même si elles appartiennent au même compte de service. Révoquez une clé compromise. Un utilisateur partage ses sources et projets enregistrés entre toutes ses clés et peut créer une nouvelle tâche à partir de sources partagées. Si une entrée de l’historique indique `detailAccess: "different_connection"`, ouvrez les détails avec la connexion à laquelle appartient la tâche.
 
@@ -87,9 +87,9 @@ Les clés émises séparément reçoivent `404` pour ces opérations, même si e
 | `GET` | `/api/v1/environment/packages/search` | Rechercher des noms de paquets |
 | `GET` | `/api/v1/fonts` | Lister les polices (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Vérifier les polices requises (`render:fonts:read` + `render:project:read`) |
-| `POST` | `/api/v1/fonts/import` | Importer un lot de polices (Administrateurs uniquement · `render:fonts:share` + `render:fonts:write`) |
-| `POST` | `/api/v1/fonts/export` | Exporter un lot de polices (Administrateurs uniquement · `render:fonts:share` + `render:fonts:write`) |
-| `POST` | `/api/v1/fonts/diagnose` | Vérifier le stockage des polices (Administrateurs uniquement · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/import` | Importer un lot de polices (Administrateurs uniquement, `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/export` | Exporter un lot de polices (Administrateurs uniquement, `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/diagnose` | Vérifier le stockage des polices (Administrateurs uniquement, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts` | Envoyer une police (`render:fonts:write`) |
 | `GET` | `/api/v1/fonts/{fontId}` | Afficher les détails de la police (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/{fontId}/share` | Partager avec tous (administrateurs uniquement) (`render:fonts:share`) |
@@ -123,10 +123,10 @@ Pour inclure les détails d’exécution, envoyez l’en-tête `Prefer: render-p
 | `GET` | `/api/v1/projects/{projectId}/document-state` | Lire les conditions, l’adoption et, sur demande, l’historique des modifications de révisions |
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Remplacer les conditions à la version attendue |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Définir ou retirer la révision adoptée |
-| `GET` | `/api/v1/projects/{projectId}/output-retention` | [Voir la conservation des résultats du projet](/fr/docs/projects/#project-output-retention) · `render:project:state:read` |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Vérifiez et expliquez les effets. Renvoyez avec `planHash` après confirmation. La levée de la protection peut entraîner une expiration immédiate. `release-all` retire toutes les protections supplémentaires. La version finale reste protégée. · `render:project:state:write` |
-| `GET` | `/api/v1/projects/{projectId}/final-version` | [Version finale d’un projet](/fr/docs/projects/#project-final-version) · `render:project:state:read` |
-| `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Version finale d’un projet](/fr/docs/projects/#project-final-version) · `render:project:state:write` |
+| `GET` | `/api/v1/projects/{projectId}/output-retention` | [Voir la conservation des résultats du projet](/fr/docs/projects/#project-output-retention) (`render:project:state:read`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Vérifiez et expliquez les effets. Renvoyez avec `planHash` après confirmation. La levée de la protection peut entraîner une expiration immédiate. `release-all` retire toutes les protections supplémentaires. La version finale reste protégée. (`render:project:state:write`) |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | [Version finale d’un projet](/fr/docs/projects/#project-final-version) (`render:project:state:read`) |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Version finale d’un projet](/fr/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Lister ou consigner les relectures de PDF du projet |
 | `GET` | `/api/v1/projects/{projectId}/storage-usage` | Lire le stockage du projet, les références Source visibles par le propriétaire et le quota du compte |
 | `POST` | `/api/v1/projects/{projectId}/revision-protection` | Définir ou retirer la protection explicite d’une révision enregistrée |
@@ -148,7 +148,7 @@ Pour inclure les détails d’exécution, envoyez l’en-tête `Prefer: render-p
 
 Après le nettoyage automatique, les tâches restent dans l’historique jusqu’à l’expiration de leur fiche. Si `status` et `detailAccess` valent `expired`, les détails sont indisponibles.
 
-**`POST /api/v1/projects`** L’en-tête `Idempotency-Key` est facultatif. Renvoyez le même nom et la même clé dans les 24 heures pour récupérer l’ID du projet. `409 IDEMPOTENCY_CONFLICT` (`displayName`) · `410 IDEMPOTENT_RESOURCE_GONE`.
+**`POST /api/v1/projects`** L’en-tête `Idempotency-Key` est facultatif. Renvoyez le même nom et la même clé dans les 24 heures pour récupérer l’ID du projet. Si vous modifiez `displayName`, le serveur renvoie `409 IDEMPOTENCY_CONFLICT`. Si le projet a été supprimé, il renvoie `410 IDEMPOTENT_RESOURCE_GONE`.
 
 ## Télécharger une source de rendu ponctuel {#単発sourceのダウンロード}
 
@@ -244,7 +244,7 @@ Pour le web et la CLI, consultez [Obtenir les PDF, PNG et SVG](/fr/docs/outputs/
 - **Accès anticipé et `stages`.** Pour une tâche PDF et SVG, le PDF vérifié et les aperçus sont accessibles avant la fin des SVG. Le `status` global indique le résultat de l’ensemble. `stages.pdf` (avec `sha256`) et `stages.svg` (avec `attempt`) indiquent l’état, l’heure de fin et les erreurs de chaque phase. Ces champs ne sont pas déduits pour les anciennes tâches.
 - **Relancer uniquement les SVG.** Utilisez `POST /api/v1/render-tickets` avec une clé d’API (le `jobTicket` n’est pas accepté), le corps `{"retrySvgJobId":"job_..."}` et une `Idempotency-Key`. La réponse contient le `jobTicket` initial et l’extraction est relancée sans recompiler le PDF ni prolonger sa conservation. Huit tentatives au plus sont admises, première comprise, si les sources, le PDF et l’environnement d’exécution correspondent. Les diagnostics SVG figurent dans `svg/compile.log`, `svg/errors.json` et `svg/dependencies.json`.
 
-> [!DETAILS] Coordonnées et schéma de `svg/manifest.json` (schemaVersion 2)
+> [!DETAILS] Coordonnées et schéma de svg/manifest.json (schemaVersion 2)
 >
 > Les SVG sont enregistrés comme `svg/objects/math-NNNNNN.svg` ou `tikz-NNNNNN.svg` avec `Content-Type: image/svg+xml` et `Content-Disposition: attachment`. Si le nombre d’objets ne correspond pas ou si du contenu actif est détecté (références externes, scripts ou attributs d’événements), la tâche entière échoue. `svg/manifest.json` associe les objets aux positions. Les nouvelles sorties utilisent toujours `schemaVersion: 2` et la lecture de la version `1` reste compatible.
 >
@@ -468,7 +468,7 @@ Les polices envoyées sont privées. Seuls les administrateurs peuvent partager 
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-`POST /api/v1/fonts` · `application/octet-stream` · TTF/OTF/TTC/OTC ≤ 32 MiB · `licenseText` ≤ 64 KiB.
+Envoyez un fichier TTF/OTF/TTC/OTC de 32 MiB maximum à `POST /api/v1/fonts` au format `application/octet-stream`. La limite pour `licenseText` est de 64 KiB.
 
 Utilisez un nom de fichier ASCII de 128 octets maximum, extension comprise.
 Envoyez une ligne JSON en UTF-8, LF et les octets de la police. Indiquez la taille totale dans Content-Length.
@@ -483,11 +483,11 @@ Lors d’une nouvelle tentative d’enregistrement du brouillon, l’ordre de `f
 
 Une famille peut avoir des fichiers Regular et Bold séparés. Utilisez des noms de fichiers et de styles distincts. La graisse, l’inclinaison ou la largeur doit différer. Sélectionnez une police variable seule dans sa famille.
 
-Vérifier les polices requises · `POST /api/v1/fonts/check` · `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` / `{"projectId":"project_…","revisionId":"revision_…"}` → `items`, `candidates`, `unavailable`, `truncated`.
+Pour vérifier les polices, envoyez `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` ou `{"projectId":"project_…","revisionId":"revision_…"}` à `POST /api/v1/fonts/check`. La réponse contient `items`, `candidates`, `unavailable`, `truncated`.
 
-`GET /api/v1/job-tickets/{jobId}/diagnostics` · `Prefer: diagnostics-fonts` → `diagnostics.missingFonts`.
+Ajoutez `Prefer: diagnostics-fonts` à `GET /api/v1/job-tickets/{jobId}/diagnostics` pour obtenir `diagnostics.missingFonts`.
 
-Administrateurs uniquement · `/fonts/export` `{"fontIds":["font_…"]}` → `application/octet-stream` → `/fonts/import` (≤ 16, 32 MiB). `/fonts/diagnose` `{}` → `plan` → `{"repair":"…"}` (Nettoyer les envois expirés).
+Les administrateurs peuvent envoyer `{"fontIds":["font_…"]}` à `/fonts/export` puis transmettre le fichier `application/octet-stream` reçu à `/fonts/import` (≤ 16 polices, 32 MiB). Pour supprimer les envois expirés, envoyez `{}` à `/fonts/diagnose` et utilisez le `plan` reçu dans `{"repair":"…"}`.
 
 L’enregistrement vérifie aussi la compatibilité des polices héritées avec le moteur choisi. Chaque processus peut exporter deux paquets à la fois. `503 FONT_EXPORT_BUSY` indique qu’il faut attendre le nombre de secondes précisé dans `Retry-After` avant de réessayer.
 

@@ -4,10 +4,10 @@ category: API
 title: Public API
 description: Upload a ZIP over HTTP, monitor conversion, and retrieve the PDF.
 navOrder: 70
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "9177d1a1cb06"
-translatedFrom: "844a18847977"
+revision: "457ea13ce853"
+translatedFrom: "33c1ed78b0cb"
 ---
 
 ## Workflow {#利用の流れ}
@@ -87,9 +87,9 @@ Independently issued keys receive `404` for these operations, even when they bel
 | `GET` | `/api/v1/environment/packages/search` | Search package names |
 | `GET` | `/api/v1/fonts` | List fonts (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Check font dependencies (`render:fonts:read` + `render:project:read`) |
-| `POST` | `/api/v1/fonts/import` | Import a font pack (Administrators only · `render:fonts:share` + `render:fonts:write`) |
-| `POST` | `/api/v1/fonts/export` | Export a font pack (Administrators only · `render:fonts:share` + `render:fonts:write`) |
-| `POST` | `/api/v1/fonts/diagnose` | Check font storage (Administrators only · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/import` | Import a font pack (Administrators only, `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/export` | Export a font pack (Administrators only, `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/diagnose` | Check font storage (Administrators only, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts` | Upload a font (`render:fonts:write`) |
 | `GET` | `/api/v1/fonts/{fontId}` | Show font details (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/{fontId}/share` | Share with everyone (administrators only) (`render:fonts:share`) |
@@ -123,10 +123,10 @@ To include execution details in either response, send the header `Prefer: render
 | `GET` | `/api/v1/projects/{projectId}/document-state` | Read conditions, adoption, and optional revision change history |
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Replace conditions at the expected version |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Set or clear the adopted revision |
-| `GET` | `/api/v1/projects/{projectId}/output-retention` | [Show Project output retention](/en/docs/projects/#project-output-retention) · `render:project:state:read` |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Preview first. Explain the effect and repeat with `planHash` only after confirmation. Release can expire outputs immediately. `release-all` removes all separate holds. The final version stays protected. · `render:project:state:write` |
-| `GET` | `/api/v1/projects/{projectId}/final-version` | [Project final version](/en/docs/projects/#project-final-version) · `render:project:state:read` |
-| `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Project final version](/en/docs/projects/#project-final-version) · `render:project:state:write` |
+| `GET` | `/api/v1/projects/{projectId}/output-retention` | [Show Project output retention](/en/docs/projects/#project-output-retention) (`render:project:state:read`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Preview first. Explain the effect and repeat with `planHash` only after confirmation. Release can expire outputs immediately. `release-all` removes all separate holds. The final version stays protected. (`render:project:state:write`) |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | [Project final version](/en/docs/projects/#project-final-version) (`render:project:state:read`) |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Project final version](/en/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | List or record PDF reviews for the project |
 | `GET` | `/api/v1/projects/{projectId}/storage-usage` | Read project storage, owner-visible Source references, and account quota |
 | `POST` | `/api/v1/projects/{projectId}/revision-protection` | Set or clear explicit saved-revision protection |
@@ -148,7 +148,7 @@ To include execution details in either response, send the header `Prefer: render
 
 After automatic cleanup, Jobs stay in history until the record expires. When `status` and `detailAccess` are `expired`, details are unavailable.
 
-**`POST /api/v1/projects`** The `Idempotency-Key` header is optional. Repeat the same name and key within 24 hours to recover the project ID. `409 IDEMPOTENCY_CONFLICT` (`displayName`) · `410 IDEMPOTENT_RESOURCE_GONE`.
+**`POST /api/v1/projects`** The `Idempotency-Key` header is optional. Repeat the same name and key within 24 hours to recover the project ID. Changing `displayName` returns `409 IDEMPOTENCY_CONFLICT`. If the project was deleted, the server returns `410 IDEMPOTENT_RESOURCE_GONE`.
 
 ## Download a one-off Source {#単発sourceのダウンロード}
 
@@ -466,7 +466,7 @@ Uploads are private. Only administrators can share their own fonts. Share only i
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-`POST /api/v1/fonts` · `application/octet-stream` · TTF/OTF/TTC/OTC ≤ 32 MiB · `licenseText` ≤ 64 KiB.
+Send a TTF/OTF/TTC/OTC file of up to 32 MiB to `POST /api/v1/fonts` as `application/octet-stream`. Limit `licenseText` to 64 KiB.
 
 Use an ASCII filename of up to 128 bytes including the extension.
 Send a single UTF-8 JSON line, LF, then the font bytes. Use the full body length for Content-Length.
@@ -481,11 +481,11 @@ When retrying a Draft save, `fontIds` can be in any order. Omit the field to inh
 
 One family can use separate Regular and Bold files. Use unique filenames and style names. Weight, slant or width must differ. Choose a variable font alone within its family.
 
-Check font dependencies · `POST /api/v1/fonts/check` · `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` / `{"projectId":"project_…","revisionId":"revision_…"}` → `items`, `candidates`, `unavailable`, `truncated`.
+To check fonts, send `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` or `{"projectId":"project_…","revisionId":"revision_…"}` to `POST /api/v1/fonts/check`. The response includes `items`, `candidates`, `unavailable`, `truncated`.
 
-`GET /api/v1/job-tickets/{jobId}/diagnostics` · `Prefer: diagnostics-fonts` → `diagnostics.missingFonts`.
+Send `GET /api/v1/job-tickets/{jobId}/diagnostics` with `Prefer: diagnostics-fonts` to get `diagnostics.missingFonts`.
 
-Administrators only · `/fonts/export` `{"fontIds":["font_…"]}` → `application/octet-stream` → `/fonts/import` (≤ 16, 32 MiB). `/fonts/diagnose` `{}` → `plan` → `{"repair":"…"}` (Clean expired uploads).
+Administrators can export `{"fontIds":["font_…"]}` with `/fonts/export` and send the resulting `application/octet-stream` file to `/fonts/import` (≤ 16 fonts, 32 MiB). To clean up expired uploads, send `{}` to `/fonts/diagnose` and use the returned `plan` in `{"repair":"…"}`.
 
 Saving also checks inherited fonts against the selected engine. Each process can export two packs at a time. `503 FONT_EXPORT_BUSY` means you should wait the number of seconds in `Retry-After` before retrying.
 

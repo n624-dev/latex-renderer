@@ -4,10 +4,10 @@ category: Projekte
 title: TeX- und ZIP-Dateien vorbereiten
 description: Wählen Sie die zu sendenden Dateien, prüfen Sie die Grenzen und richten Sie Vorlagen und Literaturverzeichnisse für jeden Satzmotor ein.
 navOrder: 50
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "4871a8841ff1"
-translatedFrom: "b9ceacad0b81"
+revision: "6ce697247357"
+translatedFrom: "26f06487f778"
 ---
 
 ## Projektstruktur {#構成}
@@ -68,7 +68,9 @@ In der Webanwendung (`/app/`) umgewandelte Dokumente werden in Projekten gespeic
 
 Im Revisionsmenü (…) finden Sie Konvertierungen und wählen die Endfassung. Beim Löschen des Projekts geht der Entwurf verloren. Die ZIP der neuesten Revision enthält keine ungespeicherten Änderungen.
 
-**[Speicher und Revisionen verwalten](/app/storage/)** · Bei Bedarf ein Projekt wählen und alte Revisionen löschen. Revisionen verschwinden sofort und endgültig. Speicher wird nach Ablauf der Fristen und des Sicherungsschutzes frei.
+**[Speicher und Revisionen verwalten](/app/storage/)**
+
+Bei Bedarf ein Projekt wählen und alte Revisionen löschen. Revisionen verschwinden sofort und endgültig. Speicher wird nach Ablauf der Fristen und des Sicherungsschutzes frei.
 
 ### Aufbewahrung der Ergebnisse ändern {#project-output-retention}
 

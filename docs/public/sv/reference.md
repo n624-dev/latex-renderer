@@ -4,10 +4,10 @@ category: Drift och utveckling
 title: Referens för drift och utveckling
 description: Läs om lagring och återställning i klienten, MCP-autentisering och migreringsprocedurer.
 navOrder: 90
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "61902ee46d0b"
-translatedFrom: "ffc21f201516"
+revision: "e74b5d317180"
+translatedFrom: "229685a8abae"
 ---
 
 ## Lagra och återställ resultat {#成果物の保存-復旧の仕様}
@@ -85,7 +85,7 @@ translatedFrom: "ffc21f201516"
 >     }
 >   }
 >   ```
->   När det är oklart om jobbet togs emot innehåller renderingsfel `admissionUncertain` och `idempotencyKey` samt id för det aktuella underlaget, den sparade revisionen eller jobbet som körs om. När ett jobb-id finns kan du fortsätta följa jobbet med `jobId` och `lastStatus`. Om `lastStatus` är null har klienten ännu inte läst statusen.
+>   När det är oklart om jobbet togs emot innehåller renderingsfel `admissionUncertain` och `idempotencyKey` samt id för det aktuella underlaget, den sparade versionen eller jobbet som körs om. När ett jobb-id finns kan du fortsätta följa jobbet med `jobId` och `lastStatus`. Om `lastStatus` är null har klienten ännu inte läst statusen.
 > - **Jobbet slutfört med fel, till exempel ett LaTeX-fel (slutkod `2`).** `result` innehåller jobbdata och sparade sökvägar. Svaret innehåller `success: false`.
 
 ## Migrering och återställning av tidigare versioner {#旧版からの移行と特殊復旧}
@@ -94,23 +94,23 @@ Vid uppgradering från v1.7.4 till och med v1.7.8 ska du först köra förkontro
 
 > [!DETAILS] 履歴資料　Migrera en äldre uppdaterare och åtgärda uppackningsfel
 >
-> ### Förberedelser inför uppdatering från äldre versioner · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Förberedelser inför uppdatering från äldre versioner (≤ v1.6.9) {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > Guiden täcker inte uppgradering på samma värd från v1.0.0–v1.1.6 / v1.3.0. Behåll den gamla servern och dess data och [konfigurera en separat server](/sv/docs/self-hosting/#初回導入の順序).
 >
-> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3** — Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > Ange ett befintligt konto utan rootbehörighet för `UPDATE_DEPLOY_USER` i `/etc/latex-renderer/update-manager.env`. Kontot ska ha inloggningsuppgifter för distribution och ett annat UID än `latex-renderer-update`.
 >
 > Vid installation av v1.3.3–v1.3.4 måste distributionskontot kunna köra `$HOME/.local/share/pnpm/bin/pnpm` i version `11.24.0`.
 >
-> **v1.2.x / v1.3.1–v1.3.9** · Installera dessa paket före den första uppdateringen. v1.7.3 kräver `/usr/bin/bsdtar`.
+> **v1.2.x / v1.3.1–v1.3.9** — Installera dessa paket före den första uppdateringen. v1.7.3 kräver `/usr/bin/bsdtar`.
 >
 > ```bash
 > sudo apt-get install acl libarchive-tools unzip
 > ```
 >
-> **v1.2.x / v1.3.1–v1.6.9** · Skapa och verifiera säkerhetskopian med kommandona nedan i stället för via administrationsgränssnittet.
+> **v1.2.x / v1.3.1–v1.6.9** — Skapa och verifiera säkerhetskopian med kommandona nedan i stället för via administrationsgränssnittet.
 >
 > Spara lagringsinnehåll och konfiguration separat före varje steg. Kontrollera det nya arkivet från `BACKUP_DIRECTORY` med den betrodda installerade versionen. Vänta på `restore_test.completed`. v1.2.x säkerhetskopierar bara SQLite.
 >
@@ -131,11 +131,11 @@ Vid uppgradering från v1.7.4 till och med v1.7.8 ska du först köra förkontro
 > sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
 > ```
 >
-> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → Uppdateringar → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+> **v1.3.1–v1.3.2 → v1.3.3** — Admin Web → Uppdateringar → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
 >
 > Webben och API:t får inte sudo-rättigheter eller GitHub-token.
 >
-> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
+> **v1.3.3** — `User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current
@@ -205,11 +205,11 @@ Vid uppgradering från v1.7.4 till och med v1.7.8 ska du först köra förkontro
 
 > [!DETAILS] Regler för delning och lagring
 >
-> - Webbappen (`/app/`), CLI, det publika API:t, Local MCP och Remote MCP delar varje användares projekt och historik med oföränderliga revisioner. Flera API-nycklar eller tjänstekonton för samma användare kan visa och uppdatera dem. Du kan även använda tillfälliga underlag och jobb utan att spara dem i ett projekt.
-> - Kombinationen av underlag, huvuddokument, motor och utdataformat identifierar revisionen. Revisioner med olika utdata kan dela underlag. De format du väljer i **Konvertera igen** gäller endast den körningen. Välj ursprungliga inställningar för att använda revisionens sparade utdata.
-> - **Ta bort ett projekt.** När borttagningen är genomförd försvinner projektet. Samma transaktion tar bort utkastet, ändringsbeskrivningar, anteckningar från PDF-granskningar och dokumentvillkor som ingen ändring eller granskning hänvisar till. Texten i villkor med hänvisningar samt poster för revisioner, granskningar och loggning bevaras. För projekt som togs bort före migrering 034 gör schemalagd rensning samma sak för upp till 100 projekt per körning.
-> - **Underlagsfiler och kvot.** ZIP-filer som används av aktiva revisioner, utkast eller sparade jobb kan bevaras efter att deras tid har löpt ut. Efter utgångstiden kan automatisk rensning ta bort ZIP-filen när aktiva hänvisningar och skydd för säkerhetskopiering upphör. Om en administratör begär en tillåten borttagning av ett underlag, tar rensningen bort filen. Projektmetadata ingår inte i kvoten. Underlagets storlek räknas med tills filen har tagits bort.
-> - **Databasrader för underlag.** Som standard kan raden rensas 30 dagar efter att filen har tagits bort (`SOURCE_HISTORY_RETENTION_DAYS`). Rensningen tar bort upp till 1 000 rader per körning. Hänvisningar från revisioner i borttagna projekt eller giltiga poster för upprepade anrop gör att raden bevaras. Rader vars filer har tagits bort belastar inte kvoten.
+> - Webbappen (`/app/`), CLI, det publika API:t, Local MCP och Remote MCP delar varje användares projekt och historik med oföränderliga versioner. Flera API-nycklar eller tjänstekonton för samma användare kan visa och uppdatera dem. Du kan även använda tillfälliga underlag och jobb utan att spara dem i ett projekt.
+> - Kombinationen av underlag, huvuddokument, motor och utdataformat identifierar versionen. Versioner med olika utdata kan dela underlag. De format du väljer i **Konvertera igen** gäller endast den körningen. Välj ursprungliga inställningar för att använda versionens sparade utdata.
+> - **Ta bort ett projekt.** När borttagningen är genomförd försvinner projektet. Samma transaktion tar bort utkastet, ändringsbeskrivningar, anteckningar från PDF-granskningar och dokumentvillkor som ingen ändring eller granskning hänvisar till. Texten i villkor med hänvisningar samt poster för versioner, granskningar och loggning bevaras. För projekt som togs bort före migrering 034 gör schemalagd rensning samma sak för upp till 100 projekt per körning.
+> - **Underlagsfiler och kvot.** ZIP-filer som används av aktiva versioner, utkast eller sparade jobb kan bevaras efter att deras tid har löpt ut. Efter utgångstiden kan automatisk rensning ta bort ZIP-filen när aktiva hänvisningar och skydd för säkerhetskopiering upphör. Om en administratör begär en tillåten borttagning av ett underlag, tar rensningen bort filen. Projektmetadata ingår inte i kvoten. Underlagets storlek räknas med tills filen har tagits bort.
+> - **Databasrader för underlag.** Som standard kan raden rensas 30 dagar efter att filen har tagits bort (`SOURCE_HISTORY_RETENTION_DAYS`). Rensningen tar bort upp till 1 000 rader per körning. Hänvisningar från versioner i borttagna projekt eller giltiga poster för upprepade anrop gör att raden bevaras. Rader vars filer har tagits bort belastar inte kvoten.
 > - **Återställning.** Användare kan inte ångra borttagningen av ett projekt. Äldre säkerhetskopior kan innehålla uppgifterna som fanns när de skapades så länge kopiorna bevaras. [Skapa, verifiera och återställ säkerhetskopior](/sv/docs/backups/)
 
 ## Gränssnittsspråk {#表示言語}
@@ -246,4 +246,4 @@ Endast rader som finns i den återställda databasen exporteras på nytt. Identi
 
 ## Signeringsnycklar för biljetter {#ticket-keys}
 
-`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Använd standardmappen ticket-keys utan TICKET_SIGNING_KEY_FILE. Byt nyckel i serverinställningarna. `sudo n624-latex server ticket-keys status --format text`
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Använd standardmappen ticket-keys utan TICKET_SIGNING_KEY_FILE. Rotera nyckeln i serverinställningarna. `sudo n624-latex server ticket-keys status --format text`

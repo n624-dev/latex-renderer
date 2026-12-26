@@ -4,10 +4,10 @@ category: Hospedagem própria
 title: Assistente de configuração do servidor
 description: Configure autenticação, HTTPS e limites de execução em um servidor preparado usando um navegador ou terminal.
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "0c390949fd72"
-translatedFrom: "b310a88c9b6e"
+revision: "5c73199749ff"
+translatedFrom: "3e80c4b9cb27"
 ---
 
 ## Escolher o procedimento {#どの手順を使うか}
@@ -46,7 +46,7 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 Se habilitar senhas e OIDC em uma instalação nova, cadastre primeiro o proprietário com senha e acrescente a essa conta os valores `issuer` e `subject` do OIDC. Nos limites de execução, o limite para iniciar indica a RAM livre antes de começar o trabalho, e o limite durante a execução indica a RAM que o contêiner pode usar.
 
-Por padrão, ativado no Access e desativado no OIDC. `authentication.accessRequestsEnabled` (Cloudflare Access) · `authentication.oidc.requestsEnabled` (OIDC). A aprovação associa apenas a identidade verificada. O pedido exige a mesma origem e não cria uma sessão.
+Por padrão, ativado no Access e desativado no OIDC. `authentication.accessRequestsEnabled` (Cloudflare Access), `authentication.oidc.requestsEnabled` (OIDC). A aprovação associa apenas a identidade verificada. O pedido exige a mesma origem e não cria uma sessão.
 
 Se o assistente avisar que não foi possível gravar no log de auditoria, verifique o resultado da operação. A falha na gravação não desfaz as alterações já aplicadas.
 
@@ -132,7 +132,7 @@ Consulte [estados de funcionamento e métricas (em inglês)](https://github.com/
 
 ### Criar com Image Manager {#runtime-builder}
 
-Desativado por padrão. Prepare o construtor antes de ativar. O Runtime ativo continua em uso. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md) · `renderer.env` · `RENDERER_MANAGER_BUILDER`
+Desativado por padrão. Prepare o construtor antes de ativar. O Runtime ativo continua em uso. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md), `renderer.env`, `RENDERER_MANAGER_BUILDER`
 
 ```bash
 sudo n624-latex server config get operator.managerBuilder
@@ -190,7 +190,7 @@ Consulte a [especificação de entrada e recuperação do assistente](https://gi
 
 ## Chaves de assinatura de tickets {#ticket-keys}
 
-Troque a chave na configuração do servidor. `server setup --web` / `server setup --cui`. Reserve alguns minutos para reiniciar as APIs. As renderizações em andamento continuam. Normalmente, remova a chave antiga após 35 minutos. Se houver vazamento, o proprietário deve revogá-la já em Administração → Sistema. Seus tickets em aberto perderão a validade.
+Rode a chave na configuração do servidor. `server setup --web` / `server setup --cui`. Reserve alguns minutos para reiniciar as APIs. As renderizações em andamento continuam. Normalmente, remova a chave antiga após 35 minutos. Se houver vazamento, o proprietário deve revogá-la já em Administração → Sistema. Seus tickets em aberto perderão a validade.
 
 ```sh
 sudo n624-latex server ticket-keys status

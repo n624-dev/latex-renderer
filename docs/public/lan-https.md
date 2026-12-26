@@ -4,9 +4,9 @@ category: セルフホスト
 title: LAN で HTTPS を使う（Akebi）
 description: LAN の IP アドレスから決まる HTTPS URL でサーバーに接続する方法です。
 navOrder: 66
-updated: "2026-12-23"
+updated: "2026-12-27"
 since: "v1.6.0"
-revision: "8f9933a1fbf3"
+revision: "9dbc89a79cf6"
 ---
 
 ## LAN の IP アドレスからアクセスする
@@ -32,7 +32,7 @@ Akebi は、サーバーのプライベート IP アドレスをホスト名に�
 
 > [!NOTE]
 > - 公開 CA を利用すると、発行された証明書のホスト名は公開の **Certificate Transparency（CT）ログ**に記録されます。
-> - 異なる拠点の LAN であっても、同じプライベート IP アドレスと同じ LAN ドメインの組み合わせを使うとブラウザ上は**同一オリジン**として扱われ、Cookie などの保存領域を共有する点に注意してください。
+> - 異なる拠点の LAN であっても、同じプライベート IP アドレスと同じ LAN ドメインの組み合わせを使うとブラウザー上は**同一オリジン**として扱われ、Cookie などの保存領域を共有する点に注意してください。
 
 ## LAN 向けに設定する
 

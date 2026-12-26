@@ -7,7 +7,7 @@ navOrder: 55
 updated: "2026-12-26"
 since: "v1.5.0"
 revision: "53678bba6bfb"
-translatedFrom: "dd06b3f4aaa9"
+translatedFrom: "1d5631962c95"
 ---
 
 ## Otevření a uložení PDF {#pdf-を開く-保存する}

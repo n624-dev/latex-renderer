@@ -6,8 +6,8 @@ description: Compilez du TeX dans un terminal et téléchargez le PDF, les journ
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "e2133b50931e"
-translatedFrom: "7f0c9f8b450e"
+revision: "3e553c5a602e"
+translatedFrom: "c2338acf1948"
 ---
 
 Dans le dossier contenant `main.tex`, exécutez `n624-latex main.tex` pour y enregistrer le PDF. Pour une première utilisation, [installez la CLI](/fr/docs/client/) et configurez la connexion.
@@ -304,7 +304,7 @@ n624-latex projects cleanup-status <project-id> <planHash>
 
 Le menu Jobs affiche les détails de production. Pour comparer des PDF, laissez un champ SHA-256 vide pour lire sa valeur dans le manifeste. La commande exige les deux empreintes.
 
-`jobs list` · `render:read:own` · Page suivante — `--cursor <nextCursor>` · `--page-size` 1–100 (50 par défaut)
+`jobs list` nécessite `render:read:own`. Utilisez `--cursor <nextCursor>` pour la page suivante. Fixez `--page-size` entre 1 et 100 (50 par défaut).
 
 Après le nettoyage automatique, les tâches restent dans l’historique jusqu’à l’expiration de leur fiche. Si `status` et `detailAccess` valent `expired`, les détails sont indisponibles.
 
@@ -328,7 +328,7 @@ n624-latex jobs delete <jobId> --yes
 
 - **Téléchargement et attente.** Ces commandes utilisent la clé d’API pour renouveler un jeton de courte durée. `jobs download` attend la fin de la tâche avant de remplacer les fichiers enregistrés. En cas d’échec ou d’interruption de l’attente, les fichiers précédents sont conservés. `delete` s’applique uniquement aux tâches terminées.
 - **Enregistrer aussi les sources.** `jobs download --include-source` enregistre le ZIP d’origine des sources sous le nom `<sourceId>.zip` avec les résultats. Si les sources ne sont pas disponibles, la commande en indique la raison et n’enregistre rien.
-- **Relancer toute la tâche.** `jobs retry` met en file d’attente une nouvelle tâche avec les sources, le fichier principal, le moteur et les sorties de la tâche terminée. Les sources doivent être encore conservées et la clé de rendu active de la tâche (y compris celle issue d’une rotation) doit avoir l’autorisation `render:create`. En répétant dans les 24 heures le même identifiant de tâche et le même `--idempotency-key`, vous retrouvez la même nouvelle tâche. Une clé contient de 16 à 200 lettres ASCII, chiffres, `.`, `_`, `:` ou `-` et commence par une lettre ou un chiffre. Si vous l’omettez, la CLI en génère une et l’indique dans l’erreur lorsqu’elle ne peut pas confirmer l’envoi. Avec `--json`, le résultat contient `jobId`, `retryOfJobId` et le `status` actuel. Le code de sortie `0` indique une acceptation ou une répétition réussie, `1` une erreur de la CLI ou de l’API et `130` un Ctrl+C pendant l’envoi. Vérifiez la fin avec `jobs get` et le nouvel identifiant.
+- **Relancer toute la tâche.** `jobs retry` met en file d’attente une nouvelle tâche avec les sources, le fichier principal, le moteur et les sorties de la tâche terminée. Les sources doivent être encore conservées et la clé de rendu active de la tâche (y compris la clé renouvelée) doit avoir l’autorisation `render:create`. En répétant dans les 24 heures le même identifiant de tâche et le même `--idempotency-key`, vous retrouvez la même nouvelle tâche. Une clé contient de 16 à 200 lettres ASCII, chiffres, `.`, `_`, `:` ou `-` et commence par une lettre ou un chiffre. Si vous l’omettez, la CLI en génère une et l’indique dans l’erreur lorsqu’elle ne peut pas confirmer l’envoi. Avec `--json`, le résultat contient `jobId`, `retryOfJobId` et le `status` actuel. Le code de sortie `0` indique une acceptation ou une répétition réussie, `1` une erreur de la CLI ou de l’API et `130` un Ctrl+C pendant l’envoi. Vérifiez la fin avec `jobs get` et le nouvel identifiant.
 - **Délai maximal.** L’envoi, le rendu et le téléchargement partagent un délai de 30 minutes. Le serveur peut continuer à traiter une tâche acceptée après ce délai. Reprenez avec le même identifiant au moyen de `jobs get` ou `jobs download`.
 - **Obtenir davantage d’aperçus PNG.** Initialement, seule la première page est générée. Le téléchargement normal récupère les PNG déjà produits. Utilisez par exemple `--preview-page 2 5` pour générer ces pages, vérifier leur taille et leur SHA-256 et les enregistrer. Le PDF n’est pas recompilé et sa conservation n’est pas prolongée.
 - **Télécharger le PDF en avance et relancer les SVG.** Pour une tâche PDF et SVG, utilisez `--pdf-only` pour obtenir le PDF sans attendre les SVG. Si seule l’extraction SVG échoue, le PDF est conservé et la réussite est partielle. `retry-svg` relance uniquement l’extraction. Huit tentatives sont admises, première comprise, sans prolongation de la conservation. Si l’environnement d’exécution a changé, créez une autre tâche. Consultez [Disponibilité anticipée du PDF et nouvelle tentative SVG](/fr/docs/api/#pdfの先行公開とsvgの再試行).
@@ -379,19 +379,22 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 `--font <id>` — Sélectionnez par ID. Répétez pour en ajouter. Les polices supplémentaires exigent LuaLaTeX ou XeLaTeX. Sélectionnez au plus 16 polices (64 MiB).
 
 Une famille peut avoir des fichiers Regular et Bold séparés. Utilisez des noms de fichiers et de styles distincts. La graisse, l’inclinaison ou la largeur doit différer. Sélectionnez une police variable seule dans sa famille.
-`fonts list --cursor <nextCursor>` · `fonts disable <id>` · `fonts delete <id> --yes` · `fonts share <id> --yes`.
+- `fonts list --cursor <nextCursor>`
+- `fonts disable <id>`
+- `fonts delete <id> --yes`
+- `fonts share <id> --yes`
 
 - `render:fonts:read` — Lister et consulter les polices
 - `render:fonts:write` — Envoyer, désactiver et supprimer des polices
 - `render:fonts:share` — Partager avec tous (administrateurs uniquement)
 
-- Vérifier les polices requises (`render:fonts:read` + `render:project:read`) · `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+- Vérifier les polices requises (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Administrateurs uniquement (`render:fonts:write` + `render:fonts:share`)
-  - Exporter un lot de polices · `fonts export pack.bin <id> [ids...]`
-  - Importer un lot de polices · `fonts import pack.bin`
-  - Vérifier le stockage des polices · `fonts diagnose` → `plan`
-  - Nettoyer les envois expirés · `fonts diagnose --repair <plan>`
+  - Exporter un lot de polices — `fonts export pack.bin <id> [ids...]`
+  - Importer un lot de polices — `fonts import pack.bin`
+  - Vérifier le stockage des polices — `fonts diagnose` → `plan`
+  - Nettoyer les envois expirés — `fonts diagnose --repair <plan>`
 
 Vérifiez que la licence autorise l’utilisation sur le serveur, l’incorporation et le partage. Envoyez un fichier à la fois, sans archive.
 

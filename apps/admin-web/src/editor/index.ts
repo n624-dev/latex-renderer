@@ -1,3 +1,4 @@
+import { connectionMessage } from "../browser/request-error.js";
 import { fontChoice } from "../browser/font-choice.js";
 import { loginLink } from "../browser/login-link.js";
 import type { SessionRecovery } from "../browser/session-recovery.js";
@@ -746,7 +747,11 @@ export async function installEditor(
       translated.delete(target);
       delete target.dataset.state;
       target.textContent = error.message;
-    } else setText(target, "connectionFailed");
+    } else {
+      translated.delete(target);
+      delete target.dataset.state;
+      target.textContent = connectionMessage();
+    }
   }
 
   async function save(): Promise<boolean> {

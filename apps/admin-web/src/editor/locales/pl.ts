@@ -2,6 +2,7 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    myEdits: "Moje niezapisane zmiany",
     extraFonts: "Dodatkowe czcionki",
     fontRequirement: "Wymagany LuaLaTeX lub XeLaTeX. Czcionki zmienne wymagają LuaLaTeX. Do 16 plików i łącznie 64 MiB.",
     fontEmpty: "Brak dodatkowych czcionek.",
@@ -123,7 +124,6 @@ export default {
     stalePdf:
       "Wyświetlany jest szkic {version}. Ten PDF nie zawiera najnowszych zmian.",
     currentPdf: "PDF szkicu {version}",
-    connectionFailed: "Nie udało się połączyć z serwerem.",
     saving: "Zapisywanie…",
     saved: "Szkic zapisany",
     unsaved: "Niezapisane zmiany",

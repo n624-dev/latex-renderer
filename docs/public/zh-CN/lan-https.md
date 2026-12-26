@@ -7,7 +7,7 @@ navOrder: 66
 updated: "2026-12-23"
 since: "v1.6.0"
 revision: "03edbf3aa131"
-translatedFrom: "8f9933a1fbf3"
+translatedFrom: "9dbc89a79cf6"
 ---
 
 ## 使用局域网地址连接 {#lan-の-ip-アドレスからアクセスする}

@@ -5,7 +5,11 @@ import { localizedAdminScript } from "../../apps/admin-web/src/assets/admin-scri
 import type { Browser, Page } from "playwright";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { previewPng } from "../fixtures/preview-png.js";
-import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
+import {
+  launchTestBrowser,
+  newTestPage,
+  routeConnectionCheck,
+} from "../helpers/browser-engine.js";
 import { routeWebFonts } from "../helpers/browser-web-fonts.js";
 import { holdLongTimers } from "../helpers/held-timers.js";
 import {
@@ -729,6 +733,7 @@ async function fixture(
           : kind === "tex"
             ? "tex-environment"
             : kind;
+  await routeConnectionCheck(page, origin);
   await routeWebFonts(page, origin);
   await page.goto(`${origin}/admin/${path}/${query}`);
   if (kind !== "docs") {
@@ -776,8 +781,12 @@ it.each([false, true])(
     const backups = page.locator("#backups-content");
     expect(await backups.innerText()).not.toMatch(/待機中|\.tar\.age| · /);
     expect(await backups.innerText()).toContain(messages("backupNotVerified"));
-    expect(await backups.innerText()).toContain(messages("backupCheckFailed"));
-    expect(await backups.innerText()).toContain("timeout");
+    expect(await backups.innerText()).toContain(
+      messages("backupVerifyTimeout"),
+    );
+    expect(await backups.innerText()).not.toContain(
+      messages("backupCheckFailed"),
+    );
     expect(await backups.innerText()).toContain("状態を確認した日時");
     expect(await summary.textContent()).not.toContain(".tar.age");
     expect(await summary.locator("dd").first().innerText()).toContain("2 KiB");
@@ -801,7 +810,9 @@ it.each([false, true])(
     expect(await rows.nth(1).innerText()).toContain(
       messages("backupKeepVerified"),
     );
-    expect(await rows.last().locator("td").nth(2).textContent()).toBe("");
+    expect(await rows.last().locator("td").nth(2).textContent()).toBe(
+      messages("backupWillKeep"),
+    );
     await page.locator("#retention-edit").click();
     const form = page.locator("#retention-form");
     const age = form.locator('[name="maxAgeDays"]');
@@ -843,6 +854,7 @@ it.each([false, true])(
     expect(await dialog.textContent()).toContain("すぐに削除されます");
     expect(await confirmButton.getAttribute("class")).toContain("danger");
     await dialog.locator("[data-dialog-cancel]").click();
+    await page.locator("dialog.admin-dialog").waitFor({ state: "detached" });
     expect(mutations).toEqual([]);
     await page.locator("#retention-edit").click();
     await age.fill("2");
@@ -1261,9 +1273,18 @@ it("keeps the input and blocks a stale settings edit after another change", asyn
 
 it("keeps the emergency stop separate from worker controls", async () => {
   const { page, mutations } = await fixture("system");
-  await page.locator('[data-maint="lockdown"]').click();
+  const maintenance = page.locator('.ops li:has([data-maint="lockdown"])');
+  await maintenance.waitFor();
+  expect(await maintenance.locator("p strong").allTextContents()).toEqual([
+    messages("readOnly"),
+    messages("emergencyLockdown"),
+  ]);
+  await maintenance.locator('[data-maint="lockdown"]').click();
   const dialog = page.locator("dialog[open]");
-  await dialog.getByText(messages("lockdownEffect")).waitFor();
+  await dialog.getByText(messages("stopAllUse")).waitFor();
+  expect(await dialog.locator("h2").innerText()).toBe(
+    messages("startEmergencyLockdown"),
+  );
   expect(
     await dialog.locator("[name=reason]").getAttribute("required"),
   ).not.toBeNull();
@@ -2285,10 +2306,17 @@ it.each(["operation failed", "monitor unavailable"])(
         document.dispatchEvent(new Event("visibilitychange")),
       );
     }
-    await page
-      .locator("#error")
-      .filter({ hasText: "TeX verification failed" })
-      .waitFor();
+    const failureText = "TeX verification failed";
+    const failureNotice = page.getByText(failureText, { exact: true });
+    await failureNotice.waitFor();
+    expect(await failureNotice.count()).toBe(1);
+    expect(
+      await page
+        .locator("#tex-operation details[open] .operation-error")
+        .innerText(),
+    ).toBe(failureText);
+    expect(await page.locator("#tex-operation ol").isVisible()).toBe(false);
+    expect(await page.locator("#error").textContent()).toBe("");
     await expect.poll(() => apply.isEnabled()).toBe(true);
     expect(await page.locator("#tex-cleanup").isEnabled()).toBe(true);
     expect(await page.locator("#tex-rollback").isDisabled()).toBe(true);
@@ -2626,6 +2654,7 @@ it("shows the signed fix and enables the security check in Manual mode", async (
     messages("overrideTexSecurityUpdate"),
   );
   await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
   expect(
     await page
       .getByRole("button", {
@@ -3063,15 +3092,16 @@ it("keeps a job's chosen disclosures across a status refresh", async () => {
   );
   await expect
     .poll(() => page.locator(".error-summary").textContent())
-    .toBe("fixture error");
+    .toBe(messages("conversionFailed"));
+  expect(await page.locator("#job-code").textContent()).toBe("fixture error");
   expect(
     await page.locator("#job-technical").getAttribute("open"),
   ).not.toBeNull();
   expect(
     await page.locator("#artifact-panel").getAttribute("open"),
   ).not.toBeNull();
-  expect(await page.locator(".error-summary").textContent()).toBe(
-    "fixture error",
+  expect(await page.locator(".error-summary + p").textContent()).toBe(
+    messages("renderFailureHelp"),
   );
   expect(errors).toEqual([]);
 });
@@ -3361,16 +3391,18 @@ const linkedUser = {
 
 it("warns only when the signed-in administrator disables their own account", async () => {
   const { page, errors } = await fixture("users", { extraUsers: [linkedUser] });
-  const rows = page.locator("tbody tr");
-  await rows.nth(0).locator(".row-options summary").click();
-  await rows.nth(0).locator("[data-u-status]").click();
+  const ownRow = page.locator(`[data-row="${userId}"]`);
+  await ownRow.locator(".row-options summary").click();
+  await ownRow.locator("[data-u-status]").click();
   const dialog = page.locator("dialog");
   expect(await dialog.locator(".notice.warning").textContent()).toContain(
     messages("youAreDisablingYourOwnAccount"),
   );
   await dialog.locator("[data-dialog-cancel]").click();
-  await rows.nth(1).locator(".row-options summary").click();
-  await rows.nth(1).locator("[data-u-status]").click();
+  await dialog.waitFor({ state: "detached" });
+  const other = page.locator(`[data-row="${linkedUser.id}"]`);
+  await other.locator(".row-options summary").click();
+  await other.locator("[data-u-status]").click();
   expect(await page.locator("dialog").textContent()).not.toContain(
     messages("youAreDisablingYourOwnAccount"),
   );
@@ -3465,6 +3497,7 @@ it("shows linked identities and English labels in the user details", async () =>
   ]);
   expect(await page.locator("dialog").textContent()).not.toContain("外部認証");
   await page.locator("[data-dialog-close]").click();
+  await summary.waitFor({ state: "detached" });
   await page.locator(`[data-row="${userId}"] summary`).click();
   await page.locator(`[data-u-detail="${userId}"]`).click();
   expect(await page.locator("dialog dl.details dd").nth(6).textContent()).toBe(
@@ -3477,7 +3510,7 @@ it("unlinks only the external identity the administrator selects", async () => {
   const { page, errors, mutations } = await fixture("users", {
     extraUsers: [linkedUser],
   });
-  const row = page.locator("tbody tr").nth(1);
+  const row = page.locator(`[data-row="${linkedUser.id}"]`);
   await row.locator(".row-options summary").click();
   await row.locator("[data-u-unlink]").click();
   const dialog = page.locator("dialog");

@@ -4,9 +4,9 @@ category: AI・MCP
 title: Codex・Claude Code で使う
 description: ローカルに保存した資格情報をCLIとMCPから共通利用します。
 navOrder: 40
-updated: "2026-12-24"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "8628438c4d0c"
+revision: "04e5df50cc56"
 ---
 
 ## Skillの導入
@@ -18,7 +18,7 @@ revision: "8628438c4d0c"
    - **Homebrew 版**も `n624-latex setup` で AI 連携を設定できます。移行時に既存の Local MCP を切り替える方法は [Homebrew の手順](/docs/client/#配布インストーラー版から-homebrew-へ移行する)を参照してください。
    - **APT 版**は [Local MCP を手動で登録](/docs/mcp/#local-mcpの登録)します。
 
-3. Codex または Claude Code を再起動し、変換したいフォルダや本文ファイルを指定して依頼します。
+3. Codex または Claude Code を再起動し、変換したいフォルダーや本文ファイルを指定して依頼します。
 
 - **Skill の配置先**：
   - Codex：`$HOME/.agents/skills/latex-renderer`
@@ -32,7 +32,7 @@ revision: "8628438c4d0c"
 
 ## 依頼例
 
-- 「このフォルダの `main.tex` を確認してレンダリングして」
+- 「このフォルダーの `main.tex` を確認してレンダリングして」
 - 「この ZIP の `reports/a.tex` をレンダリングして」
 - 「この ZIP の `reports/a.tex` と `reports/b.tex` を 1 回のアップロードからそれぞれレンダリングして」
 - 「構造化エラーを確認し、該当する TeX だけを修正して再実行して」

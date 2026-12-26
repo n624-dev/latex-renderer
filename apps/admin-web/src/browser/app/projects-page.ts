@@ -76,7 +76,7 @@ const badge = (job: Result) =>
   );
 const projectRow = (project: Project) => {
   const url = "/app/projects/" + encodeURIComponent(project.id) + "/";
-  return `<td class="main"><a href="${url}">${escape(project.displayName)}</a></td><td class="sub when">${escape(date(project.updatedAt))}</td><td class="sub num"><span>${project.revisionCount}</span><span class="phone-only"> ${t("projectRevisions")}</span></td><td class="act"><a class="btn quiet wide" href="${url}edit/" aria-label="${t("editTex")}: ${escape(project.displayName)}">${t("editTex")}</a></td>`;
+  return `<td class="main"><a href="${url}">${escape(project.displayName)}</a></td><td class="sub when">${escape(date(project.updatedAt))}</td><td class="sub num"><span class="phone-only">${escape(msg("projectRevisionCount", { count: project.revisionCount }))}</span><span class="wide-count">${project.revisionCount}</span></td><td class="act"><a class="btn quiet wide" href="${url}edit/" aria-label="${t("editTex")}: ${escape(project.displayName)}">${t("editTex")}</a></td>`;
 };
 
 function pager(
@@ -139,7 +139,12 @@ function installList(fetcher: Fetcher, list: HTMLElement) {
     return (
       readout(row, ".main a", item.displayName) &&
       readout(row, ".when", date(item.updatedAt)) &&
-      readout(row, ".num span", String(item.revisionCount))
+      readout(
+        row,
+        ".phone-only",
+        msg("projectRevisionCount", { count: item.revisionCount }),
+      ) &&
+      readout(row, ".wide-count", String(item.revisionCount))
     );
   });
   const controller = watchProjects(
@@ -538,13 +543,11 @@ function installDetail(fetcher: Fetcher, detail: HTMLElement, id: string) {
           readout(
             detail,
             ".meta span",
-            String(
-              Number.isSafeInteger(value.revisionCount)
+            msg("projectRevisionCount", {
+              count: Number.isSafeInteger(value.revisionCount)
                 ? value.revisionCount
                 : value.revisions.length,
-            ) +
-              " " +
-              msg("projectRevisions"),
+            }),
           ) &&
           readout(
             detail,

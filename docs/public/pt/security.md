@@ -4,10 +4,10 @@ category: Solução de problemas e segurança
 title: Segurança de contas e documentos
 description: Proteja as credenciais e os arquivos enviados e conheça os limites de acesso do renderizador e da administração.
 navOrder: 71
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "0a765b6feb84"
-translatedFrom: "54f4a17de4dc"
+revision: "78e1ecc7e1f5"
+translatedFrom: "2ab665266fea"
 ---
 
 - Se uma chave de API vazar, peça ao administrador que a revogue imediatamente e emita outra.
@@ -43,4 +43,4 @@ A documentação e os downloads públicos, as páginas autenticadas (`/app/` e `
 
 ## Chaves de assinatura de tickets {#ticket-keys}
 
-Troque a chave na configuração do servidor. Normalmente, remova a chave antiga após 35 minutos. Se houver vazamento, o proprietário deve revogá-la já em Administração → Sistema. Seus tickets em aberto perderão a validade. `n624-latex admin ticket-keys revoke --help`
+Rode a chave na configuração do servidor. Normalmente, remova a chave antiga após 35 minutos. Se houver vazamento, o proprietário deve revogá-la já em Administração → Sistema. Seus tickets em aberto perderão a validade. `n624-latex admin ticket-keys revoke --help`

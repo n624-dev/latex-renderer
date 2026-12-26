@@ -4,10 +4,10 @@ category: Operations and development
 title: Operations and developer reference
 description: Look up client storage and recovery behavior, MCP authentication, and migration procedures for older releases.
 navOrder: 90
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "070d1eb11641"
-translatedFrom: "ffc21f201516"
+revision: "3fd8100a001f"
+translatedFrom: "229685a8abae"
 ---
 
 ## Artifact storage and recovery {#成果物の保存-復旧の仕様}
@@ -94,23 +94,23 @@ When upgrading from v1.7.4 through v1.7.8, run preflight and upgrade the Updater
 
 > [!DETAILS] 履歴資料　Migrate an older updater or recover from extraction errors
 >
-> ### Prerequisites for upgrading older versions · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Prerequisites for upgrading older versions (≤ v1.6.9) {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > No in-place upgrade is covered for v1.0.0–v1.1.6 / v1.3.0. Keep the old host and its data intact. [Set up a separate server](/en/docs/self-hosting/#初回導入の順序).
 >
-> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3** — Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > In `/etc/latex-renderer/update-manager.env`, set `UPDATE_DEPLOY_USER` to an existing non-root account with deployment credentials and a different UID from `latex-renderer-update`.
 >
 > When deploying v1.3.3–v1.3.4, the deployment account must be able to run `$HOME/.local/share/pnpm/bin/pnpm` at version `11.24.0`.
 >
-> **v1.2.x / v1.3.1–v1.3.9** · Install these packages before the first update. v1.7.3 requires `/usr/bin/bsdtar`.
+> **v1.2.x / v1.3.1–v1.3.9** — Install these packages before the first update. v1.7.3 requires `/usr/bin/bsdtar`.
 >
 > ```bash
 > sudo apt-get install acl libarchive-tools unzip
 > ```
 >
-> **v1.2.x / v1.3.1–v1.6.9** · Use the commands below to create and verify the backup instead of using the Admin interface.
+> **v1.2.x / v1.3.1–v1.6.9** — Use the commands below to create and verify the backup instead of using the Admin interface.
 >
 > Before each step, save storage and configuration separately. Verify the new archive from `BACKUP_DIRECTORY` with the trusted installed version. Wait for `restore_test.completed`. v1.2.x backs up only SQLite.
 >
@@ -131,11 +131,11 @@ When upgrading from v1.7.4 through v1.7.8, run preflight and upgrade the Updater
 > sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
 > ```
 >
-> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → Updates → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+> **v1.3.1–v1.3.2 → v1.3.3** — Admin Web → Updates → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
 >
 > The web interface and API receive neither sudo privileges nor GitHub tokens.
 >
-> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
+> **v1.3.3** — `User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current

@@ -7,7 +7,7 @@ navOrder: 71
 updated: "2026-12-26"
 since: "v1.0.0"
 revision: "9bf2370ecf76"
-translatedFrom: "54f4a17de4dc"
+translatedFrom: "2ab665266fea"
 ---
 
 - API 키가 유출되면 즉시 서버 관리자에게 폐기와 재발급을 요청하세요.

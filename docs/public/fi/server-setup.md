@@ -4,10 +4,10 @@ category: Oma palvelin
 title: Palvelimen ohjattu määritys
 description: Määritä tunnistautuminen, HTTPS ja suoritusrajat valmistellulla palvelimella selaimessa tai päätteessä.
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "3eb995da44fc"
-translatedFrom: "b310a88c9b6e"
+revision: "3cdb97d1e5fa"
+translatedFrom: "3e80c4b9cb27"
 ---
 
 ## Menetelmän valitseminen {#どの手順を使うか}
@@ -46,7 +46,7 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 Jos otat uudessa asennuksessa käyttöön salasanat ja OIDC:n, rekisteröi omistaja ensin salasanalla ja lisää samalle tilille OIDC-arvot `issuer` ja `subject`. Suoritusrajoissa käynnistyskynnys tarkoittaa ennen työn aloittamista vapaana vaadittua muistia. Ajonaikainen raja määrittää, paljonko muistia säilö voi käyttää.
 
-Oletuksena käytössä Accessissa ja pois käytöstä OIDC:ssä. `authentication.accessRequestsEnabled` (Cloudflare Access) · `authentication.oidc.requestsEnabled` (OIDC). Hyväksyntä liittää vain varmennetun henkilöllisyyden. Pyyntö edellyttää samaa alkuperää eikä luo istuntoa.
+Oletuksena käytössä Accessissa ja pois käytöstä OIDC:ssä. `authentication.accessRequestsEnabled` (Cloudflare Access), `authentication.oidc.requestsEnabled` (OIDC). Hyväksyntä liittää vain varmennetun henkilöllisyyden. Pyyntö edellyttää samaa alkuperää eikä luo istuntoa.
 
 Jos ohjattu toiminto varoittaa, että tarkastuslokiin kirjoittaminen epäonnistui, tarkista toiminnon tulos. Kirjoitusvirhe ei kumoa jo tehtyjä muutoksia.
 
@@ -132,7 +132,7 @@ Katso [toimintatilat ja mittaritiedot (englanniksi)](https://github.com/n624-dev
 
 ### Luo Image Managerilla {#runtime-builder}
 
-Oletuksena pois käytöstä. Valmistele koontiympäristö ennen käyttöönottoa. Nykyinen Runtime pysyy käytössä. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md) · `renderer.env` · `RENDERER_MANAGER_BUILDER`
+Oletuksena pois käytöstä. Valmistele koontiympäristö ennen käyttöönottoa. Nykyinen Runtime pysyy käytössä. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md), `renderer.env`, `RENDERER_MANAGER_BUILDER`
 
 ```bash
 sudo n624-latex server config get operator.managerBuilder

@@ -6,8 +6,8 @@ description: Compile TeX no terminal e baixe o PDF, o registro e as prévias.
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "52bcf2763f1a"
-translatedFrom: "7f0c9f8b450e"
+revision: "82665970fa82"
+translatedFrom: "c2338acf1948"
 ---
 
 No diretório que contém `main.tex`, execute `n624-latex main.tex` para salvar o PDF nesse mesmo diretório. No primeiro uso, [instale a CLI](/pt/docs/client/) e configure a conexão.
@@ -304,7 +304,7 @@ n624-latex projects cleanup-status <project-id> <planHash>
 
 No menu Jobs, pode consultar os detalhes de produção. Ao comparar PDFs, deixe um campo SHA-256 em branco para ler o valor do manifesto. O comando exige os dois valores.
 
-`jobs list` · `render:read:own` · Próxima página — `--cursor <nextCursor>` · `--page-size` 1–100 (padrão 50)
+`jobs list` requer `render:read:own`. Use `--cursor <nextCursor>` para a página seguinte. Defina `--page-size` entre 1 e 100 (50 por predefinição).
 
 Após a limpeza automática, os trabalhos ficam no histórico até o registro expirar. Se `status` e `detailAccess` forem `expired`, os detalhes ficam indisponíveis.
 
@@ -379,19 +379,22 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 `--font <id>` — Selecione pelo ID. Repita para adicionar mais. Fontes adicionais exigem LuaLaTeX ou XeLaTeX. Selecione até 16 fontes (64 MiB).
 
 Você pode usar arquivos Regular e Bold da mesma família. Use nomes de arquivo e de estilo distintos. O peso, a inclinação ou a largura deve variar. Use uma fonte variável sem outras da mesma família.
-`fonts list --cursor <nextCursor>` · `fonts disable <id>` · `fonts delete <id> --yes` · `fonts share <id> --yes`.
+- `fonts list --cursor <nextCursor>`
+- `fonts disable <id>`
+- `fonts delete <id> --yes`
+- `fonts share <id> --yes`
 
 - `render:fonts:read` — Listar e consultar fontes
 - `render:fonts:write` — Enviar, desativar e excluir fontes
 - `render:fonts:share` — Compartilhar com todos (só administradores)
 
-- Verificar fontes necessárias (`render:fonts:read` + `render:project:read`) · `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+- Verificar fontes necessárias (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Só administradores (`render:fonts:write` + `render:fonts:share`)
-  - Exportar pacote de fontes · `fonts export pack.bin <id> [ids...]`
-  - Importar pacote de fontes · `fonts import pack.bin`
-  - Verificar armazenamento de fontes · `fonts diagnose` → `plan`
-  - Limpar envios expirados · `fonts diagnose --repair <plan>`
+  - Exportar pacote de fontes — `fonts export pack.bin <id> [ids...]`
+  - Importar pacote de fontes — `fonts import pack.bin`
+  - Verificar armazenamento de fontes — `fonts diagnose` → `plan`
+  - Limpar envios expirados — `fonts diagnose --repair <plan>`
 
 Confira se a licença permite o uso no servidor, a incorporação e o compartilhamento. Envie um arquivo por vez, sem compactar.
 

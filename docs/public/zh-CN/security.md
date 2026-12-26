@@ -4,10 +4,10 @@ category: 故障排查与安全
 title: 账号与文档安全
 description: 了解如何保护凭据、上传的文件、渲染器和管理区域。
 navOrder: 71
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "44c9b448e362"
-translatedFrom: "54f4a17de4dc"
+revision: "b0fb39a4fe87"
+translatedFrom: "2ab665266fea"
 ---
 
 - API 密钥泄露时，请立即联系服务器管理员撤销该密钥并重新签发。
@@ -43,4 +43,4 @@ translatedFrom: "54f4a17de4dc"
 
 ## 票据签名密钥 {#ticket-keys}
 
-在服务器设置中更换密钥。 通常在 35 分钟后删除旧密钥。 如有泄露，所有者应立即在管理 → 系统中吊销旧密钥。该密钥签发的未过期票据将失效。 `n624-latex admin ticket-keys revoke --help`
+在服务器设置中轮换密钥。 通常在 35 分钟后删除旧密钥。 如有泄露，所有者应立即在管理 → 系统中吊销旧密钥。该密钥签发的未过期票据将失效。 `n624-latex admin ticket-keys revoke --help`

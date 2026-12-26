@@ -4,10 +4,10 @@ category: Vlastní server
 title: Průvodce nastavením serveru
 description: Nastavte přihlášení, HTTPS a provozní limity připraveného serveru z prohlížeče nebo terminálu.
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "37656ca745de"
-translatedFrom: "b310a88c9b6e"
+revision: "a718034735e4"
+translatedFrom: "3e80c4b9cb27"
 ---
 
 ## Volba postupu {#どの手順を使うか}
@@ -46,7 +46,7 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 Pokud v nové instalaci zapínáte hesla i OIDC, nejprve zaregistrujte vlastníka s heslem a k účtu přidejte `issuer` a `subject` pro OIDC. V provozních limitech označuje spouštěcí práh volnou RAM před spuštěním úlohy, zatímco limit za běhu určuje, kolik RAM může použít kontejner.
 
-Ve výchozím stavu zapnuto pro Access a vypnuto pro OIDC. `authentication.accessRequestsEnabled` (Cloudflare Access) · `authentication.oidc.requestsEnabled` (OIDC). Schválením se propojí jen ověřená identita. Žádost vyžaduje stejný původ a nevytváří relaci.
+Ve výchozím stavu zapnuto pro Access a vypnuto pro OIDC. `authentication.accessRequestsEnabled` (Cloudflare Access), `authentication.oidc.requestsEnabled` (OIDC). Schválením se propojí jen ověřená identita. Žádost vyžaduje stejný původ a nevytváří relaci.
 
 Pokud průvodce upozorní na chybu zápisu do protokolu auditu, zkontrolujte výsledek operace. Chyba zápisu nevrátí již provedené změny.
 
@@ -132,7 +132,7 @@ Význam hodnot, příklad pro Prometheus node exporter a omezení popisuje strá
 
 ### Sestavit pomocí Image Manageru {#runtime-builder}
 
-Ve výchozím nastavení vypnuto. Před zapnutím připravte prostředí pro sestavení. Aktivní Runtime zůstane v provozu. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md) · `renderer.env` · `RENDERER_MANAGER_BUILDER`
+Ve výchozím nastavení vypnuto. Před zapnutím připravte prostředí pro sestavení. Aktivní Runtime zůstane v provozu. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md), `renderer.env`, `RENDERER_MANAGER_BUILDER`
 
 ```bash
 sudo n624-latex server config get operator.managerBuilder
@@ -190,7 +190,7 @@ Viz [Specifikace vstupů průvodce a obnovy](https://github.com/n624-dev/latex-r
 
 ## Klíče pro podepisování tiketů {#ticket-keys}
 
-Klíč vyměňte v nastavení serveru. `server setup --web` / `server setup --cui`. Restart API zabere několik minut. Probíhající vykreslování pokračuje. Starý klíč běžně odstraňte po 35 minutách. Při úniku musí vlastník klíč ihned zneplatnit v části Správa → Systém. Otevřené tikety s tímto podpisem přestanou platit.
+Klíč obměňte v nastavení serveru. `server setup --web` / `server setup --cui`. Restart API zabere několik minut. Probíhající vykreslování pokračuje. Starý klíč běžně odstraňte po 35 minutách. Při úniku musí vlastník klíč ihned zneplatnit v části Správa → Systém. Otevřené tikety s tímto podpisem přestanou platit.
 
 ```sh
 sudo n624-latex server ticket-keys status

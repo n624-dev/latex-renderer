@@ -4,10 +4,10 @@ category: Самостоятельное размещение
 title: Мастер настройки сервера
 description: Настройте аутентификацию, HTTPS и ограничения выполнения на подготовленном сервере с помощью браузера или терминала.
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "fcafa16588d7"
-translatedFrom: "b310a88c9b6e"
+revision: "eb7f837f6465"
+translatedFrom: "3e80c4b9cb27"
 ---
 
 ## Выбор способа настройки {#どの手順を使うか}
@@ -46,7 +46,7 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 Если в новой установке включаются и пароли, и OIDC, сначала зарегистрируйте владельца с паролем и добавьте к той же записи значения OIDC `issuer` и `subject`. В ограничениях выполнения порог запуска задаёт объём свободной оперативной памяти перед началом задания, а рабочий лимит — объём памяти, доступный контейнеру.
 
-По умолчанию включено для Access и отключено для OIDC. `authentication.accessRequestsEnabled` (Cloudflare Access) · `authentication.oidc.requestsEnabled` (OIDC). После одобрения привязывается только проверенная личность. Заявка требует того же источника и не создаёт сеанс.
+По умолчанию включено для Access и отключено для OIDC. `authentication.accessRequestsEnabled` (Cloudflare Access), `authentication.oidc.requestsEnabled` (OIDC). После одобрения привязывается только проверенная личность. Заявка требует того же источника и не создаёт сеанс.
 
 Если мастер предупреждает, что не удалось записать событие в журнал аудита, проверьте результат операции. Ошибка записи не отменяет уже применённые изменения.
 
@@ -132,7 +132,7 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 
 ### Собирать в Image Manager {#runtime-builder}
 
-По умолчанию отключено. Перед включением подготовьте среду сборки. Текущий Runtime продолжит работу. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md) · `renderer.env` · `RENDERER_MANAGER_BUILDER`
+По умолчанию отключено. Перед включением подготовьте среду сборки. Текущий Runtime продолжит работу. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md), `renderer.env`, `RENDERER_MANAGER_BUILDER`
 
 ```bash
 sudo n624-latex server config get operator.managerBuilder

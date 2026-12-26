@@ -4,10 +4,10 @@ category: Provoz a vývoj
 title: Referenční příručka pro provoz a vývoj
 description: Ukládání a obnova výstupů klienta, ověřování MCP a postupy migrace.
 navOrder: 90
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "24ab290d0acc"
-translatedFrom: "ffc21f201516"
+revision: "b34038fd6b08"
+translatedFrom: "229685a8abae"
 ---
 
 ## Ukládání a obnova výsledků {#成果物の保存-復旧の仕様}
@@ -94,23 +94,23 @@ Při přechodu z verzí v1.7.4 až v1.7.8 nejprve spusťte vstupní kontrolu a a
 
 > [!DETAILS] 履歴資料　Migrace starého aktualizačního nástroje a řešení chyb rozbalení
 >
-> ### Příprava na aktualizaci starších verzí · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Příprava na aktualizaci starších verzí (≤ v1.6.9) {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > Pro v1.0.0–v1.1.6 / v1.3.0 zde není postup přímé aktualizace. Zachovejte původní server i data a [nastavte samostatný server](/cs/docs/self-hosting/#初回導入の順序).
 >
-> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3** — Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > V `/etc/latex-renderer/update-manager.env` nastavte `UPDATE_DEPLOY_USER` na existující účet bez práv roota s přihlašovacími údaji pro nasazení a jiným UID než `latex-renderer-update`.
 >
 > Při nasazování verzí v1.3.3–v1.3.4 musí mít účet pro nasazení možnost spustit `$HOME/.local/share/pnpm/bin/pnpm` ve verzi `11.24.0`.
 >
-> **v1.2.x / v1.3.1–v1.3.9** · Před první aktualizací nainstalujte následující balíčky. Verze v1.7.3 vyžaduje `/usr/bin/bsdtar`.
+> **v1.2.x / v1.3.1–v1.3.9** — Před první aktualizací nainstalujte následující balíčky. Verze v1.7.3 vyžaduje `/usr/bin/bsdtar`.
 >
 > ```bash
 > sudo apt-get install acl libarchive-tools unzip
 > ```
 >
-> **v1.2.x / v1.3.1–v1.6.9** · Místo administračního rozhraní použijte k vytvoření a ověření zálohy následující příkazy.
+> **v1.2.x / v1.3.1–v1.6.9** — Místo administračního rozhraní použijte k vytvoření a ověření zálohy následující příkazy.
 >
 > Před každým krokem uložte úložiště a konfiguraci zvlášť. Nový archiv z `BACKUP_DIRECTORY` ověřte pomocí důvěryhodné nainstalované verze. Vyčkejte na `restore_test.completed`. Verze v1.2.x zálohuje jen SQLite.
 >
@@ -131,11 +131,11 @@ Při přechodu z verzí v1.7.4 až v1.7.8 nejprve spusťte vstupní kontrolu a a
 > sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
 > ```
 >
-> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → Aktualizace → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+> **v1.3.1–v1.3.2 → v1.3.3** — Admin Web → Aktualizace → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
 >
 > Web ani API nedostanou oprávnění sudo ani tokeny GitHub.
 >
-> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
+> **v1.3.3** — `User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current
@@ -246,4 +246,4 @@ Znovu se exportují pouze řádky skutečně přítomné v obnovené databázi. 
 
 ## Klíče pro podepisování tiketů {#ticket-keys}
 
-`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Použijte výchozí složku ticket-keys bez TICKET_SIGNING_KEY_FILE. Klíč vyměňte v nastavení serveru. `sudo n624-latex server ticket-keys status --format text`
+`TICKET_SIGNING_KID` (`v1`) / `TICKET_SIGNING_KEY_DIR` (`/etc/latex-renderer/ticket-keys`). Použijte výchozí složku ticket-keys bez TICKET_SIGNING_KEY_FILE. Klíč obměňte v nastavení serveru. `sudo n624-latex server ticket-keys status --format text`

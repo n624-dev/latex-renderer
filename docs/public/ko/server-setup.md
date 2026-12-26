@@ -4,10 +4,10 @@ category: 자체 호스팅
 title: 서버 설정 마법사
 description: 준비된 서버에서 브라우저나 터미널로 인증, HTTPS 및 실행 제한을 설정합니다.
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "d56ec097c789"
-translatedFrom: "b310a88c9b6e"
+revision: "c76f6ab7fd96"
+translatedFrom: "3e80c4b9cb27"
 ---
 
 ## 설정 방식 선택 {#どの手順を使うか}
@@ -46,7 +46,7 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 새 서버에 암호와 OIDC를 함께 설정할 때는 우선 암호로 소유자를 등록하고 그 소유자에게 OIDC `issuer`와 `subject`를 등록합니다. 실행 제한의 메모리 시작 조건은 작업 시작 전 필요한 여유 RAM이며 실행 중 메모리 상한은 컨테이너가 사용할 수 있는 RAM입니다.
 
-기본적으로 Access는 켜져 있고 OIDC는 꺼져 있습니다. `authentication.accessRequestsEnabled` (Cloudflare Access) · `authentication.oidc.requestsEnabled` (OIDC). 승인 시 검증된 신원만 연결됩니다. 신청은 동일 출처에서만 가능하며 세션이 생성되지 않습니다.
+기본적으로 Access는 켜져 있고 OIDC는 꺼져 있습니다. `authentication.accessRequestsEnabled` (Cloudflare Access), `authentication.oidc.requestsEnabled` (OIDC). 승인 시 검증된 신원만 연결됩니다. 신청은 동일 출처에서만 가능하며 세션이 생성되지 않습니다.
 
 감사 로그를 기록하지 못했다는 경고가 표시되면 작업 결과를 확인하세요. 기록에 실패해도 이미 적용된 변경 사항은 취소되지 않습니다.
 
@@ -132,7 +132,7 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 
 ### Image Manager로 빌드 {#runtime-builder}
 
-기본값은 꺼짐입니다. 켜기 전에 빌더를 준비하세요. 현재 Runtime은 그대로 사용됩니다. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md) · `renderer.env` · `RENDERER_MANAGER_BUILDER`
+기본값은 꺼짐입니다. 켜기 전에 빌더를 준비하세요. 현재 Runtime은 그대로 사용됩니다. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md), `renderer.env`, `RENDERER_MANAGER_BUILDER`
 
 ```bash
 sudo n624-latex server config get operator.managerBuilder

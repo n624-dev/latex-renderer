@@ -1,4 +1,5 @@
 export const english = {
+  myEdits: "My edits (unsaved)",
   extraFonts: "Additional fonts",
   fontRequirement: "Requires LuaLaTeX or XeLaTeX. Variable fonts require LuaLaTeX. Up to 16 files, 64 MiB total.",
   fontEmpty: "No additional fonts.",
@@ -119,7 +120,6 @@ export const english = {
   mainFile: "{path} (main)",
   stalePdf: "Showing draft {version}. Recent edits are not in this PDF.",
   currentPdf: "PDF for draft {version}",
-  connectionFailed: "Could not connect to the server.",
   saving: "Saving…",
   saved: "Draft saved",
   unsaved: "Unsaved changes",

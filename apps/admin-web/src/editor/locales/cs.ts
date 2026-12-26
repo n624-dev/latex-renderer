@@ -2,6 +2,7 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    myEdits: "Moje neuložené úpravy",
     extraFonts: "Další písma",
     fontRequirement: "Vyžaduje LuaLaTeX nebo XeLaTeX. Variabilní písma jen s LuaLaTeXem. Nejvýše 16 souborů, celkem 64 MiB.",
     fontEmpty: "Žádná další písma.",
@@ -123,7 +124,6 @@ export default {
     stalePdf:
       "Zobrazuje se koncept {version}. PDF zatím neobsahuje poslední úpravy.",
     currentPdf: "PDF konceptu {version}",
-    connectionFailed: "Nepodařilo se připojit k serveru.",
     saving: "Ukládání…",
     saved: "Koncept uložen",
     unsaved: "Neuložené změny",

@@ -4,10 +4,10 @@ category: Vlastní server
 title: Vytváření, ověřování a obnova záloh
 description: Porovnejte pravidelné zálohy s body obnovení při aktualizaci, ověřte archiv a obnovte data.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "8d61e5840843"
-translatedFrom: "530294b88cda"
+revision: "69f325106436"
+translatedFrom: "811486560638"
 ---
 
 ## Co se zálohuje {#何が保存されるか}
@@ -65,7 +65,7 @@ Zpráva `restore_test.completed` označuje dokončené ověření. Test kontrolu
 
 - `projectFinalArtifactCount` — soubory PDF a SVG uložené v projektech bez časového omezení
 
-## v1.7.2 · Uložit kopii {#save-172}
+## v1.7.2 Uložit kopii {#save-172}
 
 Po první aktualizaci na v1.7.3 zkopírujte ověřený bod obnovy v1.7.2 mimo automatickou správu ještě před dalším krokem. Standardně se uchovávají dva body. `POINT_ID` nahraďte ID pro `release.version = 1.7.2`.
 
@@ -93,7 +93,7 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Kontrola stavu ve starších verzích
 >
-> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Před vstupní kontrolou)
+> v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Před vstupní kontrolou)
 >
 > `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
@@ -106,13 +106,17 @@ sudo /usr/bin/n624-latex server recovery status
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
-v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Před vstupní kontrolou) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
+**v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Před vstupní kontrolou)**
+
+`sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` dokončí kontrolu a při splnění podmínek obnoví provoz služeb. Při obnově dat nechte bod chráněný a pokračujte následujícím postupem.
 
 ## Obnova dat {#データを復旧する場合}
 
-**Obnovit zálohu** · `sudo n624-latex server setup --cui`
+**Obnovit zálohu**
+
+`sudo n624-latex server setup --cui`
 
 Použijte pouze místní archiv z důvěryhodného umístění. Dešifrování pomocí `age` ani kontrola integrity neprokazují, kdo archiv vytvořil.
 

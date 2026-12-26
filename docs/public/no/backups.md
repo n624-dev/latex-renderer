@@ -4,10 +4,10 @@ category: Egen server
 title: Opprett, kontroller og gjenopprett sikkerhetskopier
 description: Sammenlign regelmessige sikkerhetskopier med gjenopprettingspunkter ved oppdatering, kontroller et arkiv og gjenopprett data.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "658757a30c2b"
-translatedFrom: "530294b88cda"
+revision: "2b3e687726c5"
+translatedFrom: "811486560638"
 ---
 
 ## Hva tas det kopi av? {#何が保存されるか}
@@ -16,7 +16,7 @@ Planlagte sikkerhetskopier inneholder langtidslagrede PDF- og SVG-originaler. Sl
 
 | Type | Innhold | Bruksområde |
 | --- | --- | --- |
-| **Regelmessig sikkerhetskopi** | SQLite-databasen og ZIP-inndata som aktive revisjoner, utkast og pågående forhåndsvisninger viser til, PDF- og SVG-filer som beholdes uten tidsgrense i prosjekter | Beskytte databasen, prosjekter og dokumenter under redigering |
+| **Regelmessig sikkerhetskopi** | SQLite-databasen og ZIP-inndata som aktive versjoner, utkast og pågående forhåndsvisninger viser til, PDF- og SVG-filer som beholdes uten tidsgrense i prosjekter | Beskytte databasen, prosjekter og dokumenter under redigering |
 | **Gjenopprettingspunkt for oppdatering** | SQLite rett før oppdatering, hele applikasjonslageret og tidligere versjonsinformasjon | Undersøke feil og gjenopprette tidligere tilstand |
 | **Separat kopi av vertsoppsett** | Filer som `/etc/latex-renderer/`, private nøkler, TLS-sertifikater og Akebi-tilstand | Bygge opp verten etter havari |
 
@@ -65,7 +65,7 @@ Meldingen `restore_test.completed` betyr at kontrollen er fullført. Testen kont
 
 - `projectFinalArtifactCount` — PDF- og SVG-filer som beholdes uten tidsgrense i prosjekter
 
-## v1.7.2 · Lagre en kopi {#save-172}
+## v1.7.2 Lagre en kopi {#save-172}
 
 Etter første oppdatering til v1.7.3 må du kopiere det verifiserte gjenopprettingspunktet for v1.7.2 utenfor området for automatisk opprydding før du fortsetter. Som standard beholdes to punkter. Erstatt `POINT_ID` med ID-en for `release.version = 1.7.2`.
 
@@ -93,7 +93,7 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Kontroller status i eldre versjoner
 >
-> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Før forhåndskontrollen)
+> v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Før forhåndskontrollen)
 >
 > `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
@@ -106,13 +106,17 @@ sudo /usr/bin/n624-latex server recovery status
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
-v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Før forhåndskontrollen) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
+**v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Før forhåndskontrollen)**
+
+`sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` avslutter gjennomgangen og gjenopptar tjenestene hvis vilkårene er oppfylt. Skal du gjenopprette data, la punktet være beskyttet og fortsett med neste fremgangsmåte.
 
 ## Gjenopprett data {#データを復旧する場合}
 
-**Gjenopprett sikkerhetskopi** · `sudo n624-latex server setup --cui`
+**Gjenopprett sikkerhetskopi**
+
+`sudo n624-latex server setup --cui`
 
 Bruk bare et lokalt arkiv fra et sted du stoler på. Dekryptering med `age` og kontroll av integriteten beviser ikke hvem som opprettet arkivet.
 

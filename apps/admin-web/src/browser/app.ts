@@ -1,3 +1,4 @@
+import { requestError } from "./request-error.js";
 import { finishSignOut } from "./login-link.js";
 import { installDialogTriggers } from "./dialogs.js";
 import { installFonts } from "./app/fonts-page.js";
@@ -69,7 +70,7 @@ export function installApp(
     window.setTimeout(() => void check(), 5000);
   }
   fetcher = async (input, init) => {
-    const response = await request(input, init);
+    const response = await request(input, init).catch(requestError);
     if (
       response.status === 503 &&
       response.headers.get("X-Renderer-Error") === "LOCKDOWN"

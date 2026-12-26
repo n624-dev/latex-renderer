@@ -4,10 +4,10 @@ category: Webbapp
 title: Konvertera dokument i webbläsaren
 description: Skapa en PDF från en TeX- eller ZIP-fil och visa resultat från tidigare konverteringar.
 navOrder: 12
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "55c61b476e66"
-translatedFrom: "3f8a74ba9d41"
+revision: "c550c9e746be"
+translatedFrom: "a9517fa46538"
 ---
 
 ## Skapa en PDF i webbläsaren {#ブラウザでpdfへ変換}
@@ -37,7 +37,7 @@ Välj en annan motor än LuaLaTeX under **Mål och utdataalternativ → Motor**.
 1. Öppna ett dokument i [Projekt](/app/projects/) och välj **Redigera TeX**. Ett nytt projekt börjar med en tom `main.tex`. Du kan även välja en mall.
 2. Ändringarna sparas automatiskt i utkastet. Lägg till bilder eller bibliografifiler med **Bifoga fil**.
 3. Aktivera **Kompilera automatiskt** för att uppdatera PDF-filen när du gör en paus i skrivandet. Klicka på **Kompilera** för att uppdatera direkt.
-4. Klicka på **Spara en version** för att spara underlaget i historiken. Välj **Redigera från denna revision** för att fortsätta från en sparad version. Finns det redan ett utkast får du bekräfta innan det ersätts.
+4. Klicka på **Spara en version** för att spara underlaget i historiken. Välj **Redigera från denna version** för att fortsätta från en sparad version. Finns det redan ett utkast får du bekräfta innan det ersätts.
 
 Lägg till filer via **⋯** i kodpanelen. I menyn **⋯** bredvid kompileringsknappen kan du spara en version och öppna inställningarna. Välj zoom och PNG i visningsmenyn för PDF.
 
@@ -58,7 +58,7 @@ Till en början skapas bara PNG-förhandsvisningen av första sidan. Övriga sid
 ## Öppna tidigare dokument och resultat {#以前の文書や結果を開く}
 
 - **[Historik](/app/history/)** visar förlopp och resultatfiler. Du kan återvända till samma resultatsida även efter att du stängt webbläsaren.
-- **[Projekt](/app/projects/)** visar sparade dokument och revisioner. För att konvertera ett tidigare underlag öppnar du revisionen och klickar på **Konvertera igen**.
+- **[Projekt](/app/projects/)** visar sparade dokument och versioner. För att konvertera ett tidigare underlag öppnar du versionen och klickar på **Konvertera igen**.
 - Öppna [Lagring](/app/storage/) i kontomenyn. De största resultaten visas först. Du kan också visa de nyaste eller äldsta först och sedan välja vilka du vill radera. Spara först indata utan projekt.
 - I **[Renderingsmiljö](/app/environment/)** kan du söka efter LaTeX-paket och typsnitt som finns på servern.
 
@@ -76,7 +76,7 @@ När resultatet har gått ut kan du försöka igen från historiken om ursprungl
 
 Logga in som underlagets ägare. Öppna underlagsdetaljerna i resultatet för ett fristående jobb eller gå till `/app/sources/<sourceId>/` om du känner till ID:t. Sidan visar om underlaget är tillgängligt. Där kan du hämta den ursprungliga ZIP-filen eller en enskild fil så länge underlaget är sparat och får hämtas.
 
-**Ladda ner källan och resultaten som ZIP** i resultatet för ett fristående jobb samlar den ursprungliga `source.zip` och de tillgängliga resultaten i en ZIP-fil. Käll-ZIP för en sparad revision hämtar du på projektsidan.
+**Ladda ner källan och resultaten som ZIP** i resultatet för ett fristående jobb samlar den ursprungliga `source.zip` och de tillgängliga resultaten i en ZIP-fil. Käll-ZIP för en sparad version hämtar du på projektsidan.
 
 ## Publik och privat information {#公開される情報}
 

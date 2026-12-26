@@ -2,6 +2,7 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    myEdits: "As minhas alterações por guardar",
     extraFonts: "Fontes adicionais",
     fontRequirement: "Requer LuaLaTeX ou XeLaTeX. Fontes variáveis exigem LuaLaTeX. Até 16 arquivos e 64 MiB no total.",
     fontEmpty: "Nenhuma fonte adicional.",
@@ -122,7 +123,6 @@ export default {
     stalePdf:
       "Exibindo o rascunho {version}. Este PDF ainda não inclui as últimas alterações.",
     currentPdf: "PDF do rascunho {version}",
-    connectionFailed: "Não foi possível conectar ao servidor.",
     saving: "Salvando…",
     saved: "Rascunho salvo",
     unsaved: "Alterações não salvas",

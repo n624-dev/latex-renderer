@@ -99,9 +99,9 @@ pre { overflow:auto; padding:var(--space-3); border-radius:var(--radius); backgr
 .job-technical code { white-space: pre-wrap; display:block; }
 .touch { display: none; }
 @media (hover: none), (max-width: 720px) { .touch { display: inline; } .mouse { display: none; } }
-main p a:not(.btn,.button,.item),main td a:not(.button,.btn),main li a:not(.btn,.button) {display:inline-block; min-block-size:1.5rem;line-height:1.5rem;}
+main :where(td, ul > li, dd) > a:only-child:where(:not(.btn,.button,.item)) { display:inline-flex; align-items:center; min-block-size:1.5rem; }
 @media(any-pointer:coarse),(max-width:720px){
- main :is(td,li,p,dd) a:not(.button,.btn) {min-block-size:var(--control); padding-block:.625rem;}
+ main :where(td, ul > li, dd) > a:only-child:where(:not(.btn,.button,.item)) { min-block-size:var(--control); min-inline-size:var(--control); }
  td > input[type=checkbox]{width:var(--control);height:var(--control);}
 }
 
@@ -166,7 +166,10 @@ section { margin-block-start:2.25rem }
 label { max-width:28rem; font-weight:500; margin-block-start:.75rem }
 input,select,textarea { min-width:0; max-width:100%; font:400 1rem/1.5 var(--font-ui) }
 label:has(input[type=checkbox]),label:has(input[type=radio]) { display:flex; align-items:center; gap:.5rem; min-height:var(--control); cursor:pointer }
-summary { color:var(--text); min-block-size:var(--control); cursor:pointer; align-content:center }
+summary { list-style:none; color:var(--text); min-block-size:var(--control); cursor:pointer; align-content:center }
+summary::-webkit-details-marker { display:none }
+summary::before { content:""; display:inline-block; width:.45rem; height:.45rem; border-block-start:2px solid; border-inline-end:2px solid; transform:rotate(45deg); margin-inline:.25rem .625rem; vertical-align:.125rem }
+details[open] > summary::before {transform:rotate(135deg)}
 summary:hover { text-decoration:underline }
 small,dt { color:var(--text-muted) }
 dl { display:grid; grid-template-columns:minmax(7rem,1fr) minmax(0,2fr); gap:.5rem 1rem }

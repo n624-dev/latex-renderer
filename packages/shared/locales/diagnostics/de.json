@@ -186,7 +186,7 @@
   "Only an owner can relax resource limits": "Lockerung der Ressourcengrenzen: nur Eigentümer können diesen Vorgang ausführen.",
   "Only an owner can reset passwords": "Zurücksetzen von Passwörtern: nur Eigentümer können diesen Vorgang ausführen.",
   "Only an owner can revoke a ticket signing key": "Widerruf eines Ticketsignaturschlüssels: nur Eigentümer können diesen Vorgang ausführen.",
-  "Only an owner can rotate admin keys": "Wechsel von Administrationsschlüsseln: nur Eigentümer können diesen Vorgang ausführen.",
+  "Only an owner can rotate admin keys": "Rotation von Administrationsschlüsseln: nur Eigentümer können diesen Vorgang ausführen.",
   "Only an owner can unlink an external identity": "Trennen einer externen Identität: nur Eigentümer können diesen Vorgang ausführen.",
   "Only code is supported": "Zulässige Werte für response_type: code",
   "Operate jobs": "Aufträge verwalten",

@@ -26,6 +26,14 @@ class Element {
   children: Element[] = [];
   dataset: Record<string, string> = {};
   disabled = false;
+  attributes = new Map<string, string>();
+  setAttribute(name: string, value: string) {
+    this.attributes.set(name, value);
+  }
+  nextElementSibling?: Element;
+  after(element: Element) {
+    this.nextElementSibling = element;
+  }
   selectors = new Map<string, Element>();
   onclick: (() => void) | undefined;
   append(...children: Element[]) {
@@ -159,6 +167,9 @@ describe("audit Web pagination and retained previews", () => {
         elements.get("project-select")?.children.map((item) => item.value),
       ).toEqual(["first"]),
     );
+    const start = elements.get("start");
+    expect(start?.nextElementSibling?.id).toBe("app-start-hint");
+    expect(start?.attributes.get("aria-describedby")).toBe("app-start-hint");
     expect(requests).toBe(1);
     elements.get("project-more")?.onclick?.();
     await vi.waitFor(() =>

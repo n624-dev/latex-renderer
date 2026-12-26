@@ -7,7 +7,7 @@ navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
 revision: "da5975a9ec43"
-translatedFrom: "3f8a74ba9d41"
+translatedFrom: "a9517fa46538"
 ---
 
 ## Crear un PDF en el navegador {#ブラウザでpdfへ変換}

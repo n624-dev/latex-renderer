@@ -4,10 +4,10 @@ category: Oma palvelin
 title: Palvelimen päivittäminen ja edellisen version palauttaminen
 description: Ota vakaa versio käyttöön, tarkista päivityksen tulos ja valitse palautustapa, jos päivitys epäonnistuu.
 navOrder: 68
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "bd8a0fcf0df8"
-translatedFrom: "a22060f56b6b"
+revision: "9eb5d99c910f"
+translatedFrom: "acf2f759367d"
 ---
 
 ## Ennen päivitystä {#更新する前に}
@@ -36,7 +36,7 @@ Ennakkotarkistus rekisteröi erikseen asennetut työkalut automaattisesti, jos N
 Tarkista Updaterin aktiivinen versio joka vaiheessa.
 
 1. v1.3.3 → v1.3.4
-2. v1.3.4–v1.7.2 → v1.7.3 ([Tallenna kopio · v1.7.2](/fi/docs/backups/#save-172))
+2. v1.3.4–v1.7.2 → v1.7.3 ([Tallenna kopio, v1.7.2](/fi/docs/backups/#save-172))
 3. v1.7.3 → v1.7.4 → [yllä olevat vaiheet](#update-preflight)
 
 ## Jos päivitys keskeytyy {#更新が失敗した場合}

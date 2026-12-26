@@ -4,10 +4,10 @@ category: Erste Schritte
 title: Handbuch für LaTeX Renderer
 description: Wandeln Sie LaTeX-Dokumente im Browser, im Terminal oder mit einem KI-Assistenten in PDF um.
 navOrder: 10
-updated: "2026-12-12"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "5097f722107a"
-translatedFrom: "76ae4ece5608"
+revision: "0897b2d2e577"
+translatedFrom: "6aaa8f02aaef"
 ---
 
 ## Das erste PDF erstellen {#最短でpdfを作る}
@@ -37,7 +37,7 @@ Für die Arbeit im Terminal [installieren Sie die CLI für Ihr System](/de/docs/
 | --- | --- | --- |
 | **Dokumente im Browser umwandeln** | Webanwendung | [Im Browser umwandeln](/de/docs/web/) |
 | **Im Terminal umwandeln und Ergebnisse lokal speichern** | CLI für Windows, macOS oder Linux | [CLI installieren](/de/docs/client/) |
-| **Aus ChatGPT oder Claude umwandeln** | Remote MCP mit OAuth | [ChatGPT oder Claude verbinden](/de/docs/mcp/) |
+| **Aus ChatGPT oder Claude umwandeln** | Remote MCP mit OAuth | [KI-Verbindungen (Diese Website)](/de/docs/mcp/) / [KI-Verbindungen (Eigener Server)](/de/docs/ai-connections/) |
 | **Lokale Dokumente mit Codex oder Claude Code bearbeiten** | CLI, Local MCP und Skill | [Codex oder Claude Code verwenden](/de/docs/integrations/) |
 | **Umwandlungen in einer eigenen Anwendung automatisieren** | HTTP-API | [Öffentliche API](/de/docs/api/) |
 | **Den Dienst auf einem eigenen Linux-Server betreiben** | Selbsthosting | [Eigenen Server betreiben](/de/docs/self-hosting/) |

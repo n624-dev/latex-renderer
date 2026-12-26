@@ -25,6 +25,7 @@ export const iconNames = {
   history: "history",
   projects: "folder",
   environment: "box",
+  fonts: "type",
   storage: "database",
   administration: "panel-left",
   logout: "log-out",

@@ -1,3 +1,4 @@
+import { connectionMessage } from "../request-error.js";
 import { displayError } from "../errors.js";
 import { matchDisplayLocale } from "@latex-renderer/shared/locale";
 import type { AppMessage } from "../../app-messages.js";
@@ -39,6 +40,12 @@ export function friendly(error: unknown): { message: string; detail: string } {
       UNEXPECTED_ENDPOINT: "unexpectedServerEndpoint",
       ARTIFACT_MISMATCH: "downloadedFileDoesNotMatch",
       SESSION_UNCONFIRMED: "sessionNotConfirmedAfterSignIn",
+    };
+  if (error instanceof TypeError)
+    return {
+      message: connectionMessage(),
+      detail:
+        error.cause instanceof TypeError ? error.cause.message : error.message,
     };
   if (error instanceof RenderDiagnostic)
     return {

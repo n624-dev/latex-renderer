@@ -2,6 +2,7 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    myEdits: "Mes modifications non enregistrées",
     extraFonts: "Polices supplémentaires",
     fontRequirement: "LuaLaTeX ou XeLaTeX requis. Polices variables avec LuaLaTeX uniquement. 16 fichiers et 64 Mio au total maximum.",
     fontEmpty: "Aucune police supplémentaire.",
@@ -124,7 +125,6 @@ export default {
     stalePdf:
       "Affichage du brouillon {version}. Ce PDF ne contient pas les dernières modifications.",
     currentPdf: "PDF du brouillon {version}",
-    connectionFailed: "Connexion au serveur impossible.",
     saving: "Enregistrement…",
     saved: "Brouillon enregistré",
     unsaved: "Modifications non enregistrées",

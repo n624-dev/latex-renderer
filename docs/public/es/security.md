@@ -4,10 +4,10 @@ category: Solución de problemas y seguridad
 title: Seguridad de cuentas y documentos
 description: Protege las credenciales y los archivos enviados y conoce los límites de acceso del renderizador y la administración.
 navOrder: 71
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "1fca97dfcce9"
-translatedFrom: "54f4a17de4dc"
+revision: "5585ed2fd83c"
+translatedFrom: "2ab665266fea"
 ---
 
 - Si se filtra una clave de API, pide de inmediato al administrador que la revoque y emita otra.
@@ -43,4 +43,4 @@ La documentación y las descargas públicas, las páginas autenticadas (`/app/` 
 
 ## Claves de firma de tickets {#ticket-keys}
 
-Cambie la clave en la configuración del servidor. Normalmente, elimine la clave anterior después de 35 minutos. Si se filtró, el propietario debe revocarla ya en Administración → Sistema. Sus tickets abiertos dejarán de funcionar. `n624-latex admin ticket-keys revoke --help`
+Rote la clave en la configuración del servidor. Normalmente, elimine la clave anterior después de 35 minutos. Si se filtró, el propietario debe revocarla ya en Administración → Sistema. Sus tickets abiertos dejarán de funcionar. `n624-latex admin ticket-keys revoke --help`

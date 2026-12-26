@@ -4,10 +4,10 @@ category: Web uygulaması
 title: Belgeleri tarayıcıda dönüştürme
 description: TeX dosyası veya ZIP arşivinden PDF oluşturun ve önceki dönüşümlerin sonuçlarını görüntüleyin.
 navOrder: 12
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "90f2fd9f6c28"
-translatedFrom: "3f8a74ba9d41"
+revision: "a7491dd25a68"
+translatedFrom: "a9517fa46538"
 ---
 
 ## Tarayıcıda PDF oluşturma {#ブラウザでpdfへ変換}
@@ -37,7 +37,7 @@ LuaLaTeX dışında bir motor kullanacaksanız **Hedef ve çıktı seçenekleri 
 1. [Projeler](/app/projects/) bölümünde bir belge açıp **TeX düzenle** seçeneğini kullanın. Yeni proje boş bir `main.tex` ile başlar. İsterseniz şablon seçebilirsiniz.
 2. Değişiklikler taslağa otomatik kaydedilir. Görsel veya kaynakça eklemek için **Dosya iliştir** düğmesini kullanın.
 3. Yazmaya ara verdiğinizde PDF’nin güncellenmesi için **Otomatik derleme** seçeneğini açın. Hemen güncellemek için **Derle** düğmesine basın.
-4. Kaynakları geçmişte saklamak için **Sürümü kaydet** düğmesine basın. Kayıtlı bir sürümden devam etmek için **Bu revizyondan düzenle** seçeneğini kullanın. Mevcut bir taslak varsa üzerine yazılmadan önce onay istenir.
+4. Kaynakları geçmişte saklamak için **Revizyonu kaydet** düğmesine basın. Kayıtlı bir sürümden devam etmek için **Bu revizyondan düzenle** seçeneğini kullanın. Mevcut bir taslak varsa üzerine yazılmadan önce onay istenir.
 
 Kod panelindeki **⋯** menüsünden dosya ekleyin. Derleme düğmesinin yanındaki **⋯** menüsünden sürüm kaydedebilir ve ayarları açabilirsiniz. PDF görünüm menüsünden yakınlaştırmayı ve PNG biçimini seçebilirsiniz.
 

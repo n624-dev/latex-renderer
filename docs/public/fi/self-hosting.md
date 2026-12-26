@@ -4,10 +4,10 @@ category: Oma palvelin
 title: LaTeX Rendererin ylläpito omalla palvelimella
 description: Valitse tuettu kokoonpano, valmistele palvelin ja ota käyttöön palvelu päivityksineen ja varmuuskopioineen.
 navOrder: 63
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.2.0"
-revision: "a43964019a1b"
-translatedFrom: "d9ba14af9a6b"
+revision: "c181cc4a1493"
+translatedFrom: "1789c12e7ebb"
 ---
 
 ## Asennusvaihtoehdot {#現在の提供状況}
@@ -206,11 +206,11 @@ Alkumääritys valmistelee käännösympäristön. Lisää kieliä tai vaihda Te
 | Kieli | `collection-langenglish`, `collection-langjapanese` |
 | Tavalliset automaattiset päivitykset | `weekly` |
 
-**Valintatapa → Päivämäärä** · **Versio** `2026-12-03-r2` (`-r2`–`-r99`). Tavalliset päivitykset vaihtuvat manuaalisiksi. Puuttuvan levykuvan voi rakentaa paikallisesti vain pelkällä päivämäärällä. Asetus on oletuksena käytössä. Asetus `operator.managerBuilder=true` edellyttää julkaistua peruskuvaa.
+Valitse **Valintatapa → Päivämäärä** ja syötä kenttään **Versio** arvo `2026-12-03-r2` (`-r2`–`-r99`). Tavalliset päivitykset vaihtuvat manuaalisiksi. Puuttuvan levykuvan voi rakentaa paikallisesti vain pelkällä päivämäärällä. Asetus on oletuksena käytössä. Asetus `operator.managerBuilder=true` edellyttää julkaistua peruskuvaa.
 
 - `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
-- `n624-latex admin tex status` · `current.debianSnapshot`
-- `n624-latex admin tex history` · `n624-latex admin tex operation <id>`
+- Tarkista `current.debianSnapshot` komennon `n624-latex admin tex status` tulosteesta.
+- Hae tunnus komennolla `n624-latex admin tex history` ja tiedot komennolla `n624-latex admin tex operation <id>`.
 
 Valitse tavallisille päivityksille `daily`, `weekly`, `monthly` tai `manual`. Viikko- ja kuukausitunnisteet pysyvät samoina. Erikseen sallitut tietoturvapäivitykset voivat asentaa allekirjoitetun korjauksen myös käsikäyttötilassa tai kiinnitettyyn levykuvaan. `n624-latex admin tex status` näyttää vakavuuden ja ehdotetut korjaukset, `n624-latex admin tex history` historian.
 
@@ -263,13 +263,13 @@ Isäntäkonekohtaiset asetukset ja salaisuudet säilytetään sovelluksen ja Git
 
 ## Tar-arkiston käsinasennus ja aiemmat versiot {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Kun käytät APT:tä ja komentoa `sudo /usr/bin/n624-latex server setup`, ohjattu määritys hoitaa tai opastaa purkamisen, isäntäkoneen valmistelun ja omistajan rekisteröinnin. Avaa seuraavat ohjeet, jos otat `v1.10.0`-jakelun käyttöön käsin tai tarkistat käyttöoikeusrajat tai tunnistautumisen vaihdon.
+Kun käytät APT:tä ja komentoa `sudo /usr/bin/n624-latex server setup`, ohjattu määritys hoitaa tai opastaa purkamisen, isäntäkoneen valmistelun ja omistajan rekisteröinnin. Avaa seuraavat ohjeet, jos otat `v1.10.1`-jakelun käyttöön käsin tai tarkistat käyttöoikeusrajat tai tunnistautumisen vaihdon.
 
-> [!DETAILS] Version v1.10.0 lataaminen, tarkistaminen ja käyttöönotto sekä omistajan rekisteröinti
+> [!DETAILS] Version v1.10.1 lataaminen, tarkistaminen ja käyttöönotto sekä omistajan rekisteröinti
 >
-> Käytä uudessa käsinasennuksessa vakaan julkaisun [v1.10.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.10.0) arkistoa `latex-renderer-server-1.10.0-managed.tar.gz`. Julkaisun tunniste ja tiedostot ovat julkaisun jälkeen muuttumattomia. Suoraa käyttöönottoa kehityshaarasta `main` ja paikallista TeX-toimintoa `docker build` ei tueta normaalissa käytössä.
+> Käytä uudessa käsinasennuksessa vakaan julkaisun [v1.10.1](https://github.com/n624-dev/latex-renderer/releases/tag/v1.10.1) arkistoa `latex-renderer-server-1.10.1-managed.tar.gz`. Julkaisun tunniste ja tiedostot ovat julkaisun jälkeen muuttumattomia. Suoraa käyttöönottoa kehityshaarasta `main` ja paikallista TeX-toimintoa `docker build` ei tueta normaalissa käytössä.
 >
-> ### Version v1.10.0 lataaminen ja tarkistaminen {#v1-6-9をダウンロードして検証}
+> ### Version v1.10.1 lataaminen ja tarkistaminen {#v1-6-9をダウンロードして検証}
 >
 > Muuta `asset=` vastaamaan arvoa `version=`. Käytä versiosta v1.8 alkaen tiedostoa `latex-renderer-server-$version-managed.tar.gz`. Jätä aiemmissa versioissa `-managed` pois.
 >
@@ -278,7 +278,7 @@ Kun käytät APT:tä ja komentoa `sudo /usr/bin/n624-latex server setup`, ohjatt
 > Suorita seuraavat komennot tavallisella käyttäjätilillä samassa Bash-istunnossa. Ne tarkistavat sekä GitHub Releasesin SHA-256-tiivisteen että GitHub Actionsin alkuperätodistuksen allekirjoituksen. Alkuperätiedot välitetään julkisesta API:sta komennolle `gh` ilman GitHub-tiliä tai -tunnistetta. Jos jokin vaihe epäonnistuu, `bundle_root` jää määrittämättä. Korjaa syy ja yritä uudelleen.
 >
 > ```bash
-> version=1.10.0
+> version=1.10.1
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root

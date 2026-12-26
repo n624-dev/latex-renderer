@@ -7,7 +7,7 @@ navOrder: 60
 updated: "2026-12-26"
 since: "v1.0.0"
 revision: "ba823f40b1ba"
-translatedFrom: "c7ee2d57b70d"
+translatedFrom: "af8be4538ef1"
 ---
 
 ## Erste Prüfungen {#確認する順序}

@@ -2,6 +2,7 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    myEdits: "내 편집 내용(저장 전)",
     extraFonts: "추가 글꼴",
     fontRequirement: "LuaLaTeX 또는 XeLaTeX가 필요합니다. 가변 글꼴은 LuaLaTeX만 지원합니다. 최대 16개, 총 64 MiB입니다.",
     fontEmpty: "추가 글꼴이 없습니다.",
@@ -122,7 +123,6 @@ export default {
     stalePdf:
       "초안 {version}의 PDF를 표시합니다. 최근 편집 내용은 반영되지 않았습니다.",
     currentPdf: "초안 {version}의 PDF",
-    connectionFailed: "서버에 연결할 수 없습니다.",
     saving: "저장 중…",
     saved: "초안 저장됨",
     unsaved: "저장되지 않은 변경 사항",

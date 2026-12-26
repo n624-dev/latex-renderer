@@ -4,10 +4,10 @@ category: Felsökning och säkerhet
 title: Felsökning
 description: Hitta orsaken till problem med inloggning, installation, konvertering och nedladdning.
 navOrder: 60
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "7bcc65fb48f5"
-translatedFrom: "c7ee2d57b70d"
+revision: "ab8877414c85"
+translatedFrom: "af8be4538ef1"
 ---
 
 ## Börja här {#確認する順序}
@@ -51,7 +51,7 @@ Administratörer kan köra `n624-latex admin notifications list` eller välja `n
 - **Målet används eller `OUTPUT_BUSY` visas.**
   Stäng visaren där utdatafilen är öppen eller vänta tills processen som skriver till samma mapp är klar och försök hämta igen.
 - **Resultatet har gått ut eller utrymmet är slut.**
-  Har resultatet gått ut, konvertera den sparade revisionen eller de lokala filerna på nytt. Har du nått din kvot, ta bort avslutade jobb som inte behövs. Är serverns disk full, meddela administratören. Du kan också [planera och ta bort sparade revisioner](/sv/docs/cli/#revision-cleanup) som du inte längre behöver.
+  Har resultatet gått ut, konvertera den sparade versionen eller de lokala filerna på nytt. Har du nått din kvot, ta bort avslutade jobb som inte behövs. Är serverns disk full, meddela administratören. Du kan också [planera och ta bort sparade versioner](/sv/docs/cli/#revision-cleanup) som du inte längre behöver.
 
 ## Lagring av renderingsutdata på en egen server {#output-storage}
 

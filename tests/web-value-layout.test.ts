@@ -2,15 +2,11 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { it, expect } from "vitest";
 
-// These are input and terminal formats. Neither string is used to render a row.
+// The client parses this input format before rendering the connection.
 const kept = [
   [
     "packages/setup-web/src/setup-browser.ts",
     String.raw`/^Renderer connection: (.+) · (https?:\/\/\S+)$/`,
-  ],
-  [
-    "packages/server-setup-core/src/output-status-view.mjs",
-    'values.join(" · ")',
   ],
   // Unspaced Korean punctuation within translated words and lists.
   ["apps/admin-web/locales/admin/ko.json", "추가·편집"],
@@ -38,13 +34,12 @@ it("keeps middle dots out of web labels, templates and joined values", () => {
   files.push(
     "deploy/scripts/setup-messages.mjs",
     "packages/server-setup-core/src/output-status-view.mjs",
+    "packages/server-setup-core/src/setting-display.mjs",
     ...readdirSync("deploy/scripts")
       .filter(
         (name) =>
           name.startsWith("server-setup-") &&
-          !["server-setup-cui.mjs", "server-setup-preflight.mjs"].includes(
-            name,
-          ),
+          name !== "server-setup-preflight.mjs",
       )
       .map((name) => "deploy/scripts/" + name),
   );

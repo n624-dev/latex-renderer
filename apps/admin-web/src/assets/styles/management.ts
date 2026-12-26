@@ -38,17 +38,15 @@ ol.plain-ol { list-style: decimal; } ul.plain-ul { list-style: disc; }
   .filter.audit { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .filter.audit .field { max-inline-size: none; }
 }
-.admin .lead-state::before { margin-block-start:calc((var(--row) - 1.5rem)/2); inline-size:1.5rem; block-size:1.5rem; }
 .outdated [data-icon=success]::before {color:var(--text-muted)}
 .outdated .continues {display:none}
-.warnline::before { margin-block-start:.125rem; }
 .admin .list.health { table-layout:fixed; }
 .admin .pair .kv, .admin-dialog .kv {grid-template-columns:fit-content(45%) minmax(0,1fr)}
 .admin .list th,.admin .list .state > span {white-space:normal; word-break:normal;overflow-wrap:anywhere}
 /* "anywhere" lets a column shrink to one character. Keep room for a short word. */
 .admin .list .state > span {min-inline-size:3em}
 .admin .list .act,.admin .list .act button {white-space:normal; word-break:keep-all;overflow-wrap:break-word}
-.admin .after-block {margin-block-start:.75rem}
+.admin .after-block, #retention-summary dl + .notice, #render-start :is(p + .btn, p + button) {margin-block-start:.75rem}
 .backup-limits { max-inline-size:32rem; }
 .backup-limits :is(th,td) { padding-block:.25rem; border:0; }
 .backup-limits :is(th,td):not(:last-child) { padding-inline-end:.5rem; }
@@ -67,7 +65,9 @@ ol.plain-ol { list-style: decimal; } ul.plain-ul { list-style: disc; }
 .admin .list .act .menu {white-space:normal}
 .admin .ops .actions {max-inline-size:32rem}
 .admin .operation-progress ol {max-width:none}
-.admin .operation-progress h2 {margin-block:.5rem 0}
+.admin .operation-progress h2 {margin-block:0}
+.admin .operation-progress strong:not([hidden]) + h2 {margin-block-start:.5rem}
+.admin .operation-progress strong[hidden] + h2 {padding-block-start:max(0px,calc((var(--row) - 1lh)/2))}
 .admin .operation-progress .notice {display:block}
 .admin .list .when {white-space:normal}
 .admin .pair dd, .admin .opline, .admin .defs dd {overflow-wrap:anywhere}
@@ -77,6 +77,8 @@ ol.plain-ol { list-style: decimal; } ul.plain-ul { list-style: disc; }
 .operation-progress .opline {justify-content:space-between}
 .operation-progress {margin-block-end:2rem}
 .operation-progress > details {margin-block-start:.75rem}
+:is(#tex-operation,#update-operation):has(.operation-progress[data-status=failed]) + div .previous-failure { display:none; }
+.previous-failure { margin-block-end:1rem; }
 .operation-progress > details > :not(summary) {margin-block:.75rem 0}
 .admin .operation-progress .step-icon::before {margin-block-start:calc((1lh - 1.125rem)/2)}
 @media(max-width:720px){

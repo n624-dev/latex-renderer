@@ -248,7 +248,8 @@ it("rejects a stale actor, unavailable target and changed issuer, then links by 
   });
 });
 it("retires pending approval on a racing manual link and permits manual registration during cooldown", async () => {
-  const { submit, admin, deps, id, identity, logs } = fixture();
+  const { submit, admin, deps, id, identity, logs, app, headers, database } =
+    fixture();
   await submit();
   const stale = id();
   deps.browserAuth.createExternalIdentity({
@@ -264,6 +265,15 @@ it("retires pending approval on a racing manual link and permits manual registra
   expect((await admin(url + "/approve", { userId: "user" })).status).toBe(409);
   expect((await admin(url + "/decline", {})).status).toBe(200);
   expect(await (await submit()).json()).toEqual({ state: "cooldown" });
+  const retryAt = database.raw
+    .prepare(
+      "SELECT retry_at FROM sign_in_limits ORDER BY retry_at DESC LIMIT 1",
+    )
+    .get()?.retry_at;
+  expect(retryAt).toBeTypeOf("string");
+  expect(
+    await (await app.request("/auth/request", { headers })).json(),
+  ).toEqual({ state: "cooldown", retryAt });
   deps.browserAuth.createExternalIdentity({
     userId: "admin",
     subject: identity.subject,

@@ -4,10 +4,10 @@ category: Ylläpito ja kehitys
 title: Ylläpidon ja kehityksen viiteopas
 description: Tarkista asiakkaan tallennus ja palautus, MCP-tunnistautuminen sekä versioiden väliset siirtomenettelyt.
 navOrder: 90
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "99f31684130a"
-translatedFrom: "ffc21f201516"
+revision: "e260eaaf14db"
+translatedFrom: "229685a8abae"
 ---
 
 ## Tulosten tallennus ja palautus {#成果物の保存-復旧の仕様}
@@ -94,23 +94,23 @@ Jos lähtöversio on v1.7.4–v1.7.8, suorita ensin ennakkotarkistus ja päivit�
 
 > [!DETAILS] 履歴資料　Vanhan päivitysohjelman siirto ja purkuvirheiden ratkaiseminen
 >
-> ### Päivityksen valmistelu vanhemmissa versioissa · ≤ v1.6.9 {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
+> ### Päivityksen valmistelu vanhemmissa versioissa (≤ v1.6.9) {#v1-2-xのroot-updaterから権限分離updaterへ移行する場合}
 >
 > Ohje ei kata versioiden v1.0.0–v1.1.6 / v1.3.0 päivitystä paikallaan. Säilytä vanha palvelin tietoineen ja [ota käyttöön erillinen palvelin](/fi/docs/self-hosting/#初回導入の順序).
 >
-> **v1.2.x / v1.3.1–v1.3.3** · Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
+> **v1.2.x / v1.3.1–v1.3.3** — Node.js 24, Corepack, `/usr/local/bin/gh` ≥ 2.98.0 (root:root, 0755)
 >
 > Aseta tiedostossa `/etc/latex-renderer/update-manager.env` muuttujan `UPDATE_DEPLOY_USER` arvoksi olemassa oleva tavallinen käyttäjä, jolla on käyttöönoton tunnukset ja eri UID kuin käyttäjällä `latex-renderer-update`.
 >
 > Kun otat käyttöön versioita v1.3.3–v1.3.4, käyttöönottoon käytettävällä tunnuksella on voitava suorittaa `$HOME/.local/share/pnpm/bin/pnpm` (versio `11.24.0`).
 >
-> **v1.2.x / v1.3.1–v1.3.9** · Asenna nämä paketit ennen ensimmäistä päivitystä. Versio v1.7.3 edellyttää ohjelmaa `/usr/bin/bsdtar`.
+> **v1.2.x / v1.3.1–v1.3.9** — Asenna nämä paketit ennen ensimmäistä päivitystä. Versio v1.7.3 edellyttää ohjelmaa `/usr/bin/bsdtar`.
 >
 > ```bash
 > sudo apt-get install acl libarchive-tools unzip
 > ```
 >
-> **v1.2.x / v1.3.1–v1.6.9** · Luo ja tarkista varmuuskopio seuraavilla komennoilla hallintanäkymän sijaan.
+> **v1.2.x / v1.3.1–v1.6.9** — Luo ja tarkista varmuuskopio seuraavilla komennoilla hallintanäkymän sijaan.
 >
 > Kopioi tallennustilan sisältö ja asetukset erikseen ennen jokaista vaihetta. Tarkista uusi arkisto hakemistosta `BACKUP_DIRECTORY` luotetulla asennetulla versiolla. Odota ilmoitusta `restore_test.completed`. v1.2.x varmuuskopioi vain SQLite-tietokannan.
 >
@@ -131,11 +131,11 @@ Jos lähtöversio on v1.7.4–v1.7.8, suorita ensin ennakkotarkistus ja päivit�
 > sudo sh "${bundle_root:?}/deploy/scripts/bootstrap-update-manager-transition.sh" "$VERSION"
 > ```
 >
-> **v1.3.1–v1.3.2 → v1.3.3** · Admin Web → Päivitykset → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
+> **v1.3.1–v1.3.2 → v1.3.3** — Admin Web → Päivitykset → `1.3.3` (v1.3.1 + `/usr/local/bin/pnpm` 11.24.0)
 >
 > Verkkosovellukselle tai API:lle ei anneta sudo-oikeuksia tai GitHub-tunnisteita.
 >
-> **v1.3.3** · `User=latex-renderer-update`, `ActiveState=active`
+> **v1.3.3** — `User=latex-renderer-update`, `ActiveState=active`
 >
 > ```bash
 > readlink -f /opt/latex-renderer/current

@@ -4,10 +4,10 @@ category: Własny serwer
 title: Tworzenie, weryfikowanie i odtwarzanie kopii zapasowych
 description: Czym różnią się kopie okresowe od punktów odzyskiwania aktualizacji, jak zweryfikować archiwum i odtworzyć dane.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "29eb630c18ad"
-translatedFrom: "530294b88cda"
+revision: "440c9187e00c"
+translatedFrom: "811486560638"
 ---
 
 ## Zawartość kopii {#何が保存されるか}
@@ -65,7 +65,7 @@ Komunikat `restore_test.completed` wskazuje na zakończenie weryfikacji. Test sp
 
 - `projectFinalArtifactCount` — pliki PDF i SVG zachowane bezterminowo w projektach
 
-## v1.7.2 · Zapisz kopię {#save-172}
+## v1.7.2 Zapisz kopię {#save-172}
 
 Po pierwszej aktualizacji do v1.7.3 skopiuj sprawdzony punkt przywracania v1.7.2 poza katalog objęty automatycznym czyszczeniem, zanim przejdziesz dalej. Domyślnie zachowywane są dwa punkty. Zastąp `POINT_ID` identyfikatorem dla `release.version = 1.7.2`.
 
@@ -93,7 +93,7 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Sprawdzanie stanu w starszych wersjach
 >
-> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Przed kontrolą wstępną)
+> v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Przed kontrolą wstępną)
 >
 > `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
@@ -106,13 +106,17 @@ sudo /usr/bin/n624-latex server recovery status
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
-v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Przed kontrolą wstępną) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
+**v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Przed kontrolą wstępną)**
+
+`sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` kończy przegląd i wznawia usługi, gdy są spełnione warunki. Jeśli zamierzasz odtworzyć dane, pozostaw ochronę punktu i przejdź dalej.
 
 ## Odtwarzanie danych {#データを復旧する場合}
 
-**Przywróć kopię zapasową** · `sudo n624-latex server setup --cui`
+**Przywróć kopię zapasową**
+
+`sudo n624-latex server setup --cui`
 
 Używaj tylko lokalnego archiwum z zaufanej lokalizacji. Odszyfrowanie za pomocą `age` i sprawdzenie integralności nie dowodzą, kto utworzył archiwum.
 

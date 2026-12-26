@@ -4,10 +4,10 @@ category: 自托管
 title: 更新服务器或回滚到上一版本
 description: 应用正式版本、验证更新，并在失败时选择恢复或回滚步骤。
 navOrder: 68
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "0ddcab87e514"
-translatedFrom: "a22060f56b6b"
+revision: "b163cbd97948"
+translatedFrom: "acf2f759367d"
 ---
 
 ## 更新前的准备 {#更新する前に}
@@ -36,7 +36,7 @@ translatedFrom: "a22060f56b6b"
 每步确认 Updater 版本。
 
 1. v1.3.3 → v1.3.4
-2. v1.3.4–v1.7.2 → v1.7.3 ([保存副本 · v1.7.2](/zh-CN/docs/backups/#save-172))
+2. v1.3.4–v1.7.2 → v1.7.3 ([保存副本、v1.7.2](/zh-CN/docs/backups/#save-172))
 3. v1.7.3 → v1.7.4 → [上述步骤](#update-preflight)
 
 ## 更新中断时 {#更新が失敗した場合}

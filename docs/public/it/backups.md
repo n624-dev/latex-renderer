@@ -4,10 +4,10 @@ category: Hosting in proprio
 title: Creare, verificare e ripristinare i backup
 description: Confronta backup periodici e punti di recupero degli aggiornamenti, verifica un archivio e ripristina i dati.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "c8ff47e8f56a"
-translatedFrom: "530294b88cda"
+revision: "77674652f5f9"
+translatedFrom: "811486560638"
 ---
 
 ## Che cosa viene salvato {#何が保存されるか}
@@ -65,7 +65,7 @@ Il messaggio `restore_test.completed` conferma il completamento della verifica. 
 
 - `projectFinalArtifactCount` — PDF e SVG conservati a lungo termine nei progetti
 
-## v1.7.2 · Salvare una copia {#save-172}
+## v1.7.2 Salvare una copia {#save-172}
 
 Dopo il primo aggiornamento alla v1.7.3, prima di proseguire copiare il punto verificato della v1.7.2 fuori dalla cartella soggetta a pulizia automatica. Per impostazione predefinita si conservano due punti. Sostituire `POINT_ID` con l’ID di `release.version = 1.7.2`.
 
@@ -93,7 +93,7 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　Consultare lo stato nelle versioni precedenti
 >
-> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Prima del controllo preliminare)
+> v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Prima del controllo preliminare)
 >
 > `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
@@ -106,13 +106,17 @@ sudo /usr/bin/n624-latex server recovery status
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
-v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Prima del controllo preliminare) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
+**v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Prima del controllo preliminare)**
+
+`sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` chiude la verifica e riattiva i servizi se sono soddisfatte le condizioni necessarie. Per ripristinare i dati, mantieni protetto il punto e segui la procedura successiva.
 
 ## Ripristinare i dati {#データを復旧する場合}
 
-**Ripristina un backup** · `sudo n624-latex server setup --cui`
+**Ripristina un backup**
+
+`sudo n624-latex server setup --cui`
 
 Usa solo un archivio locale proveniente da una posizione attendibile. La decifratura con `age` e la verifica dell’integrità non dimostrano chi ha creato l’archivio.
 

@@ -1,4 +1,5 @@
 import { displayLocales } from "@latex-renderer/shared/locale";
+import { appCatalog } from "../apps/admin-web/src/app-messages.js";
 import { adminCatalog } from "../apps/admin-web/src/admin-messages.js";
 import { serverArchive } from "../deploy/scripts/release-build-policy.mjs";
 import { readFileSync } from "node:fs";
@@ -14,6 +15,31 @@ import {
 } from "../apps/admin-web/src/markdown-docs.js";
 
 describe("Markdown public documentation", () => {
+  it.each(displayLocales)(
+    "uses the screen label for revision cleanup and readable API disclosures in %s",
+    (locale) => {
+      const docs = getPublicDocs(locale);
+      const projects = docs.find((doc) => doc.slug === "projects")?.markdown;
+      expect(projects).toContain(
+        `[${appCatalog(locale).projectStorage}](/app/storage/)`,
+      );
+      const api = docs.find((doc) => doc.slug === "api")?.markdown;
+      expect(api).not.toMatch(/^> \[!DETAILS\].*`svg\/manifest\.json`/m);
+      expect(api).toContain("409 IDEMPOTENCY_CONFLICT");
+      expect(api).toContain("410 IDEMPOTENT_RESOURCE_GONE");
+      if (locale === "ja") {
+        expect(api).not.toMatch(
+          /参照してください最終版|必要です\. |確認、`POST/,
+        );
+        expect(api).toContain("キーを交換");
+        for (const doc of docs)
+          expect(doc.markdown).not.toMatch(
+            /保存版|ローテーション|鍵の切り替え/,
+          );
+      }
+    },
+  );
+
   it("bounds empty YAML merge sources in the actual frontmatter dependency", () => {
     const require = createRequire(
       new URL("../apps/admin-web/package.json", import.meta.url),
@@ -100,6 +126,19 @@ describe("Markdown public documentation", () => {
       const guide = getPublicDocs(locale).find(
         ({ slug }) => slug === "ai-connections",
       );
+      const pages = getPublicDocs(locale);
+      const direct = pages.find(({ slug }) => slug === "mcp");
+      const index = pages.find(({ slug }) => slug === "index");
+      expect(direct?.title).not.toBe(guide?.title);
+      expect(direct?.markdown.trimStart().split("\n")[0]).toContain(
+        "/docs/ai-connections/",
+      );
+      expect(guide?.markdown.trimStart().split("\n")[0]).toContain(
+        "/docs/mcp/",
+      );
+      for (const target of ["mcp", "ai-connections"])
+        expect(index?.markdown).toContain("/docs/" + target + "/");
+      for (const page of pages) expect(page.markdown).not.toContain("·");
       const markdown = guide?.markdown ?? "";
       const tables = markdown
         .split("\n\n")

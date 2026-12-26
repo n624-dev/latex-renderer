@@ -4,10 +4,10 @@ category: API
 title: API pública
 description: Envie um ZIP por HTTP, consulte o estado da conversão e baixe o PDF.
 navOrder: 70
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "9fbb5b2cd4e9"
-translatedFrom: "844a18847977"
+revision: "25a200a45219"
+translatedFrom: "33c1ed78b0cb"
 ---
 
 ## Fluxo de trabalho {#利用の流れ}
@@ -87,9 +87,9 @@ Chaves emitidas separadamente recebem `404` nessas operações, mesmo que perten
 | `GET` | `/api/v1/environment/packages/search` | Pesquisar nomes de pacotes |
 | `GET` | `/api/v1/fonts` | Listar fontes (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Verificar fontes necessárias (`render:fonts:read` + `render:project:read`) |
-| `POST` | `/api/v1/fonts/import` | Importar pacote de fontes (Só administradores · `render:fonts:share` + `render:fonts:write`) |
-| `POST` | `/api/v1/fonts/export` | Exportar pacote de fontes (Só administradores · `render:fonts:share` + `render:fonts:write`) |
-| `POST` | `/api/v1/fonts/diagnose` | Verificar armazenamento de fontes (Só administradores · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/import` | Importar pacote de fontes (Só administradores, `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/export` | Exportar pacote de fontes (Só administradores, `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/diagnose` | Verificar armazenamento de fontes (Só administradores, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts` | Enviar uma fonte (`render:fonts:write`) |
 | `GET` | `/api/v1/fonts/{fontId}` | Ver detalhes da fonte (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/{fontId}/share` | Compartilhar com todos (só administradores) (`render:fonts:share`) |
@@ -123,10 +123,10 @@ Para incluir os detalhes da execução, envie o cabeçalho `Prefer: render-produ
 | `GET` | `/api/v1/projects/{projectId}/document-state` | Ler as condições, a adoção e, opcionalmente, o histórico de alterações das revisões |
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Substituir as condições na versão esperada |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Definir ou remover a revisão adotada |
-| `GET` | `/api/v1/projects/{projectId}/output-retention` | [Ver a retenção de resultados do projeto](/pt/docs/projects/#project-output-retention) · `render:project:state:read` |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Veja a prévia e explique o efeito. Repita com `planHash` só após confirmação. Ao retirar a proteção, o resultado pode expirar de imediato. `release-all` remove todas as proteções adicionais. A versão final continua protegida. · `render:project:state:write` |
-| `GET` | `/api/v1/projects/{projectId}/final-version` | [Versão final de um projeto](/pt/docs/projects/#project-final-version) · `render:project:state:read` |
-| `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Versão final de um projeto](/pt/docs/projects/#project-final-version) · `render:project:state:write` |
+| `GET` | `/api/v1/projects/{projectId}/output-retention` | [Ver a retenção de resultados do projeto](/pt/docs/projects/#project-output-retention) (`render:project:state:read`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Veja a prévia e explique o efeito. Repita com `planHash` só após confirmação. Ao retirar a proteção, o resultado pode expirar de imediato. `release-all` remove todas as proteções adicionais. A versão final continua protegida. (`render:project:state:write`) |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | [Versão final de um projeto](/pt/docs/projects/#project-final-version) (`render:project:state:read`) |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Versão final de um projeto](/pt/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Listar ou registrar revisões de PDF do projeto |
 | `GET` | `/api/v1/projects/{projectId}/storage-usage` | Consultar o armazenamento do projeto, as referências de Source visíveis ao proprietário e a cota da conta |
 | `POST` | `/api/v1/projects/{projectId}/revision-protection` | Definir ou remover a proteção explícita de uma revisão salva |
@@ -148,7 +148,7 @@ Para incluir os detalhes da execução, envie o cabeçalho `Prefer: render-produ
 
 Após a limpeza automática, os trabalhos ficam no histórico até o registro expirar. Se `status` e `detailAccess` forem `expired`, os detalhes ficam indisponíveis.
 
-**`POST /api/v1/projects`** O cabeçalho `Idempotency-Key` é opcional. Repita a solicitação com o mesmo nome e a mesma chave em até 24 horas para recuperar o ID do projeto. `409 IDEMPOTENCY_CONFLICT` (`displayName`) · `410 IDEMPOTENT_RESOURCE_GONE`.
+**`POST /api/v1/projects`** O cabeçalho `Idempotency-Key` é opcional. Repita a solicitação com o mesmo nome e a mesma chave em até 24 horas para recuperar o ID do projeto. Se alterar `displayName`, o servidor devolve `409 IDEMPOTENCY_CONFLICT`. Se o projeto tiver sido eliminado, devolve `410 IDEMPOTENT_RESOURCE_GONE`.
 
 ## Baixar uma fonte de renderização avulsa {#単発sourceのダウンロード}
 
@@ -244,7 +244,7 @@ Para instruções sobre a web e a CLI, consulte [Obter PDF, PNG e SVG](/pt/docs/
 - **Acesso antecipado e `stages`.** Em um trabalho PDF e SVG, o PDF verificado e as prévias ficam disponíveis antes da conclusão do SVG. O `status` geral indica o resultado do conjunto. `stages.pdf` (com `sha256`) e `stages.svg` (com `attempt`) informam o estado, o horário de conclusão e os erros de cada etapa. Esses campos não são inferidos em trabalhos antigos.
 - **Repetir apenas o SVG.** Use `POST /api/v1/render-tickets` com autenticação por chave de API (não aceita `jobTicket`), o corpo `{"retrySvgJobId":"job_..."}` e uma `Idempotency-Key`. Retorna o `jobTicket` original e repete a extração sem recompilar o PDF nem prolongar sua retenção. São permitidas até 8 tentativas incluindo a inicial, desde que a entrada, o PDF e o ambiente de execução coincidam. Os diagnósticos de SVG estão em `svg/compile.log`, `svg/errors.json` e `svg/dependencies.json`.
 
-> [!DETAILS] Coordenadas e esquema de `svg/manifest.json` (schemaVersion 2)
+> [!DETAILS] Coordenadas e esquema de svg/manifest.json (schemaVersion 2)
 >
 > Os SVGs são salvos como `svg/objects/math-NNNNNN.svg` ou `tikz-NNNNNN.svg` com `Content-Type: image/svg+xml` e `Content-Disposition: attachment`. Se a quantidade de objetos divergir ou houver conteúdo ativo (referências externas, scripts ou atributos de evento), o trabalho inteiro falha. `svg/manifest.json` registra as correspondências. Novas saídas usam sempre `schemaVersion: 2`, mantendo a leitura da versão `1`.
 >
@@ -468,7 +468,7 @@ As fontes enviadas são privadas. Só administradores podem compartilhar as pró
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-`POST /api/v1/fonts` · `application/octet-stream` · TTF/OTF/TTC/OTC ≤ 32 MiB · `licenseText` ≤ 64 KiB.
+Envie um ficheiro TTF/OTF/TTC/OTC de até 32 MiB para `POST /api/v1/fonts` no formato `application/octet-stream`. O limite de `licenseText` é 64 KiB.
 
 Use um nome de arquivo em ASCII de até 128 bytes, incluindo a extensão.
 Envie uma linha JSON em UTF-8, LF e os bytes da fonte. Informe o tamanho total em Content-Length.
@@ -483,11 +483,11 @@ Ao tentar salvar o rascunho novamente, a ordem de `fontIds` não importa. Omita 
 
 Você pode usar arquivos Regular e Bold da mesma família. Use nomes de arquivo e de estilo distintos. O peso, a inclinação ou a largura deve variar. Use uma fonte variável sem outras da mesma família.
 
-Verificar fontes necessárias · `POST /api/v1/fonts/check` · `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` / `{"projectId":"project_…","revisionId":"revision_…"}` → `items`, `candidates`, `unavailable`, `truncated`.
+Para verificar os tipos de letra, envie `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` ou `{"projectId":"project_…","revisionId":"revision_…"}` para `POST /api/v1/fonts/check`. A resposta inclui `items`, `candidates`, `unavailable`, `truncated`.
 
-`GET /api/v1/job-tickets/{jobId}/diagnostics` · `Prefer: diagnostics-fonts` → `diagnostics.missingFonts`.
+Envie `GET /api/v1/job-tickets/{jobId}/diagnostics` com `Prefer: diagnostics-fonts` para obter `diagnostics.missingFonts`.
 
-Só administradores · `/fonts/export` `{"fontIds":["font_…"]}` → `application/octet-stream` → `/fonts/import` (≤ 16, 32 MiB). `/fonts/diagnose` `{}` → `plan` → `{"repair":"…"}` (Limpar envios expirados).
+Os administradores podem enviar `{"fontIds":["font_…"]}` para `/fonts/export` e passar o ficheiro `application/octet-stream` recebido para `/fonts/import` (≤ 16 tipos de letra, 32 MiB). Para limpar envios expirados, envie `{}` para `/fonts/diagnose` e use o `plan` recebido em `{"repair":"…"}`.
 
 Ao guardar, também é verificada a compatibilidade dos tipos de letra herdados com o motor escolhido. Cada processo pode exportar dois pacotes em simultâneo. `503 FONT_EXPORT_BUSY` indica que deve aguardar o número de segundos indicado em `Retry-After` antes de voltar a tentar.
 

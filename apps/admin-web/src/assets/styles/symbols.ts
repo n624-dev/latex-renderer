@@ -35,6 +35,6 @@ main:has(.livebar.stale:not([hidden])) [data-icon="processing"]::before { animat
 [data-icon="failure"]::before { color:var(--danger); }
 [data-icon="partial"]::before,[data-icon="warning"]::before { color:var(--warning); }
 .notice[data-icon] {display:flex; color:var(--text);}
-.notice[data-icon]::before {margin-block-start:calc((1lh - 1.125rem)/2);}
+:is(.notice,.warnline)[data-icon]::before {margin-block-start:calc((1lh - 1.125rem)/2);}
 @media(forced-colors:active){ [data-icon]::before, main summary::before {forced-color-adjust:none; background:CanvasText;} }
 `;

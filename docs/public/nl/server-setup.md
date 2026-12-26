@@ -4,10 +4,10 @@ category: Eigen server
 title: De installatiewizard voor de server
 description: Stel authenticatie, HTTPS en uitvoeringslimieten in op een voorbereide server via de browser of terminal.
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "b9a0eb2b0325"
-translatedFrom: "b310a88c9b6e"
+revision: "d180844cd3de"
+translatedFrom: "3e80c4b9cb27"
 ---
 
 ## Een werkwijze kiezen {#どの手順を使うか}
@@ -46,7 +46,7 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 Schakel je bij een nieuwe installatie wachtwoorden en OIDC in, registreer de eigenaar dan eerst met een wachtwoord en voeg `issuer` en `subject` van OIDC toe aan dat account. Bij uitvoeringslimieten geeft de startdrempel aan hoeveel RAM vrij moet zijn voor de taak start. De limiet tijdens uitvoering bepaalt hoeveel RAM de container mag gebruiken.
 
-Standaard aan voor Access en uit voor OIDC. `authentication.accessRequestsEnabled` (Cloudflare Access) · `authentication.oidc.requestsEnabled` (OIDC). Goedkeuring koppelt alleen de gecontroleerde identiteit. Het verzoek vereist dezelfde oorsprong en maakt geen sessie aan.
+Standaard aan voor Access en uit voor OIDC. `authentication.accessRequestsEnabled` (Cloudflare Access), `authentication.oidc.requestsEnabled` (OIDC). Goedkeuring koppelt alleen de gecontroleerde identiteit. Het verzoek vereist dezelfde oorsprong en maakt geen sessie aan.
 
 Als de wizard meldt dat schrijven naar het auditlogboek is mislukt, controleer dan het resultaat van de bewerking. Een schrijffout maakt een toegepaste wijziging niet ongedaan.
 
@@ -132,7 +132,7 @@ Zie [bedrijfsstatus en meetwaarden (Engels)](https://github.com/n624-dev/latex-r
 
 ### Bouwen met Image Manager {#runtime-builder}
 
-Standaard uit. Bereid de builder voor voordat u deze inschakelt. De actieve Runtime blijft in gebruik. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md) · `renderer.env` · `RENDERER_MANAGER_BUILDER`
+Standaard uit. Bereid de builder voor voordat u deze inschakelt. De actieve Runtime blijft in gebruik. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md), `renderer.env`, `RENDERER_MANAGER_BUILDER`
 
 ```bash
 sudo n624-latex server config get operator.managerBuilder
@@ -190,7 +190,7 @@ Zie de [specificatie voor invoer en herstel van de wizard](https://github.com/n6
 
 ## Ondertekeningssleutels voor tickets {#ticket-keys}
 
-Vervang de sleutel in de serverconfiguratie. `server setup --web` / `server setup --cui`. Reken op enkele minuten voor de herstart van de API’s. Lopende rendertaken gaan door. Verwijder de oude sleutel normaal gesproken na 35 minuten. Bij een lek moet de eigenaar de sleutel direct intrekken via Beheer → Systeem. Openstaande tickets met die sleutel vervallen.
+Roteer de sleutel in de serverconfiguratie. `server setup --web` / `server setup --cui`. Reken op enkele minuten voor de herstart van de API’s. Lopende rendertaken gaan door. Verwijder de oude sleutel normaal gesproken na 35 minuten. Bij een lek moet de eigenaar de sleutel direct intrekken via Beheer → Systeem. Openstaande tickets met die sleutel vervallen.
 
 ```sh
 sudo n624-latex server ticket-keys status

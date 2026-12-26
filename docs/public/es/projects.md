@@ -4,10 +4,10 @@ category: Proyectos
 title: Preparar archivos TeX y ZIP
 description: Elige los archivos que vas a enviar, comprueba los límites y configura plantillas y bibliografías para cada motor.
 navOrder: 50
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "19fa1f772256"
-translatedFrom: "b9ceacad0b81"
+revision: "8eaa34f3c56f"
+translatedFrom: "26f06487f778"
 ---
 
 ## Estructura del proyecto {#構成}
@@ -68,7 +68,9 @@ Los documentos convertidos en la aplicación web (`/app/`) se guardan en proyect
 
 El menú de la revisión (…) muestra las conversiones y permite elegir la versión final. Eliminar el proyecto borra el borrador. El ZIP de la última revisión excluye los cambios sin guardar.
 
-**[Espacio y limpieza de revisiones](/app/storage/)** · Si falta espacio, elija un proyecto y quite revisiones antiguas. Las revisiones desaparecen de inmediato y para siempre. El espacio se libera tras la caducidad y la protección de copias.
+**[Espacio y limpieza de revisiones](/app/storage/)**
+
+Si falta espacio, elija un proyecto y quite revisiones antiguas. Las revisiones desaparecen de inmediato y para siempre. El espacio se libera tras la caducidad y la protección de copias.
 
 ### Cambiar la conservación de resultados {#project-output-retention}
 

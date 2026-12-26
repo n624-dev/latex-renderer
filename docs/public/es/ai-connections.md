@@ -1,14 +1,16 @@
 ---
 slug: ai-connections
 category: IA y MCP
-title: Conexiones con IA
+title: Conexiones con IA (Tu propio servidor)
 description: Conecta ChatGPT o Claude a tu propio Renderer y gestiona el acceso.
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "c056f5b6b84b"
-translatedFrom: "e7a2c84d9c54"
+revision: "a74c8df9db3e"
+translatedFrom: "b94b6463cbe0"
 ---
+
+Usa esta guía para conectarte a tu propio servidor a través de la pasarela pública. [Conexiones con IA (Este sitio)](/es/docs/mcp/)
 
 La pasarela alojada reenvía las solicitudes. Para procesar documentos necesitas una cuenta en una instalación propia de LaTeX Renderer con las conexiones de IA habilitadas. Tu Renderer guarda los documentos, los trabajos y los resultados.
 
@@ -81,17 +83,17 @@ La configuración de ejemplo permite 20 MiB en total por importación mediante e
 
 Abre [/oauth/connection](https://latex-mcp.n624.jp/oauth/connection) en el navegador donde autorizaste el acceso. Cuando caduque (máximo 30 días), vuelve a conectar desde la aplicación.
 
-- **Desconectar** · Corta este acceso y conserva los documentos. Después puedes eliminar el registro con **Olvidar la conexión**.
-- **Cambiar el método de conexión** · Confirma el otro método con la misma cuenta en la misma instalación. No puedes ampliar permisos ni prolongar el acceso.
-- **Volver a iniciar sesión** · Si se solicita para HTTPS, autoriza los mismos permisos con la cuenta original y elige **Confirmar el inicio de sesión**.
+- **Desconectar** — Corta este acceso y conserva los documentos. Después puedes eliminar el registro con **Olvidar la conexión**.
+- **Cambiar el método de conexión** — Confirma el otro método con la misma cuenta en la misma instalación. No puedes ampliar permisos ni prolongar el acceso.
+- **Volver a iniciar sesión** — Si se solicita para HTTPS, autoriza los mismos permisos con la cuenta original y elige **Confirmar el inicio de sesión**.
 
 La pasarela guarda datos de conexión, identificadores de cuenta, nombres visibles si los proporciona Renderer, autorizaciones y credenciales HTTPS cifradas. La clave privada del agente permanece en tu servidor. La pasarela transmite originales, adjuntos y resultados sin guardarlos de forma permanente. Consulta también la política del servicio de IA.
 
 ## Resolver problemas {#接続できないとき}
 
-- **No se pudo verificar la conexión con Renderer** · Comprueba la URL HTTPS pública, la versión de Renderer y la configuración de retransmisión y vuelve a intentarlo.
-- `agent_upgrade_required` / `renderer_upgrade_required` · Pide al administrador que actualice el agente y Renderer.
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` · Pide al administrador que compruebe la configuración de importación. Si caduca un enlace, comprueba si se importaron los archivos antes de volver a adjuntarlos.
+- **No se pudo verificar la conexión con Renderer** — Comprueba la URL HTTPS pública, la versión de Renderer y la configuración de retransmisión y vuelve a intentarlo.
+- `agent_upgrade_required` / `renderer_upgrade_required` — Pide al administrador que actualice el agente y Renderer.
+- `attachment_unsupported` / `ATTACHMENT_EXPIRED` — Pide al administrador que compruebe la configuración de importación. Si caduca un enlace, comprueba si se importaron los archivos antes de volver a adjuntarlos.
 - Con `invalid_client`, revisa la dirección y vuelve a registrar la aplicación.
 - Si el código no es válido, empieza de nuevo. Si aparece **Sin conexión**, pide que revisen el agente.
 - Con **En mantenimiento** o `429`, espera. Si se interrumpe la respuesta, comprueba el trabajo antes de repetirlo.
@@ -100,4 +102,4 @@ La pasarela guarda datos de conexión, identificadores de cuenta, nombres visibl
 
 `server ai` conserva el nombre anterior `server chatgpt` como alias. Usa `--skip` para posponer la configuración. Registra el agente con `sudo n624-latex server ai --connect https://latex-mcp.n624.jp`. Configura e inicia el servicio por separado y compruébalo con `sudo n624-latex server ai --status`.
 
-`--stop` detiene y deshabilita el servicio. `--retire-key` revoca primero la clave y después detiene y deshabilita el servicio. Para sustituir la clave, añade `--rotate-agent-key` al comando de registro. Cuando se haya sustituido la clave, reinicia el servicio del agente. Si vuelves a registrarlo después de `--retire-key`, ejecuta en su lugar `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.
+`--stop` detiene y deshabilita el servicio. `--retire-key` revoca primero la clave y después detiene y deshabilita el servicio. Para rotar la clave, añade `--rotate-agent-key` al comando de registro. Cuando se haya rotado la clave, reinicia el servicio del agente. Si vuelves a registrarlo después de `--retire-key`, ejecuta en su lugar `sudo systemctl enable --now latex-renderer-public-mcp-agent.service`.

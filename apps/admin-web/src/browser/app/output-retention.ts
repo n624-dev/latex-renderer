@@ -105,11 +105,7 @@ export function installRetention(
     "/output-retention";
   const details = document.createElement("details");
   details.className = "output-retention";
-  if (job) root.append(details);
-  else {
-    details.classList.add("gap");
-    required(root.querySelector(".head"), "head").after(details);
-  }
+  root.append(details);
   details.innerHTML = `<summary>${m("outputRetention")}</summary><div class="stack">
     <p role="status">${m("loading")}</p><div class="stack" data-policy></div>
     <ul class="attributes small"></ul><div class="actions"><button class="btn" hidden>${m("more")}</button></div></div>`;

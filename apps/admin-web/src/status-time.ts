@@ -40,6 +40,7 @@ export function formatStatusTime(
   value: string,
   locale: string,
   timeZone?: string,
+  precision: "minute" | "second" = "second",
 ): string | undefined {
   const instant = new Date(value);
   if (Number.isNaN(instant.getTime())) return undefined;
@@ -48,11 +49,11 @@ export function formatStatusTime(
     return new Intl.DateTimeFormat(locale, {
       ...(timeZone === undefined ? {} : { timeZone }),
       year: "numeric",
-      month: "numeric",
-      day: "numeric",
-      hour: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
       minute: "numeric",
-      second: "numeric",
+      ...(precision === "second" && { second: "numeric" }),
       timeZoneName: "short",
     })
       .formatToParts(instant)

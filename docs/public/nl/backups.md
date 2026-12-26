@@ -4,10 +4,10 @@ category: Eigen server
 title: Back-ups maken, verifiëren en terugzetten
 description: Vergelijk periodieke back-ups en herstelpunten bij updates, verifieer een archief en herstel je gegevens.
 navOrder: 69
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "71d905fa3a14"
-translatedFrom: "530294b88cda"
+revision: "4286eee00451"
+translatedFrom: "811486560638"
 ---
 
 ## Wat wordt bewaard? {#何が保存されるか}
@@ -65,7 +65,7 @@ De melding `restore_test.completed` betekent dat de verificatie voltooid is. De 
 
 - `projectFinalArtifactCount` — langdurig bewaarde PDF- en SVG-bestanden van projecten
 
-## v1.7.2 · Kopie bewaren {#save-172}
+## v1.7.2 Kopie bewaren {#save-172}
 
 Kopieer na de eerste update naar v1.7.3 het gecontroleerde herstelpunt van v1.7.2 buiten de automatisch opgeschoonde map voordat je doorgaat. Standaard blijven twee punten bewaard. Vervang `POINT_ID` door de ID voor `release.version = 1.7.2`.
 
@@ -93,7 +93,7 @@ sudo /usr/bin/n624-latex server recovery status
 
 > [!DETAILS] 履歴資料　De status in eerdere versies controleren
 >
-> v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Vóór de voorafgaande controle)
+> v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Vóór de voorafgaande controle)
 >
 > `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs status`
 
@@ -106,13 +106,17 @@ sudo /usr/bin/n624-latex server recovery status
 sudo /usr/bin/n624-latex server recovery acknowledge POINT_ID
 ```
 
-v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Vóór de voorafgaande controle) · `sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
+**v1.7.2–v1.7.3, v1.7.4–v1.7.8 (Vóór de voorafgaande controle)**
+
+`sudo /usr/local/bin/node /usr/local/libexec/latex-renderer-update-recovery.mjs acknowledge POINT_ID`
 
 `acknowledge` voltooit de beoordeling en hervat de diensten als aan de voorwaarden is voldaan. Wil je gegevens herstellen, houd het herstelpunt dan beschermd en volg de procedure hieronder.
 
 ## Gegevens herstellen {#データを復旧する場合}
 
-**Back-up terugzetten** · `sudo n624-latex server setup --cui`
+**Back-up terugzetten**
+
+`sudo n624-latex server setup --cui`
 
 Gebruik alleen een lokaal archief van een vertrouwde locatie. Ontsleuteling met `age` en de integriteitscontrole bewijzen niet wie het archief heeft gemaakt.
 

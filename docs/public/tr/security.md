@@ -4,10 +4,10 @@ category: Sorun giderme ve güvenlik
 title: Hesap ve belge güvenliği
 description: Kimlik bilgilerini ve yüklenen dosyaları koruyun, işleyici ile yönetim arayüzünün erişim sınırlarını öğrenin.
 navOrder: 71
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "18b493a74403"
-translatedFrom: "54f4a17de4dc"
+revision: "0f22f0e927eb"
+translatedFrom: "2ab665266fea"
 ---
 
 - API anahtarı açığa çıkarsa yöneticiden anahtarı derhal iptal etmesini ve yenisini vermesini isteyin.
@@ -43,4 +43,4 @@ Herkese açık belgeler ve indirmeler, kimlik doğrulamalı sayfalar (`/app/` ve
 
 ## Bilet imzalama anahtarları {#ticket-keys}
 
-Anahtarı sunucu kurulumunda değiştirin. Normalde eski anahtarı 35 dakika sonra silin. Sızıntı varsa sahip, Yönetim → Sistem bölümünden anahtarı hemen iptal etmelidir. Bu anahtarla imzalanmış açık biletler geçersiz olur. `n624-latex admin ticket-keys revoke --help`
+Anahtarı sunucu kurulumunda yenileyin. Normalde eski anahtarı 35 dakika sonra silin. Sızıntı varsa sahip, Yönetim → Sistem bölümünden anahtarı hemen iptal etmelidir. Bu anahtarla imzalanmış açık biletler geçersiz olur. `n624-latex admin ticket-keys revoke --help`

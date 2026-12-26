@@ -4,10 +4,10 @@ category: Prosjekter
 title: Klargjør TeX- og ZIP-filer
 description: Velg filene som skal sendes, kontroller grensene og sett opp maler og litteraturlister for hver motor.
 navOrder: 50
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "c65ecee26117"
-translatedFrom: "b9ceacad0b81"
+revision: "91711aaf4f13"
+translatedFrom: "26f06487f778"
 ---
 
 ## Prosjektstruktur {#構成}
@@ -58,17 +58,19 @@ pLaTeX og upLaTeX krever den japanske samlingen. `fontspec` fungerer med LuaLaTe
 
 Dokumentet bestemmer hvordan litteraturlisten behandles. En tradisjonell litteraturliste bruker `\bibliographystyle{plain}` (`jplain` i de japanske eksemplene) og `\bibliography{references}`. For Biber setter du `\usepackage[backend=biber]{biblatex}` og `\addbibresource{references.bib}` i preambelen og `\printbibliography` i teksten. Begge krever `\cite{sample}` og en `.bib`-fil med den tilhørende oppføringen. Kombinasjonene i tabellen er de representative eksemplene der CI for renderer-imaget kontrollerer at siteringer og litteraturliste er løst.
 
-## Lagrede prosjekter og revisjoner {#保存projectと改訂}
+## Lagrede prosjekter og versjoner {#保存projectと改訂}
 
 Dokumenter som konverteres i nettappen (`/app/`), lagres i prosjekter.
 
-- **Automatisk registrering av revisjoner.** Hver nye kombinasjon av innhold, hoveddokument, motor og utdataformater lagres som en prosjektrevisjon. Tidligere revisjoner blir liggende i historikken. Endrer du skriftvalget eller forfatterprofilen, opprettes det også en ny revisjon.
-- **Konverter en eldre revisjon.** Klikk på **Konverter på nytt** for å bruke det lagrede dokumentet og motoren. Hvis du endrer utdataformat her, legges resultatet til i konverteringshistorikken for samme revisjon.
-- **Deling og sletting.** Nettappen, CLI, HTTP-API-et og MCP deler brukerens prosjekter og revisjoner. Ved sletting skjules prosjektoppføringen. Eksisterende inn- og utdata ryddes etter lagringstiden. Kontakt administratoren hvis du trenger fullstendig, umiddelbar sletting. Inndata som aktive revisjoner viser til, teller mot brukerkvoten. Se [Deling og lagring](/no/docs/reference/#保存プロジェクトの共有-保持).
+- **Automatisk registrering av versjoner.** Hver nye kombinasjon av innhold, hoveddokument, motor og utdataformater lagres som en prosjektversjon. Tidligere versjoner blir liggende i historikken. Endrer du skriftvalget eller forfatterprofilen, opprettes det også en ny versjon.
+- **Konverter en eldre versjon.** Klikk på **Konverter på nytt** for å bruke det lagrede dokumentet og motoren. Hvis du endrer utdataformat her, legges resultatet til i konverteringshistorikken for samme versjon.
+- **Deling og sletting.** Nettappen, CLI, HTTP-API-et og MCP deler brukerens prosjekter og versjoner. Ved sletting skjules prosjektoppføringen. Eksisterende inn- og utdata ryddes etter lagringstiden. Kontakt administratoren hvis du trenger fullstendig, umiddelbar sletting. Inndata som aktive versjoner viser til, teller mot brukerkvoten. Se [Deling og lagring](/no/docs/reference/#保存プロジェクトの共有-保持).
 
-Åpne revisjonsmenyen (…) for å se konverteringer og velge sluttversjon. Utkastet slettes med prosjektet. ZIP-filen for siste revisjon utelater ulagrede endringer.
+Åpne versjonsmenyen (…) for å se konverteringer og velge sluttversjon. Utkastet slettes med prosjektet. ZIP-filen for siste versjon utelater ulagrede endringer.
 
-**[Lagring og revisjonsrydding](/app/storage/)** · Velg om nødvendig et prosjekt og slett gamle revisjoner. Revisjoner slettes straks og permanent. Plass frigjøres etter utløp og opphør av sikkerhetskopibeskyttelse.
+**[Lagring og versjonsrydding](/app/storage/)**
+
+Velg om nødvendig et prosjekt og slett gamle versjoner. Versjoner slettes straks og permanent. Plass frigjøres etter utløp og opphør av sikkerhetskopibeskyttelse.
 
 ### Endre hvordan resultater lagres {#project-output-retention}
 
@@ -100,7 +102,7 @@ Se gjennom og forklar konsekvensene. Gjenta med `planHash` først etter bekrefte
 
 ### Sluttversjon av et prosjekt {#project-final-version}
 
-Prosjekteieren kan merke en avsluttet jobb fra en bestemt lagret revisjon som sluttversjon hvis den publiserte PDF-filen fremdeles er gyldig. PDF-filen og publiserte SVG-filer beholdes uten utløpsfrist så lenge jobben er valgt. Separat beskyttelse beholdes når du endrer sluttversjonen. Fjern begge beskyttelsene før du sletter en jobb eller et prosjekt eller prøver SVG på nytt.
+Prosjekteieren kan merke en avsluttet jobb fra en bestemt lagret versjon som sluttversjon hvis den publiserte PDF-filen fremdeles er gyldig. PDF-filen og publiserte SVG-filer beholdes uten utløpsfrist så lenge jobben er valgt. Separat beskyttelse beholdes når du endrer sluttversjonen. Fjern begge beskyttelsene før du sletter en jobb eller et prosjekt eller prøver SVG på nytt.
 
 På prosjektsiden i nettappen bruker du **Velg som sluttversjon** i konverteringshistorikken eller **Fjern sluttversjon** for å fjerne valget. Uten annen beskyttelse gjelder den opprinnelige fristen igjen. Utløpte filer kan slettes straks. I MCP leser du valget med `get_project_final_version` og endrer det med `update_project_final_version`. Endringer via direkte Remote MCP og offentlig MCP krever `mcp:delete`. En KI-klient må forklare virkningen og få bekreftelsen din før den erstatter eller fjerner valget.
 
@@ -110,7 +112,7 @@ Eieren kan også bruke `GET` og `PATCH` på `/api/v1/projects/{projectId}/final-
 
 ### Tilgang til jobber i delte prosjekter {#共有-project-の-job-アクセス}
 
-Tabellen gjelder vanlige jobber som er knyttet til en lagret revisjon. Prosjekteieren ser jobber som er opprettet på alle fire måter, i historikken. I historikken for MCP og HTTP angir `detailAccess: "different_connection"` at detaljene for en jobb ikke kan åpnes via den gjeldende tilkoblingen. Andre brukeres jobber og prosjekter er utilgjengelige. En oppføring merket `available` krever fortsatt riktig tillatelse og at jobben er i en tilstand som tillater handlingen.
+Tabellen gjelder vanlige jobber som er knyttet til en lagret versjon. Prosjekteieren ser jobber som er opprettet på alle fire måter, i historikken. I historikken for MCP og HTTP angir `detailAccess: "different_connection"` at detaljene for en jobb ikke kan åpnes via den gjeldende tilkoblingen. Andre brukeres jobber og prosjekter er utilgjengelige. En oppføring merket `available` krever fortsatt riktig tillatelse og at jobben er i en tilstand som tillater handlingen.
 
 | Tilgangsmåte | Revisjonshistorikk     | Jobbstatus                                                                                        | Resultatfiler              | Handlinger på eksisterende jobber                                                                                                                                                             |
 | ------------ | ---------------------- | ------------------------------------------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -121,7 +123,7 @@ Tabellen gjelder vanlige jobber som er knyttet til en lagret revisjon. Prosjekte
 
 For å avbryte eller slette med en fornyet billett trenger nøkkelen også `render:create`.
 
-Fornyelse av jobbtoken via HTTP krever `render:read:own` og en nøkkel fra samme rotasjonskjede som den opprinnelige nøkkelen for jobben. Ved opprettelse av en jobb kan et token utstedes med `render:create`. Når en API-nøkkel roteres på vanlig måte etter at registrering av rotasjoner ble innført, overtar den aktive etterfølgeren tilgangen innenfor sine tillatelser. Den gamle nøkkelen og tilhørende token slutter å virke. Nøkler utstedt uavhengig av hverandre for samme tjenestekonto kan se delt historikk med lesetillatelse og opprette nye jobber fra delte revisjoner med opprettelsestillatelse. Handlinger på eksisterende jobber er forbeholdt den opprinnelige rotasjonskjeden. Tilbakekalling alene overfører ingen tilgang. Rotasjoner fra før registreringen ble innført, overfører heller ingen tilgang.
+Fornyelse av jobbtoken via HTTP krever `render:read:own` og en nøkkel fra samme rotasjonskjede som den opprinnelige nøkkelen for jobben. Ved opprettelse av en jobb kan et token utstedes med `render:create`. Når en API-nøkkel roteres på vanlig måte etter at registrering av rotasjoner ble innført, overtar den aktive etterfølgeren tilgangen innenfor sine tillatelser. Den gamle nøkkelen og tilhørende token slutter å virke. Nøkler utstedt uavhengig av hverandre for samme tjenestekonto kan se delt historikk med lesetillatelse og opprette nye jobber fra delte versjoner med opprettelsestillatelse. Handlinger på eksisterende jobber er forbeholdt den opprinnelige rotasjonskjeden. Tilbakekalling alene overfører ingen tilgang. Rotasjoner fra før registreringen ble innført, overfører heller ingen tilgang.
 
 Jobbens tilstand og resultatfilenes lagringstid gjelder fortsatt. Forhåndsvisninger av utkast har egne leseregler.
 
@@ -129,9 +131,9 @@ Jobbens tilstand og resultatfilenes lagringstid gjelder fortsatt. Forhåndsvisni
 
 Åpne et lagret prosjekt og velg **Rediger TeX**. Endringene lagres i utkastet. Kompilering starter når du slutter å skrive og oppdaterer PDF-filen ved vellykket kjøring. Mislykkes forhåndsvisningen, kan du se den siste tilgjengelige PDF-filen og hvilken utkastversjon den svarer til.
 
-Nye prosjekter åpnes med en tom `main.tex`. Så lenge hoveddokumentet er tomt, kan du starte med en mal. Velg **Rediger fra denne revisjonen** hvis du vil fortsette fra en lagret versjon. Bekreft før et eksisterende utkast erstattes.
+Nye prosjekter åpnes med en tom `main.tex`. Så lenge hoveddokumentet er tomt, kan du starte med en mal. Velg **Rediger fra denne versjonen** hvis du vil fortsette fra en lagret versjon. Bekreft før et eksisterende utkast erstattes.
 
-Vil du bare kompilere ved behov, slå av **Kompiler automatisk** og klikk på **Kompiler**. Velg **⋯** → **Lagre en versjon** → **Utdata for den lagrede versjonen** og klikk på **Lagre en versjon** for å beholde utkastet og innstillingene. For SVG åpner du den lagrede revisjonen og velger **Konverter på nytt**.
+Vil du bare kompilere ved behov, slå av **Kompiler automatisk** og klikk på **Kompiler**. Velg **⋯** → **Lagre en versjon** → **Utdata for den lagrede versjonen** og klikk på **Lagre en versjon** for å beholde utkastet og innstillingene. For SVG åpner du den lagrede versjonen og velger **Konverter på nytt**.
 Redigeringsverktøyet viser kompileringsstatus og forhåndsvisning mens du arbeider.
 
 ## Filer som holdes utenfor opplastingen {#送信から除外されるもの}

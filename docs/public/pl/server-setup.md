@@ -4,10 +4,10 @@ category: Własny serwer
 title: Kreator konfiguracji serwera
 description: Skonfiguruj uwierzytelnianie, HTTPS i limity wykonania na przygotowanym serwerze w przeglądarce lub terminalu.
 navOrder: 64
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.4.0"
-revision: "3573064594cb"
-translatedFrom: "b310a88c9b6e"
+revision: "ec13fadb1b51"
+translatedFrom: "3e80c4b9cb27"
 ---
 
 ## Wybór procedury {#どの手順を使うか}
@@ -46,7 +46,7 @@ ssh -N -L 127.0.0.1:41234:127.0.0.1:41234 admin@latex.example.com
 
 Jeśli przy pierwszej instalacji włączasz hasła i OIDC, najpierw zarejestruj właściciela z hasłem, a następnie dodaj do jego konta wartości OIDC `issuer` i `subject`. W limitach wykonania próg uruchomienia oznacza ilość wolnej pamięci RAM wymaganą do rozpoczęcia zadania, a limit działania oznacza ilość RAM dostępną dla kontenera.
 
-Domyślnie włączone dla Access i wyłączone dla OIDC. `authentication.accessRequestsEnabled` (Cloudflare Access) · `authentication.oidc.requestsEnabled` (OIDC). Zatwierdzenie wiąże tylko zweryfikowaną tożsamość. Prośba wymaga tego samego pochodzenia i nie tworzy sesji.
+Domyślnie włączone dla Access i wyłączone dla OIDC. `authentication.accessRequestsEnabled` (Cloudflare Access), `authentication.oidc.requestsEnabled` (OIDC). Zatwierdzenie wiąże tylko zweryfikowaną tożsamość. Prośba wymaga tego samego pochodzenia i nie tworzy sesji.
 
 Jeśli kreator ostrzega, że nie udało się zapisać wpisu w dzienniku audytu, sprawdź wynik operacji. Błąd zapisu nie cofa wprowadzonych zmian.
 
@@ -132,7 +132,7 @@ Znaczenie wartości, przykład dla node exportera Prometheus i ograniczenia opis
 
 ### Buduj za pomocą Image Manager {#runtime-builder}
 
-Domyślnie wyłączone. Przed włączeniem przygotuj środowisko budowania. Aktywny Runtime pozostaje w użyciu. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md) · `renderer.env` · `RENDERER_MANAGER_BUILDER`
+Domyślnie wyłączone. Przed włączeniem przygotuj środowisko budowania. Aktywny Runtime pozostaje w użyciu. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md), `renderer.env`, `RENDERER_MANAGER_BUILDER`
 
 ```bash
 sudo n624-latex server config get operator.managerBuilder

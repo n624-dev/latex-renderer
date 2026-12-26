@@ -26,8 +26,12 @@ export const layout = `
 :is(.head,.page-heading,.hero) > .actions, .sec-head > :not(h2) { min-block-size: var(--row); align-items: center; }
 .sec-head > :not(h2, .actions, .counts, .btn, .menu) { display: inline-flex; }
 .lead-state > div > strong, .alerts strong { display: block; padding-block-start: calc((var(--row) - 1lh) / 2); }
-.lead-state > svg { margin-block-start: calc((var(--row) - 1.5rem) / 2); }
-.alerts li > svg { margin-block-start: calc((var(--row) - 1.125rem) / 2); }
+.lead-state, .issue.lead h2 { --heading-icon: 1.5rem; }
+:is(.lead-state,.alerts li,h2,h3)[data-icon]::before,
+:is(.lead-state,.alerts li,.issue h2,.issue h3) > svg.i {
+  inline-size:var(--heading-icon,1.125rem); block-size:var(--heading-icon,1.125rem);
+  margin-block-start:calc((var(--row,1lh) - var(--heading-icon,1.125rem)) / 2);
+}
 /* A back link stands above the title, so the buttons start below it. */
 :is(.head,.page-heading,.hero) .crumb { display: flex; inline-size: fit-content; block-size: 1.5rem; margin-block: 0 0.25rem; }
 :is(.head,.page-heading,.hero):has(.crumb) > .actions { margin-block-start: 1.75rem; }
@@ -69,7 +73,8 @@ code.diagnostic, .diagnostic p { white-space:pre-wrap; }
 .batch-picker { position:relative; overflow:hidden; }
 .batch-picker:focus-within { outline:var(--focus-ring); outline-offset:var(--focus-offset); }
 .batch-picker input { position:absolute; inset:0; inline-size:100%; block-size:100%; opacity:0; cursor:pointer; }
-.render-selection-row { display:flex; justify-content:space-between; gap:1rem; border-block-start:var(--border); }
+.render-selection-row .num { margin-inline-start:auto; white-space:nowrap; }
+.render-selection-row { display:flex; gap:.5rem; border-block-start:var(--border); }
 .steps { display:flex; flex-wrap:wrap; gap:0.25rem 0.75rem; color:var(--text-muted); font-size:var(--font-sm); }
 #render-status { margin-block-end:1rem; }
 #render-batch .actions { justify-content:end; }
@@ -108,5 +113,5 @@ svg.fold { margin-inline: -0.25rem -0.125rem; }
 :is(main,dialog) summary::-webkit-details-marker { display:none; }
 :is(main,dialog) details:not(.menu,.langs,.more) > summary::before { content:""; display:inline-block; width:1.125rem; height:1.125rem; vertical-align:-.17em; margin-inline-end:var(--space-1); background:currentColor; mask:var(--disclose) center / contain no-repeat; }
 :is(main,dialog) details[open]:not(.menu,.langs) > summary::before { transform:rotate(90deg); }
-:is(main,dialog) .menu[open] > summary[data-icon="expand"]::before { transform:rotate(180deg); }
+:is(main,dialog) .menu[open] > summary [data-icon="expand"]::before, :is(main,dialog) .menu[open] > summary[data-icon="expand"]::before { transform:rotate(180deg); }
 `;

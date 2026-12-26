@@ -1,18 +1,18 @@
 ---
 slug: mcp
 category: KI und MCP
-title: ChatGPT oder Claude verbinden
+title: KI-Verbindungen (Diese Website)
 description: Verbinden Sie Remote MCP über OAuth oder arbeiten Sie mit Local MCP direkt mit lokalen Dateien.
 navOrder: 45
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "79e88b2202e0"
-translatedFrom: "97ce9f174373"
+revision: "166151c96d1f"
+translatedFrom: "7208b0ee3c3b"
 ---
 
-## Verbindung mit Remote MCP {#通常はremote-mcpを使う}
+Folgen Sie dieser Anleitung, wenn Sie ein Konto auf dieser Website haben. [KI-Verbindungen (Eigener Server)](/de/docs/ai-connections/)
 
-Für den Zugang zum eigenen Server über das öffentliche Gateway siehe [KI-Verbindungen](/de/docs/ai-connections/).
+## Verbindung mit Remote MCP {#通常はremote-mcpを使う}
 
 Mit **Remote MCP** verbinden Sie ChatGPT oder Claude (Web oder Desktop) mit dem Server. Ein Konto mit Zugang zur Webanwendung genügt, ein API-Schlüssel ist nicht erforderlich. Zum Lesen und Schreiben in lokalen Ordnern siehe [Mit lokalen Dateien arbeiten](#ローカルファイルを直接扱う).
 
@@ -29,7 +29,7 @@ Mit **Remote MCP** verbinden Sie ChatGPT oder Claude (Web oder Desktop) mit dem 
 
 ### Gespeichertes TeX weiterbearbeiten {#保存したtexを続けて編集する}
 
-Lesen Sie `get_authoring_guide` · `remote`. Wählen Sie mit `get_project` die Revision und lesen Sie mit `list_project_revision_files` und `get_project_revision_file` alle benötigten Dateien bis zum Ende (`nextOffset`).
+Lesen Sie `get_authoring_guide`, `remote`. Wählen Sie mit `get_project` die Revision und lesen Sie mit `list_project_revision_files` und `get_project_revision_file` alle benötigten Dateien bis zum Ende (`nextOffset`).
 
 Übergeben Sie vor Änderungen den Wert `conditions.version` aus `get_project_document_state` als `conditionsVersion` an `update_project_file` oder `save_project_draft`. Bei `conditions: null` gilt `conditionsVersion: null`.
 
@@ -90,7 +90,7 @@ Teilen Sie der Administration bei Rückfragen mit, ob Registrierung, Anmeldung, 
 > - **Identität und Berechtigungen.** `get_profile` gibt nur eine stabile, undurchsichtige Benutzerkennung zurück. Sie bleibt nach Tokenerneuerung oder Neuverbindung erhalten und enthält weder E-Mail-Adresse noch Anzeigenamen. Jedes Werkzeug gibt seine OAuth-Berechtigungsbereiche in der Auflistung an und prüft sie bei der Ausführung.
 > - **Quellen erstellen und Grenzen**
 >   - Rufen Sie für kleine Eingaben mit mehreren Dateien `create_source` mit Text oder Base64 auf. Die Grenzen betragen 4 MiB insgesamt, 1 MiB pro Datei und 100 Dateien. Niedrigere Servergrenzen haben Vorrang. Auch das fertige ZIP wird geprüft.
->   - `import_source_attachment` · `archiveReceipt` nennt ZIP-Name (`null` ohne Angabe) und SHA-256, `source.paths` die Pfade. `receipts` nennt für einzelne Dateien Name, Pfad und SHA-256. `nonUtf8Paths` zeigt Textdateien mit ungültigem UTF-8. Fehlt das Feld, ist keine Prüfung dokumentiert. Die Bytes bleiben erhalten.
+>   - `import_source_attachment` — `archiveReceipt` nennt ZIP-Name (`null` ohne Angabe) und SHA-256, `source.paths` die Pfade. `receipts` nennt für einzelne Dateien Name, Pfad und SHA-256. `nonUtf8Paths` zeigt Textdateien mit ungültigem UTF-8. Fehlt das Feld, ist keine Prüfung dokumentiert. Die Bytes bleiben erhalten.
 >   - Reservieren Sie ein größeres ZIP mit `begin_source_upload`, senden Sie Base64-Blöcke von höchstens 512 KiB mit `upload_source_chunk` in der Reihenfolge ihrer Offsets und schließen Sie mit `finalize_source_upload` ab. Standard sind 20 MiB pro ZIP, 100 MiB entpackt, 500 Dateien und 20 MiB pro Datei. Unvollständige Uploads verfallen nach 10 Minuten. `get_renderer_capabilities` nennt die Direktgrenzen `directBytes`, `directFiles`, `directFileBytes` sowie die ZIP-Grenzen `uploadBytes`, `files`, `fileBytes`.
 >   - Überschreitet eine Dateiänderung in einer Revision das Größenlimit, nennt die Fehlermeldung das Limit in Byte und verweist auf den Upload in Blöcken. Lehnt `finalize_source_upload` eine ZIP-Datei wegen eines überschrittenen Limits ab, werden die Reservierung und die hochgeladenen Blöcke sofort entfernt.
 >   - `update_source_file` und `delete_source_file` behalten die bisherigen Quellen bei und liefern eine neue unveränderliche Revision. Mit Remote MCP erzeugte Quellen lassen sich unmittelbar mit `sourceId` rendern. Erstellen Sie mit `create_source_ref` nur dann ein `sourceRef`, wenn Sie den Zugriff für 15 Minuten an eine andere Oberfläche desselben Eigentümers übertragen möchten.
@@ -105,11 +105,11 @@ Teilen Sie der Administration bei Rückfragen mit, ob Registrierung, Anmeldung, 
 > - `get_render_manifest` — Eingaben, Bedingungen und Messwerte je Schritt anzeigen. Mit `limit` die Anzahl festlegen und für die nächste Seite `page.nextOffset` als `offset` übergeben. Ein Hash allein garantiert keine Reproduzierbarkeit. PDF und SVG können voneinander abweichen.
 > - **Grenzen und Fehler.** Bei Überschreiten des Minutenlimits eines Werkzeugs werden `REMOTE_MCP_RATE_LIMIT` (Status `429`) und die Wartezeit in Sekunden sowohl in `structuredContent` als auch im standardmäßigen `content` zurückgegeben. Aufträge und Quellen anderer Eigentümer werden als nicht vorhanden behandelt.
 
-`get_project_revision_jobs` · `{"account":true,"status":"failed","pageSize":20}` — Filtern Sie die Aufträge des Kontos einschließlich einmaliger Aufträge nach Status. Entwurfsvorschauen sind ausgenommen. `pageSize` 1–50 · `nextCursor` → `cursor`
+Rufen Sie `get_project_revision_jobs` mit `{"account":true,"status":"failed","pageSize":20}` auf. Filtern Sie die Aufträge des Kontos einschließlich einmaliger Aufträge nach Status. Entwurfsvorschauen sind ausgenommen. Setzen Sie `pageSize` auf 1 bis 50 und übergeben Sie `nextCursor` als `cursor` für die nächste Seite.
 
 Nach der automatischen Bereinigung bleiben Aufträge bis zum Ablauf der Aufbewahrungsfrist im Verlauf. Wenn `status` und `detailAccess` den Wert `expired` haben, sind keine Details mehr verfügbar.
 
-`create_project` · `idempotencyKey` — Bleibt die Antwort aus, wiederholen Sie die Anfrage innerhalb von 24 Stunden mit demselben Namen und Schlüssel.
+Übergeben Sie `idempotencyKey` an `create_project`. Bleibt die Antwort aus, wiederholen Sie die Anfrage innerhalb von 24 Stunden mit demselben Namen und Schlüssel.
 
 ### Zugriffsrechte je Verbindung {#接続方式ごとの操作と権限}
 
@@ -148,7 +148,7 @@ Unveränderte Einträge des heruntergeladenen Installationsprogramms können Sie
 
 ## Werkzeuge von Local MCP {#local-mcpのツール}
 
-Lesen Sie `get_authoring_guide` · `local`. Prüfen Sie Diagnose und alle Seiten (`get_render_status` → `previewPageCount`). Für weitere Seiten übergeben Sie `jobId`, `previewPages` und `structuredContent.result.outputDirectory` als `outputDirectory` an `download_render_artifacts`. Bei unklarem oder belegtem Ziel wählen Sie einen eigenen Auftragsordner. CLI-Beispiel · `n624-latex jobs download <job-id> --output <job-output-directory> --preview-page 2 3`
+Lesen Sie `get_authoring_guide`, `local`. Prüfen Sie Diagnose und alle Seiten (`get_render_status` → `previewPageCount`). Für weitere Seiten übergeben Sie `jobId`, `previewPages` und `structuredContent.result.outputDirectory` als `outputDirectory` an `download_render_artifacts`. Bei unklarem oder belegtem Ziel wählen Sie einen eigenen Auftragsordner. CLI-Beispiel, `n624-latex jobs download <job-id> --output <job-output-directory> --preview-page 2 3`
 
 | Werkzeug                                                                                                   | Vorgang                                                                                                                               |
 | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
@@ -166,10 +166,10 @@ Lesen Sie `get_authoring_guide` · `local`. Prüfen Sie Diagnose und alle Seiten
 | `protect_project_revision` | Schutz ändern (`render:create`) |
 | `apply_project_revision_cleanup` | Bestätigte Verweise entfernen und protokollieren. Verbleibende Daten und Gründe prüfen. Dieselbe Auswahl mit `planHash` binnen 24 Stunden erneut abrufen (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Entfernte Revisionen mit `projectId` und `planHash` binnen 24 Stunden prüfen (`render:project:read`) |
-| `get_project_output_retention` | [Aufbewahrung der Projektergebnisse anzeigen](/de/docs/projects/#project-output-retention) · `render:project:state:read` |
-| `update_project_output_retention` | `hours` legt die Dauer für neue Aufträge fest. `inherit` stellt den aktuellen Standard wieder her. Prüfen Sie bei `target` zuerst `plan.job`. Eine kürzere Frist kann den Auftrag sofort ablaufen lassen. Auswirkungen prüfen und erklären. Erst nach Bestätigung mit `planHash` wiederholen. Bei Freigabe können Ergebnisse sofort ablaufen. `release-all` hebt alle zusätzlichen Schutzregeln auf. Die Endfassung bleibt geschützt. · `render:project:state:write` |
+| `get_project_output_retention` | [Aufbewahrung der Projektergebnisse anzeigen](/de/docs/projects/#project-output-retention) (`render:project:state:read`) |
+| `update_project_output_retention` | `hours` legt die Dauer für neue Aufträge fest. `inherit` stellt den aktuellen Standard wieder her. Prüfen Sie bei `target` zuerst `plan.job`. Eine kürzere Frist kann den Auftrag sofort ablaufen lassen. Auswirkungen prüfen und erklären. Erst nach Bestätigung mit `planHash` wiederholen. Bei Freigabe können Ergebnisse sofort ablaufen. `release-all` hebt alle zusätzlichen Schutzregeln auf. Die Endfassung bleibt geschützt. (`render:project:state:write`) |
 | `get_project_final_version` | Endfassung und `selectionRevision` lesen (`render:project:state:read`) |
-| `update_project_final_version` | [Endfassung eines Projekts](/de/docs/projects/#project-final-version) · `render:project:state:write` |
+| `update_project_final_version` | [Endfassung eines Projekts](/de/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Gemeinsamen Entwurf lesen (`render:draft:read`) |
 | `open_project_draft` / `apply_project_changes` / `save_project_draft` | Entwurf öffnen, ändern und speichern (`render:draft:write`) |
 | `render_project_draft` | Gemeinsamen Entwurf zur Vorschau rendern (`render:create` + `render:draft:write`) |
@@ -186,8 +186,8 @@ Lesen Sie `get_authoring_guide` · `local`. Prüfen Sie Diagnose und alle Seiten
 | `get_render_preview_crop` / `get_render_preview_sheet` / `locate_render_source` / `compare_render_quality` | PDF-Ausschnitte und Seitenübersichten abrufen, Positionen mit SyncTeX suchen oder PDF-Prüfberichte vergleichen (`render:pdf:inspect`) |
 | `download_render_artifacts`                                                                                | PDF, SVGs, Protokolle und strukturierte Fehler herunterladen (`render:read:own`) |
 | `download_source` | Speichert die Quelle eines einmaligen Renderings als `<sourceId>.zip` oder mit `path` eine einzelne Datei. Die relative Verzeichnisstruktur unter `outputDirectory` bleibt erhalten (Standard `.render`). Prüft Größe und SHA-256 und meldet `OUTPUT_CONFLICT`, wenn das Ziel bereits existiert. Erfordert `render:read:own` und einen Renderer mit Unterstützung für Quell-Downloads. |
-| `cancel_render`                                                                                            | Aktiven Auftrag abbrechen · `render:read:own` + `render:create` |
-| `delete_render`                                                                                            | Abgeschlossenen Auftrag löschen · `render:read:own` + `render:create` |
+| `cancel_render`                                                                                            | Aktiven Auftrag abbrechen, `render:read:own` + `render:create` |
+| `delete_render`                                                                                            | Abgeschlossenen Auftrag löschen, `render:read:own` + `render:create` |
 
 > [!DETAILS] Konventionen der Local-MCP-Werkzeuge
 >
@@ -226,7 +226,10 @@ Regular und Bold derselben Familie können in separaten Dateien liegen. Datei- u
 - Remote — `create_render`
 - Local / Remote — `attach_project_revision`, `save_project_draft`
 
-Benötigte Schriften prüfen · `search_fonts` → `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` / `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` → `report` (Local `render:fonts:read` + `render:project:read`, Remote `mcp:read`).
+Rufen Sie zur Schriftprüfung `search_fonts` mit `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` oder `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` auf und lesen Sie `report`.
+
+- Local MCP (`render:fonts:read` + `render:project:read`)
+- Remote MCP (`mcp:read`)
 
 `get_render_diagnostics` → `diagnostics.missingFonts`.
 

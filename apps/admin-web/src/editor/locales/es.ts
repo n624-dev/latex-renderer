@@ -2,6 +2,7 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    myEdits: "Mis cambios sin guardar",
     extraFonts: "Fuentes adicionales",
     fontRequirement: "Se requiere LuaLaTeX o XeLaTeX. Las fuentes variables requieren LuaLaTeX. Hasta 16 archivos y 64 MiB en total.",
     fontEmpty: "No hay fuentes adicionales.",
@@ -122,7 +123,6 @@ export default {
     stalePdf:
       "Se muestra el borrador {version}. Este PDF todavía no incluye los últimos cambios.",
     currentPdf: "PDF del borrador {version}",
-    connectionFailed: "No se pudo conectar con el servidor.",
     saving: "Guardando…",
     saved: "Borrador guardado",
     unsaved: "Cambios sin guardar",

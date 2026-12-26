@@ -2,6 +2,7 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    myEdits: "Mina osparade ändringar",
     extraFonts: "Extra teckensnitt",
     fontRequirement: "Kräver LuaLaTeX eller XeLaTeX. Variabla teckensnitt kräver LuaLaTeX. Högst 16 filer, totalt 64 MiB.",
     fontEmpty: "Inga extra teckensnitt.",
@@ -125,7 +126,6 @@ export default {
     stalePdf:
       "Visar utkast {version}. De senaste ändringarna finns inte med i PDF-filen.",
     currentPdf: "PDF för utkast {version}",
-    connectionFailed: "Det gick inte att ansluta till servern.",
     saving: "Sparar…",
     saved: "Utkast sparat",
     unsaved: "Osparade ändringar",

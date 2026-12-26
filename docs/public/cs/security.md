@@ -4,10 +4,10 @@ category: Řešení potíží a zabezpečení
 title: Zabezpečení účtů a dokumentů
 description: Ochrana přihlašovacích údajů a předávaných souborů a hranice přístupu k vykreslovací službě a správě.
 navOrder: 71
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "dbae5a781c4c"
-translatedFrom: "54f4a17de4dc"
+revision: "86ef0500b341"
+translatedFrom: "2ab665266fea"
 ---
 
 - Pokud unikne klíč API, ihned požádejte správce, aby jej zneplatnil a vydal nový.
@@ -43,4 +43,4 @@ Veřejná dokumentace a soubory ke stažení, stránky s přihlášením (`/app/
 
 ## Klíče pro podepisování tiketů {#ticket-keys}
 
-Klíč vyměňte v nastavení serveru. Starý klíč běžně odstraňte po 35 minutách. Při úniku musí vlastník klíč ihned zneplatnit v části Správa → Systém. Otevřené tikety s tímto podpisem přestanou platit. `n624-latex admin ticket-keys revoke --help`
+Klíč obměňte v nastavení serveru. Starý klíč běžně odstraňte po 35 minutách. Při úniku musí vlastník klíč ihned zneplatnit v části Správa → Systém. Otevřené tikety s tímto podpisem přestanou platit. `n624-latex admin ticket-keys revoke --help`

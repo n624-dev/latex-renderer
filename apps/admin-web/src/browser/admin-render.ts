@@ -1,3 +1,4 @@
+import { browserFetch } from "./request-error.js";
 import { sessionMatches } from "./session-recovery.js";
 import { loginLink, recordSignIn } from "./login-link.js";
 import { loadAdminAccount } from "./account.js";
@@ -13,7 +14,7 @@ interface RenderConfig {
 }
 
 async function startRenderPage(config: RenderConfig): Promise<void> {
-  const response = await fetch("/auth/session", {
+  const response = await browserFetch("/auth/session", {
     credentials: "same-origin",
     cache: "no-store",
   });

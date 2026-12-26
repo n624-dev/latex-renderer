@@ -409,11 +409,6 @@ export function followJob(
       zip.hidden = !archive || !meta.hasOutputs;
       menu.hidden = !options.querySelector("button,a:not([hidden])");
     }
-    const input = primary.querySelector<HTMLAnchorElement>("[data-input]");
-    if (input) {
-      input.hidden = !archive;
-      if (archive) input.href = archive;
-    }
   }
   if (!detail && sourcePanel) get(".inputs").append(sourcePanel);
   if (detail)
@@ -433,6 +428,7 @@ export function followJob(
             encodeURIComponent(meta.revisionId) +
             "/source.zip"
         : undefined,
+      meta.projectId,
     );
   let failures = 0,
     lastSuccess = Date.now(),
@@ -861,7 +857,7 @@ export function followJob(
       if (failed) {
         primary.insertAdjacentHTML(
           "beforeend",
-          `<a class="btn ${fixIsPrimary && !edit ? "primary" : ""}" href="/app/">${m(edit ? "reselect" : "chooseFixed")}</a>${edit ? "" : `<a class="btn" data-input hidden>${m("saveInputs")}</a>`}`,
+          `<a class="btn ${fixIsPrimary && !edit ? "primary" : ""}" href="/app/">${m(edit ? "reselect" : "chooseFixed")}</a>`,
         );
         get(".oneoff").hidden = !!edit;
       }
@@ -893,10 +889,10 @@ export function followJob(
       void showDiagnostics(fetcher, tracker, job, meta, root, failed).catch(
         showError,
       );
-      const status = document.querySelector("#app-status");
+      const status = document.querySelector("#app-render-status");
       if (status && !detail)
         status.textContent =
-          title + " (" + jobStatusLabel(job.status, job.stages) + ")";
+          title + ", " + jobStatusLabel(job.status, job.stages);
     }
     const expiredJob: Job = {
       id,

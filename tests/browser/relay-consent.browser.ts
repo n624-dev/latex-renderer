@@ -195,6 +195,13 @@ it("approves and revokes relay access through native HTTPS forms with strict Ori
       expect(form?.status()).toBe(200);
       expect(await form?.headerValue("referrer-policy")).toBe("same-origin");
       await checkConsentLayout(page);
+      const codeInput = page.getByLabel("Connection code");
+      expect(await codeInput.getAttribute("aria-describedby")).toBe(
+        "code-hint",
+      );
+      expect(await page.locator("#code-hint").innerText()).toContain(
+        "8 digits",
+      );
       const csrf = await page.locator("input[name=csrf]").first().inputValue();
 
       await page.goto(foreignOrigin);

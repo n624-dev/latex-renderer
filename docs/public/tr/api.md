@@ -4,10 +4,10 @@ category: API
 title: Genel API
 description: HTTP üzerinden ZIP gönderin, dönüştürmenin durumunu sorgulayın ve PDF’yi indirin.
 navOrder: 70
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "789e4130b5be"
-translatedFrom: "844a18847977"
+revision: "caeb6996dbc6"
+translatedFrom: "33c1ed78b0cb"
 ---
 
 ## İş akışı {#利用の流れ}
@@ -42,7 +42,7 @@ Belge durumunu okuma veya değiştirme ve revizyon temizliğini uygulama izinler
 > [!WARNING]
 > API anahtarını, `uploadTicket` ve `jobTicket` değerlerini günlüklere, URL sorgu dizelerine veya girdi ZIP’lerine eklemeyin.
 
-Yönetim arayüzünde bir API anahtarını döndürdüğünüzde yeni anahtar mevcut işlerin belirteçlerini yenileyebilir, aynı `Idempotency-Key` ile oluşturma yanıtını yeniden alabilir ve SVG çıkarmayı yeniden deneyebilir. Eski anahtar ve belirteçleri hemen geçersiz olur. Yeni anahtarın işleme izni varsa kuyruktaki işler devam edebilir. Bu, yükseltmeden sonra yapılan anahtar döndürmeleri için geçerlidir.
+Yönetim arayüzünde bir API anahtarını yenilediğinizde yeni anahtar mevcut işlerin belirteçlerini yenileyebilir, aynı `Idempotency-Key` ile oluşturma yanıtını yeniden alabilir ve SVG çıkarmayı yeniden deneyebilir. Eski anahtar ve belirteçleri hemen geçersiz olur. Yeni anahtarın işleme izni varsa kuyruktaki işler devam edebilir. Bu, yükseltmeden sonra yapılan anahtar yenilemeleri için geçerlidir.
 
 Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemlerde `404` alır. Ele geçirilen bir anahtarı iptal edin. Kullanıcı, girdilerini ve kayıtlı projelerini kendi anahtarları arasında paylaşır ve paylaşılan girdiden yeni iş oluşturabilir. Bir geçmiş kaydında `detailAccess: "different_connection"` varsa ayrıntıları işin sahibi olan bağlantıyla açın.
 
@@ -87,9 +87,9 @@ Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemler
 | `GET` | `/api/v1/environment/packages/search` | Paket adlarını arama |
 | `GET` | `/api/v1/fonts` | Yazı tiplerini listele (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/check` | Gerekli yazı tiplerini denetle (`render:fonts:read` + `render:project:read`) |
-| `POST` | `/api/v1/fonts/import` | Yazı tipi paketini içe aktar (Yalnızca yöneticiler · `render:fonts:share` + `render:fonts:write`) |
-| `POST` | `/api/v1/fonts/export` | Yazı tipi paketini dışa aktar (Yalnızca yöneticiler · `render:fonts:share` + `render:fonts:write`) |
-| `POST` | `/api/v1/fonts/diagnose` | Yazı tipi deposunu denetle (Yalnızca yöneticiler · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/import` | Yazı tipi paketini içe aktar (Yalnızca yöneticiler, `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/export` | Yazı tipi paketini dışa aktar (Yalnızca yöneticiler, `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/diagnose` | Yazı tipi deposunu denetle (Yalnızca yöneticiler, `render:fonts:share` + `render:fonts:write`) |
 | `POST` | `/api/v1/fonts` | Yazı tipi yükle (`render:fonts:write`) |
 | `GET` | `/api/v1/fonts/{fontId}` | Yazı tipi ayrıntılarını göster (`render:fonts:read`) |
 | `POST` | `/api/v1/fonts/{fontId}/share` | Herkesle paylaş (yalnızca yöneticiler) (`render:fonts:share`) |
@@ -111,7 +111,7 @@ Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemler
 - `GET /api/v1/job-tickets/{jobId}/manifest` — Girdileri, koşulları ve aşama ölçümlerini inceleyin. Sayıyı `limit` ile ayarlayın ve sonraki sayfa için `page.nextOffset` değerini `offset` olarak iletin.
 - `POST /api/v1/pdf-inspections/compare` — Önce her PDF için inceleme isteyin ve iki raporun da hazır olmasını bekleyin. İş kimlikleri ve PDF SHA-256 değerleriyle iki raporu karşılaştırın. Üst verileri, metni ve sayfa görüntülerini ayrı ayrı inceleyin. Özet değeri tek başına aynı sonucu garanti etmez. PDF ve SVG farklı olabilir.
 
-### Sürümler ve depolama {#api-revisions}
+### Revizyonlar ve depolama {#api-revisions}
 
 | Yöntem | Yol | Amaç |
 | --- | --- | --- |
@@ -123,10 +123,10 @@ Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemler
 | `GET` | `/api/v1/projects/{projectId}/document-state` | Koşulları, benimsemeyi ve isteğe bağlı olarak revizyon değişiklik geçmişini okuma |
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Beklenen sürümde koşulları değiştirme |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Benimsenen revizyonu ayarlama veya kaldırma |
-| `GET` | `/api/v1/projects/{projectId}/output-retention` | [Proje çıktılarının saklama ayarlarını göster](/tr/docs/projects/#project-output-retention) · `render:project:state:read` |
-| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Önce etkisini inceleyip açıklayın. Onaydan sonra `planHash` ile tekrarlayın. Koruma kalkınca süre hemen dolabilir. `release-all` tüm ek korumaları kaldırır. Son sürüm korunur. · `render:project:state:write` |
-| `GET` | `/api/v1/projects/{projectId}/final-version` | [Projenin son sürümü](/tr/docs/projects/#project-final-version) · `render:project:state:read` |
-| `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Projenin son sürümü](/tr/docs/projects/#project-final-version) · `render:project:state:write` |
+| `GET` | `/api/v1/projects/{projectId}/output-retention` | [Proje çıktılarının saklama ayarlarını göster](/tr/docs/projects/#project-output-retention) (`render:project:state:read`) |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Önce etkisini inceleyip açıklayın. Onaydan sonra `planHash` ile tekrarlayın. Koruma kalkınca süre hemen dolabilir. `release-all` tüm ek korumaları kaldırır. Son sürüm korunur. (`render:project:state:write`) |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | [Projenin son sürümü](/tr/docs/projects/#project-final-version) (`render:project:state:read`) |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Projenin son sürümü](/tr/docs/projects/#project-final-version) (`render:project:state:write`) |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Projenin PDF incelemelerini listeleme veya kaydetme |
 | `GET` | `/api/v1/projects/{projectId}/storage-usage` | Projenin depolama kullanımını, sahibin görebildiği Source başvurularını ve hesap kotasını okuma |
 | `POST` | `/api/v1/projects/{projectId}/revision-protection` | Kayıtlı revizyonun açık korumasını ayarlama veya kaldırma |
@@ -138,7 +138,7 @@ Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemler
 > [!DETAILS] Kayıtlı projeler ve bakım modları
 >
 > - **Paylaşılan taslak önizlemesi.** `render:create` ve `render:draft:write` izinleri olan bir API anahtarıyla `version` gönderin. Dönen `jobId` için belirteç alındığında aynı kullanıcı önizlemenin durumunu ve çıktılarını okuyabilir. Paylaşılan önizleme belirteçleri iptal etme veya silme izni vermez.
-> - Listelerde `cursor` ve `pageSize` kullanın. Sürümü kaydetmek için `POST .../revisions` ile `sourceId`, `entrypoint`, `displayName` ve `originalFilename` gönderin. Bu işlem, `sourceId`, `entrypoint`, `engine`, `outputs` ve `fontIds` eşleşirse aynı projede yazım profili olmayan bir revizyonu yeniden kullanır. Revizyonu işleme (`POST .../render`) 16–200 karakterlik bir `Idempotency-Key` gerektirir. `outputs` verilmezse ilk ayarlar kullanılır.
+> - Listelerde `cursor` ve `pageSize` kullanın. Revizyonu kaydetmek için `POST .../revisions` ile `sourceId`, `entrypoint`, `displayName` ve `originalFilename` gönderin. Bu işlem, `sourceId`, `entrypoint`, `engine`, `outputs` ve `fontIds` eşleşirse aynı projede yazım profili olmayan bir revizyonu yeniden kullanır. Revizyonu işleme (`POST .../render`) 16–200 karakterlik bir `Idempotency-Key` gerektirir. `outputs` verilmezse ilk ayarlar kullanılır.
 > - **Bakım kısıtları**
 >   - `reject-new-jobs` projeleri görüntülemeye, yeniden adlandırıp silmeye, revizyon kaydetmeye ve girdi hazırlamaya izin verir. Yeni işler reddedilir.
 >   - `read-only` — Okumaya izin verir. Proje değişiklikleri ve önceden ayrılmış yüklemeler dahil kaynak dosyalara yazma engellenir.
@@ -148,7 +148,7 @@ Ayrı oluşturulan anahtarlar, aynı hizmet hesabına ait olsa bile bu işlemler
 
 Otomatik temizlikten sonra işler kayıt süresi dolana kadar geçmişte kalır. `status` ve `detailAccess` değerleri `expired` ise ayrıntılar açılamaz.
 
-**`POST /api/v1/projects`** `Idempotency-Key` başlığı isteğe bağlıdır. Proje kimliğini almak için aynı adı ve anahtarı 24 saat içinde tekrar gönderin. `409 IDEMPOTENCY_CONFLICT` (`displayName`) · `410 IDEMPOTENT_RESOURCE_GONE`.
+**`POST /api/v1/projects`** `Idempotency-Key` başlığı isteğe bağlıdır. Proje kimliğini almak için aynı adı ve anahtarı 24 saat içinde tekrar gönderin. `displayName` değişirse sunucu `409 IDEMPOTENCY_CONFLICT` döndürür. Proje silindiyse `410 IDEMPOTENT_RESOURCE_GONE` döndürür.
 
 ## Tek seferlik render için oluşturulan kaynağı indirme {#単発sourceのダウンロード}
 
@@ -244,7 +244,7 @@ Web ve CLI için [PDF, PNG ve SVG alma](/tr/docs/outputs/) bölümüne bakın.
 - **Erken erişim ve `stages`.** PDF ve SVG işinde doğrulanmış PDF ile önizlemeler SVG tamamlanmadan alınabilir. Genel `status` tüm çıktıların sonucunu belirtir. `stages.pdf` (`sha256` ile) ve `stages.svg` (`attempt` ile) aşama durumunu, tamamlanma zamanını ve hataları gösterir. Eski işler için bu alanlar tahmin edilmez.
 - **Yalnızca SVG’yi yeniden deneme.** `POST /api/v1/render-tickets` uç noktasına API anahtarıyla kimlik doğrulayarak (`jobTicket` kabul edilmez) `{"retrySvgJobId":"job_..."}` gövdesi ve bir `Idempotency-Key` ile istek gönderin. İlk `jobTicket` döner ve PDF yeniden derlenmeden, saklama süresi uzatılmadan çıkarma yinelenir. Girdi, PDF ve çalışma ortamı eşleşiyorsa ilk deneme dahil en fazla 8 denemeye izin verilir. SVG tanılaması `svg/compile.log`, `svg/errors.json` ve `svg/dependencies.json` içindedir.
 
-> [!DETAILS] `svg/manifest.json` koordinatları ve şeması (schemaVersion 2)
+> [!DETAILS] svg/manifest.json koordinatları ve şeması (schemaVersion 2)
 >
 > SVG’ler `svg/objects/math-NNNNNN.svg` veya `tikz-NNNNNN.svg` olarak `Content-Type: image/svg+xml` ve `Content-Disposition: attachment` ile kaydedilir. Nesne sayısı uyuşmazsa veya etkin içerik (dış başvurular, betikler veya olay öznitelikleri) varsa işin tamamı başarısız olur. `svg/manifest.json` eşlemeleri tanımlar. Yeni çıktılar her zaman `schemaVersion: 2` kullanır, `1` sürümü okunmaya devam eder.
 >
@@ -468,7 +468,7 @@ Yüklenen yazı tipleri özeldir. Yalnızca yöneticiler kendi yazı tiplerini p
 
 `GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
 
-`POST /api/v1/fonts` · `application/octet-stream` · TTF/OTF/TTC/OTC ≤ 32 MiB · `licenseText` ≤ 64 KiB.
+En fazla 32 MiB boyutundaki TTF/OTF/TTC/OTC dosyasını `application/octet-stream` biçiminde `POST /api/v1/fonts` ile gönderin. `licenseText` sınırı 64 KiB değeridir.
 
 Uzantı dahil en fazla 128 baytlık bir ASCII dosya adı kullanın.
 Tek satır UTF-8 JSON, LF ve yazı tipi baytlarını gönderin. Content-Length için toplam boyutu kullanın.
@@ -477,17 +477,17 @@ Tek satır UTF-8 JSON, LF ve yazı tipi baytlarını gönderin. Content-Length i
 {"filename":"Example.ttf","version":"1.0","licenseName":"OFL","licenseText":"…"}
 ```
 
-Source işlerken ve sürüm kaydederken `fontIds` kullanın. Düzenlemeler ve taslak önizlemeleri seçimi devralır. MCP ile yazı tipi yüklenemez. Ek yazı tipleri LuaLaTeX veya XeLaTeX gerektirir. En çok 16 yazı tipi seçin (64 MiB). `"fontIds": ["font_…"]`
+Source işlerken ve revizyon kaydederken `fontIds` kullanın. Düzenlemeler ve taslak önizlemeleri seçimi devralır. MCP ile yazı tipi yüklenemez. Ek yazı tipleri LuaLaTeX veya XeLaTeX gerektirir. En çok 16 yazı tipi seçin (64 MiB). `"fontIds": ["font_…"]`
 
 Taslağı kaydetmeyi yeniden denerken `fontIds` sırası önemli değildir. Yazı tiplerini devralmak için alanı atlayın veya seçimi temizlemek için `[]` gönderin.
 
 Aynı ailede Regular ve Bold için ayrı dosyalar kullanabilirsiniz. Dosya ve stil adları farklı olmalıdır. Kalınlık, eğim veya genişlik farklı olmalıdır. Değişken yazı tipini ailesinden tek başına seçin.
 
-Gerekli yazı tiplerini denetle · `POST /api/v1/fonts/check` · `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` / `{"projectId":"project_…","revisionId":"revision_…"}` → `items`, `candidates`, `unavailable`, `truncated`.
+Yazı tiplerini denetlemek için `POST /api/v1/fonts/check` ile `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` veya `{"projectId":"project_…","revisionId":"revision_…"}` gönderin. Yanıt `items`, `candidates`, `unavailable`, `truncated` alanlarını içerir.
 
-`GET /api/v1/job-tickets/{jobId}/diagnostics` · `Prefer: diagnostics-fonts` → `diagnostics.missingFonts`.
+`diagnostics.missingFonts` almak için `GET /api/v1/job-tickets/{jobId}/diagnostics` isteğine `Prefer: diagnostics-fonts` ekleyin.
 
-Yalnızca yöneticiler · `/fonts/export` `{"fontIds":["font_…"]}` → `application/octet-stream` → `/fonts/import` (≤ 16, 32 MiB). `/fonts/diagnose` `{}` → `plan` → `{"repair":"…"}` (Süresi dolan yüklemeleri temizle).
+Yöneticiler `/fonts/export` ile `{"fontIds":["font_…"]}` gönderip aldıkları `application/octet-stream` dosyasını `/fonts/import` (≤ 16 yazı tipi, 32 MiB) ile aktarabilir. Süresi dolan yüklemeleri temizlemek için `/fonts/diagnose` ile `{}` gönderin ve dönen `plan` değerini `{"repair":"…"}` içinde kullanın.
 
 Kaydederken devralınan yazı tiplerinin seçili motorla uyumu da denetlenir. Her işlem aynı anda iki paket dışa aktarabilir. `503 FONT_EXPORT_BUSY` yanıtını alırsanız yeniden denemeden önce `Retry-After` alanında belirtilen saniye kadar bekleyin.
 

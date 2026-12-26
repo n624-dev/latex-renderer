@@ -7,7 +7,7 @@ navOrder: 60
 updated: "2026-12-26"
 since: "v1.0.0"
 revision: "7d6012340bef"
-translatedFrom: "c7ee2d57b70d"
+translatedFrom: "af8be4538ef1"
 ---
 
 ## 排查顺序 {#確認する順序}

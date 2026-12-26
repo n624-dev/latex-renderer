@@ -1,7 +1,7 @@
 import type { Browser, BrowserContextOptions, Route } from "playwright";
 import { expect } from "vitest";
 import { createWebApp } from "../../apps/admin-web/src/app.js";
-import { newTestPage } from "./browser-engine.js";
+import { newTestPage, routeConnectionCheck } from "./browser-engine.js";
 
 export const origin = "https://renderer.invalid";
 const empty = new Uint8Array();
@@ -56,5 +56,6 @@ export async function openAdminPage(
       body: Buffer.from(await response.arrayBuffer()),
     });
   });
+  await routeConnectionCheck(page, pageOrigin);
   return page;
 }

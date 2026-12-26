@@ -6,8 +6,8 @@ description: Compila TeX nel terminale e scarica PDF, log e anteprime.
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "d354cc9eeb69"
-translatedFrom: "7f0c9f8b450e"
+revision: "e75754c349cc"
+translatedFrom: "c2338acf1948"
 ---
 
 Nella cartella che contiene `main.tex`, esegui `n624-latex main.tex` per salvare il PDF nella stessa cartella. Al primo utilizzo, [installa la CLI](/it/docs/client/) e configura la connessione.
@@ -304,7 +304,7 @@ n624-latex projects cleanup-status <project-id> <planHash>
 
 Nel menu Jobs puoi vedere i dettagli di produzione. Quando confronti i PDF, lascia vuoto un campo SHA-256 per leggere il valore dal manifesto. Il comando richiede entrambi gli hash.
 
-`jobs list` · `render:read:own` · Pagina successiva — `--cursor <nextCursor>` · `--page-size` 1–100 (50 per impostazione predefinita)
+`jobs list` richiede `render:read:own`. Usa `--cursor <nextCursor>` per la pagina successiva. Imposta `--page-size` tra 1 e 100 (50 per impostazione predefinita).
 
 Dopo la pulizia automatica, i processi restano nella cronologia fino alla scadenza della voce. Se `status` e `detailAccess` valgono `expired`, i dettagli non sono più disponibili.
 
@@ -379,19 +379,22 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 `--font <id>` — Seleziona per ID. Ripeti per aggiungerne altri. I font aggiuntivi richiedono LuaLaTeX o XeLaTeX. Seleziona al massimo 16 font (64 MiB).
 
 Puoi usare file Regular e Bold della stessa famiglia. Usa nomi di file e di stili distinti. Deve cambiare il peso, l’inclinazione o la larghezza. Scegli un font variabile da solo nella sua famiglia.
-`fonts list --cursor <nextCursor>` · `fonts disable <id>` · `fonts delete <id> --yes` · `fonts share <id> --yes`.
+- `fonts list --cursor <nextCursor>`
+- `fonts disable <id>`
+- `fonts delete <id> --yes`
+- `fonts share <id> --yes`
 
 - `render:fonts:read` — Elenca e consulta i font
 - `render:fonts:write` — Carica, disattiva ed elimina font
 - `render:fonts:share` — Condividi con tutti (solo amministratori)
 
-- Verifica i font richiesti (`render:fonts:read` + `render:project:read`) · `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+- Verifica i font richiesti (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Solo amministratori (`render:fonts:write` + `render:fonts:share`)
-  - Esporta un pacchetto di font · `fonts export pack.bin <id> [ids...]`
-  - Importa un pacchetto di font · `fonts import pack.bin`
-  - Controlla archivio dei font · `fonts diagnose` → `plan`
-  - Rimuovi caricamenti scaduti · `fonts diagnose --repair <plan>`
+  - Esporta un pacchetto di font — `fonts export pack.bin <id> [ids...]`
+  - Importa un pacchetto di font — `fonts import pack.bin`
+  - Controlla archivio dei font — `fonts diagnose` → `plan`
+  - Rimuovi caricamenti scaduti — `fonts diagnose --repair <plan>`
 
 Verifica che la licenza consenta uso sul server, incorporamento e condivisione. Carica un file alla volta senza archivio.
 

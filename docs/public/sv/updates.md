@@ -4,10 +4,10 @@ category: Egen server
 title: Uppdatera servern eller återgå till föregående version
 description: Installera en stabil version, verifiera resultatet och välj en återställningsmetod vid fel.
 navOrder: 68
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.3.6"
-revision: "03ba38206b2a"
-translatedFrom: "a22060f56b6b"
+revision: "7dd3d9da0118"
+translatedFrom: "acf2f759367d"
 ---
 
 ## Före uppdateringen {#更新する前に}
@@ -36,7 +36,7 @@ Förhandskontrollen registrerar separat installerade verktyg automatiskt om den 
 Kontrollera aktiv Updater-version efter varje steg.
 
 1. v1.3.3 → v1.3.4
-2. v1.3.4–v1.7.2 → v1.7.3 ([Spara en kopia · v1.7.2](/sv/docs/backups/#save-172))
+2. v1.3.4–v1.7.2 → v1.7.3 ([Spara en kopia, v1.7.2](/sv/docs/backups/#save-172))
 3. v1.7.3 → v1.7.4 → [stegen ovan](#update-preflight)
 
 ## Om uppdateringen stannar {#更新が失敗した場合}

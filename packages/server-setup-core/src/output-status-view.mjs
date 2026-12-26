@@ -24,14 +24,43 @@ const checks = {
   monitoring: "outputCheck-monitoring",
 };
 
-export function outputStatusRows(status, text) {
-  return outputStatusFields(status, text).map(([label, ...values]) => [
-    label,
-    values.join(" · "),
-  ]);
+const reasons = {
+  "backend-unavailable": "outputUnavailable",
+  "preparation-required": "outputPrepare",
+  "no-automatic-backend": "outputNoBackend",
+  "automatic-alternative": "outputAlternative",
+  "limits-lost": "outputLimitsLost",
+  "probe-failed": "outputProbe",
+};
+
+export function outputWarning(status, text) {
+  if (status.effectiveMode === "monitoring")
+    return text("outputMonitoringWarning");
+  if (status.backend === "pending" && status.configuredMode === "auto")
+    return text("outputAutomaticWarning");
+  if (status.warning && !["tmpfs", "pending"].includes(status.backend))
+    return text("outputLiveMonitoring");
+  return "";
 }
 
-export function outputStatusFields(status, text) {
+export function outputStatusRows(status, text, formatBytes, initial = false) {
+  return outputStatusFields(status, text, formatBytes, initial).map(
+    ([label, ...values]) => [label, values.join(", ")],
+  );
+}
+
+export function outputStatusFields(status, text, formatBytes, initial = false) {
+  const reason =
+    status.reasonCode || status.fallbackReason
+      ? [
+          [
+            text("outputReason"),
+            text(reasons[status.reasonCode] ?? "outputUnavailable"),
+          ],
+        ]
+      : [];
+  // The install review already lists the chosen mode. Only a refusal or fallback needs another row.
+  if (initial) return reason;
   const limit = (enabled) =>
     text(enabled ? "outputEnforced" : "outputUnenforced");
   const shared = (value) =>
@@ -44,7 +73,9 @@ export function outputStatusFields(status, text) {
     [
       text("outputBytes"),
       limit(status.byteLimitEffective),
-      ...shared(status.storageByteLimit && `${status.storageByteLimit} B`),
+      ...shared(
+        status.storageByteLimit && formatBytes(Number(status.storageByteLimit)),
+      ),
     ],
     [
       text("outputFiles"),
@@ -53,8 +84,6 @@ export function outputStatusFields(status, text) {
     ],
     [text("outputProtection"), text(protection[status.protection])],
     [text("outputVerification"), text(checks[result]), ...(at ? [at] : [])],
-    ...(status.fallbackReason
-      ? [[text("outputReason"), status.fallbackReason]]
-      : []),
+    ...reason,
   ];
 }

@@ -20,14 +20,14 @@ export const feedback = `
 .wait .clock { font-size: var(--font-xl); font-weight: 500; }
 .count { margin-block-end: 0.25rem; color: var(--text-muted); font-size: var(--font-sm); }
 .issue.lead h2 { display: flex; gap: 0.5rem; font-size: var(--font-xl); line-height: 1.4; }
-.issue.lead h2 svg { inline-size: 1.5rem; block-size: 1.5rem; margin-block-start: 0.3125rem; color: var(--danger); }
+.issue.lead h2 svg, .issue.lead h2::before { color: var(--danger); }
+#job-message:has(.error-summary):has(+ #errors-view .issue) { display:none; }
 .issue.lead > div { padding-inline-start: 2rem; }
 .issue.lead p:not(.small, .orig) { font-size: var(--font-md); }
 /* On a failed result the cause leads, not the file name. */
 .failed .head h1 { font-size: var(--font-lg); }
 .warnrow { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 0 1rem; padding-block: 0.25rem; font-size: var(--font-sm); }
 .issue h3 { display: flex; gap: 0.5rem; }
-.issue h3 svg { margin-block-start: 0.1875rem; }
 .issue.err h3 svg { color: var(--danger); } .issue.wrn h3 svg { color: var(--warning); }
 .issue > div { padding-inline-start: 1.625rem; }
 .issue p { font-size: var(--font-sm); }
@@ -41,6 +41,7 @@ export const feedback = `
 .issue h3 .where { font-size: var(--font-sm); font-weight: 400; }
 .log { max-block-size: 22rem; overflow: auto; padding: 0.75rem 0; border-radius: var(--radius); background: var(--bg-subtle); line-height: 1.7; }
 .log span { display: block; padding-inline: 0.875rem; white-space: pre; min-inline-size: fit-content; min-block-size: 1.7em; }
+#job-log .actions, #job-log:not(:empty) + details { margin-block-start:.75rem; }
 .log .hit { background: var(--danger-soft); color: var(--danger); font-weight: 500; }
 
 .alerts { display: grid; gap: 1.25rem; margin-block-end: 1.5rem; padding: 0; list-style: none; }
@@ -76,14 +77,17 @@ main:has(.livebar) { scroll-padding-block-end: 8rem; }
 main:has(.livebar.stale) .state.ok, main:has(.livebar.stale) .state.ok svg, main:has(.livebar.stale) .lead-state.ok > svg { color: var(--text-muted); }
 @media (min-width: 721px) { .list.set td.act:nth-child(3) { inline-size: 1%; } }
 
-.notice:not([data-icon],:has(>svg)) { display:block; }
+.check.notice { align-items:flex-start; }
+.notice:not(.check,[data-icon],:has(>svg)) { display:block; }
 .notice:is(.warn,.warning,[data-icon=warning],[data-icon=partial]) { background:var(--warning-soft); }
 .notice:is(.ok,.success,[data-icon=success]) { background:var(--success-soft); }
 .notice:is(.bad,.error,[data-icon=failure]) { background:var(--danger-soft); }
-:is(#error,#render-error,#app-error,#login-message,#session-error,#password-error,.dialog-error):not(:empty), #success:not(:empty) { color:var(--text); background:var(--danger-soft); border:var(--border); border-radius:var(--radius); padding:var(--space-3); white-space:pre-wrap; margin-block:var(--space-3); }
+:is(#error,#render-error,#app-error,#login-message,#session-error,#password-error,.dialog-error):not(:empty):where(:not(:has(> .notice:only-child))), #success:not(:empty) { color:var(--text); background:var(--danger-soft); border:var(--border); border-radius:var(--radius); padding:var(--space-3); white-space:pre-wrap; margin-block:var(--space-3); }
+#login-message:not([data-request-state])[role=status], #login-message:is([data-request-state=waiting],[data-request-state=available]) { background:var(--bg-subtle); }
 #success:not(:empty) { background:var(--success-soft); }
 .dialog-json { max-height: min(65vh, 720px); }
 .update-log { max-height: 24rem; }
+:is(#error,#render-error,#app-error,#login-message,#session-error,#password-error,.dialog-error) > .notice:only-child {margin-block:var(--space-3)}
 .operation-progress :is(h3, p, ol) { margin-block: 0.5rem 0; }
 .operation-progress ol { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) repeat(3, auto); gap: 0.35rem 0; list-style: none; max-width: 44rem; padding: 0; }
 .operation-progress li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; row-gap: 0.25rem; }

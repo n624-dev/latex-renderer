@@ -1,14 +1,16 @@
 ---
 slug: ai-connections
 category: Yapay zekâ ve MCP
-title: Yapay zekâ bağlantıları
+title: Yapay zekâ bağlantıları (Kendi sunucunuz)
 description: ChatGPT veya Claude’u kendi Renderer sunucunuza bağlayın ve erişimi yönetin.
 navOrder: 46
 updated: "2026-12-27"
 since: "v1.9.0"
-revision: "9331d3aaed21"
-translatedFrom: "e7a2c84d9c54"
+revision: "e1fdf7d8331c"
+translatedFrom: "b94b6463cbe0"
 ---
+
+Bu kılavuz, ortak ağ geçidi üzerinden kendi sunucunuza bağlanmanız içindir. [Yapay zekâ bağlantıları (Bu site)](/tr/docs/mcp/)
 
 Ortak ağ geçidi istekleri iletir. Belgeleri işlemek için kendi barındırdığınız LaTeX Renderer sunucusunda bir hesabınız olmalı ve yapay zekâ bağlantıları etkinleştirilmelidir. Belgeler, işler ve çıktı dosyaları bağlı Renderer sunucusunda saklanır.
 
@@ -81,17 +83,17 @@ Claude’un yerleşik dosya aktarımı için dizin kaydı, sunucu onayı ve uygu
 
 Onay verdiğiniz tarayıcıda [/oauth/connection](https://latex-mcp.n624.jp/oauth/connection) sayfasını açın. Süre dolunca (en fazla 30 gün) uygulamadan yeniden bağlanın.
 
-- **Bağlantıyı kes** · Belgeleri koruyarak bu erişimi sonlandırır. Ardından **Bağlantıyı unut** ile kaydı kaldırın.
-- **Bağlantı yöntemini değiştir** · Aynı kurulum ve hesapta diğer yöntemi onaylayın. İzinleri genişletemez veya süreyi uzatamazsınız.
-- **Yeniden oturum aç** · HTTPS için istendiğinde ilk hesapla mevcut izinleri onaylayıp **Oturumu onayla** seçeneğini kullanın.
+- **Bağlantıyı kes** — Belgeleri koruyarak bu erişimi sonlandırır. Ardından **Bağlantıyı unut** ile kaydı kaldırın.
+- **Bağlantı yöntemini değiştir** — Aynı kurulum ve hesapta diğer yöntemi onaylayın. İzinleri genişletemez veya süreyi uzatamazsınız.
+- **Yeniden oturum aç** — HTTPS için istendiğinde ilk hesapla mevcut izinleri onaylayıp **Oturumu onayla** seçeneğini kullanın.
 
 Ağ geçidi bağlantı bilgilerini, hesap kimliklerini, Renderer sağlarsa görünen adları, yetkileri ve şifreli HTTPS kimlik bilgilerini saklar. Aracının özel anahtarı sunucunuzda kalır. Ağ geçidi kaynakları, ekleri ve sonuçları kalıcı olarak kaydetmeden iletir. Yapay zekâ hizmetinin gizlilik politikasını da inceleyin.
 
 ## Sorun giderme {#接続できないとき}
 
-- **Renderer bağlantısı doğrulanamadı** · Herkese açık HTTPS adresini, Renderer sürümünü ve aktarma ayarlarını kontrol edip yeniden deneyin.
-- `agent_upgrade_required` / `renderer_upgrade_required` · Yöneticiden aracıyı ve Renderer’ı güncellemesini isteyin.
-- `attachment_unsupported` / `ATTACHMENT_EXPIRED` · Yöneticiden içe aktarma ayarlarını kontrol etmesini isteyin. Bağlantı süresi dolarsa aynı dosyaları yeniden eklemeden önce içe aktarmanın tamamlanıp tamamlanmadığını kontrol edin.
+- **Renderer bağlantısı doğrulanamadı** — Herkese açık HTTPS adresini, Renderer sürümünü ve aktarma ayarlarını kontrol edip yeniden deneyin.
+- `agent_upgrade_required` / `renderer_upgrade_required` — Yöneticiden aracıyı ve Renderer’ı güncellemesini isteyin.
+- `attachment_unsupported` / `ATTACHMENT_EXPIRED` — Yöneticiden içe aktarma ayarlarını kontrol etmesini isteyin. Bağlantı süresi dolarsa aynı dosyaları yeniden eklemeden önce içe aktarmanın tamamlanıp tamamlanmadığını kontrol edin.
 - `invalid_client` hatasında adresi kontrol edip uygulamayı yeniden kaydedin.
 - Kod geçersizse baştan başlayın. **Çevrimdışı** durumunda yöneticiden aracıyı kontrol etmesini isteyin.
 - **Bakımda** veya `429` durumunda bekleyin. Kesintiden sonra yeniden göndermeden önce işi kontrol edin.
@@ -100,4 +102,4 @@ Ağ geçidi bağlantı bilgilerini, hesap kimliklerini, Renderer sağlarsa gör�
 
 `server ai` için eski `server chatgpt` adı da geçerlidir. `--skip` ile kurulumu erteleyin. Aracıyı `sudo n624-latex server ai --connect https://latex-mcp.n624.jp` ile kaydedin. Hizmeti ayrıca yapılandırıp başlatın ve `sudo n624-latex server ai --status` ile kontrol edin.
 
-`--stop` hizmeti durdurur ve devre dışı bırakır. `--retire-key` önce anahtarı iptal eder, ardından hizmeti durdurur ve devre dışı bırakır. Anahtarı değiştirmek için kayıt komutuna `--rotate-agent-key` ekleyin. Anahtar başarıyla değiştirildikten sonra aracı hizmetini yeniden başlatın. `--retire-key` sonrasında yeniden kaydolursanız bunun yerine `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` komutunu çalıştırın.
+`--stop` hizmeti durdurur ve devre dışı bırakır. `--retire-key` önce anahtarı iptal eder, ardından hizmeti durdurur ve devre dışı bırakır. Anahtarı yenilemek için kayıt komutuna `--rotate-agent-key` ekleyin. Anahtar başarıyla yenilendikten sonra aracı hizmetini yeniden başlatın. `--retire-key` sonrasında yeniden kaydolursanız bunun yerine `sudo systemctl enable --now latex-renderer-public-mcp-agent.service` komutunu çalıştırın.

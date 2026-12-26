@@ -6,15 +6,15 @@ description: Terminalde TeX derleyip PDF, günlük ve önizlemeleri indirin.
 navOrder: 30
 updated: "2026-12-27"
 since: "v1.0.0"
-revision: "ea77c2405667"
-translatedFrom: "7f0c9f8b450e"
+revision: "04989f1e4147"
+translatedFrom: "c2338acf1948"
 ---
 
 `main.tex` dosyasının bulunduğu klasörde `n624-latex main.tex` çalıştırarak PDF’yi aynı klasöre kaydedin. İlk kullanımda [CLI’yi kurun](/tr/docs/client/) ve bağlantıyı yapılandırın.
 
 Terminalde `n624-latex` komutunu bağımsız değişken olmadan çalıştırın veya `n624-latex menu` (`latex-render menu`) kullanın. Bir numara girin. Esc veya Ctrl+C ile geri dönün ya da çıkın. Bağlantı yalnız bu oturum için değişir. Silme veya değiştirmeyi reddetmek için Enter tuşuna basın. `--json` kullanıldığında ya da giriş veya çıkış yönlendirildiğinde menü açılmaz.
 
-Listeden Project, sürüm, Job veya Source seçin. **Daha fazla** ile sonraki sayfaya geçin. Tek seferlik işler dahil hesap işlerini duruma göre filtreleyin. Taslak önizlemeleri hariçtir. Dosyaları görmek için Source seçin. Bağlantıyı değiştirene kadar son seçtiğiniz veya oluşturduğunuz öğe ilk sırada yer alır.
+Listeden Project, revizyon, Job veya Source seçin. **Daha fazla** ile sonraki sayfaya geçin. Tek seferlik işler dahil hesap işlerini duruma göre filtreleyin. Taslak önizlemeleri hariçtir. Dosyaları görmek için Source seçin. Bağlantıyı değiştirene kadar son seçtiğiniz veya oluşturduğunuz öğe ilk sırada yer alır.
 
 Menüde eksik dosyaları ekleyebilir veya devam edebilirsiniz. Dosya eksikse `--check-files` yüklemeden önce durur. Gösterilen her yol için `--add-file` seçeneğini tekrarlayın. Yalnızca gönderilecek kopya değişir.
 
@@ -304,7 +304,7 @@ n624-latex projects cleanup-status <project-id> <planHash>
 
 Jobs menüsünde üretim ayrıntılarını görebilirsiniz. PDF karşılaştırırken değeri bildirim dosyasından okumak için SHA-256 alanını boş bırakın. Komut her iki değeri de gerektirir.
 
-`jobs list` · `render:read:own` · Sonraki sayfa — `--cursor <nextCursor>` · `--page-size` 1–100 (varsayılan 50)
+`jobs list` için `render:read:own` gerekir. Sonraki sayfa için `--cursor <nextCursor>` kullanın. `--page-size` değerini 1 ile 100 arasında ayarlayın (varsayılan 50).
 
 Otomatik temizlikten sonra işler kayıt süresi dolana kadar geçmişte kalır. `status` ve `detailAccess` değerleri `expired` ise ayrıntılar açılamaz.
 
@@ -379,19 +379,22 @@ n624-latex projects save <projectId> ./project --engine lualatex --font <id>
 `--font <id>` — Kimliğe göre seçin. Birden çok kez kullanabilirsiniz. Ek yazı tipleri LuaLaTeX veya XeLaTeX gerektirir. En çok 16 yazı tipi seçin (64 MiB).
 
 Aynı ailede Regular ve Bold için ayrı dosyalar kullanabilirsiniz. Dosya ve stil adları farklı olmalıdır. Kalınlık, eğim veya genişlik farklı olmalıdır. Değişken yazı tipini ailesinden tek başına seçin.
-`fonts list --cursor <nextCursor>` · `fonts disable <id>` · `fonts delete <id> --yes` · `fonts share <id> --yes`.
+- `fonts list --cursor <nextCursor>`
+- `fonts disable <id>`
+- `fonts delete <id> --yes`
+- `fonts share <id> --yes`
 
 - `render:fonts:read` — Yazı tiplerini listele ve incele
 - `render:fonts:write` — Yazı tipi yükle, devre dışı bırak ve sil
 - `render:fonts:share` — Herkesle paylaş (yalnızca yöneticiler)
 
-- Gerekli yazı tiplerini denetle (`render:fonts:read` + `render:project:read`) · `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+- Gerekli yazı tiplerini denetle (`render:fonts:read` + `render:project:read`) — `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
 - `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
 - Yalnızca yöneticiler (`render:fonts:write` + `render:fonts:share`)
-  - Yazı tipi paketini dışa aktar · `fonts export pack.bin <id> [ids...]`
-  - Yazı tipi paketini içe aktar · `fonts import pack.bin`
-  - Yazı tipi deposunu denetle · `fonts diagnose` → `plan`
-  - Süresi dolan yüklemeleri temizle · `fonts diagnose --repair <plan>`
+  - Yazı tipi paketini dışa aktar — `fonts export pack.bin <id> [ids...]`
+  - Yazı tipi paketini içe aktar — `fonts import pack.bin`
+  - Yazı tipi deposunu denetle — `fonts diagnose` → `plan`
+  - Süresi dolan yüklemeleri temizle — `fonts diagnose --repair <plan>`
 
 Lisansın sunucuda kullanıma, gömmeye ve paylaşıma izin verdiğini doğrulayın. Dosyaları arşivlemeden tek tek yükleyin.
 

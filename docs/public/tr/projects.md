@@ -4,10 +4,10 @@ category: Projeler
 title: TeX ve ZIP dosyalarını hazırlama
 description: Gönderilecek dosyaları seçin, sınırları denetleyin ve her motor için şablonları ve kaynakçayı ayarlayın.
 navOrder: 50
-updated: "2026-12-26"
+updated: "2026-12-27"
 since: "v1.0.0"
-revision: "9ce374723c6b"
-translatedFrom: "b9ceacad0b81"
+revision: "f43a98ce259d"
+translatedFrom: "26f06487f778"
 ---
 
 ## Proje yapısı {#構成}
@@ -68,7 +68,9 @@ Web uygulamasında (`/app/`) dönüştürülen belgeler projelere kaydedilir.
 
 Revizyon menüsünde (…) dönüşümleri görün ve son sürümü seçin. Projeyi silmek taslağı da siler. En yeni revizyonun ZIP dosyası kaydedilmemiş değişiklikleri içermez.
 
-**[Depolama ve revizyon temizliği](/app/storage/)** · Gerekirse bir proje seçip eski revizyonları silin. Revizyonlar hemen ve kalıcı olarak silinir. Süre ve yedek koruması bitince alan açılır.
+**[Depolama ve revizyon temizliği](/app/storage/)**
+
+Gerekirse bir proje seçip eski revizyonları silin. Revizyonlar hemen ve kalıcı olarak silinir. Süre ve yedek koruması bitince alan açılır.
 
 ### Çıktı saklama ayarlarını değiştir {#project-output-retention}
 
@@ -131,7 +133,7 @@ Kayıtlı bir proje açıp **TeX düzenle** seçeneğini kullanın. Değişiklik
 
 Yeni projeler boş bir `main.tex` ile açılır. Ana belge boşken bir şablondan başlayabilirsiniz. Kayıtlı sürümden devam etmek için **Bu revizyondan düzenle** seçeneğini kullanın. Bir taslak varsa değiştirmeden önce onaylayın.
 
-Yalnızca istediğiniz zaman derlemek için **Otomatik derleme** seçeneğini kapatıp **Derle** düğmesine basın. Taslağı ve ayarlarını korumak için **⋯** → **Sürümü kaydet** → **Kaydedilen sürümün çıktıları** seçip **Sürümü kaydet** düğmesine basın. SVG gerekiyorsa kayıtlı revizyonu açıp **Yeniden dönüştür** düğmesini kullanın.
+Yalnızca istediğiniz zaman derlemek için **Otomatik derleme** seçeneğini kapatıp **Derle** düğmesine basın. Taslağı ve ayarlarını korumak için **⋯** → **Revizyonu kaydet** → **Kaydedilen sürümün çıktıları** seçip **Revizyonu kaydet** düğmesine basın. SVG gerekiyorsa kayıtlı revizyonu açıp **Yeniden dönüştür** düğmesini kullanın.
 Düzenleyici, çalışırken derleme durumunu ve önizlemeyi gösterir.
 
 ## Yüklemeye dahil edilmeyen dosyalar {#送信から除外されるもの}

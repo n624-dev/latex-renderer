@@ -2,6 +2,7 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    myEdits: "Mine ulagrede endringer",
     extraFonts: "Ekstra skrifter",
     fontRequirement: "Krever LuaLaTeX eller XeLaTeX. Variable skrifter krever LuaLaTeX. Maks 16 filer og 64 MiB totalt.",
     fontEmpty: "Ingen ekstra skrifter.",
@@ -122,7 +123,6 @@ export default {
     stalePdf:
       "Viser utkast {version}. De siste endringene er ikke med i PDF-filen.",
     currentPdf: "PDF for utkast {version}",
-    connectionFailed: "Kunne ikke koble til serveren.",
     saving: "Lagrer…",
     saved: "Utkast lagret",
     unsaved: "Ulagrede endringer",
