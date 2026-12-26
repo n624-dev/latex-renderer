@@ -327,13 +327,17 @@ describe.skipIf(process.platform !== "linux")(
           "font\tReturn\r\tRegular\t41\n" +
           "font\tNo coverage\tRegular\t\n" +
           "font\tBad coverage\tRegular\tunknown\n" +
-          "font\tCut\tRegular\n" +
+          "font\tReversed\tRegular\t41-40\n" +
+          "font\tBeyond Unicode\tRegular\t110000\n" +
+          "font\tTwo\npackage\tBold\t41\n" +
+          "font\tBoth\tTab\tRegular\npackage\tphantom\nContinued\t41\n" +
           listedFonts,
       });
       expect(decodeInventory(inventory).entries).toBe(
         rawEntries.replace(
           listedFonts,
           "font\tSplit\tBold Italic\t41\nfont\tReturn\tRegular\t41\n" +
+            "font\tTwo package\tBold\t41\n" +
             listedFonts,
         ),
       );

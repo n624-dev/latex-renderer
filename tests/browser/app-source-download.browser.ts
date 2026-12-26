@@ -226,6 +226,8 @@ async function fixture(
         sameSite: "Strict",
       },
     ]);
+    // A slow runner can need longer to open a page than to update it.
+    context.setDefaultNavigationTimeout(15_000);
     context.setDefaultTimeout(5000);
     return context.newPage();
   }

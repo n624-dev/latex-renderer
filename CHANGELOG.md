@@ -10,9 +10,7 @@
 - Revision saves check inherited fonts against the selected engine. Fonts with format 1 name tables are accepted. Each API process can export two font packs at a time.
 - The web app hides disallowed output holds and still lets owners release existing ones. Worker alerts stay open during output failures.
 - Local MCP reports runtime font search, registered fonts and dependency checks separately. If a project creation reply is lost and the automatic retry is rejected, the CLI shows the original retry key in text and JSON.
-
 - App history offers retry after automatic cleanup of one-off outputs while the original Source, history and render access remain available. Protected-output errors include the localized guide link.
-
 - Guided restore now verifies and replaces registered fonts with the database and preserves the originals for recovery. Backups without font files leave existing fonts in place.
 - Draft downloads enforce the UTF-8 byte limit. Storage lists mark separately kept results as protected. Project owners can preview a duration in hours or inherit it for new conversions or one eligible result in the web app.
 - Emergency stop also closes the Admin batch conversion page and its setup requests. Administration, notifications, backups and updates remain available.
@@ -66,6 +64,9 @@
 - The authoring guide has a new `troubleshooting` topic with before and after examples for gaps around formulas, blank areas, headings, lost references, figure labels, circuit diagrams and font settings. The `diagnostics` topic covers MCP connections as well as the CLI, and separates source errors from environment problems and pending previews (#363).
 - Render diagnostics keep every line of a multi-line LaTeX warning, and the input line that LaTeX adds at its end (#363).
 - The Japanese tagged PDF example no longer has extra spaces around inline formulas. If you installed `authoring-profiles.json`, run the `tagged-ja` check again. Until then the profile is shown as not checked (#363).
+
+## 1.10.0-rc.1 - 2026-12-26
+
 - Closing a dialog no longer takes focus away if you have already moved on to another field, such as the editor.
 - The editor can repair a mismatched CSRF cookie after a rejected save. Background checks leave the browser session unchanged, including during batch ticket renewal.
 - Job ZIP downloads stop if an output changes during transfer. The CLI saves a revision ZIP in one step after checking for cancellation. Late requests for a recently closed Source transfer no longer reopen it.
@@ -74,7 +75,7 @@
 - The editor retries a save after another tab renews the same account's session. The upload form identifies unsupported file paths before sending the files.
 - Chosen-size PNG downloads keep trying for up to 100 seconds when the preview queue is busy. They respect the server's requested wait.
 - Web and terminal setup warn when an audit entry could not be saved, including after a failed change. Applied settings stay in effect.
-- Conversion batches count Jobs with unknown status toward the three-Job limit. Send again resumes accepted Jobs, skips finished documents and starts waiting documents as slots open.
+- Conversion batches count Jobs with unknown status toward the three-Job limit. Send again resumes accepted Jobs, skips finished documents and starts waiting documents as slots open. Project creation accepts an optional `Idempotency-Key` in the API and `--idempotency-key` in the CLI for retries within 24 hours.
 - Hidden folders are listed as omitted even at the top level. Closing the PNG dialog cancels the save. The editor reports completed builds while you copy diagnostics. Storage points to the revision list when a deletion can no longer be confirmed.
 - After a successful retry or a refusal, choosing Convert again sends a new request even if you used Back. Project pages keep older revisions up to date as you load more. Administration refreshes user names on jobs after five minutes.
 - History offers retries for expired results only while the original input, Job and render permissions still allow them.

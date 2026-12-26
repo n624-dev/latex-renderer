@@ -217,15 +217,25 @@ async function scanRequirements(runtime, capture) {
   }).toString("utf8");
 }
 
-const rowKind = /^(?:distribution|package|class|metric|nfss|font)\t/;
-const charsetRanges =
-  /^[0-9a-f]{1,6}(?:-[0-9a-f]{1,6})?(?: [0-9a-f]{1,6}(?:-[0-9a-f]{1,6})?)*$/i;
+// Match the charset check in packages/renderer-core/src/document-requirements.ts.
+function validCharset(charset) {
+  return charset.split(" ").every((range) => {
+    const match = /^([0-9a-f]{1,6})(?:-([0-9a-f]{1,6}))?$/i.exec(range);
+    if (!match) return false;
+    const lower = Number.parseInt(match[1], 16);
+    const upper =
+      match[2] === undefined ? lower : Number.parseInt(match[2], 16);
+    return lower <= upper && upper <= 0x10ffff;
+  });
+}
 
-// Some font files have line breaks in their names. Rejoin rows split by them.
+// Some font files have line breaks in their names. Fontconfig prints all four
+// fields for each face, so a shorter font row continues on the next line.
 function joinedRows(raw) {
   const rows = [];
   for (const row of inventoryRows(raw)) {
-    if (rows.at(-1)?.startsWith("font\t") && !rowKind.test(row))
+    const last = rows.at(-1);
+    if (last?.startsWith("font\t") && last.split("\t", 4).length < 4)
       rows[rows.length - 1] += " " + row;
     else rows.push(row);
   }
@@ -246,7 +256,8 @@ function compactScan(raw) {
   for (const row of joinedRows(raw)) {
     if (!row.startsWith("font\t")) {
       previous = undefined;
-      result.push(row);
+      // Fonts come last. Any other row after them is part of a font name.
+      if (!seen.size) result.push(row);
       continue;
     }
     if (seen.has(row)) continue;
@@ -260,7 +271,7 @@ function compactScan(raw) {
       !family ||
       !styles ||
       !charset ||
-      !charsetRanges.test(charset)
+      !validCharset(charset)
     ) {
       previous = undefined;
       continue;
