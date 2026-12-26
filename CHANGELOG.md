@@ -2,6 +2,67 @@
 
 ## Unreleased
 
+## 1.10.0 - 2026-12-26
+
+**Before updating a server**
+
+- On v1.8.0–v1.9.0, create and verify a backup, then apply `1.10.0` under Administration → Updates.
+- On v1.7.x or earlier, update to v1.8.2 first with the [update guide](https://latex-render.n624.jp/en/docs/updates/).
+- Downloads of one-off Sources through the hosted gateway need an updated gateway, Renderer and agent.
+
+**Changes**
+
+- Closing a dialog no longer takes focus away if you have already moved on to another field, such as the editor.
+- The editor can repair a mismatched CSRF cookie after a rejected save. Background checks leave the browser session unchanged, including during batch ticket renewal.
+- Job ZIP downloads stop if an output changes during transfer. The CLI saves a revision ZIP in one step after checking for cancellation. Late requests for a recently closed Source transfer no longer reopen it.
+- The file check follows commands in `alltt`, recognizes files written by `VerbatimOut` and uses less memory for large examples.
+- Client setup translates connection notices when you change languages. Server setup checks certificates at IP addresses without sending the address as a TLS server name.
+- The editor retries a save after another tab renews the same account's session. The upload form identifies unsupported file paths before sending the files.
+- Chosen-size PNG downloads keep trying for up to 100 seconds when the preview queue is busy. They respect the server's requested wait.
+- Web and terminal setup warn when an audit entry could not be saved, including after a failed change. Applied settings stay in effect.
+- Conversion batches count Jobs with unknown status toward the three-Job limit. Send again resumes accepted Jobs, skips finished documents and starts waiting documents as slots open. Project creation accepts an optional `Idempotency-Key` in the API and `--idempotency-key` in the CLI for retries within 24 hours.
+- Hidden folders are listed as omitted even at the top level. Closing the PNG dialog cancels the save. The editor reports completed builds while you copy diagnostics. Storage points to the revision list when a deletion can no longer be confirmed.
+- After a successful retry or a refusal, choosing Convert again sends a new request even if you used Back. Project pages keep older revisions up to date as you load more. Administration refreshes user names on jobs after five minutes.
+- History offers retries for expired results only while the original input, Job and render permissions still allow them.
+- Administration can retry an interrupted batch request with the same key and resume monitoring after access returns. Canceling every document stops the shared upload. Canceled documents have a separate count.
+- Administration reuses the uploaded Source when retrying a reference request. After a lost software or TeX update reply, the page shows the latest operation and keeps the request unconfirmed. Actions return when the server is idle.
+- Administration rechecks open confirmations after sign-in, waits longer for backup reads and opens retention plans for review. Job lists show user names as they arrive.
+- Server setup shows the saved settings after installation or recovery and lets you retry loading the certificate authority’s terms.
+- Changing the language in server setup updates the review, tools, messages and backup plan without clearing inputs. Setup also shows the key retirement action for stopped and failed agents.
+- Returning to a conversion after its files expire or it is deleted now shows its status. History marks records deleted elsewhere even when more pages are available. It keeps older records in date order when they move onto the first page.
+- Replacing a relay key in server setup now starts the agent and enables it at boot, including after a stop or key retirement.
+- Sign-in explains session expiry after a previous sign-in in the same tab. Pages with unfinished work resume only for the same user and role (#616).
+- Conversion, editor and administration pages clear the loading message when the initial session check fails. Short links in navigation, sign-in and System have larger touch targets. Zoomed job lists use the available width and Backups keeps a single summary after pruning. Arrow keys wrap between the two conversion modes for multiple TeX files (#616).
+- Administration keeps up to 100 new rows until you show them, then offers a refresh if more arrive. Readers resume when you return with Back or Forward. Jobs waiting for host resources keep their longer polling interval. Updates, Settings, System and TeX retry temporary failures on opening (#616).
+- Administration resumes batch monitoring after sign-in and keeps checking other jobs if a ticket renewal times out. Rows that leave a list lose their actions. Open key rows show account renames, and failing services expand in place. Management dialogs block stale submissions. The TeX form follows saved changes and protects unsaved edits (#616).
+- The full-width project editor keeps save status visible, offers conflict review and local copies, and opens links to specific source lines. Use the menu beside Compile to save a revision (#616).
+- The public site compares installation options, groups guides by task and shows live service status. Sign-in shows the methods enabled by the server and explains when a session has expired (#616).
+- Projects now show one row per document and group revision actions in a menu. Open Storage from your account to review large results, protect revisions and preview what a cleanup would remove. Changes to the selection block deletion (#616).
+- Follow software, TeX and backup operations without reloading. Owners can refresh software candidates from Administration. This can start an installation if automatic updates are enabled. Check for updates only checks the version (#616).
+- Administration now keeps job and input file lists up to date while you work. Select jobs for bulk deletion or prepare a batch, issue a missing key in another tab and return without losing your files. If key issuance is uncertain, the dialog blocks a repeat and explains how to check the result (#616).
+- Conversion history updates automatically and keeps expired conversions until their records expire. Deleting a conversion removes it from history. Results show previews, warnings and the original TeX errors. Follow a file and line link to edit a saved revision (#616).
+- Server setup now guides first installation in five steps. Run `sudo n624-latex server setup --web` after installation to check live status, edit one group of settings, manage relay keys or review update recovery points. The wizard warns before it closes. Client setup and both connection approval flows have been updated (#616).
+- App and Admin JSON reads support private conditional refreshes. Background reads with `X-Background-Refresh: 1` leave the browser session idle deadline unchanged (#616).
+- Public, sign-in, app and administration pages share a new header, phone navigation and theme controls. Open Administration → Settings for configuration and Administration → Backups for owner-only backup operations. System still shows service health and maintenance.
+- The web app checks for missing files in your browser before upload. Add a file at the referenced path or continue converting with the current selection.
+- Concurrent uploads and Source edits wait for each other more reliably. An upload that stops making progress ends with `UPLOAD_TIMEOUT` after at most about a minute and can be retried, while slow uploads continue for up to five minutes (#588).
+- The document requirement check tells you when normal use of an installed package needs a program that the Renderer does not run. After a render, it can compare the required fonts with the font names in the finished PDF (#370).
+- The search in the guides reacts faster while you type. Screen readers announce only the number of pages found (#608).
+- The web app converts a document made of several files. Select or drop TeX files together with images, bibliographies and styles, or a whole folder. The page lists what is sent and asks for the main document when there is no `main.tex`. Several TeX files on their own can still be converted separately (#603).
+- A Project's final version can be viewed, set, replaced and cleared on the web project page and through MCP. Replacing or clearing it asks for confirmation first, because the earlier files return to their original expiry. Remote and public MCP connections need `mcp:delete` to change it (#527).
+- TeX syntax colors in the editor are readable in the dark theme too. Long logs and JSON details in the administration and the comparison of conflicting edits can be scrolled with the keyboard (#612).
+- The HTTP API lists your one-off Sources and shows the state, expiry and file list of each one (#525).
+- In the CLI, `source list`, `source get` and `source download` show and save your one-off Sources, `projects source` saves the ZIP of a saved revision, and `jobs download --include-source` saves the original Source and the outputs together, or nothing if one of them fails (#525).
+- In the web app, download a one-off Source and its results as one ZIP from the result page, and the Source ZIP of a saved revision from the project page (#525).
+- One HTTP API request returns the outputs of a finished Job as a ZIP, with its original one-off Source on request: `GET /api/v1/job-tickets/{jobId}/archive?includeSource=true`. The render API key that owns the Job is enough (#525).
+- Save a PDF page as a PNG in the size you need: set the density, long edge, width or height in the web pages, the CLI, the HTTP API or the MCP tools. Pages stay at 150 DPI unless you choose a size, and the PDF is not recompiled (#544).
+- Apps connected through the hosted gateway can download your one-off Sources too, as the original ZIP or a single file. This needs an updated gateway, Renderer and agent (#525).
+- In the admin CLI, `auth logout` deletes the key stored on this computer and `--format text` prints readable tables. API keys can be issued with an expiry, the Jobs of a Source can be paged, PNG previews can be downloaded in a chosen size, and a retry can be sent again safely with `--idempotency-key` (#381).
+- `n624-latex server config` and `server auth` describe the options of each command with `--help` and print readable tables with `--format text`. `server config status` also shows service states, missing credentials, Owner readiness and overridden settings (#381).
+- The audit log records server settings that are changed or recovered with Setup Web, the terminal wizard or `server config apply`. Add a reason with `--reason` (#381).
+- In the CLI, `projects storage` shows what uses your storage, `projects protect` keeps a saved revision, and `projects plan-cleanup` and `projects cleanup` remove only the saved revisions that you select and confirm (#374).
+- A cleanup plan states how much storage stays because other revisions, Drafts or Jobs use the same Source. The cleanup result also names a Source download that is still running (#374).
+
 ## 1.10.0-rc.1 - 2026-12-26
 
 - Closing a dialog no longer takes focus away if you have already moved on to another field, such as the editor.

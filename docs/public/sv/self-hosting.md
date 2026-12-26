@@ -253,13 +253,13 @@ Värdspecifika inställningar och hemligheter lagras utanför applikationen och 
 
 ## Manuell installation från tar-arkiv och tidigare versioner {#手動配置-旧版向けの構築手順-tarball-導入}
 
-Med APT och `sudo /usr/bin/n624-latex server setup` utför eller beskriver guiden uppackning, värdförberedelser och registrering av ägaren. Öppna följande avsnitt om du driftsätter `v1.9.0` manuellt eller behöver kontrollera åtkomstgränser eller byte av autentisering.
+Med APT och `sudo /usr/bin/n624-latex server setup` utför eller beskriver guiden uppackning, värdförberedelser och registrering av ägaren. Öppna följande avsnitt om du driftsätter `v1.10.0` manuellt eller behöver kontrollera åtkomstgränser eller byte av autentisering.
 
-> [!DETAILS] Hämta, verifiera, driftsätt och registrera ägare med v1.9.0
+> [!DETAILS] Hämta, verifiera, driftsätt och registrera ägare med v1.10.0
 >
-> För ny manuell installation används den stabila versionen [v1.9.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.9.0), arkivet `latex-renderer-server-1.9.0-managed.tar.gz`. Taggen och filerna är oföränderliga efter publicering. Direkt driftsättning från utvecklingsgrenen `main` och lokal `docker build` för TeX ingår inte i stödd drift.
+> För ny manuell installation används den stabila versionen [v1.10.0](https://github.com/n624-dev/latex-renderer/releases/tag/v1.10.0), arkivet `latex-renderer-server-1.10.0-managed.tar.gz`. Taggen och filerna är oföränderliga efter publicering. Direkt driftsättning från utvecklingsgrenen `main` och lokal `docker build` för TeX ingår inte i stödd drift.
 >
-> ### Hämta och verifiera v1.9.0 {#v1-6-9をダウンロードして検証}
+> ### Hämta och verifiera v1.10.0 {#v1-6-9をダウンロードして検証}
 >
 > Anpassa `asset=` efter `version=`. Från och med v1.8 använder du `latex-renderer-server-$version-managed.tar.gz`. Utelämna `-managed` för äldre versioner.
 >
@@ -268,7 +268,7 @@ Med APT och `sudo /usr/bin/n624-latex server setup` utför eller beskriver guide
 > Kör följande som vanlig användare i samma Bash-session. Både SHA-256 från GitHub Releases och GitHub Actions härkomstsignatur verifieras. Härkomstdata förs från det publika API:t till `gh` utan GitHub-konto eller token. Om ett steg misslyckas förblir `bundle_root` osatt. Åtgärda orsaken och försök igen.
 >
 > ```bash
-> version=1.9.0
+> version=1.10.0
 > repository=n624-dev/latex-renderer
 > asset="latex-renderer-server-$version-managed.tar.gz"
 > unset bundle_root

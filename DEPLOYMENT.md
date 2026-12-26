@@ -937,7 +937,7 @@ Use this release order:
     the prior Latest separately from package and [application recovery](docs/update-recovery.md).
     To restore an older APT pair, run **publish-apt** for that tag with
     `recovery` enabled. The initial APT predecessor is 1.7.2 from run
-    46023193957. The previous GitHub Latest is v1.8.2.
+    46023193957. The previous GitHub Latest is v1.9.0.
     `sudo apt install n624-latex=X.Y.Z` selects a version for one install.
     Persistent pinning needs a separate APT policy. Keep the installed host
     policy and guarded Updater.

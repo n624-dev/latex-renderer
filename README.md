@@ -45,7 +45,7 @@ for a Japanese example, file types, and project layout.
 
 ## Run your own server
 
-Use the versioned [v1.9.0 server release](https://github.com/n624-dev/latex-renderer/releases/tag/v1.9.0).
+Use the versioned [v1.10.0 server release](https://github.com/n624-dev/latex-renderer/releases/tag/v1.10.0).
 The [self-hosting guide](https://latex-render.n624.jp/docs/self-hosting/) covers
 Linux prerequisites, supported HTTPS and sign-in options, release verification,
 first-time setup, updates, and backups.
