@@ -6,8 +6,8 @@ description: Vyberte podporovanou konfiguraci, připravte hostitele a nainstaluj
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "2ae4ec6edb91"
-translatedFrom: "1dc566373d49"
+revision: "158e80f74b1b"
+translatedFrom: "905c947f481a"
 ---
 
 ## Možnosti instalace {#現在の提供状況}
@@ -200,10 +200,17 @@ První nastavení připraví překladové prostředí. Pro přidání jazyků ne
 
 | Nastavení | Doporučená hodnota |
 | --- | --- |
-| Image | `latest` (pro značky s pevným datem vyberte značku odpovídající architektuře) |
-| Languages | `collection-langenglish`, `collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off (ve výchozím nastavení vypnuto) |
+| Způsob výběru | `latest` (pro značky s pevným datem vyberte značku odpovídající architektuře) |
+| Jazyk | `collection-langenglish`, `collection-langjapanese` |
+| Běžné automatické aktualizace | `weekly` |
+
+**Způsob výběru → Datum** · **Verze** `2026-12-03-r2` (`-r2`–`-r99`). Běžné aktualizace se přepnou na ruční. Chybějící obraz lze sestavit místně jen při zadání data bez přípony. Volba je ve výchozím nastavení zapnutá. Při nastavení `operator.managerBuilder=true` je nutný publikovaný základní obraz.
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- `n624-latex admin tex status` · `current.debianSnapshot`
+- `n624-latex admin tex history` · `n624-latex admin tex operation <id>`
+
+Pro běžné aktualizace vyberte `daily`, `weekly`, `monthly` nebo `manual`. Týdenní a měsíční značky se nemění. Samostatné povolení bezpečnostních aktualizací umožní použít podepsanou opravu i v ručním režimu nebo u pevně zvoleného obrazu. Závažnost a návrhy oprav zobrazí `n624-latex admin tex status`, historii operací `n624-latex admin tex history`.
 
 - Z veřejného balíčku GHCR se stahuje pouze **základní obraz** bez jazyků, určený pevným otiskem. Server vytvoří **běhový obraz** s vybranými jazyky a aktuálním kódem vykreslovací služby. Místní obraz téže konfigurace se použije znovu. Běhové obrazy se veřejně nepublikují.
 - Sestavení pokračuje i po zavření prohlížeče. Poté ve správě ověřte aktivní prostředí a jazyky. Při chybě stažení zkontrolujte přístup HTTPS k `ghcr.io` a odpovídající architekturu.

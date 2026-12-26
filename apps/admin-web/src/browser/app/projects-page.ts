@@ -1,3 +1,5 @@
+import { showPinnedFonts } from "./pinned-fonts.js";
+import { installRetention } from "./output-retention.js";
 import { required } from "../admin/view.js";
 import type {
   ProjectFinalVersion,
@@ -45,6 +47,7 @@ interface Result {
 interface Saved extends Revision {
   originalFilename: string;
   engine?: string;
+  fontIds?: string[];
   jobs: Result[];
   jobCount: number;
   jobsNextCursor: string | null;
@@ -239,6 +242,11 @@ function installDetail(fetcher: Fetcher, detail: HTMLElement, id: string) {
     detail.innerHTML = `<div class="head"><div><a class="crumb" data-icon="back" href="/app/projects/">${t("projects")}</a><h1></h1><div class="meta"><span></span><time></time></div></div><div class="actions fill"><a class="btn primary" href="${url}edit/">${t("editTex")}</a><a class="btn" href="/app/">${t("projectConvertFiles")}</a><details class="menu"><summary class="btn">${t("projectMore")}<span data-icon="expand"></span></summary><div><button class="item" data-rename>${t("rename")}…</button><a class="item" href="${url}storage/">${t("projectStorage")}</a><hr><button class="item danger" data-delete disabled>${t("deleteProject")}…</button></div></details></div></div>
    <section class="gap" aria-labelledby="app-final-version-title" hidden><h2 id="app-final-version-title">${t("finalVersion")}</h2><div class="fin"></div></section>
    <section aria-labelledby="rev-title"><div class="sec-head"><h2 id="rev-title">${t("projectRevisions")}</h2></div><p>${t("projectRevisionHelp")}</p><p id="empty-revisions">${t("noRevisionsYet")}</p><div id="revision-list">${zone()}${table("stack revs", [t("projectRevisions"), t("recentConversions"), t("projectSaved"), actions()], "revisions")}<div class="pager" id="app-revisions"></div></div></section>`;
+    installRetention(
+      { fetcher, sources, refresh: () => controller.refresh() },
+      detail,
+      id,
+    );
     return rows<Saved>(
       required(detail.querySelector("tbody"), "tbody"),
       revisionRow,
@@ -372,6 +380,7 @@ function installDetail(fetcher: Fetcher, detail: HTMLElement, id: string) {
     );
     dialog = view;
     const list = required(view.querySelector("ul"), "ul");
+    showPinnedFonts(fetcher, list, revision.fontIds);
     const add = (items: Result[]) => {
       for (const job of items) {
         const eligible =
@@ -511,6 +520,7 @@ function installDetail(fetcher: Fetcher, detail: HTMLElement, id: string) {
               // Conversions of older revisions change too.
               sources.push({
                 url: next,
+                read: fetcher,
                 change(raw) {
                   const known = (raw as Detail).revisions.filter((revision) =>
                     entries.current.has(revision.id),

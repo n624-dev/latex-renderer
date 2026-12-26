@@ -1,6 +1,15 @@
+import { showPinnedFonts } from "./pinned-fonts.js";
+import type { AppBrowserPage } from "../../browser-pages.js";
 import { required } from "../admin/view.js";
-import { patchReadout } from "@latex-renderer/client-core/browser-refresh";
-import { type Fetcher, json, parseRender, retryWholeJob } from "./api.js";
+import { installRetention, outputState } from "./output-retention.js";
+import { productionDetails } from "./production.js";
+import { installComparison } from "./pdf-comparison.js";
+import type { DetailRefresh } from "./detail-refresh.js";
+import {
+  type RefreshOptions,
+  patchReadout,
+} from "@latex-renderer/client-core/browser-refresh";
+import { type Fetcher, json, parseRender } from "./api.js";
 import { artifactButton } from "./artifact-download.js";
 import { showError } from "./errors.js";
 import { type Job, jobTracker } from "./job-access.js";
@@ -30,12 +39,18 @@ import {
   showDiagnostics,
 } from "./job-diagnostics.js";
 
+declare const __APP_BROWSER_PAGE__: AppBrowserPage | "all" | undefined;
+
 type Tracker = ReturnType<typeof jobTracker>;
 export function previewForPage(job: Pick<Job, "previews">, page: number) {
   return job.previews.find(
     (i) =>
       Number(/^previews\/page-(\d+)\.png$/.exec(i.relativePath)?.[1]) === page,
   );
+}
+function requestedPage() {
+  const page = Number(new URLSearchParams(location.search).get("page"));
+  return Number.isSafeInteger(page) && page > 0 ? page : 0;
 }
 function pager(
   fetcher: Fetcher,
@@ -160,6 +175,14 @@ function pager(
     }
     settings.update();
   };
+  if (root.id === "app-job-detail") {
+    host.id = "preview";
+    const requested = requestedPage();
+    if (requested && requested <= count) {
+      select.value = String(requested);
+      if (location.hash === "#preview") select.focus();
+    }
+  }
   select.onchange = update;
   prev.onclick = () => {
     select.selectedIndex--;
@@ -208,7 +231,8 @@ function svgControls(
   fetcher: Fetcher,
   tracker: Tracker,
   job: Job,
-  detail: boolean,
+  canRetrySvg: boolean,
+  runtimeChanged: (actions: HTMLElement, trigger?: HTMLButtonElement) => void,
   again: (ticket: ReturnType<typeof parseRender>) => void,
 ) {
   const partial =
@@ -248,7 +272,11 @@ function svgControls(
       }
     }
   }
+  const changed =
+    job.errorCode === "SVG_RUNTIME_CHANGED" ||
+    job.stages?.svg.errorCode === "SVG_RUNTIME_CHANGED";
   if (
+    !changed &&
     !partial &&
     !job.artifacts.some(
       (i) =>
@@ -257,50 +285,48 @@ function svgControls(
   )
     return;
   notice.hidden = false;
-  notice.innerHTML = `<div>${partial ? `<strong>${m("svgFailed")}</strong>` : ""}<div class="actions"></div></div>`;
-  const actions = required(notice.querySelector("div.actions"), "div.actions");
-  const changed =
-    job.errorCode === "SVG_RUNTIME_CHANGED" ||
-    job.stages?.svg.errorCode === "SVG_RUNTIME_CHANGED";
-  if (
+  notice.innerHTML = `<div><div role="status"><strong>${partial ? m("svgFailed") : ""}</strong></div><div class="actions"></div></div>`;
+  const actions = required(
+    notice.querySelector<HTMLElement>("div.actions"),
+    "div.actions",
+  );
+  const showChange = (trigger?: HTMLButtonElement) => {
+    const message = required(notice.querySelector("strong"), "strong");
+    message.textContent = appMessage("svgRuntimeChanged");
+    runtimeChanged(actions, trigger);
+  };
+  if (changed) showChange();
+  else if (
+    canRetrySvg &&
     partial &&
     job.stages &&
     job.stages.svg.attempt < 8 &&
     ["failed", "timeout", "canceled"].includes(job.status) &&
     job.retentionExpiresAt &&
-    Date.parse(job.retentionExpiresAt) > Date.now() &&
-    !(changed && detail)
+    Date.parse(job.retentionExpiresAt) > Date.now()
   ) {
     const retry = document.createElement("button"),
-      key = crypto.randomUUID(),
-      whole = crypto.randomUUID();
+      key = crypto.randomUUID();
     retry.dataset.mutation = "retry-svg";
-    let full = changed;
-    retry.textContent = appMessage(
-      full ? "generatePdfAndSvgInA" : "retrySvgOnly",
-    );
+    retry.className = "btn";
+    retry.textContent = appMessage("retrySvgOnly");
     retry.onclick = () => {
       if (retry.disabled || root.closest("[data-readonly]")) return;
       retry.disabled = true;
-      void (
-        full
-          ? retryWholeJob(fetcher, job.id, whole)
-          : json(fetcher, "/app/api/v1/jobs/" + job.id + "/retry-svg", {
-              method: "POST",
-              headers: { "Idempotency-Key": key },
-              body: "{}",
-            }).then((value) => again(parseRender(value)))
-      ).catch((error: unknown) => {
-        retry.disabled = false;
-        if ((error as { code?: string }).code === "SVG_RUNTIME_CHANGED") {
-          if (detail) retry.remove();
-          else {
-            full = true;
-            retry.textContent = appMessage("generatePdfAndSvgInA");
+      void json(fetcher, "/app/api/v1/jobs/" + job.id + "/retry-svg", {
+        method: "POST",
+        headers: { "Idempotency-Key": key },
+        body: "{}",
+      })
+        .then((value) => again(parseRender(value)))
+        .catch((error: unknown) => {
+          if ((error as { code?: string }).code === "SVG_RUNTIME_CHANGED") {
+            showChange(retry);
+            return;
           }
-        }
-        showError(error);
-      });
+          retry.disabled = !!root.closest("[data-readonly]");
+          showError(error);
+        });
     };
     actions.append(retry);
   }
@@ -331,7 +357,7 @@ function frame(
  <span class="engine">${escape(formatEngine(meta.engine ?? ""))}</span>
  ${meta.retryOfJobId && /^job_[a-f0-9]{32}$/.test(meta.retryOfJobId) ? `<span>${escape(retriedFrom)} <a href="/app/jobs/${meta.retryOfJobId}/">${meta.retryOfJobId}</a></span>` : ""}
  </div></div><div class="actions fill"><span class="primary-actions actions"></span><details hidden class="menu"><summary class="btn">${m("more")}<span data-icon="expand"></span></summary><div class="options"></div></details></div></div>
- <p class="notice gap runtime" data-icon="warning" hidden>${m("thisRerunUsedADifferentTex")}</p>
+ <p class="notice gap runtime" role="status" data-icon="warning" hidden>${m("thisRerunUsedADifferentTex")}</p>
  <div class="notice gap svg-notice" data-icon="warning" hidden></div>
  <div class="result"><div>
  <div class="wait" hidden><p class="clock num"></p><ol class="steps">${["queued", "validating", "running"].map((s, i) => `<li data-step="${s}" ${i ? 'data-icon="next"' : ""}>${escape(statusLabel(s))}</li>`).join("")}</ol><p class="reason"></p><p class="muted">${m("canClose")}</p></div>
@@ -363,6 +389,12 @@ export function followJob(
   };
   const sourcePanel = root.parentElement?.querySelector("section[data-source]");
   frame(root, meta, !!detail, retriedFrom);
+  if (detail)
+    showPinnedFonts(
+      fetcher,
+      required(root.querySelector(".result"), "result"),
+      detail.fontIds,
+    );
   const get = (selector: string) =>
     required(root.querySelector<HTMLElement>(selector), selector);
   const primary = get(".primary-actions"),
@@ -373,7 +405,10 @@ export function followJob(
   const add = jobActions(fetcher, root, () => refresh(), true);
   function updateArchive() {
     const zip = options.querySelector<HTMLAnchorElement>("[data-bundle]");
-    if (zip) zip.hidden = !archive || !meta.hasOutputs;
+    if (zip) {
+      zip.hidden = !archive || !meta.hasOutputs;
+      menu.hidden = !options.querySelector("button,a:not([hidden])");
+    }
     const input = primary.querySelector<HTMLAnchorElement>("[data-input]");
     if (input) {
       input.hidden = !archive;
@@ -502,7 +537,7 @@ export function followJob(
   // After the worker stops, keep the owner's access and retention in sync.
   // The preview, diagnostics and log are local reads and stay in place.
   function observeResult(job: Job) {
-    ownerRead = watchConversion({
+    const observation = {
       mode: "list",
       sources: [
         {
@@ -526,6 +561,8 @@ export function followJob(
               next.status === meta.status &&
               next.canRetry === meta.canRetry &&
               next.isFinal === meta.isFinal &&
+              next.keptReason === meta.keptReason &&
+              next.retentionExpiresAt === meta.retentionExpiresAt &&
               next.hasOutputs === meta.hasOutputs &&
               next.projectName === meta.projectName &&
               next.projectId === meta.projectId
@@ -557,24 +594,28 @@ export function followJob(
             if (!meta.projectId) primary.querySelector("[data-edit]")?.remove();
             if (meta.status === "expired" && prior.status !== "expired")
               showExpired();
-            if (meta.isFinal !== prior.isFinal)
-              patchReadout(
-                get(".outputs p"),
-                meta.isFinal
-                  ? appMessage("finalVersion")
-                  : meta.retentionExpiresAt
-                    ? appMessage("keptUntil", {
-                        date: formatDate(
-                          meta.retentionExpiresAt,
-                          appLanguage(),
-                        ),
-                      })
-                    : "",
-              );
+            if (meta.projectId !== prior.projectId) retention?.stop();
+            if (
+              meta.projectId !== prior.projectId ||
+              meta.status === "expired" ||
+              meta.hasOutputs === false
+            )
+              compare?.();
+            if (
+              meta.isFinal !== prior.isFinal ||
+              meta.keptReason !== prior.keptReason ||
+              meta.retentionExpiresAt !== prior.retentionExpiresAt ||
+              meta.status !== prior.status
+            ) {
+              patchReadout(get(".outputs p"), outputState(meta));
+              retention?.changed();
+            }
             for (const node of root.querySelectorAll(
               '[data-mutation="retry"],[data-mutation="final"],[data-mutation="svg"]',
             ))
               node.remove();
+            if (!meta.canRetry || meta.isFinal || meta.status === "expired")
+              root.querySelector('[data-mutation="retry-svg"]')?.remove();
             if (meta.status === "expired" && meta.canRetry)
               add(meta, primary, "retry", true);
             if (!active(meta.status)) terminalActions();
@@ -585,9 +626,53 @@ export function followJob(
       event(e) {
         if (e.status !== 404) return;
         ownerRead?.stop();
+        retention?.stop();
+        compare?.();
         showDeleted();
       },
-    });
+    } satisfies RefreshOptions;
+    const page: DetailRefresh = {
+      fetcher,
+      sources: observation.sources,
+      refresh: () => ownerRead?.refresh(),
+    };
+    const section = get(".sec");
+    section.append(productionDetails(fetcher, id));
+    const compare =
+      meta.projectId && primary.querySelector("[data-pdf]")
+        ? installComparison(page, section, meta.projectId, id)
+        : undefined;
+    const retention = meta.projectId
+      ? installRetention(page, section, meta.projectId, () => meta)
+      : undefined;
+    ownerRead = watchConversion(observation);
+  }
+  let runtimeActions: HTMLElement | undefined;
+  function offerRerun() {
+    if (
+      !meta.canRetry ||
+      meta.status === "expired" ||
+      root.closest("[data-readonly]")
+    )
+      return;
+    const button = add(meta, runtimeActions ?? options, "retry");
+    if (runtimeActions) {
+      button.textContent = appMessage("generatePdfAndSvgInA");
+      runtimeActions.prepend(button);
+    }
+    return button;
+  }
+  function runtimeChanged(actions: HTMLElement, trigger?: HTMLButtonElement) {
+    runtimeActions = actions;
+    const focused =
+      trigger &&
+      (document.activeElement === trigger ||
+        document.activeElement === document.body);
+    trigger?.remove();
+    options.querySelector('[data-mutation="retry"]')?.remove();
+    const button = offerRerun();
+    if (focused)
+      (button ?? primary.querySelector<HTMLElement>("[data-pdf]"))?.focus();
   }
   function terminalActions() {
     menu.hidden = false;
@@ -595,7 +680,7 @@ export function followJob(
     const pdf = !!primary.querySelector("[data-pdf]"),
       edit = editorUrl(meta);
     if (pdf && edit && !meta.isFinal) add(meta, options, "final");
-    if (meta.canRetry && meta.status !== "expired") add(meta, options, "retry");
+    offerRerun();
     if (
       edit &&
       pdf &&
@@ -605,15 +690,26 @@ export function followJob(
       add(meta, options, "svg");
     options.insertAdjacentHTML(
       "beforeend",
-      `<a class="item" hidden data-bundle href="${path}/archive?includeSource=true">${m("downloadSourceAndResults")}</a><hr>`,
+      `<a class="item" hidden data-bundle href="${path}/archive?includeSource=true">${m("downloadSourceAndResults")}</a>`,
     );
-    add(meta, options, "remove");
+    if (!meta.keptReason && !meta.isFinal) {
+      options.append(document.createElement("hr"));
+      add(meta, options, "remove");
+    }
     updateArchive();
   }
   return new Promise<boolean>((resolve) => {
     const end = (success: boolean, job?: Job) => {
       clearInterval(timer);
-      if (success && detail && job) observeResult(job);
+      if (
+        success &&
+        detail &&
+        job &&
+        (typeof __APP_BROWSER_PAGE__ === "undefined" ||
+          __APP_BROWSER_PAGE__ === "all" ||
+          __APP_BROWSER_PAGE__ === "history")
+      )
+        observeResult(job);
       resolve(success);
     };
     // The PDF button stays in place when the SVG stage finishes.
@@ -670,12 +766,22 @@ export function followJob(
             " / SVG: " +
             statusLabel(job.stages.svg.status),
         );
-      get(".runtime").hidden = !job.previousRuntimeDigest;
+      const runtimeDigest = job.runtimeDigest ?? meta.runtimeDigest;
+      const previousRuntimeDigest =
+        job.previousRuntimeDigest ?? meta.previousRuntimeDigest;
+      get(".runtime").hidden =
+        !previousRuntimeDigest ||
+        !runtimeDigest ||
+        previousRuntimeDigest === runtimeDigest;
       technicalText(
         get(".diagnostic"),
         [job.errorCode, job.errorMessage].filter(Boolean).join(" · "),
       );
-      technical(root, job);
+      technical(root, {
+        ...job,
+        ...(runtimeDigest && { runtimeDigest }),
+        ...(previousRuntimeDigest && { previousRuntimeDigest }),
+      });
       const pdf = job.artifacts.find((i) => i.relativePath === "result.pdf");
       if (pdf && !primary.querySelector("[data-pdf]")) {
         const save = required(
@@ -695,14 +801,32 @@ export function followJob(
         out.hidden = false;
         required(out.querySelector("ul"), "ul").innerHTML =
           `<li><a href="${path}/artifacts/result.pdf" download>${escape(title.replace(/\.tex$/i, ""))}.pdf</a><span>${job.previewPageCount ? m("pagesCount", { count: job.previewPageCount }) + " · " : ""}${formatBytes(pdf.size)}</span></li>`;
-        const until = meta.isFinal
-          ? null
-          : (meta.retentionExpiresAt ?? job.retentionExpiresAt);
-        required(out.querySelector("p"), "p").textContent = until
-          ? appMessage("keptUntil", { date: formatDate(until, appLanguage()) })
-          : meta.isFinal
-            ? appMessage("finalVersion")
-            : "";
+        // PDF access can outlive page previews. Keep the requested page reachable.
+        const page = requestedPage();
+        if (detail && page) {
+          const link = out.appendChild(document.createElement("a"));
+          link.className = "btn";
+          link.href =
+            path +
+            "/artifacts/result.pdf?disposition=inline&sha256=" +
+            pdf.sha256 +
+            "#page=" +
+            String(page);
+          link.textContent =
+            "PDF · " + appMessage("previewPage") + " " + String(page);
+          if (
+            location.hash === "#preview" &&
+            (!job.previewPageCount ||
+              page > job.previewPageCount ||
+              (meta.previewExpiresAt &&
+                Date.parse(meta.previewExpiresAt) <= Date.now()))
+          )
+            link.focus();
+        }
+        required(out.querySelector("p"), "p").textContent = outputState({
+          ...meta,
+          retentionExpiresAt: meta.retentionExpiresAt ?? job.retentionExpiresAt,
+        });
       }
       if (
         !meta.previewExpiresAt ||
@@ -742,19 +866,27 @@ export function followJob(
         if (job.stages) meta.stages = job.stages;
         terminalActions();
       }
-      svgControls(root, fetcher, tracker, job, !!detail, (ticket) => {
-        ownerRead?.stop();
-        delete root.dataset.run;
-        void followJob(
-          fetcher,
-          id,
-          root,
-          title,
-          ticket,
-          detail ? { ...meta, status: "queued" } : undefined,
-          retriedFrom,
-        );
-      });
+      svgControls(
+        root,
+        fetcher,
+        tracker,
+        job,
+        !!meta.canRetry && !meta.isFinal,
+        runtimeChanged,
+        (ticket) => {
+          ownerRead?.stop();
+          delete root.dataset.run;
+          void followJob(
+            fetcher,
+            id,
+            root,
+            title,
+            ticket,
+            detail ? { ...meta, status: "queued" } : undefined,
+            retriedFrom,
+          );
+        },
+      );
       void showDiagnostics(fetcher, tracker, job, meta, root, failed).catch(
         showError,
       );

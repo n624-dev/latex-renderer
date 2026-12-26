@@ -148,10 +148,10 @@ it.each([
       await page
         .locator(`button[value="${decision}"]`)
         .click({ timeout: 5000 });
-      expect(formOrigin).toBe(origin);
       await page.waitForURL((url) => url.href.startsWith(callback + "?"), {
         timeout: 5000,
       });
+      expect(formOrigin).toBe(origin);
       expect(referrer).toBeUndefined();
       const params = new URL(page.url()).searchParams;
       if (decision === "approve") {

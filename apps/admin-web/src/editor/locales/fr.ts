@@ -2,6 +2,17 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    extraFonts: "Polices supplémentaires",
+    fontRequirement: "LuaLaTeX ou XeLaTeX requis. Polices variables avec LuaLaTeX uniquement. 16 fichiers et 64 Mio au total maximum.",
+    fontEmpty: "Aucune police supplémentaire.",
+    fontUnavailable: "Indisponible",
+    fontUnknown: "Non vérifié",
+    fontMore: "Charger plus",
+    fontLoadError: "Échec du chargement. Réessayez.",
+    fontPrivate: "Privée",
+    fontShared: "Partagée",
+    fontConflict: "Nom de fichier ou style en double.",
+    fontPreview: "Enregistrez la révision pour utiliser ces polices au prochain aperçu.",
     symbols: "Symboles",
     more: "Autres actions",
     main: "Principal",
@@ -37,8 +48,8 @@ export default {
     missingStart: "Début du document manquant",
     checkStart:
       "Vérifiez si \\begin{document} manque ou si du texte le précède.",
-    undefinedCommand: "Commande inconnue",
-    checkCommand: "Vérifiez l’orthographe et les paquets requis.",
+    undefinedCommand: "Commande non définie",
+    checkCommand: "Vérifiez l’orthographe et les paquets nécessaires.",
     original: "Message d’origine",
     stopped: "TeX s’est arrêté après le texte souligné.",
     restoreUnsavedFailed:
@@ -91,8 +102,8 @@ export default {
     renameFile: "Renommer le fichier",
     deleteFile: "Supprimer le fichier",
     setMain: "Définir comme document principal",
-    revisionOutputs: "Sorties de la version enregistrée",
-    saveRevision: "Enregistrer une version",
+    revisionOutputs: "Sorties de la révision enregistrée",
+    saveRevision: "Enregistrer une révision",
     loading: "Chargement…",
     editorWidth: "Largeur de l’éditeur",
     editorView: "Vue de l’éditeur",
@@ -108,7 +119,7 @@ export default {
     downloadPdf: "Enregistrer le PDF",
     buildLog: "Résultat et journal de compilation",
     noErrors: "Aucune erreur de compilation.",
-    confirmReplace: "Remplacer le brouillon actuel par cette version ?",
+    confirmReplace: "Remplacer le brouillon actuel par cette révision ?",
     mainFile: "{path} (principal)",
     stalePdf:
       "Affichage du brouillon {version}. Ce PDF ne contient pas les dernières modifications.",
@@ -141,10 +152,12 @@ export default {
     replaceFile: "Remplacer {path} ?",
     newName: "Nouveau nom du fichier",
     confirmDelete: "Supprimer {path} ?",
-    revisionName: "Nom de cette version",
-    revisionSaved: "Version enregistrée",
+    revisionName: "Nom de cette révision",
+    revisionSaved: "Révision enregistrée",
     engineSaved:
       "Moteur enregistré. Les classes de document et les polices disponibles peuvent changer.",
+    previewPage: "{format}, page {page} sur {total}",
+    previewFallback: "Affichage en PNG car le PDF ne peut pas être affiché.",
     pdfUnavailable: "Impossible d’ouvrir l’aperçu PDF.",
     pngUnavailable: "Impossible de charger l’aperçu PNG.",
   },
@@ -166,7 +179,7 @@ export default {
     "on line": "à la ligne",
     go: "Aller",
     "Control character": "Caractère de contrôle",
-    "replaced $ matches": "$ correspondances remplacées",
+    "replaced $ matches": "Correspondances remplacées : $",
     "replaced match on line $": "Correspondance remplacée à la ligne $",
   },
 } satisfies EditorCatalog;

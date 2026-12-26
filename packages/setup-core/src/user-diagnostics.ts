@@ -3,61 +3,61 @@ type Catalog = Readonly<Record<string, string>>;
 const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
   ja: () => ({
     "A setup operation is already running":
-      "ローカルセットアップの処理 はすでに進行中です。",
+      "セットアップはすでに実行中です。",
     "Bootstrap token is invalid or already used":
       "初期化トークンが無効か、すでに使用されています。",
     "CSRF token is invalid": "不正な値：CSRFトークン",
     "Client archive SHA-256 verification failed":
-      "クライアントアーカイブのSHA-256の検証：処理に失敗しました。",
+      "クライアントアーカイブのSHA-256の検証に失敗しました。",
     "Client archive central directory is malformed":
-      "ZIPの中央ディレクトリ が破損しています。",
+      "ZIPの中央ディレクトリが破損しています。",
     "Client archive central directory size is invalid":
       "不正な値：クライアントアーカイブの中央ディレクトリのサイズ",
     "Client archive data is truncated":
-      "クライアントアーカイブの内容 が途中で切れています。",
+      "クライアントアーカイブの内容が途中で切れています。",
     "Client archive end record was not found":
       "見つかりません：クライアントアーカイブの終端レコード",
     "Client archive entry is truncated":
-      "クライアントアーカイブの項目 が途中で切れています。",
+      "クライアントアーカイブの項目が途中で切れています。",
     "Client archive expanded size is invalid":
       "不正な値：展開後のクライアントアーカイブサイズ",
     "Client archive has too many entries":
       "クライアントアーカイブ：項目数が多すぎます。",
     "Client archive local and central headers do not match":
-      "ZIPのローカルヘッダー と ZIPの中央ディレクトリヘッダー が一致しません。",
+      "ZIPのローカルヘッダーとZIPの中央ディレクトリヘッダーが一致しません。",
     "Client archive local header is malformed":
-      "ZIPのローカルヘッダー が破損しています。",
+      "ZIPのローカルヘッダーが破損しています。",
     "Client archive payload is incomplete":
-      "クライアントアーカイブの内容 が不完全です。",
+      "クライアントアーカイブの内容が不完全です。",
     "Client archive size verification failed":
-      "クライアントアーカイブのサイズの検証：処理に失敗しました。",
+      "クライアントアーカイブのサイズの検証に失敗しました。",
     "Client manifest is invalid": "不正な値：クライアントマニフェスト",
     "Command directory is not present in the current PATH; open a new terminal or add it":
       "現在のPATHにコマンドディレクトリがありません。新しいターミナルを開くか、PATHに追加してください。",
     "Command directory is present in PATH":
       "コマンドディレクトリはPATHに含まれています。",
-    "Command launcher is installed": "コマンドランチャー：存在します。",
-    "Command launcher is missing": "不足：コマンドランチャー",
+    "Command launcher is installed": "コマンドランチャーはインストール済みです。",
+    "Command launcher is missing": "コマンドランチャーが見つかりません。",
     "Command launcher is not owned by this installation":
       "コマンドランチャーはこのインストールの所有物ではありません。",
     "Content-Type must be application/json":
-      "Content-Type は application/json で指定してください。",
+      "Content-Typeはapplication/jsonで指定してください。",
     "Cannot verify that the credential file belongs to the current user":
       "認証情報ファイルの所有者が現在のユーザーであることを確認できません。",
     "Credential file must be a regular file owned by the current user with mode 0600":
-      "認証情報 は現在のユーザーが所有し、モード0600の通常ファイルでなければなりません。",
+      "認証情報は現在のユーザーが所有し、モード0600の通常ファイルでなければなりません。",
     "Credential file permissions must be 0600":
-      "認証情報ファイルのパーミッション は 0600 で指定してください。",
+      "認証情報ファイルのパーミッションは0600で指定してください。",
     "Credential path is not a regular file":
-      "認証情報のパス は通常のファイルではありません。",
+      "認証情報のパスは通常のファイルではありません。",
     "Cross-site requests are not allowed":
-      "クロスサイトリクエスト は許可されていません。",
+      "クロスサイトリクエストは許可されていません。",
     "DPAPI credential can be decrypted by the current Windows account":
       "現在のWindowsアカウントでDPAPI認証情報を復号できます。",
     "Encrypted ZIP entries are not supported":
-      "暗号化されたZIPエントリ はサポートされていません。",
+      "暗号化されたZIPエントリはサポートされていません。",
     "Host header does not match the local listener":
-      "Hostヘッダー と ローカルリスナー が一致しません。",
+      "Hostヘッダーとローカルリスナーが一致しません。",
     "Input is not a render API key":
       "入力はレンダリング用APIキーではありません。",
     "Installation directory exists without managed state and will be preserved":
@@ -75,7 +75,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     "Local setup endpoint was not found":
       "見つかりません：ローカルセットアップのエンドポイント",
     "Local setup operation failed":
-      "ローカルセットアップ：処理に失敗しました。",
+      "ローカルセットアップに失敗しました。",
     "Local setup session is required": "必須：ローカルセットアップのセッション",
     "Loopback access is required": "必須：ループバック経由のアクセス",
     "Managed command launcher is current":
@@ -83,11 +83,11 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     "Managed installation state has an unsupported format":
       "管理下のインストール状態：認識できない形式です。",
     "Managed installation state is not a regular file":
-      "管理下のインストール状態 は通常のファイルではありません。",
+      "管理下のインストール状態は通常のファイルではありません。",
     "Managed installation state is not valid JSON":
-      "管理下のインストール状態 は 有効なJSON で指定してください。",
+      "管理下のインストール状態は有効なJSONで指定してください。",
     "Managed installation state must be owned by the current user and not group/world writable":
-      "管理下のインストール状態 は現在のユーザーが所有し、グループや他のユーザーに書き込みを許可しないでください。",
+      "管理下のインストール状態は現在のユーザーが所有し、グループや他のユーザーに書き込みを許可しないでください。",
     "Managed installation state was not found":
       "管理下のインストール状態：見つかりません。",
     "Multi-disk or malformed ZIP archives are not supported":
@@ -99,7 +99,7 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     "Open client settings with: n624-latex setup":
       "クライアント設定を開くコマンド：n624-latex setup",
     "Origin does not match the local setup UI":
-      "Originヘッダー と ローカル設定画面 が一致しません。",
+      "Originヘッダーとローカル設定画面が一致しません。",
     "Protected credential file is present":
       "保護された認証情報ファイル：存在します。",
     "Render API credential is not configured": "未設定：Render APIの認証情報",
@@ -107,10 +107,10 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
       "レンダリング用APIの認証情報は環境変数から取得します。",
     "Request URL is invalid": "不正な値：リクエストURL",
     "Request body is not valid JSON":
-      "リクエスト本文 は 有効なJSON で指定してください。",
+      "リクエスト本文は有効なJSONで指定してください。",
     "Request body is too large": "サイズ上限超過：リクエスト本文",
     "Request body must be a JSON object":
-      "リクエスト本文 は JSONオブジェクト で指定してください。",
+      "リクエスト本文はJSONオブジェクトで指定してください。",
     "Setup Web UI did not receive a TCP address":
       "セットアップのWeb画面にTCPアドレスが割り当てられませんでした。",
     "The stored DPAPI credential could not be decrypted by this Windows account":
@@ -118,9 +118,9 @@ const translations: Partial<Record<DisplayLocale, () => Catalog>> = {
     "The stored DPAPI credential file could not be read":
       "保存済みのDPAPI認証情報ファイルを読み込めませんでした。",
     "Windows DPAPI credential storage failed":
-      "Windows DPAPI認証情報の保存：処理に失敗しました。",
+      "Windows DPAPI認証情報の保存に失敗しました。",
     "Windows DPAPI credential verification failed":
-      "Windows DPAPI認証情報の検証：処理に失敗しました。",
+      "Windows DPAPI認証情報の検証に失敗しました。",
     "Windows PowerShell could not initialize or complete the DPAPI operation":
       "Windows PowerShellでDPAPIの処理を初期化または完了できませんでした。",
     "Windows installation and bin directories must be absolute paths without quotes, semicolons or control characters":

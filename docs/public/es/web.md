@@ -6,11 +6,13 @@ description: Crea un PDF a partir de un archivo TeX o ZIP y consulta los resulta
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "d2dee017dd2c"
-translatedFrom: "558ed87fc42a"
+revision: "2268e703e998"
+translatedFrom: "1fdb94c4ef7e"
 ---
 
 ## Crear un PDF en el navegador {#ブラウザでpdfへ変換}
+
+**Parada de emergencia** — Se bloquean las nuevas solicitudes, las consultas y las descargas. Las transferencias se detienen. Los trabajos en curso vuelven a la cola hasta que un administrador reanude el servicio. Incluso con una parada breve, las vistas previas, las revisiones de PDF y las pruebas de documentos vuelven a la cola.
 
 1. Abre la [aplicación web](/app/) e inicia sesión con el método que te indique el administrador.
 2. Selecciona los archivos o arrástralos a la página.
@@ -22,9 +24,13 @@ translatedFrom: "558ed87fc42a"
    - Antes de la subida, el navegador comprueba si faltan archivos. Si falta alguno, muestra el archivo y la línea que lo mencionan. Pulsa **Añadir archivo** para colocarlo en la ruta prevista o continúa con la conversión. La comprobación puede pasar por alto nombres generados con macros.
 4. Pulsa **Convertir a PDF**. Al finalizar, la página de resultados muestra el PDF y las vistas previas de las páginas.
 
+Elige una carpeta o ZIP y pulsa **Subir sin convertir** para guardar un Source temporal sin crear un proyecto ni un trabajo. Puedes filtrar el historial por estado.
+
 Los trabajos con estado desconocido cuentan para el límite de tres. Si quedan documentos en espera, pulsa **Reenviar** cuando vuelva la conexión. El navegador reanudará la consulta de los trabajos aceptados.
 
 Para usar otro motor en lugar de LuaLaTeX, selecciónalo en **Destino y opciones de salida → Motor**. El [entorno de renderizado](/app/environment/) indica qué motores están disponibles y si se han verificado las salidas PDF, SVG y la posición de los SVG. pLaTeX y upLaTeX requieren la colección de japonés en el servidor.
+
+**[Fuentes adicionales](/app/fonts/)** — Indica la versión, el nombre y el texto completo de la licencia al subir la fuente. Elígela en las opciones de conversión o al guardar una revisión en el editor. Solo los administradores pueden compartir fuentes. Se requiere LuaLaTeX o XeLaTeX. Las fuentes variables requieren LuaLaTeX. Hasta 16 archivos y 64 MiB en total. Guarda la revisión para usar estas fuentes en la próxima vista previa. Los trabajos existentes conservan esta versión. Desactivarla impide nuevas conversiones. No se puede borrar si la usa un trabajo o revisión.
 
 ## Editar un documento en el navegador {#ブラウザーで文書を編集する}
 
@@ -57,6 +63,12 @@ Al principio solo se genera la vista previa PNG de la primera página. Las demá
 - En **[Entorno de renderizado](/app/environment/)** puedes buscar los paquetes de LaTeX y las fuentes disponibles en el servidor.
 
 El historial se actualiza automáticamente. El PDF, la vista previa y el registro pueden caducar por separado. Las conversiones caducadas permanecen hasta que caduque la entrada. Las eliminadas desaparecen. Si falla la conversión, consulta el mensaje original. En las revisiones guardadas, el enlace del archivo y la línea abre el editor.
+
+Abre una conversión del historial. Los detalles indican la duración de cada etapa y señalan los archivos y las fuentes declarados por el documento. El JSON incluye todos los registros. Compara dos PDF del mismo proyecto. Los metadatos, el texto extraído y las imágenes de páginas se comprueban por separado. Los datos sin comprobar no cuentan como coincidencias. Abre las páginas distintas en ambas vistas previas.
+
+El propietario puede ver el motivo y el plazo de conservación en la conversión y el proyecto. Antes de guardar un cambio, comprueba en la vista previa cuántos resultados caducarán de inmediato.
+
+Abre el proyecto para las conversiones nuevas o los detalles de un resultado sin protección para cambiar solo ese resultado. En **Conservación (horas)**, introduce un entero dentro del límite o elige **Heredar duración**. Cada resultado hereda la duración del proyecto. En Almacenamiento no se pueden eliminar las versiones finales ni los resultados conservados por separado.
 
 Cuando caduque el resultado, puede repetir la conversión desde el historial si la entrada original y el trabajo siguen disponibles y conserva el permiso para convertir.
 

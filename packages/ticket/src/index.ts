@@ -24,6 +24,14 @@ export type JobTicketAuthScope = (typeof jobTicketAuthScopes)[number];
 
 const JOB_TICKET_TTL_SECONDS = 1800;
 
+function permitsJobChanges(scopesJson: string): boolean {
+  const scopes: unknown = JSON.parse(scopesJson);
+  return (
+    Array.isArray(scopes) &&
+    (scopes.includes("render:create") || scopes.includes("admin:*"))
+  );
+}
+
 export interface TicketSubject {
   jobId: string;
   userId: string;
@@ -193,9 +201,16 @@ export class TicketService {
     authScope: JobTicketAuthScope,
     ttlSeconds = JOB_TICKET_TTL_SECONDS,
   ): Promise<string> {
+    const readOnly =
+      authScope === "render:read:own" &&
+      !permitsJobChanges(
+        this.database.apiKeys.get(subject.apiKeyId)?.scopes_json ?? "[]",
+      );
     return this.sign(
       subject,
-      ["status", "download", "cancel", "delete"],
+      readOnly
+        ? ["status", "download"]
+        : ["status", "download", "cancel", "delete"],
       ttlSeconds,
       { auth_scope: authScope },
     );
@@ -291,7 +306,7 @@ export class TicketService {
       .get(claims.jti, nowIso());
     if (revokedJti !== undefined)
       throw new AppError("TICKET_REVOKED", "Ticket is revoked", 401);
-    this.revalidateSubject(claims);
+    this.revalidateSubject(claims, requiredScope);
     return claims;
   }
 
@@ -392,7 +407,10 @@ export class TicketService {
       .sign(this.activeKey.secret);
   }
 
-  private revalidateSubject(claims: TicketClaims): void {
+  private revalidateSubject(
+    claims: TicketClaims,
+    requiredScope: TicketScope,
+  ): void {
     const row = jobTicketCredential(this.database.raw, claims);
     if (row === undefined || row.status === "deleted")
       throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
@@ -408,6 +426,17 @@ export class TicketService {
         401,
       );
     }
+    // A renewed ticket may predate a reduction of the owning key's grants.
+    if (
+      claims.auth_scope === "render:read:own" &&
+      (requiredScope === "cancel" || requiredScope === "delete") &&
+      !permitsJobChanges(row.scopes_json)
+    )
+      throw new AppError(
+        "TICKET_SCOPE_MISSING",
+        "Ticket scope is insufficient",
+        403,
+      );
     if (
       row.user_sv !== claims.user_security_version ||
       row.sa_sv !== claims.service_account_security_version

@@ -12,7 +12,7 @@ hold. Dates use the registry retention calendar in UTC.
 Retention deletes GHCR versions by digest once all their tags and references
 allow deletion. A digest pin is usable for as long as the registry retains that
 version. Local Runtime, the TeX Live CI mirror and VPS backups have their own
-retention policies.
+retention policies. A revision tag stays for 14 days from its publication.
 
 Project Base deletion uses the `registry-maintenance` job under the advisory
 publication lock. Its dedicated classic token needs package Admin for the
@@ -77,6 +77,123 @@ transfer, receipt verification, failed-run cleanup and migration boundaries.
 Signed ARM host update/recovery acceptance is a separate mandatory release gate;
 passing the app's native unit tests alone does not certify an ARM deployment.
 
+## Base revisions
+
+`YYYY-MM-DD` names the first Base of a TeX Live snapshot. When the same snapshot
+needs other build inputs, such as newer Debian packages, the daily workflow
+publishes `YYYY-MM-DD-r2`, then `-r3`. It never rewrites a published tag, and
+the current Weekly and Monthly tags keep their Base.
+
+The build inputs are the Base Dockerfile with its Debian image digest and APT
+snapshot, the Debian installer, the two TeX Live helpers and the profile
+generator. `deploy/ci/base-build-inputs.mjs` hashes them into the image label
+`jp.n624.latex-renderer.base-inputs-sha256`. Matching inputs reuse the newest
+published Base of that snapshot. A Base without the label keeps its former
+date-only identity on ordinary runs. For an emergency build with `verify_cves`,
+an unlabeled image cannot prove matching inputs. The planner allocates a new
+dual-native revision instead.
+
+The publisher records each new or revalidated Daily digest under
+`refs/tags/ghcr-daily/YYYY-MM-DD` using the same atomic claims as revisions.
+Protect those refs from updates and deletion. If the Daily disappears after
+a claim, a subsequent build receives a revision. Before cutover, backfill
+historical Daily pins from reviewed evidence as for period tags above.
+A previously deleted, unrecorded tag cannot be recovered from its date. Each Base also records its Debian image digest, APT
+snapshot and source commit as labels.
+
+The Git tag `ghcr-revision/<tag>` records the digest before the GHCR tag is
+written. The number stays taken after retention removes the image or a
+publication stops halfway. A digest that differs from its record stops the
+workflow.
+
+Only runs on `main` publish. A dispatch from another branch needs
+`publish=false`. When a publishing run plans a new revision, its commit must
+also be the current head of `main`, so a re-run of an old run cannot replace
+newer inputs. Start a new run instead. A merge after the planning step does not
+affect the run, and **Re-run failed jobs** keeps the finished plan. A re-run that
+reuses a published Base works with any `main` commit.
+
+To publish an urgent Debian fix without waiting for the next daily run, merge
+the reviewed pin update, then dispatch `renderer-image-daily` on `main` with
+`texlive_date=latest` and `publish=true`. Every native validation, scan and
+anonymous pull still applies before `latest` advances. Supply the comma-separated Debian
+CVE IDs in `verify_cves` for a claimed remediation. Both platforms must stop
+reporting those IDs, including suppressed results. Verify the installed and
+fixed package versions and applicability before signing. Absence alone cannot
+establish a fix. Do not sign an unverified or failed build.
+
+## Vulnerability scans
+
+The daily workflow scans each native Base before it creates the publication
+receipt. The report lists every severity, including findings without a fix.
+Ordinary findings do not stop publication. A CVE explicitly claimed as fixed must pass the targeted check. A failed scan, an unrecognized package
+database or a vulnerability database at least 72 hours old does, because the
+result would be unknown.
+
+`renderer-image-scan` checks every retained public Base again each day at
+02:23 UTC. It downloads only the two Debian layers, verifies their digests and
+scans tags with the same digest, and digests with the same packages, once. The
+job summary and a 30-day artifact hold the counts, findings, image digests,
+scan time and database time. An image that cannot be read, recognized or scanned
+is listed there as not scanned. The other images are still scanned, and the job
+fails after it has written the report.
+
+Both scans cover Debian packages only. They do not cover TeX Live packages or
+the application dependencies in them, such as JAR files. Compare the TeX Live
+snapshot with upstream announcements separately, and never read a report
+without findings as proof that TeX Live is unaffected.
+
+Check TeX Live announcements manually each day, including engine and package
+revisions against the installed inventory. Record the upstream reference,
+affected versions and reviewer in the maintenance record. Review Debian CVEs
+and dependency alerts (including GHSA) against deployed versions. Prioritize
+active exploitation at any severity, then affected Critical and High issues,
+especially engines, file processing and isolation. Schedule other findings
+with normal maintenance. For an unfixed issue, assess exposure and mitigation,
+publish affected scope and revisit it daily. Follow SECURITY.md for private reports.
+Application fixes need a reviewed Stable release. Host administrators patch
+Docker and the kernel separately. Revalidate the local Runtime after a Base change.
+
+Record each reviewed exception in the `vulnerabilities` array in
+`deploy/security/renderer-base.trivyignore.yaml` using the JSON subset of YAML.
+Include `id`, `statement` (specific evidence and rationale, over 20 characters),
+`reviewed_at` and `expired_at` (UTC YYYY-MM-DD). Reviews last at most 90 days.
+The exclusion ends at the start of the expiry date. Reassess before renewing.
+The scanner rejects malformed reviews and reports suppressed findings.
+
+The scan receipt binds the Docker ID, scan time, database time and SHA-256
+hashes of the report and CycloneDX SBOM to the native manifest. Publication
+checks both receipts and promotion rechecks the older database timestamp.
+Restart native validation when evidence ages out. The separate
+`renderer-image-notice` workflow updates or reopens one bot-owned review issue
+for main-branch findings and failed publication, scan or advisory runs.
+Completions queue behind one writer. The first report opens the issue and
+later reports add comments, preserving earlier attempts and triage edits.
+Inspect the linked reports, including failures to download the database.
+Close the issue after triage. A clean run never closes outstanding work.
+The notifier reads job metadata only. Enable repository Issues and allow
+the dedicated job to update them.
+
+For a separate host check, run the following after Runtime validation and
+daily from an operator timer with the worker's rootless Docker environment.
+Use a reviewed Trivy installation, a private writable report directory and
+the full `current.runtimeImageId` from `n624-latex admin tex status`. Refresh
+the ID on every run. The command uses only the local Docker image and applies
+no Base exceptions. Monitor the exit status and report timestamp separately
+from the manager's signed advisory check. Missing, failed or overdue reports
+leave coverage unknown.
+
+```sh
+node deploy/ci/scan-base-vulnerabilities.mjs runtime "$report_dir/runtime.json" "$runtime_image_id"
+```
+
+The same workflow compares the pinned Debian image and APT snapshot with
+upstream and shows the matching new pair in its summary. Update both pins in
+both renderer Dockerfiles in one reviewed change when the upstream content
+changes. Routine Docker pull requests are disabled. The daily publisher
+checks both pinned platform creation dates against the APT snapshot.
+The workflow never edits the pins.
+
 ## Server image update policy
 
 The Image Manager's authenticated loopback API accepts
@@ -115,7 +232,20 @@ publication. A refresh resolves the selected tag to a registry digest before
 pulling. It keeps the active Base when a period image has an older snapshot,
 and skips activation when the resolved digest and local Runtime are current.
 An explicit normal mode keeps the active Base during application reconciliation.
+A period image with the same TeX Live date is also skipped when its Debian
+snapshot is older, so changing to Weekly does not undo a newer revision.
+
+Select a revision with `{"mode":"revision","value":"2026-12-03-r2"}`,
+`n624-latex admin tex apply --image 2026-12-03-r2`, or the date field in Admin.
+The manager checks the tag against its Git record and saves the selection by
+digest, which older managers can also read. A revision has no local rebuild,
+because its Debian packages belong to the published Base.
+
 `GET /v1/state` reports the saved policy and its effective normal refresh mode.
+`current.debianSnapshot` and, for newer Bases, `current.debianImageDigest`
+identify the Debian content. `GET /v1/operations` and
+`n624-latex admin tex history` list the last 50 retained operations with their
+reason (`manual`, `normal`, `security`, `reconcile` or `rollback`) and result.
 `desired.selector` records the saved manual selection, while `current` records
 the applied selector, Base digest and update reason.
 
@@ -132,11 +262,16 @@ has the following fields.
 | Field | Meaning |
 | --- | --- |
 | `id`, `cves` | Unique advisory ID and array of CVE IDs |
+| `severity` | Optional `CRITICAL`, `HIGH`, `MEDIUM`, `LOW` or `UNKNOWN`. Omission displays as unknown. Severity never authorizes installation. |
 | `affected` | Either `{"digests":["sha256:…"]}` or `{"snapshotRange":{"from":"2026-11-30","through":"2026-12-02"}}` (both dates inclusive) |
 | `fixedDigest` | Optional exact project Base index digest approved for this fix. Omit the field while a fix is unavailable. A matching fixed digest is excluded from that entry's affected range. |
 | `publishedAt`, `expiresAt` | UTC ISO timestamps with milliseconds. A fix can be offered for up to 90 days after publication. |
 | `supersedes` | Optional IDs of earlier entries replaced by this entry. List those entries first and include their CVEs. |
 | `withdrawsAffectedScope` | Optional subset of `supersedes`. Use only when the review approves dropping part of an earlier entry's affected scope. Without this field, each superseded digest list or snapshot range must be fully covered. |
+
+A `snapshotRange` covers every revision of its dates except the fixed digest.
+Use `digests` for a snapshot with revisions, so that a later revision which
+keeps the fix is not listed as affected.
 
 Include every previously published entry unchanged. Append a new advisory to
 extend, correct or replace earlier evidence. When a fixed Base passes the
@@ -144,6 +279,14 @@ native publication checks and a maintainer confirms remediation of every
 listed CVE on amd64 and arm64, append an entry with the fixed digest that
 supersedes the affected-only entry and preserves its affected scope. Use a
 common fixed digest when several advisories affect the same Base.
+Prefer a revision of the current TeX Live date. The manager uses available
+date and revision tags to prioritize matching signed candidates. If those
+tags have expired it can still validate a signed digest. No backport is guaranteed.
+The Admin state lists severity and fresh signed candidate digests on
+`runningAffectedImage.advisories` and flags a known affected previous Base in
+`rollbackAffectedImage`. A candidate must still pass local validation and
+coverage checks. Disabling security updates keeps previously known warnings
+and stops automatic catalog checks. Check the public reports separately.
 For each active fix, CI confirms the public GHCR digest has an amd64/arm64
 index and validates each platform's Base provenance.
 The dedicated workflow signs the catalog with GitHub Artifact Attestations and
@@ -205,11 +348,10 @@ and target Base digests, signed catalog commit and digest, and activation
 target and outcome. Signed refresh also records pull and validation outcomes.
 The manager records authorization before attempting a signed fix pull.
 
-Runtime builds and rendering both use the worker account's rootless Docker
-daemon. The Image Manager trusts the account and daemon when it records evidence
-that a locally built Runtime uses the signed fix. If either is compromised,
-that evidence is unreliable because the same daemon also runs the Runtime. A
-manager-owned builder is planned in [issue #553](https://github.com/n624-dev/latex-renderer/issues/553).
+By default the worker's rootless Docker daemon builds and runs the Runtime.
+Signed-fix evidence then depends on the worker account and daemon. The optional
+[Image Manager builder](runtime-builder.md) verifies the build in a separate
+store. Rendering still depends on the worker and its daemon.
 
 ## Base validation
 

@@ -512,7 +512,15 @@ async function startAutomaticApply(call, release) {
  * held, for example by v1.3.3 finishing a failed operation or by a
  * maintenance timer. A refused request starts no operation.
  */
-async function startApply({ call, release, automatic, budgetMs, sleep, log }) {
+async function startApply({
+  call,
+  release,
+  automatic,
+  apply,
+  budgetMs,
+  sleep,
+  log,
+}) {
   let waitedMs = 0;
   for (let attempt = 1; ; attempt++) {
     assert(
@@ -522,7 +530,7 @@ async function startApply({ call, release, automatic, budgetMs, sleep, log }) {
     try {
       const { id } = automatic
         ? await startAutomaticApply(call, release)
-        : await call("/v1/apply", { version: release.version }, 202);
+        : await apply(release.version);
       assert(
         /^updop_[A-Za-z0-9_-]+$/.test(id),
         "Controller returned an invalid apply operation ID",
@@ -553,6 +561,7 @@ async function startApply({ call, release, automatic, budgetMs, sleep, log }) {
  *   release: { version: string, tag: string }, operationsRoot?: string,
  *   wait?: () => Promise<unknown>, timeoutMs?: number,
  *   receiptTransitionFrom?: string, automatic?: boolean,
+ *   adminApply?: (version: string) => Promise<{ id: string }>,
  *   lockBusyRetryMs?: number, sleep?: (ms: number) => Promise<unknown>,
  *   log?: (entry: Record<string, unknown>) => void }} options
  */
@@ -564,6 +573,7 @@ export async function requireAppliedOperation({
   timeoutMs = 75 * 60_000,
   receiptTransitionFrom = "",
   automatic = false,
+  adminApply,
   lockBusyRetryMs = 0,
   sleep = (ms) => setTimeout(ms),
   log = (entry) => console.log(JSON.stringify(entry)),
@@ -572,6 +582,7 @@ export async function requireAppliedOperation({
     call,
     release,
     automatic,
+    apply: adminApply ?? ((version) => call("/v1/apply", { version }, 202)),
     budgetMs: lockBusyRetryMs,
     sleep,
     log,
@@ -630,6 +641,21 @@ export async function verifySelectedUpdater(slots, release) {
   return { state, updater };
 }
 
+// Compare the whole signed envelope, including the packaged host tools.
+export async function verifyInstalledEnvelope(source, installed) {
+  const signedEnvelope = await readFile(
+    join(source, ".latex-renderer-updater.json"),
+  );
+  for (const path of [
+    join(installed.root, "envelope.json"),
+    "/opt/latex-renderer/current/.latex-renderer-updater.json",
+  ])
+    assert(
+      (await readFile(path)).equals(signedEnvelope),
+      `Updater envelope differs from the signed release: ${path}`,
+    );
+}
+
 export function verifyControllerIdentity(
   state,
   release,
@@ -660,17 +686,17 @@ export async function applyWithInstalledController({
   packagedReady = null,
   legacy = false,
   automatic = false,
+  adminApply,
 }) {
   // Releases through v1.7.8 are not managed. The package bootstrap has already
   // selected the target Updater when the first managed release is applied.
   const firstManaged =
     managedRelease(release.version) && !managedRelease(from.version);
   const expectedUpdater = firstManaged ? release : from;
-  const { updater: original } = await verifySelectedUpdater(slots, from);
+  await verifySelectedUpdater(slots, from);
   if (firstManaged && !packagedReady) await prepareInstalledHost(release, run);
-  const legacyVerifier =
-    !firstManaged &&
-    !Object.hasOwn(original.envelope.files, "deploy/scripts/host-tools.mjs");
+  // Both bootstrap and subsequent managed updates use the guarded launcher.
+  const legacyVerifier = !managedRelease(expectedUpdater.version);
   await withReleaseFixture(
     { ...release, latest: automatic },
     run,
@@ -682,7 +708,7 @@ export async function applyWithInstalledController({
         slots,
         expectedUpdater,
       );
-      if (firstManaged) {
+      if (!legacyVerifier) {
         assert.equal(before.candidate, null);
         assert(
           Object.hasOwn(
@@ -704,6 +730,7 @@ export async function applyWithInstalledController({
         release,
         receiptTransitionFrom: receiptTransition ? from.version : "",
         automatic,
+        adminApply,
         lockBusyRetryMs: 60_000,
       });
       assert.equal(committed.lastOperationId, operation.id);

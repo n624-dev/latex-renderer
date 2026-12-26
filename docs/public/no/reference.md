@@ -4,10 +4,10 @@ category: Drift og utvikling
 title: Referanse for drift og utvikling
 description: Lagring og gjenoppretting av klientutdata, MCP-autentisering og migrering av eldre installasjoner.
 navOrder: 90
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "fe5e5d8b0326"
-translatedFrom: "e55c8399e38c"
+revision: "5037d7937eed"
+translatedFrom: "1734118f29ea"
 ---
 
 ## Lagre og gjenopprett resultater {#成果物の保存-復旧の仕様}
@@ -210,7 +210,7 @@ Ved oppgradering fra v1.7.4 til og med v1.7.8 må du først kjøre forhåndskont
 > - **Sletting av prosjekt.** Når slettingen er fullført, forsvinner prosjektet. Samme transaksjon sletter utkastet, endringsbeskrivelser, notater fra PDF-gjennomgang og dokumentvilkår som ingen endring eller gjennomgang viser til. Teksten i vilkår med referanser og revisjons-, gjennomgangs- og auditposter beholdes. For prosjekter slettet før migrering 034 gjør planlagt opprydding det samme for opptil 100 prosjekter per kjøring.
 > - **Inndatafiler og kvote.** ZIP-filer som aktive revisjoner, utkast eller beholdte jobber bruker, kan beholdes etter utløp. Etter utløp kan automatisk opprydding fjerne ZIP-filen når aktive referanser og beskyttelse for sikkerhetskopiering opphører. Hvis en administrator ber om en tillatt sletting av inndata, fjerner oppryddingen filen. Prosjektmetadata er utenfor kvoten. Størrelsen på inndata teller frem til filen er slettet.
 > - **Databaserader for inndata.** En rad kan som standard ryddes 30 dager etter at filen er slettet (`SOURCE_HISTORY_RETENTION_DAYS`). Opprydding fjerner opptil 1 000 rader per kjøring. Referanser fra revisjoner av slettede prosjekter eller gyldige poster for gjentatte forespørsler gjør at raden beholdes. Rader med slettede filer bruker ingen kvote.
-> - **Gjenoppretting.** Brukere kan ikke angre sletting av et prosjekt. Planlagte sikkerhetskopier inneholder databasen og ZIP-filene som aktive revisjoner, utkast og pågående forhåndsvisninger trenger. Tidligere sikkerhetskopier kan inneholde dataene som fantes da de ble tatt, så lenge kopiene beholdes.
+> - **Gjenoppretting.** Brukere kan ikke angre sletting av et prosjekt. Tidligere sikkerhetskopier kan inneholde dataene som fantes da de ble tatt, så lenge kopiene beholdes. [Opprett, kontroller og gjenopprett sikkerhetskopier](/no/docs/backups/)
 
 ## Grensesnittspråk {#表示言語}
 

@@ -4,6 +4,7 @@ import { open, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { requestSignal } from "@latex-renderer/database";
 import { AppError } from "@latex-renderer/shared";
 import {
   sourceZipChunks,
@@ -18,7 +19,9 @@ export type SourceZipLimits = ZipLimits & { maxArchiveBytes: number };
 
 export async function sha256File(path: string): Promise<string> {
   const hash = createHash("sha256");
-  for await (const chunk of createReadStream(path) as AsyncIterable<Buffer>)
+  for await (const chunk of createReadStream(path, {
+    signal: requestSignal(),
+  }) as AsyncIterable<Buffer>)
     hash.update(chunk);
   return hash.digest("hex");
 }

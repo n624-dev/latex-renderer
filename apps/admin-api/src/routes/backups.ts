@@ -150,8 +150,7 @@ function requestBackup(
   return { response, closed };
 }
 
-export function createBackupsRouter(deps: AdminDependencies): Hono {
-  const router = new Hono();
+export function createBackupControls(minFreeStorageBytes: number) {
   // latex-renderer-backup-control.socket refuses a fifth connection. At most
   // three are used here. Reads have their own queue, so slow reads never delay
   // a change.
@@ -185,11 +184,25 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
       reads.clear();
     }
   };
+  return {
+    change,
+    changeQueue,
+    status: () =>
+      read("status", (timeoutMs) => requestBackup(timeoutMs, "status")),
+    retention: (proposedPolicy?: z.infer<typeof limits>) =>
+      read(`retention ${JSON.stringify(proposedPolicy)}`, (timeoutMs) =>
+        requestRetention(timeoutMs, minFreeStorageBytes, proposedPolicy),
+      ),
+  };
+}
+
+export function createBackupsRouter(deps: AdminDependencies): Hono {
+  const router = new Hono();
+  const { change, changeQueue, status, retention } =
+    deps.backupControls ?? createBackupControls(deps.minFreeStorageBytes);
   router.get("/status", async (c) => {
     await requireOwnerActor(deps, c, "admin:system:read");
-    return c.json(
-      await read("status", (timeoutMs) => requestBackup(timeoutMs, "status")),
-    );
+    return c.json(await status());
   });
   for (const action of ["create", "verify"] as const) {
     router.post(`/${action}`, async (c) => {
@@ -218,11 +231,7 @@ export function createBackupsRouter(deps: AdminDependencies): Hono {
       query.length === 0
         ? undefined
         : parse(proposal, Object.fromEntries(query));
-    return c.json(
-      await read(`retention ${JSON.stringify(proposedPolicy)}`, (timeoutMs) =>
-        requestRetention(timeoutMs, deps.minFreeStorageBytes, proposedPolicy),
-      ),
-    );
+    return c.json(await retention(proposedPolicy));
   });
   router.post("/retention", async (c) => {
     const actor = await requireOwnerActor(deps, c, "admin:system:write");

@@ -15,7 +15,11 @@ import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
-import type { RendererRelayDownloadTarget } from "../packages/contracts/src/renderer-relay.js";
+import {
+  rendererRelayOperationPath,
+  rendererRelayDownloadPath,
+  type RendererRelayDownloadTarget,
+} from "../packages/contracts/src/renderer-relay.js";
 import { expect, it, vi } from "vitest";
 import { createGateway } from "../apps/public-mcp-gateway/src/gateway.js";
 import { HttpsCredentialKeys } from "../apps/public-mcp-gateway/src/https-credential-keys.js";
@@ -136,7 +140,22 @@ it("keeps payloads out of gateway logs during requests and failed download strea
   using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   using error = vi.spyOn(console, "error").mockImplementation(() => {});
   using debug = vi.spyOn(console, "debug").mockImplementation(() => {});
-  using upstream = vi.spyOn(httpsJson, "requestHttpsJson");
+  // Discovery and active downloads also probe the Renderer's availability.
+  // A periodic probe must never consume a queued download chunk.
+  const upstream = vi.fn<httpsJson.HttpsJsonClient>();
+  const probes: { id: string | undefined; operation: unknown }[] = [];
+  using httpsRequest = vi
+    .spyOn(httpsJson, "requestHttpsJson")
+    .mockImplementation((input) => {
+      if (input.url.pathname === rendererRelayOperationPath) {
+        const { operation } = JSON.parse(input.body?.text ?? "{}") as {
+          operation: unknown;
+        };
+        probes.push({ id: currentGatewayRequestId(), operation });
+        return Promise.resolve({ available: true });
+      }
+      return upstream(input);
+    });
   const allowRegistration = vi.fn(() => true);
   const gateway = createGateway({
     origin,
@@ -303,11 +322,28 @@ it("keeps payloads out of gateway logs during requests and failed download strea
     expect(upstreamRequestIds.slice(0, 2)).toEqual([downloadId, downloadId]);
     await expect(download()).rejects.toThrow();
     expect(upstream).toHaveBeenCalledTimes(4);
+    expect(httpsRequest.mock.calls).toHaveLength(4 + probes.length);
+    for (const [input] of upstream.mock.calls)
+      expect(input.url.pathname).toBe(rendererRelayDownloadPath);
+    for (const { operation } of probes)
+      expect(operation).toEqual({
+        method: "tools/call",
+        name: "check_renderer_availability",
+        arguments: {},
+      });
+    expect(probes.map(({ id }) => id)).toEqual(
+      expect.arrayContaining([
+        requestIds[2],
+        downloadId,
+        upstreamRequestIds[2],
+      ]),
+    );
 
     expect(upstreamRequestIds.slice(2)).toEqual([
       expect.any(String),
       expect.any(String),
     ]);
+    expect(upstreamRequestIds[3]).toBe(upstreamRequestIds[2]);
     expect(upstreamRequestIds[2]).not.toBe(downloadId);
     expect(new Set(requestIds).size).toBe(requestIds.length);
     const requestLogs = info.mock.calls

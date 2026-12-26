@@ -12,6 +12,8 @@ import { showInitialLoadError } from "./errors.js";
 
 import { clearCsrfToken, recoverSession } from "./api.js";
 
+const recoverableInputs =
+  "#app-render-form,#app-environment-search,.png-size dialog[open],.output-retention[open],.pdf-comparison[open]";
 const suspended = new Set<() => void>();
 let recovery: ReturnType<typeof recoverSession> | undefined;
 
@@ -42,9 +44,7 @@ function connectionNotice() {
         : state === "forbidden"
           ? "accessToThisConversionResultHas"
           : "offline";
-    const inputs = !!document.querySelector(
-      "#app-render-form,#app-environment-search,.png-size dialog[open]",
-    );
+    const inputs = !!document.querySelector(recoverableInputs);
     bar.innerHTML = `<div class="notice" data-icon="${recovered ? "success" : "warning"}"><div><strong>${m(label)}</strong>${!recovered && date ? `<br>${m("lastRead", { date })}` : ""}${login ? `<div class="actions"><a class="btn primary" ${inputs ? 'target="_blank" rel="noopener"' : ""} href="${escape(loginLink())}">${m("login")}</a></div>` : ""}</div></div>`;
     if (recovered)
       timer = setTimeout(() => {

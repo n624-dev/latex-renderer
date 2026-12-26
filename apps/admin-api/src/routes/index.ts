@@ -3,6 +3,7 @@ import { appendSetCookies } from "@latex-renderer/auth";
 import { requireActor } from "../auth/actor.js";
 import type { AdminDependencies } from "../types.js";
 import { createBackupsRouter } from "./backups.js";
+import { createNotificationsRouter } from "./notifications.js";
 import { createApiKeysRouter } from "./api-keys.js";
 import { createJobsRouter } from "./jobs.js";
 import { createServiceAccountsRouter } from "./service-accounts.js";
@@ -58,6 +59,7 @@ export function createAdminV1Router(deps: AdminDependencies): Hono {
   r.route("/tex-environment", createTexEnvironmentRouter(deps));
   r.route("/updates", createUpdatesRouter(deps));
   r.route("/backups", createBackupsRouter(deps));
+  r.route("/notifications", createNotificationsRouter(deps));
   r.route("/audit-logs", createAuditRouter(deps));
   return r;
 }

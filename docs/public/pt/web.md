@@ -6,11 +6,13 @@ description: Crie um PDF a partir de um arquivo TeX ou ZIP e consulte resultados
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "ad34a7361822"
-translatedFrom: "558ed87fc42a"
+revision: "5b3bb9e76cbe"
+translatedFrom: "1fdb94c4ef7e"
 ---
 
 ## Converter arquivos em PDF {#ブラウザでpdfへ変換}
+
+**Parada de emergência** — Novas solicitações, consultas e downloads são bloqueados. As transferências param. Os trabalhos em andamento voltam à fila até que um administrador retome o serviço. Mesmo com uma parada breve, as prévias, as verificações de PDF e os testes de documentos voltam à fila.
 
 1. Abra o [aplicativo web](/app/) e entre pelo método indicado pelo administrador.
 2. Selecione os arquivos ou arraste-os para a página.
@@ -22,9 +24,13 @@ translatedFrom: "558ed87fc42a"
    - Antes do envio, o navegador verifica se faltam arquivos. Para cada arquivo ausente, mostra o arquivo e a linha que fazem referência a ele. Clique em **Adicionar arquivo** para colocá-lo no caminho esperado ou prossiga com a conversão. A verificação pode ignorar nomes criados com macros.
 4. Clique em **Converter para PDF**. Ao terminar, a página de resultados exibe o PDF e as prévias das páginas.
 
+Escolha uma pasta ou ZIP e selecione **Enviar sem converter** para salvar um Source temporário sem criar projeto ou tarefa. Filtre o histórico por estado.
+
 As tarefas com estado desconhecido contam para o limite de três. Se houver documentos em espera, clique em **Reenviar** quando a ligação for restabelecida. O navegador retoma a verificação das tarefas aceites.
 
 Para usar outro mecanismo além do LuaLaTeX, abra **Destino e opções de saída** e selecione **Motor**. O [ambiente de renderização](/app/environment/) mostra os mecanismos disponíveis e a verificação de PDF, SVG e posicionamento dos SVGs. O pLaTeX e o upLaTeX exigem a coleção de japonês no servidor.
+
+**[Fontes adicionais](/app/fonts/)** — Informe a versão, o nome e o texto completo da licença ao enviar. Escolha as fontes nas opções de conversão ou ao salvar uma revisão no editor. Só administradores podem compartilhá-las. Requer LuaLaTeX ou XeLaTeX. Fontes variáveis exigem LuaLaTeX. Até 16 arquivos e 64 MiB no total. Salve a revisão para usar as fontes na próxima prévia. Os trabalhos existentes mantêm esta versão. Desativá-la impede novas conversões. Não é possível excluir se um trabalho ou revisão a utiliza.
 
 ## Editar no navegador {#ブラウザーで文書を編集する}
 
@@ -57,6 +63,12 @@ Inicialmente só é gerada a prévia PNG da primeira página. As seguintes são 
 - Em **[Ambiente de renderização](/app/environment/)**, pesquise os pacotes LaTeX e as fontes disponíveis no servidor.
 
 O histórico é atualizado automaticamente. PDF, prévia e log podem expirar separadamente. Conversões expiradas ficam no histórico até o registro expirar. As excluídas desaparecem. Em caso de falha, veja a mensagem original. Nas revisões salvas, o link do arquivo e da linha abre o editor.
+
+Abra uma conversão no histórico. Os detalhes mostram a duração das etapas e identificam arquivos e fontes informados pelo documento. O JSON inclui todos os registros. Compare dois PDFs do mesmo projeto. Metadados, texto extraído e imagens das páginas são verificados separadamente. Itens não verificados não contam como iguais. Abra as páginas diferentes nas duas prévias.
+
+O proprietário pode ver o motivo e o prazo de retenção na conversão e no projeto. Antes de salvar uma alteração, confira na prévia quantos resultados expiram imediatamente.
+
+Abra o projeto para novas conversões ou os detalhes de um único resultado sem proteção. Em **Retenção (horas)**, digite um número inteiro dentro do limite ou escolha **Herdar duração**. O resultado herda a duração do projeto. A página de armazenamento impede a exclusão das versões finais e dos resultados mantidos separadamente.
 
 Quando o resultado expirar, você poderá repetir a conversão pelo histórico se a entrada original e a tarefa ainda estiverem disponíveis e você ainda tiver permissão para converter.
 

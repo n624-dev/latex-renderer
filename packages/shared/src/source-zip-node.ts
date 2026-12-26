@@ -2,6 +2,7 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import { AppError } from "./index.js";
+import { SourcePathIndex } from "./source-path.js";
 import {
   SourceZipWriter,
   sortZipFiles,
@@ -25,6 +26,17 @@ export async function* sourceZipChunks(
   tooLarge: () => Error,
   signal?: AbortSignal,
 ): AsyncGenerator<Uint8Array> {
+  const names = new SourcePathIndex();
+  for (const file of files) {
+    const path = file.path.replaceAll("\\", "/");
+    const conflict = names.add(path);
+    if (conflict !== undefined)
+      throw new AppError(
+        "ZIP_DUPLICATE_PATH",
+        `Source paths conflict when letter case and Unicode form are ignored: ${conflict}, ${path}`,
+        422,
+      );
+  }
   const writer = new SourceZipWriter(maximum, tooLarge);
   let bufferedBlocks = 0;
   for (const { file, name } of sortZipFiles(files, (file) => file.path)) {

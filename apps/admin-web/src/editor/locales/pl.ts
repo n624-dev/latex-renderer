@@ -2,6 +2,17 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    extraFonts: "Dodatkowe czcionki",
+    fontRequirement: "Wymagany LuaLaTeX lub XeLaTeX. Czcionki zmienne wymagają LuaLaTeX. Do 16 plików i łącznie 64 MiB.",
+    fontEmpty: "Brak dodatkowych czcionek.",
+    fontUnavailable: "Niedostępne",
+    fontUnknown: "Niezweryfikowane",
+    fontMore: "Wczytaj więcej",
+    fontLoadError: "Nie udało się wczytać. Spróbuj ponownie.",
+    fontPrivate: "Prywatna",
+    fontShared: "Udostępniona",
+    fontConflict: "Powtórzona nazwa pliku lub styl czcionki.",
+    fontPreview: "Zapisz wersję, aby użyć czcionek w następnym podglądzie.",
     symbols: "Symbole",
     more: "Więcej działań",
     main: "Główny",
@@ -30,13 +41,13 @@ export default {
     resources: "Oczekiwanie na zasoby serwera",
     missingMath: "Brak ogranicznika wzoru",
     checkMath: "Sprawdź znaki $ wokół wzoru.",
-    missingBrace: "Brak nawiasu zamykającego",
+    missingBrace: "Brak zamykającego nawiasu klamrowego",
     extraBrace: "Nadmiarowy nawias zamykający",
     checkBraces: "Sprawdź pary nawiasów klamrowych.",
     missingStart: "Brak początku dokumentu",
     checkStart:
       "Sprawdź, czy nie brakuje \\begin{document} i czy wcześniej nie ma tekstu.",
-    undefinedCommand: "Nieznane polecenie",
+    undefinedCommand: "Niezdefiniowane polecenie",
     checkCommand: "Sprawdź pisownię i wymagane pakiety.",
     original: "Oryginalny komunikat",
     stopped: "TeX zatrzymał się po podkreślonym tekście.",
@@ -143,6 +154,8 @@ export default {
     revisionSaved: "Wersja zapisana",
     engineSaved:
       "Silnik zapisany. Dostępne klasy dokumentów i czcionki mogą się zmienić.",
+    previewPage: "{format}, strona {page} z {total}",
+    previewFallback: "Nie można wyświetlić PDF. Wyświetlono PNG.",
     pdfUnavailable: "Nie udało się otworzyć podglądu PDF.",
     pngUnavailable: "Nie udało się załadować podglądu PNG.",
   },

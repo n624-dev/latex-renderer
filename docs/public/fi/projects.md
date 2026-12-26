@@ -6,8 +6,8 @@ description: Valitse lähetettävät tiedostot, tarkista rajoitukset ja määrit
 navOrder: 50
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "7ad20dff136f"
-translatedFrom: "c13ad4f9bc51"
+revision: "d75370996f01"
+translatedFrom: "d3f1ea8ca9cd"
 ---
 
 ## Projektin rakenne {#構成}
@@ -62,7 +62,7 @@ Lähdeluettelon käsittelytapa määritetään asiakirjassa. Perinteinen lähdel
 
 Verkkosovelluksessa (`/app/`) muunnetut asiakirjat tallennetaan projekteihin.
 
-- **Versioiden automaattinen tallennus.** Jokainen uusi sisällön, pääasiakirjan, moottorin ja tulostusmuotojen yhdistelmä tallentuu projektin versioksi. Aiemmat versiot säilyvät historiassa.
+- **Versioiden automaattinen tallennus.** Jokainen uusi sisällön, pääasiakirjan, moottorin ja tulostusmuotojen yhdistelmä tallentuu projektin versioksi. Aiemmat versiot säilyvät historiassa. Myös fonttivalinnan tai laatimisprofiilin muutos luo uuden version.
 - **Aiemman version muuntaminen.** Valitse **Muunna uudelleen**, niin käännös käyttää tallennettua asiakirjaa ja moottoria. Jos vaihdat tässä tulostusmuotoa, tulos lisätään saman version muunnoshistoriaan.
 - **Jakaminen ja poistaminen.** Verkkosovellus, komentorivityökalu, HTTP API ja MCP käyttävät samoja käyttäjäkohtaisia projekteja ja versioita. Projektin poistaminen piilottaa sen tietueen. Aiemmat syötteet ja tulokset siivotaan säilytysaikojen mukaisesti. Jos tarvitset heti täydellisen poiston, ota yhteys ylläpitäjään. Aktiivisten versioiden käyttämät syötteet lasketaan käyttäjän tallennuskiintiöön. Katso [jakaminen ja säilytys](/fi/docs/reference/#保存プロジェクトの共有-保持).
 
@@ -70,11 +70,39 @@ Versiovalikosta (…) näet muunnokset ja voit valita lopullisen version. Projek
 
 **[Tallennustila ja versioiden siivous](/app/storage/)** · Valitse tarvittaessa projekti ja poista vanhoja versioita. Versiot poistuvat heti ja pysyvästi. Tila vapautuu säilytysajan ja varmuuskopiosuojauksen päätyttyä.
 
+### Muuta tulosten säilytysasetuksia {#project-output-retention}
+
+`hours` asettaa uusien töiden säilytysajan. `inherit` palauttaa nykyisen oletuksen. Tarkista `plan.job` ennen yksittäisen työn muuttamista kentällä `target`. Lyhennetty aika voi päättyä heti.
+
+```json
+{"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
+```
+
+Tila koskee uusia töitä. Aiempi suojaus jatkuu poistoon asti. Lopullinen versio säilyy kaikissa tiloissa. Virhe tai osittainen onnistuminen ei korvaa viimeisintä onnistunutta tulosta. Vain suojatut tulokset varmuuskopioidaan. Lokeilla ja esikatseluilla on omat määräaikansa.
+
+- `timed` — Määräaikainen
+- `final` — Vain lopullinen versio (oletus)
+- `latest` — Saman käytännön mukaisista onnistuneista töistä säilytetään viimeksi vastaanotettu. Aiemmin vastaanotetun työn alkuperäinen määräaika säilyy, vaikka työ päättyisi myöhemmin. `immediate=true` — Kun uudempi työ onnistuu, edellinen tulos siirtyy poistojonoon, ellei se ole lopullinen versio tai sillä ole PDF-arviointia.
+- `all` — Kaikki onnistuneet
+- `individual` — Ota `individual` käyttöön ennen toimintoa `pin`. Toiminto `release` toimii kaikissa tiloissa.
+
+Jos ylläpitäjä estää uusien tulosten pitkäaikaissäilytyksen, nykyinen tila näkyy edelleen. Voit vaihtaa tilaan `timed` tai `final` ja lopettaa aiempien tulosten pitkäaikaissäilytyksen.
+
+Tarkista ja selitä vaikutukset. Toista vasta vahvistuksen jälkeen käyttäen arvoa `planHash`. Suojauksen poisto voi vanhentaa tulokset heti. `release-all` poistaa kaikki lisäsuojaukset. Lopullinen versio pysyy suojattuna.
+
+`{"change":"release-all"}` — Tarkista kaikkien sivujen summat kohdasta `plan.releaseAll` ennen projektin poistamista. Näet töiden määrän (`count`), tavumäärän (`bytes`) ja heti vanhenevien töiden määrän (`expireNow`). Tila ei muutu. Jos luettelo muuttuu, avaa esikatselu uudelleen.
+
+`GET` / `PATCH` — `/api/v1/projects/{projectId}/output-retention`, `/app/api/v1/projects/{id}/output-retention`.
+
+```json
+{"change":"pin","target":{"revisionId":"…","jobId":"…"}}
+```
+
 ### Projektin lopullinen versio {#project-final-version}
 
-Projektin omistaja voi merkitä tietyn tallennetun version päättyneen työn lopulliseksi, jos julkaistu PDF on yhä voimassa. PDF ja julkaistut SVG-tulosteet säilyvät ilman määräaikaa, kunnes valinta poistetaan. Poista valinta ennen projektin tai valitun työn poistamista. Valinnan poistaminen tai vaihtaminen palauttaa edellisen työn alkuperäisen määräajan, joka on saattanut jo umpeutua.
+Projektin omistaja voi merkitä tietyn tallennetun version päättyneen työn lopulliseksi, jos julkaistu PDF on yhä voimassa. PDF ja julkaistut SVG-tulosteet säilyvät ilman määräaikaa, kunnes valinta poistetaan. Erillinen suojaus säilyy, kun vaihdat lopullista versiota. Poista molemmat suojaukset ennen työn tai projektin poistamista tai SVG:n luomista uudelleen.
 
-Valitse verkkosovelluksen projektisivulla muunnoshistoriasta **Merkitse lopulliseksi** tai poista valinta painikkeella **Poista lopullinen valinta**. Ennen vaihtamista tai poistamista sivu pyytää vahvistamaan, että aiempien tiedostojen alkuperäinen määräaika palautuu. MCP:ssä valinta luetaan työkalulla `get_project_final_version` ja muutetaan työkalulla `update_project_final_version`. Muutokset suoran Remote MCP:n ja julkisen MCP:n kautta vaativat oikeuden `mcp:delete`. Tekoälyasiakkaan on selitettävä vaikutus ja saatava vahvistuksesi ennen valinnan vaihtamista tai poistamista.
+Valitse verkkosovelluksen projektisivulla muunnoshistoriasta **Merkitse lopulliseksi** tai poista valinta painikkeella **Poista lopullinen valinta**. Ilman muuta suojausta alkuperäinen määräaika tulee taas voimaan. Vanhentuneet tiedostot voidaan poistaa heti. MCP:ssä valinta luetaan työkalulla `get_project_final_version` ja muutetaan työkalulla `update_project_final_version`. Muutokset suoran Remote MCP:n ja julkisen MCP:n kautta vaativat oikeuden `mcp:delete`. Tekoälyasiakkaan on selitettävä vaikutus ja saatava vahvistuksesi ennen valinnan vaihtamista tai poistamista.
 
 Lue `selectionRevision` komennolla [`projects final`](/fi/docs/cli/#project-final-version). Anna arvo komennolle `projects mark-final` valinnan vaihtamiseksi tai komennolle [`projects unmark-final`](/fi/docs/cli/#project-final-version) sen poistamiseksi. Merkittäessä tunnisteen voi jättää pois vain, jos valintaa ei ole koskaan muutettu.
 
@@ -91,6 +119,8 @@ Taulukko koskee tavallisia töitä, jotka liittyvät tallennettuun versioon. Pro
 | Local MCP      | `render:read:own`              | Työn tunniste, joka on uusittu työn alkuperäisen avaimen kiertoketjuun kuuluvalla avaimella | Samat ehdot kuin työn tilan lukemisessa | Sama avainten kiertoketju. Peruutus ja poisto edellyttävät uusittua työn tunnistetta, uusi yritys `render:create`-oikeutta.                                                    |
 | HTTP API       | `render:read:own`              | Kyseiselle työlle voimassa oleva tunniste                                                   | Samat ehdot kuin työn tilan lukemisessa | Peruutus ja poisto edellyttävät voimassa olevaa työn tunnistetta. Uusi yritys edellyttää `render:create`-oikeutta ja työn alkuperäisen avaimen kiertoketjuun kuuluvaa avainta. |
 
+Peruminen tai poistaminen uusitulla lipulla vaatii avaimelta myös oikeuden `render:create`.
+
 Työn tunnisteen uusiminen HTTP:n kautta edellyttää `render:read:own`-oikeutta ja työn alkuperäisen avaimen kiertoketjuun kuuluvaa avainta. Työtä luotaessa tunniste voidaan myöntää `render:create`-oikeudella. Kun API-avain vaihdetaan tavanomaisessa avainkierrossa kierron seurannan käyttöönoton jälkeen, aktiivinen seuraaja-avain perii pääsyn omien oikeuksiensa rajoissa. Vanha avain ja sillä myönnetyt tunnisteet lakkaavat toimimasta. Saman palvelutilin erikseen myönnetyillä avaimilla voi lukuoikeudella tarkastella jaettua historiaa ja luontioikeudella luoda uusia töitä jaetuista versioista. Olemassa olevien töiden toiminnot kuuluvat alkuperäiseen kiertoketjuun. Pelkkä avaimen mitätöinti ei siirrä pääsyä. Käyttöoikeudet eivät myöskään siirry ennen seurannan käyttöönottoa tehdyissä avainkierroissa.
 
 Työn tilaa ja tulostiedostojen säilytysaikaa koskevat rajoitukset ovat edelleen voimassa. Luonnosten esikatseluilla on omat lukusääntönsä.
@@ -106,8 +136,8 @@ Editori näyttää käännöksen tilan ja esikatselun muokkauksen aikana.
 
 ## Lähetyksestä pois jätettävät tiedostot {#送信から除外されるもの}
 
-- **Automaattisesti pois jätettävät tiedostot.** Komentorivityökalu ohittaa `.git`- ja `.render`-kohteet sekä LaTeX-aputiedostot, kuten `.aux`. Se hylkää symboliset linkit.
-- **Tiedostot, joita ei tueta.** Siirrä tarpeettomat kansiot, kuten `node_modules`, projektin ulkopuolelle. Jos lähetät kansion, joka sisältää muita kuin sallittuja tiedostopäätteitä, työkalu näyttää polun ja pysähtyy. Jos haluat säilyttää projektissa esimerkiksi tiedoston `README.md` mutta jättää sen lähettämättä, lisää projektin juuressa olevaan tiedostoon `.latexrenderignore` rivi `README.md`. Palvelin tarkistaa samat tiedostopäätesäännöt ZIP-tiedostosta.
+- **Automaattisesti pois jätettävät tiedostot.** Komentorivityökalu ohittaa `.git`, `node_modules`, `.n624-latex.json`- ja `.render`-kohteet sekä LaTeX-aputiedostot, kuten `.aux`. Se hylkää symboliset linkit.
+- **Tiedostot, joita ei tueta.** Jos lähetät kansion, joka sisältää muita kuin sallittuja tiedostopäätteitä, työkalu näyttää polun ja pysähtyy. Jos haluat säilyttää projektissa esimerkiksi tiedoston `README.md` mutta jättää sen lähettämättä, lisää projektin juuressa olevaan tiedostoon `.latexrenderignore` rivi `README.md`. Palvelin tarkistaa samat tiedostopäätesäännöt ZIP-tiedostosta.
 - **Tuetut tiedostopäätteet** (kirjainkoolla ei ole merkitystä)
   `.tex`, `.sty`, `.cls`, `.bib`, `.bst`, `.csv`, `.dat`, `.txt`, `.png`, `.jpg`, `.jpeg`, `.pdf`
   `.bst`-tiedostot ovat BibTeXin lähdeluettelotyylejä. Ne voivat sijaita myös alikansioissa. Jos oman tyylisi tiedostopääte puuttuu luettelosta, kysy ylläpitäjältä ennen sen vaihtamista.
@@ -115,6 +145,7 @@ Editori näyttää käännöksen tilan ja esikatselun muokkauksen aikana.
 ## Rajoitukset {#制限}
 
 - **Tiedostomäärä.** Enintään 500.
+- Polussa voi olla enintään 10 osaa tiedostonimi mukaan lukien. Kussakin nimessä saa olla enintään 200 merkkiä ja 255 UTF-8-tavua. Nimeä uudelleen polut, jotka eroavat vain kirjainkoon tai Unicode-normalisoinnin osalta.
 - **Oletuskoot.** ZIP-tiedosto 20 MiB, purettu sisältö yhteensä 100 MiB ja yksittäinen tiedosto 20 MiB.
 - **Aloitustiedosto.** Syötteen sisäinen suhteellinen polku `.tex`-tiedostoon. Oletuksena käytetään juuressa olevaa tiedostoa `main.tex`.
 - **Suojaus.** TeXin komentotulkkiyhteys (myös `\write18`), ulkoisten komentojen suorittaminen ja ulkoiset verkkoyhteydet on poistettu käytöstä.

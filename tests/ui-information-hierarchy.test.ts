@@ -54,6 +54,11 @@ async function texPage(current: object | null): Promise<string> {
             },
     ),
   );
+  const history = documentWith((selector) => (selector === "div" ? {} : null));
+  Object.assign(
+    view.out,
+    documentWith((selector) => (selector === "#tex-history" ? history : null)),
+  );
   await createTex(view).texEnvironment();
   return view.out.innerHTML;
 }
@@ -65,6 +70,7 @@ describe("concise public UI", () => {
     expect(html).not.toContain("Image Manager");
     expect(html).toMatch(/<option value="weekly"\s*>週次版<\/option>/);
     for (const id of [
+      "tex-history",
       "tex-refresh",
       "tex-rollback",
       "tex-revalidate",

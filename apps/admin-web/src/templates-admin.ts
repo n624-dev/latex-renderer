@@ -20,9 +20,19 @@ import {
 
 const groups: readonly (readonly [
   AdminMessage | null,
-  readonly (readonly [IconMeaning | "tex", AdminMessage, string])[],
+  readonly (readonly [
+    IconMeaning | "tex" | "notifications",
+    AdminMessage,
+    string,
+  ])[],
 ])[] = [
-  [null, [["dashboard", "overview", "/admin/"]]],
+  [
+    null,
+    [
+      ["dashboard", "overview", "/admin/"],
+      ["notifications", "notifications", "/admin/notifications/"],
+    ],
+  ],
   [
     "navRendering",
     [
@@ -55,8 +65,9 @@ const groups: readonly (readonly [
 function header(page: string, locale: DisplayLocale) {
   const t = adminLabels(locale);
   const label = (key: AdminMessage) => escapeHtml(t(key));
+  const count = `<span data-notification-count hidden title="${label("notificationUnseen")}"><span class="sr">${label("notificationUnseen")}</span> <strong class="num"></strong></span>`;
   const nav = (phone: boolean) =>
-    `<nav class="${phone ? "phone" : "side-nav"}" aria-label="${label("administrationNavigation")}">${groups.map(([heading, links]) => `<div class="group">${heading ? `<h2>${label(heading)}</h2>` : ""}${links.map(([id, key, url]) => `<a href="${url}"${id === page ? ' aria-current="page"' : ""}${id === "backups" ? " data-owner-only hidden" : ""}>${icon(id === "tex" ? "environment" : id)}<span>${label(key)}</span></a>`).join("")}</div>`).join("")}</nav>`;
+    `<nav class="${phone ? "phone" : "side-nav"}" aria-label="${label("administrationNavigation")}">${groups.map(([heading, links]) => `<div class="group">${heading ? `<h2>${label(heading)}</h2>` : ""}${links.map(([id, key, url]) => `<a href="${url}"${id === page ? ' aria-current="page"' : ""}${id === "backups" ? " data-owner-only hidden" : ""}>${icon(id === "tex" ? "environment" : id === "notifications" ? "partial" : id)}<span>${label(key)}</span>${id === "notifications" ? count : ""}</a>`).join("")}</div>`).join("")}</nav>`;
   const phone =
     nav(true) +
     `<hr><a class="item" href="/app/">${icon("convert")}${label("convertToPdf")}</a>`;
@@ -83,6 +94,7 @@ export function adminPage(page: string, locale: DisplayLocale = "ja"): string {
     "updates",
     "audit",
     "dashboard",
+    "notifications",
     "jobs",
     "sources",
     "users",

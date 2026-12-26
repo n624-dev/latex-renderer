@@ -8,7 +8,8 @@ fi
 if [ "${1-}" = server ]; then
   shift
   case "${1-}" in
-    setup|ai|chatgpt|config|auth|recovery) ;;
+    --help) [ "$#" -eq 1 ] || exit 64; set -- setup --help ;;
+    setup|ai|chatgpt|config|auth|restore|recovery) ;;
     *) exit 64 ;;
   esac
   guard=/usr/local/libexec/privileged-runtime.py
@@ -51,7 +52,7 @@ if [ "${1-}" = server ]; then
   fi
   exec /usr/bin/env -i PATH="$PATH" \
     NODE_USE_SYSTEM_CA=1 \
-    TERM="${TERM:-dumb}" SUDO_USER="${SUDO_USER:-}" SUDO_UID="${SUDO_UID:-}" \
+    N624_SETUP_LOCALE="${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" TERM="${TERM:-dumb}" SUDO_USER="${SUDO_USER:-}" SUDO_UID="${SUDO_UID:-}" \
     "$@"
 fi
 if [ "${1-}" = mcp ]; then

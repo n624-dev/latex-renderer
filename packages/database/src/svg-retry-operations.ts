@@ -95,6 +95,12 @@ export class SvgRetryOperations {
           "Clear the final version before retrying this Job's SVG stage",
           409,
         );
+      if (this.db.artifacts.hasKeptOutputs(jobId))
+        throw new AppError(
+          "OUTPUTS_PROTECTED",
+          "Release the retained Project outputs before retrying SVG",
+          409,
+        );
       const checkpoint = this.db.outputStages.checkpoint(jobId);
       const activeRuntime = this.limits.runtimeImage;
       if (

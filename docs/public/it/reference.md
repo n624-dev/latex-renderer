@@ -4,10 +4,10 @@ category: Gestione e sviluppo
 title: Riferimento per la gestione e lo sviluppo
 description: Consulta i dettagli su salvataggio e recupero nel client, autenticazione MCP e procedure di migrazione.
 navOrder: 90
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "deffa2c22687"
-translatedFrom: "e55c8399e38c"
+revision: "22a923305c0d"
+translatedFrom: "1734118f29ea"
 ---
 
 ## Salvare e recuperare gli output {#成果物の保存-復旧の仕様}
@@ -210,7 +210,7 @@ Se parti da una versione tra v1.7.4 e v1.7.8, esegui il controllo preliminare e 
 > - **Eliminazione di un progetto.** Una volta confermata l’eliminazione, il progetto scompare. La stessa transazione rimuove la bozza, svuota le descrizioni delle modifiche e le note delle verifiche PDF ed elimina le condizioni del documento prive di riferimenti da modifiche o verifiche. Il testo delle condizioni referenziate e i registri di revisioni, verifiche e audit vengono conservati. Per i progetti eliminati prima della migrazione 034, la pulizia pianificata applica lo stesso trattamento a un massimo di 100 progetti a esecuzione.
 > - **File di input e quota.** Gli ZIP utilizzati da revisioni attive, bozze o processi conservati possono rimanere oltre la scadenza. Dopo la scadenza la pulizia automatica può rimuovere lo ZIP quando cessano i riferimenti attivi e la protezione del backup. Se un amministratore richiede un’eliminazione di un input consentita, la pulizia rimuove il file. I metadati del progetto sono esclusi dalla quota. La dimensione dell’input conta fino all’eliminazione del file.
 > - **Righe degli input nel database.** Una riga diventa eliminabile, per impostazione predefinita, 30 giorni dopo l’eliminazione del file (`SOURCE_HISTORY_RETENTION_DAYS`). La pulizia rimuove al massimo 1.000 righe a esecuzione. I riferimenti, inclusi quelli da revisioni di progetti eliminati e da record ancora validi per la ripetizione delle richieste, conservano la riga. Le righe dei file eliminati non occupano quota.
-> - **Ripristino.** Gli utenti non possono annullare l’eliminazione di un progetto. I backup programmati includono il database e gli ZIP necessari a revisioni attive, bozze e anteprime in corso. I backup precedenti possono contenere i dati presenti al momento della creazione per tutto il periodo di conservazione.
+> - **Ripristino.** Gli utenti non possono annullare l’eliminazione di un progetto. I backup precedenti possono contenere i dati presenti al momento della creazione per tutto il periodo di conservazione. [Creare, verificare e ripristinare i backup](/it/docs/backups/)
 
 ## Lingua dell’interfaccia {#表示言語}
 

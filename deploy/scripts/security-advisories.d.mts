@@ -6,6 +6,7 @@ export interface Advisory {
   affected:
     | { digests: string[]; snapshotRange?: never }
     | { digests?: never; snapshotRange: { from: string; through: string } };
+  severity?: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
   fixedDigest?: string;
   publishedAt: string;
   expiresAt: string;
@@ -100,6 +101,13 @@ export function selectAndPrepareCandidate<T>(
   prepare: (digest: string) => Promise<T>,
   onFailure: (digest: string, error: unknown) => Promise<void>,
   preferred?: string,
+  snapshot?: {
+    date: string;
+    registry: () => {
+      tags(): Promise<string[]>;
+      manifest(tag: string): Promise<{ digest: string } | null>;
+    };
+  },
 ): Promise<T | null>;
 export function decideReplacement(
   source: BaseIdentity | null,

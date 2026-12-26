@@ -5,6 +5,8 @@ import { ApiKeyService } from "@latex-renderer/auth";
 import {
   DOCUMENT_CHECKER_VERSION,
   localMcpCapabilitiesPreference,
+  localMcpProductionPreference,
+  fontDiagnosticsPreference,
   localMcpOperationAvailabilityPreference,
   localMcpManifestResourcesPreference,
   localMcpManifestStageDatesPreference,
@@ -227,6 +229,7 @@ async function fixture(withStorage = true) {
     artifact,
     successor,
     independent,
+    key,
     createOnly,
     author,
     readOnly,
@@ -849,6 +852,48 @@ describe("Local MCP parity Internal API routes", () => {
         })
       ).json();
     const connection = "capabilities.connection";
+    const fonts = f.key(["render:fonts:read"]);
+    const report = await get(
+      fonts.token,
+      localMcpOperationAvailabilityPreference,
+    );
+    expect(report).toMatchObject({
+      operationAvailability: {
+        search_fonts: {
+          status: "missing_scope",
+          missingScopes: ["render:create"],
+          alternative: { surface: "api_key" },
+        },
+        "search_fonts.registered": { status: "available" },
+      },
+    });
+    expect(
+      (
+        await f.request(
+          fonts.token,
+          "GET",
+          "/environment/fonts/search?query=modern",
+        )
+      ).status,
+    ).toBe(403);
+    expect((await f.request(fonts.token, "GET", "/fonts")).status).toBe(200);
+    const both = await get(
+      f.key(["render:create", "render:fonts:read", "render:project:read"])
+        .token,
+      localMcpOperationAvailabilityPreference,
+    );
+    expect(both).toMatchObject({
+      operationAvailability: {
+        search_fonts: { status: "available" },
+        "search_fonts.registered": { status: "available" },
+        "search_fonts.check": { status: "available" },
+      },
+    });
+    for (const mode of ["search_fonts.registered", "search_fonts.check"])
+      expect(both).not.toHaveProperty(
+        connection + ".operations",
+        expect.arrayContaining([mode]),
+      );
     expect(await get(f.successor.token)).not.toHaveProperty(connection);
     const limited = await get(
       f.createOnly.token,
@@ -905,6 +950,11 @@ describe("Local MCP parity Internal API routes", () => {
         sourceLimits: { maxZipEntries: expect.any(Number) as unknown },
       },
       operationAvailability: {
+        search_fonts: { status: "available" },
+        "search_fonts.registered": {
+          status: "missing_scope",
+          missingScopes: ["render:fonts:read"],
+        },
         get_render_preview_crop: { status: "available" },
         get_project_revision_diff: { status: "available" },
         get_render_preview: { status: "local_unsupported" },
@@ -932,6 +982,25 @@ describe("Local MCP parity Internal API routes", () => {
 
   it("omits storage-dependent operations when Internal API storage is unavailable", async () => {
     const f = await fixture(false);
+    const fonts = f.key([
+      "render:create",
+      "render:fonts:read",
+      "render:project:read",
+    ]);
+    const response = await f.request(
+      fonts.token,
+      "GET",
+      "/environment",
+      undefined,
+      localMcpOperationAvailabilityPreference,
+    );
+    expect(await response.json()).toMatchObject({
+      operationAvailability: {
+        search_fonts: { status: "available" },
+        "search_fonts.registered": { status: "server_storage_unavailable" },
+        "search_fonts.check": { status: "server_storage_unavailable" },
+      },
+    });
     const result: unknown = await (
       await f.request(
         f.author.token,
@@ -1091,14 +1160,16 @@ describe("Local MCP parity Internal API routes", () => {
         upstreamPath: `/internal/v1${path}`,
         requestId: "document-requirements-test",
         bodyRequired: true,
-        fetchUpstream: async (_url, init) =>
-          f.request(
-            f.createOnly.token,
-            "POST",
-            path,
-            input,
-            new Headers(init.headers).get("Prefer") ?? undefined,
-          ),
+        fetchUpstream: async (url, init) =>
+          init.method === "HEAD"
+            ? f.app.request(url, init)
+            : f.request(
+                f.createOnly.token,
+                "POST",
+                path,
+                input,
+                new Headers(init.headers).get("Prefer") ?? undefined,
+              ),
       });
       return gatewayResponse(`POST /api/v1${path}`, response, 200);
     };
@@ -1635,6 +1706,16 @@ describe("Local MCP parity Internal API routes", () => {
       "diagnostics.logSha256",
       log.sha256,
     );
+    const withFonts = await f.request(
+      f.successor.token,
+      "GET",
+      diagnostics,
+      undefined,
+      fontDiagnosticsPreference,
+    );
+    expect(await withFonts.json()).toMatchObject({
+      diagnostics: { logSha256: log.sha256, missingFonts: [] },
+    });
     const offsetOnly = await f.request(
       f.successor.token,
       "GET",
@@ -1806,6 +1887,68 @@ describe("Local MCP parity Internal API routes", () => {
     }
   });
 
+  it("pages retained evidence without hiding collection limits or legacy gaps", async () => {
+    const f = await fixture();
+    const files = ["a.tex", "b.tex", "c.tex"].map((path) => ({
+      path,
+      sha256: "f".repeat(64),
+    }));
+    f.database.raw
+      .prepare("UPDATE jobs SET input_file_hashes_json=? WHERE id=?")
+      .run(JSON.stringify({ files, truncated: true }), jobId);
+    f.database.jobs.recordStageObservation({
+      jobId,
+      stage: "pdf",
+      generation: 3,
+      rendererMs: 123,
+      telemetry: {
+        runtimePhaseSeconds: { compile: 0 },
+        recorderResources: {
+          evidence: "tex_recorder_final_pass",
+          truncated: false,
+          items: files.slice(0, 2).map(({ path }) => ({
+            scope: "source",
+            path,
+            inventory: null,
+            state: "read",
+          })),
+        },
+      },
+    });
+    const page = async (offset: number) =>
+      gatewayResponse(
+        "GET /api/v1/job-tickets/{jobId}/manifest",
+        await f.request(
+          f.successor.token,
+          "GET",
+          `/jobs/${jobId}/manifest?limit=1&offset=${offset}`,
+        ),
+        200,
+      );
+    expect(await page(1)).toMatchObject({
+      page: { offset: 1, limit: 1, nextOffset: 2 },
+      production: {
+        recorderTrust: "tex_supplied",
+        regeneration: "not_checked",
+      },
+      inputFiles: { files: [files[1]], truncated: true },
+      workerObservations: [
+        {
+          recorderResources: { items: [{ path: "b.tex" }], truncated: false },
+          evidence: {
+            conditions: null,
+            telemetryTruncated: null,
+            missing: { queueWaitMs: "not_recorded" },
+          },
+        },
+      ],
+    });
+    expect(await page(2)).toMatchObject({
+      page: { nextOffset: null },
+      inputFiles: { files: [files[2]], truncated: true },
+      workerObservations: [{ recorderResources: { items: [] } }],
+    });
+  });
   it("binds installed inventory to the recorded Runtime and separates PDF identity from retention", async () => {
     const f = await fixture();
     const path = `/jobs/${jobId}/manifest`;
@@ -1976,11 +2119,21 @@ describe("Local MCP parity Internal API routes", () => {
     expect(await manifest()).toMatchObject({
       runtimeInventory: { runtimeDigest, version: 1, scope: "installed" },
     });
+    expect(await manifestResponse(localMcpProductionPreference)).toMatchObject({
+      production: {
+        runtimeSelection: "configured",
+        regeneration: "not_checked",
+      },
+    });
     setDigest.run("sha256:" + "b".repeat(64), jobId);
     f.database.raw
       .prepare("UPDATE jobs SET completed_at=? WHERE id=?")
       .run("2000-01-01T00:00:00.000Z", jobId);
-    expect(await manifest()).toMatchObject({
+    expect(await manifestResponse(localMcpProductionPreference)).toMatchObject({
+      production: {
+        runtimeSelection: "different_runtime",
+        regeneration: "not_checked",
+      },
       runtimeInventory: null,
       canonicalPdf: {
         sha256: pdfSha256,
@@ -2274,7 +2427,15 @@ describe("Local MCP parity Internal API routes", () => {
         afterEpochSeconds: epoch,
       },
     });
+    expect(await compare(localMcpProductionPreference)).toMatchObject({
+      executionComparison: {
+        before: null,
+        after: null,
+        regeneration: "not_checked",
+      },
+    });
     const legacy = await compare(localMcpSplitPdfComparisonPreference);
+    expect(legacy).not.toHaveProperty("executionComparison");
     expect(legacy).toMatchObject({ renderSettingsDiff: { dateProfile } });
     expect(legacy).not.toHaveProperty("appliedDateComparison");
   });
@@ -2428,6 +2589,13 @@ describe("Local MCP parity Gateway allowlist", () => {
         bodyRequired,
         requestId: "test",
         fetchUpstream: async (url, init) => {
+          if (init.method === "HEAD")
+            return new Response(null, {
+              headers: {
+                "X-Renderer-Access": "open",
+                "X-Renderer-Generation": "initial",
+              },
+            });
           expect(url.pathname).toBe(upstreamPath);
           expect(url.search).toBe(new URL(request.url).search);
           if (bodyRequired)

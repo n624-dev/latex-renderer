@@ -6,15 +6,15 @@ description: Jak zastosować wydanie stabilne, sprawdzić wynik i wybrać metod�
 navOrder: 68
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "c5ec6b5a3e94"
-translatedFrom: "1295a972c17e"
+revision: "5a771fd00d42"
+translatedFrom: "a22060f56b6b"
 ---
 
 ## Przed aktualizacją {#更新する前に}
 
 | Co chcesz zmienić | Gdzie to zrobić |
 | --- | --- |
-| Aplikacja serwera | **Administracja → Aktualizacje** |
+| Aplikacja serwera | **Administracja → Aktualizacje oprogramowania** |
 | Wersja TeX Live lub języki | **Administracja → Środowisko TeX**. Zobacz [Zmiana środowiska TeX](/pl/docs/self-hosting/#tex環境の初期設定). |
 | Lokalny pakiet APT `n624-latex` | [Aktualizacja pakietu APT](/pl/docs/client/#apt-版の更新) |
 

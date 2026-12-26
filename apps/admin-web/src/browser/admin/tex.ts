@@ -20,6 +20,9 @@ interface TexRuntime {
   languages?: string[];
   effectiveLanguageCollections?: string[];
   snapshotDate?: string | null;
+  debianSnapshot?: string;
+  debianImageDigest?: string;
+  updateReason?: keyof typeof reasonLabels;
   selector?: TexSelector | null;
   periodSelector?: TexSelector | null;
   appliedAt?: string | null;
@@ -32,6 +35,22 @@ export const cadenceLabels = {
   weekly: "retentionWeekly",
   monthly: "texUpdateMonthly",
   manual: "texUpdateManual",
+} as const;
+
+const reasonLabels = {
+  manual: "texUpdateManual",
+  normal: "normalTexUpdates",
+  security: "securityTexUpdates",
+  rollback: "rollBackToPrevious",
+  reconcile: "texReconcile",
+} as const;
+
+const severityLabels = {
+  CRITICAL: "texCritical",
+  HIGH: "texHigh",
+  MEDIUM: "texMedium",
+  LOW: "texLow",
+  UNKNOWN: "unknown",
 } as const;
 
 const securityStatusLabels = {
@@ -54,6 +73,7 @@ interface TexDowngradePause {
 interface TexState {
   desired?: {
     selector?: TexSelector | null;
+    periodSelector?: TexSelector | null;
     languages?: string[];
     autoUpdate?: boolean;
   } | null;
@@ -75,8 +95,15 @@ interface TexState {
   runningAffectedImage?: {
     advisoryIds: string[];
     cves: string[];
+    advisories?: {
+      id: string;
+      severity: keyof typeof severityLabels;
+      fixedDigest: string | null;
+      cves: string[];
+    }[];
     retryAt: string | null;
   };
+  rollbackAffectedImage?: { advisoryIds: string[]; cves: string[] };
   unresolvedAdvisoryApplicability?: TexState["runningAffectedImage"];
   lastApplyError?: string | null;
   activeOperationId?: string | null;
@@ -87,6 +114,8 @@ interface TexImages {
   registryUnavailable?: boolean;
   repository?: string;
   daily?: string[];
+  digests?: string[];
+  revisions?: string[];
   weekly?: string[];
   monthly?: string[];
 }
@@ -112,7 +141,9 @@ interface TexInventory {
   truncated?: boolean;
 }
 
-type TexOperation = ProgressOperation;
+type TexOperation = ProgressOperation & {
+  updateReason?: keyof typeof reasonLabels;
+};
 
 export function createTex(view: AdminView) {
   const {
@@ -171,18 +202,31 @@ export function createTex(view: AdminView) {
       return `${adminMessage("texUpdateMonthly")} ${selector.value}`;
     return selector.value || selector.mode;
   }
+  function texRuntimeVersion(runtime: TexRuntime) {
+    // Revisions of one date differ only in this selector.
+    const selector = runtime.periodSelector ?? runtime.selector;
+    return (
+      (selector?.mode === "revision" && selector.value) ||
+      runtime.snapshotDate ||
+      texSelectorDisplay(runtime.selector)
+    );
+  }
   let names = new Map<string, string>();
   const languageNames = (ids: string[]) =>
     ids.map((id) => names.get(id) ?? id).join(", ") || t("none");
   function runtime(value: TexRuntime | null | undefined) {
     if (!value) return label("none");
-    return `<dl class="kv"><dt>${label("version")}</dt><dd><strong>${esc(value.snapshotDate || texSelectorDisplay(value.selector))}</strong></dd>
+    return `<dl class="kv"><dt>${label("version")}</dt><dd><strong>${esc(texRuntimeVersion(value))}</strong></dd>
  <dt>${label("language")}</dt><dd>${esc(languageNames(value.languages ?? []))}</dd>
  <dt>${label("appliedAt")}</dt><dd>${esc(fmt(value.appliedAt))}</dd></dl>`;
   }
   function fingerprint(value: TexRuntime | null | undefined, title: string) {
     if (!value) return "";
-    return `<h3>${esc(title)}</h3><dl class="kv"><dt>SHA-256</dt><dd><code>${esc(value.baseDigest || "—")}</code></dd><dt>${label("language")}</dt><dd><code>${esc(value.languages?.join(", ") || "—")}</code></dd><dt>${label("requiredLanguageCollections")}</dt><dd><code>${esc(value.effectiveLanguageCollections?.join(", ") || "—")}</code></dd></dl><p>${label("builtAndVerifiedOnThisServer")}</p>`;
+    return `<h3>${esc(title)}</h3><dl class="kv"><dt>TeX Live</dt><dd>${esc(value.snapshotDate || "—")}</dd>
+    <dt>Debian SHA-256</dt><dd><code>${esc(value.debianImageDigest || "—")}</code></dd>
+    <dt>APT</dt><dd><code>${esc(value.debianSnapshot || "—")}</code></dd>
+    ${value.updateReason ? `<dt>${label("reason")}</dt><dd>${label(reasonLabels[value.updateReason])}</dd>` : ""}
+    <dt>SHA-256</dt><dd><code>${esc(value.baseDigest || "—")}</code></dd><dt>${label("language")}</dt><dd><code>${esc(value.languages?.join(", ") || "—")}</code></dd><dt>${label("requiredLanguageCollections")}</dt><dd><code>${esc(value.effectiveLanguageCollections?.join(", ") || "—")}</code></dd></dl><p>${label("builtAndVerifiedOnThisServer")}</p>`;
   }
   const operationProgress = createOperationProgress("tex", {
     adminMessage,
@@ -214,9 +258,7 @@ export function createTex(view: AdminView) {
       current: state?.current
         ? {
             label: adminMessage("currentEnvironment"),
-            version:
-              state.current.snapshotDate ??
-              texSelectorDisplay(state.current.selector),
+            version: texRuntimeVersion(state.current),
           }
         : undefined,
       rollback:
@@ -291,6 +333,7 @@ export function createTex(view: AdminView) {
             const target = (s: TexState) => [
               s.current,
               s.previous,
+              s.rollbackAffectedImage,
               s.desired,
               s.updatePolicy?.effectiveNormalAutoUpdateMode,
               s.updatePolicy?.securityAutoUpdateEnabled,
@@ -397,12 +440,14 @@ export function createTex(view: AdminView) {
       const activeSelector =
         state.current?.periodSelector ?? state.current?.selector;
       const selector =
-        activeSelector?.mode === "monthly" &&
-        (!desired.selector ||
-          (desired.selector.mode === "latest" &&
-            normalModeOf(state) === "monthly"))
+        activeSelector?.mode === "revision" ||
+        (activeSelector?.mode === "monthly" &&
+          (!desired.selector ||
+            (desired.selector.mode === "latest" &&
+              normalModeOf(state) === "monthly")))
           ? activeSelector
           : (desired.selector ?? { mode: "latest", value: null });
+      const imageMode = selector.mode === "revision" ? "date" : selector.mode;
       const selected = new Set(desired.languages || []),
         recommended = languages.items.filter((x) => x.recommended),
         others = languages.items.filter((x) => !x.recommended),
@@ -486,10 +531,18 @@ export function createTex(view: AdminView) {
           ],
         ] as const
       )
-        .map(([warning, label]) =>
+        .map(([warning, messageKey]) =>
           warning
-            ? `<div class="notice warning" data-icon="warning" role="alert"><div><strong>${esc(adminMessage(label))}</strong>
-        <p><code>${esc([...warning.advisoryIds, ...warning.cves].join(", "))}</code></p>
+            ? `<div class="notice warning" data-icon="warning" role="alert"><div><strong>${label(messageKey)}</strong>
+        ${warning.advisories?.length ? "" : `<p><code>${esc([...warning.advisoryIds, ...warning.cves].join(", "))}</code></p>`}
+        ${(warning.advisories ?? [])
+          .map(
+            (
+              entry,
+            ) => `<p><code>${esc([entry.id, ...entry.cves].join(", "))}</code> · ${label(severityLabels[entry.severity])}
+        <br>${entry.fixedDigest ? label("texFixCandidate") + " <code>" + esc(entry.fixedDigest) + "</code>" : label("texNoFix")}</p>`,
+          )
+          .join("")}
         ${warning.retryAt && !state.securityDowngradePause ? `<p>${esc(adminMessage("texSecurityRetryDue", { time: fmt(warning.retryAt) }))}</p>` : ""}
       </div></div>`
             : "",
@@ -505,7 +558,8 @@ export function createTex(view: AdminView) {
     ${owner ? `<div class="actions after-block"><button data-tex-action type="button" id="tex-rollback" ${state.previous ? "" : "disabled"}>${label("restoreThePreviousWorkingEnvironment")}…</button></div>` : ""}</section></div>
     <details id="tex-fingerprints"><summary>${label("environmentDetails")}</summary>${fingerprint(state.current, t("currentEnvironment"))}${fingerprint(state.previous, t("previousWorkingEnvironment"))}<p>${label("distributionSourceDetails")} <code>${esc(images.repository || "—")}</code></p></details>
     <section class="sec" id="tex-policy"><h2>${label("updatePolicy")}</h2>
-    <dl class="kv"><dt>${label("normalTexUpdates")}</dt><dd>${label(cadenceLabels[normalMode])}</dd>
+    <dl class="kv"><dt>${label("selectionMethod")}</dt><dd><code>${esc(texSelectorDisplay(desired.periodSelector ?? desired.selector))}</code></dd>
+    <dt>${label("normalTexUpdates")}</dt><dd>${label(cadenceLabels[normalMode])}</dd>
     <dt>${label("securityTexUpdates")}</dt><dd>${label(securityEnabled == null ? "notSet" : securityEnabled ? "enabled" : "disabled")}
     ${statusLabel ? `<p class="${status?.endsWith("-failed") ? "warnline" : "muted"}">${label(statusLabel)}${checkTime && (!lastStatus || status === lastStatus) ? " · " + checkTime : ""}</p>` : ""}
     ${lastStatusLabel && lastStatus !== status && checkTime ? `<p>${label("lastVerification")} — ${label(lastStatusLabel)} · ${checkTime}</p>` : ""}
@@ -526,6 +580,7 @@ export function createTex(view: AdminView) {
         out.innerHTML = `${owner ? "" : `<p class="meta">${label("ownerChanges")}</p>`}
     <p id="tex-receipt-warning" class="notice warning" role="alert" hidden>${label("updateOperationReceiptUnconfirmed")}</p>
     <div id="tex-operation"></div><div id="tex-info">${info}</div>
+    <details id="tex-history"><summary>${label("texHistory")}</summary><div aria-live="polite"></div></details>
     <p id="tex-changed" class="notice" data-icon="warning" role="alert" hidden>${label("managementChanged")} <a href="">${label("refresh")}</a></p>
     ${
       owner
@@ -546,7 +601,7 @@ export function createTex(view: AdminView) {
             )
               .map(
                 ([mode, label]) =>
-                  `<option value="${mode}" ${selector.mode === mode ? "selected" : ""}>${esc(adminMessage(label))}</option>`,
+                  `<option value="${mode}" ${imageMode === mode ? "selected" : ""}>${esc(adminMessage(label))}</option>`,
               )
               .join("")}
           </select>
@@ -556,9 +611,11 @@ export function createTex(view: AdminView) {
         </label>
         <datalist id="tex-image-values">
           ${[
+            ...(images.revisions ?? []),
             ...(images.daily ?? []),
             ...(images.weekly ?? []),
             ...(images.monthly ?? []),
+            ...(images.digests ?? []),
           ]
             .map((value) => `<option value="${esc(value)}"></option>`)
             .join("")}
@@ -607,6 +664,43 @@ export function createTex(view: AdminView) {
     <li><div><strong>${label("cleanUpUnusedImages")}</strong><p>${label("removeUnusedLocalImagesWhileProtecting")}</p></div><div class="actions"><button id="tex-cleanup" data-tex-action>${label("cleanUpUnusedImages")}…</button></div></li></ul></section>`
         : ""
     }`;
+      if (first) {
+        const history = requireElement<HTMLDetailsElement>(out, "#tex-history");
+        const results = requireElement<HTMLElement>(history, "div");
+        let loading = false;
+        history.ontoggle = () => {
+          void readHistory();
+        };
+        async function readHistory() {
+          if (!history.open || loading) return;
+          loading = true;
+          results.textContent = t("loading");
+          try {
+            const { items } = (await request("/tex-environment/operations", {
+              signal,
+            })) as { items: TexOperation[] };
+            results.innerHTML = items.length
+              ? "<ul>" +
+                items
+                  .map(
+                    (
+                      op,
+                    ) => `<li>${esc(fmt(op.startedAt))} · ${label(op.status === "succeeded" ? "completedSuccessfully" : op.status === "running" ? "processing" : "failed")}
+              ${op.updateReason ? " · " + label(reasonLabels[op.updateReason]) : ""}
+              <br><code>${esc(op.type ?? "")} ${esc(op.id)}</code>${op.error ? '<p class="warnline">' + esc(op.error) + "</p>" : ""}</li>`,
+                  )
+                  .join("") +
+                "</ul>"
+              : label("none");
+          } catch (error) {
+            if (!aborted())
+              results.textContent =
+                error instanceof Error ? error.message : t("failed");
+          } finally {
+            loading = false;
+          }
+        }
+      }
       if (owner) {
         const mode = requireElement<HTMLSelectElement>(
             document,
@@ -663,7 +757,7 @@ export function createTex(view: AdminView) {
           requireElement<HTMLElement>(document, "#tex-changed").hidden =
             !imageConflict;
           if (!imageConflict) {
-            mode.value = selector.mode;
+            mode.value = imageMode;
             value.value = selector.value ?? "";
             for (const box of boxes) box.checked = selected.has(box.value);
             imageBaseline = imageValues();
@@ -908,6 +1002,9 @@ export function createTex(view: AdminView) {
               reason: true,
               summary:
                 `<p>${esc(adminMessage("switchToThePreviousWorkingEnvironment"))}</p>${runtime(state.previous)}` +
+                (state.rollbackAffectedImage
+                  ? `<p class="warnline" data-icon="warning">${label("overrideTexSecurityUpdate")} · <code>${esc([...state.rollbackAffectedImage.advisoryIds, ...state.rollbackAffectedImage.cves].join(", "))}</code></p>`
+                  : "") +
                 (state.previous
                   ? `<label class="check"><input type="checkbox" name="overrideSecurityUpdate">
               <span>${esc(adminMessage("overrideTexSecurityUpdate"))}</span></label>`
@@ -1032,7 +1129,7 @@ export function createTex(view: AdminView) {
       "#tex-image-value",
     ).value.trim();
     const patterns: Record<string, RegExp> = {
-      date: /^\d{4}-\d{2}-\d{2}$/,
+      date: /^\d{4}-\d{2}-\d{2}(-r([2-9]|[1-9]\d))?$/,
       weekly: /^\d{4}-W\d{2}$/,
       monthly: /^\d{4}-(0[1-9]|1[0-2])$/,
       digest: /^sha256:[a-f0-9]{64}$/,
@@ -1040,7 +1137,10 @@ export function createTex(view: AdminView) {
     if (mode !== "latest" && !patterns[mode]?.test(value))
       throw new Error(adminMessage("invalidImageSelector"));
     return {
-      selector: { mode, value: mode === "latest" ? null : value },
+      selector: {
+        mode: mode === "date" && value.includes("-r") ? "revision" : mode,
+        value: mode === "latest" ? null : value,
+      },
       languages: [
         ...document.querySelectorAll<HTMLInputElement>(
           'input[name="tex-language"]:checked',

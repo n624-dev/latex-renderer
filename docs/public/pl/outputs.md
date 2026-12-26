@@ -4,10 +4,10 @@ category: Aplikacja internetowa i CLI
 title: Pobieranie PDF, PNG i SVG
 description: Zapisz PDF, pobierz obrazy stron i wyeksportuj lub ponownie wyodrębnij wzory i rysunki TikZ jako SVG.
 navOrder: 55
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.5.0"
-revision: "1f94e92c4684"
-translatedFrom: "591789b053c4"
+revision: "6c827950397b"
+translatedFrom: "dd06b3f4aaa9"
 ---
 
 ## Otwieranie i zapisywanie PDF {#pdf-を開く-保存する}
@@ -20,6 +20,8 @@ n624-latex jobs download <jobId> --pdf-only --output .render
 ```
 
 ## Pobieranie obrazów stron {#ページ画像を取得する}
+
+Jeśli edytor nie może wyświetlić PDF, pobiera tylko bieżącą stronę w formacie PNG.
 
 Aby uzyskać obraz całej strony, korzystaj z podglądów PNG. Początkowo powstaje tylko strona 1. Pozostałe są generowane na żądanie. Jeśli podgląd jest w przygotowaniu, poczekaj chwilę lub otwórz stronę ponownie. W tym czasie można pobrać gotowy PDF.
 
@@ -40,7 +42,7 @@ Obrazy PNG mają domyślnie 150 DPI. Aby uzyskać inny rozmiar, podaj dokładnie
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
 
-Można podać najwyżej 1200 DPI lub 8192 px na bok. Obraz może mieć do 16 milionów pikseli i 10 MiB, czyli około 400 DPI dla A4. Większe żądanie zwraca błąd, nigdy mniejszy obraz. PDF nie jest ponownie kompilowany.
+Można podać najwyżej 1200 DPI lub 8192 px na bok. Obraz może mieć do 16 milionów pikseli i 10 MiB, czyli około 400 DPI dla A4. Większe żądanie zwraca błąd, nigdy mniejszy obraz. PDF nie jest ponownie kompilowany. Można wybrać 8 dodatkowych rozmiarów na stronę, łącznie 200 na zadanie. Nieudane próby liczą się przez godzinę. Przy błędzie `PREVIEW_VARIANT_LIMIT` wybierz istniejący rozmiar.
 
 ## Zapisywanie wzorów i TikZ jako SVG {#数式と-tikz-を-svg-で保存する}
 
@@ -67,6 +69,6 @@ n624-latex jobs retry-svg <jobId> --output .render
 **Warunki i limit prób**
 - Można wykonać **do 8 prób**, łącznie z pierwszą, dopóki dostępne są pierwotne źródła i ostateczny PDF, a środowisko TeX na serwerze nie uległo zmianie. Ponowienia nie wydłużają okresu przechowywania.
 - Jeśli problem się utrzymuje, zajrzyj do diagnostyki na stronie wyników lub w `.render/svg/errors.json`.
-- Jeśli pojawi się `SVG_RUNTIME_CHANGED` lub w starszym zadaniu nie ma przycisku ponowienia, [rozpocznij nową konwersję z oryginalnego dokumentu lub zapisanej rewizji](/pl/docs/web/#以前の文書や結果を開く).
+- Jeśli środowisko TeX się zmieniło (`SVG_RUNTIME_CHANGED`), utwórz PDF i SVG w nowym zadaniu w aplikacji internetowej. Poprzedni PDF pozostaje dostępny. Jeśli nie ma tej opcji, [rozpocznij nową konwersję z oryginalnego dokumentu lub zapisanej rewizji](/pl/docs/web/#以前の文書や結果を開く).
 
 Zobacz też [Pobieranie i ponawianie przez API HTTP](/pl/docs/api/#pdfの先行公開とsvgの再試行) oraz [specyfikację przetwarzania plików wyjściowych](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-output-stages.md).

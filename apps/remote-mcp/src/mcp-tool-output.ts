@@ -162,6 +162,9 @@ export function modelReadableContent(
         ...cleanupRetentionLines(cleanup),
       ]);
     }
+    case "get_project_output_retention":
+    case "update_project_output_retention":
+      return textContent([JSON.stringify(result)]);
     case "get_project_final_version":
     case "update_project_final_version":
       return textContent(
@@ -558,7 +561,7 @@ export function modelReadableContent(
       return textContent([
         `Job ${stringField(result, "jobId")}; state ${stringField(result, "status")}; engine ${stringField(result, "engine")}.`,
         `Input SHA-256 ${stringField(result, "inputSha256")} (${stringField(result, "inputKind")}); Runtime ${nullableString(result.runtimeDigest) ?? "unknown"}; PDF SHA-256 ${nullableString(result.pdfSha256) ?? "unavailable"}.`,
-        "PDF/SVG equality: not checked. See structuredContent for artifact IDs and recorded timestamps.",
+        mcpText(locale, "reproductionNotice"),
       ]);
     case "get_render_diagnostics":
       return diagnosticsContent(

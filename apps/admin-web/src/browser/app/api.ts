@@ -176,13 +176,13 @@ export async function withRequestKey<T>(
   }
 }
 
-export async function createProject(
+export function createProject(
   fetcher: Fetcher,
   owner: object,
   displayName: string,
 ) {
   const body = JSON.stringify({ displayName });
-  return withRequestKey(owner, "app-project", body, async (key) => {
+  return withRequestKey(owner, "app-project", body, async (key, forget) => {
     const project = (await json(fetcher, "/app/api/v1/projects", {
       method: "POST",
       headers: { "Idempotency-Key": key },
@@ -190,6 +190,7 @@ export async function createProject(
     })) as { id?: unknown } | null;
     if (typeof project?.id !== "string" || !project.id)
       throw new Error(appMessage("theServerReturnedAnInvalidResponse"));
+    forget();
     return { id: project.id, displayName };
   });
 }

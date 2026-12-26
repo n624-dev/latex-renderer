@@ -65,6 +65,7 @@ async function fixture(options: FixtureOptions = {}) {
   if (!browser) throw new Error("Browser not started");
   const page = await newTestPage(browser);
   pages.push(page);
+  if (options.admin && options.configGate) await page.clock.install();
   const state = { config: options.config ?? dual, invalidJson: false };
   const errors: string[] = [],
     unexpected: string[] = [];
@@ -110,6 +111,8 @@ async function fixture(options: FixtureOptions = {}) {
           csrfToken: "fixture-csrf",
           authMode: options.sessionMode ?? "oidc",
         });
+    } else if (url.pathname === "/admin/api/v1/notifications") {
+      await respond({ items: [] });
     } else if (url.pathname === "/admin/api/v1/me") {
       await respond({
         userId: "user_owner",
@@ -564,9 +567,14 @@ describe("shipped login UI", () => {
 describe("shipped admin authentication controls", () => {
   it("waits for admin initialization when configuration takes more than one second", async () => {
     const configGate = gate();
-    const { page, errors, writes } = await fixture({ admin: true, configGate });
-    const timer = setTimeout(() => configGate.release(), 2_000);
+    const { page, errors, writes, configRequests } = await fixture({
+      admin: true,
+      configGate,
+    });
     try {
+      await expect.poll(() => configRequests).toEqual(["/auth/config"]);
+      await page.clock.fastForward(2_000);
+      configGate.release();
       await expect
         .poll(() => page.locator("#user-create").isVisible())
         .toBe(true);
@@ -574,7 +582,6 @@ describe("shipped admin authentication controls", () => {
       expect(errors).toEqual([]);
       expect(writes).toEqual([]);
     } finally {
-      clearTimeout(timer);
       configGate.release();
     }
   });

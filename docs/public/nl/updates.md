@@ -6,15 +6,15 @@ description: Installeer een stabiele versie, controleer het resultaat en kies ee
 navOrder: 68
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "8e9b846b6316"
-translatedFrom: "1295a972c17e"
+revision: "7ea005509a13"
+translatedFrom: "a22060f56b6b"
 ---
 
 ## Voor het bijwerken {#更新する前に}
 
 | Wat wil je wijzigen? | Waar? |
 | --- | --- |
-| Serverapplicatie | **Beheer → Updates** |
+| Serverapplicatie | **Beheer → Software-updates** |
 | Versie of talen van TeX Live | **Beheer → TeX-omgeving**. Zie [De TeX-omgeving wijzigen](/nl/docs/self-hosting/#tex環境の初期設定). |
 | Lokaal APT-pakket `n624-latex` | [Het APT-pakket bijwerken](/nl/docs/client/#apt-版の更新) |
 

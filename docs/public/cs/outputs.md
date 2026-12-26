@@ -4,10 +4,10 @@ category: Web a CLI
 title: Získání PDF, PNG a SVG
 description: Uložte PDF, stáhněte obrázky jednotlivých stran a exportujte vzorce a obrázky TikZ jako SVG nebo jejich extrakci zopakujte.
 navOrder: 55
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.5.0"
-revision: "1484dfb1d866"
-translatedFrom: "591789b053c4"
+revision: "53678bba6bfb"
+translatedFrom: "dd06b3f4aaa9"
 ---
 
 ## Otevření a uložení PDF {#pdf-を開く-保存する}
@@ -20,6 +20,8 @@ n624-latex jobs download <jobId> --pdf-only --output .render
 ```
 
 ## Získání obrázků stran {#ページ画像を取得する}
+
+Pokud editor nemůže zobrazit PDF, vyžádá si jen aktuální stránku ve formátu PNG.
 
 Potřebujete-li obrázky celých stran, použijte náhledy PNG. Na začátku se vytvoří pouze první strana, další se připraví na vyžádání. Pokud se náhled právě připravuje, chvíli počkejte nebo stránku znovu otevřete. Mezitím můžete stáhnout hotové PDF.
 
@@ -40,7 +42,7 @@ Obrázky PNG mají ve výchozím stavu 150 DPI. Pro jinou velikost zadejte práv
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
 
-Lze zadat nejvýše 1 200 DPI nebo 8 192 px na stranu obrázku. Obrázek může mít nejvýše 16 milionů pixelů a 10 MiB, což je u A4 asi 400 DPI. Větší požadavek vrátí chybu, nikdy menší obrázek. PDF se znovu nekompiluje.
+Lze zadat nejvýše 1 200 DPI nebo 8 192 px na stranu obrázku. Obrázek může mít nejvýše 16 milionů pixelů a 10 MiB, což je u A4 asi 400 DPI. Větší požadavek vrátí chybu, nikdy menší obrázek. PDF se znovu nekompiluje. Na stránku lze zvolit 8 vlastních velikostí, celkem 200 na úlohu. Neúspěšné pokusy se počítají hodinu. Při chybě `PREVIEW_VARIANT_LIMIT` zvolte existující velikost.
 
 ## Uložení vzorců a obrázků TikZ jako SVG {#数式と-tikz-を-svg-で保存する}
 
@@ -67,6 +69,6 @@ n624-latex jobs retry-svg <jobId> --output .render
 **Podmínky a počet pokusů**
 - Je povoleno **nejvýše 8 pokusů** včetně prvního, pokud jsou původní vstup a hotové PDF stále dostupné a prostředí TeX na serveru se nezměnilo. Další pokusy neprodlužují dobu uchování souborů.
 - Pokud potíže trvají, zkontrolujte diagnostiku na stránce výsledků nebo v `.render/svg/errors.json`.
-- Pokud se objeví `SVG_RUNTIME_CHANGED` nebo u starší úlohy není tlačítko pro opakování, [vytvořte nový převod z původního dokumentu nebo uložené revize](/cs/docs/web/#以前の文書や結果を開く).
+- Pokud se prostředí TeX změnilo (`SVG_RUNTIME_CHANGED`), vytvořte PDF a SVG v nové úloze na webu. Předchozí PDF zůstává dostupné. Pokud tato možnost chybí, [vytvořte nový převod z původního dokumentu nebo uložené revize](/cs/docs/web/#以前の文書や結果を開く).
 
 Viz také [Stažení a opakování prostřednictvím HTTP API](/cs/docs/api/#pdfの先行公開とsvgの再試行) a [specifikace zpracování výstupů](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-output-stages.md).

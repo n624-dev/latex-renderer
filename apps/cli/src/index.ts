@@ -5,16 +5,27 @@ import {
   humanJobStatus,
   humanResourceWait,
 } from "./messages.js";
+import { fileOptions, reviewFiles, type FileOptions } from "./preflight.js";
 import { connectionMenu } from "./connection-menu.js";
-import { randomUUID } from "node:crypto";
+import { clientMenu } from "./menu.js";
+import { menuText } from "./menu-messages.js";
+import { menuTerminal, terminalText, writeMenuLine } from "./menu-terminal.js";
+import {
+  authoringError,
+  registerAuthoring,
+  registerJobReads,
+} from "./authoring.js";
 import { Writable } from "node:stream";
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, openAsBlob } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { RendererClient } from "@latex-renderer/api-client";
 import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
 import {
   renderFailureRecovery,
+  jobStatuses,
+  type JobStatus,
   quotaDiagnostic,
   renderRecoveryMessage,
   compileProjectPdf,
@@ -43,6 +54,7 @@ import { stripVTControlCharacters } from "node:util";
 import {
   AppError,
   CLIENT_VERSION,
+  pageSize,
   clientRendererBaseUrl,
   publicPreviewErrorDetails,
   reportedConnectionCause,
@@ -63,7 +75,7 @@ import {
   type SystemClientPackage,
 } from "@latex-renderer/setup-core";
 import { createSetupWebActions, runSetupWeb } from "@latex-renderer/setup-web";
-import { Command, CommanderError } from "commander";
+import { Command, CommanderError, Option } from "commander";
 
 const quietWriter = new Writable({
   write(_chunk, _encoding, callback) {
@@ -75,8 +87,7 @@ const quietWriter = new Writable({
 // for a plain `setup` in a terminal; scripts rely on latex-render updating.
 const publicCommand = process.env.N624_LATEX_COMMAND === "1";
 const commandName = "n624-latex";
-const idempotencyKeyHelp =
-  "after a lost reply, reuse the key and inputs within 24 hours of submission";
+const idempotencyKeyHelp = humanText("idempotencyKeyHelp");
 const packageManager = (["apt", "winget", "homebrew"] as const).find(
   (manager) => manager === process.env.N624_LATEX_PACKAGE,
 );
@@ -93,83 +104,99 @@ const program = new Command()
   .exitOverride()
   .configureOutput({
     writeErr: (value) => {
-      if (!requestedJsonMode()) process.stderr.write(value);
+      if (!requestedJsonMode() && !menuSession) process.stderr.write(value);
     },
   })
   .name(commandName)
   .version(CLIENT_VERSION)
   .option("--json", humanText("writeOneStructuredJsonResultTo"))
-  .option(
-    "--profile <name>",
-    "use a saved Renderer connection for this command",
-  );
+  .option("--profile <name>", menuText.connection);
 
 program.addHelpText(
   "after",
   `\n${humanText("compileADocumentN624LatexMain")}\nLocal MCP (stdio)  n624-latex mcp\n  codex mcp add latex-renderer -- n624-latex mcp\n  claude mcp add --scope user latex-renderer -- n624-latex mcp`,
 );
 const compile = (name: string, engine?: RenderEngine) =>
-  program
-    .command(name, { hidden: engine === undefined })
+  fileOptions(program.command(name, { hidden: engine === undefined }))
     .description(humanText("compileATexDocumentWithThis"))
     .argument("<file>")
+    .option("--font <id>", humanText("selectFont"), selectFont)
     .option("-o, --output <file>", humanText("writeThePdfToThisPath"))
-    .action(async (input: string, options: { output?: string }) => {
-      const result = await runLocalRenderOperation(
-        async (signal, remainingMs) => {
-          let client: RendererClient;
-          try {
-            client = await configuredClient();
-          } catch (error) {
-            if (
-              (error as NodeJS.ErrnoException).code === "ENOENT" ||
-              (error as NodeJS.ErrnoException).code === "CREDENTIAL_NOT_FOUND"
-            )
-              throw new AppError(
-                "CREDENTIAL_REQUIRED",
-                "Run n624-latex setup to configure the renderer client",
-                401,
-              );
-            throw error;
-          }
-          return compileProjectPdf(client, input, {
-            ...options,
-            engine,
-            signal,
-            remainingMs,
-          });
-        },
-      );
-      if (result.pdf !== undefined) {
-        emitSuccess("compile", { jobId: result.job.id, pdf: result.pdf }, () =>
-          process.stdout.write(`${result.pdf}\n`),
+    .action(
+      async (
+        input: string,
+        options: FileOptions & { output?: string; font?: string[] },
+      ) => {
+        const result = await runLocalRenderOperation(
+          async (signal, remainingMs) => {
+            let client: RendererClient;
+            try {
+              client = await configuredClient();
+            } catch (error) {
+              if (
+                (error as NodeJS.ErrnoException).code === "ENOENT" ||
+                (error as NodeJS.ErrnoException).code === "CREDENTIAL_NOT_FOUND"
+              )
+                throw new AppError(
+                  "CREDENTIAL_REQUIRED",
+                  "Run n624-latex setup to configure the renderer client",
+                  401,
+                );
+              throw error;
+            }
+            return compileProjectPdf(client, input, {
+              ...options,
+              reviewFiles: reviewFiles(
+                options,
+                menuSession ? menuTerminal : undefined,
+              ),
+              fontIds: options.font,
+              engine,
+              signal,
+              remainingMs,
+            });
+          },
         );
-        return;
-      }
-      const error = {
-        code: result.job.errorCode ?? "RENDER_FAILED",
-        message:
-          result.job.errorMessage ?? `Render ended with ${result.job.status}`,
-      };
-      if (isJsonMode())
-        writeJson({ success: false, command: "compile", result, error });
-      else {
-        const terminalText = (value: string) =>
-          stripVTControlCharacters(value).replaceAll(/\s+/g, " ").slice(0, 500);
-        const message = humanDiagnostic(
-          result.job.errorMessage ??
-            humanText("renderEnded", {
-              status: humanJobStatus(result.job.status),
-            }),
-        );
-        process.stderr.write(`${terminalText(message)} (${result.job.id})\n`);
-        for (const item of result.diagnostics?.errors.slice(0, 10) ?? [])
-          process.stderr.write(
-            `${terminalText(item.file)}${item.line === null ? "" : `:${item.line}`}: ${terminalText(item.message)}\n`,
+        if (menuSession) {
+          menuSession.result = result;
+          if (result.pdf !== undefined) printLine(result.pdf);
+          return;
+        }
+        if (result.pdf !== undefined) {
+          emitSuccess(
+            "compile",
+            { jobId: result.job.id, pdf: result.pdf },
+            () => printLine(`${result.pdf}`),
           );
-      }
-      process.exitCode = 2;
-    });
+          return;
+        }
+        const error = {
+          code: result.job.errorCode ?? "RENDER_FAILED",
+          message:
+            result.job.errorMessage ?? `Render ended with ${result.job.status}`,
+        };
+        if (isJsonMode())
+          writeJson({ success: false, command: "compile", result, error });
+        else {
+          const diagnostic = (value: string) =>
+            stripVTControlCharacters(value)
+              .replaceAll(/\s+/g, " ")
+              .slice(0, 500);
+          const message = humanDiagnostic(
+            result.job.errorMessage ??
+              humanText("renderEnded", {
+                status: humanJobStatus(result.job.status),
+              }),
+          );
+          process.stderr.write(`${diagnostic(message)} (${result.job.id})\n`);
+          for (const item of result.diagnostics?.errors.slice(0, 10) ?? [])
+            process.stderr.write(
+              `${diagnostic(item.file)}${item.line === null ? "" : `:${item.line}`}: ${diagnostic(item.message)}\n`,
+            );
+        }
+        process.exitCode = 2;
+      },
+    );
 compile("compile");
 for (const engine of renderEngineSchema.options) compile(engine, engine);
 
@@ -279,7 +306,7 @@ auth
 
 const connection = program
   .command("connection")
-  .description("Manage Renderer connections");
+  .description(humanText("manageConnections"));
 connection.action(async () => {
   if (isJsonMode())
     throw new AppError(
@@ -445,6 +472,8 @@ const setup = program
 
 setup
   .command("integrations")
+  .option("--mcp-target <target>", humanText("mcpTarget"))
+  .option("--skill-target <target>", humanText("skillTarget"))
   .description(humanText("configureAiIntegrationsForAWinget"))
   .action(async (options: SetupCommandOptions) => {
     const merged = setupSubcommandOptions(options);
@@ -460,7 +489,9 @@ setup
       systemPackage: core.systemPackage,
       skillTarget: parseTarget(merged.skillTarget ?? "both", "skill target"),
       mcpTarget: parseTarget(merged.mcpTarget ?? "both", "MCP target"),
-      ...(isJsonMode() ? { output: quietWriter, warning: quietWriter } : {}),
+      ...(isJsonMode() || menuSession
+        ? { output: quietWriter, warning: quietWriter }
+        : {}),
     });
     emitSuccess("setup.integrations", result, () => {
       for (const item of result.repaired)
@@ -488,6 +519,8 @@ setup
 
 setup
   .command("repair")
+  .option("--mcp-target <target>", humanText("mcpTarget"))
+  .option("--skill-target <target>", humanText("skillTarget"))
   .description(humanText("repairOnlySettingsOwnedByThis"))
   .action(async (options: SetupCommandOptions) => {
     if (packageManager) throw packageManagedError();
@@ -500,7 +533,9 @@ setup
       ...(merged.mcpTarget
         ? { mcpTarget: parseTarget(merged.mcpTarget, "MCP target") }
         : {}),
-      ...(isJsonMode() ? { output: quietWriter, warning: quietWriter } : {}),
+      ...(isJsonMode() || menuSession
+        ? { output: quietWriter, warning: quietWriter }
+        : {}),
     });
     if (merged.apiKeyStdin === true)
       await saveConnectionCredential((await readStdin()).trim());
@@ -530,7 +565,9 @@ setup
       ...setupCoreOptions(merged),
       keepCredential: merged.keepCredential === true,
       keepSkills: merged.keepSkills === true,
-      ...(isJsonMode() ? { output: quietWriter, warning: quietWriter } : {}),
+      ...(isJsonMode() || menuSession
+        ? { output: quietWriter, warning: quietWriter }
+        : {}),
     });
     emitSuccess("setup.remove", result, () => {
       if (!result.removed)
@@ -560,8 +597,202 @@ program
     if (result.status !== "healthy") process.exitCode = 2;
   });
 
-program
-  .command("render")
+function selectFont(id: string, ids: string[] = []) {
+  if (!/^font_[a-f0-9]{32}$/.test(id))
+    throw new AppError("FONT_NOT_FOUND", humanText("fontMissing"), 400);
+  if (ids.length >= 16)
+    throw new AppError("FONT_LIMIT", humanText("fontLimit"), 400);
+  if (ids.includes(id))
+    throw new AppError("FONT_CONFLICT", humanText("fontConflict"), 400);
+  return [...ids, id];
+}
+
+const fonts = program.command("fonts").description(humanText("manageFonts"));
+function fontResult(action: string, result: unknown) {
+  emitSuccess("fonts." + action, result, () =>
+    process.stdout.write(JSON.stringify(result, null, 2) + "\n"),
+  );
+}
+fonts
+  .command("check")
+  .description(humanText("checkFonts"))
+  .argument("<source-project-or-job>")
+  .argument("[revision]")
+  .option("--entrypoint <path>", humanText("texEntrypoint"))
+  .addOption(
+    new Option(
+      "--engine <engine>",
+      humanText("compileATexDocumentWithThis"),
+    ).choices(renderEngineSchema.options),
+  )
+  .option("--font <id>", humanText("selectFont"), selectFont)
+  .action(
+    async (
+      id: string,
+      revisionId: string | undefined,
+      options: { entrypoint?: string; engine?: string; font?: string[] },
+    ) => {
+      if (/^job_[a-f0-9]{32}$/.test(id) && !revisionId) {
+        const result = await (
+          await configuredClient()
+        ).runAuthoringOperation("get_render_diagnostics", {
+          jobId: id,
+          limit: 25,
+        });
+        return fontResult("check", result);
+      }
+      if (revisionId && (options.engine || options.entrypoint || options.font))
+        throw new AppError("FONT_REVISION", humanText("fontConflict"), 400);
+      const input = revisionId
+        ? { projectId: id, revisionId }
+        : {
+            sourceId: id,
+            entrypoint: options.entrypoint ?? "main.tex",
+            engine: renderEngineSchema.parse(options.engine ?? "lualatex"),
+            fontIds: options.font,
+          };
+      fontResult("check", await (await configuredClient()).checkFonts(input));
+    },
+  );
+fonts
+  .command("import")
+  .description(humanText("importFonts"))
+  .argument("<file>")
+  .action(async (path: string) => {
+    const result = await runLocalRenderOperation(async (signal) =>
+      (await configuredClient()).importFonts(await openAsBlob(path), signal),
+    );
+    fontResult("import", result);
+  });
+fonts
+  .command("export")
+  .description(humanText("exportFonts"))
+  .argument("<file>")
+  .argument("<ids...>")
+  .action(async (path: string, ids: string[]) => {
+    const data = await runLocalRenderOperation(async (signal) =>
+      (await configuredClient()).exportFonts(ids, signal),
+    );
+    try {
+      await writeFile(path, data, { flag: "wx", mode: 0o600 });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST")
+        throw new AppError("OUTPUT_CONFLICT", humanText("fileExists"), 409);
+      throw error;
+    }
+    fontResult("export", { path, bytes: data.length });
+  });
+fonts
+  .command("diagnose")
+  .description(humanText("diagnoseFonts"))
+  .option("--repair <plan>", humanText("repairFonts"))
+  .action(async (options: { repair?: string }) =>
+    fontResult(
+      "diagnose",
+      await (await configuredClient()).diagnoseFonts(options.repair),
+    ),
+  );
+fonts
+  .command("upload")
+  .description(humanText("uploadFont"))
+  .argument("<file>")
+  .requiredOption("--font-version <version>")
+  .requiredOption("--license-name <name>")
+  .requiredOption("--license-file <path>")
+  .action(
+    async (
+      path: string,
+      options: {
+        fontVersion: string;
+        licenseName: string;
+        licenseFile: string;
+      },
+    ) => {
+      const result = await runLocalRenderOperation(async (signal) => {
+        const client = await configuredClient();
+        const license = await openAsBlob(options.licenseFile);
+        if (license.size > 65536)
+          throw new AppError(
+            "FONT_DECLARATION",
+            humanText("fontDeclaration"),
+            400,
+          );
+        const contents = await license.arrayBuffer();
+        let licenseText: string;
+        try {
+          licenseText = new TextDecoder("utf8", { fatal: true }).decode(
+            contents,
+          );
+        } catch {
+          throw new AppError(
+            "FONT_DECLARATION",
+            humanText("fontDeclaration"),
+            400,
+          );
+        }
+        const file = await openAsBlob(path);
+        if (file.size > 32 * 1024 ** 2)
+          throw new AppError("FONT_TOO_LARGE", humanText("fontSize"), 413);
+        return client.uploadFont(
+          {
+            filename: basename(path),
+            version: options.fontVersion,
+            licenseName: options.licenseName,
+            licenseText,
+          },
+          file,
+          signal,
+        );
+      });
+      fontResult("upload", result);
+    },
+  );
+fonts
+  .command("list")
+  .description(humanText("listFonts"))
+  .option("--cursor <cursor>")
+  .option("--page-size <count>", "1–50")
+  .action(async (options: { cursor?: string; pageSize?: string }) =>
+    fontResult(
+      "list",
+      await (
+        await configuredClient()
+      ).listFonts(
+        options.cursor,
+        undefined,
+        options.pageSize === undefined ? undefined : Number(options.pageSize),
+      ),
+    ),
+  );
+fonts
+  .command("show")
+  .description(humanText("showFont"))
+  .argument("<id>")
+  .action(async (id: string) =>
+    fontResult("show", await (await configuredClient()).showFont(id)),
+  );
+for (const [action, label] of [
+  ["share", "shareFont"],
+  ["disable", "disableFont"],
+  ["delete", "deleteFont"],
+] as const) {
+  const command = fonts
+    .command(action)
+    .description(humanText(label))
+    .argument("<id>");
+  if (action !== "disable") command.requiredOption("--yes", humanText(label));
+  command.action(async (id: string) =>
+    fontResult(action, await (await configuredClient()).changeFont(id, action)),
+  );
+}
+
+const engineOption = () =>
+  new Option("--engine <engine>", menuText.engine).choices(
+    renderEngineSchema.options,
+  );
+fileOptions(program.command("render"))
+  .addOption(engineOption())
+  .option("--font <id>", humanText("selectFont"), selectFont)
   .argument("[path]", humanText("projectDirectoryOrZip"))
   .option("--source <id>", humanText("reuseAnUploadedSource"))
   .option("--idempotency-key <key>", idempotencyKeyHelp)
@@ -572,10 +803,12 @@ program
   .action(
     async (
       path: string | undefined,
-      options: {
+      options: FileOptions & {
         open?: boolean;
         svg?: boolean;
         source?: string;
+        font?: string[];
+        engine?: RenderEngine;
         idempotencyKey?: string;
         entrypoint: string;
         output?: string;
@@ -587,7 +820,18 @@ program
           "Specify either a project path or --source, not both",
           400,
         );
+      if (
+        options.source !== undefined &&
+        (options.checkFiles || options.addFile)
+      )
+        throw new AppError(
+          "CLI_USAGE_ERROR",
+          humanText("invalidAuthoringInput"),
+          400,
+        );
       const renderOptions = {
+          engine: options.engine,
+          fontIds: options.font,
           entrypoint: options.entrypoint,
           idempotencyKey: options.idempotencyKey,
           outputs:
@@ -603,6 +847,10 @@ program
           const client = await configuredClient();
           return options.source === undefined
             ? renderProject(client, path ?? ".", {
+                reviewFiles: reviewFiles(
+                  options,
+                  menuSession ? menuTerminal : undefined,
+                ),
                 ...renderOptions,
                 signal,
                 remainingMs,
@@ -621,7 +869,14 @@ program
       )
         process.stderr.write(humanText("pdfWasSavedButOpeningIt") + "\n");
       if (result.job.status === "succeeded") {
-        emitSuccess("render", result, () => undefined);
+        emitSuccess("render", result, () => {
+          if (menuSession)
+            printLine(
+              humanText("downloadComplete", {
+                directory: result.outputDirectory,
+              }),
+            );
+        });
         return;
       }
       emitRenderFailure(result);
@@ -641,10 +896,10 @@ sources
       }),
     );
     emitSuccess("source.upload", result, () => {
-      process.stdout.write(
+      printLine(
         humanText(result.uploadRequired ? "inputUploaded" : "inputReused", {
           id: result.sourceId,
-        }) + "\n",
+        }),
       );
     });
   });
@@ -655,9 +910,7 @@ sources
   .option("--cursor <cursor>")
   .action(async (options: { cursor?: string }) => {
     const result = await (await configuredClient()).listSources(options);
-    emitSuccess("source.list", result, () =>
-      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`),
-    );
+    emitSuccess("source.list", result, () => printData(result));
   });
 sources
   .command("get")
@@ -665,9 +918,7 @@ sources
   .argument("<id>")
   .action(async (id: string) => {
     const source = await (await configuredClient()).getSource(id);
-    emitSuccess("source.get", source, () =>
-      process.stdout.write(`${JSON.stringify(source, null, 2)}\n`),
-    );
+    emitSuccess("source.get", source, () => printData(source));
   });
 sources
   .command("download")
@@ -687,9 +938,7 @@ sources
         { signal },
       ),
     );
-    emitSuccess("source.download", result, () =>
-      process.stdout.write(`${result.path}\n`),
-    );
+    emitSuccess("source.download", result, () => printLine(result.path));
   });
 
 const projects = program
@@ -703,9 +952,7 @@ async function projectFinalVersion(
   const result = await (
     await configuredClient()
   ).projectFinalVersion(projectId, update);
-  emitSuccess(`projects.${command}`, result, () =>
-    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`),
-  );
+  emitSuccess(`projects.${command}`, result, () => printData(result));
 }
 projects
   .command("final")
@@ -752,10 +999,52 @@ async function projectOperation(
   run: (client: RendererClient) => Promise<unknown>,
 ) {
   const result = await run(await configuredClient());
-  emitSuccess(`projects.${command}`, result, () =>
-    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`),
-  );
+  emitSuccess(`projects.${command}`, result, () => printData(result));
 }
+projects
+  .command("retention")
+  .description(humanText("showOutputRetention"))
+  .argument("<project-id>")
+  .argument("[cursor-job-id]")
+  .action((projectId: string, cursor?: string) =>
+    projectOperation("retention", (client) =>
+      client.runAuthoringOperation("get_project_output_retention", {
+        projectId,
+        cursor,
+      }),
+    ),
+  );
+projects
+  .command("set-retention")
+  .description(humanText("reviewOutputRetention"))
+  .argument("<project-id>")
+  .argument(
+    "<timed|final|latest|all|individual|pin|release|release-all|hours|inherit>",
+  )
+  .argument("[revision-id]")
+  .argument("[job-id]")
+  .option("--hours <hours>", humanText("outputHours"), Number)
+  .option("--immediate", humanText("immediateCleanup"))
+  .option("--plan-hash <hash>", humanText("applyOutputRetention"))
+  .action(
+    (
+      projectId: string,
+      change: string,
+      revisionId: string | undefined,
+      jobId: string | undefined,
+      options: { planHash?: string; immediate?: boolean; hours?: number },
+    ) =>
+      projectOperation("set-retention", (client) =>
+        client.runAuthoringOperation("update_project_output_retention", {
+          projectId,
+          change,
+          ...options,
+          ...(revisionId === undefined
+            ? {}
+            : { target: { revisionId, jobId } }),
+        }),
+      ),
+  );
 projects
   .command("storage")
   .description(humanText("showProjectStorage"))
@@ -831,9 +1120,7 @@ projects
   .option("--cursor <cursor>")
   .action(async (options: { cursor?: string }) => {
     const result = await (await configuredClient()).listProjects(options);
-    emitSuccess("projects.list", result, () =>
-      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`),
-    );
+    emitSuccess("projects.list", result, () => printData(result));
   });
 projects
   .command("get")
@@ -841,9 +1128,7 @@ projects
   .option("--cursor <cursor>")
   .action(async (id: string, options: { cursor?: string }) => {
     const result = await (await configuredClient()).getProject(id, options);
-    emitSuccess("projects.get", result, () =>
-      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`),
-    );
+    emitSuccess("projects.get", result, () => printData(result));
   });
 projects
   .command("jobs")
@@ -859,9 +1144,7 @@ projects
       const result = await (
         await configuredClient()
       ).listProjectRevisionJobs(projectId, revisionId, options);
-      emitSuccess("projects.jobs", result, () =>
-        process.stdout.write(`${JSON.stringify(result, null, 2)}\n`),
-      );
+      emitSuccess("projects.jobs", result, () => printData(result));
     },
   );
 projects
@@ -892,9 +1175,7 @@ projects
           )),
         };
       });
-      emitSuccess("projects.source", result, () =>
-        process.stdout.write(`${result.path}\n`),
-      );
+      emitSuccess("projects.source", result, () => printLine(result.path));
     },
   );
 projects
@@ -902,34 +1183,10 @@ projects
   .argument("<name>")
   .option("--idempotency-key <key>", idempotencyKeyHelp)
   .action(async (name: string, options: { idempotencyKey?: string }) => {
-    const client = await configuredClient();
-    const key = options.idempotencyKey ?? randomUUID();
-    const result = await client
-      .createProject(name, key)
-      .catch((error: unknown) => {
-        if (
-          options.idempotencyKey === undefined &&
-          (!(error instanceof AppError) ||
-            error.status >= 500 ||
-            error.status === 408)
-        ) {
-          if (isJsonMode()) {
-            writeJson({
-              success: false,
-              command: "projects.create",
-              error: { ...normalizeError(error), idempotencyKey: key },
-            });
-            process.exitCode = 1;
-            return;
-          }
-          process.stderr.write(`--idempotency-key ${key}\n`);
-        }
-        throw error;
-      });
-    if (!result) return;
-    emitSuccess("projects.create", result, () =>
-      process.stdout.write(`${result.id}\n`),
-    );
+    const result = await (
+      await configuredClient()
+    ).createProject(name, options.idempotencyKey);
+    emitSuccess("projects.create", result, () => printLine(result.id));
   });
 projects
   .command("rename")
@@ -938,7 +1195,7 @@ projects
   .action(async (id: string, name: string) => {
     const result = await (await configuredClient()).renameProject(id, name);
     emitSuccess("projects.rename", result, () =>
-      process.stdout.write(`${result.id}: ${result.displayName}\n`),
+      printLine(`${result.id}: ${result.displayName}`),
     );
   });
 projects
@@ -948,11 +1205,13 @@ projects
   .action(async (id: string) => {
     await (await configuredClient()).deleteProject(id);
     emitSuccess("projects.delete", { id, deleted: true }, () =>
-      process.stdout.write(humanText("projectDeleted", { id }) + "\n"),
+      printLine(humanText("projectDeleted", { id })),
     );
   });
 projects
   .command("save")
+  .addOption(engineOption())
+  .option("--font <id>", humanText("selectFont"), selectFont)
   .description(humanText("uploadALocalSourceAndAttach"))
   .argument("<project-id>")
   .argument("<path>")
@@ -963,7 +1222,13 @@ projects
     async (
       projectId: string,
       path: string,
-      options: { entrypoint: string; name?: string; svg?: boolean },
+      options: {
+        entrypoint: string;
+        name?: string;
+        svg?: boolean;
+        font?: string[];
+        engine?: RenderEngine;
+      },
     ) => {
       const { source, revision } = await runLocalRenderOperation(
         async (signal) => {
@@ -974,6 +1239,8 @@ projects
             {
               projectId,
               sourceId: source.sourceId,
+              engine: options.engine,
+              fontIds: options.font,
               entrypoint: options.entrypoint,
               displayName: options.name ?? filename,
               originalFilename: filename,
@@ -985,7 +1252,7 @@ projects
         },
       );
       emitSuccess("projects.save", { source, revision }, () =>
-        process.stdout.write(`${revision.id} (${source.sourceId})\n`),
+        printLine(`${revision.id} (${source.sourceId})`),
       );
     },
   );
@@ -1017,19 +1284,50 @@ projects
       emitSuccess(
         "projects.render",
         { projectId, revisionId, jobId: result.jobId },
-        () => process.stdout.write(`${result.jobId}\n`),
+        () => printLine(result.jobId),
       );
     },
   );
 
+const runAuthoring: Parameters<typeof registerAuthoring>[1] = async (
+  name,
+  operation,
+) => {
+  const result = await runLocalRenderOperation(async (signal) =>
+    operation(await configuredClient(), signal),
+  ).catch(authoringError);
+  emitSuccess(name, result, () => printData(result));
+};
+registerAuthoring(program, runAuthoring);
 const jobs = program.command("jobs");
+registerJobReads(jobs, runAuthoring);
+jobs
+  .command("list")
+  .description(menuText.history)
+  .addOption(new Option("--status <status>").choices([...jobStatuses]))
+  .option("--cursor <cursor>")
+  .option(
+    "--page-size <size>",
+    `1–100 (${pageSize(undefined)})`,
+    (value: string) => pageSize(value),
+  )
+  .action(
+    async (options: {
+      status?: JobStatus;
+      cursor?: string;
+      pageSize?: number;
+    }) => {
+      const result = await (await configuredClient()).listJobs(options);
+      emitSuccess("jobs.list", result, () => printData(result));
+    },
+  );
 jobs
   .command("get")
   .argument("<id>")
   .action(async (id: string) => {
     const job = await getJob(await configuredClient(), id);
     emitSuccess("jobs.get", { job }, () => {
-      process.stdout.write(`${JSON.stringify(job, null, 2)}\n`);
+      printData(job);
     });
   });
 
@@ -1043,7 +1341,7 @@ jobs
       "cancel",
     );
     emitSuccess("jobs.cancel", result, () => {
-      process.stdout.write(humanText("cancelRequested", { id: id }) + "\n");
+      printLine(humanText("cancelRequested", { id }));
     });
   });
 
@@ -1058,7 +1356,7 @@ jobs
       "delete",
     );
     emitSuccess("jobs.delete", result, () => {
-      process.stdout.write(humanText("deleteRequested", { id: id }) + "\n");
+      printLine(humanText("deleteRequested", { id }));
     });
   });
 
@@ -1142,9 +1440,8 @@ jobs
         },
       );
       emitSuccess("jobs.download", result, () => {
-        process.stdout.write(
-          humanText("downloadComplete", { directory: result.outputDirectory }) +
-            "\n",
+        printLine(
+          humanText("downloadComplete", { directory: result.outputDirectory }),
         );
       });
     },
@@ -1160,9 +1457,7 @@ jobs
       retryJob(await configuredClient(), id, { ...options, signal }),
     );
     emitSuccess("jobs.retry", result, () => {
-      process.stdout.write(
-        `${result.jobId}: ${humanJobStatus(result.status)}\n`,
-      );
+      printLine(`${result.jobId}: ${humanJobStatus(result.status)}`);
     });
   });
 
@@ -1188,7 +1483,61 @@ jobs
     if (result.job.status !== "succeeded") process.exitCode = 2;
   });
 
+const interactive =
+  process.stdin.isTTY && process.stdout.isTTY && !requestedJsonMode();
+let menuSession: { result?: unknown } | undefined;
+
+program
+  .command("menu", { hidden: !interactive })
+  .description(menuText.menu)
+  .action(async () => {
+    if (!interactive || isJsonMode())
+      throw new AppError("TERMINAL_REQUIRED", menuText.terminal, 400);
+    const initialProfile = activeProfile();
+    const select = (name: string | undefined) =>
+      program.setOptionValue("profile", name);
+    menuSession = {};
+    try {
+      await clientMenu(
+        menuTerminal,
+        runMenuCommand,
+        initialProfile,
+        select,
+        failureLines,
+        packageManager,
+      );
+    } finally {
+      select(initialProfile);
+      menuSession = undefined;
+    }
+  });
+
+// Parse only a known leaf. Keep free text in --option=value or after --.
+// Commander resets the leaf on each parse.
+async function runMenuCommand(
+  path: string,
+  operands: string[] = [],
+  options: string[] = [],
+): Promise<unknown> {
+  let command = program;
+  for (const name of path.split(" ")) {
+    const child = command.commands.find((item) => item.name() === name);
+    if (!child) throw new Error(path);
+    command = child;
+  }
+  if (!menuSession || command.commands.length) throw new Error(path);
+  menuSession.result = undefined;
+  const previous = process.exitCode;
+  try {
+    await command.parseAsync([...options, "--", ...operands], { from: "user" });
+    return menuSession.result;
+  } finally {
+    process.exitCode = previous;
+  }
+}
+
 const userArgs = process.argv.slice(2);
+if (interactive && userArgs.length === 0) userArgs.push("menu");
 if (userArgs[0] === "admin") {
   const entry = join(dirname(process.argv[1] ?? ""), "latex-render-admin.mjs");
   if (!existsSync(entry)) {
@@ -1231,22 +1580,9 @@ if (userArgs[0] === "admin") {
           error: normalized,
         });
       } else if (!(error instanceof CommanderError)) {
-        const profile = activeProfile() ?? process.env.LATEX_RENDER_PROFILE;
-        const recovery = renderRecoveryMessage(
-          renderFailureRecovery(error),
-          profile ? `${commandName} --profile ${profile}` : commandName,
-        );
-        const quota = quotaDiagnostic(error);
-        // The cause code stays outside the translated sentence.
-        const connectionCause = reportedConnectionCause(error);
-        process.stderr.write(
-          `${commandName}: ${error instanceof Error ? humanDiagnostic(error.message) : humanDiagnostic("Unknown error")}${connectionCause === undefined ? "" : ` (${connectionCause})`}\n`,
-        );
-        for (const text of [quota?.storageUsage, quota?.storageGuidance])
-          if (text) process.stderr.write(`${stripVTControlCharacters(text)}\n`);
-        for (const { id, reasons } of cleanupRetention(error))
-          process.stderr.write(`${id}: ${reasons.join(", ")}\n`);
-        if (recovery) process.stderr.write(`${recovery}\n`);
+        const [message = "", ...guidance] = failureLines(error);
+        process.stderr.write(`${commandName}: ${message}\n`);
+        for (const line of guidance) process.stderr.write(`${line}\n`);
       }
       process.exitCode =
         error instanceof CommanderError
@@ -1303,27 +1639,41 @@ async function saveConnectionCredential(
 
 function humanRenderEvent(event: ClientCoreEvent): void {
   if (event.type === "source.ready") {
-    process.stdout.write(
+    printLine(
       humanText(event.uploadRequired ? "sourceUploaded" : "sourceReused", {
         id: event.sourceId,
-      }) + "\n",
+      }),
     );
     return;
   }
   if (event.type === "job.queued") {
-    process.stdout.write(humanText("jobQueued", { id: event.jobId }) + "\n");
+    printLine(humanText("jobQueued", { id: event.jobId }));
     return;
   }
   if (event.type !== "job.status") return;
   // The server text is untrusted. Bound it before it is shown.
-  const resourceWait = event.resourceWait
+  const resourceWait = (
+    menuSession && event.resourceWait
+      ? terminalText(event.resourceWait)
+      : event.resourceWait
+  )
     ?.replace(/[\p{Cc}\p{Cf}]/gu, " ")
     .slice(0, 300);
   const wait = resourceWait ? humanResourceWait(resourceWait) : undefined;
-  process.stdout.write(
-    `\r${`${humanJobStatus(event.status)}${wait ? ` — ${wait}` : ""}`.padEnd(160)}`,
-  );
+  const status = `${humanJobStatus(event.status)}${wait ? ` — ${wait}` : ""}`;
+  if (menuSession) return printLine(status);
+  process.stdout.write(`\r${status.padEnd(160)}`);
   if (isTerminalStatus(event.status)) process.stdout.write("\n");
+}
+
+function printData(value: unknown) {
+  // Menu lookups and pickers format the structured result themselves.
+  if (!menuSession) process.stdout.write(JSON.stringify(value, null, 2) + "\n");
+}
+
+function printLine(value: string) {
+  if (menuSession) writeMenuLine(menuTerminal, value);
+  else process.stdout.write(value + "\n");
 }
 
 function emitSuccess(
@@ -1331,7 +1681,10 @@ function emitSuccess(
   result: unknown,
   humanOutput: () => void,
 ): void {
-  if (isJsonMode()) writeJson({ success: true, command, result });
+  if (menuSession) {
+    menuSession.result = result;
+    if (command !== "connection.list") humanOutput();
+  } else if (isJsonMode()) writeJson({ success: true, command, result });
   else humanOutput();
 }
 
@@ -1341,10 +1694,33 @@ function emitRenderFailure(result: RenderProjectResult): void {
     message:
       result.job.errorMessage ?? `Render ended with ${result.job.status}`,
   };
-  if (isJsonMode())
+  if (menuSession) menuSession.result = result;
+  else if (isJsonMode())
     writeJson({ success: false, command: "render", result, error });
   else if (result.job.stages?.pdf.status === "succeeded")
     process.stderr.write(humanText("partialSuccessPdfAndPreviewsWere") + "\n");
+}
+
+// The menu and single commands show the same explanation and recovery steps.
+function failureLines(error: unknown): string[] {
+  const profile = activeProfile() ?? process.env.LATEX_RENDER_PROFILE;
+  const recovery = renderRecoveryMessage(
+    renderFailureRecovery(error),
+    profile ? `${commandName} --profile ${profile}` : commandName,
+  );
+  const quota = quotaDiagnostic(error);
+  // The cause code stays outside the translated sentence.
+  const connectionCause = reportedConnectionCause(error);
+  return [
+    `${error instanceof Error ? humanDiagnostic(error.message) : humanDiagnostic("Unknown error")}${connectionCause === undefined ? "" : ` (${connectionCause})`}`,
+    ...[quota?.storageUsage, quota?.storageGuidance].flatMap((text) =>
+      text ? [stripVTControlCharacters(text)] : [],
+    ),
+    ...cleanupRetention(error).map(
+      ({ id, reasons }) => `${id}: ${reasons.join(", ")}`,
+    ),
+    ...(recovery ? [recovery] : []),
+  ];
 }
 
 // The API client accepts only known reason codes in this field.
@@ -1375,6 +1751,12 @@ function normalizeError(error: unknown) {
       code: error.code,
       message: error.message,
       status: error.status,
+      ...(error.code === "MISSING_FILES"
+        ? { missingFiles: error.details?.missingFiles }
+        : {}),
+      ...(error.details?.currentVersion === undefined
+        ? {}
+        : { currentVersion: error.details.currentVersion }),
       ...renderFailureRecovery(error),
       ...publicPreviewErrorDetails(error),
       ...(error.details?.cleanupRetention === undefined
@@ -1510,10 +1892,10 @@ function printSetupStatus(status: SetupStatus): void {
     humanText("setupStatus", { status: status.status }) + "\n",
   );
   for (const check of status.checks)
-    process.stdout.write(
+    printLine(
       `${check.status.toUpperCase().padEnd(4)} ${check.id}: ${humanDiagnostic(check.message)}${
         check.path ? ` (${check.path})` : ""
-      }\n`,
+      }`,
     );
 }
 

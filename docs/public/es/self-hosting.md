@@ -6,8 +6,8 @@ description: Elige una configuración compatible, prepara el host e instala el s
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "8c000314bd58"
-translatedFrom: "1dc566373d49"
+revision: "01be675c2773"
+translatedFrom: "905c947f481a"
 ---
 
 ## Opciones de instalación {#現在の提供状況}
@@ -200,10 +200,17 @@ La configuración inicial prepara el entorno de compilación. Para añadir idiom
 
 | Ajuste | Valor recomendado |
 | --- | --- |
-| Image | `latest` (para etiquetas con fecha fija, elige una compatible con tu arquitectura) |
-| Languages | `collection-langenglish`, `collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off (desactivado por defecto) |
+| Método de selección | `latest` (para etiquetas con fecha fija, elige una compatible con tu arquitectura) |
+| Idioma | `collection-langenglish`, `collection-langjapanese` |
+| Actualizaciones automáticas normales | `weekly` |
+
+**Método de selección → Fecha** · **Versión** `2026-12-03-r2` (`-r2`–`-r99`). Al aplicar, las actualizaciones normales pasan a manuales. Solo una fecha sin sufijo permite crear localmente la imagen si falta. La opción está activada de forma predeterminada. Con `operator.managerBuilder=true` se necesita una imagen base publicada.
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- `n624-latex admin tex status` · `current.debianSnapshot`
+- `n624-latex admin tex history` · `n624-latex admin tex operation <id>`
+
+Elige `daily`, `weekly`, `monthly` o `manual` para las actualizaciones normales. Las etiquetas semanales y mensuales son fijas. Activar por separado las actualizaciones de seguridad permite aplicar correcciones firmadas incluso en modo manual o con una imagen fija. Consulta la gravedad y las correcciones propuestas con `n624-latex admin tex status` y el historial con `n624-latex admin tex history`.
 
 - Del paquete público de GHCR solo se descarga la **imagen base** sin idiomas, que se fija por digest. El servidor crea una **imagen de ejecución** con los idiomas seleccionados y el código actual del renderizador. Si hay una imagen local con la misma configuración, se reutiliza. Las imágenes de ejecución no se publican externamente.
 - La compilación continúa aunque cierres el navegador. Después comprueba el entorno activo y los idiomas en administración. Si falla la descarga, verifica el acceso HTTPS a `ghcr.io` y la compatibilidad de arquitectura.

@@ -2055,6 +2055,8 @@ function isTarget(value: unknown): value is SkillTarget {
   );
 }
 
+export { selectedTargets };
+
 function selectedTargets(target: SkillTarget): ("codex" | "claude")[] {
   if (target === "both") return ["codex", "claude"];
   if (target === "none") return [];

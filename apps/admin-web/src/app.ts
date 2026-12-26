@@ -1,3 +1,5 @@
+import { escapeHtml } from "./templates-shared.js";
+import { appCatalog } from "./app-messages.js";
 import { assetHash } from "./asset-url.js";
 import { randomBytes } from "node:crypto";
 import {
@@ -49,6 +51,7 @@ import {
   appProjectPage,
   appProjectEditorPage,
   appProjectsPage,
+  appFontsPage,
   appStoragePage,
   appRenderPage,
   appSourcePage,
@@ -91,6 +94,7 @@ export function createWebApp(
     }),
   editorAssets = createEditorAssets(),
   origin?: string,
+  appAvailable?: () => Promise<boolean>,
 ): Hono {
   const app = new Hono();
   const editorVersion = editorAssets.version;
@@ -157,6 +161,26 @@ export function createWebApp(
       },
     }),
   );
+
+  if (appAvailable)
+    app.use("*", async (c: Context, next) => {
+      // Scripts and styles hold no user data. An open page may still need them.
+      if (
+        !/^\/(?:app(?!\/assets\/)|render|admin\/render)(?:\/|$)/.test(
+          c.req.path,
+        )
+      )
+        return next();
+      if (await appAvailable()) return next();
+      c.header("X-Renderer-Error", "LOCKDOWN");
+      c.header("X-Robots-Tag", "noindex");
+      const locale = pageLocale(c);
+      const messages = appCatalog(locale);
+      return c.html(
+        `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="10"><title>503 LOCKDOWN</title><main><p>${escapeHtml(messages.emergencyStop)}</p><a href="/admin/">${escapeHtml(messages.administration)}</a></main></html>`,
+        503,
+      );
+    });
 
   for (const root of ["/app", "/admin", "/login"])
     app.use(`${root}/*`, async (c, next) => {
@@ -491,7 +515,11 @@ export function createWebApp(
     c.redirect("/admin/tex-environment/", 308),
   );
   app.get("/admin/updates", (c) => c.redirect("/admin/updates/", 308));
-  for (const path of ["/admin/settings", "/admin/backups"])
+  for (const path of [
+    "/admin/settings",
+    "/admin/backups",
+    "/admin/notifications",
+  ])
     app.get(path, (c) =>
       c.redirect(path + "/" + new URL(c.req.url).search, 308),
     );
@@ -506,6 +534,8 @@ export function createWebApp(
 
   app.get("/app", (c) => c.redirect("/app/", 308));
   app.get("/app/", (c) => c.html(appRenderPage(pageLocale(c))));
+  app.get("/app/fonts", (c) => c.redirect("/app/fonts/", 308));
+  app.get("/app/fonts/", (c) => c.html(appFontsPage(pageLocale(c))));
   app.get("/app/history", (c) => c.redirect("/app/history/", 308));
   app.get("/app/history/", (c) => c.html(appHistoryPage(pageLocale(c))));
   for (const path of ["/app/storage", "/app/projects/:id/storage"]) {

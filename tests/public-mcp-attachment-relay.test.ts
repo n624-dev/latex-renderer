@@ -8,7 +8,7 @@ import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getCACertificates, setDefaultCACertificates } from "node:tls";
-import { setTimeout as delay } from "node:timers/promises";
+import { setImmediate, setTimeout as delay } from "node:timers/promises";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { RendererDatabase } from "@latex-renderer/database";
@@ -17,6 +17,7 @@ import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { createAgent } from "../apps/public-mcp-agent/src/agent.js";
 import { createAgentEnrollmentKeys } from "../apps/public-mcp-agent/src/enrollment.js";
 import { createGateway } from "../apps/public-mcp-gateway/src/gateway.js";
+import { AttachmentRelay } from "../apps/public-mcp-gateway/src/attachment-relay.js";
 import { browserMessages } from "../apps/public-mcp-gateway/src/browser-messages.js";
 import { HttpsCredentialKeys } from "../apps/public-mcp-gateway/src/https-credential-keys.js";
 import { parseMcpEventStream } from "../apps/public-mcp-gateway/src/https-json.js";
@@ -32,6 +33,7 @@ import { LocalRelayGrants } from "../apps/remote-mcp/src/relay-grants.js";
 import {
   attachmentChunkBytes,
   attachmentFrameBytes,
+  rendererRelayAgentPaths,
 } from "../packages/contracts/src/renderer-relay.js";
 import { rendererMcpToolDefinitions } from "../packages/contracts/src/renderer-mcp-definitions.js";
 import { RemoteRenderService } from "../packages/remote-mcp-core/src/index.js";
@@ -49,6 +51,7 @@ const dns = vi.hoisted(() => vi.fn());
 const destination = vi.hoisted(() => ({
   port: 0,
   requests: [] as RequestOptions[],
+  incoming: undefined as WeakRef<IncomingMessage> | undefined,
 }));
 vi.mock("node:dns/promises", () => ({ lookup: dns }));
 vi.mock("node:https", async (original) => {
@@ -59,7 +62,11 @@ vi.mock("node:https", async (original) => {
       destination.requests.push(options);
       return https.get(
         { ...options, hostname: "127.0.0.1", port: destination.port },
-        receive,
+        (response) => {
+          // Observing backpressure must not keep cancellation targets alive.
+          destination.incoming = new WeakRef(response);
+          receive(response);
+        },
       );
     },
   };
@@ -69,6 +76,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   destination.requests.length = 0;
+  destination.incoming = undefined;
 });
 
 async function fixture(
@@ -91,10 +99,17 @@ async function fixture(
   vi.stubEnv("REMOTE_MCP_FILE_ORIGINS", "");
   dns.mockReset().mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
   const root = await mkdtemp(join(tmpdir(), "attachment-test-"));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
   const tls = ingressTlsFixture({ subjectAltName: `IP:127.0.0.1,DNS:${host}` });
+  onTestFinished(tls.cleanup);
   const trust = getCACertificates("default");
   setDefaultCACertificates([...trust, tls.certificate.toString()]);
+  onTestFinished(() => setDefaultCACertificates(trust));
   const server = createServer({ cert: tls.certificate, key: tls.key }, serve);
+  onTestFinished(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const address = server.address();
@@ -103,6 +118,7 @@ async function fixture(
   const origin = `https://127.0.0.1:${address.port}`;
   const gatewayRoot = await mkdtemp(join(root, "gateway-"));
   const store = new SqliteConnectionStore(join(gatewayRoot, "gateway.db"));
+  onTestFinished(() => store.close());
   const key = Buffer.alloc(32, 7);
   const gateway = (options.gateway ?? createGateway)({
     origin,
@@ -137,7 +153,9 @@ async function fixture(
     allowRegistration: () => true,
   });
   server.on("upgrade", (...args) => gateway.server.emit("upgrade", ...args));
+  onTestFinished(() => gateway.closeConnections());
   const database = new RendererDatabase(":memory:");
+  onTestFinished(() => database.close());
   database.migrate();
   database.users.insertInvitation({
     id: "user",
@@ -158,19 +176,7 @@ async function fixture(
   );
   const mcp = (options.mcp ?? createRemoteMcpHandler)(renders, "test");
   const grants = new LocalRelayGrants(":memory:");
-  const cleanup: (() => Promise<void>)[] = [];
-  onTestFinished(async () => {
-    await Promise.all(cleanup.map((stop) => stop()));
-    gateway.closeConnections();
-    server.closeAllConnections();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-    grants.close();
-    database.close();
-    store.close();
-    setDefaultCACertificates(trust);
-    tls.cleanup();
-    await rm(root, { recursive: true, force: true });
-  });
+  onTestFinished(() => grants.close());
 
   async function connect() {
     const keys = createAgentEnrollmentKeys();
@@ -225,6 +231,11 @@ async function fixture(
       localFetch,
     };
     const agent = (options.agent ?? createAgent)(settings);
+    onTestFinished(async () => {
+      if ("closeAllConnections" in agent.server)
+        agent.server.closeAllConnections();
+      await new Promise<void>((resolve) => agent.server.close(() => resolve()));
+    });
     agent.server.listen(0, "127.0.0.1");
     await once(agent.server, "listening");
     const localAddress = agent.server.address();
@@ -252,15 +263,34 @@ async function fixture(
       },
     );
     const stop = new AbortController();
+    // The control socket comes online first. Wait for the gateway's reply
+    // to the file socket proof before sending even the first status request.
+    const events = new EventEmitter();
+    const ready = once(events, "ready");
+    const send = prototype.send;
+    const handshake = vi.spyOn(prototype, "send").mockImplementation(function (
+      this: EventEmitter & { url?: string },
+      message,
+      callback,
+    ) {
+      if (
+        this.url?.endsWith(rendererRelayAgentPaths.files) &&
+        message.includes('"signature":')
+      )
+        this.once("message", () => events.emit("ready"));
+      send.call(this, message, callback);
+    });
     const running = agent.connection.run(stop.signal);
-    cleanup.push(async () => {
+    onTestFinished(async () => {
       stop.abort();
       await running;
-      if ("closeAllConnections" in agent.server)
-        agent.server.closeAllConnections();
-      await new Promise<void>((resolve) => agent.server.close(() => resolve()));
     });
-    await vi.waitFor(() => expect(agent.connection.online).toBe(true));
+    try {
+      await Promise.race([ready, running]);
+      expect(agent.connection.online).toBe(true);
+    } finally {
+      handshake.mockRestore();
+    }
     const invoke = async (
       name: string,
       args: unknown,
@@ -300,12 +330,10 @@ async function fixture(
       };
       return { status: response.status, ...reply.result?.structuredContent };
     };
-    await vi.waitFor(async () => {
-      const reply = await invoke("get_source_attachment_status", {
-        idempotencyKey: randomUUID(),
-      });
-      expect(reply.result?.status).toBe("unknown");
+    const reply = await invoke("get_source_attachment_status", {
+      idempotencyKey: randomUUID(),
     });
+    expect(reply.result?.status).toBe("unknown");
     return {
       invoke,
       local,
@@ -681,8 +709,7 @@ it("refuses redirects, partial and oversized bodies", async () => {
           return res.writeHead(206).end(zip);
         case "/short":
           res.writeHead(200, { "content-length": zip.length + 1 });
-          res.write(zip);
-          setTimeout(() => res.destroy(), 10);
+          res.write(zip, () => res.destroy());
           return;
         case "/encoded":
           return res.writeHead(200, { "content-encoding": "gzip" }).end(zip);
@@ -731,32 +758,52 @@ it("requires a matching final length and digest before publication", async () =>
 });
 
 it("limits simultaneous calls per connection and overall and ends upstream reads on cancellation and disconnect", async () => {
+  const events = new EventEmitter();
   const closed: string[] = [];
   const f = await fixture((req, res) => {
-    res.on("close", () => closed.push(req.url ?? ""));
-    res.write("pending");
+    const path = req.url ?? "";
+    res.on("close", () => {
+      closed.push(path);
+      events.emit("closed" + path);
+    });
+    res.write("pending", () => events.emit(path));
   });
   const second = await f.connect();
   const third = await f.connect();
   const controller = new AbortController();
+  const firstOpen = once(events, "/first");
+  const bothClosed = Promise.all([
+    once(events, "closed/first"),
+    once(events, "closed/second"),
+  ]);
   const first = f.call("first", controller.signal).catch(() => undefined);
-  await vi.waitFor(() => expect(destination.requests).toHaveLength(1));
+  await firstOpen;
+  expect(destination.requests).toHaveLength(1);
   expect((await f.call("busy")).error?.code).toBe("gateway_busy");
+  const secondOpen = once(events, "/second");
   const other = second.call("second");
-  await vi.waitFor(() => expect(destination.requests).toHaveLength(2));
+  await secondOpen;
+  expect(destination.requests).toHaveLength(2);
   expect((await third.call("busy")).error?.code).toBe("gateway_busy");
   // Cancellation must not depend on objects that only a signal refers to.
-  setFlagsFromString("--expose-gc");
-  const collect = runInNewContext("gc") as () => void;
+  const collect =
+    globalThis.gc ??
+    (() => {
+      setFlagsFromString("--expose-gc");
+      try {
+        return runInNewContext("gc") as () => void;
+      } finally {
+        setFlagsFromString("--no-expose-gc");
+      }
+    })();
   for (let round = 0; round < 3; round++) {
     collect();
-    await delay(10);
+    await setImmediate();
   }
   second.stop.abort();
   controller.abort();
-  await vi.waitFor(() =>
-    expect(closed.toSorted()).toEqual(["/first", "/second"]),
-  );
+  await bothClosed;
+  expect(closed.toSorted()).toEqual(["/first", "/second"]);
   await first;
   expect((await other).error?.code).toBe("connection_offline");
   expect(f.database.sources.list()).toHaveLength(0);
@@ -802,15 +849,23 @@ it("bounds buffering while the Renderer pauses and limits handles to their file 
   );
   const other = await f.connect();
   const before = process.memoryUsage().arrayBuffers;
+  const paused = once(events, "pause");
   const call = f.call("large.zip");
   await Promise.race([
-    once(events, "pause"),
+    paused,
     call.then((reply) => {
       throw new Error(JSON.stringify(reply));
     }),
   ]);
   try {
-    await delay(150);
+    // Wait for backpressure at the receiving end of the actual TLS stream.
+    const incoming = destination.incoming?.deref();
+    if (!incoming) throw new Error("Missing upstream attachment response");
+    await vi.waitFor(() =>
+      expect(incoming.readableLength).toBeGreaterThanOrEqual(
+        incoming.readableHighWaterMark,
+      ),
+    );
     expect(sent).toBeLessThan(16 * 1024 ** 2);
     expect(process.memoryUsage().arrayBuffers - before).toBeLessThan(
       8 * 1024 ** 2,
@@ -857,16 +912,17 @@ it("keeps the Renderer HTTPS path direct when agent imports are disabled", async
 });
 
 it("stops a stalled source at the gateway operation deadline", async () => {
-  const closed = vi.fn();
+  const events = new EventEmitter();
+  const closed = once(events, "closed");
   const f = await fixture(
     (_req, res) => {
-      res.on("close", closed);
+      res.on("close", () => events.emit("closed"));
       res.write("waiting");
     },
     { timeoutMs: 800 },
   );
   expect((await f.call("slow")).error?.code).toBe("operation_expired");
-  await vi.waitFor(() => expect(closed).toHaveBeenCalled());
+  await closed;
   expect(f.database.sources.list()).toHaveLength(0);
 });
 
@@ -932,10 +988,19 @@ it.each(["direct", "relay"])(
       };
       return reply.result.structuredContent.error?.code;
     };
-    for (let i = 0; i < 3; ++i)
-      expect(
-        await Promise.race([call("switch.zip"), delay(1000, "pending")]),
-      ).toBe("ATTACHMENT_UNAVAILABLE");
+    for (let i = 0; i < 3; ++i) {
+      const timer = new AbortController();
+      try {
+        expect(
+          await Promise.race([
+            call("switch.zip"),
+            delay(1000, "pending", { signal: timer.signal }),
+          ]),
+        ).toBe("ATTACHMENT_UNAVAILABLE");
+      } finally {
+        timer.abort();
+      }
+    }
     expect(await call("ok.zip")).toBeUndefined();
     expect(destination.requests).toHaveLength(4);
   },
@@ -1196,6 +1261,46 @@ function nativeUploads(
   return { reserve, put };
 }
 
+// Hold the first upload frame on its socket. Availability probes also inspect
+// bufferedAmount, so counting getter calls cannot identify competing uploads.
+function holdUploadFrame(onRead?: () => void) {
+  const events = new EventEmitter();
+  const queued = once(events, "queued");
+  const send = prototype.send;
+  const held = new WeakMap<object, number>();
+  let release: (() => void) | undefined;
+  vi.spyOn(prototype, "bufferedAmount", "get").mockImplementation(function (
+    this: object,
+  ) {
+    return held.get(this) ?? 0;
+  });
+  vi.spyOn(prototype, "send").mockImplementation(function (
+    this: EventEmitter,
+    message,
+    callback,
+  ) {
+    if (release || !message.includes('"name":"upload_source_chunk"'))
+      return send.call(this, message, callback);
+    held.set(this, Buffer.byteLength(message));
+    if (onRead) observeAttachmentRead(this, onRead);
+    release = () => {
+      if (held.delete(this)) send.call(this, message, callback);
+    };
+    events.emit("queued");
+  });
+  return { queued, release: () => release?.() };
+}
+
+function observeAttachmentRead(socket: EventEmitter, notify: () => void) {
+  // The gateway's message handler enters drain before this listener.
+  const received = (wire: Buffer) => {
+    if (!wire.includes('"method":"attachment.read.v1"')) return;
+    socket.off("message", received);
+    notify();
+  };
+  socket.on("message", received);
+}
+
 it("keeps the first native upload running when the second exceeds the file channel buffer", async () => {
   const frame = 256 * 1024;
   const f = await fixture((_req, res) => res.end(zip), {
@@ -1207,12 +1312,15 @@ it("keeps the first native upload running when the second exceeds the file chann
   const { reserve, put } = nativeUploads(f, data);
   const first = await reserve();
   const second = await reserve();
-  // Keep the first chunk buffered for the second dispatch regardless of OS send buffer sizes.
-  vi.spyOn(prototype, "bufferedAmount", "get")
-    .mockReturnValueOnce(0)
-    .mockReturnValueOnce(Math.ceil(data.length / 3) * 4);
-  const replies = await Promise.all([put(first), put(second)]);
-  expect(replies.map((reply) => reply.status)).toEqual([204, 503]);
+  const frameGate = holdUploadFrame();
+  const pending = put(first);
+  try {
+    await frameGate.queued;
+    expect((await put(second)).status).toBe(503);
+  } finally {
+    frameGate.release();
+  }
+  expect((await pending).status).toBe(204);
   expect((await put(second)).status).toBe(204);
 });
 
@@ -1234,17 +1342,13 @@ it.each(["before", "during"])(
         2,
       ),
     );
-    const requested = vi.fn();
-    const isRequested = () =>
-      vi.waitFor(() => expect(requested).toHaveBeenCalled());
-    let queue = () => {};
-    const queued = new Promise<void>((resolve) => {
-      queue = resolve;
-    });
+    const events = new EventEmitter();
+    const requested = once(events, "requested");
+    const blocked = once(events, "blocked");
     const f = await fixture(
       (_req, res) => {
-        requested();
-        void queued.then(() => res.end(large));
+        events.emit("requested");
+        void frameGate.queued.then(() => res.end(large));
       },
       {
         gatewayFrame: frame,
@@ -1255,8 +1359,8 @@ it.each(["before", "during"])(
             typeof init?.body === "string" &&
             init.body.includes('"offset":')
           ) {
-            requested();
-            await queued;
+            events.emit("requested");
+            await frameGate.queued;
           }
           return fetch(url, init);
         },
@@ -1265,34 +1369,35 @@ it.each(["before", "during"])(
     const data = new Uint8Array(188 * 1024);
     const { reserve, put } = nativeUploads(f, data);
     const url = await reserve();
-    const send = prototype.send;
-    const held = new WeakMap<object, number>();
-    let release = () => {};
-    vi.spyOn(prototype, "bufferedAmount", "get").mockImplementation(function (
-      this: object,
-    ) {
-      return held.get(this) ?? 0;
-    });
-    vi.spyOn(prototype, "send").mockImplementation(function (
-      this: object,
-      message,
-      callback,
-    ) {
-      if (message.length < data.length)
-        return send.call(this, message, callback);
-      held.set(this, message.length);
-      release = () => {
-        held.delete(this);
-        send.call(this, message, callback);
-      };
-      queue();
-    });
+    const frameGate = holdUploadFrame(
+      order === "before" ? () => events.emit("blocked") : undefined,
+    );
+    if (order === "during") {
+      const read = Reflect.get(AttachmentRelay.prototype, "read");
+      vi.spyOn(AttachmentRelay.prototype, "read").mockImplementation(function (
+        this: AttachmentRelay,
+        transport,
+        rpc,
+        payload,
+        signal,
+        drain,
+      ) {
+        return read.call(this, transport, rpc, payload, signal, () => {
+          const pending = drain();
+          events.emit("blocked");
+          return pending;
+        });
+      });
+    }
     const attachment = f.call("figures.zip");
-    await isRequested();
+    await requested;
     const upload = put(url);
-    await queued;
-    await delay(150);
-    release();
+    await frameGate.queued;
+    try {
+      await blocked;
+    } finally {
+      frameGate.release();
+    }
     expect((await upload).status).toBe(204);
     expect((await attachment).error).toBeUndefined();
   },
@@ -1300,10 +1405,17 @@ it.each(["before", "during"])(
 
 it("bounds replies when the agent requests offsets without reading and stops on write failure", async () => {
   let handle = "";
+  const events = new EventEmitter();
+  const firstFrame = once(events, "frame");
+  const nextRead = once(events, "read");
   const closed = vi.fn();
+  const upstreamClosed = once(events, "closed");
   const f = await fixture(
     (_req, res) => {
-      res.on("close", closed);
+      res.on("close", () => {
+        closed();
+        events.emit("closed");
+      });
       res.write(Buffer.alloc(attachmentChunkBytes * 4));
     },
     {
@@ -1319,15 +1431,20 @@ it("bounds replies when the agent requests offsets without reading and stops on 
   const send = prototype.send;
   const pending: Parameters<Write>[1][] = [];
   vi.spyOn(prototype, "send").mockImplementation(function (
-    this: unknown,
+    this: EventEmitter,
     message,
     callback,
   ) {
-    if (message.includes('"data":')) pending.push(callback);
-    else send.call(this, message, callback);
+    if (message.includes('"data":')) {
+      pending.push(callback);
+      if (events.listenerCount("read"))
+        observeAttachmentRead(this, () => events.emit("read"));
+      events.emit("frame");
+    } else send.call(this, message, callback);
   });
   const response = f.call("large.zip");
-  await vi.waitFor(() => expect(pending).toHaveLength(1));
+  await firstFrame;
+  expect(pending).toHaveLength(1);
   const next = f.agent.connection
     .readAttachment(
       {
@@ -1338,13 +1455,16 @@ it("bounds replies when the agent requests offsets without reading and stops on 
       AbortSignal.timeout(1500),
     )
     .catch(() => undefined);
-  await delay(150);
+  await nextRead;
   expect(pending).toHaveLength(1);
   expect(closed).not.toHaveBeenCalled();
+  const secondFrame = once(events, "frame");
   pending.shift()?.();
-  await vi.waitFor(() => expect(pending).toHaveLength(1));
+  await secondFrame;
+  expect(pending).toHaveLength(1);
   pending.shift()?.(new Error("Write failed"));
-  await vi.waitFor(() => expect(closed).toHaveBeenCalled());
+  await upstreamClosed;
+  expect(closed).toHaveBeenCalledOnce();
   expect((await response).error?.code).toBe("connection_offline");
   await next;
   expect(f.database.sources.list()).toHaveLength(0);
@@ -1567,7 +1687,16 @@ it.skipIf(!hasPreviousRelay)(
     expect((await f.invoke("get_render_artifacts", args)).error?.code).toBe(
       "renderer_upgrade_required",
     );
-    expect(f.localFetch).not.toHaveBeenCalled();
+    expect(f.localFetch).toHaveBeenCalledTimes(1);
+    const body = f.localFetch.mock.calls[0]?.[1]?.body;
+    if (typeof body !== "string")
+      throw new Error("Expected a JSON relay probe");
+    const probe = JSON.parse(body) as { operation: unknown };
+    expect(probe.operation).toEqual({
+      method: "tools/call",
+      name: "check_renderer_availability",
+      arguments: {},
+    });
     expect(
       (
         await f.invoke("get_render_artifacts", {

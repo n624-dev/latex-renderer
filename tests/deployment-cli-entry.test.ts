@@ -198,6 +198,44 @@ it("includes the shared entrypoint dependency in the sealed Updater envelope", a
 });
 
 it.skipIf(process.platform !== "linux")(
+  "opens restore recovery before preparing the existing settings host",
+  async () => {
+    const { root } = await fixture();
+    const hook = join(root, "interrupted-restore.mjs");
+    await writeFile(
+      hook,
+      `
+      import fs from "node:fs/promises";
+      import readline from "node:readline/promises";
+      import { syncBuiltinESMExports } from "node:module";
+      process.geteuid = () => 0;
+      process.env.N624_SETUP_LOCALE = "en";
+      process.stdin.isTTY = process.stdout.isTTY = true;
+      fs.lstat = async (path) => {
+        if (path === "/var/lib/latex-renderer-restore/pending.json") return {};
+        throw new Error("Unexpected host access: " + path);
+      };
+      readline.createInterface = () => ({
+        on() {},
+        close() {},
+        async question(prompt) { console.log(prompt); return ""; },
+      });
+      syncBuiltinESMExports();
+    `,
+    );
+    const result = invoke(
+      "deploy/scripts/server-setup.mjs",
+      ["--cui", "--existing"],
+      ["--import", hook],
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.trim()).toBe(
+      "Archive name or RECOVER after interruption",
+    );
+  },
+);
+
+it.skipIf(process.platform !== "linux")(
   "preserves the legacy help status while sharing AI connection commands",
   async () => {
     const { root } = await fixture();

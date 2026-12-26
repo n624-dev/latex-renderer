@@ -119,6 +119,7 @@ export function watchProjects(
   let recovery: ReturnType<typeof recoverSession> | undefined;
   function start() {
     return startRefresh({
+      // Keep the live list so later revision pages and open details refresh too.
       sources,
       read: fetcher,
       mode: "list",
@@ -148,7 +149,10 @@ export function watchProjects(
       const login = document.createElement("a");
       login.href = loginLink(status);
       login.textContent = appMessage("projectSignIn");
-      if (dialog || container.querySelector("input:checked")) {
+      if (
+        dialog ||
+        container.querySelector("input:checked,.output-retention[open]")
+      ) {
         login.target = "_blank";
         login.rel = "noopener";
         dialog?.querySelector(".dialog-error")?.append(login.cloneNode(true));

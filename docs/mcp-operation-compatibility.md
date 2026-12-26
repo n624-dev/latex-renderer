@@ -1,15 +1,49 @@
 # MCP操作対応表
 
+定期バックアップの復元は確認・承認・登録フォントの復元・中断後の復旧を含め、サーバー端末の root 専用です。MCP・HTTP API・Web には公開しません。
+
+[管理通知](notifications.md)の一覧、詳細、既読操作は管理Web、管理API、管理CLI（端末メニューを含む）で利用できます。どのMCPにも公開しません。
+
+緊急停止（`lockdown`）中は、Local MCP、直接Remote MCP、公開MCP（HTTPS・外向きエージェント）のいずれでも、対象サーバーへのリクエストは閲覧を含めて `503 LOCKDOWN` になります。添付ファイルやソースの転送も中断します。解除後にジョブの状態を確認してください。
+
+公開ゲートウェイは転送中に停止を確認するか、停止の世代が変わると転送を中断します。確認がタイムアウトした場合や旧版が確認に対応していない場合も、転送を続けます。対象サーバーは停止中の操作を拒否します。
+
+TeXイメージの選択、署名済み勧告の確認、自動更新設定、ロールバックは[管理Web・管理CLIと管理API](admin-operation-compatibility.md)で行います。MCPの描画機能に管理権限はありません。
+
 関連Issueは [#387](https://github.com/n624-dev/latex-renderer/issues/387) です。表はコードの対応状況です。各接続先で実際に使えるツールは、サーバーの版・設定、認可、クライアントが取得したツール一覧で確認します。
 
-Webアプリの変換履歴では、所有者が保存期限の切れた変換を記録の保存期間中に確認できます。MCPとCLIのジョブ一覧の表示範囲と権限は従来どおりです。
+Webでは `SVG_RUNTIME_CHANGED` のとき、権限と元の入力があれば新しいJobでPDFとSVGを作成できます。MCPで同じ操作をするには `retry_render` を使います。元のPDFの期限は変わりません。
+
+Webアプリの変換履歴では、所有者が保存期限の切れた変換を記録の保存期間中に確認できます。MCP の `get_project_revision_jobs` で `account: true` を指定するか、CLI の `jobs list` で単発 Job を含む履歴を確認できます。下書きのプレビューは除外されます。自動削除後は `status` と `detailAccess` が `expired` になり、詳細は開けません。利用者が削除したジョブは表示されません。
 
 - **○** は対応、**×** はその名前のツールなし。別の操作で代替できる場合は補足に記載します。
 - **Local MCP** はstdioとAPIキーを使います。追加操作は対応サーバーと下表の明示権限が必要です。Project履歴の表示と、独立した別キーで受理したJobへの操作権限は別です。
 - **直接Remote MCP** はRendererのOAuthを使います。**公開MCP** はゲートウェイと選択したRendererの両方の認可に従います。公開MCPからRendererに接続するHTTPS方式と外向きエージェント方式は同じカタログを使います。
 - 公開MCPのカタログには、`create_render` の入力元や `create_source` のファイル内容の指定方法など、実行時に検証する引数の制約が含まれます。`get_profile` は引数を受け取りません。
 
-HTTP API の `POST /api/v1/projects` と CLI の `projects create` は、同じ名前とキーで24時間以内に再送すると同じProject IDを返します。MCP の `create_project` にはキーの指定がないため、応答が届かない場合は `list_projects` で確認してください。
+外向きエージェントの登録・鍵交換・状態確認・停止・鍵廃止と、Web・MCPの内部アカウントの復旧は[サーバーの対話メニュー](admin-operation-compatibility.md#サーバーの設定)で行えます。これらはroot権限が必要なホスト操作で、MCPツールには公開しません。
+
+[追加フォント](font-manager.md)は `search_fonts` で `query` を省き `collection: "registered"` を指定すると一覧できます。Local は `render:fonts:read`、Remote 系は `mcp:read` です。従来の `query` は実行環境の検索です。描画（Local の `create_render_job` と `render_project`、Remote 系の `create_render`）や `attach_project_revision`、`save_project_draft` の `fontIds` に ID を渡します。公開ゲートウェイ経由では、同じ接続で取得した参照を `fontIds` に指定します。MCP から登録・共有・無効化・削除はできません。
+
+`save_project_draft` の再送では `fontIds` の順序は問いません。省略すると引き継ぎ、空の配列で解除します。無効な版も引き継げますが、選んだエンジンに対応しない場合は `FONT_ENGINE` で保存を止めます。
+
+3接続とも登録一覧の `pageSize` は1〜50件です。同じ操作で `collection: "registered"` と `fontId` を指定すると `search.font` に登録内容、ライセンス、face、対象エンジンが返ります。詳細には `cursor` と `pageSize` を付けません。公開接続の ID は接続ごとの参照です。更新後は一覧を取り直し、その接続で得た参照を使います。管理操作には CLI または API の専用権限が必要です。
+
+| 操作 | 公開Web | 利用条件 |
+| --- | :---: | --- |
+| 制作情報の一覧とJSON保存 | ○ | 変換詳細で所有者が確認。文書由来の値と不明な値を区別。 |
+| PDFの比較 | ○ | 同じProjectの変換を選択。メタデータ、抽出テキスト、ページ画像は記録済みの検査結果のみ比較。 |
+| Projectの成果物の保存と解除 | ○ | 所有者がプレビューを確認してから `planHash` で確定。 |
+
+`render_project_revision` は保存したエンジンと追加フォントを現在の Runtime で使います。`get_render_status` のジョブ情報には `engine` と実行時の `runtimeDigest` が含まれます。ジョブ全体の再試行では元のジョブ、保存版の再実行では同じ版の直前の記録と異なる場合に `previousRuntimeDigest` も返します。以前の記録がなければ比較できません。
+
+## ツール一覧のスキーマ
+
+`tools/list` の入力と出力はそれぞれ独立した JSON Schema です。`$ref` は同じスキーマの `$defs` を参照します。公開ゲートウェイでは、ID を公開用の参照に置き換えてから重複をまとめます。
+
+直接 Remote MCP と Local MCP の共通ツールでは、`outputSchema` で応答の最上位の必須項目と操作名を検証できます。`result` と `error` の中は項目名と説明、オブジェクトや配列の構造を示します。入れ子の必須指定、任意項目の一部の型、列挙値や範囲などの詳細な制約はサーバーで検証します。入力の制約、権限、実際の応答は変わりません。
+
+`search_fonts` の `check` に Source とメインファイル・エンジン、または Project と保存版の ID を渡すと、`report` に要求、候補と選択状態を返します。Local には `render:fonts:read` と `render:project:read`、Remote 系には `mcp:read` が必要です。失敗時は `get_render_diagnostics` の `missingFonts` を確認します。パックの入出力と修復は MCP の対象外です。
 
 ## 保存容量の応答形式
 
@@ -31,7 +65,9 @@ Local MCPとCLIは、Rendererへの接続が失敗した場合（接続拒否、
 
 Job作成とSVGの再実行で応答が届かなかった場合は、`RENDER_ADMISSION_UNCERTAIN` と `admissionUncertain`、再利用する `idempotencyKey` を返します。接続失敗が原因の場合は、その原因コードも同じ方法で示します（CLIのJSON出力では `details.cause`）。受理済みJobの状態を読めなかった場合は、`RENDER_STATUS_UNAVAILABLE` と再実行用の詳細を返します。描画の途中で中断した場合も、従来の中断コードを返します。
 
-再試行するのは読み取り専用のJob状態確認だけです。対象は、一時的な接続失敗（名前解決の失敗 `ENOTFOUND`・`EAI_FAIL` は除く）、ゲートウェイの502・503・504、CDNの520〜524、Rendererの保守中応答（503 `MAINTENANCE`）、429のリクエスト制限です。待ち時間は1秒から倍々に延び、最長8秒です。再試行は最大5回で、呼び出し側の期限と中止に従います。受理直後の最初の状態確認は、再試行を含めて約20秒で打ち切ります。打ち切った場合は、最後の失敗の内容にかかわらず `RENDER_STATUS_UNAVAILABLE`（503）と再実行用の詳細を返します。`Retry-After`（秒数またはHTTP日付）は最長30秒まで尊重し、残りの期限は超えません。Job作成、アップロード、チケット更新、成果物の検証は再試行しません。
+HTTP API の `POST /api/v1/projects`、CLI の `projects create`、MCP の `create_project` は、同じ名前とキーで24時間以内に再送すると同じProject IDを返します。CLIとLocal MCPは一時的な接続失敗時に同じキーで1回再試行します。キーが不明な場合は、再作成の前に `list_projects` で確認してください。
+
+Jobの操作では読み取り専用の状態確認だけを再試行します。対象は、一時的な接続失敗（名前解決の失敗 `ENOTFOUND`・`EAI_FAIL` は除く）、ゲートウェイの502・503・504、CDNの520〜524、Rendererの保守中応答（503 `MAINTENANCE`）、429のリクエスト制限です。待ち時間は1秒から倍々に延び、最長8秒です。再試行は最大5回で、呼び出し側の期限と中止に従います。受理直後の最初の状態確認は、再試行を含めて約20秒で打ち切ります。打ち切った場合は、最後の失敗の内容にかかわらず `RENDER_STATUS_UNAVAILABLE`（503）と再実行用の詳細を返します。`Retry-After`（秒数またはHTTP日付）は最長30秒まで尊重し、残りの期限は超えません。Job作成、アップロード、チケット更新、成果物の検証は再試行しません。
 
 ## 接続・ガイド・環境
 
@@ -44,7 +80,7 @@ Job作成とSVGの再実行で応答が届かなかった場合は、`RENDER_ADM
 | `check_packages`              | 指定パッケージの有無                   |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`                              |
 | `search_packages`             | パッケージ検索                         |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`                              |
 | `check_fonts`                 | 指定フォントの有無                     |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`                              |
-| `search_fonts`                | フォント検索                           |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`                              |
+| `search_fonts`                | フォント検索・登録一覧・詳細・依存検査                 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`（検索）、`render:fonts:read`（一覧・詳細）、依存検査にはさらに `render:project:read`                              |
 | `check_document_requirements` | クラス・パッケージ・フォントの要件確認 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:create`。Localの `renderedPdf` には `render:pdf:inspect` も必要。旧サーバーは `renderedPdf` を受け付けず、`externalProcessing` を返さない |
 | `probe_document_requirements` | 検証用文書を描画して要件確認           |     ○     |       ○        |    ○    | Remote系 `mcp:render`。Local `render:create`                            |
 
@@ -67,15 +103,17 @@ Job作成とSVGの再実行で応答が届かなかった場合は、`RENDER_ADM
 
 ## Project・保存版・共有下書き
 
+CLIの対話メニュー（`n624-latex menu`）とコマンドの `draft`、`requirements`、`renderer` は対応するLocal MCP操作と同じHTTP APIと権限を使います。`draft put` は `apply_project_changes` で指定ファイルを一括反映します。メニューは共有下書き・文書条件の現在の版を読み、表示した版で送ります。版が競合した場合は自動再送せず、新しい版を別ファイルに取得し、手元の変更と統合してから送ります。
+
 | ツール                               | 操作                             | Local MCP | 直接Remote MCP | 公開MCP | 権限・補足                                                                                                 |
 | ------------------------------------ | -------------------------------- | :-------: | :------------: | :-----: | ---------------------------------------------------------------------------------------------------------- |
 | `list_projects`                      | 保存Project一覧                  |     ○     |       ○        |    ○    | Remote系 `mcp:read`                                                                                        |
 | `get_project`                        | Project詳細と保存版一覧          |     ○     |       ○        |    ○    | Remote系 `mcp:read`                                                                                        |
-| `create_project`                     | Projectを作成                    |     ○     |       ○        |    ○    | Remote系 `mcp:render`                                                                                      |
+| `create_project`                     | Projectを作成                    |     ○     |       ○        |    ○    | Remote系 `mcp:render`。Local `render:create`。同じ名前と `idempotencyKey` で24時間以内に再送すると同じIDを返します。 |
 | `rename_project`                     | Projectを改名                    |     ○     |       ○        |    ○    | Remote系 `mcp:render`                                                                                      |
 | `delete_project`                     | Projectを削除                    |     ○     |       ○        |    ○    | Remote系 `mcp:delete`                                                                                      |
 | `attach_project_revision`            | 既存Sourceを保存版にする         |     ○     |       ○        |    ○    | Remote系 `mcp:render`                                                                                      |
-| `get_project_revision_jobs`          | 保存版のJob履歴                  |     ○     |       ○        |    ○    | Remote系 `mcp:read`                                                                                        |
+| `get_project_revision_jobs`          | 保存版またはアカウントのJob履歴 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:read:own`。`account: true` で単発Jobも表示。`status` で絞り込み。 |
 | `list_project_revision_files`        | 保存版のファイル一覧             |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:project:read`                                                           |
 | `get_project_revision_file`          | 保存版のテキスト本文             |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:project:read`                                                           |
 | `get_project_revision_diff`          | 同じProjectの保存版間のファイル差分 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:project:read`。旧サーバーでは両版を読み取るかSource ZIPを保存して手元で比較 |
@@ -98,6 +136,8 @@ Job作成とSVGの再実行で応答が届かなかった場合は、`RENDER_ADM
 | `plan_project_revision_cleanup`      | 保存版整理の候補を確認           |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:project:read`                                                            |
 | `apply_project_revision_cleanup`     | 確認済みの保存版整理を実行       |     ○     |       ○        |    ○    | Remote系 `mcp:delete`。Local `render:project:delete`                                                        |
 | `get_project_revision_cleanup_status` | 整理済みの保存版を確認 | ○ | ○ | ○ | Remote系 `mcp:read`。Local `render:project:read` |
+| `get_project_output_retention` | 成果物の保存方式、保持時間・上限、長期保存の可否・容量とジョブを確認 | ○ | ○ | ○ | Remote系 `mcp:read`。Local `render:project:state:read` |
+| `update_project_output_retention` | 保存方式・時間の変更、個別保存、一括解除 | ○ | ○ | ○ | Remote系 `mcp:delete`。Local `render:project:state:write`。`hours` で保持時間を設定、`inherit` で継承。新規ジョブが対象。`target` で既存の1件を指定する場合は `plan.job` の期限と即時失効を確認。`release-all` は最終版を保護。件数・バイト数・即時失効件数を確認してから同じ条件で `planHash` を送信 |
 | `get_project_final_version` | 期限なしで保存する最終版を確認 | ○ | ○ | ○ | Remote系 `mcp:read`。Local `render:project:state:read` |
 | `update_project_final_version` | 最終版を設定、差し替え、解除 | ○ | ○ | ○ | Remote系 `mcp:delete`。Local `render:project:state:write`。差し替えと解除では以前のファイルが元の期限に戻る |
 
@@ -110,13 +150,13 @@ Job作成とSVGの再実行で応答が届かなかった場合は、`RENDER_ADM
 | `create_render`             | テキスト・Source等から描画Jobを作るRemoteの操作    |     ×     |       ○        |    ○    | Remote系 `mcp:render`。Localの対応操作は `create_render_job`。再送キーなど引数に差がある      |
 | `render_project_revision`   | 保存版を指定して描画                               |     ○     |       ○        |    ○    | Remote系 `mcp:render`                                                                         |
 | `get_render_status`         | Jobの状態                                          |     ○     |       ○        |    ○    | Remote系 `mcp:read`                                                                           |
-| `retry_render`              | 描画を再試行                                       |     ○     |       ○        |    ○    | Remote系 `mcp:render`。Local `render:create`                                                  |
+| `retry_render`              | 描画を再試行。単発の成果物の自動削除後も Source と履歴があれば可能                                       |     ○     |       ○        |    ○    | Remote系 `mcp:render`。Local `render:create`                                                  |
 | `retry_svg_render`          | 確定済みPDFを保持してSVGだけ再試行                 |     ○     |       ○        |    ○    | Remote系 `mcp:render`。Local `render:create`                                                  |
-| `cancel_render`             | 描画を取り消す                                     |     ○     |       ○        |    ○    | Remote系 `mcp:cancel`                                                                         |
-| `delete_render`             | 終了済みJobを削除                                  |     ○     |       ○        |    ○    | Remote系 `mcp:delete`                                                                         |
+| `cancel_render`             | 描画を取り消す                                     |     ○     |       ○        |    ○    | Remote系 `mcp:cancel`。Local のチケット更新には `render:read:own`、操作には `render:create` も必要。 |
+| `delete_render`             | 終了済みJobを削除                                  |     ○     |       ○        |    ○    | Remote系 `mcp:delete`。Local のチケット更新には `render:read:own`、操作には `render:create` も必要。 |
 | `get_render_diagnostics`    | 診断一覧とページング                               |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:read:own`                                                  |
 | `read_render_log`           | ログの範囲読み取り                                 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:read:own`                                                  |
-| `get_render_manifest`       | 描画のマニフェスト                                 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:read:own`。Localの成果物取得は `download_render_artifacts` |
+| `get_render_manifest`       | 入力、資源、工程別の計測と再現条件 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:read:own`。`offset`、`limit` で各一覧を取得。成果物は `download_render_artifacts` |
 | `get_render_artifacts`      | 成果物情報と取得用参照                             |     ×     |       ○        |    ○    | Remote系 `mcp:read`。`sourceId` と任意の `path` で単発Sourceを取得。公開MCPでは未対応の旧Rendererとエージェントに `renderer_upgrade_required` を返す。Localは `download_render_artifacts` または `download_source` |
 | `download_render_artifacts` | ローカルにPDF・SVG・ログ・指定PNGを保存            |     ○     |       ×        |    ×    | PNGは `previewPages` と `dpi`・`longEdgePx`・`widthPx`・`heightPx` のいずれかでサイズを指定可 |
 | `download_source`           | 単発Sourceの原本ZIPまたは個別ファイルを保存        |     ○     |       ×        |    ×    | Local `render:read:own`。出力先の既存ファイルは保護される                                      |
@@ -134,7 +174,7 @@ Local MCP の `download_render_artifacts` はサイズを指定した PNG の生
 | --------------------------------- | --------------------------- | :-------: | :------------: | :-----: | ---------------------------------------------------------------------------------------- |
 | `request_render_quality_report`   | 描画済みPDFの検査を要求     |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:pdf:inspect`                                          |
 | `get_render_quality_report`       | 描画済みPDFの検査結果       |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:pdf:inspect`                                          |
-| `compare_render_quality`          | PDF同士の見た目を比較       |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:pdf:inspect`                                          |
+| `compare_render_quality`          | 2つのJobの入力、実行条件、PDFの検査結果を比較 |     ○     |       ○        |    ○    | Remote系 `mcp:read`。Local `render:pdf:inspect`                                          |
 | `request_attached_pdf_inspection` | チャット添付PDFの検査を要求 |     ×     |       ○        |    ○    | Remote系 `mcp:render`。接続先の添付設定が必要。公開MCPのカタログには設定にかかわらず掲載 |
 | `get_attached_pdf_inspection`     | 添付PDFの検査結果・領域拡大 |     ×     |       ○        |    ○    | Remote系 `mcp:read`。接続先の添付設定が必要。公開MCPのカタログには設定にかかわらず掲載   |
 
@@ -151,6 +191,8 @@ Local MCP の `download_render_artifacts` はサイズを指定した PNG の生
 ## 更新手順
 
 Local MCPの `get_renderer_capabilities` は、対応サーバーで `operationAvailability` を返します。APIキーのスコープ、サーバー側のストレージ設定、Local MCPでの提供有無に応じて、操作の状態と代替手順を示します。描画環境と実効ZIP上限の表示には `render:create` が必要です。旧サーバーでレポートが省略された場合、操作の対応状況は未確認です。個別のProjectやJobのアクセス権は各操作の実行時に確認します。
+
+フォント検索は `search_fonts`（実行環境の検索）、`search_fonts.registered`（登録一覧・詳細）、`search_fonts.check`（依存検査）で利用可否を確認します。後者2つはサーバーのストレージが必要です。どちらもレポート内のキーで、呼び出すツールは `search_fonts` です。旧サーバーでキーがない場合は、その機能の利用可否は未確認です。
 
 ツールの追加・削除、引数・権限、戻り値、リソース、接続方式ごとの制約が変わる変更では、同じPRで該当行と確認基準を更新します。共通機能を **×** から **○** にする場合は、正規の接続経路で登録と実行を確認します。固有機能や代替手順は該当行に残します。
 

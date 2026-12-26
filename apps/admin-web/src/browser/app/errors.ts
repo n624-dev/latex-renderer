@@ -7,6 +7,18 @@ import { RenderDiagnostic } from "../render/diagnostics.js";
 export function friendly(error: unknown): { message: string; detail: string } {
   const value = (error ?? {}) as { code?: string; message?: string },
     messages: Record<string, string> = {
+      FONT_ENGINE: appMessage("fontRequirement"),
+      FONT_LIMIT: appMessage("fontRequirement"),
+      FONT_CONFLICT: appMessage("fontConflict"),
+      FONT_NOT_FOUND: appMessage("fontUnavailable"),
+      FONT_DISABLED: appMessage("fontUnavailable"),
+      FONT_IN_USE: appMessage("fontPins"),
+      INVALID_FONT: appMessage("fontInvalid"),
+      FONT_TOO_LARGE: appMessage("uploadLimit", { limit: "32 MiB" }),
+      FONT_DECLARATION: appMessage("fontDeclaration"),
+      FONT_UPLOAD_BUSY: appMessage("fontWait"),
+      FONT_EXPORT_BUSY: appMessage("fontWait"),
+      RATE_LIMITED: appMessage("fontWait"),
       ENTRYPOINT_MISSING: appMessage("couldNotCreateThePdfSelect"),
       SOURCE_NOT_READY: appMessage("filesAreNotReadyYetWait"),
       QUEUE_FULL: appMessage("theConversionQueueIsCurrentlyBusy"),
@@ -51,15 +63,24 @@ export function errorNodes(error: unknown): ChildNode[] {
     history.textContent = appMessage("storageTitle");
     return [document.createTextNode(`${value.message} `), history];
   }
+  const held =
+    value?.code === "PROJECT_HAS_KEPT_OUTPUTS" ||
+    value?.code === "OUTPUTS_PROTECTED";
   if (
-    value?.message &&
-    (value.code === "PROJECT_HAS_FINAL_VERSION" ||
-      value.code === "FINAL_VERSION_PROTECTED")
+    held ||
+    (value?.message &&
+      (value.code === "PROJECT_HAS_FINAL_VERSION" ||
+        value.code === "FINAL_VERSION_PROTECTED"))
   ) {
     const guide = document.createElement("a");
-    guide.href = `/${matchDisplayLocale(appLanguage()) ?? "en"}/docs/cli/#project-final-version`;
-    guide.textContent = appMessage("projectFinalVersionGuide");
-    return [document.createTextNode(`${value.message} `), guide];
+    const section = held ? "project-output-retention" : "project-final-version";
+    guide.href = `/${matchDisplayLocale(appLanguage()) ?? "en"}/docs/cli/#${section}`;
+    guide.textContent = held
+      ? appMessage("projectOutputRetentionGuide")
+      : appMessage("projectFinalVersionGuide");
+    return value.message
+      ? [document.createTextNode(`${value.message} `), guide]
+      : [guide];
   }
   const shown = friendly(error);
   const nodes: ChildNode[] = [document.createTextNode(shown.message)];

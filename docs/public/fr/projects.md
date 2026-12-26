@@ -6,8 +6,8 @@ description: Choisissez les fichiers à envoyer, vérifiez les limites et config
 navOrder: 50
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "206c588d0222"
-translatedFrom: "c13ad4f9bc51"
+revision: "e48659ba2ad7"
+translatedFrom: "d3f1ea8ca9cd"
 ---
 
 ## Structure du projet {#構成}
@@ -62,7 +62,7 @@ Le document détermine la façon dont sa bibliographie est traitée. Une bibliog
 
 Les documents convertis dans l’application web (`/app/`) sont enregistrés dans des projets.
 
-- **Enregistrement automatique des révisions.** Chaque nouvelle combinaison du contenu, du document principal, du moteur et des formats de sortie est enregistrée comme révision du projet. Les révisions antérieures restent dans l’historique.
+- **Enregistrement automatique des révisions.** Chaque nouvelle combinaison du contenu, du document principal, du moteur et des formats de sortie est enregistrée comme révision du projet. Les révisions antérieures restent dans l’historique. Un changement de polices ou de profil de rédaction crée aussi une révision.
 - **Reconvertir une ancienne révision.** Cliquez sur **Convertir à nouveau** pour utiliser le document et le moteur enregistrés. Si vous changez ici le format de sortie, le résultat rejoint l’historique des conversions de la même révision.
 - **Partage et suppression.** L’application web, la CLI, l’API HTTP et MCP partagent les projets et révisions de l’utilisateur. La suppression d’un projet masque son enregistrement. Les entrées et sorties existantes sont nettoyées selon leur durée de conservation. Pour les effacer intégralement et immédiatement, contactez l’administrateur. Les sources référencées par des révisions actives comptent dans le quota de l’utilisateur. Consultez [Partage et conservation](/fr/docs/reference/#保存プロジェクトの共有-保持).
 
@@ -70,11 +70,39 @@ Le menu de la révision (…) affiche les conversions et permet de choisir la ve
 
 **[Stockage et nettoyage des révisions](/app/storage/)** · Si nécessaire, choisissez un projet et supprimez ses anciennes révisions. Suppression immédiate et définitive. L’espace sera libéré après expiration et fin de la protection des sauvegardes.
 
+### Modifier la conservation des résultats {#project-output-retention}
+
+`hours` fixe la durée des nouvelles tâches. `inherit` rétablit la valeur par défaut actuelle. Avec `target`, vérifiez `plan.job` avant de modifier une tâche. Réduire la durée peut entraîner une expiration immédiate.
+
+```json
+{"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
+```
+
+Le mode vaut pour les nouvelles tâches. Les résultats déjà protégés le restent jusqu’à leur libération. La version finale reste dans tous les modes. Un échec ou un succès partiel ne remplace pas le dernier succès. Seuls les résultats conservés sont sauvegardés. Journaux et aperçus expirent séparément.
+
+- `timed` — Durée limitée
+- `final` — Version finale seule (par défaut)
+- `latest` — Parmi les tâches réussies sous la même règle, la dernière acceptée est conservée. Une tâche plus ancienne qui finit plus tard garde son échéance initiale. `immediate=true` — À la réussite d’une tâche plus récente, la suppression du résultat précédent est programmée, sauf pour une version finale ou un PDF avec une revue enregistrée.
+- `all` — Tous les succès
+- `individual` — Activez `individual` avant `pin`. Vous pouvez utiliser `release` dans tous les modes.
+
+Si l’administrateur bloque les nouvelles conservations à long terme, le mode actuel reste visible. Vous pouvez passer à `timed` ou `final` et lever les protections existantes.
+
+Vérifiez et expliquez les effets. Renvoyez avec `planHash` après confirmation. La levée de la protection peut entraîner une expiration immédiate. `release-all` retire toutes les protections supplémentaires. La version finale reste protégée.
+
+`{"change":"release-all"}` — Avant de supprimer le projet, vérifiez les totaux de toutes les pages dans `plan.releaseAll`. Vous y trouverez le nombre de tâches (`count`), le volume en octets (`bytes`) et le nombre de tâches qui expirent aussitôt (`expireNow`). Le mode reste le même. Si la sélection change, relancez l’aperçu.
+
+`GET` / `PATCH` — `/api/v1/projects/{projectId}/output-retention`, `/app/api/v1/projects/{id}/output-retention`.
+
+```json
+{"change":"pin","target":{"revisionId":"…","jobId":"…"}}
+```
+
 ### Version finale d’un projet {#project-final-version}
 
-Le propriétaire peut marquer comme version finale une tâche terminée d’une révision enregistrée précise dont le PDF publié est encore valable. Tant que la tâche est sélectionnée, le PDF et les sorties SVG publiées sont conservés sans échéance. Retirez la sélection avant de supprimer le projet ou la tâche sélectionnée. Le retrait ou le remplacement rétablit l’échéance initiale de la tâche précédente, qui peut déjà être passée.
+Le propriétaire peut marquer comme version finale une tâche terminée d’une révision enregistrée précise dont le PDF publié est encore valable. Tant que la tâche est sélectionnée, le PDF et les sorties SVG publiées sont conservés sans échéance. Les protections distinctes persistent si vous changez de version finale. Levez les deux protections avant de supprimer une tâche ou un projet ou de relancer le SVG.
 
-Sur la page du projet de l’application web, choisissez **Définir comme version finale** dans l’historique des conversions ou **Retirer la version finale** pour retirer la sélection. Avant un remplacement ou un retrait, la page vous demande de confirmer que les fichiers précédents retrouvent leur échéance initiale. Dans MCP, lisez la sélection avec `get_project_final_version` et modifiez-la avec `update_project_final_version`. Les modifications par Remote MCP direct et MCP public nécessitent `mcp:delete`. Un client IA doit expliquer l’effet et obtenir votre confirmation avant de remplacer ou de retirer la sélection.
+Sur la page du projet de l’application web, choisissez **Définir comme version finale** dans l’historique des conversions ou **Retirer la version finale** pour retirer la sélection. Sans autre protection, les fichiers retrouvent leur échéance initiale et peuvent être supprimés immédiatement si elle est dépassée. Dans MCP, lisez la sélection avec `get_project_final_version` et modifiez-la avec `update_project_final_version`. Les modifications par Remote MCP direct et MCP public nécessitent `mcp:delete`. Un client IA doit expliquer l’effet et obtenir votre confirmation avant de remplacer ou de retirer la sélection.
 
 Utilisez [`projects final`](/fr/docs/cli/#project-final-version) pour lire `selectionRevision`. Passez cette valeur à `projects mark-final` pour modifier la sélection, ou à [`projects unmark-final`](/fr/docs/cli/#project-final-version) pour la retirer. Vous pouvez omettre le jeton au premier marquage uniquement si la sélection n’a jamais changé.
 
@@ -91,6 +119,8 @@ Le tableau concerne les tâches ordinaires associées à une révision enregistr
 | Local MCP    | `render:read:own`               | Jeton de tâche renouvelé par une clé de la même chaîne de rotation que la clé d’origine de la tâche | Mêmes conditions que pour l’état     | Même chaîne de rotation. Un jeton de tâche renouvelé permet d’annuler ou de supprimer. La relance exige `render:create`.                                                                     |
 | API HTTP     | `render:read:own`               | Jeton valide pour la tâche concernée                                                                | Mêmes conditions que pour l’état     | Un jeton valide permet d’annuler ou de supprimer la tâche. La relance exige `render:create` et une clé de la même chaîne de rotation que la clé d’origine de la tâche.                       |
 
+Pour annuler ou supprimer une tâche avec un jeton renouvelé, la clé doit aussi avoir `render:create`.
+
 Le renouvellement du jeton via HTTP exige `render:read:own` et une clé de la même chaîne de rotation que la clé d’origine de la tâche. Un jeton peut être délivré à la création d’une tâche avec `render:create`. Lors d’une rotation ordinaire de clé API après la mise en place du suivi des rotations, la clé de remplacement active hérite de l’accès dans les limites de ses autorisations. L’ancienne clé et ses jetons cessent de fonctionner. Les clés émises indépendamment pour le même compte de service peuvent consulter l’historique partagé avec l’autorisation de lecture et créer de nouvelles tâches à partir des révisions partagées avec l’autorisation de création. Les opérations sur les tâches existantes restent réservées à la chaîne de rotation d’origine. La révocation seule ne transfère aucun accès. Les rotations antérieures à la mise en place du suivi ne transmettent aucun droit non plus.
 
 L’état de la tâche et la durée de conservation des fichiers de sortie restent applicables. Les aperçus de brouillon suivent des règles de lecture distinctes.
@@ -106,8 +136,8 @@ L’éditeur affiche l’état de la compilation et l’aperçu pendant votre tr
 
 ## Fichiers exclus de l’envoi {#送信から除外されるもの}
 
-- **Exclusions automatiques.** La CLI ignore `.git`, `.render` et les fichiers auxiliaires de LaTeX tels que `.aux`. Elle refuse les liens symboliques.
-- **Fichiers non pris en charge.** Déplacez les dossiers inutiles tels que `node_modules` hors du projet. Si un dossier contient des fichiers dont l’extension n’est pas admise, la CLI affiche le chemin et s’arrête. Pour garder dans le projet un fichier comme `README.md` sans l’envoyer, ajoutez dans `.latexrenderignore` à la racine une ligne contenant `README.md`. Le serveur vérifie les mêmes règles d’extension dans le ZIP.
+- **Exclusions automatiques.** La CLI ignore `.git`, `node_modules`, `.n624-latex.json`, `.render` et les fichiers auxiliaires de LaTeX tels que `.aux`. Elle refuse les liens symboliques.
+- **Fichiers non pris en charge.** Si un dossier contient des fichiers dont l’extension n’est pas admise, la CLI affiche le chemin et s’arrête. Pour garder dans le projet un fichier comme `README.md` sans l’envoyer, ajoutez dans `.latexrenderignore` à la racine une ligne contenant `README.md`. Le serveur vérifie les mêmes règles d’extension dans le ZIP.
 - **Extensions prises en charge** (sans distinction de casse)
   `.tex`, `.sty`, `.cls`, `.bib`, `.bst`, `.csv`, `.dat`, `.txt`, `.png`, `.jpg`, `.jpeg`, `.pdf`
   Les fichiers `.bst` sont des styles bibliographiques BibTeX et peuvent se trouver dans des sous-dossiers. Si un style personnalisé utilise une extension absente de la liste, consultez l’administrateur avant de la changer.
@@ -115,6 +145,7 @@ L’éditeur affiche l’état de la compilation et l’aperçu pendant votre tr
 ## Limites {#制限}
 
 - **Nombre de fichiers.** Jusqu’à 500.
+- Un chemin compte au plus 10 éléments, fichier compris. Limitez chaque nom à 200 caractères et 255 octets UTF-8. Renommez les chemins qui ne diffèrent que par la casse ou la normalisation Unicode.
 - **Tailles par défaut.** 20 Mio pour le ZIP, 100 Mio après extraction au total et 20 Mio par fichier.
 - **Point d’entrée.** Chemin relatif d’un fichier `.tex` dans les sources. La valeur par défaut est `main.tex` à la racine.
 - **Sécurité.** L’accès au shell depuis TeX (y compris `\write18`), l’exécution de commandes externes et les connexions au réseau extérieur sont désactivés.

@@ -4,10 +4,10 @@ category: Problemen oplossen en beveiliging
 title: Problemen oplossen
 description: Achterhaal de oorzaak van problemen met inloggen, installeren, converteren en downloaden.
 navOrder: 60
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "6dc4f47d40ec"
-translatedFrom: "59b55b859db2"
+revision: "befd519bf975"
+translatedFrom: "c7ee2d57b70d"
 ---
 
 ## Waar begin je? {#確認する順序}
@@ -15,6 +15,10 @@ translatedFrom: "59b55b859db2"
 1. **Controleer de [servicestatus](/status/)** op een algemene storing of onderhoud.
 2. **Controleer de bestaande taak.** Als de conversie al gestart is, open dan dezelfde taak onder **Geschiedenis** of voer `n624-latex jobs get <jobId>` uit in de CLI.
 3. **Bekijk diagnostische informatie en logboeken.** Open op het web de diagnostiek op de resultatenpagina. Bekijk in de CLI `.render/errors.json` en het gedetailleerde logbestand `.render/compile.log`.
+
+Open [Meldingen](/admin/notifications/) in het beheermenu voor openstaande problemen en de geschiedenis. Het getal geeft aan hoeveel openstaande meldingen ongelezen zijn. Volg de link in de melding om het probleem te onderzoeken. Als u de melding voor iedereen als gelezen markeert, blijft het probleem open.
+
+Beheerders kunnen `n624-latex admin notifications list` uitvoeren of `notifications` kiezen in het menu `n624-latex admin`. Voeg `--all` toe voor de geschiedenis. `n624-latex admin notifications get ID` toont de details. `n624-latex admin notifications seen ID --yes` markeert de melding voor iedereen als gelezen. Na herstel sluit de melding automatisch. Alleen eigenaars zien meldingen over back-ups.
 
 ## Veelvoorkomende problemen {#代表的な問題}
 

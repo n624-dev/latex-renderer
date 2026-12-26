@@ -6,15 +6,15 @@ description: Použijte stabilní vydání, ověřte výsledek a zvolte postup ob
 navOrder: 68
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "6bdf735bd33f"
-translatedFrom: "1295a972c17e"
+revision: "d331553637db"
+translatedFrom: "a22060f56b6b"
 ---
 
 ## Před aktualizací {#更新する前に}
 
 | Co chcete změnit | Kde |
 | --- | --- |
-| Serverová aplikace | **Správa → Aktualizace** |
+| Serverová aplikace | **Správa → Aktualizace softwaru** |
 | Verze nebo jazyky TeX Live | **Správa → Prostředí TeX**. Viz [Změna prostředí TeX](/cs/docs/self-hosting/#tex環境の初期設定). |
 | Místní balíček APT `n624-latex` | [Aktualizace balíčku APT](/cs/docs/client/#apt-版の更新) |
 

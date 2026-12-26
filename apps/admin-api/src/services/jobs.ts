@@ -6,6 +6,7 @@ import {
   nowIso,
 } from "@latex-renderer/shared";
 import {
+  pinnedFontIds,
   ProjectDraftOperations,
   SvgRetryOperations,
   sourceRequestExpiresAt,
@@ -13,6 +14,7 @@ import {
   registerReadyRender,
   registerReservedRender,
   registerWholeRenderRetry,
+  hasReadyRetrySource,
   requireReadyRenderSource,
   assertSourceWritable,
   createSourceReference,
@@ -152,7 +154,7 @@ export class AdminJobsService {
     if (row === undefined)
       throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
     const stages = this.deps.database.outputStages.publicState(id);
-    const final = this.deps.database.artifacts.isFinalJob(id);
+    const kept = this.deps.database.artifacts.hasKeptOutputs(id);
     const terminalAt = this.deps.database.outputStages.retentionStart(
         id,
         row.completed_at ?? row.updated_at,
@@ -162,7 +164,7 @@ export class AdminJobsService {
           ? retentionExpiresAt(this.deps, row, terminalAt)
           : null,
       available =
-        (final || (retention !== null && Date.parse(retention) > Date.now())) &&
+        (kept || (retention !== null && Date.parse(retention) > Date.now())) &&
         row.deletion_status === "retained" &&
         !["expired", "deleting", "deleted"].includes(row.status),
       artifacts = available
@@ -217,6 +219,7 @@ export class AdminJobsService {
       entrypoint: row.entrypoint,
       outputs: this.deps.database.jobs.outputs(row),
       ...this.deps.database.jobs.renderProvenance(row),
+      fontIds: pinnedFontIds(this.deps.database, row.id),
       created_at: row.created_at,
       updated_at: row.updated_at,
       queued_at: row.queued_at,
@@ -229,7 +232,7 @@ export class AdminJobsService {
               Date.parse(row.completed_at) - Date.parse(row.started_at),
             )
           : null,
-      retention_expires_at: final ? null : retention,
+      retention_expires_at: kept ? null : retention,
       artifacts_available: available,
       exit_code: row.exit_code,
       error_code: row.error_code,
@@ -317,6 +320,7 @@ export class AdminJobsService {
           apiKeyId: string;
           sourceId: string;
           entrypoint?: string | undefined;
+          fontIds?: readonly string[] | undefined;
           engine?: RenderEngine | undefined;
           outputs: RenderOutput[];
           project?:
@@ -675,6 +679,7 @@ export class AdminJobsService {
       apiKeyId: string;
       sourceId: string;
       entrypoint?: string | undefined;
+      fontIds?: readonly string[] | undefined;
       engine?: RenderEngine | undefined;
       outputs: RenderOutput[];
       project?:
@@ -729,6 +734,9 @@ export class AdminJobsService {
         .update(
           JSON.stringify({
             ...normalized,
+            fontIds: input.fontIds?.length
+              ? [...input.fontIds].sort()
+              : undefined,
             ...(engine === defaultRenderEngine ? {} : { engine }),
           }),
         )
@@ -793,6 +801,7 @@ export class AdminJobsService {
             apiKeyId: identity.api_key_id,
             actor,
             action: "render.queued",
+            fontIds: input.fontIds,
             sourceId: input.sourceId,
             entrypoint,
             outputs: input.outputs,
@@ -963,22 +972,16 @@ export class AdminJobsService {
     row: JobRow | OwnedJobListRow,
     identities?: Map<string, boolean>,
   ): boolean {
-    if (
-      !this.deps.writeEnabled ||
-      !this.deps.renderTickets ||
-      !row.source_id ||
-      row.history_expired_at
-    )
+    if (!this.deps.writeEnabled || !this.deps.renderTickets || !row.source_id)
       return false;
-    const { jobs, sources } = this.deps.database;
+    const { database } = this.deps;
     const timestamp = nowIso();
-    const ready =
-      "source_ready" in row
-        ? RETAINED.has(row.status) && Boolean(row.source_ready)
-        : jobs.findRetrySource(row.id) !== undefined &&
-          sources.getOwnedReady(row.source_id, row.user_id, timestamp) !==
-            undefined;
-    if (!ready) return false;
+    if ("source_ready" in row) {
+      if (!row.retryable || !row.source_ready) return false;
+    } else {
+      const job = database.jobs.findRetrySource(row.id);
+      if (!job || !hasReadyRetrySource(database, job, timestamp)) return false;
+    }
     const key = JSON.stringify([
       row.user_id,
       row.service_account_id,
@@ -1361,7 +1364,7 @@ export class AdminJobsService {
       throw new AppError("JOB_UNAVAILABLE", "Job is no longer available", 410);
     if (
       RETAINED.has(row.status) &&
-      !this.deps.database.artifacts.isFinalJob(row.id) &&
+      !this.deps.database.artifacts.hasKeptOutputs(row.id) &&
       Date.parse(
         retentionExpiresAt(
           this.deps,

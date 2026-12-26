@@ -116,6 +116,14 @@ export const OPERATOR_SETTINGS = Object.freeze({
     720,
     "Artifact lifetime for newly admitted Project revision render jobs.",
   ),
+  sourceOrphanRetentionMinutes: integer(
+    "SOURCE_ORPHAN_RETENTION_MINUTES",
+    60,
+    "minutes",
+    "Initial lifetime of a new unused Source.",
+    5,
+    1440,
+  ),
   sourceRetentionHours: renderRetention(
     "SOURCE_RETENTION_HOURS",
     168,
@@ -206,6 +214,14 @@ export const OPERATOR_SETTINGS = Object.freeze({
     default: true,
     description:
       "Allow writes through the normal Admin API under its existing authorization checks.",
+  },
+  managerBuilder: {
+    environment: "RENDERER_MANAGER_BUILDER",
+    type: "boolean",
+    default: false,
+    scopes: ["existing"],
+    description:
+      "Build Runtime images with the Image Manager. Requires a separate rootless Docker installation and a published Base.",
   },
   metricsEnabled: {
     environment: "RENDERER_METRICS_ENABLED",

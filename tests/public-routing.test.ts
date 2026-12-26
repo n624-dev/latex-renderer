@@ -79,7 +79,7 @@ describe("Cloudflare edge and Gateway routing", () => {
     const used = new Set<string>();
     for (const { path } of gatewayRoutes) {
       const concrete = path.replace(
-        /\{(project|revision|job|source)Id\}/g,
+        /\{(project|revision|job|source|font)Id\}/g,
         (_, kind: string) => `${kind}_${"a".repeat(32)}`,
       );
       const matches = gatewayPatterns.filter((pattern) =>

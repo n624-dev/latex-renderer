@@ -6,18 +6,21 @@ description: Sammenlign regelmessige sikkerhetskopier med gjenopprettingspunkter
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "c2ef3c38e16b"
-translatedFrom: "cfd924a080db"
+revision: "f451a3a7f66e"
+translatedFrom: "f1d099eddcad"
 ---
 
 ## Hva tas det kopi av? {#何が保存されるか}
 
+Planlagte sikkerhetskopier inneholder langtidslagrede PDF- og SVG-originaler. Slettede filer blir i eksisterende sikkerhetskopier til de utløper.
+
 | Type | Innhold | Bruksområde |
 | --- | --- | --- |
-| **Regelmessig sikkerhetskopi** | SQLite-databasen og ZIP-inndata som aktive revisjoner, utkast og pågående forhåndsvisninger viser til | Beskytte databasen, prosjekter og dokumenter under redigering |
+| **Regelmessig sikkerhetskopi** | SQLite-databasen og ZIP-inndata som aktive revisjoner, utkast og pågående forhåndsvisninger viser til, PDF- og SVG-filer som beholdes uten tidsgrense i prosjekter | Beskytte databasen, prosjekter og dokumenter under redigering |
 | **Gjenopprettingspunkt for oppdatering** | SQLite rett før oppdatering, hele applikasjonslageret og tidligere versjonsinformasjon | Undersøke feil og gjenopprette tidligere tilstand |
 | **Separat kopi av vertsoppsett** | Filer som `/etc/latex-renderer/`, private nøkler, TLS-sertifikater og Akebi-tilstand | Bygge opp verten etter havari |
 
+- I forhåndsvisningen av gjenopprettingen teller `finalFiles` hver fil én gang.
 - Etter gjenoppretting fra en regelmessig kopi kan du åpne prosjektet i redigeringsverktøyet og opprette forhåndsvisningen på nytt. Resultater fra midlertidige jobber og arbeidsbuffere er ikke med.
 - Sikre oppsett, sertifikater og dekrypteringsnøkkelen (age-identiteten) separat. **Oppbevar krypterte kopier og nøkkelen på forskjellige sikre steder, slik at én hendelse ikke ødelegger begge.**
 
@@ -58,6 +61,8 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 ```
 
 Meldingen `restore_test.completed` betyr at kontrollen er fullført. Testen kontrollerer konsistensen i SQLite og ZIP-inndataene som ble pakket ut på midlertidig lagringsplass. I nyere sikkerhetskopier viser `application.version` og `application.commit` hvilken versjon som opprettet kopien. For eldre kopier med `application: null` finner du versjonen som var i bruk, i dine egne notater. Du kan også verifisere en ekstern kopi ved å hente den fra lagringsstedet.
+
+- `projectFinalArtifactCount` — PDF- og SVG-filer som beholdes uten tidsgrense i prosjekter
 
 ## v1.7.2 · Lagre en kopi {#save-172}
 
@@ -106,12 +111,31 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Før forhåndskontrollen) · `sudo /usr/loca
 
 ## Gjenopprett data {#データを復旧する場合}
 
+**Gjenopprett sikkerhetskopi** · `sudo n624-latex server setup --cui`
+
+Bruk bare et lokalt arkiv fra et sted du stoler på. Dekryptering med `age` og kontroll av integriteten beviser ikke hvem som opprettet arkivet.
+
+Erstatter database, kontoer, jobber og inndata. Senere endringer og filer utenfor kopien går tapt. Oppgi navnet på en lokal kopi fra samme versjon på serveren. Sjekk `lostOrChanged` og erstatt `ID` med verdien av `approval`. Kjør `recover` etter avbrudd. Sjekk tilgang før du låser opp.
+
+`server restore` erstatter `storage/fonts/` med kontrollerte registrerte skrifter fra samme sikkerhetskopi som databasen. For eldre kopier uten skrifter viser forhåndsvisningen `restoreFonts: false`, og de nåværende skriftene beholdes.
+
+`BACKUP_INPUT_UNAVAILABLE` — Jobben ble avbrutt fordi inndataene manglet i sikkerhetskopien.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
+
 Endringer etter sikkerhetskopien går tapt. I denne versjonen kan du ikke rulle tilbake bare programmet. Prøv gjenopprettingen på en testvert før du utfører den i produksjon.
 
 1. **Finn målet og ta vare på nåtilstanden.** Finn kopien og en applikasjonsversjon som støtter skjemaet. Bevar nåværende database, lagring og konfigurasjon separat før du endrer produksjonsmiljøet.
 2. **Stopp tjenestene.** Bruk den felles administrasjonslåsen og stopp alle tjenester og tidsur som skriver til databasen eller lageret for å unngå konflikt med oppdatering eller opprydding.
 3. **Pakk ut og verifiser.** Dekrypter og pakk ut arkivet i en tom, privat mappe og kontroller integriteten. For et oppdateringspunkt, sammenlign også den root-administrerte `summary.json` med det interne manifestet.
-4. **Gjenopprett til samme tidspunkt.** SQLite og lagringen for inndata og resultater må stamme fra **samme gjenopprettingspunkt**. For en regelmessig kopi plasserer du hver ZIP på den verifiserte `storage_key`-plasseringen i den gjenopprettede databasen. Bruk tilhørende versjoner, konfigurasjonsfiler, eiere og rettigheter.
-5. **Start og kontroller.** Test innlogging, konvertering av et lagret prosjekt, nedlasting av resultater og oppretting av en ny kopi. Stopper eksporten av revisjonslogger på grunn av avvikende posisjon, se [Gjenopprett revisjonslogger](/no/docs/reference/#監査ログの復旧).
+4. **Gjenopprett til samme tidspunkt.** SQLite og lagringen for inndata og resultater må stamme fra **samme gjenopprettingspunkt**. For en regelmessig kopi plasserer du hver ZIP på den verifiserte `storage_key`-plasseringen i den gjenopprettede databasen. Bruk tilhørende versjoner, konfigurasjonsfiler, eiere og rettigheter. Gjenopprett hver fil i `projectFinalArtifacts` på den bekreftede stien `storagePath` under lagringens rotmappe.
+5. **Gjenopprett registrerte skrifter.** Gjenopprett hver skrift i `manifest.fonts` på den kontrollerte stien `storagePath` relativt til rotmappen for lagringen. Bruk samme eier og tillatelser som for de andre lagrede filene. La `storage/fonts/` være uendret for eldre sikkerhetskopier uten skrifter.
+6. **Start og kontroller.** Test innlogging, konvertering av et lagret prosjekt, nedlasting av resultater og oppretting av en ny kopi. Stopper eksporten av revisjonslogger på grunn av avvikende posisjon, se [Gjenopprett revisjonslogger](/no/docs/reference/#監査ログの復旧).
 
 Se [Format og kontroller for driftskopier](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) og [utformingen av gjenopprettingspunkter for oppdatering](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

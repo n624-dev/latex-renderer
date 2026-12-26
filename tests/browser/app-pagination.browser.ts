@@ -2,10 +2,12 @@ import { localizedAppScript } from "../../apps/admin-web/src/assets/localized-ap
 import type { Browser, Page } from "playwright";
 import {
   browserSettings,
+  holdResponse,
   launchTestBrowser,
   newTestPage,
 } from "../helpers/browser-engine.js";
 import { routeWebFonts } from "../helpers/browser-web-fonts.js";
+import { holdLongTimers } from "../helpers/held-timers.js";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   appHistoryPage,
@@ -130,10 +132,8 @@ async function fixture(kind: Kind) {
   pages.push(page);
   const errors: string[] = [];
   const cursors: Array<string | null> = [];
-  let releaseSecond = () => {};
-  const secondGate = new Promise<void>((resolve) => {
-    releaseSecond = resolve;
-  });
+  const first = holdResponse(),
+    second = holdResponse();
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
@@ -206,14 +206,13 @@ async function fixture(kind: Kind) {
       const cursor = url.searchParams.get("cursor");
       if (cursor || !cursors.length) cursors.push(cursor);
       if (cursor === "next" && cursors.length === 2) {
-        if (kind === "jobs")
-          await new Promise((resolve) => setTimeout(resolve, 1_500));
+        await first.wait;
         await route.fulfill({
           status: 503,
           json: { error: { message: "Temporary failure" } },
         });
       } else {
-        if (cursor === "next") await secondGate;
+        if (cursor === "next") await second.wait;
         await route.fulfill({ json: pageData(kind, cursor === "next") });
       }
       return;
@@ -227,7 +226,13 @@ async function fixture(kind: Kind) {
     await page.locator("#revisions summary").click();
     await page.locator("[data-history]").click();
   }
-  return { page, errors, cursors, releaseSecond };
+  return {
+    page,
+    errors,
+    cursors,
+    releaseFirst: first.release,
+    releaseSecond: second.release,
+  };
 }
 
 describe("App pagination retry in a real browser", () => {
@@ -263,12 +268,16 @@ describe("App pagination retry in a real browser", () => {
   it.each(["jobs", "projects", "revisions", "revisionJobs"] as const)(
     "retries the same cursor after a transient %s failure without double submission",
     async (kind) => {
-      const { page, errors, cursors, releaseSecond } = await fixture(kind);
+      const { page, errors, cursors, releaseFirst, releaseSecond } =
+        await fixture(kind);
       const selector = nextButtonFor(kind);
       try {
         const button = page.locator(selector);
         await button.waitFor();
         await button.click();
+        await expect.poll(() => cursors).toEqual([null, "next"]);
+        expect(await button.isEnabled()).toBe(false);
+        releaseFirst();
         await expect.poll(() => button.isEnabled()).toBe(true);
         expect(
           await page
@@ -287,11 +296,11 @@ describe("App pagination retry in a real browser", () => {
           const element = document.querySelector<HTMLButtonElement>(target);
           element?.onclick?.(new PointerEvent("click"));
         }, selector);
-        await new Promise((resolve) => setTimeout(resolve, 50));
         expect(cursors).toEqual([null, "next", "next"]);
         const stale = await button.elementHandle();
         releaseSecond();
         await button.waitFor({ state: "detached" });
+        expect(cursors).toEqual([null, "next", "next"]);
         if (kind === "revisions") {
           await stale.evaluate((el) => (el as HTMLButtonElement).click());
           expect(cursors).toEqual([null, "next", "next"]);
@@ -306,6 +315,7 @@ describe("App pagination retry in a real browser", () => {
         } else expect(content).toContain("Second");
         expect(errors).toEqual([]);
       } finally {
+        releaseFirst();
         releaseSecond();
       }
     },
@@ -503,7 +513,15 @@ it("keeps the last history and open actions through disconnection and recovery",
           document.dispatchEvent(new Event("visibilitychange")),
         ),
       ]);
+    const timers = await holdLongTimers(page);
     await refresh();
+    // Response headers arrive before the refresh controller counts the
+    // failure. Its first backoff is 10 seconds with 5% jitter.
+    await expect
+      .poll(async () =>
+        (await timers.delays()).some((ms) => ms >= 9500 && ms <= 10500),
+      )
+      .toBe(true);
     await refresh();
     await page.locator(".livebar.stale").waitFor();
     expect(await menu.evaluate((node) => node.hasAttribute("open"))).toBe(true);
@@ -514,6 +532,33 @@ it("keeps the last history and open actions through disconnection and recovery",
     expect(await menu.evaluate((node) => node.hasAttribute("open"))).toBe(true);
     expect(errors).toEqual([]);
   } finally {
+    releaseSecond();
+  }
+});
+
+it("keeps the selected Job status when requesting the next history page", async () => {
+  const { page, releaseFirst, releaseSecond, errors } = await fixture("jobs");
+  try {
+    await page.locator("#app-jobs-next").waitFor();
+    const filtered = page.waitForRequest(
+      (request) =>
+        request.url().includes("/app/api/v1/jobs?") &&
+        new URL(request.url()).searchParams.get("status") === "succeeded",
+    );
+    await page.locator("#app-history-status").selectOption("succeeded");
+    await filtered;
+    const next = page.waitForRequest(
+      (request) =>
+        request.url().includes("/app/api/v1/jobs?") &&
+        request.url().includes("cursor=next"),
+    );
+    await page.locator("#app-jobs-next").click();
+    expect(new URL((await next).url()).searchParams.get("status")).toBe(
+      "succeeded",
+    );
+    expect(errors).toEqual([]);
+  } finally {
+    releaseFirst();
     releaseSecond();
   }
 });

@@ -5,4 +5,8 @@ export function serverSetupChildEnvironment(
 ): Promise<
   Readonly<{ PATH: string; LANG: string; NODE_EXTRA_CA_CERTS?: string }>
 >;
-export function createPreparedServerSetupHost(): Promise<ServerSetupSessionHost>;
+export function createPreparedServerSetupHost(options?: {
+  deferReview?: boolean;
+}): Promise<ServerSetupSessionHost>;
+
+export { setupAgent, setupUpdateRecovery } from "./server-host-commands.mjs";

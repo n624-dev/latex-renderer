@@ -6,11 +6,13 @@ description: Créez un PDF à partir d’un fichier TeX ou d’une archive ZIP e
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "7bd24645119c"
-translatedFrom: "558ed87fc42a"
+revision: "460f74a4aa68"
+translatedFrom: "1fdb94c4ef7e"
 ---
 
 ## Créer un PDF dans le navigateur {#ブラウザでpdfへ変換}
+
+**Arrêt d’urgence** — Les nouvelles demandes, les consultations et les téléchargements sont bloqués. Les transferts s’arrêtent. Les rendus en cours retournent dans la file jusqu’à ce qu’un administrateur relance le service. Même un bref arrêt remet les aperçus, les vérifications de PDF et les tests de documents en file d’attente.
 
 1. Ouvrez l’[application web](/app/) et connectez-vous avec la méthode indiquée par l’administrateur.
 2. Sélectionnez les fichiers ou déposez-les sur la page.
@@ -22,9 +24,13 @@ translatedFrom: "558ed87fc42a"
    - Avant l’envoi, le navigateur recherche les fichiers manquants. Pour chacun, il indique le fichier et la ligne qui y font référence. Cliquez sur **Ajouter un fichier** pour le placer au chemin attendu ou lancez la conversion sans l’ajouter. La vérification peut ignorer les noms créés par des macros.
 4. Cliquez sur **Convertir en PDF**. Une fois l’opération terminée, la page des résultats affiche le PDF et les aperçus des pages.
 
+Choisissez un dossier ou un ZIP puis **Envoyer sans convertir** pour enregistrer une Source temporaire sans créer de projet ni de tâche. Vous pouvez filtrer l’historique par état.
+
 Les tâches dont l’état est inconnu comptent dans la limite de trois. Si des documents sont en attente, cliquez sur **Renvoyer** une fois la connexion rétablie. Le navigateur reprend le suivi des tâches acceptées.
 
 Pour utiliser un moteur autre que LuaLaTeX, sélectionnez-le dans **Destination et options de sortie → Moteur**. L’[environnement de rendu](/app/environment/) indique les moteurs disponibles et les vérifications réalisées pour le PDF, les SVG et leur position. pLaTeX et upLaTeX nécessitent la collection japonaise sur le serveur.
+
+**[Polices supplémentaires](/app/fonts/)** — Indiquez la version, le nom et le texte intégral de la licence à l’importation. Sélectionnez les polices dans les options de conversion ou en enregistrant une révision dans l’éditeur. Seuls les administrateurs peuvent les partager. LuaLaTeX ou XeLaTeX requis. Polices variables avec LuaLaTeX uniquement. 16 fichiers et 64 Mio au total maximum. Enregistrez la révision pour utiliser ces polices au prochain aperçu. Les tâches existantes gardent cette version. La désactivation bloque les nouvelles conversions. Toute tâche ou révision qui l’utilise empêche sa suppression.
 
 ## Modifier un document dans le navigateur {#ブラウザーで文書を編集する}
 
@@ -57,6 +63,12 @@ Seul l’aperçu PNG de la première page est créé initialement. Les autres so
 - L’**[environnement de rendu](/app/environment/)** permet de rechercher les paquets LaTeX et les polices disponibles sur le serveur.
 
 L’historique se met à jour automatiquement. Le PDF, l’aperçu et le journal peuvent expirer séparément. Les conversions expirées restent visibles jusqu’à la fin de conservation de leur fiche. Supprimer une conversion la retire de l’historique. En cas d’échec, consultez le message original. Pour une révision enregistrée, le lien du fichier et de la ligne ouvre l’éditeur.
+
+Ouvrez une conversion dans l’historique. Les détails indiquent la durée des étapes et signalent les fichiers et polices déclarés par le document. Le JSON contient toutes les données. Comparez deux PDF du même projet. Les métadonnées, le texte extrait et les images des pages sont vérifiés séparément. Un élément non vérifié ne vaut pas égalité. Ouvrez les pages différentes dans chaque aperçu.
+
+Le propriétaire peut consulter les motifs et les échéances de conservation dans la conversion et le projet. Avant de valider une modification, vérifiez le nombre d’expirations immédiates dans l’aperçu.
+
+Ouvrez le projet pour les nouvelles conversions ou le détail d’un résultat non protégé pour lui seul. Dans **Durée de conservation (heures)**, saisissez un entier dans la limite indiquée ou choisissez **Hériter de la durée**. Un résultat hérite de la durée du projet. La page de stockage empêche de supprimer les versions finales et les résultats conservés séparément.
 
 Après expiration du résultat, vous pouvez relancer la conversion depuis l’historique si les fichiers d’origine et la tâche sont encore disponibles et que vous avez toujours le droit de convertir des fichiers.
 

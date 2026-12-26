@@ -6,15 +6,15 @@ description: Kararlı sürümü uygulayın, sonucu doğrulayın ve hata durumund
 navOrder: 68
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "ec461503711a"
-translatedFrom: "1295a972c17e"
+revision: "91b2cbd51d54"
+translatedFrom: "a22060f56b6b"
 ---
 
 ## Güncellemeden önce {#更新する前に}
 
 | Değiştirilecek öğe | Kullanılacak bölüm |
 | --- | --- |
-| Sunucu uygulaması | **Yönetim → Güncellemeler** |
+| Sunucu uygulaması | **Yönetim → Yazılım güncellemeleri** |
 | TeX Live sürümü veya dilleri | **Yönetim → TeX ortamı**. [TeX ortamını değiştirme](/tr/docs/self-hosting/#tex環境の初期設定) bölümüne bakın. |
 | Yerel APT paketi `n624-latex` | [APT paketini güncelleme](/tr/docs/client/#apt-版の更新) |
 

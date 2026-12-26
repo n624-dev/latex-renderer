@@ -1,30 +1,8 @@
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { AppError } from "@latex-renderer/shared";
-import { terminalDisplayLocale } from "@latex-renderer/shared/locale";
+import { humanText } from "./messages.js";
 import { clientConnections } from "@latex-renderer/setup-core";
-
-const messages =
-  terminalDisplayLocale(process.env) === "ja"
-    ? {
-        menu: "\n1. 接続先の追加・キーの交換  2. 既定にする  3. 旧キーを引き継ぐ  4. 削除  0. 終了\n> ",
-        name: "接続名: ",
-        url: "接続先のURL: ",
-        key: "APIキー（非表示）: ",
-        remove: (name: string) =>
-          `「${name}」をこの端末から削除しますか？ [y/N] `,
-        migrate: (origin: string) =>
-          `保存済みAPIキーを ${origin} で使いますか？ [y/N] `,
-      }
-    : {
-        menu: "\n1. Add or replace a key  2. Set default  3. Import saved key  4. Remove  0. Exit\n> ",
-        name: "Connection name: ",
-        url: "Renderer URL: ",
-        key: "API key (hidden): ",
-        remove: (name: string) => `Remove "${name}" from this device? [y/N] `,
-        migrate: (origin: string) =>
-          `Use the previously saved API key for ${origin}? [y/N] `,
-      };
 
 export async function connectionMenu(): Promise<void> {
   if (!process.stdin.isTTY || !process.stdout.isTTY)
@@ -58,25 +36,31 @@ export async function connectionMenu(): Promise<void> {
       const connections = await store.list();
       for (const { name, origin, default: selected } of connections)
         process.stdout.write(`${selected ? "*" : " "} ${name}  ${origin}\n`);
-      const action = await ask(messages.menu);
+      const action = await ask(`\n${humanText("connectionMenu")}\n> `);
       if (action === "0" || action === "") return;
       if (!["1", "2", "3", "4"].includes(action)) continue;
-      const name = await ask(messages.name);
+      const name = await ask(humanText("connectionName") + ": ");
       if (!name) continue;
       try {
         if (action === "2") await store.select(name);
         else if (action === "4") {
-          if ((await ask(messages.remove(name))) === "y")
+          if (
+            (await ask(humanText("removeConnection", { name }) + " [y/N] ")) ===
+            "y"
+          )
             await store.remove(name);
         } else {
-          const url = await ask(messages.url);
+          const url = await ask(humanText("connectionUrl") + ": ");
           if (!url) continue;
           const { origin } = await store.target(name, url);
           if (action === "3") {
-            if ((await ask(messages.migrate(origin))) === "y")
+            if (
+              (await ask(humanText("useSavedKey", { origin }) + " [y/N] ")) ===
+              "y"
+            )
               await store.migrate(name, origin);
           } else {
-            process.stdout.write(messages.key);
+            process.stdout.write(humanText("hiddenApiKey") + ": ");
             hidden = true;
             let key: string;
             try {

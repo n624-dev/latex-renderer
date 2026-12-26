@@ -6,8 +6,8 @@ description: Nastavte přihlášení, HTTPS a provozní limity připraveného se
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "46c90e6b3c62"
-translatedFrom: "d3e81591d49c"
+revision: "cc1348760d25"
+translatedFrom: "b0c1f8e77de4"
 ---
 
 ## Volba postupu {#どの手順を使うか}
@@ -62,17 +62,21 @@ sudo /usr/bin/n624-latex server setup --cui
 
 Otevřete kategorii a vyberte položky, které chcete změnit. Enter zachová stávající hodnotu. Poté se vraťte do nabídky a zkontrolujte změny. Automatické HTTPS v LAN nastavíte v kategorii sítě a HTTPS.
 
+První nastavení zobrazí požadavky a volné místo. Agenta můžete zaregistrovat nebo krok přeskočit. Na nainstalovaném serveru ověřte stav a obnovu po aktualizaci, spravujte agenta nebo zvolte místní obnovu. Před zadáním `APPLY` zkontrolujte cíl. Zrušením všech externích klíčů vypnete i klíče vykreslování. Důvody a výsledky najdete v `n624-latex admin` pod `tex` → `history`.
+
 ### Neinteraktivní nastavení {#non-interactive-server-settings}
 
 Neinteraktivními příkazy nastavíte vlastní HTTPS nebo Cloudflare při instalaci a změníte ověřování, zveřejnění, limity a režim nečinnosti. Zkontrolujte schéma a náhled změn a dopadu. Do proměnné `approval` vložte získané ID a použijte stejné parametry.
 
+Při [prvotním nastavení](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#initial-installation-and-ingress) (`--scope initial`) vynechte `--reason`. Tento příklad mění limit fronty na stávajícím serveru.
+
 ```sh
 sudo n624-latex server config schema
-sudo n624-latex server config preview --set runtime.maxQueueLength=70
-sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+sudo n624-latex server config preview --scope existing --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --scope existing --approval "$approval" --set runtime.maxQueueLength=70 --reason "Queue capacity review"
 ```
 
-Výstup je JSON. Návratové kódy jsou 0 pro úspěch, 2 pro neplatný vstup nebo schválení, 3 pro ověření či oprávnění, 4 pro selhání a 5 pro nutnou obnovu. Po přerušení zkontrolujte `server config status` a podle potřeby použijte `server config recover`. Před změnou ověřování připravte vlastníka příkazem `server auth prepare-owner`. Tajné údaje předávejte přes standardní vstup nebo soukromé soubory. [První instalace, soukromý vstup a formát JSON](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+Výchozí formát je JSON. Pro tabulky použijte `--format text`. Návratové kódy jsou 0 pro úspěch, 2 pro neplatný vstup nebo schválení, 3 pro ověření či oprávnění, 4 pro selhání a 5 pro nutnou obnovu. Po přerušení zkontrolujte `server config status` a podle potřeby použijte `server config recover`. Před změnou ověřování připravte vlastníka příkazem `server auth prepare-owner`. Tajné údaje předávejte přes standardní vstup nebo soukromé soubory. [První instalace, soukromý vstup a formát JSON](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### Změna limitu fronty za provozu {#稼働中のキュー上限を変更する}
 
@@ -89,7 +93,7 @@ Tímto příkazem přepsání zrušíte a obnovíte výchozí hodnotu hostitele.
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-Platnou hodnotu, zdroj a výchozí hodnotu hostitele ukazuje také stránka systému ve webové správě. Přepsání zrušíte volbou **Obnovit výchozí hodnotu hostitele**, zadáním důvodu a potvrzením. Nastavení i zrušení vyžaduje právo zápisu do Admin API. Limit může zvýšit pouze vlastník.
+[Nastavení](/admin/settings/) → **Maximální délka fronty** → **Upravit**. Přepsání zrušíte volbou **Obnovit výchozí hodnotu hostitele**, zadáním důvodu a potvrzením. Nastavení i zrušení vyžaduje právo zápisu do Admin API. Limit může zvýšit pouze vlastník.
 
 ### Podmínky pro spuštění vykreslování {#start-conditions}
 
@@ -124,6 +128,17 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 
 Význam hodnot, příklad pro Prometheus node exporter a omezení popisuje stránka [provozní stavy a metriky (anglicky)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md).
 
+### Sestavit pomocí Image Manageru {#runtime-builder}
+
+Ve výchozím nastavení vypnuto. Před zapnutím připravte prostředí pro sestavení. Aktivní Runtime zůstane v provozu. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md) · `renderer.env` · `RENDERER_MANAGER_BUILDER`
+
+```bash
+sudo n624-latex server config get operator.managerBuilder
+sudo n624-latex server config get activeRuntimeBuilder
+sudo n624-latex server config preview --set operator.managerBuilder=true
+sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
 ### Omezení nových úloh při dlouhém nedostatku prostředků {#shortage-limit}
 
 Ve výchozím nastavení server přijímá úlohy i při nedostatku prostředků a nechává je čekat. Můžete také nastavit, aby přestal přijímat nové úlohy, když po zadaný počet minut v řadě nemohla začít žádná úloha. Zadejte 5 až 1440 minut. Výchozí hodnota `0` omezení vypíná.
@@ -138,6 +153,13 @@ Dokud je omezení aktivní, nové úlohy, nové náhledy konceptů a opakování
 Zda je omezení aktivní, ukazuje [stránka Systém](/admin/system/). Prodloužit dobu nebo omezení vypnout může pouze vlastník. Uvedených 30 minut je příklad, nikoli naměřené doporučení. Sledujte na této stránce položku **Doba čekání** a zvolte dobu delší, než jak dlouho nedostatek na vašem hostiteli obvykle trvá.
 
 ### Uchovávání výstupů a vstupů {#render-retention-controls}
+
+Pomocí `--user` nastavte limit uživatele v rámci limitu serveru. Hodnota 0 pro `allow_project_artifact_pinning` zablokuje nové dlouhodobé ukládání. Stávající soubory zůstanou zachovány. Zákaz může zrušit jen vlastník.
+
+```sh
+n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
+n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+```
 
 Na stránce [Nastavení ve správě](/admin/settings/) zkontrolujte platná nastavení a náhled dopadu změn, nebo použijte `n624-latex admin system config preview <key> [value]`. Nastavte zvlášť uchovávání jednorázových výstupů, výstupů projektu a jednorázových vstupů. Nové úlohy si hodnoty uloží při přijetí. Také u náhledů konceptů se nastavení ukládá při přijetí. Platí pro nově přijaté úlohy. Při úklidu starších položek bez uložené hodnoty se používá výchozí nastavení hostitele. Viz [uchovávání a ochrana probíhajícího stahování](/cs/docs/api/#render-retention).
 

@@ -4,10 +4,10 @@ category: 웹 및 CLI
 title: PDF, PNG, SVG 받기
 description: PDF와 페이지 이미지를 저장하고 수식 및 TikZ 그림을 SVG로 추출하거나 다시 시도합니다.
 navOrder: 55
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.5.0"
-revision: "92e073dd5ef5"
-translatedFrom: "591789b053c4"
+revision: "d2a326459c55"
+translatedFrom: "dd06b3f4aaa9"
 ---
 
 ## PDF 열기와 저장 {#pdf-を開く-保存する}
@@ -20,6 +20,8 @@ n624-latex jobs download <jobId> --pdf-only --output .render
 ```
 
 ## 페이지 이미지 받기 {#ページ画像を取得する}
+
+편집기에서 PDF를 표시할 수 없으면 현재 페이지만 PNG로 요청합니다.
 
 페이지 전체를 이미지로 저장하려면 PNG 미리 보기를 사용합니다. 처음에는 첫 페이지만 생성하고 이후 페이지는 요청할 때 생성합니다. 준비 중이면 잠시 기다리거나 같은 페이지를 다시 여세요. 완성된 PDF는 기다리지 않고 받을 수 있습니다.
 
@@ -40,7 +42,7 @@ PNG의 기본 해상도는 150 DPI입니다. 다른 크기가 필요하면 해�
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
 
-최대 1,200 DPI 또는 한 변 8,192 px까지 지정할 수 있습니다. 이미지는 1,600만 화소와 10 MiB까지이며 A4에서는 약 400 DPI입니다. 한도를 넘으면 오류가 반환되며 더 작은 이미지로 바뀌지 않습니다. PDF는 다시 컴파일하지 않습니다.
+최대 1,200 DPI 또는 한 변 8,192 px까지 지정할 수 있습니다. 이미지는 1,600만 화소와 10 MiB까지이며 A4에서는 약 400 DPI입니다. 한도를 넘으면 오류가 반환되며 더 작은 이미지로 바뀌지 않습니다. PDF는 다시 컴파일하지 않습니다. 사용자 지정 크기는 페이지당 8개, 작업당 총 200개까지입니다. 실패한 요청도 1시간 동안 포함됩니다. `PREVIEW_VARIANT_LIMIT`가 나오면 기존 크기를 선택하세요.
 
 ## 수식과 TikZ 그림을 SVG로 저장하기 {#数式と-tikz-を-svg-で保存する}
 
@@ -67,6 +69,6 @@ n624-latex jobs retry-svg <jobId> --output .render
 **재시도 조건과 횟수**
 - 원래 입력과 확정된 PDF가 남아 있고 서버의 TeX 실행 환경이 그대로라면 처음 시도를 포함해 **최대 8회**까지 실행할 수 있습니다. 재시도해도 보관 기한은 늘어나지 않습니다.
 - 계속 실패하면 결과 페이지의 진단 정보나 `.render/svg/errors.json`을 확인하세요.
-- `SVG_RUNTIME_CHANGED`가 표시되거나 이전 작업에 재시도 버튼이 없다면 [원본 문서 또는 저장된 버전에서 새 변환을 시작](/ko/docs/web/#以前の文書や結果を開く)하세요.
+- TeX 환경이 바뀌면(`SVG_RUNTIME_CHANGED`) 웹에서 새 작업으로 PDF와 SVG를 생성할 수 있습니다. 이전 PDF도 계속 받을 수 있습니다. 이 옵션이 없으면 [원본 문서 또는 저장된 버전에서 새 변환을 시작](/ko/docs/web/#以前の文書や結果を開く)하세요.
 
 [HTTP API에서 결과 받기와 재시도](/ko/docs/api/#pdfの先行公開とsvgの再試行) 및 [출력 처리 구현 규격](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-output-stages.md)을 참고하세요.

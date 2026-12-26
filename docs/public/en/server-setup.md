@@ -6,8 +6,8 @@ description: Configure authentication, HTTPS, and execution limits on a prepared
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "41452c5dfdda"
-translatedFrom: "d3e81591d49c"
+revision: "24a56b69534a"
+translatedFrom: "b0c1f8e77de4"
 ---
 
 ## Choose a setup procedure {#どの手順を使うか}
@@ -62,17 +62,21 @@ sudo /usr/bin/n624-latex server setup --cui
 
 Open a category and select the items you want to change. Press Enter to keep a value. Return to the menu to review your changes. To use automatic LAN HTTPS, select it in Network and HTTPS.
 
+First setup shows requirements and free space. You can register the agent or skip it. On an installed server, check readiness and update recovery, manage the agent or choose local recovery. Review the target before typing `APPLY`. Revoking all external keys also disables render keys. In `n624-latex admin`, choose `tex` → `history` for reasons and results.
+
 ### Non-interactive setup {#non-interactive-server-settings}
 
 Use the non-interactive commands for initial custom HTTPS or Cloudflare setup and to change authentication, publication, Runtime limits or idle policy. Check the schema, review the diff and impact, then set `approval` to the returned ID and repeat the same change.
 
+For [initial setup](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#initial-installation-and-ingress) (`--scope initial`), omit `--reason`. This example changes the queue limit on an existing server.
+
 ```sh
 sudo n624-latex server config schema
-sudo n624-latex server config preview --set runtime.maxQueueLength=70
-sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+sudo n624-latex server config preview --scope existing --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --scope existing --approval "$approval" --set runtime.maxQueueLength=70 --reason "Queue capacity review"
 ```
 
-Output is JSON. Exit codes are 0 for success, 2 for invalid input or approval, 3 for authentication or permission, 4 for operation failure and 5 when recovery is required. After an interruption, check `server config status` and use `server config recover` if needed. Use `server auth prepare-owner` to prepare the Owner before switching methods. Supply secrets through stdin or private files. [Initial setup, private input and JSON reference](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+JSON is the default. Use `--format text` for tables. Exit codes are 0 for success, 2 for invalid input or approval, 3 for authentication or permission, 4 for operation failure and 5 when recovery is required. After an interruption, check `server config status` and use `server config recover` if needed. Use `server auth prepare-owner` to prepare the Owner before switching methods. Supply secrets through stdin or private files. [Initial setup, private input and JSON reference](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### Change the queue limit on a running server {#稼働中のキュー上限を変更する}
 
@@ -89,7 +93,7 @@ To clear the override and restore the host default, run this command.
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-The admin web System page also shows the effective value, source, and host default. To clear an override, choose **Return to host default**, enter a reason, and confirm. Setting and clearing an override require write access to the admin API. Only an owner can raise a limit.
+[Settings](/admin/settings/) → **Maximum queue length** → **Edit**. To clear an override, choose **Return to host default**, enter a reason, and confirm. Setting and clearing an override require write access to the admin API. Only an owner can raise a limit.
 
 ### Conditions for starting a render {#start-conditions}
 
@@ -124,6 +128,17 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 
 See [operating states and metrics](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) for the meaning of each value, an example for the Prometheus node exporter and the limits.
 
+### Build with Image Manager {#runtime-builder}
+
+Off by default. Prepare the builder before enabling it. The active Runtime stays in use. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md) · `renderer.env` · `RENDERER_MANAGER_BUILDER`
+
+```bash
+sudo n624-latex server config get operator.managerBuilder
+sudo n624-latex server config get activeRuntimeBuilder
+sudo n624-latex server config preview --set operator.managerBuilder=true
+sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
 ### Limit new jobs during a long shortage {#shortage-limit}
 
 By default, the server keeps accepting jobs during a resource shortage and lets them wait. You can also have it stop accepting new jobs once no job could start for a set number of minutes in a row. Enter 5 to 1440 minutes. The default `0` turns this off.
@@ -138,6 +153,13 @@ While the limit is active, new jobs, new draft previews and retries return `503 
 The [System page](/admin/system/) shows whether the limit is active. Only an owner can set a longer time or turn the limit off. The 30 minutes above are an example, not a measured recommendation. Observe **Waiting time** on that page and choose a time longer than the usual shortages on your host.
 
 ### Render and Source retention {#render-retention-controls}
+
+Use `--user` for a user limit within the server limit. Set `allow_project_artifact_pinning` to 0 to block new holds. Existing holds remain. Only an owner can lift the ban.
+
+```sh
+n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
+n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+```
 
 Open [Settings in Admin](/admin/settings/) to review the active settings and preview changes, or use `n624-latex admin system config preview <key> [value]`. Adjust one-off and Project artifact retention and one-off Source retention separately. New Jobs record these settings at admission. Draft previews also record their retention settings at admission. Applies to newly accepted jobs. When older records lack a stored retention value, cleanup uses the host default. See [render retention and active downloads](/en/docs/api/#render-retention).
 

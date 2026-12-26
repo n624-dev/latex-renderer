@@ -10,7 +10,11 @@ import { createRendererApp } from "../apps/renderer-api/src/app.js";
 import { zipFiles } from "../packages/renderer-core/src/source-archive.js";
 import { previewPng } from "./fixtures/preview-png.js";
 import { assertion, createAppApiFixture, mutation } from "./helpers/app-api.js";
-import { responseContract } from "./helpers/openapi-response.js";
+import { openApiOperations } from "./helpers/http-route-contract.js";
+import {
+  checkFontResponses,
+  responseContract,
+} from "./helpers/openapi-response.js";
 
 it("validates a successful reply from every Browser App operation", async () => {
   const { app, database, root, tickets } = createAppApiFixture();
@@ -238,6 +242,19 @@ it("validates a successful reply from every Browser App operation", async () => 
   const job = { id: jobId };
   const pdf = Buffer.from("%PDF-1.7\nfixture\n");
   finishJob(jobId, { "result.pdf": pdf, "previews/page-001.png": previewPng });
+  const manifest = await check<{ jobId: string; pdfSha256: string }>(
+    "GET /jobs/{id}/manifest",
+    200,
+    job,
+    undefined,
+    "?offset=0&limit=1",
+  );
+  expect(manifest).toMatchObject({
+    jobId,
+    pdfSha256: sha256Hex(pdf),
+    production: { projectId: id },
+    page: { offset: 0, limit: 1 },
+  });
   await check(`GET ${revisionPath}/jobs`, 200, revision);
   await check("GET /projects/{id}", 200, project);
   await check("GET /jobs", 200);
@@ -265,7 +282,20 @@ it("validates a successful reply from every Browser App operation", async () => 
     undefined,
     "?planHash=" + planHash,
   );
-  await check("GET /jobs/{id}", 200, job);
+  await expect(check("GET /jobs/{id}", 200, job)).resolves.toMatchObject({
+    engine: "lualatex",
+    fontIds: [],
+    runtimeDigest: null,
+  });
+  const pdfSha256 = sha256Hex(pdf);
+  await expect(
+    check("GET /jobs/{id}/manifest", 200, job, undefined, "?offset=0&limit=1"),
+  ).resolves.toMatchObject({
+    jobId,
+    production: { projectId: id },
+    canonicalPdf: { sha256: pdfSha256, generation: 1, downloadable: true },
+    page: { offset: 0, limit: 1, nextOffset: 1 },
+  });
   await check("POST /jobs/{id}/access-ticket", 200, job);
   await check("GET /jobs/{id}/archive", 200, job);
   await expect(
@@ -285,28 +315,9 @@ it("validates a successful reply from every Browser App operation", async () => 
     200,
     { ...revision, jobId },
     undefined,
-    `?pdfSha256=${sha256Hex(pdf)}`,
+    `?pdfSha256=${pdfSha256}`,
   );
-  database.raw
-    .prepare(
-      `INSERT INTO job_output_stages
-        (job_id,source_sha256,source_id,entrypoint,project_revision_id,renderer_image,
-         pdf_status,svg_status,pdf_generation,pdf_sha256,synctex_sha256,pdf_completed_at)
-       SELECT id,source_sha256,source_id,entrypoint,project_revision_id,?,
-              'succeeded','failed',1,?,?,completed_at
-       FROM jobs WHERE id=?`,
-    )
-    .run(
-      process.env.RENDERER_IMAGE ?? "fixture",
-      sha256Hex(pdf),
-      "f".repeat(64),
-      jobId,
-    );
-  database.raw.prepare("UPDATE jobs SET status='failed' WHERE id=?").run(jobId);
-  await check("POST /jobs/{id}/retry-svg", 202, job);
-  await check("POST /jobs/{id}/cancel", 202, job);
 
-  // Final version, retry and deletion
   const rendered = await check<{ jobId: string; revisionId: string }>(
     "POST /render-tickets",
     201,
@@ -321,13 +332,139 @@ it("validates a successful reply from every Browser App operation", async () => 
     },
   );
   finishJob(rendered.jobId, { "result.pdf": pdf });
+  const before = { jobId, pdfSha256 };
+  const after = { jobId: rendered.jobId, pdfSha256 };
+  await expect(
+    check("POST /pdf-inspections/compare", 200, {}, { before, after }),
+  ).resolves.toMatchObject({
+    before: { ...before, revisionId },
+    after: { ...after, revisionId: rendered.revisionId },
+    samePdfBytes: true,
+    pdfMetadata: "not_checked",
+    extractedText: "not_checked",
+    visual: "not_checked",
+    executionComparison: { regeneration: "not_checked" },
+  });
+
+  // Retry the failed SVG stage after comparing the two completed jobs.
+  database.raw
+    .prepare(
+      `INSERT INTO job_output_stages
+        (job_id,source_sha256,source_id,entrypoint,project_revision_id,renderer_image,
+         pdf_status,svg_status,pdf_generation,pdf_sha256,synctex_sha256,pdf_completed_at)
+       SELECT id,source_sha256,source_id,entrypoint,project_revision_id,?,
+              'succeeded','failed',1,?,?,completed_at
+       FROM jobs WHERE id=?`,
+    )
+    .run(
+      process.env.RENDERER_IMAGE ?? "fixture",
+      pdfSha256,
+      "f".repeat(64),
+      jobId,
+    );
+  database.raw.prepare("UPDATE jobs SET status='failed' WHERE id=?").run(jobId);
+  await check("POST /jobs/{id}/retry-svg", 202, job);
+  await check("POST /jobs/{id}/cancel", 202, job);
+
+  const old = "2020-01-01T00:00:00.000Z";
+  const heldJob = { id: rendered.jobId };
+  database.raw
+    .prepare("UPDATE jobs SET completed_at=? WHERE id=?")
+    .run(old, rendered.jobId);
+  database.raw
+    .prepare(
+      "INSERT INTO project_kept_jobs(job_id,project_id,reason,policy_id,kept_at) VALUES (?,?,'individual','policy_test',?)",
+    )
+    .run(rendered.jobId, id, old);
+  database.raw
+    .prepare("UPDATE jobs SET output_size=? WHERE id=?")
+    .run(pdf.length, rendered.jobId);
+  const storageResults = await check<{ items: unknown[] }>(
+    "GET /jobs",
+    200,
+    {},
+    undefined,
+    "?sort=size",
+  );
+  expect(storageResults.items).toContainEqual(
+    expect.objectContaining({
+      id: rendered.jobId,
+      isFinal: false,
+      keptReason: "individual",
+    }),
+  );
+  const held = {
+    id: rendered.jobId,
+    status: "succeeded",
+    keptReason: "individual",
+    retentionExpiresAt: null,
+    expiredAt: null,
+  };
+  expect(await check("GET /jobs/{id}", 200, heldJob)).toMatchObject({
+    ...held,
+    hasOutputs: true,
+  });
+  const jobs = await check<{ items: unknown[] }>(
+    "GET /jobs",
+    200,
+    {},
+    undefined,
+    "?projectId=" + id,
+  );
+  expect(jobs.items).toContainEqual(expect.objectContaining(held));
+  expect(
+    await check(
+      "GET /jobs",
+      200,
+      {},
+      undefined,
+      `?projectId=${id}&status=succeeded`,
+    ),
+  ).toMatchObject({ items: [held] });
+  expect(
+    await check(
+      "GET /jobs",
+      200,
+      {},
+      undefined,
+      "?projectId=project_" + "0".repeat(32),
+    ),
+  ).toMatchObject({ items: [] });
+  database.raw
+    .prepare("DELETE FROM project_kept_jobs WHERE job_id=?")
+    .run(rendered.jobId);
+  expect(await check("GET /jobs/{id}", 200, heldJob)).toMatchObject({
+    status: "expired",
+    hasOutputs: false,
+  });
+  for (const status of ["expired", "succeeded"]) {
+    expect(
+      await check(
+        "GET /jobs",
+        200,
+        {},
+        undefined,
+        `?projectId=${id}&status=${status}&pageSize=1`,
+      ),
+    ).toMatchObject({
+      items: status === "expired" ? [{ id: rendered.jobId, status }] : [],
+      hasMore: false,
+    });
+  }
+  database.raw
+    .prepare("UPDATE jobs SET completed_at=? WHERE id=?")
+    .run(new Date().toISOString(), rendered.jobId);
+  await check("GET /projects/{id}/output-retention", 200, project);
+  await check("PATCH /projects/{id}/output-retention", 200, project, {
+    change: "all",
+  });
+  await check("PATCH /projects/{id}/output-retention", 200, project, {
+    change: "release-all",
+  });
   await check("PATCH /projects/{id}/final-version", 200, project, {
     expectedSelectionRevision: null,
     target: { revisionId: rendered.revisionId, jobId: rendered.jobId },
   });
-  database.raw
-    .prepare("UPDATE jobs SET output_size=? WHERE id=?")
-    .run(pdf.length, rendered.jobId);
   database.raw
     .prepare("UPDATE jobs SET output_size=? WHERE id=?")
     .run(pdf.length + 1, jobId);
@@ -339,6 +476,16 @@ it("validates a successful reply from every Browser App operation", async () => 
     "?sort=size&pageSize=1",
   );
   expect(largest.items.map((item) => item.id)).toEqual([jobId]);
+  expect(
+    await check(
+      "GET /jobs",
+      200,
+      {},
+      undefined,
+      "?sort=size&pageSize=1&status=running&projectId=project_" +
+        "0".repeat(32),
+    ),
+  ).toMatchObject({ items: [job] });
   const bySize = await check<{ items: { id: string }[] }>(
     "GET /jobs",
     200,
@@ -361,6 +508,7 @@ it("validates a successful reply from every Browser App operation", async () => 
   database.raw
     .prepare("UPDATE jobs SET status='failed' WHERE id=?")
     .run(rendered.jobId);
+  await check("GET /jobs/{id}/diagnostics", 200, { id: rendered.jobId });
   await check("POST /jobs/{id}/retry", 202, { id: rendered.jobId });
   await check("DELETE /jobs/{id}", 204, { id: rendered.jobId });
   await check("DELETE /projects/{id}", 204, project);
@@ -394,6 +542,29 @@ it("validates a successful reply from every Browser App operation", async () => 
     200,
     cleanupProject,
     { ...selection, planHash: plan.planHash },
+  );
+  for (const { method, path } of openApiOperations(
+    "openapi/app.openapi.yaml",
+  )) {
+    if (!path.startsWith("/fonts")) continue;
+    const url = path.replace("{fontId}", "font_" + "0".repeat(32));
+    await conform(
+      method + " " + path,
+      await app.request("/app/api/v1" + url, { method }),
+      401,
+    );
+  }
+  // Sharing requires an administrator who owns the registration.
+  database.raw.exec("UPDATE users SET role='admin' WHERE id='user_one'");
+  await checkFontResponses(conform, "", sourceId, (method, path, body) =>
+    app.request("/app/api/v1" + path, {
+      method,
+      headers: {
+        ...(method === "GET" ? assertion("user") : mutation("user")),
+        ...(body && { "Content-Type": body.type }),
+      },
+      ...(body && { body }),
+    }),
   );
   conform.expectComplete();
 });

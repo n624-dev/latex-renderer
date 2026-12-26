@@ -47,7 +47,7 @@
   "convertInBrowser": "Konverter i nettleseren",
   "downloadClient": "Last ned klient",
   "readGuides": "Se dokumentasjonen",
-  "getStarted": "Kom i gang",
+  "getStarted": "Velg konverteringsmetode",
   "homeSignIn": "For å bruke i nettleseren logger du inn med kontoen fra administratoren.",
   "webApp": "Bruk i nettleseren",
   "aiIntegrations": "AI-integrering",
@@ -112,7 +112,7 @@
   "renderProblem": "Konvertering kan være utilgjengelig",
   "otherProblem": "Enkelte tjenester kan være utilgjengelige",
   "disconnected": "Tilkoblingen ble brutt. Sist oppdatert",
-  "reconnected": "Tilkoblingen er gjenopprettet",
+  "reconnected": "Tilkoblet igjen",
   "expired": "Økten er utløpt",
   "afterLogin": "Logg inn for å gå tilbake til forrige side.",
   "missingPage": "Sjekk adressen. Siden kan ha blitt flyttet eller slettet.",
@@ -121,5 +121,5 @@
   "renderStopped": "Gjengivelsen er stoppet eller statusen kunne ikke sjekkes.",
   "configError": "Kan ikke sjekke påloggingsmetodene. Kontakt administratoren.",
   "identityProvider": "Identitetsleverandør",
-  "installHeading": "Installer CLI"
+  "installHeading": "Installer kommandolinjeklienten"
 }

@@ -1,3 +1,4 @@
+import { assertRequestActive } from "@latex-renderer/database";
 import { consentStyle } from "./consent-style.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -367,6 +368,7 @@ export function createLocalRelay(
       );
       if (scopes.length === 0) return response(text("selectPermission"), 400);
       pending.delete(id);
+      assertRequestActive();
       const grant = options.grants.create(
         userId,
         user.security_version,
@@ -390,6 +392,7 @@ export function createLocalRelay(
           )) !== true
         )
           throw new Error("Gateway rejected the approval");
+        assertRequestActive();
       } catch (error) {
         options.grants.revoke(grant, userId);
         return agentFailure(error);

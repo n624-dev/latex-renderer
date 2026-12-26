@@ -6,11 +6,13 @@ description: Crea un PDF da un file TeX o ZIP e consulta i risultati delle conve
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "c9d6261f741c"
-translatedFrom: "558ed87fc42a"
+revision: "0669839ffae9"
+translatedFrom: "1fdb94c4ef7e"
 ---
 
 ## Creare un PDF nel browser {#ブラウザでpdfへ変換}
+
+**Arresto di emergenza** — Le nuove richieste, le visualizzazioni e i download sono bloccati. I trasferimenti si interrompono. I lavori in corso tornano in coda finché un amministratore non riattiva il servizio. Anche dopo un breve arresto, le anteprime, le verifiche dei PDF e i test dei documenti tornano in coda.
 
 1. Apri l’[applicazione web](/app/) e accedi con il metodo indicato dall’amministratore.
 2. Seleziona i file o trascinali sulla pagina.
@@ -22,9 +24,13 @@ translatedFrom: "558ed87fc42a"
    - Prima del caricamento, il browser verifica se mancano file. Per ciascuno indica il file e la riga che lo richiamano. Scegli **Aggiungi file** per inserirlo nel percorso previsto oppure procedi con la conversione. Il controllo può ignorare i nomi generati con macro.
 4. Fai clic su **Converti in PDF**. Al termine, la pagina dei risultati mostra il PDF e le anteprime delle pagine.
 
+Scegli una cartella o uno ZIP e premi **Carica senza convertire** per salvare una Source temporanea senza creare progetti o lavori. Puoi filtrare la cronologia per stato.
+
 Il limite di tre processi include quelli con stato sconosciuto. Se ci sono documenti in attesa, scegli **Invia di nuovo** al ripristino della connessione. Il browser riprende a controllare i processi accettati.
 
 Per usare un motore diverso da LuaLaTeX, selezionalo in **Destinazione e opzioni di output → Motore**. L’[ambiente di rendering](/app/environment/) mostra i motori disponibili e le verifiche di PDF, SVG e posizioni degli SVG. pLaTeX e upLaTeX richiedono la collezione giapponese sul server.
+
+**[Font aggiuntivi](/app/fonts/)** — Indica versione, nome e testo completo della licenza al caricamento. Scegli i font nelle opzioni di conversione o al salvataggio di una revisione nell’editor. Solo gli amministratori possono condividerli. Serve LuaLaTeX o XeLaTeX. I font variabili richiedono LuaLaTeX. Fino a 16 file e 64 MiB in totale. Salva la revisione per usare i font nella prossima anteprima. I lavori esistenti mantengono questa versione. Disattivarla blocca le nuove conversioni. Non si può eliminare se un lavoro o una revisione la usa.
 
 ## Modificare un documento nel browser {#ブラウザーで文書を編集する}
 
@@ -57,6 +63,12 @@ All’inizio viene generata solo l’anteprima PNG della prima pagina. Le altre 
 - Nell’**[Ambiente di rendering](/app/environment/)** puoi cercare i pacchetti LaTeX e i caratteri disponibili sul server.
 
 La cronologia si aggiorna automaticamente. PDF, anteprima e registro possono scadere separatamente. Le conversioni scadute restano fino alla scadenza della voce. Quelle eliminate spariscono. In caso di errore leggi il messaggio originale. Per le revisioni salvate, il link al file e alla riga apre l’editor.
+
+Apri una conversione nella cronologia. I dettagli indicano i tempi delle fasi e segnalano file e caratteri dichiarati dal documento. Il JSON contiene tutte le voci. Confronta due PDF dello stesso progetto. Metadati, testo estratto e immagini delle pagine sono verificati separatamente. I dati non verificati non contano come corrispondenze. Apri le pagine diverse in entrambe le anteprime.
+
+Il proprietario può vedere motivo e scadenza della conservazione nella conversione e nel progetto. Prima di salvare una modifica, verifica nell’anteprima quanti risultati scadranno subito.
+
+Apri il progetto per le nuove conversioni o i dettagli di un singolo risultato non protetto. In **Conservazione (ore)** inserisci un numero intero entro il limite oppure scegli **Eredita durata**. Il risultato eredita la durata del progetto. La pagina di archiviazione impedisce di eliminare versioni finali e risultati conservati separatamente.
 
 Dopo la scadenza del risultato, puoi riprovare dalla cronologia se i file originali e il processo sono ancora disponibili e hai ancora il permesso di eseguire la conversione.
 

@@ -6,18 +6,21 @@ description: Unterscheiden Sie regelmäßige Backups von Update-Wiederherstellun
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "0c8019060fd9"
-translatedFrom: "cfd924a080db"
+revision: "11205b22b5c9"
+translatedFrom: "f1d099eddcad"
 ---
 
 ## Gesicherte Inhalte {#何が保存されるか}
 
+Geplante Sicherungen enthalten langfristig gespeicherte PDF- und SVG-Originale. Gelöschte Dateien bleiben bis zum Ablauf in bestehenden Sicherungen.
+
 | Art | Inhalt | Zweck |
 | --- | --- | --- |
-| **Regelmäßiges Backup** | SQLite-Datenbank und Eingabe-ZIPs, die von aktiven Revisionen, Entwürfen und laufenden Vorschauen referenziert werden | Datenbank, Projekte und Dokumente in Bearbeitung sichern |
+| **Regelmäßiges Backup** | SQLite-Datenbank und Eingabe-ZIPs, die von aktiven Revisionen, Entwürfen und laufenden Vorschauen referenziert werden, dauerhaft gespeicherte PDF- und SVG-Dateien der Projekte | Datenbank, Projekte und Dokumente in Bearbeitung sichern |
 | **Update-Wiederherstellungspunkt** | SQLite unmittelbar vor dem Update, gesamter Anwendungsspeicher und frühere Versionsinformationen | Fehler untersuchen und den vorherigen Zustand wiederherstellen |
 | **Separate Sicherung der Hostkonfiguration** | Dateien wie `/etc/latex-renderer/`, private Schlüssel, TLS-Zertifikate und Akebi-Zustand | Host nach einem Ausfall wiederherstellen |
 
+- In der Vorschau der Wiederherstellung zählt `finalFiles` jede Datei nur einmal.
 - Öffnen Sie ein Projekt nach dem Zurückspielen eines regelmäßigen Backups im Editor, um seine Vorschau neu zu erzeugen. Ausgaben temporärer Aufträge und Arbeits-Caches sind nicht enthalten.
 - Sichern Sie Konfiguration, Zertifikate und Entschlüsselungsschlüssel (age-Identität) separat. **Bewahren Sie verschlüsselte Backups und Schlüssel an verschiedenen sicheren Orten auf, damit sie nicht durch denselben Vorfall verloren gehen.**
 
@@ -58,6 +61,8 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 ```
 
 Die Meldung `restore_test.completed` bestätigt die erfolgreiche Prüfung. Der Test prüft die Konsistenz von SQLite und der in einem temporären Bereich entpackten Eingabe-ZIPs. Bei neueren Backups nennen `application.version` und `application.commit` die Version, mit der das Backup erstellt wurde. Bei älteren Backups mit `application: null` entnehmen Sie die damals verwendete Version Ihren Aufzeichnungen. Eine externe Sicherung können Sie prüfen, indem Sie das Archiv vom Sicherungsort abrufen.
+
+- `projectFinalArtifactCount` — dauerhaft gespeicherte PDF- und SVG-Dateien der Projekte
 
 ## v1.7.2 · Kopie sichern {#save-172}
 
@@ -106,12 +111,31 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Vor der Vorabprüfung) · `sudo /usr/local/b
 
 ## Daten wiederherstellen {#データを復旧する場合}
 
+**Sicherung wiederherstellen** · `sudo n624-latex server setup --cui`
+
+Verwenden Sie nur ein lokales Archiv von einem vertrauenswürdigen Speicherort. Die Entschlüsselung mit `age` und die Integritätsprüfung belegen nicht, wer das Archiv erstellt hat.
+
+Ersetzt Datenbank, Konten, Aufträge und Eingaben. Spätere Änderungen und nicht gesicherte Dateien gehen verloren. Auf dem Server den Namen einer lokalen Sicherung derselben Version angeben. `lostOrChanged` prüfen und `ID` durch den Wert von `approval` ersetzen. Nach Unterbrechung `recover` ausführen. Vor dem Entsperren Zugriffsrechte prüfen.
+
+`server restore` ersetzt `storage/fonts/` durch geprüfte registrierte Schriftarten aus derselben Sicherung wie die Datenbank. Bei älteren Sicherungen ohne Schriftarten zeigt die Vorschau `restoreFonts: false`. Die aktuellen Schriftarten bleiben erhalten.
+
+`BACKUP_INPUT_UNAVAILABLE` — Der Auftrag wurde abgebrochen, weil seine Eingabe in der Sicherung fehlt.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
+
 Änderungen seit dem Backup gehen verloren. Bei dieser Version lässt sich die Anwendung allein nicht zurücksetzen. Erproben Sie die Datenwiederherstellung vor dem Produktionseinsatz auf einem Testhost.
 
 1. **Ziel bestimmen und aktuellen Zustand sichern.** Ermitteln Sie das Archiv und die zum Schema passende Anwendungsversion. Sichern Sie vor dem Eingriff in Produktion die aktuelle Datenbank, den Speicher und die Konfiguration separat.
 2. **Dienste stoppen.** Halten Sie unter der gemeinsamen administrativen Sperre alle Dienste und Timer an, die in die Datenbank oder den Speicher schreiben. So vermeiden Sie Konflikte mit Updates und Bereinigung.
 3. **Entpacken und prüfen.** Entschlüsseln und entpacken Sie das Archiv in einen leeren privaten Ordner und prüfen Sie seine Integrität. Bei einem Update-Wiederherstellungspunkt vergleichen Sie außerdem die von root verwaltete Datei `summary.json` mit dem internen Manifest.
-4. **Einen einheitlichen Zeitpunkt wiederherstellen.** SQLite und der Speicher der Eingaben und Ausgaben müssen zum **selben Wiederherstellungspunkt** gehören. Legen Sie bei regelmäßigen Backups jedes ZIP am geprüften Speicherort `storage_key` aus der wiederhergestellten Datenbank ab. Verwenden Sie die zugehörigen Versionen, Konfigurationsdateien, Eigentümer und Berechtigungen.
-5. **Starten und prüfen.** Testen Sie Anmeldung, Umwandlung eines gespeicherten Projekts, Download der Ergebnisse und Erstellung eines neuen Backups. Stoppt der Audit-Export wegen einer abweichenden Position, folgen Sie der [Wiederherstellung der Audit-Protokolle](/de/docs/reference/#監査ログの復旧).
+4. **Einen einheitlichen Zeitpunkt wiederherstellen.** SQLite und der Speicher der Eingaben und Ausgaben müssen zum **selben Wiederherstellungspunkt** gehören. Legen Sie bei regelmäßigen Backups jedes ZIP am geprüften Speicherort `storage_key` aus der wiederhergestellten Datenbank ab. Verwenden Sie die zugehörigen Versionen, Konfigurationsdateien, Eigentümer und Berechtigungen. Stellen Sie jede Datei aus `projectFinalArtifacts` unter dem geprüften `storagePath` im Speicherverzeichnis wieder her.
+5. **Registrierte Schriftarten wiederherstellen.** Stellen Sie jede Schriftart aus `manifest.fonts` unter dem geprüften Pfad `storagePath` relativ zum Stammverzeichnis des Speichers wieder her. Übernehmen Sie Eigentümer und Berechtigungen der übrigen Speicherdateien. Lassen Sie `storage/fonts/` bei älteren Sicherungen ohne Schriftarten unverändert.
+6. **Starten und prüfen.** Testen Sie Anmeldung, Umwandlung eines gespeicherten Projekts, Download der Ergebnisse und Erstellung eines neuen Backups. Stoppt der Audit-Export wegen einer abweichenden Position, folgen Sie der [Wiederherstellung der Audit-Protokolle](/de/docs/reference/#監査ログの復旧).
 
 Siehe [Format und Prüfungen betrieblicher Backups](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) und [Konzept der Update-Wiederherstellungspunkte](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

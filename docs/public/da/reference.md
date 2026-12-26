@@ -4,10 +4,10 @@ category: Drift og udvikling
 title: Reference til drift og udvikling
 description: Find oplysninger om lagring og gendannelse af klientoutput, MCP-godkendelse og migrering.
 navOrder: 90
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "fe2d12706cd0"
-translatedFrom: "e55c8399e38c"
+revision: "0a97499e5d7e"
+translatedFrom: "1734118f29ea"
 ---
 
 ## Gem og gendan resultater {#成果物の保存-復旧の仕様}
@@ -210,7 +210,7 @@ Ved opgradering fra v1.7.4 til og med v1.7.8 skal du først køre forhåndskontr
 > - **Sletning af projekt.** Når sletningen er gennemført, forsvinder projektet. Samme transaktion sletter kladden, rydder ændringsbeskrivelser og PDF-gennemgangsnoter og fjerner dokumentbetingelser, som ingen ændring eller gennemgang henviser til. Teksten i refererede betingelser samt revisions-, gennemgangs- og auditposter bevares. For projekter slettet før migrering 034 behandler planlagt oprydning op til 100 projekter pr. kørsel på samme måde.
 > - **Inputfiler og kvote.** ZIP-filer, som aktive revisioner, kladder eller bevarede job bruger, kan bevares efter deres udløb. Efter udløb kan automatisk oprydning fjerne en ZIP-fil, når aktive referencer og backupbeskyttelse ophører. Ved en tilladt sletteanmodning fra en administrator fjerner oprydningen filen. Projektmetadata tæller ikke med i kvoten. Inputfilens størrelse tæller med, indtil filen er slettet.
 > - **Databaserækker for input.** Som standard kan en række fjernes 30 dage efter filsletning (`SOURCE_HISTORY_RETENTION_DAYS`). Oprydning sletter op til 1.000 rækker pr. kørsel. Referencer fra revisioner af slettede projekter eller stadig gyldige poster for gentagne anmodninger bevarer rækken. Rækker med slettede filer bruger ingen kvote.
-> - **Gendannelse.** Brugere kan ikke fortryde en projektsletning. Planlagte sikkerhedskopier indeholder databasen og ZIP-filerne til aktive revisioner, kladder og forhåndsvisninger under behandling. Tidligere sikkerhedskopier kan indeholde de data, der fandtes ved kopieringen, så længe kopierne beholdes.
+> - **Gendannelse.** Brugere kan ikke fortryde en projektsletning. Tidligere sikkerhedskopier kan indeholde de data, der fandtes ved kopieringen, så længe kopierne beholdes. [Opret, verificer og gendan sikkerhedskopier](/da/docs/backups/)
 
 ## Grænsefladesprog {#表示言語}
 

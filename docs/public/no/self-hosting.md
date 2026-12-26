@@ -6,8 +6,8 @@ description: Velg et støttet oppsett, klargjør verten og installer tjenesten m
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "9f42a35c5140"
-translatedFrom: "1dc566373d49"
+revision: "282a0ea1e5e9"
+translatedFrom: "905c947f481a"
 ---
 
 ## Installasjonsalternativer {#現在の提供状況}
@@ -200,10 +200,17 @@ Det første oppsettet klargjør kompileringsmiljøet. For å legge til språk el
 
 | Innstilling | Anbefalt verdi |
 | --- | --- |
-| Image | `latest` (velg en tagg som passer arkitekturen ved bruk av faste datotagger) |
-| Languages | `collection-langenglish`, `collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off (deaktivert som standard) |
+| Valgmetode | `latest` (velg en tagg som passer arkitekturen ved bruk av faste datotagger) |
+| Språk | `collection-langenglish`, `collection-langjapanese` |
+| Vanlige automatiske oppdateringer | `weekly` |
+
+**Valgmetode → Dato** · **Versjon** `2026-12-03-r2` (`-r2`–`-r99`). Vanlige oppdateringer blir manuelle. Bare en dato uten suffiks tillater lokal bygging av et manglende avtrykk. Valget er på som standard. Med `operator.managerBuilder=true` kreves et publisert basisbilde.
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- `n624-latex admin tex status` · `current.debianSnapshot`
+- `n624-latex admin tex history` · `n624-latex admin tex operation <id>`
+
+Velg `daily`, `weekly`, `monthly` eller `manual` for vanlige oppdateringer. Uke- og månedsmerker er faste. Aktiverer du sikkerhetsoppdateringer separat, kan signerte rettelser også brukes i manuell modus eller med et låst avtrykk. Se alvorlighetsgrad og foreslåtte rettelser med `n624-latex admin tex status` og historikken med `n624-latex admin tex history`.
 
 - Fra den offentlige GHCR-pakken lastes bare **grunnavbildningen** uten språk ned, låst til kontrollsummen. Serveren bygger en **kjøreavbildning** med valgte språk og gjeldende rendererkode. En lokal avbildning med samme oppsett gjenbrukes. Kjøreavbildningene publiseres ikke eksternt.
 - Byggingen fortsetter om du lukker nettleseren. Kontroller aktivt miljø og språk i administrasjonen etterpå. Mislykkes nedlastingen, kontroller HTTPS-tilgang til `ghcr.io` og arkitekturstøtte.

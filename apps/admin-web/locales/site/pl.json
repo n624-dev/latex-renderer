@@ -47,7 +47,7 @@
   "convertInBrowser": "Konwertuj w przeglądarce",
   "downloadClient": "Pobierz klienta",
   "readGuides": "Zobacz dokumentację",
-  "getStarted": "Pierwsze kroki",
+  "getStarted": "Wybierz sposób konwersji",
   "homeSignIn": "Aby korzystać w przeglądarce, zaloguj się kontem otrzymanym od administratora.",
   "webApp": "Użycie w przeglądarce",
   "aiIntegrations": "Integracja z AI",
@@ -112,7 +112,7 @@
   "renderProblem": "Konwersja może być niedostępna",
   "otherProblem": "Niektóre usługi mogą być niedostępne",
   "disconnected": "Utracono połączenie. Ostatnia aktualizacja",
-  "reconnected": "Przywrócono połączenie",
+  "reconnected": "Połączono ponownie",
   "expired": "Sesja wygasła",
   "afterLogin": "Zaloguj się, aby wrócić do poprzedniej strony.",
   "missingPage": "Sprawdź adres URL. Strona mogła zostać przeniesiona lub usunięta.",
@@ -121,5 +121,5 @@
   "renderStopped": "Renderowanie zatrzymano lub nie można sprawdzić jego stanu.",
   "configError": "Nie można sprawdzić metod logowania. Skontaktuj się z administratorem.",
   "identityProvider": "Dostawca tożsamości",
-  "installHeading": "Zainstaluj CLI"
+  "installHeading": "Zainstaluj klienta wiersza poleceń"
 }

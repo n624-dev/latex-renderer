@@ -4,10 +4,10 @@ category: Web e CLI
 title: Obter PDF, PNG e SVG
 description: Salve o PDF, baixe imagens de páginas e extraia fórmulas e diagramas TikZ como SVG.
 navOrder: 55
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.5.0"
-revision: "981692f3d8ad"
-translatedFrom: "591789b053c4"
+revision: "f17d78c07bba"
+translatedFrom: "dd06b3f4aaa9"
 ---
 
 ## Abrir e salvar um PDF {#pdf-を開く-保存する}
@@ -20,6 +20,8 @@ n624-latex jobs download <jobId> --pdf-only --output .render
 ```
 
 ## Obter imagens das páginas {#ページ画像を取得する}
+
+Se o editor não conseguir mostrar o PDF, solicita apenas o PNG da página atual.
 
 Para obter imagens de páginas inteiras, use as prévias PNG. A primeira página é gerada inicialmente e as demais, sob demanda. Se a prévia estiver em preparação, aguarde ou reabra a mesma página. É possível baixar o PDF final enquanto isso.
 
@@ -40,7 +42,7 @@ Os PNGs têm 150 DPI por padrão. Para outro tamanho, informe apenas um valor: r
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
 
-O máximo é 1.200 DPI ou 8.192 px por lado. Uma imagem pode ter até 16 milhões de pixels e 10 MiB, cerca de 400 DPI em A4. Uma solicitação maior retorna um erro, nunca uma imagem menor. O PDF não é recompilado.
+O máximo é 1.200 DPI ou 8.192 px por lado. Uma imagem pode ter até 16 milhões de pixels e 10 MiB, cerca de 400 DPI em A4. Uma solicitação maior retorna um erro, nunca uma imagem menor. O PDF não é recompilado. Cada página aceita 8 tamanhos personalizados, até 200 por tarefa. As falhas contam por uma hora. Se aparecer `PREVIEW_VARIANT_LIMIT`, escolha um tamanho existente.
 
 ## Salvar fórmulas e TikZ como SVG {#数式と-tikz-を-svg-で保存する}
 
@@ -67,6 +69,6 @@ n624-latex jobs retry-svg <jobId> --output .render
 **Condições e limite de tentativas**
 - São permitidas **até 8 tentativas**, incluindo a primeira, enquanto a entrada original e o PDF final estiverem disponíveis e o ambiente TeX do servidor não tiver mudado. Repetir não estende o prazo de retenção.
 - Se as falhas persistirem, consulte o diagnóstico na página de resultados ou em `.render/svg/errors.json`.
-- Se aparecer `SVG_RUNTIME_CHANGED` ou se um trabalho antigo não exibir a opção de repetir, [inicie outra conversão usando o documento original ou uma revisão salva](/pt/docs/web/#以前の文書や結果を開く).
+- Se o ambiente TeX mudar (`SVG_RUNTIME_CHANGED`), gere o PDF e o SVG num novo trabalho na Web. O PDF anterior continua disponível. Se a opção não aparecer, [inicie outra conversão usando o documento original ou uma revisão salva](/pt/docs/web/#以前の文書や結果を開く).
 
 Consulte [Download e novas tentativas pela API HTTP](/pt/docs/api/#pdfの先行公開とsvgの再試行) e a [especificação do processamento das saídas](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-output-stages.md).

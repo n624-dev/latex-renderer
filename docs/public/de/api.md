@@ -6,8 +6,8 @@ description: Senden Sie ein ZIP über HTTP, fragen Sie den Status der Umwandlung
 navOrder: 70
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "19b127b38b65"
-translatedFrom: "8db217d2ad48"
+revision: "be2c9f09773e"
+translatedFrom: "844a18847977"
 ---
 
 ## Ablauf {#利用の流れ}
@@ -35,7 +35,7 @@ OpenAPI-Definitionen beschreiben [Reservierungen und Auftragserstellung (gateway
   - `render:draft:read` — Metadaten und Dateien des gemeinsamen Entwurfs lesen.
   - `render:draft:write` — Gemeinsame Entwürfe öffnen, bearbeiten und speichern.
   - `render:pdf:inspect` — PDF-Untersuchungen für Aufträge dieses Schlüssels anfordern und lesen.
-- **Kurzlebige Token (`uploadTicket` und `jobTicket`).** Für ZIP-Upload, Statusabfrage, Abbruch, Dateidownload und Löschung eines Auftrags.
+- **Kurzlebige Token (`uploadTicket` und `jobTicket`).** Für ZIP-Upload, Statusabfrage, Abbruch, Dateidownload und Löschung eines Auftrags. Zum Abbrechen oder Löschen mit einem erneuerten Ticket braucht der Schlüssel auch `render:create`.
 
 Wählen Sie die Berechtigungen zum Lesen oder Ändern des Dokumentstatus und zum Ausführen der Revisionsbereinigung beim Ausstellen des Schlüssels ausdrücklich aus.
 
@@ -50,6 +50,7 @@ Unabhängig ausgestellte Schlüssel erhalten bei diesen Vorgängen `404`, auch w
 
 | Methode | Pfad | Zweck |
 | --- | --- | --- |
+| `GET` | `/api/v1/job-tickets/list` | Auftragsverlauf (`render:read:own`) |
 | `GET` / `HEAD` | `/api/v1/health` | Prüfen, ob das Gateway antwortet. Keine Authentifizierung nötig. HEAD liefert keinen Inhalt. |
 | `GET` | `/api/v1/source-tickets` | Aktuelle ZIP-Grenzen mit einem Rendering-API-Schlüssel abrufen |
 | `POST` | `/api/v1/source-tickets` | Quellen reservieren oder ein ZIP desselben Benutzers wiederverwenden |
@@ -65,7 +66,7 @@ Unabhängig ausgestellte Schlüssel erhalten bei diesen Vorgängen `404`, auch w
 | `GET` | `/api/v1/jobs/{jobId}` | Status und Fehler des Auftrags abrufen |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Wartenden oder laufenden Auftrag abbrechen |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | PDF, Protokolle, strukturierte Fehler oder SVG abrufen |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Vorschau `page-N.png` abrufen (`?dpi=300`) |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Vorschau `page-N.png` abrufen (`page-2.png?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | Abgeschlossenen Auftrag zum Löschen vormerken |
 | `GET` / `POST` | `/api/v1/projects` | Gespeicherte Projekte auflisten oder anlegen |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Details und Revisionen abrufen, Projekt umbenennen oder entfernen (Eintrag ausblenden) |
@@ -75,10 +76,25 @@ Unabhängig ausgestellte Schlüssel erhalten bei diesen Vorgängen `404`, auch w
 | `POST` | `/api/v1/projects/{projectId}/draft/changes` | Mehrere Änderungen auf genau diese Entwurfsversion anwenden |
 | `POST` | `/api/v1/projects/{projectId}/draft/preview` | PDF-Vorschau der angegebenen Version erzeugen oder wiederverwenden |
 | `POST` | `/api/v1/projects/{projectId}/draft/save` | Entwurf als unveränderliche Revision speichern |
+
+### Umgebung, Schriftarten und Diagnose {#api-environment}
+
+| Methode | Pfad | Zweck |
+| --- | --- | --- |
 | `GET` | `/api/v1/environment` | Render-Umgebung und Grenzen abrufen |
 | `GET` | `/api/v1/environment/profiles` | Autorenprofile und ihren Prüfstatus abrufen |
 | `POST` | `/api/v1/environment/packages/check` | Prüfen, ob die angegebenen Pakete installiert sind |
 | `GET` | `/api/v1/environment/packages/search` | Paketnamen suchen |
+| `GET` | `/api/v1/fonts` | Schriften auflisten (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/check` | Benötigte Schriften prüfen (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/import` | Schriftpaket importieren (Nur für Administratoren · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/export` | Schriftpaket exportieren (Nur für Administratoren · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/diagnose` | Schriftspeicher prüfen (Nur für Administratoren · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts` | Schrift hochladen (`render:fonts:write`) |
+| `GET` | `/api/v1/fonts/{fontId}` | Schriftdetails anzeigen (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/{fontId}/share` | Für alle freigeben (nur Administratoren) (`render:fonts:share`) |
+| `POST` | `/api/v1/fonts/{fontId}/disable` | Schrift deaktivieren (`render:fonts:write`) |
+| `DELETE` | `/api/v1/fonts/{fontId}` | Schrift löschen (`render:fonts:write`) |
 | `POST` | `/api/v1/environment/fonts/check` | Prüfen, ob die angegebenen Schriften installiert sind |
 | `GET` | `/api/v1/environment/fonts/search` | Schriftnamen suchen |
 | `POST` | `/api/v1/environment/requirements/check` | Anforderungen des Dokuments mit der Runtime vergleichen |
@@ -89,6 +105,16 @@ Unabhängig ausgestellte Schlüssel erhalten bei diesen Vorgängen `404`, auch w
 | `GET` | `/api/v1/job-tickets/{jobId}/manifest` | Kennungen von Eingaben, Runtime und Ausgaben des Auftrags lesen |
 | `POST` | `/api/v1/pdf-inspections/compare` | Untersuchungsergebnisse zweier PDFs vergleichen |
 | `GET` / `POST` | `/api/v1/job-tickets/{jobId}/pdf-inspection` | Untersuchung des angegebenen PDF lesen oder anfordern |
+
+Für Ausführungsdetails senden Sie bei beiden Anfragen den Header `Prefer: render-production-v1`.
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — Eingaben, Bedingungen und Messwerte je Schritt anzeigen. Mit `limit` die Anzahl festlegen und für die nächste Seite `page.nextOffset` als `offset` übergeben.
+- `POST /api/v1/pdf-inspections/compare` — Fordern Sie zuerst für beide PDFs eine Prüfung an und warten Sie auf beide Berichte. Beide Prüfberichte mit Auftrags-ID und PDF-SHA-256 vergleichen. Metadaten, Text und Seitenbilder getrennt prüfen. Ein Hash allein garantiert keine Reproduzierbarkeit. PDF und SVG können voneinander abweichen.
+
+### Revisionen und Speicherplatz {#api-revisions}
+
+| Methode | Pfad | Zweck |
+| --- | --- | --- |
 | `POST` | `/api/v1/projects/{projectId}/revisions` | Vorbereitete Quellen als unveränderliche Revision speichern |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/jobs` | Auftragsverlauf einer Revision abrufen |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/files` | Dateien einer gespeicherten Revision auflisten oder mit `path` Text lesen |
@@ -97,8 +123,10 @@ Unabhängig ausgestellte Schlüssel erhalten bei diesen Vorgängen `404`, auch w
 | `GET` | `/api/v1/projects/{projectId}/document-state` | Bedingungen, Übernahme und optional den Änderungsverlauf der Revisionen lesen |
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Bedingungen bei der erwarteten Version ersetzen |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Übernommene Revision festlegen oder aufheben |
-| `GET` | `/api/v1/projects/{projectId}/final-version` | Endfassung des eigenen Projekts und aufbewahrte Ausgaben abrufen |
-| `PATCH` | `/api/v1/projects/{projectId}/final-version` | Genau bestimmten Endauftrag festlegen, ersetzen oder aufheben. Beim Aufheben gilt wieder die ursprüngliche Frist. |
+| `GET` | `/api/v1/projects/{projectId}/output-retention` | [Aufbewahrung der Projektergebnisse anzeigen](/de/docs/projects/#project-output-retention) · `render:project:state:read` |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Auswirkungen prüfen und erklären. Erst nach Bestätigung mit `planHash` wiederholen. Bei Freigabe können Ergebnisse sofort ablaufen. `release-all` hebt alle zusätzlichen Schutzregeln auf. Die Endfassung bleibt geschützt. · `render:project:state:write` |
+| `GET` | `/api/v1/projects/{projectId}/final-version` | [Endfassung eines Projekts](/de/docs/projects/#project-final-version) · `render:project:state:read` |
+| `PATCH` | `/api/v1/projects/{projectId}/final-version` | [Endfassung eines Projekts](/de/docs/projects/#project-final-version) · `render:project:state:write` |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | PDF-Prüfungen des Projekts auflisten oder festhalten |
 | `GET` | `/api/v1/projects/{projectId}/storage-usage` | Speicherverbrauch des Projekts, für den Eigentümer sichtbare Source-Verweise und Kontokontingent abrufen |
 | `POST` | `/api/v1/projects/{projectId}/revision-protection` | Ausdrücklichen Schutz einer gespeicherten Revision setzen oder aufheben |
@@ -110,11 +138,17 @@ Unabhängig ausgestellte Schlüssel erhalten bei diesen Vorgängen `404`, auch w
 > [!DETAILS] Gespeicherte Projekte und Wartungsmodi
 >
 > - **Vorschau eines gemeinsamen Entwurfs.** Senden Sie `version` mit einem API-Schlüssel, der `render:create` und `render:draft:write` besitzt. Mit dem Token zur zurückgegebenen `jobId` kann derselbe Benutzer Status und Ausgaben der Vorschau lesen. Token für gemeinsame Vorschauen erlauben weder Abbruch noch Löschung.
-> - **`POST /api/v1/projects`** Der Header `Idempotency-Key` ist optional. Senden Sie denselben Namen und Schlüssel innerhalb von 24 Stunden erneut, um die Projekt-ID zu erhalten.
-> - **Projektparameter.** Mit `cursor` und `pageSize` blättern Sie durch Listen, Details und Auftragsverlauf. Zum Speichern einer Revision (`POST .../revisions`) senden Sie `sourceId`, `entrypoint` (relativer Pfad zu einer `.tex`), `displayName`, `originalFilename` und `outputs`. Stimmen Projekt, Quellen und Einstiegspunkt überein, wird die Revision wiederverwendet. Das Rendern einer Revision (`POST .../render`) erfordert eine `Idempotency-Key` mit 16 bis 200 Zeichen. Fehlt `outputs`, gelten die anfänglichen Einstellungen.
+> - Die Listen verwenden `cursor` und `pageSize`. Zum Speichern benötigt `POST .../revisions` die Felder `sourceId`, `entrypoint`, `displayName` und `originalFilename`. Diese Aktion verwendet eine Revision desselben Projekts ohne Autorenprofil erneut, wenn `sourceId`, `entrypoint`, `engine`, `outputs` und `fontIds` übereinstimmen. Das Rendern einer Revision (`POST .../render`) erfordert eine `Idempotency-Key` mit 16 bis 200 Zeichen. Fehlt `outputs`, gelten die anfänglichen Einstellungen.
 > - **Einschränkungen bei Wartung**
 >   - `reject-new-jobs` erlaubt das Anzeigen, Umbenennen und Entfernen von Projekten, das Speichern von Revisionen und das Vorbereiten von Quellen. Neue Aufträge werden abgewiesen.
->   - `read-only` und `lockdown` lehnen Projektänderungen sowie Reservierungen, Uploads, Revisionen und Referenzen von Quellen ab. Bereits reservierte Uploads prüfen den Modus vor Veröffentlichung erneut und werden nicht abgeschlossen, wenn der neue Modus dies verbietet.
+>   - `read-only` — Lesen bleibt möglich. Projektänderungen und Schreibzugriffe auf Quelldateien sind gesperrt, auch bei bereits reservierten Uploads.
+>   - `lockdown` (`503 LOCKDOWN`) — Neue Anfragen, Ansichten und Downloads sind gesperrt. Übertragungen stoppen. Laufende Aufträge kehren in die Warteschlange zurück, bis ein Administrator den Stopp aufhebt. Auch bei einem kurzen Stopp kommen Vorschauen, PDF-Prüfungen und Dokumenttests zurück in die Warteschlange.
+
+`GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filtern Sie die Aufträge des Kontos einschließlich einmaliger Aufträge nach Status. Entwurfsvorschauen sind ausgenommen. Nächste Seite — `status=failed&cursor=<nextCursor>`.
+
+Nach der automatischen Bereinigung bleiben Aufträge bis zum Ablauf der Aufbewahrungsfrist im Verlauf. Wenn `status` und `detailAccess` den Wert `expired` haben, sind keine Details mehr verfügbar.
+
+**`POST /api/v1/projects`** Der Header `Idempotency-Key` ist optional. Senden Sie denselben Namen und Schlüssel innerhalb von 24 Stunden erneut, um die Projekt-ID zu erhalten. `409 IDEMPOTENCY_CONFLICT` (`displayName`) · `410 IDEMPOTENT_RESOURCE_GONE`.
 
 ## Quelle für ein einmaliges Rendering herunterladen {#単発sourceのダウンロード}
 
@@ -260,9 +294,11 @@ Content-Length: <ZIP size in bytes>
 
 ### Aufbewahrung und Schutz laufender Downloads {#render-retention}
 
+Nach der automatischen Bereinigung einmaliger Ergebnisse ist ein erneuter Lauf möglich, solange Source und Auftragsverlauf verfügbar sind.
+
 Die Ergebnisse neuer Aufträge laufen standardmäßig nach 7 Tagen für einmalige Renderings und nach 30 Tagen für gerenderte Projektrevisionen ab. Die Frist beginnt mit der Veröffentlichung der PDF-Datei oder ersatzweise mit dem Abschluss bzw. der letzten Aktualisierung des Auftrags. Nach Ablauf kann auch bei noch nicht bereinigten Dateien kein neuer Download beginnen. Das gilt für Web, API, Renderer und Remote MCP. Rechtzeitig begonnene Downloads, ZIP-Abrufe und MCP-Lesevorgänge erneuern ihren Löschschutz nur bei laufender Datenübertragung. Er endet bei Abschluss oder Trennung. Bei ungewöhnlichem Abbruch läuft er 5 Minuten nach der letzten Erneuerung aus. Schlägt die Erneuerung fehl, bricht die Übertragung ab, ohne abgelaufene Dateien zu reaktivieren.
 
-Bei der Annahme speichert jeder neue Auftrag seine Aufbewahrungseinstellungen. Änderungen gelten für neue Aufträge. Die als [Endfassung eines Projekts](/de/docs/projects/#project-final-version) ausgewählte PDF-Datei und die veröffentlichten SVG-Ausgaben haben keine Ablauffrist. Beim Aufheben oder Ersetzen gilt wieder die ursprüngliche, möglicherweise bereits abgelaufene Frist. Siehe [Aufbewahrungseinstellungen in der Administration](/de/docs/server-setup/#render-retention-controls).
+Bei der Annahme speichert jeder neue Auftrag seine Aufbewahrungseinstellungen. Änderungen gelten für neue Aufträge. Die als [Endfassung eines Projekts](/de/docs/projects/#project-final-version) ausgewählte PDF-Datei und die veröffentlichten SVG-Ausgaben haben keine Ablauffrist. Siehe [Aufbewahrungseinstellungen in der Administration](/de/docs/server-setup/#render-retention-controls). Separate Speicherungen bleiben beim Wechsel der Endfassung bestehen. Heben Sie beide Schutzarten vor dem Löschen eines Auftrags oder Projekts oder einem erneuten SVG-Versuch auf.
 
 ## Häufige Fehler {#共通エラー}
 
@@ -279,6 +315,7 @@ Die HTTP-APIs geben den Header sowohl bei Erfolg als auch bei Fehlern zurück. S
 | `400` | Ungültige Eingabe, Header oder ZIP-Inhalte | Vor dem Senden korrigieren |
 | `401` / `403` | Token ungültig, abgelaufen oder Berechtigung unzureichend | Zugangsdaten und Berechtigungen prüfen |
 | `404` / `410` | Auftrag oder Datei fehlt, gehört einem anderen Schlüssel oder Quellen abgelaufen | Bei Bedarf neuen Auftrag erstellen |
+| `408` | `UPLOAD_TIMEOUT` | Upload wiederholen |
 | `409` | Unvereinbarer Zustand oder Konflikt bei `Idempotency-Key` | Aktuellen Zustand abfragen |
 | `429` / `503` | Anfragelimit, fehlende Kapazität, volle Warteschlange oder Wartung | Vor dem nächsten Versuch warten |
 
@@ -424,3 +461,36 @@ Ist der Auftrag nach 60 Abfragen noch offen, verwenden Sie die angezeigte `jobId
 >     data=data,
 > ).raise_for_status()
 > ```
+
+## Zusätzliche Schriften {#追加フォント}
+
+Hochgeladene Schriften sind privat. Nur Administratoren können eigene Schriften freigeben. Andere Nutzer können das Original über TeX lesen. Geben Sie nur Schriften frei, deren Weitergabe erlaubt ist.
+
+`GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
+
+`POST /api/v1/fonts` · `application/octet-stream` · TTF/OTF/TTC/OTC ≤ 32 MiB · `licenseText` ≤ 64 KiB.
+
+Verwenden Sie einen ASCII-Dateinamen mit höchstens 128 Byte einschließlich der Erweiterung.
+Senden Sie eine JSON-Zeile in UTF-8, LF und die Schriftdaten. Setzen Sie Content-Length auf die Gesamtgröße in Bytes.
+
+```json
+{"filename":"Example.ttf","version":"1.0","licenseName":"OFL","licenseText":"…"}
+```
+
+Verwenden Sie `fontIds` beim Rendern einer Source und beim Speichern einer Revision. Änderungen und Entwurfsvorschauen übernehmen die Auswahl. MCP erlaubt keinen Schrift-Upload. Zusätzliche Schriften erfordern LuaLaTeX oder XeLaTeX. Höchstens 16 Schriften auswählen (64 MiB). `"fontIds": ["font_…"]`
+
+Beim erneuten Speichern desselben Entwurfs ist die Reihenfolge in `fontIds` egal. Lassen Sie das Feld weg, um die Schriften zu übernehmen, oder senden Sie `[]`, um die Auswahl zu löschen.
+
+Regular und Bold derselben Familie können in separaten Dateien liegen. Datei- und Stilnamen müssen eindeutig sein. Stärke, Neigung oder Breite müssen sich unterscheiden. Wählen Sie eine variable Schrift als einzige ihrer Familie.
+
+Benötigte Schriften prüfen · `POST /api/v1/fonts/check` · `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` / `{"projectId":"project_…","revisionId":"revision_…"}` → `items`, `candidates`, `unavailable`, `truncated`.
+
+`GET /api/v1/job-tickets/{jobId}/diagnostics` · `Prefer: diagnostics-fonts` → `diagnostics.missingFonts`.
+
+Nur für Administratoren · `/fonts/export` `{"fontIds":["font_…"]}` → `application/octet-stream` → `/fonts/import` (≤ 16, 32 MiB). `/fonts/diagnose` `{}` → `plan` → `{"repair":"…"}` (Abgelaufene Uploads entfernen).
+
+Beim Speichern wird auch geprüft, ob übernommene Schriften zur gewählten Engine passen. Pro Prozess können zwei Pakete gleichzeitig exportiert werden. `503 FONT_EXPORT_BUSY` bedeutet, dass Sie vor einem neuen Versuch die in `Retry-After` angegebene Anzahl Sekunden warten müssen.
+
+Prüfen Sie die Lizenz für Servernutzung, Einbettung und Freigabe. Laden Sie die Dateien einzeln ohne Archiv hoch.
+
+Verwenden Sie LuaLaTeX für variable Schriften. Farbschriften werden nicht unterstützt. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.

@@ -1,3 +1,4 @@
+import { activeRuntimeBuilder } from "./runtime-builder-image.mjs";
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -318,6 +319,15 @@ function imageUpdateInventory(main, state, initial) {
   const setupSource = initial ? "initial setup" : renderer;
   const sharedSource = unreadable ? "unavailable" : setup ? setupSource : null;
   return [
+    inventoryRow(
+      "activeRuntimeBuilder",
+      imageState,
+      null,
+      activeRuntimeBuilder(state?.current),
+      unreadable ? "unavailable" : imageState,
+      [],
+      "Builder of the active Runtime.",
+    ),
     inventoryRow(
       "normalAutoUpdateMode",
       imageState,

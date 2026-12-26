@@ -674,6 +674,7 @@ describe("CUI adapter", () => {
         internal: "private-adapter-data",
         wizard: { units: ["latex-renderer-worker.service"] },
       }));
+      const finish = vi.fn(() => Promise.resolve());
       const result = await runServerSetupCui(
         {
           ...f.host,
@@ -683,7 +684,10 @@ describe("CUI adapter", () => {
           ask: () => Promise.resolve(answers.shift() ?? ""),
           print: (line) => lines.push(line),
         },
+        undefined,
+        finish,
       );
+      expect(finish).toHaveBeenCalledTimes(answer === "APPLY" ? 1 : 0);
       const candidate = f.preview.mock.calls[0]?.[0];
       expect(candidate?.runtime.limits).toEqual({
         ...model().runtime.limits,
@@ -799,6 +803,27 @@ describe("CUI adapter", () => {
       expect(lines.join("\n")).toContain(
         "Sessions for these sign-in methods will be invalidated · Access",
       );
+    },
+  );
+  it.each([true, false])(
+    "finishes existing setup only after committed recovery (%s)",
+    async (committed) => {
+      const f = fixture();
+      const answers = ["5", "RECOVER", ""];
+      const recover = vi.fn(() => ({ committed }));
+      const finish = vi.fn(() => Promise.resolve());
+      const result = await runServerSetupCui(
+        { ...f.host, recover },
+        {
+          ask: () => Promise.resolve(answers.shift() ?? ""),
+          print: () => {},
+        },
+        undefined,
+        finish,
+      );
+      expect(recover).toHaveBeenCalledOnce();
+      expect(result.applied).toBe(committed);
+      expect(finish).toHaveBeenCalledTimes(committed ? 1 : 0);
     },
   );
   it.each([true, false])(
@@ -1146,6 +1171,7 @@ describe("short-lived loopback Web adapter", () => {
     const f = await webFixture();
     const response = await fetch(f.web.origin);
     expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
     expect(response.headers.get("content-security-policy")).toContain(
       "frame-ancestors 'none'",
     );
@@ -1189,6 +1215,7 @@ describe("short-lived loopback Web adapter", () => {
   });
   it.each([
     { Origin: "https://attacker.example.test" },
+    { Origin: "null" },
     { Origin: "" },
     { "X-CSRF-Token": "wrong" },
     { Authorization: "wrong" },

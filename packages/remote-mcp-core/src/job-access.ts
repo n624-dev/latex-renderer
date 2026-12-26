@@ -73,14 +73,19 @@ export function assertOwnedJob(
   database: RendererDatabase,
   userId: string,
   jobId: string,
-  { provisionPrincipal = true } = {},
+  { provisionPrincipal = true, forWholeRetry = false } = {},
 ): JobRow {
   const principal = provisionPrincipal
     ? ensurePrincipal(database, userId)
     : database.remoteMcp.principal(userId);
   const row =
     principal &&
-    database.jobs.getOwned(jobId, userId, principal.service_account_id);
+    database.jobs.getOwned(
+      jobId,
+      userId,
+      principal.service_account_id,
+      forWholeRetry,
+    );
   if (row === undefined)
     throw new AppError("JOB_NOT_FOUND", "Job does not exist", 404);
   return row;

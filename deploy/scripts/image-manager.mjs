@@ -25,8 +25,10 @@ import { managerIdleConfiguration } from "./runtime-mode.mjs";
 import {
   baseDigestIdentities,
   baseRepository,
+  isBaseRevisionTag,
   periodPinStore,
   registryClient,
+  revisionPinStore,
 } from "./ghcr-base-publication.mjs";
 import {
   readLocalBaseMetadata,
@@ -58,7 +60,7 @@ import {
   freshImageUpdatePolicy,
   imageUpdatePolicyNeedsInitialization,
   installedImageUpdatePolicy,
-  normalizeMonthlyImageSelectors,
+  normalizeImageSelectors,
   normalUpdateModes,
   recordImageUpdatePolicyCheckpoint,
   restoreLegacyImageUpdatePolicy,
@@ -92,8 +94,18 @@ import {
   rendererRuntimeFingerprint,
   runtimeIdentity,
   snapshotDateFromRepository,
-  hasTrustedRuntimeBuildProof,
+  hasTrustedRuntimeBuildProof as matchesBuildProof,
 } from "./runtime-image-identity.mjs";
+import {
+  verifyBuilderImage,
+  activeRuntimeBuilder,
+} from "./runtime-builder-image.mjs";
+import {
+  builderEndpoint,
+  preflightBuilder,
+  verifyBuilderBase,
+  handOverRuntime,
+} from "./runtime-builder.mjs";
 import { retryImagePull } from "./image-pull.mjs";
 import {
   backupIsRunning,
@@ -275,6 +287,25 @@ const workerHome = workerPasswd[5];
 requireAbsolutePath(workerHome);
 const runtimeDir = `/run/user/${workerUid}`;
 const dockerHost = `unix://${runtimeDir}/docker.sock`;
+async function managerBuildEnabled() {
+  const contents = await readFile(rendererEnv, "utf8").catch((error) => {
+    if (error.code === "ENOENT") return "";
+    throw error;
+  });
+  const setting = parseEnv(contents).RENDERER_MANAGER_BUILDER;
+  if (setting !== undefined && !["true", "false"].includes(setting))
+    throw new Error("Invalid Runtime builder setting");
+  return setting === "true";
+}
+// Each operation snapshots the setting under the same host lock as setup.
+let managerBuild = await managerBuildEnabled();
+function hasTrustedRuntimeBuildProof(runtime, base, required = managerBuild) {
+  return (
+    matchesBuildProof(runtime, base) &&
+    (!required || activeRuntimeBuilder(runtime) === "manager")
+  );
+}
+
 const activationJournalPath = join(stateRoot, "activation-journal.json");
 
 // Acquire before reading or initializing state. Deployment and initial setup
@@ -489,7 +520,7 @@ async function recoverAdvisoryAdmissions({
 
 async function restoreImageUpdateState(interruptedOperationId) {
   const next = await restoreLegacyImageUpdatePolicy(
-    normalizeMonthlyImageSelectors(state),
+    normalizeImageSelectors(state),
     operationsRoot,
     interruptedOperationId,
   );
@@ -948,6 +979,7 @@ function operationView(op) {
     startedAt: op.startedAt,
     finishedAt: op.finishedAt ?? null,
     error: op.error ?? null,
+    ...(op.updateReason ? { updateReason: op.updateReason } : {}),
     ...(op.securityUpdate ? { securityUpdate: op.securityUpdate } : {}),
     ...(op.activeSecurityUpdate
       ? { activeSecurityUpdate: op.activeSecurityUpdate }
@@ -992,6 +1024,29 @@ async function loadOperation(id) {
     if (error?.code === "ENOENT") return null;
     throw error;
   }
+}
+
+// Newest first. The operation ID starts with its creation time.
+async function listOperations(limit = 50) {
+  const ids = (await readdir(operationsRoot))
+    .filter((file) => /^imgop_\d{13}_[a-z0-9]{1,16}\.json$/.test(file))
+    .map((file) => file.slice(0, -5))
+    .sort()
+    .reverse()
+    .slice(0, limit);
+  const items = [];
+  for (const id of ids) {
+    // Retention can remove a record between the listing and this read.
+    const op =
+      operations.get(id) ??
+      (await readManagerRecord(operationMetaPath(id)).catch(() => null));
+    if (op?.id === id)
+      items.push({
+        ...operationView(op),
+        progress: storedProgress(op.progress),
+      });
+  }
+  return { items };
 }
 
 async function readLogTail(path, maxBytes = 100_000) {
@@ -1078,6 +1133,7 @@ async function recoverPendingActivation(journal) {
   await syncParent(rendererEnv);
 
   const intended = journal.nextState.current;
+
   if (
     configured === journal.newImageId &&
     activationCommitted(journal.operationId, {
@@ -1085,6 +1141,7 @@ async function recoverPendingActivation(journal) {
       runtimeImageId: journal.newImageId,
     })
   ) {
+    await verifyWorkerCopy(intended.runtimeBuildProof, configured);
     if (!coldRestore) {
       await restartRendererConsumers(oldImage === emptyRuntimeImage);
       await verifyRendererConsumers(configured);
@@ -1099,6 +1156,7 @@ async function recoverPendingActivation(journal) {
     // happened, its gate ran before the env rename. Otherwise leave the
     // placeholder in place and let the next attempt verify again.
     if (configured === journal.newImageId) {
+      await verifyWorkerCopy(intended.runtimeBuildProof, configured);
       await dockerCapture([
         "image",
         "inspect",
@@ -1121,6 +1179,10 @@ async function recoverPendingActivation(journal) {
     return;
   }
 
+  await verifyWorkerCopy(
+    journal.previousState.current?.runtimeBuildProof,
+    oldImage,
+  );
   await dockerCapture(["image", "inspect", requireImageReference(oldImage)]);
   const inventory = await collectInventory(
     oldImage,
@@ -1236,6 +1298,7 @@ async function acquireImageMutation() {
   let lock;
   try {
     lock = await acquireMutationLock();
+    managerBuild = await managerBuildEnabled();
     // An offline restore can have changed the checkpoint or Runtime since
     // this listener started. Never write the listener's cached copy back.
     state = await loadState();
@@ -1380,6 +1443,8 @@ function validateSelector(value) {
   if (mode === "date" && validDate(raw)) return { mode, value: raw };
   if (mode === "weekly" && validIsoWeek(raw)) return { mode, value: raw };
   if (mode === "monthly" && validMonth(raw)) return { mode, value: raw };
+  if (mode === "revision" && isBaseRevisionTag(raw))
+    return { mode, value: raw };
   if (mode === "digest" && /^sha256:[a-f0-9]{64}$/.test(raw ?? ""))
     return { mode, value: raw };
   throw httpError(400, "INVALID_SELECTOR", "Invalid image selector");
@@ -1388,7 +1453,8 @@ function validateSelector(value) {
 function selectorReference(selector) {
   selector = validateSelector(selector);
   if (selector.mode === "latest") return `${imageRepository}:latest`;
-  if (selector.mode === "date") return `${imageRepository}:${selector.value}`;
+  if (selector.mode === "date" || selector.mode === "revision")
+    return `${imageRepository}:${selector.value}`;
   if (selector.mode === "weekly" || selector.mode === "monthly")
     return `${imageRepository}:${selector.mode}-${selector.value}`;
   return `${imageRepository}@${selector.value}`;
@@ -1419,8 +1485,17 @@ async function resolveSnapshot(requested, op) {
 
 async function pullOrRebuildBase(op, selector, rebuildIfMissing) {
   let ref = selectorReference(selector);
-  if (["weekly", "monthly"].includes(selector.mode)) {
-    const tag = `${selector.mode}-${selector.value}`;
+  if (managerBuild && ["latest", "date"].includes(selector.mode)) {
+    const tag = selector.mode === "latest" ? "latest" : selector.value;
+    const manifest = await publicBaseRegistry().manifest(tag);
+    if (!manifest) throw new Error("Manager builds require a published Base");
+    ref = selectorReference({ mode: "digest", value: manifest.digest });
+  }
+  if (["weekly", "monthly", "revision"].includes(selector.mode)) {
+    const tag =
+      selector.mode === "revision"
+        ? selector.value
+        : `${selector.mode}-${selector.value}`;
     const pinned = await publishedUpdateCandidate(tag);
     if (!pinned) throw new Error(`No published Base is available for ${tag}`);
     ref = selectorReference({ mode: "digest", value: pinned.digest });
@@ -1511,6 +1586,7 @@ async function inspectBase(ref, { localConfig } = {}) {
 async function rebuildDatedBase(op, date) {
   // The registry has no image for this date.
   beginStep(op, "build", "skipped");
+  if (managerBuild) throw new Error("Manager builds require a published Base");
   const snapshot = await resolveSnapshot(date, op);
   const work = await mkdtemp(join(stateRoot, `base-${date}-`));
   const context = join(work, "renderer");
@@ -1561,10 +1637,13 @@ async function rebuildDatedBase(op, date) {
   }
 }
 
-async function installedLanguageCollections(ref) {
-  if (guardedRecovery)
+async function installedLanguageCollections(ref, builderEnv) {
+  if (guardedRecovery || builderEnv)
     return (
-      await recoveryDistributions(requireImageReference(ref), dockerCapture)
+      await recoveryDistributions(
+        requireImageReference(ref),
+        builderEnv ? (args) => dockerCapture(args, builderEnv) : dockerCapture,
+      )
     )
       .filter((name) => name.startsWith("collection-lang"))
       .sort();
@@ -1600,6 +1679,8 @@ function verifiedBaseFields(base) {
     baseLocalBuild: base.localBuild,
     baseImageId: base.imageId,
     snapshotDate: base.snapshotDate,
+    debianSnapshot: base.debianSnapshot,
+    debianImageDigest: base.debianImageDigest,
   };
 }
 
@@ -1775,6 +1856,45 @@ async function seedCurrentRuntimeIfNeeded() {
   }
 }
 
+async function verifyWorkerCopy(proof, id, exportConfig = false) {
+  if (proof?.builder !== "manager") return;
+  verifyBuilderImage(await inspectRuntimeImage(id), proof, id);
+  if (exportConfig) {
+    const blobs = await withPrivilegedDocker((env) =>
+      withContainerEngine(() =>
+        readLocalBaseMetadata(proof.runtimeImageId, [proof.configDigest], {
+          env,
+          timeoutMs: baseExportTimeoutMs,
+        }),
+      ),
+    );
+    if (!blobs.has(proof.configDigest))
+      throw new Error("Worker did not return the verified Runtime config");
+  }
+}
+
+async function builderBase(op, base, env) {
+  Object.assign(env, await preflightBuilder(workerUser));
+  const nativeDigests = await verifyBuilderBase(
+    base,
+    publicBaseRegistry(),
+    process.arch === "x64" ? "amd64" : process.arch,
+  );
+  const ref = imageRepository + "@" + base.digest;
+  await runLogged(op, "/usr/bin/docker", ["pull", ref], { env });
+  const info = await inspectRuntimeImage(ref, env);
+  if (
+    info.Id !== base.imageId ||
+    info.Os !== "linux" ||
+    info.Architecture !== (process.arch === "x64" ? "amd64" : process.arch) ||
+    baseRepositoryLabel(info) !== base.repository
+  )
+    throw new Error("Manager pulled a different Base");
+  base.nativeDigests = nativeDigests;
+  base.nativePlatform = { os: "linux", architecture: info.Architecture };
+  return ref;
+}
+
 async function buildRuntime(op, base, languages, expected, requireBuildProof) {
   beginStep(op, "build");
   const tag = `latex-renderer:${expected.tag}`;
@@ -1787,11 +1907,14 @@ async function buildRuntime(op, base, languages, expected, requireBuildProof) {
       );
       await stageRenderer(repoRoot, trustedEnv.RENDERER_RUNTIME_SOURCE, false);
     }
-    const buildRef = requireBuildProof
-      ? await verifyFixBase(op, base, trustedEnv)
-      : base.buildRef;
+    const buildRef = managerBuild
+      ? await builderBase(op, base, trustedEnv)
+      : requireBuildProof
+        ? await verifyFixBase(op, base, trustedEnv)
+        : base.buildRef;
     const originalBase = await inspectRuntimeImage(base.imageId, trustedEnv);
-    await configureDockerBuildProxies(trustedEnv.DOCKER_CONFIG);
+    if (!managerBuild)
+      await configureDockerBuildProxies(trustedEnv.DOCKER_CONFIG);
     await runLogged(
       op,
       "/bin/sh",
@@ -1805,7 +1928,9 @@ async function buildRuntime(op, base, languages, expected, requireBuildProof) {
       {
         env: {
           ...trustedEnv,
-          ...(requireBuildProof ? { RUNTIME_NO_CACHE: "true" } : {}),
+          ...(requireBuildProof || managerBuild
+            ? { RUNTIME_NO_CACHE: "true" }
+            : {}),
           RUNTIME_BUILD_METADATA_FILE: metadataFile,
           RUNTIME_EXPECTED_BASE_ID: base.imageId,
         },
@@ -1840,13 +1965,31 @@ async function buildRuntime(op, base, languages, expected, requireBuildProof) {
       expected,
       trustedEnv,
     );
-    if (requireBuildProof)
+    if (requireBuildProof || managerBuild)
       runtime.runtimeBuildProof = {
         version: 1,
         runtimeImageId: built.Id,
         baseImageId: base.imageId,
         baseDigest: base.digest,
       };
+    if (managerBuild) {
+      const proof = Object.assign(runtime.runtimeBuildProof, {
+        builder: "manager",
+        configDigest: metadata["containerimage.config.digest"],
+        identity: expected.digest,
+        layers: runtimeLayers,
+      });
+      if (!ids.includes(built.Id)) throw new Error("Unexpected builder result");
+      verifyBuilderImage(built, proof, built.Id);
+      await withContainerEngine(() =>
+        handOverRuntime(
+          built.Id,
+          trustedEnv,
+          dockerRunuserArgs(["image", "load"]),
+        ),
+      );
+      await verifyWorkerCopy(proof, built.Id, true);
+    }
     return runtime;
   });
 }
@@ -1871,7 +2014,10 @@ async function inspectRuntimeCandidate(ref, expected, trustedEnv) {
       `Runtime image identity metadata does not match the requested environment: ${ref}`,
     );
   }
-  const installed = await installedLanguageCollections(ref);
+  const installed = await installedLanguageCollections(
+    ref,
+    managerBuild ? trustedEnv : undefined,
+  );
   const missing = expected.languages.filter(
     (language) => !installed.includes(language),
   );
@@ -1900,6 +2046,13 @@ async function acquireRuntime(op, base, languages, requireBuildProof = false) {
     languages,
     snapshotDate: base.snapshotDate,
   });
+  if (managerBuild) {
+    await appendLog(
+      op,
+      "Building and verifying Runtime with the Image Manager.\n",
+    );
+    return buildRuntime(op, base, languages, expected, requireBuildProof);
+  }
   const localRef = `latex-renderer:${expected.tag}`;
   try {
     const runtime = await inspectRuntimeCandidate(localRef, expected);
@@ -2362,6 +2515,15 @@ async function activateAndPersistState(
   context,
   confirmActivation,
 ) {
+  if (
+    managerBuild &&
+    nextState.current.securityUpdate &&
+    !hasTrustedRuntimeBuildProof(
+      nextState.current,
+      recordedBase(nextState.current),
+    )
+  )
+    throw new Error("Missing manager verification for signed fix");
   nextState.current.activationOperationId = op.id;
   retainRetiredBases(previousState, nextState);
   const decision = decideReplacement(
@@ -2371,6 +2533,7 @@ async function activateAndPersistState(
   );
   recordSecurityDecision(nextState, decision);
   delete nextState.securityReplacementWarning;
+  delete nextState.olderSnapshotWithheld;
   if (decision.warnings.source.affected.length || decision.unresolved.length) {
     if (
       !nextState.securityRetry ||
@@ -2432,6 +2595,7 @@ async function activateRuntimeState(
   context,
   confirmActivation,
 ) {
+  await verifyWorkerCopy(nextState.current.runtimeBuildProof, imageId);
   await dockerCapture(["image", "inspect", requireImageReference(imageId)]);
   const oldEnv = await readFile(rendererEnv, "utf8");
   if (
@@ -2595,6 +2759,7 @@ async function applyRuntime(
   const base =
     resolvedBase ?? (await pullOrRebuildBase(op, selector, rebuildIfMissing));
   if (op.progress) op.progress.toVersion = base.snapshotDate ?? undefined;
+  op.updateReason = updateReason;
   source ??= await prepareReplacementSource(op);
   const mode = replacementMode({
     overrideSecurityUpdate,
@@ -2617,7 +2782,7 @@ async function applyRuntime(
       languages,
       Boolean(securityUpdate),
     ));
-  await auditTargetFix(op, securityUpdate);
+  await auditTargetFix(op, securityUpdate, decision);
   const previousState = cloneState();
   const nextState = {
     ...previousState,
@@ -2652,7 +2817,7 @@ async function applyRuntime(
   await activateAndPersistState(
     op,
     previousState,
-    normalizeMonthlyImageSelectors(nextState),
+    normalizeImageSelectors(nextState),
     runtime.imageId,
     inventory,
     "Runtime apply",
@@ -2680,6 +2845,7 @@ async function rollback(op, overrideSecurityUpdate) {
   if (!target?.runtimeImageId)
     throw new Error("No previous known-good runtime is available");
   if (op.progress) op.progress.toVersion = target.snapshotDate ?? undefined;
+  op.updateReason = "rollback";
   const previousState = cloneState();
   const current = previousState.current;
   const seeded = target.legacy === true || !target.baseImageId;
@@ -2768,7 +2934,13 @@ async function rollback(op, overrideSecurityUpdate) {
     };
   }
 
-  await auditTargetFix(op, securityUpdate);
+  if (
+    managerBuild &&
+    securityUpdate &&
+    !hasTrustedRuntimeBuildProof(nextCurrent, targetBase)
+  )
+    throw new Error("Rollback lacks manager build evidence");
+  await auditTargetFix(op, securityUpdate, decision);
   delete nextCurrent.securityUpdate;
   const nextState = {
     ...previousState,
@@ -2780,6 +2952,7 @@ async function rollback(op, overrideSecurityUpdate) {
     previous: current,
     desired: {
       ...previousState.desired,
+      periodSelector: nextCurrent.periodSelector,
       ...(nextCurrent.selector ? { selector: nextCurrent.selector } : {}),
       languages: nextCurrent.languages ?? [],
       autoUpdate: false,
@@ -2790,7 +2963,7 @@ async function rollback(op, overrideSecurityUpdate) {
   await activateAndPersistState(
     op,
     previousState,
-    normalizeMonthlyImageSelectors(nextState),
+    normalizeImageSelectors(nextState),
     imageId,
     inventory,
     "Runtime rollback",
@@ -2913,6 +3086,45 @@ async function cleanup(op, automatic = false) {
     "--keep-storage",
     String(cleanupPolicy.cacheMaxGiB * 1024 ** 3),
   ]);
+  if (managerBuild) {
+    await withPrivilegedDocker(async (env) => {
+      Object.assign(env, await builderEndpoint(workerUser));
+      const ids = await dockerCapture(
+        ["image", "ls", "--all", "--no-trunc", "--quiet"],
+        env,
+      );
+      for (const id of new Set(ids.trim().split(/\s+/))) {
+        if (!/^sha256:[a-f0-9]{64}$/.test(id) || protectedIds.has(id)) continue;
+        const info = await inspectRuntimeImage(id, env);
+        if (
+          eligibleManagedImage(
+            info,
+            protectedIds,
+            automatic ? cleanupPolicy.retentionHours : 0,
+          )
+        )
+          await runLogged(
+            op,
+            "/usr/bin/docker",
+            ["image", "rm", "--force", id],
+            { env },
+          );
+      }
+      await runLogged(
+        op,
+        "/usr/bin/docker",
+        [
+          "builder",
+          "prune",
+          "--all",
+          "--force",
+          "--keep-storage",
+          String(cleanupPolicy.cacheMaxGiB * 1024 ** 3),
+        ],
+        { env },
+      );
+    });
+  }
   state.lastCleanupAt = new Date().toISOString();
   await persistState();
   await appendLog(
@@ -3330,6 +3542,7 @@ async function verifyCurrentSecurityBase(current) {
   const configured = rendererImageFromEnv(await readFile(rendererEnv, "utf8"));
   if (configured !== current.runtimeImageId)
     throw new Error("Managed Base does not match the configured Runtime");
+  await verifyWorkerCopy(current.runtimeBuildProof, configured);
   const { identity, baseId, snapshotDate } = await inspectInstalledRuntime(
     configured,
     recordedBase(current),
@@ -3342,6 +3555,12 @@ async function verifyCurrentSecurityBase(current) {
   )
     throw new Error("Managed Base does not match the configured Runtime");
   await verifyRendererConsumers(current.runtimeImageId);
+  // Keep the verified alias set. The worker cannot add an advisory match.
+  if (
+    managerBuild &&
+    hasTrustedRuntimeBuildProof(current, recordedBase(current))
+  )
+    return { ...identity, ...recordedBase(current) };
   return identity ?? { imageId: baseId, snapshotDate };
 }
 
@@ -3776,7 +3995,38 @@ async function resolveManagedBase(
     : saved?.snapshotDate;
   if (saved?.snapshotDate && snapshotDate !== saved.snapshotDate)
     throw new Error("Local Base snapshot does not match the saved Base");
-  return { ...base, repository, snapshotDate };
+  return {
+    ...base,
+    repository,
+    snapshotDate,
+    ...debianPins(local?.Config?.Labels),
+  };
+}
+
+function debianPins(labels) {
+  const snapshot = labels?.["jp.n624.latex-renderer.debian.snapshot"];
+  const digest = labels?.["jp.n624.latex-renderer.debian.image-digest"];
+  return {
+    ...(/^\d{8}T\d{6}Z$/.test(snapshot ?? "")
+      ? { debianSnapshot: snapshot }
+      : {}),
+    ...(/^sha256:[a-f0-9]{64}$/.test(digest ?? "")
+      ? { debianImageDigest: digest }
+      : {}),
+  };
+}
+
+// Revisions share the TeX Live date, so their Debian snapshots decide.
+function isOlderBase(base, current) {
+  if (!validDate(current?.snapshotDate) || !validDate(base.snapshotDate))
+    return false;
+  if (base.snapshotDate !== current.snapshotDate)
+    return base.snapshotDate < current.snapshotDate;
+  return Boolean(
+    base.debianSnapshot &&
+    current.debianSnapshot &&
+    base.debianSnapshot < current.debianSnapshot,
+  );
 }
 
 async function verifyFixBase(op, base, env) {
@@ -3815,6 +4065,12 @@ async function prepareReplacementSource(op) {
     decision.warnings.source.fixes,
     current.securityUpdate,
   );
+  if (managerBuild && !hasTrustedRuntimeBuildProof(current, base)) {
+    // Preserve coverage requirements for replacement without certifying a legacy build.
+    recordSecurityDecision(state, decision);
+    await persistState();
+    return { ...source, securityUpdate };
+  }
   if (securityUpdate !== current.securityUpdate) {
     op.activeSecurityUpdate = securityUpdate;
     await saveOperation(op);
@@ -3830,8 +4086,20 @@ async function prepareReplacementSource(op) {
   return { ...source, securityUpdate };
 }
 
-async function auditTargetFix(op, evidence) {
+async function auditTargetFix(op, evidence, decision) {
   if (!evidence) return;
+  if (managerBuild) {
+    // Historical worker claims still constrain replacement, but cannot supply
+    // new evidence without a signed match on the independently checked Base.
+    const fixes = decision.warnings.candidate.fixes;
+    const ids = new Set(fixes.map((entry) => entry.id));
+    const cves = new Set(fixes.flatMap((entry) => entry.cves));
+    if (
+      !evidence.advisoryIds.every((id) => ids.has(id)) ||
+      !evidence.cves.every((cve) => cves.has(cve))
+    )
+      throw new Error("Signed fix does not cover the verified manager build");
+  }
   op.securityUpdate = evidence;
   await saveOperation(op);
 }
@@ -3891,12 +4159,15 @@ async function selectSignedReplacement(
       if (op.id) {
         const offered = decideReplacement({ digest }, null, checkpoint).warnings
           .source.fixes;
-        op.securityUpdate = securityEvidence(
-          op,
-          { digest },
-          source.digest,
-          offered,
-        );
+        if (managerBuild)
+          await appendLog(op, `Preparing authorized signed Base ${digest}.\n`);
+        else
+          op.securityUpdate = securityEvidence(
+            op,
+            { digest },
+            source.digest,
+            offered,
+          );
         op.securityUpdateOutcomes = {
           pull: "running",
           validation: "pending",
@@ -3943,6 +4214,7 @@ async function selectSignedReplacement(
       );
     },
     preferSource ? source.digest : undefined,
+    { date: source.snapshotDate, registry: publicBaseRegistry },
   );
 }
 
@@ -4211,11 +4483,12 @@ function publicBaseRegistry() {
 async function publishedUpdateCandidate(tag) {
   const candidate = await publicBaseRegistry().manifest(tag);
   if (!candidate || tag === "latest") return candidate;
-  const pinned = await periodPinStore({ fetchImpl: fetchWithTimeout }).read(
-    tag,
-  );
+  const pins = isBaseRevisionTag(tag) ? revisionPinStore : periodPinStore;
+  const pinned = await pins({ fetchImpl: fetchWithTimeout }).read(tag);
   if (candidate.digest !== pinned)
-    throw new Error(`${tag} does not match its recorded period pin`);
+    throw new Error(
+      `${tag} does not match its recorded ${isBaseRevisionTag(tag) ? "revision" : "period"} pin`,
+    );
   return candidate;
 }
 
@@ -4325,11 +4598,13 @@ async function refreshAutomaticUpdates(op, scheduled = false) {
     new Date(),
   );
   if (!target) {
+    delete state.olderSnapshotWithheld;
     clearNormalUpdateWait();
     await appendLog(op, "Normal automatic updates are disabled.\n");
     return;
   }
   const candidate = await publishedUpdateCandidate(target.tag);
+  delete state.olderSnapshotWithheld;
   if (!candidate) {
     clearNormalUpdateWait();
     await appendLog(op, `No published Base is available for ${target.tag}.\n`);
@@ -4392,12 +4667,8 @@ async function refreshAutomaticUpdates(op, scheduled = false) {
   const ref = selectorReference({ mode: "digest", value: candidate.digest });
   await dockerPull(op, ref);
   const base = await inspectBase(ref);
-  if (
-    target.selector.mode !== "latest" &&
-    validDate(current?.snapshotDate) &&
-    validDate(base.snapshotDate) &&
-    base.snapshotDate < current.snapshotDate
-  ) {
+  if (target.selector.mode !== "latest" && isOlderBase(base, current)) {
+    state.olderSnapshotWithheld = true;
     await appendLog(
       op,
       `Keeping the active Base (${current.snapshotDate}) because ${target.tag} has an older snapshot (${base.snapshotDate}).\n`,
@@ -4480,9 +4751,10 @@ async function startApply(body) {
     const previous = state.desired;
     const current = state.current;
     const activeSelector = current?.periodSelector ?? current?.selector;
-    // Keep the active Monthly Base even after its tag moves or expires.
-    const activeMonthlyRef =
-      selector.mode === "monthly" && sameSelector(selector, activeSelector)
+    // Keep the active Monthly or revision Base even after its tag moves or expires.
+    const activeFixedRef =
+      ["monthly", "revision"].includes(selector.mode) &&
+      sameSelector(selector, activeSelector)
         ? current?.baseRef
         : null;
     const signedFixRef =
@@ -4491,7 +4763,7 @@ async function startApply(body) {
       sameSelector(selector, previous.selector)
         ? source.ref
         : null;
-    const retainedRef = activeMonthlyRef ?? signedFixRef;
+    const retainedRef = activeFixedRef ?? signedFixRef;
     const base = retainedRef
       ? await resolveManagedBase(current.baseImageId, recordedBase(current))
       : null;
@@ -4520,6 +4792,7 @@ async function startApply(body) {
         rebuildIfMissing: body.rebuildIfMissing !== false,
         desired: {
           ...previous,
+          periodSelector: undefined,
           selector,
           languages,
           normalAutoUpdateMode,
@@ -4629,10 +4902,14 @@ async function setUpdatePolicy(input) {
   });
 }
 
-function updatePolicyView(value = state) {
+function updatePolicyView(value = state, enabled = managerBuild) {
   const { desired, current, securityCatalog } = value;
   const securityCheck =
-    value.securityCheck?.identity === securityIdentity(current)
+    !(
+      enabled &&
+      current?.securityUpdate &&
+      !hasTrustedRuntimeBuildProof(current, recordedBase(current), enabled)
+    ) && value.securityCheck?.identity === securityIdentity(current)
       ? value.securityCheck
       : null;
   return {
@@ -4744,6 +5021,16 @@ async function listImages() {
   return {
     repository: imageRepository,
     latest: tags.includes("latest"),
+    digests: [
+      ...new Set(
+        [state.current?.baseDigest, state.previous?.baseDigest].filter(
+          (digest) => /^sha256:[a-f0-9]{64}$/.test(digest ?? ""),
+        ),
+      ),
+    ],
+    revisions: tags
+      .filter((tag) => isBaseRevisionTag(tag))
+      .sort((a, b) => b.localeCompare(a, "en", { numeric: true })),
     daily: tags
       .filter((tag) => validDate(tag))
       .sort()
@@ -4907,6 +5194,7 @@ if (startupRebuild) {
   const managed = current && !current.legacy;
   if (managed && configured !== current.runtimeImageId)
     throw new Error("Saved Runtime does not match renderer.env");
+  await verifyWorkerCopy(current?.runtimeBuildProof, configured, managerBuild);
   const labels = bootstrapInitialRuntime
     ? {}
     : ((await inspectRuntimeImage(configured)).Config?.Labels ?? {});
@@ -5131,12 +5419,18 @@ const server = createServer(
 
       if (req.method === "GET" && url.pathname === "/v1/state") {
         const stored = await loadState(false);
-        const publicState = { ...stored };
+        const enabled = await managerBuildEnabled();
+        const publicState = {
+          ...stored,
+          runtimeBuilder: enabled ? "manager" : "worker",
+          activeRuntimeBuilder: activeRuntimeBuilder(stored.current),
+        };
         delete publicState.normalUpdatePolicyCheckpoint;
         delete publicState.pendingInitialRuntime;
         delete publicState.initialRuntimeRecovery;
         delete publicState.retiredBases;
         delete publicState.securityReplacementWarning;
+        delete publicState.olderSnapshotWithheld;
         delete publicState.securityCatalog;
         delete publicState.securityCheck;
         delete publicState.securityRetry;
@@ -5147,12 +5441,33 @@ const server = createServer(
           !hasTrustedRuntimeBuildProof(
             stored.current,
             recordedBase(stored.current),
+            enabled,
           )
         ) {
           publicState.current = { ...stored.current };
           delete publicState.current.securityUpdate;
         }
         const warning = runningAffectedImage(stored);
+        const rollbackWarning =
+          stored.previous &&
+          runningAffectedImage({ ...stored, current: stored.previous });
+        // Only expose evidence about the running Base. A historical fix
+        // must not appear as an installable candidate after expiry.
+        const checkpoint = replacementCheckpoint(stored);
+        const advisories =
+          warning &&
+          effectiveAdvisories(advisoryPolicy(checkpoint))
+            .filter((entry) => warning.advisoryIds.includes(entry.id))
+            .map((entry) => ({
+              id: entry.id,
+              severity: entry.severity ?? "UNKNOWN",
+              cves: entry.cves,
+              expiresAt: entry.expiresAt,
+              fixedDigest:
+                hasFreshAdvisoryCheckpoint(checkpoint) && advisoryIsFresh(entry)
+                  ? (entry.fixedDigest ?? null)
+                  : null,
+            }));
         const unresolved = unresolvedAdvisoryApplicability(stored);
         const retryAt =
           stored.desired.securityAutoUpdateEnabled === true &&
@@ -5161,6 +5476,18 @@ const server = createServer(
             : null;
         return send(res, 200, {
           ...publicState,
+          replacementWithheld: Boolean(
+            stored.olderSnapshotWithheld ||
+            stored.securityDowngradePause ||
+            (stored.securityReplacementWarning &&
+              stored.securityReplacementWarning.runtimeImageId ===
+                stored.current?.runtimeImageId),
+          ),
+          operationFailed: Boolean(
+            activationRecoveryPending ||
+            stored.pendingReconciliation ||
+            stored.lastApplyError,
+          ),
           lastApplyError: activationRecoveryPending
             ? "Interrupted Runtime activation requires recovery"
             : (stored.pendingReconciliation?.message ??
@@ -5169,11 +5496,21 @@ const server = createServer(
                 ? stored.securityReplacementWarning?.message
                 : undefined) ??
               stored.lastApplyError),
-          ...(warning ? { runningAffectedImage: { ...warning, retryAt } } : {}),
+          ...(warning
+            ? { runningAffectedImage: { ...warning, retryAt, advisories } }
+            : {}),
+          ...(rollbackWarning
+            ? {
+                rollbackAffectedImage: {
+                  ...rollbackWarning,
+                  message: "Rollback target is affected",
+                },
+              }
+            : {}),
           ...(unresolved
             ? { unresolvedAdvisoryApplicability: { ...unresolved, retryAt } }
             : {}),
-          updatePolicy: updatePolicyView(stored),
+          updatePolicy: updatePolicyView(stored, enabled),
           activeOperationId,
           quiescing: quiescing || activationRecoveryPending,
         });
@@ -5199,6 +5536,9 @@ const server = createServer(
         );
       }
 
+      if (req.method === "GET" && url.pathname === "/v1/operations") {
+        return send(res, 200, await listOperations());
+      }
       const operationMatch = /^\/v1\/operations\/([A-Za-z0-9_-]+)$/.exec(
         url.pathname,
       );

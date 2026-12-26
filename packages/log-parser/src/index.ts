@@ -63,12 +63,15 @@ export function parseCompileLog(
     if (
       continued &&
       continuationPrefix &&
-      line.startsWith(continuationPrefix)
+      line.startsWith(continuationPrefix) &&
+      line.trim() !== ""
     ) {
       bound(
         continued,
         `${continued.message} ${line.slice(continuationPrefix.length).trim()}`,
       );
+      // LaTeX appends the input line to the end of a multi-line warning.
+      continued.line ??= affectedLine(line);
       continue;
     }
     if (continued?.tool === "bibtex") {
@@ -146,7 +149,7 @@ export function parseCompileLog(
     }
     const match = /^(Overfull|Underfull) \\[hv]box\b/.exec(line);
     const latex =
-      /^(LaTeX(?: Font)?|Package ([^ ]+)|Class ([^ ]+)) Warning:/.exec(line);
+      /^(LaTeX(?: Font)?|(?:Package|Class|LaTeX) ([^ ]+)) Warning:/.exec(line);
     const biberSeverity = /^(?:\[\d+\] [^\n]{0,200}? - )?(WARN|ERROR) - /.exec(
       line,
     )?.[1];
@@ -191,9 +194,6 @@ export function parseCompileLog(
       coverage.warningsOmitted++;
       continue;
     }
-    const affectedLine = /\b(?:at lines?|on input line) (\d+)(?:--\d+)?\b/.exec(
-      line,
-    );
     const item: StructuredErrors["warnings"][number] = {
       type:
         match?.[1]?.toLowerCase() ??
@@ -205,7 +205,7 @@ export function parseCompileLog(
               ? "font-warning"
               : "latex-warning"),
       file: biberFile ? projectPath(biberFile) : null,
-      line: affectedLine ? Number(affectedLine[1]) : null,
+      line: affectedLine(line),
       logLine,
       message: "",
       ...(tool === undefined ? {} : { tool }),
@@ -215,14 +215,12 @@ export function parseCompileLog(
     };
     bound(item, line);
     warnings.push(item);
-    const prefix =
-      latex?.[2] ??
-      latex?.[3] ??
-      (latex?.[1] === "LaTeX Font" ? "Font" : undefined);
     if (tool === "bibtex") continued = item;
-    else if (prefix !== undefined) {
+    else if (latex) {
       continued = item;
-      continuationPrefix = `(${prefix})`;
+      const source = latex[1] === "LaTeX Font" ? "Font" : latex[2];
+      // The kernel indents its own continuation lines without naming a source.
+      continuationPrefix = source === undefined ? "    " : `(${source})`;
     }
   }
   if (exitCode !== null && exitCode !== 0 && errors.length === 0) {
@@ -270,6 +268,12 @@ function parseBibtexError(
     file: projectPath(position[2] ?? ""),
     line: lineNumber(position[1]),
   };
+}
+
+function affectedLine(text: string): number | null {
+  return lineNumber(
+    /\b(?:at lines?|on input line) (\d+)(?:--\d+)?\b/.exec(text)?.[1],
+  );
 }
 
 function lineNumber(value: string | undefined): number | null {

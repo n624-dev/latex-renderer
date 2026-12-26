@@ -6,15 +6,15 @@ description: Applica una versione stabile, verifica il risultato e scegli una pr
 navOrder: 68
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "db3c6cad4a7c"
-translatedFrom: "1295a972c17e"
+revision: "f15992fd113d"
+translatedFrom: "a22060f56b6b"
 ---
 
 ## Prima dell’aggiornamento {#更新する前に}
 
 | Cosa vuoi cambiare | Dove intervenire |
 | --- | --- |
-| Applicazione del server | **Amministrazione → Aggiornamenti** |
+| Applicazione del server | **Amministrazione → Aggiornamenti software** |
 | Versione o lingue di TeX Live | **Amministrazione → Ambiente TeX**. Consulta [Modificare l’ambiente TeX](/it/docs/self-hosting/#tex環境の初期設定). |
 | Pacchetto APT locale `n624-latex` | [Aggiornare il pacchetto APT](/it/docs/client/#apt-版の更新) |
 

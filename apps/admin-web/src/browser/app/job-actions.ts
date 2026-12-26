@@ -19,6 +19,9 @@ export interface Conversion {
   revisionId?: string | null;
   projectName?: string | null;
   engine?: string;
+  runtimeDigest?: string | null;
+  previousRuntimeDigest?: string;
+  fontIds?: string[];
   sourceId?: string | null;
   retryOfJobId?: string | null;
   canRetry?: boolean;
@@ -29,6 +32,7 @@ export interface Conversion {
   logExpiresAt?: string | null;
   retentionExpiresAt?: string | null;
   isFinal?: boolean;
+  keptReason?: "latest" | "all" | "individual";
 }
 export function editorUrl(row: Conversion, file?: string, line?: number) {
   if (!row.projectId || !row.revisionId) return "";

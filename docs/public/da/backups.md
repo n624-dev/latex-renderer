@@ -6,18 +6,21 @@ description: Sammenlign periodiske sikkerhedskopier og gendannelsespunkter ved o
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "af14271181ba"
-translatedFrom: "cfd924a080db"
+revision: "5c539af85e74"
+translatedFrom: "f1d099eddcad"
 ---
 
 ## Hvad gemmes? {#何が保存されるか}
 
+Planlagte sikkerhedskopier indeholder langtidsopbevarede PDF- og SVG-originaler. Slettede filer findes i eksisterende sikkerhedskopier, indtil de udløber.
+
 | Type | Indhold | Formål |
 | --- | --- | --- |
-| **Periodisk sikkerhedskopi** | SQLite-databasen og de input-ZIP'er, som aktive revisioner, kladder og igangværende forhåndsvisninger henviser til | Beskytte databasen, projekter og dokumenter under redigering |
+| **Periodisk sikkerhedskopi** | SQLite-databasen og de input-ZIP'er, som aktive revisioner, kladder og igangværende forhåndsvisninger henviser til, PDF- og SVG-filer gemt uden udløb i projekter | Beskytte databasen, projekter og dokumenter under redigering |
 | **Gendannelsespunkt før opdatering** | SQLite umiddelbart før opdateringen, hele applikationslageret og tidligere versionsoplysninger | Undersøge fejl og gendanne den tidligere tilstand |
 | **Særskilt kopi af værtskonfigurationen** | Filer som `/etc/latex-renderer/`, private nøgler, TLS-certifikater og Akebi-tilstand | Genopbygge værten efter nedbrud |
 
+- I forhåndsvisningen af gendannelsen tæller `finalFiles` hver fil én gang.
 - Når du har gendannet en periodisk kopi, kan du åbne projektet i editoren og gendanne forhåndsvisningen. Midlertidige jobresultater og arbejdscacher er ikke med.
 - Beskyt konfigurationen, certifikaterne og dekrypteringsnøglen (age-identiteten) separat. **Opbevar krypterede kopier og nøglen på forskellige sikre steder, så en enkelt hændelse ikke ødelægger begge.**
 
@@ -58,6 +61,8 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 ```
 
 Meddelelsen `restore_test.completed` betyder, at verificeringen er færdig. Testen kontrollerer SQLite-databasens konsistens og de input-ZIP'er, som er udpakket på midlertidig lagerplads. I nyere sikkerhedskopier angiver `application.version` og `application.commit` den version, der oprettede kopien. For ældre kopier med `application: null` skal du finde den daværende version i dine egne optegnelser. Du kan også verificere en ekstern kopi ved at hente den fra opbevaringsstedet.
+
+- `projectFinalArtifactCount` — PDF- og SVG-filer gemt uden udløb i projekter
 
 ## v1.7.2 · Gem en kopi {#save-172}
 
@@ -106,12 +111,31 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Før forhåndskontrollen) · `sudo /usr/loca
 
 ## Gendan data {#データを復旧する場合}
 
+**Gendan sikkerhedskopi** · `sudo n624-latex server setup --cui`
+
+Brug kun et lokalt arkiv fra en placering, du har tillid til. Dekryptering med `age` og kontrol af integriteten beviser ikke, hvem der har oprettet arkivet.
+
+Erstatter database, konti, job og input. Senere ændringer og filer uden for kopien går tabt. Angiv navnet på en lokal kopi fra samme version på serveren. Tjek `lostOrChanged`, og erstat `ID` med værdien af `approval`. Kør `recover` efter afbrydelse. Kontrollér adgang før oplåsning.
+
+`server restore` erstatter `storage/fonts/` med kontrollerede registrerede skrifttyper fra samme sikkerhedskopi som databasen. Ved en ældre kopi uden skrifttyper viser forhåndsvisningen `restoreFonts: false`, og de nuværende skrifttyper bevares.
+
+`BACKUP_INPUT_UNAVAILABLE` — Jobbet blev annulleret, fordi sikkerhedskopien manglede inputtet.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
+
 Ændringer efter sikkerhedskopien går tabt. I denne version kan du ikke nøjes med at rulle programmet tilbage. Afprøv gendannelsen på en testvært før brug i produktion.
 
 1. **Fastlæg målet, og bevar den aktuelle tilstand.** Find kopien og en applikationsversion, som understøtter dens skema. Gem den nuværende database, lager og konfiguration separat før indgreb i produktion.
 2. **Stop tjenesterne.** Tag den fælles administrationslås, og stop alle tjenester og timere, som skriver til databasen eller lageret, så opdateringer eller oprydning ikke kan kollidere med gendannelsen.
 3. **Udpak og verificer.** Dekrypter og udpak arkivet i en tom privat mappe, og kontroller integriteten. For et opdateringspunkt skal du også sammenligne den root-administrerede `summary.json` med det interne manifest.
-4. **Gendan til samme tidspunkt.** SQLite og lageret for input og resultater skal svare til **samme gendannelsespunkt**. Ved en periodisk kopi skal hver ZIP placeres på den verificerede `storage_key`-placering i den gendannede database. Brug de tilhørende versioner, konfigurationsfiler, ejere og rettigheder.
-5. **Start og kontroller.** Kontroller login, konvertering af et gemt projekt, download af resultater og oprettelse af en ny kopi. Stopper eksporten af revisionsloggen på grund af en afvigende position, så følg [Gendan revisionslogge](/da/docs/reference/#監査ログの復旧).
+4. **Gendan til samme tidspunkt.** SQLite og lageret for input og resultater skal svare til **samme gendannelsespunkt**. Ved en periodisk kopi skal hver ZIP placeres på den verificerede `storage_key`-placering i den gendannede database. Brug de tilhørende versioner, konfigurationsfiler, ejere og rettigheder. Gendan hver fil fra `projectFinalArtifacts` på den kontrollerede sti `storagePath` under lagerets rodmappe.
+5. **Gendan registrerede skrifttyper.** Gendan hver skrifttype i `manifest.fonts` på den kontrollerede sti `storagePath` i forhold til lagerets rodmappe. Brug samme ejer og rettigheder som for de øvrige filer på lageret. Lad `storage/fonts/` være uændret ved ældre sikkerhedskopier uden skrifttyper.
+6. **Start og kontroller.** Kontroller login, konvertering af et gemt projekt, download af resultater og oprettelse af en ny kopi. Stopper eksporten af revisionsloggen på grund af en afvigende position, så følg [Gendan revisionslogge](/da/docs/reference/#監査ログの復旧).
 
 Se [Format og kontroller for driftskopier](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) og [udformningen af gendannelsespunkter ved opdatering](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

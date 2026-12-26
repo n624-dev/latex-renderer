@@ -131,6 +131,9 @@ export function createKeys({
       ["render:project:read", adminMessage("readSavedRevisionFiles"), false],
       ["render:draft:read", adminMessage("readSharedDrafts"), false],
       ["render:draft:write", adminMessage("editSharedDrafts"), false],
+      ["render:fonts:read", adminMessage("readFonts"), false],
+      ["render:fonts:write", adminMessage("writeFonts"), false],
+      ["render:fonts:share", adminMessage("shareFonts"), false],
       ["render:pdf:inspect", adminMessage("inspectOwnedPdfs"), false],
       [
         "render:project:state:read",

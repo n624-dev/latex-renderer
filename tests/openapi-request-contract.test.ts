@@ -55,7 +55,12 @@ import {
   createUserSchema,
   pdfInspectionInputSchema,
   projectFinalVersionUpdateSchema,
+  projectRetentionUpdateSchema,
   projectDraftOpenRequestSchema,
+  fontIdSchema,
+  fontCheckSchema,
+  fontExportSchema,
+  fontDiagnosisSchema,
   projectIdSchema,
   projectRevisionIdSchema,
   renderTicketRequestSchema,
@@ -111,6 +116,7 @@ const jobPath = "/api/v1/job-tickets/{jobId}";
 const projectId = `project_${"a".repeat(32)}`;
 const revisionId = `revision_${"b".repeat(32)}`;
 const jobId = `job_${"c".repeat(32)}`;
+const fontId = `font_${"f".repeat(32)}`;
 const sourceId = `source_${"d".repeat(32)}`;
 const sha256 = "a".repeat(64);
 const target = { jobId, pdfSha256: sha256 };
@@ -292,7 +298,42 @@ const finalVersionUpdates = [
   ],
   [{ target: null }, { expectedSelectionRevision: null, target: { jobId } }],
 ] as const;
+function fontBodies(prefix: string): ContractCase[] {
+  return [
+    [
+      `POST ${prefix}/fonts/check`,
+      fontCheckSchema,
+      [
+        {
+          sourceId,
+          entrypoint: "main.tex",
+          engine: "xelatex",
+          fontIds: [fontId],
+        },
+        { projectId, revisionId },
+      ],
+      [
+        { projectId },
+        { projectId, revisionId, fontIds: [] },
+        { sourceId, engine: "unknown" },
+      ],
+    ],
+    [
+      `POST ${prefix}/fonts/export`,
+      fontExportSchema,
+      [{ fontIds: [fontId] }],
+      [{ fontIds: [] }, { fontIds: [sourceId] }, { fontIds: [fontId, fontId] }],
+    ],
+    [
+      `POST ${prefix}/fonts/diagnose`,
+      fontDiagnosisSchema,
+      [{}, { repair: sha256 }],
+      [{ repair: true }],
+    ],
+  ];
+}
 const gatewayBodies: readonly ContractCase[] = [
+  ...fontBodies("/api/v1"),
   [
     "POST /api/v1/projects",
     projectNameRequestSchema,
@@ -309,6 +350,17 @@ const gatewayBodies: readonly ContractCase[] = [
     projectNameRequestSchema,
     [{ displayName: "Draft" }],
     [{ displayName: "" }, { displayName: "\u0000" }],
+  ],
+  [
+    `PATCH ${projectPath}/output-retention`,
+    projectRetentionUpdateSchema,
+    [
+      { change: "latest", immediate: true },
+      { change: "release-all" },
+      { change: "hours", hours: 42 },
+      { change: "inherit" },
+    ],
+    [{ change: "other" }, { change: "all", planHash: "bad" }],
   ],
   [
     `PATCH ${projectPath}/final-version`,
@@ -439,7 +491,15 @@ const gatewayBodies: readonly ContractCase[] = [
   [
     `POST ${projectPath}/revisions`,
     attachProjectRevisionRequestSchema,
-    [attach, { ...attach, outputs: ["pdf", "svg"], engine: "xelatex" }],
+    [
+      attach,
+      {
+        ...attach,
+        outputs: ["pdf", "svg"],
+        engine: "xelatex",
+        fontIds: [fontId],
+      },
+    ],
     [
       { ...attach, originalFilename: "a/b.zip" },
       { ...attach, originalFilename: " .. " },
@@ -469,9 +529,12 @@ const gatewayBodies: readonly ContractCase[] = [
     [
       { ...source, outputs: ["pdf"], engine: "xelatex" },
       render,
+      { ...render, fontIds: [fontId] },
       { retrySvgJobId: jobId },
     ],
     [
+      { ...render, fontIds: [sourceId] },
+      { ...render, fontIds: Array<string>(17).fill(fontId) },
       { ...render, entrypoint: "" },
       { ...render, outputs: ["svg"] },
       { ...render, ...source },
@@ -652,15 +715,17 @@ describe("Gateway OpenAPI request contracts", () => {
       [
         `GET ${jobPath}/manifest`,
         tools.get_render_manifest.inputSchema.omit({ jobId: true }),
-        [{}],
+        [{}, { offset: 0, limit: 50 }],
+        [{ offset: -1 }, { limit: 0 }, { limit: 51 }],
       ],
     ],
     "query",
   );
 
   it("requires JSON and idempotency headers where Gateway dispatch requires them", () => {
-    const fixtures = { projectId, revisionId, jobId, sourceId };
+    const fixtures = { projectId, revisionId, jobId, sourceId, fontId };
     const pathSchemas = {
+      fontId: fontIdSchema,
       projectId: projectIdSchema,
       revisionId: projectRevisionIdSchema,
       jobId: tools.get_render_manifest.inputSchema.shape.jobId,
@@ -669,7 +734,7 @@ describe("Gateway OpenAPI request contracts", () => {
     const covered = [];
     for (const { method, path, parameters, requestBody } of api.operations) {
       const concrete = path.replace(
-        /\{(projectId|revisionId|jobId|sourceId)\}/g,
+        /\{(projectId|revisionId|jobId|sourceId|fontId)\}/g,
         (_, key: keyof typeof fixtures) => fixtures[key],
       );
       const route = gatewayRoute(concrete, method);
@@ -678,10 +743,17 @@ describe("Gateway OpenAPI request contracts", () => {
         throw new Error(`Missing Gateway operation ${method} ${path}`);
       const label = `${method} ${path}`;
       expect(requestBody?.required ?? false, label).toBe(route.bodyRequired);
-      expect(Boolean(requestBody?.content["application/json"]), label).toBe(
-        route.bodyRequired,
-      );
-      if (route.bodyRequired) covered.push(label);
+      const binary =
+        label === "POST /api/v1/fonts" || label === "POST /api/v1/fonts/import";
+      expect(
+        Boolean(
+          requestBody?.content[
+            binary ? "application/octet-stream" : "application/json"
+          ],
+        ),
+        label,
+      ).toBe(route.bodyRequired);
+      if (route.bodyRequired && !binary) covered.push(label);
       const idempotency = parameters.find(
         ({ name, in: location }) =>
           location === "header" && name === "Idempotency-Key",
@@ -936,6 +1008,8 @@ const adminBodies: readonly ContractCase[] = [
     updateSystemConfigRequestSchema,
     [
       { ...config, value: 10 },
+      { ...config, key: "allow_project_artifact_pinning", value: 0 },
+      { ...config, userId: "user_1", key: "source_retention_hours", value: 28 },
       { ...config, key: "draft_preview_keep_generations", value: 0 },
       { ...config, key: "renderer_memory_psi_limit_percent", value: 12.5 },
       { ...config, key: "renderer_io_psi_limit_percent", value: "off" },
@@ -1078,6 +1152,13 @@ describe("Browser App OpenAPI request contracts", () => {
     originalFilename: "paper.zip",
   };
   const bodyCases: readonly ContractCase[] = [
+    ...fontBodies(""),
+    [
+      "POST /pdf-inspections/compare",
+      tools.compare_render_quality.inputSchema,
+      [comparison],
+      [{ ...comparison, after: target.jobId }],
+    ],
     [
       "POST /environment/fonts/check",
       names,
@@ -1124,6 +1205,17 @@ describe("Browser App OpenAPI request contracts", () => {
       "PATCH /projects/{id}",
       appProjectNameRequestSchema,
       [{ displayName: "Renamed" }],
+    ],
+    [
+      "PATCH /projects/{id}/output-retention",
+      projectRetentionUpdateSchema,
+      [
+        { change: "latest", immediate: true },
+        { change: "release-all" },
+        { change: "hours", hours: 42 },
+        { change: "inherit" },
+      ],
+      [{ change: "other" }, { change: "all", planHash: "bad" }],
     ],
     [
       "PATCH /projects/{id}/final-version",
@@ -1251,6 +1343,12 @@ describe("Browser App OpenAPI request contracts", () => {
     api,
     [
       [
+        "GET /jobs/{id}/manifest",
+        tools.get_render_manifest.inputSchema.omit({ jobId: true }),
+        [{}, { offset: 1, limit: 1 }],
+        [{ limit: 51 }, { offset: 1.2 }],
+      ],
+      [
         "GET /environment/fonts/search",
         search,
         [{ query: " Latin ", cursor: "2" }],
@@ -1292,6 +1390,26 @@ describe("Browser App OpenAPI request contracts", () => {
       })),
     ).toEqual([
       {
+        method: "POST",
+        path: "/fonts/import",
+        required: true,
+        content: {
+          "application/octet-stream": {
+            schema: { type: "string", format: "binary" },
+          },
+        },
+      },
+      {
+        method: "POST",
+        path: "/fonts",
+        required: true,
+        content: {
+          "application/octet-stream": {
+            schema: { type: "string", format: "binary" },
+          },
+        },
+      },
+      {
         method: "PUT",
         path: `${draft}/file/content`,
         required: false,
@@ -1323,6 +1441,7 @@ describe("Browser App OpenAPI request contracts", () => {
             ? sourceId
             : projectId;
         const examples: Record<string, string> = {
+          fontId,
           id,
           jobId,
           revisionId,

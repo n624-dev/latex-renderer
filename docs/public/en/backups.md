@@ -6,18 +6,21 @@ description: Compare scheduled backups with update recovery points, verify an ar
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "2fa28e59dc8b"
-translatedFrom: "cfd924a080db"
+revision: "0e2867488fee"
+translatedFrom: "f1d099eddcad"
 ---
 
 ## What each backup contains {#何が保存されるか}
 
+Scheduled backups include the original PDF and SVG files kept long term. Deleting live files leaves existing backups intact until they expire.
+
 | Type                                   | Contents                                                                                        | Main use                                                         |
 | -------------------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| **Scheduled backup**                   | SQLite database and input ZIPs referenced by active revisions, drafts, and previews in progress | Protect the database, saved projects, and documents being edited |
+| **Scheduled backup**                   | SQLite database, retained Project PDFs and SVGs, and input ZIPs for active revisions, drafts and previews in progress | Protect the database, saved projects, and documents being edited |
 | **Update recovery point**              | Pre-update SQLite database, all application storage, and pre-update version information         | Investigate failed updates and restore the pre-update state      |
 | **Separate host configuration backup** | Configuration such as `/etc/latex-renderer/`, private keys, TLS certificates, and Akebi state   | Rebuild the host after server failure                            |
 
+- The restore preview counts each file once in `finalFiles`.
 - After restoring a scheduled backup, open each project in the editor to regenerate its preview. Scheduled backups exclude temporary job artifacts and working caches.
 - Back up host settings, certificates, and the backup decryption key (age identity) separately. **Keep encrypted backups and their decryption keys in separate, secure locations so a single failure cannot destroy both.**
 
@@ -57,7 +60,9 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
   node "$release_dir/deploy/scripts/restore-test.mjs" /path/to/backup.tar.age
 ```
 
-Verification is complete when you see `restore_test.completed`. The test extracts the SQLite database and input ZIPs to temporary storage and checks their consistency. For recent backups, `application.version` and `application.commit` identify the release that created the backup. For older backups with `application: null`, check your records for the release in use when the backup was made. To verify an off-site backup, retrieve it from storage and run the same test.
+Verification is complete when you see `restore_test.completed`. The test checks input ZIPs and retained files against the database in temporary storage. For recent backups, `application.version` and `application.commit` identify the release that created the backup. For older backups with `application: null`, check your records for the release in use when the backup was made. To verify an off-site backup, retrieve it from storage and run the same test.
+
+- `projectFinalArtifactCount` — Number of retained PDF and SVG files verified
 
 ## v1.7.2 · Save a copy {#save-172}
 
@@ -106,12 +111,31 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Before preflight) · `sudo /usr/local/bin/no
 
 ## Restore data {#データを復旧する場合}
 
+**Restore a backup** · `sudo n624-latex server setup --cui`
+
+Use only a local archive from a trusted location. Decryption with `age` and integrity checks do not prove who created it.
+
+Replaces the database, accounts, jobs and sources. Newer changes and files outside the backup will be lost. On the server, use the local backup name and the same release. Review `lostOrChanged` before copying `approval` into `ID`. After interruption run `recover`. Check access before lifting lockdown.
+
+`server restore` replaces `storage/fonts/` with verified registered fonts from the same backup as the database. If an older backup has no fonts, the preview shows `restoreFonts: false` and the current fonts stay in place.
+
+`BACKUP_INPUT_UNAVAILABLE` — The Job was canceled because the backup did not include its input.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
+
 Changes made since the backup will be lost. This release does not allow application-only rollback. Before restoring data in production, rehearse the procedure on a test host.
 
 1. **Identify the target and preserve current data.** Identify the backup and the application version compatible with its database schema. Make separate copies of the current database, storage, and configuration before working on production.
 2. **Stop services.** Under the shared management lock, stop every service and timer that writes to the database or storage to avoid conflicts with updates and scheduled cleanup.
 3. **Extract and verify.** Decrypt and extract the archive in an empty private working directory and verify its integrity. For an update recovery point, also compare the root-managed `summary.json` with the internal manifest.
-4. **Restore one consistent point in time.** Restore SQLite and input/artifact storage from **the same recovery point**. For a scheduled backup, place each input ZIP at the verified `storage_key` specified by the restored database. Match the application version, configuration files, ownership, and permissions.
-5. **Start services and verify.** Test sign-in, recompilation of a saved project, artifact downloads, and a new backup. If audit export stops because the output position differs, follow [Recover audit logs](/en/docs/reference/#監査ログの復旧).
+4. **Restore one consistent point in time.** Restore SQLite and input/artifact storage from **the same recovery point**. For a scheduled backup, place each input ZIP at the verified `storage_key` specified by the restored database. Match the application version, configuration files, ownership, and permissions. Restore each file in `projectFinalArtifacts` at its verified `storagePath` under the storage root.
+5. **Restore registered fonts.** Restore each font in `manifest.fonts` at its verified `storagePath` relative to the storage root. Use the same owner and permissions as for other storage files. For older backups without fonts, leave `storage/fonts/` untouched.
+6. **Start services and verify.** Test sign-in, recompilation of a saved project, artifact downloads, and a new backup. If audit export stops because the output position differs, follow [Recover audit logs](/en/docs/reference/#監査ログの復旧).
 
 See [Operational backup format and verification requirements](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) and the [update recovery point design](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

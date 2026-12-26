@@ -6,11 +6,13 @@ description: Lag en PDF av en TeX-fil eller et ZIP-arkiv og se resultater fra ti
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "c291f9f027bf"
-translatedFrom: "558ed87fc42a"
+revision: "41e7df0a621b"
+translatedFrom: "1fdb94c4ef7e"
 ---
 
 ## Lag en PDF i nettleseren {#ブラウザでpdfへ変換}
+
+**Nødstopp** — Nye forespørsler, visninger og nedlastinger blokkeres. Overføringer avbrytes. Pågående jobber går tilbake til køen til en administrator opphever stoppen. Selv ved en kort stopp går forhåndsvisninger, PDF-kontroller og dokumenttester tilbake i køen.
 
 1. Åpne [nettappen](/app/) og logg inn med metoden administratoren har oppgitt.
 2. Velg filer eller dra dem inn på siden.
@@ -22,9 +24,13 @@ translatedFrom: "558ed87fc42a"
    - Før opplasting sjekker nettleseren om det mangler filer. Hvis en fil mangler, ser du hvilken fil og linje som viser til den. Velg **Legg til fil** for å legge den på forventet sti, eller konverter likevel. Kontrollen kan overse navn som er laget med makroer.
 4. Klikk på **Konverter til PDF**. Når konverteringen er ferdig, viser resultatsiden PDF-filen og forhåndsvisningene.
 
+Velg en mappe eller ZIP og trykk på **Last opp uten å konvertere** for å lagre en midlertidig Source uten å opprette prosjekt eller jobb. Du kan filtrere historikken etter status.
+
 Jobber med ukjent status teller med i grensen på tre. Hvis dokumenter venter, velger du **Send på nytt** når forbindelsen er tilbake. Nettleseren fortsetter å sjekke statusen til godkjente jobber.
 
 Hvis du vil bruke en annen motor enn LuaLaTeX, velger du den under **Mål og utdatavalg → Motor**. I [renderingsmiljøet](/app/environment/) ser du hvilke motorer som finnes, og om PDF, SVG og SVG-plassering er verifisert. pLaTeX og upLaTeX krever den japanske språksamlingen på serveren.
+
+**[Ekstra skrifter](/app/fonts/)** — Oppgi versjon, lisensnavn og hele lisensen når du laster opp. Velg skrifter i konverteringsvalgene eller når du lagrer en revisjon i redigeringsverktøyet. Bare administratorer kan dele skrifter. Krever LuaLaTeX eller XeLaTeX. Variable skrifter krever LuaLaTeX. Maks 16 filer og 64 MiB totalt. Lagre revisjonen for å bruke skriftene i neste forhåndsvisning. Eksisterende jobber beholder versjonen. Deaktivering hindrer nye konverteringer. Versjoner som brukes av jobber eller revisjoner kan ikke slettes.
 
 ## Rediger et dokument i nettleseren {#ブラウザーで文書を編集する}
 
@@ -57,6 +63,12 @@ Til å begynne med lages bare PNG-forhåndsvisningen av den første siden. Øvri
 - Under **[Renderingsmiljø](/app/environment/)** kan du søke etter LaTeX-pakker og skrifter som finnes på serveren.
 
 Historikken oppdateres automatisk. PDF, forhåndsvisning og logg kan utløpe hver for seg. Utløpte konverteringer vises til oppføringen utløper. Slettede konverteringer forsvinner. Les den opprinnelige meldingen ved feil. For lagrede versjoner åpner lenken med fil og linje redigeringsverktøyet.
+
+Åpne en konvertering i historikken. Produksjonsdetaljene viser tiden per trinn og merker filer og skrifter som dokumentet oppgir. JSON-filen inneholder alle oppføringene. Sammenlign to PDF-er fra samme prosjekt. Metadata, uthentet tekst og sidebilder sjekkes hver for seg. Ukontrollerte deler regnes ikke som like. Åpne sider med forskjeller i begge forhåndsvisningene.
+
+Eieren kan se årsak og utløpsdato i konverteringen og prosjektet. Sjekk i forhåndsvisningen hvor mange resultater som utløper med én gang, før du lagrer endringen.
+
+Åpne prosjektet for nye konverteringer eller detaljene for ett ubeskyttet resultat. Skriv inn et heltall innenfor grensen i **Lagringstid (timer)** eller velg **Arv lagringstid**. Resultatet arver lagringstiden fra prosjektet. På lagringssiden kan du ikke slette endelige versjoner eller resultater som er lagret separat.
 
 Når resultatet er utløpt, kan du prøve på nytt fra historikken hvis de opprinnelige inndataene og jobben fortsatt er tilgjengelige og du fortsatt har tillatelse til å konvertere.
 

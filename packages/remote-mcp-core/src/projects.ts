@@ -1,15 +1,19 @@
 import { withBackupSourceProtection } from "../../../deploy/scripts/backup-source-protection.mjs";
 import {
+  revisionFontIds,
   ProjectDocumentState,
   ProjectOperations,
+  ProjectOutputRetention,
   ProjectStorage,
   type RendererDatabase,
   type RevisionHistoryRequest,
 } from "@latex-renderer/database";
 import { validateEntrypointPath } from "@latex-renderer/zip-validation";
 import type {
+  JobStatus,
   ProjectDocumentCondition,
   ProjectFinalVersionUpdate,
+  ProjectRetentionUpdate,
   RenderEngine,
 } from "@latex-renderer/contracts";
 import type { SavedRevisionDiffInput } from "@latex-renderer/contracts/renderer-mcp-definitions";
@@ -58,6 +62,30 @@ export class RemoteProjects {
       revisionId,
       value,
     );
+  }
+
+  projectOutputRetention(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    cursor?: string,
+  ) {
+    requireScope(identity.scopes, "mcp:read");
+    return new ProjectOutputRetention(
+      this.database,
+      this.artifactRetentionHours,
+    ).get(projectActor(identity), projectId, cursor);
+  }
+
+  updateProjectOutputRetention(
+    identity: RemoteMcpIdentity,
+    projectId: string,
+    input: ProjectRetentionUpdate,
+  ) {
+    requireScope(identity.scopes, "mcp:delete");
+    return new ProjectOutputRetention(
+      this.database,
+      this.artifactRetentionHours,
+    ).update(projectActor(identity), projectId, input, this.storageRoot);
   }
 
   projectFinalVersion(identity: RemoteMcpIdentity, projectId: string) {
@@ -256,6 +284,7 @@ export class RemoteProjects {
     description?: string,
     conditionsVersion?: number | null,
     idempotencyKey?: string,
+    fontIds?: readonly string[],
   ) {
     requireScope(identity.scopes, "mcp:render");
     const revision = await this.draftFiles.saveDraftRevision(
@@ -267,6 +296,7 @@ export class RemoteProjects {
       description,
       conditionsVersion,
       idempotencyKey,
+      fontIds,
     );
     return {
       id: revision.id,
@@ -276,6 +306,7 @@ export class RemoteProjects {
       entrypoint: revision.entrypoint,
       outputs: this.database.projects.renderOutputs(revision),
       engine: revision.engine,
+      fontIds: revisionFontIds(this.database, revision.id),
       ...(revision.authoring_profile && {
         authoringProfile: revision.authoring_profile,
       }),
@@ -363,6 +394,21 @@ export class RemoteProjects {
     );
   }
 
+  listJobs(
+    identity: RemoteMcpIdentity,
+    options: {
+      cursor?: string | undefined;
+      limit?: number | undefined;
+      status?: JobStatus | undefined;
+    },
+  ) {
+    requireScope(identity.scopes, "mcp:read");
+    return new ProjectOperations(this.database).history(
+      this.projectReader(identity),
+      { ...options, retentionHours: this.artifactRetentionHours },
+    );
+  }
+
   projectRevisionJobs(
     identity: RemoteMcpIdentity,
     projectId: string,
@@ -378,11 +424,16 @@ export class RemoteProjects {
     );
   }
 
-  createProject(identity: RemoteMcpIdentity, displayName: string) {
+  createProject(
+    identity: RemoteMcpIdentity,
+    displayName: string,
+    idempotencyKey?: string,
+  ) {
     requireScope(identity.scopes, "mcp:render");
     return new ProjectOperations(this.database).create(
       projectActor(identity),
       displayName,
+      idempotencyKey,
     );
   }
 
@@ -419,6 +470,7 @@ export class RemoteProjects {
       originalFilename: string;
       outputs: Array<"pdf" | "svg">;
       engine?: RenderEngine | undefined;
+      fontIds?: readonly string[] | undefined;
     },
   ) {
     requireScope(identity.scopes, "mcp:render");
@@ -434,6 +486,7 @@ export class RemoteProjects {
       entrypoint: revision.entrypoint,
       outputs: this.database.projects.renderOutputs(revision),
       engine: revision.engine,
+      fontIds: revisionFontIds(this.database, revision.id),
     };
   }
 }

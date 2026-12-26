@@ -6,8 +6,8 @@ description: Choisissez une configuration compatible, préparez l’hôte et ins
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "ce635d1af1e5"
-translatedFrom: "1dc566373d49"
+revision: "05661768190a"
+translatedFrom: "905c947f481a"
 ---
 
 ## Options d’installation {#現在の提供状況}
@@ -200,10 +200,17 @@ La configuration initiale prépare l’environnement de compilation. Pour ajoute
 
 | Réglage | Valeur recommandée |
 | --- | --- |
-| Image | `latest` (pour une étiquette à date fixe, choisissez-en une qui correspond à votre architecture) |
-| Languages | `collection-langenglish`, `collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off (désactivé par défaut) |
+| Mode de sélection | `latest` (pour une étiquette à date fixe, choisissez-en une qui correspond à votre architecture) |
+| Langue | `collection-langenglish`, `collection-langjapanese` |
+| Mises à jour automatiques ordinaires | `weekly` |
+
+**Mode de sélection → Date** · **Version** `2026-12-03-r2` (`-r2`–`-r99`). Les mises à jour ordinaires passeront en mode manuel. Seule une date sans suffixe permet de construire localement une image manquante. Cette option est activée par défaut. Avec `operator.managerBuilder=true`, une image de base publiée est nécessaire.
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- `n624-latex admin tex status` · `current.debianSnapshot`
+- `n624-latex admin tex history` · `n624-latex admin tex operation <id>`
+
+Choisissez `daily`, `weekly`, `monthly` ou `manual` pour les mises à jour ordinaires. Les étiquettes hebdomadaires et mensuelles restent fixes. Activer séparément les mises à jour de sécurité autorise les correctifs signés même en mode manuel ou avec une image épinglée. Consultez la gravité et les correctifs proposés avec `n624-latex admin tex status` et l’historique avec `n624-latex admin tex history`.
 
 - Seule l’**image de base** sans langues est téléchargée depuis le paquet public sur GHCR et épinglée par son empreinte. Le serveur construit une **image d’exécution** avec les langues sélectionnées et le code actuel du moteur de rendu. Une image locale de même configuration est réutilisée. Les images d’exécution ne sont pas publiées à l’extérieur.
 - La construction continue même si vous fermez le navigateur. Vérifiez ensuite l’environnement actif et les langues dans l’administration. Si le téléchargement échoue, vérifiez l’accès HTTPS à `ghcr.io` et la compatibilité de l’architecture.

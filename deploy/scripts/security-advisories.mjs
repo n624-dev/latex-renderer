@@ -2,7 +2,10 @@ import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { baseDigestIdentities } from "./ghcr-base-publication.mjs";
+import {
+  baseDigestIdentities,
+  isBaseRevisionTag,
+} from "./ghcr-base-publication.mjs";
 
 const project = "n624-dev/latex-renderer";
 const sourceRef = "refs/heads/main";
@@ -87,12 +90,16 @@ export function parseAdvisoryCatalog(contents, now = Date.now()) {
       matches(idPattern, entry?.id) &&
         !seen.has(entry.id) &&
         uniqueStrings(entry.cves, cvePattern, 100) &&
+        (!Object.hasOwn(entry, "severity") ||
+          ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"].includes(
+            entry.severity,
+          )) &&
         (!Object.hasOwn(entry, "fixedDigest") ||
           matches(digestPattern, entry.fixedDigest)) &&
         issued <= published &&
         expires > issued &&
         expires - issued <= maxLifetime,
-      "Invalid advisory identity, fixed digest, CVEs or lifetime",
+      "Invalid advisory identity, fixed digest, CVEs, severity or lifetime",
     );
     const { digests, snapshotRange } = entry.affected ?? {};
     requireValid(
@@ -301,8 +308,29 @@ export async function selectAndPrepareCandidate(
   prepare,
   onFailure,
   preferred,
+  snapshot,
 ) {
   const ordered = [...new Set(digests)].sort();
+  // Registry metadata is a ranking hint only. It cannot add a digest
+  // or bypass the signed coverage and native checks in prepare().
+  if (ordered.length > 1 && date(snapshot?.date)) {
+    try {
+      const registry = snapshot.registry();
+      const matches = (await registry.tags()).filter(
+        (tag) =>
+          tag === snapshot.date ||
+          (tag.startsWith(snapshot.date + "-r") && isBaseRevisionTag(tag)),
+      );
+      const same = new Set();
+      for (const tag of matches) {
+        const found = await registry.manifest(tag);
+        if (found) same.add(found.digest);
+      }
+      ordered.sort((a, b) => Number(same.has(b)) - Number(same.has(a)));
+    } catch {
+      // Retention or an unavailable tag listing must not block a signed fix.
+    }
+  }
   const preferredIndex = ordered.indexOf(preferred);
   if (preferredIndex >= 0) {
     ordered.splice(preferredIndex, 1);

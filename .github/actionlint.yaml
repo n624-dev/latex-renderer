@@ -1,0 +1,5 @@
+paths:
+  .github/workflows/renderer-image-notice.yml:
+    # actionlint 1.7.12 predates queue. base-image-scan.test.ts checks its value.
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\.'

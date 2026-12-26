@@ -37,7 +37,10 @@ async function rendererJob(fetcher: Fetcher, id: string, ticket: string) {
     error.status = response.status;
     throw error;
   }
-  return parseJobStatus(await response.json(), id);
+  const job = parseJobStatus(await response.json(), id);
+  if (job.errorCode === "BACKUP_INPUT_UNAVAILABLE")
+    job.errorMessage = appMessage("backupInputUnavailable");
+  return job;
 }
 
 export function jobTracker(

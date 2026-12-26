@@ -47,7 +47,7 @@
   "convertInBrowser": "Converti nel browser",
   "downloadClient": "Scarica client",
   "readGuides": "Leggi la documentazione",
-  "getStarted": "Inizia",
+  "getStarted": "Scegli come convertire",
   "homeSignIn": "Per usare il browser, accedi con l'account fornito dall'amministratore.",
   "webApp": "Uso nel browser",
   "aiIntegrations": "Integrazione IA",
@@ -121,5 +121,5 @@
   "renderStopped": "Il rendering è fermo o non è stato possibile verificarne lo stato.",
   "configError": "Impossibile verificare i metodi di accesso. Contatta l’amministratore.",
   "identityProvider": "Provider di identità",
-  "installHeading": "Installa la CLI"
+  "installHeading": "Installa il client da riga di comando"
 }

@@ -6,11 +6,13 @@ description: Skapa en PDF från en TeX- eller ZIP-fil och visa resultat från ti
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "3e573e8a7bd3"
-translatedFrom: "558ed87fc42a"
+revision: "133ead3e91a6"
+translatedFrom: "1fdb94c4ef7e"
 ---
 
 ## Skapa en PDF i webbläsaren {#ブラウザでpdfへ変換}
+
+**Nödstopp** — Nya förfrågningar, visningar och nedladdningar blockeras. Överföringar avbryts. Pågående jobb återgår till kön tills en administratör häver stoppet. Även vid ett kort stopp återgår förhandsvisningar, PDF-kontroller och dokumenttester till kön.
 
 1. Öppna [webbappen](/app/) och logga in på det sätt som administratören har angett.
 2. Välj filerna eller dra dem till sidan.
@@ -22,9 +24,13 @@ translatedFrom: "558ed87fc42a"
    - Före uppladdningen kontrollerar webbläsaren om det saknas filer. Om en fil saknas ser du vilken fil och rad som hänvisar till den. Välj **Lägg till fil** för att lägga den på rätt sökväg eller konvertera ändå. Kontrollen kan missa namn som skapats med makron.
 4. Klicka på **Konvertera till PDF**. När konverteringen är klar visas PDF-filen och förhandsvisningar av sidorna på resultatsidan.
 
+Välj en mapp eller ZIP och tryck på **Ladda upp utan att konvertera** för att spara en tillfällig Source utan att skapa projekt eller jobb. Du kan filtrera historiken efter status.
+
 Jobb med okänd status räknas in i gränsen på tre. Om dokument väntar väljer du **Skicka igen** när anslutningen är tillbaka. Webbläsaren fortsätter att kontrollera de godkända jobben.
 
 Välj en annan motor än LuaLaTeX under **Mål och utdataalternativ → Motor**. I [renderingsmiljön](/app/environment/) ser du vilka motorer som finns och om PDF, SVG och SVG-positioner har verifierats. pLaTeX och upLaTeX kräver den japanska språksamlingen på servern.
+
+**[Extra teckensnitt](/app/fonts/)** — Ange version, licensnamn och hela licenstexten vid uppladdning. Välj teckensnitt i konverteringsalternativen eller när du sparar en version i redigeraren. Bara administratörer kan dela dem. Kräver LuaLaTeX eller XeLaTeX. Variabla teckensnitt kräver LuaLaTeX. Högst 16 filer, totalt 64 MiB. Spara versionen för att använda teckensnitten i nästa förhandsvisning. Befintliga jobb behåller versionen. Inaktivering blockerar nya konverteringar. Det går inte att ta bort en version som används av jobb eller sparade versioner.
 
 ## Redigera ett dokument i webbläsaren {#ブラウザーで文書を編集する}
 
@@ -57,6 +63,12 @@ Till en början skapas bara PNG-förhandsvisningen av första sidan. Övriga sid
 - I **[Renderingsmiljö](/app/environment/)** kan du söka efter LaTeX-paket och typsnitt som finns på servern.
 
 Historiken uppdateras automatiskt. PDF, förhandsvisning och logg kan löpa ut separat. Utgångna konverteringar visas tills historikposten går ut. Raderade konverteringar försvinner. Läs originalmeddelandet vid fel. För sparade versioner öppnar länken med fil och rad redigeraren.
+
+Öppna en konvertering i historiken. Produktionsdetaljerna visar tiden per steg och markerar filer och teckensnitt som dokumentet angett. JSON-filen innehåller alla poster. Jämför två PDF-filer från samma projekt. Metadata, extraherad text och sidbilder kontrolleras separat. Okontrollerade delar räknas inte som lika. Öppna sidor med skillnader i båda förhandsvisningarna.
+
+Ägaren ser orsak och tidsgräns i konverteringen och projektet. Kontrollera i förhandsvisningen hur många resultat som upphör direkt innan du sparar ändringen.
+
+Öppna projektet för nya konverteringar eller detaljerna för ett enskilt oskyddat resultat. Ange ett heltal inom gränsen i **Lagringstid (timmar)** eller välj **Ärv lagringstid**. Resultatet ärver projektets lagringstid. På lagringssidan kan du inte ta bort slutversioner eller resultat som sparats separat.
 
 När resultatet har gått ut kan du försöka igen från historiken om ursprungliga indata och jobbet finns kvar och du fortfarande har behörighet att konvertera.
 

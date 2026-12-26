@@ -92,6 +92,7 @@ const auditTargetLabels: Readonly<Record<string, AdminMessage>> = {
   ...auditActorLabels,
   "auth-configuration": "authentication",
   application_update: "applicationUpdate",
+  font: "fonts",
   job: "jobs",
   oauth_client: "auditOauthClient",
   project: "auditProject",
@@ -125,7 +126,7 @@ export function createSystem(view: AdminView) {
   const { backups } = createBackups(view);
   const label = (key: AdminMessage) => esc(t(key));
   const panel = (key: AdminMessage, content: string) =>
-    `<section class="sec"><h2>${label(key)}</h2>${content}</section>`;
+    `<section class="sec"${key === "resourceStatus" ? ' id="storage"' : ""}><h2>${label(key)}</h2>${content}</section>`;
   const post = (path: string, value: object) =>
     request(path, { method: "POST", ...view.jsonBody(value) });
 
@@ -486,6 +487,8 @@ export function createSystem(view: AdminView) {
         }),
       );
     renderStatus(true);
+    const storage = out.querySelector("#storage");
+    if (storage && location.hash === "#storage") storage.scrollIntoView();
     live.watch("overview", sources, undefined, Date.now());
     function renderStatus(first: boolean) {
       const renderingLabels: Readonly<Record<string, string>> = {

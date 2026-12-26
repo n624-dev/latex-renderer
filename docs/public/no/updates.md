@@ -6,15 +6,15 @@ description: Installer en stabil versjon, kontroller resultatet og velg en gjeno
 navOrder: 68
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "99d11333ad8a"
-translatedFrom: "1295a972c17e"
+revision: "43ede1f6098c"
+translatedFrom: "a22060f56b6b"
 ---
 
 ## Før oppdatering {#更新する前に}
 
 | Hva vil du endre? | Hvor? |
 | --- | --- |
-| Serverapplikasjonen | **Administrasjon → Oppdateringer** |
+| Serverapplikasjonen | **Administrasjon → Programvareoppdateringer** |
 | TeX Live-versjon eller språk | **Administrasjon → TeX-miljø**. Se [Endre TeX-miljøet](/no/docs/self-hosting/#tex環境の初期設定). |
 | Lokal APT-pakke `n624-latex` | [Oppdater APT-pakken](/no/docs/client/#apt-版の更新) |
 

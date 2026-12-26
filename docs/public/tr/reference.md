@@ -4,10 +4,10 @@ category: İşletim ve geliştirme
 title: İşletim ve geliştirme başvuru kılavuzu
 description: İstemcinin çıktıları saklama ve kurtarma davranışını, MCP kimlik doğrulamasını ve geçiş işlemlerini inceleyin.
 navOrder: 90
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "981675ce3757"
-translatedFrom: "e55c8399e38c"
+revision: "6e0c817f4153"
+translatedFrom: "1734118f29ea"
 ---
 
 ## Çıktıları saklama ve kurtarma {#成果物の保存-復旧の仕様}
@@ -210,7 +210,7 @@ v1.7.4–v1.7.8 sürümlerinden yükseltirken önce ön denetimi çalıştırıp
 > - **Proje silme.** Silme işlemi kesinleştiğinde proje görünümden kalkar. Aynı işlem taslağı, revizyon değişiklik açıklamalarını, PDF inceleme notlarını ve hiçbir değişiklik ya da incelemenin başvurmadığı belge koşullarını siler. Başvurulan koşulların metniyle revizyon, inceleme ve denetim kayıtları saklanır. Planlı temizlik, 034 numaralı geçişten önce silinen projelere aynı işlemi her çalıştırmada en fazla 100 proje için uygular.
 > - **Girdi dosyaları ve kota.** Etkin revizyonların, taslakların veya saklanan işlerin kullandığı ZIP dosyaları süreleri dolduktan sonra da kalabilir. Süre dolduktan sonra etkin başvurular ve yedekleme koruması sona erdiğinde otomatik temizlik ZIP dosyasını silebilir. Yönetici izin verilen bir girdi silme isteğinde bulunursa dosyayı temizlik işlemi siler. Proje üst verileri kotaya dahil değildir. Girdi boyutu dosya silinene kadar kotaya dahildir.
 > - **Girdi veritabanı satırları.** Varsayılan olarak dosya silindikten 30 gün sonra satır temizlenebilir (`SOURCE_HISTORY_RETENTION_DAYS`). Temizlik her çalıştırmada en fazla 1.000 satır kaldırır. Silinmiş proje revizyonları ve süresi dolmamış yeniden istek kayıtları gibi başvurular satırın saklanmasını sağlar. Dosyası silinen satırlar kotayı kullanmaz.
-> - **Geri yükleme.** Kullanıcılar proje silme işlemini geri alamaz. Planlı yedekler veritabanını ve etkin revizyonlar, taslaklar ve devam eden önizlemelerin gerektirdiği ZIP dosyalarını içerir. Önceki yedekler saklandıkları sürece oluşturuldukları sırada mevcut olan verileri içerebilir.
+> - **Geri yükleme.** Kullanıcılar proje silme işlemini geri alamaz. Önceki yedekler saklandıkları sürece oluşturuldukları sırada mevcut olan verileri içerebilir. [Yedek oluşturma, doğrulama ve geri yükleme](/tr/docs/backups/)
 
 ## Arayüz dili {#表示言語}
 

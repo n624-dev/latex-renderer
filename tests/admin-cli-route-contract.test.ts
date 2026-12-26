@@ -175,6 +175,7 @@ it("offers every input of the Admin API operations that a command uses", () => {
   // Inputs with another name in the CLI, or that a command derives itself.
   const renamed: Record<string, string> = {
     ownerUserId: "user",
+    userId: "user",
     scopes: "scope",
     outputs: "svg",
     selector: "image",

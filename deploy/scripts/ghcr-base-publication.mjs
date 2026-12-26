@@ -54,6 +54,28 @@ function dateTag(value) {
   return value;
 }
 
+export const baseInputsLabel = "jp.n624.latex-renderer.base-inputs-sha256";
+const maxRevision = 99;
+
+// YYYY-MM-DD names the first Base of a TeX Live snapshot. YYYY-MM-DD-rN (N >= 2)
+// names a later Base of the same snapshot with other build inputs.
+export function parseBaseTag(value) {
+  const match = /^(202[67]-\d{2}-\d{2})(?:-r([2-9]|[1-9]\d))?$/.exec(
+    value ?? "",
+  );
+  if (!match)
+    throw new Error("A supported canonical date or revision is required");
+  return { date: dateTag(match[1]), revision: Number(match[2] ?? 1) };
+}
+
+export function isBaseRevisionTag(value) {
+  try {
+    return parseBaseTag(value).revision > 1;
+  } catch {
+    return false;
+  }
+}
+
 function descriptor(value) {
   if (
     !value ||
@@ -208,15 +230,38 @@ export function registryClient({
     bearer = data.token;
     return bearer;
   }
-  async function request(path, options = {}) {
+  async function request(path, { timeout = 30_000, ...options } = {}) {
     return fetchImpl(`https://ghcr.io/v2/${imagePath}/${path}`, {
       ...options,
       headers: {
         ...options.headers,
         Authorization: `Bearer ${await authorization()}`,
       },
-      signal: globalThis.AbortSignal.timeout(30_000),
+      signal: globalThis.AbortSignal.timeout(timeout),
       redirect: options.redirect ?? "error",
+    });
+  }
+  async function blob(digest, timeout = 30_000) {
+    const response = await request(`blobs/${digest}`, {
+      redirect: "manual",
+      timeout,
+    });
+    if (![302, 307].includes(response.status)) return response;
+    const location = new globalThis.URL(response.headers.get("location") ?? "");
+    if (
+      location.protocol !== "https:" ||
+      location.hostname !== "pkg-containers.githubusercontent.com" ||
+      location.port ||
+      location.username ||
+      location.password ||
+      location.hash
+    )
+      throw new Error("Unexpected registry blob redirect");
+    // The CDN URL is signed. Never forward the registry Bearer credential
+    // (or write Basic credential) to a different origin.
+    return fetchImpl(location, {
+      signal: globalThis.AbortSignal.timeout(timeout),
+      redirect: "error",
     });
   }
   return {
@@ -224,6 +269,7 @@ export function registryClient({
       if (
         !digestPattern.test(reference) &&
         !dateTagPattern.test(reference) &&
+        !isBaseRevisionTag(reference) &&
         !advisoryKeepTagPattern.test(reference) &&
         !periodTagExpiry(reference) &&
         reference !== "latest"
@@ -252,27 +298,7 @@ export function registryClient({
     },
     async config(digest) {
       if (!digestPattern.test(digest)) throw new Error("Invalid config digest");
-      let response = await request(`blobs/${digest}`, { redirect: "manual" });
-      if ([302, 307].includes(response.status)) {
-        const location = new globalThis.URL(
-          response.headers.get("location") ?? "",
-        );
-        if (
-          location.protocol !== "https:" ||
-          location.hostname !== "pkg-containers.githubusercontent.com" ||
-          location.port ||
-          location.username ||
-          location.password ||
-          location.hash
-        )
-          throw new Error("Unexpected registry config redirect");
-        // The CDN URL is signed. Never forward the registry Bearer credential
-        // (or write Basic credential) to a different origin.
-        response = await fetchImpl(location, {
-          signal: globalThis.AbortSignal.timeout(30_000),
-          redirect: "error",
-        });
-      }
+      const response = await blob(digest);
       if (!response.ok)
         throw new Error(`Registry config failed: HTTP ${response.status}`);
       const bytes = await boundedBody(response);
@@ -280,10 +306,36 @@ export function registryClient({
         throw new Error("Registry config digest mismatch");
       return JSON.parse(bytes);
     },
+    // Layer bytes for the caller to bound and verify against the descriptor.
+    async layer(digest) {
+      if (!digestPattern.test(digest)) throw new Error("Invalid layer digest");
+      const response = await blob(digest, 600_000);
+      if (!response.ok || !response.body)
+        throw new Error(`Registry layer failed: HTTP ${response.status}`);
+      return response.body;
+    },
+    async tags() {
+      const names = [];
+      for (let last; ;) {
+        const response = await request(
+          `tags/list?n=1000${last ? `&last=${encodeURIComponent(last)}` : ""}`,
+        );
+        if (!response.ok)
+          throw new Error(`Registry tag list failed: HTTP ${response.status}`);
+        const page = JSON.parse(await boundedBody(response)).tags;
+        if (!Array.isArray(page) || page.some((tag) => typeof tag !== "string"))
+          throw new Error("Invalid registry tag list");
+        names.push(...page);
+        if (!response.headers.get("link")) return names;
+        if (!page.length || page.at(-1) === last || names.length > 20_000)
+          throw new Error("Registry tag list did not advance");
+        last = page.at(-1);
+      }
+    },
     async put(tag, bytes) {
       if (!token) throw new Error("Registry writes require credentials");
       const keep = advisoryKeepTagPattern.test(tag);
-      if (!keep && tag !== "latest" && !periodTagExpiry(tag)) dateTag(tag);
+      if (!keep && tag !== "latest" && !periodTagExpiry(tag)) parseBaseTag(tag);
       const index = JSON.parse(bytes);
       const digest = hash(bytes);
       if (!keep || digest !== releasedAdvisoryDigest) {
@@ -327,15 +379,34 @@ function periodPinTagName(tag) {
   return `ghcr-period/${tag}`;
 }
 
-export function periodPinStore({
-  token,
-  commit,
-  fetchImpl = globalThis.fetch,
-}) {
+function revisionPinTagName(tag) {
+  if (!isBaseRevisionTag(tag)) throw new Error("Invalid Base revision tag");
+  return `ghcr-revision/${tag}`;
+}
+
+export function periodPinStore(options) {
+  return digestPinStore(periodPinTagName, options);
+}
+
+// A revision number keeps its digest after GHCR retention removes the tag, so
+// a later run never assigns the same number to another Base.
+export function revisionPinStore(options) {
+  return digestPinStore(revisionPinTagName, options);
+}
+
+// Daily has no suffix. Keep revisionPinStore strict for existing callers.
+function publicationPinStore(options) {
+  return {
+    ...revisionPinStore(options),
+    daily: digestPinStore((tag) => `ghcr-daily/${dateTag(tag)}`, options),
+  };
+}
+
+function digestPinStore(name, { token, commit, fetchImpl = globalThis.fetch }) {
   const tags = publicationTags({ token, commit, fetchImpl });
   return {
     async read(tag) {
-      const digest = await tags.read(periodPinTagName(tag));
+      const digest = await tags.read(name(tag));
       if (digest !== null && !digestPattern.test(digest))
         throw new Error(`Invalid period pin object for ${tag}`);
       return digest;
@@ -343,9 +414,23 @@ export function periodPinStore({
     claim(tag, digest) {
       if (!digestPattern.test(digest))
         throw new Error("Invalid period pin identity");
-      return tags.claim(periodPinTagName(tag), digest);
+      return tags.claim(name(tag), digest);
     },
   };
+}
+
+// A re-run keeps the commit of its first attempt. Only the current main may
+// decide that a published date needs a Base with other inputs.
+export async function requireCurrentMain({
+  token,
+  commit,
+  fetchImpl = globalThis.fetch,
+}) {
+  const head = await publicationTags({ token, commit, fetchImpl }).mainHead();
+  if (head !== commit)
+    throw new Error(
+      `A new Base revision requires the current main (${head}), but this run uses ${commit}. Start a new run on main`,
+    );
 }
 
 function publicationTags({ token, commit, fetchImpl }) {
@@ -366,6 +451,19 @@ function publicationTags({ token, commit, fetchImpl }) {
         signal: globalThis.AbortSignal.timeout(30_000),
       },
     );
+  }
+  async function mainHead() {
+    const response = await request("ref/heads/main");
+    if (!response.ok)
+      throw new Error(`Main branch lookup failed: HTTP ${response.status}`);
+    const ref = JSON.parse(await boundedBody(response));
+    if (
+      ref?.ref !== "refs/heads/main" ||
+      ref.object?.type !== "commit" ||
+      !gitSha.test(ref.object.sha ?? "")
+    )
+      throw new Error("Invalid main branch reference");
+    return ref.object.sha;
   }
   async function read(tagName) {
     const response = await request(`ref/tags/${tagName}`);
@@ -431,7 +529,7 @@ function publicationTags({ token, commit, fetchImpl }) {
       `Period pin creation failed for ${tagName}: HTTP ${created.status}`,
     );
   }
-  return { read, claim };
+  return { mainHead, read, claim };
 }
 
 // Archive the original OCI bytes. The reviewed index digest authenticates the
@@ -520,9 +618,77 @@ export function baseBindingArchive({
   };
 }
 
-export async function planBase(date, registry = registryClient()) {
+async function publishedInputs(found, registry) {
+  const inputs = new Set(
+    await Promise.all(
+      Object.values(basePlatforms(found.manifest)).map(async (platform) => {
+        const child = await registry.manifest(platform.digest);
+        if (child?.digest !== platform.digest || child.size !== platform.size)
+          throw new Error("Published native Base is missing");
+        const config = await registry.config(child.manifest.config?.digest);
+        return config.config?.Labels?.[baseInputsLabel];
+      }),
+    ),
+  );
+  return inputs.size === 1 ? [...inputs][0] : null;
+}
+
+// Reuse the newest Base of this snapshot while its build inputs match. Other
+// inputs get the next free revision, and no published tag is rewritten.
+// authorizeRevision can refuse a new revision. Reuse does not need it.
+export async function planBase(
+  date,
+  registry = registryClient(),
+  { inputs, pins, authorizeRevision, requireLabeledInputs = false } = {},
+) {
   dateTag(date);
-  const found = await registry.manifest(date);
+  if (inputs === undefined)
+    return { ...(await planTag(date, registry)), tag: date };
+  if (!/^[a-f0-9]{64}$/.test(inputs))
+    throw new Error("Invalid Base build inputs");
+  let newest = await registry.manifest(date);
+  let tag = date;
+  const recorded = await pins?.daily?.read(date);
+  if (recorded && newest && newest.digest !== recorded)
+    throw new Error(`${date} does not match its recorded Daily pin`);
+  let used = Boolean(newest || recorded);
+  let next;
+  for (let revision = 2; next === undefined; revision += 1) {
+    if (revision > maxRevision)
+      throw new Error(`No Base revision is left for ${date}`);
+    const candidate = `${date}-r${revision}`;
+    const found = await registry.manifest(candidate);
+    const pinned = await pins.read(candidate);
+    if (found && found.digest !== pinned)
+      throw new Error(`${candidate} does not match its recorded revision pin`);
+    if (found) [newest, tag] = [found, candidate];
+    if (found || pinned) used = true;
+    else next = candidate;
+  }
+  if (newest) {
+    const published = indexTypes.includes(newest.manifest.mediaType)
+      ? await publishedInputs(newest, registry)
+      : undefined;
+    // A Base from before input labels keeps its former date-only identity.
+    if (
+      (!requireLabeledInputs && published === undefined) ||
+      published === inputs
+    )
+      return { ...(await planTag(tag, registry)), tag, inputs: published };
+  }
+  if (used) await authorizeRevision?.();
+  return {
+    mode: "create",
+    digest: "",
+    architectures,
+    manifests: {},
+    tag: used ? next : date,
+    inputs,
+  };
+}
+
+async function planTag(tag, registry) {
+  const found = await registry.manifest(tag);
   if (!found)
     return { mode: "create", digest: "", architectures, manifests: {} };
   if (indexTypes.includes(found.manifest.mediaType))
@@ -589,6 +755,13 @@ export async function nativeBaseDigest(
 function identity(expected) {
   dateTag(expected.date);
   if (
+    expected.tag !== undefined &&
+    parseBaseTag(expected.tag).date !== expected.date
+  )
+    throw new Error("Base tag does not match its snapshot");
+  if (expected.inputs !== undefined && !/^[a-f0-9]{64}$/.test(expected.inputs))
+    throw new Error("Invalid Base build inputs");
+  if (
     !/^[a-f0-9]{128}$/.test(expected.installer ?? "") ||
     !/^[a-f0-9]{40}$/.test(expected.commit ?? "") ||
     !/^\d+$/.test(expected.runId ?? "") ||
@@ -605,6 +778,8 @@ function identity(expected) {
     commit: expected.commit,
     runId: expected.runId,
     attempt: expected.attempt,
+    ...(expected.tag === undefined ? {} : { tag: expected.tag }),
+    ...(expected.inputs === undefined ? {} : { inputs: expected.inputs }),
   };
 }
 
@@ -622,6 +797,8 @@ export function verifyBaseConfig(config, arch, expected) {
       expected.canonical ||
     labels["jp.n624.latex-renderer.texlive.installer-sha512"] !==
       expected.installer ||
+    (expected.inputs !== undefined &&
+      labels[baseInputsLabel] !== expected.inputs) ||
     labels["jp.n624.latex-renderer.runtime-kind"] ||
     labels["jp.n624.latex-renderer.languages"]
   )
@@ -668,12 +845,17 @@ export async function publishBase(
   expected,
   registry = registryClient(),
   archive,
+  pins,
 ) {
   const bytes = publicationIndex(records, expected),
     digest = hash(bytes);
+  const tag = expected.tag ?? expected.date;
+  const revision = isBaseRevisionTag(tag);
+  if (revision && !pins)
+    throw new Error("A Base revision requires its pin store");
   // All jobs use the same workflow concurrency group. A changed date tag is
   // never repaired/overwritten; require a fresh run and revalidation instead.
-  const before = await registry.manifest(expected.date);
+  const before = await registry.manifest(tag);
   if (before) {
     const platforms = basePlatforms(before.manifest);
     for (const record of records)
@@ -685,6 +867,15 @@ export async function publishBase(
         })
       )
         throw new Error("Immutable date changed since validation");
+    if (revision && (await pins.read(tag)) !== before.digest)
+      throw new Error(`${tag} does not match its recorded revision pin`);
+    if (
+      !revision &&
+      pins?.daily &&
+      ((await pins.daily.read(tag)) ??
+        (await pins.daily.claim(tag, before.digest))) !== before.digest
+    )
+      throw new Error(`${tag} does not match its recorded Daily pin`);
     await archive?.save(before.bytes, registry);
     return before.digest;
   }
@@ -703,13 +894,16 @@ export async function publishBase(
       expected,
     );
   }
-  if (await registry.manifest(expected.date))
+  if (await registry.manifest(tag))
     throw new Error(
       "Immutable date appeared during publication; retry validation",
     );
   await archive?.save(bytes, registry);
-  await registry.put(expected.date, bytes);
-  await confirmTag(expected.date, digest, registry, sleep);
+  const assignments = revision ? pins : pins?.daily;
+  if (assignments && (await assignments.claim(tag, digest)) !== digest)
+    throw new Error(`${tag} is already recorded for another Base`);
+  await registry.put(tag, bytes);
+  await confirmTag(tag, digest, registry, sleep);
   return digest;
 }
 
@@ -904,7 +1098,7 @@ export async function verifyPeriodTag(tag, registry, pins, inventoryDigest) {
 
 export async function promoteBase(
   digest,
-  date,
+  published,
   registry,
   pins,
   pause = sleep,
@@ -912,11 +1106,11 @@ export async function promoteBase(
 ) {
   if (!digestPattern.test(digest ?? ""))
     throw new Error("A verified index digest is required");
-  const tag = dateTag(date);
+  parseBaseTag(published);
   const index = await registry.manifest(digest);
   if (
     index?.digest !== digest ||
-    (await registry.manifest(tag))?.digest !== digest
+    (await registry.manifest(published))?.digest !== digest
   )
     throw new Error("Dated Base identity changed before promotion");
   basePlatforms(index.manifest);
@@ -961,14 +1155,31 @@ async function main() {
     commit: process.env.GITHUB_SHA,
     runId: process.env.GITHUB_RUN_ID,
     attempt: process.env.BASE_VALIDATION_ATTEMPT,
+    tag: process.env.BASE_TAG || undefined,
+    inputs: process.env.BASE_INPUTS || undefined,
   };
   if (verb === "plan") {
     const validationAttempt = process.env.GITHUB_RUN_ATTEMPT;
     if (!/^[1-9]\d*$/.test(validationAttempt ?? ""))
       throw new Error("Invalid source validation attempt");
-    const plan = await planBase(argument);
+    const plan = await planBase(argument, registryClient(), {
+      inputs: expected.inputs,
+      pins: publicationPinStore({ token: process.env.GITHUB_TOKEN }),
+      requireLabeledInputs: Boolean(process.env.VERIFY_CVES),
+      // A run that does not publish may also test other inputs from a branch.
+      authorizeRevision:
+        process.env.PUBLISH_REQUESTED === "false"
+          ? undefined
+          : () =>
+              requireCurrentMain({
+                token: process.env.GITHUB_TOKEN,
+                commit: expected.commit,
+              }),
+    });
     for (const [key, value] of Object.entries({
       mode: plan.mode,
+      tag: plan.tag,
+      inputs: plan.inputs ?? "",
       digest: plan.digest,
       architectures: JSON.stringify(plan.architectures),
       validation_attempt: validationAttempt,
@@ -1015,12 +1226,16 @@ async function main() {
         token: process.env.GHCR_TOKEN,
         commit: expected.commit,
       }),
+      publicationPinStore({
+        token: process.env.GHCR_TOKEN,
+        commit: expected.commit,
+      }),
     );
     await appendFile(process.env.GITHUB_OUTPUT, `digest=${digest}\n`);
   } else if (verb === "promote") {
     await promoteBase(
       argument,
-      expected.date,
+      expected.tag ?? expected.date,
       registryClient({
         actor: process.env.GHCR_ACTOR,
         token: process.env.GHCR_TOKEN,

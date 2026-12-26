@@ -6,15 +6,15 @@ description: 정식 버전을 적용하고 결과를 확인하며 실패 시 복
 navOrder: 68
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "e40cf6c3e971"
-translatedFrom: "1295a972c17e"
+revision: "d3d789fba0c4"
+translatedFrom: "a22060f56b6b"
 ---
 
 ## 업데이트하기 전에 {#更新する前に}
 
 | 변경할 대상 | 변경 위치 |
 | --- | --- |
-| 서버 애플리케이션 | **관리 → 업데이트** |
+| 서버 애플리케이션 | **관리 → 소프트웨어 업데이트** |
 | TeX Live 버전 또는 언어 | **관리 → TeX 환경**. [TeX 환경 변경](/ko/docs/self-hosting/#tex環境の初期設定) 참고 |
 | 로컬 APT 패키지 `n624-latex` | [APT 패키지 업데이트](/ko/docs/client/#apt-版の更新) |
 

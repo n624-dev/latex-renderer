@@ -240,7 +240,7 @@ it.each([
 
 describe("admin system status and dashboard contract", () => {
   it.each([
-    [undefined, undefined, true, "正常", "通常運転", "稼働中", undefined],
+    [undefined, undefined, true, "要確認", "緊急停止", "稼働中", undefined],
     ["normal", undefined, true, "正常", "通常運転", "稼働中", undefined],
     ["normal", "running", true, "正常", "通常運転", "稼働中", undefined],
     [
@@ -335,7 +335,7 @@ describe("admin system status and dashboard contract", () => {
         const status = JSON.parse(
           JSON.stringify(await service.status()),
         ) as Awaited<ReturnType<AdminSystemService["status"]>>;
-        expect(status.maintenance).toBe(maintenance ?? "normal");
+        expect(status.maintenance).toBe(maintenance ?? "lockdown");
         expect(status.worker).toBe(worker ?? "running");
         expect(status.worker).toBe(status.rendering.mode);
         expect(JSON.stringify(status)).not.toMatch(/value_json|updated_by/);

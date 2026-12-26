@@ -6,18 +6,21 @@ description: 了解定期备份与更新恢复点的区别，验证备份并恢�
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "02e1a1003c68"
-translatedFrom: "cfd924a080db"
+revision: "99cdfe249be5"
+translatedFrom: "f1d099eddcad"
 ---
 
 ## 备份包含哪些内容 {#何が保存されるか}
 
+定期备份包含长期保留的 PDF 和 SVG 原件。删除在线文件后，已有备份仍会保留到期。
+
 | 类型 | 内容 | 主要用途 |
 | --- | --- | --- |
-| **定期备份** | SQLite 数据库以及有效版本、草稿和处理中的预览所引用的输入 ZIP | 日常保护数据库、已保存的项目和正在编辑的文档 |
+| **定期备份** | SQLite 数据库以及有效版本、草稿和处理中的预览所引用的输入 ZIP、项目长期保留的 PDF 和 SVG | 日常保护数据库、已保存的项目和正在编辑的文档 |
 | **更新恢复点** | 更新前的 SQLite、全部应用存储和原版本信息 | 调查更新失败原因并恢复更新前的状态 |
 | **主机配置的单独备份** | `/etc/latex-renderer/` 等配置文件、私钥、TLS 证书和 Akebi 状态等 | 主机故障后重建服务器 |
 
+- 恢复预览中的 `finalFiles` 对每个文件只计数一次。
 - 从定期备份恢复后，请在编辑器中打开项目重新生成预览。临时作业的输出文件和工作缓存不在定期备份范围内。
 - 请单独备份主机配置、证书和备份解密密钥（age identity）。**加密备份与解密密钥应分别存放在不同的安全位置，以免同一故障造成两者同时丢失。**
 
@@ -58,6 +61,8 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 ```
 
 显示 `restore_test.completed` 即表示验证完成。测试会在临时目录解压并校验 SQLite 与输入 ZIP 的一致性。较新的备份可通过 `application.version` 和 `application.commit` 确认创建备份的版本。对于 `application: null` 的旧备份，请从自己的记录中查找当时使用的版本。已转移到外部存储的备份也可从保存位置取回验证。
+
+- `projectFinalArtifactCount` — 项目长期保留的 PDF 和 SVG
 
 ## v1.7.2 · 保存副本 {#save-172}
 
@@ -106,12 +111,31 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (预检前) · `sudo /usr/local/bin/node /usr
 
 ## 恢复数据 {#データを復旧する場合}
 
+**从备份恢复** · `sudo n624-latex server setup --cui`
+
+只使用来自可信位置的本地归档。用 `age` 解密并检查完整性，无法证明归档由谁创建。
+
+将替换数据库、账户、任务和输入文件。较新的更改及备份之外的文件都会丢失。 在服务器上指定同一版本的本地备份文件名。检查 `lostOrChanged`，然后用 `approval` 的值替换 `ID`。中断后运行 `recover`。解除锁定前请检查访问权限。
+
+`server restore` 会从与数据库相同的备份中恢复已验证的注册字体，替换 `storage/fonts/`。如果旧备份不含字体，预览会显示 `restoreFonts: false`，并保留当前字体。
+
+`BACKUP_INPUT_UNAVAILABLE` — 备份中缺少输入文件，任务已取消。
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
+
 备份时间点之后的更改会丢失。此版本不支持单独回滚应用。如需回滚数据，请先在测试主机演练。
 
 1. **确定目标并保存现状。** 找出目标备份，并确定与其数据库模式兼容的应用版本。操作生产环境前，单独保存现有数据库、存储和配置。
 2. **停止服务。** 在共享管理锁保护下，停止所有写入数据库或存储的服务和定时器，以免与更新或定期清理冲突。
 3. **解压并验证。** 将归档解密、解压至空的私有工作目录，验证完整性。使用更新恢复点时还要将 root 管理的 `summary.json` 与内部清单核对。
-4. **恢复至相同时间点。** SQLite 与输入和输出存储必须来自**同一恢复点**。从定期备份恢复时，将输入 ZIP 放在已恢复数据库记录且已验证的 `storage_key` 位置。应用版本、配置文件、所有者和权限也应匹配。
-5. **启动并验证。** 启动服务，验证登录、已保存项目的重新转换、输出下载和再次执行备份。如果审计日志因输出位置不一致停止导出，请参见[恢复审计日志](/zh-CN/docs/reference/#監査ログの復旧)。
+4. **恢复至相同时间点。** SQLite 与输入和输出存储必须来自**同一恢复点**。从定期备份恢复时，将输入 ZIP 放在已恢复数据库记录且已验证的 `storage_key` 位置。应用版本、配置文件、所有者和权限也应匹配。 将 `projectFinalArtifacts` 中的每个文件恢复到存储根目录下已验证的 `storagePath`。
+5. **恢复已注册的字体。** 将 `manifest.fonts` 中的每个字体文件恢复到已验证的 `storagePath`，该路径相对于存储根目录。所有者和权限应与其他存储文件一致。如果旧备份不含字体，请保留 `storage/fonts/` 原样。
+6. **启动并验证。** 启动服务，验证登录、已保存项目的重新转换、输出下载和再次执行备份。如果审计日志因输出位置不一致停止导出，请参见[恢复审计日志](/zh-CN/docs/reference/#監査ログの復旧)。
 
 参见[运行环境的备份格式和验证条件](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries)及[更新恢复点设计](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md)。

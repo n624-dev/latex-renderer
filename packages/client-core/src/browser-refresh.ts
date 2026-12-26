@@ -133,12 +133,12 @@ export function startRefresh(options: RefreshOptions) {
     }
   }
   function focus() {
-    if (
-      (options.mode === "return" || options.onFocus) &&
-      !document.hidden &&
-      !active
-    )
-      schedule(0);
+    if (document.hidden) return;
+    // A read begun before focus can miss an edit made in another tab.
+    // Return-only screens have no periodic pass to pick it up later.
+    if (active) {
+      if (options.mode === "return") queued = true;
+    } else if (options.mode === "return" || options.onFocus) schedule(0);
   }
   function activity() {
     const idle = Date.now() - lastActivity >= idleMs;
@@ -157,8 +157,10 @@ export function startRefresh(options: RefreshOptions) {
   ) {
     active = undefined;
     if (stopped || document.hidden) return;
-    if (queued) return schedule(0);
-    if (generation !== version) return;
+    if (generation !== version) {
+      if (queued) schedule(0);
+      return;
+    }
     const idle = Date.now() - lastActivity >= idleMs;
     if (error) {
       failures++;
@@ -182,7 +184,8 @@ export function startRefresh(options: RefreshOptions) {
     steady = changed && options.mode !== "progress" ? 0 : steady + 1;
     // A deferred value has to reach the screen without another return to it.
     const delay = interval(options.mode, steady) || (deferred ? 2000 : 0);
-    if (delay) {
+    if (queued) schedule(0);
+    else if (delay) {
       const normal = (idle ? minute : delay) * (0.95 + Math.random() * 0.1);
       schedule(Math.max(options.minimumDelay?.() ?? 0, normal));
     }

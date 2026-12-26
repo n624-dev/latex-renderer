@@ -59,6 +59,7 @@ const writers = [
 const maintenance = ["backup", "cleanup", "audit-export"].map(
   (name) => `latex-renderer-${name}.service`,
 );
+export { timers, writers, maintenance, rawSystemctl, restoreUnits };
 const units = [...timers, ...writers, "latex-renderer-status.socket"];
 function validateJournal(value) {
   if (

@@ -322,6 +322,13 @@ const cases: Record<string, Case | null> = {
     `max_queue_length ${reason}`,
   ),
   backup: null,
+  notifications: null,
+  "notifications list": api("GET /notifications?all=true", "--all"),
+  "notifications get": api("GET /notifications/fixture", "fixture"),
+  "notifications seen": api(
+    "POST /notifications/fixture/seen",
+    "fixture --yes",
+  ),
   "backup status": api("GET /backups/status"),
   "backup create": api("POST /backups/create"),
   "backup verify": api("POST /backups/verify"),
@@ -350,6 +357,7 @@ const cases: Record<string, Case | null> = {
     "POST /tex-environment/update-policy",
     `--normal monthly --security off ${reason}`,
   ),
+  "tex history": api("GET /tex-environment/operations"),
   "tex operation": api(
     `GET /tex-environment/operations/${tex}`,
     tex,
@@ -471,6 +479,7 @@ async function fixture(
         "POST /tex-environment/apply",
         "POST /tex-environment/rollback",
         "PATCH /system/config",
+        "POST /system/config/reset",
       ].includes(call)
     ) {
       let body = "";
@@ -600,6 +609,16 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
       expect(command.description(), path).not.toBe("");
       expect(help, path).toContain(command.description());
       expect(help, path).toContain("Example: n624-latex admin");
+      if (
+        [
+          "system config preview",
+          "system config set",
+          "system config reset",
+        ].includes(path)
+      )
+        expect(help, path).toContain("--user <id>");
+      if (path === "maintenance enable")
+        expect(help, path).toContain("lockdown");
       for (const option of command.options.filter((item) => item.mandatory))
         expect(help, path).toContain(option.flags);
       if (command.options.some((item) => item.mandatory))
@@ -632,6 +651,10 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
         expect(texBodies.splice(0)).toEqual([
           { key: "max_queue_length", value: 40, reason: "Maintenance" },
         ]);
+      if (path === "system config reset")
+        expect(texBodies.splice(0)).toEqual([
+          { key: "max_queue_length", reason: "Maintenance" },
+        ]);
       if (path === "tex policy")
         expect(texBodies.splice(0)).toEqual([
           {
@@ -640,7 +663,7 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
             reason: "Maintenance",
           },
         ]);
-      if (path === "tex apply")
+      if (path === "tex apply") {
         expect(texBodies.splice(0)).toEqual([
           {
             selector: { mode: "latest", value: null },
@@ -651,6 +674,38 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
             reason: "Maintenance",
           },
         ]);
+        for (const [image, mode, value] of [
+          ["2026-12-03", "date", "2026-12-03"],
+          ["2026-12-03-r2", "revision", "2026-12-03-r2"],
+          ["weekly:2026-W49", "weekly", "2026-W49"],
+          ["monthly:2026-12", "monthly", "2026-12"],
+        ] as const) {
+          const applied = await invoke([
+            ...names,
+            "--image",
+            image,
+            ...args.slice(2),
+            "--json",
+          ]);
+          expect(applied.code, applied.stderr).toBe(0);
+          expect(texBodies.splice(0)).toMatchObject([
+            { selector: { mode, value } },
+          ]);
+        }
+        for (const image of ["2026-12-03-r1", "monthly:2026-13"]) {
+          const rejected = await invoke([
+            ...names,
+            "--image",
+            image,
+            ...args.slice(2),
+            "--json",
+          ]);
+          expect(JSON.parse(rejected.stderr)).toMatchObject({
+            error: { code: "INVALID_IMAGE_SELECTOR" },
+          });
+        }
+        requests.splice(0);
+      }
       if (path === "tex rollback")
         expect(texBodies.splice(0)).toEqual([
           { overrideSecurityUpdate: true, reason: "Maintenance" },
@@ -680,6 +735,18 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
         ]);
       } else expect(invoked.stderr, path).toBe("");
     }
+    const stop = await invoke([
+      "maintenance",
+      "enable",
+      "--mode",
+      "lockdown",
+      "--reason",
+      "Maintenance",
+      "--yes",
+    ]);
+    expect(stop.code, stop.stderr).toBe(0);
+    expect(stop.stdout).toContain("lockdown");
+    expect(requests.splice(0)).toEqual(["POST /system/maintenance/enable"]);
     const preview = await invoke([
       "system",
       "config",
@@ -698,6 +765,62 @@ it("audits every registered command for help and a non-TTY JSON invocation", asy
     expect(requests.splice(0)).toEqual([retentionPreviewRequest]);
     expect(await readFile(destination, "utf8")).toBe("fixture PDF");
   });
+});
+
+it("sends the user scope for a retention preview, update and reset", async () => {
+  await fixture(
+    async (env, _path, requests, bodies) => {
+      const args = [
+        "source_retention_hours",
+        "36",
+        "--user",
+        "user_1",
+        "--json",
+      ];
+      expect(
+        (await run(["system", "config", "preview", ...args], env)).code,
+      ).toBe(0);
+      expect(
+        (
+          await run(
+            ["system", "config", "set", ...args, "--reason", "review", "--yes"],
+            env,
+          )
+        ).code,
+      ).toBe(0);
+      const reset = await run(
+        [
+          "system",
+          "config",
+          "reset",
+          "source_retention_hours",
+          "--user",
+          "user_1",
+          "--reason",
+          "review",
+          "--yes",
+          "--json",
+        ],
+        env,
+      );
+      expect(reset.code, reset.stderr).toBe(0);
+      expect(requests).toEqual([
+        "GET /system/config/preview?key=source_retention_hours&value=36&userId=user_1",
+        "PATCH /system/config",
+        "POST /system/config/reset",
+      ]);
+      expect(bodies).toEqual([
+        {
+          key: "source_retention_hours",
+          value: 36,
+          userId: "user_1",
+          reason: "review",
+        },
+        { key: "source_retention_hours", userId: "user_1", reason: "review" },
+      ]);
+    },
+    (_call, res) => send(res, { ...retentionPreview, userId: "user_1" }),
+  );
 });
 
 it("shows localized configured and capped retention durations", async () => {

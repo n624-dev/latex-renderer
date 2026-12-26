@@ -6,8 +6,8 @@ description: 지원되는 서버 구성과 준비 사항을 확인하고 초기 
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "567526e0d44a"
-translatedFrom: "1dc566373d49"
+revision: "fe253fcb3e8e"
+translatedFrom: "905c947f481a"
 ---
 
 ## 설치 옵션 {#現在の提供状況}
@@ -200,10 +200,17 @@ ZFS, Btrfs, 외부 스토리지를 사용할 때는 root가 소유하고 그룹�
 
 | 항목 | 권장값 |
 | --- | --- |
-| Image | `latest`(날짜 고정 태그를 사용하려면 호스트 아키텍처 지원 버전을 지정) |
-| Languages | `collection-langenglish`, `collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off(기본 비활성) |
+| 선택 방식 | `latest`(날짜 고정 태그를 사용하려면 호스트 아키텍처 지원 버전을 지정) |
+| 언어 | `collection-langenglish`, `collection-langjapanese` |
+| 일반 자동 업데이트 | `weekly` |
+
+**선택 방식 → 날짜** · **버전** `2026-12-03-r2` (`-r2`–`-r99`). 적용하면 일반 업데이트가 수동으로 바뀝니다. 날짜만 지정한 경우에만 이미지가 없을 때 로컬에서 빌드할 수 있습니다. 기본값은 켜짐입니다. `operator.managerBuilder=true`인 경우에는 게시된 기본 이미지가 필요합니다.
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- `n624-latex admin tex status` · `current.debianSnapshot`
+- `n624-latex admin tex history` · `n624-latex admin tex operation <id>`
+
+일반 업데이트는 `daily`, `weekly`, `monthly`, `manual` 중에서 선택합니다. 주간 및 월간 태그는 고정됩니다. 보안 업데이트를 별도로 허용하면 수동 모드나 고정 이미지에도 서명된 수정 버전을 적용할 수 있습니다. 심각도와 수정 후보는 `n624-latex admin tex status`로, 작업 기록은 `n624-latex admin tex history`로 확인합니다.
 
 - 공개 GHCR 패키지에서 받는 것은 언어를 포함하지 않는 **기본 이미지**뿐이며 받은 뒤 다이제스트로 고정합니다. 서버에서 선택한 언어와 현재 렌더러 코드를 더해 **런타임 이미지**를 빌드합니다. 동일 구성의 로컬 런타임이 있으면 재사용하며 런타임은 외부에 공개하지 않습니다.
 - 브라우저를 닫아도 빌드는 계속됩니다. 완료 후 관리 화면에서 활성 런타임과 언어를 확인하세요. 가져오기 실패 시 `ghcr.io` HTTPS 연결 및 지원 아키텍처를 확인합니다.

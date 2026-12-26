@@ -949,7 +949,12 @@ export function createJobs({
     async function recoverPreview(url: string, isCurrent: () => boolean) {
       for (let attempt = 0; attempt < 5 && isCurrent(); attempt++) {
         const response = await fetchArtifactResponse(url);
-        if (!isCurrent() || (response.status === 503 && attempt < 4)) {
+        if (
+          !isCurrent() ||
+          (response.status === 503 &&
+            response.headers.get("X-Renderer-Error") !== "LOCKDOWN" &&
+            attempt < 4)
+        ) {
           await response.body?.cancel();
           if (isCurrent())
             await new Promise((resolve) => setTimeout(resolve, 2000));

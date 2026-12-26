@@ -6,8 +6,8 @@ description: Scegli i file da inviare, controlla i limiti e configura modelli e 
 navOrder: 50
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "6d63e644d7ab"
-translatedFrom: "c13ad4f9bc51"
+revision: "ab505bd25fc8"
+translatedFrom: "d3f1ea8ca9cd"
 ---
 
 ## Struttura del progetto {#構成}
@@ -62,7 +62,7 @@ pLaTeX e upLaTeX richiedono la raccolta giapponese. `fontspec` funziona con LuaL
 
 I documenti convertiti nell’applicazione web (`/app/`) vengono salvati nei progetti.
 
-- **Registrazione automatica delle revisioni.** Ogni nuova combinazione di contenuto, documento principale, motore e formati di output viene salvata come revisione del progetto. Le revisioni precedenti restano nella cronologia.
+- **Registrazione automatica delle revisioni.** Ogni nuova combinazione di contenuto, documento principale, motore e formati di output viene salvata come revisione del progetto. Le revisioni precedenti restano nella cronologia. Anche la modifica dei caratteri selezionati o del profilo di creazione genera una nuova revisione.
 - **Convertire una revisione precedente.** Fai clic su **Converti di nuovo** per usare il documento e il motore salvati. Se cambi il formato di output in questa fase, il risultato viene aggiunto alla cronologia delle conversioni della stessa revisione.
 - **Condivisione ed eliminazione.** Applicazione web, CLI, API HTTP e MCP condividono progetti e revisioni dell’utente. Eliminare un progetto ne nasconde la registrazione. Gli input e gli output esistenti vengono rimossi secondo i tempi di conservazione. Per un’eliminazione completa e immediata contatta l’amministratore. Gli input referenziati da revisioni attive concorrono alla quota dell’utente. Consulta [Condivisione e conservazione](/it/docs/reference/#保存プロジェクトの共有-保持).
 
@@ -70,11 +70,39 @@ Dal menu della revisione (…) consulta le conversioni e scegli la versione fina
 
 **[Spazio e pulizia revisioni](/app/storage/)** · Se serve spazio, scegli un progetto e rimuovi le vecchie revisioni. Le revisioni spariscono subito e per sempre. Lo spazio si libera dopo la scadenza e la fine della protezione dei backup.
 
+### Cambia la conservazione dei risultati {#project-output-retention}
+
+`hours` imposta la durata per i nuovi lavori. `inherit` ripristina il valore predefinito attuale. Con `target`, controlla `plan.job` prima di modificare un lavoro. Ridurre la durata può farlo scadere subito.
+
+```json
+{"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
+```
+
+La modalità vale per i nuovi lavori. I risultati protetti restano fino alla rimozione della protezione. La versione finale resta in ogni modalità. Un errore o un successo parziale non sostituisce l’ultimo successo. Solo i risultati conservati entrano nel backup. Log e anteprime scadono separatamente.
+
+- `timed` — A tempo
+- `final` — Solo versione finale (predefinita)
+- `latest` — Tra i lavori riusciti con la stessa regola si conserva l’ultimo accettato. Un lavoro precedente che termina dopo mantiene la scadenza originale. `immediate=true` — Al successo di un lavoro più recente, il risultato precedente viene messo in coda per l’eliminazione, salvo se è la versione finale o ha una revisione PDF.
+- `all` — Tutti i successi
+- `individual` — Applica `individual` prima di usare `pin`. Puoi usare `release` in qualsiasi modalità.
+
+Se l’amministratore blocca le nuove conservazioni a lungo termine, la modalità attuale resta visibile. Puoi passare a `timed` o `final` e revocare le conservazioni esistenti.
+
+Controlla e spiega gli effetti. Ripeti con `planHash` solo dopo la conferma. La rimozione della protezione può causare la scadenza immediata. `release-all` rimuove tutte le protezioni aggiuntive. La versione finale resta protetta.
+
+`{"change":"release-all"}` — Prima di eliminare il progetto, controlla i totali di tutte le pagine in `plan.releaseAll`. Vedrai i lavori (`count`), i byte (`bytes`) e i lavori che scadono subito (`expireNow`). La modalità resta invariata. Se la selezione cambia, ripeti l’anteprima.
+
+`GET` / `PATCH` — `/api/v1/projects/{projectId}/output-retention`, `/app/api/v1/projects/{id}/output-retention`.
+
+```json
+{"change":"pin","target":{"revisionId":"…","jobId":"…"}}
+```
+
 ### Versione finale di un progetto {#project-final-version}
 
-Il proprietario può contrassegnare come versione finale un lavoro concluso di una specifica revisione salvata, purché il PDF pubblicato non sia scaduto. Il PDF e gli SVG pubblicati restano disponibili senza scadenza finché il lavoro è selezionato. Rimuovi la selezione prima di eliminare il progetto o il lavoro selezionato. Rimuoverla o sostituirla ripristina la scadenza originale del lavoro precedente, che potrebbe essere già passata.
+Il proprietario può contrassegnare come versione finale un lavoro concluso di una specifica revisione salvata, purché il PDF pubblicato non sia scaduto. Il PDF e gli SVG pubblicati restano disponibili senza scadenza finché il lavoro è selezionato. Le protezioni separate restano attive se cambi la versione finale. Rimuovi entrambe prima di eliminare un processo o un progetto o di riprovare a generare gli SVG.
 
-Nella pagina web del progetto, scegli **Imposta come versione finale** nella cronologia delle conversioni o **Rimuovi versione finale** per rimuovere la selezione. Prima di sostituirla o rimuoverla, la pagina chiede di confermare che ai file precedenti si applica di nuovo la scadenza originale. In MCP, leggi la selezione con `get_project_final_version` e modificala con `update_project_final_version`. Le modifiche tramite Remote MCP diretto e MCP pubblico richiedono `mcp:delete`. Un client IA deve spiegare l’effetto e ottenere la tua conferma prima di sostituire o rimuovere la selezione.
+Nella pagina web del progetto, scegli **Imposta come versione finale** nella cronologia delle conversioni o **Rimuovi versione finale** per rimuovere la selezione. Senza altre protezioni torna in vigore la scadenza originale. I file scaduti possono essere eliminati subito. In MCP, leggi la selezione con `get_project_final_version` e modificala con `update_project_final_version`. Le modifiche tramite Remote MCP diretto e MCP pubblico richiedono `mcp:delete`. Un client IA deve spiegare l’effetto e ottenere la tua conferma prima di sostituire o rimuovere la selezione.
 
 Leggi `selectionRevision` con [`projects final`](/it/docs/cli/#project-final-version). Passa il valore a `projects mark-final` per cambiare la selezione o a [`projects unmark-final`](/it/docs/cli/#project-final-version) per rimuoverla. Puoi omettere il token quando contrassegni un lavoro solo se la selezione non è mai cambiata.
 
@@ -91,6 +119,8 @@ La tabella riguarda i processi ordinari associati a una revisione salvata. Il pr
 | Local MCP           | `render:read:own`                                     | Token del processo rinnovato con una chiave della stessa catena di rotazione della chiave originale del processo | Stessi requisiti dello stato | Stessa catena di rotazione. Annullamento ed eliminazione richiedono un token rinnovato, un nuovo tentativo richiede `render:create`.                                                             |
 | API HTTP            | `render:read:own`                                     | Token valido per quel processo                                                                                   | Stessi requisiti dello stato | Annullamento ed eliminazione richiedono un token valido. Un nuovo tentativo richiede `render:create` e una chiave della stessa catena di rotazione della chiave originale del processo.          |
 
+Per annullare o eliminare con un ticket rinnovato, la chiave richiede anche `render:create`.
+
 Il rinnovo del token tramite HTTP richiede `render:read:own` e una chiave della stessa catena di rotazione della chiave originale del processo. Alla creazione del processo si può emettere un token con `render:create`. Con una normale rotazione della chiave API dopo l’introduzione del tracciamento delle rotazioni, la chiave sostitutiva attiva eredita l’accesso entro i limiti dei propri permessi. La vecchia chiave e i suoi token smettono di funzionare. Le chiavi emesse in modo indipendente per lo stesso account di servizio possono consultare la cronologia condivisa con il permesso di lettura e creare nuovi processi da revisioni condivise con il permesso di creazione. Le operazioni sui processi esistenti restano riservate alla catena di rotazione originale. La sola revoca non trasferisce l’accesso. Nemmeno le rotazioni precedenti all’introduzione del tracciamento trasferiscono permessi.
 
 Continuano ad applicarsi lo stato del processo e i tempi di conservazione dei file di output. Le anteprime delle bozze seguono regole di lettura separate.
@@ -106,8 +136,8 @@ L’editor mostra lo stato di compilazione e l’anteprima mentre lavori.
 
 ## File esclusi dal caricamento {#送信から除外されるもの}
 
-- **Esclusioni automatiche.** La CLI ignora `.git`, `.render` e i file ausiliari di LaTeX come `.aux`. I collegamenti simbolici vengono rifiutati.
-- **File non supportati.** Sposta fuori dal progetto le cartelle superflue come `node_modules`. Se una cartella da inviare contiene estensioni non supportate, la CLI mostra il percorso e si ferma. Per tenere un file come `README.md` nel progetto ed escluderlo dal caricamento, aggiungi al file `.latexrenderignore` nella radice una riga con `README.md`. Il server applica allo ZIP le stesse regole sulle estensioni.
+- **Esclusioni automatiche.** La CLI ignora `.git`, `node_modules`, `.n624-latex.json`, `.render` e i file ausiliari di LaTeX come `.aux`. I collegamenti simbolici vengono rifiutati.
+- **File non supportati.** Se una cartella da inviare contiene estensioni non supportate, la CLI mostra il percorso e si ferma. Per tenere un file come `README.md` nel progetto ed escluderlo dal caricamento, aggiungi al file `.latexrenderignore` nella radice una riga con `README.md`. Il server applica allo ZIP le stesse regole sulle estensioni.
 - **Estensioni ammesse** (senza distinzione fra maiuscole e minuscole)
   `.tex`, `.sty`, `.cls`, `.bib`, `.bst`, `.csv`, `.dat`, `.txt`, `.png`, `.jpg`, `.jpeg`, `.pdf`
   I file `.bst` sono stili bibliografici BibTeX e possono trovarsi in sottocartelle. Se uno stile personalizzato ha un’estensione non elencata, consulta l’amministratore prima di cambiarla.
@@ -115,6 +145,7 @@ L’editor mostra lo stato di compilazione e l’anteprima mentre lavori.
 ## Limiti {#制限}
 
 - **Numero di file.** Al massimo 500.
+- Usa fino a 10 componenti per percorso, file incluso. Ogni nome può avere al massimo 200 caratteri e 255 byte UTF-8. Rinomina i percorsi che differiscono solo per maiuscole o normalizzazione Unicode.
 - **Dimensioni predefinite.** 20 MiB per lo ZIP, 100 MiB in totale dopo l’estrazione e 20 MiB per file.
 - **Punto di ingresso.** Percorso relativo a un file `.tex` nei sorgenti. Il valore predefinito è `main.tex` nella radice.
 - **Sicurezza.** Sono disattivati l’accesso alla shell da TeX (incluso `\write18`), l’esecuzione di comandi esterni e le connessioni alla rete esterna.

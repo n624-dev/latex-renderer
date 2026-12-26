@@ -31,7 +31,8 @@ export async function openAdminPage(
     viewport: { width: 390, height: 844 },
     ...options,
   });
-  await page.route(origin + "/**", async (route) => {
+  const pageOrigin = options.baseURL ? new URL(options.baseURL).origin : origin;
+  await page.route(pageOrigin + "/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path === "/auth/session")

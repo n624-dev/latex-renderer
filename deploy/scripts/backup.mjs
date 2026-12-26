@@ -28,9 +28,11 @@ import {
   availableUnbackedArtifactSql,
   openBackupFile,
   projectFinalArtifactRows,
+  fontBackupRows,
   projectSourceRows,
   projectSourceStorageKey,
   readBackupApplicationIdentity,
+  reconcileSnapshotJobs,
   validateBackupArchive,
 } from "./backup-boundary.mjs";
 import {
@@ -200,9 +202,19 @@ async function createBackup(createOnly) {
         // before starting the snapshot and enforce it in the writer process.
         const { temporary } = await readBackupCapacity(temporaryRoot, reserve);
         await createSnapshot(snapshot, temporary);
-        const copy = new DatabaseSync(snapshot, { readOnly: true });
+        const copy = new DatabaseSync(snapshot);
         try {
+          const version = copy
+            .prepare("SELECT MAX(version) AS version FROM schema_migrations")
+            .get()?.version;
+          // The copy is discarded on failure and needs no rollback journal,
+          // which would grow outside the size limit of the snapshot writer.
+          copy.exec("PRAGMA journal_mode=OFF");
+          if (version >= 43)
+            reconcileSnapshotJobs(copy, new Date().toISOString());
           return {
+            version,
+            fonts: fontBackupRows(copy),
             sources: projectSourceRows(copy),
             artifacts: projectFinalArtifactRows(copy),
           };
@@ -210,29 +222,31 @@ async function createBackup(createOnly) {
           copy.close();
         }
       },
-      ({ sources, artifacts }) => [
+      ({ sources, artifacts, fonts }) => [
+        ...fonts.map(({ sha256 }) => `font_${sha256}`),
         ...sources.map(({ id }) => id),
         ...artifacts.map(({ jobId }) => jobId),
       ],
     );
-    const { sources, artifacts } = protection.files;
+    const {
+      sources,
+      artifacts,
+      fonts,
+      version: schemaVersion,
+    } = protection.files;
     let projectBoundary;
-    let schemaVersion;
     try {
       // Node 24.15.0 / SQLite 3.51.3 returned "ok" for a CHECK violation on a
       // read-only database in our fixture. Only the private copy is writable.
       const snapshotDatabase = new DatabaseSync(snapshot);
       try {
         assertBackupDatabase(snapshotDatabase);
-        schemaVersion = snapshotDatabase
-          .prepare("SELECT MAX(version) AS version FROM schema_migrations")
-          .get()?.version;
         if (schemaVersion >= 43) reconcileSnapshotOutputs(snapshotDatabase);
         const revisions = projectRevisionRows(snapshotDatabase);
         const snapshotBytes = BigInt((await stat(snapshot)).size);
         const remaining = estimateArchiveBytes(
           snapshotBytes,
-          [...sources, ...artifacts],
+          [...sources, ...artifacts, ...fonts],
           revisions.length,
         );
         // The capacity probe already reflects the space used by the snapshot.
@@ -247,6 +261,16 @@ async function createBackup(createOnly) {
           work,
           storageRoot,
         );
+        if (fonts.length) await mkdir(join(work, "fonts"), { mode: 0o700 });
+        for (const { storagePath, size, sha256 } of fonts)
+          await copyVerifiedRegularFile(
+            storagePath,
+            join(work, storagePath),
+            size,
+            sha256,
+            () => openBackupFile(storageRoot, storagePath),
+            "Font",
+          );
         await copyProjectFinalArtifacts(artifacts, work, storageRoot);
       } finally {
         snapshotDatabase.close();
@@ -266,6 +290,7 @@ async function createBackup(createOnly) {
         sha256: digest,
       },
       artifactsIncluded: artifacts.length > 0,
+      ...(fonts.length ? { fonts } : {}),
       projectFinalArtifacts: artifacts,
       application: readBackupApplicationIdentity(
         await readFile(".latex-renderer-release.json", "utf8").then(
@@ -293,6 +318,7 @@ async function createBackup(createOnly) {
     const tarPath = join(work, `latex-renderer-${stamp}.tar`);
     const entries = ["renderer.sqlite3", "manifest.json"];
     if (projectBoundary.sources.length > 0) entries.push("project-sources");
+    if (fonts.length) entries.push("fonts");
     if (artifacts.length > 0) entries.push("jobs");
     await run("tar", ["-C", work, "-cf", tarPath, ...entries]);
     // Do not publish a backup that the shared restore boundary cannot inspect.
@@ -357,11 +383,12 @@ function reconcileSnapshotOutputs(database) {
     DELETE FROM artifact_download_leases
       WHERE artifact_id IN (SELECT id FROM artifacts WHERE type='preview');
     DELETE FROM artifacts WHERE type='preview';
+    DELETE FROM draft_work_cache;
     DELETE FROM job_preview_requests;
     ${variants ? "DELETE FROM job_preview_variants;" : ""}
 
     UPDATE artifacts AS a SET storage_available=0
-      WHERE ${availableUnbackedArtifactSql};
+      WHERE ${availableUnbackedArtifactSql(database)};
     DELETE FROM pdf_source_maps WHERE artifact_id IN (
       SELECT id FROM artifacts WHERE storage_available=0
     );
@@ -391,6 +418,7 @@ function estimateLiveBackupBytes() {
   try {
     database.exec("PRAGMA busy_timeout=30000; BEGIN");
     const files = [
+      ...fontBackupRows(database),
       ...projectSourceRows(database),
       ...projectFinalArtifactRows(database),
     ];

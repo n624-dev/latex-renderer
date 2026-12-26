@@ -47,7 +47,7 @@
   "convertInBrowser": "Tarayıcıda dönüştür",
   "downloadClient": "İstemciyi indir",
   "readGuides": "Kılavuzu görüntüle",
-  "getStarted": "Başlarken",
+  "getStarted": "Dönüştürme yöntemini seçin",
   "homeSignIn": "Tarayıcıda kullanmak için yöneticinizin sağladığı hesapla giriş yapın.",
   "webApp": "Tarayıcı kullanımı",
   "aiIntegrations": "YZ entegrasyonu",
@@ -121,5 +121,5 @@
   "renderStopped": "İşleme durdu veya durumu kontrol edilemedi.",
   "configError": "Oturum açma yöntemleri doğrulanamadı. Yöneticinize başvurun.",
   "identityProvider": "Kimlik sağlayıcısı",
-  "installHeading": "CLI'yi yükle"
+  "installHeading": "Komut satırı istemcisini yükleyin"
 }

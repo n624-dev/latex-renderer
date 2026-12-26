@@ -393,17 +393,28 @@ describe("OIDC provider caching", () => {
   });
 
   it("shares one key set request between concurrent callbacks", async () => {
-    const { provider, start, settled, requested } = await fixture();
+    const { client, provider, start, settled, requested } = await fixture();
     const release = deferred();
     provider.hold = (url) =>
       url.endsWith("/jwks") ? release.promise : undefined;
     const callbacks = [await start(), await start(), await start()];
+    // Token requests precede asynchronous signing and parsing. Wait until
+    // every callback has actually reached the key cache before replying.
+    const lookups = vi.spyOn(
+      client as unknown as { signingKeys(uri: string): Promise<unknown> },
+      "signingKeys",
+    );
     const outcomes = Promise.all(
       callbacks.map((callback) => settled(callback())),
     );
-    await vi.waitFor(() => expect(requested("token")).toBe(3));
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    release.resolve();
+    try {
+      await vi.waitFor(() => expect(lookups).toHaveBeenCalledTimes(3));
+      expect(requested("token")).toBe(3);
+      expect(requested("jwks")).toBe(1);
+    } finally {
+      release.resolve();
+      lookups.mockRestore();
+    }
     expect(await outcomes).toEqual(["ok", "ok", "ok"]);
     expect(requested("jwks")).toBe(1);
   });
@@ -418,8 +429,11 @@ describe("OIDC provider caching", () => {
         settled(client.begin("/app/", `concurrent-${index}`)),
       ),
     );
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    release.resolve();
+    try {
+      await vi.waitFor(() => expect(requested("discovery")).toBe(1));
+    } finally {
+      release.resolve();
+    }
     expect(await starts).toEqual(Array(3).fill("OIDC_PROVIDER_UNAVAILABLE"));
     expect(requested("discovery")).toBe(1);
     provider.hold = undefined;

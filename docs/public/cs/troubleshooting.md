@@ -4,10 +4,10 @@ category: Řešení potíží a zabezpečení
 title: Řešení potíží
 description: Najděte příčinu chyb přihlášení, instalace, převodu a stahování.
 navOrder: 60
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "84bf95fe3e05"
-translatedFrom: "59b55b859db2"
+revision: "41717e1cf305"
+translatedFrom: "c7ee2d57b70d"
 ---
 
 ## Kde začít {#確認する順序}
@@ -15,6 +15,10 @@ translatedFrom: "59b55b859db2"
 1. **Zkontrolujte [stav služby](/status/)**, zda není hlášen výpadek nebo údržba.
 2. **Zkontrolujte existující úlohu.** Pokud převod již začal, otevřete tutéž úlohu v **Historie** nebo v CLI spusťte `n624-latex jobs get <jobId>`.
 3. **Přečtěte si diagnostiku a protokol.** Na webu otevřete diagnostiku na stránce výsledku. V CLI zkontrolujte `.render/errors.json` a podrobný protokol `.render/compile.log`.
+
+V nabídce správy otevřete [Oznámení](/admin/notifications/) a zobrazte otevřené problémy a historii. Číslo udává počet nepřečtených otevřených oznámení. Pro kontrolu použijte odkaz v oznámení. Označení za přečtené pro všechny problém neuzavře.
+
+Správci mohou spustit `n624-latex admin notifications list` nebo vybrat `notifications` v nabídce `n624-latex admin`. Pro historii přidejte `--all`. `n624-latex admin notifications get ID` zobrazí podrobnosti. `n624-latex admin notifications seen ID --yes` označí oznámení všem jako přečtené. Po odstranění problému se oznámení zavře. Upozornění na zálohy vidí jen vlastníci.
 
 ## Časté potíže {#代表的な問題}
 

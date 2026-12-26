@@ -601,6 +601,9 @@ describe("Web and CLI TeX environment parity", () => {
     expect(adminScript).toContain(
       "following ? card.log.scrollHeight : scrollTop",
     );
-    expect(adminScript).toContain("現在のRuntimeは変更されていません");
+    expect(adminScript).toContain(
+      'label("thePreviousTexEnvironmentChangeFailed")',
+    );
+    expect(adminScript).toContain("現在の実行環境は変更されていません");
   });
 });

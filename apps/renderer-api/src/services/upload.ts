@@ -1,9 +1,6 @@
-import { createHash } from "node:crypto";
-import { createWriteStream, renameSync } from "node:fs";
+import { renameSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { mkdir, rm } from "node:fs/promises";
-import { Readable, Transform } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import {
   AppError,
   DEFAULT_RESOURCE_LIMITS,
@@ -14,12 +11,13 @@ import type { SourceTicketClaims, TicketClaims } from "@latex-renderer/ticket";
 import {
   assertMinimumFreeStorage,
   assertSourceWritable,
-  defaultSourceOrphanRetentionMinutes,
+  sourceOrphanRetentionMinutes,
 } from "@latex-renderer/database";
 import {
   isZipLimitError,
   validateAndExtract,
   withZipIntake,
+  writeUploadBody,
   zipExtractionFootprint,
 } from "@latex-renderer/zip-validation";
 import {
@@ -28,12 +26,6 @@ import {
   syncRemovedAncestors,
 } from "../../../../deploy/scripts/durable-storage.mjs";
 import type { RendererApiDependencies } from "../types.js";
-
-// A body transfer holds an intake slot. Slow uploads may continue while they
-// make progress, up to the same total time as the HTTP listener allows.
-const bodyProgressIntervalMs = 30_000;
-const minBodyProgressBytes = 64 * 1024;
-const maxBodyIntervals = 10;
 
 export async function uploadSource(
   deps: RendererApiDependencies,
@@ -182,7 +174,7 @@ async function uploadSharedSource(
         const timestamp = nowIso(),
           orphanRetentionMinutes = deps.database.settings.value(
             "source_orphan_retention_minutes",
-            defaultSourceOrphanRetentionMinutes,
+            sourceOrphanRetentionMinutes(),
           ),
           expiresAt = new Date(
             Date.now() + orphanRetentionMinutes * 60_000,
@@ -247,7 +239,7 @@ async function uploadSharedSource(
               discardError = undefined;
             }
           }
-          deps.database.transaction(() => {
+          deps.database.cleanupTransaction(() => {
             const timestamp = nowIso(),
               released =
                 context.nonceKind === "source"
@@ -387,7 +379,7 @@ async function uploadLegacyJobSource(
         await removeStagedUpload(temporaryPath);
         if (heartbeat.tryRetain()) {
           await rm(finalPath, { force: true }).catch(() => {});
-          deps.database.transaction(() => {
+          deps.database.cleanupTransaction(() => {
             const timestamp = nowIso();
             if (
               deps.database.releaseNonce(
@@ -560,54 +552,18 @@ async function writeVerifiedBody(
   );
   if (request.body === null)
     throw new AppError("UPLOAD_BODY_REQUIRED", "ZIP body is required", 400);
-  let received = 0;
-  const digest = createHash("sha256"),
-    meter = new Transform({
-      transform(chunk: Buffer, _encoding, callback) {
-        received += chunk.length;
-        if (received > claimedSize || received > deps.maxUploadBytes)
-          callback(
-            new AppError("UPLOAD_TOO_LARGE", "Upload exceeds ticket size", 413),
-          );
-        else {
-          digest.update(chunk);
-          callback(null, chunk);
-        }
-      },
-    });
-  // A small file need not reach the usual rate, only finish in the total time.
-  const minProgress = Math.min(
-    minBodyProgressBytes,
-    Math.ceil(claimedSize / maxBodyIntervals),
+  const { received, sha256 } = await writeUploadBody(
+    request.body,
+    request.signal,
+    path,
+    {
+      maxBytes: Math.min(claimedSize, deps.maxUploadBytes),
+      claimedSize,
+      tooLarge: () =>
+        new AppError("UPLOAD_TOO_LARGE", "Upload exceeds ticket size", 413),
+    },
   );
-  let checked = 0,
-    intervals = 0;
-  const progress = setInterval(() => {
-    intervals += 1;
-    if (received - checked < minProgress || intervals >= maxBodyIntervals)
-      meter.destroy(
-        new AppError(
-          "UPLOAD_TIMEOUT",
-          "Upload did not finish in time. Retry the upload.",
-          408,
-          { retryable: true },
-        ),
-      );
-    checked = received;
-  }, bodyProgressIntervalMs);
-  try {
-    await pipeline(
-      Readable.fromWeb(
-        request.body as unknown as Parameters<typeof Readable.fromWeb>[0],
-      ),
-      meter,
-      createWriteStream(path, { flags: "wx", mode: 0o660 }),
-      { signal: request.signal },
-    );
-  } finally {
-    clearInterval(progress);
-  }
-  if (received !== claimedSize || digest.digest("hex") !== claimedHash)
+  if (received !== claimedSize || sha256 !== claimedHash)
     throw new AppError(
       "UPLOAD_INTEGRITY_FAILED",
       "Upload size or SHA-256 mismatch",

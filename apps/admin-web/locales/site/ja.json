@@ -47,7 +47,7 @@
   "convertInBrowser": "ブラウザーで変換",
   "downloadClient": "クライアントをダウンロード",
   "readGuides": "使い方を見る",
-  "getStarted": "使い方を選ぶ",
+  "getStarted": "変換方法を選ぶ",
   "homeSignIn": "管理者が用意したアカウントでログインします。",
   "webApp": "ブラウザー",
   "aiIntegrations": "AI連携",
@@ -112,7 +112,7 @@
   "renderProblem": "変換を利用できない可能性があります",
   "otherProblem": "一部のサービスを利用できない可能性があります",
   "disconnected": "接続が切れました。最終更新",
-  "reconnected": "接続が戻りました。",
+  "reconnected": "再接続しました",
   "expired": "ログインの期限が切れました",
   "afterLogin": "ログインすると、元の画面に戻ります。",
   "missingPage": "URLを確認してください。ページが移動したか、削除された可能性があります。",
@@ -121,5 +121,5 @@
   "renderStopped": "レンダリング処理が停止しているか、状態を確認できません。",
   "configError": "ログイン方式の設定を確認できません。管理者へ連絡してください。",
   "identityProvider": "IDプロバイダー",
-  "installHeading": "コマンドラインをインストール"
+  "installHeading": "コマンドラインクライアントのインストール"
 }

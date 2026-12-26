@@ -1,9 +1,14 @@
-import { execFile } from "node:child_process";
+import {
+  httpsOrigin,
+  runRecoveryPoint,
+  setupDashboardAgent,
+  setupUpdateRecovery,
+  startAgent,
+} from "./server-host-commands.mjs";
 import { generateKeyPairSync } from "node:crypto";
 import { lstat, readFile, realpath } from "node:fs/promises";
 import { connect } from "node:tls";
 import { URL } from "node:url";
-import { promisify } from "node:util";
 import {
   createLanHttpsAuthorityClient,
   requestLanHttpsAuthorityJson,
@@ -18,29 +23,10 @@ import {
 import { setupDatabasePath, readSetupDatabase } from "./server-setup-state.mjs";
 import { handleBackupRequest } from "./backup-control.mjs";
 import { readBackupRetentionPolicy } from "./backup-retention.mjs";
+import { withHostMutationLock } from "./mutation-lock.mjs";
 import { pendingUpdatePoint } from "./update-recovery-host.mjs";
 
-const unit = "latex-renderer-public-mcp-agent.service";
 const agentFile = "/etc/latex-renderer/chatgpt/agent.env";
-const execute = promisify(execFile);
-async function run(file, args) {
-  const operation = execute(file, args, {
-    env: { PATH: "/usr/local/bin:/usr/bin:/bin", LANG: "C.UTF-8" },
-    timeout: 120000,
-    maxBuffer: 1024 * 1024,
-  });
-  operation.child.stdin.end();
-  return (await operation).stdout;
-}
-const privileged = (...args) =>
-  run("/usr/bin/python3", [
-    "-I",
-    "-B",
-    "-S",
-    "/usr/local/libexec/privileged-runtime.py",
-    ...args,
-  ]);
-const systemctl = (...args) => run("/usr/bin/systemctl", [...args, unit]);
 async function optional(read) {
   try {
     return await read();
@@ -49,12 +35,6 @@ async function optional(read) {
   }
 }
 
-function httpsOrigin(input) {
-  const url = new URL(input);
-  if (url.protocol !== "https:" || url.origin !== input)
-    throw new Error("Invalid relay origin");
-  return url.origin;
-}
 export async function readAgent() {
   let origin = null;
   try {
@@ -74,72 +54,47 @@ export async function readAgent() {
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
-  const state = await systemctl(
-    "show",
-    "--property=LoadState,ActiveState,UnitFileState",
-  );
+  const state = await setupDashboardAgent("status");
   return {
     origin,
-    active: /^ActiveState=active$/m.test(state),
-    failed: /^ActiveState=failed$/m.test(state),
-    enabled: /^UnitFileState=enabled$/m.test(state),
-    installed: /^LoadState=loaded$/m.test(state),
+    active: state.ActiveState === "active",
+    failed: state.ActiveState === "failed",
+    enabled: state.UnitFileState === "enabled",
+    installed: state.LoadState === "loaded",
   };
 }
 
 export async function setupAction(action, value) {
-  await requireSetupIdle();
   if (action === "acknowledge") {
+    await requireSetupIdle();
     if (
       !/^rp-\d{13}-[a-f0-9]{12}$/.test(value) ||
       value !== (await pendingUpdatePoint())?.id
     )
       throw new Error("Point changed");
-    await privileged("recovery-point", "acknowledge", value);
+    await runRecoveryPoint(["acknowledge", value]);
     return;
   }
+  return withHostMutationLock(() => changeAgent(action, value));
+}
+
+async function changeAgent(action, value) {
+  await requireSetupIdle();
   const current = await readAgent();
   if (!current.installed) throw new Error("Agent unavailable");
   const release = await controlledServerSetupRelease();
   if (action === "register" && !current.origin) {
-    await privileged(
-      "setup",
-      "agent",
-      release,
-      "--connect",
-      httpsOrigin(value),
-    );
-    await systemctl("enable", "--now");
+    await setupDashboardAgent(action, value, release);
+    await startAgent();
     return;
   }
   if (!current.origin || current.origin !== value)
     throw new Error("Registration changed");
-  switch (action) {
-    case "start":
-      await systemctl("enable", "--now");
-      break;
-    case "rotate":
-      await privileged(
-        "setup",
-        "agent",
-        release,
-        "--connect",
-        current.origin,
-        "--rotate-agent-key",
-      );
-      if (!current.enabled) await systemctl("enable");
-      await systemctl("restart");
-      break;
-    case "stop":
-      await systemctl("disable", "--now");
-      break;
-    case "retire":
-      await privileged("setup", "agent", release, "--retire-key");
-      await systemctl("disable", "--now");
-      break;
-    default:
-      throw new Error("Unknown action");
-  }
+  if (action === "start") return startAgent();
+  if (!["rotate", "stop", "retire"].includes(action))
+    throw new Error("Unknown action");
+  await setupDashboardAgent(action, current.origin, release);
+  if (action === "rotate") await startAgent(true, current.enabled);
 }
 export function setupOwners() {
   return readSetupDatabase(setupDatabasePath, (db) =>
@@ -153,7 +108,7 @@ export function setupOwners() {
   );
 }
 export async function setupPoints() {
-  const result = JSON.parse(await privileged("recovery-point", "status"));
+  const result = await setupUpdateRecovery();
   const pending = await pendingUpdatePoint();
   if (Boolean(pending) !== result.pending)
     throw new Error("Recovery state changed");

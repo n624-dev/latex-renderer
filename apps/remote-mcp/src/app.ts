@@ -1,3 +1,4 @@
+import { maintenanceMode, ordinaryRequest } from "@latex-renderer/database";
 import {
   consentIdBytes,
   oauthCsrfCookie as OAUTH_CSRF_COOKIE,
@@ -140,6 +141,18 @@ export function createRemoteMcpApp(
   app.use("*", (c, next) =>
     withMcpDiagnostics(c.get("requestId"), "mcp_request", next),
   );
+  app.use("*", async (c, next) => {
+    // Revocations only remove access and must not accumulate on agent reconnect.
+    if (
+      [
+        "/health",
+        rendererRelayRevokePath,
+        rendererRelayAgentRevokePath,
+      ].includes(c.req.path)
+    )
+      return next();
+    await ordinaryRequest(deps.database, c, c.get("requestId"), next);
+  });
   app.use("*", async (c, next) => {
     await next();
     const route = c.req.path;
@@ -466,7 +479,9 @@ export function createRemoteMcpApp(
         redirect.searchParams.set("state", request.state);
       return c.redirect(redirect.toString(), 303);
     }
-    const redirect = deps.oauth.authorize(userId, request);
+    const redirect = deps.database.transaction(() =>
+      deps.oauth.authorize(userId, request),
+    );
     oauthStage("consent_approved", c.get("requestId"));
     return c.redirect(redirect.toString(), 303);
   });
@@ -745,12 +760,7 @@ export function createRemoteMcpApp(
   return app;
 
   function relayMaintenance(): "active" | "normal" {
-    return deps.database.settings.value<string>(
-      "maintenance_mode",
-      "normal",
-    ) === "normal"
-      ? "normal"
-      : "active";
+    return maintenanceMode(deps.database) === "normal" ? "normal" : "active";
   }
 }
 

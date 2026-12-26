@@ -6,15 +6,15 @@ description: Ota vakaa versio käyttöön, tarkista päivityksen tulos ja valits
 navOrder: 68
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "6c2c1e010547"
-translatedFrom: "1295a972c17e"
+revision: "bd8a0fcf0df8"
+translatedFrom: "a22060f56b6b"
 ---
 
 ## Ennen päivitystä {#更新する前に}
 
 | Päivitettävä kohde | Päivityspaikka |
 | --- | --- |
-| Palvelinsovellus | **Hallinta → Päivitykset** |
+| Palvelinsovellus | **Hallinta → Ohjelmistopäivitykset** |
 | TeX Liven versio tai kielituki | **Hallinta → TeX-ympäristö**. Katso [TeX-ympäristön vaihtaminen](/fi/docs/self-hosting/#tex環境の初期設定). |
 | Paikallinen APT-paketti `n624-latex` | [APT-paketin päivittäminen](/fi/docs/client/#apt-版の更新) |
 

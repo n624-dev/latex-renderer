@@ -6,11 +6,13 @@ description: Vytvořte PDF ze souboru TeX nebo ZIP a prohlédněte si výsledky 
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "4aa1582734c0"
-translatedFrom: "558ed87fc42a"
+revision: "10cc73cdd0fd"
+translatedFrom: "1fdb94c4ef7e"
 ---
 
 ## Vytvoření PDF v prohlížeči {#ブラウザでpdfへ変換}
+
+**Nouzové zastavení** — Nové požadavky, prohlížení a stahování jsou zablokovány. Přenosy se přeruší. Rozpracované úlohy se vrátí do fronty a počkají, až správce obnoví provoz. I při krátkém zastavení se náhledy, kontroly PDF a testy dokumentů vrátí do fronty.
 
 1. Otevřete [webovou aplikaci](/app/) a přihlaste se způsobem určeným správcem.
 2. Vyberte soubory nebo je přetáhněte na stránku.
@@ -22,9 +24,13 @@ translatedFrom: "558ed87fc42a"
    - Před odesláním prohlížeč zkontroluje, zda nechybí soubory. U chybějícího souboru zobrazí soubor a řádek, kde je na něj odkaz. Volbou **Přidat soubor** ho přidáte na očekávanou cestu. Převod můžete spustit i bez něj. Kontrola nemusí zachytit názvy vytvořené pomocí maker.
 4. Klikněte na **Převést do PDF**. Po dokončení se na stránce výsledků zobrazí PDF a náhledy stran.
 
+Vyberte složku nebo ZIP a zvolte **Nahrát bez převodu**. Dočasný Source se uloží bez vytvoření projektu nebo úlohy. Historii lze filtrovat podle stavu.
+
 Do limitu tří úloh se počítají i úlohy s neznámým stavem. Pokud dokumenty čekají, po obnovení připojení zvolte **Odeslat znovu**. Prohlížeč obnoví kontrolu přijatých úloh.
 
 Chcete-li použít jiný engine než LuaLaTeX, vyberte jej v části **Cíl a možnosti výstupu → Sázecí nástroj**. V [prostředí vykreslování](/app/environment/) najdete dostupné enginy i informaci, zda byly ověřeny výstupy PDF, SVG a souřadnice SVG. pLaTeX a upLaTeX vyžadují na serveru japonskou jazykovou kolekci.
+
+**[Další písma](/app/fonts/)** — Při nahrávání uveďte verzi, název a celé znění licence. Písma vyberte v možnostech převodu nebo při ukládání revize v editoru. Sdílet je mohou jen správci. Vyžaduje LuaLaTeX nebo XeLaTeX. Variabilní písma jen s LuaLaTeXem. Nejvýše 16 souborů, celkem 64 MiB. Uložte revizi pro použití písem v dalším náhledu. Stávající úlohy si verzi ponechají. Zákaz zabrání novým převodům. Verzi používanou úlohou nebo revizí nelze smazat.
 
 ## Úprava dokumentu v prohlížeči {#ブラウザーで文書を編集する}
 
@@ -57,6 +63,12 @@ Na začátku vznikne pouze náhled PNG první strany. Další se vytvoří při 
 - V části **[Prostředí vykreslování](/app/environment/)** můžete hledat balíčky LaTeX a písma dostupná na serveru.
 
 Historie se aktualizuje automaticky. PDF, náhled a protokol mohou vypršet zvlášť. Propadlé převody zůstanou do vypršení záznamu. Smazané převody zmizí. Při chybě zkontrolujte původní zprávu. U uložených verzí otevře odkaz na soubor a řádek editor.
+
+Otevřete převod v historii. Podrobnosti ukazují dobu jednotlivých kroků a označují soubory a písma uvedená dokumentem. JSON obsahuje všechny záznamy. Porovnejte dvě PDF téhož projektu. Metadata, extrahovaný text a obrázky stran se ověřují zvlášť. Neověřené části se nepovažují za shodné. Odlišné strany otevřete v obou náhledech.
+
+Vlastník vidí důvod a lhůtu uchování v podrobnostech převodu a projektu. Před uložením změny v náhledu ověřte, kolik výsledků vyprší ihned.
+
+Pro nové převody otevřete projekt, pro jeden nechráněný výsledek jeho podrobnosti. Do pole **Doba uchování (hodiny)** zadejte celé číslo v povoleném rozsahu nebo zvolte **Převzít dobu uchování**. Výsledek převezme dobu z projektu. Na stránce úložiště nelze odstranit konečné verze ani samostatně uchované výsledky.
 
 Po vypršení platnosti výsledku můžete převod zopakovat z historie, pokud jsou původní vstup a úloha stále dostupné a máte oprávnění k převodu.
 

@@ -70,6 +70,7 @@ interface Result {
   projectName: string | null;
   projectId: string | null;
   isFinal: boolean;
+  keptReason?: "latest" | "all" | "individual";
   sourceExpiresAt: string | null;
 }
 interface Choice {
@@ -90,6 +91,7 @@ const labels: Record<string, AppMessage> = {
   reviewed: "keepReview",
   adopted: "keepAdopted",
   final: "finalVersion",
+  kept: "keptOutput",
   revision_reference: "storageShared",
   draft_reference: "keepDraft",
   job_reference: "keepHistory",
@@ -500,7 +502,10 @@ function installAccount(
                         date: date(job.sourceExpiresAt),
                       })
                     : ""),
-              reasons: job.isFinal ? ["final"] : [],
+              reasons: [
+                ...(job.isFinal ? ["final"] : []),
+                ...(job.keptReason ? ["kept"] : []),
+              ],
             })),
             !page.nextCursor && !jobCursor,
           );

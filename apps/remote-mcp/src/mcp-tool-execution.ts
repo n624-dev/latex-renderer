@@ -161,7 +161,7 @@ function toolFailure(
     structuredError = {
       ...safe,
       ...(message ? { message: mcpText(identity.locale, message) } : {}),
-      ...(quota && {
+      ...((quota || safe.code.startsWith("FONT_")) && {
         message: localizedDiagnostic(safe.message, identity.locale),
       }),
       ...(quota?.storageQuota && {
@@ -246,6 +246,7 @@ export async function executeCreateRender(
             entrypoint: input.entrypoint,
             outputs: input.outputs,
             engine: input.engine,
+            fontIds: input.fontIds,
             reproducibility: input.reproducibility,
           }
         : input.sourceId !== undefined
@@ -254,6 +255,7 @@ export async function executeCreateRender(
               entrypoint: input.entrypoint,
               outputs: input.outputs,
               engine: input.engine,
+              fontIds: input.fontIds,
               reproducibility: input.reproducibility,
             }
           : {
@@ -261,6 +263,7 @@ export async function executeCreateRender(
               entrypoint: input.entrypoint,
               outputs: input.outputs,
               engine: input.engine,
+              fontIds: input.fontIds,
               reproducibility: input.reproducibility,
             },
       input.idempotencyKey,

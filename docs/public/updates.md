@@ -6,14 +6,14 @@ description: 正式版の更新方針、適用後の確認、失敗時の確認�
 navOrder: 68
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "1295a972c17e"
+revision: "a22060f56b6b"
 ---
 
 ## 更新する前に
 
 | 変えたいもの | 操作する場所 |
 | --- | --- |
-| サーバーのアプリ本体 | **管理 → 更新** |
+| サーバーのアプリ本体 | **管理 → ソフトウェア更新** |
 | TeX Live の版や言語 | **管理 → TeX環境**。[TeX 環境を変更する](/docs/self-hosting/#tex環境の初期設定) |
 | 端末の APT パッケージ `n624-latex` | [APT 版の更新](/docs/client/#apt-版の更新) |
 

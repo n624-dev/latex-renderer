@@ -689,6 +689,41 @@ describe("renderer output resource limits", () => {
     );
   });
 
+  it("bounds telemetry in bytes and discards partial or malformed samples", () => {
+    const stream = new PassThrough();
+    const read = observeRendererTelemetry(stream, {
+      runtimeDigest: null,
+      sourceTreeReused: true,
+      datePolicyVersion: 2,
+    });
+    stream.write(
+      "RENDERER_ENV locale=C.UTF-8 timezone=UTC\nRENDERER_INPUT_CHECKS warm\n",
+    );
+    stream.write(
+      "RENDERER_METRIC stage=compile elapsed_seconds=9007199254740992\n",
+    );
+    stream.write("RENDERER_METRIC stage=setup elapsed_seconds=0\n");
+    stream.write("RENDERER_RESOURCE\tsource\t../not-an-input\n");
+    stream.write("RENDERER_RESOURCE\tsource\t" + "文".repeat(81) + "\n");
+    for (let i = 0; i < 97; i++)
+      stream.write(`RENDERER_RESOURCE\tsource\tfile${i}\n`);
+    expect(read().recorderResources).toBeUndefined();
+    stream.write("RENDERER_RESOURCES_END truncated=0\n");
+    stream.write(
+      "文".repeat(22000) +
+        "\nRENDERER_METRIC stage=preview elapsed_seconds=999\n",
+    );
+    const report = read();
+    expect(report).toMatchObject({
+      conditions: { locale: "C.UTF-8", timeZone: "UTC", inputChecks: "warm" },
+      telemetryTruncated: true,
+      recorderResources: { truncated: true },
+    });
+    expect(report.recorderResources?.items).toHaveLength(96);
+    expect(report.recorderResources?.items[0]?.path).toBe("file0");
+    expect(report.runtimePhaseSeconds).toEqual({ setup: 0 });
+  });
+
   it("matches exact recorder paths to the immutable inventory and reports bounds", async () => {
     const root = await temporaryRoot();
     const script = await readFile(

@@ -8,7 +8,7 @@ import { showError } from "./errors.js";
 import { statusBadge, statusIcon } from "../status.js";
 import { formatDate, timeZoneLabel } from "../format.js";
 import { escape, messageHtml as m } from "./html.js";
-import { jobStatusLabel } from "./job-labels.js";
+import { jobStatusLabel, statusLabel } from "./job-labels.js";
 import { appLanguage, appMessage } from "./messages.js";
 import {
   type Conversion,
@@ -51,8 +51,26 @@ export function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
     current.refresh();
     return Promise.resolve();
   }
-  const recent = container.id === "app-recent-jobs",
-    url = "/app/api/v1/jobs?pageSize=" + String(limit);
+  const recent = container.id === "app-recent-jobs";
+  const filter = recent
+    ? null
+    : document.querySelector<HTMLSelectElement>("#app-history-status");
+  if (filter) {
+    for (const option of filter.options)
+      if (option.value) option.textContent = statusLabel(option.value);
+    const current = new URL(location.href);
+    filter.value = current.searchParams.get("status") ?? "";
+    if (!filter.value) filter.value = "";
+    filter.onchange = () => {
+      if (filter.value) current.searchParams.set("status", filter.value);
+      else current.searchParams.delete("status");
+      location.assign(current.href);
+    };
+  }
+  const url =
+    "/app/api/v1/jobs?pageSize=" +
+    String(limit) +
+    (filter?.value ? "&status=" + encodeURIComponent(filter.value) : "");
   const rows = new Map<
     string,
     { element: HTMLTableRowElement; item: Conversion }
@@ -120,8 +138,10 @@ export function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
         `<a class="item" href="${escape(edit)}">${m("editTex")}</a>`,
       );
     if (item.canRetry) actions(item, options, "retry");
-    if (options.children.length) options.append(document.createElement("hr"));
-    actions(item, options, "remove");
+    if (!item.isFinal && !item.keptReason) {
+      if (options.children.length) options.append(document.createElement("hr"));
+      actions(item, options, "remove");
+    }
   }
   function insert(
     items: Conversion[],
@@ -196,6 +216,17 @@ export function loadJobs(fetcher: Fetcher, container: HTMLElement, limit = 50) {
     for (const { id, row } of view.existing) {
       const previous = required(rows.get(id), "rows.get(id)");
       if (!row && !covered(previous.item)) continue;
+      if (!row && filter?.value) {
+        if (held(previous.element)) {
+          complete = false;
+          continue;
+        }
+        invalidateConfirmation(id);
+        previous.element.remove();
+        rows.delete(id);
+        if (!rows.size && !page.items.length) empty();
+        continue;
+      }
       const item = row ?? {
         ...previous.item,
         status: "deleted",

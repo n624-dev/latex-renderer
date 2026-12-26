@@ -79,6 +79,7 @@ const renderAdmissionUnits = [
   "latex-renderer-standalone-gateway.service",
 ];
 const operatorConsumers = {
+  managerBuilder: [workerUnit],
   memoryPsiLimitPercent: [workerUnit, "latex-renderer-admin-api.service"],
   ioPsiLimitPercent: [workerUnit, "latex-renderer-admin-api.service"],
   resourceShortageLimitMinutes: renderAdmissionUnits,
@@ -97,6 +98,7 @@ const operatorConsumers = {
   renderArtifactRetentionHours: renderAdmissionUnits,
   projectArtifactRetentionHours: renderAdmissionUnits,
   sourceRetentionHours: renderAdmissionUnits,
+  sourceOrphanRetentionMinutes: renderAdmissionUnits,
   previewRetentionHours: renderAdmissionUnits,
   logRetentionHours: renderAdmissionUnits,
   draftPreviewRetentionHours: renderAdmissionUnits,
@@ -1143,6 +1145,14 @@ async function applyReviewedEnvironment(
   }
   if (format === 2 && prepared.unchanged)
     return productionAuthenticationPlan(parseEnvironmentFile(before));
+  if (
+    format === 2 &&
+    importServerSetupReview(after).operator?.managerBuilder &&
+    !importServerSetupReview(before).operator?.managerBuilder
+  ) {
+    const { preflightBuilder } = await import("./runtime-builder.mjs");
+    await preflightBuilder();
+  }
   await store.initialize();
   units = typeof units === "function" ? units(before, after) : units;
   const reschedule = format === 2 && backupScheduleChanged(before, after);

@@ -1,0 +1,210 @@
+import type { AdminMessage } from "../../admin-messages.js";
+import { statusBadge } from "../status.js";
+import { hasText, readPage } from "./list-responses.js";
+import { adminSource, updatePanel } from "./management-refresh.js";
+import { isReceipt, showNotificationCount } from "./notification-count.js";
+import {
+  dailyHeader,
+  identityCheck,
+  refreshDaily,
+  watchDaily,
+  type AdminView,
+} from "./view.js";
+
+const updates = ["softwareUpdates", "/admin/updates/"] as const;
+const tex = ["texEnvironment", "/admin/tex-environment/"] as const;
+const backups = ["backups", "/admin/backups/"] as const;
+const destinations = {
+  update_failed: updates,
+  update_withheld: updates,
+  image_failed: tex,
+  image_withheld: tex,
+  security_fix_missing: tex,
+  security_check_failed: tex,
+  backup_failed: backups,
+  backup_stale: backups,
+  storage_low: ["resourceFreeStorage", "/admin/system/#storage"],
+  worker_unavailable: ["system", "/admin/system/"],
+  updater_unavailable: updates,
+} as const satisfies Record<string, readonly [AdminMessage, string]>;
+
+interface Entry {
+  id: string;
+  cause: keyof typeof destinations;
+  severity: "critical" | "warning";
+  openedAt: string;
+  closedAt: string | null;
+  seenAt: string | null;
+}
+
+function isEntry(value: unknown): value is Entry {
+  return (
+    hasText(value, "id", "cause", "severity", "openedAt") &&
+    !!value.id &&
+    Object.hasOwn(destinations, value.cause) &&
+    (value.severity === "critical" || value.severity === "warning") &&
+    isReceipt(value)
+  );
+}
+
+export function createNotifications(view: AdminView) {
+  const { adminMessage: t, esc, fmt, out, me, err, ok, request } = view;
+  const label = (key: AdminMessage) => esc(t(key));
+  // The controller stops its readers on pagehide. Recheck the session
+  // when returning from a service page through the back/forward cache.
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted && document.body.dataset.page === "notifications")
+      document.querySelector<HTMLButtonElement>("#refresh")?.click();
+  });
+  return function notifications() {
+    const signal = view.beginManagerWatch();
+    dailyHeader(out);
+    let items: Entry[] = [];
+    let writable = false;
+    const pending = new Set<string>();
+    const invalid = t("theServerReturnedAnInvalidResponse");
+    const time = (key: AdminMessage, value: string) =>
+      `<span>${label(key)} <time datetime="${esc(value)}">${esc(fmt(value))}</time></span>`;
+    function row(item: Entry) {
+      const [page, href] = destinations[item.cause];
+      const id = esc(item.id);
+      const critical = item.severity === "critical";
+      const severity = statusBadge(
+        critical ? "failed" : "warning",
+        t(critical ? "notificationCritical" : "notificationWarning"),
+      );
+      const seen = item.seenAt
+        ? time("notificationSeen", item.seenAt)
+        : `<strong>${label("notificationUnseen")}</strong>`;
+      return `<li id="entry-${id}" data-row="${id}">
+        <div><strong id="cause-${id}">${label(item.cause)}</strong>
+        <div class="meta">${severity}${seen}</div>
+        <div class="meta">${time("started", item.openedAt)}${item.closedAt ? time("finished", item.closedAt) : ""}</div></div>
+        <div class="actions"><a class="btn quiet" href="${href}">${label(page)}</a>
+        <button type="button" id="details-${id}" data-notification-details="${id}" aria-describedby="cause-${id}">${label("details")}</button>${writable && !item.seenAt ? `<button type="button" data-seen="${id}" aria-describedby="cause-${id}"${pending.has(item.id) ? " disabled" : ""}>${label("notificationMark")}</button>` : ""}</div></li>`;
+    }
+    function group(key: AdminMessage, entries: Entry[]) {
+      return `<section aria-labelledby="${key}"><h2 id="${key}">${label(key)} <span class="muted num">(${entries.length})</span></h2>${entries.length ? `<ul class="ops" role="list">${entries.map(row).join("")}</ul>` : `<p class="empty">${label("none")}</p>`}</section>`;
+    }
+    function display() {
+      showNotificationCount(items);
+      // A resolved entry changes lists. Keep focus with that entry and let
+      // the panel remove its old row before adding it to the history.
+      const active = document.activeElement;
+      const id = active?.closest<HTMLElement>("[data-row]")?.dataset.row;
+      const current = items.find((item) => item.id === id);
+      const moved =
+        current?.closedAt &&
+        active?.closest('[aria-labelledby="notificationOpen"]');
+      const removed =
+        active instanceof HTMLElement &&
+        active.dataset.seen &&
+        (!writable || current?.seenAt);
+      if ((moved || removed) && active instanceof HTMLElement) active.blur();
+      const applied = updatePanel(
+        out,
+        group(
+          "notificationOpen",
+          items.filter((item) => !item.closedAt),
+        ) +
+          group(
+            "notificationPast",
+            items.filter((item) => item.closedAt),
+          ),
+      );
+      if (id && (moved || removed))
+        document
+          .getElementById("details-" + id)
+          ?.focus({ preventScroll: true });
+      return applied;
+    }
+
+    out.onclick = (event) => {
+      const button =
+        event.target instanceof Element ? event.target.closest("button") : null;
+      if (!button || button.disabled) return;
+      const id = button.dataset.notificationDetails ?? button.dataset.seen;
+      const item = items.find((entry) => entry.id === id);
+      if (!item) return;
+      if (button.dataset.notificationDetails) {
+        view.details(item, t(item.cause));
+        return;
+      }
+      if (!writable || item.seenAt || pending.has(item.id)) return;
+      err.textContent = ok.textContent = "";
+      pending.add(item.id);
+      const focused = button === document.activeElement;
+      button.disabled = true;
+      void view.adminAction(async () => {
+        try {
+          const result = await request(
+            "/notifications/" + encodeURIComponent(item.id) + "/seen",
+            { method: "POST", signal },
+          );
+          if (signal.aborted) return;
+          if (!isEntry(result) || result.id !== item.id || !result.seenAt)
+            throw new Error(invalid);
+          // A newer list may already have recorded the end of this incident.
+          const current = items.find((entry) => entry.id === result.id);
+          if (!current) return;
+          current.seenAt = result.seenAt;
+          ok.textContent = t("notificationSeen") + " · " + t(item.cause);
+          display();
+          if (focused && document.activeElement === document.body)
+            document
+              .getElementById("details-" + item.id)
+              ?.focus({ preventScroll: true });
+        } finally {
+          pending.delete(item.id);
+          if (!signal.aborted) {
+            const retry = document
+              .getElementById("entry-" + item.id)
+              ?.querySelector<HTMLButtonElement>("[data-seen]");
+            if (retry) retry.disabled = false;
+            refreshDaily();
+          }
+        }
+      })();
+    };
+
+    function clear() {
+      view.closeAdminDialog();
+      writable = false;
+      items = [];
+      out.replaceChildren();
+      ok.textContent = "";
+      showNotificationCount();
+    }
+    signal.addEventListener("abort", clear, { once: true });
+    watchDaily(
+      out,
+      t,
+      {
+        mode: "overview",
+        immediate: true,
+        sources: [
+          identityCheck(me),
+          adminSource("/notifications?all=true", (value) => {
+            items = readPage(value, isEntry, invalid).items.filter(
+              (item) =>
+                me.role === "owner" || destinations[item.cause] !== backups,
+            );
+            return display();
+          }),
+          adminSource("/system/status", (value) => {
+            const enabled =
+              (value as { writeEnabled?: unknown } | null)?.writeEnabled ===
+              true;
+            if (writable === enabled) return;
+            writable = enabled;
+            return display();
+          }),
+        ],
+      },
+      ({ state }) => {
+        if (state === "signed-out" || state === "forbidden") clear();
+      },
+    );
+    return Promise.resolve();
+  };
+}

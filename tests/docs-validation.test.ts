@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import { matchDisplayLocale } from "@latex-renderer/shared/locale";
+import { appCatalog } from "../apps/admin-web/src/app-messages.js";
 import { describe, expect, it } from "vitest";
 import {
   assertPublicDocsValid,
@@ -10,6 +12,7 @@ import {
   publicDocs,
   type PublicDoc,
 } from "../apps/admin-web/src/markdown-docs.js";
+import { previewResolutionLimits } from "../packages/contracts/src/preview-resolution-limits.js";
 import { repositoryDocsValidationInput } from "../docs-check.js";
 
 const cliHelp = new Map([
@@ -31,6 +34,99 @@ describe("public documentation CI validation", () => {
     ).not.toThrow();
     // Starts the CLI once for each documented command.
   }, 240_000);
+
+  it("keeps recovery and retention instructions available in each language", () => {
+    const { localizedDocs = [] } = repositoryDocsValidationInput();
+    for (const { docs, root } of localizedDocs) {
+      const page = (slug: string) =>
+        docs.find((doc) => doc.slug === slug)?.markdown ?? "";
+      const backups = page("backups");
+      expect(backups).toMatch(/projectFinalArtifacts.*storagePath/);
+      expect(backups).toMatch(
+        /\d+\. .*`manifest\.fonts`.*`storagePath`.*`storage\/fonts\/`/,
+      );
+      expect(backups).toContain("projectFinalArtifactCount");
+      const guided = backups
+        .split("server setup --cui")[1]
+        ?.split("server restore preview")[0];
+      expect(guided).toContain("`age`");
+      expect(backups).toContain("server restore preview");
+      if (root === "/en/docs/") {
+        expect(guided).toContain("trusted location");
+        expect(guided).toContain("do not prove who created it");
+        expect(backups).toContain("same owner and permissions");
+        expect(backups).toContain("leave `storage/fonts/` untouched");
+      }
+      expect(guided).toContain("`storage/fonts/`");
+      expect(guided).toContain("`restoreFonts: false`");
+      const labels = appCatalog(
+        matchDisplayLocale(root.split("/")[1] ?? "") ?? "ja",
+      );
+      expect(page("web")).toContain(labels.retentionHours);
+      expect(page("web")).toContain(labels.inheritRetention);
+      expect(page("self-hosting")).toContain("`operator.managerBuilder=true`");
+      expect(page("self-hosting")).toMatch(/\| `weekly` \|/);
+      const { maxVariantsPerPage, maxVariantsPerJob } = previewResolutionLimits;
+      expect(page("outputs")).toMatch(
+        new RegExp(
+          `${maxVariantsPerPage}.*${maxVariantsPerJob}.*PREVIEW_VARIANT_LIMIT`,
+        ),
+      );
+      const cli = page("cli");
+      expect(cli).toContain("projects retention <project-id> [nextCursor]");
+      expect(cli).toContain(
+        "set-retention <project-id> hours <revision-id> <job-id>",
+      );
+      expect(cli).toContain("set-retention <project-id> inherit");
+      expect(cli).toContain(
+        "set-retention <project-id> individual\nn624-latex projects set-retention <project-id> individual --plan-hash",
+      );
+      expect(cli.indexOf("set-retention <project-id> pin")).toBeGreaterThan(
+        cli.indexOf("set-retention <project-id> individual --plan-hash"),
+      );
+      const setup = page("server-setup");
+      expect(setup).toMatch(/\(\/admin\/settings\/\).*→.*→/);
+      expect(setup).toContain("`--scope initial`");
+      expect(setup).toContain("server config preview --scope existing");
+      const examples = setup.match(/server config apply .*--reason .+/g) ?? [];
+      expect(examples.length).toBeGreaterThan(0);
+      for (const example of examples)
+        expect(example).toMatch(/--scope (existing|ingress)\b/);
+      expect(page("api")).toContain("UPLOAD_TIMEOUT");
+    }
+  });
+
+  it("validates the commands of the authoring guide against the real CLI", () => {
+    const markdown = ["workflow.md", "error-handling.md", "quality-review.md"]
+      .map((name) =>
+        readFileSync(
+          new URL(
+            `../integrations/latex-renderer/skills/latex-renderer/references/${name}`,
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      )
+      .join("\n");
+    const commands = Array.from(
+      markdown.matchAll(/`(n624-latex [^`]+)`/g),
+      (match) => match[1] ?? "",
+    );
+    expect(commands.length).toBeGreaterThan(5);
+    const input = repositoryDocsValidationInput();
+    const doc = input.docs.find(({ slug }) => slug === "cli");
+    if (doc === undefined) throw new Error("CLI guide missing");
+    const check = (lines: readonly string[]) =>
+      validatePublicDocs({
+        ...input,
+        localizedDocs: [],
+        docs: [{ ...doc, markdown: ["```sh", ...lines, "```"].join("\n") }],
+      }).filter((error) => error.includes("unknown CLI"));
+    expect(check(commands)).toEqual([]);
+    expect(
+      check(["n624-latex jobs download <job-id> --no-such-option"]),
+    ).toEqual([expect.stringContaining("--no-such-option")]);
+  }, 120_000);
 
   it("keeps preview downloads in the Job's output directory across the Skill and public MCP guides", () => {
     const local = readFileSync(

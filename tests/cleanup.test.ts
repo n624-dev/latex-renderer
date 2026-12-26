@@ -296,6 +296,44 @@ describe("scheduled cleanup", () => {
     }
   });
 
+  it("retires an omitted log without charging the restored PDF twice", async () => {
+    const { db, now, lastJob, runProcess } = await cleanupBacklogFixture(1);
+    try {
+      const timestamp = new Date(now).toISOString();
+      db.raw
+        .prepare(
+          "UPDATE jobs SET completed_at=?,artifact_retention_hours=24,log_retention_hours=1,output_size=8 WHERE id=?",
+        )
+        .run(timestamp, lastJob.id);
+      for (const [type, path, available] of [
+        ["pdf", "result.pdf", 1],
+        ["log", "compile.log", 0],
+      ] as const)
+        db.raw
+          .prepare(
+            "INSERT INTO artifacts(id,job_id,type,relative_path,size,sha256,created_at,storage_available) VALUES (?,?,?,?,8,?,?,?)",
+          )
+          .run(
+            type,
+            lastJob.id,
+            type,
+            path,
+            "a".repeat(64),
+            timestamp,
+            available,
+          );
+      expect((await runProcess({ clock: now + 3600000 })).code).toBe(0);
+      expect(
+        db.raw
+          .prepare("SELECT type FROM artifacts WHERE job_id=?")
+          .all(lastJob.id),
+      ).toEqual([{ type: "pdf" }]);
+      expect(db.jobs.get(lastJob.id)?.output_size).toBe(8);
+    } finally {
+      db.close();
+    }
+  });
+
   it.each([false, true])(
     "cleans expired auxiliary files while respecting leases (selected final: %s)",
     async (final) => {
@@ -510,7 +548,9 @@ describe("scheduled cleanup", () => {
     const iso = (time: number) => new Date(time).toISOString();
     try {
       const principal = db.webPrincipals.ensure("user");
-      async function add(index: number) {
+      let nextIndex = 1;
+      async function add() {
+        const index = nextIndex++;
         const source = await f.addSource(index + 1, iso(now + hour));
         const jobId = `job_${index.toString().padStart(32, "a")}`;
         expect(
@@ -547,7 +587,7 @@ describe("scheduled cleanup", () => {
         }
         return { jobId, source, output };
       }
-      const before = await add(1);
+      const before = await add();
       const overrides = {
         artifact_retention_hours: 10,
         preview_retention_hours: 2,
@@ -557,8 +597,8 @@ describe("scheduled cleanup", () => {
       };
       for (const [key, value] of Object.entries(overrides))
         db.settings.upsert(key, value, "admin", iso(now));
-      const after = await add(2);
-      const removed = await add(3);
+      const after = await add();
+      const removed = await add();
       expect(db.jobs.markDeleting(removed.jobId, iso(now))).toBe(1);
       const history = () =>
         db.jobs.listOwnedPage("user", { history: true }).items;
@@ -569,6 +609,25 @@ describe("scheduled cleanup", () => {
           .listDownloadable(id, { now: now + elapsedHours * hour })
           .map((a) => a.type)
           .sort();
+      // Read both resources before cleanup, including the exact boundaries.
+      db.settings.upsert("artifact_retention_hours", 4, "admin", iso(now));
+      db.settings.upsert("source_retention_hours", 10, "admin", iso(now));
+      const longerInput = await add();
+      for (const [job, hours, pdf, input] of [
+        [after, 1, true, true],
+        [after, 4, true, false],
+        [longerInput, 4, false, true],
+        [longerInput, 10, false, false],
+      ] as const) {
+        expect(types(job.jobId, hours).includes("pdf")).toBe(pdf);
+        expect(
+          !!db.sources.getOwnedReady(
+            job.source.id,
+            "user",
+            iso(now + hours * hour),
+          ),
+        ).toBe(input);
+      }
       expect(types(before.jobId, 10)).toEqual(["log", "pdf", "preview"]);
       expect(types(after.jobId, 2)).toEqual(["log", "pdf"]);
       expect(types(after.jobId, 3)).toEqual(["pdf"]);
@@ -585,6 +644,17 @@ describe("scheduled cleanup", () => {
       expect(
         history().find((r) => r.id === after.jobId)?.history_expired_at,
       ).toEqual(iso(now + 10 * hour));
+      const expired = () =>
+        new ProjectOperations(db).history(
+          { userId: "user", type: "user", id: "user" },
+          { status: "expired" },
+        ).items;
+      expect(expired().find((job) => job.id === after.jobId)).toMatchObject({
+        status: "expired",
+        detailAccess: "expired",
+        revisionId: null,
+      });
+      expect(expired().map((job) => job.id)).not.toContain(removed.jobId);
       expect(history().map((r) => r.id)).not.toContain(removed.jobId);
       expect(
         db.jobs.listOwnedPage("user").items.map((r) => r.id),
@@ -604,12 +674,44 @@ describe("scheduled cleanup", () => {
       expect((await f.runProcess({ clock: now + 35 * hour })).code).toBe(0);
       expect(db.jobs.get(after.jobId)).toBeUndefined();
       expect(history().map((r) => r.id)).not.toContain(after.jobId);
+      expect(expired().map((job) => job.id)).not.toContain(after.jobId);
       expect(db.jobs.get(before.jobId)?.status).toBe("succeeded");
       expect(db.sources.get(before.source.id)?.status).toBe("ready");
       await expect(
         readFile(join(before.output, "result.pdf"), "utf8"),
       ).resolves.toBe("x");
       await expect(readFile(before.source.path, "utf8")).resolves.toBe("x");
+    } finally {
+      db.close();
+    }
+  });
+
+  it("bounds collection of policy ordering records and keeps groups with unfinished Jobs", async () => {
+    const { db, lastJob, runProcess, now } = await cleanupBacklogFixture(1);
+    try {
+      const actor = { type: "user", userId: "user", id: "user" };
+      const project = new ProjectOperations(db).create(actor, "Ordering");
+      db.raw
+        .prepare("UPDATE jobs SET status='queued' WHERE id=?")
+        .run(lastJob.id);
+      db.raw
+        .prepare(
+          "INSERT INTO job_output_policies(job_id,policy_id,mode,immediate) VALUES (?,'active','latest',0)",
+        )
+        .run(lastJob.id);
+      const insert = db.raw.prepare(
+        "INSERT INTO output_policy_order VALUES(?,?,1)",
+      );
+      insert.run("active", project.id);
+      for (let i = 0; i < 101; i++) insert.run(`obsolete-${i}`, project.id);
+      expect((await runProcess({ clock: now })).code).toBe(0);
+      expect(
+        db.raw.prepare("SELECT policy_id FROM output_policy_order").all(),
+      ).toHaveLength(2);
+      expect((await runProcess({ clock: now })).code).toBe(0);
+      expect(
+        db.raw.prepare("SELECT policy_id FROM output_policy_order").all(),
+      ).toEqual([{ policy_id: "active" }]);
     } finally {
       db.close();
     }
@@ -2810,6 +2912,13 @@ describe("scheduled cleanup", () => {
       await cleanup();
       expect(db.jobs.get(transfer)).toBeUndefined();
       expect(db.jobs.get(stopping)).toBeUndefined();
+      // Restored metadata for an omitted PDF cannot displace the last usable one.
+      const omitted = await add(9, "succeeded", { bytes: 20 });
+      db.raw
+        .prepare("UPDATE artifacts SET storage_available=0 WHERE job_id=?")
+        .run(omitted);
+      await cleanup();
+      expect(db.jobs.get(omitted)?.status).toBe("succeeded");
       expect(db.jobs.get(good)?.status).toBe("succeeded");
       expect(db.jobs.get(running)?.status).toBe("running");
     } finally {

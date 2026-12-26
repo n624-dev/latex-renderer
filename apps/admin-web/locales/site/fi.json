@@ -47,7 +47,7 @@
   "convertInBrowser": "Muunna selaimessa",
   "downloadClient": "Lataa asiakasohjelma",
   "readGuides": "Lue ohjeet",
-  "getStarted": "Aloita käyttö",
+  "getStarted": "Valitse muuntotapa",
   "homeSignIn": "Selaimessa käyttöä varten kirjaudu ylläpitäjän antamalla tilillä.",
   "webApp": "Käyttö selaimessa",
   "aiIntegrations": "Tekoälyintegraatio",
@@ -121,5 +121,5 @@
   "renderStopped": "Renderöinti on pysähtynyt tai sen tilaa ei voitu tarkistaa.",
   "configError": "Kirjautumistapoja ei voitu tarkistaa. Ota yhteys ylläpitäjään.",
   "identityProvider": "Tunnistuspalvelu",
-  "installHeading": "Asenna CLI"
+  "installHeading": "Asenna komentoriviasiakas"
 }

@@ -1,3 +1,4 @@
+import { watchRequest } from "@latex-renderer/database";
 import { createHash, type Hash } from "node:crypto";
 import type { openSourceDownload } from "@latex-renderer/renderer-core";
 import { AppError } from "@latex-renderer/shared";
@@ -6,6 +7,7 @@ type OpenSource = Awaited<ReturnType<typeof openSourceDownload>>;
 
 interface Transfer {
   controller: AbortController;
+  unwatch: () => void;
   opened: Promise<OpenSource & { chunks: AsyncIterator<Buffer> }>;
   idle: NodeJS.Timeout;
   busy: boolean;
@@ -94,6 +96,7 @@ export class SourceTransfers {
     const transfer = this.#active.get(key);
     if (!transfer) return;
     this.#active.delete(key);
+    transfer.unwatch();
     clearTimeout(transfer.idle);
     transfer.controller.abort();
     const source = await transfer.opened.catch(() => undefined);
@@ -108,6 +111,9 @@ export class SourceTransfers {
     const controller = new AbortController();
     const transfer: Transfer = {
       controller,
+      unwatch: watchRequest(() => {
+        void this.close(key);
+      }),
       opened: open(controller.signal).then((source) => {
         // Between chunks no reader is attached to report a lost lease.
         source.stream.on("error", () => undefined);

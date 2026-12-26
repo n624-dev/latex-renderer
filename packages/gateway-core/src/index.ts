@@ -36,7 +36,12 @@ export async function proxyGatewayJson(input: {
   /** Whether this route carries a JSON object body. Defaults to true. */
   bodyRequired?: boolean | undefined;
 }): Promise<Response> {
+  const started = Date.now();
   const bodyRequired = input.bodyRequired !== false;
+  const fontUpload =
+    ["/internal/v1/fonts", "/internal/v1/fonts/import"].includes(
+      input.upstreamPath,
+    ) && input.request.method === "POST";
   const pdfReviews = input.upstreamPath.endsWith("/pdf-reviews");
   const draftEdit = input.upstreamPath.endsWith("/draft/changes");
   const sourceZip = !bodyRequired && input.upstreamPath.endsWith("/source.zip");
@@ -53,22 +58,26 @@ export async function proxyGatewayJson(input: {
     /^\/internal\/v1\/jobs\/job_[a-f0-9]{32}\/archive$/.test(
       input.upstreamPath,
     );
-  const downloadType = sourceFile
-    ? "application/octet-stream"
-    : sourceZip || sourceDownload || jobArchive
-      ? "application/zip"
-      : undefined;
-  const maxJsonBytes = draftEdit
-    ? MAX_DRAFT_EDIT_JSON_BYTES
-    : pdfReviews || input.upstreamPath.endsWith("/document-state/conditions")
-      ? MAX_PROJECT_STATE_JSON_BYTES
-      : input.upstreamPath.startsWith("/internal/v1/environment/")
-        ? MAX_REQUIREMENTS_JSON_BYTES
-        : input.upstreamPath.endsWith("/revision-diff")
-          ? MAX_REVISION_DIFF_JSON_BYTES
-          : input.upstreamPath.startsWith("/internal/v1/projects")
-            ? MAX_PROJECT_JSON_BYTES
-            : MAX_JSON_BYTES;
+  const downloadType =
+    sourceFile || input.upstreamPath === "/internal/v1/fonts/export"
+      ? "application/octet-stream"
+      : sourceZip || sourceDownload || jobArchive
+        ? "application/zip"
+        : undefined;
+  const maxRequestBytes = fontUpload
+    ? 32 * 1024 ** 2 + 400 * 1024 + 1
+    : draftEdit
+      ? MAX_DRAFT_EDIT_JSON_BYTES
+      : pdfReviews || input.upstreamPath.endsWith("/document-state/conditions")
+        ? MAX_PROJECT_STATE_JSON_BYTES
+        : input.upstreamPath.startsWith("/internal/v1/environment/")
+          ? MAX_REQUIREMENTS_JSON_BYTES
+          : input.upstreamPath.endsWith("/revision-diff")
+            ? MAX_REVISION_DIFF_JSON_BYTES
+            : input.upstreamPath.startsWith("/internal/v1/projects") ||
+                input.upstreamPath.endsWith("/render-tickets")
+              ? MAX_PROJECT_JSON_BYTES
+              : MAX_JSON_BYTES;
   const authorization = input.request.headers.get("Authorization");
   if (authorization === null || !API_KEY.test(authorization))
     return errorResponse(
@@ -77,13 +86,16 @@ export async function proxyGatewayJson(input: {
       401,
       input.requestId,
     );
+  const contentType = fontUpload
+    ? "application/octet-stream"
+    : "application/json";
   if (
     bodyRequired &&
-    mediaType(input.request.headers.get("Content-Type")) !== "application/json"
+    mediaType(input.request.headers.get("Content-Type")) !== contentType
   )
     return errorResponse(
       "UNSUPPORTED_MEDIA_TYPE",
-      "Content-Type must be application/json",
+      `Content-Type must be ${contentType}`,
       415,
       input.requestId,
     );
@@ -93,22 +105,22 @@ export async function proxyGatewayJson(input: {
     if (!/^[0-9]{1,10}$/.test(lengthText))
       return errorResponse(
         "REQUEST_TOO_LARGE",
-        "JSON request is too large",
+        fontUpload ? "Font upload is too large" : "JSON request is too large",
         413,
         input.requestId,
       );
     length = Number(lengthText);
-    if (!Number.isSafeInteger(length) || length > maxJsonBytes)
+    if (!Number.isSafeInteger(length) || length > maxRequestBytes)
       return errorResponse(
         "REQUEST_TOO_LARGE",
-        "JSON request is too large",
+        fontUpload ? "Font upload is too large" : "JSON request is too large",
         413,
         input.requestId,
       );
     if (bodyRequired && length < 2)
       return errorResponse(
         "REQUEST_TOO_LARGE",
-        "JSON request is too small",
+        fontUpload ? "Font upload is too small" : "JSON request is too small",
         413,
         input.requestId,
       );
@@ -123,7 +135,10 @@ export async function proxyGatewayJson(input: {
 
   const idempotencyKey = input.request.headers.get("Idempotency-Key");
   if (
-    input.idempotencyRequired === true &&
+    (input.idempotencyRequired === true ||
+      (input.upstreamPath === "/internal/v1/projects" &&
+        input.request.method === "POST" &&
+        idempotencyKey !== null)) &&
     (idempotencyKey === null || !IDEMPOTENCY_KEY.test(idempotencyKey))
   )
     return errorResponse(
@@ -133,10 +148,83 @@ export async function proxyGatewayJson(input: {
       input.requestId,
     );
 
+  if (!bodyRequired && length > 0 && input.request.body)
+    return errorResponse(
+      "REQUEST_BODY_NOT_ALLOWED",
+      "This endpoint does not accept a request body",
+      400,
+      input.requestId,
+    );
+  // Reads and bodyless calls go straight to the Internal API's request
+  // fence. Never share a cached generation between requests or origins.
+  async function probe(baseline = false) {
+    const response = await input
+      .fetchUpstream(new URL("http://internal-api.local/health"), {
+        method: "HEAD",
+        redirect: "manual",
+        signal: AbortSignal.any([
+          input.request.signal,
+          AbortSignal.timeout(1500),
+        ]),
+      })
+      .catch(() => undefined);
+    if (!response?.ok) return;
+    const access = response.headers.get("X-Renderer-Access");
+    if (access === "stopped") return null;
+    const current = response.headers.get("X-Renderer-Generation");
+    if (
+      access !== "open" ||
+      !current ||
+      !/^(initial|stop_[a-f0-9]{32})$/.test(current)
+    )
+      return;
+    if (baseline && current !== "initial") {
+      // A complete stop may precede even the first HEAD reaching the origin.
+      // Compare durations, not wall clocks on two different machines.
+      const age = response.headers.get("X-Renderer-Generation-Age-Ms");
+      if (!age || !/^\d+$/.test(age) || !Number.isSafeInteger(Number(age)))
+        return;
+      if (Number(age) <= Date.now() - started) return null;
+    }
+    return current;
+  }
+  function denied(unavailable: boolean) {
+    return unavailable
+      ? errorResponse(
+          "GATEWAY_ERROR",
+          "Gateway request failed",
+          502,
+          input.requestId,
+        )
+      : errorResponse(
+          "LOCKDOWN",
+          "Service temporarily stopped for maintenance.",
+          503,
+          input.requestId,
+        );
+  }
+  const intake = bodyRequired || input.request.body !== null;
+  const generation = intake ? await probe(true) : undefined;
+  if (intake && !generation) {
+    void input.request.body?.cancel().catch(() => {});
+    return denied(generation === undefined);
+  }
   let body: Uint8Array<ArrayBuffer>;
   try {
-    body = await readLimited(input.request.body, maxJsonBytes);
-  } catch {
+    body = fontUpload
+      ? new Uint8Array(0)
+      : await readLimited(
+          input.request.body,
+          maxRequestBytes,
+          generation
+            ? async () => {
+                const current = await probe();
+                return current !== undefined && current !== generation;
+              }
+            : undefined,
+        );
+  } catch (error) {
+    if (error instanceof IntakeStopped) return denied(false);
     return errorResponse(
       "REQUEST_TOO_LARGE",
       "JSON request is too large",
@@ -144,7 +232,7 @@ export async function proxyGatewayJson(input: {
       input.requestId,
     );
   }
-  if (lengthText !== null && body.byteLength !== length)
+  if (!fontUpload && lengthText !== null && body.byteLength !== length)
     return errorResponse(
       "CONTENT_LENGTH_MISMATCH",
       "Content-Length does not match the JSON body",
@@ -159,7 +247,7 @@ export async function proxyGatewayJson(input: {
       input.requestId,
     );
   }
-  if (bodyRequired) {
+  if (bodyRequired && !fontUpload) {
     try {
       const value = JSON.parse(
         new TextDecoder("utf-8", { fatal: true }).decode(body),
@@ -180,7 +268,8 @@ export async function proxyGatewayJson(input: {
     Authorization: authorization,
     "X-Request-Id": input.requestId,
   });
-  if (bodyRequired) headers.set("Content-Type", "application/json");
+  if (bodyRequired) headers.set("Content-Type", contentType);
+  if (fontUpload) headers.set("Content-Length", String(length));
   if (idempotencyKey !== null) headers.set("Idempotency-Key", idempotencyKey);
   const language = input.request.headers.get("Accept-Language");
   if (language !== null) headers.set("Accept-Language", language);
@@ -205,6 +294,8 @@ export async function proxyGatewayJson(input: {
     input.request.method === "GET" &&
     (sourceFile ||
       sourceMetadata ||
+      upstreamUrl.pathname === "/internal/v1/fonts" ||
+      upstreamUrl.pathname === "/internal/v1/jobs" ||
       upstreamUrl.pathname.startsWith("/internal/v1/projects") ||
       upstreamUrl.pathname.startsWith("/internal/v1/environment") ||
       /^\/internal\/v1\/jobs\/job_[a-f0-9]{32}\/(archive|pdf-inspection|diagnostics|log|manifest)$/.test(
@@ -227,8 +318,18 @@ export async function proxyGatewayJson(input: {
       );
     upstreamUrl.search = search;
   }
+  if (generation) {
+    const current = await probe();
+    if (current !== generation) {
+      if (fontUpload) void input.request.body?.cancel().catch(() => {});
+      return denied(current === undefined);
+    }
+    headers.set("X-Renderer-Generation", generation);
+  }
   const timeout =
-    downloadType === undefined ? AbortSignal.timeout(10_000) : null;
+    downloadType === undefined
+      ? AbortSignal.timeout(fontUpload ? 120_000 : 10_000)
+      : null;
   const signal =
     timeout === null
       ? input.request.signal
@@ -237,7 +338,11 @@ export async function proxyGatewayJson(input: {
     const response = await input.fetchUpstream(upstreamUrl, {
       method: input.request.method,
       headers,
-      ...(body.byteLength === 0 ? {} : { body }),
+      ...(fontUpload
+        ? { body: input.request.body, duplex: "half" }
+        : body.byteLength === 0
+          ? {}
+          : { body }),
       redirect: "manual",
       signal,
     });
@@ -333,12 +438,16 @@ async function gatewayUpstreamResponse(
       502,
       requestId,
     );
+  const retryAfter = response.headers.get("Retry-After");
   return new Response(
     response.ok ? responseBody : correlateError(responseBody, requestId),
     {
       status: response.status,
       headers: {
         ...GATEWAY_RESPONSE_HEADERS,
+        ...((response.status === 429 || response.status === 503) &&
+          retryAfter &&
+          /^\d{1,6}$/.test(retryAfter) && { "Retry-After": retryAfter }),
         "Content-Type":
           response.headers.get("Content-Type") ?? "application/json",
       },
@@ -401,8 +510,30 @@ export const gatewayRoutes: readonly Readonly<GatewayRouteDefinition>[] = [
     aliases: ["/v1/source-tickets"],
     idempotencyRequired: true,
   },
+  { path: "/api/v1/fonts/check", methods: ["POST"] },
+  { path: "/api/v1/fonts/diagnose", methods: ["POST"] },
+  { path: "/api/v1/fonts/export", methods: ["POST"] },
+  { path: "/api/v1/fonts/import", methods: ["POST"] },
+  { path: "/api/v1/fonts", methods: ["GET", "POST"] },
+  { path: "/api/v1/fonts/{fontId}", methods: ["GET", "DELETE"] },
+  {
+    path: "/api/v1/fonts/{fontId}/share",
+    methods: ["POST"],
+    bodyRequired: false,
+  },
+  {
+    path: "/api/v1/fonts/{fontId}/disable",
+    methods: ["POST"],
+    bodyRequired: false,
+  },
+  {
+    path: "/api/v1/job-tickets/list",
+    methods: ["GET"],
+    upstreamPath: "/internal/v1/jobs",
+  },
   { path: "/api/v1/projects", methods: ["GET", "POST"] },
   { path: project, methods: ["GET", "PATCH", "DELETE"] },
+  { path: `${project}/output-retention`, methods: ["GET", "PATCH"] },
   { path: `${project}/final-version`, methods: ["GET", "PATCH"] },
   { path: `${project}/draft`, methods: ["GET"] },
   { path: `${project}/draft/file`, methods: ["GET"] },
@@ -481,6 +612,7 @@ export const gatewayRoutes: readonly Readonly<GatewayRouteDefinition>[] = [
 ];
 
 const parameterPatterns = new Map([
+  ["fontId", "font_[a-f0-9]{32}"],
   ["projectId", "project_[a-f0-9]{32}"],
   ["revisionId", "revision_[a-f0-9]{32}"],
   ["jobId", "job_[a-f0-9]{32}"],
@@ -567,23 +699,49 @@ function mediaType(value: string | null): string {
   return value?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
 }
 
+class IntakeStopped extends Error {}
+
 async function readLimited(
   stream: ReadableStream<Uint8Array> | null,
   maximum: number,
+  checkStopped?: () => Promise<boolean | undefined>,
 ): Promise<Uint8Array<ArrayBuffer>> {
   if (stream === null) return new Uint8Array();
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   let length = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    length += value.byteLength;
-    if (length > maximum) {
-      await reader.cancel();
-      throw new Error("Bounded gateway body exceeded its maximum size");
+  // Periodic checks can interrupt slow bodies early. The final check before
+  // forwarding is mandatory even if a periodic check was unavailable.
+  let pending: Promise<void> | undefined;
+  const intake = { stopped: false };
+  const check = () => checkStopped?.().catch(() => undefined);
+  const tick = () => {
+    if (pending) return;
+    pending = check()?.then((stopped) => {
+      pending = undefined;
+      if (!stopped) return;
+      intake.stopped = true;
+      void reader.cancel().catch(() => {});
+    });
+  };
+  const timer = checkStopped && setInterval(tick, 1500);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > maximum) {
+        await reader.cancel();
+        throw new Error("Bounded gateway body exceeded its maximum size");
+      }
+      chunks.push(value);
     }
-    chunks.push(value);
+  } finally {
+    if (timer !== undefined) clearInterval(timer);
+  }
+  if (timer !== undefined) {
+    await pending;
+    if (intake.stopped) throw new IntakeStopped();
   }
   const result = new Uint8Array(new ArrayBuffer(length));
   let offset = 0;

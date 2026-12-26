@@ -1,3 +1,4 @@
+import { fontChoice } from "../browser/font-choice.js";
 import { loginLink } from "../browser/login-link.js";
 import type { SessionRecovery } from "../browser/session-recovery.js";
 import { installDialogTriggers, openDialog } from "../browser/dialogs.js";
@@ -63,6 +64,7 @@ type Job = {
   pdfPageCount?: number | null;
 };
 type Preview = { jobId: string; version: number };
+type SuccessfulPreview = { ticket: Preview; pageCount: number };
 type PreviewFormat = "pdf" | "png";
 type PreviewActivity = {
   latest: (Preview & { status: string }) | null;
@@ -219,6 +221,7 @@ export async function installEditor(
   const banner = element("editor-banner");
   const tree = element("editor-tree");
   const markers = new Compartment();
+  const fontButton = element("editor-fonts", HTMLButtonElement);
   const keep = element("editor-keep-dialog", HTMLDialogElement);
   const revisionName = element("editor-revision-name", HTMLInputElement);
   const revisionOutputs = element("editor-revision-outputs", HTMLSelectElement);
@@ -260,12 +263,11 @@ export async function installEditor(
       download: element("editor-pdf", HTMLAnchorElement),
       error: element("editor-pdf-error"),
     },
-    (key) => text(key),
+    text,
     (page) => {
-      if (!lastSuccess) return;
-      switchToPng();
+      if (!shownPreview) return;
       void showResult(
-        lastSuccess,
+        shownPreview.result,
         AbortSignal.timeout(previewLoadTimeoutMs),
         page,
       );
@@ -464,12 +466,16 @@ export async function installEditor(
         effects: phrases.reconfigure(EditorState.phrases.of(catalog.phrases)),
       });
   }
+  // Saving a revision can change the base fonts without changing the draft version.
+  let fontGeneration = 0,
+    submittedFonts = 0;
   let latest: Preview | undefined, watch: AbortController | undefined;
   let diagnosticsTicket: Preview | undefined;
   let shownVersion = 0;
-  let shownPreview: { jobId: string; format: PreviewFormat } | undefined;
+  let shownPreview:
+    { result: SuccessfulPreview; format: PreviewFormat } | undefined;
   let displayRequest: AbortController | undefined;
-  let lastSuccess: { ticket: Preview; pageCount: number } | undefined;
+  let lastSuccess: SuccessfulPreview | undefined;
   let renderPending = false;
   let changing = false;
   let alive = true;
@@ -631,6 +637,7 @@ export async function installEditor(
       locale = selectedLocale;
       numbers = new Intl.NumberFormat(locale);
       displayLanguage();
+      preview.updateLabel();
       updateEditorPhrases();
       refreshFileList(current());
       selectFile(selected);
@@ -684,7 +691,10 @@ export async function installEditor(
   }
 
   function showVersion() {
-    const stale = changed() || shownVersion !== current().version;
+    const stale =
+      fontGeneration !== submittedFonts ||
+      changed() ||
+      shownVersion !== current().version;
     if (shownVersion !== 0)
       setText(
         previewVersion,
@@ -716,7 +726,18 @@ export async function installEditor(
     ) {
       conflicted = true;
       saveFailure();
-    } else if (error instanceof Error && !(error instanceof TypeError)) {
+    } else if (
+      failure?.code === "FONT_ENGINE" ||
+      failure?.code === "FONT_LIMIT"
+    )
+      setText(target, "fontRequirement");
+    else if (failure?.code === "FONT_CONFLICT") setText(target, "fontConflict");
+    else if (
+      failure?.code === "FONT_DISABLED" ||
+      failure?.code === "FONT_NOT_FOUND"
+    )
+      setText(target, "fontUnavailable");
+    else if (error instanceof Error && !(error instanceof TypeError)) {
       translated.delete(target);
       delete target.dataset.state;
       target.textContent = error.message;
@@ -748,7 +769,9 @@ export async function installEditor(
     saveStatus.dataset.icon = "processing";
     setText(saveStatus, "saving");
     try {
+      const started = performance.now();
       draft = await writeTextFile(selected, version, text);
+      measureEditor("save", started);
       savedDocument = document;
       resetSaveRetries();
       retrySave.hidden = true;
@@ -953,6 +976,7 @@ export async function installEditor(
     for (const button of [
       build,
       revision,
+      fontButton,
       engines,
       language,
       newFile,
@@ -1075,7 +1099,12 @@ export async function installEditor(
         void reconcileSuccessfulPreview(signal);
       }
       watchDraft();
-      if (auto.checked && (changed() || ticket.version !== current().version))
+      if (
+        auto.checked &&
+        (fontGeneration !== submittedFonts ||
+          changed() ||
+          ticket.version !== current().version)
+      )
         schedule();
     }
     refresh = startRefresh({
@@ -1126,7 +1155,7 @@ export async function installEditor(
   function successPending(): boolean {
     return (
       lastSuccess !== undefined &&
-      (shownPreview?.jobId !== lastSuccess.ticket.jobId ||
+      (shownPreview?.result.ticket.jobId !== lastSuccess.ticket.jobId ||
         shownPreview.format !== previewMode.value)
     );
   }
@@ -1331,15 +1360,8 @@ export async function installEditor(
     if (focus) file.focus();
   }
 
-  /** Keep the open source usable after the PDF assets of its release are gone. */
-  function switchToPng() {
-    previewMode.value = "png";
-    setText(previewNotice, "previewReload");
-    previewNotice.hidden = false;
-  }
-
   async function showResult(
-    result: NonNullable<typeof lastSuccess>,
+    result: SuccessfulPreview,
     callerSignal: AbortSignal,
     page?: number,
   ) {
@@ -1361,29 +1383,32 @@ export async function installEditor(
       path: (page: number) => `${job}/previews/page-${page}.png`,
     };
     let format: PreviewFormat = previewMode.value === "png" ? "png" : "pdf";
-    const started = performance.now();
-    let rendered =
-      format === "png"
-        ? await preview.showPng(png, signal, page)
-        : await preview.show(pdf, signal);
-    if (
-      !rendered &&
+    let started = performance.now();
+    // A page number is supplied when navigation in the displayed PDF failed.
+    const fallback =
       format === "pdf" &&
-      isCurrent() &&
-      (await preview.assetsMissing(
+      (page !== undefined || !(await preview.show(pdf, signal)));
+    if (!isCurrent()) return;
+    let retired = false;
+    if (fallback) {
+      retired = await preview.assetsMissing(
         AbortSignal.any([signal, AbortSignal.timeout(5000)]),
-      )) &&
-      isCurrent()
-    ) {
+      );
+      if (!isCurrent()) return;
       format = "png";
-      switchToPng();
-      rendered = await preview.showPng(png, signal);
+      started = performance.now();
     }
-    if (rendered && isCurrent()) {
-      if (format === "pdf") previewNotice.hidden = true;
+    if (format === "png" && !(await preview.showPng(png, signal, page))) return;
+    if (isCurrent()) {
+      if (fallback) {
+        // Keep the user's saved format for the next visit.
+        previewMode.value = "png";
+        setText(previewNotice, retired ? "previewReload" : "previewFallback");
+        previewNotice.hidden = false;
+      } else if (format === "pdf") previewNotice.hidden = true;
       measureEditor(`${format}-load-and-paint`, started);
       shownVersion = result.ticket.version;
-      shownPreview = { jobId: result.ticket.jobId, format };
+      shownPreview = { result, format };
       showVersion();
     }
   }
@@ -1392,7 +1417,6 @@ export async function installEditor(
     if (busy || blocked || renderPending || composing || changing || !isAlive())
       return;
 
-    const started = performance.now();
     renderPending = true;
     let submittedVersion: number | undefined;
     try {
@@ -1403,7 +1427,12 @@ export async function installEditor(
         editor?.state.doc.length === 0
       )
         return;
-      if (!force && latest?.version === current().version) return;
+      if (
+        !force &&
+        fontGeneration === submittedFonts &&
+        latest?.version === current().version
+      )
+        return;
       if (!force && readingErrors()) {
         schedule();
         return;
@@ -1415,10 +1444,13 @@ export async function installEditor(
       showJobStatus(previewStatus, "running");
       previewStatus.dataset.icon = "processing";
       setText(diagnosticsStatus, "waitForResult");
+      const started = performance.now();
+      const generation = fontGeneration;
       const ticket = await write<Preview>(`${base}/preview`, "POST", {
         version: submittedVersion,
       });
-      measureEditor("save-and-queue", started);
+      measureEditor("queue", started);
+      submittedFonts = generation;
       latest = ticket;
       if (!isAlive()) return;
       showBuildStatus("queued", ticket.jobId);
@@ -1440,13 +1472,45 @@ export async function installEditor(
   }
 
   files.addEventListener("change", () => void openFile(files.value));
+  const picker = element("editor-revision-fonts", HTMLDetailsElement);
+  let fonts: ReturnType<typeof fontChoice> | undefined;
+  keep.addEventListener("close", () => {
+    if (keep.open) return;
+    picker.open = false;
+    fonts?.dispose();
+    fonts = undefined;
+  });
+  function chooseFonts(expanded: boolean) {
+    fonts?.dispose();
+    picker.open = false;
+    element("editor-fonts-summary").textContent = text("extraFonts");
+    fonts = fontChoice(picker, engines, api, text, async () => {
+      const value = await request<{
+        fontIds: string[];
+        fontEngines?: Record<string, string[]>;
+      }>(base + "?includeFonts=true");
+      if (!Array.isArray(value.fontIds)) throw new Error(text("fontLoadError"));
+      return value;
+    });
+    picker.open = expanded;
+  }
+  fontButton.onclick = () => {
+    chooseFonts(true);
+    openDialog(keep, {
+      trigger: fontButton,
+      initial: "#editor-revision-fonts summary",
+    });
+  };
   for (const trigger of section.querySelectorAll<HTMLButtonElement>(
     "[data-editor-dialog]",
   )) {
     const id = trigger.dataset.editorDialog;
     if (!id) continue;
     const dialog = element(id, HTMLDialogElement);
-    trigger.addEventListener("click", () => openDialog(dialog, { trigger }));
+    trigger.addEventListener("click", () => {
+      if (dialog === keep) chooseFonts(false);
+      openDialog(dialog, { trigger });
+    });
   }
   search.addEventListener("click", () => {
     if (!editor) return;
@@ -1707,18 +1771,28 @@ export async function installEditor(
   element("editor-keep-cancel").onclick = () => keep.close();
   element("editor-keep-form").addEventListener("submit", (event) => {
     event.preventDefault();
+    void saveRevision();
+  });
+  async function saveRevision() {
     const displayName = revisionName.value;
     if (!displayName.trim()) return;
+    const choice = fonts;
+    if (choice && !(await choice.prepareSelection())) return;
+    if (!keep.open || choice !== fonts) return;
+    const selection = choice?.selection();
+    if (selection === null) return;
     keep.close();
     void mutate(async () => {
       await write(`${base}/revisions`, "POST", {
+        ...selection,
         displayName: displayName.trim(),
         version: current().version,
         outputs: revisionOutputs.value === "svg" ? ["pdf", "svg"] : ["pdf"],
       });
+      if (selection && "fontIds" in selection) fontGeneration++;
       setText(notice, "revisionSaved");
     });
-  });
+  }
   engines.addEventListener("change", () => {
     const engine = engines.value;
     engines.disabled = true;
@@ -1947,7 +2021,7 @@ export async function installEditor(
   element("editor-attach", HTMLButtonElement).disabled = false;
   newFile.disabled = false;
   upload.disabled = false;
-  revision.disabled = false;
+  fontButton.disabled = revision.disabled = false;
   build.disabled = false;
   language.disabled = false;
   if (auto.checked) schedule();

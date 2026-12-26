@@ -6,8 +6,8 @@ description: Configure autenticação, HTTPS e limites de execução em um servi
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "35e47332908f"
-translatedFrom: "d3e81591d49c"
+revision: "a384e7cd2102"
+translatedFrom: "b0c1f8e77de4"
 ---
 
 ## Escolher o procedimento {#どの手順を使うか}
@@ -62,17 +62,21 @@ sudo /usr/bin/n624-latex server setup --cui
 
 Abra uma categoria e selecione as configurações que deseja alterar. Pressione Enter para manter um valor. Volte ao menu para revisar as alterações. Configure o HTTPS automático na LAN na categoria de rede e HTTPS.
 
+A configuração inicial mostra requisitos e espaço livre. Você pode registrar o agente ou pular essa etapa. No servidor instalado, consulte o estado e a recuperação após atualizar, gerencie o agente ou escolha a recuperação local. Confira o alvo antes de digitar `APPLY`. Revogar todas as chaves externas também desativa as de renderização. Em `n624-latex admin`, escolha `tex` → `history` para ver motivos e resultados.
+
 ### Configuração não interativa {#non-interactive-server-settings}
 
 Use estes comandos para a primeira instalação com HTTPS próprio ou Cloudflare e para alterar autenticação, publicação, limites e inatividade. Consulte o esquema e confira as mudanças e seus efeitos. Guarde o ID retornado em `approval` e repita a mesma alteração.
 
+Na [configuração inicial](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#initial-installation-and-ingress) (`--scope initial`), omita `--reason`. Este exemplo altera o limite da fila em um servidor existente.
+
 ```sh
 sudo n624-latex server config schema
-sudo n624-latex server config preview --set runtime.maxQueueLength=70
-sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+sudo n624-latex server config preview --scope existing --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --scope existing --approval "$approval" --set runtime.maxQueueLength=70 --reason "Queue capacity review"
 ```
 
-A saída é JSON. Os códigos de saída são 0 para sucesso, 2 para entrada ou aprovação inválida, 3 para autenticação ou permissões, 4 para falha e 5 quando é necessária recuperação. Após uma interrupção, consulte `server config status` e use `server config recover` se necessário. Prepare o proprietário com `server auth prepare-owner` antes de mudar de método. Forneça segredos pela entrada padrão ou por arquivos privados. [Primeira instalação, entradas privadas e referência JSON](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+A saída padrão é JSON. Use `--format text` para ver tabelas. Os códigos de saída são 0 para sucesso, 2 para entrada ou aprovação inválida, 3 para autenticação ou permissões, 4 para falha e 5 quando é necessária recuperação. Após uma interrupção, consulte `server config status` e use `server config recover` se necessário. Prepare o proprietário com `server auth prepare-owner` antes de mudar de método. Forneça segredos pela entrada padrão ou por arquivos privados. [Primeira instalação, entradas privadas e referência JSON](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### Alterar o limite da fila em um servidor em execução {#稼働中のキュー上限を変更する}
 
@@ -89,7 +93,7 @@ Este comando remove a substituição e restaura o padrão do host.
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-A página do sistema na administração web também mostra o valor efetivo, a origem e o padrão do host. Para remover a substituição, escolha **Restaurar o valor padrão do servidor**, informe um motivo e confirme. Definir ou remover uma substituição exige acesso de gravação à Admin API. Somente um proprietário pode aumentar um limite.
+[Definições](/admin/settings/) → **Comprimento máximo da fila** → **Editar**. Para remover a substituição, escolha **Restaurar o valor padrão do servidor**, informe um motivo e confirme. Definir ou remover uma substituição exige acesso de gravação à Admin API. Somente um proprietário pode aumentar um limite.
 
 ### Condições para iniciar uma renderização {#start-conditions}
 
@@ -124,6 +128,17 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 
 Consulte [estados de funcionamento e métricas (em inglês)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) para o significado de cada valor, um exemplo com o node exporter do Prometheus e os limites.
 
+### Criar com Image Manager {#runtime-builder}
+
+Desativado por padrão. Prepare o construtor antes de ativar. O Runtime ativo continua em uso. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md) · `renderer.env` · `RENDERER_MANAGER_BUILDER`
+
+```bash
+sudo n624-latex server config get operator.managerBuilder
+sudo n624-latex server config get activeRuntimeBuilder
+sudo n624-latex server config preview --set operator.managerBuilder=true
+sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
 ### Limitar novos trabalhos durante uma falta prolongada de recursos {#shortage-limit}
 
 Por padrão, o servidor continua aceitando trabalhos quando faltam recursos e os deixa em espera. Ele também pode parar de aceitar novos trabalhos quando nenhum conseguiu começar durante uma quantidade definida de minutos seguidos. Informe de 5 a 1440 minutos. O valor padrão `0` desativa o limite.
@@ -138,6 +153,13 @@ Enquanto o limite está ativo, novos trabalhos, novas prévias de rascunho e nov
 A [página Sistema](/admin/system/) mostra se o limite está ativo. Só um proprietário pode definir um tempo maior ou desativar o limite. Os 30 minutos acima são um exemplo, não uma recomendação baseada em medições. Observe o **Tempo de espera** nessa página e escolha um tempo maior que as faltas de recursos habituais do seu host.
 
 ### Retenção de resultados e fontes {#render-retention-controls}
+
+Use `--user` para definir um limite por usuário dentro do limite do servidor. Com `allow_project_artifact_pinning` em 0, novas retenções de longo prazo são bloqueadas. As atuais permanecem. Só um proprietário pode retirar o bloqueio.
+
+```sh
+n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
+n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+```
 
 Em [Definições na administração](/admin/settings/), confira os valores atuais e visualize o impacto das mudanças. Também é possível usar `n624-latex admin system config preview <key> [value]`. Configure separadamente a retenção dos resultados avulsos, dos resultados de projetos e das fontes avulsas. Cada novo trabalho registra esses valores na admissão. As prévias de rascunhos também registram as configurações de retenção no momento da aceitação. Aplica-se aos novos trabalhos aceitos. Na limpeza de registros antigos sem valor registrado, vale o padrão do host. Consulte a [retenção dos resultados e a proteção dos downloads](/pt/docs/api/#render-retention).
 

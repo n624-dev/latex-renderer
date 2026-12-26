@@ -47,7 +47,7 @@
   "convertInBrowser": "Konvertera i webbläsaren",
   "downloadClient": "Ladda ner klient",
   "readGuides": "Läs dokumentationen",
-  "getStarted": "Kom igång",
+  "getStarted": "Välj hur du vill konvertera",
   "homeSignIn": "För att använda i webbläsaren loggar du in med kontot från administratören.",
   "webApp": "Användning i webbläsaren",
   "aiIntegrations": "AI-integrering",
@@ -112,7 +112,7 @@
   "renderProblem": "Konvertering kan vara otillgänglig",
   "otherProblem": "Vissa tjänster kan vara otillgängliga",
   "disconnected": "Anslutningen bröts. Senaste uppdatering",
-  "reconnected": "Anslutningen återställd",
+  "reconnected": "Ansluten igen",
   "expired": "Sessionen har gått ut",
   "afterLogin": "Logga in för att återgå till föregående sida.",
   "missingPage": "Kontrollera adressen. Sidan kan ha flyttats eller tagits bort.",
@@ -121,5 +121,5 @@
   "renderStopped": "Renderingen har stoppats eller så gick det inte att kontrollera statusen.",
   "configError": "Det gick inte att kontrollera inloggningssätten. Kontakta administratören.",
   "identityProvider": "Identitetsleverantör",
-  "installHeading": "Installera CLI"
+  "installHeading": "Installera kommandoradsklienten"
 }

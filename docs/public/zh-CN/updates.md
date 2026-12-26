@@ -6,15 +6,15 @@ description: 应用正式版本、验证更新，并在失败时选择恢复或�
 navOrder: 68
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "e28b421772f0"
-translatedFrom: "1295a972c17e"
+revision: "0ddcab87e514"
+translatedFrom: "a22060f56b6b"
 ---
 
 ## 更新前的准备 {#更新する前に}
 
 | 更改内容 | 操作位置 |
 | --- | --- |
-| 服务器应用 | **管理 → 更新** |
+| 服务器应用 | **管理 → 软件更新** |
 | TeX Live 版本或语言 | **管理 → TeX 环境**。参见[更改 TeX 环境](/zh-CN/docs/self-hosting/#tex環境の初期設定)。 |
 | 本机 APT 软件包 `n624-latex` | [更新 APT 版](/zh-CN/docs/client/#apt-版の更新) |
 

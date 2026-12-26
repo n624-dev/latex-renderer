@@ -100,6 +100,7 @@ describe("unified web", () => {
       "/admin/",
       "/admin/jobs/",
       "/admin/settings/",
+      "/admin/notifications/",
       "/admin/backups/",
       "/assets/icons/Lucide-LICENSE.txt",
       "/assets/icons/chevron.svg",
@@ -269,7 +270,7 @@ describe("unified web", () => {
       "/downloads/windows/install.ps1",
     );
   });
-  it.each(["settings", "backups"])(
+  it.each(["settings", "backups", "notifications"])(
     "serves the %s view with the shared navigation",
     async (view) => {
       const app = createWebApp(dist);
@@ -317,6 +318,7 @@ describe("unified web", () => {
         [`/app/jobs/job_${"a".repeat(32)}/`, "history"],
         ["/app/projects/", "projects"],
         ["/app/storage/", "storage"],
+        ["/app/fonts/", "fonts"],
         [`/app/projects/project_${"a".repeat(32)}/storage/`, "storage"],
         [`/app/projects/project_${"a".repeat(32)}/edit/`, "editor"],
         ["/app/environment/", "environment"],

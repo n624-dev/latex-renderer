@@ -1,6 +1,13 @@
 # Backup and restore
 
-Target RPO is 24 hours and target RTO is 4 hours for the MVP. `latex-renderer-backup.timer` creates a WAL-consistent SQLite snapshot, manifest, and encrypted archive. Render source/artifact trees are excluded by default because normal retention must remain enforceable. Audit export is independently encrypted and uploaded to append-only/off-host storage.
+Target RPO is 24 hours and target RTO is 4 hours for the MVP. `latex-renderer-backup.timer` creates a WAL-consistent SQLite snapshot, manifest, and encrypted archive. The archive includes saved Project Sources and retained Project PDF and SVG outputs. The `projectFinalArtifacts` list includes final, latest, all and individually retained outputs. A Job retained for two reasons contributes one copy. Temporary results, logs, previews and Draft work caches are omitted. The snapshot clears preview requests and cache reservations so missing files do not count against storage limits.
+
+The restore test checks each retained file against the database and reports
+`projectFinalArtifactCount`. Restore each verified `projectFinalArtifacts`
+entry at its `storagePath` relative to the storage root, including any
+generation directory. Use the same snapshot for SQLite and the Source ZIPs.
+
+Audit export is independently encrypted and uploaded to append-only/off-host storage.
 
 ## Schedule
 
@@ -30,7 +37,7 @@ newest local archive and the latest restore-verified archive are always kept.
 The plan warns if the protected archives alone exceed a limit. Uploaded copies
 follow their own retention policy.
 
-Use Admin Web or run `n624-latex admin backup status` to see the latest service
+Use **Administration → Backups** or run `n624-latex admin backup status` to see the latest service
 results and the last successful restore verification. The backup retention
 section and `n624-latex admin backup retention` show the configured schedule,
 free space on the backup filesystem, the policy and suggested limits, and the
@@ -43,7 +50,7 @@ create` and wait for it to finish. The suggested byte limit is
 with a minimum of zero. Divide that budget by the size of the latest backup and
 round down to get the suggested days and generations, each between 1 and 30.
 
-In Admin Web, open the backup retention section, preview the limits, and
+In **Administration → Backups**, open the backup retention section, preview the limits, and
 confirm the listed deletions. On the CLI, review `proposedPlan.delete` and
 `proposedPlan.warnings` before setting them. For example, to keep up to seven
 days, seven generations and 10 GiB, run these commands in order.
@@ -67,6 +74,98 @@ status 1. The server stores the last run beside the verification receipt at
 
 ## Off-host copies and recovery
 
+Scheduled backups include private, shared and disabled registered fonts. Guided
+`server restore` checks their sizes and SHA-256 hashes against the database
+and shows the file count in `fontFiles`. When `restoreFonts` is true, it saves
+the previous `storage/fonts/` and installs the verified directory with storage
+ownership and permissions. A backup without font entries shows
+`restoreFonts: false` and leaves the current directory untouched. The same
+release and schema checks still apply. See [Font storage](docs/font-manager.md).
+
 Keep 14 daily and 3 monthly encrypted generations off-host. Alert if no successful backup or audit export appears within 30 hours. Encryption recipients/keys and upload credentials are systemd credentials, never repository files.
 
 Quarterly, restore into a new temporary directory, decrypt, verify archive hashes and SQLite `PRAGMA integrity_check`, then start an isolated read-only Admin API against the restored DB. Record duration and row counts. Never overwrite the live DB during a test. A real restore requires stopped services, preserved failed media, atomic placement of the restored DB, correct ownership, migration verification, and health checks before the worker resumes.
+
+## Guided restore on a managed host
+
+Use a trusted local scheduled archive. Age protects confidentiality and detects
+damage, but anyone with the public recipient can produce a new archive. Check
+provenance separately. Keep the host isolated from users, preserve external
+evidence and configuration, and drain work first. Run as root on the server.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+Use the complete published file name under `BACKUP_DIRECTORY`. The existing
+host's `server setup --cui` menu offers the same review and confirmation.
+There is no remote restore endpoint. Use `recover` only after interruption.
+
+1. **Preview** uses private temporary files. It validates the encrypted file,
+   tar inventory, manifest, hashes, SQLite integrity and foreign keys, complete
+   migration history, release identity, an active owner, Project revision and
+   draft inputs (including legacy ZIP paths), and retained outputs. The preview
+   field `finalFiles` counts each file once across final versions, individually
+   retained Jobs and the latest and all policies. Only format 2 from the
+   installed release and schema qualifies. Older archives and full update
+   recovery points still use the separate manual procedure. The database,
+   storage and rollback directory must share a filesystem with room for
+   staging, a private live database copy including WAL and the configured
+   free space reserve. No services, live SQLite files or receipts change.
+   In the snapshot, active Jobs without archived inputs are canceled with
+   `BACKUP_INPUT_UNAVAILABLE`. Draft previews can use their frozen input files
+   even when the Job has no single Source. The same rule applies to older
+   snapshots during guided restore.
+2. **Review** the timestamp, replacement paths and current rows absent or
+   different in the snapshot. `newer` counts those with creation, update or
+   selection dates later than the manifest timestamp. `lostOrChanged` also
+   includes newer records even if timestamps
+   are equal or clocks disagree. The entire database rolls back, including
+   accounts, sessions, keys, settings, retention and audit history. Previously
+   revoked access could return. The jobs and sources directories are replaced
+   wholesale. Ordinary files, previews, logs and unarchived inputs disappear.
+   Host secrets, settings files, external audit checkpoints and backups stay
+   in place. Review audit replay under [Operations](OPERATIONS.md).
+3. **Stopping** requires the exact approval from preview. It covers the archive,
+   release, live state and last operation. Apply takes the host mutation lock
+   used by updates, checks for pending recovery and repeats verification.
+   A running or queued backup, cleanup or export blocks replacement. A durable
+   journal records active units before stopping timers, listeners and writers.
+   Persistent systemd conditions prevent reactivation across a reboot. A
+   second check after stopping rejects changes. Keep maintenance active until
+   the owner has checked access. The staged database enters `lockdown` with a
+   fresh generation, even when the backup was in normal mode. The old
+   database retains its original mode for undo. Keep the management network
+   isolated too, since administrators can still sign in during lockdown.
+4. **Switching** saves the previous database, sidecars and file trees by
+   same-filesystem rename before publishing staged replacements. Each rename
+   syncs both parents. The journal records the original set before any move.
+   Verify installed bytes and SQLite before allowing work. A failure or
+   interruption before commit restores the original set, including absent
+   paths. Repeating recovery after interruption during undo is safe.
+5. **Resuming** starts only previously active units after a durable decision.
+   After commit, recovery finishes resumption only. Rolling back after clients
+   can write would discard new work. On any recovery error, keep the host
+   isolated and retry `recover` after correcting the fault. Never remove the
+   journal, bypass the conditions or run concurrent manual maintenance.
+   The private `/var/lib/latex-renderer-restore.stage` directory holds temporary
+   plaintext. Recovery also clears it after an interrupted preview. Under
+   `/var/lib/latex-renderer-restore`, `pending.json` gates starts and
+   `resume.json` records an outstanding restart. Both journals block updates,
+   configuration writes and maintenance. During restart, the original services,
+   sockets and timers can start, but backup, cleanup and other timer jobs stay
+   blocked. If a service fails to start, correct the fault and run
+   `sudo n624-latex server restore recover`. Recovery rechecks maintenance and
+   unit state without requiring the archive or key. Certificate renewal is a
+   one-shot task. Wait for it before restoring and let its timer run it again.
+   **Complete** records the consumed approval only after every required unit
+   is active. Maintenance can then run and the host removes the conditions.
+   A fresh preview is required for another operation. Root keeps
+   `/var/lib/latex-renderer-restore/last.json` and the previous unencrypted files in a private directory named by the
+   approval ID under the same parent. These are outside archive retention.
+   After sign-off, archive or dispose of them under the site's data policy.
+   Check service health, sign-in, access revocations, a
+   saved Project, final downloads, audit export and a fresh verified backup
+   before reopening access.

@@ -6,11 +6,13 @@ description: TeX dosyası veya ZIP arşivinden PDF oluşturun ve önceki dönü�
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "9c5a103d4392"
-translatedFrom: "558ed87fc42a"
+revision: "ab926e53740c"
+translatedFrom: "1fdb94c4ef7e"
 ---
 
 ## Tarayıcıda PDF oluşturma {#ブラウザでpdfへ変換}
+
+**Acil durdurma** — Yeni istekler, görüntüleme ve indirme engellenir. Aktarımlar durur. Çalışan işler kuyruğa döner ve yönetici hizmeti yeniden başlatana kadar bekler. Kısa bir durdurmada bile önizlemeler, PDF kontrolleri ve belge testleri kuyruğa geri döner.
 
 1. [Web uygulamasını](/app/) açın ve yöneticinizin belirttiği yöntemle giriş yapın.
 2. Dosyaları seçin veya sayfaya sürükleyin.
@@ -22,9 +24,13 @@ translatedFrom: "558ed87fc42a"
    - Yüklemeden önce tarayıcı eksik dosyaları kontrol eder. Eksik dosya varsa ona başvuran dosya ve satır numarası gösterilir. **Dosya ekle** ile dosyayı beklenen yola ekleyebilir veya eklemeden dönüştürebilirsiniz. Makrolarla oluşturulan dosya adları gözden kaçabilir.
 4. **PDF’ye dönüştür** düğmesine basın. İşlem bitince sonuç sayfasında PDF ve sayfa önizlemeleri görünür.
 
+Bir klasör veya ZIP seçin ve **Dönüştürmeden yükle** düğmesine basın. Proje ya da iş oluşturmadan geçici bir Source kaydedilir. Geçmişi duruma göre filtreleyebilirsiniz.
+
 Durumu bilinmeyen işler de üç iş sınırına dahildir. Bekleyen belgeler varsa bağlantı geri geldiğinde **Tekrar gönder** seçeneğini kullanın. Tarayıcı kabul edilen işleri izlemeye devam eder.
 
 LuaLaTeX dışında bir motor kullanacaksanız **Hedef ve çıktı seçenekleri → Motor** bölümünden seçin. [İşleme ortamında](/app/environment/) kullanılabilen motorları ve PDF, SVG, SVG konumları için doğrulama durumunu görebilirsiniz. pLaTeX ve upLaTeX için sunucuda Japonca koleksiyonu gerekir.
+
+**[Ek yazı tipleri](/app/fonts/)** — Yüklerken sürümü, lisans adını ve tam metni girin. Yazı tiplerini dönüştürme seçeneklerinde veya düzenleyicide sürüm kaydederken seçin. Yalnızca yöneticiler paylaşabilir. LuaLaTeX veya XeLaTeX gerekir. Değişken yazı tipleri için LuaLaTeX gerekir. En fazla 16 dosya ve toplam 64 MiB. Sonraki önizlemede kullanmak için sürümü kaydedin. Mevcut işler bu sürümü korur. Devre dışı bırakmak yeni dönüştürmeleri engeller. Bir iş veya kayıtlı sürüm kullanıyorsa silinemez.
 
 ## Belgeyi tarayıcıda düzenleme {#ブラウザーで文書を編集する}
 
@@ -57,6 +63,12 @@ Başlangıçta yalnızca ilk sayfanın PNG önizlemesi oluşturulur. Diğer sayf
 - Sunucudaki LaTeX paketlerini ve yazı tiplerini **[İşleme ortamı](/app/environment/)** bölümünde arayabilirsiniz.
 
 Geçmiş otomatik güncellenir. PDF, önizleme ve günlük farklı zamanlarda sona erebilir. Süresi dolan dönüşümler kayıt süresi bitene kadar kalır. Silinenler kaybolur. Hata durumunda özgün mesajı kontrol edin. Kayıtlı sürümlerde dosya ve satır bağlantısı düzenleyiciyi açar.
+
+Geçmişten bir dönüştürme açın. Üretim ayrıntıları aşama sürelerini gösterir ve belgenin bildirdiği dosya ve yazı tiplerini işaretler. JSON tüm kayıtları içerir. Aynı projeden iki PDF’yi karşılaştırın. Üst veriler, çıkarılan metin ve sayfa görüntüleri ayrı ayrı kontrol edilir. Kontrol edilmeyenler eşleşme sayılmaz. Farklı sayfaları iki önizlemede de açabilirsiniz.
+
+Proje sahibi dönüştürme ve proje ayrıntılarında saklama nedenini ve süresini görür. Değişikliği kaydetmeden önce önizlemede kaç sonucun süresinin hemen dolacağını kontrol edin.
+
+Yeni dönüştürmeler için projeyi, korumasız tek bir sonuç için o sonucun ayrıntılarını açın. **Saklama süresi (saat)** alanına sınırlar içinde bir tam sayı girin veya **Süreyi devral** seçeneğini seçin. Sonuç, projenin süresini devralır. Depolama sayfasında son sürümler ve ayrıca saklanan sonuçlar silinemez.
 
 Sonucun süresi dolduktan sonra ilk girdi ve iş hâlâ mevcutsa ve dönüştürme yetkiniz devam ediyorsa geçmişten yeniden deneyebilirsiniz.
 

@@ -16,6 +16,8 @@ import { createControls } from "./controls.js";
 import { registerAdminSession } from "./view.js";
 import { createDashboard } from "./dashboard.js";
 import { adminJobLabel, createJobs } from "./jobs.js";
+import { createNotifications } from "./notifications.js";
+import { watchNotificationCount } from "./notification-count.js";
 import { createKeys } from "./keys.js";
 import { createSystem } from "./system.js";
 import { createTex } from "./tex.js";
@@ -69,6 +71,7 @@ export function installAdmin(
   const me: AdminIdentity = { role: "admin" };
   let csrfToken = "";
   let loadGeneration = 0;
+  let stopCount: (() => void) | undefined;
 
   const showError = (error: unknown) => {
     displayError(err, error instanceof Error ? error.message : String(error));
@@ -224,6 +227,11 @@ export function installAdmin(
   if (keys) pages.keys = keys.keys;
   if (
     typeof __ADMIN_BROWSER_PAGE__ === "undefined" ||
+    __ADMIN_BROWSER_PAGE__ === "notifications"
+  )
+    pages.notifications = createNotifications(context);
+  if (
+    typeof __ADMIN_BROWSER_PAGE__ === "undefined" ||
     __ADMIN_BROWSER_PAGE__ === "jobs" ||
     __ADMIN_BROWSER_PAGE__ === "sources"
   )
@@ -250,6 +258,7 @@ export function installAdmin(
 
   const load = async () => {
     const generation = ++loadGeneration;
+    stopCount?.();
     updates?.suspendUpdateActions();
     controls.stopManagerWatch();
     keys?.invalidateKeys();
@@ -318,6 +327,7 @@ export function installAdmin(
       );
       if (locale === false) return;
       showAccount(me);
+      stopCount = watchNotificationCount();
       const page =
         typeof __ADMIN_BROWSER_PAGE__ === "undefined"
           ? (document.body.dataset.page ?? "dashboard")
@@ -344,6 +354,7 @@ export function installAdmin(
 
   const stop = () => {
     loadGeneration++;
+    stopCount?.();
     keys?.invalidateKeys();
     controls.stopManagerWatch();
     controls.closeAdminDialog();

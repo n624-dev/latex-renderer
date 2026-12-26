@@ -4,10 +4,10 @@ category: Web 和 CLI
 title: 获取 PDF、PNG 和 SVG
 description: 保存 PDF、获取整页图片，以及导出公式和 TikZ 图形的 SVG 或重试提取。
 navOrder: 55
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.5.0"
-revision: "1be427964005"
-translatedFrom: "591789b053c4"
+revision: "50fa97472089"
+translatedFrom: "dd06b3f4aaa9"
 ---
 
 ## 打开和保存 PDF {#pdf-を開く-保存する}
@@ -20,6 +20,8 @@ n624-latex jobs download <jobId> --pdf-only --output .render
 ```
 
 ## 获取页面图片 {#ページ画像を取得する}
+
+如果编辑器无法显示 PDF，则只请求当前页的 PNG 图片。
 
 要获取整页图片，请使用 PNG 预览。起初只生成第 1 页；后续页面按需生成。若显示正在生成，请稍候或重新打开该页。等待期间可以下载已完成的 PDF。
 
@@ -40,7 +42,7 @@ PNG 默认为 150 DPI。需要其他尺寸时，请只指定分辨率（DPI）�
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
 
-最高可指定 1,200 DPI 或单边 8,192 px。单张图片最多 1,600 万像素、10 MiB，A4 页面约为 400 DPI。超出限制时会返回错误，不会改为较小的图片。PDF 不会重新编译。
+最高可指定 1,200 DPI 或单边 8,192 px。单张图片最多 1,600 万像素、10 MiB，A4 页面约为 400 DPI。超出限制时会返回错误，不会改为较小的图片。PDF 不会重新编译。 每页最多 8 种自定义尺寸，每个作业共 200 个。失败的请求计入 1 小时。遇到 `PREVIEW_VARIANT_LIMIT` 时请选择已有尺寸。
 
 ## 将公式和 TikZ 图形保存为 SVG {#数式と-tikz-を-svg-で保存する}
 
@@ -67,6 +69,6 @@ n624-latex jobs retry-svg <jobId> --output .render
 **重试条件与次数限制**
 - 原始输入数据和已完成的 PDF 仍在，且服务器 TeX 运行环境未改变时，连同首次尝试在内**最多执行 8 次**。重试不会延长输出文件的保留期限。
 - 如果持续失败，请查看结果页面的诊断信息或 `.render/svg/errors.json`。
-- 如果出现 `SVG_RUNTIME_CHANGED`，或旧作业没有重试按钮，请[使用原文档或已保存的版本重新转换](/zh-CN/docs/web/#以前の文書や結果を開く)。
+- 如果 TeX 环境已更改（`SVG_RUNTIME_CHANGED`），可在网页上新建任务生成 PDF 和 SVG。原 PDF 仍可下载。若没有此选项，请[使用原文档或已保存的版本重新转换](/zh-CN/docs/web/#以前の文書や結果を開く)。
 
 参见[通过 HTTP API 获取输出文件和重试](/zh-CN/docs/api/#pdfの先行公開とsvgの再試行)及[输出处理实现规范](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-output-stages.md)。

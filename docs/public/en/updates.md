@@ -6,15 +6,15 @@ description: Apply a stable release, verify the update, and choose a recovery or
 navOrder: 68
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "8a10652181d5"
-translatedFrom: "1295a972c17e"
+revision: "5899bacd3a78"
+translatedFrom: "a22060f56b6b"
 ---
 
 ## Before updating {#更新する前に}
 
 | What you want to change | Where to change it |
 | --- | --- |
-| Server application | **Administration → Updates** |
+| Server application | **Administration → Software updates** |
 | TeX Live version or languages | **Administration → TeX environment**. See [Configure the TeX environment](/en/docs/self-hosting/#tex環境の初期設定). |
 | Local `n624-latex` APT package | [Update the APT package](/en/docs/client/#apt-版の更新) |
 

@@ -14,7 +14,7 @@ import {
   artifactAvailabilityParameters,
   artifactExpirySql,
   jobArtifactExpirySql,
-  jobIsFinalSql,
+  jobHasKeptOutputsSql,
 } from "../../packages/database/dist/artifact-availability.js";
 import {
   auxiliaryCleanupEligibleSql,
@@ -35,9 +35,11 @@ import {
 import { scrubDeletedProjectContent } from "../../packages/database/dist/project-document-state.js";
 import { reclaimZipIntake } from "../../packages/zip-validation/dist/intake.js";
 import { JobsRepository } from "../../packages/database/dist/repositories/jobs.js";
+import { collectFonts } from "../../packages/database/dist/font-cleanup.js";
 import { collectSourceTrees } from "./source-tree-gc.mjs";
 import {
   claimUnprotectedSources,
+  withBackupFontProtection,
   withBackupJobProtection,
 } from "./backup-source-protection.mjs";
 import {
@@ -106,13 +108,13 @@ const db = new DatabaseSync(databasePath, {
 db.exec("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON");
 // Resolve the current schema before any filesystem deletion. An interrupted
 // application migration must not erase outputs while SQL still cannot retire them.
-db.prepare(`SELECT jobs.artifact_retention_hours,jobs.source_retention_hours,
+db.prepare(`SELECT jobs.outputs_expired,jobs.artifact_retention_hours,jobs.source_retention_hours,
   jobs.auxiliary_retention_hours,jobs.log_retention_hours,
   jobs.history_expired_at,jobs.job_history_retention_days,jobs.draft_preview_keep_generations,
   jobs.draft_preview_max_retained_bytes_per_project,jobs.draft_retention_policy_revision,
   jobs.was_project_final,sources.render_retained_until,sources.deletion_origin,project_final_versions.job_id,
-  job_preview_variants.status
-  FROM jobs,sources,project_final_versions,job_preview_variants LIMIT 0`);
+  job_preview_variants.status,project_kept_jobs.job_id
+  FROM jobs,sources,project_final_versions,job_preview_variants,project_kept_jobs LIMIT 0`);
 const deleteDraftCacheAccounting = db.prepare(
   "DELETE FROM draft_work_cache WHERE job_id=?",
 );
@@ -277,13 +279,13 @@ const eligibleDraftPreviewsSql = `
         COALESCE(j.draft_preview_keep_generations,:draftGenerations) AS max_generations,
         COALESCE(j.draft_preview_max_retained_bytes_per_project,:draftProjectBytes) AS max_bytes,
         (j.status='succeeded' AND EXISTS (
-          SELECT 1 FROM artifacts a WHERE a.job_id=j.id AND a.type='pdf' AND a.relative_path='result.pdf'
+          SELECT 1 FROM artifacts a WHERE a.job_id=j.id AND a.type='pdf' AND a.relative_path='result.pdf' AND a.storage_available=1
         )) AS usable_pdf,
-        COALESCE((SELECT SUM(a.size) FROM artifacts a WHERE a.job_id=j.id),0) +
+        COALESCE((SELECT SUM(a.size) FROM artifacts a WHERE a.job_id=j.id AND a.storage_available=1),0) +
           COALESCE((SELECT SUM(w.bytes) FROM draft_work_cache w WHERE w.job_id=j.id),0) AS bytes
       FROM job_draft_inputs d JOIN jobs j ON j.id=d.job_id JOIN projects p ON p.id=d.project_id
       WHERE j.status IN (${terminalStatuses}) AND j.deletion_status='retained'
-        AND j.lease_owner IS NULL AND NOT ${jobIsFinalSql}
+        AND j.lease_owner IS NULL AND NOT ${jobHasKeptOutputsSql}
     ), ranked AS (
       SELECT *,
         ROW_NUMBER() OVER (
@@ -330,6 +332,13 @@ try {
   recordFailure("draft-preview-gc", "draft-jobs", error);
 }
 const coordination = process.env.BACKUP_SOURCE_COORDINATION_DIR;
+try {
+  await withBackupFontProtection(coordination, (ids) =>
+    collectFonts(db, storageRoot, ids, now, cleanupBatchSize),
+  );
+} catch (error) {
+  recordFailure("font-gc", "fonts", error);
+}
 const unprotectedJobSql = `${jobCleanupEligibleSql}
   AND j.id NOT IN (SELECT value FROM json_each(:protectedIds))`;
 const unprotectedJobParameters = (timestamp, ids) => ({
@@ -351,6 +360,9 @@ const selectJobBatch = db.prepare(
 );
 const claimJob = db.prepare(
   `UPDATE jobs AS j SET
+     outputs_expired=CASE WHEN deletion_status='retained' AND status IN (${terminalStatuses})
+       AND project_revision_id IS NULL AND source_retention_hours IS NOT NULL
+       AND source_id IS NOT NULL AND queued_at IS NOT NULL THEN 1 ELSE outputs_expired END,
      history_expired_at=CASE WHEN deletion_status='retained' AND status IN (${terminalStatuses})
        THEN strftime('%Y-%m-%dT%H:%M:%fZ',${jobArtifactExpirySql},'unixepoch')
        ELSE history_expired_at END,
@@ -450,7 +462,7 @@ const selectAuxiliaryBatch = db.prepare(
    ORDER BY ${artifactExpirySql},a.id LIMIT ?`,
 );
 const selectAuxiliaryArtifact = db.prepare(
-  `SELECT a.id,a.job_id,a.relative_path,a.storage_generation,a.size
+  `SELECT a.id,a.job_id,a.relative_path,a.storage_generation,a.size,a.storage_available
    ${eligibleAuxiliaryArtifacts} AND a.id=?`,
 );
 const deleteAuxiliaryLeases = db.prepare(
@@ -471,9 +483,12 @@ for await (const { id } of cleanupCandidates(() =>
     const artifact = selectAuxiliaryArtifact.get(jobCleanupParameters(now), id);
     if (artifact) {
       deleteAuxiliaryLeases.run(id, now);
-      rmSync(artifactStoragePath(storageRoot, artifact), { force: true });
+      // Restored snapshots already exclude omitted files from output_size.
+      if (artifact.storage_available) {
+        rmSync(artifactStoragePath(storageRoot, artifact), { force: true });
+        releaseAuxiliaryBytes.run(artifact.size, artifact.job_id);
+      }
       deleteAuxiliaryArtifact.run(id);
-      releaseAuxiliaryBytes.run(artifact.size, artifact.job_id);
     }
     db.exec("COMMIT");
     if (artifact) auxiliaryArtifactsDeleted += 1;
@@ -673,6 +688,14 @@ for (const id of old) {
   }
 }
 try {
+  // No earlier admission can still finish after the last Job of a group is gone.
+  db.prepare(
+    `DELETE FROM output_policy_order WHERE policy_id IN (
+    SELECT o.policy_id FROM output_policy_order o WHERE NOT EXISTS (
+      SELECT 1 FROM job_output_policies j WHERE j.policy_id=o.policy_id
+    ) LIMIT ?
+  )`,
+  ).run(cleanupBatchSize);
   // Retire manifests from existing history rows in bounded batches.
   db.prepare(
     `UPDATE jobs SET input_file_hashes_json=NULL WHERE id IN (

@@ -6,8 +6,8 @@ description: Gönderilecek dosyaları seçin, sınırları denetleyin ve her mot
 navOrder: 50
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "5c037ef78c8e"
-translatedFrom: "c13ad4f9bc51"
+revision: "937b898f8d7a"
+translatedFrom: "d3f1ea8ca9cd"
 ---
 
 ## Proje yapısı {#構成}
@@ -62,7 +62,7 @@ Kaynakçanın nasıl işleneceğini belge belirler. Geleneksel kaynakça `\bibli
 
 Web uygulamasında (`/app/`) dönüştürülen belgeler projelere kaydedilir.
 
-- **Otomatik revizyon kaydı.** İçerik, ana belge, motor ve çıktı biçimlerinden oluşan her yeni bileşim proje revizyonu olarak kaydedilir. Öncekiler geçmişte kalır.
+- **Otomatik revizyon kaydı.** İçerik, ana belge, motor ve çıktı biçimlerinden oluşan her yeni bileşim proje revizyonu olarak kaydedilir. Öncekiler geçmişte kalır. Yazı tipi seçimini veya yazım profilini değiştirmek de yeni bir revizyon oluşturur.
 - **Önceki bir revizyonu dönüştürme.** Kayıtlı belge ve motoru kullanmak için **Yeniden dönüştür** düğmesine basın. Bu sırada çıktı biçimini değiştirirseniz sonuç aynı revizyonun dönüştürme geçmişine eklenir.
 - **Paylaşım ve silme.** Web uygulaması, CLI, HTTP API ve MCP kullanıcının projelerini ve revizyonlarını paylaşır. Proje silindiğinde kaydı gizlenir. Mevcut girdiler ve çıktılar saklama sürelerine göre temizlenir. Hemen ve tamamen silinmeleri gerekiyorsa yöneticiye başvurun. Etkin revizyonların başvurduğu girdiler kullanıcı kotasına dahildir. [Paylaşım ve saklama](/tr/docs/reference/#保存プロジェクトの共有-保持) bölümüne bakın.
 
@@ -70,11 +70,39 @@ Revizyon menüsünde (…) dönüşümleri görün ve son sürümü seçin. Proj
 
 **[Depolama ve revizyon temizliği](/app/storage/)** · Gerekirse bir proje seçip eski revizyonları silin. Revizyonlar hemen ve kalıcı olarak silinir. Süre ve yedek koruması bitince alan açılır.
 
+### Çıktı saklama ayarlarını değiştir {#project-output-retention}
+
+`hours` yeni işlerin süresini ayarlar. `inherit` geçerli varsayılana döner. `target` ile tek bir işi değiştirmeden önce `plan.job` değerini kontrol edin. Süreyi kısaltmak işi hemen sona erdirebilir.
+
+```json
+{"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
+```
+
+Mod yeni işler için geçerlidir. Saklanan sonuçlar serbest bırakılana kadar kalır. Son sürüm her modda korunur. Hata veya kısmi başarı son başarılı sonucun yerini almaz. Yalnızca korunan çıktılar yedeklenir. Günlük ve önizleme süreleri ayrıdır.
+
+- `timed` — Süreli
+- `final` — Yalnızca son sürüm (varsayılan)
+- `latest` — Aynı ilke kapsamında başarıyla tamamlanan işlerden en son kabul edileni saklanır. Önce kabul edilen iş daha sonra bitse bile ilk süresi geçerlidir. `immediate=true` — Daha yeni bir iş başarılı olunca önceki sonuç silme kuyruğuna alınır. Son sürümler ve PDF inceleme kaydı olan işler hariçtir.
+- `all` — Tüm başarılı işler
+- `individual` — `pin` öncesinde `individual` modunu etkinleştirin. `release` her modda çalışır.
+
+Yönetici yeni uzun süreli saklama işlemlerini engellerse geçerli mod görünür kalır. `timed` veya `final` moduna geçebilir ve mevcut saklama kararlarını kaldırabilirsiniz.
+
+Önce etkisini inceleyip açıklayın. Onaydan sonra `planHash` ile tekrarlayın. Koruma kalkınca süre hemen dolabilir. `release-all` tüm ek korumaları kaldırır. Son sürüm korunur.
+
+`{"change":"release-all"}` — Projeyi silmeden önce `plan.releaseAll` içinde tüm sayfaların toplamlarını kontrol edin. İş sayısı (`count`), bayt sayısı (`bytes`) ve süresi hemen dolacak iş sayısı (`expireNow`) gösterilir. Mod değişmez. Liste değişirse yeniden önizleyin.
+
+`GET` / `PATCH` — `/api/v1/projects/{projectId}/output-retention`, `/app/api/v1/projects/{id}/output-retention`.
+
+```json
+{"change":"pin","target":{"revisionId":"…","jobId":"…"}}
+```
+
 ### Projenin son sürümü {#project-final-version}
 
-Proje sahibi, belirli bir kayıtlı revizyona ait tamamlanmış bir işi son sürüm olarak işaretleyebilir. Yayımlanmış PDF’nin süresi dolmamış olmalıdır. İş seçili kaldığı sürece PDF ve yayımlanmış SVG çıktıları süresiz saklanır. Projeyi veya seçilen işi silmeden önce seçimi kaldırın. Seçim kaldırıldığında ya da değiştirildiğinde önceki işin ilk son tarihi yeniden geçerli olur. Bu tarih geçmiş olabilir.
+Proje sahibi, belirli bir kayıtlı revizyona ait tamamlanmış bir işi son sürüm olarak işaretleyebilir. Yayımlanmış PDF’nin süresi dolmamış olmalıdır. İş seçili kaldığı sürece PDF ve yayımlanmış SVG çıktıları süresiz saklanır. Son sürümü değiştirdiğinizde ayrı korumalar devam eder. İşi veya projeyi silmeden ya da SVG’yi yeniden denemeden önce iki korumayı da kaldırın.
 
-Web uygulamasının proje sayfasında, dönüştürme geçmişinde **Son sürüm yap** seçeneğini kullanın veya seçimi kaldırmak için **Son sürümü kaldır** seçeneğini kullanın. Değiştirme veya kaldırma öncesinde sayfa, önceki dosyalar için ilk son tarihin yeniden geçerli olacağını onaylamanızı ister. MCP’de seçimi `get_project_final_version` ile okuyun ve `update_project_final_version` ile değiştirin. Doğrudan Remote MCP ve herkese açık MCP üzerinden yapılan değişiklikler `mcp:delete` gerektirir. Yapay zekâ istemcisi, seçimi değiştirmeden veya kaldırmadan önce etkisini açıklamalı ve onayınızı almalıdır.
+Web uygulamasının proje sayfasında, dönüştürme geçmişinde **Son sürüm yap** seçeneğini kullanın veya seçimi kaldırmak için **Son sürümü kaldır** seçeneğini kullanın. Başka bir koruma yoksa ilk saklama süresi yeniden geçerli olur. Süresi dolmuş dosyalar hemen silinebilir. MCP’de seçimi `get_project_final_version` ile okuyun ve `update_project_final_version` ile değiştirin. Doğrudan Remote MCP ve herkese açık MCP üzerinden yapılan değişiklikler `mcp:delete` gerektirir. Yapay zekâ istemcisi, seçimi değiştirmeden veya kaldırmadan önce etkisini açıklamalı ve onayınızı almalıdır.
 
 Güncel `selectionRevision` değerini [`projects final`](/tr/docs/cli/#project-final-version) ile okuyun. Seçimi değiştirmek için bu değeri `projects mark-final` komutuna, kaldırmak için [`projects unmark-final`](/tr/docs/cli/#project-final-version) komutuna verin. İşaretleme sırasında belirteci yalnızca seçim daha önce hiç değişmemişse atlayabilirsiniz.
 
@@ -91,6 +119,8 @@ Bu tablo, kayıtlı bir revizyona bağlı normal işler için geçerlidir. Proje
 | Local MCP   | `render:read:own`         | İşin ilk anahtarıyla aynı yenileme zincirindeki bir anahtarla yenilenmiş iş belirteci | İş durumuyla aynı koşullar | Aynı anahtar yenileme zinciri gerekir. İptal ve silme için yenilenmiş iş belirteci, yeniden deneme için `render:create` gerekir.                                                      |
 | HTTP API    | `render:read:own`         | İlgili işe ait geçerli iş belirteci                                                   | İş durumuyla aynı koşullar | İptal ve silme için geçerli iş belirteci gerekir. Yeniden deneme için `render:create` ve işin ilk anahtarıyla aynı yenileme zincirinde yer alan bir anahtar gerekir.                  |
 
+Yenilenen biletle iptal veya silme için anahtarda `render:create` izni de gerekir.
+
 HTTP üzerinden iş belirtecini yenilemek için `render:read:own` ve işin ilk anahtarıyla aynı yenileme zincirinde yer alan bir anahtar gerekir. İş oluşturulurken `render:create` ile belirteç verilebilir. Anahtar yenilemeleri izlenmeye başladıktan sonra bir API anahtarı olağan şekilde yenilendiğinde, etkin yeni anahtar kendi izinleri dahilinde erişimi devralır. Eski anahtar ve onunla alınan belirteçler artık çalışmaz. Aynı hizmet hesabı için birbirinden bağımsız verilen anahtarlar, okuma izniyle ortak geçmişi görebilir ve oluşturma izniyle paylaşılan revizyonlardan yeni işler oluşturabilir. Mevcut işler üzerindeki işlemler ilk anahtarın yenileme zinciriyle sınırlı kalır. Bir anahtarın tek başına iptal edilmesi erişimi devretmez. İzleme başlamadan önce yapılan anahtar yenilemeleri de erişimi devretmez.
 
 İş durumu ve çıktı dosyalarının saklama süresi geçerliliğini korur. Taslak önizlemeleri için ayrı okuma kuralları geçerlidir.
@@ -106,8 +136,8 @@ Düzenleyici, çalışırken derleme durumunu ve önizlemeyi gösterir.
 
 ## Yüklemeye dahil edilmeyen dosyalar {#送信から除外されるもの}
 
-- **Otomatik dışlamalar.** CLI, `.git` ve `.render` ile `.aux` gibi yardımcı LaTeX dosyalarını atlar. Sembolik bağlantıları reddeder.
-- **Desteklenmeyen dosyalar.** `node_modules` gibi gereksiz klasörleri proje dışına taşıyın. Yüklenecek klasör desteklenmeyen uzantılar içerirse CLI yolu gösterip durur. `README.md` gibi bir dosyayı projede tutup yüklememek için kökteki `.latexrenderignore` dosyasına `README.md` içeren bir satır ekleyin. Sunucu ZIP içindeki uzantıları aynı kurallarla denetler.
+- **Otomatik dışlamalar.** CLI, `.git`, `node_modules`, `.n624-latex.json` ve `.render` ile `.aux` gibi yardımcı LaTeX dosyalarını atlar. Sembolik bağlantıları reddeder.
+- **Desteklenmeyen dosyalar.** Yüklenecek klasör desteklenmeyen uzantılar içerirse CLI yolu gösterip durur. `README.md` gibi bir dosyayı projede tutup yüklememek için kökteki `.latexrenderignore` dosyasına `README.md` içeren bir satır ekleyin. Sunucu ZIP içindeki uzantıları aynı kurallarla denetler.
 - **Kabul edilen uzantılar** (büyük/küçük harf ayrımı yoktur)
   `.tex`, `.sty`, `.cls`, `.bib`, `.bst`, `.csv`, `.dat`, `.txt`, `.png`, `.jpg`, `.jpeg`, `.pdf`
   `.bst` dosyaları BibTeX kaynakça stilleridir ve alt klasörlerde bulunabilir. Özel bir stil listede olmayan bir uzantı kullanıyorsa değiştirmeden önce yöneticiye danışın.
@@ -115,6 +145,7 @@ Düzenleyici, çalışırken derleme durumunu ve önizlemeyi gösterir.
 ## Sınırlar {#制限}
 
 - **Dosya sayısı.** En fazla 500.
+- Dosya adı dahil en fazla 10 yol bileşeni kullanın. Her ad en fazla 200 karakter ve 255 UTF-8 baytı olabilir. Yalnızca harf büyüklüğü veya Unicode normalleştirmesi farklı olan yolları yeniden adlandırın.
 - **Varsayılan boyutlar.** ZIP için 20 MiB, açıldıktan sonra toplam 100 MiB, dosya başına 20 MiB.
 - **Giriş noktası.** Kaynaklardaki bir `.tex` dosyasının göreli yolu. Varsayılan olarak kökteki `main.tex` kullanılır.
 - **Güvenlik.** TeX’ten kabuk erişimi (`\write18` dahil), dış komut çalıştırma ve dış ağ bağlantıları devre dışıdır.

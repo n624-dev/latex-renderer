@@ -1,0 +1,25 @@
+import type { runServerSetupCui } from "./server-setup-cui.mjs";
+
+type Terminal = Parameters<typeof runServerSetupCui>[1];
+export interface HostOperations {
+  diagnostics(): Promise<unknown>;
+  recovery(): Promise<unknown>;
+  agent(action: string, origin?: string): Promise<unknown>;
+  local(action: string, input?: unknown): Promise<unknown>;
+}
+export function hostChoices(): string[];
+export function offerAgent(
+  io: Terminal,
+  operations: Pick<HostOperations, "agent">,
+): Promise<void>;
+export function runHostChoice(
+  io: Terminal,
+  operations: HostOperations,
+  index: number,
+): Promise<void>;
+export function choose(
+  io: Terminal,
+  options: string[],
+  label: string,
+): Promise<number>;
+export function passwordInput(io: Terminal): Promise<string>;

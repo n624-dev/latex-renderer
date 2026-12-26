@@ -45,6 +45,19 @@ afterEach(async () => {
 afterAll(async () => {
   await browser.close();
 });
+
+async function openSetup(
+  page: Page,
+  web: Awaited<ReturnType<typeof startServerSetupWeb>>,
+) {
+  const [response] = await Promise.all([
+    page.waitForResponse(web.origin + "/api/session"),
+    page.goto(web.bootstrapUrl),
+  ]);
+  // Report bootstrap rejection before waiting for controls that stay hidden.
+  expect(response.status(), "Setup session exchange").toBe(200);
+}
+
 const model = () =>
   importServerSetupReview(
     [
@@ -81,7 +94,7 @@ async function fixture(
   fixtures.push({ page, web });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto(web.bootstrapUrl);
+  await openSetup(page, web);
   if (
     supplied?.scope === "initial-prepared-host" ||
     supplied?.scope === "ingress-prepared-host"
@@ -267,7 +280,7 @@ describe("real server-settings Web flow", () => {
       .fill("2048");
     await f.page
       .getByRole("spinbutton", {
-        name: "追加のスワップの上限（MiB）",
+        name: "追加スワップの上限（MiB、0で無効）",
         exact: true,
       })
       .fill("1024");
@@ -1535,9 +1548,17 @@ it.each([
         .getByRole("spinbutton", { name: "最大キュー長", exact: true })
         .fill("42");
     if (trustLoopback) {
-      // The heading is visible only after the requested settings have replaced the overview.
-      await page.locator('[data-group="serviceGroup"] > summary').click();
-      await page.locator('[id="setting-operator.trustLoopbackProxy"]').check();
+      // Opening Runtime replaces the hidden controls from the overview.
+      const runtimeSettings = page.locator("#runtime-settings");
+      await runtimeSettings.waitFor({ state: "visible" });
+      const services = runtimeSettings.locator('[data-group="serviceGroup"]');
+      if ((await services.getAttribute("open")) === null)
+        await services.locator("summary").click();
+      const trust = services.locator(
+        '[id="setting-operator.trustLoopbackProxy"]',
+      );
+      await trust.check();
+      expect(await trust.isChecked()).toBe(true);
     }
     if (scenario === "automatic default") {
       await page
@@ -1585,9 +1606,9 @@ it.each([
       await page.locator("#apply").click();
       expect((await applied).ok()).toBe(!stale);
       if (stale)
-        expect(await page.locator("#status").textContent()).toBe(
-          japanese("SETTINGS_CHANGED"),
-        );
+        await expect
+          .poll(() => page.locator("#status").textContent())
+          .toBe(japanese("SETTINGS_CHANGED"));
     }
     expect(errors).toEqual([]);
 
@@ -1785,6 +1806,46 @@ it("keeps the open status details and entered limits on background reads", async
   expect(errors).toEqual([]);
 });
 
+it("offers scheduled backup restore only in the host terminal", async () => {
+  const host = { current: model, preview: vi.fn(), apply: vi.fn() };
+  const { page, errors } = await fixture(false, host);
+  await page.locator("#home").click();
+  await page.locator("#overview").waitFor();
+  expect(
+    await page
+      .getByText(setupText("ja")("restoreMenu"), { exact: true })
+      .count(),
+  ).toBe(0);
+  expect(
+    await page.evaluate(
+      async () => (await fetch("/api/restore", { method: "POST" })).status,
+    ),
+  ).toBe(404);
+  expect(errors).toEqual([]);
+
+  const lines: string[] = [];
+  const prompts: string[] = [];
+  await expect(
+    runServerSetupCui(host, {
+      ask(prompt) {
+        prompts.push(prompt.trim());
+        return Promise.resolve(
+          prompts.length === 1
+            ? menu(lines, terminalSetupText("restoreMenu"))
+            : "",
+        );
+      },
+      print: (line) => lines.push(line),
+    }),
+  ).resolves.toEqual({ applied: false });
+  expect(prompts).toEqual([
+    terminalSetupText("selectCategory"),
+    terminalSetupText("restorePrompt"),
+  ]);
+  expect(host.preview).not.toHaveBeenCalled();
+  expect(host.apply).not.toHaveBeenCalled();
+});
+
 async function agentTools(origin: string | null, failed = false) {
   const setupAction = vi.fn(() => Promise.resolve());
   const { page, errors } = await fixture(false, undefined, {
@@ -1903,7 +1964,7 @@ it("warns at the absolute deadline even after interaction and erases entered sec
   const page = await newTestPage(browser, { locale: "ja-JP" });
   fixtures.push({ page, web });
   await page.clock.install();
-  await page.goto(web.bootstrapUrl);
+  await openSetup(page, web);
   await page.locator("#expiry").waitFor();
   expect(await page.locator("#continue").isHidden()).toBe(true);
   await page.locator("#review").click();

@@ -6,8 +6,8 @@ description: Konfigurer autentisering, HTTPS og kjøregrenser på en klargjort s
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "4166037f682a"
-translatedFrom: "d3e81591d49c"
+revision: "0498762c5d57"
+translatedFrom: "b0c1f8e77de4"
 ---
 
 ## Velg fremgangsmåte {#どの手順を使うか}
@@ -62,17 +62,21 @@ sudo /usr/bin/n624-latex server setup --cui
 
 Åpne en kategori og velg innstillingene du vil endre. Trykk Enter for å beholde en verdi. Gå tilbake til menyen for å se gjennom endringene. Velg automatisk HTTPS på lokalnettet i kategorien for nettverk og HTTPS.
 
+Første oppsett viser krav og ledig plass. Du kan registrere agenten eller hoppe over dette. På en installert server kan du kontrollere status og gjenoppretting etter oppdateringer, administrere agenten eller velge lokal gjenoppretting. Kontroller målet før du skriver `APPLY`. Tilbakekalling av alle eksterne nøkler deaktiverer også gjengivelsesnøklene. Velg `tex` → `history` i `n624-latex admin` for årsaker og resultater.
+
 ### Ikke-interaktivt oppsett {#non-interactive-server-settings}
 
 Bruk kommandoene til førstegangsoppsett med egen HTTPS eller Cloudflare og til å endre autentisering, publisering, grenser og inaktivitet. Sjekk skjemaet, og se gjennom endringer og konsekvenser. Sett `approval` til ID-en du fikk, og gjenta samme endring.
 
+Utelat `--reason` ved [første oppsett](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#initial-installation-and-ingress) (`--scope initial`). Dette eksemplet endrer køgrensen på en eksisterende server.
+
 ```sh
 sudo n624-latex server config schema
-sudo n624-latex server config preview --set runtime.maxQueueLength=70
-sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+sudo n624-latex server config preview --scope existing --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --scope existing --approval "$approval" --set runtime.maxQueueLength=70 --reason "Queue capacity review"
 ```
 
-Utdata er JSON. Returkodene er 0 for suksess, 2 for ugyldig inndata eller godkjenning, 3 for autentisering eller tillatelser, 4 for feil og 5 når gjenoppretting kreves. Etter et avbrudd sjekker du `server config status` og bruker `server config recover` ved behov. Klargjør eieren med `server auth prepare-owner` før du bytter metode. Oppgi hemmeligheter via standard inndata eller private filer. [Førstegangsoppsett, private inndata og JSON-format](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+Standardformatet er JSON. Bruk `--format text` for tabeller. Returkodene er 0 for suksess, 2 for ugyldig inndata eller godkjenning, 3 for autentisering eller tillatelser, 4 for feil og 5 når gjenoppretting kreves. Etter et avbrudd sjekker du `server config status` og bruker `server config recover` ved behov. Klargjør eieren med `server auth prepare-owner` før du bytter metode. Oppgi hemmeligheter via standard inndata eller private filer. [Førstegangsoppsett, private inndata og JSON-format](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### Endre køgrensen på en server i drift {#稼働中のキュー上限を変更する}
 
@@ -89,7 +93,7 @@ Denne kommandoen fjerner overstyringen og gjenoppretter vertens standard.
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-Systemsiden i webadministrasjonen viser også gjeldende verdi, kilde og vertens standard. Fjern overstyringen ved å velge **Gjenopprett vertens standardverdi**, oppgi en årsak og bekrefte. Å angi eller fjerne en overstyring krever skrivetilgang til Admin API. Bare en eier kan øke en grense.
+[Innstillinger](/admin/settings/) → **Maksimal kølengde** → **Rediger**. Fjern overstyringen ved å velge **Gjenopprett vertens standardverdi**, oppgi en årsak og bekrefte. Å angi eller fjerne en overstyring krever skrivetilgang til Admin API. Bare en eier kan øke en grense.
 
 ### Vilkår for å starte en rendering {#start-conditions}
 
@@ -124,6 +128,17 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 
 Se [driftsstatus og måleverdier (på engelsk)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) for hva hver verdi betyr, et eksempel for Prometheus node exporter og begrensningene.
 
+### Bygg med Image Manager {#runtime-builder}
+
+Av som standard. Klargjør byggeren før du slår den på. Aktiv Runtime beholdes. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md) · `renderer.env` · `RENDERER_MANAGER_BUILDER`
+
+```bash
+sudo n624-latex server config get operator.managerBuilder
+sudo n624-latex server config get activeRuntimeBuilder
+sudo n624-latex server config preview --set operator.managerBuilder=true
+sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
 ### Begrens nye jobber under en lang ressursmangel {#shortage-limit}
 
 Som standard tar serveren fortsatt imot jobber under en ressursmangel og lar dem vente. Du kan også få den til å slutte å ta imot nye jobber når ingen jobb har kunnet starte på et angitt antall minutter på rad. Angi 5 til 1440 minutter. Standardverdien `0` slår dette av.
@@ -138,6 +153,13 @@ Mens begrensningen er aktiv, returnerer nye jobber, nye forhåndsvisninger av ut
 [Siden System](/admin/system/) viser om begrensningen er aktiv. Bare en eier kan angi en lengre tid eller slå den av. De 30 minuttene ovenfor er et eksempel og ikke en målt anbefaling. Følg med på **Ventetid** på siden, og velg en tid som er lengre enn de vanlige periodene med ressursmangel på verten.
 
 ### Oppbevaring av resultater og inndata {#render-retention-controls}
+
+Bruk `--user` for å angi en brukergrense innenfor servergrensen. Sett `allow_project_artifact_pinning` til 0 for å blokkere ny langtidslagring. Eksisterende lagring beholdes. Bare en eier kan oppheve sperren.
+
+```sh
+n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
+n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+```
 
 Åpne [Innstillinger i administrasjonen](/admin/settings/) for å se gjeldende innstillinger og forhåndsvise endringer, eller bruk `n624-latex admin system config preview <key> [value]`. Angi oppbevaring separat for enkeltstående resultater, prosjektresultater og enkeltstående inndata. Nye jobber lagrer disse verdiene når de tas imot. Innstillingene lagres også når forespørsler om forhåndsvisning av utkast tas imot. Gjelder nye godkjente jobber. Opprydding bruker vertens standardverdi for eldre oppføringer som mangler en lagret verdi. Se [oppbevaring og beskyttelse av nedlastinger](/no/docs/api/#render-retention).
 

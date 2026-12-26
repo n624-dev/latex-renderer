@@ -3,10 +3,10 @@
 [![CI](https://github.com/n624-dev/latex-renderer/actions/workflows/ci.yml/badge.svg)](https://github.com/n624-dev/latex-renderer/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-Turn LuaLaTeX documents into PDFs through a browser, the command line, an HTTP
-API, or an MCP-compatible AI client. Upload one `.tex` file or a ZIP containing
-your document, images, bibliography, and local style files. You can also request
-PNG page previews and SVG files for equations and TikZ figures.
+Compile TeX documents in a browser, from a terminal, or through HTTP or MCP.
+LuaLaTeX is the default. The server can also offer pdfLaTeX, XeLaTeX,
+pLaTeX and upLaTeX. Download the PDF, save pages as PNGs or request SVGs
+for equations and TikZ figures.
 
 ## Get started
 
@@ -16,7 +16,7 @@ PNG page previews and SVG files for equations and TikZ figures.
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
 | Convert a document in my browser           | [Open the Web app](https://latex-render.n624.jp/app/) · [Web guide](https://latex-render.n624.jp/docs/web/) |
 | Render from a terminal                     | [Install the CLI on Windows, macOS, or Linux](https://latex-render.n624.jp/docs/client/)                    |
-| Use ChatGPT, Claude, or another MCP client | [Connect an AI client](https://latex-render.n624.jp/docs/mcp/)                                              |
+| Connect an MCP client                      | [MCP setup and workflows](https://latex-render.n624.jp/docs/mcp/)                                           |
 | Integrate rendering into my application    | [HTTP API guide](https://latex-render.n624.jp/docs/api/)                                                    |
 | Run my own server                          | [Self-hosting guide](https://latex-render.n624.jp/docs/self-hosting/)                                       |
 
@@ -39,8 +39,10 @@ Hello, LaTeX!
 \end{document}
 ```
 
-For a document with images or references, ZIP the files together and keep their
-relative paths. See the [project guide](https://latex-render.n624.jp/docs/projects/)
+For images or references, select the files together, drop the project folder
+or upload a ZIP. Keep relative paths intact. In the browser, check the main
+document and any missing files before converting. In a terminal, run
+`n624-latex` for the menu or `n624-latex render ./project` to compile the folder. See the [project guide](https://latex-render.n624.jp/docs/projects/)
 for a Japanese example, file types, and project layout.
 
 ## Run your own server

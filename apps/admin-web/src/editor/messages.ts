@@ -1,4 +1,15 @@
 export const english = {
+  extraFonts: "Additional fonts",
+  fontRequirement: "Requires LuaLaTeX or XeLaTeX. Variable fonts require LuaLaTeX. Up to 16 files, 64 MiB total.",
+  fontEmpty: "No additional fonts.",
+  fontUnavailable: "Unavailable",
+  fontUnknown: "Unverified",
+  fontMore: "Load more",
+  fontLoadError: "Could not load fonts. Try again.",
+  fontPrivate: "Private",
+  fontShared: "Shared",
+  fontConflict: "Duplicate filename or font style.",
+  fontPreview: "Save the revision to use these fonts in the next preview.",
   symbols: "Symbols",
   more: "More actions",
   main: "Main",
@@ -139,6 +150,8 @@ export const english = {
   revisionSaved: "Revision saved",
   engineSaved:
     "Engine saved. The available document classes and fonts may change.",
+  previewPage: "{format} page {page} of {total}",
+  previewFallback: "Could not display the PDF. Showing PNG instead.",
   pdfUnavailable: "Could not open the PDF preview.",
   pngUnavailable: "Could not load the PNG preview.",
 };

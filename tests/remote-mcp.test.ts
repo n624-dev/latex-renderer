@@ -169,6 +169,7 @@ describe("Remote MCP HTTP server", () => {
     });
     const catalog = assertCompleteWireCatalog(result);
     expect(catalog.toolCount).toBe(Object.keys(rendererMcpToolPolicies).length);
+    expect(catalog.schemaCount).toBe(catalog.toolCount * 2);
     const scopesByTool = Object.fromEntries(
       (result.tools ?? []).map(({ name, _meta }) => [
         name,
@@ -203,7 +204,8 @@ describe("Remote MCP HTTP server", () => {
         Object.keys(rendererMcpToolPolicies).sort(),
       );
       expect(result).not.toHaveProperty("nextCursor");
-      expect(Buffer.byteLength(wire)).toBeLessThan(256 * 1024);
+      // Leave room for a few more tools before the delivery limit.
+      expect(Buffer.byteLength(wire)).toBeLessThan(240 * 1024);
     },
   );
 
@@ -1742,7 +1744,8 @@ describe("Remote MCP HTTP server", () => {
       const html = await consent.text();
       expect(html).toContain('<a class="brand" href="/">LaTeX Renderer</a>');
       expect(html).toContain('method="post" action="/oauth/authorize"');
-      expect(html.match(/<(?:link|img)\b[^>]*>/gi)).toEqual([
+      expect(html).not.toMatch(/<img\b/i);
+      expect(html.match(/<link\b[^>]*>/gi)).toEqual([
         '<link rel="stylesheet" href="/assets/styles.css">',
       ]);
       expect(html).not.toMatch(/<script|<style|<base|style="/);
@@ -2227,6 +2230,8 @@ describe("Remote MCP HTTP server", () => {
         "plan_project_revision_cleanup",
         "apply_project_revision_cleanup",
         "get_project_revision_cleanup_status",
+        "get_project_output_retention",
+        "update_project_output_retention",
         "get_project_final_version",
         "update_project_final_version",
         "get_project_draft",
@@ -2640,10 +2645,14 @@ describe("Remote MCP HTTP server", () => {
           1000,
       );
       expect(
-        (await invoke(2, "get_render_manifest", { jobId })).result
-          .structuredContent,
+        (await invoke(2, "get_render_manifest", { jobId, offset: 0, limit: 1 }))
+          .result.structuredContent,
       ).toMatchObject({
-        result: { reproducibility: { mode, epochSeconds: originalEpoch } },
+        result: {
+          page: { offset: 0, limit: 1, nextOffset: null },
+          production: { regeneration: "not_checked" },
+          reproducibility: { mode, epochSeconds: originalEpoch },
+        },
       });
       await invoke(3, "cancel_render", { jobId });
 
@@ -2940,6 +2949,17 @@ describe("Remote MCP HTTP server", () => {
         detailAccess: "different_connection",
       }) as unknown,
     ]) as unknown;
+    const account = await call(31, "get_project_revision_jobs", {
+      account: true,
+    });
+    expect(structuredResult(account)).toMatchObject({ page: { items: jobs } });
+    const create = {
+      displayName: "Repeat",
+      idempotencyKey: "test-project-key-1234",
+    };
+    expect(structuredResult(await call(32, "create_project", create))).toEqual(
+      structuredResult(await call(33, "create_project", create)),
+    );
     const history = await call(3, "get_project_revision_jobs", {
       projectId,
       revisionId,
@@ -4997,6 +5017,62 @@ describe("Remote MCP HTTP server", () => {
     expect(
       f.database.drafts.getOwned(project.id, identity.userId),
     ).toBeUndefined();
+  });
+
+  it("reads local styles and Japanese paths and explains unreadable saved files without changing the Project", async () => {
+    const f = await createFixture();
+    const { call, projectId, revisionId } = await draftProject(
+      f,
+      "\\input{章/本文}",
+      [
+        { path: "章/本文.tex", text: "本文" },
+        { path: "local.cls", text: "class" },
+        { path: "legacy.tex", base64: "g/8=" },
+        { path: "figure.png", base64: TEST_PNG.toString("base64") },
+      ],
+    );
+    const counts = () =>
+      ["sources", "project_revisions", "project_drafts", "jobs"].map((table) =>
+        f.database.raw.prepare(`SELECT count(*) AS n FROM ${table}`).get(),
+      );
+    const before = counts();
+    const read = (path: string) =>
+      call("get_project_revision_file", { revisionId, path });
+    expect(
+      structuredResult(
+        await call("list_project_revision_files", { revisionId }),
+      ),
+    ).toMatchObject({ totalFiles: 5, nextOffset: null });
+    expect(structuredResult(await read("章/本文.tex"))).toMatchObject({
+      revisionId,
+      text: "本文",
+      nextOffset: null,
+    });
+    expect(structuredResult(await read("local.cls"))).toMatchObject({
+      text: "class",
+    });
+    for (const [path, code] of [
+      ["legacy.tex", "SOURCE_FILE_ENCODING"],
+      ["figure.png", "SOURCE_FILE_BINARY"],
+      ["missing.tex", "SOURCE_FILE_NOT_FOUND"],
+    ] as const)
+      expect(await read(path), path).toHaveProperty(
+        "result.structuredContent.error.code",
+        code,
+      );
+    expect(await read("../main.tex")).toHaveProperty(
+      "result.structuredContent.success",
+      false,
+    );
+    await expect(
+      f.renders.getProjectRevisionFile(
+        { userId: "user_other", scopes: ["mcp:read"] },
+        projectId,
+        revisionId,
+        "main.tex",
+      ),
+    ).rejects.toMatchObject({ code: "PROJECT_REVISION_NOT_FOUND" });
+    expect(counts()).toEqual(before);
   });
 
   it("pages a saved revision file diff and marks binary and missing sides", async () => {
@@ -10595,6 +10671,22 @@ describe("Remote MCP HTTP server", () => {
     ).rejects.toMatchObject({ code: "USER_STORAGE_QUOTA", status: 429 });
   });
 
+  it("uses the host orphan deadline for new unused Sources", async () => {
+    vi.stubEnv("SOURCE_ORPHAN_RETENTION_MINUTES", "75");
+    const fixture = await createFixture();
+    const before = Date.now();
+    const source = await fixture.renders.createSource(
+      { userId: "user_test", scopes: ["mcp:render"] },
+      [{ path: "main.tex", text: "Host retention" }],
+    );
+    expect(Date.parse(source.expiresAt)).toBeGreaterThanOrEqual(
+      before + 75 * 60_000,
+    );
+    expect(Date.parse(source.expiresAt)).toBeLessThanOrEqual(
+      Date.now() + 75 * 60_000,
+    );
+  });
+
   it("applies the live Source retention setting without a restart", async () => {
     const fixture = await createFixture(),
       before = Date.now();
@@ -10972,7 +11064,9 @@ function remoteFixtureServices(
 async function draftProject(
   f: Awaited<ReturnType<typeof createFixture>>,
   text: string | Buffer,
-  additionalFiles: { path: string; text: string }[] = [],
+  additionalFiles: Parameters<
+    Awaited<ReturnType<typeof createFixture>>["renders"]["createSource"]
+  >[1] = [],
 ) {
   const identity = {
     userId: "user_test",

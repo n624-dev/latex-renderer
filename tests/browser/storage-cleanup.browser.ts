@@ -155,7 +155,7 @@ async function fixture(
   await page.goto(origin + path);
   return page;
 }
-it("reviews exact results and one-off inputs, excludes final files and keeps failed rows", async () => {
+it("reviews exact results and one-off inputs, excludes final and separately kept files and keeps failed rows", async () => {
   const deletes: string[] = [];
   const page = await fixture("/app/storage/", (request, url) => {
     if (request.method() === "DELETE") {
@@ -164,13 +164,14 @@ it("reviews exact results and one-off inputs, excludes final files and keeps fai
     }
     expect(url.searchParams.get("sort")).toBe("size");
     return {
-      items: [1, 2, 3]
+      items: [1, 2, 3, 4]
         .map((i) => ({
           id: "job_" + String(i).repeat(32),
           entrypoint: String(i) + ".tex",
           createdAt: timestamp,
           outputBytes: 1024,
           isFinal: i === 3,
+          ...(i === 4 && { keptReason: "individual" }),
           projectId: i === 1 ? null : projectId,
           projectName: i === 1 ? null : "Research",
           sourceExpiresAt: timestamp,
@@ -182,6 +183,10 @@ it("reviews exact results and one-off inputs, excludes final files and keeps fai
   await page.locator("progress.full").waitFor();
   const boxes = page.locator("#storage-rows input");
   expect(await boxes.nth(2).isDisabled()).toBe(true);
+  expect(await boxes.nth(3).isDisabled()).toBe(true);
+  expect(await page.locator("#storage-rows .why").nth(3).innerText()).toContain(
+    text.keptOutput,
+  );
   await boxes.first().check();
   await boxes.nth(1).check();
   await page.locator(".sum button").click();
@@ -199,7 +204,7 @@ it("reviews exact results and one-off inputs, excludes final files and keeps fai
   await dialog.locator("[type=submit]").click();
   await expect.poll(() => deletes.length).toBe(2);
   await dialog.waitFor({ state: "hidden" });
-  expect(await boxes.count()).toBe(2);
+  expect(await boxes.count()).toBe(3);
   expect(await boxes.first().isChecked()).toBe(true);
 });
 it.each(["success", "changed", "lost"])(
@@ -349,6 +354,21 @@ it("creates once on double submit, preserves input and shows the new project", a
   await page.locator("#app-projects tbody tr").waitFor();
   expect(writes).toBe(1);
 });
+it("shows pinned IDs in revision history when a shared font is unavailable", async () => {
+  const id = "font_" + "a".repeat(32);
+  const page = await fixture("/app/projects/" + projectId + "/", (_, url) => {
+    if (url.pathname.endsWith("/final-version"))
+      return { selectionRevision: null, finalVersion: null };
+    if (url.pathname.endsWith(id)) return "changed";
+    return { ...project, revisions: [{ ...revision, fontIds: [id] }] };
+  });
+  await page.locator("#revisions summary").click();
+  await page.locator("[data-history]").click();
+  await page.locator("dialog details summary").click();
+  await page.getByText(text.fontUnavailable, { exact: false }).waitFor();
+  expect(await page.locator("dialog").innerText()).toContain(id);
+});
+
 it("retains per-job output formats and submits the selected SVG option", async () => {
   let body: unknown;
   const page = await fixture("/app/projects/" + projectId + "/", (request) => {

@@ -6,15 +6,15 @@ description: Installieren Sie eine stabile Version, prüfen Sie das Ergebnis und
 navOrder: 68
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "818858b0b196"
-translatedFrom: "1295a972c17e"
+revision: "0e2b99b05eba"
+translatedFrom: "a22060f56b6b"
 ---
 
 ## Vor der Aktualisierung {#更新する前に}
 
 | Änderung | Zuständiger Bereich |
 | --- | --- |
-| Serveranwendung | **Verwaltung → Updates** |
+| Serveranwendung | **Verwaltung → Softwareupdates** |
 | TeX-Live-Version oder Sprachen | **Verwaltung → TeX-Umgebung**. Siehe [TeX-Umgebung ändern](/de/docs/self-hosting/#tex環境の初期設定). |
 | Lokales APT-Paket `n624-latex` | [APT-Paket aktualisieren](/de/docs/client/#apt-版の更新) |
 

@@ -45,6 +45,7 @@ type Settings = Record<string, ServerSetupSettingValue | undefined>;
 type Field = ReturnType<typeof setupSettingsView>[number] & {
   label: string;
   description: string;
+  activeBuilder?: string;
   category: "network" | "authentication" | "runtime" | "idle";
   when: readonly (readonly [string, string | boolean])[];
   advanced: boolean;
@@ -1405,7 +1406,9 @@ function installSetup() {
         : item.hostConfigured === false || item.host === null
           ? "defaultValue"
           : "hostSource";
-    const description = add(parent, "small", msg(item.description));
+    const description = add(parent, "small", () =>
+      t(item.description, { builder: item.activeBuilder ?? "unknown" }),
+    );
     description.id = `description-${item.name}`;
     add(parent, "small", () => {
       const range =

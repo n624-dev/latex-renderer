@@ -4,10 +4,10 @@ category: Operaciones y desarrollo
 title: Referencia de operaciones y desarrollo
 description: Consulta el almacenamiento y la recuperación del cliente, la autenticación MCP y los procedimientos de migración.
 navOrder: 90
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "e9d649d64a8d"
-translatedFrom: "e55c8399e38c"
+revision: "8e9f92fc0b68"
+translatedFrom: "1734118f29ea"
 ---
 
 ## Almacenar y recuperar resultados {#成果物の保存-復旧の仕様}
@@ -210,7 +210,7 @@ Si partes de una versión entre v1.7.4 y v1.7.8, haz la comprobación previa y a
 > - **Eliminación del proyecto.** Al confirmarse la eliminación, desaparece el proyecto. En la misma transacción se eliminan el borrador, las descripciones de cambios, las notas de revisión de PDF y las condiciones del documento a las que ningún cambio ni revisión hace referencia. Se conservan el texto de las condiciones referenciadas y los registros de versiones, revisiones y auditoría. La limpieza programada aplica el mismo proceso a un máximo de 100 proyectos por ejecución para los eliminados antes de la migración 034.
 > - **Archivos de entrada y cuota.** Los ZIP que usan versiones activas, borradores o trabajos conservados pueden mantenerse después de caducar. Tras la caducidad, la limpieza automática puede eliminarlos cuando terminen las referencias activas y la protección de la copia de seguridad. Si un administrador solicita una eliminación permitida de una entrada, la limpieza elimina el archivo. Los metadatos del proyecto quedan fuera de la cuota. El tamaño de la entrada cuenta hasta que se elimina el archivo.
 > - **Filas de entradas en la base de datos.** De forma predeterminada pueden eliminarse 30 días después de eliminar el archivo (`SOURCE_HISTORY_RETENTION_DAYS`). La limpieza elimina hasta 1.000 filas por ejecución. Se conserva la fila mientras existan referencias, incluidas las de versiones de proyectos eliminados y los registros vigentes para repetir solicitudes. Las filas cuyos archivos se han eliminado no ocupan cuota.
-> - **Recuperación.** Los usuarios no pueden deshacer la eliminación de un proyecto. Las copias programadas incluyen la base de datos y los ZIP que necesitan las versiones activas, los borradores y las vistas previas en curso. Las copias anteriores pueden contener los datos existentes cuando se crearon durante todo su período de conservación.
+> - **Recuperación.** Los usuarios no pueden deshacer la eliminación de un proyecto. Las copias anteriores pueden contener los datos existentes cuando se crearon durante todo su período de conservación. [Crear, verificar y restaurar copias de seguridad](/es/docs/backups/)
 
 ## Idioma de la interfaz {#表示言語}
 

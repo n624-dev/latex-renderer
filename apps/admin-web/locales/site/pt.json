@@ -47,7 +47,7 @@
   "convertInBrowser": "Converter no navegador",
   "downloadClient": "Baixar cliente",
   "readGuides": "Ver documentação",
-  "getStarted": "Começar a usar",
+  "getStarted": "Escolha como converter",
   "homeSignIn": "Para usar no navegador, inicie sessão com a conta fornecida pelo administrador.",
   "webApp": "Uso no navegador",
   "aiIntegrations": "Integração com IA",
@@ -112,7 +112,7 @@
   "renderProblem": "A conversão pode estar indisponível",
   "otherProblem": "Alguns serviços podem estar indisponíveis",
   "disconnected": "Conexão perdida. Última atualização",
-  "reconnected": "Conexão restabelecida",
+  "reconnected": "Conexão restaurada",
   "expired": "Sua sessão expirou",
   "afterLogin": "Entre para voltar à página anterior.",
   "missingPage": "Confira a URL. A página pode ter sido movida ou excluída.",
@@ -121,5 +121,5 @@
   "renderStopped": "A renderização parou ou não foi possível verificar o estado.",
   "configError": "Não foi possível verificar os métodos de acesso. Fale com o administrador.",
   "identityProvider": "Provedor de identidade",
-  "installHeading": "Instalar a CLI"
+  "installHeading": "Instalar o cliente de linha de comando"
 }

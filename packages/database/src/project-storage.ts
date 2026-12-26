@@ -60,8 +60,9 @@ export class ProjectStorage {
         `
       SELECT j.id,j.entrypoint,j.created_at AS createdAt,j.output_size AS outputBytes,
         p.id AS projectId,p.display_name AS projectName,
-        ${jobIsFinalSql} AS isFinal,${sourceExpirySql("s")} AS sourceExpiresAt
+        ${jobIsFinalSql} AS isFinal,k.reason AS keptReason,${sourceExpirySql("s")} AS sourceExpiresAt
       FROM jobs j
+      LEFT JOIN project_kept_jobs k ON k.job_id=j.id
       LEFT JOIN project_revisions r ON r.id=j.project_revision_id
       LEFT JOIN projects p ON p.id=r.project_id AND p.owner_user_id=j.user_id AND p.deleted_at IS NULL
       LEFT JOIN sources s ON s.id=j.source_id AND s.owner_user_id=j.user_id AND s.purpose='user' AND s.status='ready' AND s.one_off_download=1
@@ -84,13 +85,18 @@ export class ProjectStorage {
       projectId: string | null;
       projectName: string | null;
       isFinal: number;
+      keptReason: "latest" | "all" | "individual" | null;
       sourceExpiresAt: string | null;
     }[];
     const hasMore = items.length > limit;
     if (hasMore) items.pop();
     const last = items.at(-1);
     return {
-      items: items.map((row) => ({ ...row, isFinal: !!row.isFinal })),
+      items: items.map(({ keptReason, ...row }) => ({
+        ...row,
+        isFinal: !!row.isFinal,
+        ...(keptReason && { keptReason }),
+      })),
       hasMore,
       nextCursor:
         hasMore && last

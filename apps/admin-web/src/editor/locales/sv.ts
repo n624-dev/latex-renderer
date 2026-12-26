@@ -2,6 +2,17 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    extraFonts: "Extra teckensnitt",
+    fontRequirement: "Kräver LuaLaTeX eller XeLaTeX. Variabla teckensnitt kräver LuaLaTeX. Högst 16 filer, totalt 64 MiB.",
+    fontEmpty: "Inga extra teckensnitt.",
+    fontUnavailable: "Inte tillgängligt",
+    fontUnknown: "Ej verifierat",
+    fontMore: "Läs in fler",
+    fontLoadError: "Kunde inte läsa in. Försök igen.",
+    fontPrivate: "Privat",
+    fontShared: "Delat",
+    fontConflict: "Filnamnet eller stilen förekommer flera gånger.",
+    fontPreview: "Spara versionen för att använda teckensnitten i nästa förhandsvisning.",
     symbols: "Symboler",
     more: "Fler åtgärder",
     main: "Huvudfil",
@@ -29,16 +40,16 @@ export default {
     forbidden: "Åtkomst nekad.",
     recovered: "Ansluten igen",
     resources: "Väntar på serverresurser",
-    missingMath: "Matematikavgränsare saknas",
+    missingMath: "Formelavgränsare saknas",
     checkMath: "Kontrollera $ runt formeln.",
-    missingBrace: "Avslutande klammerparentes saknas",
+    missingBrace: "Avslutande klammer saknas",
     extraBrace: "Extra avslutande klammerparentes",
     checkBraces: "Kontrollera att klammerparenteserna bildar par.",
     missingStart: "Dokumentstart saknas",
     checkStart:
       "Kontrollera om \\begin{document} saknas eller föregås av text.",
-    undefinedCommand: "Okänt kommando",
-    checkCommand: "Kontrollera stavningen och nödvändiga paket.",
+    undefinedCommand: "Odefinierat kommando",
+    checkCommand: "Kontrollera stavning och paket som krävs.",
     original: "Ursprungligt meddelande",
     stopped: "TeX stannade efter den understrukna texten.",
     restoreUnsavedFailed:
@@ -145,6 +156,8 @@ export default {
     revisionSaved: "Version sparad",
     engineSaved:
       "Motor sparad. Tillgängliga dokumentklasser och teckensnitt kan ändras.",
+    previewPage: "{format}, sida {page} av {total}",
+    previewFallback: "Kunde inte visa PDF. Visar PNG i stället.",
     pdfUnavailable: "Det gick inte att öppna PDF-förhandsvisningen.",
     pngUnavailable: "Det gick inte att läsa in PNG-förhandsvisningen.",
   },

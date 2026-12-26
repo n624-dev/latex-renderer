@@ -1,4 +1,6 @@
+import { watchNotificationCount } from "./admin/notification-count.js";
 import { recordSignIn } from "./login-link.js";
+
 export function showAccount(person: {
   role?: string;
   displayName?: string;
@@ -41,6 +43,7 @@ export function loadAdminAccount() {
       ) {
         recordSignIn();
         showAccount(person);
+        watchNotificationCount();
         return person;
       }
     })

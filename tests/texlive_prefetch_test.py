@@ -4,6 +4,7 @@ import http.server
 import json
 import os
 from pathlib import Path
+import signal
 import ssl
 import subprocess
 import tempfile
@@ -92,28 +93,40 @@ use TeXLivePrefetch;
 use JSON::PP qw(decode_json);
 use Digest::SHA qw(sha512_hex);
 my $plan = decode_json(do { local $/; <STDIN> });
+# Observe the real scheduler in this fork only. The installer must not have
+# to consume another archive to learn that the coordinator has gone idle.
+pipe(my $events, my $notify) or die $!;
+$notify->autoflush(1);
+my $coordinate = \&TeXLivePrefetch::coordinate;
+my $fill = \&TeXLivePrefetch::fill;
+my $last_idle = 0;
+no warnings 'redefine';
+local *TeXLivePrefetch::coordinate = sub {
+    print $notify $_[0]->{workers}[0]{pid}, "\n" or die $!;
+    goto &$coordinate;
+};
+local *TeXLivePrefetch::fill = sub {
+    my ($pool, $index) = @_;
+    $fill->(@_);
+    return unless $ENV{PREFETCH_TEST_MODE} eq 'idle' && $index > $last_idle;
+    return if grep { defined $_->{task} } @{$pool->{workers}};
+    $last_idle = $index;
+    print $notify "idle $index\n" or die $!;
+};
 my $pool = TeXLivePrefetch->new($plan);
+close $notify;
+my $worker = <$events> // die 'workers not started';
+chomp $worker;
 chdir $ENV{TMPDIR} or die if $ENV{PREFETCH_TEST_MODE} eq 'chdir';
 if ($ENV{PREFETCH_TEST_MODE} eq 'readonly') { chmod 0555, "$pool->{dir}" or die; }
 if ($ENV{PREFETCH_TEST_MODE} eq 'dead_worker') {
-    my $pid;
-    for (1 .. 100) {
-        open my $children, '<', "/proc/$pool->{coordinator}/task/$pool->{coordinator}/children" or die;
-        ($pid) = split /\s+/, (<$children> // '');
-        close $children;
-        last if $pid;
-        select undef, undef, undef, 0.01;
-    }
-    die 'worker not started' unless $pid;
-    kill 'KILL', $pid;
-    # Avoid SIGPIPE racing with the death notification in this fault test.
     $SIG{PIPE} = 'IGNORE';
+    kill 'KILL', $worker or die $!;
 }
 if ($ENV{PREFETCH_TEST_MODE} eq 'dead_coordinator') {
     # TERM allows the coordinator to reap workers before reporting failure.
-    select undef, undef, undef, 0.1;
-    kill 'TERM', $pool->{coordinator};
-    select undef, undef, undef, 0.1;
+    kill 'TERM', $pool->{coordinator} or die $!;
+    IO::Select->new($pool->{control})->can_read() or die 'coordinator still running';
 }
 my @result;
 my @order = @$plan;
@@ -134,7 +147,8 @@ for my $entry (@order) {
     if ($ENV{PREFETCH_TEST_MODE} eq 'idle' && @result <= 2) {
         # Simulate extraction: no downloader calls while workers finish and
         # the coordinator refills. Count only fully verified ready files.
-        select undef, undef, undef, 2;
+        my $idle = <$events> // die 'coordinator exited before refill';
+        die "unexpected refill: $idle" unless $idle eq "idle " . scalar(@result) . "\n";
         my @ready = glob "$pool->{dir}/*";
         @ready = grep { /\/[0-9]+$/ } @ready;
         print 'idle_ready=', scalar(@ready), "\n";
@@ -146,7 +160,8 @@ chmod 0755, "$pool->{dir}";
 undef $pool;
 '''
         with tempfile.TemporaryDirectory() as temporary:
-            env = dict(os.environ, TMPDIR=temporary,
+            env = dict({k: v for k, v in os.environ.items() if not k.lower().endswith('_proxy')},
+                       TMPDIR=temporary,
                        TEXLIVE_PREFETCH_WORKERS=str(workers),
                        TEXLIVE_PREFETCH_BYTES=str(budget or 4 * len(PAYLOAD)),
                        TEXLIVE_PREFETCH_WINDOW="20", PREFETCH_TEST_MODE=mode)
@@ -155,18 +170,23 @@ undef $pool;
             else:
                 env.pop("PERL_LWP_SSL_CA_FILE", None)
             start = time.monotonic()
-            result = subprocess.run(
-                ["perl", "-I", str(ROOT / "renderer"), "-e", program],
-                input=json.dumps(plan), env=env, text=True, capture_output=True,
-                timeout=30,
-            )
+            with subprocess.Popen(["perl", "-I", str(ROOT / "renderer"), "-e", program],
+                                  env=env, text=True, start_new_session=True, stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE) as result:
+                try:
+                    stdout, stderr = result.communicate(json.dumps(plan), timeout=30)
+                except subprocess.TimeoutExpired:
+                    # A stalled worker can still own the output pipes.
+                    os.killpg(result.pid, signal.SIGKILL)
+                    result.communicate()
+                    raise
             elapsed = time.monotonic() - start
             if expect_failure:
                 self.assertNotEqual(result.returncode, 0)
             else:
-                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.returncode, 0, stderr)
             self.assertEqual(list(Path(temporary).iterdir()), [])
-            return result.stdout, elapsed
+            return stdout, elapsed
 
     def test_parallel_downloads_preserve_order_and_bound_bytes(self):
         self.connections.clear()

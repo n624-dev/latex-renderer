@@ -71,6 +71,10 @@
       "types": "./dist/relay-rpc.d.ts",
       "import": "./dist/relay-rpc.js"
     },
+    "./source-path": {
+      "types": "./dist/source-path.d.ts",
+      "import": "./dist/source-path.js"
+    },
     "./tex-tokens": {
       "types": "./dist/tex-tokens.d.ts",
       "import": "./dist/tex-tokens.js"
@@ -78,6 +82,10 @@
     "./source-zip": {
       "types": "./dist/source-zip.d.ts",
       "import": "./dist/source-zip.js"
+    },
+    "./source-preflight": {
+      "types": "./dist/source-preflight.d.ts",
+      "import": "./dist/source-preflight.js"
     },
     "./source-zip-node": {
       "types": "./dist/source-zip-node.d.ts",

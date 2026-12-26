@@ -1,3 +1,4 @@
+import { cliCatalog } from "../apps/cli/src/messages.js";
 import { readdir, readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { AppError } from "@latex-renderer/shared";
@@ -15,26 +16,219 @@ import {
   english,
   type EditorCatalog,
 } from "../apps/admin-web/src/editor/messages.js";
+import { editorContent } from "../apps/admin-web/src/editor/template.js";
 import japanese from "../apps/admin-web/src/editor/locales/ja.js";
 import { setupTexts } from "../deploy/scripts/setup-messages.mjs";
-import { appCatalog } from "../apps/admin-web/src/app-messages.js";
+import { menuCatalog } from "../apps/cli/src/menu-messages.js";
+import { adminCliCatalog } from "../apps/admin-cli/src/messages.js";
+import {
+  adminCatalog,
+  validateAdminCatalogs,
+} from "../apps/admin-web/src/admin-messages.js";
+import {
+  siteCatalog,
+  validateSiteCatalogs,
+} from "../apps/admin-web/src/site-messages.js";
+import {
+  uploadCatalog,
+  validateUploadCatalogs,
+} from "../apps/admin-web/src/upload-catalog.js";
+import { editorChrome } from "../apps/admin-web/src/editor/chrome-messages.js";
+import { catalog as localMcpCatalog } from "../apps/mcp-server/src/mcp-messages.js";
+import { browserMessages } from "../apps/public-mcp-gateway/src/browser-messages.js";
+import { consentCatalog } from "../apps/remote-mcp/src/consent-messages.js";
+import { rendererMcpEnglishMessages } from "../packages/contracts/src/renderer-mcp-messages.js";
+import { setupDiagnosticCatalog } from "../packages/setup-core/src/user-diagnostics.js";
+import { clientSetupMessages } from "../packages/setup-web/src/messages.js";
+import {
+  appCatalog,
+  validateAppCatalogs,
+} from "../apps/admin-web/src/app-messages.js";
 
-const parameters = (value: string) => value.match(/\{\w+\}/g)?.sort() ?? [];
+const parameters = (value: string) =>
+  value.match(/\{\w+\}|\$|\\begin(?=\{document\})|\^/g)?.sort() ?? [];
+
+type Catalog = Readonly<Record<string, string>>;
+const translatedLocales = displayLocales.filter((locale) => locale !== "en");
+
+function checkCatalog(name: string, expected: Catalog, actual: Catalog) {
+  const problems: string[] = [];
+  expect(Object.keys(actual).sort(), name).toEqual(
+    Object.keys(expected).sort(),
+  );
+  for (const [key, source] of Object.entries(expected)) {
+    const value = actual[key];
+    if (!source.trim() || typeof value !== "string" || !value.trim()) {
+      problems.push(`${key} is empty`);
+      continue;
+    }
+    if (parameters(value).join() !== parameters(source).join())
+      problems.push(`${key} has different substitutions`);
+
+    for (const token of source.match(/--[a-z-]+|[a-z]+_[a-z_]+/g) ?? []) {
+      if (!value.includes(token)) problems.push(`${key} omits ${token}`);
+    }
+
+    // Short labels can be cognates, and product names stay unchanged.
+    const words = source
+      .replace(/LaTeX Renderer|TeX Live|\{\w+\}/g, "")
+      .match(/[a-z]+/gi);
+    if (words && words.length > 1 && source.trim() === value.trim())
+      problems.push(`${key} still uses English`);
+  }
+  expect(problems, name).toEqual([]);
+}
+
+async function readJsonCatalog(path: string) {
+  const text = await readFile(new URL(path, import.meta.url), "utf8");
+  const catalog = JSON.parse(text) as Catalog;
+  // Parsing a flat catalog silently discards earlier values of repeated keys.
+  expect(text.match(/^\s*"/gm), path).toHaveLength(Object.keys(catalog).length);
+  return catalog;
+}
+
+function keyedBySource(messages: Catalog): Record<string, string> {
+  return Object.fromEntries(Object.keys(messages).map((key) => [key, key]));
+}
 
 describe("display locale", () => {
-  it.each(displayLocales.filter((locale) => locale !== "en"))(
-    "localizes final-version protections and their guide label in %s",
+  it("checks web catalogues before English fallback", () => {
+    expect(validateAppCatalogs()).toEqual([]);
+    expect(validateAdminCatalogs()).toEqual([]);
+    expect(validateSiteCatalogs()).toEqual([]);
+    expect(validateUploadCatalogs()).toEqual([]);
+  });
+
+  it.each(translatedLocales)(
+    "checks translated interface messages in %s",
+    async (locale) => {
+      for (const [name, read] of Object.entries({
+        appCatalog,
+        adminCatalog,
+        siteCatalog,
+        uploadCatalog,
+        cliCatalog,
+        menuCatalog,
+        adminCliCatalog,
+        clientSetupMessages,
+        consentCatalog,
+        localMcpCatalog,
+      })) {
+        checkCatalog(name, read("en"), read(locale));
+      }
+      expect(cliCatalog(locale).connectionMenu).not.toBe(
+        cliCatalog("en").connectionMenu,
+      );
+      checkCatalog("editor controls", editorChrome.en, editorChrome[locale]);
+      checkCatalog("connection", browserMessages.en, browserMessages[locale]);
+      expect(adminCatalog(locale).dailyMath).toContain("_");
+      expect(browserMessages[locale].enterCode).toContain(
+        browserMessages[locale].connections,
+      );
+
+      const diagnostics = await readJsonCatalog(
+        `../packages/shared/locales/diagnostics/${locale}.json`,
+      );
+      const canonical = await readJsonCatalog(
+        "../packages/shared/locales/diagnostics/ja.json",
+      );
+      const keys = keyedBySource(canonical);
+      // Non-Japanese catalogues also accept five legacy Japanese consent messages.
+      if (locale !== "ja") {
+        const consent = consentCatalog("ja");
+        for (const key of [
+          "title",
+          "ownership",
+          "all",
+          "render",
+          "read",
+        ] as const) {
+          keys[consent[key]] = consent[key];
+        }
+      }
+      checkCatalog("diagnostics", keys, diagnostics);
+      checkCatalog(
+        "setup diagnostics",
+        keyedBySource(setupDiagnosticCatalog("ja")),
+        setupDiagnosticCatalog(locale),
+      );
+
+      const remote = await readJsonCatalog(
+        `../apps/remote-mcp/locales/${locale}.json`,
+      );
+      checkCatalog("Remote MCP", rendererMcpEnglishMessages, remote);
+    },
+  );
+
+  it.each(displayLocales)(
+    "names the actual delete action after clearing the final version in %s",
+    (locale) => {
+      const { projectReleaseFirst, deleteProject } = appCatalog(locale);
+      expect(projectReleaseFirst).toContain(deleteProject);
+    },
+  );
+
+  it.each(displayLocales)(
+    "describes the same emergency stop in the confirmation and CLI in %s",
+    (locale) => {
+      const { lockdownEffect, emergencyLockdown, stopAllUse } =
+        adminCatalog(locale);
+      expect(lockdownEffect).toContain(emergencyLockdown);
+      expect(lockdownEffect).toContain(stopAllUse);
+      expect(adminCliCatalog(locale).emergencyStop).toContain(stopAllUse);
+    },
+  );
+
+  it.each(displayLocales)(
+    "keeps count labels independent of the number in %s",
+    (locale) => {
+      // These templates only interpolate. They cannot inflect a noun after the number.
+      const categories = new Intl.PluralRules(locale).resolvedOptions()
+        .pluralCategories;
+      // Turkish keeps the noun singular after numerals even with multiple categories.
+      if (categories.length === 1 || locale === "tr") return;
+      const app = appCatalog(locale);
+      const admin = adminCatalog(locale);
+      for (const message of [
+        app.historyDays,
+        app.countRevisionsDate,
+        app.storageLoseTex,
+        admin.retryJobsCreated,
+        admin.backupLimits,
+        admin.retentionLimitsSummary,
+      ]) {
+        expect(message).not.toMatch(
+          /\{(?:count|days|generations|maxAgeDays|maxGenerations)\}\s+\p{L}/u,
+        );
+      }
+    },
+  );
+  it.each(translatedLocales)(
+    "localizes output protections and their guide labels in %s",
     (locale) => {
       for (const message of [
+        "Release the retained Project outputs before deleting this Job",
+        "Release the retained Project outputs before retrying SVG",
+        "Review and apply release-all before deleting this Project",
+        "Review the current retention plan again",
+        "Select individual storage and a Job that is not already kept",
+        "This Job has no separate retention to release",
+        "Only pin and release require a target. Only latest supports immediate cleanup.",
         "Clear the final version before deleting this Project",
         "Clear the Project's final version before deleting this Job",
         "Clear the final version before retrying this Job's SVG stage",
       ]) {
         expect(localizedDiagnostic(message, locale)).not.toBe(message);
       }
-      expect(appCatalog(locale).projectFinalVersionGuide).not.toBe(
-        appCatalog("en").projectFinalVersionGuide,
-      );
+      for (const key of [
+        "projectFinalVersionGuide",
+        "projectOutputRetentionGuide",
+        "confirmClearFinalVersion",
+        "confirmReplaceFinalVersion",
+        "finalVersionCleared",
+      ] as const) {
+        expect(appCatalog(locale)[key], key).not.toBe(appCatalog("en")[key]);
+      }
     },
   );
 
@@ -151,54 +345,52 @@ describe("display locale", () => {
       "../apps/admin-web/src/editor/locales/",
       import.meta.url,
     );
-    const locales = displayLocales.filter((name) => name !== "en");
     expect((await readdir(root)).sort()).toEqual(
-      locales.map((name) => `${name}.ts`).sort(),
+      translatedLocales.map((name) => `${name}.ts`).sort(),
     );
-    for (const name of locales) {
+    for (const name of displayLocales) {
+      const chrome = editorChrome[name];
+      expect(Object.keys(chrome).sort(), name).toEqual(
+        Object.keys(editorChrome.en).sort(),
+      );
+      for (const match of editorContent("fixture", name).matchAll(
+        /data-editor-(?:aria|message)="([^"]+)"/g,
+      )) {
+        const key = match[1] ?? "";
+        expect(
+          Object.hasOwn(chrome, key) || Object.hasOwn(english, key),
+          `${name}/${key}`,
+        ).toBe(true);
+      }
+    }
+    for (const name of translatedLocales) {
       const resource = new URL(`${name}.ts`, root).href;
       const { default: catalog } = (await import(resource)) as {
         default: EditorCatalog;
       };
-      expect(Object.keys(catalog.messages).sort(), name).toEqual(
-        Object.keys(english).sort(),
+      checkCatalog(name, english, catalog.messages);
+      checkCatalog(name, keyedBySource(japanese.phrases), catalog.phrases);
+      expect(catalog.messages.saveRevision).toBe(
+        appCatalog(name).saveARevision,
       );
-      for (const [key, expected] of Object.entries(english)) {
-        const message = catalog.messages[key as keyof typeof english];
-        expect(message.trim(), `${name}/${key}`).not.toBe("");
-        expect(parameters(message), `${name}/${key}`).toEqual(
-          parameters(expected),
-        );
-      }
-      expect(Object.keys(catalog.phrases).sort(), name).toEqual(
-        Object.keys(japanese.phrases).sort(),
+      expect(catalog.messages.undefinedCommand).toBe(
+        adminCatalog(name).dailyUndefined,
       );
-      for (const parameter of [
-        "replaced $ matches",
-        "replaced match on line $",
-      ])
-        expect(catalog.phrases[parameter], `${name}/${parameter}`).toContain(
-          "$",
-        );
     }
   });
 
   it("matches the setup catalog keys and message parameters in all 18 languages", async () => {
-    const root = new URL("../deploy/scripts/setup-locales/", import.meta.url);
     const setupEnglish = setupTexts("en");
     for (const locale of displayLocales) {
-      const file = await readFile(new URL(`${locale}.json`, root), "utf8");
-      const messages = JSON.parse(file) as Record<string, string>;
-      if (locale === "en") expect(messages).toEqual(setupEnglish);
-      expect(Object.keys(messages).sort(), locale).toEqual(
-        Object.keys(setupEnglish).sort(),
+      const path = `../deploy/scripts/setup-locales/${locale}.json`;
+      const file = await readFile(new URL(path, import.meta.url), "utf8");
+      const messages = JSON.parse(file) as Catalog;
+      expect(file.match(/^\s*"([^"]+)":/gm), locale).toHaveLength(
+        Object.keys(messages).length,
       );
-      for (const [key, value] of Object.entries(setupEnglish)) {
-        expect(messages[key]?.trim(), `${locale}/${key}`).toBeTruthy();
-        expect(parameters(messages[key] ?? ""), `${locale}/${key}`).toEqual(
-          parameters(value),
-        );
-      }
+      expect(messages.retire, locale).not.toBe(messages.retireLegacyKey);
+      if (locale === "en") expect(messages).toEqual(setupEnglish);
+      else checkCatalog(locale, setupEnglish, messages);
     }
   });
 

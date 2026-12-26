@@ -4,10 +4,10 @@ category: Webb och CLI
 title: Hämta PDF, PNG och SVG
 description: Spara PDF-filen, hämta sidbilder och exportera formler och TikZ-bilder som SVG eller gör om extraktionen.
 navOrder: 55
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.5.0"
-revision: "cf38bef360a4"
-translatedFrom: "591789b053c4"
+revision: "94d2ee97b222"
+translatedFrom: "dd06b3f4aaa9"
 ---
 
 ## Öppna och spara en PDF {#pdf-を開く-保存する}
@@ -20,6 +20,8 @@ n624-latex jobs download <jobId> --pdf-only --output .render
 ```
 
 ## Hämta bilder av sidor {#ページ画像を取得する}
+
+Om redigeraren inte kan visa PDF-filen hämtas bara den aktuella sidan som PNG.
 
 Använd PNG-förhandsvisningarna om du behöver bilder av hela sidor. Först skapas bara sidan 1. Övriga sidor skapas på begäran. Om en sida förbereds, vänta en stund eller öppna sidan igen. Den färdiga PDF-filen går att hämta under tiden.
 
@@ -40,7 +42,7 @@ PNG-filer har 150 DPI som standard. Ange exakt ett värde för en annan storlek:
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
 
-Du kan ange högst 1 200 DPI eller 8 192 px per sida. En bild kan ha högst 16 miljoner pixlar och 10 MiB, vilket är ungefär 400 DPI för A4. En större begäran ger ett fel, aldrig en mindre bild. PDF-filen kompileras inte om.
+Du kan ange högst 1 200 DPI eller 8 192 px per sida. En bild kan ha högst 16 miljoner pixlar och 10 MiB, vilket är ungefär 400 DPI för A4. En större begäran ger ett fel, aldrig en mindre bild. PDF-filen kompileras inte om. Du kan välja 8 egna storlekar per sida och totalt 200 per jobb. Misslyckade försök räknas i en timme. Välj en befintlig storlek vid `PREVIEW_VARIANT_LIMIT`.
 
 ## Spara formler och TikZ som SVG {#数式と-tikz-を-svg-で保存する}
 
@@ -67,6 +69,6 @@ n624-latex jobs retry-svg <jobId> --output .render
 **Villkor och antal försök**
 - Du kan göra **högst 8 försök** inklusive det första, så länge det ursprungliga underlaget och den färdiga PDF-filen finns kvar och serverns TeX-miljö är oförändrad. Nya försök förlänger inte filernas lagringstid.
 - Kvarstår felet, läs diagnostiken på resultatsidan eller i `.render/svg/errors.json`.
-- Om `SVG_RUNTIME_CHANGED` visas eller knappen för nytt försök saknas för ett äldre jobb, [starta en ny konvertering från originaldokumentet eller en sparad revision](/sv/docs/web/#以前の文書や結果を開く).
+- Om TeX-miljön ändras (`SVG_RUNTIME_CHANGED`) kan du skapa PDF och SVG i ett nytt jobb på webben. Den tidigare PDF-filen finns kvar. Om alternativet saknas, [starta en ny konvertering från originaldokumentet eller en sparad revision](/sv/docs/web/#以前の文書や結果を開く).
 
 Se även [Hämta och försök igen via HTTP-API:t](/sv/docs/api/#pdfの先行公開とsvgの再試行) och [specifikationen för utdatahantering](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-output-stages.md).

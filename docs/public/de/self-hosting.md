@@ -6,8 +6,8 @@ description: Wählen Sie eine unterstützte Konfiguration, bereiten Sie den Host
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "516c852d571f"
-translatedFrom: "1dc566373d49"
+revision: "9e4ba7350551"
+translatedFrom: "905c947f481a"
 ---
 
 ## Installationsmöglichkeiten {#現在の提供状況}
@@ -200,10 +200,17 @@ Die Ersteinrichtung bereitet die Kompilierungsumgebung vor. Zum Hinzufügen von 
 
 | Einstellung | Empfohlener Wert |
 | --- | --- |
-| Image | `latest` (bei Tags mit festem Datum eine zur Architektur passende Version wählen) |
-| Languages | `collection-langenglish`, `collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off (standardmäßig deaktiviert) |
+| Auswahlmethode | `latest` (bei Tags mit festem Datum eine zur Architektur passende Version wählen) |
+| Sprache | `collection-langenglish`, `collection-langjapanese` |
+| Reguläre automatische Updates | `weekly` |
+
+**Auswahlmethode → Datum** · **Version** `2026-12-03-r2` (`-r2`–`-r99`). Normale Updates werden auf manuell gestellt. Nur bei einem reinen Datum kann ein fehlendes Image lokal erstellt werden. Die Option ist standardmäßig aktiv. Bei `operator.managerBuilder=true` ist ein veröffentlichtes Basis-Image erforderlich.
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- `n624-latex admin tex status` · `current.debianSnapshot`
+- `n624-latex admin tex history` · `n624-latex admin tex operation <id>`
+
+Wählen Sie `daily`, `weekly`, `monthly` oder `manual` für reguläre Updates. Wochen- und Monatstags bleiben fest. Separat aktivierte Sicherheitsupdates erlauben signierte Korrekturen auch im manuellen Modus oder bei festgelegtem Image. `n624-latex admin tex status` zeigt Schweregrad und Korrekturvorschläge, `n624-latex admin tex history` den Verlauf.
 
 - Aus dem öffentlichen GHCR-Paket wird nur das sprachneutrale **Basisimage** geladen und per Digest festgelegt. Der Server baut mit den gewählten Sprachen und dem aktuellen Renderer-Code ein **Laufzeitimage**. Ein lokales Image mit derselben Konfiguration wird wiederverwendet. Laufzeitimages werden nicht extern veröffentlicht.
 - Der Build läuft nach dem Schließen des Browsers weiter. Prüfen Sie danach die aktive Umgebung und die Sprachen in der Verwaltung. Scheitert der Download, prüfen Sie HTTPS-Zugriff auf `ghcr.io` und Architekturkompatibilität.

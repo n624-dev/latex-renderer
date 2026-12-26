@@ -6,18 +6,21 @@ description: Conheça as diferenças entre backups periódicos e pontos de recup
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "6f44fa6e0e21"
-translatedFrom: "cfd924a080db"
+revision: "af5c0cd006a7"
+translatedFrom: "f1d099eddcad"
 ---
 
 ## O que é salvo {#何が保存されるか}
 
+Os backups agendados incluem os PDF e SVG originais mantidos a longo prazo. Após a exclusão dos arquivos ativos, as cópias existentes os mantêm até expirar.
+
 | Tipo | Conteúdo | Finalidade |
 | --- | --- | --- |
-| **Backup periódico** | Banco de dados SQLite e ZIPs de entrada referenciados por revisões ativas, rascunhos e prévias em andamento | Proteger o banco, os projetos e os documentos em edição |
+| **Backup periódico** | Banco de dados SQLite e ZIPs de entrada referenciados por revisões ativas, rascunhos e prévias em andamento, PDFs e SVGs retidos a longo prazo nos projetos | Proteger o banco, os projetos e os documentos em edição |
 | **Ponto de recuperação de atualização** | SQLite imediatamente antes da atualização, todo o armazenamento da aplicação e informações sobre a versão anterior | Investigar falhas e restaurar o estado anterior |
 | **Backup separado da configuração do host** | Arquivos como `/etc/latex-renderer/`, chaves privadas, certificados TLS e estado do Akebi | Reconstruir o host após uma falha |
 
+- Na prévia da restauração, `finalFiles` conta cada arquivo apenas uma vez.
 - Depois de restaurar um backup periódico, abra o projeto no editor para gerar a prévia novamente. Os resultados de trabalhos temporários e os caches de trabalho ficam fora do backup.
 - Proteja separadamente as configurações, os certificados e a chave de descriptografia (identidade age). **Guarde os backups criptografados e a chave em locais seguros diferentes para evitar perder ambos em um único incidente.**
 
@@ -58,6 +61,8 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 ```
 
 A mensagem `restore_test.completed` indica que a verificação terminou. O teste verifica a consistência do SQLite e dos ZIPs de entrada extraídos em um diretório temporário. Em backups recentes, `application.version` e `application.commit` identificam a versão que criou o backup. Em backups antigos com `application: null`, consulte seus registros para saber qual versão estava em uso. Para testar um backup externo, recupere o arquivo do local onde ele está armazenado.
+
+- `projectFinalArtifactCount` — PDFs e SVGs retidos a longo prazo nos projetos
 
 ## v1.7.2 · Guardar uma cópia {#save-172}
 
@@ -106,12 +111,31 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Antes da verificação prévia) · `sudo /us
 
 ## Restaurar dados {#データを復旧する場合}
 
+**Restaurar backup** · `sudo n624-latex server setup --cui`
+
+Use apenas um arquivo local de uma origem confiável. A descriptografia com `age` e a verificação de integridade não comprovam quem criou o arquivo.
+
+Substitui o banco de dados, as contas, as tarefas e as entradas. Alterações posteriores e arquivos fora do backup serão perdidos. No servidor, use o nome de um backup local da mesma versão. Confira `lostOrChanged` e substitua `ID` pelo valor de `approval`. Após interrupção, execute `recover`. Confira os acessos antes de desbloquear.
+
+`server restore` substitui `storage/fonts/` pelas fontes registradas e verificadas do mesmo backup do banco de dados. Se um backup antigo não contiver fontes, a prévia mostrará `restoreFonts: false` e as fontes atuais serão mantidas.
+
+`BACKUP_INPUT_UNAVAILABLE` — A tarefa foi cancelada porque os dados de entrada não constavam da cópia de segurança.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
+
 As alterações posteriores ao backup serão perdidas. Esta versão não permite reverter apenas a aplicação. Ensaie a restauração dos dados em um host de teste antes de executá-la em produção.
 
 1. **Identifique o destino e preserve o estado atual.** Localize o backup e a versão da aplicação compatível com o esquema. Antes de alterar o ambiente de produção, guarde separadamente o banco, o armazenamento e a configuração atuais.
 2. **Pare os serviços.** Sob o bloqueio administrativo compartilhado, pare todos os serviços e temporizadores que gravam no banco ou no armazenamento para evitar conflitos com atualizações e limpeza.
 3. **Extraia e verifique.** Descriptografe e extraia o arquivo em um diretório privado vazio e verifique sua integridade. Se usar um ponto de atualização, compare também `summary.json`, gerenciado por root, com o manifesto interno.
-4. **Restaure um único instante.** O SQLite e o armazenamento das entradas e saídas devem pertencer ao **mesmo ponto de recuperação**. Em um backup periódico, coloque cada ZIP no local verificado `storage_key` indicado pelo banco restaurado. Use as versões, os arquivos de configuração, os proprietários e as permissões correspondentes.
-5. **Inicie e verifique.** Teste o login, a conversão de um projeto salvo, o download dos resultados e a criação de outro backup. Se a exportação da auditoria parar por divergência de posição, siga a [recuperação dos registros de auditoria](/pt/docs/reference/#監査ログの復旧).
+4. **Restaure um único instante.** O SQLite e o armazenamento das entradas e saídas devem pertencer ao **mesmo ponto de recuperação**. Em um backup periódico, coloque cada ZIP no local verificado `storage_key` indicado pelo banco restaurado. Use as versões, os arquivos de configuração, os proprietários e as permissões correspondentes. Restaure cada arquivo de `projectFinalArtifacts` no caminho verificado `storagePath` sob a raiz do armazenamento.
+5. **Restaure as fontes registradas.** Restaure cada fonte de `manifest.fonts` no caminho verificado `storagePath`, relativo à raiz do armazenamento. Use o mesmo proprietário e as mesmas permissões dos demais arquivos armazenados. Para backups antigos sem fontes, mantenha `storage/fonts/` intacto.
+6. **Inicie e verifique.** Teste o login, a conversão de um projeto salvo, o download dos resultados e a criação de outro backup. Se a exportação da auditoria parar por divergência de posição, siga a [recuperação dos registros de auditoria](/pt/docs/reference/#監査ログの復旧).
 
 Consulte o [formato dos backups operacionais e as verificações](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) e o [projeto dos pontos de recuperação de atualização](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

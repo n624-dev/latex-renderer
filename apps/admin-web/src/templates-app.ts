@@ -1,3 +1,4 @@
+import { jobStatuses } from "@latex-renderer/contracts";
 import { icon } from "./assets/icons.js";
 import { readBrowserAsset } from "./browser-assets.js";
 import { styles } from "./assets/styles.js";
@@ -34,7 +35,7 @@ function appHeader(page: string, locale: DisplayLocale): string {
   const phone =
     navigation(true) +
     `<a class="item" id="admin-phone" href="/admin/" hidden>${icon("administration")}${admin}</a>`;
-  return `<header class="top">${brand("/app/")}${navigation(false)}<div class="top-end"><a id="admin-link" class="btn quiet not-phone" href="/admin/" hidden>${admin}</a>${preferences(locale, { phone, logout: "app-logout", accountLinks: `<a class="item" href="/app/storage/">${icon("storage")}<span>${escapeHtml(t("storageTitle"))}</span></a>` })}</div></header>`;
+  return `<header class="top">${brand("/app/")}${navigation(false)}<div class="top-end"><a id="admin-link" class="btn quiet not-phone" href="/admin/" hidden>${admin}</a>${preferences(locale, { phone, logout: "app-logout", accountLinks: `<a class="item" href="/app/fonts/">${icon("environment")}<span>${escapeHtml(t("extraFonts"))}</span></a><a class="item" href="/app/storage/">${icon("storage")}<span>${escapeHtml(t("storageTitle"))}</span></a>` })}</div></header>`;
 }
 
 function shell(
@@ -83,12 +84,14 @@ export function appRenderPage(locale: DisplayLocale = "ja"): string {
         </fieldset>
         <fieldset id="app-entrypoints" class="choice" hidden></fieldset>
         <div class="go"><button class="btn primary" id="app-render-start" type="submit" disabled>${escapeHtml(t("convertToPdf"))}</button><p id="app-output-summary" class="small muted"></p></div>
+        <div class="actions"><button type="button" class="btn" id="app-upload-source" data-mutation hidden disabled>${escapeHtml(t("uploadOnly"))}</button></div>
         <details id="app-render-options"><summary>${escapeHtml(t("destinationAndOutputOptions"))}</summary>
         <div class="stack">
           <label class="field"><span>${escapeHtml(t("destination"))}</span><select id="app-project-select"><option value="">${escapeHtml(t("newProject"))}</option></select></label>
           <button type="button" class="btn" id="app-project-more" aria-controls="app-project-select" hidden>${escapeHtml(t("loadMoreProjects"))}</button><span id="app-project-count" class="small muted" role="status"></span>
           <label class="field" id="app-project-name-field"><span>${escapeHtml(t("newProjectName"))}</span><input id="app-project-name" maxlength="200"><small>${escapeHtml(t("autoFilledFromFileName"))}</small></label>
           <label class="field"><span>${escapeHtml(t("engine"))}</span><select id="app-render-engine"><option value="lualatex">LuaLaTeX</option></select></label>
+          <details id="app-render-fonts"><summary>${escapeHtml(t("extraFonts"))}</summary></details>
           <label class="check"><input id="app-render-svg" type="checkbox"><span>${escapeHtml(t("alsoExportMathAndTikzAs"))}</span></label>
           <p class="notice" data-icon="warning" id="app-render-engine-notice" hidden>${escapeHtml(t("svgOutputIsUnverifiedForThis"))}</p>
         </div></details>
@@ -105,7 +108,12 @@ export function appHistoryPage(locale: DisplayLocale = "ja"): string {
   return shell(
     "history",
     t("conversionHistory"),
-    `<div class="head"><h1>${escapeHtml(t("conversionHistory"))}</h1></div><section><div id="app-history">${loadingStatus(t("loading"))}</div></section>`,
+    `<div class="head"><h1>${escapeHtml(t("conversionHistory"))}</h1></div><section><label class="field"><span>${escapeHtml(t("status"))}</span><select id="app-history-status"><option value="">${escapeHtml(t("allConversionHistory"))}</option>${jobStatuses
+      .filter((status) => status !== "deleted" && status !== "deleting")
+      .map((status) => `<option value="${status}"></option>`)
+      .join(
+        "",
+      )}</select></label><div id="app-history">${loadingStatus(t("loading"))}</div></section>`,
     locale,
   );
 }
@@ -116,6 +124,16 @@ export function appProjectsPage(locale: DisplayLocale = "ja"): string {
     "projects",
     t("projects"),
     `<div class="head"><h1>${escapeHtml(t("projects"))}</h1><div class="actions"><button class="btn primary" id="app-new-project" type="button">${escapeHtml(t("newProject"))}</button></div></div><div id="app-projects">${loadingStatus(t("loading"))}</div>`,
+    locale,
+  );
+}
+
+export function appFontsPage(locale: DisplayLocale = "ja") {
+  const t = appLabels(locale);
+  return shell(
+    "fonts",
+    t("extraFonts"),
+    `<div class="head"><h1>${escapeHtml(t("extraFonts"))}</h1><div class="actions"><button type="button" class="btn primary" id="font-upload" disabled>${escapeHtml(t("fontUpload"))}</button></div></div><div id="app-fonts">${loadingStatus(t("loading"))}</div>`,
     locale,
   );
 }
@@ -182,7 +200,7 @@ export function appEnvironmentPage(locale: DisplayLocale = "ja"): string {
   return shell(
     "environment",
     t("renderingEnvironment"),
-    `<div class="head"><h1>${escapeHtml(t("renderingEnvironment"))}</h1></div>
+    `<div class="head"><h1>${escapeHtml(t("renderingEnvironment"))}</h1><a class="btn" href="/app/fonts/">${escapeHtml(t("extraFonts"))}</a></div>
     <div id="app-environment-summary">${loadingStatus(t("loading"))}</div>
     <section class="sec"><div class="sec-head"><h2>${escapeHtml(t("availableResources"))}</h2></div>
       <form class="filter" id="app-environment-search" role="search">

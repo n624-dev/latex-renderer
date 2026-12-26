@@ -699,6 +699,35 @@ describe("immutable dual-native Base publication", () => {
     expect(pause).not.toHaveBeenCalled();
   });
 
+  it("waits after failed Monday and month-start validation, then fixes both periods to the first successful revision", async () => {
+    const { registry, index, put, pins, pause, documents } = promotionFixture();
+    const first = () => new Date("2027-02-01T00:00:00Z");
+    await expect(
+      promoteBase(index.digest, "2027-02-01", registry, pins, pause, first),
+    ).rejects.toThrow("identity changed");
+    expect(put).not.toHaveBeenCalled();
+    const revision = "2027-02-01-r2";
+    documents.set(revision, index.bytes);
+    const retry = () => new Date("2027-02-02T00:00:00Z");
+    await promoteBase(index.digest, revision, registry, pins, pause, retry);
+    const newer = remote(
+      JSON.stringify({ ...index.manifest, annotations: { fixture: "urgent" } }),
+    );
+    documents.set(newer.digest, newer.bytes);
+    documents.set("2027-02-01-r3", newer.bytes);
+    await promoteBase(
+      newer.digest,
+      "2027-02-01-r3",
+      registry,
+      pins,
+      pause,
+      retry,
+    );
+    expect(documents.get("weekly-2027-W05")).toBe(index.bytes);
+    expect(documents.get("monthly-2027-02")).toBe(index.bytes);
+    expect(documents.get("latest")).toBe(newer.bytes);
+  });
+
   it("pins the first verified digest and keeps it across reruns and newer Daily publications", async () => {
     const { registry, index, put, pins, pause, documents } = promotionFixture();
     await promoteBase(index.digest, pin.date, registry, pins, pause, now);

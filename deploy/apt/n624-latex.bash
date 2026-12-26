@@ -2,7 +2,7 @@ _n624_latex_server_completion() {
   local words
   case "$COMP_CWORD:${COMP_WORDS[1]}:${COMP_WORDS[2]}" in
     1:*) words="server" ;;
-    2:server:*) words="setup ai config auth recovery update-preflight updater-bootstrap" ;;
+    2:server:*) words="setup ai config auth restore recovery update-preflight updater-bootstrap" ;;
     3:server:ai|3:server:chatgpt) words="--help --connect --skip --status --stop --retire-key" ;;
     *:server:ai|*:server:chatgpt)
       # Bash splits an HTTPS origin at each colon by default.

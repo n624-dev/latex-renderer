@@ -6,8 +6,8 @@ description: 了解支持的部署架构，准备服务器，并完成初始设�
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "16fc3cc1820b"
-translatedFrom: "1dc566373d49"
+revision: "1e53e4a5ca78"
+translatedFrom: "905c947f481a"
 ---
 
 ## 安装方式 {#現在の提供状況}
@@ -200,10 +200,17 @@ MemoryMax=2G
 
 | 项目 | 建议值 |
 | --- | --- |
-| Image | `latest`（使用固定日期标签时，选择支持主机架构的版本） |
-| Languages | `collection-langenglish`、`collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off（默认禁用） |
+| 选择方式 | `latest`（使用固定日期标签时，选择支持主机架构的版本） |
+| 语言 | `collection-langenglish`、`collection-langjapanese` |
+| 常规自动更新 | `weekly` |
+
+**选择方式 → 日期** · **版本** `2026-12-03-r2` (`-r2`–`-r99`). 应用后，常规更新将改为手动。 仅指定日期时，缺少镜像可在本地构建。此选项默认开启。 启用 `operator.managerBuilder=true` 时，必须使用已发布的基础镜像。
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- `n624-latex admin tex status` · `current.debianSnapshot`
+- `n624-latex admin tex history` · `n624-latex admin tex operation <id>`
+
+常规更新可选 `daily`、`weekly`、`monthly` 或 `manual`。每周和每月的标签保持不变。单独启用安全更新后，即使使用手动模式或固定镜像，也可应用已签名的修复版本。用 `n624-latex admin tex status` 查看严重程度和候选修复版本，用 `n624-latex admin tex history` 查看操作历史。
 
 - 服务器仅从公开 GHCR 软件包获取不含语言的**基础镜像**，拉取后按摘要固定。在服务器上叠加所选语言和当前渲染器代码，构建**运行时镜像**。若已有相同配置的本地运行时则复用，运行时镜像不会对外发布。
 - 关闭浏览器后构建仍会继续。完成后在管理界面检查生效的运行时及所选语言。获取镜像失败时，检查到 `ghcr.io` 的 HTTPS 连接及主机架构支持。

@@ -47,7 +47,7 @@
   "convertInBrowser": "Konverter i browseren",
   "downloadClient": "Hent klient",
   "readGuides": "Se dokumentationen",
-  "getStarted": "Kom i gang",
+  "getStarted": "Vælg konverteringsmetode",
   "homeSignIn": "For at bruge i browseren skal du logge ind med kontoen fra administratoren.",
   "webApp": "Brug i browseren",
   "aiIntegrations": "AI-integration",
@@ -112,7 +112,7 @@
   "renderProblem": "Konvertering er muligvis ikke tilgængelig",
   "otherProblem": "Nogle tjenester er muligvis ikke tilgængelige",
   "disconnected": "Forbindelsen blev afbrudt. Seneste opdatering",
-  "reconnected": "Forbindelsen er genoprettet",
+  "reconnected": "Forbundet igen",
   "expired": "Sessionen er udløbet",
   "afterLogin": "Log ind for at vende tilbage til den forrige side.",
   "missingPage": "Kontrollér adressen. Siden kan være flyttet eller slettet.",
@@ -121,5 +121,5 @@
   "renderStopped": "Gengivelsen er stoppet, eller status kunne ikke kontrolleres.",
   "configError": "Kan ikke kontrollere loginmetoder. Kontakt administratoren.",
   "identityProvider": "Identitetsudbyder",
-  "installHeading": "Installer CLI"
+  "installHeading": "Installér kommandolinjeklienten"
 }

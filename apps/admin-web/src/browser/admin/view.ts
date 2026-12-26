@@ -218,7 +218,9 @@ export function stopDaily() {
 export function watchDaily(
   out: HTMLElement,
   t: Translate,
-  options: Pick<RefreshOptions, "mode" | "sources" | "minimumDelay">,
+  options: Pick<RefreshOptions, "mode" | "sources" | "minimumDelay"> & {
+    immediate?: boolean;
+  },
   onEvent?: (event: RefreshEvent) => void,
 ) {
   if (!("ownerDocument" in out)) return;
@@ -228,7 +230,7 @@ export function watchDaily(
   main.querySelector("[data-pending]")?.remove();
   reading = startRefresh({
     ...options,
-    initialSuccess: Date.now(),
+    ...(options.immediate ? {} : { initialSuccess: Date.now() }),
     headers: { "Accept-Language": document.documentElement.lang || "en" },
     event(event) {
       connectionNotice(main, t, event);

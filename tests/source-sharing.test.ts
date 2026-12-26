@@ -22,11 +22,11 @@ import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import yazl from "yazl";
-import type { AuthenticatedServiceAccount } from "@latex-renderer/auth";
-import { RendererDatabase } from "@latex-renderer/database";
-import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared";
-import { TicketService } from "@latex-renderer/ticket";
-import { withZipIntake } from "@latex-renderer/zip-validation";
+import type { AuthenticatedServiceAccount } from "../packages/auth/src/index.js";
+import { RendererDatabase } from "../packages/database/src/index.js";
+import { DEFAULT_RESOURCE_LIMITS } from "../packages/shared/src/index.js";
+import { TicketService } from "../packages/ticket/src/index.js";
+import { withZipIntake } from "../packages/zip-validation/src/index.js";
 import { createRendererApp } from "../apps/renderer-api/src/app.js";
 import { createRendererHttpServer } from "../apps/renderer-api/src/http-server.js";
 import { RenderTicketsService } from "../apps/internal-api/src/services/render-tickets.js";
@@ -579,7 +579,7 @@ describe("immutable shared Sources", () => {
       );
       if (mode !== "reject-new-jobs")
         expect(await response.json()).toMatchObject({
-          error: { code: "MAINTENANCE" },
+          error: { code: mode === "lockdown" ? "LOCKDOWN" : "MAINTENANCE" },
         });
     },
   );
@@ -966,6 +966,7 @@ describe("immutable shared Sources", () => {
         "not-a-directory",
       );
       vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      using intervals = vi.spyOn(globalThis, "setInterval");
       const app = createRendererApp({
         database,
         tickets,
@@ -984,6 +985,10 @@ describe("immutable shared Sources", () => {
         body: new Uint8Array(bytes).slice().buffer,
       });
       expect(response.status).toBe(500);
+      expect(intervals).not.toHaveBeenCalledWith(expect.any(Function), 30_000);
+      // The lockdown watcher runs until the response body closes. Drain the
+      // error response before checking for a leaked upload heartbeat.
+      await response.arrayBuffer();
       expect(vi.getTimerCount()).toBe(0);
       const table = kind === "source" ? "source_upload_nonces" : "used_nonces";
       expect(

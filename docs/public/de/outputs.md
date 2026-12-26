@@ -4,10 +4,10 @@ category: Web und CLI
 title: PDF, PNG und SVG abrufen
 description: Speichern Sie das PDF, laden Sie Seitenbilder herunter und exportieren Sie Formeln und TikZ-Grafiken als SVG oder wiederholen Sie deren Extraktion.
 navOrder: 55
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.5.0"
-revision: "7bc37f2cdadd"
-translatedFrom: "591789b053c4"
+revision: "84db1b7f154e"
+translatedFrom: "dd06b3f4aaa9"
 ---
 
 ## PDF öffnen und speichern {#pdf-を開く-保存する}
@@ -20,6 +20,8 @@ n624-latex jobs download <jobId> --pdf-only --output .render
 ```
 
 ## Seitenbilder abrufen {#ページ画像を取得する}
+
+Kann der Editor das PDF nicht anzeigen, fordert er nur die aktuelle Seite als PNG an.
 
 Für Bilder ganzer Seiten verwenden Sie die PNG-Vorschauen. Zunächst wird nur Seite 1 erzeugt. Weitere Seiten entstehen auf Anfrage. Bei laufender Vorbereitung warten Sie kurz oder öffnen Sie die Seite erneut. Das fertige PDF können Sie schon währenddessen herunterladen.
 
@@ -40,7 +42,7 @@ PNGs haben standardmäßig 150 DPI. Für eine andere Größe geben Sie genau ein
 n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
 ```
 
-Möglich sind bis zu 1.200 DPI oder 8.192 px pro Seite. Ein Bild darf höchstens 16 Millionen Pixel und 10 MiB umfassen, bei A4 sind das etwa 400 DPI. Größere Anfragen führen zu einem Fehler, nie zu einem kleineren Bild. Das PDF wird nicht neu kompiliert.
+Möglich sind bis zu 1.200 DPI oder 8.192 px pro Seite. Ein Bild darf höchstens 16 Millionen Pixel und 10 MiB umfassen, bei A4 sind das etwa 400 DPI. Größere Anfragen führen zu einem Fehler, nie zu einem kleineren Bild. Das PDF wird nicht neu kompiliert. Pro Seite sind 8 zusätzliche Größen möglich, pro Auftrag insgesamt 200. Fehlversuche zählen eine Stunde lang. Wählen Sie bei `PREVIEW_VARIANT_LIMIT` eine vorhandene Größe.
 
 ## Formeln und TikZ als SVG speichern {#数式と-tikz-を-svg-で保存する}
 
@@ -67,6 +69,6 @@ n624-latex jobs retry-svg <jobId> --output .render
 **Voraussetzungen und Höchstzahl der Versuche**
 - Solange die ursprünglichen Quellen und das fertige PDF vorliegen und die TeX-Umgebung des Servers unverändert ist, sind **höchstens 8 Versuche** einschließlich des ersten möglich. Wiederholungen verlängern die Aufbewahrung der Dateien nicht.
 - Besteht das Problem fort, prüfen Sie die Diagnose auf der Ergebnisseite oder in `.render/svg/errors.json`.
-- Erscheint `SVG_RUNTIME_CHANGED` oder ist die Schaltfläche bei einem älteren Auftrag nicht verfügbar, [starten Sie die Umwandlung aus dem Originaldokument oder einer gespeicherten Revision neu](/de/docs/web/#以前の文書や結果を開く).
+- Wenn sich die TeX-Umgebung ändert (`SVG_RUNTIME_CHANGED`), erzeugen Sie PDF und SVG in einem neuen Auftrag im Web. Das bisherige PDF bleibt verfügbar. Fehlt die Option, [starten Sie die Umwandlung aus dem Originaldokument oder einer gespeicherten Revision neu](/de/docs/web/#以前の文書や結果を開く).
 
 Siehe auch [Herunterladen und Wiederholen mit der HTTP-API](/de/docs/api/#pdfの先行公開とsvgの再試行) und die [Spezifikation zur Ausgabeverarbeitung](https://github.com/n624-dev/latex-renderer/blob/main/docs/independent-output-stages.md).

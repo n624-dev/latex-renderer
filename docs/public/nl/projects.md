@@ -6,8 +6,8 @@ description: Kies de bestanden die je verstuurt, controleer de limieten en stel 
 navOrder: 50
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "98fc3ea60a79"
-translatedFrom: "c13ad4f9bc51"
+revision: "38d9f828361f"
+translatedFrom: "d3f1ea8ca9cd"
 ---
 
 ## Projectstructuur {#構成}
@@ -62,7 +62,7 @@ Het document bepaalt hoe de bibliografie wordt verwerkt. Een traditionele biblio
 
 Documenten die in de webapp (`/app/`) worden geconverteerd, worden in projecten opgeslagen.
 
-- **Automatische revisies.** Elke nieuwe combinatie van inhoud, hoofddocument, engine en uitvoerformaten wordt als projectrevisie opgeslagen. Eerdere revisies blijven in de geschiedenis staan.
+- **Automatische revisies.** Elke nieuwe combinatie van inhoud, hoofddocument, engine en uitvoerformaten wordt als projectrevisie opgeslagen. Eerdere revisies blijven in de geschiedenis staan. Ook als je de lettertypeselectie of het auteursprofiel wijzigt, ontstaat er een nieuwe revisie.
 - **Een eerdere revisie converteren.** Klik op **Opnieuw converteren** om het opgeslagen document met de opgeslagen engine te gebruiken. Kies je hier een ander uitvoerformaat, dan wordt het resultaat aan de conversiegeschiedenis van dezelfde revisie toegevoegd.
 - **Delen en verwijderen.** De webapp, CLI, HTTP-API en MCP delen de projecten en revisies van de gebruiker. Wanneer je een project verwijdert, wordt de vermelding verborgen. Bestaande invoer en uitvoer worden volgens de bewaartermijn opgeruimd. Vraag de beheerder om hulp als alles onmiddellijk volledig moet worden gewist. Invoer waarnaar actieve revisies verwijzen, telt mee voor je opslagquotum. Zie [Delen en bewaren](/nl/docs/reference/#保存プロジェクトの共有-保持).
 
@@ -70,11 +70,39 @@ In het revisiemenu (…) bekijkt u conversies en kiest u een eindversie. Het con
 
 **[Opslag en revisies opruimen](/app/storage/)** · Kies zo nodig een project en verwijder oude revisies. Revisies verdwijnen direct en voorgoed. Ruimte komt vrij na afloop van bewaartermijn en back-upbescherming.
 
+### Bewaarinstellingen wijzigen {#project-output-retention}
+
+`hours` bepaalt de termijn voor nieuwe taken. `inherit` herstelt de huidige standaard. Controleer bij `target` eerst `plan.job` voordat je een taak wijzigt. Een kortere termijn kan direct verlopen.
+
+```json
+{"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
+```
+
+De modus geldt voor nieuwe taken. Eerdere bescherming blijft tot vrijgave. De definitieve versie blijft in elke modus. Een fout of gedeeltelijk succes vervangt het laatste succes niet. Alleen beschermde resultaten gaan mee in de back-up. Logboeken en voorbeelden verlopen apart.
+
+- `timed` — Tijdelijk
+- `final` — Alleen definitieve versie (standaard)
+- `latest` — Van de geslaagde taken met hetzelfde beleid blijft de laatst geaccepteerde taak bewaard. Een eerdere taak die later klaar is, behoudt de oorspronkelijke vervaldatum. `immediate=true` — Bij een nieuw succes komt het vorige resultaat in de wachtrij voor verwijdering, behalve bij een definitieve versie of een PDF-beoordeling.
+- `all` — Alle successen
+- `individual` — Activeer `individual` vóór `pin`. Je kunt `release` in elke modus gebruiken.
+
+Als de beheerder het langdurig bewaren van nieuwe resultaten blokkeert, blijft de huidige modus zichtbaar. Je kunt overschakelen naar `timed` of `final` en bestaande bewaarbeperkingen opheffen.
+
+Controleer en leg de gevolgen uit. Herhaal pas na bevestiging met `planHash`. Na vrijgave kunnen resultaten direct verlopen. `release-all` heft alle extra bescherming op. De definitieve versie blijft beschermd.
+
+`{"change":"release-all"}` — Controleer vóór het verwijderen van het project in `plan.releaseAll` de totalen van alle pagina’s. Je ziet het aantal taken (`count`), het aantal bytes (`bytes`) en het aantal taken dat direct verloopt (`expireNow`). De modus blijft gelijk. Bekijk het voorbeeld opnieuw als de lijst verandert.
+
+`GET` / `PATCH` — `/api/v1/projects/{projectId}/output-retention`, `/app/api/v1/projects/{id}/output-retention`.
+
+```json
+{"change":"pin","target":{"revisionId":"…","jobId":"…"}}
+```
+
 ### Definitieve projectversie {#project-final-version}
 
-De projecteigenaar kan een voltooide opdracht van een specifieke opgeslagen revisie markeren als definitieve versie, zolang de gepubliceerde PDF nog geldig is. De PDF en gepubliceerde SVG-bestanden verlopen niet zolang de opdracht is geselecteerd. Wis de selectie voordat je het project of de geselecteerde opdracht verwijdert. Bij wissen of vervangen geldt voor de vorige opdracht weer de oorspronkelijke termijn, die mogelijk al is verstreken.
+De projecteigenaar kan een voltooide opdracht van een specifieke opgeslagen revisie markeren als definitieve versie, zolang de gepubliceerde PDF nog geldig is. De PDF en gepubliceerde SVG-bestanden verlopen niet zolang de opdracht is geselecteerd. Afzonderlijke beveiligingen blijven gelden als je de definitieve versie wijzigt. Hef beide op voordat je een taak of project verwijdert of SVG opnieuw probeert.
 
-Kies op de projectpagina van de webapp **Instellen als definitieve versie** in de conversiegeschiedenis, of **Definitieve versie wissen** om de selectie te wissen. Voor vervangen of wissen vraagt de pagina je te bevestigen dat voor de eerdere bestanden weer de oorspronkelijke termijn geldt. In MCP lees je de selectie met `get_project_final_version` en wijzig je die met `update_project_final_version`. Wijzigingen via directe Remote MCP en openbare MCP vereisen `mcp:delete`. Een AI-client moet het gevolg uitleggen en je bevestiging krijgen voordat die de selectie vervangt of wist.
+Kies op de projectpagina van de webapp **Instellen als definitieve versie** in de conversiegeschiedenis, of **Definitieve versie wissen** om de selectie te wissen. Zonder andere bescherming geldt de oorspronkelijke termijn weer. Verlopen bestanden kunnen direct worden verwijderd. In MCP lees je de selectie met `get_project_final_version` en wijzig je die met `update_project_final_version`. Wijzigingen via directe Remote MCP en openbare MCP vereisen `mcp:delete`. Een AI-client moet het gevolg uitleggen en je bevestiging krijgen voordat die de selectie vervangt of wist.
 
 Lees `selectionRevision` met [`projects final`](/nl/docs/cli/#project-final-version). Geef de waarde door aan `projects mark-final` om de selectie te wijzigen of aan [`projects unmark-final`](/nl/docs/cli/#project-final-version) om die te wissen. Bij het markeren mag je het token alleen weglaten als de selectie nooit is gewijzigd.
 
@@ -91,6 +119,8 @@ Deze tabel geldt voor gewone taken die aan een opgeslagen revisie zijn gekoppeld
 | Local MCP       | `render:read:own`          | Taaktoken vernieuwd met een sleutel uit dezelfde rotatieketen als de oorspronkelijke taaksleutel | Dezelfde voorwaarden als voor de status | Dezelfde rotatieketen. Annuleren en verwijderen vereisen een vernieuwd taaktoken. Opnieuw proberen vereist `render:create`.                                                     |
 | HTTP-API        | `render:read:own`          | Geldig token voor de betreffende taak                                                            | Dezelfde voorwaarden als voor de status | Annuleren en verwijderen vereisen een geldig taaktoken. Opnieuw proberen vereist `render:create` en een sleutel uit dezelfde rotatieketen als de oorspronkelijke taaksleutel.   |
 
+Voor annuleren of verwijderen met een vernieuwd ticket heeft de sleutel ook `render:create` nodig.
+
 Een token vernieuwen via HTTP vereist `render:read:own` en een sleutel uit dezelfde rotatieketen als de oorspronkelijke taaksleutel. Bij het maken van een taak kan met `render:create` een token worden uitgegeven. Bij een gewone rotatie van een API-sleutel nadat rotaties worden bijgehouden, krijgt de actieve opvolgersleutel toegang binnen de grenzen van zijn machtigingen. De oude sleutel en de bijbehorende tokens werken dan niet meer. Onafhankelijk uitgegeven sleutels voor hetzelfde serviceaccount kunnen met leesmachtiging de gedeelde geschiedenis bekijken en met aanmaakmachtiging nieuwe taken vanuit gedeelde revisies maken. Handelingen voor bestaande taken blijven voorbehouden aan de oorspronkelijke rotatieketen. Intrekking op zichzelf draagt geen toegang over. Ook rotaties van vóór de invoering van de registratie dragen geen toegangsrechten over.
 
 De taakstatus en de bewaartermijn van uitvoerbestanden blijven van toepassing. Voor de voorvertoning van concepten gelden aparte leesregels.
@@ -106,8 +136,8 @@ Tijdens het bewerken toont de editor de compilatiestatus en het voorbeeld.
 
 ## Bestanden uitsluiten van verzending {#送信から除外されるもの}
 
-- **Automatisch uitgesloten.** De CLI slaat `.git`, `.render` en tijdelijke LaTeX-bestanden zoals `.aux` over. Symbolische koppelingen worden geweigerd.
-- **Niet-ondersteunde bestanden.** Verplaats onnodige mappen zoals `node_modules` naar buiten het project. Verstuur je een map met een niet-ondersteunde extensie, dan toont de CLI het pad en stopt. Wil je een bestand zoals `README.md` in je project houden maar niet meesturen, voeg dan in `.latexrenderignore` in de hoofdmap een regel met `README.md` toe. De server controleert in de ZIP dezelfde extensieregels.
+- **Automatisch uitgesloten.** De CLI slaat `.git`, `node_modules`, `.n624-latex.json`, `.render` en tijdelijke LaTeX-bestanden zoals `.aux` over. Symbolische koppelingen worden geweigerd.
+- **Niet-ondersteunde bestanden.** Verstuur je een map met een niet-ondersteunde extensie, dan toont de CLI het pad en stopt. Wil je een bestand zoals `README.md` in je project houden maar niet meesturen, voeg dan in `.latexrenderignore` in de hoofdmap een regel met `README.md` toe. De server controleert in de ZIP dezelfde extensieregels.
 - **Ondersteunde extensies** (niet hoofdlettergevoelig)
   `.tex`, `.sty`, `.cls`, `.bib`, `.bst`, `.csv`, `.dat`, `.txt`, `.png`, `.jpg`, `.jpeg`, `.pdf`
   `.bst`-bestanden zijn bibliografiestijlen voor BibTeX en mogen in submappen staan. Heeft een eigen stijl een niet-vermelde extensie, raadpleeg dan de beheerder voordat je deze wijzigt.
@@ -115,6 +145,7 @@ Tijdens het bewerken toont de editor de compilatiestatus en het voorbeeld.
 ## Limieten {#制限}
 
 - **Aantal bestanden.** Maximaal 500.
+- Gebruik maximaal 10 padonderdelen inclusief de bestandsnaam. Elke naam mag maximaal 200 tekens en 255 UTF-8-bytes bevatten. Hernoem paden die alleen verschillen in hoofdletters of Unicode-normalisatie.
 - **Standaardgrootten.** 20 MiB voor de ZIP, 100 MiB na uitpakken en 20 MiB per bestand.
 - **Invoerbestand.** Een relatief pad naar een `.tex` in de invoer. De standaardwaarde is `main.tex` in de hoofdmap.
 - **Beveiliging.** Shelltoegang vanuit TeX (inclusief `\write18`), externe opdrachten en externe netwerkverbindingen zijn uitgeschakeld.

@@ -6,8 +6,8 @@ description: Kies een ondersteunde configuratie, bereid de host voor en installe
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "3426ac81d79f"
-translatedFrom: "1dc566373d49"
+revision: "a7ee1f1218f7"
+translatedFrom: "905c947f481a"
 ---
 
 ## Installatiemethoden {#現在の提供状況}
@@ -200,10 +200,17 @@ De eerste installatie bereidt de compilatieomgeving voor. Open **Beheer → TeX-
 
 | Instelling | Aanbevolen waarde |
 | --- | --- |
-| Image | `latest` (kies voor een vaste datumtag een tag voor jouw architectuur) |
-| Languages | `collection-langenglish`, `collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off (standaard uitgeschakeld) |
+| Selectiemethode | `latest` (kies voor een vaste datumtag een tag voor jouw architectuur) |
+| Taal | `collection-langenglish`, `collection-langjapanese` |
+| Reguliere automatische updates | `weekly` |
+
+**Selectiemethode → Datum** · **Versie** `2026-12-03-r2` (`-r2`–`-r99`). Normale updates worden op handmatig gezet. Alleen bij een datum zonder achtervoegsel kan een ontbrekende image lokaal worden gebouwd. Deze optie staat standaard aan. Bij `operator.managerBuilder=true` is een gepubliceerde basisimage vereist.
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- `n624-latex admin tex status` · `current.debianSnapshot`
+- `n624-latex admin tex history` · `n624-latex admin tex operation <id>`
+
+Kies `daily`, `weekly`, `monthly` of `manual` voor gewone updates. Week- en maandtags blijven vast. Schakel beveiligingsupdates apart in om ondertekende oplossingen ook in de handmatige modus of bij een vastgezet image toe te staan. Bekijk de ernst en voorgestelde oplossingen met `n624-latex admin tex status` en de geschiedenis met `n624-latex admin tex history`.
 
 - Van het openbare GHCR-pakket wordt alleen het **basisimage** zonder talen gedownload en vastgezet op digest. De server bouwt een **runtime-image** met de gekozen talen en de huidige renderercode. Een lokaal image met dezelfde configuratie wordt hergebruikt. Runtime-images worden niet extern gepubliceerd.
 - Het bouwen gaat door als je de browser sluit. Controleer naderhand de actieve omgeving en talen in Beheer. Controleer bij downloadfouten HTTPS-toegang tot `ghcr.io` en de ondersteunde architecturen.

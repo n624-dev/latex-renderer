@@ -39,11 +39,17 @@
       "@latex-renderer/shared/relay-rpc": [
         "./packages/shared/src/relay-rpc.ts"
       ],
+      "@latex-renderer/shared/source-path": [
+        "./packages/shared/src/source-path.ts"
+      ],
       "@latex-renderer/shared/tex-tokens": [
         "./packages/shared/src/tex-tokens.ts"
       ],
       "@latex-renderer/shared/source-zip": [
         "./packages/shared/src/source-zip.ts"
+      ],
+      "@latex-renderer/shared/source-preflight": [
+        "./packages/shared/src/source-preflight.ts"
       ],
       "@latex-renderer/shared/source-zip-node": [
         "./packages/shared/src/source-zip-node.ts"

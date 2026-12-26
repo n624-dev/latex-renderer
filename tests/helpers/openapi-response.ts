@@ -1,3 +1,5 @@
+import { openAsBlob } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { expect } from "vitest";
@@ -132,4 +134,92 @@ export function responseContract(
       expect([...checked].sort()).toEqual(documented.sort());
     },
   });
+}
+
+/** Exercise the same registration through each surface's authenticated requests. */
+export async function checkFontResponses(
+  conform: ReturnType<typeof responseContract>,
+  prefix: "" | "/api/v1",
+  sourceId: string,
+  request: (
+    method: string,
+    path: string,
+    body?: Blob,
+  ) => Response | Promise<Response>,
+) {
+  const path = prefix + "/fonts";
+  const invalid = new Blob(["{}\n"], { type: "application/octet-stream" });
+  await expect(
+    conform("POST " + path, await request("POST", path, invalid), 400),
+  ).resolves.toMatchObject({ error: { code: "FONT_DECLARATION" } });
+  const declaration = {
+    filename: "Features.otf",
+    version: "1",
+    licenseName: "Apache-2.0",
+    licenseText: await readFile("LICENSE", "utf8"),
+  };
+  const file = await openAsBlob("tests/fixtures/managed-fonts/Features.otf");
+  const body = new Blob([JSON.stringify(declaration), "\n", file], {
+    type: "application/octet-stream",
+  });
+  const uploaded = await conform(
+    "POST " + path,
+    await request("POST", path, body),
+    201,
+  );
+  expect(uploaded).toMatchObject({
+    ...declaration,
+    size: file.size,
+    scope: "private",
+    state: "ready",
+    engines: ["lualatex", "xelatex"],
+    faces: [{ index: 0, postScriptName: "ProofFeatures-Regular" }],
+  });
+  const { id } = uploaded as { id: string };
+  const detail = path + "/{fontId}";
+  const url = path + "/" + id;
+  await expect(
+    conform("GET " + path, await request("GET", path), 200),
+  ).resolves.toMatchObject({ items: [{ id, family: "ProofFeatures" }] });
+  await expect(
+    conform("GET " + detail, await request("GET", url), 200),
+  ).resolves.toEqual(uploaded);
+  const post = async (suffix: string, payload: object, status = 200) => {
+    const body =
+      payload instanceof Blob
+        ? payload
+        : new Blob([JSON.stringify(payload)], { type: "application/json" });
+    return conform(
+      "POST " + path + suffix,
+      await request("POST", path + suffix, body),
+      status,
+    );
+  };
+  const fontIds = [id];
+  await post("/check", {
+    sourceId,
+    engine: "lualatex",
+    entrypoint: "main.tex",
+    fontIds,
+  });
+  const pack = await post("/export", { fontIds });
+  if (!Buffer.isBuffer(pack)) throw new Error("Expected binary pack");
+  await post(
+    "/import",
+    new Blob([Uint8Array.from(pack)], { type: "application/octet-stream" }),
+    201,
+  );
+  await post("/diagnose", {});
+  for (const action of ["share", "disable", "delete"]) {
+    const method = action === "delete" ? "DELETE" : "POST";
+    const suffix = action === "delete" ? "" : "/" + action;
+    await expect(
+      conform(
+        method + " " + detail + suffix,
+        await request(method, url + suffix),
+        200,
+      ),
+    ).resolves.toEqual({ id, action });
+  }
+  await conform("GET " + detail, await request("GET", url), 404);
 }

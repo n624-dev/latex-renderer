@@ -6,8 +6,8 @@ description: 从浏览器或终端为已准备好的服务器配置身份验证�
 navOrder: 64
 updated: "2026-12-26"
 since: "v1.4.0"
-revision: "123540a1f1d3"
-translatedFrom: "d3e81591d49c"
+revision: "b60e97129e42"
+translatedFrom: "b0c1f8e77de4"
 ---
 
 ## 选择设置方式 {#どの手順を使うか}
@@ -62,17 +62,21 @@ sudo /usr/bin/n624-latex server setup --cui
 
 打开类别并选择要更改的设置。按 Enter 保留当前值。返回菜单查看更改。要使用自动 LAN HTTPS，请在网络与 HTTPS 类别中选择。
 
+首次设置会显示前提条件和可用空间。可以注册代理或跳过。已安装的服务器可查看就绪状态和更新后的恢复状态，管理代理或选择本地恢复。输入 `APPLY` 前请核对目标。撤销所有外部密钥也会禁用渲染密钥。在 `n624-latex admin` 中选择 `tex` → `history` 查看原因和结果。
+
 ### 非交互式设置 {#non-interactive-server-settings}
 
 使用这些命令进行首次自定义 HTTPS 或 Cloudflare 安装，也可修改身份验证、公开范围、运行限制和空闲策略。查看设置架构，并检查预览中的差异和影响。将返回的审批 ID 保存到 `approval`，然后提交同样的变更。
 
+[首次设置](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#initial-installation-and-ingress)（`--scope initial`）时，请省略 `--reason`。以下示例更改现有服务器的队列上限。
+
 ```sh
 sudo n624-latex server config schema
-sudo n624-latex server config preview --set runtime.maxQueueLength=70
-sudo n624-latex server config apply --approval "$approval" --set runtime.maxQueueLength=70
+sudo n624-latex server config preview --scope existing --set runtime.maxQueueLength=70
+sudo n624-latex server config apply --scope existing --approval "$approval" --set runtime.maxQueueLength=70 --reason "Queue capacity review"
 ```
 
-输出为 JSON。退出代码为 0 成功，2 输入或审批无效，3 身份验证或权限不足，4 操作失败，5 需要恢复。中断后先检查 `server config status`，必要时运行 `server config recover`。切换身份验证方式前，用 `server auth prepare-owner` 为现有所有者准备新方式。通过标准输入或私有文件传递机密。 [首次安装、机密输入和 JSON 说明](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
+默认输出 JSON。使用 `--format text` 查看表格。退出代码为 0 成功，2 输入或审批无效，3 身份验证或权限不足，4 操作失败，5 需要恢复。中断后先检查 `server config status`，必要时运行 `server config recover`。切换身份验证方式前，用 `server auth prepare-owner` 为现有所有者准备新方式。通过标准输入或私有文件传递机密。 [首次安装、机密输入和 JSON 说明](https://github.com/n624-dev/latex-renderer/blob/main/docs/server-settings-wizard.md#non-interactive-server-settings).
 
 ### 更改运行中服务器的队列上限 {#稼働中のキュー上限を変更する}
 
@@ -89,7 +93,7 @@ n624-latex admin system config set max_queue_length 50 --reason "Queue capacity 
 n624-latex admin system config reset max_queue_length --reason "Restore host queue limit" --yes
 ```
 
-管理网页的系统页面也会显示实际值、来源和主机默认值。要清除覆盖值，请选择**恢复主机默认值**，输入原因并确认。设置和清除覆盖值需要 Admin API 的写入权限。只有所有者可以提高上限。
+[设置](/admin/settings/) → **队列长度上限** → **编辑**。要清除覆盖值，请选择**恢复主机默认值**，输入原因并确认。设置和清除覆盖值需要 Admin API 的写入权限。只有所有者可以提高上限。
 
 ### 渲染的启动条件 {#start-conditions}
 
@@ -124,6 +128,17 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 
 各项值的含义、Prometheus node exporter 的连接示例和限制，请参阅[运行状态与指标（英文）](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md)。
 
+### 使用 Image Manager 构建 {#runtime-builder}
+
+默认关闭。启用前请先准备构建环境。当前 Runtime 将继续使用。 [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md) · `renderer.env` · `RENDERER_MANAGER_BUILDER`
+
+```bash
+sudo n624-latex server config get operator.managerBuilder
+sudo n624-latex server config get activeRuntimeBuilder
+sudo n624-latex server config preview --set operator.managerBuilder=true
+sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
 ### 资源长时间不足时限制新作业 {#shortage-limit}
 
 默认情况下，资源不足时服务器仍会接受作业并让其等待。也可以设置为：连续指定的分钟数内没有任何作业能够开始时，停止接受新作业。请输入 5 到 1440 分钟。默认值 `0` 表示关闭。
@@ -138,6 +153,13 @@ n624-latex admin system config reset resource_shortage_limit_minutes --reason "R
 可以在[系统页面](/admin/system/)查看限制是否生效。只有所有者可以延长时间或关闭限制。上面的 30 分钟只是示例，并非基于测量的建议值。请观察该页面上的**等待时间**，并选择比该主机通常的资源不足更长的时间。
 
 ### 渲染结果和源文件保留 {#render-retention-controls}
+
+用 `--user` 在服务器上限内设置用户限制。将 `allow_project_artifact_pinning` 设为 0 可禁止新增长期保留。现有保留不变。只有所有者能解除禁令。
+
+```sh
+n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
+n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+```
 
 在[管理端的设置页面](/admin/settings/)查看当前设置和更改影响，也可以使用 `n624-latex admin system config preview <key> [value]`。单次渲染结果、项目渲染结果和单次源文件的保留时长可分别设置，新任务在受理时记录这些值。草稿预览也会在受理时记录保留设置。适用于新接收的任务。清理未记录保留设置的旧条目时，使用主机的默认值。请参阅[输出保留期与下载保护](/zh-CN/docs/api/#render-retention)。
 

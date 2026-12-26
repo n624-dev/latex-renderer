@@ -6,15 +6,15 @@ description: Installér en stabil version, kontroller resultatet, og vælg en ge
 navOrder: 68
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "298646a8b767"
-translatedFrom: "1295a972c17e"
+revision: "30477b83ae1e"
+translatedFrom: "a22060f56b6b"
 ---
 
 ## Før opdatering {#更新する前に}
 
 | Hvad vil du ændre? | Hvor? |
 | --- | --- |
-| Serverapplikationen | **Administration → Opdateringer** |
+| Serverapplikationen | **Administration → Softwareopdateringer** |
 | TeX Live-version eller sprog | **Administration → TeX-miljø**. Se [Skift TeX-miljø](/da/docs/self-hosting/#tex環境の初期設定). |
 | Lokal APT-pakke `n624-latex` | [Opdater APT-pakken](/da/docs/client/#apt-版の更新) |
 

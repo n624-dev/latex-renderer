@@ -6,7 +6,7 @@ description: 対応するサーバー構成、導入前の準備、初期設定�
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "1dc566373d49"
+revision: "905c947f481a"
 ---
 
 ## 現在の提供状況
@@ -199,10 +199,17 @@ Admin Web の **システム → 状態** で、**設定された出力方式**�
 
 | 項目 | 推奨値 |
 | --- | --- |
-| Image | `latest`（日付固定タグを使う場合はホストのアーキテクチャ対応版を指定） |
-| Languages | `collection-langenglish`、`collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off（既定で無効） |
+| バージョンの選択方法 | `latest`（日付固定タグを使う場合はホストのアーキテクチャ対応版を指定） |
+| 言語 | `collection-langenglish`、`collection-langjapanese` |
+| 通常の自動更新 | `weekly` |
+
+**バージョンの選択方法 → 日付** · **バージョン** `2026-12-03-r2` （`-r2`～`-r99`）。適用すると、通常の自動更新は「手動」になります。指定したイメージがないときのローカルビルドは、日付のみの指定で使えます。既定では有効です。ただし、`operator.managerBuilder=true` の場合は公開済みのベースイメージが必要です。
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- `n624-latex admin tex status` · `current.debianSnapshot`
+- `n624-latex admin tex history` · `n624-latex admin tex operation <id>`
+
+通常更新は `daily`、`weekly`、`monthly`、`manual` から選びます。週・月の固定タグは期間中に変わりません。セキュリティ更新を別途許可すると、手動モードや固定環境でも署名済みの修正版に切り替わることがあります。重要度と修正候補は `n624-latex admin tex status`、履歴は `n624-latex admin tex history` で確認できます。
 
 - 公開 GHCR パッケージから取得するのは言語を含まない **Base イメージ**（取得後はダイジェスト固定）だけです。サーバー上で選択した言語と現在の Renderer コードを重ねて **Runtime イメージ**をビルドします（同一構成のローカル Runtime が残っていれば再利用し、Runtime を外部へ公開することはありません）。
 - ビルドはブラウザを閉じても継続します。完了後に管理画面で稼働中の Runtime と選択言語を確認してください（取得失敗時は `ghcr.io` への HTTPS 疎通と対応アーキテクチャを確認します）。

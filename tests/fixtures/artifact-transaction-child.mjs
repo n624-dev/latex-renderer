@@ -16,6 +16,9 @@ const stop = async (phase) => {
   // starts unreferenced. Keep it referenced before reporting readiness; exit if
   // the parent disappears so a paused crash fixture cannot become an orphan.
   process.once("disconnect", () => process.exit(0));
+  process.once("message", (message) => {
+    if (message === "check") process.send({ paused: phase });
+  });
   process.send({ phase });
   await new Promise(() => {});
 };

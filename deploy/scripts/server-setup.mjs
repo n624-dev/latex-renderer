@@ -16,13 +16,20 @@ import {
   controlledServerSetupRelease,
   createInitialServerSetupHost,
 } from "./server-setup-initial-host.mjs";
+import { freshPreflight } from "./server-setup-preflight.mjs";
+import { setupAgent, setupUpdateRecovery } from "./server-host-commands.mjs";
+import { offerAgent } from "./server-host-cui.mjs";
 import { prepareServerApplication } from "./server-setup-prepare.mjs";
 import {
   createExistingSetupWizardHost,
   readSetupHost,
   setupBackupRetention,
+  setupDiagnostics,
+  setupLocalRecovery,
 } from "./server-setup-operations.mjs";
 import { createAuthenticationChangeHost } from "./configure-authentication.mjs";
+
+export { setupAgent, setupUpdateRecovery };
 
 const command = promisify(execFile);
 const setupEntry = "deploy/scripts/server-setup.mjs";
@@ -77,7 +84,9 @@ export async function serverSetupChildEnvironment(extraCa, uid = 0) {
   return Object.freeze(environment);
 }
 
-export async function createPreparedServerSetupHost() {
+export async function createPreparedServerSetupHost({
+  deferReview = false,
+} = {}) {
   if (process.geteuid?.() !== 0)
     throw new Error("Server setup must run as root");
   await requireRootParents("/etc/latex-renderer");
@@ -147,7 +156,7 @@ export async function createPreparedServerSetupHost() {
       ? importServerSetupReview(journal.before)
       : (await readSetupHost()).current;
   }
-  await current();
+  if (!deferReview) await current();
   const host = createExistingSetupWizardHost(release, current);
   return Object.freeze({
     ...host,
@@ -227,17 +236,31 @@ async function main() {
   }
   if (webOptions.acknowledgePlaintextLan && !webOptions.listenAddress)
     throw new Error("LAN acknowledgement requires explicit address");
+  if (
+    mode === "--cui" &&
+    (process.geteuid?.() !== 0 || !process.stdin.isTTY || !process.stdout.isTTY)
+  )
+    throw new Error("CUI requires root and a trusted interactive terminal");
   if (scope === "--initial") await prepareServerApplication();
-  const host =
-    scope === "--existing"
-      ? await createPreparedServerSetupHost()
+  const recoveringRestore =
+    mode === "--cui" &&
+    scope === "--existing" &&
+    (await (await import("./restore-host.mjs")).restorePending());
+  const host = recoveringRestore
+    ? null
+    : scope === "--existing"
+      ? await createPreparedServerSetupHost({ deferReview: mode === "--cui" })
       : await createInitialServerSetupHost(
           scope === "--initial" ? "initial" : "ingress",
           { readOnly: scope === "--ingress" },
         );
   if (mode === "--cui") {
-    if (!process.stdin.isTTY || !process.stdout.isTTY)
-      throw new Error("CUI requires a trusted interactive terminal");
+    const operations = {
+      agent: setupAgent,
+      diagnostics: setupDiagnostics,
+      recovery: setupUpdateRecovery,
+      local: setupLocalRecovery,
+    };
     let muted = false;
     const output = new Writable({
       write(chunk, _encoding, callback) {
@@ -245,20 +268,33 @@ async function main() {
         callback();
       },
     });
+    Object.defineProperty(output, "columns", {
+      get: () => process.stdout.columns,
+    });
     const terminal = createInterface({
       input: process.stdin,
       output,
       terminal: true,
       historySize: 0,
     });
+    const controller = new globalThis.AbortController();
+    terminal.on("SIGINT", () => controller.abort());
+    terminal.on("close", () => controller.abort());
+    const question = (prompt) => {
+      controller.signal.throwIfAborted();
+      return terminal.question(prompt, { signal: controller.signal });
+    };
     try {
       const io = {
-        ask: (prompt) => terminal.question(prompt),
+        get columns() {
+          return process.stdout.columns;
+        },
+        ask: question,
         askSecret: async (prompt) => {
           process.stdout.write(prompt);
           muted = true;
           try {
-            return await terminal.question("");
+            return await question("");
           } finally {
             muted = false;
             process.stdout.write("\n");
@@ -284,9 +320,26 @@ async function main() {
         },
         print: (message) => process.stdout.write(`${message}\n`),
       };
-      const result = await runServerSetupCui(host, io);
-      if (scope === "--initial" && result.applied)
+      if (recoveringRestore) {
+        const { restoreMenu } = await import("./restore-command.mjs");
+        return await restoreMenu(io);
+      }
+      const result = await runServerSetupCui(
+        host,
+        io,
+        scope === "--existing" ? operations : undefined,
+        async () => {
+          const { finishSetup } = await import("./n624-latex-server.mjs");
+          await finishSetup(await controlledServerSetupRelease());
+        },
+      );
+      if (scope === "--initial" && result.applied) {
         await runSetupBackupCui(setupBackupRetention, io);
+        if (!controller.signal.aborted) await offerAgent(io, operations);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted || error.name !== "AbortError")
+        throw error;
     } finally {
       terminal.close();
     }
@@ -299,7 +352,6 @@ async function main() {
     const dashboard = await import("./server-setup-dashboard.mjs");
     const prerequisites = {};
     if (scope === "--initial") {
-      const { freshPreflight } = await import("./n624-latex-server.mjs");
       // Recheck after provisioning. A resumed installation may be short of space.
       await freshPreflight(prerequisites).catch(() => {
         prerequisites.incomplete = true;

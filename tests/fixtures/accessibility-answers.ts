@@ -28,6 +28,7 @@ const usage = {
 /** API answers for the user pages. Paths are relative to `/app/api/v1`. */
 const appApi: Record<string, unknown> = {
   "/me": { isAdmin: true },
+  "/fonts": { items: [], hasMore: false, nextCursor: null },
   "/storage-usage": {
     ...usage,
     items: [
@@ -122,6 +123,40 @@ const appApi: Record<string, unknown> = {
     projectId,
     selectionRevision: null,
     finalVersion: null,
+  },
+  [`/projects/${projectId}/output-retention`]: {
+    projectId,
+    mode: "latest",
+    immediate: false,
+    plan: null,
+    nextCursor: null,
+    keptJobs: [
+      {
+        jobId,
+        revisionId: `revision_${hex("2")}`,
+        sourceId,
+        reason: "latest",
+        final: false,
+        bytes: 2048,
+        originalExpiresAt: later,
+        keptAt: date,
+      },
+    ],
+  },
+  [`/jobs/${jobId}/manifest`]: {
+    jobId,
+    entrypoint: "report.tex",
+    engine: "lualatex",
+    outputs: ["pdf"],
+    production: { projectId, rendererVersion: "1.12" },
+    recordedTiming: { createdAt: date },
+    pdfSha256: hex("7") + hex("7"),
+    page: { offset: 0, nextOffset: null },
+    artifacts: [],
+    inputFiles: {
+      files: [{ path: "report.tex", sha256: hex("8") + hex("8") }],
+    },
+    workerObservations: [],
   },
   [`/jobs/${jobId}`]: {
     id: jobId,
@@ -225,6 +260,14 @@ const operation = {
 /** API answers for the administration, relative to `/admin/api/v1`. */
 const adminApi: Record<string, unknown> = {
   "/me": { userId, displayName: "Owner", role: "owner" },
+  "/notifications": list({
+    id: "31a23141-e950-4505-8f23-e31e35fc432c",
+    cause: "storage_low",
+    severity: "warning",
+    openedAt: date,
+    closedAt: null,
+    seenAt: null,
+  }),
   "/users": list(user),
   "/service-accounts": list({
     id: accountId,
@@ -300,6 +343,7 @@ const adminApi: Record<string, unknown> = {
       { id: "fr", description: "French" },
     ],
   },
+  "/tex-environment/operations": { items: [operation] },
   "/tex-environment/operations/operation": operation,
   "/updates/state": {
     installed: { version: "1.8.0" },

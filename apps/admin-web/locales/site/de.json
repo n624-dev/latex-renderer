@@ -47,7 +47,7 @@
   "convertInBrowser": "Im Browser umwandeln",
   "downloadClient": "Client herunterladen",
   "readGuides": "Dokumentation lesen",
-  "getStarted": "Erste Schritte",
+  "getStarted": "Konvertierungsmethode wählen",
   "homeSignIn": "Melden Sie sich im Browser mit dem vom Administrator bereitgestellten Konto an.",
   "webApp": "Nutzung im Browser",
   "aiIntegrations": "KI-Integration",
@@ -112,7 +112,7 @@
   "renderProblem": "Umwandlung eventuell nicht verfügbar",
   "otherProblem": "Einige Dienste sind eventuell nicht verfügbar",
   "disconnected": "Verbindung unterbrochen. Letzte Aktualisierung",
-  "reconnected": "Verbindung wiederhergestellt",
+  "reconnected": "Wieder verbunden",
   "expired": "Ihre Sitzung ist abgelaufen",
   "afterLogin": "Melden Sie sich an, um zur vorigen Seite zurückzukehren.",
   "missingPage": "Prüfen Sie die URL. Die Seite wurde eventuell verschoben oder gelöscht.",
@@ -121,5 +121,5 @@
   "renderStopped": "Der Renderdienst wurde angehalten oder sein Status ist unbekannt.",
   "configError": "Anmeldemethoden konnten nicht geprüft werden. Wenden Sie sich an die Administration.",
   "identityProvider": "Identitätsanbieter",
-  "installHeading": "CLI installieren"
+  "installHeading": "Kommandozeilenclient installieren"
 }

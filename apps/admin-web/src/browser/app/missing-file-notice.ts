@@ -2,27 +2,13 @@ import type { ResourceLimits } from "@latex-renderer/shared/resource-limits";
 import {
   missingFiles,
   type DocumentSource,
-  type MissingFile,
+  additionPath,
 } from "../render/missing-files.js";
 import type { SelectedSourceFile } from "../render/source-files.js";
-import { isSupportedSourceFile } from "../render/source-selection.js";
 import { UploadDiagnostic, type UploadMessages } from "../upload-messages.js";
 import { appMessage } from "./messages.js";
 
 const visible = 5;
-
-function additionPath(item: MissingFile, file: File) {
-  const extension = file.name.slice(file.name.lastIndexOf("."));
-  const path = item.extensions.length ? item.path + extension : item.path;
-  if (!isSupportedSourceFile(path) || !isSupportedSourceFile(file.name)) return;
-  if (
-    item.extensions.length
-      ? !item.extensions.includes(extension.toLowerCase())
-      : !path.toLowerCase().endsWith(extension.toLowerCase())
-  )
-    return;
-  return path;
-}
 
 export function missingFileNotice(
   limits: Readonly<ResourceLimits>,

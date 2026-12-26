@@ -1,6 +1,12 @@
+import { Readable } from "node:stream";
 import { createRequire } from "node:module";
 import { expect, it, vi } from "vitest";
-import { loadRenderEngines, program } from "../apps/admin-cli/src/index.js";
+import * as menu from "../apps/admin-cli/src/menu.js";
+import {
+  loadRenderEngines,
+  program,
+  runAdminCli,
+} from "../apps/admin-cli/src/index.js";
 import { chooseAdminInvocation } from "../apps/admin-cli/src/menu.js";
 
 type MenuCommand = Parameters<typeof chooseAdminInvocation>[0];
@@ -620,4 +626,135 @@ it("asks for every parent option but lets one with a default stay blank", async 
   await program.parseAsync(invocation.args, { from: "user" });
   expect(leafRun).toHaveBeenCalledOnce();
   expect(group.opts()).toEqual({ format: "text", limit: "5", verbose: true });
+});
+
+it("selects TeX history from the registered command and cancels before dispatch", async () => {
+  const tex = program.commands.find((command) => command.name() === "tex");
+  if (!tex) throw new Error("Missing TeX menu");
+  const choices = [
+    String(program.commands.indexOf(tex) + 1),
+    String(
+      tex.commands.findIndex((command) => command.name() === "history") + 1,
+    ),
+  ];
+  const io = terminal([...choices, "yes"]);
+  expect(await chooseAdminInvocation(program, io, false)).toEqual({
+    args: ["tex", "history"],
+  });
+  expect(io.write).toHaveBeenCalledWith(expect.stringContaining("history"));
+  expect(
+    await chooseAdminInvocation(program, terminal([...choices, ""]), false),
+  ).toBeUndefined();
+});
+
+it("uses the history endpoint without root, limits terminal fields and preserves JSON", async () => {
+  const origin = "https://menu.example.test";
+  const secret = "fixture-private-value";
+  const body = {
+    items: [
+      {
+        id: "imgop_one",
+        type: "apply",
+        startedAt: "2026-12-19T00:00:00Z",
+        updateReason: "security",
+        status: "failed",
+        log: secret,
+      },
+    ],
+  };
+  const fetch = vi.fn<typeof globalThis.fetch>(() =>
+    Promise.resolve(Response.json(body)),
+  );
+  vi.stubEnv("LATEX_RENDER_BASE_URL", origin);
+  vi.stubEnv("LATEX_RENDER_TRUSTED_ADMIN_ORIGINS", origin);
+  vi.stubEnv("LATEX_RENDER_ADMIN_API_KEY", secret);
+  vi.stubEnv("CF_ACCESS_CLIENT_ID", "");
+  vi.stubEnv("CF_ACCESS_CLIENT_SECRET", "");
+  vi.stubGlobal("fetch", fetch);
+  const original = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
+  const columns = Object.getOwnPropertyDescriptor(process.stdout, "columns");
+  const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+  const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  const open = vi
+    .spyOn(menu, "openAdminMenu")
+    .mockResolvedValue({ args: ["tex", "history"] });
+  const cli = ["node", "admin"];
+  const input = Object.assign(Readable.from([]), { isTTY: true });
+  try {
+    Object.defineProperty(process.stdout, "isTTY", {
+      value: true,
+      configurable: true,
+    });
+    Object.defineProperty(process.stdout, "columns", {
+      value: 20,
+      configurable: true,
+    });
+    expect(await runAdminCli(cli, input)).toBe(0);
+    expect(fetch).toHaveBeenCalledWith(
+      new URL("/admin/api/v1/tex-environment/operations", origin),
+      expect.objectContaining({ method: "GET" }),
+    );
+    const printed = stdout.mock.calls.map(([value]) => String(value)).join("");
+    expect(printed).toContain("updateReason: security");
+    expect(printed).toContain("status: failed");
+    expect(printed).not.toContain(secret);
+    fetch.mockResolvedValueOnce(
+      Response.json({ error: { message: secret } }, { status: 403 }),
+    );
+    expect(await runAdminCli(cli, input)).not.toBe(0);
+    expect(JSON.stringify(stderr.mock.calls)).not.toContain(secret);
+    stdout.mockClear();
+    expect(
+      await runAdminCli(
+        [...cli, "tex", "history", "--json"],
+        Readable.from([]),
+      ),
+    ).toBe(0);
+    expect(
+      JSON.parse(stdout.mock.calls.map(([value]) => String(value)).join("")),
+    ).toEqual(body);
+    expect(open).toHaveBeenCalledTimes(2);
+  } finally {
+    for (const [key, descriptor] of [
+      ["isTTY", original],
+      ["columns", columns],
+    ] as const) {
+      if (descriptor) Object.defineProperty(process.stdout, key, descriptor);
+      else Reflect.deleteProperty(process.stdout, key);
+    }
+    open.mockRestore();
+    stdout.mockRestore();
+    stderr.mockRestore();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
+
+it("lists open notifications, reads details and confirms a shared seen mark", async () => {
+  const index = program.commands.findIndex(
+    (child) => child.name() === "notifications",
+  );
+  const group = program.commands[index];
+  if (!group) throw new Error("Missing notifications menu");
+  const choose = (action: string, ...answers: string[]) => {
+    const item = group.commands.findIndex((child) => child.name() === action);
+    return chooseAdminInvocation(
+      program,
+      terminal([String(index + 1), String(item + 1), ...answers]),
+      false,
+    );
+  };
+  expect(await choose("list", "n", "y")).toEqual({
+    args: ["notifications", "list"],
+  });
+  expect(await choose("list", "y", "y", "y")).toEqual({
+    args: ["notifications", "list", "--all"],
+  });
+  expect(await choose("get", "fixture", "y")).toEqual({
+    args: ["notifications", "get", "--", "fixture"],
+  });
+  expect(await choose("seen", "fixture", "n")).toBeUndefined();
+  expect(await choose("seen", "fixture", "y")).toEqual({
+    args: ["notifications", "seen", "--yes", "--", "fixture"],
+  });
 });

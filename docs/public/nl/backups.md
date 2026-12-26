@@ -6,18 +6,21 @@ description: Vergelijk periodieke back-ups en herstelpunten bij updates, verifie
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "1c2145e72aac"
-translatedFrom: "cfd924a080db"
+revision: "f62d25346eb2"
+translatedFrom: "f1d099eddcad"
 ---
 
 ## Wat wordt bewaard? {#何が保存されるか}
 
+Geplande back-ups bevatten de originele PDF- en SVG-bestanden die langdurig worden bewaard. Na verwijdering blijven ze in bestaande back-ups staan tot die verlopen.
+
 | Type | Inhoud | Doel |
 | --- | --- | --- |
-| **Periodieke back-up** | SQLite-database en invoer-ZIP's waarnaar actieve revisies, concepten en lopende voorbeelden verwijzen | Database, projecten en documenten in bewerking beschermen |
+| **Periodieke back-up** | SQLite-database en invoer-ZIP's waarnaar actieve revisies, concepten en lopende voorbeelden verwijzen, langdurig bewaarde PDF- en SVG-bestanden van projecten | Database, projecten en documenten in bewerking beschermen |
 | **Herstelpunt vóór een update** | SQLite vlak vóór de update, de volledige applicatieopslag en de vorige versiegegevens | Storingen onderzoeken en de vorige toestand herstellen |
 | **Aparte back-up van de hostconfiguratie** | Bestanden zoals `/etc/latex-renderer/`, privésleutels, TLS-certificaten en de Akebi-status | De host opnieuw opbouwen na een storing |
 
+- In het herstelvoorbeeld telt `finalFiles` elk bestand één keer.
 - Open na het terugzetten van een periodieke back-up het project in de editor om het voorbeeld opnieuw te genereren. Resultaten van tijdelijke taken en werkcaches zitten niet in de back-up.
 - Bescherm configuratie, certificaten en de ontsleutelingssleutel (age-identiteit) afzonderlijk. **Bewaar de versleutelde back-ups en de sleutel op verschillende veilige locaties, zodat je ze niet door hetzelfde incident kwijtraakt.**
 
@@ -58,6 +61,8 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 ```
 
 De melding `restore_test.completed` betekent dat de verificatie voltooid is. De test controleert de samenhang van SQLite en de invoer-ZIP's in tijdelijke opslag. Bij recente back-ups geven `application.version` en `application.commit` aan met welke versie de back-up is gemaakt. Zoek bij oudere back-ups met `application: null` in je eigen administratie op welke versie toen in gebruik was. Je kunt ook een externe back-up verifiëren door deze weer op te halen uit de opslaglocatie.
+
+- `projectFinalArtifactCount` — langdurig bewaarde PDF- en SVG-bestanden van projecten
 
 ## v1.7.2 · Kopie bewaren {#save-172}
 
@@ -106,12 +111,31 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Vóór de voorafgaande controle) · `sudo /u
 
 ## Gegevens herstellen {#データを復旧する場合}
 
+**Back-up terugzetten** · `sudo n624-latex server setup --cui`
+
+Gebruik alleen een lokaal archief van een vertrouwde locatie. Ontsleuteling met `age` en de integriteitscontrole bewijzen niet wie het archief heeft gemaakt.
+
+Vervangt de database, accounts, taken en invoer. Latere wijzigingen en bestanden buiten de back-up gaan verloren. Gebruik op de server de naam van een lokale back-up van dezelfde versie. Controleer `lostOrChanged` en vervang `ID` door de waarde van `approval`. Voer na onderbreking `recover` uit. Controleer de toegang voordat u de blokkering opheft.
+
+`server restore` vervangt `storage/fonts/` door gecontroleerde geregistreerde lettertypen uit dezelfde back-up als de database. Bij een oudere back-up zonder lettertypen toont het voorbeeld `restoreFonts: false` en blijven de huidige lettertypen behouden.
+
+`BACKUP_INPUT_UNAVAILABLE` — De taak is geannuleerd omdat de invoer in de back-up ontbrak.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
+
 Wijzigingen sinds de back-up gaan verloren. Bij deze release kun je de toepassing niet afzonderlijk terugzetten. Oefen het gegevensherstel op een testhost voordat je productiegegevens terugzet.
 
 1. **Bepaal het hersteldoel en bewaar de huidige toestand.** Zoek de back-up en de applicatieversie die het databaseschema ondersteunt. Bewaar de huidige database, opslag en configuratie apart voordat je de productieomgeving wijzigt.
 2. **Stop de diensten.** Gebruik het gedeelde beheerslot en stop alle diensten en timers die naar de database of opslag schrijven, zodat er geen conflict ontstaat met updates of opschoning.
 3. **Pak uit en verifieer.** Ontsleutel het archief, pak het uit in een lege afgeschermde map en controleer de integriteit. Vergelijk bij een herstelpunt voor een update ook de door root beheerde `summary.json` met het interne manifest.
-4. **Herstel alles naar hetzelfde tijdstip.** SQLite en de opslag voor invoer en resultaten moeten van **hetzelfde herstelpunt** afkomstig zijn. Zet voor een periodieke back-up elke ZIP op de geverifieerde locatie `storage_key` die de herstelde database aangeeft. Gebruik de bijbehorende versies, configuratiebestanden, eigenaren en rechten.
-5. **Start de diensten en controleer de werking.** Test inloggen, een opgeslagen project converteren, resultaten downloaden en een nieuwe back-up maken. Stopt de auditexport wegens een afwijkende positie, volg dan [Auditlogboeken herstellen](/nl/docs/reference/#監査ログの復旧).
+4. **Herstel alles naar hetzelfde tijdstip.** SQLite en de opslag voor invoer en resultaten moeten van **hetzelfde herstelpunt** afkomstig zijn. Zet voor een periodieke back-up elke ZIP op de geverifieerde locatie `storage_key` die de herstelde database aangeeft. Gebruik de bijbehorende versies, configuratiebestanden, eigenaren en rechten. Herstel elk bestand uit `projectFinalArtifacts` op het gecontroleerde pad `storagePath` onder de hoofdmap van de opslag.
+5. **Herstel de geregistreerde lettertypen.** Zet elk lettertype uit `manifest.fonts` terug op het gecontroleerde pad `storagePath` ten opzichte van de hoofdmap van de opslag. Gebruik dezelfde eigenaar en rechten als voor de andere bestanden in de opslag. Laat `storage/fonts/` ongewijzigd bij oudere back-ups zonder lettertypen.
+6. **Start de diensten en controleer de werking.** Test inloggen, een opgeslagen project converteren, resultaten downloaden en een nieuwe back-up maken. Stopt de auditexport wegens een afwijkende positie, volg dan [Auditlogboeken herstellen](/nl/docs/reference/#監査ログの復旧).
 
 Zie het [formaat en de controles voor operationele back-ups](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) en het [ontwerp van herstelpunten voor updates](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

@@ -523,6 +523,7 @@ export async function sourcePipelineFixture(
       storage,
       origin,
       rendererOrigin,
+      http,
       internalFetch: (request: Request) => internal.fetch(request),
       token: tokens[0],
       client,

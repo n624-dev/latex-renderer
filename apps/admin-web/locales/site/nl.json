@@ -47,7 +47,7 @@
   "convertInBrowser": "In browser converteren",
   "downloadClient": "Client downloaden",
   "readGuides": "Documentatie bekijken",
-  "getStarted": "Aan de slag",
+  "getStarted": "Kies hoe je wilt converteren",
   "homeSignIn": "Log in de browser in met het account dat door uw beheerder is verstrekt.",
   "webApp": "Gebruik in de browser",
   "aiIntegrations": "AI-integratie",
@@ -112,7 +112,7 @@
   "renderProblem": "Conversie is mogelijk niet beschikbaar",
   "otherProblem": "Sommige diensten zijn mogelijk niet beschikbaar",
   "disconnected": "Verbinding verbroken. Laatste update",
-  "reconnected": "Verbinding hersteld",
+  "reconnected": "Weer verbonden",
   "expired": "Uw sessie is verlopen",
   "afterLogin": "Meld u aan om terug te gaan naar de vorige pagina.",
   "missingPage": "Controleer de URL. De pagina is mogelijk verplaatst of verwijderd.",
@@ -121,5 +121,5 @@
   "renderStopped": "Het renderen is gestopt of de status kon niet worden gecontroleerd.",
   "configError": "Aanmeldmogelijkheden kunnen niet worden gecontroleerd. Neem contact op met uw beheerder.",
   "identityProvider": "Identiteitsprovider",
-  "installHeading": "CLI installeren"
+  "installHeading": "Opdrachtregelclient installeren"
 }

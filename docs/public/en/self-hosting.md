@@ -6,8 +6,8 @@ description: Choose a supported server configuration, prepare the host, and set 
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "07e564659ee8"
-translatedFrom: "1dc566373d49"
+revision: "1865e6487384"
+translatedFrom: "905c947f481a"
 ---
 
 ## Installation options {#現在の提供状況}
@@ -200,10 +200,17 @@ Initial setup prepares the TeX runtime. To add languages or change the TeX Live 
 
 | Setting | Recommended value |
 | --- | --- |
-| Image | `latest` (for a date-pinned tag, choose one supporting your host architecture) |
-| Languages | `collection-langenglish`, `collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off (default) |
+| Selection method | `latest` (for a date-pinned tag, choose one supporting your host architecture) |
+| Language | `collection-langenglish`, `collection-langjapanese` |
+| Normal automatic updates | `weekly` |
+
+**Selection method → Date** · **Version** `2026-12-03-r2` (`-r2`–`-r99`). Applying this sets normal updates to Manual. Only a plain date allows a local build if the image is missing. The option is on by default. With `operator.managerBuilder=true`, a published base image is required.
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- `n624-latex admin tex status` · `current.debianSnapshot`
+- `n624-latex admin tex history` · `n624-latex admin tex operation <id>`
+
+Choose `daily`, `weekly`, `monthly` or `manual` for normal updates. Weekly and monthly tags stay fixed. Separately enabling security updates allows a signed fix even in manual mode or on a pinned image. Check severity and proposed fixes with `n624-latex admin tex status` and past operations with `n624-latex admin tex history`.
 
 - The server pulls only the **base image**, which has no languages, from the public GHCR package and pins it by digest. It builds a **runtime image** locally using the selected languages and current renderer code. It reuses a matching local runtime when available. Runtime images are never published externally.
 - The build continues if you close the browser. When it finishes, check the active runtime and selected languages in the administration interface. If the pull fails, check HTTPS connectivity to `ghcr.io` and architecture support.

@@ -577,6 +577,7 @@ async function fixture(
       return;
     }
     const values: Record<string, unknown> = {
+      "/notifications": { items: [] },
       "/me": identity,
       "/users": { items: [user, ...extraUsers], nextCursor: null },
       [`/users/${userId}`]: user,
@@ -974,7 +975,7 @@ it.each([
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       ).toBe(true);
-      expect(await page.locator(".side-nav a").count()).toBe(14);
+      expect(await page.locator(".side-nav a").count()).toBe(15);
       expect(await page.locator(".side-nav").isVisible()).toBe(width > 1100);
       expect(await page.locator(".top summary > .only-phone").isVisible()).toBe(
         width <= 1100,
@@ -2321,6 +2322,79 @@ it.each(["saved selector", "active digest"])(
   },
 );
 
+it("selects a TeX revision in the date field", async () => {
+  const { page, errors } = await fixture("tex");
+  const revision = { mode: "revision", value: "2026-12-03-r2" };
+  await page.route(origin + texApi + "/state", (route) =>
+    route.fulfill({
+      json: {
+        desired: {
+          selector: { mode: "digest", value: `sha256:${"a".repeat(64)}` },
+          languages: [],
+        },
+        current: {
+          selector: { mode: "digest", value: `sha256:${"a".repeat(64)}` },
+          periodSelector: revision,
+          snapshotDate: "2026-12-03",
+        },
+        previous: {
+          selector: { mode: "date", value: "2026-12-03" },
+          snapshotDate: "2026-12-03",
+        },
+      },
+    }),
+  );
+  await page.route(origin + texApi + "/images", (route) =>
+    route.fulfill({
+      json: {
+        daily: ["2026-12-03"],
+        revisions: ["2026-12-03-r3", revision.value],
+      },
+    }),
+  );
+  await page.route(origin + texApplyPath, (route) =>
+    route.fulfill({
+      status: 202,
+      json: { id: "imgop_revision", status: "succeeded" },
+    }),
+  );
+  // The page reads the image catalogue on load. Live updates only read state.
+  await page.reload();
+  await expect
+    .poll(() => page.locator("#tex-image-value").inputValue())
+    .toBe(revision.value);
+  const shownVersion = (title: Parameters<typeof messages>[0]) =>
+    page
+      .locator("#tex-environments > section")
+      .filter({
+        has: page.getByRole("heading", { name: messages(title), exact: true }),
+      })
+      .locator("dd")
+      .first()
+      .textContent();
+  expect(await shownVersion("currentEnvironment")).toBe(revision.value);
+  expect(await shownVersion("previousWorkingEnvironment")).toBe("2026-12-03");
+  expect(await page.locator("#tex-image-mode").inputValue()).toBe("date");
+  expect(
+    await page
+      .locator('#tex-image-values option[value="2026-12-03-r3"]')
+      .count(),
+  ).toBe(1);
+
+  await page.locator("#tex-image-value").fill("2026-12-03-r3");
+  await page.locator("#tex-apply").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("textarea").fill("Newer Debian packages");
+  const [response] = await Promise.all([
+    page.waitForResponse(origin + texApplyPath),
+    dialog.locator('button[type="submit"]').click(),
+  ]);
+  expect(response.request().postDataJSON()).toMatchObject({
+    selector: { mode: "revision", value: "2026-12-03-r3" },
+  });
+  expect(errors).toEqual([]);
+});
+
 it("labels an expired checkpoint's previous security check as history", async () => {
   const { page, errors } = await fixture("tex");
   await page.route(origin + texApi + "/state", (route) =>
@@ -2415,6 +2489,18 @@ it.each([true, false])(
               ? "Running an affected image"
               : "Cannot verify advisory applicability for the configured Runtime",
             advisoryIds: ["LR-RENDER"],
+            ...(affected
+              ? {
+                  advisories: [
+                    {
+                      id: "LR-RENDER",
+                      cves: ["CVE-2026-12345"],
+                      severity: "HIGH",
+                      fixedDigest: null,
+                    },
+                  ],
+                }
+              : {}),
             cves: ["CVE-2026-12345"],
             retryAt: "2026-12-03T13:00:00.000Z",
           },
@@ -2430,6 +2516,10 @@ it.each([true, false])(
     await expect
       .poll(() => warning.textContent())
       .toContain("LR-RENDER, CVE-2026-12345");
+    if (affected) {
+      expect(await warning.textContent()).toContain(messages("texHigh"));
+      expect(await warning.textContent()).toContain(messages("texNoFix"));
+    }
     expect(await warning.locator("p").count()).toBe(2);
     expect(errors).toEqual([]);
   },
@@ -2467,6 +2557,45 @@ it.each([
   },
 );
 
+it("reads retained TeX history on demand and displays escaped errors and Debian pins", async () => {
+  const { page, errors } = await fixture("tex");
+  const sha = "sha256:" + "a".repeat(64);
+  await page.route(origin + texApi + "/state", (route) =>
+    route.fulfill({
+      json: {
+        current: { debianImageDigest: sha, debianSnapshot: "20261201T235959Z" },
+      },
+    }),
+  );
+  await page.route(origin + texApi + "/operations", (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            id: "imgop_history",
+            type: "refresh",
+            status: "failed",
+            updateReason: "security",
+            startedAt: "2026-12-02T00:00:00Z",
+            error: "<b>validation failed</b>",
+          },
+        ],
+      },
+    }),
+  );
+  await page.reload();
+  await page.locator("#tex-history summary").click();
+  const history = page.locator("#tex-history");
+  await expect
+    .poll(() => history.textContent())
+    .toContain("<b>validation failed</b>");
+  expect(await history.textContent()).toContain(messages("securityTexUpdates"));
+  const details = await page.locator("#tex-fingerprints").textContent();
+  expect(details).toContain(sha);
+  expect(details).toContain("20261201T235959Z");
+  expect(errors).toEqual([]);
+});
+
 it("asks separately before sending a TeX rollback security override", async () => {
   const { page, errors } = await fixture("tex");
   await page.route(origin + texApi + "/state", (route) =>
@@ -2477,6 +2606,10 @@ it("asks separately before sending a TeX rollback security override", async () =
           securityUpdate: { advisoryIds: ["LR-1"], cves: ["CVE-2026-12345"] },
         },
         previous: { baseDigest: `sha256:${"b".repeat(64)}` },
+        rollbackAffectedImage: {
+          advisoryIds: ["LR-PREVIOUS"],
+          cves: ["CVE-2026-9999"],
+        },
       },
     }),
   );
@@ -2494,6 +2627,7 @@ it("asks separately before sending a TeX rollback security override", async () =
   await page.locator("#tex-override-security-update").check();
   await page.locator("#tex-rollback").click();
   const dialog = page.getByRole("dialog");
+  expect(await dialog.textContent()).toContain("LR-PREVIOUS, CVE-2026-9999");
   const override = dialog.getByRole("checkbox", {
     name: messages("overrideTexSecurityUpdate"),
   });

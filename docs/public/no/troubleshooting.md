@@ -4,10 +4,10 @@ category: Feilsøking og sikkerhet
 title: Feilsøking
 description: Finn årsaken til problemer med innlogging, installasjon, konvertering og nedlasting.
 navOrder: 60
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "ec55c90fa149"
-translatedFrom: "59b55b859db2"
+revision: "3ed49d522550"
+translatedFrom: "c7ee2d57b70d"
 ---
 
 ## Begynn her {#確認する順序}
@@ -15,6 +15,10 @@ translatedFrom: "59b55b859db2"
 1. **Sjekk [tjenestestatus](/status/)** for å se om det er en generell feil eller pågår vedlikehold.
 2. **Kontroller den eksisterende jobben.** Hvis konverteringen har startet, åpne samme jobb under **Historikk** eller kjør `n624-latex jobs get <jobId>` i CLI.
 3. **Les diagnostikk og logg.** I nettappen åpner du diagnostikken på resultatsiden. I CLI kontrollerer du `.render/errors.json` og den detaljerte loggen `.render/compile.log`.
+
+Åpne [Varsler](/admin/notifications/) i administrasjonsmenyen for å se åpne problemer og historikk. Tallet viser antall uleste åpne varsler. Følg lenken i varselet for å undersøke problemet. Å merke det som lest for alle lukker ikke problemet.
+
+Administratorer kan kjøre `n624-latex admin notifications list` eller velge `notifications` i menyen `n624-latex admin`. Legg til `--all` for historikk. `n624-latex admin notifications get ID` viser detaljer. `n624-latex admin notifications seen ID --yes` merker varselet som lest for alle. Varselet lukkes når problemet er løst. Bare eiere ser varsler om sikkerhetskopier.
 
 ## Vanlige problemer {#代表的な問題}
 

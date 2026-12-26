@@ -137,6 +137,10 @@ export const screens: Record<string, Screen> = {
   "admin: system": { path: "/admin/system/", ready: "[data-maint]" },
   "admin: settings": { path: "/admin/settings/", ready: "#content table" },
   "admin: backups": { path: "/admin/backups/", ready: "#retention-summary" },
+  "admin: notifications": {
+    path: "/admin/notifications/",
+    ready: "#content [data-seen]",
+  },
   "admin: audit log": {
     path: "/admin/audit-logs/",
     ready: "#audit-table table",

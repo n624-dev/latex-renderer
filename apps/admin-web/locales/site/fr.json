@@ -47,7 +47,7 @@
   "convertInBrowser": "Convertir dans le navigateur",
   "downloadClient": "Télécharger le client",
   "readGuides": "Voir la documentation",
-  "getStarted": "Commencer",
+  "getStarted": "Choisissez un mode de conversion",
   "homeSignIn": "Dans le navigateur, connectez-vous avec le compte fourni par votre administrateur.",
   "webApp": "Utilisation web",
   "aiIntegrations": "Intégration IA",
@@ -121,5 +121,5 @@
   "renderStopped": "Le rendu est arrêté ou son état est inconnu.",
   "configError": "Impossible de vérifier les modes de connexion. Contactez votre administrateur.",
   "identityProvider": "Fournisseur d’identité",
-  "installHeading": "Installer la CLI"
+  "installHeading": "Installer le client en ligne de commande"
 }

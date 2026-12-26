@@ -123,8 +123,16 @@
       "description": "Read the result of a confirmed saved revision cleanup."
     },
     {
+      "name": "get_project_output_retention",
+      "description": "List retained Project outputs."
+    },
+    {
       "name": "get_project_final_version",
       "description": "Read the Project final version whose outputs are kept without expiry."
+    },
+    {
+      "name": "update_project_output_retention",
+      "description": "Preview a retention change and apply it after confirmation."
     },
     {
       "name": "update_project_final_version",

@@ -295,6 +295,8 @@ describe("CLI structured output", () => {
           target = { sourceId: source.id };
           args = [
             "render",
+            "--engine",
+            "uplatex",
             "--source",
             source.id,
             "--output",
@@ -346,9 +348,12 @@ describe("CLI structured output", () => {
             ...target,
           },
         });
-        const jobs = f.database.raw.prepare("SELECT id FROM jobs");
+        const jobs = f.database.raw.prepare("SELECT id,engine FROM jobs");
         const accepted = jobs.get();
         expect(accepted?.id).toMatch(/^job_/);
+        expect(accepted?.engine).toBe(
+          command === "render" ? "uplatex" : "lualatex",
+        );
         if (command === "render") {
           await f.runNext();
           const jobId = String(accepted?.id);
@@ -526,6 +531,76 @@ describe("CLI structured output", () => {
       rmSync(output, { recursive: true, force: true });
     },
   );
+  it.each([false, true])(
+    "reports the original project key if a retry is rejected after a lost reply (JSON: %s)",
+    (json) => {
+      const stub = `let first;
+      globalThis.fetch = async (url, init) => {
+        const key = new Headers(init.headers).get("Idempotency-Key");
+        if (!key || url.pathname !== "/api/v1/projects") process.exit(99);
+        if (!first) {
+          first = key;
+          process.stderr.write("sent=" + first + "\\n");
+          throw new TypeError("lost reply", { cause: { code: "ECONNRESET" } });
+        }
+        if (key !== first) process.exit(99);
+        return Response.json({error:{code:"RATE_LIMITED", message:"Too many requests"}}, {status:429});
+      };`;
+      const result = run(
+        ["projects", "create", "Paper", ...(json ? ["--json"] : [])],
+        undefined,
+        {
+          NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=data:text/javascript;base64,${Buffer.from(stub).toString("base64")}`,
+        },
+      );
+      expect(result.status).toBe(1);
+      const key = /sent=([a-f0-9-]{36})/.exec(result.stderr)?.[1] ?? "";
+      expect(key).toHaveLength(36);
+      if (json)
+        expect(JSON.parse(result.stdout)).toMatchObject({
+          success: false,
+          command: "projects.create",
+          error: {
+            code: "RATE_LIMITED",
+            projectCreation: true,
+            admissionUncertain: true,
+            idempotencyKey: key,
+          },
+        });
+      else
+        expect(result.stderr).toContain(
+          `projects create <name> --idempotency-key ${key}`,
+        );
+    },
+  );
+
+  it.each([false, true])(
+    "keeps generated project keys out of successful output (JSON: %s)",
+    (json) => {
+      const stub = `globalThis.fetch = async (url, init) => {
+      if (!new Headers(init.headers).has("Idempotency-Key")) process.exit(99);
+      return Response.json({id: "project_" + "a".repeat(32)}, {status:201});
+    };`;
+      const result = run(
+        ["projects", "create", "Paper", ...(json ? ["--json"] : [])],
+        undefined,
+        {
+          NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=data:text/javascript;base64,${Buffer.from(stub).toString("base64")}`,
+        },
+      );
+      expect(result.status).toBe(0);
+      expect(result.stderr).toBe("");
+      const id = "project_" + "a".repeat(32);
+      if (json)
+        expect(JSON.parse(result.stdout)).toEqual({
+          success: true,
+          command: "projects.create",
+          result: { id },
+        });
+      else expect(result.stdout.trim()).toBe(id);
+    },
+  );
+
   it("recovers the generated projects create key and sends it on replay", () => {
     const create = (key?: string) => {
       const stub = `globalThis.fetch = async (url, init) => {
@@ -739,6 +814,15 @@ describe("CLI structured output", () => {
 
     expect(renderHelp.status).toBe(0);
     expect(renderHelp.stdout).toContain("--source <id>");
+    expect(renderHelp.stdout).toContain("--engine <engine>");
+    for (const engine of [
+      "lualatex",
+      "pdflatex",
+      "xelatex",
+      "uplatex",
+      "platex",
+    ])
+      expect(renderHelp.stdout).toContain(engine);
     expect(renderHelp.stdout).toContain("--entrypoint <path>");
     expect(sourceHelp.status).toBe(0);
     expect(sourceHelp.stdout).toContain("project directory or ZIP");
@@ -775,6 +859,19 @@ describe("CLI structured output", () => {
     });
   });
 
+  it("shows the Job page range and the Draft retry window in help", () => {
+    const list = run(["jobs", "list", "--help"]);
+    expect(list.status).toBe(0);
+    expect(list.stdout).toMatch(/--page-size <size>\s+1–100 \(50\)/);
+    const draft = run(["draft", "put", "--help"], undefined, {
+      LC_ALL: "ja_JP.UTF-8",
+      LANGUAGE: "",
+    });
+    expect(draft.status).toBe(0);
+    expect(draft.stdout).toContain("--idempotency-key <key>");
+    expect(draft.stdout).toContain("24時間以内");
+  });
+
   it("advertises early PDF download and both Job retry commands", () => {
     const help = run(["jobs", "download", "--help"]),
       wholeRetry = run(["jobs", "retry", "--help"], undefined, {
@@ -786,6 +883,7 @@ describe("CLI structured output", () => {
     expect(help.stdout).toContain("--pdf-only");
     expect(wholeRetry.status).toBe(0);
     expect(wholeRetry.stdout).toContain("--idempotency-key <key>");
+    expect(wholeRetry.stdout).toContain("24時間以内");
     expect(wholeRetry.stdout).toContain(
       "元の入力と設定でジョブ全体を再実行します",
     );

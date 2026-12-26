@@ -6,18 +6,21 @@ description: Czym różnią się kopie okresowe od punktów odzyskiwania aktuali
 navOrder: 69
 updated: "2026-12-26"
 since: "v1.3.6"
-revision: "8d1e9b8ded75"
-translatedFrom: "cfd924a080db"
+revision: "973d66295ad5"
+translatedFrom: "f1d099eddcad"
 ---
 
 ## Zawartość kopii {#何が保存されるか}
 
+Zaplanowane kopie zapasowe zawierają oryginalne pliki PDF i SVG przechowywane długoterminowo. Po usunięciu plików roboczych pozostają one w istniejących kopiach do czasu ich wygaśnięcia.
+
 | Rodzaj | Zawartość | Zastosowanie |
 | --- | --- | --- |
-| **Kopia okresowa** | Baza SQLite i wejściowe archiwa ZIP wskazane przez aktywne rewizje, szkice i tworzone podglądy | Ochrona bazy danych, projektów i edytowanych dokumentów |
+| **Kopia okresowa** | Baza SQLite i wejściowe archiwa ZIP wskazane przez aktywne rewizje, szkice i tworzone podglądy, pliki PDF i SVG zachowane bezterminowo w projektach | Ochrona bazy danych, projektów i edytowanych dokumentów |
 | **Punkt odzyskiwania aktualizacji** | SQLite tuż przed aktualizacją, cały magazyn aplikacji i informacje o wcześniejszych wersjach | Badanie awarii i odtwarzanie poprzedniego stanu |
 | **Osobna kopia konfiguracji hosta** | Pliki takie jak `/etc/latex-renderer/`, klucze prywatne, certyfikaty TLS i stan Akebi | Odbudowa hosta po awarii |
 
+- W podglądzie przywracania `finalFiles` zlicza każdy plik tylko raz.
 - Po odtworzeniu kopii okresowej otwórz projekt w edytorze, aby ponownie wygenerować podgląd. Wyniki zadań tymczasowych oraz robocze pamięci podręczne nie wchodzą w skład kopii.
 - Zabezpiecz osobno konfigurację, certyfikaty i klucz deszyfrujący (tożsamość age). **Przechowuj zaszyfrowane kopie i klucz w różnych bezpiecznych miejscach, by jedno zdarzenie nie pozbawiło Cię obu.**
 
@@ -58,6 +61,8 @@ BACKUP_AGE_IDENTITY_FILE=/path/to/age-identity \
 ```
 
 Komunikat `restore_test.completed` wskazuje na zakończenie weryfikacji. Test sprawdza spójność SQLite i wejściowych ZIP rozpakowanych w miejscu tymczasowym. W nowszych kopiach `application.version` i `application.commit` wskazują wersję, która utworzyła kopię. W przypadku starszych kopii z `application: null` sprawdź używaną wtedy wersję we własnych zapisach. Możesz też sprawdzić kopię zewnętrzną, pobierając ją z miejsca przechowywania.
+
+- `projectFinalArtifactCount` — pliki PDF i SVG zachowane bezterminowo w projektach
 
 ## v1.7.2 · Zapisz kopię {#save-172}
 
@@ -106,12 +111,31 @@ v1.7.2–v1.7.3 · v1.7.4–v1.7.8 (Przed kontrolą wstępną) · `sudo /usr/loc
 
 ## Odtwarzanie danych {#データを復旧する場合}
 
+**Przywróć kopię zapasową** · `sudo n624-latex server setup --cui`
+
+Używaj tylko lokalnego archiwum z zaufanej lokalizacji. Odszyfrowanie za pomocą `age` i sprawdzenie integralności nie dowodzą, kto utworzył archiwum.
+
+Zastępuje bazę danych, konta, zadania i dane wejściowe. Późniejsze zmiany i pliki spoza kopii zostaną utracone. Na serwerze podaj nazwę lokalnej kopii z tej samej wersji. Sprawdź `lostOrChanged` i zastąp `ID` wartością `approval`. Po przerwaniu uruchom `recover`. Sprawdź dostęp przed zdjęciem blokady.
+
+`server restore` zastępuje `storage/fonts/` zweryfikowanymi zarejestrowanymi czcionkami z tej samej kopii co baza danych. Jeśli starsza kopia nie zawiera czcionek, podgląd pokazuje `restoreFonts: false`, a obecne czcionki pozostają bez zmian.
+
+`BACKUP_INPUT_UNAVAILABLE` — Anulowano zadanie, ponieważ w kopii zapasowej brakowało danych wejściowych.
+
+```sh
+sudo n624-latex server restore preview ARCHIVE.tar.age
+sudo n624-latex server restore apply ARCHIVE.tar.age --approval ID
+sudo n624-latex server restore recover
+```
+
+---
+
 Zmiany wprowadzone po wykonaniu kopii zostaną utracone. W tej wersji nie można cofnąć aktualizacji samej aplikacji. Przećwicz odtwarzanie na hoście testowym przed wykonaniem go w środowisku produkcyjnym.
 
 1. **Wybierz punkt docelowy i zabezpiecz stan bieżący.** Znajdź kopię i wersję aplikacji zgodną z jej schematem. Przed zmianami w środowisku produkcyjnym zachowaj oddzielnie bieżącą bazę, magazyn plików i konfigurację.
 2. **Zatrzymaj usługi.** Używając wspólnej blokady administracyjnej, zatrzymaj wszystkie usługi i czasomierze zapisujące do bazy lub magazynu, aby uniknąć konfliktu z aktualizacją lub czyszczeniem.
 3. **Rozpakuj i zweryfikuj.** Odszyfruj i rozpakuj archiwum do pustego prywatnego katalogu i sprawdź jego integralność. W przypadku punktu aktualizacji porównaj także zarządzany przez roota `summary.json` z manifestem wewnątrz archiwum.
-4. **Przywróć jeden stan z przeszłości.** SQLite oraz magazyn plików wejściowych i wyników muszą pochodzić z **tego samego punktu odzyskiwania**. W przypadku kopii okresowej umieść każdy ZIP w zweryfikowanym położeniu `storage_key` wskazanym przez odtworzoną bazę. Użyj odpowiednich wersji, plików konfiguracyjnych, właścicieli i uprawnień.
-5. **Uruchom i sprawdź.** Sprawdź logowanie, konwersję zapisanego projektu, pobieranie wyników i utworzenie kolejnej kopii. Jeśli eksport dziennika audytu zatrzyma się z powodu niezgodności pozycji, skorzystaj z [odzyskiwania dzienników audytu](/pl/docs/reference/#監査ログの復旧).
+4. **Przywróć jeden stan z przeszłości.** SQLite oraz magazyn plików wejściowych i wyników muszą pochodzić z **tego samego punktu odzyskiwania**. W przypadku kopii okresowej umieść każdy ZIP w zweryfikowanym położeniu `storage_key` wskazanym przez odtworzoną bazę. Użyj odpowiednich wersji, plików konfiguracyjnych, właścicieli i uprawnień. Przywróć każdy plik z `projectFinalArtifacts` pod zweryfikowaną ścieżką `storagePath` względem katalogu głównego magazynu.
+5. **Przywróć zarejestrowane czcionki.** Przywróć każdą czcionkę z `manifest.fonts` pod zweryfikowaną ścieżką `storagePath` względem katalogu głównego magazynu. Ustaw tego samego właściciela i takie same uprawnienia jak dla pozostałych plików w magazynie. W przypadku starszej kopii bez czcionek pozostaw `storage/fonts/` bez zmian.
+6. **Uruchom i sprawdź.** Sprawdź logowanie, konwersję zapisanego projektu, pobieranie wyników i utworzenie kolejnej kopii. Jeśli eksport dziennika audytu zatrzyma się z powodu niezgodności pozycji, skorzystaj z [odzyskiwania dzienników audytu](/pl/docs/reference/#監査ログの復旧).
 
 Zobacz [Format i weryfikacja kopii operacyjnych](https://github.com/n624-dev/latex-renderer/blob/main/OPERATIONS.md#backup-and-restore-boundaries) oraz [Projekt punktów odzyskiwania aktualizacji](https://github.com/n624-dev/latex-renderer/blob/main/docs/update-recovery.md).

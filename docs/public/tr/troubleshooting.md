@@ -4,10 +4,10 @@ category: Sorun giderme ve güvenlik
 title: Sorun giderme
 description: Giriş, kurulum, dönüştürme ve indirme sorunlarının nedenlerini belirleyin.
 navOrder: 60
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "d5d850320b1e"
-translatedFrom: "59b55b859db2"
+revision: "25a23ff87ac9"
+translatedFrom: "c7ee2d57b70d"
 ---
 
 ## Nereden başlamalı {#確認する順序}
@@ -15,6 +15,10 @@ translatedFrom: "59b55b859db2"
 1. Genel bir olay veya bakım olup olmadığını görmek için **[hizmet durumunu](/status/) kontrol edin**.
 2. **Mevcut işi kontrol edin.** Dönüştürmeyi başlattıysanız **Geçmiş** bölümünde aynı işi açın veya CLI’de `n624-latex jobs get <jobId>` çalıştırın.
 3. **Tanılamayı ve günlüğü inceleyin.** Web’de sonuç sayfasındaki tanılamayı açın. CLI’de `.render/errors.json` ile ayrıntılı `.render/compile.log` günlüğüne bakın.
+
+Açık sorunları ve geçmişi görmek için yönetim menüsünden [Bildirimler](/admin/notifications/) sayfasını açın. Sayı, okunmamış açık bildirimleri gösterir. Sorunu incelemek için bildirimdeki bağlantıyı izleyin. Herkes için okundu olarak işaretlemek sorunu kapatmaz.
+
+Yöneticiler `n624-latex admin notifications list` komutunu çalıştırabilir veya `n624-latex admin` menüsünden `notifications` seçebilir. Geçmiş için `--all` ekleyin. `n624-latex admin notifications get ID` ayrıntıları gösterir. `n624-latex admin notifications seen ID --yes` bildirimi herkes için okundu olarak işaretler. Sorun giderildiğinde bildirim kapanır. Yedek uyarılarını yalnızca sahipler görebilir.
 
 ## Sık karşılaşılan sorunlar {#代表的な問題}
 

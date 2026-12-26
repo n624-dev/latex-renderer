@@ -6,11 +6,13 @@ description: Maak een PDF van een TeX-bestand of ZIP-archief en bekijk de result
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "5e4e48e1f65a"
-translatedFrom: "558ed87fc42a"
+revision: "40f6289d05b5"
+translatedFrom: "1fdb94c4ef7e"
 ---
 
 ## Een PDF maken in de browser {#ブラウザでpdfへ変換}
+
+**Noodstop** — Nieuwe aanvragen, bekijken en downloaden zijn geblokkeerd. Overdrachten stoppen. Lopende taken gaan terug naar de wachtrij totdat een beheerder de noodstop opheft. Ook bij een korte stop gaan voorvertoningen, PDF-controles en documenttests terug naar de wachtrij.
 
 1. Open de [webapp](/app/) en meld je aan op de manier die de beheerder heeft aangegeven.
 2. Selecteer de bestanden of sleep ze naar de pagina.
@@ -22,9 +24,13 @@ translatedFrom: "558ed87fc42a"
    - Voor het uploaden controleert de browser of er bestanden ontbreken. Voor elk ontbrekend bestand ziet u welk bestand en welke regel ernaar verwijzen. Kies **Bestand toevoegen** om het op het verwachte pad te plaatsen of ga door met de conversie. De controle kan namen missen die met macro’s zijn gemaakt.
 4. Klik op **Omzetten naar PDF**. Na afloop verschijnen de PDF en de paginavoorbeelden op de resultatenpagina.
 
+Kies een map of ZIP en klik op **Uploaden zonder conversie** om een tijdelijke Source op te slaan zonder project of taak. Je kunt de geschiedenis op status filteren.
+
 Taken met een onbekende status tellen mee voor de limiet van drie. Staan er documenten in de wacht, kies dan **Opnieuw verzenden** zodra de verbinding is hersteld. De browser volgt de geaccepteerde taken weer.
 
 Wil je een andere engine dan LuaLaTeX gebruiken, kies die dan onder **Bestemming en uitvoeropties → Engine**. In de [renderomgeving](/app/environment/) zie je welke engines beschikbaar zijn en of de PDF, SVG en SVG-posities zijn gecontroleerd. Voor pLaTeX en upLaTeX moet de Japanse taalcollectie op de server aanwezig zijn.
+
+**[Extra lettertypen](/app/fonts/)** — Geef bij het uploaden de versie, licentienaam en volledige tekst op. Kies lettertypen in de conversieopties of bij het opslaan van een revisie in de editor. Alleen beheerders kunnen ze delen. Vereist LuaLaTeX of XeLaTeX. Variabele lettertypen vereisen LuaLaTeX. Maximaal 16 bestanden en 64 MiB in totaal. Sla de revisie op om de lettertypen in het volgende voorbeeld te gebruiken. Bestaande taken behouden deze versie. Uitschakelen blokkeert nieuwe conversies. Verwijderen kan alleen als geen taak of revisie deze versie gebruikt.
 
 ## Een document bewerken in de browser {#ブラウザーで文書を編集する}
 
@@ -57,6 +63,12 @@ Aanvankelijk wordt alleen het PNG-voorbeeld van de eerste pagina gemaakt. Andere
 - In de **[renderomgeving](/app/environment/)** kun je zoeken naar LaTeX-pakketten en lettertypen op de server.
 
 De geschiedenis wordt automatisch bijgewerkt. PDF, voorbeeld en logboek kunnen apart verlopen. Verlopen conversies blijven staan tot de vermelding vervalt. Verwijderde conversies verdwijnen. Controleer bij fouten de oorspronkelijke melding. Bij opgeslagen versies opent de link met bestand en regel de editor.
+
+Open een conversie in de geschiedenis. De productiedetails tonen de tijden per stap en markeren bestanden en lettertypen die het document opgeeft. Het JSON-bestand bevat alle gegevens. Vergelijk twee PDF’s uit hetzelfde project. Metadata, uitgelezen tekst en paginabeelden worden apart gecontroleerd. Ongecontroleerde onderdelen gelden niet als gelijk. Open afwijkende pagina’s in beide voorbeelden.
+
+De eigenaar ziet bij de conversie en het project de reden en de bewaartermijn. Controleer in het voorbeeld hoeveel resultaten direct vervallen voordat u een wijziging opslaat.
+
+Open het project voor nieuwe conversies of de details van één onbeschermd resultaat. Vul bij **Bewaartermijn (uren)** een geheel getal binnen de limiet in of kies **Bewaartermijn overnemen**. Een resultaat neemt de termijn van het project over. Op de opslagpagina kunt u definitieve versies en apart bewaarde resultaten niet verwijderen.
 
 Na het verlopen van een resultaat kunt u de conversie vanuit de geschiedenis opnieuw proberen als de oorspronkelijke invoer en de taak nog beschikbaar zijn en u nog toestemming hebt om te converteren.
 

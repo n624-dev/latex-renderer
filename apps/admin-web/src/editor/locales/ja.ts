@@ -2,6 +2,17 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    extraFonts: "追加フォント",
+    fontRequirement: "LuaLaTeX または XeLaTeX が必要です。可変書体は LuaLaTeX のみ。最大16件、合計64 MiB。",
+    fontEmpty: "追加フォントはありません。",
+    fontUnavailable: "使用できません",
+    fontUnknown: "未確認",
+    fontMore: "さらに読み込む",
+    fontLoadError: "読み込めません。もう一度お試しください。",
+    fontPrivate: "自分のみ",
+    fontShared: "共有",
+    fontConflict: "ファイル名か書体が重複しています。",
+    fontPreview: "保存すると次のプレビューから反映されます。",
     symbols: "記号",
     more: "その他の操作",
     main: "メイン",
@@ -32,10 +43,10 @@ export default {
     resources: "サーバーの空きを待っています。",
     missingMath: "数式の区切りが足りません",
     checkMath: "数式の前後に $ があるか確認してください。",
-    missingBrace: "閉じ波かっこが足りません",
+    missingBrace: "閉じ波括弧が足りません",
     extraBrace: "閉じ波かっこが多すぎます",
     checkBraces: "波かっこの対応を確認してください。",
-    missingStart: "本文の開始位置が見つかりません",
+    missingStart: "文書の始まりがありません",
     checkStart:
       "\\begin{document} の書き忘れや、その前に本文がないか確認してください。",
     undefinedCommand: "定義されていない命令です",
@@ -146,6 +157,8 @@ export default {
     revisionSaved: "履歴に保存しました",
     engineSaved:
       "エンジンを保存しました。使用できる文書クラスやフォントが変わる場合があります。",
+    previewPage: "{format} 全{total}ページ中{page}ページ目",
+    previewFallback: "PDFを表示できないため、PNGで表示しています。",
     pdfUnavailable: "PDFを表示できませんでした。",
     pngUnavailable: "表示するPNGを取得できませんでした。",
   },

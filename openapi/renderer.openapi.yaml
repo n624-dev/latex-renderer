@@ -2,7 +2,13 @@ openapi: 3.1.0
 info:
   title: LaTeX Renderer Job Transfer API
   version: 0.3.0
-  description: Upload project ZIP files, read job state, and download results using short-lived tickets. The legacy /v1 prefix aliases the canonical /api/v1 transfer routes.
+  description: >-
+    Upload project ZIP files, read job state, and download results using short-lived tickets. The legacy /v1 prefix aliases the canonical /api/v1 transfer routes.
+    During an emergency stop (lockdown), all ordinary operations, including reads
+    and downloads with existing tickets, return HTTP 503 with error.code LOCKDOWN.
+    Transfers in progress end early. Wait for service to resume before trying again.
+    Interrupted previews, PDF inspections and document probes return to the queue
+    after cleanup, even if service has already resumed. Health checks are unchanged.
 servers:
   - url: /
 paths:
@@ -27,7 +33,7 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
-        "408": { $ref: "#/components/responses/Error" }
+        "408": { $ref: "#/components/responses/Error", description: "Retry UPLOAD_TIMEOUT after insufficient progress over 30 seconds or a total of five minutes" }
         "409": { $ref: "#/components/responses/Error" }
         "411": { $ref: "#/components/responses/Error" }
         "413": { $ref: "#/components/responses/Error" }
@@ -51,7 +57,7 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
-        "408": { $ref: "#/components/responses/Error" }
+        "408": { $ref: "#/components/responses/Error", description: "Retry UPLOAD_TIMEOUT after insufficient progress over 30 seconds or a total of five minutes" }
         "409": { $ref: "#/components/responses/Error" }
         "411": { $ref: "#/components/responses/Error" }
         "413": { $ref: "#/components/responses/Error" }
@@ -64,6 +70,7 @@ paths:
       security: [{ ticket: [] }]
       parameters: [{ $ref: "#/components/parameters/JobId" }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200":
           description: Job state
           content:
@@ -78,17 +85,19 @@ paths:
       security: [{ ticket: [] }]
       parameters: [{ $ref: "#/components/parameters/JobId" }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "202": { description: Deletion requested }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
-        "409": { $ref: "#/components/responses/Error", description: "The Job cannot be deleted in its current state, or is selected as a Project final version (FINAL_VERSION_PROTECTED)" }
+        "409": { $ref: "#/components/responses/Error", description: "Job state prevents deletion, or a final version (FINAL_VERSION_PROTECTED) or separate hold (OUTPUTS_PROTECTED) protects its outputs" }
   /api/v1/jobs/{jobId}/cancel:
     post:
       summary: Request cancellation
       security: [{ ticket: [] }]
       parameters: [{ $ref: "#/components/parameters/JobId" }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "202":
           description: Cancellation requested
           content:
@@ -115,6 +124,7 @@ paths:
           description: Nested relative artifact path, for example svg/objects/math-000001.svg.
           schema: { type: string, minLength: 1 }
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200":
           description: Integrity-labelled artifact stream
           headers:
@@ -161,9 +171,9 @@ paths:
           $ref: "#/components/responses/Error"
           description: >-
             PREVIEW_FAILED with the cause in previewErrorCode, or PREVIEW_VARIANT_LIMIT when the Job
-            already has the maximum number of PNG sizes
+            already has 8 custom sizes for this page or 200 across all pages. Failed sizes count for one hour.
         "503":
-          description: PREVIEW_PENDING or bounded preview queue unavailable; retry later
+          description: LOCKDOWN during an emergency stop, PREVIEW_PENDING or bounded preview queue unavailable
           headers:
             X-Request-Id: { $ref: "#/components/headers/RequestId" }
             Retry-After:
@@ -251,6 +261,11 @@ components:
         sourceSha256: { type: string }
         sourceId: { type: [string, "null"] }
         entrypoint: { type: string }
+        fontIds:
+          type: array
+          description: Pinned versions can include distinct styles of the same family. These IDs record selection only. Check PDF embedding separately.
+          maxItems: 16
+          items: { type: string, pattern: "^font_[a-f0-9]{32}$" }
         engine: { type: string, enum: [lualatex, pdflatex, xelatex, uplatex, platex] }
         runtimeDigest:
           type: [string, "null"]
@@ -259,7 +274,7 @@ components:
         previousRuntimeDigest:
           type: string
           pattern: "^sha256:[a-f0-9]{64}$"
-          description: Runtime of the original Job when a full retry uses a different Runtime.
+          description: Runtime of the original Job or the previous recorded execution of the same saved revision, if different.
         outputs:
           type: array
           minItems: 1
@@ -351,7 +366,7 @@ components:
       schema: { type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9_=-]+$' }
   responses:
     UploadUnavailable:
-      description: Upload temporarily unavailable. ZIP_INTAKE_BUSY indicates that intake capacity is unavailable.
+      description: Upload temporarily unavailable, including LOCKDOWN during an emergency stop. ZIP_INTAKE_BUSY indicates that intake capacity is unavailable.
       headers:
         X-Request-Id: { $ref: "#/components/headers/RequestId" }
         Retry-After:

@@ -4,10 +4,10 @@ category: Exploitation et développement
 title: Référence pour l’exploitation et le développement
 description: Consultez les détails du stockage et de la récupération côté client, de l’authentification MCP et des procédures de migration.
 navOrder: 90
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "3bc63611460a"
-translatedFrom: "e55c8399e38c"
+revision: "981f9ada7699"
+translatedFrom: "1734118f29ea"
 ---
 
 ## Enregistrement et récupération des sorties {#成果物の保存-復旧の仕様}
@@ -210,7 +210,7 @@ Si vous partez d’une version comprise entre v1.7.4 et v1.7.8, effectuez le con
 > - **Suppression d’un projet.** Dès que la suppression est validée, le projet disparaît. La même transaction supprime le brouillon, efface les descriptions de modifications et les notes de relecture PDF, et retire les conditions du document qu’aucune modification ni relecture ne référence. Le texte des conditions référencées et les enregistrements de révision, de relecture et d’audit sont conservés. Pour les projets supprimés avant la migration 034, le nettoyage planifié applique le même traitement à 100 projets au maximum par exécution.
 > - **Fichiers sources et quota.** Les ZIP utilisés par des révisions actives, des brouillons ou des tâches conservées peuvent être gardés après leur expiration. Après expiration, le nettoyage automatique peut retirer le ZIP quand les références actives et la protection liée à une sauvegarde prennent fin. Pour une suppression de source autorisée demandée par l’administration, le nettoyage supprime le fichier. Les métadonnées du projet sont hors quota. La taille de la source compte jusqu’à la suppression du fichier.
 > - **Lignes des sources en base.** Par défaut, une ligne peut être nettoyée 30 jours après la suppression du fichier (`SOURCE_HISTORY_RETENTION_DAYS`). Le nettoyage en supprime au plus 1 000 par exécution. Les références, notamment celles des révisions de projets supprimés et des enregistrements de réexécution encore valides, conservent la ligne. Les lignes dont le fichier est supprimé ne consomment pas de quota.
-> - **Récupération.** Les utilisateurs ne peuvent pas annuler la suppression d’un projet. Les sauvegardes planifiées contiennent la base et les ZIP nécessaires aux révisions actives, aux brouillons et aux aperçus en cours. Les anciennes sauvegardes peuvent contenir les données présentes à leur création tant qu’elles sont conservées.
+> - **Récupération.** Les utilisateurs ne peuvent pas annuler la suppression d’un projet. Les anciennes sauvegardes peuvent contenir les données présentes à leur création tant qu’elles sont conservées. [Créer, vérifier et restaurer des sauvegardes](/fr/docs/backups/)
 
 ## Langue de l’interface {#表示言語}
 

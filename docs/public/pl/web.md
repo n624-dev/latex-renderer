@@ -6,11 +6,13 @@ description: Utwórz PDF z pliku TeX lub archiwum ZIP i przeglądaj wyniki wcze�
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "2cec99b9d3ce"
-translatedFrom: "558ed87fc42a"
+revision: "d4c3194fbea3"
+translatedFrom: "1fdb94c4ef7e"
 ---
 
 ## Tworzenie PDF w przeglądarce {#ブラウザでpdfへ変換}
+
+**Zatrzymanie awaryjne** — Nowe żądania, przeglądanie i pobieranie są zablokowane. Transfery są przerywane. Trwające zadania wracają do kolejki, aż administrator wznowi działanie usługi. Nawet krótkie zatrzymanie przywraca do kolejki podglądy, kontrole plików PDF i testy dokumentów.
 
 1. Otwórz [aplikację internetową](/app/) i zaloguj się metodą wskazaną przez administratora.
 2. Wybierz pliki lub przeciągnij je na stronę.
@@ -22,9 +24,13 @@ translatedFrom: "558ed87fc42a"
    - Przed wysłaniem przeglądarka sprawdza, czy brakuje plików. Jeśli tak, pokazuje plik i wiersz z odwołaniem do brakującego pliku. Wybierz **Dodaj plik**, aby umieścić go we wskazanej lokalizacji, lub rozpocznij konwersję bez niego. Sprawdzanie może pominąć nazwy tworzone przez makra.
 4. Kliknij **Konwertuj do PDF**. Po zakończeniu na stronie wyników pojawią się PDF i podglądy stron.
 
+Wybierz folder lub ZIP i kliknij **Prześlij bez konwersji**, aby zapisać tymczasowy Source bez tworzenia projektu ani zadania. Historię możesz filtrować według stanu.
+
 Do limitu trzech zadań wliczają się też te o nieznanym stanie. Jeśli dokumenty czekają, po przywróceniu połączenia wybierz **Wyślij ponownie**. Przeglądarka wznowi sprawdzanie przyjętych zadań.
 
 Aby użyć innego silnika niż LuaLaTeX, wybierz go w **Miejsce zapisu i opcje wyjściowe → Silnik**. [Środowisko renderowania](/app/environment/) pokazuje dostępne silniki i wyniki weryfikacji PDF, SVG oraz położenia SVG. pLaTeX i upLaTeX wymagają kolekcji japońskiej na serwerze.
+
+**[Dodatkowe czcionki](/app/fonts/)** — Podczas przesyłania podaj wersję, nazwę i pełną treść licencji. Wybierz czcionki w opcjach konwersji lub podczas zapisywania wersji w edytorze. Tylko administratorzy mogą je udostępniać. Wymagany LuaLaTeX lub XeLaTeX. Czcionki zmienne wymagają LuaLaTeX. Do 16 plików i łącznie 64 MiB. Zapisz wersję, aby użyć czcionek w następnym podglądzie. Istniejące zadania zachowają tę wersję. Wyłączenie blokuje nowe konwersje. Nie można usunąć czcionki używanej przez zadanie lub zapisaną wersję.
 
 ## Edycja dokumentu w przeglądarce {#ブラウザーで文書を編集する}
 
@@ -57,6 +63,12 @@ Początkowo powstaje tylko podgląd PNG pierwszej strony. Kolejne są generowane
 - W sekcji **[Środowisko renderowania](/app/environment/)** możesz wyszukiwać pakiety LaTeX i czcionki dostępne na serwerze.
 
 Historia odświeża się automatycznie. PDF, podgląd i dziennik mogą wygasać osobno. Wygasłe konwersje pozostają do wygaśnięcia wpisu. Usunięte znikają. W razie błędu sprawdź oryginalny komunikat. W zapisanych wersjach odnośnik z plikiem i numerem wiersza otwiera edytor.
+
+Otwórz konwersję w historii. Szczegóły pokazują czas etapów i oznaczają pliki oraz czcionki podane przez dokument. JSON zawiera wszystkie wpisy. Porównaj dwa pliki PDF z tego samego projektu. Metadane, wyodrębniony tekst i obrazy stron są sprawdzane oddzielnie. Niesprawdzone elementy nie oznaczają zgodności. Otwórz różniące się strony w obu podglądach.
+
+Właściciel widzi powód i termin przechowywania w szczegółach projektu oraz konwersji. Przed zapisem zmiany sprawdź w podglądzie, ile wyników wygaśnie od razu.
+
+Otwórz projekt dla nowych konwersji lub szczegóły jednego niechronionego wyniku. W polu **Czas przechowywania (godziny)** wpisz liczbę całkowitą z podanego zakresu lub wybierz **Dziedzicz czas przechowywania**. Wynik dziedziczy czas z projektu. Na stronie pamięci nie można usuwać wersji końcowych ani wyników zachowanych oddzielnie.
 
 Po wygaśnięciu wyniku możesz ponowić konwersję z historii, jeśli pierwotne dane wejściowe i zadanie są nadal dostępne i nadal masz uprawnienia do konwersji.
 

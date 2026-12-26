@@ -34,8 +34,8 @@ export const localOperationScopes = {
   get_render_status: "render:read:own",
   download_render_artifacts: "render:read:own",
   download_source: "render:read:own",
-  cancel_render: "render:read:own",
-  delete_render: "render:read:own",
+  cancel_render: ["render:read:own", "render:create"],
+  delete_render: ["render:read:own", "render:create"],
   get_render_diagnostics: "render:read:own",
   read_render_log: "render:read:own",
   get_render_manifest: "render:read:own",
@@ -54,7 +54,9 @@ export const localOperationScopes = {
   list_project_pdf_reviews: "render:project:state:read",
   update_project_document_conditions: "render:project:state:write",
   adopt_project_revision: "render:project:state:write",
+  get_project_output_retention: "render:project:state:read",
   get_project_final_version: "render:project:state:read",
+  update_project_output_retention: "render:project:state:write",
   update_project_final_version: "render:project:state:write",
   record_project_pdf_review: "render:project:state:write",
   get_project_draft: "render:draft:read",
@@ -76,7 +78,16 @@ export const localOperationScopes = {
 > &
   Record<string, RenderApiScope | readonly RenderApiScope[] | null>;
 
-const storageOperations = new Set<keyof typeof localOperationScopes>([
+// Mode-specific entries use the same status schema as callable tools.
+const availabilityScopes = {
+  ...localOperationScopes,
+  "search_fonts.registered": "render:fonts:read",
+  "search_fonts.check": ["render:fonts:read", "render:project:read"],
+} as const;
+
+const storageOperations = new Set<keyof typeof availabilityScopes>([
+  "search_fonts.registered",
+  "search_fonts.check",
   "download_source",
   "get_project_revision_downloads",
   "list_project_revision_files",
@@ -136,21 +147,22 @@ export function localOperationAvailability(
     scopes: keyScopes,
   });
   for (const tool of Object.keys(
-    localOperationScopes,
-  ) as (keyof typeof localOperationScopes)[]) {
+    availabilityScopes,
+  ) as (keyof typeof availabilityScopes)[]) {
     const storageUnavailable = !hasStorage && storageOperations.has(tool);
-    const scope = localOperationScopes[tool];
+    const scope = availabilityScopes[tool];
     const required =
       scope === null ? [] : typeof scope === "string" ? [scope] : scope;
-    const missingScopes =
+    const previewRead =
       draftPreview &&
-      (tool === "get_render_status" || tool === "download_render_artifacts")
-        ? []
-        : required.filter(
-            (grant) =>
-              !keyScopes.includes(grant) &&
-              (tool === "render_project_draft" || !allScopes),
-          );
+      (tool === "get_render_status" || tool === "download_render_artifacts");
+    const missingScopes = previewRead
+      ? []
+      : required.filter(
+          (grant) =>
+            !keyScopes.includes(grant) &&
+            (tool === "render_project_draft" || !allScopes),
+        );
     if (missingScopes.length > 0) {
       report[tool] = {
         status: "missing_scope",

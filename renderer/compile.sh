@@ -95,6 +95,9 @@ export BIBINPUTS="/work/input//:"
 export BSTINPUTS="/work/input//:"
 renderer_log=/tmp/renderer-compile.log
 : > "$renderer_log"
+# Output transfer multiplexes the observation stream onto Docker stderr.
+# Keep diagnostics from all document readers off that channel as well.
+exec 2>> "$renderer_log"
 renderer_stage=setup
 renderer_stage_started=$(date +%s)
 renderer_oom_start=$(awk '$1=="oom_kill" {print $2}' /sys/fs/cgroup/memory.events 2>/dev/null || true)
@@ -102,6 +105,8 @@ renderer_oom_start=$(awk '$1=="oom_kill" {print $2}' /sys/fs/cgroup/memory.event
 emit_observation() {
   if [ "${LATEX_RENDER_TELEMETRY:-0}" = 1 ]; then printf "$@"; fi
 }
+# Only report the inherited environment, before invoking any input reader.
+emit_observation 'RENDERER_ENV locale=%s timezone=%s\n' "${LC_ALL:-${LC_TIME:-${LANG:-}}}" "${TZ:-}"
 # Recorder lines are evidence of reads from the final TeX pass. Match only
 # exact paths in the immutable inventory, and keep this off the public log.
 observe_resources() {
@@ -230,10 +235,12 @@ else
 
 if [ "$render_stage" = pdf ] && [ "$outputs" = pdf ] &&
    [ "${LATEX_FIRST_PREVIEW:-eager}" = deferred ] && [ "${LATEX_REUSE_INPUT_CHECKS:-0}" = 1 ]; then
+  emit_observation 'RENDERER_INPUT_CHECKS warm\n'
   # The Worker matched a successful preview on this Runtime with identical
   # media inputs. The compiler still starts with an empty output directory.
   printf '%s\n' 'renderer: work cache used (input media checks)' >> "$renderer_log"
 else
+  emit_observation 'RENDERER_INPUT_CHECKS cold\n'
   # Parse hostile image/PDF metadata inside this sandbox before TeX sees it.
   if ! timeout -s TERM -k 2 30 sh -c "find /work/input -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \) -print0 | xargs -0 -r identify -format '%w %h\\n' --" > /tmp/image-dimensions; then
     printf '%s\n' 'renderer: input image metadata validation failed' >> "$renderer_log"

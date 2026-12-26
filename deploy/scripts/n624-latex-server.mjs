@@ -1,4 +1,9 @@
 #!/usr/bin/env node
+import {
+  runRecoveryPoint,
+  runAgentCommand,
+  runtimeGuard,
+} from "./server-host-commands.mjs";
 import { isMainModule } from "./is-main-module.mjs";
 import { serverArchive } from "./release-build-policy.mjs";
 import { execFileSync, spawn } from "node:child_process";
@@ -15,7 +20,6 @@ import {
   realpath,
   rename,
   rm,
-  statfs,
   symlink,
 } from "node:fs/promises";
 import { createInterface } from "node:readline/promises";
@@ -24,6 +28,11 @@ import { text } from "node:stream/consumers";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { parseArgs } from "node:util";
 import { acquireInheritedMutationLockForPath } from "./inherited-mutation-lock.mjs";
+import {
+  inspectFreshHost,
+  controlled,
+  optional,
+} from "./server-setup-preflight.mjs";
 import { selectSetupVersion } from "./n624-setup-version.mjs";
 import {
   readRendererOutputState,
@@ -46,7 +55,6 @@ import { isReleaseCandidate } from "./release-version.mjs";
 
 const root = "/opt/latex-renderer";
 const current = join(root, "current");
-const recovery = "/usr/local/libexec/privileged-runtime.py";
 const localNode = "/usr/local/bin/node";
 const scriptRoot = fileURLToPath(new URL("../../", import.meta.url));
 const bootstrapRoot = "/usr/lib/n624-latex/server";
@@ -81,25 +89,6 @@ function read(executable, args) {
 }
 function installedPackageVersion() {
   return read("/usr/bin/dpkg-query", ["-W", "-f=${Version}", "n624-latex"]);
-}
-async function optional(path) {
-  try {
-    return await lstat(path);
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-  }
-}
-async function controlled(file) {
-  const path = await realpath(file);
-  const info = await lstat(path);
-  if (!info.isFile() || info.uid !== 0 || info.mode & 0o022)
-    throw new Error(`Untrusted system file: ${file}`);
-  for (let parent = dirname(path); parent !== "/"; parent = dirname(parent)) {
-    const info = await lstat(parent);
-    if (!info.isDirectory() || info.uid !== 0 || info.mode & 0o022)
-      throw new Error(`Untrusted system directory: ${parent}`);
-  }
-  return path;
 }
 async function secureDirectory(path, mode) {
   const parent = dirname(path);
@@ -153,55 +142,7 @@ async function installedRelease() {
   return path;
 }
 
-export async function freshPreflight(report) {
-  const os = await readFile("/etc/os-release", "utf8");
-  const id = /^ID="?([a-z]+)"?$/m.exec(os)?.[1];
-  const version = /^VERSION_ID="?([0-9.]+)"?$/m.exec(os)?.[1];
-  if (
-    !(id === "debian" && ["12", "13"].includes(version)) &&
-    !(id === "ubuntu" && ["24.04", "26.04"].includes(version))
-  )
-    throw new Error(
-      "Server setup supports Debian 12/13 and Ubuntu 24.04/26.04",
-    );
-  if (
-    !["x64", "arm64"].includes(process.arch) ||
-    !(await optional("/run/systemd/system"))
-  )
-    throw new Error("Server setup requires systemd on amd64 or arm64");
-  if (report)
-    Object.assign(report, {
-      os: id + " " + version + " (" + process.arch + ")",
-      systemd: true,
-    });
-  for (const path of ["/opt", "/var/lib"]) {
-    const { bsize, bavail } = await statfs(path, { bigint: true });
-    if (report) report[path] = Number(bsize * bavail);
-    if (bsize * bavail < 5n * 1024n ** 3n)
-      throw new Error(`Server setup requires at least 5 GiB free on ${path}`);
-  }
-  const missing = [];
-  for (const [name, paths] of [
-    [
-      "Docker Engine with rootless extras",
-      ["/usr/bin/docker", "/usr/bin/dockerd-rootless-setuptool.sh"],
-    ],
-    ["Nginx", ["/usr/sbin/nginx"]],
-  ]) {
-    for (const path of paths) {
-      if (!(await optional(path))) {
-        missing.push(name);
-        break;
-      }
-      await controlled(path);
-    }
-  }
-  if (report) {
-    report.Docker = !missing.some((name) => name.startsWith("Docker"));
-    report.Nginx = !missing.includes("Nginx");
-  }
-  return missing;
-}
+export { freshPreflight } from "./server-setup-preflight.mjs";
 
 async function writeState(path, state) {
   const temporary = `${path}.next`;
@@ -250,7 +191,7 @@ async function setupCommand(args, options) {
   const guard =
     scriptRoot.replace(/\/$/, "") === bootstrapRoot
       ? join(bootstrapRoot, "deploy/scripts/privileged-runtime.py")
-      : recovery;
+      : runtimeGuard;
   return run(
     "/usr/bin/python3",
     ["-I", "-B", "-S", await controlled(guard), ...args],
@@ -530,7 +471,7 @@ async function prepareInitialApplication(
   return image;
 }
 
-async function finishSetup(release, quiet = false) {
+export async function finishSetup(release, quiet = false) {
   if (
     (await optional(settings)) &&
     (await optional(database)) &&
@@ -566,6 +507,18 @@ function deploymentIdentity(deployUser) {
   return { uid, gid, deployUser };
 }
 
+async function installedModule(release, name) {
+  if (
+    release !== scriptRoot.replace(/\/$/, "") &&
+    release !== process.env.LATEX_RENDERER_PREPARED_RELEASE
+  )
+    throw new Error("Expected a guarded application release");
+  const path = join(release, "deploy/scripts", name);
+  if ((await controlled(path)) !== path)
+    throw new Error("Expected a module in the guarded application release");
+  return import(pathToFileURL(path).href);
+}
+
 const configContext = {
   authorized: process.platform === "linux" && process.geteuid?.() === 0,
   invokingUid: /^\d+$/.test(process.env.SUDO_UID ?? "")
@@ -596,20 +549,8 @@ const configContext = {
     }
     return publishedInitialResult(JSON.parse(output));
   },
-  async installed(release) {
-    if (
-      release !== scriptRoot.replace(/\/$/, "") &&
-      release !== process.env.LATEX_RENDERER_PREPARED_RELEASE
-    )
-      throw new Error("Expected a guarded application release");
-    return import(
-      pathToFileURL(
-        await controlled(
-          join(release, "deploy/scripts/server-setup-operations.mjs"),
-        ),
-      ).href
-    );
-  },
+  installed: (release) =>
+    installedModule(release, "server-setup-operations.mjs"),
   async initialState(state, values, credentials) {
     const identity = deploymentIdentity(credentials.deploymentUser);
     let version = state.release
@@ -663,7 +604,7 @@ const configContext = {
         code: "STALE_APPROVAL",
       });
     if (!release) {
-      if ((await freshPreflight()).length)
+      if ((await inspectFreshHost()).length)
         throw new Error("Initial prerequisites are missing");
       release = await initialise(
         initialState,
@@ -709,7 +650,7 @@ async function main() {
     return;
   }
   const usage =
-    "Usage: n624-latex server setup [--web|--cui] [--ingress|--candidate vX.Y.Z-rc.N] [--plan] | server ai --help | server config --help | server auth --help | server recovery status | server recovery acknowledge POINT_ID";
+    "Usage: n624-latex server setup [--web|--cui] [--ingress|--candidate vX.Y.Z-rc.N] [--plan] | server ai --help | server config --help | server auth --help | server restore --help | server recovery status | server recovery acknowledge POINT_ID";
   const ai = args[0] === "ai" || args[0] === "chatgpt";
   const aiUsage =
     "Usage: n624-latex server ai --skip | --status | --stop | --retire-key | --connect GATEWAY_HTTPS_ORIGIN [--rotate-agent-key]";
@@ -736,61 +677,46 @@ async function main() {
     throw new Error(
       "Run server commands from the system installation with sudo on Debian or Ubuntu",
     );
+  if (args[0] === "restore") {
+    const release = await installedRelease();
+    if (!release) {
+      const { terminalSetupText } = await import("./setup-messages.mjs");
+      throw new Error(terminalSetupText("restoreSetupRequired"));
+    }
+    const { restoreCommand } = await installedModule(
+      release,
+      "restore-command.mjs",
+    );
+    process.exitCode = await restoreCommand(args.slice(1), (message) =>
+      console.log(message),
+    );
+    return;
+  }
   if (
     args[0] === "recovery" &&
     ((args.length === 2 && args[1] === "status") ||
       (args.length === 3 && args[1] === "acknowledge"))
   ) {
-    run("/usr/bin/python3", [
-      "-I",
-      "-B",
-      "-S",
-      await controlled(recovery),
-      "recovery-point",
-      ...args.slice(1),
-    ]);
+    await runRecoveryPoint(args.slice(1), run);
     return;
   }
   if (ai) {
-    const unit = "latex-renderer-public-mcp-agent.service";
-    const action = args[1];
     if (args.length === 2 && args[1] === "--skip") {
       console.log("AI connections skipped. You can enable them later.");
       return;
     }
-    if (args.length === 2 && action === "--status") {
-      run("/usr/bin/systemctl", [
-        "show",
-        unit,
-        "--property=LoadState,ActiveState,UnitFileState",
-      ]);
-      return;
-    }
-    if (args.length === 2 && action === "--stop") {
-      run("/usr/bin/systemctl", ["disable", "--now", unit]);
-      return;
-    }
-    if (args.length === 2 && action === "--retire-key") {
-      const release = await installedRelease();
-      if (!release) throw new Error("Complete Renderer setup first.");
-      await setupCommand(["setup", "agent", release, action]);
-      run("/usr/bin/systemctl", ["disable", "--now", unit]);
-      return;
-    }
-    const origin = args[2];
-    const rotate = args.length === 4 && args[3] === "--rotate-agent-key";
-    if ((args.length !== 3 && !rotate) || args[1] !== "--connect" || !origin)
-      throw new Error(aiUsage);
-    const release = await installedRelease();
-    if (!release) throw new Error("Complete Renderer setup first.");
-    await setupCommand([
-      "setup",
-      "agent",
-      release,
-      "--connect",
-      origin,
-      ...(rotate ? ["--rotate-agent-key"] : []),
-    ]);
+    await runAgentCommand(
+      args.slice(1),
+      {
+        systemctl: (...flags) => run("/usr/bin/systemctl", flags),
+        agent: async (...flags) => {
+          const release = await installedRelease();
+          if (!release) throw new Error("Complete Renderer setup first.");
+          await setupCommand(["setup", "agent", release, ...flags]);
+        },
+      },
+      aiUsage,
+    );
     return;
   }
   if (args[0] !== "setup") throw new Error(usage);
@@ -830,12 +756,9 @@ async function main() {
   if (external && !configured)
     throw new Error("HTTPS reconfiguration requires an existing installation");
   if (pending && release) {
-    const { ServerInstallStore } = await import(
-      pathToFileURL(
-        await controlled(
-          join(release, "deploy/scripts/server-install-store.mjs"),
-        ),
-      ).href
+    const { ServerInstallStore } = await installedModule(
+      release,
+      "server-install-store.mjs",
     );
     const names = [
       "environment",
@@ -878,7 +801,14 @@ async function main() {
   } else if (candidate !== undefined) {
     throw new Error("--candidate applies only to initial setup");
   }
-  const missing = release ? [] : await freshPreflight();
+  const interactive = !plan && process.stdin.isTTY && process.stdout.isTTY;
+  let print;
+  if (interactive && !web && !release) {
+    const { terminalSetupText: t } = await import("./setup-messages.mjs");
+    print = (line) => console.log(line);
+    print(t("initialChecks"));
+  }
+  const missing = release ? [] : await inspectFreshHost({ print });
   if (plan) {
     console.log(
       release
@@ -908,6 +838,11 @@ async function main() {
     input: process.stdin,
     output: process.stdout,
   });
+  const controller = new globalThis.AbortController();
+  prompt.on("close", () => controller.abort());
+  prompt.on("SIGINT", () => controller.abort());
+  const question = (label) =>
+    prompt.question(label, { signal: controller.signal });
   let frontend;
   try {
     frontend = web
@@ -915,9 +850,7 @@ async function main() {
       : shell
         ? "--cui"
         : (
-              await prompt.question(
-                "Setup interface: 1 terminal / 2 browser [1]: ",
-              )
+              await question("Setup interface: 1 terminal / 2 browser [1]: ")
             ).trim() === "2"
           ? "--web"
           : "--cui";
@@ -926,18 +859,29 @@ async function main() {
       console.log(
         `Prepare signed application v${version}, required system packages, service Node.js paths, dedicated users and rootless Docker.`,
       );
-      if (
-        (await prompt.question("Type PREPARE to apply: ")).trim() !== "PREPARE"
-      )
+      if ((await question("Type PREPARE to apply: ")).trim() !== "PREPARE")
         return;
       release = await initialise(identity, version);
       scope = "--initial";
     }
+  } catch (error) {
+    if (controller.signal.aborted && error.name === "AbortError") return;
+    throw error;
   } finally {
     prompt.close();
   }
   const env = {
     ...environment,
+    ...(frontend === "--cui"
+      ? {
+          N624_SETUP_LOCALE:
+            process.env.N624_SETUP_LOCALE ??
+            process.env.LC_ALL ??
+            process.env.LC_MESSAGES ??
+            process.env.LANG ??
+            "",
+        }
+      : {}),
     UPDATE_DEPLOY_USER: process.env.SUDO_USER ?? "",
     // Only for the audit log.
     SUDO_UID: process.env.SUDO_UID ?? "",
@@ -947,7 +891,8 @@ async function main() {
       announce: true,
     });
   await setupCommand(["setup", "wizard", release, frontend, scope], { env });
-  await finishSetup(release);
+  // The terminal wizard knows whether setup completed or the operator only opened the menu.
+  if (frontend === "--web") await finishSetup(release);
 }
 
 if (isMainModule(import.meta.url))

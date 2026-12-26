@@ -27,6 +27,7 @@ import {
   gatewayRoute,
   proxyGatewayJson,
 } from "../packages/gateway-core/src/index.js";
+import { localOperationAvailability } from "../apps/internal-api/src/local-operation-availability.js";
 import { AdminApiKeysService } from "../apps/admin-api/src/services/api-keys.js";
 import { createInternalApp } from "../apps/internal-api/src/app.js";
 import { RenderTicketsService } from "../apps/internal-api/src/services/render-tickets.js";
@@ -354,6 +355,25 @@ it("enforces the state and cleanup scope split and reuses Project state and rete
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
+  const conflictReply = await f.app.request(
+    "/internal/v1/projects/" + projectId + "/output-retention",
+    {
+      method: "PATCH",
+      headers: {
+        Authorization: "Bearer " + stateWrite.token,
+        "Content-Type": "application/json",
+        "Accept-Language": "ja",
+      },
+      body: JSON.stringify({ change: "all", planHash: "0".repeat(64) }),
+    },
+  );
+  expect(conflictReply.status).toBe(409);
+  expect(await conflictReply.json()).toMatchObject({
+    error: {
+      code: "RETENTION_CHANGED",
+      message: "最新の保存計画を再確認してください。",
+    },
+  });
   const condition = {
     kind: "preserve",
     basis: "user_specified",
@@ -372,6 +392,8 @@ it("enforces the state and cleanup scope split and reuses Project state and rete
   const selection = { revisionIds: [oldRevision] };
   const protection = { revisionId: oldRevision, protected: true };
   const denied: [string, string, string, object?][] = [
+    [stateWrite.token, "GET", "/output-retention"],
+    [stateRead.token, "PATCH", "/output-retention", { change: "release-all" }],
     [stateWrite.token, "GET", "/document-state"],
     [stateRead.token, "PATCH", "/document-state/conditions", conditions],
     [render.token, "POST", "/document-state/adoption", adoption],
@@ -1123,6 +1145,26 @@ describe("render ticket admission", () => {
     },
   );
 
+  it("keeps administrative wildcard keys out of ordinary history, creation and ticket renewal", async () => {
+    const f = fixture({ maxStorage: 100, maxQueue: 20 });
+    const key = insertKey(f, "service", ["admin:*"], "admin");
+    for (const [method, path] of [
+      ["GET", "jobs"],
+      ["GET", "projects"],
+      ["POST", "render-tickets"],
+      ["POST", "jobs/example/ticket"],
+    ] as const) {
+      const response = await f.app.request("/internal/v1/" + path, {
+        method,
+        headers: { Authorization: "Bearer " + key.token },
+      });
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({
+        error: { code: "INSUFFICIENT_SCOPE" },
+      });
+    }
+  });
+
   it("keeps a queued Job and its replay accessible only to the active successor of its original key", async () => {
     const f = fixture({ maxStorage: 100, maxQueue: 20 });
     const { database, service, tickets, apiKeys } = f;
@@ -1172,6 +1214,18 @@ describe("render ticket admission", () => {
       role: "owner",
     } as const;
     const rotated = actions.rotate(owner, original.id);
+    for (const [token, detailAccess] of [
+      [independent.token, "different_connection"],
+      [sameOwner.token, "different_connection"],
+      [rotated.apiKey, "available"],
+    ] as const) {
+      const account = await f.app.request("/internal/v1/jobs?status=queued", {
+        headers: { Authorization: "Bearer " + token },
+      });
+      expect(await account.json()).toMatchObject({
+        items: [{ id: jobId, detailAccess }],
+      });
+    }
     const history = async (token: string) => {
       const response = await f.app.request(
         `/internal/v1/projects/${projectId}/revisions/${revisionId}/jobs`,
@@ -1476,7 +1530,24 @@ describe("render ticket admission", () => {
     }
     updateScopes.run('["render:read:own"]', successor.id);
     expect(database.worker.subjectState(jobId)).toBeUndefined();
-    expect((await renew()).status).toBe(200);
+    const renewed = await renew();
+    expect(renewed.status).toBe(200);
+    const readOnly = ((await renewed.json()) as { jobTicket: string })
+      .jobTicket;
+    const tools = localOperationAvailability(["render:read:own"], true);
+    for (const operation of ["cancel", "delete"] as const) {
+      expect(tools[operation + "_render"]).toMatchObject({
+        status: "missing_scope",
+        missingScopes: ["render:create"],
+      });
+      for (const token of [jobTicket, readOnly])
+        await expect(
+          tickets.verify(token, operation, jobId),
+        ).rejects.toMatchObject({ code: "TICKET_SCOPE_MISSING", status: 403 });
+    }
+    await expect(
+      tickets.verify(readOnly, "download", jobId),
+    ).resolves.toMatchObject({ scopes: ["status", "download"] });
     updateScopes.run('["render:create","render:read:own"]', successor.id);
     expect(
       database.serviceAccounts.setStatus(
@@ -1982,8 +2053,9 @@ function insertKey(
   f: ReturnType<typeof fixture>,
   serviceAccountId: string,
   scopes = ["render:create", "render:read:own"],
+  kind: "render" | "admin" = "render",
 ) {
-  const key = f.apiKeys.create("render");
+  const key = f.apiKeys.create(kind);
   f.database.apiKeys.insert({
     id: key.id,
     serviceAccountId,

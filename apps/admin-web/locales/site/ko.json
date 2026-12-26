@@ -47,7 +47,7 @@
   "convertInBrowser": "브라우저에서 변환",
   "downloadClient": "클라이언트 다운로드",
   "readGuides": "사용법 보기",
-  "getStarted": "시작하기",
+  "getStarted": "변환 방법 선택",
   "homeSignIn": "브라우저에서 사용할 때는 관리자가 안내한 계정으로 로그인합니다.",
   "webApp": "브라우저 사용법",
   "aiIntegrations": "AI 연동",
@@ -112,7 +112,7 @@
   "renderProblem": "변환을 사용할 수 없을 수 있습니다",
   "otherProblem": "일부 서비스를 사용할 수 없을 수 있습니다",
   "disconnected": "연결이 끊겼습니다. 마지막 업데이트",
-  "reconnected": "다시 연결되었습니다",
+  "reconnected": "다시 연결됨",
   "expired": "로그인이 만료되었습니다",
   "afterLogin": "로그인하면 이전 페이지로 돌아갑니다.",
   "missingPage": "URL을 확인하세요. 페이지가 이동하거나 삭제되었을 수 있습니다.",
@@ -121,5 +121,5 @@
   "renderStopped": "렌더링이 중지되었거나 상태를 확인할 수 없습니다.",
   "configError": "로그인 방법을 확인할 수 없습니다. 관리자에게 문의하세요.",
   "identityProvider": "ID 공급자",
-  "installHeading": "CLI 설치"
+  "installHeading": "명령줄 클라이언트 설치"
 }

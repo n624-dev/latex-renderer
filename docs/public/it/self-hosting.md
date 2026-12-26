@@ -6,8 +6,8 @@ description: Scegli una configurazione supportata, prepara l’host e installa i
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "cb8fddea89ec"
-translatedFrom: "1dc566373d49"
+revision: "af82214c5d36"
+translatedFrom: "905c947f481a"
 ---
 
 ## Opzioni di installazione {#現在の提供状況}
@@ -200,10 +200,17 @@ La configurazione iniziale prepara l’ambiente di compilazione. Per aggiungere 
 
 | Impostazione | Valore consigliato |
 | --- | --- |
-| Image | `latest` (per un tag con data fissa, scegline uno compatibile con la tua architettura) |
-| Languages | `collection-langenglish`, `collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off (disattivato per impostazione predefinita) |
+| Metodo di selezione | `latest` (per un tag con data fissa, scegline uno compatibile con la tua architettura) |
+| Lingua | `collection-langenglish`, `collection-langjapanese` |
+| Aggiornamenti automatici ordinari | `weekly` |
+
+**Metodo di selezione → Data** · **Versione** `2026-12-03-r2` (`-r2`–`-r99`). Gli aggiornamenti ordinari passeranno alla modalità manuale. Solo una data senza suffisso consente di creare in locale un’immagine mancante. L’opzione è attiva per impostazione predefinita. Con `operator.managerBuilder=true` è necessaria un’immagine di base pubblicata.
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- `n624-latex admin tex status` · `current.debianSnapshot`
+- `n624-latex admin tex history` · `n624-latex admin tex operation <id>`
+
+Scegli `daily`, `weekly`, `monthly` o `manual` per gli aggiornamenti ordinari. I tag settimanali e mensili restano fissi. Attivando separatamente gli aggiornamenti di sicurezza, autorizzi le correzioni firmate anche in modalità manuale o con un’immagine bloccata. Consulta la gravità e le correzioni proposte con `n624-latex admin tex status` e la cronologia con `n624-latex admin tex history`.
 
 - Dal pacchetto pubblico su GHCR viene scaricata solo l’**immagine di base** priva di lingue, fissata al digest. Il server costruisce un’**immagine di esecuzione** con le lingue scelte e il codice attuale del renderer. Se esiste un’immagine locale con la stessa configurazione, viene riutilizzata. Le immagini di esecuzione non vengono pubblicate all’esterno.
 - La build continua anche se chiudi il browser. Controlla poi l’ambiente attivo e le lingue nell’amministrazione. Se il download fallisce, verifica la connessione HTTPS a `ghcr.io` e la compatibilità dell’architettura.

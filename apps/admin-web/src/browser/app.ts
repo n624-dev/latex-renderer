@@ -1,5 +1,6 @@
 import { finishSignOut } from "./login-link.js";
 import { installDialogTriggers } from "./dialogs.js";
+import { installFonts } from "./app/fonts-page.js";
 import { installStorage } from "./app/storage-page.js";
 import { synchronizeDisplayLocale } from "../browser-locale.js";
 import {
@@ -17,6 +18,7 @@ import { loadJobs } from "./app/job-list.js";
 import {
   type AppBrowserConfig,
   appLanguage,
+  appMessage,
   setAppMessages,
 } from "./app/messages.js";
 import { installProjects } from "./app/projects-page.js";
@@ -35,6 +37,46 @@ export function installApp(
 ): Promise<void> {
   setAppMessages(config.messages);
   clearCsrfToken();
+  // Keep unsaved editor state in place while the service is stopped.
+  const request = fetcher;
+  let notice: HTMLDialogElement | undefined;
+  let initialized = false;
+  function pause() {
+    if (notice) return;
+    notice = document.createElement("dialog");
+    notice.textContent = appMessage("emergencyStop");
+    notice.addEventListener("cancel", (event) => event.preventDefault());
+    document.body.append(notice);
+    notice.showModal();
+    const check = async () => {
+      try {
+        const response = await request("/auth/config", { cache: "no-store" });
+        await response.body?.cancel();
+        if (
+          response.ok &&
+          response.headers.get("X-Renderer-Access") === "open"
+        ) {
+          if (!initialized) location.reload();
+          notice?.remove();
+          notice = undefined;
+          return;
+        }
+      } catch {
+        // Keep the notice until the server confirms access.
+      }
+      window.setTimeout(() => void check(), 5000);
+    };
+    window.setTimeout(() => void check(), 5000);
+  }
+  fetcher = async (input, init) => {
+    const response = await request(input, init);
+    if (
+      response.status === 503 &&
+      response.headers.get("X-Renderer-Error") === "LOCKDOWN"
+    )
+      pause();
+    return response;
+  };
   const startup = establishSession(fetcher)
     .then(async (authenticated) => {
       if (!authenticated) return;
@@ -49,7 +91,7 @@ export function installApp(
       );
       if (selected === false) return;
       const page = document.body.dataset.appPage;
-      if (page === "projects" || page === "storage") {
+      if (page === "projects" || page === "storage" || page === "fonts") {
         installDialogTriggers();
       }
       if (
@@ -110,6 +152,13 @@ export function installApp(
       if (
         (typeof __APP_BROWSER_PAGE__ === "undefined" ||
           __APP_BROWSER_PAGE__ === "all" ||
+          __APP_BROWSER_PAGE__ === "fonts") &&
+        page === "fonts"
+      )
+        installFonts(fetcher, authenticated.isAdmin);
+      if (
+        (typeof __APP_BROWSER_PAGE__ === "undefined" ||
+          __APP_BROWSER_PAGE__ === "all" ||
           __APP_BROWSER_PAGE__ === "environment") &&
         page === "environment"
       )
@@ -135,7 +184,12 @@ export function installApp(
         );
       }
     })
-    .catch((error: unknown) => showInitialLoadError(document, error));
+    .then(() => {
+      initialized = true;
+    })
+    .catch((error: unknown) => {
+      if (!notice) showInitialLoadError(document, error);
+    });
   document.querySelector("#app-logout")?.addEventListener("click", () => {
     void fetcher("/auth/logout", {
       method: "POST",

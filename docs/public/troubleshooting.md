@@ -4,9 +4,9 @@ category: 問題解決・安全性
 title: 問題解決
 description: ログイン、インストール、変換、ダウンロードで止まったときの確認手順です。
 navOrder: 60
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "59b55b859db2"
+revision: "c7ee2d57b70d"
 ---
 
 ## 確認する順序
@@ -14,6 +14,10 @@ revision: "59b55b859db2"
 1. **[稼働状況](/status/)を確認する**：サービス全体で障害やメンテナンスが発生していないか確認します。
 2. **既存のジョブ状態を確認する**：すでに変換を実行した場合は、新しく作り直さずに同じジョブを開きます（Web では**履歴**、CLI では `n624-latex jobs get <jobId>`）。
 3. **エラー診断とログを見る**：Web では結果画面の「診断」、CLI では `.render/errors.json` と詳細な `.render/compile.log` を確認します。
+
+管理画面の[通知](/admin/notifications/)で未解決の問題と履歴を確認できます。メニューの数字は未解決で未読の件数です。各通知のリンクで対応する画面を開けます。「全員の既読にする」を選んでも問題は解決済みになりません。
+
+管理者は `n624-latex admin notifications list` または `n624-latex admin` の `notifications` で未解決の通知を確認できます。履歴は `--all` を付けて表示します。`n624-latex admin notifications get ID` で詳細を確認し、`n624-latex admin notifications seen ID --yes` で全員の既読にできます。復旧を確認すると自動で閉じます。バックアップ通知は所有者だけに表示されます。
 
 ## 代表的な問題
 

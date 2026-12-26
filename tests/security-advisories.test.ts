@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   advisoryAffects,
+  selectAndPrepareCandidate,
   bindAdvisoryPlatforms,
   validateAdvisoryProgress,
   advisoryHoldBranch,
@@ -169,6 +170,59 @@ describe("signed advisory catalog", () => {
       }),
     ).rejects.toThrow("Signature verification failed");
     expect(await readdir(directory)).toEqual([]);
+  });
+
+  it("accepts optional signed severity and rejects unrecognized values", () => {
+    for (const severity of [
+      "CRITICAL",
+      "HIGH",
+      "MEDIUM",
+      "LOW",
+      "UNKNOWN",
+      undefined,
+    ]) {
+      const value = { ...catalog, advisories: [{ ...advisory, severity }] };
+      expect(
+        parseAdvisoryCatalog(JSON.stringify(value)).advisories[0]?.severity,
+      ).toBe(severity);
+    }
+    for (const severity of [null, "critical", "", 1])
+      expect(() =>
+        parseAdvisoryCatalog(
+          JSON.stringify({
+            ...catalog,
+            advisories: [{ ...advisory, severity }],
+          }),
+        ),
+      ).toThrow("severity");
+  });
+
+  it("ranks a same-snapshot revision first without authorizing an unsigned alternative", async () => {
+    const other = "sha256:" + "3".repeat(64);
+    const prepare = vi.fn((digest: string) =>
+      digest === other
+        ? Promise.reject(new Error("validation failed"))
+        : Promise.resolve(digest),
+    );
+    await expect(
+      selectAndPrepareCandidate(
+        [fixedDigest, other],
+        prepare,
+        () => Promise.resolve(),
+        undefined,
+        {
+          date: "2026-12-03",
+          registry: () => ({
+            tags: () => Promise.resolve(["2026-12-03", "2026-12-03-r2"]),
+            manifest: (tag) =>
+              Promise.resolve({
+                digest: tag.endsWith("r2") ? other : affectedDigest,
+              }),
+          }),
+        },
+      ),
+    ).resolves.toBe(fixedDigest);
+    expect(prepare.mock.calls).toEqual([[other], [fixedDigest]]);
   });
 
   it("verifies an affected-only snapshot advisory without treating unknown Base identities as fixed", async () => {

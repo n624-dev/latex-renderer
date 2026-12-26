@@ -3,18 +3,33 @@ import { z } from "zod";
 import {
   createRenderTicketRequestSchema,
   createSourceTicketRequestSchema,
+  JobStatusSchema,
   hasNulCharacter,
   projectDisplayNameSchema,
+  projectRetentionQuerySchema,
+  projectRetentionUpdateSchema,
   projectFinalVersionUpdateSchema,
   projectIdSchema,
   projectRevisionIdSchema,
+  fontCheckSchema,
+  fontDiagnosisSchema,
+  fontExportSchema,
+  fontIdsSchema,
   renderEngineSchema,
   renderOutputsSchema,
   type RenderApiScope,
 } from "@latex-renderer/contracts";
-import { ProjectOperations } from "@latex-renderer/database";
+import {
+  ProjectOperations,
+  ProjectOutputRetention,
+  revisionFontIds,
+} from "@latex-renderer/database";
 import {
   downloadProjectSource,
+  checkFonts,
+  checkFontSelection,
+  fontStoreForRequest,
+  requireFontId,
   listSourceDownloads,
   readSourceDownload,
   jobArchiveResponse,
@@ -58,6 +73,7 @@ export const attachProjectRevisionRequestSchema = z.strictObject({
   originalFilename,
   outputs: renderOutputsSchema,
   engine: renderEngineSchema.optional(),
+  fontIds: fontIdsSchema.optional(),
 });
 export const renderProjectRevisionRequestSchema = z.strictObject({
   outputs: renderOutputsSchema.unwrap().optional(),
@@ -122,6 +138,130 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
       deps.storageRoot,
       resourceLimits,
       deps.maxUserStorageBytes,
+    );
+  }
+  r.post("/fonts/check", async (c) => {
+    const owner = actor(c.req.header("Authorization"), "render:fonts:read");
+    actor(c.req.header("Authorization"), "render:project:read");
+    fontStoreForRequest(deps, owner, "read");
+    const input = parse(
+      fontCheckSchema,
+      await c.req.json().catch(() => undefined),
+    );
+    return c.json(await checkFonts(deps, sourceStore(), owner, input));
+  });
+  function fontAuthorization(
+    header: string | undefined,
+    owner: ReturnType<typeof actor>,
+    pack: boolean,
+  ) {
+    const token = parseBearer(header);
+    return () => {
+      const current = deps.apiKeys.authenticate(token, "render:fonts:write", {
+        recordUsage: false,
+      });
+      if (pack)
+        deps.apiKeys.authenticate(token, "render:fonts:share", {
+          recordUsage: false,
+        });
+      if (
+        current.userId !== owner.userId ||
+        current.serviceAccountId !== owner.id
+      )
+        throw new AppError("FORBIDDEN", "Font is missing or unavailable", 403);
+    };
+  }
+  r.post("/fonts/import", async (c) => {
+    const header = c.req.header("Authorization");
+    const owner = actor(header, "render:fonts:share");
+    actor(header, "render:fonts:write");
+    const store = fontStoreForRequest(deps, owner, "upload");
+    return c.json(
+      await store.importPack(
+        owner.userId,
+        c.req.raw,
+        fontAuthorization(header, owner, true),
+      ),
+      201,
+    );
+  });
+  r.post("/fonts/export", async (c) => {
+    const owner = actor(c.req.header("Authorization"), "render:fonts:share");
+    actor(c.req.header("Authorization"), "render:fonts:write");
+    const input = parse(
+      fontExportSchema,
+      await c.req.json().catch(() => undefined),
+    );
+    return fontStoreForRequest(deps, owner, "write").exportPack(
+      owner.userId,
+      input.fontIds,
+      c.req.raw.signal,
+    );
+  });
+  r.post("/fonts/diagnose", async (c) => {
+    const owner = actor(c.req.header("Authorization"), "render:fonts:share");
+    actor(c.req.header("Authorization"), "render:fonts:write");
+    const input = parse(
+      fontDiagnosisSchema,
+      await c.req.json().catch(() => undefined),
+    );
+    return c.json(
+      await fontStoreForRequest(deps, owner, "write").diagnose(
+        owner.userId,
+        input.repair,
+      ),
+    );
+  });
+  r.get("/fonts", (c) => {
+    const owner = actor(c.req.header("Authorization"), "render:fonts:read");
+    return c.json(
+      fontStoreForRequest(deps, owner, "read").page(
+        owner.userId,
+        c.req.query("cursor"),
+        pageSize(c.req.query("pageSize"), { defaultSize: 20, maxSize: 50 }),
+      ),
+    );
+  });
+  r.get("/fonts/:id", (c) => {
+    const owner = actor(c.req.header("Authorization"), "render:fonts:read");
+    return c.json(
+      fontStoreForRequest(deps, owner, "read").inspect(
+        owner.userId,
+        requireFontId(c.req.param("id")),
+      ),
+    );
+  });
+  r.post("/fonts", async (c) => {
+    const header = c.req.header("Authorization");
+    const owner = actor(header, "render:fonts:write");
+    const store = fontStoreForRequest(deps, owner, "upload");
+    return c.json(
+      await store.uploadStream(
+        owner.userId,
+        c.req.raw,
+        fontAuthorization(header, owner, false),
+      ),
+      201,
+    );
+  });
+  for (const action of ["share", "disable", "delete"] as const) {
+    const method = action === "delete" ? "DELETE" : "POST";
+    r.on(
+      method,
+      action === "delete" ? "/fonts/:id" : "/fonts/:id/" + action,
+      (c) => {
+        const owner = actor(
+          c.req.header("Authorization"),
+          action === "share" ? "render:fonts:share" : "render:fonts:write",
+        );
+        const id = requireFontId(c.req.param("id") ?? "");
+        fontStoreForRequest(deps, owner, "write").change(
+          owner.userId,
+          id,
+          action,
+        );
+        return c.json({ id, action });
+      },
     );
   }
   mountAuthoringRoutes(r, deps, service, sourceStore, actor, resourceLimits);
@@ -251,6 +391,19 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
     sourceDownload(c, "archive"),
   );
   r.get("/sources/downloads/:sourceId/file", (c) => sourceDownload(c, "file"));
+  r.get("/jobs", (c) =>
+    c.json(
+      projects.history(
+        actor(c.req.header("Authorization"), "render:read:own"),
+        {
+          cursor: c.req.query("cursor"),
+          limit: pageSize(c.req.query("pageSize")),
+          status: parse(JobStatusSchema.optional(), c.req.query("status")),
+          retentionHours: deps.artifactRetentionHours,
+        },
+      ),
+    ),
+  );
   r.get("/projects", (c) =>
     c.json(
       projects.list(actor(c.req.header("Authorization"), "render:read:own"), {
@@ -296,6 +449,32 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
     projects.delete(owner, id);
     return c.json({ id, deleted: true });
   });
+  const outputRetention = new ProjectOutputRetention(
+    deps.database,
+    deps.artifactRetentionHours,
+  );
+  r.get("/projects/:id/output-retention", (c) =>
+    c.json(
+      outputRetention.get(
+        actor(c.req.header("Authorization"), "render:project:state:read"),
+        parse(projectId, c.req.param("id")),
+        parse(projectRetentionQuerySchema, c.req.query()).cursor,
+      ),
+    ),
+  );
+  r.patch("/projects/:id/output-retention", async (c) =>
+    c.json(
+      await outputRetention.update(
+        actor(c.req.header("Authorization"), "render:project:state:write"),
+        parse(projectId, c.req.param("id")),
+        parse(
+          projectRetentionUpdateSchema,
+          await c.req.json().catch(() => undefined),
+        ),
+        deps.storageRoot,
+      ),
+    ),
+  );
   r.get("/projects/:id/final-version", (c) =>
     c.json(
       projects.finalVersion(
@@ -399,7 +578,10 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
   r.post("/projects/:id/revisions", async (c) => {
     const owner = actor(c.req.header("Authorization"), "render:create"),
       id = parse(projectId, c.req.param("id")),
-      input = parse(attachProjectRevisionRequestSchema, await c.req.json()),
+      input = parse(
+        attachProjectRevisionRequestSchema,
+        checkFontSelection(await c.req.json()),
+      ),
       revision = projects.attachRevision(owner, {
         projectId: id,
         sourceId: input.sourceId,
@@ -408,6 +590,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
         originalFilename: input.originalFilename,
         outputs: input.outputs,
         engine: input.engine,
+        fontIds: input.fontIds,
       });
     return c.json(
       {
@@ -418,6 +601,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
         entrypoint: revision.entrypoint,
         outputs: projects.renderOutputs(revision),
         engine: revision.engine,
+        fontIds: revisionFontIds(deps.database, revision.id),
       },
       201,
     );
@@ -514,7 +698,7 @@ export function createInternalV1Router(deps: InternalApiDependencies): Hono {
         400,
       );
     const parsed = createRenderTicketRequestSchema(maxUploadBytes).safeParse(
-      await c.req.json(),
+      checkFontSelection(await c.req.json()),
     );
     if (!parsed.success)
       throw new AppError("INVALID_REQUEST", "Ticket request is invalid", 400);

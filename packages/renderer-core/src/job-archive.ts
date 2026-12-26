@@ -162,7 +162,7 @@ function requireJobOutputs(
   );
   if (
     Date.parse(expiresAt) <= Date.now() &&
-    !database.artifacts.isFinalJob(job.id)
+    !database.artifacts.hasKeptOutputs(job.id)
   )
     throw outputsUnavailable();
 }

@@ -6,8 +6,8 @@ description: Valitse tuettu kokoonpano, valmistele palvelin ja ota käyttöön p
 navOrder: 63
 updated: "2026-12-26"
 since: "v1.2.0"
-revision: "772ce2581aa5"
-translatedFrom: "1dc566373d49"
+revision: "70420c72fa8d"
+translatedFrom: "905c947f481a"
 ---
 
 ## Asennusvaihtoehdot {#現在の提供状況}
@@ -200,10 +200,17 @@ Alkumääritys valmistelee käännösympäristön. Lisää kieliä tai vaihda Te
 
 | Asetus | Suositusarvo |
 | --- | --- |
-| Image | `latest` (jos käytät päivättyä tunnistetta, valitse arkkitehtuurillesi sopiva) |
-| Languages | `collection-langenglish`, `collection-langjapanese` |
-| Automatic image update | On |
-| Base local build fallback | Off (oletuksena pois käytöstä) |
+| Valintatapa | `latest` (jos käytät päivättyä tunnistetta, valitse arkkitehtuurillesi sopiva) |
+| Kieli | `collection-langenglish`, `collection-langjapanese` |
+| Tavalliset automaattiset päivitykset | `weekly` |
+
+**Valintatapa → Päivämäärä** · **Versio** `2026-12-03-r2` (`-r2`–`-r99`). Tavalliset päivitykset vaihtuvat manuaalisiksi. Puuttuvan levykuvan voi rakentaa paikallisesti vain pelkällä päivämäärällä. Asetus on oletuksena käytössä. Asetus `operator.managerBuilder=true` edellyttää julkaistua peruskuvaa.
+
+- `n624-latex admin tex apply --image 2026-12-03-r2 --language collection-langenglish collection-langjapanese --auto-update off --reason "2026-12-03-r2" --yes`
+- `n624-latex admin tex status` · `current.debianSnapshot`
+- `n624-latex admin tex history` · `n624-latex admin tex operation <id>`
+
+Valitse tavallisille päivityksille `daily`, `weekly`, `monthly` tai `manual`. Viikko- ja kuukausitunnisteet pysyvät samoina. Erikseen sallitut tietoturvapäivitykset voivat asentaa allekirjoitetun korjauksen myös käsikäyttötilassa tai kiinnitettyyn levykuvaan. `n624-latex admin tex status` näyttää vakavuuden ja ehdotetut korjaukset, `n624-latex admin tex history` historian.
 
 - Julkisesta GHCR-paketista ladataan vain kieletön **peruslevykuva**, jonka versio kiinnitetään tiivisteellä. Palvelin luo **ajonaikaisen levykuvan**, joka sisältää valitut kielet ja käännöspalvelun nykyisen koodin. Jos paikallisesti on jo samoilla asetuksilla tehty levykuva, se käytetään uudelleen. Ajonaikaisia levykuvia ei julkaista ulkopuolelle.
 - Rakennus jatkuu, vaikka suljet selaimen. Tarkista jälkeenpäin hallinnasta aktiivinen ympäristö ja kielet. Jos lataus epäonnistuu, tarkista HTTPS-yhteys kohteeseen `ghcr.io` ja arkkitehtuurin yhteensopivuus.

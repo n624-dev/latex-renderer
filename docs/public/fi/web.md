@@ -6,11 +6,13 @@ description: Tee PDF-tiedosto TeX-tiedostosta tai ZIP-arkistosta ja tarkastele a
 navOrder: 12
 updated: "2026-12-26"
 since: "v1.0.0"
-revision: "ba9e957c675e"
-translatedFrom: "558ed87fc42a"
+revision: "081be4c9d1ec"
+translatedFrom: "1fdb94c4ef7e"
 ---
 
 ## PDF-tiedoston luominen selaimessa {#ブラウザでpdfへ変換}
+
+**Hätäpysäytys** — Uudet pyynnöt, katselu ja lataukset estetään. Siirrot keskeytyvät. Käynnissä olevat työt palaavat jonoon, kunnes ylläpitäjä poistaa pysäytyksen. Lyhytkin pysäytys palauttaa esikatselut, PDF-tarkistukset ja asiakirjatestit jonoon.
 
 1. Avaa [verkkosovellus](/app/) ja kirjaudu sisään ylläpitäjän ilmoittamalla tavalla.
 2. Valitse tiedostot tai vedä ne sivulle.
@@ -22,9 +24,13 @@ translatedFrom: "558ed87fc42a"
    - Ennen lähetystä selain tarkistaa, puuttuuko tiedostoja. Jos tiedosto puuttuu, näet tiedoston ja rivin, jolla siihen viitataan. Valitse **Lisää tiedosto**, niin se lisätään odotettuun polkuun. Voit myös jatkaa muunnosta ilman sitä. Tarkistus ei välttämättä tunnista makroilla muodostettuja nimiä.
 4. Napsauta **Muunna PDF-muotoon**. Kun muunnos valmistuu, PDF ja sivujen esikatselut näkyvät tulossivulla.
 
+Valitse kansio tai ZIP ja paina **Lähetä muuntamatta**. Tilapäinen Source tallentuu ilman projektia tai työtä. Voit suodattaa historiaa tilan mukaan.
+
 Kolmen työn rajaan lasketaan myös työt, joiden tilaa ei tiedetä. Jos asiakirjoja on odottamassa, valitse yhteyden palattua **Lähetä uudelleen**. Selain jatkaa hyväksyttyjen töiden tilan tarkistamista.
 
 Jos haluat käyttää muuta käännösmoottoria kuin LuaLaTeXia, valitse se kohdasta **Kohde ja tulostusasetukset → Ladontamoottori**. [Renderöintiympäristöstä](/app/environment/) näet käytettävissä olevat moottorit ja sen, onko PDF, SVG ja SVG-kuvien sijainti tarkistettu. pLaTeX ja upLaTeX tarvitsevat palvelimelle japanin kielikokoelman.
+
+**[Lisäfontit](/app/fonts/)** — Anna lähetyksen yhteydessä versio, lisenssin nimi ja koko lisenssiteksti. Valitse fontit muunnosasetuksissa tai tallentaessasi versiota editorissa. Vain ylläpitäjät voivat jakaa fontteja. Vaatii LuaLaTeXin tai XeLaTeXin. Muuttuvat fontit vaativat LuaLaTeXin. Enintään 16 tiedostoa, yhteensä 64 MiB. Tallenna versio, niin fontit näkyvät seuraavassa esikatselussa. Nykyiset työt säilyttävät version. Käytöstä poisto estää uudet muunnokset. Työn tai tallennetun version käyttämää fonttia ei voi poistaa.
 
 ## Asiakirjan muokkaaminen selaimessa {#ブラウザーで文書を編集する}
 
@@ -57,6 +63,12 @@ Aluksi vain ensimmäisestä sivusta luodaan PNG-esikatselu. Muiden sivujen kuvat
 - **[Renderöintiympäristö](/app/environment/)** näyttää palvelimen LaTeX-paketit ja fontit, ja voit tehdä niistä hakuja.
 
 Historia päivittyy automaattisesti. PDF, esikatselu ja loki voivat vanhentua erikseen. Vanhentuneet muunnokset näkyvät historiatiedon vanhenemiseen asti. Poistetut muunnokset katoavat heti. Tarkista virhetilanteessa alkuperäinen viesti. Tallennetun version tiedosto- ja rivilinkki avaa editorin.
+
+Avaa muunnos historiasta. Tuotantotiedot näyttävät vaiheiden kestot ja merkitsevät asiakirjan ilmoittamat tiedostot ja fontit. JSON sisältää kaikki tiedot. Vertaa saman projektin kahta PDF-tiedostoa. Metatiedot, poimittu teksti ja sivukuvat tarkistetaan erikseen. Tarkistamattomia osia ei lasketa samoiksi. Avaa poikkeavat sivut molemmissa esikatseluissa.
+
+Omistaja näkee säilytyksen syyn ja määräajan muunnoksen ja projektin tiedoissa. Tarkista esikatselusta ennen tallennusta, kuinka moni tulos vanhenee heti.
+
+Avaa projekti uusia muunnoksia varten tai yksittäisen suojaamattoman tuloksen tiedot. Kirjoita kenttään **Säilytysaika (tuntia)** sallittu kokonaisluku tai valitse **Peri säilytysaika**. Tulos perii projektin säilytysajan. Tallennustilasivulla ei voi poistaa lopullisia versioita eikä erikseen säilytettyjä tuloksia.
 
 Kun tulos on vanhentunut, voit yrittää muunnosta uudelleen historiasta, jos alkuperäinen syöte ja työ ovat edelleen saatavilla ja sinulla on yhä oikeus muuntaa tiedostoja.
 
