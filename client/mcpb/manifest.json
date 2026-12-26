@@ -3,7 +3,7 @@
   "manifest_version": "0.4",
   "name": "latex-renderer-local",
   "display_name": "LaTeX Renderer Local",
-  "version": "1.9.0-rc.2",
+  "version": "1.9.0-rc.1",
   "description": "Render local LaTeX projects through LaTeX Renderer from Claude Desktop.",
   "long_description": "A local stdio MCP server for explicitly selected LaTeX files, directories, and ZIP projects. The server uploads source through the existing sandboxed renderer and downloads artifacts to the local machine.",
   "author": {
@@ -121,6 +121,22 @@
     {
       "name": "get_project_revision_cleanup_status",
       "description": "Read the result of a confirmed saved revision cleanup."
+    },
+    {
+      "name": "get_project_output_retention",
+      "description": "List retained Project outputs."
+    },
+    {
+      "name": "get_project_final_version",
+      "description": "Read the Project final version whose outputs are kept without expiry."
+    },
+    {
+      "name": "update_project_output_retention",
+      "description": "Preview a retention change and apply it after confirmation."
+    },
+    {
+      "name": "update_project_final_version",
+      "description": "Set, replace, or clear the Project final version after the user confirms the effect on earlier outputs."
     },
     {
       "name": "list_project_revision_files",

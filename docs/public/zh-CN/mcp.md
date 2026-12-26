@@ -4,10 +4,10 @@ category: AI 和 MCP
 title: 连接 ChatGPT 或 Claude
 description: 通过 OAuth 连接 Remote MCP，或通过 Local MCP 直接处理本地文件。
 navOrder: 45
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "d03a0cfc7a9f"
-translatedFrom: "796241a3a226"
+revision: "463e33a6f6a4"
+translatedFrom: "745e088246ea"
 ---
 
 ## 使用 Remote MCP 连接 {#通常はremote-mcpを使う}
@@ -40,6 +40,8 @@ translatedFrom: "796241a3a226"
 用 `render_project_revision` 渲染已保存的版本。即使成功也要查看 `get_render_diagnostics`，并按 `get_render_artifacts` 中的 `pageCount` 用 `get_render_preview` 检查所有页面。将 `projectId`, `revisionId`, `jobId` 传给 `get_project_revision_downloads` 获取 TeX ZIP 和已检查的 PDF。核对 SHA-256 和有效期。
 
 通过直连 Remote MCP，调用 `get_render_artifacts` 并传入 `sourceId`，还可用 `path` 指定相对于源文件根目录的路径，以获取自己拥有的单次渲染源 ZIP 或文件的交付信息。传入 `jobId` 也可以获取自己拥有的失败作业的源 ZIP。内容大小在内联限制以内时可使用资源 URI 读取，也可以作为源文件所有者登录浏览器并打开受保护的链接。请将返回的文件名和路径视为不可信数据。
+
+通过公共网关时，`get_render_artifacts` 也接受同样的 `sourceId` 和可选的 `path`。对于失败的作业，请传入作业中显示的 `sourceId`。下载链接会过期，需要时请再次调用该工具获取新链接。如果返回 `renderer_upgrade_required`，请更新所连接的 Renderer 及其代理。
 
 ### 恢复附件导入结果 {#添付の取り込み結果を確認する}
 
@@ -77,7 +79,7 @@ translatedFrom: "796241a3a226"
 > | 已保存的版本 | `list_project_revision_files`, `get_project_revision_file`, `get_project_revision_diff`, `get_project_revision_downloads` |
 > | 草稿 | `get_project_draft`, `open_project_draft`, `get_project_draft_file`, `apply_project_changes`, `render_project_draft`, `save_project_draft` |
 > | 文档要求和检查记录 | `get_project_document_state`, `update_project_document_conditions`, `adopt_project_revision`, `record_project_pdf_review`, `list_project_pdf_reviews` |
-> | 版本保留 | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status` |
+> | 版本保留 | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status`, `get_project_output_retention`, `update_project_output_retention`, `get_project_final_version`, `update_project_final_version` |
 > | 上传恢复和已启用的附件 | `get_source_upload_status`, `import_source_attachment`, `get_source_attachment_status` |
 > | 直连验证（仅限指定测试账号） | `verify_attachment_delivery_origin` |
 > | 检查         | `get_render_diagnostics`, `read_render_log`, `get_render_artifacts`, `get_render_manifest` |
@@ -98,8 +100,14 @@ translatedFrom: "796241a3a226"
 > - **预览与资源读取。** 起初仅生成第 1 页，通过 `get_render_preview` 或预览资源指定其他页面可按需生成。准备期间请重新请求同一作业的同一页。旧版已生成全部预览的作业仍可使用。`previewPages` 和 PDF 的 `pageCount` 表示总页数，输出列表只返回已生成文件的实际大小和 SHA-256。支持资源读取的客户端可获取完整 PDF、日志和 SVG。参见 [MCP 结果与资源](/zh-CN/docs/reference/#mcpの結果とresource)。
 > - **标准流程和环境查询。** 无需打开网页即可依次执行 `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` 或 `get_render_preview` → 修改输入版本 → `retry_render` 或重新渲染 → 读取资源。网页结果链接供人工查看。可用的引擎和输出格式可通过 `get_renderer_capabilities` 查看。默认引擎为 `lualatex`。查询宏包和字体时每次最多返回 50 条，只有还有后续结果时才返回游标。
 > - 用 `check_document_requirements` 的 `inspectEntrypoint` 查看静态候选项及标为 `unknown` 的行。以相同参数重复调用 `probe_document_requirements`。结果（`incompatible_engine`, `missing_import`, `not_checked`）取决于环境、引擎、输入和 `checkerVersion`。遇到 `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT` 请稍后重试。组合字符序列未检查。Local MCP 使用 `Prefer: document-requirements-evidence` 并接受旧版响应。
+> - `externalProcessing` 依据宏包文档说明常规用法是否需要 shell escape 或本服务不运行的其他程序（`depends_on_use`）。是否需要取决于所用选项和命令，与是否已安装无关。未核查的宏包显示 `not_checked`。质量报告完成后，用 `renderedPdf`（`jobId`、`pdfSha256`）可将所需字体与成品 PDF 中的字体名称进行比较，结果见 `renderedPdfFonts`。同时指定 `postScriptName` 时，可将 PDF 中没有的字体标为 `not_listed`。最终质量请查看页面确认。在 Local MCP 中比较还需要 `render:pdf:inspect` 权限。
 > - `get_render_preview_sheet` 最多排列四页。`locate_render_source` 以旋转和裁剪前的左上角为原点，单位为点。`compare_render_quality` 最多比较十二页。LuaLaTeX 的 `reproducibility` 可使用每次运行的开始时间（`latest`）或固定 UTC 时间（`fixed`）。在此选项推出之前创建的作业使用受理时间，仅重试 SVG 时也是如此。请查看清单中的 `workerObservations[].appliedReproducibility`。
+> - `get_render_manifest` — 查看输入、条件和各阶段的测量值。用 `limit` 指定数量，下一页将 `page.nextOffset` 传给 `offset`。 仅凭摘要无法保证复现。PDF 和 SVG 可能不同。
 > - **限流与错误。** 超出单个工具每分钟的上限时，`REMOTE_MCP_RATE_LIMIT`（状态 `429`）和重试秒数会同时出现在 `structuredContent` 与标准 `content` 中。其他用户的输入和作业按不存在处理。
+
+`get_project_revision_jobs` · `{"account":true,"status":"failed"}` — 可按状态筛选账户任务，包括一次性渲染，不含草稿预览。
+
+`create_project` · `idempotencyKey` — 若未收到响应，请在 24 小时内使用相同的名称和键重试。
 
 ### 各连接方式的权限 {#接続方式ごとの操作と権限}
 
@@ -156,6 +164,10 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 | `protect_project_revision` | 设置或取消保护 (`render:create`) |
 | `apply_project_revision_cleanup` | 移除已确认的引用并写入审计日志。查看保留原因。在 24 小时内用相同选择和 `planHash` 重发可恢复结果 (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | 在 24 小时内用 `projectId` 和 `planHash` 查看移除结果 (`render:project:read`) |
+| `get_project_output_retention` | [查看项目输出保留设置](/zh-CN/docs/projects/#project-output-retention) · `render:project:state:read` |
+| `update_project_output_retention` | `hours` 设置新任务的保留时间，`inherit` 恢复当前默认值。用 `target` 更改单个任务前，请检查 `plan.job`。缩短时间可能导致立即过期。 先预览并说明影响，确认后再带上 `planHash` 重发。取消保留可能导致输出立即过期。 `release-all` 取消所有单独保留。最终版本仍受保护。 · `render:project:state:write` |
+| `get_project_final_version` | 读取最终版本和 `selectionRevision` (`render:project:state:read`) |
+| `update_project_final_version` | 经用户确认后设置、更换或取消最终版本。原来的文件恢复原到期时间，可能被删除 (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | 读取共享草稿 (`render:draft:read`) |
 | `open_project_draft` / `apply_project_changes` / `save_project_draft` | 打开、编辑和保存草稿 (`render:draft:write`) |
 | `render_project_draft` | 预览共享草稿 (`render:create` + `render:draft:write`) |
@@ -180,7 +192,7 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 > - **单文档和多文档。** `render_project` 可一次处理单个文档。`entrypoint` 默认为 `main.tex`，`outputs` 默认为 `["pdf"]`，需要 SVG 时使用 `["pdf","svg"]`。用户指定多个主文档时，只调用一次 `upload_source`，使用返回的 `sourceId` 为每个文档分别调用 `create_render_job`。不得在用户未指定目标时自动编译目录下的全部 `.tex` 文件。
 > - **已保存的项目。** 保存版本时，应先调用 `upload_source`，再调用 `attach_project_revision`。也可以在不保存项目的情况下临时使用 `render_project`。
 > - **下载预览。** `download_render_artifacts` 默认只保存已生成的 PNG。确需更多页面时再指定，例如 `outputDirectory: "<job-output-directory>", previewPages: [2, 5]`。不会隐式生成全部页面。若等待预览失败，将保留现有的本地输出文件。
-> - **响应格式。** 各工具声明以对象为根的 `outputSchema`，返回供程序处理的 `structuredContent`（状态、输入 ID、作业 ID、输出路径、结构化错误等），并为旧版客户端返回简短的 TextContent。
+> - **响应格式。** 各工具声明以对象为根的 `outputSchema`，返回供程序处理的 `structuredContent`（状态、输入 ID、作业 ID、输出路径、结构化错误等），并为旧版客户端返回简短的 TextContent。为缩短列表，架构只列出嵌套字段的部分限制。服务器会检查所有限制。
 > - **破坏性操作。** 仅在用户明确要求时调用 `cancel_render` 和 `delete_render`。
 
 ## Local MCP 凭据 {#local-mcpの資格情報}
@@ -195,3 +207,23 @@ claude mcp add --scope user latex-renderer -- n624-latex mcp
 - 每次执行破坏性操作前确认具体内容，在 AI 客户端关闭不需要的工具（例如 Claude 的 Search and tools）。
 - 要断开连接，请在 AI 客户端的连接器设置中断开。若检测到刷新令牌被重复使用，系统会自动撤销整个授权。
 - 联系支持时仅提供作业 ID 和错误码，不要粘贴输入、PDF、令牌或原始日志。
+
+## 附加字体 {#追加フォント}
+
+使用 collection=registered 并省略 query 可列出用于 fontIds 的 ID。 `search_fonts` → `{"collection":"registered"}` (Local `render:fonts:read`, Remote `mcp:read`). 通过公共网关时，请在 `fontIds` 中使用同一连接返回的引用。
+
+渲染 Source 和保存修订版时使用 `fontIds`。编辑和草稿预览继承已保存的选择。MCP 无法上传字体。 附加字体需要 LuaLaTeX 或 XeLaTeX. 最多选择 16 种字体 (64 MiB).
+
+同一字体系列的 Regular 和 Bold 可使用不同文件。文件名和样式名不能重复，字重、倾斜或宽度至少有一项不同。可变字体不能与同系列其他字体混用。
+
+- Local — `create_render_job`, `render_project`
+- Remote — `create_render`
+- Local / Remote — `attach_project_revision`, `save_project_draft`
+
+检查字体依赖 · `search_fonts` → `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` / `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` → `report` (Local `render:fonts:read` + `render:project:read`, Remote `mcp:read`).
+
+`get_render_diagnostics` → `diagnostics.missingFonts`.
+
+用同一连接返回的 ID 指定 `fontId` 查看详情。 `search_fonts` → `{"collection":"registered","fontId":"…"}`
+
+可变字体请用 LuaLaTeX。不支持彩色字体。

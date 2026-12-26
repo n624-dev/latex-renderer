@@ -4,13 +4,15 @@ category: Własny serwer
 title: Tworzenie, weryfikowanie i odtwarzanie kopii zapasowych
 description: Czym różnią się kopie okresowe od punktów odzyskiwania aktualizacji, jak zweryfikować archiwum i odtworzyć dane.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "000237daacab"
-translatedFrom: "5919926de283"
+revision: "2e8e653f7059"
+translatedFrom: "afd16d46a53f"
 ---
 
 ## Zawartość kopii {#何が保存されるか}
+
+Zaplanowane kopie zapasowe zawierają oryginalne pliki PDF i SVG przechowywane długoterminowo. Po usunięciu plików roboczych pozostają one w istniejących kopiach do czasu ich wygaśnięcia.
 
 | Rodzaj | Zawartość | Zastosowanie |
 | --- | --- | --- |
@@ -23,8 +25,8 @@ translatedFrom: "5919926de283"
 
 ## Ręczne tworzenie kopii {#手動で作成する}
 
-1. Zaloguj się jako właściciel i otwórz **Administracja → System → Kopie zapasowe**.
-2. Kliknij **Utwórz kopię zapasową** i odśwież stronę, aby sprawdzić wynik usługi. W sekcji **Najnowsza lokalna kopia zapasowa** sprawdź nazwę i czas archiwum. **Wolne miejsce na kopie zapasowe** pokazuje wolne miejsce w lokalizacji docelowej.
+1. Zaloguj się jako właściciel i otwórz **[Administracja → Kopie zapasowe](/admin/backups/)**.
+2. Wybierz **Utwórz kopię zapasową** i potwierdź. Wynik pojawi się automatycznie. W sekcji **Najnowsza lokalna kopia zapasowa** sprawdź nazwę i czas archiwum. **Wolne miejsce na kopie zapasowe** pokazuje wolne miejsce w lokalizacji docelowej.
 3. Kliknij **Zweryfikuj najnowszą kopię** i w sekcji **Ostatnia weryfikacja** sprawdź nazwę pliku oraz czas. Na serwerze musi być dostępny klucz deszyfrujący.
 
 ### Tworzenie i sprawdzanie kopii z wiersza poleceń {#コマンドで作成-検証する}

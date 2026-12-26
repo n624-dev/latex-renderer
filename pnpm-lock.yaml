@@ -70,6 +70,9 @@ importers:
       ajv-formats:
         specifier: 3.0.1
         version: 3.0.1(ajv@8.20.0)
+      axe-core:
+        specifier: 4.14.1
+        version: 4.14.1
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -142,16 +145,9 @@ importers:
       hono:
         specifier: ^5.0.3
         version: 5.0.3
-      yazl:
-        specifier: ^3.3.1
-        version: 3.3.1
       zod:
         specifier: ^4.6.7
         version: 4.6.7
-    devDependencies:
-      '@types/yazl':
-        specifier: ^3.3.1
-        version: 3.3.1
 
   apps/admin-cli:
     dependencies:
@@ -597,6 +593,13 @@ importers:
       '@latex-renderer/zip-validation':
         specifier: workspace:*
         version: link:../zip-validation
+      yazl:
+        specifier: ^3.3.1
+        version: 3.3.1
+    devDependencies:
+      '@types/yazl':
+        specifier: ^3.3.1
+        version: 3.3.1
 
   packages/server-setup-core: {}
 
@@ -1684,6 +1687,10 @@ packages:
 
   asynckit@0.4.0:
     resolution: {integrity: sha512-Oei9OH4tRh0YqU3GxhX79dM/mwVgvbZJaSNaRk+bshkj0S5cfHcgYakreBjrHwatXKbz+IoIdYLxrKim2MjW0Q==}
+
+  axe-core@4.14.1:
+    resolution: {integrity: sha512-FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ==}
+    engines: {node: '>=4'}
 
   axios@1.23.0:
     resolution: {integrity: sha512-S/cGPf+AbgUwF3JU0/oGMEcYCKIcO7srHhHN+Y72g1cP/3pk/S0a7jF8plEXjc+d4QxmTshmK3m7tvSYnEYuCQ==}
@@ -3345,6 +3352,8 @@ snapshots:
   assertion-error@2.0.1: {}
 
   asynckit@0.4.0: {}
+
+  axe-core@4.14.1: {}
 
   axios@1.23.0(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2):
     dependencies:

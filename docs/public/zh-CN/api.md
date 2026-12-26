@@ -4,10 +4,10 @@ category: API
 title: 公开 API
 description: 通过 HTTP 上传 ZIP、查询转换状态并获取 PDF。
 navOrder: 70
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "5b619cf1ce3a"
-translatedFrom: "070c91d5af01"
+revision: "f7871258ad9f"
+translatedFrom: "87688deb4b33"
 ---
 
 ## 使用流程 {#利用の流れ}
@@ -50,19 +50,23 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
+| `GET` | `/api/v1/job-tickets/list` | 任务历史 (`render:read:own`) |
 | `GET` / `HEAD` | `/api/v1/health` | 检查网关是否响应。无需身份验证。HEAD 不返回正文 |
 | `GET` | `/api/v1/source-tickets` | 使用渲染 API 密钥读取当前 ZIP 限制 |
 | `POST` | `/api/v1/source-tickets` | 预约输入包或复用同一用户的已有 ZIP |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | 上传并验证输入 ZIP |
+| `GET` | `/api/v1/sources/downloads/list` | 按从新到旧的顺序列出单次渲染的源文件（`cursor`、`pageSize`） |
+| `GET` | `/api/v1/sources/downloads/{sourceId}` | 获取单次渲染源文件的状态、到期时间和文件列表 |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | 下载为单次渲染创建的源文件的原始 ZIP |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/file` | 使用 `path` 按原始字节下载单个文件 |
 | `POST` | `/api/v1/render-tickets` | 从已有输入创建作业、重试 SVG，或预约旧版单作业上传 |
 | `POST` | `/api/v1/job-tickets/{jobId}` | 为自有作业重新签发 `jobTicket` |
+| `GET` | `/api/v1/job-tickets/{jobId}/archive` | 以一个 ZIP 获取已结束作业的输出（`includeSource=true` 时附带源文件） |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | 在旧版单作业流程中直接上传 ZIP |
 | `GET` | `/api/v1/jobs/{jobId}` | 查询作业状态和错误信息 |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | 取消排队或处理中的作业 |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | 获取 PDF、日志、结构化错误和 SVG |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | 获取 `page-N.png` 页面预览 |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | 获取 `page-N.png` 页面预览（例如 `?dpi=300`） |
 | `DELETE` | `/api/v1/jobs/{jobId}` | 将已结束的作业标记为待删除 |
 | `GET` / `POST` | `/api/v1/projects` | 列出或创建已保存的项目 |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | 查看项目详情与版本历史、重命名或删除项目（隐藏记录） |
@@ -76,6 +80,16 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 | `GET` | `/api/v1/environment/profiles` | 读取写作配置及其验证状态 |
 | `POST` | `/api/v1/environment/packages/check` | 检查指定宏包是否已安装 |
 | `GET` | `/api/v1/environment/packages/search` | 搜索宏包名称 |
+| `GET` | `/api/v1/fonts` | 列出字体 (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/check` | 检查字体依赖 (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/import` | 导入字体包 (仅限管理员 · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/export` | 导出字体包 (仅限管理员 · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/diagnose` | 检查字体存储 (仅限管理员 · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts` | 上传字体 (`render:fonts:write`) |
+| `GET` | `/api/v1/fonts/{fontId}` | 查看字体详情 (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/{fontId}/share` | 与所有人共享（仅管理员） (`render:fonts:share`) |
+| `POST` | `/api/v1/fonts/{fontId}/disable` | 禁用字体 (`render:fonts:write`) |
+| `DELETE` | `/api/v1/fonts/{fontId}` | 删除字体 (`render:fonts:write`) |
 | `POST` | `/api/v1/environment/fonts/check` | 检查指定字体是否已安装 |
 | `GET` | `/api/v1/environment/fonts/search` | 搜索字体名称 |
 | `POST` | `/api/v1/environment/requirements/check` | 将文档要求与 Runtime 进行比较 |
@@ -94,6 +108,8 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 | `GET` | `/api/v1/projects/{projectId}/document-state` | 读取条件、采用状态以及可选的修订版本更改历史 |
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | 在预期版本上替换条件 |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | 设置或清除已采用的修订版本 |
+| `GET` | `/api/v1/projects/{projectId}/output-retention` | [查看项目输出保留设置](/zh-CN/docs/projects/#project-output-retention) · `render:project:state:read` |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | 先预览并说明影响，确认后再带上 `planHash` 重发。取消保留可能导致输出立即过期。 `release-all` 取消所有单独保留。最终版本仍受保护。 · `render:project:state:write` |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | 读取自有项目的最终版本和保留的输出文件 |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | 设置、替换或清除确切的最终作业。清除后恢复其原有的过期时间 |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | 列出或记录项目的 PDF 审阅 |
@@ -104,13 +120,23 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 | `GET` | `/api/v1/projects/{projectId}/revision-cleanup/status` | 通过查询参数 `planHash`，可在清理后 24 小时内查看哪些修订版本已删除。结果不存在或已过期时返回 `{"cleanup":null}` |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/source.zip` | 下载已保存的原始 Source ZIP |
 
+`Prefer: render-production-v1`
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — 查看输入、条件和各阶段的测量值。用 `limit` 指定数量，下一页将 `page.nextOffset` 传给 `offset`。
+- `POST /api/v1/pdf-inspections/compare` — 用任务 ID 和 PDF 的 SHA-256 指定两份检查报告，分别比较元数据、正文和页面图像。 仅凭摘要无法保证复现。PDF 和 SVG 可能不同。
+
 > [!DETAILS] 已保存项目的 API 及维护模式下的行为
 >
 > - **共享草稿预览。** 使用具有 `render:create` 和 `render:draft:write` 权限的 API 密钥发送 `version`。获取所返回 `jobId` 的令牌后，同一用户可以读取预览的状态和输出文件。共享预览的令牌没有取消或删除权限。
 > - **项目参数。** 列表、详情和作业历史使用 `cursor` 和 `pageSize` 分页。保存版本（`POST .../revisions`）时，发送 `sourceId`、`entrypoint`（相对 `.tex` 路径）、`displayName`、`originalFilename` 和 `outputs`。若项目、输入和入口相同，会复用已有版本。渲染版本（`POST .../render`）必须提供长度为 16 至 200 个字符的 `Idempotency-Key`。省略 `outputs` 时沿用该版本的初始设置。
 > - **维护模式限制**
 >   - `reject-new-jobs`：可查看、重命名和删除项目，保存版本并准备输入。不能创建新作业。
->   - `read-only` 或 `lockdown`：禁止修改项目，也禁止预约、上传、修订输入和创建引用。已预约的上传也会在发布前再次检查维护模式，若不再允许，则不会标记为完成。
+>   - `read-only` — 允许查看。禁止修改项目和写入源文件，包括已预约的上传。
+>   - `lockdown` (`503 LOCKDOWN`) — 拒绝新请求、查看和下载，并中断传输。正在运行的渲染任务会返回队列，等待管理员解除暂停。即使只暂停片刻，预览生成、PDF 检查和文档测试也会返回队列。
+
+`GET /api/v1/job-tickets/list?status=failed&pageSize=20` — 可按状态筛选账户任务，包括一次性渲染，不含草稿预览。 下一页 — `cursor=nextCursor`.
+
+`POST /api/v1/projects` · `Idempotency-Key` — 若未收到响应，请在 24 小时内使用相同的名称和键重试。 `409 IDEMPOTENCY_CONFLICT` (`displayName`).
 
 ## 下载为单次渲染创建的源文件 {#単発sourceのダウンロード}
 
@@ -121,6 +147,8 @@ OpenAPI 定义见[预约与作业创建（gateway.openapi.yaml）](/openapi/gate
 下载单个文件时，将文件在 ZIP 中的完整相对路径进行 URL 编码后作为查询参数 `path` 的值，并保留原始拼写和大小写。两个接口均以附件形式返回内容，并提供 SHA-256 `Content-Digest`、带引号的十六进制 SHA-256 `ETag`，以及以字节为单位的 `X-Source-Download-Size`。下载的 ZIP 可以重新上传。
 
 源文件不存在、无权访问或指定文件缺失时返回 `404`。`409 SOURCE_NOT_READY` 表示上传尚未完成。`410` 通过 `SOURCE_EXPIRED`、`SOURCE_DELETED` 和 `SOURCE_ARCHIVE_UNAVAILABLE` 分别表示已过期、已删除和归档缺失或未通过完整性验证。`429 SOURCE_DOWNLOAD_LIMIT` 表示所有者或服务的并行下载数已达上限。请在一次传输结束后重试。
+
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` 会将已结束作业的输出和原始源文件（`source.zip`）放入同一个 ZIP。只需使用拥有该作业且具有 `render:read:own` 权限的渲染 API 密钥，不需要 `jobTicket`。省略 `includeSource` 时，ZIP 只包含输出。仅包含仍在保留期内的输出，预览和日志可能比 PDF 更早过期。服务器会在开始传输前检查所有文件，只要有一个不可用，整个请求就会失败。作业仍在运行时返回 `409 JOB_NOT_FINISHED`，输出不可用时返回 `410 ARTIFACT_NOT_AVAILABLE`。如果连接提前中断，ZIP 不完整，请丢弃并重试。
 
 ## 创建作业 {#ジョブ作成}
 
@@ -253,6 +281,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | 删除中、已删除或已过期 | 必要时重新创建 |
 
 ### 输出保留期与下载保护 {#render-retention}
+
+一次性任务的输出被自动清理后，只要 Source 和任务历史仍可用，就能重试。
 
 新作业的产物从 PDF 发布时间起计算保留期限，单次渲染默认保留 7 天，项目修订渲染默认保留 30 天。未记录发布时间时以完成时间或最后更新时间为准。到期后，即使磁盘文件仍待清理，也不能开始新下载。Web、API、渲染器和 Remote MCP 均遵循此规则。在过期前开始的下载、ZIP 获取和 MCP 读取仅在传输期间自动续订防删除保护，完成或断开后释放。异常退出时，保护自上次续订起 5 分钟后到期。如果续订失败，传输中止，不会恢复已过期的输出。
 
@@ -418,3 +448,30 @@ Content-Length: <ZIP size in bytes>
 >     data=data,
 > ).raise_for_status()
 > ```
+
+## 附加字体 {#追加フォント}
+
+上传后仅本人可用。只有管理员能共享自己的字体。其他用户可通过 TeX 读取原文件，因此只能共享允许再分发的字体。
+
+`GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
+
+`POST /api/v1/fonts` · `application/octet-stream` · TTF/OTF/TTC/OTC ≤ 32 MiB · `licenseText` ≤ 64 KiB.
+依次发送一行 UTF-8 JSON、LF 和字体原始字节。将总字节数填入 Content-Length。
+
+```json
+{"filename":"Example.ttf","version":"1.0","licenseName":"OFL","licenseText":"…"}
+```
+
+渲染 Source 和保存修订版时使用 `fontIds`。编辑和草稿预览继承已保存的选择。MCP 无法上传字体。 附加字体需要 LuaLaTeX 或 XeLaTeX. 最多选择 16 种字体 (64 MiB). `"fontIds": ["font_…"]`
+
+同一字体系列的 Regular 和 Bold 可使用不同文件。文件名和样式名不能重复，字重、倾斜或宽度至少有一项不同。可变字体不能与同系列其他字体混用。
+
+检查字体依赖 · `POST /api/v1/fonts/check` · `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` / `{"projectId":"project_…","revisionId":"revision_…"}` → `items`, `candidates`, `unavailable`, `truncated`.
+
+`GET /api/v1/job-tickets/{jobId}/diagnostics` · `Prefer: diagnostics-fonts` → `diagnostics.missingFonts`.
+
+仅限管理员 · `/fonts/export` `{"fontIds":["font_…"]}` → `application/octet-stream` → `/fonts/import` (≤ 16, 32 MiB). `/fonts/diagnose` `{}` → `plan` → `{"repair":"…"}` (清理过期上传).
+
+请确认许可允许在服务器上使用、嵌入和共享。每次上传一个文件，不要打包。
+
+可变字体请用 LuaLaTeX。不支持彩色字体。 `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.

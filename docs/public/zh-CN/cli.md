@@ -4,13 +4,19 @@ category: CLI
 title: 通过 CLI 转换文档并获取结果
 description: 在终端编译 TeX，下载 PDF、日志和页面预览。
 navOrder: 30
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "90f69e722ca4"
-translatedFrom: "d54355b9417a"
+revision: "e8575bf38a29"
+translatedFrom: "919bc134d8dc"
 ---
 
 在 `main.tex` 所在目录运行 `n624-latex main.tex`，即可将 PDF 保存到同一目录。首次使用请参见[安装 CLI](/zh-CN/docs/client/)配置连接。
+
+在终端中运行不带参数的 `n624-latex`，或运行 `n624-latex menu` (`latex-render menu`)。输入数字选择操作，按 Esc 或 Ctrl+C 返回或退出。切换连接仅对本次会话有效。确认删除或替换时，按回车取消。使用 `--json` 或重定向输入或输出时不会打开菜单。
+
+从列表选择 Project、保存版本、Job 或 Source。选择“更多”翻页。可按状态筛选账户任务，包括一次性渲染，不含草稿预览。选择 Source 可查看文件。上次选择或新建的项目排在首位，切换连接后清空选择。
+
+修改草稿或文档要求时，菜单会显示并使用当前版本。如有冲突，请先比较并合并两份内容再重试。渲染或试渲染后，可查看状态、下载结果或查看错误。清理时，选择保存版本并确认要删除和保留的内容。
 
 ## 身份验证 {#認証}
 
@@ -129,8 +135,10 @@ Git，即可在其他设备上使用相同的引擎。
 
 要上传 ZIP 或获取包含日志、预览及 SVG 的完整输出，请使用 `render` 子命令。
 
+在`render`或`projects save`中使用`--engine xelatex`。默认使用 LuaLaTeX。`projects render`在当前运行环境中使用已保存的引擎。`jobs get`显示`runtimeDigest`，若环境有变化，还会显示`previousRuntimeDigest`。
+
 ```sh
-n624-latex render [directory-or-zip] [--entrypoint main.tex] [--output .render] [--open] [--svg]
+n624-latex render [directory-or-zip] [--engine xelatex] [--entrypoint main.tex] [--output .render] [--open] [--svg]
 ```
 
 **示例**
@@ -156,6 +164,15 @@ n624-latex render --source source_... --entrypoint reports/a.tex --output .rende
 n624-latex render --source source_... --entrypoint reports/b.tex --output .render/b
 ```
 
+还可以查看已上传输入包的到期时间和文件列表，并保存原始 ZIP 或单个文件。如果已有同名文件，命令会停止而不覆盖。已保存项目的修订版本请使用 `projects source`。
+
+```sh
+n624-latex source list
+n624-latex source get <sourceId>
+n624-latex source download <sourceId> --output .render/source
+n624-latex source download <sourceId> --file main.tex --output .render/source
+```
+
 > [!DETAILS] 输出清理、排除规则和重复上传
 >
 > - 请使用专用的输出目录。客户端会在上传文件或提交任务前检查目标位置，保存时再次检查。客户端会复制其他文件的内容并替换整个目录。由于 inode 会改变，请重新启动文件监视程序。客户端不接受硬链接数大于 1 的文件。在 POSIX 系统上，替换后的目录权限为 0700。如果文件系统支持，客户端会恢复文件时间戳，但精度可能会降低。
@@ -168,12 +185,15 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 可通过 CLI 管理和重新转换服务器上的项目和修订版本，同一用户的 Web、API、MCP 及其他 API 密钥也可访问。临时使用 `render` 或 `source upload` 无需创建项目。
 
+`projects create <name> --idempotency-key <key>` — 若未收到响应，请在 24 小时内使用相同的名称和键重试。
+
 ```sh
 n624-latex projects list
 n624-latex projects create <name>
-n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
+n624-latex projects save <projectId> ./project --engine xelatex --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
+n624-latex projects source <projectId> <revisionId> --output .render
 n624-latex projects render <projectId> <revisionId>
 n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
@@ -183,6 +203,61 @@ n624-latex projects delete <projectId> --yes
 - **`render`** 从已保存的版本创建作业。只有指定 `--svg` 才会覆盖该版本的输出设置。如果未收到提交响应，请在 24 小时内使用相同选项和错误中显示的 `--idempotency-key` 重复执行命令。要请求新作业，请使用新密钥。
 - **`list`、`get` 和 `jobs`** 可用 `--cursor` 获取下一页。
 - **`delete`** 将项目从列表中隐藏，已有作业不会被立即彻底删除。
+
+### 共享草稿 {#cli-draft}
+
+使用 `show` 返回的版本。将 UTF-8 文本下载到新文件，在本地编辑后成对提交草稿路径和本地文件。用返回的版本预览或保存。如有冲突，请另存一份并先合并。
+
+```sh
+n624-latex draft open <project-id>
+n624-latex draft show <project-id>
+n624-latex draft get <project-id> <version> main.tex --output local.tex
+n624-latex draft put <project-id> <version> main.tex local.tex --yes
+n624-latex draft render <project-id> <new-version>
+n624-latex draft save <project-id> <new-version> <name>
+```
+
+### 文档要求 {#cli-requirements}
+
+`edit` 需要完整的 `conditions.entries` 数组及版本（未设置时为 0）。`check` 需要运行环境检查请求。
+
+- `entries.json` — `[{"kind":"purpose","basis":"user_specified","text":"A4"}]`
+- `check.json` — `{"engine":"lualatex","requirements":[{"kind":"package","name":"amsmath"}]}`
+
+```sh
+n624-latex requirements show <project-id>
+n624-latex requirements edit <project-id> <version> entries.json --yes
+n624-latex requirements check ./check.json
+```
+
+### 渲染功能、宏包和字体 {#cli-renderer}
+
+```sh
+n624-latex renderer capabilities
+n624-latex renderer packages search <query>
+n624-latex renderer packages check <name>
+n624-latex renderer fonts search <query>
+n624-latex renderer fonts check <name>
+```
+
+### 更改输出保留设置 {#project-output-retention}
+
+`hours` 设置新任务的保留时间，`inherit` 恢复当前默认值。用 `target` 更改单个任务前，请检查 `plan.job`。缩短时间可能导致立即过期。
+
+[查看项目输出保留设置](/zh-CN/docs/projects/#project-output-retention). 先预览并说明影响，确认后再带上 `--plan-hash` 重发。取消保留可能导致输出立即过期。 `release-all` 取消所有单独保留。最终版本仍受保护。
+
+```sh
+n624-latex projects retention <project-id>
+n624-latex projects set-retention <project-id> hours --hours 48
+n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
+n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> latest [--immediate]
+n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
+n624-latex projects set-retention <project-id> pin <revision-id> <job-id>
+n624-latex projects set-retention <project-id> release <revision-id> <job-id>
+n624-latex projects set-retention <project-id> release-all
+n624-latex projects set-retention <project-id> release-all --plan-hash <planHash>
+```
 
 ### 项目最终版本 {#project-final-version}
 
@@ -195,20 +270,47 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 
 [项目最终版本](/zh-CN/docs/projects/#project-final-version)
 
-## 作业操作 {#ジョブ操作}
+### 查看存储用量并清理版本 {#revision-cleanup}
 
 ```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** 显示源文件、产物和预留空间的大小，使用各源文件的版本、草稿和作业，以及账户上限。它不测量实际磁盘用量。
+- **`plan-cleanup`** 只检查所选版本，不删除任何内容。`reasons` 为空的版本可以删除。`estimatedSourceBytes` 是以后可以释放的空间。`sharedSourceBytes` 会保留，因为其他版本、草稿或作业仍在使用相同的源文件。
+- **会保留的版本。** 最新版本、已采用的版本、用 `protect` 保护的版本、有 PDF 检查记录的版本、草稿的起始版本，以及作业历史仍在引用的版本，都不能删除。
+- **`cleanup`** 需要与计划相同的版本及其 `planHash`。如果此后引用或保护发生变化，则不删除任何版本并显示原因。文件空间在保存期限和备份保护结束后释放。24 小时内可用 `cleanup-status` 查看结果。
+- **权限。** 查看和计划需要 `render:project:read`，`cleanup` 需要 `render:project:delete`，更改保护需要 `render:create`。
+
+## 作业操作 {#ジョブ操作}
+
+`jobs list` · `render:read:own` · 下一页 — `--cursor <nextCursor>`
+
+```sh
+n624-latex jobs list --status failed --page-size 20 --json
 n624-latex jobs get <jobId>
+n624-latex jobs manifest <jobId> --limit 25 --offset 0 --json
+n624-latex jobs compare <jobId1> <pdfSha2561> <jobId2> <pdfSha2562> --json
 n624-latex jobs cancel <jobId>
 n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
+- `jobs manifest` (`render:read:own`) — 查看输入、条件和各阶段的测量值。用 `--limit` 指定数量，下一页将 `page.nextOffset` 传给 `--offset`。
+- `jobs compare` (`render:pdf:inspect`) — 用任务 ID 和 PDF 的 SHA-256 指定两份检查报告，分别比较元数据、正文和页面图像。 仅凭摘要无法保证复现。PDF 和 SVG 可能不同。
+
 - **下载与等待。** 操作作业时，CLI 使用 API 密钥更新短期令牌。`jobs download` 在作业完成后替换输出文件。若等待期间中断或失败，原有文件会保留。`delete` 仅适用于已结束的作业。
+- **同时保存输入包。** `jobs download --include-source` 除输出文件外，还会将原始输入 ZIP 保存为 `<sourceId>.zip`。如果无法获取输入包，命令会说明原因，并且不保存任何文件。
 - **重试整个作业。** `jobs retry` 使用已结束作业的输入、入口文件、引擎和输出格式将新作业加入队列。输入必须仍然保留，并且该作业的有效渲染密钥（包括轮换后的后继密钥）需具有 `render:create` 权限。在 24 小时内重复使用相同的作业 ID 和 `--idempotency-key`，可取回同一个新作业。密钥由 16–200 个 ASCII 字母、数字、`.`、`_`、`:` 或 `-` 组成，并以字母或数字开头。如果省略密钥，CLI 会自动生成，并在无法确认提交时于错误中显示。使用 `--json` 时，结果包含 `jobId`、`retryOfJobId` 和当前 `status`。退出码 `0` 表示已接受或重复请求成功，`1` 表示 CLI 或 API 错误，`130` 表示提交期间按下了 Ctrl+C。请用新 ID 运行 `jobs get` 检查作业是否完成。
 - **操作时限。** 上传、渲染和下载合计时限为 30 分钟。此后服务器仍可能继续处理已接受的作业。请使用同一作业 ID 通过 `jobs get` 或 `jobs download` 继续操作。
 - **获取更多 PNG 预览。** 默认只生成第 1 页。常规下载仅获取已生成的 PNG。指定 `--preview-page 2 5` 可生成相应页面，验证大小和 SHA-256 后保存。此操作不会重新编译 PDF，也不会延长保留期。
@@ -244,3 +346,36 @@ n624-latex doctor --json
 ```
 
 成功和失败时的结构及退出码见 [CLI JSON 格式](/zh-CN/docs/reference/#cliのjson形式)。
+
+## 附加字体 {#追加フォント}
+
+上传后仅本人可用。只有管理员能共享自己的字体。其他用户可通过 TeX 读取原文件，因此只能共享允许再分发的字体。
+
+```sh
+n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt
+n624-latex fonts list --page-size 20 --json
+n624-latex fonts show <id>
+n624-latex render ./project --engine xelatex --font <id>
+n624-latex projects save <projectId> ./project --engine lualatex --font <id>
+```
+
+`--font <id>` — 按 ID 选择字体。可重复使用。 附加字体需要 LuaLaTeX 或 XeLaTeX. 最多选择 16 种字体 (64 MiB).
+
+同一字体系列的 Regular 和 Bold 可使用不同文件。文件名和样式名不能重复，字重、倾斜或宽度至少有一项不同。可变字体不能与同系列其他字体混用。
+`fonts list --cursor <nextCursor>` · `fonts disable <id>` · `fonts delete <id> --yes` · `fonts share <id> --yes`.
+
+- `render:fonts:read` — 查看字体列表和详情
+- `render:fonts:write` — 上传、禁用和删除字体
+- `render:fonts:share` — 与所有人共享（仅管理员）
+
+- 检查字体依赖 (`render:fonts:read` + `render:project:read`) · `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+- `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
+- 仅限管理员 (`render:fonts:write` + `render:fonts:share`)
+  - 导出字体包 · `fonts export pack.bin <id> [ids...]`
+  - 导入字体包 · `fonts import pack.bin`
+  - 检查字体存储 · `fonts diagnose` → `plan`
+  - 清理过期上传 · `fonts diagnose --repair <plan>`
+
+请确认许可允许在服务器上使用、嵌入和共享。每次上传一个文件，不要打包。
+
+可变字体请用 LuaLaTeX。不支持彩色字体。 `fonts show <id>` → `engines`.

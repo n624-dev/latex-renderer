@@ -2,6 +2,45 @@ import type { EditorCatalog } from "../messages.js";
 
 export default {
   messages: {
+    symbols: "Symbolen",
+    more: "Meer acties",
+    main: "Hoofdbestand",
+    appearance: "Thema",
+    view: "Weergave",
+    dismiss: "Annuleren",
+    add: "Toevoegen",
+    replace: "Vervangen",
+    checking: "Controleren",
+    checkingErrors: "Fouten zoeken",
+    errorCount: "Fouten {count}",
+    location: "{path} · regel {line}",
+    notSaved: "Niet opgeslagen",
+    saveFailed: "Concept opslaan mislukt.",
+    conflict: "Conflict",
+    conflictReason:
+      "Een ander tabblad of apparaat heeft het concept gewijzigd.",
+    retained: "Uw wijzigingen staan hier nog.",
+    shifted: "In een nieuwer concept kunnen regelnummers verschillen.",
+    revisionHint: "Slaat een nieuwe revisie op, los van automatisch opslaan.",
+    waitingPdf: "De vorige PDF blijft zichtbaar tijdens het compileren.",
+    previousPdf: "Compileren mislukt. Vorige PDF (concept {version}).",
+    signIn: "Opnieuw aanmelden",
+    signedOut: "Sessie verlopen.",
+    forbidden: "Geen toegang.",
+    recovered: "Weer verbonden",
+    resources: "Wachten op servercapaciteit",
+    missingMath: "Wiskundig scheidingsteken ontbreekt",
+    checkMath: "Controleer de $-tekens rond de formule.",
+    missingBrace: "Sluitaccolade ontbreekt",
+    extraBrace: "Extra sluitaccolade",
+    checkBraces: "Controleer de paren accolades.",
+    missingStart: "Begin van document ontbreekt",
+    checkStart:
+      "Controleer of \\begin{document} ontbreekt of er tekst voor staat.",
+    undefinedCommand: "Onbekende opdracht",
+    checkCommand: "Controleer de spelling en vereiste pakketten.",
+    original: "Oorspronkelijk bericht",
+    stopped: "TeX stopte na de onderstreepte tekst.",
     restoreUnsavedFailed:
       "Je wijzigingen konden niet worden hersteld. Probeer het opnieuw of sla een kopie op.",
     recoveryFile: "Bestand: {path}",
@@ -12,11 +51,15 @@ export default {
     openLatestDraft: "Nieuwste concept openen",
     currentServerFile: "Versie op de server",
     applyMyEdits: "Mijn wijzigingen toepassen op dit bestand",
-    conflictFileMissing: "Dit bestand ontbreekt in het huidige concept. Sla een kopie op om je wijzigingen te bewaren.",
-    conflictReviewHint: "Bekijk de gewijzigde regels. Als je de wijzigingen toepast, wordt het bestand vervangen door je bewerkte kopie.",
-    conflictChangedAgain: "Het concept is opnieuw gewijzigd voordat je wijzigingen werden toegepast. Laad de vergelijking opnieuw om de nieuwste versie te bekijken.",
+    conflictFileMissing:
+      "Dit bestand ontbreekt in het huidige concept. Sla een kopie op om je wijzigingen te bewaren.",
+    conflictReviewHint:
+      "Bekijk de gewijzigde regels. Als je de wijzigingen toepast, wordt het bestand vervangen door je bewerkte kopie.",
+    conflictChangedAgain:
+      "Het concept is opnieuw gewijzigd voordat je wijzigingen werden toegepast. Laad de vergelijking opnieuw om de nieuwste versie te bekijken.",
     reloadComparison: "Vergelijking opnieuw laden",
-    previewReload: "Na een serverupdate wordt de voorvertoning als PNG weergegeven. Sla je wijzigingen op voordat je de pagina herlaadt om de PDF-voorvertoning terug te krijgen.",
+    previewReload:
+      "Na een serverupdate wordt de voorvertoning als PNG weergegeven. Sla je wijzigingen op voordat je de pagina herlaadt om de PDF-voorvertoning terug te krijgen.",
     skipContent: "Naar de inhoud",
     appNavigation: "Appnavigatie",
     appRender: "Omzetten naar PDF",
@@ -74,8 +117,7 @@ export default {
     saving: "Opslaan…",
     saved: "Concept opgeslagen",
     unsaved: "Niet-opgeslagen wijzigingen",
-    conflict:
-      "Het concept is gewijzigd op een ander tabblad of apparaat. Bekijk het conflict om je wijzigingen te herstellen.",
+
     attachment: "Dit bestand is beschikbaar voor de compiler.",
     queued: "Wacht op compilatie",
     validating: "Invoerbestanden controleren",

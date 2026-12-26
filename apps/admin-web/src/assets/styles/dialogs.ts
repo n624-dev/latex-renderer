@@ -1,0 +1,25 @@
+export const dialogs = `
+/* Dialog */
+dialog { inline-size: min(28rem, calc(100% - 2rem)); max-block-size: calc(100dvh - 2rem); overflow: auto; padding: 1.25rem; border: var(--border); border-radius: var(--radius-lg); background: var(--bg); color: var(--text); box-shadow: var(--shadow-overlay); }
+dialog::backdrop { background: rgb(0 0 0 / 0.4); }
+/* The column never grows with its content, so only a code box scrolls sideways. */
+dialog form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+dialog .foot { display: flex; justify-content: flex-end; gap: 0.5rem; }
+dialog fieldset { display: grid; gap: 0.75rem; margin: 0; padding: 0; border: 0; }
+dialog legend { padding: 0; margin-block-end: 0.5rem; font-size: var(--font-sm); font-weight: 600; float: inline-start; inline-size: 100%; }
+dialog .inline { display: flex; align-items: end; gap: 0.5rem; } dialog .inline .field { flex: 1; }
+
+
+body:has(dialog[open]) { overflow:hidden; }
+dialog :focus-visible { scroll-margin-block:1rem; }
+dialog.wide { inline-size:min(54rem,100% - 2rem); }
+.dialog-heading,.dialog-actions { display:flex; align-items:flex-start; gap:var(--space-2); }
+.dialog-heading { margin-block-end:var(--space-3); }
+.dialog-heading h2 { flex:1; }
+.dialog-actions { flex-wrap:wrap; justify-content:flex-end; margin-block-start:var(--space-3); }
+.dialog-description { color:var(--text-muted); margin-block-end:var(--space-3); }
+.dialog-fields { align-items:start; }
+.dialog-json { max-height:65vh; }
+.credential { user-select:all; padding:var(--space-3); border-radius:var(--radius); background:var(--bg-subtle); }
+.admin-dialog[data-busy=true] .dialog-close { visibility:hidden; }
+`;

@@ -17,6 +17,24 @@ export function readBrowserAsset(name: BrowserAsset): string {
   return script;
 }
 
+/**
+ * Adds the only code a localized response has besides its built bundle: one
+ * call which passes the locale to the entry point as JSON data.
+ */
+export function startBrowserAsset(
+  name: LocalizedBrowserAsset | "admin-render",
+  entryPoint:
+    | "rendererAdminController.installAdmin"
+    | "rendererAdminRenderController.installAdminRender"
+    | "rendererAppController.installApp",
+  data: object,
+): string {
+  return `(() => {
+${readBrowserAsset(name)}
+void ${entryPoint}(${JSON.stringify(data)});
+})();\n`;
+}
+
 export function browserMessages(
   name: LocalizedBrowserAsset,
   catalog: Readonly<Record<string, string>>,

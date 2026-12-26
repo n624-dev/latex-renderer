@@ -1,6 +1,6 @@
 # Backup and restore
 
-Target RPO is 24 hours and target RTO is 4 hours for the MVP. `latex-renderer-backup.timer` creates a WAL-consistent SQLite snapshot, manifest, and encrypted archive. Render source/artifact trees are excluded by default because normal retention must remain enforceable. Audit export is independently encrypted and uploaded to append-only/off-host storage.
+Target RPO is 24 hours and target RTO is 4 hours for the MVP. `latex-renderer-backup.timer` creates a WAL-consistent SQLite snapshot, manifest, and encrypted archive. The archive includes saved Project Sources and retained Project PDF and SVG outputs. The existing `projectFinalArtifacts` list includes final, latest, all and individually retained outputs. A Job retained for two reasons contributes one copy. Temporary results, logs and previews are omitted. Audit export is independently encrypted and uploaded to append-only/off-host storage.
 
 ## Schedule
 
@@ -66,6 +66,8 @@ status 1. The server stores the last run beside the verification receipt at
 `/var/lib/latex-renderer-backup-verification/retention.json`.
 
 ## Off-host copies and recovery
+
+When the manifest contains `fonts`, restore the archive’s `fonts/` directory to `STORAGE_ROOT/fonts/` alongside the matching database while services are stopped. Restore storage ownership and read permissions for the worker. The encrypted archive includes private, shared and disabled font files. Restore verification checks each file against the database by size and SHA-256. See [Font storage](docs/font-manager.md).
 
 Keep 14 daily and 3 monthly encrypted generations off-host. Alert if no successful backup or audit export appears within 30 hours. Encryption recipients/keys and upload credentials are systemd credentials, never repository files.
 

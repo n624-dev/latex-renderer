@@ -9,10 +9,13 @@ import {
   localMcpRenderManifestPreference,
   localMcpManifestResourcesPreference,
   localMcpManifestStageDatesPreference,
+  fontDiagnosticsPreference,
+  localMcpProductionPreference,
   localMcpDiagnosticsLogDigestPreference,
   localMcpSplitPdfComparisonPreference,
   localMcpPdfComparisonDatesPreference,
   localMcpDocumentRequirementsPreference,
+  localMcpExternalProcessingPreference,
   localMcpCleanupRetentionPreference,
   storageDiagnosticsPreference,
   type RenderApiScope,
@@ -21,22 +24,27 @@ import {
   legacyProjectStorageUsage,
   mcpConnectionCapabilities,
   rendererApiAuthoringTools,
+  runtimeSearchInput,
   rendererApiAuthoringRoutes,
   rendererAuthoringRequestBytes,
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
 import {
   canRenderDraftPreview,
+  revisionFontIds,
   ProjectDocumentState,
   ProjectStorage,
+  requestedPreviewResolution,
   type ProjectActor,
 } from "@latex-renderer/database";
 import {
-  compareJobPdfInspections,
+  compareOwnedJobPdfs,
+  compareRenderedPdfFonts,
   inlineArtifactLimit,
   RendererArtifactReads,
   RendererDocumentEnvironment,
   DocumentRequirementInventory,
   RendererDrafts,
+  checkFontSelection,
   RendererEnvironment,
   RendererSavedSources,
   rendererCapabilities,
@@ -376,6 +384,7 @@ export function mountAuthoringRoutes(
       input.description,
       input.conditionsVersion,
       input.idempotencyKey,
+      input.fontIds,
     );
     return c.json({
       revision: {
@@ -385,6 +394,7 @@ export function mountAuthoringRoutes(
         revisionNumber: revision.revision_number,
         entrypoint: revision.entrypoint,
         engine: revision.engine,
+        fontIds: revisionFontIds(deps.database, revision.id),
         outputs: deps.database.projects.renderOutputs(revision),
       },
     });
@@ -482,10 +492,7 @@ export function mountAuthoringRoutes(
   });
   router.get(routes.search_packages.suffix, async (c) => {
     renderKey(c, scopes.search_packages);
-    const { query, cursor } = parse(
-      definitions.search_packages.inputSchema,
-      c.req.query(),
-    );
+    const { query, cursor } = parse(runtimeSearchInput, c.req.query());
     return c.json({
       search: await environment.searchPackages(query, Number(cursor ?? "0")),
     });
@@ -497,20 +504,27 @@ export function mountAuthoringRoutes(
   });
   router.get(routes.search_fonts.suffix, async (c) => {
     renderKey(c, scopes.search_fonts);
-    const { query, cursor } = parse(
-      definitions.search_fonts.inputSchema,
-      c.req.query(),
-    );
+    const { query, cursor } = parse(runtimeSearchInput, c.req.query());
     return c.json({
       search: await environment.searchFonts(query, Number(cursor ?? "0")),
     });
   });
   router.post(routes.check_document_requirements.suffix, async (c) => {
     const identity = renderKey(c, scopes.check_document_requirements);
-    const { engine, requirements, revision, authoringProfile } = parse(
-      definitions.check_document_requirements.inputSchema,
-      await json(c),
-    );
+    const { engine, requirements, revision, authoringProfile, renderedPdf } =
+      parse(definitions.check_document_requirements.inputSchema, await json(c));
+    const renderedPdfFonts =
+      renderedPdf &&
+      compareRenderedPdfFonts(
+        deps.database,
+        tickets.requireOwnedJob(
+          renderKey(c, scopes.get_render_quality_report),
+          renderedPdf.jobId,
+        ),
+        renderedPdf.pdfSha256,
+        retentionHours,
+        requirements,
+      );
     const { checkerVersion, items, ...result } =
       await documents.documentRequirements(
         {
@@ -523,14 +537,21 @@ export function mountAuthoringRoutes(
         revision,
         authoringProfile,
       );
-    if (c.req.header("Prefer") === localMcpDocumentRequirementsPreference)
-      return c.json({ ...result, checkerVersion, items });
-    return c.json({
+    const compared = {
       ...result,
+      ...(renderedPdfFonts && { renderedPdfFonts }),
+    };
+    const prefer = c.req.header("Prefer");
+    if (prefer === localMcpExternalProcessingPreference)
+      return c.json({ ...compared, checkerVersion, items });
+    const extended = prefer === localMcpDocumentRequirementsPreference;
+    return c.json({
+      ...compared,
+      ...(extended && { checkerVersion }),
       items: items.map((item) => {
-        if (!("uncheckedCodePoints" in item)) return item;
-        const legacy = { ...item };
-        delete legacy.uncheckedCodePoints;
+        const legacy: Record<string, unknown> = { ...item };
+        delete legacy.externalProcessing;
+        if (!extended) delete legacy.uncheckedCodePoints;
         return legacy;
       }),
     });
@@ -621,12 +642,16 @@ export function mountAuthoringRoutes(
         "Render diagnostics are unavailable",
         503,
       );
-    const { logSha256, ...diagnostics } = await artifactReads.diagnostics(
-      job,
-      stage,
-      offset,
-      limit,
-    );
+    const { logSha256, missingFonts, ...diagnostics } =
+      await artifactReads.diagnostics(job, stage, offset, limit);
+    if (c.req.header("Prefer") === fontDiagnosticsPreference)
+      return c.json({
+        diagnostics: {
+          ...diagnostics,
+          logSha256,
+          missingFonts: missingFonts ?? [],
+        },
+      });
     // Earlier Local clients parse the original diagnostics object strictly.
     if (c.req.header("Prefer") === localMcpDiagnosticsLogDigestPreference)
       return c.json({ diagnostics: { ...diagnostics, logSha256 } });
@@ -659,15 +684,23 @@ export function mountAuthoringRoutes(
   });
   router.get(`${jobRoute}/manifest`, async (c) => {
     const identity = renderKey(c, scopes.get_render_manifest);
-    const { jobId } = parse(definitions.get_render_manifest.inputSchema, {
-      ...c.req.query(),
-      jobId: c.req.param("jobId"),
-    });
+    const { jobId, ...page } = parse(
+      definitions.get_render_manifest.inputSchema,
+      {
+        ...jobQuery(c, ["offset", "limit"]),
+        jobId: c.req.param("jobId"),
+      },
+    );
     const readJob = () => tickets.requireOwnedJob(identity, jobId);
     const publicOrigin = deps.publicOrigin ?? deps.rendererPublicUrl;
     // Older Local MCP clients validate the original response with a strict schema.
     const prefer = c.req.header("Prefer");
+    const productionEvidence =
+      prefer === localMcpProductionPreference ||
+      page.offset !== undefined ||
+      page.limit !== undefined;
     if (
+      !productionEvidence &&
       prefer !== localMcpRenderManifestPreference &&
       prefer !== localMcpManifestResourcesPreference &&
       prefer !== localMcpManifestStageDatesPreference
@@ -691,8 +724,13 @@ export function mountAuthoringRoutes(
         publicOrigin,
         manifestInventory,
         {
-          resourceEvidence: prefer !== localMcpRenderManifestPreference,
-          stageDateEvidence: prefer === localMcpManifestStageDatesPreference,
+          ...page,
+          productionEvidence,
+          resourceEvidence:
+            productionEvidence || prefer !== localMcpRenderManifestPreference,
+          stageDateEvidence:
+            productionEvidence ||
+            prefer === localMcpManifestStageDatesPreference,
         },
       ),
     );
@@ -721,6 +759,8 @@ export function mountAuthoringRoutes(
           input.pdfSha256,
           input.pages,
           retentionHours,
+          undefined,
+          requestedPreviewResolution(input),
         ),
       );
     }
@@ -750,32 +790,29 @@ export function mountAuthoringRoutes(
       definitions.compare_render_quality.inputSchema,
       await json(c),
     );
-    const left = tickets.requireOwnedJob(identity, before.jobId);
-    const right = tickets.requireOwnedJob(identity, after.jobId);
-    const readJob = (jobId: string) => (jobId === left.id ? left : right);
-    const sources = sourceStore();
-    const { pdfMetadata, pageInfo, appliedDateComparison, ...legacy } =
-      compareJobPdfInspections(
-        deps.database,
-        before,
-        after,
-        ({ jobId, pdfSha256 }) =>
-          inspectJobPdf(deps.database, jobId, pdfSha256, {
-            readJob: () => readJob(jobId),
-            sources,
-            retentionHours,
-            request: false,
-            forComparison: true,
-          }),
-        readJob,
-      );
+    const result = compareOwnedJobPdfs(deps.database, before, after, {
+      readJob: (jobId) => tickets.requireOwnedJob(identity, jobId),
+      sources: sourceStore(),
+      retentionHours,
+    });
     const prefer = c.req.header("Prefer");
-    if (prefer === localMcpPdfComparisonDatesPreference)
+    const {
+      pdfMetadata,
+      pageInfo,
+      appliedDateComparison,
+      executionComparison,
+      ...legacy
+    } = result;
+    if (
+      prefer === localMcpPdfComparisonDatesPreference ||
+      prefer === localMcpProductionPreference
+    )
       return c.json({
         ...legacy,
         pdfMetadata,
         pageInfo,
         appliedDateComparison,
+        ...(prefer === localMcpProductionPreference && { executionComparison }),
       });
     if (prefer === localMcpSplitPdfComparisonPreference)
       return c.json({ ...legacy, pdfMetadata, pageInfo });
@@ -811,6 +848,7 @@ async function projectInput<T>(
   schema: z.ZodType<T>,
 ): Promise<T> {
   const input = await json(context);
+  if ("fontIds" in input) checkFontSelection(input);
   if (Object.hasOwn(input, "projectId"))
     throw new AppError(
       "INVALID_REQUEST",

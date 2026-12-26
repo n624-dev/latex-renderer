@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { jobTracker } from "../apps/admin-web/src/assets/app-script.js";
+import { jobTracker } from "../apps/admin-web/src/browser/app/job-access.js";
 
 const jobId = "job_0123456789abcdef0123456789abcdef";
 

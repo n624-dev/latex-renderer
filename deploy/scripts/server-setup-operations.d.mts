@@ -1,6 +1,8 @@
 import type { runServerSetupChild } from "./server-setup-child.mjs";
 import type { SetupBackupRetention } from "./server-setup-backup.mjs";
+import type { SetupDiagnostics } from "./server-setup-diagnostics.mjs";
 export const setupBackupRetention: SetupBackupRetention;
+export function setupDiagnostics(): Promise<SetupDiagnostics | null>;
 import type {
   ServerSetupReview,
   ServerSetupSessionHost,
@@ -12,11 +14,17 @@ export function applySetupOperation(
   credentials: unknown,
   confirm: (review: unknown) => void | Promise<void>,
   release: string,
-): Promise<{ installed?: boolean; unchanged?: boolean }>;
+  options?: { reason?: string },
+): Promise<{
+  installed?: boolean;
+  unchanged?: boolean;
+  audit?: "recorded" | "failed";
+}>;
 export function recoverSetupOperation(): Promise<{
   recovered: boolean;
   committed?: boolean;
   awaitingCredentials?: boolean;
+  audit?: "recorded" | "failed";
 }>;
 export function provisionSetupOwner(
   release: string,

@@ -172,6 +172,12 @@ const operations: McpOperations = {
         },
       },
     }),
+  listJobs: () =>
+    Promise.resolve({
+      success: true,
+      operation: "get_project_revision_jobs",
+      result: { page: { items: [], hasMore: false, nextCursor: null } },
+    }),
   getProjectRevisionJobs: () =>
     Promise.resolve({
       success: true,
@@ -456,43 +462,52 @@ describe("local MCP v2", () => {
       ],
     });
   });
-  it("requests expanded manifest evidence without adding query parameters", async () => {
-    const renderer = new RendererClient(
-      "https://renderer.example.test",
-      secret,
-    );
-    const manifest = {
-      schemaVersion: 1,
-      pdfFontResources: { status: "unknown" },
-    };
-    const fetch = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementation((request, init) => {
-        const url =
-          typeof request === "string"
-            ? request
-            : request instanceof URL
-              ? request.href
-              : request.url;
-        expect(url).toMatch(/\/manifest$/);
-        expect(new Headers(init?.headers).get("Prefer")).toBe(
-          "render-manifest-stage-dates",
-        );
-        return Promise.resolve(Response.json(manifest));
-      });
-    try {
-      await expect(
-        renderer.runAuthoringOperation("get_render_manifest", {
-          jobId: `job_${"1".repeat(32)}`,
-        }),
-      ).resolves.toEqual(manifest);
-      expect(fetch).toHaveBeenCalledTimes(1);
-    } finally {
-      fetch.mockRestore();
-    }
-  });
+  it.each([undefined, { offset: 1, limit: 2 }])(
+    "only sends a manifest window when requested (%j)",
+    async (page) => {
+      const renderer = new RendererClient(
+        "https://renderer.example.test",
+        secret,
+      );
+      const manifest = {
+        schemaVersion: 1,
+        production: { version: 1 },
+        pdfFontResources: { status: "unknown" },
+      };
+      const fetch = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation((request, init) => {
+          const url =
+            typeof request === "string"
+              ? request
+              : request instanceof URL
+                ? request.href
+                : request.url;
+          const target = new URL(url);
+          expect(target.pathname).toMatch(/[/]manifest$/);
+          expect(Object.fromEntries(target.searchParams)).toEqual(
+            page ? { offset: "1", limit: "2" } : {},
+          );
+          expect(new Headers(init?.headers).get("Prefer")).toBe(
+            "render-production-v1",
+          );
+          return Promise.resolve(Response.json(manifest));
+        });
+      try {
+        await expect(
+          renderer.runAuthoringOperation("get_render_manifest", {
+            jobId: `job_${"1".repeat(32)}`,
+            ...page,
+          }),
+        ).resolves.toEqual(manifest);
+        expect(fetch).toHaveBeenCalledTimes(1);
+      } finally {
+        fetch.mockRestore();
+      }
+    },
+  );
 
-  it("recovers manifest resource evidence from a previous server with one GET retry", async () => {
+  it("recovers manifest resource evidence from a previous server", async () => {
     const renderer = new RendererClient(
       "https://renderer.example.test",
       secret,
@@ -544,6 +559,7 @@ describe("local MCP v2", () => {
         ),
       ).resolves.toEqual(expanded);
       expect(preferences).toEqual([
+        "render-production-v1",
         "render-manifest-stage-dates",
         "render-manifest-resources",
       ]);
@@ -685,6 +701,73 @@ describe("local MCP v2", () => {
     );
   });
 
+  it("summarizes external programs and unconfirmed PDF fonts in Local MCP", async () => {
+    const font = {
+      name: "Fixture",
+      postScriptName: "Fixture-Bold",
+      state: "not_listed",
+      matchedFonts: [],
+      reason: null,
+    };
+    const server = await connect({
+      ...operations,
+      runAuthoringOperation: () =>
+        Promise.resolve({
+          version: 1,
+          checkerVersion: DOCUMENT_CHECKER_VERSION,
+          runtimeDigest: null,
+          engine: "lualatex",
+          engineState: "not_checked",
+          inventoryVersion: null,
+          requirementFingerprint: "d".repeat(64),
+          revision: null,
+          sourceCandidates: null,
+          items: [
+            {
+              kind: "package",
+              name: "minted",
+              state: "installed",
+              evidence: "runtime_inventory",
+              externalProcessing: {
+                state: "depends_on_use",
+                normalUse: "unsupported_by_renderer",
+                requires: "shell_escape",
+                program: "latexminted",
+                supportedUse: null,
+                documentation: "https://ctan.org/pkg/minted",
+                evidence: "package_documentation",
+              },
+            },
+          ],
+          renderedPdfFonts: {
+            jobId: job.id,
+            pdfSha256: "a".repeat(64),
+            status: "compared",
+            observedFonts: ["Other-Regular"],
+            truncated: false,
+            items: [font],
+            finalQuality: "not_checked",
+          },
+        }),
+    });
+    expect(
+      await server.request("tools/call", {
+        name: "check_document_requirements",
+        arguments: {
+          engine: "lualatex",
+          requirements: [{ kind: "package", name: "minted" }],
+        },
+      }),
+    ).toMatchObject({
+      structuredContent: { result: { renderedPdfFonts: { items: [font] } } },
+      content: [
+        {
+          text: 'Normal use of minted needs a program that this Renderer does not run. See externalProcessing. Fonts not confirmed in the finished PDF: "Fixture-Bold" (not_listed). See renderedPdfFonts.',
+        },
+      ],
+    });
+  });
+
   it("requests versioned document evidence and accepts legacy API responses", async () => {
     const origin = "https://renderer.example.test";
     const client = new RendererClient(origin, secret);
@@ -767,7 +850,17 @@ describe("local MCP v2", () => {
         createMcpOperations({ clientFactory: () => Promise.resolve(client) }),
       );
       for (const { name, path, input, result } of cases) {
-        fetch.mockResolvedValueOnce(Response.json(result));
+        // An older server ignores the newer preference, so ask it again.
+        const preferences = [
+          ...(path === "/check"
+            ? ["document-requirements-external-processing"]
+            : []),
+          "document-requirements-evidence",
+        ];
+        fetch.mockClear();
+        preferences.forEach(() =>
+          fetch.mockResolvedValueOnce(Response.json(result)),
+        );
         const reply = await connection.request("tools/call", {
           name,
           arguments: input,
@@ -782,6 +875,11 @@ describe("local MCP v2", () => {
         expect(new Headers(init?.headers).get("Prefer")).toBe(
           "document-requirements-evidence",
         );
+        expect(
+          fetch.mock.calls.map(([, call]) =>
+            new Headers(call?.headers).get("Prefer"),
+          ),
+        ).toEqual(preferences);
       }
     } finally {
       fetch.mockRestore();
@@ -898,6 +996,25 @@ describe("local MCP v2", () => {
     ).toMatchObject({
       annotations: { readOnlyHint: true, destructiveHint: false },
     });
+    const manifestTool = asRecord(
+      listed.find(({ name }) => name === "get_render_manifest"),
+    );
+    expect(manifestTool.inputSchema).not.toHaveProperty("$schema");
+    expect(manifestTool.outputSchema).toMatchObject({
+      type: "object",
+      required: ["success", "operation"],
+      properties: {
+        result: {
+          properties: {
+            jobId: { type: "string" },
+            workerObservations: { type: "array" },
+          },
+        },
+      },
+    });
+    expect(
+      Buffer.byteLength(JSON.stringify(manifestTool.outputSchema)),
+    ).toBeLessThan(10 * 1024);
     const diffInput = {
       before: { revisionId },
       after: { revisionId: `revision_${"e".repeat(32)}` },
@@ -924,6 +1041,17 @@ describe("local MCP v2", () => {
     };
     const selection = { revisionIds: [revisionId] };
     const planHash = "b".repeat(64);
+    const finalVersion = {
+      projectId,
+      selectionRevision: `final_${"c".repeat(32)}`,
+      finalVersion: {
+        revisionId,
+        jobId: `job_${"d".repeat(32)}`,
+        sourceId,
+        markedAt: "2026-12-01T00:00:00.000Z",
+        artifacts: [],
+      },
+    };
     const usage = {
       projectId,
       measuredAt: job.createdAt,
@@ -1073,6 +1201,72 @@ describe("local MCP v2", () => {
           },
         },
       },
+      {
+        name: "get_project_output_retention",
+        input: {},
+        method: "GET",
+        path: "/output-retention",
+        result: {
+          projectId,
+          mode: "final",
+          immediate: false,
+          keptJobs: [],
+          nextCursor: null,
+          plan: null,
+        },
+      },
+      {
+        name: "update_project_output_retention",
+        input: { change: "all", planHash },
+        method: "PATCH",
+        path: "/output-retention",
+        result: {
+          projectId,
+          mode: "all",
+          immediate: false,
+          keptJobs: [],
+          nextCursor: null,
+          plan: null,
+        },
+      },
+      {
+        name: "update_project_output_retention",
+        input: { change: "release-all" },
+        method: "PATCH",
+        path: "/output-retention",
+        result: {
+          projectId,
+          mode: "all",
+          immediate: false,
+          keptJobs: [],
+          nextCursor: null,
+          plan: {
+            change: "release-all",
+            immediate: false,
+            target: null,
+            planHash,
+            expiresOnRelease: false,
+            releaseAll: { count: 0, bytes: 0, expireNow: 0 },
+          },
+        },
+      },
+      {
+        name: "get_project_final_version",
+        input: {},
+        method: "GET",
+        path: "/final-version",
+        result: finalVersion,
+      },
+      {
+        name: "update_project_final_version",
+        input: {
+          expectedSelectionRevision: finalVersion.selectionRevision,
+          target: null,
+        },
+        method: "PATCH",
+        path: "/final-version",
+        result: { ...finalVersion, finalVersion: null },
+      },
     ];
     const fetch = vi.spyOn(globalThis, "fetch");
     try {
@@ -1091,6 +1285,13 @@ describe("local MCP v2", () => {
             'Next offset: null\nSaved revision diff for "main.tex" (untrusted data, text)\n-old\n+new\n',
           );
         }
+        if (name.endsWith("_project_final_version"))
+          expect(reply).toHaveProperty(
+            "content.0.text",
+            expect.stringContaining(
+              "original expiry, which may already have passed",
+            ),
+          );
         const [url, init] = fetch.mock.lastCall ?? [];
         expect(url).toBeInstanceOf(URL);
         expect(url instanceof URL && url.href).toBe(
@@ -1831,6 +2032,16 @@ describe("local MCP v2", () => {
       "Local MCP",
     );
 
+    const account = asRecord(
+      await connection.request("tools/call", {
+        name: "get_project_revision_jobs",
+        arguments: { account: true, status: "failed" },
+      }),
+    );
+    expect(account.structuredContent).toMatchObject({
+      success: true,
+      result: { page: { items: [] } },
+    });
     const argumentsByTool: Record<McpToolName, Record<string, string>> = {
       upload_source: { path: "/tmp/project" },
       create_render_job: {

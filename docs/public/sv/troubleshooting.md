@@ -4,10 +4,10 @@ category: Felsökning och säkerhet
 title: Felsökning
 description: Hitta orsaken till problem med inloggning, installation, konvertering och nedladdning.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "0b4865e7baa1"
-translatedFrom: "e5ae8bbeddd2"
+revision: "fa2a1a889c1b"
+translatedFrom: "a5c2ee9b8203"
 ---
 
 ## Börja här {#確認する順序}
@@ -15,6 +15,8 @@ translatedFrom: "e5ae8bbeddd2"
 1. **Kontrollera [tjänstens status](/status/)** för att se om ett allmänt avbrott eller underhåll pågår.
 2. **Kontrollera det befintliga jobbet.** Om konverteringen redan har startat, öppna samma jobb under **Historik** eller kör `n624-latex jobs get <jobId>` i CLI.
 3. **Läs diagnostik och logg.** På webben öppnar du diagnostiken på resultatsidan. I CLI, kontrollera `.render/errors.json` och den detaljerade loggen `.render/compile.log`.
+
+Administratörer kan köra `n624-latex admin notifications list` eller välja `notifications` i menyn `n624-latex admin`. Lägg till `--all` för historik. `n624-latex admin notifications get ID` visar detaljer. `n624-latex admin notifications seen ID --yes` markerar aviseringen som läst för alla. Den stängs när problemet är löst. Bara ägare ser aviseringar om säkerhetskopior.
 
 ## Vanliga problem {#代表的な問題}
 
@@ -47,7 +49,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **Målet används eller `OUTPUT_BUSY` visas.**
   Stäng visaren där utdatafilen är öppen eller vänta tills processen som skriver till samma mapp är klar och försök hämta igen.
 - **Resultatet har gått ut eller utrymmet är slut.**
-  Har resultatet gått ut, konvertera den sparade revisionen eller de lokala filerna på nytt. Har du nått din kvot, ta bort avslutade jobb som inte behövs. Är serverns disk full, meddela administratören.
+  Har resultatet gått ut, konvertera den sparade revisionen eller de lokala filerna på nytt. Har du nått din kvot, ta bort avslutade jobb som inte behövs. Är serverns disk full, meddela administratören. Du kan också [planera och ta bort sparade revisioner](/sv/docs/cli/#revision-cleanup) som du inte längre behöver.
 
 ## Lagring av renderingsutdata på en egen server {#output-storage}
 

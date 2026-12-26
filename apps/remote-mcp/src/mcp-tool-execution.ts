@@ -1,9 +1,13 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import type {
-  JobPdfTarget,
-  PdfCropRequest,
-  PdfSheetQuery,
+import {
+  previewFileName,
+  previewRelativePath,
+  type JobPdfTarget,
+  type PdfCropRequest,
+  type PdfSheetQuery,
+  type PreviewResolutionInput,
 } from "@latex-renderer/contracts";
+import { requestedPreviewResolution } from "@latex-renderer/database";
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import {
   localizedDiagnostic,
@@ -88,24 +92,25 @@ export async function executePreview(
   renders: RemoteRenderService,
   id: string,
   page: number,
+  size: PreviewResolutionInput = {},
 ): Promise<CallToolResult> {
   const operation = "get_render_preview" as const;
   try {
+    const resolution = requestedPreviewResolution(size),
+      path = previewRelativePath(page, resolution);
     renders.enforceRateLimit(identity.userId, operation, 30);
-    const artifact = await renders.artifact(
-        identity,
-        id,
-        `previews/page-${page}.png`,
-      ),
+    const artifact = await renders.artifact(identity, id, path),
       preview = {
         type: "preview",
-        filename: `page-${page}.png`,
+        filename: previewFileName(page, resolution),
         mimeType: artifact.mimeType,
         relativePath: artifact.relativePath,
         size: artifact.size,
         sha256: artifact.sha256,
         pageCount: null,
         resourceUri: `latex-renderer://jobs/${id}/preview/${page}`,
+        ...(resolution &&
+          renders.previewVariant(identity, id, page, resolution)),
       },
       output = { success: true, operation, result: { preview } };
     renders.auditToolCall(identity, operation, "success");
@@ -156,7 +161,7 @@ function toolFailure(
     structuredError = {
       ...safe,
       ...(message ? { message: mcpText(identity.locale, message) } : {}),
-      ...(quota && {
+      ...((quota || safe.code.startsWith("FONT_")) && {
         message: localizedDiagnostic(safe.message, identity.locale),
       }),
       ...(quota?.storageQuota && {
@@ -241,6 +246,7 @@ export async function executeCreateRender(
             entrypoint: input.entrypoint,
             outputs: input.outputs,
             engine: input.engine,
+            fontIds: input.fontIds,
             reproducibility: input.reproducibility,
           }
         : input.sourceId !== undefined
@@ -249,6 +255,7 @@ export async function executeCreateRender(
               entrypoint: input.entrypoint,
               outputs: input.outputs,
               engine: input.engine,
+              fontIds: input.fontIds,
               reproducibility: input.reproducibility,
             }
           : {
@@ -256,6 +263,7 @@ export async function executeCreateRender(
               entrypoint: input.entrypoint,
               outputs: input.outputs,
               engine: input.engine,
+              fontIds: input.fontIds,
               reproducibility: input.reproducibility,
             },
       input.idempotencyKey,

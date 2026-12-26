@@ -1,4 +1,15 @@
 export {
+  assertDistinctFontFaces,
+  pinnedFontIds,
+  revisionFontIds,
+} from "./font-selection.js";
+import { FontsRepository } from "./repositories/fonts.js";
+export type {
+  FontFace,
+  FontDeclaration,
+  FontVersion,
+} from "./repositories/fonts.js";
+export {
   PDF_INSPECTOR_VERSION,
   PDF_QUALITY_INSPECTOR_VERSION,
   pdfInspectionUploadDirectory,
@@ -12,6 +23,7 @@ export {
 } from "./repositories/document-probes.js";
 import { DocumentProbesRepository } from "./repositories/document-probes.js";
 import { PdfInspectionsRepository } from "./repositories/pdf-inspections.js";
+export { ProjectOutputRetention } from "./project-output-retention.js";
 export { ProjectStorage } from "./project-storage.js";
 export {
   ProjectDocumentState,
@@ -22,7 +34,23 @@ export {
   jobTicketCredential,
 } from "./job-credentials.js";
 export * from "./runtime-settings.js";
-export { draftRetentionPolicyRevisionKey } from "./repositories/settings.js";
+export {
+  lockdownGeneration,
+  requestGeneration,
+  maintenanceMode,
+  ordinaryRequest,
+  ordinaryUseAllowed,
+  requestSignal,
+  watchRequest,
+  assertRequestActive,
+} from "./maintenance.js";
+import { assertRequestActive } from "./maintenance.js";
+export {
+  draftRetentionPolicyRevisionKey,
+  pinningKey,
+  userRetentionKeys,
+  type UserRetentionKey,
+} from "./repositories/settings.js";
 export {
   assertMinimumFreeStorage,
   assertNewJobsAccepted,
@@ -35,6 +63,7 @@ export {
 } from "./render-admission.js";
 export {
   assertRenderEntrypoint,
+  hasReadyRetrySource,
   requireReadyRenderSource,
   registerReadyRender,
   registerReservedRender,
@@ -81,9 +110,11 @@ export {
   artifactHoursForJob,
   artifactRetentionExpiresAt,
   jobIsFinalSql,
+  jobHasKeptOutputsSql,
   legacyArtifactRetentionHours,
 } from "./artifact-availability.js";
-export { waitForPreview } from "./preview-wait.js";
+export { previewResolutionOf } from "./repositories/previews.js";
+export { requestedPreviewResolution, waitForPreview } from "./preview-wait.js";
 export {
   bindArtifactDownloadLeases,
   protectArtifactDownloadLeases,
@@ -128,6 +159,7 @@ export class RendererDatabase {
   public readonly apiKeys: ApiKeysRepository;
   public readonly jobs: JobsRepository;
   public readonly sources: SourcesRepository;
+  public readonly fonts: FontsRepository;
   public readonly settings: SettingsRepository;
   public readonly artifacts: ArtifactsRepository;
   public readonly auditLogs: AuditLogsRepository;
@@ -156,6 +188,7 @@ export class RendererDatabase {
     this.apiKeys = new ApiKeysRepository(this.raw);
     this.jobs = new JobsRepository(this.raw);
     this.sources = new SourcesRepository(this.raw);
+    this.fonts = new FontsRepository(this.raw);
     this.settings = new SettingsRepository(this.raw);
     this.artifacts = new ArtifactsRepository(this.raw);
     this.auditLogs = new AuditLogsRepository(this.raw);
@@ -203,6 +236,15 @@ export class RendererDatabase {
   }
 
   transaction<T>(operation: () => T): T {
+    return this.cleanupTransaction(() => {
+      // BEGIN IMMEDIATE serializes this check with the operator's stop.
+      assertRequestActive();
+      return operation();
+    });
+  }
+
+  /** Rollback of partial transfers must still run after a stop. */
+  cleanupTransaction<T>(operation: () => T): T {
     this.raw.exec("BEGIN IMMEDIATE");
     this.inTransaction = true;
     let result: T;
@@ -420,3 +462,5 @@ export class RendererDatabase {
 
 export * from "./repositories/index.js";
 export { schemaSql } from "./schema.js";
+
+export { openStorageDirectory, verifyStorageFile } from "./storage-file.js";

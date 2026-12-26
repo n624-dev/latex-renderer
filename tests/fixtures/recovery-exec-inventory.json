@@ -141,6 +141,10 @@
     ["run", "\"/usr/bin/tar\"", "[ \"-C\", work, \"--no-same-owner\", \"--no-same-permissions\", \"-xf\", tarPath, ]"],
     ["spawn", "command", "args"]
   ],
+  "deploy/scripts/runtime-builder.mjs": [
+    ["spawn", "\"/usr/bin/docker\"", "[\"image\", \"save\", \"--\", id]"],
+    ["spawn", "\"/usr/sbin/runuser\"", "workerArgs"]
+  ],
   "deploy/scripts/runtime-image-identity.mjs": [
     ["execFileSync", "\"docker\"", "[\"image\", \"inspect\", baseRef, \"--format\", \"{{.Id}}\"]"],
     ["execFileSync", "\"docker\"", "[\"image\", \"inspect\", baseRef, \"--format\", '{{index .Config.Labels \"jp.n624.latex-renderer.texlive.repository\"}}']"]
@@ -252,5 +256,9 @@
   "deploy/scripts/worker-health.mjs": [
     ["execFile", "\"/usr/bin/systemctl\"", "workerUnitQuery"],
     ["execFileSync", "\"/usr/bin/systemctl\"", "args"]
+  ],
+  "deploy/scripts/worker-subordinate-ids.mjs": [
+    ["execFileSync", "\"/usr/bin/id\"", "[\"-u\", worker]"],
+    ["execFileSync", "\"/usr/sbin/usermod\"", "[...args, worker]"]
   ]
 }

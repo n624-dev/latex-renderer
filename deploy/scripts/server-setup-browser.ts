@@ -1,3 +1,19 @@
+import { installPreferences } from "../../packages/setup-web/src/preferences.js";
+import {
+  startRefresh,
+  setupActivity,
+  setupDeadlines,
+  patchReadout,
+} from "../../packages/client-core/src/browser-refresh.js";
+import {
+  openDialog,
+  installDialogTriggers,
+} from "../../apps/admin-web/src/browser/dialogs.js";
+import {
+  formatBytes,
+  formatDate,
+} from "../../apps/admin-web/src/browser/format.js";
+import { decorate } from "../../packages/setup-web/src/icons.js";
 import type {
   LAN_HTTPS_COMMON,
   ServerIngressCredentials,
@@ -22,12 +38,14 @@ import type { ResourceFinding } from "./host-resources.mjs";
 import type {
   SetupBackupRequest,
   SetupBackupResult,
+  SetupBackupReview,
 } from "./server-setup-backup.mjs";
 
 type Settings = Record<string, ServerSetupSettingValue | undefined>;
 type Field = ReturnType<typeof setupSettingsView>[number] & {
   label: string;
   description: string;
+  activeBuilder?: string;
   category: "network" | "authentication" | "runtime" | "idle";
   when: readonly (readonly [string, string | boolean])[];
   advanced: boolean;
@@ -54,10 +72,38 @@ type Status = Pick<
   Awaited<ReturnType<ServerSetupSession["status"]>>,
   "scope" | "review"
 > & {
+  prerequisites?: Record<string, number | string | boolean>;
+  dashboard?: boolean;
   fields?: Field[];
   inventory?: SetupHostSettings["inventory"];
   reuseTls?: boolean;
   backupRetention?: boolean;
+};
+type Overview = {
+  review: ServerSetupReview;
+  expiresAt?: string | null;
+  proxy?: string | null;
+  managed?: boolean;
+  pending?: boolean | null;
+  recovery?: string | false | null;
+  backup?: {
+    latest: { archive: string; modifiedAt: string } | null;
+    verified: boolean;
+  } | null;
+  agent?: {
+    origin: string | null;
+    active: boolean;
+    enabled: boolean;
+    failed: boolean;
+    installed: boolean;
+  } | null;
+  diagnostics?: {
+    services: { service: string; state: string }[] | null;
+    credentials: { id: string; ready: boolean | null }[] | null;
+    ownerReady: boolean | null;
+    warnings: { code: string; setting?: string }[] | null;
+    cloudflareExternalSteps?: string[];
+  } | null;
 };
 type Preview = Pick<
   Awaited<ReturnType<ServerSetupSession["preview"]>>,
@@ -102,6 +148,26 @@ type ApplyRequest = {
 type SetupApi = {
   "/api/session": [{ bootstrap: string }, { token: string; csrf: string }];
   "/api/status": [Record<string, never>, Status];
+  "/api/section": [{ section: string }, Status];
+  "/api/overview": [Record<string, never>, Overview];
+  "/api/owners": [
+    Record<string, never>,
+    { id: string; name: string; login: string | null }[],
+  ];
+  "/api/points": [
+    Record<string, never>,
+    {
+      pending: { id: string | null } | null;
+      points: { id: string; createdAt: number; bytes: number }[];
+      bytes: number;
+    },
+  ];
+  "/api/action": [{ action: string; value: string }, { ok: true }];
+  "/api/terms": [
+    { issuerId: string; provider: Record<string, unknown> },
+    { href: string },
+  ];
+  "/api/continue": [Record<string, never>, { ok: true }];
   "/api/network": [Record<string, never>, Network];
   "/api/preview": [PreviewRequest, Preview];
   "/api/apply": [
@@ -139,12 +205,7 @@ type SetupElements = Record<InputId, HTMLInputElement> &
   Record<"setup-auth" | "prepare-method", HTMLSelectElement> &
   Record<"tls-certificate" | "tls-key", HTMLTextAreaElement> &
   Record<
-    | "apply"
-    | "close"
-    | "recover"
-    | "backup-create"
-    | "backup-refresh"
-    | "backup-confirm",
+    "apply" | "close" | "recover" | "backup-create" | "backup-confirm",
     HTMLButtonElement
   > & {
     fields: HTMLFieldSetElement;
@@ -160,7 +221,7 @@ function installSetup() {
     if (!element) throw new Error(`Missing setup element ${id}`);
     return element;
   }
-  const onClick = (id: string, action: () => Promise<void>) => {
+  const onClick = (id: string, action: () => Promise<void> | void) => {
     el(id).addEventListener("click", () => {
       void action();
     });
@@ -177,7 +238,7 @@ function installSetup() {
   history.replaceState(null, "", "/");
   let session: SetupApi["/api/session"][1] | undefined;
   let confirmation: string | null = null;
-  let reviewed: ServerSetupReview;
+  let preview: Omit<Preview, "confirmation">;
   let state: Status;
   let initial: boolean, ingress: boolean;
   let invitationAuthority: string | undefined,
@@ -216,22 +277,40 @@ function installSetup() {
     [lanPrefix + "provider.keylessFallback"]: "lan-fallback",
     [lanPrefix + "termsAccepted"]: "lan-terms",
   };
+  // Keep the formatter on the text node. Replacing a message drops its old
+  // formatter, and changing languages leaves inputs, icons and handlers intact.
+  type Label = string | (() => string);
+  const labels = new WeakMap<Node, () => string>();
+  const msg = (key: string) => () => t(key);
+  function setText(element: HTMLElement, label: Label, background = false) {
+    const value = typeof label === "string" ? label : label();
+    if (background) {
+      if (!patchReadout(element, value)) return false;
+    } else element.textContent = value;
+    if (element.firstChild && typeof label === "function")
+      labels.set(element.firstChild, label);
+    return true;
+  }
   function add<K extends keyof HTMLElementTagNameMap>(
     parent: HTMLElement,
     tag: K,
-    text?: string,
+    text?: Label,
   ) {
     const child = document.createElement(tag);
-    if (text !== undefined) child.textContent = text;
+    if (text !== undefined) setText(child, text);
     parent.append(child);
     return child;
   }
-  function option(select: HTMLSelectElement, value: string, name = value) {
+  function option(
+    select: HTMLSelectElement,
+    value: string,
+    name: Label = value,
+  ) {
     const entry = add(select, "option", name);
     entry.value = value;
   }
-  const status = (message: string) => {
-    el("status").textContent = message;
+  const status = (key: string, error?: unknown) => {
+    if (!expired) setText(el("status"), () => withDetail(t(key), error));
   };
   const invalidate = () => {
     confirmation = null;
@@ -257,7 +336,14 @@ function installSetup() {
     path: Path,
     body: SetupApi[Path][0],
   ): Promise<SetupApi[Path][1]> => {
+    const sent = Date.now();
     const response = await fetch(path, {
+      mode: "same-origin",
+      // Inheriting no-referrer can send Origin: null on these POSTs.
+      // Keep the server's exact Origin check and never follow redirects.
+      referrerPolicy: "same-origin",
+      redirect: "error",
+      cache: "no-store",
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -270,7 +356,13 @@ function installSetup() {
       },
       body: JSON.stringify(body),
     });
+    const received = Date.now();
+    deadlines.observe(response.headers, working ? received : sent);
+    const lifetime = response.headers.get("X-Setup-Lifetime-Ms");
+    if (lifetime !== null)
+      end = Math.min(end, (working ? received : sent) + Number(lifetime));
     const value: unknown = await response.json();
+    if (response.status === 403 && session) expire("SESSION_CLOSED");
     if (!response.ok)
       throw Object.assign(
         new Error(
@@ -296,6 +388,990 @@ function installSetup() {
     // Successful JSON comes from the same-origin setup server.
     return value as SetupApi[Path][1];
   };
+  let language = document.documentElement.lang;
+  const deadlines = setupDeadlines();
+  let end = Infinity,
+    working = false,
+    expired = false,
+    started = 0;
+  let refresh: ReturnType<typeof startRefresh> | undefined;
+  let page = "start",
+    step = 1,
+    latest: Overview | undefined;
+  let disconnected = false;
+  let toolState: string | undefined;
+  let lastCheck: number | undefined;
+  const lastRead = () =>
+    lastCheck ? formatDate(new Date(lastCheck).toISOString(), language) : "—";
+  let returnToBackup = false;
+  let backupVisible = false;
+  const open = (id: string, show = true) => {
+    if (!expired || !show || ["title", "status", "outcome"].includes(id))
+      el(id).hidden = !show;
+  };
+  const dialog = el("decision") as HTMLDialogElement;
+  const activity = setupActivity(() => {
+    if (session && !expired && !working)
+      void post("/api/continue", {}).catch(() => {});
+  });
+  function expire(message: string) {
+    if (expired) return;
+    expired = true;
+    refresh?.stop();
+    activity.cancel();
+    session = undefined;
+    confirmation = null;
+    el("owners").replaceChildren();
+    if (dialog.open) dialog.close();
+    document
+      .querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+        "input,textarea",
+      )
+      .forEach((input) => {
+        input.value = "";
+      });
+    for (const child of document.querySelectorAll<HTMLElement>("main > *"))
+      child.hidden = true;
+    open("title");
+    open("status");
+    open("close", false);
+    setText(el("title"), msg("serverSettings"));
+    setText(el("status"), msg(message));
+    if (message !== "closed") {
+      open("outcome");
+      el("outcome").replaceChildren();
+      command(el("outcome"), launch);
+    }
+  }
+  const launch = "sudo n624-latex server setup --web";
+  function tick() {
+    if (!session || expired) return;
+    const now = Date.now(),
+      remaining = deadlines.remaining(now);
+    if (now >= end || (!working && !remaining.ms)) {
+      expire("SESSION_CLOSED");
+      return;
+    }
+    if (working)
+      el("elapsed").textContent = `${Math.floor((now - started) / 1000)} s`;
+    open("expiry", !working && remaining.warning);
+    open("continue", remaining.canContinue);
+    if (remaining.warning) {
+      const warning = remaining.canContinue
+        ? t("idleWarning")
+        : t("finalWarning", {
+            time: formatDate(new Date(end).toISOString(), language),
+          });
+      if (el("remaining").textContent !== warning)
+        el("remaining").textContent = warning;
+    }
+  }
+  function command(parent: HTMLElement, value: string) {
+    const line = add(parent, "div");
+    line.className = "cmd";
+    const code = add(line, "code", value);
+    const copy = button(line, msg("copyCredential"), async () => {
+      try {
+        await navigator.clipboard.writeText(value);
+        setText(note, msg("outputCheck-verified"));
+      } catch {
+        getSelection()?.selectAllChildren(code);
+        setText(note, msg("operationFailed"));
+      }
+    });
+    decorate(copy, "copy");
+    const note = add(line, "small");
+    note.setAttribute("role", "status");
+  }
+  function button(parent: HTMLElement, text: Label, run: () => unknown) {
+    const button = add(parent, "button", text);
+    button.type = "button";
+    button.addEventListener("click", () => {
+      void run();
+    });
+    return button;
+  }
+  function ask(title: string, detail: Label, run?: () => unknown) {
+    if (dialog.open || expired) return;
+    setText(el("question"), msg(title));
+    const impact = el("impact");
+    impact.replaceChildren();
+    add(impact, "p", detail);
+    setText(el("confirm"), msg(title));
+    open("confirm", Boolean(run));
+    dialog.returnValue = "";
+    dialog.addEventListener(
+      "close",
+      () => {
+        if (
+          dialog.returnValue === "confirm" &&
+          !expired &&
+          !el("confirm").hasAttribute("disabled")
+        )
+          void run?.();
+      },
+      { once: true },
+    );
+    el("confirm").removeAttribute("disabled");
+    openDialog(dialog);
+  }
+  function screen(name: string, title: string) {
+    if (expired) return;
+    refresh?.stop();
+    open("connection", false);
+    page = name;
+    for (const id of [
+      "overview",
+      "tools",
+      "environment",
+      "settings",
+      "scope",
+      "confirmation",
+      "recover",
+      "backup-retention",
+      "chatgpt-setup",
+      "elapsed",
+      "prerequisites",
+    ])
+      open(id, false);
+    open(
+      "home",
+      (!initial && name !== "overview" && name !== "progress") ||
+        (initial && name === "agent"),
+    );
+    open("steps", initial);
+    setText(el("title"), msg(title));
+    el("problem").replaceChildren();
+    el("outcome").replaceChildren();
+    status("");
+    el("title").focus();
+    window.scrollTo(0, 0);
+  }
+  function markStep(number: number) {
+    step = number;
+    Array.from(el("steps").children).forEach((item, i) => {
+      if (i + 1 === number) item.setAttribute("aria-current", "step");
+      else item.removeAttribute("aria-current");
+    });
+  }
+  function edit(group: string, number = 1) {
+    screen(
+      group,
+      initial ? "install" : group === "authentication" ? "signInMethod" : group,
+    );
+    markStep(number);
+    open("settings");
+    el("fields").disabled = false;
+    const network = initial ? step === 1 : group === "network";
+    const login = initial ? step === 2 : group === "authentication";
+    const limits = initial ? step === 3 : group === "runtime";
+    open("network-settings", network);
+    open("certificates", network);
+    open("authentication-settings", login);
+    open("initial", initial && login);
+    open("runtime-settings", limits);
+    open("idle-settings", initial ? limits : group === "idle");
+    open("environment", limits);
+    open("prerequisites", initial && network && Boolean(state.prerequisites));
+    open("scope", network);
+    open("origin", network && !initial);
+    open("back", !initial || step > 1);
+    el("review").textContent = t(
+      initial && step < 3 ? "next" : "reviewSettings",
+    );
+    if (login && !initial) void loadOwners();
+    watch("return");
+    if (network) loadTerms();
+  }
+  async function loadOwners() {
+    if (!state.dashboard) return;
+    const list = el("owners") as HTMLSelectElement;
+    list.replaceChildren();
+    open("owner-choice", false);
+    try {
+      const users = await post("/api/owners", {});
+      if (page !== "authentication") return;
+      option(list, "", msg("selectAnActiveOwner"));
+      for (const user of users)
+        option(
+          list,
+          user.id,
+          [user.name, user.login, user.id].filter(Boolean).join(" · "),
+        );
+      open("owner-choice", users.length > 0);
+    } catch {
+      status("couldNotVerify");
+    }
+  }
+  el("owners").addEventListener("change", () => {
+    el("prepare-id").value = (el("owners") as HTMLSelectElement).value;
+    invalidate();
+  });
+  let termsId = "",
+    termsTimer: ReturnType<typeof setTimeout> | undefined;
+  function loadTerms(retry = false) {
+    const entry = controls.get(terms);
+    if (!entry || !("checked" in entry.input)) return;
+    const input = entry.input;
+    const domain = draft[lanPrefix + "provider.lanDomain"];
+    const id = entry.row.hidden
+      ? ""
+      : serialized([authority(), domain, draft[address]]);
+    if (id === termsId && !retry) return;
+    termsId = id;
+    clearTimeout(termsTimer);
+    entry.row.querySelector(".terms")?.remove();
+    if (!id) return;
+    input.disabled = true;
+    const note = add(entry.row, "div", msg("connecting"));
+    note.className = "terms";
+    note.setAttribute("role", "status");
+    if (retry) {
+      note.tabIndex = -1;
+      note.focus();
+    }
+    const issuerId = String(draft[lanPrefix + "issuerId"] ?? "");
+    const serverOrigin = draft[lanPrefix + "provider.serverOrigin"];
+    termsTimer = setTimeout(() => {
+      void post("/api/terms", {
+        issuerId,
+        provider: {
+          format: 1,
+          provider: "akebi-local-acme",
+          serverOrigin,
+          lanDomain: domain,
+          address: draft[address],
+          port: draft[lanPrefix + "provider.port"] ?? 443,
+          keylessFallback: false,
+        },
+      })
+        .then(({ href }) => {
+          if (id !== termsId || !note.isConnected) return;
+          const url = new URL(href);
+          if (url.protocol !== "https:" || url.username || url.password)
+            throw new Error();
+          note.replaceChildren();
+          const link = add(
+            note,
+            "a",
+            () =>
+              (issuerId === "zerossl" ? "ZeroSSL" : issuerId) +
+              " · " +
+              t("terms"),
+          );
+          link.href = url.href;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          input.disabled = !entry.item.editable;
+          if (document.activeElement === note) link.focus();
+        })
+        .catch(() => {
+          if (id !== termsId || !note.isConnected) return;
+          setText(note, () => t("terms") + " · " + t("couldNotVerify"));
+          note.className = "terms bad";
+          note.append(" ");
+          const again = button(note, msg("retry"), () => loadTerms(true));
+          if (document.activeElement === note) again.focus();
+        });
+    }, 350);
+  }
+  function problem(key: string, field?: string) {
+    const target = el("problem");
+    target.replaceChildren();
+    const message = msg(key);
+    const input = field
+      ? (controls.get(field)?.input ?? document.getElementById(field))
+      : null;
+    if (input) {
+      if (input.nextElementSibling?.classList.contains("bad"))
+        input.nextElementSibling.remove();
+      const details = input.closest("details");
+      if (details) details.open = true;
+      input.setAttribute("aria-invalid", "true");
+      const note = document.createElement("small");
+      note.className = "bad";
+      setText(note, message);
+      input.after(note);
+      input.addEventListener(
+        "input",
+        () => {
+          note.remove();
+          input.removeAttribute("aria-invalid");
+        },
+        { once: true },
+      );
+      const link = add(target, "a", message);
+      link.href = "#" + input.id;
+      input.focus();
+    } else status(key);
+    if (key === "PORT_BUSY") {
+      const port =
+        draft[tls] === "automatic"
+          ? Number(draft[lanPrefix + "provider.port"])
+          : Number(URL.parse(String(draft.publicOrigin))?.port || 443);
+      if (Number.isSafeInteger(port))
+        command(target, "sudo ss -ltnp 'sport = :" + String(port) + "'");
+    }
+  }
+  function checkTerms() {
+    const entry = controls.get(terms);
+    // Already accepted terms remain valid for an unchanged issuer. A new
+    // agreement always needs the actual terms link.
+    if (
+      entry &&
+      !initial &&
+      baseline[terms] &&
+      draft[terms] &&
+      !entry.input.dataset.edited &&
+      !changed(lanPrefix + "issuerId") &&
+      !changed(lanPrefix + "provider.serverOrigin")
+    )
+      return true;
+    if (entry && !entry.row.hidden && (!draft[terms] || entry.input.disabled)) {
+      problem("authorityTermsHelp", terms);
+      return false;
+    }
+    return true;
+  }
+  function foreground(running: boolean) {
+    working = running;
+    el("close").disabled = running;
+    if (running) {
+      activity.cancel();
+      refresh?.stop();
+      started = Date.now();
+      open("elapsed");
+      tick();
+    } else {
+      open("elapsed", false);
+      tick();
+    }
+  }
+  function watch(mode: "overview" | "return" | "progress", backup = false) {
+    refresh?.stop();
+    if (!session || expired) return;
+    disconnected = false;
+    el("overview").classList.toggle("stale", false);
+    refresh = startRefresh({
+      mode,
+      headers: {
+        Authorization: "Bearer " + session.token,
+        "X-CSRF-Token": session.csrf,
+      },
+      sources: [
+        {
+          url: backup
+            ? "/api/backup-status"
+            : initial && page !== "agent"
+              ? "/api/status"
+              : "/api/overview",
+          change(value) {
+            if (!value || typeof value !== "object") throw new Error();
+            if (backup) {
+              if (!("status" in value)) throw new Error();
+              const result = value as SetupBackupResult;
+              if (result.status === "awaiting-backup") {
+                open(
+                  "backup-create",
+                  !["active", "activating"].includes(
+                    result.backup?.active ?? "",
+                  ),
+                );
+                if (result.backup) return backupWaiting(result.backup, true);
+                return;
+              }
+              refresh?.stop();
+              showBackup(result, {});
+              return;
+            }
+            if (!("review" in value)) throw new Error();
+            const incoming = value as Overview;
+            if (page !== "overview") {
+              if (
+                (page === "agent" || page === "points") &&
+                toolState !== undefined
+              ) {
+                if (
+                  toolState !==
+                  serialized(
+                    page === "agent" ? incoming.agent : incoming.pending,
+                  )
+                ) {
+                  status("SETTINGS_CHANGED");
+                  for (const control of el("tools").querySelectorAll("button"))
+                    control.disabled = true;
+                  if (dialog.open) {
+                    el("confirm").setAttribute("disabled", "");
+                    add(el("impact"), "p", msg("SETTINGS_CHANGED"));
+                  }
+                }
+                return;
+              }
+              if (serialized(incoming.review) !== serialized(state.review)) {
+                status("SETTINGS_CHANGED");
+                if (page === "review") {
+                  confirmation = null;
+                  el("apply").disabled = true;
+                }
+              }
+              return;
+            }
+            return overview(incoming);
+          },
+        },
+      ],
+      event(event) {
+        const { state: result, lastSuccess } = event;
+        if (result === "forbidden" || result === "signed-out") {
+          expire("SESSION_CLOSED");
+          return;
+        }
+        disconnected =
+          result === "offline" || result === "stale" || result === "conflict";
+        el("overview").classList.toggle("stale", disconnected);
+        open("connection", disconnected || result === "recovered");
+        open("reconnect", disconnected);
+        lastCheck = lastSuccess;
+        setText(el("last-read"), () =>
+          disconnected ? t("lost", { time: lastRead() }) : t("connectedAgain"),
+        );
+        if (page === "agent" || page === "points")
+          el("tools").inert = disconnected;
+        if (dialog.open && disconnected)
+          el("confirm").setAttribute("disabled", "");
+        if (result === "recovered")
+          setTimeout(() => {
+            if (!disconnected) open("connection", false);
+          }, 4000);
+        if (latest && page === "overview") overview(latest);
+      },
+    });
+  }
+  function labelRow(list: HTMLElement, name: string, value: Label) {
+    add(list, "dt", name);
+    return add(list, "dd", value);
+  }
+  function update(
+    parent: HTMLElement,
+    key: string,
+    value: string,
+    icon?: string,
+  ) {
+    let row = document.getElementById("read-" + key);
+    if (!row) {
+      row = add(parent, "div");
+      row.id = "read-" + key;
+      add(row, "span", value);
+    }
+    if (row.closest("details:not([open])")) return true;
+    if (!patchReadout(row.querySelector("span") ?? row, value)) return false;
+    if (icon && row.dataset.icon !== icon) {
+      row.querySelector("svg")?.remove();
+      row.dataset.icon = icon;
+      decorate(row, icon);
+    }
+    return true;
+  }
+  el("checks")
+    .closest("details")
+    ?.addEventListener("toggle", () => {
+      if (latest && page === "overview") overview(latest);
+    });
+  function overview(data: Overview) {
+    const {
+      diagnostics: diag,
+      backup,
+      agent,
+      expiresAt,
+      proxy,
+      recovery,
+    } = data;
+    const { authentication, ingress: gateway } = data.review.deployment;
+    const origin = authentication.deployment.publicOrigin,
+      auth = authentication.authentication;
+    const login =
+      auth.backend === "native"
+        ? auth.oidcEnabled
+          ? auth.passwordEnabled
+            ? t("passwordAndOidc")
+            : "OIDC"
+          : t("password")
+        : "Cloudflare Access";
+    const network = gateway
+      ? t(choices[gateway.accessScope] ?? gateway.accessScope)
+      : authentication.deployment.mode;
+    const cert = gateway
+      ? t(choices[gateway.tlsProvider] ?? gateway.tlsProvider)
+      : "—";
+    const checks = el("checks"),
+      issues = el("issues"),
+      readings = el("readings");
+    let ok = true;
+    const pending = Boolean(recovery);
+    const attention: string[] = [];
+    const unknown = t("couldNotVerify");
+    const services = new Map<string, string>();
+    for (const { service, state } of diag?.services ?? []) {
+      const label =
+        state === "running"
+          ? t("running")
+          : state === "idle"
+            ? t("standbyStartsOnRequest")
+            : state === "unavailable"
+              ? t("healthStopped")
+              : state === "starting"
+                ? t("connecting")
+                : unknown;
+      services.set(service, label);
+      if (state === "unavailable") attention.push(service + " · " + label);
+    }
+    for (const { id, ready } of diag?.credentials ?? []) {
+      services.set(
+        id,
+        ready === null
+          ? unknown
+          : t(ready ? "outputCheck-verified" : "needsAttention"),
+      );
+      if (ready === false) attention.push(id + " · " + t("needsAttention"));
+    }
+    services.set(
+      t("owner"),
+      diag?.ownerReady == null
+        ? unknown
+        : t(diag.ownerReady ? "outputCheck-verified" : "needsAttention"),
+    );
+    if (diag?.ownerReady === false) attention.push(t("ownerRequired"));
+    if (pending) attention.unshift(t("RECOVERY_REQUIRED"));
+    if (data.pending)
+      attention.push(t("points") + " · " + t("outputCheck-pending"));
+    if (agent?.failed)
+      attention.push(
+        t("optionalChatGptConnection") + " · " + t("operationFailed"),
+      );
+    if (proxy === "REVERSE_PROXY_OUTDATED") attention.push(t("proxyOld"));
+    const expiry = expiresAt ? Date.parse(expiresAt) : NaN;
+    if (expiry < Date.now() + 7 * 86400000)
+      attention.push(
+        t("httpsCertificate") +
+          " · " +
+          t(expiry <= Date.now() ? "expired" : "expires") +
+          " " +
+          formatDate(expiresAt, language),
+      );
+    if (backup?.latest && !backup.verified)
+      attention.push(
+        t("retentionLatestLocalBackup") + " · " + t("healthUnverified"),
+      );
+    for (const warning of diag?.warnings ?? []) {
+      if (warning.setting)
+        attention.push(
+          t(fields.get(warning.setting)?.label ?? warning.setting) +
+            " · " +
+            t("databaseSource"),
+        );
+      else
+        attention.push(
+          resourceFindingText(
+            { ...warning, code: warning.code.toLowerCase() },
+            t,
+          ),
+        );
+    }
+    if (diag?.cloudflareExternalSteps?.length)
+      attention.push(t("cloudflareSetupImpact"));
+    if (proxy === "REVERSE_PROXY_UNKNOWN" || proxy === null)
+      attention.push(t("proxyStatus") + " · " + unknown);
+    const partial =
+      !diag?.services ||
+      !diag.credentials ||
+      !diag.warnings ||
+      !backup ||
+      !agent ||
+      data.pending == null ||
+      !expiresAt ||
+      !proxy ||
+      proxy === "REVERSE_PROXY_UNKNOWN" ||
+      [...services.values()].includes(unknown) ||
+      recovery === null;
+    const health = attention.length
+      ? t("needsAttention") + " (" + String(attention.length) + ")"
+      : partial
+        ? unknown
+        : t("healthy");
+    if (
+      !update(
+        el("health"),
+        "summary",
+        disconnected ? t("lost", { time: lastRead() }) : health,
+        disconnected
+          ? "info"
+          : attention.length || partial
+            ? "warning"
+            : "success",
+      )
+    )
+      ok = false;
+    el("health").className = "lead";
+    const summary: Record<string, string> = {
+      publicUrl: origin,
+      networkExposure:
+        network +
+        (gateway?.mode === "standalone" && gateway.listenAddress
+          ? " · " + gateway.listenAddress
+          : ""),
+      signInMethod: login,
+      httpsCertificate:
+        cert + " · " + (expiresAt ? formatDate(expiresAt, language) : unknown),
+      retentionLatestLocalBackup: backup
+        ? backup.latest
+          ? [
+              backup.latest.archive,
+              formatDate(backup.latest.modifiedAt, language),
+              t(backup.verified ? "outputCheck-verified" : "healthUnverified"),
+            ].join(" · ")
+          : t("notSet")
+        : unknown,
+    };
+    for (const [key, value] of Object.entries(summary)) {
+      if (!document.getElementById("read-" + key)) {
+        add(readings, "dt", t(key));
+        const dd = add(readings, "dd");
+        dd.id = "read-" + key;
+      }
+      if (!patchReadout(el("read-" + key), value)) ok = false;
+    }
+    const hints = {
+      network: network + " · " + cert,
+      authentication: login,
+      runtime: t(data.review.backupSchedule ?? "daily"),
+      idle: data.review.idle?.runtimeMode ?? "—",
+      agent: agent
+        ? agent.origin
+          ? agent.origin + " · " + t(agent.active ? "running" : "healthStopped")
+          : t("notSet")
+        : unknown,
+      points:
+        data.pending == null
+          ? unknown
+          : t(data.pending ? "outputCheck-pending" : "outputCheck-verified"),
+    };
+    for (const [key, value] of Object.entries(hints)) {
+      if (!patchReadout(el("hint-" + key), value)) ok = false;
+      const control = el("open-" + key) as HTMLButtonElement;
+      control.disabled = disconnected || pending;
+    }
+    for (const [key, label] of services) {
+      if (
+        !update(
+          checks,
+          key,
+          key + " · " + label,
+          label === unknown
+            ? "info"
+            : label === t("healthStopped") || label === t("needsAttention")
+              ? "warning"
+              : "success",
+        )
+      )
+        ok = false;
+    }
+    for (const row of checks.querySelectorAll<HTMLElement>("[id]"))
+      if (!services.has(row.id.slice(5)))
+        ok = update(checks, row.id.slice(5), unknown, "info") && ok;
+    open("recover", pending);
+    el("recover").disabled = disconnected;
+    const issueKey = serialized([
+      attention,
+      origin,
+      data.managed,
+      disconnected,
+      pending,
+    ]);
+    if (issues.dataset.key !== issueKey) {
+      if (
+        issues.dataset.key &&
+        window.scrollY > 0 &&
+        !disconnected &&
+        !dialog.open
+      )
+        return false;
+      if (
+        dialog.open ||
+        issues.contains(document.activeElement) ||
+        getSelection()?.containsNode(issues, true)
+      ) {
+        if (dialog.open && latest && serialized(latest) !== serialized(data)) {
+          el("confirm").setAttribute("disabled", "");
+          add(el("impact"), "p", msg("SETTINGS_CHANGED"));
+        }
+        return false;
+      }
+      issues.dataset.key = issueKey;
+      issues.replaceChildren();
+      for (const message of attention) add(issues, "p", message);
+      for (const item of diag?.services ?? [])
+        if (item.state === "unavailable")
+          command(issues, "sudo systemctl status " + item.service);
+      if (expiresAt && expiry < Date.now() + 7 * 86400000)
+        command(issues, "sudo systemctl status latex-renderer-ingress");
+      if (diag?.ownerReady === false)
+        command(issues, "sudo n624-latex server config status");
+      if (proxy === "REVERSE_PROXY_UNKNOWN" || proxy === null)
+        command(issues, "sudo n624-latex server config status");
+      if (proxy === "REVERSE_PROXY_OUTDATED") {
+        if (data.managed && !pending)
+          button(issues, t("proxyFix") + "…", () =>
+            ask("proxyFix", msg("servicesStopBrieflyToApplyThe"), rebuild),
+          ).disabled = disconnected;
+        else if (!data.managed)
+          add(issues, "p", "DEPLOYMENT.md · deploy/reverse-proxy/");
+      }
+      if (URL.parse(origin)?.protocol === "https:") {
+        const link = add(issues, "a", t("openAdmin"));
+        link.href = origin + "/admin/";
+        link.target = "_blank";
+        link.rel = "noreferrer";
+      }
+    }
+    latest = data;
+    return ok;
+  }
+  async function rebuild() {
+    try {
+      refresh?.stop();
+      const info = await post("/api/section", { section: "network" });
+      render(info);
+      const value = await post("/api/preview", { patch: {}, credentials: {} });
+      if (
+        !value.confirmation ||
+        value.unchanged ||
+        value.diff.length ||
+        value.credentialChanges?.length ||
+        value.generatedConfigChanges?.join() !== "nginx"
+      )
+        throw new Error();
+      screen("progress", "proxyFix");
+      foreground(true);
+      await post("/api/apply", { confirmation: value.confirmation });
+      const after = await post("/api/overview", {});
+      if (after.proxy !== "ok") throw new Error();
+      screen("done", "proxyFix");
+      status("outputCheck-verified");
+    } catch (error) {
+      screen("done", "proxyFix");
+      status(
+        errorMessage(error) === "RESTORED" ? "restored" : "operationFailed",
+      );
+      command(el("outcome"), journal);
+    } finally {
+      foreground(false);
+    }
+  }
+  const journal = "sudo journalctl -u 'latex-renderer-*' -n 50";
+  async function home() {
+    if (returnToBackup) {
+      returnToBackup = false;
+      screen("done", "install");
+      markStep(5);
+      open("chatgpt-setup");
+      open("backup-retention", backupVisible);
+      if (backupVisible && el("backup-limits").hidden) await backupReview({});
+      return;
+    }
+    refresh?.stop();
+    el("owners").replaceChildren();
+    clearPreparation();
+    clearInvitation();
+    clearInitialProviderCredentials();
+    for (const id of [
+      "tls-key",
+      "tls-certificate",
+      "owner-password",
+      "owner-confirm",
+    ] as const)
+      el(id).value = "";
+    invalidate();
+    try {
+      render(await post("/api/section", { section: "home" }));
+      screen("overview", "serverSettings");
+      open("overview");
+      open("environment");
+      watch("overview");
+    } catch {
+      status("couldNotVerify");
+    }
+  }
+  el("home").addEventListener("click", () => void home());
+  for (const group of ["network", "authentication", "runtime", "idle"]) {
+    onClick("open-" + group, async () => {
+      refresh?.stop();
+      try {
+        if (
+          group === "network" &&
+          latest?.review.deployment.authentication.deployment.mode ===
+            "cloudflare"
+        ) {
+          screen("network", "network");
+          setText(
+            el("status"),
+            () => t("modeFixed") + " " + t("cloudflareSetupImpact"),
+          );
+          open("tools");
+          el("tools").textContent =
+            latest.review.deployment.authentication.deployment.publicOrigin;
+          watch("return");
+          return;
+        }
+        render(await post("/api/section", { section: group }));
+        edit(group);
+      } catch {
+        status("couldNotVerify");
+        watch("overview");
+      }
+    });
+  }
+  function action(
+    parent: HTMLElement,
+    key: string,
+    value: () => string,
+    detail: string,
+  ) {
+    const title = key === "stop" ? "pause" : key;
+    button(
+      parent,
+      () => t(title) + "…",
+      () => {
+        const target = value();
+        if (key === "register") {
+          const url = URL.parse(target);
+          if (url?.protocol !== "https:" || url.origin !== target) {
+            status("invalidSettings");
+            parent.querySelector("input")?.focus();
+            return;
+          }
+        }
+        ask(
+          title,
+          () => target + " " + t(detail),
+          async () => {
+            foreground(true);
+            parent.inert = true;
+            open("home", false);
+            try {
+              await post("/api/action", { action: key, value: target });
+              await tools(key === "acknowledge" ? "points" : "agent");
+              status("outputCheck-verified");
+            } catch {
+              status("operationFailed");
+              command(
+                el("problem"),
+                key === "acknowledge"
+                  ? "sudo n624-latex server recovery status"
+                  : "sudo systemctl status latex-renderer-public-mcp-agent",
+              );
+              watch("return");
+            } finally {
+              foreground(false);
+              parent.inert = false;
+              open("home");
+            }
+          },
+        );
+      },
+    );
+  }
+  async function tools(name: string) {
+    screen(name, name === "agent" ? "optionalChatGptConnection" : name);
+    const target = el("tools");
+    target.replaceChildren();
+    target.inert = false;
+    open("tools");
+    toolState = undefined;
+    try {
+      if (name === "points") {
+        const { pending, points, bytes } = await post("/api/points", {});
+        if (page !== name) return;
+        toolState = serialized(Boolean(pending));
+        watch("return");
+        if (!pending) add(target, "p", msg("outputCheck-verified"));
+        if (pending) {
+          add(target, "p", msg("pointWarning"));
+          if (pending.id)
+            action(
+              target,
+              "acknowledge",
+              () => String(pending.id),
+              "pointWarning",
+            );
+        }
+        for (const point of points)
+          add(target, "p", () =>
+            [
+              formatDate(new Date(point.createdAt).toISOString(), language),
+              point.id,
+              formatBytes(point.bytes),
+              pending?.id === point.id ? t("outputCheck-pending") : "",
+            ].join(" · "),
+          );
+        add(target, "p", formatBytes(bytes));
+        return;
+      }
+      const { agent } = await post("/api/overview", {});
+      if (page !== name) return;
+      if (!agent || !agent.installed) throw new Error();
+      toolState = serialized(agent);
+      watch("return");
+      if (agent.origin) {
+        const value = () => agent.origin ?? "";
+        add(target, "p", () => t("relay") + " · " + value());
+        add(
+          target,
+          "p",
+          () =>
+            t("service") +
+            " · " +
+            t(
+              agent.failed
+                ? "operationFailed"
+                : agent.active
+                  ? "running"
+                  : "healthStopped",
+            ),
+        );
+        add(
+          target,
+          "p",
+          () => t("start") + " · " + t(agent.enabled ? "enabled" : "disabled"),
+        );
+        if (agent.failed)
+          command(
+            target,
+            "sudo systemctl status latex-renderer-public-mcp-agent",
+          );
+        if (!agent.active) action(target, "start", value, "start");
+        action(target, "rotate", value, "rotateHelp");
+        if (agent.active || agent.enabled)
+          action(target, "stop", value, "stopHelp");
+        action(target, "retire", value, "retireHelp");
+      } else {
+        const label = add(target, "label", msg("relay"));
+        const input = add(label, "input");
+        input.type = "url";
+        input.required = true;
+        action(target, "register", () => input.value, "register");
+      }
+    } catch {
+      status("couldNotVerify");
+    }
+  }
+  for (const name of ["agent", "points"])
+    onClick("open-" + name, () => tools(name));
+  onClick("register-agent", () => {
+    returnToBackup = initial;
+    backupVisible = !el("backup-retention").hidden;
+    return tools("agent");
+  });
+
   function format(
     item: Field | undefined,
     value: ServerSetupSettingValue | undefined,
@@ -321,17 +1397,17 @@ function installSetup() {
         : item.hostConfigured === false || item.host === null
           ? "defaultValue"
           : "hostSource";
-    const range =
-      item.values?.map((value) => format(item, value)).join(", ") ??
-      (item.minimum !== undefined
-        ? `${format(item, item.minimum)} – ${format(item, item.maximum)}`
-        : "");
-    const description = add(parent, "small", t(item.description));
+    const description = add(parent, "small", () =>
+      t(item.description, { builder: item.activeBuilder ?? "unknown" }),
+    );
     description.id = `description-${item.name}`;
-    add(
-      parent,
-      "small",
-      [
+    add(parent, "small", () => {
+      const range =
+        item.values?.map((value) => format(item, value)).join(", ") ??
+        (item.minimum !== undefined
+          ? `${format(item, item.minimum)} – ${format(item, item.maximum)}`
+          : "");
+      return [
         [t("currentValue"), format(item, item.host)],
         [t("defaultValue"), format(item, item.default)],
         [t("effectiveValue"), format(item, item.effective)],
@@ -339,14 +1415,14 @@ function installSetup() {
         ...(range ? [[t("allowedValues"), range]] : []),
       ]
         .map(([key, value]) => `${key} · ${value}`)
-        .join(" | "),
-    );
+        .join(" | ");
+    });
     if (
       item.overrideKey &&
       item.override !== null &&
       item.override !== item.host
     ) {
-      const warning = add(parent, "p", overrideWarning(item));
+      const warning = add(parent, "p", () => overrideWarning(item));
       warning.className = "setting-warning";
     }
   }
@@ -368,7 +1444,7 @@ function installSetup() {
     const { name } = item;
     const row = add(parent, "div");
     row.className = "setting";
-    const label = add(row, "label", t(item.label));
+    const label = add(row, "label", msg(item.label));
     const input = add(
       label,
       item.values && item.type === "string" ? "select" : "input",
@@ -376,16 +1452,18 @@ function installSetup() {
     input.id = ids[name] ?? `setting-${name}`;
     input.setAttribute("aria-describedby", `description-${name}`);
     if (!("checked" in input)) {
-      if (name !== "backupSchedule") option(input, "", t("selectAnOption"));
+      if (name !== "backupSchedule") option(input, "", msg("selectAnOption"));
       for (const value of (item.values ?? []).filter(
         (value) => value !== "cloudflare" || name !== tls,
       ))
         option(
           input,
           value,
-          name === "runtime.outputMode"
-            ? t(outputModeLabel(value))
-            : t(choices[value] ?? value),
+          msg(
+            name === "runtime.outputMode"
+              ? outputModeLabel(value)
+              : (choices[value] ?? value),
+          ),
         );
     } else {
       input.type =
@@ -490,13 +1568,13 @@ function installSetup() {
     const label = add(
       parent,
       "label",
-      t(authority ? "certificateServer" : "lanInterface"),
+      msg(authority ? "certificateServer" : "lanInterface"),
     );
     const select = add(label, "select");
     select.id = authority ? "lan-authority" : "lan-interface";
     if (authority) {
-      option(select, "common", t("sharedServer"));
-      option(select, "custom", t("selfHostedOrCustomServer"));
+      option(select, "common", msg("sharedServer"));
+      option(select, "custom", msg("selfHostedOrCustomServer"));
       select.value =
         draft[lanPrefix + "provider.serverOrigin"] ===
         inventory.common.serverOrigin
@@ -515,7 +1593,7 @@ function installSetup() {
         settingsChanged();
       });
     } else {
-      option(select, "", t("selectAnOption"));
+      option(select, "", msg("selectAnOption"));
       for (const entry of inventory.interfaces)
         option(
           select,
@@ -579,7 +1657,8 @@ function installSetup() {
     const automatic = draft[scope] === "lan" && draft[tls] === "automatic";
     for (const [name, { row, input, item }] of controls) {
       row.hidden = !applicable(item) || (name === "publicOrigin" && automatic);
-      input.disabled = row.hidden || !item.editable;
+      if (name !== terms || row.hidden || !termsId)
+        input.disabled = row.hidden || !item.editable;
       if (name === tls) {
         const automaticOption = input.querySelector<HTMLOptionElement>(
           'option[value="automatic"]',
@@ -620,6 +1699,7 @@ function installSetup() {
       "lan-invitation",
       (initial || ingress) && standalone && automatic,
     );
+    if (page === "network" || (page === "install" && step === 1)) loadTerms();
     syncPreparation();
   }
   function openPreparation(options: Preparation, optional = false) {
@@ -627,8 +1707,9 @@ function installSetup() {
     const select = el("prepare-method");
     select.replaceChildren();
     for (const method of options.methods) option(select, method);
-    el("prepare-prompt").textContent = t(
-      optional ? "optionalOwnerPreparation" : "ownerRequired",
+    setText(
+      el("prepare-prompt"),
+      msg(optional ? "optionalOwnerPreparation" : "ownerRequired"),
     );
     el("cancel-prepare").hidden = !optional;
     syncPreparation();
@@ -667,12 +1748,45 @@ function installSetup() {
     ] as const)
       el(id).value = "";
     el("prepare-secret-only").checked = false;
+    (el("owners") as HTMLSelectElement).value = "";
+  }
+  function runtimeGroup(name: string) {
+    if (name.startsWith("backup")) return "backups";
+    if (/draft/i.test(name)) return "web_DRAFT_PREVIEW_RETENTION_HOURS";
+    if (/Retention/.test(name)) return "retentionGroup";
+    if (/Svg|svg/.test(name)) return "SVG";
+    if (
+      /Upload|Extracted|Zip|FileCount$|sourceTree/.test(name) &&
+      !name.includes("Output")
+    )
+      return "uploadGroup";
+    if (/Memory|Swap|Psi|jobTimeout|rendererImage/.test(name))
+      return "memoryGroup";
+    if (/Output|output|Log/.test(name)) return "outputGroup";
+    if (/Queue|Storage|admission|resourceShortage/.test(name))
+      return "queueGroup";
+    return "serviceGroup";
   }
   function render(value: Status) {
+    termsId = "";
     state = value;
     initial = state.scope === "initial-prepared-host";
     ingress = state.scope === "ingress-prepared-host";
-    fields = new Map((state.fields ?? []).map((item) => [item.name, item]));
+    fields = new Map(
+      (state.fields ?? []).map((item) => [
+        item.name,
+        {
+          ...item,
+          label: messages["web_" + item.label]
+            ? "web_" + item.label
+            : item.label,
+          category:
+            initial && item.name === "rendererImage"
+              ? "runtime"
+              : item.category,
+        },
+      ]),
+    );
     draft = Object.fromEntries(
       [...fields].map(([name, item]) => [name, initialValue(item)]),
     );
@@ -685,12 +1799,13 @@ function installSetup() {
     el("network-settings").hidden = !(initial || ingress);
     el("authentication-settings").hidden = ingress;
     el("initial").hidden = !(initial || ingress);
-    el("recover").hidden = !(initial || ingress);
-    el("scope").textContent = t(
-      initial ? "initialScope" : ingress ? "ingressScope" : "reviewChanges",
-    );
-    el("credentials-heading").textContent = t(
-      ingress ? "httpsCertificate" : "administratorAndCredentials",
+    el("recover").hidden = true;
+    el("scope").textContent = initial
+      ? t("initialScope")
+      : t("modeFixed") + " " + t("ingressScope");
+    setText(
+      el("credentials-heading"),
+      msg(ingress ? "httpsCertificate" : "administratorAndCredentials"),
     );
     el("origin").textContent =
       state.review.deployment.authentication.deployment.publicOrigin;
@@ -732,19 +1847,65 @@ function installSetup() {
               item.name === "publishAdminApiUrl")) &&
           ![backend, password, oidc].includes(item.name),
       );
+      if (category === "runtime") {
+        for (const key of [
+          "queueGroup",
+          "uploadGroup",
+          "memoryGroup",
+          "outputGroup",
+          "SVG",
+          "backups",
+          "retentionGroup",
+          "web_DRAFT_PREVIEW_RETENTION_HOURS",
+          "serviceGroup",
+        ]) {
+          const group = items.filter((item) => runtimeGroup(item.name) === key);
+          if (!group.length) continue;
+          const details = add(parent, "details");
+          details.dataset.group = key;
+          const summary = add(details, "summary");
+          add(summary, "span", msg(key));
+          decorate(summary, "disclose");
+          const overridden = group.some((item) => item.override !== null);
+          const changed = group.some(
+            (item) =>
+              item.host !== null &&
+              serialized(item.host) !== serialized(item.default),
+          );
+          details.open =
+            overridden || changed || (!initial && key === "queueGroup");
+          add(
+            summary,
+            "small",
+            msg(
+              overridden
+                ? "databaseSource"
+                : changed
+                  ? "hostSource"
+                  : "defaultValue",
+            ),
+          );
+          for (const item of group) setting(details, item);
+        }
+        continue;
+      }
       for (const item of items.filter(({ advanced }) => !advanced))
         setting(parent, item);
       const advanced = items.filter((item) => item.advanced);
       if (advanced.length) {
         const details = add(parent, "details");
-        add(details, "summary", t("advancedSettings"));
+        decorate(add(details, "summary", msg("advancedSettings")), "disclose");
+        details.open = advanced.some(
+          (item) =>
+            item.host !== null &&
+            serialized(item.host) !== serialized(item.default),
+        );
         for (const item of advanced) setting(details, item);
       }
     }
+    el("inventory").replaceChildren();
     if (state.inventory?.length) {
-      const details = add(containers.runtime, "details");
-      add(details, "summary", t("environmentInventory"));
-      const list = add(details, "ul");
+      const list = add(el("inventory"), "ul");
       for (const row of state.inventory) {
         const scopes = Object.entries(row.changes)
           .map(
@@ -752,9 +1913,7 @@ function installSetup() {
               `${channel.toUpperCase()} ${values.join(", ") || "—"}`,
           )
           .join(" / ");
-        add(
-          list,
-          "li",
+        add(list, "li", () =>
           [
             `${row.environment} (${row.file})`,
             row.secret ? t("redacted") : format(undefined, row.effective),
@@ -816,7 +1975,7 @@ function installSetup() {
         !canReset &&
         controls.has(name)
       )
-        throw new Error(t("invalidSettings"));
+        throw new Error("invalidSettings");
     }
     if (
       (initial || ingress) &&
@@ -824,7 +1983,7 @@ function installSetup() {
       draft[scope] === "lan" &&
       !draft[address]
     )
-      throw new Error(t("requireInterface"));
+      throw new Error("requireInterface");
     if (
       initial &&
       !state.review.deployment.ingress &&
@@ -845,7 +2004,7 @@ function installSetup() {
     };
     if (method === "password") {
       if (el("prepare-password").value !== el("prepare-confirm").value)
-        throw new Error(t("passwordMismatch"));
+        throw new Error("passwordMismatch");
       result.loginName = el("prepare-login").value.trim();
       result.password = el("prepare-password").value;
     } else {
@@ -861,9 +2020,40 @@ function installSetup() {
     }
     return result;
   }
-  function showReview(value: Preview) {
+  let lastGroup = "runtime";
+  el("back").addEventListener("click", () => {
+    if (initial) edit("install", step - 1);
+    else void home();
+  });
+  el("edit").addEventListener("click", () => {
+    invalidate();
+    edit(lastGroup, initial ? 3 : 1);
+  });
+  function showReview(value: Omit<Preview, "confirmation">) {
     const summary = el("summary");
     summary.replaceChildren();
+    if (initial) {
+      const owner = add(summary, "dl");
+      labelRow(
+        owner,
+        t("owner"),
+        el("owner-name").value + " " + el("owner-login").value,
+      );
+      labelRow(
+        owner,
+        t("existingNonRootUserForUpdater"),
+        el("deployment-user").value,
+      );
+      for (const [index, key] of [
+        "network",
+        "administratorAndCredentials",
+        "advancedSettings",
+      ].entries())
+        button(summary, t(key) + " · " + t("change"), () => {
+          invalidate();
+          edit("install", index + 1);
+        });
+    }
     if (value.diff.length) {
       const list = add(summary, "dl");
       for (const item of value.diff) {
@@ -961,6 +2151,28 @@ function installSetup() {
   });
   async function previewSettings(event: Event) {
     event.preventDefault();
+    if (el("fields").disabled) return;
+    const group = page;
+    if (((initial && step === 1) || page === "network") && !checkTerms())
+      return;
+    for (const [name, { input, row }] of controls) {
+      if (row.hidden || input.closest("section")?.hidden) continue;
+      if (!input.checkValidity()) {
+        problem("invalidSettings", name);
+        return;
+      }
+    }
+    if (initial && step < 3) {
+      if (
+        step === 2 &&
+        el("owner-password").value !== el("owner-confirm").value
+      ) {
+        problem("passwordMismatch", "owner-confirm");
+        return;
+      }
+      edit("install", step + 1);
+      return;
+    }
     invalidate();
     el("fields").disabled = true;
     try {
@@ -971,25 +2183,53 @@ function installSetup() {
           draft[tls],
         );
       if (requirements) body.preparation = preparation();
-      const value = await post("/api/preview", body);
-      reviewed = value.review;
-      if (value.requirements && !value.confirmation) {
+      const { confirmation: token, ...value } = await post(
+        "/api/preview",
+        body,
+      );
+      if (value.requirements && !token) {
         openPreparation(value.requirements);
-        status(t("ownerRequired"));
+        status("ownerRequired");
         return;
       }
       requirements = null;
       clearPreparation();
       syncPreparation();
-      confirmation = value.confirmation;
+      screen("review", "reviewBeforeApplying");
+      markStep(4);
+      lastGroup = group;
+      confirmation = token;
+      preview = value;
       optionalPreparation = value.optionalPreparation;
       el("optional-prepare").hidden = !optionalPreparation;
       showReview(value);
       el("confirmation").hidden = false;
-      status(t("reviewed"));
+      open("apply", !value.unchanged || initial);
+      el("apply").disabled = false;
+      el("apply").textContent = t(
+        initial ? "installNow" : "applyTheseSettings",
+      );
+      status(value.unchanged && !initial ? "noChanges" : "reviewed");
+      watch("return");
     } catch (error) {
       const message = errorMessage(error);
-      status(t(message === "INVALID_REVIEW" ? "invalidSettings" : message));
+      if (
+        ["PORT_BUSY", "ADDRESS_UNAVAILABLE", "CERTIFICATE_MISMATCH"].includes(
+          message,
+        )
+      ) {
+        if (initial) edit("install", 1);
+        problem(
+          message,
+          message === "PORT_BUSY"
+            ? draft[tls] === "automatic"
+              ? lanPrefix + "provider.port"
+              : "publicOrigin"
+            : message === "ADDRESS_UNAVAILABLE"
+              ? address
+              : "tls-certificate",
+        );
+      } else status(message === "INVALID_REVIEW" ? "invalidSettings" : message);
       if (message === "RECOVERY_REQUIRED") el("recover").hidden = false;
     } finally {
       el("fields").disabled = false;
@@ -998,17 +2238,18 @@ function installSetup() {
   el("optional-prepare").addEventListener("click", () => {
     if (!optionalPreparation) return;
     invalidate();
+    edit("authentication");
     openPreparation(optionalPreparation, true);
-    status(t("optionalOwnerPreparation"));
+    status("optionalOwnerPreparation");
   });
   el("cancel-prepare").addEventListener("click", () => {
     requirements = null;
     clearPreparation();
     syncPreparation();
-    status(t("reviewChanges"));
+    status("reviewChanges");
   });
   function credentials(): ServerInitialCredentials {
-    const auth = reviewed.deployment.authentication.authentication;
+    const auth = preview.review.deployment.authentication.authentication;
     const passwordEnabled = auth.backend === "native" && auth.passwordEnabled;
     const oidcEnabled = auth.backend === "native" && auth.oidcEnabled;
     const owner: ServerInitialCredentials["owner"] = {
@@ -1021,7 +2262,7 @@ function installSetup() {
     if (el("owner-email").value) owner.email = el("owner-email").value;
     if (passwordEnabled) {
       if (el("owner-password").value !== el("owner-confirm").value)
-        throw new Error(t("passwordMismatch"));
+        throw new Error("passwordMismatch");
       owner.loginName = el("owner-login").value;
       owner.password = el("owner-password").value;
     } else owner.subject = el("owner-subject").value;
@@ -1030,12 +2271,12 @@ function installSetup() {
       (!passwordEnabled && !owner.subject) ||
       (oidcEnabled && !result.oidcClientSecret)
     )
-      throw new Error(t("INVALID_INITIAL_CREDENTIALS"));
+      throw new Error("INVALID_INITIAL_CREDENTIALS");
     return {
       ...result,
       ...ingressCredentials(
-        reviewed.deployment.ingress?.mode === "standalone",
-        reviewed.deployment.ingress?.tlsProvider,
+        preview.review.deployment.ingress?.mode === "standalone",
+        preview.review.deployment.ingress?.tlsProvider,
       ),
     };
   }
@@ -1049,8 +2290,7 @@ function installSetup() {
         const certificate = el("tls-certificate").value;
         const privateKey = el("tls-key").value;
         if (certificate || privateKey || el("reuse-tls").hidden) {
-          if (!certificate || !privateKey)
-            throw new Error(t("tlsPairRequired"));
+          if (!certificate || !privateKey) throw new Error("tlsPairRequired");
           result.tls = { certificate, privateKey };
         }
       } else if (
@@ -1072,75 +2312,88 @@ function installSetup() {
   }
   async function backupReview(request: SetupBackupRequest) {
     clearBackupReview();
-    const controls = [
-      "backup-limits",
-      "backup-create",
-      "backup-refresh",
-      "close",
-    ] as const;
+    const controls = ["backup-limits", "backup-create", "close"] as const;
     for (const id of controls) el(id).disabled = true;
     try {
+      refresh?.stop();
       const review = await post("/api/backup-retention", request);
-      if (review.status === "confirmed" || review.status === "configured") {
-        el("backup-retention").hidden = true;
-        status(
-          t(
-            review.status === "configured"
-              ? "RETENTION_ALREADY_CONFIGURED"
-              : review.prune.status === "succeeded"
-                ? "backupConfirmed"
-                : "backupPrunePending",
-          ),
-        );
-        return;
-      }
-      el("backup-information").textContent = t("backupCapacity", {
-        schedule: t(review.schedule),
-        free: String(review.freeBytes),
-        size: String(review.firstBackup?.bytes ?? "—"),
-      });
-      el("backup-create").hidden =
-        review.status !== "awaiting-backup" ||
-        review.backup?.active === "activating" ||
-        review.backup?.active === "active";
-      el("backup-limits").hidden = !review.candidates;
-      if (review.backup)
-        el("backup-plan").textContent =
-          t("backupWaiting") +
-          ` (${review.backup.active} / ${review.backup.result})`;
-      if (review.candidates) {
-        for (const key of backupKeys)
-          if (el(key).value === "")
-            el(key).value = String(review.candidates[key]);
-      }
-      if ("policy" in request && review.previewToken && review.proposedPlan) {
-        const plan = review.proposedPlan;
-        el("backup-plan").textContent = [
-          t("backupDeleteCount", { count: String(plan.delete.length) }),
-          ...plan.warnings.map((warning) => t(warning)),
-        ].join(" ");
-        el("backup-deletions").textContent = plan.delete.join("\n");
-        el("backup-deletions").hidden = plan.delete.length === 0;
-        backupApproval = {
-          policy: request.policy,
-          confirmation: review.previewToken,
-        };
-        el("backup-confirm").hidden = false;
-      }
+      showBackup(review, request);
     } catch (error) {
-      el("backup-plan").textContent = t(
-        errorMessage(error) === "REQUEST_FAILED"
-          ? "backupSetupFailed"
-          : errorMessage(error),
+      setText(
+        el("backup-plan"),
+        msg(
+          errorMessage(error) === "REQUEST_FAILED"
+            ? "backupSetupFailed"
+            : errorMessage(error),
+        ),
       );
     } finally {
       for (const id of controls) el(id).disabled = false;
     }
   }
+  function backupWaiting(
+    backup: NonNullable<SetupBackupReview["backup"]>,
+    background = false,
+  ) {
+    return setText(
+      el("backup-plan"),
+      () => t("backupWaiting") + ` (${backup.active} / ${backup.result})`,
+      background,
+    );
+  }
+  function showBackup(review: SetupBackupResult, request: SetupBackupRequest) {
+    if (review.status === "awaiting-backup") watch("progress", true);
+    if (review.status === "confirmed" || review.status === "configured") {
+      el("backup-retention").hidden = true;
+      status(
+        review.status === "configured"
+          ? "RETENTION_ALREADY_CONFIGURED"
+          : review.prune.status === "succeeded"
+            ? "backupConfirmed"
+            : "backupPrunePending",
+      );
+      return;
+    }
+    setText(el("backup-information"), () =>
+      t("backupCapacity", {
+        schedule: t(review.schedule),
+        free: String(review.freeBytes),
+        size: String(review.firstBackup?.bytes ?? "—"),
+      }),
+    );
+    el("backup-create").hidden =
+      review.status !== "awaiting-backup" ||
+      review.backup?.active === "activating" ||
+      review.backup?.active === "active";
+    el("backup-limits").hidden = !review.candidates;
+    if (review.backup) backupWaiting(review.backup);
+    if (review.candidates) {
+      if (!("policy" in request)) el("backup-plan").textContent = "";
+      for (const key of backupKeys)
+        if (el(key).value === "")
+          el(key).value = String(review.candidates[key]);
+    }
+    if ("policy" in request && review.previewToken && review.proposedPlan) {
+      const plan = review.proposedPlan;
+      setText(el("backup-plan"), () =>
+        [
+          t("backupDeleteCount", { count: String(plan.delete.length) }),
+          ...plan.warnings.map((warning) => t(warning)),
+        ].join(" "),
+      );
+      el("backup-deletions").textContent = plan.delete.join("\n");
+      el("backup-deletions").hidden = plan.delete.length === 0;
+      backupApproval = {
+        policy: request.policy,
+        confirmation: review.previewToken,
+      };
+      el("backup-confirm").hidden = false;
+    }
+  }
   for (const key of backupKeys)
     el(key).addEventListener("input", clearBackupReview);
   onClick("backup-create", () => backupReview({ create: true }));
-  onClick("backup-refresh", () => backupReview({}));
+
   onClick("backup-preview", async () => {
     if (backupKeys.every((key) => el(key).reportValidity()))
       await backupReview({
@@ -1151,39 +2404,59 @@ function installSetup() {
         },
       });
   });
-  onClick("backup-confirm", async () => {
-    if (backupApproval) await backupReview(backupApproval);
+  onClick("backup-confirm", () => {
+    const approval = backupApproval;
+    if (approval)
+      ask(
+        "backupConfirm",
+        () => el("backup-plan").textContent,
+        () => backupReview(approval),
+      );
   });
   async function showInitialCompletion() {
     if (!initial) return;
-    el("chatgpt-setup").hidden = false;
+    markStep(5);
+    open("home", false);
+    el("chatgpt-setup").hidden = !state.dashboard;
     if (state.backupRetention) {
       el("settings").hidden =
         el("confirmation").hidden =
         el("recover").hidden =
           true;
-      el("close").textContent = t("finishSetup");
+      setText(el("close"), msg("finishSetup"));
       el("backup-retention").hidden = false;
       await backupReview({});
     }
   }
   onClick("apply", async () => {
-    if (!confirmation) return;
+    if (!confirmation || working) return;
     const body: ApplyRequest = { confirmation };
     try {
       if (initial) body.credentials = credentials();
     } catch (error) {
+      edit("install", 2);
       status(errorMessage(error));
       return;
     }
     const reviewedConfirmation = confirmation;
     confirmation = null;
     el("fields").disabled = el("apply").disabled = el("close").disabled = true;
-    status(t("applying"));
+    screen("progress", initial ? "install" : "serverSettings");
+    foreground(true);
+    status("applying");
     let keepInputs = false;
     try {
       await post("/api/apply", body);
-      status(t("applied"));
+      screen("done", initial ? "install" : "serverSettings");
+      status("applied");
+      const origin =
+        preview.review.deployment.authentication.deployment.publicOrigin;
+      if (URL.parse(origin)?.protocol === "https:") {
+        const link = add(el("outcome"), "a", origin);
+        link.href = origin;
+        link.target = "_blank";
+        link.rel = "noreferrer";
+      }
       await showInitialCompletion();
     } catch (error) {
       if (inputRejectedBeforeApply(error)) {
@@ -1192,7 +2465,8 @@ function installSetup() {
         // asks for a new review as usual.
         keepInputs = true;
         confirmation = reviewedConfirmation;
-        status(t("applyInputRejected"));
+        edit("install", 2);
+        status("applyInputRejected");
         el("fields").disabled =
           el("apply").disabled =
           el("close").disabled =
@@ -1200,25 +2474,52 @@ function installSetup() {
         return;
       }
       const message = errorMessage(error);
+      if (
+        [
+          "CERTIFICATE_MISMATCH",
+          "ADDRESS_UNAVAILABLE",
+          "PORT_BUSY",
+          "RESTORED",
+        ].includes(message)
+      ) {
+        invalidate();
+        edit(lastGroup, 1);
+        if (message === "RESTORED") {
+          status("restored");
+          command(el("problem"), journal);
+        } else
+          problem(
+            message,
+            message === "CERTIFICATE_MISMATCH"
+              ? "tls-certificate"
+              : message === "PORT_BUSY"
+                ? draft[tls] === "automatic"
+                  ? lanPrefix + "provider.port"
+                  : "publicOrigin"
+                : address,
+          );
+        return;
+      }
       const needsReview = [
         "SETTINGS_CHANGED",
         "OIDC_SECRET_REQUIRED",
         "OIDC_SECRET_PATH_MIGRATION_REQUIRED",
         "ACTIVE_OIDC_PROVIDER",
       ].includes(message);
+      if (needsReview) edit(lastGroup, initial ? 3 : 1);
+      else {
+        screen("failed", "recoverInterruptedSetup");
+        command(el("problem"), journal);
+      }
       status(
-        withDetail(
-          t(
-            needsReview ||
-              [
-                "OWNER_PREPARATION_COMMITTED",
-                "OWNER_PREPARATION_INDETERMINATE",
-              ].includes(message)
-              ? message
-              : "applyUnconfirmed",
-          ),
-          error,
-        ),
+        needsReview ||
+          [
+            "OWNER_PREPARATION_COMMITTED",
+            "OWNER_PREPARATION_INDETERMINATE",
+          ].includes(message)
+          ? message
+          : "applyUnconfirmed",
+        error,
       );
       if (needsReview) {
         invalidate();
@@ -1228,6 +2529,7 @@ function installSetup() {
             false;
       } else el("recover").hidden = false;
     } finally {
+      foreground(false);
       if (!keepInputs)
         for (const id of [
           "owner-password",
@@ -1239,16 +2541,26 @@ function installSetup() {
           el(id).value = "";
     }
   });
-  onClick("recover", async () => {
+  onClick("recover", () =>
+    ask(
+      "recoverInterruptedSetup",
+      msg("servicesStopBrieflyToApplyThe"),
+      recover,
+    ),
+  );
+  async function recover() {
     clearInvitation();
     clearInitialProviderCredentials();
     clearPreparation();
     el("recover").disabled = true;
-    status(t("recovering"));
+    screen("progress", "recoverInterruptedSetup");
+    foreground(true);
+    status("recovering");
     try {
       const result = await post("/api/recover", { confirmation: "RECOVER" });
       if (result.phase === "complete") {
-        status(t("recovered"));
+        screen("done", "recoverInterruptedSetup");
+        status("recoveredAndVerified");
         await showInitialCompletion();
         return;
       }
@@ -1259,43 +2571,134 @@ function installSetup() {
         el("apply").disabled =
         el("close").disabled =
           false;
-      status(t("reviewRecovery"));
+      edit(initial ? "install" : ingress ? "network" : "runtime");
+      status("reviewRecovery");
     } catch (error) {
-      status(withDetail(t("recoveryFailed"), error));
+      screen("failed", "recoverInterruptedSetup");
+      open("recover");
+      status("recoveryFailed", error);
+      command(el("problem"), "sudo n624-latex server config status");
     } finally {
+      foreground(false);
       el("recover").disabled = false;
     }
-  });
-  onClick("close", async () => {
-    try {
-      await post("/api/close", {});
-      el("backup-retention").hidden = el("chatgpt-setup").hidden = true;
-      el("fields").disabled =
-        el("close").disabled =
-        el("apply").disabled =
-          true;
-      status(t("closed"));
-    } catch (error) {
-      status(errorMessage(error));
+  }
+  installPreferences(messages, (translated) => {
+    language = document.documentElement.lang;
+    Object.assign(
+      messages,
+      JSON.parse(
+        translated.getElementById("setup-messages")?.textContent ?? "{}",
+      ),
+    );
+    const walker = document.createTreeWalker(
+      document.body,
+      NodeFilter.SHOW_TEXT,
+    );
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const label = labels.get(node);
+      if (label) node.textContent = label();
     }
+    if (!session || expired) return;
+    el("deadline").textContent = t("webDeadline", {
+      time: formatDate(new Date(end).toISOString(), language),
+    });
+    el("review").textContent = t(
+      initial && step < 3 ? "next" : "reviewSettings",
+    );
+    el("apply").textContent = t(initial ? "installNow" : "applyTheseSettings");
+    el("scope").textContent = initial
+      ? t("initialScope")
+      : t("modeFixed") + " " + t("ingressScope");
+    if (page === "review") showReview(preview);
+    if (page === "overview" && latest) {
+      el("readings").replaceChildren();
+      el("checks").replaceChildren();
+      delete el("issues").dataset.key;
+      overview(latest);
+    }
+    tick();
   });
-  el("skip-chatgpt").addEventListener("click", () => {
-    el("chatgpt-setup").hidden = true;
-    status(t("skippedChatGptConnection"));
+  installDialogTriggers();
+  command(el("owner-command"), "n624-latex admin users list");
+  document.addEventListener("visibilitychange", tick);
+  for (const event of ["input", "click"])
+    document.addEventListener(
+      event,
+      (e) => {
+        if (e.isTrusted && session && !working && e.target !== el("continue"))
+          activity.interact();
+      },
+      true,
+    );
+  el("continue").addEventListener("click", () => activity.keepAlive());
+  el("reconnect").addEventListener("click", () => {
+    ask("reconnect", msg("invalidStart"));
+    command(
+      el("impact"),
+      "ssh -N -L 127.0.0.1:" +
+        location.port +
+        ":127.0.0.1:" +
+        location.port +
+        " admin@server",
+    );
+    command(el("impact"), launch);
   });
+  onClick("close", () =>
+    ask("webExit", msg("exitAndDiscardUnappliedChanges"), async () => {
+      try {
+        await post("/api/close", {});
+      } finally {
+        expire("closed");
+      }
+    }),
+  );
+  setInterval(tick, 1000);
   void (async () => {
     try {
       session = await post("/api/session", { bootstrap });
       const value = await post("/api/status", {});
-      if (value.scope !== "existing-prepared-host")
-        inventory = await post("/api/network", {});
+      inventory = await post("/api/network", {});
       render(value);
+      open("close");
+      el("deadline").textContent = t("webDeadline", {
+        time: formatDate(new Date(end).toISOString(), language),
+      });
       el("fields").disabled = false;
-      status(t("reviewChanges"));
-    } catch {
-      status(t("invalidStart"));
+      if (value.scope === "initial-prepared-host") {
+        const requirements = value.prerequisites ?? {};
+        for (const [key, value] of Object.entries(requirements))
+          labelRow(
+            el("requirements"),
+            key,
+            typeof value === "number"
+              ? formatBytes(value) + " / 5 GiB"
+              : typeof value === "boolean"
+                ? msg(
+                    value && key !== "incomplete"
+                      ? "outputCheck-verified"
+                      : "needsAttention",
+                  )
+                : value,
+          );
+        edit("install", 1);
+        open("recover", true);
+      } else if (value.scope === "ingress-prepared-host") {
+        edit("network");
+        open("recover", true);
+      } else {
+        screen("overview", "serverSettings");
+        open("overview");
+        open("environment");
+        watch("overview");
+      }
+      tick();
+    } catch (error) {
+      const code = errorMessage(error);
+      expire(
+        ["URL_USED", "SESSION_CLOSED"].includes(code) ? code : "invalidStart",
+      );
     }
   })();
 }
-
 installSetup();

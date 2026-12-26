@@ -52,7 +52,7 @@ function warnOverride(io, item) {
 async function editSetting(io, item, draft, edited) {
   const { name } = item;
   const current = draft[name];
-  io.print(t(item.description));
+  io.print(t(item.description, { builder: item.activeBuilder ?? "unknown" }));
   for (const [label, value] of [
     ["currentValue", item.host],
     ["defaultValue", item.default],

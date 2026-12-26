@@ -4,10 +4,10 @@ category: Kendi sunucunuzda barındırma
 title: LaTeX Renderer’ı kendi sunucunuzda işletme
 description: Desteklenen bir yapılandırma seçin, ana makineyi hazırlayın ve hizmeti güncelleme ve yedeklemeleriyle birlikte kurun.
 navOrder: 63
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.2.0"
-revision: "33086cefbc4a"
-translatedFrom: "5593018946d8"
+revision: "6fe949a8c736"
+translatedFrom: "1dc566373d49"
 ---
 
 ## Kurulum seçenekleri {#現在の提供状況}
@@ -96,7 +96,7 @@ n624-latex admin api-keys create --service-account SERVICE_ACCOUNT_ID \
   --name render-client --scope render:create render:read:own
 ```
 
-`/admin/` içinde **API anahtarları** bölümünü açın ve anahtarı adına ve önekine göre bulun. **Ayrıntılar** altında anahtar kimliğini, hizmet hesabını ve izinleri doğrulayın. O satırda **İptal et** düğmesine tıklayıp onaylayın. Ardından **API anahtarını ver** seçeneğini açın, hizmet hesabını, anahtar türünü ve gereken izinleri seçin, bir ad girin ve **Ver** düğmesine tıklayın. Gizli değeri **Kopyala ve kapat** ile alın ve güvenli bir kanaldan iletin.
+`/admin/` içinde **API anahtarları** bölümünü açın ve anahtarı adına ve önekine göre bulun. **Ayrıntılar** altında anahtar kimliğini, hizmet hesabını ve izinleri doğrulayın. O satırda **İptal et** düğmesine tıklayıp onaylayın. Ardından **API anahtarını ver** seçeneğini açın, hizmet hesabını, anahtar türünü ve gereken izinleri seçin, bir ad girin ve **Ver** düğmesine tıklayın. **Kopyala** düğmesine tıklayın, anahtarı güvenli bir yere kaydedin ve **Kapat** düğmesine tıklayın. Anahtar yalnızca bir kez gösterilir. Güvenli bir kanaldan iletin.
 
 ## Güncelleme ve geri alma {#更新とロールバック}
 

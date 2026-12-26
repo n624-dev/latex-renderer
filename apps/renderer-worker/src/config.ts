@@ -1,3 +1,4 @@
+import type { RenderFont } from "./render-fonts.js";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import {
@@ -29,6 +30,7 @@ import {
 } from "@latex-renderer/shared";
 
 export interface WorkerConfig extends ResourceLimits {
+  renderFonts?: readonly RenderFont[];
   reproducibilityEpoch?: number;
   databasePath: string;
   storageRoot: string;

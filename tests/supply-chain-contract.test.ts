@@ -68,13 +68,14 @@ describe("public supply-chain controls", () => {
     expect(promotion?.if).toBe(
       verifiedIndex +
         " && needs.verify-public.result == 'success' && " +
-        "(github.event.inputs.texlive_date == 'latest' || github.event_name == 'schedule')",
+        "(github.event.inputs.texlive_date == 'latest' || github.event_name == 'schedule')" +
+        " && github.ref == 'refs/heads/main'",
     );
   });
 
-  it("requires the pinned shell and workflow linters in the validate job", () => {
+  it("requires the pinned shell and workflow linters in the checks job", () => {
     const { jobs } = parse(read(".github/workflows/ci.yml")) as Workflow;
-    const lint = jobs.validate?.steps?.find(
+    const lint = jobs.checks?.steps?.find(
       (step) => step.run === "bash deploy/ci/lint-scripts.sh",
     );
     expect(lint).toBeDefined();
@@ -302,7 +303,7 @@ describe("public supply-chain controls", () => {
   });
 
   it.each([
-    ["ci", "validate"],
+    ["ci", "checks"],
     ["security", "secret-scan"],
   ])("uses base-revision leak scan controls in %s/%s", (workflow, job) => {
     const jobs = read(`.github/workflows/${workflow}.yml`).split(

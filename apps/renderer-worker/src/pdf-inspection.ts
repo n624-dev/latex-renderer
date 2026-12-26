@@ -26,6 +26,7 @@ import {
 } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
+  lockdownGeneration,
   ARTIFACT_DOWNLOAD_LEASE_MS,
   PDF_INSPECTOR_VERSION,
   artifactStoragePath,
@@ -452,12 +453,17 @@ export async function recoverPdfInspections(
     try {
       await dockerStopVerified(rendererContainerName(probe.id, 0));
       await cleanup(config, probe.id);
-      db.documentProbes.finish(
-        probe.id,
-        recoverer,
-        "DOCUMENT_PROBE_INTERRUPTED",
-        "failed",
-      );
+      db.transaction(() => {
+        if (lockdownGeneration(db) !== probe.lockdown_generation)
+          db.documentProbes.requeue(probe.id, recoverer);
+        else
+          db.documentProbes.finish(
+            probe.id,
+            recoverer,
+            "DOCUMENT_PROBE_INTERRUPTED",
+            "failed",
+          );
+      });
     } catch {
       config.diagnostic?.({
         event: "renderer_worker.document_probe_recovery_deferred",
@@ -484,6 +490,8 @@ export async function recoverPdfInspections(
             attachedResultPath(config.storageRoot, stale.upload_id, stale.id),
             { force: true },
           );
+        if (lockdownGeneration(db) !== stale.lockdown_generation)
+          return db.pdfInspections.requeue(stale.id, owner);
         db.pdfInspections.finish(stale.id, owner, {
           error: "PDF_INSPECTION_INTERRUPTED",
         });
@@ -695,7 +703,7 @@ export async function processPdfInspection(
           : {}),
       },
       documentMetadata ? 85_000 : structuredNavigation ? 65_000 : 50_000,
-      { owns },
+      { owns, generation: request.lockdown_generation },
     );
     if (result.timedOut || result.exitCode !== 0 || !owns())
       throw new AppError(
@@ -747,7 +755,10 @@ export async function processPdfInspection(
       outcome = { uploaded: true };
     } else outcome = { json };
   } catch (error) {
-    if (error instanceof RendererOutputUnavailable) {
+    if (
+      error instanceof RendererOutputUnavailable ||
+      (error instanceof AppError && error.code === "LOCKDOWN")
+    ) {
       if (owns()) {
         await cleanupUnavailableOutput(config, request.id);
         db.pdfInspections.requeue(request.id, config.workerId);
@@ -770,23 +781,23 @@ export async function processPdfInspection(
       { cause: error },
     );
   }
-  if (request.upload_id !== null) {
-    db.transaction(() => {
-      if (!owns()) return;
-      if (renamedReport && "error" in outcome) {
-        // Hold the lease fence while unlinking this request's reusable name.
-        try {
-          rmSync(renamedReport, { force: true });
-        } catch (error) {
-          throw new RendererCleanupDeferred(
-            "PDF inspection report cleanup could not be verified",
-            { cause: error },
-          );
-        }
+  db.transaction(() => {
+    if (!owns()) return;
+    const stopped = lockdownGeneration(db) !== request.lockdown_generation;
+    if (renamedReport && (stopped || "error" in outcome)) {
+      // Hold the lease fence while unlinking this request's reusable name.
+      try {
+        rmSync(renamedReport, { force: true });
+      } catch (error) {
+        throw new RendererCleanupDeferred(
+          "PDF inspection report cleanup could not be verified",
+          { cause: error },
+        );
       }
-      db.pdfInspections.finish(request.id, config.workerId, outcome);
-    });
-  } else db.pdfInspections.finish(request.id, config.workerId, outcome);
+    }
+    if (stopped) db.pdfInspections.requeue(request.id, config.workerId);
+    else db.pdfInspections.finish(request.id, config.workerId, outcome);
+  });
 }
 
 async function cleanupUnavailableOutput(
@@ -1021,7 +1032,7 @@ export async function processDocumentProbe(
       work.output,
       { mode: "pdf", outputs: ["pdf"], deferFirstPreview: true },
       30_000,
-      { owns },
+      { owns, generation: request.lockdown_generation },
     );
     if (!owns()) throw new Error("Document probe lease lost");
     const result = classifyRenderResult(
@@ -1049,7 +1060,10 @@ export async function processDocumentProbe(
       status = "ready";
     }
   } catch (error) {
-    if (error instanceof RendererOutputUnavailable) {
+    if (
+      error instanceof RendererOutputUnavailable ||
+      (error instanceof AppError && error.code === "LOCKDOWN")
+    ) {
       if (owns()) {
         await cleanupUnavailableOutput(config, request.id);
         db.documentProbes.requeue(request.id, config.workerId);
@@ -1067,5 +1081,9 @@ export async function processDocumentProbe(
       { cause: error },
     );
   }
-  db.documentProbes.finish(request.id, config.workerId, code, status);
+  db.transaction(() => {
+    if (lockdownGeneration(db) !== request.lockdown_generation)
+      db.documentProbes.requeue(request.id, config.workerId);
+    else db.documentProbes.finish(request.id, config.workerId, code, status);
+  });
 }

@@ -1,3 +1,4 @@
+import { openDialog } from "../browser/dialogs.js";
 import type { EditorMessage } from "./messages.js";
 
 interface DraftSnapshot {
@@ -83,8 +84,12 @@ export function installDraftRecovery<Draft extends DraftSnapshot>(options: {
       signal.throwIfAborted();
       if (!latest?.files.some((file) => file.path === path)) {
         options.describe(status, "conflictFileMissing");
-        if (latest && unsaved !== undefined)
-          saveMissingCopy.hidden = openLatest.hidden = false;
+        if (latest) {
+          saveMissingCopy.hidden = unsaved === undefined;
+          openLatest.hidden = false;
+          // Without local edits there is nothing to save first.
+          openLatest.disabled = unsaved !== undefined;
+        }
         return;
       }
       if (unsaved === undefined) {
@@ -114,7 +119,7 @@ export function installDraftRecovery<Draft extends DraftSnapshot>(options: {
 
   review.addEventListener("click", () => {
     startReview();
-    dialog.showModal();
+    openDialog(dialog, { trigger: review });
   });
   reload.addEventListener("click", () => {
     if (!resolving && dialog.open) startReview();

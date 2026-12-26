@@ -94,6 +94,11 @@ function renderBusy(path) {
     timeout: 2000,
   });
   try {
+    const variants = db
+      .prepare(
+        "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='job_preview_variants'",
+      )
+      .get();
     return Boolean(
       db
         .prepare(
@@ -101,6 +106,7 @@ function renderBusy(path) {
       SELECT 1 FROM jobs
       WHERE status IN ('validating', 'running') OR lease_owner IS NOT NULL
       UNION ALL SELECT 1 FROM job_preview_requests WHERE status = 'running'
+      ${variants ? "UNION ALL SELECT 1 FROM job_preview_variants WHERE status = 'running'" : ""}
       UNION ALL SELECT 1 FROM pdf_inspections WHERE status = 'running'
       UNION ALL SELECT 1 FROM document_probes WHERE status = 'running'
       LIMIT 1

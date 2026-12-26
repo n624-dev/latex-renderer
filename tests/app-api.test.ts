@@ -187,6 +187,49 @@ describe("user Web application API", () => {
       created_at: now,
     };
     database.artifacts.insert(row);
+    const readManifest = (user: "user" | "other", query = "") =>
+      app.request("/app/api/v1/jobs/" + jobId + "/manifest" + query, {
+        headers: assertion(user),
+      });
+    const manifestRoute = "GET /jobs/{id}/manifest";
+    await conform(manifestRoute, await readManifest("other"), 404);
+    await conform(manifestRoute, await readManifest("user", "?limit=51"), 400);
+    await expect(
+      conform(manifestRoute, await readManifest("user", "?limit=1"), 200),
+    ).resolves.toMatchObject({
+      production: {
+        projectId: id,
+        draftVersion: 1,
+        qualityReport: null,
+        missingStages: ["pdf"],
+        runtimeSelection: "unknown",
+      },
+      page: { offset: 0, limit: 1, nextOffset: null },
+      workerObservations: [],
+      canonicalPdf: { sha256: row.sha256, generation: 2 },
+    });
+    const target = { jobId, pdfSha256: row.sha256 };
+    const compare = (after: typeof target) =>
+      post(
+        "/pdf-inspections/compare",
+        JSON.stringify({ before: target, after }),
+      );
+    await conform(
+      "POST /pdf-inspections/compare",
+      await compare({ ...target, jobId: "job_" + "a".repeat(32) }),
+      404,
+    );
+    await expect(
+      conform("POST /pdf-inspections/compare", await compare(target), 200),
+    ).resolves.toMatchObject({
+      samePdfBytes: true,
+      executionComparison: {
+        before: null,
+        after: null,
+        regeneration: "not_checked",
+      },
+      visual: "not_checked",
+    });
     const path = artifactStoragePath(root, row);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, content);
@@ -359,6 +402,18 @@ describe("user Web application API", () => {
         headers: { ...mutation("user"), "Idempotency-Key": key },
         ...(body === undefined ? {} : { body }),
       });
+    const create = () =>
+      post(
+        "/projects",
+        "project-replay-window",
+        JSON.stringify({ displayName: "Repeat" }),
+      );
+    const project = (await conform("POST /projects", await create(), 201)) as {
+      id: string;
+    };
+    expect(await conform("POST /projects", await create(), 201)).toEqual(
+      project,
+    );
     const reserve = () =>
       post(
         "/source-tickets",
@@ -393,7 +448,6 @@ describe("user Web application API", () => {
       .run(fresh.sourceId);
     const projects = new ProjectOperations(database);
     const actor = { type: "user", id: "user_one", userId: "user_one" };
-    const project = projects.create(actor, "Replay window");
     const revision = projects.attachRevision(actor, {
       projectId: project.id,
       sourceId: fresh.sourceId,
@@ -505,6 +559,15 @@ describe("user Web application API", () => {
       (await read(base + "/file?path=main.tex&version=3")).json(),
     ).resolves.toMatchObject({ text: "" });
     expect(database.jobs.get(jobId)?.error_code).toBe("DRAFT_SUPERSEDED");
+    await expect(
+      (await read("/app/api/v1/jobs/" + jobId + "/manifest")).json(),
+    ).resolves.toMatchObject({
+      status: "canceled",
+      errorCode: "DRAFT_SUPERSEDED",
+      production: { missingStages: ["pdf"] },
+      canonicalPdf: null,
+      workerObservations: [],
+    });
     expect(database.projects.revisionCount(id)).toBe(1);
     expect(database.drafts.renderInput(jobId)?.files).toHaveLength(0);
   });
@@ -745,6 +808,7 @@ describe("user Web application API", () => {
           projectId: project.id,
           displayName: "Original",
           originalFilename: "main.tex",
+          engine: "xelatex",
           outputs,
         }),
       });
@@ -806,7 +870,29 @@ describe("user Web application API", () => {
       expect(database.jobs.get(job.jobId)).toMatchObject({
         project_revision_id: first.revisionId,
         outputs_json: expected,
+        engine: "xelatex",
       });
+      if (index === 0) {
+        const retired = "sha256:" + "1".repeat(64);
+        const current = "sha256:" + "2".repeat(64);
+        const record = database.raw.prepare(
+          "UPDATE jobs SET runtime_digest=? WHERE id=?",
+        );
+        record.run(retired, first.jobId);
+        record.run(current, job.jobId);
+        const path = `/app/api/v1/jobs/${job.jobId}`;
+        const response = await app.request(path, {
+          headers: assertion("user"),
+        });
+        expect(await response.json()).toMatchObject({
+          engine: "xelatex",
+          runtimeDigest: current,
+          previousRuntimeDigest: retired,
+        });
+        expect(
+          (await app.request(path, { headers: assertion("other") })).status,
+        ).toBe(404);
+      }
     }
     expect(
       (
@@ -899,6 +985,68 @@ describe("user Web application API", () => {
         })
       ).status,
     ).toBe(410);
+  });
+
+  it("shows a retryable one-off after automatic expiry until the owner removes its history", async () => {
+    const { app, database } = setup();
+    const userId = "user_one",
+      sourceId = "source_" + "a".repeat(32),
+      id = "job_" + "b".repeat(32);
+    const principal = database.webPrincipals.ensure(userId);
+    const now = new Date().toISOString();
+    database.raw
+      .prepare(
+        `INSERT INTO sources(id,owner_user_id,size,sha256,storage_key,status,created_at,updated_at,expires_at)
+      VALUES (?,?,1,?,?,'ready',?,?,?)`,
+      )
+      .run(
+        sourceId,
+        userId,
+        "a".repeat(64),
+        `sources/${sourceId}/source.zip`,
+        now,
+        now,
+        new Date(Date.now() + 3600000).toISOString(),
+      );
+    expect(
+      database.jobs.insertQueued({
+        id,
+        userId,
+        sourceId,
+        serviceAccountId: principal.service_account_id,
+        apiKeyId: principal.api_key_id,
+        rendererVersion: "test",
+        entrypoint: "main.tex",
+        timestamp: now,
+        reservedOutputBytes: 0,
+      }),
+    ).toBe(1);
+    database.raw
+      .prepare(
+        `UPDATE jobs SET status='deleted',deletion_status='deleted',
+      deleted_at=?,history_expired_at=?,outputs_expired=1 WHERE id=?`,
+      )
+      .run(now, now, id);
+    const path = "/app/api/v1/jobs";
+    const get = (url: string) =>
+      app.request(url, { headers: assertion("user") });
+    const expected = { id, status: "expired", canRetry: true, expiredAt: now };
+    expect(await (await get(path)).json()).toMatchObject({ items: [expected] });
+    expect(await (await get(`${path}/${id}`)).json()).toMatchObject({
+      ...expected,
+      hasOutputs: false,
+    });
+    expect(
+      (
+        await app.request(`${path}/${id}`, {
+          method: "DELETE",
+          headers: mutation("user"),
+        })
+      ).status,
+    ).toBe(204);
+    expect((await get(`${path}/${id}`)).status).toBe(404);
+    expect(database.jobs.findRetrySource(id)).toBeUndefined();
+    expect(database.sources.getOwnedReady(sourceId, userId, now)).toBeDefined();
   });
 
   it("uses a fixed secretless principal and owns Projects, revisions, Jobs, and renewed tickets", async () => {
@@ -1247,7 +1395,18 @@ describe("user Web application API", () => {
     const exportedSource = entries.get("source.zip");
     if (!reportBytes || !manifestBytes || !exportedSource)
       throw new Error("Bundle is missing an expected entry");
-    expect(manifestBytes).toEqual(originalManifest);
+    // A newly linked report changes the production manifest digest.
+    expect(manifestBytes).not.toEqual(originalManifest);
+    expect(JSON.parse(manifestBytes.toString())).toMatchObject({
+      production: {
+        qualityReport: {
+          pdfSha256,
+          generation: 2,
+          inspectorVersion: inspection.inspector_version,
+          sha256: createHash("sha256").update(reportBytes).digest("hex"),
+        },
+      },
+    });
     expect(JSON.parse(reportBytes.toString())).toEqual(report);
     const manifest = JSON.parse(manifestBytes.toString()) as {
       entrypoint: string;
@@ -1264,7 +1423,11 @@ describe("user Web application API", () => {
 
     const reportDigest = `&reportSha256=${createHash("sha256").update(reportBytes).digest("hex")}`;
     const reportUrl = `${bundleUrl}${reportDigest}`;
-    const fullBundleUrl = `${manifestUrl}${reportDigest}`;
+    const fullBundleUrl =
+      bundleUrl +
+      "&manifestSha256=" +
+      createHash("sha256").update(manifestBytes).digest("hex") +
+      reportDigest;
     expect(await bundleEntries(await requestBundle(fullBundleUrl))).toEqual(
       entries,
     );
@@ -1350,7 +1513,7 @@ describe("user Web application API", () => {
     expect((await reader.read()).done).toBe(false);
     expect(leases.get()?.count).toBe(1);
     disconnect.abort();
-    await expect(reader.read()).rejects.toMatchObject({ code: "ABORT_ERR" });
+    await expect(reader.read()).rejects.toMatchObject({ name: "AbortError" });
     await vi.waitFor(() => expect(leases.get()?.count).toBe(0));
     expect(await bundleEntries(await requestBundle())).toEqual(unpinnedBundle);
     writeFileSync(pdfPath, Buffer.alloc(pdf.length));
@@ -1456,7 +1619,81 @@ describe("user Web application API", () => {
     ).toEqual(jobsBeforeDenial);
 
     const old = new Date(Date.now() - 31 * 86_400_000).toISOString();
+    const history = async (who = "user") =>
+      (await (
+        await fixture.app.request("/app/api/v1/jobs", {
+          headers: assertion(who),
+        })
+      ).json()) as { items: { id: string }[] };
+    const expiredDetail = (who = "user") =>
+      fixture.app.request(`/app/api/v1/jobs/${rerendered.jobId}`, {
+        headers: assertion(who),
+      });
+    const deadline = (hours: number) =>
+      new Date(Date.parse(old) + hours * 3600000).toISOString();
+    fixture.database.raw
+      .prepare(
+        "UPDATE jobs SET artifact_retention_hours=720,auxiliary_retention_hours=24,log_retention_hours=48 WHERE id=?",
+      )
+      .run(rerendered.jobId);
+    const recent = new Date(Date.now() - 72 * 3600000).toISOString();
+    setSucceeded.run(recent, recent, rerendered.jobId);
+    const recentDeadline = (hours: number) =>
+      new Date(Date.parse(recent) + hours * 3600000).toISOString();
+    expect(await (await expiredDetail()).json()).toMatchObject({
+      status: "succeeded",
+      expiredAt: null,
+      retentionExpiresAt: recentDeadline(720),
+      previewExpiresAt: recentDeadline(24),
+      logExpiresAt: recentDeadline(48),
+    });
     setSucceeded.run(old, old, rerendered.jobId);
+    database.raw
+      .prepare(
+        `INSERT INTO project_kept_jobs(job_id,project_id,reason,policy_id,kept_at)
+      VALUES (?,?,'individual','policy',?)`,
+      )
+      .run(rerendered.jobId, project.id, now);
+    const kept = {
+      id: rerendered.jobId,
+      status: "succeeded",
+      expiredAt: null,
+      retentionExpiresAt: null,
+    };
+    expect((await history()).items).toContainEqual(
+      expect.objectContaining(kept),
+    );
+    expect(await (await expiredDetail()).json()).toMatchObject({
+      ...kept,
+      isFinal: false,
+      logExpiresAt: deadline(48),
+    });
+    database.raw
+      .prepare("DELETE FROM project_kept_jobs WHERE job_id=?")
+      .run(rerendered.jobId);
+    const expected = {
+      id: rerendered.jobId,
+      status: "expired",
+      expiredAt: deadline(720),
+      canRetry: true,
+    };
+    expect(await history()).toHaveProperty(
+      "historyRetentionDays",
+      fixture.database.jobs.historyDays(),
+    );
+    expect((await history()).items).toContainEqual(
+      expect.objectContaining(expected),
+    );
+    expect(
+      await conform("GET /jobs/{id}", await expiredDetail(), 200),
+    ).toMatchObject({
+      ...expected,
+      previewExpiresAt: deadline(24),
+      logExpiresAt: deadline(48),
+      hasOutputs: false,
+    });
+    expect((await history("other")).items).toEqual([]);
+    expect((await expiredDetail("other")).status).toBe(404);
     const expired = await fixture.app.request(
       `/app/api/v1/jobs/${rerendered.jobId}/access-ticket`,
       { method: "POST", headers, body: "{}" },
@@ -1486,6 +1723,31 @@ describe("user Web application API", () => {
     expect(fixture.database.jobs.get(rerendered.jobId)?.status).toBe(
       "deleting",
     );
+
+    expect((await expiredDetail()).status).toBe(404);
+    const retired = fixture.database.raw.prepare(
+      "UPDATE jobs SET status='deleted',deletion_status='deleted',deleted_at=?,history_expired_at=? WHERE id=?",
+    );
+    retired.run(now, null, rerendered.jobId);
+    expect((await expiredDetail()).status).toBe(404);
+    expect((await history()).items.map((row) => row.id)).not.toContain(
+      rerendered.jobId,
+    );
+    retired.run(now, deadline(720), rerendered.jobId);
+    expect((await history()).items).toContainEqual(
+      expect.objectContaining(expected),
+    );
+    expect(await (await expiredDetail()).json()).toMatchObject(expected);
+    expect((await expiredDetail("other")).status).toBe(404);
+    expect(
+      (
+        await fixture.app.request(`/app/api/v1/jobs/${rerendered.jobId}`, {
+          method: "DELETE",
+          headers,
+        })
+      ).status,
+    ).toBe(204);
+    expect((await expiredDetail()).status).toBe(404);
 
     // Simulate a database affected by a legacy administrative operation.
     const revokePrincipal = fixture.database.raw.prepare(

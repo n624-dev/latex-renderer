@@ -4,10 +4,10 @@ category: Webb och CLI
 title: Hämta PDF, PNG och SVG
 description: Spara PDF-filen, hämta sidbilder och exportera formler och TikZ-bilder som SVG eller gör om extraktionen.
 navOrder: 55
-updated: "2026-11-25"
+updated: "2026-12-25"
 since: "v1.5.0"
-revision: "f14d72608c74"
-translatedFrom: "e97403b09546"
+revision: "cf38bef360a4"
+translatedFrom: "591789b053c4"
 ---
 
 ## Öppna och spara en PDF {#pdf-を開く-保存する}
@@ -29,6 +29,18 @@ Använd PNG-förhandsvisningarna om du behöver bilder av hela sidor. Först ska
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
 ```
+
+PNG-filer har 150 DPI som standard. Ange exakt ett värde för en annan storlek: upplösning (DPI), långsida, bredd eller höjd.
+
+- **Webbapp.** Öppna **Spara som PNG i en annan storlek** på resultatsidan, ange värdet och välj **Spara PNG**.
+- **CLI.** Lägg till `--dpi` eller en av `--long-edge-px`, `--width-px`, `--height-px` tillsammans med `--preview-page`. Exemplet sparar filer som `.render/previews/dpi-300/page-2.png`.
+- **HTTP-API och MCP.** Ange en av parametrarna `dpi`, `longEdgePx`, `widthPx`, `heightPx` när du begär förhandsvisningen av en sida.
+
+```sh
+n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
+```
+
+Du kan ange högst 1 200 DPI eller 8 192 px per sida. En bild kan ha högst 16 miljoner pixlar och 10 MiB, vilket är ungefär 400 DPI för A4. En större begäran ger ett fel, aldrig en mindre bild. PDF-filen kompileras inte om.
 
 ## Spara formler och TikZ som SVG {#数式と-tikz-を-svg-で保存する}
 

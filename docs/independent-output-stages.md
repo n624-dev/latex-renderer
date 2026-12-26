@@ -101,6 +101,45 @@ Local MCPのHTTP経路では `Prefer: split-pdf-comparison` でこの2項目を�
 `not_checked` になります。Local MCPのHTTP経路では
 `Prefer: compare-pdf-execution-dates` で実行日時の比較も取得できます。
 
+### 制作情報と比較の読み方
+
+`get_render_manifest` と `compare_render_quality` は、HTTPでは `Prefer: render-production-v1` で
+制作情報を含めます。旧形式の指定も引き続き使えます。マニフェストに `offset`（0から）または
+`limit`（1〜50、既定25）を指定すると、入力ファイル、成果物、PDFフォント、各工程のrecorderを
+同じ範囲で返します。全リストを読み終えると `page.nextOffset` はnullです。両方省略した場合と
+保存版のZIPでは保持分を一括で返します。収集時の省略は `truncated` に残ります。
+取得中に世代や試行が変わった場合は先頭から読み直してください。
+
+`production` の版は1です。`resourceLimits` はこの版の収集上限です。旧Jobの実行条件は補いません。
+`qualityReport` は同じPDFの保持中の検査結果を指します。検査の完了や期限切れでマニフェストの
+ハッシュも変わるため、ZIPの取得前にダウンロード情報を更新してください。
+成功したSVG工程の `svgManifest` は保存中の一覧ファイルのハッシュと世代を示します。
+`downloadable` は現在の取得可否です。ページや位置の一致を確認したものではありません。
+`runtimeSelection` が `different_runtime` なら、現在の設定では記録されたRuntimeを使えません。
+旧イメージが別に保存されているかは確認していません。`configured` でも再生成は未検証です。
+
+`production.measurements` は計測項目ごとの単位、範囲、取得元です。工程時間は秒、
+キュー待ちとWorkerの所要時間はミリ秒です。同じ処理でPDFとSVGを実行した場合、待ち時間は共通です。
+`runtimeBoundarySamples` は工程境界、`containerSample` は最後の取得時点の値です。
+CPU・I/O・OOMはコンテナ起動からの累計、メモリ高水位もコンテナ全体の値です。
+一時容量はその時点の /tmp と出力の割当量です。fileにはshmemが含まれます。
+`workerObservations[].evidence.missing` は未記録、サンプルなし、読めなかったカウンター、
+途中で切れた通信を区別します。未記録の工程は `missingStages` に残ります。中止や失敗の原因は
+Jobと工程の状態・エラーコードで確認してください。recorderの入力名とPDF内のフォント名は文書由来です。
+
+`evidence.conditions` は実行時のRuntime、入力ツリーの再利用、メディア検査の再利用（warm）、
+日時用の環境変数、profile版と日時方針の版を示します。日時方針の版1は受理時、版2は
+実行開始時に `latest` を決めます。明示日時は両方で同じです。任意のLuaLaTeX用profileは
+テンプレートの乱数を固定しません。必要な場合はテンプレートでPGFとLuaなどのseedを別々に指定します。
+
+比較には両方の `jobId` と `pdfSha256` を `before` と `after` に指定します。
+先に各PDFで `request_render_quality_report` を実行し、`get_render_quality_report` で完了を確認します。
+入力ファイル、設定、Runtime、`executionComparison` の実行条件、PDFのバイト列、メタデータ、
+抽出本文、ページの寸法、画像を個別に見ます。画像は変換ツールの版と設定の記録が一致する場合だけ、
+物理ページ順に最大12ページ、長辺512ピクセルで比較します。画像CIは同じRuntimeの
+pdftoppmで150 dpiに固定し、同じテンプレートのcold 2回とwarm 1回の本文・構造・画像を照合します。
+一般文書の同一性、SVGの位置対応、意味の一致は保証しません。
+
 完成した世代を移動し、同じDBトランザクションで所有leaseと世代を再確認して成果物を
 登録します。未確定世代は公開しません。SVGの失敗、OOM、時間超過、キャンセル、
 lease喪失は確定PDFを上書きしません。停止を確認できないコンテナの作業領域は

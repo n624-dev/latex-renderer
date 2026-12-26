@@ -172,6 +172,24 @@ it("keeps shared Project history and Job permissions consistent across Web, Remo
       clientFactory: () => Promise.resolve(new RendererClient(origin, apiKey)),
     });
 
+  const client = new RendererClient(origin, original.apiKey);
+  const gateway = globalThis.fetch;
+  const keysSent: (string | null)[] = [];
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      keysSent.push(new Headers(init?.headers).get("Idempotency-Key"));
+      const response = await gateway(input, init);
+      if (keysSent.length === 1)
+        throw new TypeError("fetch failed", { cause: { code: "ECONNRESET" } });
+      return response;
+    },
+  );
+  const created = await client.createProject("Replay");
+  vi.stubGlobal("fetch", gateway);
+  expect(keysSent).toEqual([expect.any(String), keysSent[0]]);
+  expect((await client.listProjects()).items).toMatchObject([created]);
+
   const renders = new RemoteRenderService(database, root, "test", origin);
   const identity = { userId: "owner", scopes: ["mcp"] } as const;
   const { id: sourceId } = await renders.createSource(identity, [
@@ -239,6 +257,27 @@ it("keeps shared Project history and Job permissions consistent across Web, Remo
   const localSuccessor = local(successor.apiKey);
 
   expectHistory(await json<History>(await webRequest(history)), jobs, jobs);
+  const successorClient = new RendererClient(origin, successor.apiKey);
+  expect(
+    await successorClient.createProject("Replay", keysSent[0] ?? ""),
+  ).toEqual(created);
+  expect(await successorClient.listJobs({ status: "failed" })).toMatchObject({
+    items: [],
+  });
+  expect(await successorClient.listJobs({ pageSize: 1 })).toMatchObject({
+    hasMore: true,
+  });
+  expectHistory(await successorClient.listJobs(), jobs, [localJob, httpJob]);
+  expectHistory(renders.listJobs(identity, {}), jobs, [remoteJob]);
+  expect(await localSuccessor.listJobs({ status: "failed" })).toMatchObject({
+    result: { page: { items: [] } },
+  });
+  expect(await json(await webRequest("/jobs?status=failed"))).toMatchObject({
+    items: [],
+  });
+  expect(
+    await new RendererClient(origin, outsider.apiKey).listJobs(),
+  ).toMatchObject({ items: [] });
   expectHistory(
     renders.projectRevisionJobs(identity, projectId, revisionId),
     jobs,

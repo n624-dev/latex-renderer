@@ -10,7 +10,7 @@ import {
   parseAuthMode,
 } from "@latex-renderer/auth";
 import {
-  jobIsFinalSql,
+  jobHasKeptOutputsSql,
   legacyArtifactRetentionHours,
   RendererDatabase,
 } from "@latex-renderer/database";
@@ -681,7 +681,7 @@ smokeKey
       deletion_attempts=0,deletion_error=NULL,deletion_next_attempt_at=NULL,updated_at=?
       WHERE service_account_id IN (SELECT id FROM service_accounts WHERE purpose='production-smoke')
       AND status IN ('succeeded','failed','timeout','canceled','rejected','expired')
-      AND NOT ${jobIsFinalSql}`,
+      AND NOT ${jobHasKeptOutputsSql}`,
         )
         .run(timestamp);
       database.audit({

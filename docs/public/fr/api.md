@@ -4,10 +4,10 @@ category: API
 title: API publique
 description: Envoyez un ZIP par HTTP, suivez l’état de la conversion et téléchargez le PDF.
 navOrder: 70
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "54a0fa148cdb"
-translatedFrom: "070c91d5af01"
+revision: "2e21655de894"
+translatedFrom: "87688deb4b33"
 ---
 
 ## Déroulement d’une conversion {#利用の流れ}
@@ -50,19 +50,23 @@ Les clés émises séparément reçoivent `404` pour ces opérations, même si e
 
 | Méthode | Chemin | Usage |
 | --- | --- | --- |
+| `GET` | `/api/v1/job-tickets/list` | Historique des tâches (`render:read:own`) |
 | `GET` / `HEAD` | `/api/v1/health` | Vérifier que la passerelle répond. Aucune authentification requise. HEAD ne renvoie aucun contenu. |
 | `GET` | `/api/v1/source-tickets` | Lire les limites ZIP actuelles avec une clé API de rendu |
 | `POST` | `/api/v1/source-tickets` | Réserver des sources ou réutiliser un ZIP du même utilisateur |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Envoyer et vérifier le ZIP d’entrée |
+| `GET` | `/api/v1/sources/downloads/list` | Lister les sources de rendu ponctuel, de la plus récente à la plus ancienne (`cursor`, `pageSize`) |
+| `GET` | `/api/v1/sources/downloads/{sourceId}` | Obtenir l’état, l’expiration et la liste des fichiers d’une source de rendu ponctuel |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Télécharger le ZIP d’origine d’une source de rendu ponctuel |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Télécharger les octets d’origine d’un fichier indiqué par `path` |
 | `POST` | `/api/v1/render-tickets` | Créer une tâche à partir de sources, relancer les SVG ou réserver un envoi pour une seule tâche |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Réémettre un `jobTicket` pour une tâche dont la clé est propriétaire |
+| `GET` | `/api/v1/job-tickets/{jobId}/archive` | Obtenir les résultats d’une tâche terminée dans un ZIP (avec la source si `includeSource=true`) |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Envoyer le ZIP directement avec l’ancien parcours à tâche unique |
 | `GET` | `/api/v1/jobs/{jobId}` | Obtenir l’état et les erreurs de la tâche |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Annuler une tâche en attente ou en cours |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | Obtenir un PDF, des journaux, des erreurs structurées ou un SVG |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Obtenir un aperçu `page-N.png` |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Obtenir un aperçu `page-N.png` (`?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | Marquer pour suppression une tâche terminée |
 | `GET` / `POST` | `/api/v1/projects` | Lister ou créer des projets enregistrés |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | Consulter les détails et révisions, renommer ou supprimer le projet (masquer son enregistrement) |
@@ -76,6 +80,16 @@ Les clés émises séparément reçoivent `404` pour ces opérations, même si e
 | `GET` | `/api/v1/environment/profiles` | Lire les profils de rédaction et leur état de vérification |
 | `POST` | `/api/v1/environment/packages/check` | Vérifier si les paquets indiqués sont installés |
 | `GET` | `/api/v1/environment/packages/search` | Rechercher des noms de paquets |
+| `GET` | `/api/v1/fonts` | Lister les polices (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/check` | Vérifier les polices requises (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/import` | Importer un lot de polices (Administrateurs uniquement · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/export` | Exporter un lot de polices (Administrateurs uniquement · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/diagnose` | Vérifier le stockage des polices (Administrateurs uniquement · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts` | Envoyer une police (`render:fonts:write`) |
+| `GET` | `/api/v1/fonts/{fontId}` | Afficher les détails de la police (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/{fontId}/share` | Partager avec tous (administrateurs uniquement) (`render:fonts:share`) |
+| `POST` | `/api/v1/fonts/{fontId}/disable` | Désactiver une police (`render:fonts:write`) |
+| `DELETE` | `/api/v1/fonts/{fontId}` | Supprimer une police (`render:fonts:write`) |
 | `POST` | `/api/v1/environment/fonts/check` | Vérifier si les polices indiquées sont installées |
 | `GET` | `/api/v1/environment/fonts/search` | Rechercher des noms de polices |
 | `POST` | `/api/v1/environment/requirements/check` | Comparer les besoins du document à la Runtime |
@@ -94,6 +108,8 @@ Les clés émises séparément reçoivent `404` pour ces opérations, même si e
 | `GET` | `/api/v1/projects/{projectId}/document-state` | Lire les conditions, l’adoption et, sur demande, l’historique des modifications de révisions |
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Remplacer les conditions à la version attendue |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Définir ou retirer la révision adoptée |
+| `GET` | `/api/v1/projects/{projectId}/output-retention` | [Voir la conservation des résultats du projet](/fr/docs/projects/#project-output-retention) · `render:project:state:read` |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Vérifiez et expliquez les effets. Renvoyez avec `planHash` après confirmation. La levée de la protection peut entraîner une expiration immédiate. `release-all` retire toutes les protections supplémentaires. La version finale reste protégée. · `render:project:state:write` |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | Lire la version finale de votre projet et les sorties conservées |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | Définir, remplacer ou retirer la tâche finale exacte. Le retrait rétablit son expiration d’origine. |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | Lister ou consigner les relectures de PDF du projet |
@@ -104,13 +120,23 @@ Les clés émises séparément reçoivent `404` pour ces opérations, même si e
 | `GET` | `/api/v1/projects/{projectId}/revision-cleanup/status` | Passer `planHash` en paramètre de requête pour savoir, dans les 24 heures suivant le nettoyage, quelles révisions ont été supprimées. Un résultat absent ou expiré renvoie `{"cleanup":null}`. |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/source.zip` | Télécharger le ZIP Source exact enregistré |
 
+`Prefer: render-production-v1`
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — Consultez les entrées, les conditions et les mesures par étape. Utilisez `limit` puis passez `page.nextOffset` à `offset` pour la page suivante.
+- `POST /api/v1/pdf-inspections/compare` — Comparez les deux rapports avec les identifiants des tâches et les SHA-256 des PDF. Vérifiez séparément les métadonnées, le texte et les images des pages. Une empreinte seule ne garantit pas la reproductibilité. Le PDF et le SVG peuvent différer.
+
 > [!DETAILS] Projets enregistrés et modes de maintenance
 >
 > - **Aperçu du brouillon partagé.** Avec une clé API disposant de `render:create` et `render:draft:write`, envoyez `version`. En obtenant le jeton du `jobId` renvoyé, le même utilisateur peut lire l’état et les sorties de l’aperçu. Les jetons des aperçus partagés ne permettent ni l’annulation ni la suppression.
 > - **Paramètres de projet.** Utilisez `cursor` et `pageSize` pour paginer les listes, les détails et l’historique des tâches. Pour enregistrer une révision (`POST .../revisions`), envoyez `sourceId`, `entrypoint` (chemin relatif d’un `.tex`), `displayName`, `originalFilename` et `outputs`. La révision est réutilisée si le projet, les sources et le point d’entrée correspondent. Le rendu d’une révision (`POST .../render`) exige une `Idempotency-Key` de 16 à 200 caractères. Si vous omettez `outputs`, les réglages initiaux sont utilisés.
 > - **Restrictions de maintenance**
 >   - `reject-new-jobs` permet de consulter, renommer et supprimer des projets, d’enregistrer des révisions et de préparer des sources. Les nouvelles tâches sont refusées.
->   - `read-only` et `lockdown` refusent les modifications de projets ainsi que les réservations, envois, révisions et références de sources. Les envois déjà réservés vérifient à nouveau le mode avant publication et ne se terminent pas si le mode a changé pour l’interdire.
+>   - `read-only` — La lecture reste possible. Les modifications de projets et l’écriture des sources sont bloquées, y compris les envois déjà réservés.
+>   - `lockdown` (`503 LOCKDOWN`) — Les nouvelles demandes, les consultations et les téléchargements sont bloqués. Les transferts s’arrêtent. Les rendus en cours retournent dans la file jusqu’à ce qu’un administrateur relance le service. Même un bref arrêt remet les aperçus, les vérifications de PDF et les tests de documents en file d’attente.
+
+`GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filtrez les tâches du compte par état, y compris les rendus ponctuels. Les aperçus de brouillons sont exclus. Page suivante — `cursor=nextCursor`.
+
+`POST /api/v1/projects` · `Idempotency-Key` — En cas de perte de la réponse, réessayez dans les 24 heures avec le même nom et la même clé. `409 IDEMPOTENCY_CONFLICT` (`displayName`).
 
 ## Télécharger une source de rendu ponctuel {#単発sourceのダウンロード}
 
@@ -121,6 +147,8 @@ Utilisez une clé API de rendu avec la portée `render:read:own` et l’identifi
 Pour un fichier, encodez le chemin relatif complet dans le ZIP comme valeur du paramètre d’URL `path`, en respectant l’orthographe et la casse. Les deux routes renvoient une pièce jointe avec un SHA-256 dans `Content-Digest`, un SHA-256 hexadécimal entre guillemets dans `ETag` et `X-Source-Download-Size` en octets. Le ZIP peut être téléversé à nouveau.
 
 `404` indique une source inconnue ou inaccessible, ou un fichier manquant. `409 SOURCE_NOT_READY` indique un téléversement inachevé. `410` distingue `SOURCE_EXPIRED`, `SOURCE_DELETED` et `SOURCE_ARCHIVE_UNAVAILABLE` (archive manquante ou échec du contrôle d’intégrité). `429 SOURCE_DOWNLOAD_LIMIT` signifie que le propriétaire ou le service a atteint la limite de téléchargements simultanés. Réessayez après la fin d’un transfert.
+
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` renvoie dans un seul ZIP les résultats d’une tâche terminée et sa source d’origine (`source.zip`). Il suffit de la clé API de rendu propriétaire de la tâche, avec `render:read:own`. Aucun `jobTicket` n’est nécessaire. Sans `includeSource`, le ZIP ne contient que les résultats. Il comprend les résultats encore conservés ; les aperçus et les journaux peuvent expirer avant le PDF. Tous les fichiers sont vérifiés avant le début du transfert et la requête échoue entièrement si l’un d’eux n’est pas disponible. Une tâche en cours renvoie `409 JOB_NOT_FINISHED`, et des résultats indisponibles renvoient `410 ARTIFACT_NOT_AVAILABLE`. Si la connexion est coupée en cours de route, le ZIP est incomplet. Supprimez-le et réessayez.
 
 ## Créer une tâche {#ジョブ作成}
 
@@ -253,6 +281,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Suppression en cours, supprimée ou expirée | Créer une tâche si nécessaire |
 
 ### Conservation et protection des téléchargements en cours {#render-retention}
+
+Après le nettoyage automatique des résultats ponctuels, vous pouvez relancer la tâche tant que le Source et l’historique restent disponibles.
 
 Pour les nouvelles tâches, les résultats expirent par défaut après 7 jours pour un rendu ponctuel et 30 jours pour un rendu de révision de projet. Le délai commence à la publication du PDF, à défaut à la fin ou à la dernière mise à jour de la tâche. Après expiration, aucun nouveau téléchargement ne peut commencer, même s’il reste des fichiers à nettoyer. Cette règle s’applique au web, à l’API, au moteur de rendu et à Remote MCP. Les téléchargements, récupérations de ZIP et lectures MCP commencés dans les délais renouvellent leur protection contre la suppression uniquement pendant le transfert des données. Elle est libérée à la fin ou à la déconnexion. Après une interruption anormale, elle expire 5 minutes après son dernier renouvellement. Si le renouvellement échoue, le transfert est interrompu sans réactiver de fichiers expirés.
 
@@ -418,3 +448,30 @@ Si la tâche est encore en attente après 60 consultations, utilisez le `jobId` 
 >     data=data,
 > ).raise_for_status()
 > ```
+
+## Polices supplémentaires {#追加フォント}
+
+Les polices envoyées sont privées. Seuls les administrateurs peuvent partager les leurs. Les autres utilisateurs peuvent lire l’original via TeX. Ne partagez que si la redistribution est autorisée.
+
+`GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
+
+`POST /api/v1/fonts` · `application/octet-stream` · TTF/OTF/TTC/OTC ≤ 32 MiB · `licenseText` ≤ 64 KiB.
+Envoyez une ligne JSON en UTF-8, LF et les octets de la police. Indiquez la taille totale dans Content-Length.
+
+```json
+{"filename":"Example.ttf","version":"1.0","licenseName":"OFL","licenseText":"…"}
+```
+
+Utilisez `fontIds` pour le rendu d’une Source ou l’enregistrement d’une révision. Les modifications et l’aperçu du brouillon reprennent la sélection. MCP ne permet pas d’envoyer de polices. Les polices supplémentaires exigent LuaLaTeX ou XeLaTeX. Sélectionnez au plus 16 polices (64 MiB). `"fontIds": ["font_…"]`
+
+Une famille peut avoir des fichiers Regular et Bold séparés. Utilisez des noms de fichiers et de styles distincts. La graisse, l’inclinaison ou la largeur doit différer. Sélectionnez une police variable seule dans sa famille.
+
+Vérifier les polices requises · `POST /api/v1/fonts/check` · `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` / `{"projectId":"project_…","revisionId":"revision_…"}` → `items`, `candidates`, `unavailable`, `truncated`.
+
+`GET /api/v1/job-tickets/{jobId}/diagnostics` · `Prefer: diagnostics-fonts` → `diagnostics.missingFonts`.
+
+Administrateurs uniquement · `/fonts/export` `{"fontIds":["font_…"]}` → `application/octet-stream` → `/fonts/import` (≤ 16, 32 MiB). `/fonts/diagnose` `{}` → `plan` → `{"repair":"…"}` (Nettoyer les envois expirés).
+
+Vérifiez que la licence autorise l’utilisation sur le serveur, l’incorporation et le partage. Envoyez un fichier à la fois, sans archive.
+
+Utilisez LuaLaTeX pour les polices variables. Les polices couleur ne sont pas prises en charge. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.

@@ -1,3 +1,4 @@
+import { maintenanceMode } from "./maintenance.js";
 import { AppError, newId } from "@latex-renderer/shared";
 import type { RendererDatabase, SourceRow } from "./index.js";
 import {
@@ -11,7 +12,7 @@ import {
 export function assertSourceWritable(
   database: Pick<RendererDatabase, "settings">,
 ): void {
-  const mode = database.settings.value<string>("maintenance_mode", "normal");
+  const mode = maintenanceMode(database);
   if (mode !== "normal" && mode !== "reject-new-jobs")
     throw new AppError(
       "MAINTENANCE",

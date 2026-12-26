@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 import {
   baseDigestIdentities,
   baseRepository,
+  isBaseRevisionTag,
   registryClient,
 } from "../deploy/scripts/ghcr-base-publication.mjs";
 import { currentPeriodTags } from "../deploy/scripts/ghcr-period-tags.mjs";
@@ -122,6 +123,8 @@ const declarations = [
     "inspectBase",
     "baseRepositoryLabel",
     "resolveManagedBase",
+    "debianPins",
+    "isOlderBase",
     "applyRuntime",
     "prepareRuntimeCandidate",
     "activateAndPersistState",
@@ -298,6 +301,7 @@ async function managerFixture(
     registryManifests: new Map<string, string>(),
     recordedPeriodDigest: new Map<string, string>(),
     snapshotDates: new Map<string, string>(),
+    debianSnapshots: new Map<string, string>(),
     allowApply: false,
     fingerprint,
     invalidRuntime: false,
@@ -344,6 +348,8 @@ async function managerFixture(
           "jp.n624.latex-renderer.texlive.repository": `https://archive.example/tlnet-archive/${(fixture.snapshotDates.get(ref) ?? "2026-12-03").replaceAll("-", "/")}/tlnet`,
           "jp.n624.latex-renderer.texlive.profile-kind":
             "language-neutral-maximal",
+          "jp.n624.latex-renderer.debian.snapshot":
+            fixture.debianSnapshots.get(ref),
           "jp.n624.latex-renderer.base-kind": "texlive-only-v1",
         },
       },
@@ -405,6 +411,10 @@ async function managerFixture(
             .update(fixture.registryManifests.get(tag) ?? manifest)
             .digest("hex")}`,
       }),
+      revisionPinStore: () => ({
+        read: (tag: string) => fixture.recordedPeriodDigest.get(tag),
+      }),
+      isBaseRevisionTag,
       currentPeriodTags,
       baseRepository,
       imageRepository,
@@ -883,6 +893,77 @@ describe("Image Manager update policy", () => {
     expect(pulls).toEqual([mondayRef]);
     expect(validated).toHaveLength(1);
     expect(saved().current).toEqual(beforeRefresh);
+  });
+
+  it("keeps newer Debian packages when a period Base has the same TeX Live date", async () => {
+    const start = async (debianSnapshot: string) => {
+      const context = await managerFixture({
+        desired: { normalAutoUpdateMode: "weekly", languages },
+      });
+      const { manager, fixture, published } = context;
+      const revision = "2026-12-03-r2";
+      fixture.allowApply = true;
+      fixture.repoDigests = [digestRef, differentRef];
+      fixture.debianSnapshots.set(differentRef, "20261203T235959Z");
+      fixture.debianSnapshots.set(digestRef, debianSnapshot);
+      fixture.registryManifests.set(revision, oldManifest);
+      fixture.registryManifests.set("latest", oldManifest);
+      published.add("latest").add("weekly-2026-W49");
+      await manager.apply({
+        selector: { mode: "digest", value: differentDigest },
+        languages,
+      });
+      expect(manager.state.current).toMatchObject({
+        debianSnapshot: "20261203T235959Z",
+      });
+      await manager.setPolicy({ normalAutoUpdateMode: "weekly" });
+      await manager.refresh();
+      return context;
+    };
+    const older = await start("20261101T235959Z");
+    expect(older.manager.state.current?.baseDigest).toBe(differentDigest);
+    expect(older.log.at(-1)).toContain("Keeping the active Base");
+    const newer = await start("20261204T235959Z");
+    expect(newer.manager.state.current?.baseDigest).toBe(digest);
+  });
+
+  it("applies a revision by digest and keeps it readable for older managers", async () => {
+    const revision = { mode: "revision", value: "2026-12-03-r2" };
+    const { manager, fixture, saved } = await managerFixture({
+      desired: { ...policy.freshImageUpdatePolicy, languages },
+      securityCatalog: {
+        ...verification([]),
+        confirmedUntil: Date.parse("2026-12-04"),
+      },
+    });
+    fixture.allowApply = true;
+    expect(manager.validateSelector(revision)).toEqual(revision);
+    for (const value of [
+      "2026-12-03",
+      "2026-12-03-r1",
+      "2026-12-03-r100",
+      "2026-13-03-r2",
+    ])
+      expect(() =>
+        manager.validateSelector({ mode: "revision", value }),
+      ).toThrow("Invalid image selector");
+    await manager.apply({ selector: revision, languages });
+    const pinned = { mode: "digest", value: digest };
+    expect(saved()).toMatchObject({
+      desired: { selector: pinned, normalAutoUpdateMode: "manual" },
+      current: {
+        selector: pinned,
+        periodSelector: revision,
+        baseDigest: digest,
+      },
+    });
+    // Applying the same revision again does not need its registry tag.
+    fixture.allowApply = false;
+    await manager.apply({ selector: revision, languages });
+    expect(saved().current).toMatchObject({
+      periodSelector: revision,
+      baseDigest: digest,
+    });
   });
 
   it("rejects legacy automatic following on fixed selectors before applying", async () => {

@@ -413,6 +413,67 @@ describe("compile log parser", () => {
     expect(result.errors).toEqual([]);
   });
 
+  it("joins every line of kernel, module and package warnings and keeps a trailing input line", () => {
+    const result = parseCompileLog(
+      [
+        "LaTeX Warning: You have requested package `style',",
+        "               but the package provides `local'.",
+        "",
+        "    Indented document text after the blank line",
+        "LaTeX Warning: Unused global option(s):",
+        "    [draftmode].",
+        "",
+        "LaTeX hooks Warning: Hook 'example' is deprecated",
+        "(hooks)              and will be removed on input line 9.",
+        "Package hyperref Warning: Token not allowed in a PDF string (Unicode):",
+        "(hyperref)                removing `math shift' on input line 42.",
+        "LaTeX Font Warning: Font shape `TU/x/b/n' undefined",
+        "(Font)              using `TU/x/m/n' instead on input line 7.",
+        "[1] ordinary text on input line 99",
+      ].join("\n"),
+      0,
+    );
+    expect(
+      result.warnings.map(({ type, line, logLine, message }) => [
+        type,
+        line,
+        logLine,
+        message,
+      ]),
+    ).toEqual([
+      [
+        "latex-warning",
+        null,
+        1,
+        "LaTeX Warning: You have requested package `style', but the package provides `local'.",
+      ],
+      [
+        "latex-warning",
+        null,
+        5,
+        "LaTeX Warning: Unused global option(s): [draftmode].",
+      ],
+      [
+        "latex-warning",
+        9,
+        8,
+        "LaTeX hooks Warning: Hook 'example' is deprecated and will be removed on input line 9.",
+      ],
+      [
+        "latex-warning",
+        42,
+        10,
+        "Package hyperref Warning: Token not allowed in a PDF string (Unicode): removing `math shift' on input line 42.",
+      ],
+      [
+        "font-warning",
+        7,
+        12,
+        "LaTeX Font Warning: Font shape `TU/x/b/n' undefined using `TU/x/m/n' instead on input line 7.",
+      ],
+    ]);
+  });
+
   it("preserves repeated undefined references and missing glyphs with their observed positions", () => {
     const reference = (line: number) =>
       "LaTeX Warning: Reference `eq:balance' on page 1 undefined on input line " +

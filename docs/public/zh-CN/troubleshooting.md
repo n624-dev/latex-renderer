@@ -4,10 +4,10 @@ category: 故障排查与安全
 title: 故障排查
 description: 诊断登录、安装、转换和下载问题。
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "d780ecf62c29"
-translatedFrom: "e5ae8bbeddd2"
+revision: "a298b08ef3c3"
+translatedFrom: "a5c2ee9b8203"
 ---
 
 ## 排查顺序 {#確認する順序}
@@ -15,6 +15,8 @@ translatedFrom: "e5ae8bbeddd2"
 1. **检查[服务状态](/status/)**，确认是否有全局故障或维护。
 2. **检查已有作业。** 如果已开始转换，请在 Web 应用的**历史记录**中打开同一作业，或在 CLI 中运行 `n624-latex jobs get <jobId>`。
 3. **检查诊断与日志。** 在结果页面查看“诊断”，或在本地检查 `.render/errors.json` 和更详细的 `.render/compile.log`。
+
+管理员可运行 `n624-latex admin notifications list` 或在 `n624-latex admin` 菜单中选择 `notifications` 查看未解决的通知。加上 `--all` 可查看历史记录。用 `n624-latex admin notifications get ID` 查看详情，用 `n624-latex admin notifications seen ID --yes` 为所有人标为已读。恢复后通知自动关闭。仅所有者可查看备份通知。
 
 ## 常见问题 {#代表的な問題}
 
@@ -47,7 +49,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **目标位置被占用，或出现 `OUTPUT_BUSY`。**
   关闭打开目标 PDF 的阅读器，或等待正在向同一目录写入的其他进程完成，再重新下载。
 - **结果已过期或存储空间不足。**
-  结果过期后，请使用已保存的版本或本地文件重新转换。个人配额已满时，可删除不需要的已结束作业。如果服务器磁盘已满，请联系管理员。
+  结果过期后，请使用已保存的版本或本地文件重新转换。个人配额已满时，可删除不需要的已结束作业。如果服务器磁盘已满，请联系管理员。也可以[先查看计划，再清理](/zh-CN/docs/cli/#revision-cleanup)不再需要的已保存版本。
 
 ## 自托管服务器的渲染输出存储 {#output-storage}
 

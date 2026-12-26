@@ -13,6 +13,7 @@
   "fileCount": "Vstup může obsahovat nejvýše {limit} souborů.",
   "zipMemberSize": "Každý soubor v archivu ZIP smí mít nejvýše {limit} B.",
   "zipExpandedSize": "Rozbalený obsah souboru ZIP smí mít nejvýše {limit} B.",
+  "totalSize": "Soubory smí mít dohromady nejvýše {limit} B.",
   "noTex": "Vybrané soubory neobsahují žádný dokument TeX.",
   "zipPackCount": "Pro vytvoření souboru ZIP vyberte 1 až {limit} souborů.",
   "zipPackFile": "Jeden nebo více souborů se nepodařilo přidat do archivu ZIP.",

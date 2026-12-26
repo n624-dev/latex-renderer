@@ -2,6 +2,7 @@ import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { ProjectRevisionChangeInput } from "@latex-renderer/contracts";
 import {
+  revisionFontIds,
   ProjectDocumentState,
   ProjectOperations,
   assertSourceWritable,
@@ -75,7 +76,8 @@ export class RemoteSourceRevisions {
         ? decodeSourceBase64(file.base64 as string)
         : Buffer.from(file.text, "utf8");
     this.assertRevisionFileSize(bytes.byteLength);
-    return this.reviseSource(identity.userId, sourceId, async (root) => {
+    const edit = ["update", path, sha256Hex(bytes)];
+    return this.reviseSource(identity.userId, sourceId, edit, async (root) => {
       const target = join(root, ...path.split("/"));
       await mkdir(dirname(target), { recursive: true, mode: 0o770 });
       await writeFile(target, bytes, { mode: 0o660 });
@@ -90,7 +92,8 @@ export class RemoteSourceRevisions {
     requireScope(identity.scopes, "mcp:render");
     assertSourceWritable(this.database);
     const path = validateSourceFilePath(filePath);
-    return this.reviseSource(identity.userId, sourceId, async (root) => {
+    const edit = ["delete", path];
+    return this.reviseSource(identity.userId, sourceId, edit, async (root) => {
       const target = join(root, ...path.split("/"));
       try {
         const current = await stat(target);
@@ -211,6 +214,7 @@ export class RemoteSourceRevisions {
         entrypoint: revision.entrypoint,
         outputs: this.database.projects.renderOutputs(revision),
         engine: revision.engine,
+        fontIds: revisionFontIds(this.database, revision.id),
         ...(revision.authoring_profile && {
           authoringProfile: revision.authoring_profile,
         }),
@@ -246,6 +250,7 @@ export class RemoteSourceRevisions {
       const source = await this.reviseSource(
         identity.userId,
         selected.revision.source_id,
+        [operation, path, contentHash ?? ""],
         mutation,
         (sourceId) => {
           const timestamp = nowIso();
@@ -266,6 +271,7 @@ export class RemoteSourceRevisions {
             originalFilename: selected.revision.original_filename,
             outputs: this.database.projects.renderOutputs(selected.revision),
             engine: selected.revision.engine,
+            parentRevisionId: revisionId,
             authoringProfile: revisionConditions.authoringProfile,
           });
           documentState.recordRevisionChange(actor, {
@@ -303,6 +309,7 @@ export class RemoteSourceRevisions {
   private async reviseSource(
     userId: string,
     sourceId: string,
+    edit: readonly string[],
     mutation: (root: string) => Promise<void>,
     saveProjectRevision?: (sourceId: string) => void,
   ): Promise<RemoteSourceSummary> {
@@ -316,7 +323,10 @@ export class RemoteSourceRevisions {
     return withZipIntake(
       this.storageRoot,
       userId,
-      footprint,
+      {
+        ...footprint,
+        requestKey: `revision:${sha256Hex(JSON.stringify([sourceId, ...edit]))}`,
+      },
       async (workspace) => {
         const root = join(workspace, "original");
         await validateAndExtract(

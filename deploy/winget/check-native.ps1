@@ -353,6 +353,11 @@ try {
     if ((Get-Content -LiteralPath (Join-Path $legacyPayload 'VERSION') -Raw).Trim() -ne $previousVersion) {
         throw 'Unexpected Stable archive payload version.'
     }
+    # Clients released before the shared icons do not carry the icon license that the builder copies.
+    $iconLicense = Join-Path $legacyPayload 'LUCIDE-LICENSE.txt'
+    if (-not (Test-Path -LiteralPath $iconLicense)) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../../apps/admin-web/icon-assets/Lucide-LICENSE.txt') -Destination $iconLicense
+    }
     Invoke-Checked 'node' @($packageBuilder, $Architecture, $legacyPayload, $assets) | Out-Host
     Copy-Item -LiteralPath $candidate,$previous -Destination $assets
     $legacyManifest = @{

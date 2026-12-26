@@ -7,16 +7,146 @@ info:
     deployments also accept a verified Access assertion on reads.
     Mutations require the exact application Origin and an X-CSRF-Token
     matching both the CSRF cookie and the token bound to the session.
-    JSON requests are limited to 64 KiB. The Draft file content stream has
-    its own size limit.
+    JSON requests are limited to 64 KiB. Draft file and font streams have
+    separate limits.
+    During an emergency stop (lockdown), all ordinary operations, including reads
+    and downloads with existing tickets, return HTTP 503 with error.code LOCKDOWN.
+    Transfers in progress end early. Wait for service to resume before trying again.
+    Interrupted previews, PDF inspections and document probes return to the queue
+    after cleanup, even if service has already resumed. Health checks are unchanged.
 servers:
   - url: /app/api/v1
 security: [{ browserSession: [] }, { cloudflareAccess: [] }]
 paths:
+  /fonts/check:
+    post:
+      summary: Check Source or revision font requests without downloading or selecting fonts
+      description: Dynamic names and incomplete evidence remain unchecked. Candidate indexes start at zero.
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/FontCheck" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/FontReport" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /fonts/import:
+    post:
+      summary: Import a private offline pack atomically
+      description: Administrator only.  Canonical UTF-8 JSON line (format font-pack-v1, files with filename, version, licenseName, licenseText, size and sha256 in that order), LF and concatenated raw fonts. Up to 400 KiB of JSON and 16 fonts totaling 32 MiB.
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      requestBody:
+        required: true
+        content: { application/octet-stream: { schema: { type: string, format: binary } } }
+      responses:
+        "201": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/FontPackSelection" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /fonts/export:
+    post:
+      summary: Export your own active fonts as an unsigned pack
+      description: Administrator only.  Canonical UTF-8 JSON line (format font-pack-v1, files with filename, version, licenseName, licenseText, size and sha256 in that order), LF and concatenated raw fonts. Up to 400 KiB of JSON and 16 fonts totaling 32 MiB.
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/FontPackSelection" } } }
+      responses:
+        "200": { description: OK, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /fonts/diagnose:
+    post:
+      summary: Verify stored fonts and references or clean expired uploads using the dry run plan
+      description: Administrator only.
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/FontDiagnosisRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/FontDiagnosis" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /fonts:
+    get:
+      summary: List private and shared fonts
+      parameters:
+        - { in: query, name: cursor, schema: { type: string } }
+        - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/FontPage" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      summary: Upload a private font
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      requestBody:
+        required: true
+        description: >-
+          Send one UTF-8 JSON line (up to 400 KiB) with filename, version,
+          licenseName and licenseText (up to 64 KiB), then LF and the raw
+          TTF, OTF, TTC or OTC bytes (up to 32 MiB). The Gateway needs Content-Length.
+          Uploads share Source intake capacity. Transfers have a 90 second limit.
+          Send one uncompressed file. Archives, CFF2 and nonzero fsType are rejected.
+          A successful registration records the declaration. Check engines before selection.
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "400": { description: Invalid declaration, damaged or unsupported font, or length mismatch }
+        "413": { description: Upload exceeds the size limit }
+        "408": { description: Transfer timed out }
+        "429":
+          description: Too many requests or quota exhausted
+          headers:
+            Retry-After: { schema: { type: integer, minimum: 1 } }
+        "503":
+          description: Upload capacity in use or service unavailable
+          headers:
+            Retry-After: { schema: { type: integer, minimum: 1 } }
+        "201": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/FontDetail" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /fonts/{fontId}:
+    parameters:
+      - { in: path, name: fontId, required: true, schema: { type: string, pattern: "^font_[a-f0-9]{32}$" } }
+    get:
+      summary: Inspect a font without downloading it
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/FontDetail" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Delete an unreferenced font
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/FontChange" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /fonts/{fontId}/share:
+    parameters:
+      - { in: path, name: fontId, required: true, schema: { type: string, pattern: "^font_[a-f0-9]{32}$" } }
+    post:
+      summary: Share your font with all users (administrator only)
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/FontChange" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /fonts/{fontId}/disable:
+    parameters:
+      - { in: path, name: fontId, required: true, schema: { type: string, pattern: "^font_[a-f0-9]{32}$" } }
+    post:
+      summary: Block new renders with this font
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/FontChange" } } } }
+        default: { $ref: "#/components/responses/Error" }
   /environment:
     get:
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/Capabilities" } } } }
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/Capabilities" } } } }
         default: { $ref: "#/components/responses/Error" }
   /environment/fonts/check:
     post:
@@ -26,13 +156,16 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/EnvironmentNamesRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { $ref: "gateway.openapi.yaml#/components/schemas/AvailabilityItems" } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /environment/fonts/search:
     get:
-      parameters: [{ $ref: "#/components/parameters/searchQuery" }, { $ref: "#/components/parameters/searchCursor" }]
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/searchQuery" }, { $ref: "#/components/parameters/searchCursor" }]
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/EnvironmentSearch" } } } }
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/EnvironmentSearch" } } } }
         default: { $ref: "#/components/responses/Error" }
   /environment/packages/check:
     post:
@@ -42,19 +175,80 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/EnvironmentNamesRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { $ref: "gateway.openapi.yaml#/components/schemas/AvailabilityItems" } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /environment/packages/search:
     get:
-      parameters: [{ $ref: "#/components/parameters/searchQuery" }, { $ref: "#/components/parameters/searchCursor" }]
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/searchQuery" }, { $ref: "#/components/parameters/searchCursor" }]
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/EnvironmentSearch" } } } }
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/EnvironmentSearch" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /storage-usage:
+    get:
+      summary: Read account quota and projects by input size
+      parameters: [{ in: query, name: inputs, schema: { type: boolean, default: false } }, { in: query, name: inputCursor, schema: { type: string } }, { $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 50, default: 50 } }, { $ref: "#/components/parameters/pageCursor" }]
+      responses:
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: Account totals in bytes, content: { application/json: { schema: { $ref: "#/components/schemas/StoragePage" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/revision-cleanup/status:
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }]
+    get:
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { in: query, name: planHash, required: true, schema: { $ref: "#/components/schemas/Sha256" } }]
+      responses:
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: Receipt for 24 hours or null, content: { application/json: { schema: { type: object, required: [cleanup], properties: { cleanup: { anyOf: [{ $ref: "gateway.openapi.yaml#/components/schemas/RevisionCleanup" }, { type: "null" }] } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/revision-protection:
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }]
+    post:
+      summary: Set or clear explicit revision protection
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ProtectionRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Protection" } } } }
+        "409": { $ref: "#/components/responses/Error", description: Changed or protected selection }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/revision-cleanup/plan:
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }]
+    post:
+      summary: Preview only. Choose 1 to 50 distinct owned revisions
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CleanupSelection" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CleanupPlan" } } } }
+        "409": { $ref: "#/components/responses/Error", description: Changed or protected selection }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/revision-cleanup/apply:
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }]
+    post:
+      summary: Recheck and remove the confirmed selection atomically. Repeating the same request returns its receipt for 24 hours
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CleanupConfirmation" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/RevisionCleanup" } } } }
+        "409": { $ref: "#/components/responses/Error", description: Changed or protected selection }
         default: { $ref: "#/components/responses/Error" }
   /jobs:
     get:
-      parameters: [{ $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }]
+      description: Owner history includes automatically expired conversions until record cleanup. Explicit deletions are omitted. historyRetentionDays is the current policy for new conversions.
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }, { in: query, name: projectId, description: "Filter history by an owned Project. Ignored for size sorting.", schema: { type: string, pattern: "^project_[a-f0-9]{32}$" } }, { in: query, name: status, description: "History only (ignored for sort=size)", schema: { type: string, enum: [reserved, uploading, queued, validating, running, succeeded, failed, timeout, canceled, rejected, deleting, deleted, expired] } }, { in: query, name: sort, description: "size returns nonempty completed results largest first (up to 50)", schema: { enum: [size] } }]
       responses:
-        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items, nextCursor, hasMore], properties: { items: { type: array, items: { $ref: "#/components/schemas/Job" } }, nextCursor: { type: [string, "null"] }, hasMore: { type: boolean } } } } } }
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { type: object, required: [items, nextCursor, hasMore], properties: { historyRetentionDays: { type: integer, minimum: 1 }, items: { type: array, items: { anyOf: [{ $ref: "#/components/schemas/Job" }, { $ref: "#/components/schemas/StorageResult" }] } }, nextCursor: { type: [string, "null"] }, hasMore: { type: boolean } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}:
     parameters: [{ $ref: "#/components/parameters/jobPathId" }]
@@ -62,12 +256,16 @@ paths:
       parameters: [{ $ref: "#/components/parameters/origin" }]
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "204": { $ref: "#/components/responses/Deleted" }
         "409": { $ref: "#/components/responses/Error", description: "The Job cannot be deleted in its current state, or is selected as a Project final version (FINAL_VERSION_PROTECTED)" }
         default: { $ref: "#/components/responses/Error" }
     get:
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/JobDetail" } } } }
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/JobDetail" } } } }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/access-ticket:
     parameters: [{ $ref: "#/components/parameters/jobPathId" }]
@@ -75,13 +273,62 @@ paths:
       parameters: [{ $ref: "#/components/parameters/origin" }]
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/SourceRenderResponse" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /jobs/{id}/diagnostics:
+    parameters: [{ $ref: "#/components/parameters/jobPathId" }]
+    get:
+      summary: Read the first 25 diagnostics and any missingFonts for an owned Job
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [diagnostics], properties: { diagnostics: { type: object, properties: { missingFonts: { type: array, items: { type: string } } } } } } } } }
+  /jobs/{id}/manifest:
+    parameters: [{ $ref: "#/components/parameters/jobPathId" }]
+    get:
+      summary: Read production records for an owned Job. Use page.nextOffset to continue all lists.
+      parameters:
+        - { in: query, name: offset, schema: { type: integer, minimum: 0, maximum: 1000000 } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 50 } }
+      responses:
+        "200": { description: Recorded production evidence, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/RenderManifestWithEvidence" } } } }
+        "503": { $ref: "#/components/responses/Error", description: LOCKDOWN }
+        default: { $ref: "#/components/responses/Error" }
+  /pdf-inspections/compare:
+    post:
+      summary: Compare two owned Job PDFs and recorded conditions without starting an inspection
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [before, after]
+              properties:
+                before: { $ref: "gateway.openapi.yaml#/components/schemas/JobPdf" }
+                after: { $ref: "gateway.openapi.yaml#/components/schemas/JobPdf" }
+      responses:
+        "200": { description: Observations for both PDFs, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/PdfComparison" } } } }
+        "503": { $ref: "#/components/responses/Error", description: LOCKDOWN }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/archive:
     parameters: [{ $ref: "#/components/parameters/jobPathId" }]
     get:
+      summary: Download the available outputs of an owned Job as one ZIP
+      parameters:
+        - in: query
+          name: includeSource
+          schema: { type: string, enum: ["true"] }
+          description: >-
+            Also add the original ZIP of the Job's one-off Source as source.zip.
+            The request fails instead of returning an incomplete set when the
+            Source is not available.
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { $ref: "#/components/responses/Zip" }
+        "303": { $ref: "#/components/responses/SourceDownloadRedirect" }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/artifacts/{path}:
     parameters: [{ $ref: "#/components/parameters/jobPathId" }, { $ref: "#/components/parameters/path" }]
@@ -92,6 +339,7 @@ paths:
         - { $ref: "#/components/parameters/ifRange" }
         - { $ref: "#/components/parameters/expectedArtifactDigest" }
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { $ref: "#/components/responses/Artifact" }
         "206": { $ref: "#/components/responses/PartialArtifact" }
         "416": { $ref: "#/components/responses/RangeUnsatisfied" }
@@ -102,12 +350,18 @@ paths:
       parameters: [{ $ref: "#/components/parameters/origin" }]
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "202": { description: Accepted, content: { application/json: { schema: { type: object, required: [id, cancelRequestedAt], properties: { id: { type: string }, cancelRequestedAt: { type: string, format: date-time } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /jobs/{id}/previews/{name}:
     parameters: [{ $ref: "#/components/parameters/jobPathId" }, { $ref: "#/components/parameters/name" }]
     get:
-      parameters: [{ $ref: "#/components/parameters/expectedArtifactDigest" }]
+      parameters:
+        - $ref: "#/components/parameters/expectedArtifactDigest"
+        - $ref: "#/components/parameters/PreviewDpi"
+        - $ref: "#/components/parameters/PreviewLongEdgePx"
+        - $ref: "#/components/parameters/PreviewWidthPx"
+        - $ref: "#/components/parameters/PreviewHeightPx"
       responses:
         "200": { $ref: "#/components/responses/Preview" }
         "503": { $ref: "#/components/responses/PreviewPending" }
@@ -115,9 +369,11 @@ paths:
   /jobs/{id}/retry:
     parameters: [{ $ref: "#/components/parameters/jobPathId" }]
     post:
+      description: After automatic one-off output cleanup, whole-Job retry remains available while the original Source and Job history are retained. Explicitly deleted Jobs and ambiguous older deletion records are excluded.
       parameters: [{ $ref: "#/components/parameters/origin" }, { $ref: "#/components/parameters/idempotencyKey" }]
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: OK, content: { application/json: { schema: { allOf: [{ $ref: "gateway.openapi.yaml#/components/schemas/SourceRenderResponse" }, { type: object, required: [retryOfJobId], properties: { retryOfJobId: { type: string } } }] } } } }
         "202": { description: Accepted, content: { application/json: { schema: { allOf: [{ $ref: "gateway.openapi.yaml#/components/schemas/SourceRenderResponse" }, { type: object, required: [retryOfJobId], properties: { retryOfJobId: { type: string } } }] } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -127,14 +383,17 @@ paths:
       parameters: [{ $ref: "#/components/parameters/origin" }, { $ref: "#/components/parameters/idempotencyKey" }]
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/SourceRenderResponse" } } } }
         "202": { description: Accepted, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/SourceRenderResponse" } } } }
         default: { $ref: "#/components/responses/Error" }
   /me:
     get:
-      parameters: [{ $ref: "#/components/parameters/locale" }, { $ref: "#/components/parameters/acceptLanguage" }]
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/locale" }, { $ref: "#/components/parameters/acceptLanguage" }]
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Account" } } } }
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Account" } } } }
         "401": { $ref: "#/components/responses/Error", description: Browser authentication required }
         default: { $ref: "#/components/responses/Error" }
   /me/locale:
@@ -145,21 +404,25 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/SetLocaleRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [displayLocale], properties: { displayLocale: { type: string } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects:
     get:
-      parameters: [{ $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }]
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }]
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectPage" } } } }
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectPage" } } } }
         default: { $ref: "#/components/responses/Error" }
     post:
-      parameters: [{ $ref: "#/components/parameters/origin" }]
+      parameters: [{ in: header, name: Idempotency-Key, description: 'Reuse with the same name within 24 hours to get the original ID. A different name returns 409 IDEMPOTENCY_CONFLICT.', schema: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{15,199}$' } }, { $ref: "#/components/parameters/origin" }]
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/ProjectNameRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "201": { description: Created, content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}:
@@ -168,12 +431,15 @@ paths:
       parameters: [{ $ref: "#/components/parameters/origin" }]
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "204": { $ref: "#/components/responses/Deleted" }
         default: { $ref: "#/components/responses/Error" }
     get:
-      parameters: [{ $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }]
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }, { in: query, name: cleanup, description: Include protection reasons for up to 50 revisions, schema: { type: boolean } }]
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectDetail" } } } }
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { allOf: [{ $ref: "gateway.openapi.yaml#/components/schemas/ProjectDetail" }, { type: object, properties: { reservationCount: { type: integer }, cleanupEntries: { type: array, items: { $ref: "#/components/schemas/CleanupEntry" } } } }] } } } }
         default: { $ref: "#/components/responses/Error" }
     patch:
       parameters: [{ $ref: "#/components/parameters/origin" }]
@@ -182,6 +448,7 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/ProjectNameRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [id, displayName], properties: { id: { type: string }, displayName: { type: string } } } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/storage-usage:
@@ -189,9 +456,14 @@ paths:
     get:
       summary: Read logical Project storage and account quota as the Project owner
       parameters:
+        - { $ref: "#/components/parameters/IfNoneMatch" }
+        - { $ref: "#/components/parameters/BackgroundRefresh" }
         - { $ref: "#/components/parameters/StorageDiagnosticsPreference" }
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
           description: Project and account storage totals and owner-visible Source references
           content:
             application/json:
@@ -202,8 +474,11 @@ paths:
   /projects/{id}/document-state:
     parameters: [{ $ref: "#/components/parameters/projectPathId" }]
     get:
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/DocumentState" } } } }
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/DocumentState" } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/document-state/conditions:
     parameters: [{ $ref: "#/components/parameters/projectPathId" }]
@@ -214,12 +489,14 @@ paths:
         content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/UpdateDocumentConditionsRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/UpdatedConditions" } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/draft:
     parameters: [{ $ref: "#/components/parameters/projectPathId" }]
     get:
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: OK, content: { application/json: { schema: { anyOf: [{ $ref: "gateway.openapi.yaml#/components/schemas/Draft" }, { type: "null" }] } } } }
         default: { $ref: "#/components/responses/Error" }
     patch:
@@ -229,6 +506,7 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/DraftUpdateRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/Draft" } } } }
         default: { $ref: "#/components/responses/Error" }
     post:
@@ -238,6 +516,7 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/DraftOpenRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/Draft" } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/draft/file:
@@ -245,6 +524,7 @@ paths:
     get:
       parameters: [{ $ref: "#/components/parameters/filePath" }, { $ref: "#/components/parameters/draftVersion" }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [path, version, text], properties: { path: { type: string }, version: { type: integer, minimum: 0 }, text: { type: string } } } } } }
         default: { $ref: "#/components/responses/Error" }
     put:
@@ -254,6 +534,7 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/DraftTextRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/Draft" } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/draft/file/content:
@@ -276,6 +557,7 @@ paths:
             schema: { type: string }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/Draft" } } } }
         "400": { $ref: "#/components/responses/Error", description: Invalid parameters or Content-Length mismatch }
         "413": { $ref: "#/components/responses/Error", description: Upload limit or declared file size exceeded }
@@ -285,6 +567,7 @@ paths:
     parameters: [{ $ref: "#/components/parameters/projectPathId" }]
     get:
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [latest, successful],
            properties: { latest: { anyOf: [{ type: object, required: [jobId, version, status], properties: { jobId: { type: string },
            version: { type: integer, minimum: 0 }, status: { type: string } } }, { type: "null" }] }, successful: { anyOf: [{ type: object,
@@ -298,6 +581,7 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/DraftVersionRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [jobId, version, reused], properties: { jobId: { type: string }, version: { type: integer, minimum: 0 }, reused: { const: true } } } } } }
         "202": { description: Accepted, content: { application/json: { schema: { type: object, required: [jobId, version, reused], properties: { jobId: { type: string }, version: { type: integer, minimum: 0 }, reused: { const: false } } } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -310,6 +594,7 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/DraftReplaceRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/Draft" } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/draft/revisions:
@@ -321,14 +606,46 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/DraftSaveRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [revisionId], properties: { revisionId: { type: string } } } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /projects/{id}/output-retention:
+    parameters: [{ $ref: "#/components/parameters/projectPathId" }]
+    get:
+      summary: List retained outputs and the storage mode for new Jobs
+      parameters:
+        - in: query
+          name: cursor
+          schema: { type: string, pattern: "^job_[a-f0-9]{32}$" }
+      responses:
+        "200": { description: Output retention, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectRetention" } } } }
+        default: { $ref: "#/components/responses/Error" }
+    patch:
+      summary: Preview a storage change or apply it with its planHash
+      description: >-
+        Use hours or inherit for new Jobs. Include target only to review and change one
+        eligible Job. Check plan.job for the new deadline and immediate expiry before applying.
+        Use release-all without a target to release all separate holds on this Project.
+        Check plan.releaseAll for Job count, bytes and immediate expirations. The final
+        version and mode stay in place. Preview again on 409 RETENTION_CHANGED.
+      parameters: [{ $ref: "#/components/parameters/origin" }]
+      security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectRetentionUpdate" } } }
+      responses:
+        "200": { description: Plan or updated retention, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectRetention" } } } }
+        "409": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/final-version:
     parameters: [{ $ref: "#/components/parameters/projectPathId" }]
     get:
       summary: Read the owned Project's final version
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
-        "200": { description: Final version or null, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectFinalVersion" } } } }
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: Final version or null, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectFinalVersion" } } } }
         default: { $ref: "#/components/responses/Error" }
     patch:
       summary: Set, replace, or clear the owned Project's final version
@@ -338,14 +655,17 @@ paths:
         required: true
         content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectFinalVersionUpdate" } } }
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: Updated final version or null, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectFinalVersion" } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/revisions/{revisionId}/jobs:
     parameters: [{ $ref: "#/components/parameters/projectPathId" }, { $ref: "#/components/parameters/revisionId" }]
     get:
-      parameters: [{ $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }]
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }, { $ref: "#/components/parameters/pageSize" }, { $ref: "#/components/parameters/pageCursor" }]
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectJobsPage" } } } }
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "200": { headers: { ETag: { $ref: "#/components/headers/ReadTag" } }, description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectJobsPage" } } } }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/revisions/{revisionId}/jobs/{jobId}/bundle.zip:
     parameters: [{ $ref: "#/components/parameters/projectPathId" }, { $ref: "#/components/parameters/revisionId" }, { $ref: "#/components/parameters/jobId" }]
@@ -355,6 +675,7 @@ paths:
         - { $ref: "#/components/parameters/manifestSha256" }
         - { $ref: "#/components/parameters/reportSha256" }
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { $ref: "#/components/responses/Zip" }
         default: { $ref: "#/components/responses/Error" }
   /projects/{id}/revisions/{revisionId}/render:
@@ -370,6 +691,7 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/RevisionRenderRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ProjectRender" } } } }
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/ProjectRender" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -377,6 +699,7 @@ paths:
     parameters: [{ $ref: "#/components/parameters/projectPathId" }, { $ref: "#/components/parameters/revisionId" }]
     get:
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { $ref: "#/components/responses/Zip" }
         default: { $ref: "#/components/responses/Error" }
   /render-tickets:
@@ -391,6 +714,7 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/RenderTicketRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ProjectRender" } } } }
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/ProjectRender" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -402,6 +726,7 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/SourceTicketRequest" } } }
       security: [{ browserSession: [], csrfHeader: [], csrfCookie: [] }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200": { description: OK, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/SourceTicketResponse" } } } }
         "201": { description: Created, content: { application/json: { schema: { $ref: "gateway.openapi.yaml#/components/schemas/SourceTicketResponse" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -409,8 +734,12 @@ paths:
     parameters: [{ $ref: "#/components/parameters/sourcePathId" }]
     get:
       summary: Check an owned Source's eligibility, retention and file paths
+      parameters: [{ $ref: "#/components/parameters/IfNoneMatch" }, { $ref: "#/components/parameters/BackgroundRefresh" }]
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
+        "304": { $ref: "#/components/responses/NotModified" }
         "200":
+          headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
           description: Source download availability
           content:
             application/json:
@@ -433,6 +762,7 @@ paths:
     get:
       summary: Download an owned one-off Source as the original ZIP
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200":
           description: Exact stored Source ZIP
           headers: &sourceDownloadHeaders
@@ -450,6 +780,7 @@ paths:
     get:
       summary: Download the original bytes of a file in an owned one-off Source
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200":
           description: Original file bytes
           headers: *sourceDownloadHeaders
@@ -465,6 +796,7 @@ paths:
     get:
       summary: Download an owned one-off Source using its Remote MCP delivery descriptor
       responses:
+        "503": { $ref: "#/components/responses/Error", description: "LOCKDOWN during an emergency stop" }
         "200":
           description: Original ZIP or file bytes matching the expected SHA-256
           headers: *sourceDownloadHeaders
@@ -478,7 +810,22 @@ components:
     cloudflareAccess: { type: apiKey, in: header, name: Cf-Access-Jwt-Assertion }
     csrfHeader: { type: apiKey, in: header, name: X-CSRF-Token }
     csrfCookie: { type: apiKey, in: cookie, name: __Host-latex_renderer_csrf }
+  headers:
+    ReadTag:
+      required: true
+      description: Private weak validator scoped to this URL, caller and permissions. Keep only in page memory. Derived clocks may advance without changing the tag.
+      schema: { type: string }
   parameters:
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      description: Send the ETag of the last successful read to check for changes.
+      schema: { type: string }
+    BackgroundRefresh:
+      name: X-Background-Refresh
+      in: header
+      description: Automatic read. Does not extend the browser session idle deadline. All normal checks apply.
+      schema: { type: string, enum: ["1"] }
     StorageDiagnosticsPreference:
       in: header
       name: Prefer
@@ -501,6 +848,26 @@ components:
       in: query
       description: SHA-256 from the artifact descriptor. Returns 409 with EXPORT_DESCRIPTOR_STALE if the published artifact has a different digest.
       schema: { type: string, pattern: "^[a-f0-9]{64}$" }
+    PreviewDpi:
+      in: query
+      name: dpi
+      description: PNG density in DPI. The default is 150, and 150 selects the same file as no parameter. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      schema: { type: integer, minimum: 1, maximum: 1200 }
+    PreviewLongEdgePx:
+      in: query
+      name: longEdgePx
+      description: Length of the longer side of the displayed page in pixels. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      schema: { type: integer, minimum: 1, maximum: 8192 }
+    PreviewWidthPx:
+      in: query
+      name: widthPx
+      description: Width of the displayed page in pixels. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      schema: { type: integer, minimum: 1, maximum: 8192 }
+    PreviewHeightPx:
+      in: query
+      name: heightPx
+      description: Height of the displayed page in pixels. Use at most one of dpi, longEdgePx, widthPx and heightPx.
+      schema: { type: integer, minimum: 1, maximum: 8192 }
     origin:
       in: header
       name: Origin
@@ -603,6 +970,9 @@ components:
       description: Pin the quality report to the digest from the downloads descriptor.
       schema: { $ref: "#/components/schemas/Sha256" }
   responses:
+    NotModified:
+      description: Authorized read is unchanged. No body. Reuse the last value in page memory.
+      headers: { ETag: { $ref: "#/components/headers/ReadTag" } }
     Error:
       description: Browser App request failed
       headers:
@@ -747,6 +1117,7 @@ components:
       additionalProperties: false
       required: [version, displayName]
       properties:
+        fontIds: { $ref: "gateway.openapi.yaml#/components/schemas/FontIds" }
         version: { $ref: "#/components/schemas/DraftVersion" }
         displayName: { $ref: "gateway.openapi.yaml#/components/schemas/ProjectDisplayName" }
         outputs: { $ref: "gateway.openapi.yaml#/components/schemas/OutputSelection" }
@@ -767,6 +1138,7 @@ components:
       additionalProperties: false
       required: [sourceId, entrypoint, projectId, displayName, originalFilename]
       properties:
+        fontIds: { $ref: "gateway.openapi.yaml#/components/schemas/FontIds" }
         sourceId: { type: string, pattern: "^source_[a-f0-9]{32}$" }
         entrypoint: { type: string, minLength: 1, maxLength: 240, description: Relative POSIX .tex path in the Source. ZIP path rules also apply. }
         projectId: { type: string, pattern: "^project_[a-f0-9]{32}$" }
@@ -794,6 +1166,7 @@ components:
           properties:
             code: { type: string }
             message: { type: string }
+            cleanupRetention: { $ref: "gateway.openapi.yaml#/components/schemas/CleanupRetention" }
             previewErrorCode: { type: string }
             retryable: { type: boolean }
             requestId: { type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9_=-]+$' }
@@ -815,6 +1188,99 @@ components:
         sourceLimits: { type: object, required: [maxUploadBytes, maxExtractedBytes, maxFileCount, maxZipEntries], properties: { maxUploadBytes: { type: integer,
            minimum: 0 }, maxExtractedBytes: { type: integer, minimum: 0 }, maxFileCount: { type: integer, minimum: 0 },
            maxZipEntries: { type: integer, minimum: 0 } } }
+    StoragePage:
+      type: object
+      additionalProperties: false
+      required: [quotaBytes, quotaUsedBytes, sourceBytes, outputBytes, reservedOutputBytes, reservationCount, outputReservationBytes, unassigned, items, hasMore, nextCursor]
+      properties:
+        quotaBytes: { type: integer, minimum: 0 }
+        quotaUsedBytes: { type: integer, minimum: 0 }
+        sourceBytes: { type: integer, minimum: 0 }
+        outputBytes: { type: integer, minimum: 0 }
+        reservedOutputBytes: { type: integer, minimum: 0 }
+        reservationCount: { type: integer, minimum: 0 }
+        outputReservationBytes: { type: integer, minimum: 0 }
+        inputs:
+          type: object
+          required: [items, nextCursor, hasMore]
+          properties:
+            items: { type: array, items: { $ref: "gateway.openapi.yaml#/components/schemas/SourceDownloadSummary" } }
+            nextCursor: { type: [string, "null"] }
+            hasMore: { type: boolean }
+        unassigned: { type: object, required: [count, bytes], properties: { count: { type: integer }, bytes: { type: integer } } }
+        items: { type: array, items: { $ref: "#/components/schemas/StorageProject" } }
+        hasMore: { type: boolean }
+        nextCursor: { type: [string, "null"] }
+    StorageProject:
+      type: object
+      additionalProperties: false
+      required: [id, displayName, revisionCount, sourceBytes]
+      properties:
+        id: { type: string }
+        displayName: { type: string }
+        revisionCount: { type: integer, minimum: 0 }
+        sourceBytes: { type: integer, minimum: 0 }
+    StorageResult:
+      type: object
+      additionalProperties: false
+      required: [id, entrypoint, createdAt, outputBytes, projectId, projectName, sourceExpiresAt, isFinal]
+      properties:
+        id: { type: string }
+        entrypoint: { type: [string, "null"] }
+        createdAt: { type: string }
+        outputBytes: { type: integer, minimum: 0 }
+        projectId: { type: [string, "null"] }
+        projectName: { type: [string, "null"] }
+        sourceExpiresAt: { type: [string, "null"] }
+        isFinal: { type: boolean }
+    ProtectionRequest:
+      type: object
+      additionalProperties: false
+      required: [revisionId, protected]
+      properties:
+        revisionId: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
+        protected: { type: boolean }
+    Protection:
+      type: object
+      additionalProperties: false
+      required: [projectId, revisionId, protected]
+      properties:
+        projectId: { type: string }
+        revisionId: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
+        protected: { type: boolean }
+    CleanupSelection:
+      type: object
+      additionalProperties: false
+      required: [revisionIds]
+      properties:
+        revisionIds: { type: array, minItems: 1, maxItems: 50, uniqueItems: true, items: { type: string, pattern: "^revision_[a-f0-9]{32}$" } }
+    CleanupConfirmation:
+      type: object
+      additionalProperties: false
+      required: [revisionIds, planHash]
+      properties:
+        revisionIds: { type: array, minItems: 1, maxItems: 50, uniqueItems: true, items: { type: string, pattern: "^revision_[a-f0-9]{32}$" } }
+        planHash: { $ref: "#/components/schemas/Sha256" }
+    CleanupEntry:
+      type: object
+      additionalProperties: false
+      required: [revisionId, sourceId, reasons, sourceBytes, references]
+      properties:
+        revisionId: { type: string, pattern: "^revision_[a-f0-9]{32}$" }
+        sourceId: { type: string }
+        reasons: { type: array, items: { type: string } }
+        sourceBytes: { type: integer, minimum: 0 }
+        references: { type: integer, minimum: 0 }
+    CleanupPlan:
+      type: object
+      additionalProperties: false
+      required: [projectId, planHash, estimatedSourceBytes, sharedSourceBytes, entries]
+      properties:
+        projectId: { type: string }
+        planHash: { $ref: "#/components/schemas/Sha256" }
+        estimatedSourceBytes: { type: integer, minimum: 0 }
+        sharedSourceBytes: { type: integer, minimum: 0 }
+        entries: { type: array, items: { $ref: "#/components/schemas/CleanupEntry" } }
     Job:
       type: object
       required: [id, status, documentName, projectName, projectId, revisionId, entrypoint, engine, createdAt, updatedAt, errorCode]
@@ -831,10 +1297,44 @@ components:
         updatedAt: { type: string, format: date-time }
         errorCode: { type: [string, "null"] }
         stages: { type: object }
+        canRetry: { type: boolean, description: For expired project results use the revision render operation. }
+        expiredAt: { type: [string, "null"], format: date-time, description: Output deadline once expired. }
+        retentionExpiresAt: { type: [string, "null"], format: date-time, description: Output deadline when applicable. Final and separately kept outputs have no deadline. }
+        keptReason: { enum: [latest, all, individual], description: Separate hold on the outputs independent of final version selection. }
+        isFinal: { type: boolean, description: True for the selected final version. }
+        historyRetentionDays: { type: [integer, "null"], description: Retention after retirement. Null for a legacy record without a snapshot. }
     JobDetail:
       allOf:
+        - type: object
+          properties:
+            previewExpiresAt: { type: [string, "null"], format: date-time }
+            logExpiresAt: { type: [string, "null"], format: date-time }
         - { $ref: "#/components/schemas/Job" }
-        - { type: object, required: [canRetry, retryOfJobId, pdfPageCount, sourceId], properties: { canRetry: { type: boolean }, retryOfJobId: { type: [string, "null"] }, pdfPageCount: { type: [integer, "null"], minimum: 0 }, previewRecovery: { $ref: "#/components/schemas/PreviewRecovery" }, sourceId: { type: [string, "null"], description: Source ID when visible to the signed-in Job owner. } } }
+        - type: object
+          properties:
+            fontIds: { $ref: "gateway.openapi.yaml#/components/schemas/FontIds" }
+            runtimeDigest: { type: [string, "null"], pattern: "^sha256:[a-f0-9]{64}$" }
+            previousRuntimeDigest: { type: string, pattern: "^sha256:[a-f0-9]{64}$", description: Original Job or previous run of the same saved revision when the Runtime changed. }
+        - { type: object, required: [canRetry, hasOutputs, retryOfJobId, pdfPageCount, sourceId], properties: { canRetry: { type: boolean }, hasOutputs: { type: boolean, description: Whether the archive route can return outputs of this Job. }, retryOfJobId: { type: [string, "null"] }, pdfPageCount: { type: [integer, "null"], minimum: 0 }, previewVariants: { type: array, items: { $ref: "#/components/schemas/PreviewVariant" } }, previewRecovery: { $ref: "#/components/schemas/PreviewRecovery" }, sourceId: { type: [string, "null"], description: Source ID when visible to the signed-in Job owner. } } }
+    PreviewVariant:
+      type: object
+      required:
+        [page, resolution, pixelWidth, pixelHeight, relativePath, size, sha256, createdAt, downloadUrl]
+      properties:
+        page: { type: integer, minimum: 1, maximum: 100 }
+        resolution:
+          type: object
+          required: [mode, value]
+          properties:
+            mode: { type: string, enum: [dpi, longEdgePx, widthPx, heightPx] }
+            value: { type: integer, minimum: 1 }
+        pixelWidth: { type: integer, minimum: 1 }
+        pixelHeight: { type: integer, minimum: 1 }
+        relativePath: { type: string }
+        size: { type: integer, minimum: 0 }
+        sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+        createdAt: { type: string, format: date-time }
+        downloadUrl: { type: string }
     PreviewRecovery:
       type: object
       required: [page, state, errorCode, retryable, retryUrl]

@@ -4,13 +4,15 @@ category: Selbsthosting
 title: Backups erstellen, prüfen und wiederherstellen
 description: Unterscheiden Sie regelmäßige Backups von Update-Wiederherstellungspunkten, prüfen Sie ein Archiv und stellen Sie Daten wieder her.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "3978ba0ca6cc"
-translatedFrom: "5919926de283"
+revision: "9c3f91539b14"
+translatedFrom: "afd16d46a53f"
 ---
 
 ## Gesicherte Inhalte {#何が保存されるか}
+
+Geplante Sicherungen enthalten langfristig gespeicherte PDF- und SVG-Originale. Gelöschte Dateien bleiben bis zum Ablauf in bestehenden Sicherungen.
 
 | Art | Inhalt | Zweck |
 | --- | --- | --- |
@@ -23,8 +25,8 @@ translatedFrom: "5919926de283"
 
 ## Backup manuell erstellen {#手動で作成する}
 
-1. Melden Sie sich als Eigentümer an und öffnen Sie **Verwaltung → System → Backups**.
-2. Klicken Sie auf **Backup erstellen** und laden Sie die Seite neu, um das Ergebnis des Dienstes zu prüfen. Kontrollieren Sie unter **Neueste lokale Sicherung** Archivname und Zeitpunkt. **Freier Speicherplatz für Sicherungen** zeigt den freien Platz am Sicherungsziel.
+1. Melden Sie sich als Eigentümer an und öffnen Sie **[Verwaltung → Backups](/admin/backups/)**.
+2. Wählen Sie **Backup erstellen** und bestätigen Sie. Das Ergebnis erscheint automatisch. Kontrollieren Sie unter **Neueste lokale Sicherung** Archivname und Zeitpunkt. **Freier Speicherplatz für Sicherungen** zeigt den freien Platz am Sicherungsziel.
 3. Klicken Sie auf **Neuestes Backup prüfen** und kontrollieren Sie unter **Letzte Prüfung** Dateiname und Prüfzeitpunkt. Der Entschlüsselungsschlüssel muss auf dem Server vorliegen.
 
 ### Über die Kommandozeile erstellen und prüfen {#コマンドで作成-検証する}

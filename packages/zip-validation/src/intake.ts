@@ -34,6 +34,8 @@ interface Footprint {
 
 interface IntakeFootprint extends Footprint {
   destination?: Footprint & { directory: string };
+  // Identifies the same operation across client retries. Without it, a large
+  // request cannot keep a turn and has to find enough free capacity.
   requestKey?: string;
 }
 
@@ -85,6 +87,31 @@ function busy(): AppError {
     503,
     { retryable: true, retryAfterSeconds },
   );
+}
+
+// The filesystem slots cover all processes sharing one store. Also cap
+// operations that need a random-access buffer across stores in this process.
+const buffered = new Set<IntakeOwner>();
+
+export async function withBufferedIntake<T>(
+  storageRoot: string,
+  userId: string,
+  footprint: IntakeFootprint,
+  operation: (workspace: string) => Promise<T>,
+): Promise<T> {
+  if (
+    buffered.size >= maxConcurrent ||
+    [...buffered].filter((entry) => entry.userId === userId).length >=
+      maxConcurrentPerUser
+  )
+    throw busy();
+  const owner = { userId };
+  buffered.add(owner);
+  try {
+    return await withZipIntake(storageRoot, userId, footprint, operation);
+  } finally {
+    buffered.delete(owner);
+  }
 }
 
 export async function withZipIntake<T>(
@@ -188,7 +215,8 @@ async function scanSlots(
     if (!requested) return;
     if (
       turn &&
-      (turn.userId !== requested.userId ||
+      (requested.requestKey === undefined ||
+        turn.userId !== requested.userId ||
         turn.requestKey !== requested.requestKey)
     )
       return;
@@ -216,6 +244,7 @@ async function scanSlots(
         ? [rootVolume, target.volume]
         : [rootVolume];
     if (exclusive && active.length > 0) {
+      if (requested.requestKey === undefined) return;
       if (
         !volumes.every((volume) =>
           fitsVolume(volume, rootVolume.device, [reservation], active),
@@ -368,8 +397,13 @@ function fitsVolume(
 ): boolean {
   const { stats } = volume;
   const { bytes, inodes } = volumeCost(volume, rootDevice, reservations);
-  // Active work can release up to its reservation before an exclusive turn.
-  const reclaimed = volumeCost(volume, rootDevice, draining);
+  // Active work can release up to its workspace before an exclusive turn.
+  // Its destination normally stays on disk as a published archive.
+  const reclaimed = volumeCost(
+    volume,
+    rootDevice,
+    draining.map(({ userId, bytes, inodes }) => ({ userId, bytes, inodes })),
+  );
   // A zero inode total means the filesystem has no reported inode pool.
   return (
     bytes <= stats.blocks * stats.bsize &&

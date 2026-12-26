@@ -1,3 +1,4 @@
+import { ordinaryRequest } from "@latex-renderer/database";
 import { requestIdOptions } from "@latex-renderer/contracts/request-id";
 import { localizedDiagnostic } from "@latex-renderer/shared/diagnostic-locale";
 import {
@@ -29,6 +30,10 @@ export function createRendererApp(
   });
   app.use("*", secureHeaders());
   installNoStore(app);
+  app.use("*", async (c, next) => {
+    if (c.req.path === "/health" || c.req.path === "/ready") return next();
+    await ordinaryRequest(deps.database, c, c.get("requestId"), next);
+  });
   if (standalone) installGatewayForwarding(app, trustLoopbackProxy);
   app.route("/api/v1", createRendererV1Router(deps));
   app.route("/v1", createRendererV1Router(deps));

@@ -5,6 +5,8 @@ import { ApiKeyService } from "@latex-renderer/auth";
 import {
   DOCUMENT_CHECKER_VERSION,
   localMcpCapabilitiesPreference,
+  localMcpProductionPreference,
+  fontDiagnosticsPreference,
   localMcpOperationAvailabilityPreference,
   localMcpManifestResourcesPreference,
   localMcpManifestStageDatesPreference,
@@ -13,6 +15,7 @@ import {
   localMcpRenderManifestPreference,
   localMcpSplitPdfComparisonPreference,
   localMcpDocumentRequirementsPreference,
+  localMcpExternalProcessingPreference,
   storageDiagnosticsPreference,
   type RenderApiScope,
 } from "../packages/contracts/src/index.js";
@@ -1114,6 +1117,50 @@ describe("Local MCP parity Internal API routes", () => {
       engine: "lualatex",
       requirements: [{ kind: "font", name: "Fixture", characters }],
     };
+    const packageInput = {
+      engine: "lualatex",
+      requirements: [
+        { kind: "package", name: "minted" },
+        { kind: "package", name: "pythontex" },
+        { kind: "package", name: "fixture" },
+      ],
+    };
+    expect(
+      check.parse(
+        await viaGateway(
+          "check",
+          packageInput,
+          localMcpExternalProcessingPreference,
+        ),
+      ).items,
+    ).toMatchObject([
+      {
+        state: "not_found",
+        externalProcessing: {
+          state: "depends_on_use",
+          normalUse: "unsupported_by_renderer",
+          requires: "shell_escape",
+          supportedUse: expect.stringContaining("frozencache=true") as string,
+          evidence: "package_documentation",
+        },
+      },
+      {
+        externalProcessing: {
+          state: "depends_on_use",
+          requires: "separate_program",
+          supportedUse: null,
+        },
+      },
+      { externalProcessing: { state: "not_checked" } },
+    ]);
+    // Released clients reject fields that they do not know.
+    for (const prefer of [undefined, localMcpDocumentRequirementsPreference]) {
+      const reply = (await viaGateway("check", packageInput, prefer)) as {
+        items: object[];
+      };
+      for (const item of reply.items)
+        expect(item).not.toHaveProperty("externalProcessing");
+    }
     const oldCheck = legacyCheck.parse(await viaGateway("check", checkInput));
     expect(oldCheck).not.toHaveProperty("checkerVersion");
     expect(oldCheck.items[0]).not.toHaveProperty("uncheckedCodePoints");
@@ -1202,6 +1249,170 @@ describe("Local MCP parity Internal API routes", () => {
         fontFaces: [{ load: "not_checked" }],
       },
     });
+  });
+
+  it("compares fonts required beforehand with the fonts of the finished PDF", async () => {
+    const f = await fixture();
+    const pdf = await f.artifact(jobId, "result.pdf", "pdf", pdfBytes);
+    // Both faces pass the preliminary check. The PDF contains only one of them.
+    await writeFile(
+      join(f.environmentRoot, "document-requirements.json"),
+      JSON.stringify({
+        version: 1,
+        runtime: f.rendererVersion,
+        entries:
+          "font\tHarano Aji Mincho\tRegular\t0041\nfont\tHarano Aji Mincho\tBold\t0041",
+      }),
+    );
+    const font = { kind: "font", name: "Harano Aji Mincho" };
+    const requirements = [
+      { ...font, style: "Regular" },
+      { ...font, style: "Bold", postScriptName: "HaranoAjiMincho-Bold" },
+      { ...font, style: "Bold" },
+      { ...font, postScriptName: "haranoajimincho-regular" },
+      {
+        ...font,
+        name: "Latin Modern Roman",
+        postScriptName: "LMRoman10-Regular",
+      },
+    ];
+    const check = async (token = f.successor.token, renderedPdf = {}) =>
+      f.request(
+        token,
+        "POST",
+        "/environment/requirements/check",
+        {
+          engine: "lualatex",
+          requirements,
+          renderedPdf: { jobId, pdfSha256, ...renderedPdf },
+        },
+        localMcpExternalProcessingPreference,
+      );
+    const fonts = async () => {
+      const reply = (await gatewayResponse(
+        "POST /api/v1/environment/requirements/check",
+        await check(),
+        200,
+      )) as {
+        items: { state: string }[];
+        renderedPdfFonts: { items: { state: string; reason: string | null }[] };
+      };
+      expect(reply.items.slice(0, 3).map(({ state }) => state)).toEqual([
+        "installed",
+        "installed",
+        "installed",
+      ]);
+      return reply.renderedPdfFonts;
+    };
+    const states = async () =>
+      (await fonts()).items.map(({ state, reason }) => [state, reason]);
+
+    expect((await check(f.createOnly.token)).status).toBe(403);
+    expect((await check(f.independent.token)).status).toBe(404);
+    expect((await check(undefined, { pdfSha256: "0".repeat(64) })).status).toBe(
+      409,
+    );
+    expect(await fonts()).toMatchObject({
+      status: "not_checked",
+      observedFonts: [],
+      finalQuality: "not_checked",
+    });
+
+    const quality = f.database.pdfInspections.request(
+      pdf,
+      new Date(Date.now() + 60_000).toISOString(),
+      new Date().toISOString(),
+    );
+    const row = (name: string, type: string, encoding: string) =>
+      `${name.padEnd(36)} ${type.padEnd(17)} ${encoding.padEnd(16)} yes yes yes      9  0\n`;
+    const save = (rows: string, totalPages = 2, truncated = false) =>
+      f.database.raw
+        .prepare(
+          "UPDATE pdf_inspections SET status='ready',result_json=? WHERE id=?",
+        )
+        .run(
+          JSON.stringify({
+            coverage: { totalPages },
+            checks: {
+              "font-info": {
+                text: `${"name".padEnd(36)} type              encoding         emb sub uni object ID\n${"-".repeat(36)} ----------------- ---------------- --- --- --- ---------\n${rows}`,
+                truncated,
+              },
+            },
+          }),
+          quality.id,
+        );
+    // The first name is wider than its column.
+    const listed =
+      row(
+        "ABCDEF+HaranoAjiMincho-Regular-Identity-H",
+        "CID Type 0C",
+        "Identity-H",
+      ) + row("GHIJKL+LMRoman10-Regular", "Type 1C", "Custom");
+    save(listed);
+    expect(await fonts()).toEqual({
+      jobId,
+      pdfSha256,
+      status: "compared",
+      observedFonts: ["HaranoAjiMincho-Regular", "LMRoman10-Regular"],
+      truncated: false,
+      items: [
+        {
+          name: "Harano Aji Mincho",
+          style: "Regular",
+          state: "listed",
+          matchedFonts: ["HaranoAjiMincho-Regular"],
+          reason: null,
+        },
+        {
+          name: "Harano Aji Mincho",
+          style: "Bold",
+          postScriptName: "HaranoAjiMincho-Bold",
+          state: "not_listed",
+          matchedFonts: [],
+          reason: null,
+        },
+        {
+          name: "Harano Aji Mincho",
+          style: "Bold",
+          state: "not_checked",
+          matchedFonts: [],
+          reason: "postscript_name_required",
+        },
+        {
+          name: "Harano Aji Mincho",
+          postScriptName: "haranoajimincho-regular",
+          state: "not_checked",
+          matchedFonts: [],
+          reason: "similar_font_name",
+        },
+        {
+          name: "Latin Modern Roman",
+          postScriptName: "LMRoman10-Regular",
+          state: "listed",
+          matchedFonts: ["LMRoman10-Regular"],
+          reason: null,
+        },
+      ],
+      finalQuality: "not_checked",
+    });
+    // A font without a usable name could be the missing one.
+    for (const [rows, pages, truncated, reason] of [
+      [row("[none]", "Type 3", "Custom"), 2, false, "type3_or_unnamed_font"],
+      [
+        row("Two Words", "TrueType", "WinAnsi"),
+        2,
+        false,
+        "incomplete_font_list",
+      ],
+      ["", 101, false, "incomplete_font_list"],
+      ["", 2, true, "incomplete_font_list"],
+    ] as const) {
+      save(listed + rows, pages, truncated);
+      const found = await states();
+      expect(found[0]).toEqual(["listed", null]);
+      expect(found[1]).toEqual(["not_checked", reason]);
+    }
   });
 
   it("reports an exhausted probe queue and retries without losing an existing result", async () => {
@@ -1426,6 +1637,16 @@ describe("Local MCP parity Internal API routes", () => {
       "diagnostics.logSha256",
       log.sha256,
     );
+    const withFonts = await f.request(
+      f.successor.token,
+      "GET",
+      diagnostics,
+      undefined,
+      fontDiagnosticsPreference,
+    );
+    expect(await withFonts.json()).toMatchObject({
+      diagnostics: { logSha256: log.sha256, missingFonts: [] },
+    });
     const offsetOnly = await f.request(
       f.successor.token,
       "GET",
@@ -1597,6 +1818,68 @@ describe("Local MCP parity Internal API routes", () => {
     }
   });
 
+  it("pages retained evidence without hiding collection limits or legacy gaps", async () => {
+    const f = await fixture();
+    const files = ["a.tex", "b.tex", "c.tex"].map((path) => ({
+      path,
+      sha256: "f".repeat(64),
+    }));
+    f.database.raw
+      .prepare("UPDATE jobs SET input_file_hashes_json=? WHERE id=?")
+      .run(JSON.stringify({ files, truncated: true }), jobId);
+    f.database.jobs.recordStageObservation({
+      jobId,
+      stage: "pdf",
+      generation: 3,
+      rendererMs: 123,
+      telemetry: {
+        runtimePhaseSeconds: { compile: 0 },
+        recorderResources: {
+          evidence: "tex_recorder_final_pass",
+          truncated: false,
+          items: files.slice(0, 2).map(({ path }) => ({
+            scope: "source",
+            path,
+            inventory: null,
+            state: "read",
+          })),
+        },
+      },
+    });
+    const page = async (offset: number) =>
+      gatewayResponse(
+        "GET /api/v1/job-tickets/{jobId}/manifest",
+        await f.request(
+          f.successor.token,
+          "GET",
+          `/jobs/${jobId}/manifest?limit=1&offset=${offset}`,
+        ),
+        200,
+      );
+    expect(await page(1)).toMatchObject({
+      page: { offset: 1, limit: 1, nextOffset: 2 },
+      production: {
+        recorderTrust: "tex_supplied",
+        regeneration: "not_checked",
+      },
+      inputFiles: { files: [files[1]], truncated: true },
+      workerObservations: [
+        {
+          recorderResources: { items: [{ path: "b.tex" }], truncated: false },
+          evidence: {
+            conditions: null,
+            telemetryTruncated: null,
+            missing: { queueWaitMs: "not_recorded" },
+          },
+        },
+      ],
+    });
+    expect(await page(2)).toMatchObject({
+      page: { nextOffset: null },
+      inputFiles: { files: [files[2]], truncated: true },
+      workerObservations: [{ recorderResources: { items: [] } }],
+    });
+  });
   it("binds installed inventory to the recorded Runtime and separates PDF identity from retention", async () => {
     const f = await fixture();
     const path = `/jobs/${jobId}/manifest`;
@@ -1767,11 +2050,21 @@ describe("Local MCP parity Internal API routes", () => {
     expect(await manifest()).toMatchObject({
       runtimeInventory: { runtimeDigest, version: 1, scope: "installed" },
     });
+    expect(await manifestResponse(localMcpProductionPreference)).toMatchObject({
+      production: {
+        runtimeSelection: "configured",
+        regeneration: "not_checked",
+      },
+    });
     setDigest.run("sha256:" + "b".repeat(64), jobId);
     f.database.raw
       .prepare("UPDATE jobs SET completed_at=? WHERE id=?")
       .run("2000-01-01T00:00:00.000Z", jobId);
-    expect(await manifest()).toMatchObject({
+    expect(await manifestResponse(localMcpProductionPreference)).toMatchObject({
+      production: {
+        runtimeSelection: "different_runtime",
+        regeneration: "not_checked",
+      },
       runtimeInventory: null,
       canonicalPdf: {
         sha256: pdfSha256,
@@ -2065,7 +2358,15 @@ describe("Local MCP parity Internal API routes", () => {
         afterEpochSeconds: epoch,
       },
     });
+    expect(await compare(localMcpProductionPreference)).toMatchObject({
+      executionComparison: {
+        before: null,
+        after: null,
+        regeneration: "not_checked",
+      },
+    });
     const legacy = await compare(localMcpSplitPdfComparisonPreference);
+    expect(legacy).not.toHaveProperty("executionComparison");
     expect(legacy).toMatchObject({ renderSettingsDiff: { dateProfile } });
     expect(legacy).not.toHaveProperty("appliedDateComparison");
   });

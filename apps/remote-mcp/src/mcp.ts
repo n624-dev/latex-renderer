@@ -1,7 +1,10 @@
 import { z } from "zod";
 import {
+  fontSearchResult,
   rendererMcpToolPolicies,
   type RendererMcpTool,
+  projectIdSchema,
+  projectRevisionIdSchema,
 } from "@latex-renderer/contracts";
 import { RelayAttachmentReader } from "./relay-attachment.js";
 import { getAuthoringGuide } from "./authoring-guide.js";
@@ -29,6 +32,7 @@ import {
   rendererMcpToolDefinitions,
   withSourceDownloads,
 } from "@latex-renderer/contracts/renderer-mcp-definitions";
+import { requestedPreviewResolution } from "@latex-renderer/database";
 import { AppError } from "@latex-renderer/shared";
 import { logMcpProtocolError } from "./diagnostics.js";
 import {
@@ -128,8 +132,7 @@ export function createRemoteMcpHandler(
           ),
       );
       registerJobResources(server, renders, identity, resourceDefinitions);
-      if (!relayed)
-        registerSourceResources(server, renders, identity, resourceDefinitions);
+      registerSourceResources(server, renders, identity, resourceDefinitions);
       registerProjectTools(server, renders, identity, definitions, relayed);
       server.registerTool("get_profile", definitions.get_profile, () => {
         const profile = { id: identity.userId };
@@ -471,9 +474,9 @@ export function createRemoteMcpHandler(
       server.registerTool(
         "get_render_manifest",
         definitions.get_render_manifest,
-        ({ jobId: id }) =>
+        ({ jobId: id, offset, limit }) =>
           execute("get_render_manifest", identity, renders, 45, () =>
-            renders.renderManifest(identity, id),
+            renders.renderManifest(identity, id, { offset, limit }),
           ),
       );
       server.registerTool(
@@ -513,21 +516,28 @@ export function createRemoteMcpHandler(
       server.registerTool(
         "get_render_preview_pages",
         definitions.get_render_preview_pages,
-        ({ jobId: id, pdfSha256, pages }) =>
-          execute("get_render_preview_pages", identity, renders, 20, () =>
+        ({ jobId: id, pdfSha256, pages, ...size }) =>
+          execute("get_render_preview_pages", identity, renders, 20, async () =>
             Promise.resolve(
-              renders.previewPages(identity, id, pdfSha256, pages),
+              renders.previewPages(
+                identity,
+                id,
+                pdfSha256,
+                pages,
+                requestedPreviewResolution(size),
+              ),
             ),
           ),
       );
       server.registerTool(
         "get_render_preview",
         definitions.get_render_preview,
-        ({ jobId: id, page }) => executePreview(identity, renders, id, page),
+        ({ jobId: id, page, ...size }) =>
+          executePreview(identity, renders, id, page, size),
       );
-      const artifactDownloads = relayed
-        ? definitions.get_render_artifacts
-        : withSourceDownloads(definitions.get_render_artifacts);
+      const artifactDownloads = withSourceDownloads(
+        definitions.get_render_artifacts,
+      );
       server.registerTool<
         typeof artifactDownloads.outputSchema,
         typeof artifactDownloads.inputSchema
@@ -544,7 +554,7 @@ export function createRemoteMcpHandler(
             renders,
             60,
             async () => {
-              if ("sourceId" in input && input.sourceId !== undefined) {
+              if (input.sourceId !== undefined) {
                 const { sourceId, path } = input;
                 return {
                   sourceDownload: await renders.sourceDelivery(
@@ -560,6 +570,7 @@ export function createRemoteMcpHandler(
                   "Job id or Source id is required",
                   400,
                 );
+              // Gateways without Source downloads also receive this reply.
               return relayed
                 ? { job: renders.jobArtifacts(identity, input.jobId, true) }
                 : renders.jobArtifactDownloads(identity, input.jobId, signal);
@@ -620,6 +631,7 @@ export function createRemoteMcpHandler(
               input.requirements,
               input.revision,
               input.authoringProfile,
+              input.renderedPdf,
             ),
           ),
       );
@@ -693,14 +705,23 @@ function registerEnvironmentTools(
   server.registerTool(
     "search_fonts",
     definitions.search_fonts,
-    ({ query, cursor }) =>
-      execute("search_fonts", identity, renders, 60, async () => ({
-        search: await renders.searchFonts(
-          identity,
-          query,
-          Number(cursor ?? "0"),
-        ),
-      })),
+    ({ query, cursor, collection, fontId, pageSize, check }) =>
+      execute("search_fonts", identity, renders, 60, async () => {
+        if (check)
+          return fontSearchResult(
+            await renders.fontDependencies(identity, check),
+          );
+        return {
+          search:
+            collection === "registered"
+              ? renders.registeredFonts(identity, cursor, fontId, pageSize)
+              : await renders.searchFonts(
+                  identity,
+                  query ?? "",
+                  Number(cursor ?? "0"),
+                ),
+        };
+      }),
   );
 }
 
@@ -863,6 +884,40 @@ function registerProjectTools(
       ),
   );
   server.registerTool(
+    "get_project_output_retention",
+    definitions.get_project_output_retention,
+    ({ projectId, cursor }) =>
+      execute("get_project_output_retention", identity, renders, 45, () =>
+        Promise.resolve(
+          renders.projectOutputRetention(identity, projectId, cursor),
+        ),
+      ),
+  );
+  server.registerTool(
+    "update_project_output_retention",
+    definitions.update_project_output_retention,
+    ({ projectId, ...input }) =>
+      execute("update_project_output_retention", identity, renders, 10, () =>
+        renders.updateProjectOutputRetention(identity, projectId, input),
+      ),
+  );
+  server.registerTool(
+    "get_project_final_version",
+    definitions.get_project_final_version,
+    ({ projectId }) =>
+      execute("get_project_final_version", identity, renders, 45, () =>
+        Promise.resolve(renders.projectFinalVersion(identity, projectId)),
+      ),
+  );
+  server.registerTool(
+    "update_project_final_version",
+    definitions.update_project_final_version,
+    ({ projectId, ...update }) =>
+      execute("update_project_final_version", identity, renders, 10, () =>
+        renders.updateProjectFinalVersion(identity, projectId, update),
+      ),
+  );
+  server.registerTool(
     "get_project_draft",
     definitions.get_project_draft,
     ({ projectId }) =>
@@ -935,6 +990,7 @@ function registerProjectTools(
       description,
       conditionsVersion,
       idempotencyKey,
+      fontIds,
     }) =>
       execute("save_project_draft", identity, renders, 20, async () => ({
         revision: await renders.persistSharedDraft(
@@ -945,6 +1001,7 @@ function registerProjectTools(
           description,
           conditionsVersion,
           idempotencyKey,
+          fontIds,
         ),
       })),
   );
@@ -1002,22 +1059,38 @@ function registerProjectTools(
   server.registerTool(
     "get_project_revision_jobs",
     definitions.get_project_revision_jobs,
-    ({ projectId: id, revisionId: revision, cursor, pageSize }) =>
+    ({
+      projectId: id,
+      revisionId: revision,
+      cursor,
+      pageSize,
+      account,
+      status,
+    }) =>
       execute("get_project_revision_jobs", identity, renders, 60, () =>
         Promise.resolve({
-          page: renders.projectRevisionJobs(identity, id, revision, {
-            cursor,
-            limit: pageSize,
-          }),
+          page: account
+            ? renders.listJobs(identity, { cursor, limit: pageSize, status })
+            : renders.projectRevisionJobs(
+                identity,
+                projectIdSchema.parse(id),
+                projectRevisionIdSchema.parse(revision),
+                {
+                  cursor,
+                  limit: pageSize,
+                },
+              ),
         }),
       ),
   );
   server.registerTool(
     "create_project",
     definitions.create_project,
-    ({ displayName: name }) =>
+    ({ displayName: name, idempotencyKey }) =>
       execute("create_project", identity, renders, 20, () =>
-        Promise.resolve({ project: renders.createProject(identity, name) }),
+        Promise.resolve({
+          project: renders.createProject(identity, name, idempotencyKey),
+        }),
       ),
   );
   server.registerTool(

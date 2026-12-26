@@ -13,6 +13,7 @@ import {
   sourceRenderTicketRequestSchema,
   type JobRetryResponse,
 } from "@latex-renderer/contracts";
+import { requestedPreviewResolution } from "@latex-renderer/database";
 import { requireActor } from "../auth/actor.js";
 import { AdminJobsService } from "../services/jobs.js";
 import {
@@ -179,6 +180,7 @@ export function createJobsRouter(deps: AdminDependencies): Hono {
       c.req.raw.signal,
       undefined,
       c.req.method === "HEAD",
+      requestedPreviewResolution(new URL(c.req.url).searchParams),
     );
   });
   r.post("/:id/cancel", async (c) => {

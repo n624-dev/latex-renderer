@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { retryRenderCapacity } from "../apps/admin-web/src/assets/app-script.js";
+import { retryRenderCapacity } from "../apps/admin-web/src/browser/app/api.js";
 
 describe("App render capacity retry", () => {
   it.each([

@@ -842,6 +842,65 @@ describe("shared idle and Owner preparation transaction", () => {
 
   const existing = before + managedRuntime;
 
+  it("restores the older installation if the builder switch stops after publishing renderer.env", async () => {
+    const f = await fixture();
+    await writeFile(f.environmentPath, existing);
+    for (const unit of serverSetupUnits) f.active.add(unit);
+    const { after } = serverSetupChangeReview(
+      existing,
+      importServerSetupReview(existing + "RENDERER_MANAGER_BUILDER=true\n"),
+    );
+    await f.store.initialize();
+    await f.store.saveJournal({
+      format: 2,
+      phase: "pending",
+      before: existing,
+      after,
+    });
+    await f.store.replaceEnvironment(after);
+    expect(await recoverAuthenticationChange(f.store, f.host)).toBe(true);
+    expect(await f.store.environment()).toBe(existing);
+    expect(await f.store.journal()).toBeNull();
+  });
+
+  it("checks the builder before switching and can roll back without the builder", async () => {
+    const builder = await import("../deploy/scripts/runtime-builder.mjs");
+    const check = vi
+      .spyOn(builder, "preflightBuilder")
+      .mockRejectedValueOnce(new Error("Insufficient free space"))
+      .mockResolvedValue({});
+    const f = await fixture();
+    await writeFile(f.environmentPath, existing);
+    for (const unit of serverSetupUnits) f.active.add(unit);
+    const change = serverSetupChangeReview(
+      existing,
+      importServerSetupReview(existing + "RENDERER_MANAGER_BUILDER=true\n"),
+    );
+    await expect(
+      applyServerSetupChange(f.store, f.host, change.envelope),
+    ).rejects.toThrow("Insufficient free space");
+    expect(f.events).toEqual([]);
+    expect(await f.store.environment()).toBe(existing);
+    expect(await f.store.journal()).toBeNull();
+    await applyServerSetupChange(f.store, f.host, change.envelope);
+    const enabled = await f.store.environment();
+    expect(enabled).toContain("RENDERER_MANAGER_BUILDER=true");
+    const off = serverSetupChangeReview(
+      enabled,
+      importServerSetupReview(
+        enabled.replace(
+          "RENDERER_MANAGER_BUILDER=true",
+          "RENDERER_MANAGER_BUILDER=false",
+        ),
+      ),
+    );
+    await applyServerSetupChange(f.store, f.host, off.envelope);
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(
+      parseEnvironmentFile(await f.store.environment()).get("RENDERER_IMAGE"),
+    ).toBe(parseEnvironmentFile(existing).get("RENDERER_IMAGE"));
+  });
+
   it("applies the same effective settings without preflight or service activity", async () => {
     const f = await fixture();
     await writeFile(f.environmentPath, existing);

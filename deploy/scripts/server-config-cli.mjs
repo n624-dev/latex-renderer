@@ -21,7 +21,11 @@ import {
 } from "../../packages/server-setup-core/src/index.mjs";
 import { networkInterfaces } from "node:os";
 import { installationSetupUnits } from "./server-setup-units.mjs";
-import { setupResourceFindings } from "./setup-resource-review.mjs";
+import {
+  setupExternalSteps,
+  setupReviewWarnings,
+} from "./setup-resource-review.mjs";
+import { serverConfigHelp, serverConfigText } from "./server-config-help.mjs";
 import {
   rendererOutputModeHelp,
   rendererOutputRuntimeState,
@@ -135,10 +139,12 @@ const usage = [
   "server config schema",
   "server config list [--scope initial|existing|ingress]",
   "server config get NAME [--scope initial|existing|ingress]",
-  "server config preview|apply [--scope initial|existing|ingress] --set NAME=VALUE [--set ...] [--reset NAME] [--file PATCH.json] [--approval ID]",
+  "server config preview|apply [--scope initial|existing|ingress] --set NAME=VALUE [--set ...] [--reset NAME] [--file PATCH.json] [--approval ID] [--reason TEXT]",
   "server config status|recover",
   "server config backup-retention [--create | --max-age-days DAYS --max-generations COUNT --max-total-bytes BYTES [--confirm PREVIEW_TOKEN]]",
   "server auth prepare-owner --owner-id ID --method password|oidc|cloudflare-access [--set NAME=VALUE] [--approval ID]",
+  "server config|auth COMMAND --help",
+  "server config|auth COMMAND ... --format json|text",
 ];
 
 function fail(code, message) {
@@ -158,16 +164,39 @@ const fileFields = {
   "lan-invitation-file": "lanInvitation",
 };
 
+const formats = ["json", "text"];
+
+// Failures use the requested format too, so this does not need valid arguments.
+function requestedText(args) {
+  return args.some(
+    (arg, index) =>
+      arg === "--format=text" ||
+      (arg === "--format" && args[index + 1] === "text"),
+  );
+}
+
+function helpRequest(args) {
+  const rest = args.filter(
+    (arg, index) =>
+      !/^--format=(?:json|text)$/.test(arg) &&
+      !(arg === "--format" && formats.includes(args[index + 1])) &&
+      !(args[index - 1] === "--format" && formats.includes(arg)),
+  );
+  const [group, name, flag] = rest;
+  if (rest.length === 2 && name === "--help") return { action: "help" };
+  if (
+    rest.length === 3 &&
+    flag === "--help" &&
+    (group === "auth" ? name === "prepare-owner" : commands.includes(name))
+  )
+    return { action: "help", name: `server ${group} ${name}` };
+}
+
 export function parseServerConfigArgs(args) {
   const owner = args[0] === "auth";
   const action = args[1];
-  if (args.length === 2 && action === "--help") return { action: "help" };
-  if (
-    args.length === 3 &&
-    args[2] === "--help" &&
-    (owner ? action === "prepare-owner" : commands.includes(action))
-  )
-    return { action: "help" };
+  const help = helpRequest(args);
+  if (help) return help;
   if (
     !(owner
       ? action === "prepare-owner"
@@ -178,6 +207,7 @@ export function parseServerConfigArgs(args) {
   const string = { type: "string" };
   const boolean = { type: "boolean" };
   const options = {
+    format: string,
     ...(["get", "list", "preview", "apply"].includes(action)
       ? { scope: string }
       : {}),
@@ -194,6 +224,7 @@ export function parseServerConfigArgs(args) {
         }
       : {}),
     ...(action === "apply" || owner ? { approval: string } : {}),
+    ...(action === "apply" ? { reason: string } : {}),
     ...(action === "backup-retention"
       ? {
           create: boolean,
@@ -240,6 +271,7 @@ export function parseServerConfigArgs(args) {
   if (
     new Set(single.map((token) => token.name)).size !== single.length ||
     (action === "get" && positionals.length !== 1) ||
+    (values.format !== undefined && !formats.includes(values.format)) ||
     (values.scope &&
       !["initial", "existing", "ingress"].includes(values.scope)) ||
     (action === "apply" && !values.approval) ||
@@ -249,6 +281,13 @@ export function parseServerConfigArgs(args) {
       Object.keys(fileFields).some((name) => Object.hasOwn(values, name)))
   )
     fail("INVALID_INPUT");
+  if (
+    values.reason !== undefined &&
+    (!values.reason.trim() ||
+      values.reason.length > 500 ||
+      /\p{Cc}/u.test(values.reason))
+  )
+    fail("INVALID_INPUT", "Use a --reason of 1 to 500 characters on one line.");
   return { action, values, name: positionals[0] };
 }
 
@@ -550,20 +589,11 @@ function previewResult(
       : {}),
     warnings: reviewed.unchanged
       ? []
-      : [
-          ...diff
-            .filter(({ shadowed }) => shadowed)
-            .map(({ name }) => ({
-              code: "HOST_VALUE_SHADOWED",
-              setting: name,
-            })),
-          ...setupResourceFindings(candidate, reviewed.overrides).map(
-            ({ code, ...finding }) => ({
-              code: code.toUpperCase(),
-              ...finding,
-            }),
-          ),
-        ],
+      : setupReviewWarnings(
+          diff.filter(({ shadowed }) => shadowed),
+          candidate,
+          reviewed.overrides,
+        ),
     impact: {
       changes: !reviewed.unchanged,
       services: reviewed.units,
@@ -626,6 +656,7 @@ async function execute(parsed, context, input, phase) {
   if (action === "help")
     return {
       usage,
+      commands: serverConfigHelp(name),
       outputModeHelp: rendererOutputModeHelp,
       outputModeWarning: tmpfsOutputWarning,
     };
@@ -692,6 +723,10 @@ async function execute(parsed, context, input, phase) {
       configured: state.configured,
       output:
         (await api?.setupHostOutputStatus?.()) ?? rendererOutputStatus(null),
+      // Absent for an installed release that does not report them.
+      ...(state.configured && api?.setupDiagnostics
+        ? { diagnostics: await api.setupDiagnostics() }
+        : {}),
     };
   if (action === "recover") {
     if (state.installationPending && !api) fail("RECOVERY_REQUIRED");
@@ -742,6 +777,11 @@ async function execute(parsed, context, input, phase) {
       "The requested scope does not match the host's installation state.",
     );
   if (scope === "initial" && state.hasDb && !api) fail("RECOVERY_REQUIRED");
+  if (scope === "initial" && values.reason !== undefined)
+    fail(
+      "INVALID_INPUT",
+      "Use --reason with an existing or ingress change. Initial setup records the first Owner.",
+    );
   const resumed =
     scope === "initial" ? await api?.setupInstallationResumeCandidate() : null;
   const base =
@@ -960,17 +1000,6 @@ async function execute(parsed, context, input, phase) {
             revokesOwnerSessions: !credentials.secretOnly,
           },
         };
-      const external =
-        candidate.deployment.ingress?.mode === "cloudflare"
-          ? [
-              "configure-public-dns-and-https",
-              "configure-and-run-tunnel-connector",
-              ...(candidate.deployment.authentication.authentication.backend ===
-              "cloudflare-access"
-                ? ["configure-access-applications-and-audiences"]
-                : []),
-            ]
-          : [];
       return previewResult(
         scope,
         candidate,
@@ -986,7 +1015,7 @@ async function execute(parsed, context, input, phase) {
         },
         approval,
         Object.keys(privateValues).length > 0,
-        external,
+        setupExternalSteps(candidate),
         outputStatus(api, candidate.runtime),
       );
     }
@@ -1043,10 +1072,17 @@ async function execute(parsed, context, input, phase) {
       credentials,
       confirm,
       state.release,
+      { reason: values.reason },
     );
     return {
       status: result.unchanged ? "unchanged" : "applied",
       scope,
+      ...(result.audit
+        ? { audit: result.audit }
+        : // An older installed release applies the change without an audit row.
+          values.reason !== undefined && !result.unchanged
+          ? { audit: "unavailable" }
+          : {}),
       output: outputStatus(api, candidate.runtime),
     };
   } finally {
@@ -1099,6 +1135,9 @@ export function publishedInitialResult(result) {
 
 export async function runServerConfigCommand(args, context, { input, output }) {
   const phase = { value: "input" };
+  const text = requestedText(args);
+  const write = (result) =>
+    text ? output(result, serverConfigText(result)) : output(result);
   try {
     if (!context.authorized) fail("PERMISSION_DENIED");
     const result = await execute(
@@ -1107,13 +1146,13 @@ export async function runServerConfigCommand(args, context, { input, output }) {
       input,
       phase,
     );
-    output({ format: 1, ok: true, ...result });
+    write({ format: 1, ok: true, ...result });
     return 0;
   } catch (error) {
     let code = await classifyFailure(error, phase);
     code ??= phase.value === "input" ? "INVALID_INPUT" : "OPERATION_FAILED";
     const [exit, message] = errorClasses[code];
-    output({
+    write({
       format: 1,
       ok: false,
       error: { code, message: error.publicMessage ?? message },

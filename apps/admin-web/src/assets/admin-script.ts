@@ -1,6 +1,6 @@
 import type { DisplayLocale } from "@latex-renderer/shared/locale";
 import { adminCatalog } from "../admin-messages.js";
-import { browserMessages, readBrowserAsset } from "../browser-assets.js";
+import { browserMessages, startBrowserAsset } from "../browser-assets.js";
 import type { AdminBrowserPage } from "../browser-pages.js";
 import { uploadCatalog } from "../upload-catalog.js";
 import { adminRenderMessageKeys } from "./admin-render-messages.js";
@@ -11,10 +11,11 @@ export function localizedAdminScript(
 ): string {
   const name = page === undefined ? "admin" : (`admin-${page}` as const);
   const messages = browserMessages(name, adminCatalog(locale));
-  return `(() => {
-${readBrowserAsset(name)}
-rendererAdminController.installAdmin(${JSON.stringify(messages)});
-})();\n`;
+  return startBrowserAsset(
+    name,
+    "rendererAdminController.installAdmin",
+    messages,
+  );
 }
 
 export function localizedAdminRenderScript(locale: DisplayLocale): string {
@@ -22,8 +23,9 @@ export function localizedAdminRenderScript(locale: DisplayLocale): string {
   const messages = Object.fromEntries(
     adminRenderMessageKeys.map((key) => [key, catalog[key]]),
   );
-  return `(() => {
-${readBrowserAsset("admin-render")}
-rendererAdminRenderController.installAdminRender(${JSON.stringify({ messages, upload: uploadCatalog(locale) })});
-})();\n`;
+  return startBrowserAsset(
+    "admin-render",
+    "rendererAdminRenderController.installAdminRender",
+    { messages, upload: uploadCatalog(locale) },
+  );
 }

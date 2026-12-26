@@ -295,6 +295,8 @@ describe("CLI structured output", () => {
           target = { sourceId: source.id };
           args = [
             "render",
+            "--engine",
+            "uplatex",
             "--source",
             source.id,
             "--output",
@@ -346,9 +348,12 @@ describe("CLI structured output", () => {
             ...target,
           },
         });
-        const jobs = f.database.raw.prepare("SELECT id FROM jobs");
+        const jobs = f.database.raw.prepare("SELECT id,engine FROM jobs");
         const accepted = jobs.get();
         expect(accepted?.id).toMatch(/^job_/);
+        expect(accepted?.engine).toBe(
+          command === "render" ? "uplatex" : "lualatex",
+        );
         if (command === "render") {
           await f.runNext();
           const jobId = String(accepted?.id);
@@ -701,6 +706,15 @@ describe("CLI structured output", () => {
 
     expect(renderHelp.status).toBe(0);
     expect(renderHelp.stdout).toContain("--source <id>");
+    expect(renderHelp.stdout).toContain("--engine <engine>");
+    for (const engine of [
+      "lualatex",
+      "pdflatex",
+      "xelatex",
+      "uplatex",
+      "platex",
+    ])
+      expect(renderHelp.stdout).toContain(engine);
     expect(renderHelp.stdout).toContain("--entrypoint <path>");
     expect(sourceHelp.status).toBe(0);
     expect(sourceHelp.stdout).toContain("project directory or ZIP");
@@ -717,6 +731,26 @@ describe("CLI structured output", () => {
       error: { code: "CLI_USAGE_ERROR", status: 400 },
     });
   });
+  it.each([
+    [["--preview-page", "1", "--dpi", "1.5"]],
+    [["--preview-page", "1", "--dpi", "300", "--width-px", "640"]],
+    [["--long-edge-px", "2048"]],
+    [["--preview-page", "1", "--pdf-only", "--height-px", "640"]],
+  ])("rejects an unusable PNG size before connecting: %j", (options) => {
+    const result = run([
+      "jobs",
+      "download",
+      `job_${"a".repeat(32)}`,
+      ...options,
+      "--json",
+    ]);
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      success: false,
+      error: { code: "PREVIEW_RESOLUTION_INVALID" },
+    });
+  });
+
   it("advertises early PDF download and both Job retry commands", () => {
     const help = run(["jobs", "download", "--help"]),
       wholeRetry = run(["jobs", "retry", "--help"], undefined, {
@@ -728,6 +762,7 @@ describe("CLI structured output", () => {
     expect(help.stdout).toContain("--pdf-only");
     expect(wholeRetry.status).toBe(0);
     expect(wholeRetry.stdout).toContain("--idempotency-key <key>");
+    expect(wholeRetry.stdout).toContain("24時間以内");
     expect(wholeRetry.stdout).toContain(
       "元の入力と設定でジョブ全体を再実行します",
     );

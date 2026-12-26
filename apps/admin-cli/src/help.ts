@@ -1,11 +1,17 @@
+import { humanText } from "./messages.js";
 import { Help, type Command } from "commander";
 
 // Examples use fixture IDs and never place credentials on the command line.
 // prettier-ignore
 const commands: Readonly<Record<string, readonly [string, string]>> = {
   "": ["Operate the renderer through the Admin API", "system status --json"],
+  notifications: [humanText("notifications"), "notifications list"],
+  "notifications list": [humanText("notificationList"), "notifications list --all"],
+  "notifications get": [humanText("notificationGet"), "notifications get <id>"],
+  "notifications seen": [humanText("notificationSeen"), "notifications seen <id> --yes"],
   auth: ["Manage the local Admin API credential", "auth login --help"],
   "auth login": ["Store an Admin API key from stdin", "auth login --api-key-stdin < ./private/admin-key"],
+  "auth logout": ["Remove the stored Admin API key from this computer", "auth logout"],
   users: ["Manage renderer users", "users list"],
   "users list": ["List and search users", "users list --query example --page-size 20"],
   "users get": ["Read a user's account and identities", "users get <user-id>"],
@@ -48,7 +54,7 @@ const commands: Readonly<Record<string, readonly [string, string]>> = {
   "sources reference": ["Issue a short-lived Source reference", "sources reference <source-id> --api-key-id <key-id> --yes"],
   "sources delete": ["Delete an unreferenced Source", "sources delete <source-id> --yes"],
   maintenance: ["Control maintenance mode", "maintenance status"],
-  "maintenance status": ["Read maintenance mode and reason", "maintenance status"],
+  "maintenance status": ["Read maintenance mode", "maintenance status"],
   "maintenance enable": ["Enable reject-new-jobs, read-only, or lockdown mode", "maintenance enable --mode reject-new-jobs --reason Maintenance --yes"],
   "maintenance disable": ["Disable maintenance mode", "maintenance disable --yes"],
   "ticket-keys": ["Manage ticket signing key revocations", "ticket-keys list"],
@@ -82,6 +88,7 @@ const commands: Readonly<Record<string, readonly [string, string]>> = {
   "tex country clear": ["Clear the TeX country setting", "tex country clear"],
   "tex apply": ["Apply an image with exactly one language selection mode", "tex apply --image latest --clear-languages --auto-update off --reason Testing --yes"],
   "tex policy": ["Set the normal cadence and security update preference", "tex policy --normal weekly --security on --reason Maintenance --yes"],
+  "tex history": ["List the last 50 TeX operations with their reason and result", "tex history"],
   "tex operation": ["Read a TeX operation snapshot by ID", "tex operation <operation-id>"],
   "tex rollback": ["Roll back the TeX image and wait for its operation", "tex rollback --reason Recovery --yes"],
   "tex revalidate": ["Revalidate the TeX image and wait for its operation", "tex revalidate --reason Testing --yes"],
@@ -106,11 +113,15 @@ const optionDescriptions: Readonly<Record<string, string>> = {
   "--cursor": "opaque nextCursor from the previous page",
   "--entrypoint": "relative path to the TeX entrypoint",
   "--email": "account email address",
+  "--dpi": "PNG density, with --artifact previews/page-N.png",
   "--email-at-provider": "email address reported by the external provider",
   "--expires-at": "ISO 8601 expiration timestamp",
+  "--height-px": "PNG height in pixels, with --artifact previews/page-N.png",
   "--from": "ISO 8601 start timestamp",
   "--idempotency-key": "reuse the same key for the same Source request",
   "--language": "one or more collection IDs from tex languages",
+  "--long-edge-px":
+    "PNG long edge in pixels, with --artifact previews/page-N.png",
   "--mode": "operation mode shown in the command example and reference",
   "--output": "new destination file path",
   "--page": "positive page number",
@@ -121,18 +132,26 @@ const optionDescriptions: Readonly<Record<string, string>> = {
   "--role": "user, admin, or owner",
   "--svg": "request SVG as well as PDF",
   "--to": "ISO 8601 end timestamp",
+  "--width-px": "PNG width in pixels, with --artifact previews/page-N.png",
   "--yes": "confirm the operation",
 };
 
 const conditions: Readonly<Record<string, string>> = {
+  "maintenance enable": humanText("emergencyStop"),
   "system status":
     "Use --json to inspect rendering.output for the configured and effective modes, limit enforcement, and the last output check.\nTmpfs is not recommended. Large documents can run out of memory because TeX and its output share host RAM.\nrendering.admission shows the last measurement for starting work: current values, limits, every unmet condition, waiting time, and findings about the settings. rendering.shortageLimit shows whether the automatic limit for new Jobs is set and active. fresh is false when the Worker is stopped or a render is running.\nhealth keeps the services, Docker, new Jobs and starting renders apart. idle is a normal stop, waiting ends when host resources recover, and unknown or unverified means there is no current evidence. health.metrics shows whether this host provides metrics.\nmanagementWork lists scheduled management tasks that wait, with the reasons and the end of the longest wait.",
   "system config set":
     "Limits take a non-negative integer. renderer_memory_psi_limit_percent and renderer_io_psi_limit_percent take a percentage above 0 and up to 100, or off. New work waits while the full avg10 value of host pressure is at or above the limit. Off removes only that check, so work can start while the host is overloaded. resource_shortage_limit_minutes takes 5 to 1440, or 0 to turn it off. New Jobs are rejected after no Job could start for that many minutes in a row because the host is short of resources. Only an owner can relax a limit.",
+  "auth logout":
+    "This does not revoke the key. Use api-keys revoke to end its validity on the server.",
   "users create":
     "Password requires --login-name and --password-stdin. External requires --subject.",
   "users update":
     "Supply at least one field. Use either --email or --clear-email.",
+  "api-keys create":
+    "Omit --expires-at for a key without an expiry. The key appears once on stdout.",
+  "jobs download":
+    "A PNG has 150 DPI unless you set one of --dpi, --long-edge-px, --width-px, or --height-px.",
   "service-accounts update": "Supply --name, --client-type, or both.",
   "sources create": "Use --engine with --render. The default is LuaLaTeX.",
   "sources render": "The default engine is LuaLaTeX.",

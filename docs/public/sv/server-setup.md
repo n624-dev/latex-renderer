@@ -4,10 +4,10 @@ category: Egen server
 title: Guiden för serverkonfiguration
 description: Ställ in autentisering, HTTPS och körningsgränser på en förberedd server via webbläsaren eller terminalen.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "ca8bbac4c6f4"
-translatedFrom: "ff7dac802cb8"
+revision: "61283adac87a"
+translatedFrom: "aee4785a8549"
 ---
 
 ## Välj metod {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "ff7dac802cb8"
 För en ny installation, [förbered servern](/sv/docs/self-hosting/#準備するもの) och öppna guiden i en **webbläsare**. På en befintlig installation kan samma guide ändra inloggning och körningsgränser.
 
 - Kör `sudo /usr/bin/n624-latex server setup --plan` på servern för att kontrollera nödvändiga paket och ledigt utrymme. Åtgärda bristerna som visas och kör kontrollen på nytt.
-- Lägg till `--ingress` i startkommandot för att ändra en befintlig installation med dedikerad HTTPS eller HTTPS i det lokala nätet (Akebi).
+- Den första konfigurationen har fem steg. Kontrollera sedan status i översikten och tillämpa en grupp inställningar i taget. Använd `--ingress` för att öppna nätverk och HTTPS direkt. Automatiska kontroller förlänger inte sessionen. Den stängs efter 10 minuters inaktivitet eller totalt 30 minuter.
 - Om Docker rapporterar saknade kärnmoduler på en minimal värd, följ anvisningarna och försök igen. Om till exempel `nf_tables` krävs behöver en administratör köra `sudo modprobe nf_tables`.
 
 ## Öppna i en webbläsare {#ブラウザで開く}
@@ -122,6 +122,17 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 
 Se [driftstatus och mätvärden (på engelska)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) för vad varje värde betyder, ett exempel för Prometheus node exporter och begränsningarna.
 
+### Bygg med Image Manager {#runtime-builder}
+
+Av som standard. Förbered byggaren innan du aktiverar den. Aktiv Runtime fortsätter att användas. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md) · `renderer.env` · `RENDERER_MANAGER_BUILDER`
+
+```bash
+sudo n624-latex server config get operator.managerBuilder
+sudo n624-latex server config get activeRuntimeBuilder
+sudo n624-latex server config preview --set operator.managerBuilder=true
+sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
 ### Begränsa nya jobb under en lång resursbrist {#shortage-limit}
 
 Som standard fortsätter servern att ta emot jobb under en resursbrist och låter dem vänta. Du kan också låta den sluta ta emot nya jobb när inget jobb har kunnat starta på ett angivet antal minuter i följd. Ange 5 till 1440 minuter. Standardvärdet `0` stänger av detta.
@@ -137,7 +148,14 @@ Medan begränsningen är aktiv returnerar nya jobb, nya förhandsvisningar av ut
 
 ### Lagring av resultat och underlag {#render-retention-controls}
 
-Öppna [System i administrationen](/admin/system/) för att se gällande inställningar och förhandsgranska ändringar. Det går också att använda `n624-latex admin system config preview <key> [value]`. Ställ in lagring separat för fristående resultat, projektresultat och fristående underlag. Nya jobb sparar värdena när de tas emot. Lagringsinställningarna sparas också när en begäran om förhandsvisning av ett utkast tas emot. I administrationens förhandsgranskning visas noll berörda befintliga poster, inklusive förhandsvisningar av utkast och jobbhistorik. Vid rensning av äldre poster utan sparade värden används värdens standardvärden. Se [lagring och skydd av pågående hämtningar](/sv/docs/api/#render-retention).
+Ange en användargräns inom serverns gräns med `--user`. Sätt `allow_project_artifact_pinning` till 0 för att stoppa ny långtidslagring. Befintlig lagring påverkas inte. Endast en ägare kan häva spärren.
+
+```sh
+n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
+n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+```
+
+Öppna [Inställningar i administrationen](/admin/settings/) för att se gällande inställningar och förhandsgranska ändringar. Det går också att använda `n624-latex admin system config preview <key> [value]`. Ställ in lagring separat för fristående resultat, projektresultat och fristående underlag. Nya jobb sparar värdena när de tas emot. Lagringsinställningarna sparas också när en begäran om förhandsvisning av ett utkast tas emot. Gäller nya godkända jobb. Vid rensning av äldre poster utan sparade värden används värdens standardvärden. Se [lagring och skydd av pågående hämtningar](/sv/docs/api/#render-retention).
 
 ### Tidigare versioner och manuella installationer {#旧版-手動配置の場合}
 

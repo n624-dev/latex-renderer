@@ -4,9 +4,9 @@ category: セルフホスト
 title: サーバー設定ウィザード
 description: 準備済みサーバーで端末またはブラウザから認証、HTTPS、実行制限を設定します。
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "ff7dac802cb8"
+revision: "aee4785a8549"
 ---
 
 ## どの手順を使うか
@@ -14,7 +14,7 @@ revision: "ff7dac802cb8"
 初めて構築する場合は [サーバーの準備](/docs/self-hosting/#準備するもの)を済ませ、**ブラウザ**でウィザードを開きます。既存サーバーでも同じウィザードでログイン方法や実行制限を変更できます。
 
 - 構築前に必要なパッケージと空き容量を確認するには、サーバーで `sudo /usr/bin/n624-latex server setup --plan` を実行します。不足項目が表示されたら準備してから再実行してください。
-- 既存の専用 HTTPS や LAN HTTPS（Akebi）を変更するには、起動コマンドに `--ingress` を追加します。
+- 最初の導入は5段階です。導入済みなら、トップで状態を確認し、設定を1組ずつ適用します。「ネットワークとHTTPS」は `--ingress` で直接開けます。状態の自動更新で期限は延びません。10分間操作しないか、起動から30分たつと閉じます。
 - 最小構成のホストで Docker がカーネルモジュール不足を報告したら、表示された手順で準備してから再実行します。たとえば `nf_tables` が必要と表示されたら、管理者が `sudo modprobe nf_tables` を実行します。
 
 ## ブラウザで開く
@@ -121,6 +121,17 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 
 各値の意味、Prometheus の node exporter への接続例、制限は[稼働状態とメトリクスの説明（英語）](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md)を参照してください。
 
+### Image Manager でビルド {#runtime-builder}
+
+既定はオフです。有効にする前にビルダーを準備してください。使用中の Runtime は変わりません。 [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md) · `renderer.env` · `RENDERER_MANAGER_BUILDER`
+
+```bash
+sudo n624-latex server config get operator.managerBuilder
+sudo n624-latex server config get activeRuntimeBuilder
+sudo n624-latex server config preview --set operator.managerBuilder=true
+sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
 ### 長い資源不足の間だけ新しいジョブを制限する {#shortage-limit}
 
 既定では、資源が不足している間もジョブを受け付け、待機させます。どのジョブも開始できない状態が指定した分数だけ続いたときに、新しいジョブの受付を止めることもできます。5〜1440 分を指定します。既定値の `0` は無効です。
@@ -136,7 +147,14 @@ n624-latex admin system config reset resource_shortage_limit_minutes --reason "R
 
 ### レンダリングと Source の保持 {#render-retention-controls}
 
-[管理画面のシステム](/admin/system/)で現在の設定を確認し、変更の影響をプレビューできます。CLI では `n624-latex admin system config preview <key> [value]` を使用します。単発の成果物、Project の成果物、単発 Source の保持期間を個別に設定でき、新規 Job に受付時の値が記録されます。下書きプレビューにも受付時の保持設定が記録されます。管理画面の変更プレビューに表示される既存項目への影響件数は 0 件で、既存の下書きプレビューや Job 履歴も対象外です。保持設定が記録されていない古い項目は、ホストの既定値に従って整理されます。[レンダリングの保持とダウンロード中の保護](/docs/api/#render-retention)を参照してください。
+`--user` でサーバーの上限内で利用者別に制限できます。`allow_project_artifact_pinning` を 0 にすると新しい長期保存を禁止します。保存済みの成果物は残ります。禁止を解除できるのはオーナーだけです。
+
+```sh
+n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
+n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+```
+
+[管理画面の設定](/admin/settings/)で現在の設定を確認し、変更の影響をプレビューできます。CLI では `n624-latex admin system config preview <key> [value]` を使用します。単発の成果物、Project の成果物、単発 Source の保持期間を個別に設定でき、新規 Job に受付時の値が記録されます。下書きプレビューにも受付時の保持設定が記録されます。新たに受け付けるジョブに適用されます。保持設定が記録されていない古い項目は、ホストの既定値に従って整理されます。[レンダリングの保持とダウンロード中の保護](/docs/api/#render-retention)を参照してください。
 
 ### 旧版・手動配置の場合
 

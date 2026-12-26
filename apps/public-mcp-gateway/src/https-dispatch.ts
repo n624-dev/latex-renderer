@@ -240,9 +240,14 @@ export function createHttpsDispatch(options: {
           ? asRendererTool(operation.name)
           : undefined;
       const policy = tool ? rendererMcpToolPolicies[tool] : undefined;
-      const scope = policy ? policy.scope : "mcp:read";
+      const probe =
+        operation.method === "tools/call" &&
+        operation.name === "check_renderer_availability";
+      const scope = probe ? null : policy ? policy.scope : "mcp:read";
       const readOnly =
-        operation.method === "resources/read" || policy?.replay === "read";
+        probe ||
+        operation.method === "resources/read" ||
+        policy?.replay === "read";
       let credentials: HttpsCredentials;
       try {
         requestSignal.throwIfAborted();

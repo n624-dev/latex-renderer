@@ -4,20 +4,24 @@ category: Aplicación web
 title: Convertir documentos en el navegador
 description: Crea un PDF a partir de un archivo TeX o ZIP y consulta los resultados de conversiones anteriores.
 navOrder: 12
-updated: "2026-12-05"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "a51a891d5d84"
-translatedFrom: "9e0ef43afa5c"
+revision: "3d00d368e1a9"
+translatedFrom: "f4b6b644efb9"
 ---
 
 ## Crear un PDF en el navegador {#ブラウザでpdfへ変換}
 
+**Parada de emergencia** — Se bloquean las nuevas solicitudes, las consultas y las descargas. Las transferencias se detienen. Los trabajos en curso vuelven a la cola hasta que un administrador reanude el servicio. Incluso con una parada breve, las vistas previas, las revisiones de PDF y las pruebas de documentos vuelven a la cola.
+
 1. Abre la [aplicación web](/app/) e inicia sesión con el método que te indique el administrador.
 2. Selecciona los archivos o arrástralos a la página.
    - Para un documento de un solo archivo, selecciona el `.tex` directamente.
-   - Si incluye imágenes, bibliografías o varios archivos `.tex` (por ejemplo, mediante `\input`), reúne el documento y sus dependencias en un `.zip`. Consulta los [archivos admitidos y la estructura del ZIP](/es/docs/projects/).
-   - Si seleccionas varios archivos `.tex` por separado, cada uno se convierte como documento independiente.
-3. Si el ZIP contiene varios archivos `.tex` y se muestra un selector, elige el documento principal como punto de entrada.
+   - Si incluye imágenes, bibliografías o varios archivos `.tex` (por ejemplo, mediante `\input`), selecciona todos los archivos juntos o elige la carpeta en **Carpeta del proyecto**. También puedes arrastrarlos a la página o usar un solo `.zip`. Consulta los [archivos admitidos y la estructura del ZIP](/es/docs/projects/).
+   - Si seleccionas solo archivos `.tex`, elige si cada uno se convierte como documento independiente o todos juntos como un solo documento. La conversión conjunta aparece preseleccionada cuando uno de ellos es `main.tex`.
+   - Los archivos ocultos y los tipos no admitidos de una carpeta no se envían. La página los muestra antes de convertir.
+3. Un `main.tex` en el nivel superior es el documento principal (el punto de entrada). Si no existe y hay varios archivos `.tex`, elige el documento principal.
+   - Antes de la subida, el navegador comprueba si faltan archivos. Si falta alguno, muestra el archivo y la línea que lo mencionan. Pulsa **Añadir archivo** para colocarlo en la ruta prevista o continúa con la conversión. La comprobación puede pasar por alto nombres generados con macros.
 4. Pulsa **Convertir a PDF**. Al finalizar, la página de resultados muestra el PDF y las vistas previas de las páginas.
 
 Para usar otro motor en lugar de LuaLaTeX, selecciónalo en **Destino y opciones de salida → Motor**. El [entorno de renderizado](/app/environment/) indica qué motores están disponibles y si se han verificado las salidas PDF, SVG y la posición de los SVG. pLaTeX y upLaTeX requieren la colección de japonés en el servidor.
@@ -29,7 +33,7 @@ Para usar otro motor en lugar de LuaLaTeX, selecciónalo en **Destino y opciones
 3. Activa **Compilación automática** para actualizar el PDF cuando dejes de escribir. Para actualizarlo de inmediato, pulsa **Compilar**.
 4. Pulsa **Guardar una versión** para conservar la entrada en el historial. Con **Editar desde esta revisión** puedes retomar una versión guardada. Si ya hay un borrador, se te pedirá confirmación antes de reemplazarlo.
 
-Abre **Gestionar archivos** para añadir o adjuntar archivos. En **Ajustes** puedes cambiar el motor, la compilación automática y el idioma, o guardar una revisión. El botón **⋯** del panel PDF abre las opciones de zoom y PNG.
+Usa **⋯** en el panel de código para añadir archivos. El menú **⋯** junto a **Compilar** permite guardar una revisión y abrir los ajustes. Elige el zoom o PNG en el menú de vista del PDF.
 
 Si falla la compilación, se conservan el borrador y el último PDF correcto. Selecciona un error con nombre de archivo y número de línea para ir a esa línea. En el móvil, cambia entre **Código**, **PDF** y **Errores**. Si el PDF tarda en mostrarse, usa **PNG (vista previa ligera)**.
 
@@ -49,11 +53,20 @@ Al principio solo se genera la vista previa PNG de la primera página. Las demá
 
 - **[Historial](/app/history/)** muestra el progreso y los archivos resultantes. Puedes volver a la misma página de resultados después de cerrar el navegador.
 - **[Proyectos](/app/projects/)** muestra los documentos y revisiones guardados. Para convertir una entrada anterior, abre la revisión y pulsa **Convertir de nuevo**.
+- Abra [Almacenamiento](/app/storage/) en el menú de cuenta. Elija los resultados grandes que desea eliminar. Guarde antes las entradas sin proyecto.
 - En **[Entorno de renderizado](/app/environment/)** puedes buscar los paquetes de LaTeX y las fuentes disponibles en el servidor.
+
+El historial se actualiza automáticamente. El PDF, la vista previa y el registro pueden caducar por separado. Las conversiones caducadas permanecen hasta que caduque la entrada. Las eliminadas desaparecen. Si falla la conversión, consulta el mensaje original. En las revisiones guardadas, el enlace del archivo y la línea abre el editor.
+
+Abre una conversión del historial. Los detalles indican la duración de cada etapa y señalan los archivos y las fuentes declarados por el documento. El JSON incluye todos los registros. Compara dos PDF del mismo proyecto. Los metadatos, el texto extraído y las imágenes de páginas se comprueban por separado. Los datos sin comprobar no cuentan como coincidencias. Abre las páginas distintas en ambas vistas previas.
+
+El propietario puede ver el motivo y el plazo de conservación en la conversión y el proyecto. Antes de guardar un cambio, comprueba en la vista previa cuántos resultados caducarán de inmediato.
 
 ## Descargar una fuente {#source-downloads}
 
 Inicia sesión como propietario de la fuente. Abre los detalles de la fuente desde el resultado de un trabajo puntual o ve a `/app/sources/<sourceId>/` si conoces el ID. La página indica si está disponible y permite descargar el ZIP original o un archivo suelto mientras la fuente sea apta y se conserve.
+
+**Descargar la fuente y los resultados en ZIP**, en el resultado de un trabajo puntual, reúne el `source.zip` original y los resultados disponibles en un solo ZIP. El ZIP de la fuente de una revisión guardada se descarga desde la página del proyecto.
 
 ## Información pública y privada {#公開される情報}
 

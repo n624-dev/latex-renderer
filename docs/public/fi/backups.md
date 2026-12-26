@@ -4,13 +4,15 @@ category: Oma palvelin
 title: Varmuuskopioiden luominen, tarkistaminen ja palauttaminen
 description: Vertaile ajastettuja varmuuskopioita ja päivitysten palautuspisteitä, tarkista arkisto ja palauta tiedot.
 navOrder: 69
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "5e31df999eaf"
-translatedFrom: "5919926de283"
+revision: "ded7853610bb"
+translatedFrom: "afd16d46a53f"
 ---
 
 ## Varmuuskopion sisältö {#何が保存されるか}
+
+Ajastetut varmuuskopiot sisältävät pitkäaikaissäilytyksessä olevat alkuperäiset PDF- ja SVG-tiedostot. Poistetut tiedostot säilyvät aiemmissa varmuuskopioissa niiden voimassaolon päättymiseen asti.
 
 | Tyyppi | Sisältö | Käyttötarkoitus |
 | --- | --- | --- |
@@ -23,8 +25,8 @@ translatedFrom: "5919926de283"
 
 ## Varmuuskopion luominen käsin {#手動で作成する}
 
-1. Kirjaudu omistajana ja avaa **Hallinta → Järjestelmä → Varmuuskopiot**.
-2. Valitse **Luo varmuuskopio** ja päivitä sivu nähdäksesi palvelun tuloksen. Tarkista arkiston nimi ja ajankohta kohdasta **Uusin paikallinen varmuuskopio**. **Varmuuskopioiden vapaa tila** näyttää tallennuskohteen vapaan tilan.
+1. Kirjaudu omistajana ja avaa **[Hallinta → Varmuuskopiot](/admin/backups/)**.
+2. Valitse **Luo varmuuskopio** ja vahvista. Tulos näkyy automaattisesti. Tarkista arkiston nimi ja ajankohta kohdasta **Uusin paikallinen varmuuskopio**. **Varmuuskopioiden vapaa tila** näyttää tallennuskohteen vapaan tilan.
 3. Valitse **Tarkista uusin varmuuskopio** ja tarkista tiedostonimi ja ajankohta kohdasta **Viimeisin tarkistus**. Palvelimella täytyy olla purkuavain.
 
 ### Luominen ja tarkistaminen komentoriviltä {#コマンドで作成-検証する}

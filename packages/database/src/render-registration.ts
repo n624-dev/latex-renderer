@@ -1,3 +1,4 @@
+import { pinRenderFonts, pinnedFontIds } from "./font-selection.js";
 import type { RenderEngine, RenderOutput } from "@latex-renderer/contracts";
 import { AppError, newId, nowIso } from "@latex-renderer/shared";
 import type { RendererDatabase } from "./index.js";
@@ -23,6 +24,7 @@ interface RenderRegistration {
   sourceId: string;
   outputs: readonly RenderOutput[];
   engine: RenderEngine;
+  fontIds?: readonly string[] | undefined;
   timestamp: string;
 }
 
@@ -115,10 +117,11 @@ export function registerReadyRender(
     } else {
       projectRevisionId = new ProjectOperations(db).attachRevisionInTransaction(
         actor,
-        { ...project, sourceId, entrypoint, engine },
+        { ...project, sourceId, entrypoint, engine, fontIds: input.fontIds },
       ).id;
     }
   }
+  const savedFonts = projectRevisionId ? { id: projectRevisionId } : undefined;
   const revision = projectRevisionId === undefined ? {} : { projectRevisionId };
   if (
     db.jobs.insertQueued({
@@ -133,6 +136,7 @@ export function registerReadyRender(
       "Source changed while the Render Job was being created",
       409,
     );
+  pinRenderFonts(db, input, savedFonts);
   db.audit({
     actorType: actor.type,
     actorId: actor.id,
@@ -140,7 +144,14 @@ export function registerReadyRender(
     targetType: "job",
     targetId: input.id,
     result: "success",
-    metadata: { sourceId, entrypoint, outputs, engine, ...revision },
+    metadata: {
+      sourceId,
+      entrypoint,
+      outputs,
+      engine,
+      fontIds: pinnedFontIds(db, input.id),
+      ...revision,
+    },
   });
   return projectRevisionId;
 }
@@ -200,6 +211,7 @@ export function registerReservedRender(
     rendererVersion,
     reservedOutputBytes: maxOutputBytes,
   });
+  pinRenderFonts(db, input);
   db.security.insertNonce(input.nonce, id, expiresAt);
   db.security.insertIdempotency({
     actorType: actor.type,
@@ -221,6 +233,20 @@ export function registerReservedRender(
     result: "success",
     metadata: { sourceSize, sourceSha256, ...input.auditMetadata },
   });
+}
+
+export function hasReadyRetrySource(
+  db: RendererDatabase,
+  job: JobRow,
+  timestamp: string,
+) {
+  if (!job.source_id) return false;
+  const ready = db.sources.getOwnedReady(job.source_id, job.user_id, timestamp);
+  return (
+    ready !== undefined &&
+    (job.deletion_status === "retained" ||
+      (ready.size === job.source_size && ready.sha256 === job.source_sha256))
+  );
 }
 
 /** The caller checks access to the original Job within the write transaction. */
@@ -253,7 +279,7 @@ export function registerWholeRenderRetry<Authorization>(
   const sourceId = source.source_id;
   if (sourceId === null) throw input.sourceUnavailable(null);
   const requireReadySource = () => {
-    if (!db.sources.getOwnedReady(sourceId, source.user_id, input.timestamp))
+    if (!hasReadyRetrySource(db, source, input.timestamp))
       throw input.sourceUnavailable(sourceId);
   };
   if (input.checkSourceBeforeAdmission) requireReadySource();
@@ -273,5 +299,16 @@ export function registerWholeRenderRetry<Authorization>(
     rendererVersion: limits.rendererVersion,
     reservedOutputBytes: limits.maxOutputBytes,
   });
+  pinRenderFonts(
+    db,
+    {
+      id,
+      userId: source.user_id,
+      engine: source.engine,
+      fontIds: pinnedFontIds(db, source.id),
+    },
+    undefined,
+    true,
+  );
   return { id, authorization };
 }

@@ -4,10 +4,10 @@ category: Hosting in proprio
 title: Assistente di configurazione del server
 description: Configura autenticazione, HTTPS e limiti di esecuzione su un server preparato, dal browser o dal terminale.
 navOrder: 64
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.4.0"
-revision: "00463d2657f8"
-translatedFrom: "ff7dac802cb8"
+revision: "2aa8fc25f58c"
+translatedFrom: "aee4785a8549"
 ---
 
 ## Scegliere una procedura {#どの手順を使うか}
@@ -15,7 +15,7 @@ translatedFrom: "ff7dac802cb8"
 Per una nuova installazione, [prepara il server](/it/docs/self-hosting/#準備するもの) e apri l’assistente in un **browser**. Su un’installazione esistente, lo stesso assistente permette di modificare l’accesso e i limiti di esecuzione.
 
 - Esegui `sudo /usr/bin/n624-latex server setup --plan` sul server per verificare i pacchetti richiesti e lo spazio libero. Risolvi i problemi segnalati e ripeti la verifica.
-- Per modificare un’installazione esistente con HTTPS dedicato o HTTPS nella LAN (Akebi), aggiungi `--ingress` al comando di avvio.
+- La prima configurazione prevede cinque passaggi. Dopo l’installazione, controlla lo stato nella panoramica e applica un gruppo di impostazioni alla volta. Usa `--ingress` per aprire direttamente Rete e HTTPS. I controlli automatici non prolungano la sessione. Si chiude dopo 10 minuti di inattività o 30 minuti in totale.
 - Se Docker segnala moduli del kernel mancanti su un host minimale, segui le indicazioni e riprova. Per esempio, se è richiesto `nf_tables`, un amministratore deve eseguire `sudo modprobe nf_tables`.
 
 ## Aprire nel browser {#ブラウザで開く}
@@ -122,6 +122,17 @@ sudo curl --unix-socket /run/latex-renderer-status/status.sock http://localhost/
 
 Vedere [stati operativi e metriche (in inglese)](https://github.com/n624-dev/latex-renderer/blob/main/docs/health-and-metrics.md) per il significato di ogni valore, un esempio con il node exporter di Prometheus e i limiti.
 
+### Crea con Image Manager {#runtime-builder}
+
+Disattivato per impostazione predefinita. Prepara il builder prima di attivarlo. Il Runtime attivo resta in uso. [`operator.managerBuilder`](https://github.com/n624-dev/latex-renderer/blob/main/docs/runtime-builder.md) · `renderer.env` · `RENDERER_MANAGER_BUILDER`
+
+```bash
+sudo n624-latex server config get operator.managerBuilder
+sudo n624-latex server config get activeRuntimeBuilder
+sudo n624-latex server config preview --set operator.managerBuilder=true
+sudo n624-latex server config apply --approval "$approval" --set operator.managerBuilder=true
+```
+
 ### Limitare i nuovi processi durante una lunga carenza di risorse {#shortage-limit}
 
 Per impostazione predefinita, il server continua ad accettare processi anche quando mancano risorse e li lascia in attesa. Può anche smettere di accettare nuovi processi quando nessuno è riuscito a partire per un certo numero di minuti consecutivi. Indica da 5 a 1440 minuti. Il valore predefinito `0` disattiva il limite.
@@ -137,7 +148,14 @@ La [pagina Sistema](/admin/system/) mostra se il limite è attivo. Solo un propr
 
 ### Conservazione di risultati e sorgenti {#render-retention-controls}
 
-In [Sistema nell’area di amministrazione](/admin/system/) puoi esaminare le impostazioni in vigore e visualizzare un’anteprima delle modifiche, anche con `n624-latex admin system config preview <key> [value]`. Imposta separatamente la conservazione dei risultati singoli, dei risultati dei progetti e delle sorgenti singole. Ogni nuovo lavoro registra questi valori all’ammissione. Anche per le anteprime delle bozze le impostazioni vengono registrate all’accettazione. L’anteprima delle modifiche nell’area di amministrazione indica che vengono modificati zero elementi esistenti, comprese le anteprime delle bozze e la cronologia dei lavori. La pulizia usa il valore predefinito dell’host per i record precedenti privi di un valore registrato. Vedi [conservazione dei risultati e protezione dei download](/it/docs/api/#render-retention).
+Usa `--user` per fissare un limite per utente entro quello del server. Imposta `allow_project_artifact_pinning` a 0 per impedire nuove conservazioni a lungo termine. Quelle esistenti restano valide. Solo un proprietario può revocare il blocco.
+
+```sh
+n624-latex admin system config preview project_artifact_retention_hours 96 --user <user-id> --json
+n624-latex admin system config preview allow_project_artifact_pinning 0 --json
+```
+
+In [Impostazioni nell’area di amministrazione](/admin/settings/) puoi esaminare le impostazioni in vigore e visualizzare un’anteprima delle modifiche, anche con `n624-latex admin system config preview <key> [value]`. Imposta separatamente la conservazione dei risultati singoli, dei risultati dei progetti e delle sorgenti singole. Ogni nuovo lavoro registra questi valori all’ammissione. Anche per le anteprime delle bozze le impostazioni vengono registrate all’accettazione. Si applica ai nuovi lavori accettati. La pulizia usa il valore predefinito dell’host per i record precedenti privi di un valore registrato. Vedi [conservazione dei risultati e protezione dei download](/it/docs/api/#render-retention).
 
 ### Versioni precedenti e installazioni manuali {#旧版-手動配置の場合}
 

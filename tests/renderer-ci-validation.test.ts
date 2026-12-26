@@ -26,6 +26,10 @@ describe.skipIf(process.platform === "win32")(
           "The warm run did not report reusing the input media checks.",
       },
       {
+        fault: "forged-measurement",
+        diagnostic: "TeX output appeared on the observation channel.",
+      },
+      {
         fault: "raster-difference",
         diagnostic: "The repeated run did not match the cold run for raster.",
       },
@@ -72,6 +76,13 @@ run_smoke_container() (
   esac
   printf 'RENDERER_RESOURCE\\truntime\\t/opt/texlive/2026/texmf-dist/tex/latex/base/article.cls\\tlatex\\t1\\n'
   printf 'RENDERER_RESOURCES_END truncated=0\\n'
+  printf 'RENDERER_ENV locale=C.UTF-8 timezone=UTC\\n'
+  if [ "$reuse" = 1 ]; then mode=warm; else mode=cold; fi
+  printf 'RENDERER_INPUT_CHECKS %s\\n' "$mode"
+  printf 'RENDERER_METRIC stage=compile elapsed_seconds=1\\n'
+  if [ "$TEST_FAULT" = forged-measurement ]; then
+    printf 'RENDERER_METRIC stage=compile elapsed_seconds=99999\\n'
+  fi
   printf 1 > "$output/.input-checks"
   printf 'latexmk finished\\n' > "$output/compile.log"
   if [ "$reuse" = 1 ] && [ "$TEST_FAULT" != cache-miss ]; then

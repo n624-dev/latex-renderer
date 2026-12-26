@@ -1,6 +1,6 @@
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { ApiKeyService } from "@latex-renderer/auth";
-import { RendererDatabase } from "@latex-renderer/database";
+import { ApiKeyService } from "../packages/auth/src/index.js";
+import { RendererDatabase } from "../packages/database/src/index.js";
 import { createAdminApp } from "../apps/admin-api/src/app.js";
 import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
 import { retentionSettingDefinitions } from "../packages/server-setup-core/src/runtime-settings.mjs";
@@ -93,6 +93,47 @@ describe("resource policy effective baselines", () => {
 });
 
 describe("POST /system/config/reset", () => {
+  it("restores the configured unused Source lifetime and rejects a bad host value", () => {
+    const { database } = resetFixture();
+    const service = new AdminSystemService({
+      database,
+      maxQueueLength: 12,
+      maxUserStorageBytes: 256 * 1024 ** 2,
+    } as AdminDependencies);
+    const key = "source_orphan_retention_minutes";
+    const effective = () =>
+      service.config().effective.find((entry) => entry.key === key);
+    const owner = {
+      id: "owner",
+      role: "owner",
+      type: "admin_key",
+    } as AdminActor;
+    try {
+      vi.stubEnv("SOURCE_ORPHAN_RETENTION_MINUTES", "75");
+      expect(effective()).toMatchObject({ value: 75, source: "host" });
+      expect(service.config().items.some((row) => row.key === key)).toBe(false);
+      service.updateConfig(owner, {
+        key,
+        value: 60,
+        reason: "explicit default",
+      });
+      expect(effective()).toMatchObject({ value: 60, source: "database" });
+      service.updateConfig(owner, {
+        key,
+        value: 120,
+        reason: "allow larger uploads",
+      });
+      expect(
+        service.resetConfig(owner, { key, reason: "return to host" }),
+      ).toMatchObject({ value: 75, source: "host" });
+      vi.stubEnv("SOURCE_ORPHAN_RETENTION_MINUTES", "4");
+      expect(() =>
+        service.updateConfig(owner, { key, value: 60, reason: "check host" }),
+      ).toThrow("SOURCE_ORPHAN_RETENTION_MINUTES");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it.each([
     {
       key: "max_queue_length",
@@ -112,7 +153,7 @@ describe("POST /system/config/reset", () => {
       unit: "minutes",
       minimum: 5,
       maximum: 1_440,
-      environment: null,
+      environment: "SOURCE_ORPHAN_RETENTION_MINUTES",
     },
   ])(
     "clears $key, returns its $source value, and audits the reset",
@@ -246,6 +287,12 @@ describe("POST /system/config/reset", () => {
 
 it.each([
   ["artifact_retention_hours", "RENDER_ARTIFACT_RETENTION_HOURS", 876000],
+  ["source_retention_hours", "SOURCE_RETENTION_HOURS", 876000],
+  [
+    "project_artifact_retention_hours",
+    "PROJECT_ARTIFACT_RETENTION_HOURS",
+    876000,
+  ],
   ["draft_preview_keep_generations", "DRAFT_PREVIEW_KEEP_GENERATIONS", 1000],
   ["job_history_retention_days", "JOB_HISTORY_RETENTION_DAYS", 36500],
 ] as const)(
@@ -262,6 +309,86 @@ it.each([
     ).toThrow(`${environment} must be an integer`);
   },
 );
+
+it("restricts per-user retention to server limits and audits reset without changing existing Jobs", async () => {
+  const { app, database, createKey, timestamp } = resetFixture();
+  const admin = createKey("admin"),
+    owner = createKey("owner");
+  const userId = "user_admin",
+    key = "source_retention_hours";
+  const pin = "allow_project_artifact_pinning";
+  const call = (method: string, body: object, credential = admin) =>
+    app.request(
+      "/admin/api/v1/system/config" + (method === "POST" ? "/reset" : ""),
+      {
+        method,
+        headers: {
+          Authorization: `Bearer ${credential.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ reason: "Storage policy", ...body }),
+      },
+    );
+  database.settings.upsert(key, 80, admin.id, timestamp);
+  for (const input of [
+    { userId, key, value: 81 },
+    { userId, key: "job_history_retention_days", value: 1 },
+    { userId, key: "max_queue_length", value: 1 },
+    { userId, key: pin, value: 2 },
+  ])
+    expect((await call("PATCH", input)).status).toBe(400);
+  expect(
+    (await call("PATCH", { key, userId: "missing", value: 12 })).status,
+  ).toBe(404);
+  expect((await call("PATCH", { key, userId, value: 37 })).status).toBe(200);
+  const preview = await app.request(
+    `/admin/api/v1/system/config/preview?key=${key}&userId=${userId}`,
+    {
+      headers: { Authorization: `Bearer ${admin.token}` },
+    },
+  );
+  expect(await preview.json()).toMatchObject({
+    userId,
+    key,
+    currentValue: 37,
+    proposedValue: 80,
+    override: 37,
+    maximum: 80,
+  });
+  const admit = (id: string) => {
+    database.jobs.insertReserved({
+      id,
+      userId,
+      serviceAccountId: "sa_admin",
+      apiKeyId: admin.id,
+      timestamp,
+      sourceSize: 1,
+      sourceSha256: "a".repeat(64),
+      rendererVersion: "test",
+      reservedOutputBytes: 1,
+    });
+    return database.jobs.getVisible(id);
+  };
+  expect(admit("original")).toMatchObject({ source_retention_hours: 37 });
+  database.settings.upsert(key, 24, admin.id, timestamp);
+  expect(admit("limited")).toMatchObject({ source_retention_hours: 24 });
+  expect((await call("POST", { userId, key })).status).toBe(200);
+  database.settings.delete(key);
+  expect(admit("inherited")).toMatchObject({ source_retention_hours: 168 });
+  expect(database.jobs.getVisible("original")).toMatchObject({
+    source_retention_hours: 37,
+  });
+  expect((await call("PATCH", { key: pin, value: 0 })).status).toBe(200);
+  expect(
+    (await call("PATCH", { key: pin, userId, value: 1 }, owner)).status,
+  ).toBe(400);
+  expect((await call("POST", { key: pin })).status).toBe(403);
+  expect((await call("POST", { key: pin }, owner)).status).toBe(200);
+  expect(database.auditLogs.list()).toHaveLength(4);
+  expect(
+    database.auditLogs.list().some((row) => row.metadata_json.includes(userId)),
+  ).toBe(true);
+});
 
 it("previews and audits Admin retention changes and resets within host limits", async () => {
   vi.stubEnv("ARTIFACT_RETENTION_HOURS", "72");

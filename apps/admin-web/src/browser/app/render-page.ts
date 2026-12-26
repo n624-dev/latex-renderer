@@ -1,0 +1,779 @@
+import { required } from "../admin/view.js";
+import type { ResourceLimits } from "@latex-renderer/shared/resource-limits";
+import {
+  type Fetcher,
+  createSource,
+  createProject,
+  json,
+  parseRender,
+  retryRenderCapacity,
+  withRequestKey,
+} from "./api.js";
+import { errorNodes, showError } from "./errors.js";
+import { loadJobs } from "./job-list.js";
+import { followJob } from "./job-result.js";
+import { appMessage } from "./messages.js";
+import { missingFileNotice } from "./missing-file-notice.js";
+import { loadSourceDownloads } from "./source-downloads.js";
+import { runBoundedBatch } from "../render/batch.js";
+import { formatBytes, formatEngine } from "../format.js";
+import { displayError } from "../errors.js";
+import { populateRenderEngines } from "../render/capabilities.js";
+import {
+  addSourceFile,
+  commonSourceFolder,
+  omittedFileList,
+  packSourceFiles,
+  sourceFileList,
+} from "../render/source-files.js";
+import {
+  type SourceSelection,
+  droppedSourceFiles,
+  isSupportedSourceFile,
+  pickedSourceFiles,
+} from "../render/source-selection.js";
+import { inspectSourceZip } from "../render/zip-inspection.js";
+import { zipSingleTex } from "../render/zip-writer.js";
+import { UploadDiagnostic, type UploadMessages } from "../upload-messages.js";
+
+const isZip = (path: string) => path.toLowerCase().endsWith(".zip");
+
+const isLooseTex = (path: string) =>
+  !path.includes("/") && path.toLowerCase().endsWith(".tex");
+
+const isTogether = (mode: HTMLInputElement) =>
+  mode.checked && mode.value === "together";
+
+export function installRender(
+  fetcher: Fetcher,
+  limits: Readonly<ResourceLimits>,
+  jobDetails: string,
+  upload: UploadMessages,
+) {
+  const form = document.querySelector<HTMLFormElement>("#app-render-form"),
+    input = document.querySelector<HTMLInputElement>("#app-files"),
+    svgOutput = document.querySelector<HTMLInputElement>("#app-render-svg"),
+    options = document.querySelector<HTMLDetailsElement>("#app-render-options"),
+    engineSelect =
+      document.querySelector<HTMLSelectElement>("#app-render-engine"),
+    engineNotice = document.querySelector<HTMLElement>(
+      "#app-render-engine-notice",
+    ),
+    start = document.querySelector<HTMLButtonElement>("#app-render-start"),
+    projectName = document.querySelector<HTMLInputElement>("#app-project-name"),
+    projectSelect = document.querySelector<HTMLSelectElement>(
+      "#app-project-select",
+    ),
+    projectNameField = document.querySelector<HTMLElement>(
+      "#app-project-name-field",
+    ),
+    choices = document.querySelector<HTMLElement>("#app-entrypoints"),
+    results = document.querySelector<HTMLElement>("#app-render-results"),
+    items = document.querySelector<HTMLElement>("#app-render-items"),
+    recent = document.querySelector<HTMLElement>("#app-recent-jobs"),
+    drop = document.querySelector<HTMLElement>("#app-drop-zone"),
+    directory = document.querySelector<HTMLInputElement>("#app-directory"),
+    directoryField = directory?.closest("label"),
+    fileMode = document.querySelector<HTMLFieldSetElement>("#app-file-mode"),
+    selectionStatus = document.querySelector<HTMLElement>(
+      "#app-selection-status",
+    ),
+    selectionFiles = document.querySelector<HTMLElement>(
+      "#app-selection-files",
+    );
+  if (
+    !form ||
+    !input ||
+    !svgOutput ||
+    !start ||
+    !projectName ||
+    !projectSelect ||
+    !projectNameField ||
+    !choices ||
+    !results ||
+    !items ||
+    !recent
+  )
+    return;
+  type Task = {
+    label: string;
+    original: string;
+    entrypoint: string;
+    bytes: Uint8Array<ArrayBuffer>;
+    selected: boolean;
+    /** Created for this document, whose conversion has not started yet. */
+    project?: { id: string; displayName: string };
+  };
+  const summary = document.querySelector("#app-output-summary"),
+    size = document.querySelector("#app-selection-size"),
+    limit = document.querySelector("#app-limit"),
+    reset = document.querySelector<HTMLButtonElement>("#app-reselect");
+  if (limit)
+    limit.textContent = appMessage("uploadLimit", {
+      limit: formatBytes(limits.maxUploadBytes),
+    });
+  function describe() {
+    if (!summary || !projectSelect || !projectName || !svgOutput) return;
+    const name = projectSelect.value
+      ? (projectSelect.selectedOptions[0]?.text ?? "")
+      : appMessage("newProject") + " " + projectName.value.trim();
+    summary.textContent =
+      appMessage("destination") +
+      " · " +
+      name +
+      "\n" +
+      formatEngine(engineSelect?.value ?? "lualatex") +
+      " · " +
+      (svgOutput.checked && !svgOutput.disabled ? "PDF + SVG" : "PDF");
+  }
+  projectName.oninput = svgOutput.onchange = describe;
+  let addedBytes = 0;
+  const describeSize = () => {
+    if (size)
+      size.textContent =
+        " · " +
+        formatBytes(
+          selection.files.reduce((n, f) => n + f.file.size, addedBytes),
+        );
+  };
+  const showSelection = (active: boolean) => {
+    if (drop) drop.hidden = active;
+    form.hidden = !active;
+    describe();
+  };
+  const listFiles = (names: string[]) => {
+    const list = document.createElement("ul");
+    list.className = "files";
+    for (const name of names) {
+      const li = document.createElement("li");
+      li.textContent = name;
+      list.append(li);
+    }
+    const group = document.createElement("div");
+    group.append(list);
+    if (names.length > 4) {
+      list.classList.add("long");
+      const more = document.createElement("button");
+      more.className = "btn quiet phone-only";
+      more.type = "button";
+      more.textContent = appMessage("moreMissingFiles", {
+        count: names.length - 4,
+      });
+      more.onclick = () => {
+        list.classList.add("all");
+        more.remove();
+      };
+      group.append(more);
+    }
+    return group;
+  };
+  let fileNotices: ChildNode[] = [];
+  let tasks: Task[] = [],
+    generation = 0,
+    busy = false;
+  let selection: SourceSelection = { files: [], omitted: new Set() };
+  // Several TeX files on their own can be separate documents or one document.
+  const modes = [
+    ...(fileMode?.querySelectorAll<HTMLInputElement>("input") ?? []),
+  ];
+  const updateStart = () => {
+    start.disabled =
+      !!form.closest("[data-readonly]") ||
+      busy ||
+      adding !== undefined ||
+      !tasks.some((task) => task.selected);
+    // Another choice would discard the file being added.
+    for (const control of [...modes, ...choices.querySelectorAll("input")])
+      control.disabled = adding !== undefined;
+  };
+  document.addEventListener("conversion-resume", updateStart);
+  let looseBytes = 0;
+  // Converting now would send the archive from before the addition.
+  let adding: symbol | undefined;
+  const additions = new Map<Task, HTMLDetailsElement>();
+  const filesSummary = (count: number) =>
+    appMessage("filesToSend", { count }) +
+    (tasks.length > 1
+      ? ` · ${upload.text("candidatesReady", { count: tasks.length })}`
+      : "");
+  const warnings = missingFileNotice(
+    limits,
+    upload,
+    async (original, selected, isCurrent) => {
+      const shared = tasks.every((task) => task.bytes === original);
+      if (!shared && looseBytes + selected.file.size > limits.maxExtractedBytes)
+        throw UploadDiagnostic.create("totalSize", {
+          limit: limits.maxExtractedBytes,
+        });
+      const addition = Symbol();
+      adding = addition;
+      updateStart();
+      const updated = await addSourceFile(
+        original,
+        selected,
+        limits,
+        isCurrent,
+      ).finally(() => {
+        if (adding !== addition) return;
+        adding = undefined;
+        updateStart();
+      });
+      if (!updated || !isCurrent()) return;
+
+      const names = updated.names.sort();
+      for (const task of tasks) {
+        if (task.bytes !== original) continue;
+        task.bytes = updated.archive;
+        if (!shared) additions.set(task, sourceFileList(task.label, names));
+      }
+      // These are no longer loose TeX files. Keep the chosen grouping.
+      if (fileMode) fileMode.hidden = true;
+      if (shared) {
+        const list = listFiles(names);
+        if (selectionFiles?.firstElementChild)
+          selectionFiles.firstElementChild.replaceWith(list);
+        else selectionFiles?.append(list);
+        if (selectionStatus)
+          selectionStatus.textContent = filesSummary(names.length);
+      } else {
+        looseBytes += selected.file.size;
+        selectionFiles?.replaceChildren(...additions.values());
+      }
+      addedBytes += selected.file.size;
+      describeSize();
+      const status = document.querySelector("#app-status");
+      if (status)
+        status.textContent = appMessage("fileAdded", { file: selected.path });
+      start.focus();
+      checkFiles();
+    },
+  );
+  const checkFiles = () => {
+    void warnings.check(tasks.filter((task) => task.selected));
+  };
+  const beginSelection = () => {
+    warnings.clear();
+    const status = document.querySelector("#app-status");
+    if (status) status.textContent = "";
+    addedBytes = 0;
+    if (!selection.files.length) showSelection(false);
+    additions.clear();
+    adding = undefined;
+    for (const notice of fileNotices) notice.remove();
+    fileNotices = [];
+    tasks = [];
+    choices.replaceChildren();
+    choices.hidden = true;
+    selectionFiles?.replaceChildren();
+    if (selectionStatus) selectionStatus.textContent = "";
+    updateStart();
+    return ++generation;
+  };
+  const showSelectionError = (error: unknown) => {
+    showSelection(false);
+    tasks = [];
+    start.disabled = true;
+    if (selectionStatus) selectionStatus.textContent = "";
+    const output = document.querySelector("#app-error");
+    if (!output) return;
+    fileNotices =
+      error instanceof UploadDiagnostic
+        ? [document.createTextNode(upload.error(error))]
+        : errorNodes(error);
+    if (output instanceof HTMLElement) {
+      displayError(output, ...fileNotices);
+      fileNotices = [...output.childNodes];
+    }
+  };
+  const inspect = async () => {
+    const current = beginSelection();
+    try {
+      const { files, omitted } = selection;
+      if (files.length === 0 && omitted.size === 0) return;
+      const uploadSizeError = () =>
+        new Error(
+          appMessage("zipArchiveSizeLimit", {
+            limit: formatBytes(limits.maxUploadBytes),
+          }),
+        );
+      const assertUploadSize = (bytes: number) => {
+        if (bytes > limits.maxUploadBytes) throw uploadSizeError();
+      };
+      let inspectedTasks: Task[];
+      let packedCount = 0;
+      const lists: HTMLElement[] = [];
+      const [first] = files;
+      if (files.length === 1 && first && isZip(first.path)) {
+        const { file } = first;
+        assertUploadSize(file.size);
+        const bytes = new Uint8Array(await file.arrayBuffer()),
+          inspected = inspectSourceZip(bytes, limits),
+          entrypoints = inspected.hasMainTex
+            ? ["main.tex"]
+            : inspected.texFiles;
+        lists.push(
+          listFiles(inspected.members.map((member) => member.name).sort()),
+        );
+        inspectedTasks = entrypoints.map((entrypoint) => ({
+          label: entrypoint,
+          original: file.name,
+          entrypoint,
+          bytes,
+          selected: inspected.hasMainTex || entrypoints.length === 1,
+        }));
+      } else if (
+        files.length > 0 &&
+        files.every(({ path }) => isLooseTex(path)) &&
+        (files.length === 1 || !modes.some(isTogether))
+      ) {
+        for (const { file } of files) assertUploadSize(file.size);
+        looseBytes = files.reduce((total, { file }) => total + file.size, 0);
+        if (looseBytes > limits.maxExtractedBytes)
+          throw UploadDiagnostic.create("totalSize", {
+            limit: limits.maxExtractedBytes,
+          });
+        inspectedTasks = new Array<Task>(files.length);
+        await runBoundedBatch(files, 3, async ({ file }, index) => {
+          if (current !== generation) return;
+          const bytes = zipSingleTex(new Uint8Array(await file.arrayBuffer()), {
+            maxBytes: limits.maxUploadBytes,
+            error: uploadSizeError,
+          });
+          inspectedTasks[index] = {
+            label: file.name,
+            original: file.name,
+            entrypoint: "main.tex",
+            bytes,
+            selected: true,
+          };
+        });
+      } else {
+        for (const { path } of files) {
+          if (isZip(path)) throw UploadDiagnostic.create("mixedZipSelection");
+          if (!isSupportedSourceFile(path))
+            throw new Error(appMessage("fileTypeNotSupported", { name: path }));
+        }
+        if (selectionStatus)
+          selectionStatus.textContent = appMessage("loading");
+        const packed = await packSourceFiles(
+          files,
+          limits,
+          (name) => new Error(appMessage("filePathUnavailable", { name })),
+          () => current === generation,
+        );
+        if (packed === undefined) return;
+        const { archive, names } = packed,
+          entrypoints = names.includes("main.tex")
+            ? ["main.tex"]
+            : packed.entrypoints.sort();
+        inspectedTasks = entrypoints.map((entrypoint) => ({
+          label: entrypoint,
+          original: entrypoint.split("/").at(-1) ?? entrypoint,
+          entrypoint,
+          bytes: archive,
+          selected: entrypoints.length === 1,
+        }));
+        packedCount = names.length;
+        lists.push(listFiles(names.sort()));
+        if (omitted.size > 0)
+          lists.push(
+            omittedFileList(
+              appMessage("filesNotSent", { count: omitted.size }),
+              files,
+              omitted,
+            ),
+          );
+      }
+      if (current !== generation) return;
+      tasks = inspectedTasks;
+      projectName.value ||=
+        commonSourceFolder(files) ??
+        (tasks[0]?.original ?? appMessage("document")).replace(
+          /\.(?:zip|tex)$/i,
+          "",
+        );
+      if (tasks.length > 1) {
+        const shared = tasks[0]?.bytes === tasks[1]?.bytes;
+        choices.hidden = false;
+        const heading = document.createElement("legend");
+        heading.id = "app-entrypoints-title";
+        heading.textContent = shared
+          ? appMessage("whichDocumentDoYouWantTo")
+          : appMessage("documentToConvert");
+        choices.append(heading);
+        tasks.forEach((task) => {
+          const label = document.createElement("label"),
+            checkbox = document.createElement("input");
+          label.className = "check";
+          checkbox.type = "checkbox";
+          checkbox.checked = task.selected;
+          checkbox.onchange = () => {
+            task.selected = checkbox.checked;
+            updateStart();
+            checkFiles();
+          };
+          label.append(checkbox, document.createTextNode(` ${task.label}`));
+          choices.append(label);
+        });
+      }
+      if (!lists.length) lists.push(listFiles(files.map((f) => f.path)));
+      selectionFiles?.replaceChildren(...lists);
+      describeSize();
+      showSelection(tasks.length > 0);
+      if (selectionStatus)
+        selectionStatus.textContent = packedCount
+          ? filesSummary(packedCount)
+          : first && isZip(first.path)
+            ? first.path
+            : appMessage("filesToSend", { count: files.length });
+      updateStart();
+      checkFiles();
+    } catch (error) {
+      if (current === generation) showSelectionError(error);
+    }
+  };
+  const select = (selected: SourceSelection) => {
+    selection = selected;
+    const { files } = selected;
+    const choice =
+      files.length > 1 && files.every(({ path }) => isLooseTex(path));
+    if (fileMode) fileMode.hidden = !choice;
+    // A main.tex among the files suggests one document.
+    const together = choice && files.some(({ path }) => path === "main.tex");
+    for (const mode of modes)
+      mode.checked = mode.value === (together ? "together" : "separate");
+    void inspect();
+  };
+  if (reset)
+    reset.onclick = () => {
+      input.value = "";
+      if (directory) directory.value = "";
+      projectName.value = "";
+      select({ files: [], omitted: new Set() });
+      input.focus();
+    };
+  for (const mode of modes) {
+    mode.onchange = () => void inspect();
+    // Some browsers stop at the ends of a native radio group. Keep the
+    // selection and focus together when wrapping between the two choices.
+    mode.onkeydown = (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+        return;
+      const forward = event.key === "ArrowDown" || event.key === "ArrowRight";
+      const backward = event.key === "ArrowUp" || event.key === "ArrowLeft";
+      const next =
+        forward && mode === modes.at(-1)
+          ? modes[0]
+          : backward && mode === modes[0]
+            ? modes.at(-1)
+            : undefined;
+      if (!next || next.disabled) return;
+      event.preventDefault();
+      next.focus();
+      next.click();
+    };
+  }
+  if (directory && directoryField && !Reflect.has(directory, "webkitdirectory"))
+    directoryField.hidden = true;
+  // The two pickers offer alternatives. The latest selection counts.
+  input.onchange = () => {
+    if (directory) directory.value = "";
+    select(pickedSourceFiles(input.files));
+  };
+  if (directory)
+    directory.onchange = () => {
+      input.value = "";
+      select(pickedSourceFiles(directory.files));
+    };
+  select(
+    pickedSourceFiles(input.files?.length ? input.files : directory?.files),
+  );
+  if (options && engineSelect) {
+    let loaded = false;
+    let svgSupport: ReadonlyMap<string, boolean> = new Map();
+    engineSelect.onchange = () => {
+      svgOutput.disabled = svgSupport.get(engineSelect.value) === false;
+      if (engineNotice) engineNotice.hidden = !svgOutput.disabled;
+      describe();
+    };
+    options.ontoggle = () => {
+      if (!options.open || loaded) return;
+      loaded = true;
+      void json(fetcher, "/app/api/v1/environment")
+        .then((raw) => {
+          svgSupport = populateRenderEngines(engineSelect, raw);
+          engineSelect.dispatchEvent(new Event("change"));
+        })
+        .catch(() => {
+          loaded = false;
+        });
+    };
+  }
+  // Earlier render pages have only the selector and the name field.
+  const more =
+    document.querySelector<HTMLButtonElement>("#app-project-more") ??
+    document.createElement("button");
+  if (!more.id) {
+    more.type = "button";
+    more.id = "app-project-more";
+    more.className = "secondary";
+    more.setAttribute("aria-controls", projectSelect.id);
+    more.textContent = appMessage("loadMoreProjects");
+    more.hidden = true;
+    projectNameField.before(more);
+  }
+  const count =
+    document.querySelector<HTMLElement>("#app-project-count") ??
+    document.createElement("span");
+  if (!count.id) {
+    count.id = "app-project-count";
+    count.setAttribute("role", "status");
+    more.after(count);
+  }
+  projectSelect.onchange = () => {
+    projectNameField.hidden = projectSelect.value !== "";
+    describe();
+  };
+  type Project = { id: string; displayName: string };
+  const projects = new Set<string>();
+  const appendProject = (project: Project) => {
+    if (projects.has(project.id)) return;
+    projects.add(project.id);
+    projectSelect.add(new Option(project.displayName, project.id));
+  };
+  const seen = new Set<string>();
+  let cursor: string | null = null;
+  const loadProjects = async () => {
+    if (more.ariaDisabled === "true") return;
+    more.ariaDisabled = "true";
+    count.textContent = appMessage("loading");
+    try {
+      const query = new URLSearchParams({ pageSize: "50" });
+      if (cursor) query.set("cursor", cursor);
+      const value = (await json(fetcher, `/app/api/v1/projects?${query}`)) as {
+        items: Project[];
+        hasMore: boolean;
+        nextCursor: string | null;
+      };
+      if (value.hasMore && (!value.nextCursor || seen.has(value.nextCursor)))
+        throw new Error("Project pagination did not advance");
+      value.items.forEach(appendProject);
+      cursor = value.hasMore ? value.nextCursor : null;
+      if (cursor) seen.add(cursor);
+      if (!cursor && document.activeElement === more) projectSelect.focus();
+      more.hidden = !cursor;
+      count.textContent = appMessage("projectsLoaded", {
+        count: projects.size,
+      });
+    } catch (error) {
+      more.hidden = false;
+      count.replaceChildren(...errorNodes(error));
+    } finally {
+      more.ariaDisabled = "false";
+    }
+  };
+  more.onclick = () => void loadProjects();
+  void loadProjects();
+  for (const target of [drop]) {
+    if (!target) continue;
+    target.ondragover = (event) => {
+      event.preventDefault();
+      target.classList.add("over");
+    };
+    target.ondragleave = () => target.classList.remove("over");
+    target.ondrop = (event) => {
+      event.preventDefault();
+      target.classList.remove("over");
+      const { dataTransfer } = event;
+      if (!dataTransfer) return;
+      // The entries are only available during the event.
+      const entries = [...dataTransfer.items].flatMap((item) => {
+        const entry = item.webkitGetAsEntry();
+        return entry ? [entry] : [];
+      });
+      if (directory) directory.value = "";
+      if (!entries.some((entry) => entry.isDirectory)) {
+        input.files = dataTransfer.files;
+        select(pickedSourceFiles(input.files));
+        return;
+      }
+      input.value = "";
+      if (fileMode) fileMode.hidden = true;
+      const current = beginSelection();
+      if (selectionStatus) selectionStatus.textContent = appMessage("loading");
+      void droppedSourceFiles(entries, limits, () => current === generation)
+        .then((selected) => {
+          if (selected && current === generation) select(selected);
+        })
+        .catch((error: unknown) => {
+          if (current === generation) showSelectionError(error);
+        });
+    };
+  }
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    if (busy || adding || form.closest("[data-readonly]")) return;
+    const selected = tasks.filter((task) => task.selected);
+    if (selected.length === 0) return;
+    const projectId = projectSelect.value,
+      name = projectName.value.trim(),
+      engine = engineSelect?.value ?? "lualatex",
+      outputs =
+        svgOutput.checked && !svgOutput.disabled ? ["pdf", "svg"] : ["pdf"];
+    busy = true;
+
+    document.querySelector("#app-error")?.replaceChildren();
+    updateStart();
+    results.hidden = false;
+    items.replaceChildren();
+    const cards = selected.map((task) => {
+      const card = document.createElement("div");
+      card.className = "render-result-card";
+      const container = document.createElement("div");
+      container.textContent = appMessage("taskWaitingToStart", {
+        task: task.label,
+      });
+      card.append(container);
+      items.append(card);
+      // An addition can update the selection while this card is still queued.
+      return { task, bytes: task.bytes, container };
+    });
+    // Every entrypoint from a ZIP retains the same immutable byte array.
+    // Share even a rejected promise, so a failed upload cannot cause a storm.
+    const sources = new Map<Uint8Array<ArrayBuffer>, Promise<string>>();
+    let trackingLost = false;
+    void runBoundedBatch(cards, 3, async ({ task, bytes, container }) => {
+      if (trackingLost) {
+        container.textContent = appMessage("taskTheStatusCheckWasInterrupted", {
+          task: task.label,
+        });
+        return;
+      }
+      container.className = "wait";
+      container.innerHTML =
+        '<p class="clock"><span class="state big" data-icon="processing"></span></p><p></p><p class="small muted"></p>';
+      required(container.querySelector(".state"), ".state").textContent =
+        appMessage("uploading");
+      required(container.children[1], "container.children[1]").textContent =
+        task.label + " · " + formatBytes(bytes.length);
+      required(container.children[2], "container.children[2]").textContent =
+        appMessage("keepOpen");
+      try {
+        let sourcePromise = sources.get(bytes);
+        if (!sourcePromise) {
+          sourcePromise = createSource(fetcher, bytes);
+          sources.set(bytes, sourcePromise);
+        }
+        const source = await sourcePromise;
+        const downloads = document.createElement("section");
+        downloads.dataset.source = "";
+        container.after(downloads);
+        const refreshDownloads = loadSourceDownloads(
+          fetcher,
+          downloads,
+          source,
+          true,
+        );
+        const displayName =
+          selected.length === 1
+            ? name || task.label
+            : `${name || appMessage("document")} - ${task.label}`;
+        if (!projectId && task.project?.displayName !== displayName) {
+          const id = await createProject(fetcher, task, displayName);
+          task.project = { id, displayName };
+        }
+        const body = JSON.stringify({
+          sourceId: source,
+          entrypoint: task.entrypoint,
+          projectId: projectId || task.project?.id,
+          displayName: task.label,
+          originalFilename: task.original,
+          ...(engine !== "lualatex" ? { engine } : {}),
+          outputs,
+        });
+        const ticket = await withRequestKey(
+          task,
+          "app-job",
+          body,
+          async (key, forget) => {
+            const admitted = parseRender(
+              await retryRenderCapacity(
+                () =>
+                  json(fetcher, "/app/api/v1/render-tickets", {
+                    method: "POST",
+                    headers: { "Idempotency-Key": key },
+                    body,
+                  }),
+                () => {
+                  container.textContent = appMessage(
+                    "taskServerBusyWaitingToRetry",
+                    { task: task.label },
+                  );
+                },
+              ),
+            );
+            forget();
+            return admitted;
+          },
+        );
+        if (!projectId) delete task.project;
+        container.className = "";
+        const detailPath = `/app/jobs/${encodeURIComponent(ticket.jobId)}/`;
+        const actions = document.createElement("div");
+        actions.className = "actions";
+        const detail = document.createElement("a");
+        detail.className = "btn quiet";
+        detail.href = detailPath;
+        detail.textContent = appMessage("resultLink");
+        detail.title = jobDetails;
+        actions.append(detail);
+        container.after(actions);
+        refreshDownloads?.();
+        // A reload must not lose the other documents of a batch.
+        if (selected.length === 1) history.replaceState(null, "", detailPath);
+        if (
+          !(await followJob(
+            fetcher,
+            ticket.jobId,
+            container,
+            task.label,
+            ticket,
+          ))
+        ) {
+          trackingLost = true;
+        }
+      } catch (error) {
+        if ((error as { code?: string } | null)?.code === "PROJECT_NOT_FOUND")
+          delete task.project;
+        const failed = document.createElement("p");
+        failed.textContent = appMessage("taskCouldNotStartConversion", {
+          task: task.label,
+        });
+        container.replaceChildren(failed);
+        showError(error);
+        const action = document.createElement(
+          (error as { code?: string } | null)?.code === "USER_STORAGE_QUOTA"
+            ? "a"
+            : "button",
+        );
+        action.className = "btn";
+        if (action instanceof HTMLAnchorElement) {
+          action.href = "/app/storage/";
+          action.textContent = appMessage("freeStorage");
+        } else {
+          action.textContent = appMessage("sendAgain");
+          action.onclick = () => form.requestSubmit();
+        }
+        if (action instanceof HTMLAnchorElement || selected.length === 1)
+          container.append(action);
+      }
+    })
+      .catch(showError)
+      .finally(() => {
+        busy = false;
+        updateStart();
+        void loadJobs(fetcher, recent, 5).catch(showError);
+      });
+  };
+  void loadJobs(fetcher, recent, 5).catch(showError);
+}

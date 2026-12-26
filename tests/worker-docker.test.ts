@@ -91,6 +91,7 @@ describe.skipIf(process.platform === "win32")(
         config.outputVerificationFailed = report;
         const database = new RendererDatabase(config.databasePath);
         try {
+          database.migrate();
           await expect(
             runRendererStage(
               database,
@@ -126,6 +127,7 @@ describe.skipIf(process.platform === "win32")(
       config.outputVerificationFailed = report;
       const database = new RendererDatabase(config.databasePath);
       try {
+        database.migrate();
         await expect(
           runRendererStage(
             database,

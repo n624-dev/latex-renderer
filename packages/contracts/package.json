@@ -1,6 +1,6 @@
 {
   "name": "@latex-renderer/contracts",
-  "version": "1.9.0-rc.2",
+  "version": "1.9.0-rc.1",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -26,6 +26,10 @@
     "./host-resource-wait": {
       "types": "./dist/host-resource-wait.d.ts",
       "import": "./dist/host-resource-wait.js"
+    },
+    "./preview-resolution-limits": {
+      "types": "./dist/preview-resolution-limits.d.ts",
+      "import": "./dist/preview-resolution-limits.js"
     },
     "./storage-diagnostics": {
       "types": "./dist/storage-diagnostics.d.ts",

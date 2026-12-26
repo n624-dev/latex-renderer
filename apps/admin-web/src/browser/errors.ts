@@ -1,0 +1,41 @@
+import { escape } from "./html.js";
+
+export function displayError(
+  output: HTMLElement,
+  ...content: (Node | string)[]
+) {
+  const body = document.createElement("div");
+  body.append(...content);
+  const notice = document.createElement("div");
+  notice.className = "notice bad";
+  notice.dataset.icon = "failure";
+  notice.append(body);
+  output.replaceChildren(notice);
+}
+
+// logLine identifies the diagnostic, not a source line. TeX aligns the
+// unread part on the following line, under the end of the text it read.
+export function texErrorContext(log: string, logLine: number) {
+  if (!Number.isSafeInteger(logLine) || logLine < 0) return;
+  const lines = log.split(/\r?\n/);
+  for (let n = logLine; n < Math.min(logLine + 12, lines.length - 1); n++) {
+    const line = lines[n] ?? "",
+      read = /^l\.\d+ (.*)$/.exec(line)?.[1];
+    if (read === undefined) continue;
+    const next = lines[n + 1] ?? "";
+    return {
+      read,
+      rest: /^\s*$/.test(next.slice(0, line.length))
+        ? next.slice(line.length)
+        : "",
+    };
+  }
+}
+
+export function texErrorHtml(log: string, logLine: number) {
+  const context = texErrorContext(log, logLine);
+  if (!context) return "";
+  const match = /^(.*?)(\\[A-Za-z@]+|\S+)\s*$/.exec(context.read.trimStart());
+  if (!match) return "";
+  return `<pre class="stop">${escape(match[1])}<mark>${escape(match[2])}</mark><span class="rest">${escape(context.rest)}</span></pre>`;
+}

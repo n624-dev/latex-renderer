@@ -1,6 +1,6 @@
 {
   "name": "@latex-renderer/renderer-core",
-  "version": "1.9.0-rc.2",
+  "version": "1.9.0-rc.1",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -20,6 +20,10 @@
     "@latex-renderer/contracts": "workspace:*",
     "@latex-renderer/database": "workspace:*",
     "@latex-renderer/shared": "workspace:*",
-    "@latex-renderer/zip-validation": "workspace:*"
+    "@latex-renderer/zip-validation": "workspace:*",
+    "yazl": "^3.3.1"
+  },
+  "devDependencies": {
+    "@types/yazl": "^3.3.1"
   }
 }

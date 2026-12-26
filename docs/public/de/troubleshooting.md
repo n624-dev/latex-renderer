@@ -4,10 +4,10 @@ category: Fehlerbehebung und Sicherheit
 title: Fehlerbehebung
 description: Finden Sie die Ursache von Problemen bei Anmeldung, Installation, Umwandlung und Download.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "130cb2d1b924"
-translatedFrom: "e5ae8bbeddd2"
+revision: "e2c592daa2ce"
+translatedFrom: "a5c2ee9b8203"
 ---
 
 ## Erste Prüfungen {#確認する順序}
@@ -15,6 +15,8 @@ translatedFrom: "e5ae8bbeddd2"
 1. **Prüfen Sie den [Dienststatus](/status/)** auf allgemeine Störungen oder Wartungsarbeiten.
 2. **Prüfen Sie den vorhandenen Auftrag.** Haben Sie die Umwandlung bereits gestartet, öffnen Sie denselben Auftrag im **Verlauf** oder führen Sie `n624-latex jobs get <jobId>` in der CLI aus.
 3. **Lesen Sie Diagnose und Protokoll.** Öffnen Sie im Web die Diagnose der Ergebnisseite. In der CLI finden Sie sie in `.render/errors.json` und im ausführlichen Protokoll `.render/compile.log`.
+
+Administratoren können `n624-latex admin notifications list` ausführen oder im Menü `n624-latex admin` den Eintrag `notifications` wählen. `--all` zeigt auch den Verlauf. `n624-latex admin notifications get ID` zeigt Details. `n624-latex admin notifications seen ID --yes` markiert die Meldung für alle als gelesen. Nach Behebung schließt sie sich automatisch. Nur Eigentümer sehen Meldungen zu Sicherungen.
 
 ## Häufige Probleme {#代表的な問題}
 
@@ -47,7 +49,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **Das Ziel ist belegt oder `OUTPUT_BUSY` erscheint.**
   Schließen Sie den Betrachter, der das Ausgabe-PDF geöffnet hat, oder warten Sie, bis der Schreibvorgang im Ordner abgeschlossen ist, und laden Sie die Datei erneut herunter.
 - **Ergebnis abgelaufen oder Speicherplatz erschöpft.**
-  Wandeln Sie bei abgelaufenem Ergebnis die gespeicherte Revision oder lokale Dateien erneut um. Bei erschöpftem Kontingent löschen Sie nicht mehr benötigte abgeschlossene Aufträge. Ist der Datenträger des Servers voll, informieren Sie die Administration.
+  Wandeln Sie bei abgelaufenem Ergebnis die gespeicherte Revision oder lokale Dateien erneut um. Bei erschöpftem Kontingent löschen Sie nicht mehr benötigte abgeschlossene Aufträge. Ist der Datenträger des Servers voll, informieren Sie die Administration. Nicht mehr benötigte gespeicherte Revisionen können Sie außerdem [planen und entfernen](/de/docs/cli/#revision-cleanup).
 
 ## Speicher für Render-Ausgaben auf selbst betriebenen Servern {#output-storage}
 

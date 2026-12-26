@@ -12,6 +12,7 @@ import {
   readFile,
   rename,
   rm,
+  unlink,
   writeFile,
 } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -20,10 +21,12 @@ import { addAbortSignal, Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { Command, Option } from "commander";
+import { textView } from "../../../packages/server-setup-core/src/text-view.mjs";
 import { RendererClient } from "@latex-renderer/api-client";
 import { uploadProjectSource } from "@latex-renderer/client-core";
 import {
   defaultRenderEngine,
+  previewResolutionModes,
   renderEngineSchema,
   sourceRenderResponseSchema,
   sourceTicketResponseSchema,
@@ -76,6 +79,14 @@ export const program = new Command()
   .name("n624-latex admin")
   .version(CLIENT_VERSION)
   .option("--json", "write results as JSON and diagnostics as JSON lines")
+  .addOption(
+    new Option(
+      "--format <format>",
+      "text shows tables and key: value lines. json is the same as --json.",
+    )
+      .choices(["json", "text"])
+      .conflicts("json"),
+  )
   .exitOverride()
   .configureOutput({
     outputError: () => {}, // Report parser errors without echoing argv.
@@ -83,8 +94,8 @@ export const program = new Command()
       if (!jsonOutput()) process.stderr.write(text);
     },
   });
-program
-  .command("auth")
+const auth = program.command("auth");
+auth
   .command("login")
   .requiredOption("--api-key-stdin")
   .action(async () => {
@@ -95,6 +106,22 @@ program
     if (jsonOutput()) print({ stored: true });
     else process.stdout.write(humanText("adminCredentialStored") + "\n");
   });
+auth.command("logout").action(async () => {
+  const removed = await removeKey();
+  const environmentKey = Boolean(process.env.LATEX_RENDER_ADMIN_API_KEY);
+  if (jsonOutput()) {
+    print({ removed, environmentKey });
+    return;
+  }
+  process.stdout.write(
+    humanText(removed ? "adminCredentialRemoved" : "adminCredentialMissing") +
+      "\n",
+  );
+  if (environmentKey)
+    process.stderr.write(
+      "LATEX_RENDER_ADMIN_API_KEY is still set and will be used.\n",
+    );
+});
 
 const users = program.command("users");
 addReadCommands(users, "/users");
@@ -324,6 +351,7 @@ accounts
     print({ id, disabled: true });
   });
 
+const retryKeyHelp = "reuse the same key to reconcile a lost retry response";
 const jobs = program.command("jobs");
 addReadCommands(jobs, "/jobs", ["--status <status>", "--source-id <id>"]);
 jobs
@@ -334,12 +362,35 @@ jobs
   .argument("<id>")
   .requiredOption("--output <path>")
   .option("--artifact <name>", "relative artifact path, for example result.pdf")
+  .option("--dpi <number>")
+  .option("--long-edge-px <number>")
+  .option("--width-px <number>")
+  .option("--height-px <number>")
   .action(
-    async (id: string, options: { output: string; artifact?: string }) => {
+    async (
+      id: string,
+      options: { output: string; artifact?: string } & Partial<
+        Record<(typeof previewResolutionModes)[number], string>
+      >,
+    ) => {
       if (!/^job_[a-f0-9]{32}$/.test(id))
         throw new AppError("INVALID_JOB_ID", "A valid Job ID is required", 400);
       const name = options.artifact;
       const base = `/jobs/${encodeURIComponent(id)}`;
+      const size = previewResolutionModes.flatMap((mode) => {
+        const value = options[mode];
+        return value === undefined ? [] : [[mode, value] as const];
+      });
+      if (
+        size.length > 1 ||
+        (size.length > 0 && !/^previews\/[^/]+$/.test(name ?? "")) ||
+        size.some(([, value]) => !/^[1-9][0-9]*$/.test(value))
+      )
+        throw new AppError(
+          "INVALID_OPTION",
+          "Set one PNG size as a positive integer, together with --artifact previews/page-N.png",
+          400,
+        );
       let path = `${base}/archive`;
       if (name !== undefined) {
         const parts = name.split("/");
@@ -351,7 +402,10 @@ jobs
           );
         const collection =
           parts.length === 2 && parts[0] === "previews" ? "" : "artifacts/";
-        path = `${base}/${collection}${parts.map(encodeURIComponent).join("/")}`;
+        path = withQuery(
+          `${base}/${collection}${parts.map(encodeURIComponent).join("/")}`,
+          Object.fromEntries(size),
+        );
       }
       await download(path, options.output);
       print({ id, output: options.output, artifact: name ?? null });
@@ -390,15 +444,16 @@ jobs
 jobs
   .command("retry-svg")
   .argument("<id>")
+  .option("--idempotency-key <key>", retryKeyHelp)
   .requiredOption("--yes")
-  .action(async (id: string) =>
+  .action(async (id: string, options: { idempotencyKey?: string }) =>
     print(
       await request(
         "POST",
         `/jobs/${encodeURIComponent(id)}/retry-svg`,
         undefined,
         {
-          "Idempotency-Key": randomUUID(),
+          "Idempotency-Key": options.idempotencyKey ?? randomUUID(),
         },
       ),
     ),
@@ -406,14 +461,15 @@ jobs
 jobs
   .command("retry")
   .argument("<id>")
+  .option("--idempotency-key <key>", retryKeyHelp)
   .requiredOption("--yes")
-  .action(async (id: string) =>
+  .action(async (id: string, options: { idempotencyKey?: string }) =>
     print(
       await request(
         "POST",
         `/jobs/${id}/retry`,
         {},
-        { "Idempotency-Key": randomUUID() },
+        { "Idempotency-Key": options.idempotencyKey ?? randomUUID() },
       ),
     ),
   );
@@ -424,12 +480,18 @@ keys
   .requiredOption("--service-account <id>")
   .requiredOption("--name <name>")
   .requiredOption("--scope <scope...>")
+  .option("--expires-at <date>")
   .action(
-    async (o: { serviceAccount: string; name: string; scope: string[] }) =>
+    async (o: {
+      serviceAccount: string;
+      name: string;
+      scope: string[];
+      expiresAt?: string;
+    }) =>
       print(
         await issueApiKey(
           `/service-accounts/${encodeURIComponent(o.serviceAccount)}/api-keys`,
-          { name: o.name, scopes: o.scope },
+          { name: o.name, scopes: o.scope, expiresAt: o.expiresAt },
           "created",
           "Match the key name, service account, and creation time.",
         ),
@@ -461,20 +523,24 @@ const maintenance = program.command("maintenance");
 maintenance.command("status").action(async () => {
   const status = asRecord(await request("GET", "/system/status"));
   print({ maintenance: status.maintenance });
+  if (!jsonOutput() && status.maintenance === "lockdown")
+    process.stdout.write(humanText("emergencyStop") + "\n");
 });
 maintenance
   .command("enable")
   .requiredOption("--mode <mode>")
   .requiredOption("--reason <reason>")
   .requiredOption("--yes")
-  .action(async (o: { mode: string; reason: string }) =>
+  .action(async (o: { mode: string; reason: string }) => {
     print(
       await request("POST", "/system/maintenance/enable", {
         mode: o.mode,
         reason: o.reason,
       }),
-    ),
-  );
+    );
+    if (!jsonOutput() && o.mode === "lockdown")
+      process.stdout.write(humanText("emergencyStop") + "\n");
+  });
 maintenance
   .command("disable")
   .requiredOption("--yes")
@@ -541,7 +607,12 @@ export async function loadRenderEngines(
 }
 
 const sources = program.command("sources");
-addReadCommands(sources, "/sources", ["--status <status>"]);
+addReadCommands(
+  sources,
+  "/sources",
+  ["--status <status>"],
+  ["--page-size <size>", "--cursor <cursor>"],
+);
 sources
   .command("create")
   .description(humanText("registerAndOptionallyRenderSource"))
@@ -749,105 +820,127 @@ systemConfig
   .description(humanText("previewRetentionChange"))
   .argument("<key>")
   .argument("[value]", humanText("previewRetentionReset"))
-  .action(async (key: string, raw?: string) => {
-    const result = await request(
-      "GET",
-      withQuery("/system/config/preview", {
-        key,
-        ...(raw === undefined ? {} : { value: String(configInteger(raw)) }),
-      }),
-    );
-    if (jsonOutput()) {
-      print(result);
-      return;
-    }
-    const {
-      currentValue,
-      proposedValue,
-      existingItemsChanged,
-      unit,
-      effectiveHours,
-      sharedSourceDeadlineMayExtend,
-    } = asRecord(result);
-    const oneOff = asRecord(asRecord(effectiveHours).oneOff);
-    const project = asRecord(asRecord(effectiveHours).project);
-    if (
-      typeof currentValue !== "number" ||
-      typeof proposedValue !== "number" ||
-      typeof existingItemsChanged !== "number" ||
-      typeof unit !== "string" ||
-      (effectiveHours !== undefined &&
-        [
-          oneOff.current,
-          oneOff.proposed,
-          project.current,
-          project.proposed,
-        ].some((hours) => typeof hours !== "number"))
-    )
-      throw new AppError(
-        "INVALID_ADMIN_RESPONSE",
-        "The Admin API returned an invalid retention preview.",
-        502,
+  .option("--user <id>", humanText("retentionUser"))
+  .action(
+    async (
+      key: string,
+      raw: string | undefined,
+      options: { user?: string },
+    ) => {
+      const result = await request(
+        "GET",
+        withQuery("/system/config/preview", {
+          key,
+          ...(raw === undefined ? {} : { value: String(configInteger(raw)) }),
+          ...(options.user !== undefined && { userId: options.user }),
+        }),
       );
-    const displayUnit =
-      unit === "hours"
-        ? "hour"
-        : unit === "days"
-          ? "day"
-          : unit === "bytes"
-            ? "byte"
-            : undefined;
-    const number = new Intl.NumberFormat(
-      terminalDisplayLocale(process.env),
-      displayUnit === undefined
-        ? undefined
-        : {
-            style: "unit",
-            unit: displayUnit,
-            unitDisplay: "long",
-          },
-    );
-    const range = (current: number, proposed: number) =>
-      `${number.format(current)} → ${number.format(proposed)}`;
-    const lines = [
-      `${key} · ${effectiveHours ? humanText("retentionConfigured") + " · " : ""}${range(currentValue, proposedValue)}`,
-    ];
-    if (effectiveHours) {
-      lines.push(
-        `${humanText("retentionOneOffEffective")} · ${range(oneOff.current as number, oneOff.proposed as number)}`,
-        `${humanText("retentionProjectEffective")} · ${range(project.current as number, project.proposed as number)}`,
+      if (
+        jsonOutput() ||
+        options.user !== undefined ||
+        key === "allow_project_artifact_pinning"
+      ) {
+        print(result);
+        return;
+      }
+      const {
+        currentValue,
+        proposedValue,
+        existingItemsChanged,
+        unit,
+        effectiveHours,
+        sharedSourceDeadlineMayExtend,
+      } = asRecord(result);
+      const oneOff = asRecord(asRecord(effectiveHours).oneOff);
+      const project = asRecord(asRecord(effectiveHours).project);
+      if (
+        typeof currentValue !== "number" ||
+        typeof proposedValue !== "number" ||
+        typeof existingItemsChanged !== "number" ||
+        typeof unit !== "string" ||
+        (effectiveHours !== undefined &&
+          [
+            oneOff.current,
+            oneOff.proposed,
+            project.current,
+            project.proposed,
+          ].some((hours) => typeof hours !== "number"))
+      )
+        throw new AppError(
+          "INVALID_ADMIN_RESPONSE",
+          "The Admin API returned an invalid retention preview.",
+          502,
+        );
+      const displayUnit =
+        unit === "hours"
+          ? "hour"
+          : unit === "days"
+            ? "day"
+            : unit === "bytes"
+              ? "byte"
+              : undefined;
+      const number = new Intl.NumberFormat(
+        terminalDisplayLocale(process.env),
+        displayUnit === undefined
+          ? undefined
+          : {
+              style: "unit",
+              unit: displayUnit,
+              unitDisplay: "long",
+            },
       );
-    }
-    lines.push(humanText("retentionImpact", { count: existingItemsChanged }));
-    if (sharedSourceDeadlineMayExtend === true)
-      lines.push(humanText("retentionSharedSource"));
-    process.stdout.write(lines.join("\n") + "\n");
-  });
+      const range = (current: number, proposed: number) =>
+        `${number.format(current)} → ${number.format(proposed)}`;
+      const lines = [
+        `${key} · ${effectiveHours ? humanText("retentionConfigured") + " · " : ""}${range(currentValue, proposedValue)}`,
+      ];
+      if (effectiveHours) {
+        lines.push(
+          `${humanText("retentionOneOffEffective")} · ${range(oneOff.current as number, oneOff.proposed as number)}`,
+          `${humanText("retentionProjectEffective")} · ${range(project.current as number, project.proposed as number)}`,
+        );
+      }
+      lines.push(humanText("retentionImpact", { count: existingItemsChanged }));
+      if (sharedSourceDeadlineMayExtend === true)
+        lines.push(humanText("retentionSharedSource"));
+      process.stdout.write(lines.join("\n") + "\n");
+    },
+  );
 systemConfig
   .command("set")
   .argument("<key>")
   .argument("<value>")
   .requiredOption("--reason <reason>")
   .requiredOption("--yes")
-  .action(async (key: string, raw: string, options: { reason: string }) => {
-    const value = configValue(key, raw);
-    print(
-      await request("PATCH", "/system/config", {
-        key,
-        value,
-        reason: options.reason,
-      }),
-    );
-  });
+  .option("--user <id>", humanText("retentionUser"))
+  .action(
+    async (
+      key: string,
+      raw: string,
+      options: { reason: string; user?: string },
+    ) => {
+      const value = configValue(key, raw);
+      print(
+        await request("PATCH", "/system/config", {
+          userId: options.user,
+          key,
+          value,
+          reason: options.reason,
+        }),
+      );
+    },
+  );
 systemConfig
   .command("reset")
   .description(humanText("returnToHostDefault"))
   .argument("<key>")
   .requiredOption("--reason <reason>", humanText("reasonRecordedInTheAuditLog"))
   .requiredOption("--yes")
-  .action(async (key: string, options: { reason: string }) =>
+  .option("--user <id>", humanText("retentionUser"))
+  .action(async (key: string, options: { reason: string; user?: string }) =>
     print(
       await request("POST", "/system/config/reset", {
+        userId: options.user,
         key,
         reason: options.reason,
       }),
@@ -1028,7 +1121,7 @@ tex
   .command("apply")
   .requiredOption(
     "--image <selector>",
-    "latest, YYYY-MM-DD, weekly:YYYY-Www, or sha256:...",
+    "latest, YYYY-MM-DD, YYYY-MM-DD-rN, weekly:YYYY-Www, monthly:YYYY-MM, or sha256:...",
   )
   .option("--language <collection...>")
   .option(
@@ -1106,6 +1199,11 @@ tex
         reason: o.reason,
       });
     },
+  );
+tex
+  .command("history")
+  .action(async () =>
+    print(await request("GET", "/tex-environment/operations")),
   );
 tex
   .command("operation")
@@ -1250,6 +1348,63 @@ update
     ),
   );
 
+const notifications = program.command("notifications");
+notifications
+  .command("list")
+  .option("--all", humanText("notificationAll"))
+  .action(async ({ all }: { all?: boolean }) =>
+    printNotifications(
+      await request("GET", all ? "/notifications?all=true" : "/notifications"),
+    ),
+  );
+notifications
+  .command("get")
+  .argument("<id>")
+  .action(async (id: string) =>
+    printNotifications(
+      await request("GET", `/notifications/${encodeURIComponent(id)}`),
+    ),
+  );
+notifications
+  .command("seen")
+  .argument("<id>")
+  .requiredOption("--yes")
+  .action(async (id: string) =>
+    printNotifications(
+      await request("POST", `/notifications/${encodeURIComponent(id)}/seen`),
+    ),
+  );
+
+function printNotifications(value: unknown) {
+  if (jsonOutput()) return print(value);
+  const labels = {
+    update_failed: humanText("update_failed"),
+    update_withheld: humanText("update_withheld"),
+    image_failed: humanText("image_failed"),
+    image_withheld: humanText("image_withheld"),
+    security_fix_missing: humanText("security_fix_missing"),
+    security_check_failed: humanText("security_check_failed"),
+    backup_failed: humanText("backup_failed"),
+    backup_stale: humanText("backup_stale"),
+    storage_low: humanText("storage_low"),
+    worker_unavailable: humanText("worker_unavailable"),
+    updater_unavailable: humanText("updater_unavailable"),
+  };
+  const describe = (input: unknown) => {
+    const item = asRecord(input);
+    const cause = item.cause;
+    return typeof cause === "string" && Object.hasOwn(labels, cause)
+      ? { message: labels[cause as keyof typeof labels], ...item }
+      : item;
+  };
+  const { items } = asRecord(value);
+  process.stdout.write(
+    textView(
+      Array.isArray(items) ? { items: items.map(describe) } : describe(value),
+    ),
+  );
+}
+
 configureAdminHelp(program);
 type AdminStdin = Readable & { readonly isTTY?: boolean };
 let commandInput: AdminStdin | undefined;
@@ -1289,7 +1444,8 @@ if (isMainModule()) {
 }
 
 function jsonOutput(): boolean {
-  return program.opts<{ json?: boolean }>().json === true;
+  const { json, format } = program.opts<{ json?: boolean; format?: string }>();
+  return json === true || format === "json";
 }
 
 async function run(argv: string[], stdin: AdminStdin): Promise<void> {
@@ -1312,6 +1468,7 @@ function addReadCommands(
   group: Command,
   path: string,
   extraFlags: readonly string[] = [],
+  getFlags: readonly string[] = [],
 ): void {
   const list = group
     .command("list")
@@ -1322,12 +1479,16 @@ function addReadCommands(
   list.action(async (filters: Record<string, string>) =>
     print(await request("GET", withQuery(path, filters))),
   );
-  group
-    .command("get")
-    .argument("<id>")
-    .action(async (id: string) =>
-      print(await request("GET", `${path}/${encodeURIComponent(id)}`)),
-    );
+  const get = group.command("get").argument("<id>");
+  for (const flag of getFlags) get.option(flag);
+  get.action(async (id: string, filters: Record<string, string>) =>
+    print(
+      await request(
+        "GET",
+        withQuery(`${path}/${encodeURIComponent(id)}`, filters),
+      ),
+    ),
+  );
 }
 
 function withQuery(
@@ -1766,6 +1927,20 @@ async function saveKey(key: string): Promise<void> {
   )
     throw new AppError("CREDENTIAL_FAILED", "DPAPI storage failed");
 }
+// Forgets the key on this computer only. api-keys revoke ends its validity.
+async function removeKey(): Promise<boolean> {
+  try {
+    await unlink(adminCredentialPath());
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw new AppError(
+      "CREDENTIAL_REMOVAL_FAILED",
+      "The stored Admin API credential could not be removed.",
+      500,
+    );
+  }
+}
 async function loadKey(): Promise<string> {
   if (process.env.LATEX_RENDER_ADMIN_API_KEY)
     return process.env.LATEX_RENDER_ADMIN_API_KEY;
@@ -1845,6 +2020,10 @@ function boundedCredential(value: string): string {
   return value;
 }
 function print(value: unknown): void {
+  if (program.opts<{ format?: string }>().format === "text") {
+    process.stdout.write(textView(value));
+    return;
+  }
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 }
 function parseOnOff(value: string, name: string): boolean {
@@ -1853,17 +2032,21 @@ function parseOnOff(value: string, name: string): boolean {
   throw new AppError("INVALID_OPTION", `${name} must be on or off`, 400);
 }
 function parseImageSelector(value: string): {
-  mode: "latest" | "date" | "weekly" | "digest";
+  mode: "latest" | "date" | "revision" | "weekly" | "monthly" | "digest";
   value?: string | null;
 } {
   if (value === "latest") return { mode: "latest", value: null };
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return { mode: "date", value };
+  if (/^\d{4}-\d{2}-\d{2}-r(?:[2-9]|[1-9]\d)$/.test(value))
+    return { mode: "revision", value };
+  if (/^monthly:\d{4}-(?:0[1-9]|1[0-2])$/.test(value))
+    return { mode: "monthly", value: value.slice(8) };
   if (/^weekly:\d{4}-W(?:0[1-9]|[1-4]\d|5[0-3])$/.test(value))
     return { mode: "weekly", value: value.slice(7) };
   if (/^sha256:[a-f0-9]{64}$/.test(value)) return { mode: "digest", value };
   throw new AppError(
     "INVALID_IMAGE_SELECTOR",
-    "Image must be latest, YYYY-MM-DD, weekly:YYYY-Www (01-53), or sha256:<digest>",
+    "Image must be latest, YYYY-MM-DD, YYYY-MM-DD-rN (2-99), weekly:YYYY-Www (01-53), monthly:YYYY-MM, or sha256:<digest>",
     400,
   );
 }

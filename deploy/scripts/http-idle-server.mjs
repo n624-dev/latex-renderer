@@ -8,8 +8,11 @@ import { httpIdleConfiguration } from "./environment.mjs";
 export { httpIdleConfiguration };
 import { assertUnixListener } from "./activation-socket.mjs";
 
-function passiveRequest(method, url) {
+function passiveRequest({ method, url, headers } = {}) {
   if (!["GET", "HEAD"].includes(method)) return false;
+  const marker =
+    headers?.get?.("x-background-refresh") ?? headers?.["x-background-refresh"];
+  if (marker === "1") return true;
   try {
     return ["/health", "/health/rendering"].includes(
       new URL(url ?? "/", "http://localhost").pathname,
@@ -36,7 +39,7 @@ export function createHttpActivity() {
     },
     track(handler) {
       return async (...args) => {
-        const passive = passiveRequest(args[0]?.method, args[0]?.url);
+        const passive = passiveRequest(args[0]);
         pending++;
         listener(false);
         try {
@@ -188,7 +191,7 @@ export function startHttpService(
     });
   });
   server.prependListener("request", (request, response) => {
-    const passive = passiveRequest(request.method, request.url);
+    const passive = passiveRequest(request);
     // Readiness polling must not postpone sleep. Such responses explicitly
     // close their connection, avoiding a keep-alive reuse race at shutdown.
     if (passive) response.shouldKeepAlive = false;

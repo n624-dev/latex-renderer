@@ -4,10 +4,10 @@ category: Alojamiento propio
 title: Actualizar el servidor o volver a una versión anterior
 description: Aplica una versión estable, comprueba el resultado y elige una vía de recuperación si falla.
 navOrder: 68
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "f1722a3f8f31"
-translatedFrom: "4fcaff18fd29"
+revision: "b7f7dcd031fa"
+translatedFrom: "f201c4271af2"
 ---
 
 ## Antes de actualizar {#更新する前に}
@@ -51,10 +51,10 @@ La página muestra **Paso con error** o **Último paso confirmado**, la causa, l
 
 ## Aplicar una versión estable {#正式版を適用する}
 
-1. Inicia sesión como propietario y abre **Administración → Actualizaciones** (`/admin/updates/`).
-2. En cada actualización, escribe la versión de destino exacta y selecciona **Buscar actualizaciones**. Vuelve a escribirla justo antes de aplicarla y compruébala en el cuadro de diálogo.
-3. Selecciona **Descargar, verificar y actualizar**, indica el motivo del cambio y selecciona **Iniciar actualización**.
-4. Sigue los pasos y el tiempo transcurrido hasta que el estado sea **Completado correctamente**. El **ID de operación** está en **Registro detallado**.
+1. Inicia sesión como propietario y abre **Administración → Actualizaciones de software** (`/admin/updates/`).
+2. Selecciona **Buscar actualizaciones**. La comprobación solo busca una versión nueva. Recargar la lista puede iniciar una actualización automática.
+3. Elige la versión ofrecida o usa **Indicar versión** para introducir y comprobar la versión exacta. Revisa el destino, escribe el motivo y elige **Descargar, verificar y actualizar**.
+4. Sigue los pasos y el tiempo transcurrido hasta que el estado sea **Completado correctamente**. El ID de operación aparece junto al tiempo transcurrido.
    - Si la aplicación ya está actualizada pero falta cambiar el actualizador, consulta el resultado de la misma operación y los detalles del actualizador.
    - La operación continúa aunque cierres el navegador. Si aparece un `502` durante un reinicio, espera a que la interfaz se vuelva a conectar. Hasta entonces, la página conserva el último progreso confirmado.
    - Si el actualizador que ejecuta la operación aún no registra los pasos, solo aparecen el estado y el registro. Las actualizaciones y reversiones del entorno TeX en la administración muestran el progreso de la misma forma.

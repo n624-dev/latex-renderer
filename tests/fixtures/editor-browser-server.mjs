@@ -63,7 +63,11 @@ export async function startEditorBrowserFixture({
   // changes the function strings sent by the application.
   const { createWebApp } = require("./dist/app.js");
   const { createEditorAssets } = require("./dist/editor-assets.js");
-  const distribution = { archive: new Uint8Array() };
+  const distribution = {
+    version: "1.0.0",
+    archiveName: "fixture.zip",
+    archive: new Uint8Array(),
+  };
   let app = createWebApp(distribution);
   const nextApp =
     nextEditorAssetsDirectory &&
@@ -102,6 +106,8 @@ export async function startEditorBrowserFixture({
     if (path === "/app/api/v1/me") return json({ isAdmin: false });
     if (path === "/app/api/v1/environment")
       return json({ engines: ["lualatex"] });
+    if (path === draftPath.slice(0, -6))
+      return json({ displayName: "Sample project", revisions: [] });
     if (path === draftPath) return json(draft());
     if (path === draftPath + "/file") {
       if (method === "GET")

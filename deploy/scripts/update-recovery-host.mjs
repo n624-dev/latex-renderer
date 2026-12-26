@@ -131,6 +131,18 @@ async function privateJson(path) {
     );
   return JSON.parse(await readFile(path, "utf8"));
 }
+// Project only the public point ID. Reading the dashboard must not hash archives.
+export async function pendingUpdatePoint() {
+  try {
+    const journal = validateJournal(
+      await privateJson(join(root, "operation.json")),
+    );
+    return { id: journal.pointId };
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
 async function storeForHost() {
   let settings = {};
   try {

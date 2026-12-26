@@ -9,6 +9,7 @@ import {
   type RemoteRenderService,
 } from "@latex-renderer/remote-mcp-core";
 import {
+  parsePreviewVariantPath,
   rendererMcpResourceUris,
   sourceDownloadTargetSchema,
   staleExportDescriptor,
@@ -263,7 +264,8 @@ export function registerJobResources(
           name === "svg/manifest.json",
         log = name === "svg/compile.log",
         svg = /^svg\/objects\/(?:math|tikz)-[0-9]{6}\.svg$/.test(name);
-      if (!json && !svg && !log)
+      const preview = parsePreviewVariantPath(name) !== undefined;
+      if (!json && !svg && !log && !preview)
         throw new AppError(
           "ARTIFACT_NOT_FOUND",
           "Artifact does not exist",
@@ -275,7 +277,7 @@ export function registerJobResources(
         resourceJobId(variables.jobId),
         name,
       );
-      if (svg) return binaryResource(uri, artifact);
+      if (svg || preview) return binaryResource(uri, artifact);
       return {
         contents: [
           {

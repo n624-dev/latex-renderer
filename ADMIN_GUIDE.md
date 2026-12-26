@@ -6,6 +6,10 @@
 - `admin`: daily user, client, render-key, job, worker, maintenance, and audit operations, subject to protected owner-only actions.
 - `user`: uses `/app/`, Remote MCP or CLI/Local MCP, but never `/admin/`.
 
+Use **System → Emergency stop** or `n624-latex admin maintenance enable --mode lockdown --reason "Maintenance" --yes` to stop ordinary use. Views, new requests, previously issued download links and file transfers stop. Running renders go back to the queue without using a retry. A completed PDF stays available to the resumed SVG stage. The stop survives restarts. Only the audit log records the reason.
+
+Sign in to Administration and choose **Clear**, or run `n624-latex admin maintenance disable --yes`. The same system write permission applies to both actions. Health checks, administration and local host tools remain available. A paused Worker stays paused. Use `read-only` to keep reads available or `reject-new-jobs` to allow Source preparation as well. Both modes let queued work run.
+
 The Web UI covers dashboard/client registration, users, service accounts, API keys, jobs, worker control, maintenance, and audit logs. Admin CLI remains available for automation and advanced remote operations. Admin Local remains for break-glass recovery when network or Access authentication is unavailable.
 
 ## User authentication and registration

@@ -4,10 +4,10 @@ category: API
 title: Public API
 description: Upload a ZIP over HTTP, monitor conversion, and retrieve the PDF.
 navOrder: 70
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "2ae4d26f9c3d"
-translatedFrom: "070c91d5af01"
+revision: "cd5ff2d82009"
+translatedFrom: "87688deb4b33"
 ---
 
 ## Workflow {#利用の流れ}
@@ -50,19 +50,23 @@ Independently issued keys receive `404` for these operations, even when they bel
 
 | Method | Path | Purpose |
 | --- | --- | --- |
+| `GET` | `/api/v1/job-tickets/list` | Job history (`render:read:own`) |
 | `GET` / `HEAD` | `/api/v1/health` | Check whether the gateway responds. No authentication required. HEAD returns no body. |
 | `GET` | `/api/v1/source-tickets` | Read current ZIP limits with a rendering API key |
 | `POST` | `/api/v1/source-tickets` | Reserve a source or reuse an existing ZIP owned by the same user |
 | `PUT` | `/api/v1/sources/{sourceId}/content` | Upload and validate a source ZIP |
+| `GET` | `/api/v1/sources/downloads/list` | List one-off Sources, newest first (`cursor`, `pageSize`) |
+| `GET` | `/api/v1/sources/downloads/{sourceId}` | Get the state, expiry, and file list of a one-off Source |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/archive` | Download the original one-off Source ZIP |
 | `GET` | `/api/v1/sources/downloads/{sourceId}/file` | Download one file as its original bytes using `path` |
 | `POST` | `/api/v1/render-tickets` | Create a job from a source, retry SVG extraction, or reserve a legacy single-job upload |
 | `POST` | `/api/v1/job-tickets/{jobId}` | Reissue a `jobTicket` for an owned job |
+| `GET` | `/api/v1/job-tickets/{jobId}/archive` | Get the outputs of a finished job as one ZIP (add its Source with `includeSource=true`) |
 | `PUT` | `/api/v1/jobs/{jobId}/source` | Upload a ZIP directly in the legacy single-job flow |
 | `GET` | `/api/v1/jobs/{jobId}` | Get job status and error details |
 | `POST` | `/api/v1/jobs/{jobId}/cancel` | Cancel a queued or active job |
 | `GET` | `/api/v1/jobs/{jobId}/artifacts/{path}` | Get PDFs, logs, structured errors, or SVGs |
-| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Get a `page-N.png` preview |
+| `GET` | `/api/v1/jobs/{jobId}/previews/{page}` | Get a `page-N.png` preview (`?dpi=300`) |
 | `DELETE` | `/api/v1/jobs/{jobId}` | Mark a finished job for deletion |
 | `GET` / `POST` | `/api/v1/projects` | List or create saved projects |
 | `GET` / `PATCH` / `DELETE` | `/api/v1/projects/{projectId}` | View details and revisions, rename a project, or delete it (hide its record) |
@@ -76,6 +80,16 @@ Independently issued keys receive `404` for these operations, even when they bel
 | `GET` | `/api/v1/environment/profiles` | Read authoring profiles and their verification status |
 | `POST` | `/api/v1/environment/packages/check` | Check whether the specified packages are installed |
 | `GET` | `/api/v1/environment/packages/search` | Search package names |
+| `GET` | `/api/v1/fonts` | List fonts (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/check` | Check font dependencies (`render:fonts:read` + `render:project:read`) |
+| `POST` | `/api/v1/fonts/import` | Import a font pack (Administrators only · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/export` | Export a font pack (Administrators only · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts/diagnose` | Check font storage (Administrators only · `render:fonts:share` + `render:fonts:write`) |
+| `POST` | `/api/v1/fonts` | Upload a font (`render:fonts:write`) |
+| `GET` | `/api/v1/fonts/{fontId}` | Show font details (`render:fonts:read`) |
+| `POST` | `/api/v1/fonts/{fontId}/share` | Share with everyone (administrators only) (`render:fonts:share`) |
+| `POST` | `/api/v1/fonts/{fontId}/disable` | Disable a font (`render:fonts:write`) |
+| `DELETE` | `/api/v1/fonts/{fontId}` | Delete a font (`render:fonts:write`) |
 | `POST` | `/api/v1/environment/fonts/check` | Check whether the specified fonts are installed |
 | `GET` | `/api/v1/environment/fonts/search` | Search font names |
 | `POST` | `/api/v1/environment/requirements/check` | Compare document requirements with the Runtime |
@@ -94,6 +108,8 @@ Independently issued keys receive `404` for these operations, even when they bel
 | `GET` | `/api/v1/projects/{projectId}/document-state` | Read conditions, adoption, and optional revision change history |
 | `PATCH` | `/api/v1/projects/{projectId}/document-state/conditions` | Replace conditions at the expected version |
 | `POST` | `/api/v1/projects/{projectId}/document-state/adoption` | Set or clear the adopted revision |
+| `GET` | `/api/v1/projects/{projectId}/output-retention` | [Show Project output retention](/en/docs/projects/#project-output-retention) · `render:project:state:read` |
+| `PATCH` | `/api/v1/projects/{projectId}/output-retention` | Preview first. Explain the effect and repeat with `planHash` only after confirmation. Release can expire outputs immediately. `release-all` removes all separate holds. The final version stays protected. · `render:project:state:write` |
 | `GET` | `/api/v1/projects/{projectId}/final-version` | Read the owned Project's final version and retained outputs |
 | `PATCH` | `/api/v1/projects/{projectId}/final-version` | Set, replace, or clear the exact final Job. Clearing restores its original expiry. |
 | `GET` / `POST` | `/api/v1/projects/{projectId}/pdf-reviews` | List or record PDF reviews for the project |
@@ -104,13 +120,23 @@ Independently issued keys receive `404` for these operations, even when they bel
 | `GET` | `/api/v1/projects/{projectId}/revision-cleanup/status` | Pass `planHash` as a query parameter to read which revisions were removed within 24 hours of cleanup. A missing or expired result returns `{"cleanup":null}`. |
 | `GET` | `/api/v1/projects/{projectId}/revisions/{revisionId}/source.zip` | Download the exact saved Source ZIP |
 
+`Prefer: render-production-v1`
+
+- `GET /api/v1/job-tickets/{jobId}/manifest` — Read inputs, conditions and stage measurements. Use `limit` and pass `page.nextOffset` as `offset` for the next page.
+- `POST /api/v1/pdf-inspections/compare` — Compare both inspection reports by Job ID and PDF SHA-256. Check metadata, text and page images separately. A digest alone cannot guarantee reproduction. PDF and SVG may differ.
+
 > [!DETAILS] Saved project API and maintenance modes
 >
 > - **Shared draft preview.** With an API key that has `render:create` and `render:draft:write`, send `version`. Fetching the ticket for the returned `jobId` lets the same user read the preview’s status and artifacts. Tickets for shared previews have no cancel or delete permission.
 > - **Project parameters.** Use `cursor` and `pageSize` to page through lists, details, and job history. To save a revision (`POST .../revisions`), send `sourceId`, `entrypoint` (relative `.tex` path), `displayName`, `originalFilename`, and `outputs`. The same project, source, and entrypoint reuse the existing revision. Rendering a revision (`POST .../render`) requires an `Idempotency-Key` of 16–200 characters. Omitting `outputs` uses the revision’s initial settings.
 > - **Maintenance restrictions**
 >   - `reject-new-jobs` permits viewing, renaming, and deleting projects, saving revisions, and preparing sources. New jobs are rejected.
->   - `read-only` and `lockdown` reject project changes and all source reservations, uploads, revisions, and reference creation. Even reserved uploads check maintenance mode just before publication and cannot complete if the mode has changed to prohibit it.
+>   - `read-only` — Allows reads. Project changes and Source writes are blocked, including uploads reserved earlier.
+>   - `lockdown` (`503 LOCKDOWN`) — New requests, views and downloads are blocked. Transfers stop. Running renders return to the queue until an administrator lifts the stop. Even a brief stop returns previews, PDF inspections and document probes to the queue.
+
+`GET /api/v1/job-tickets/list?status=failed&pageSize=20` — Filter account Jobs by status, including one-off renders. Draft previews are excluded. Next page — `cursor=nextCursor`.
+
+`POST /api/v1/projects` · `Idempotency-Key` — If the reply is lost, retry within 24 hours with the same name and key. `409 IDEMPOTENCY_CONFLICT` (`displayName`).
 
 ## Download a one-off Source {#単発sourceのダウンロード}
 
@@ -121,6 +147,8 @@ Use a render API key with `render:read:own` and the Source ID from a Source rese
 For a single file, URL-encode its full relative ZIP path as the `path` query value, including the original case and spelling. Both routes return attachments with a SHA-256 `Content-Digest`, a quoted hexadecimal SHA-256 `ETag`, and `X-Source-Download-Size` in bytes. The ZIP response is suitable for re-upload.
 
 `404` covers unknown or inaccessible Sources and missing files. `409 SOURCE_NOT_READY` means the upload has yet to complete. `410` distinguishes `SOURCE_EXPIRED`, `SOURCE_DELETED`, and `SOURCE_ARCHIVE_UNAVAILABLE` (storage missing or failed integrity verification). `429 SOURCE_DOWNLOAD_LIMIT` means the owner or service has reached its active download limit. Retry once a transfer finishes.
+
+`GET /api/v1/job-tickets/{jobId}/archive?includeSource=true` returns the outputs of a finished job and its original Source (`source.zip`) in one ZIP. It needs only the render API key that owns the job, with `render:read:own`. No `jobTicket` is required. Without `includeSource`, the ZIP contains the outputs only. It covers outputs that are still retained, and previews and logs can expire before the PDF. Every file is checked before the transfer starts, and the whole request fails if any of them is unavailable. A running job returns `409 JOB_NOT_FINISHED`, and unavailable outputs return `410 ARTIFACT_NOT_AVAILABLE`. If the connection closes early, the ZIP is incomplete. Discard it and try again.
 
 ## Create a job {#ジョブ作成}
 
@@ -253,6 +281,8 @@ Content-Length: <ZIP size in bytes>
 | `deleting` / `deleted` / `expired` | Being deleted, deleted, or expired | Create a new job if needed |
 
 ### Retention and active downloads {#render-retention}
+
+After automatic cleanup of one-off outputs, retry is possible while the Source and Job history remain available.
 
 For new Jobs, artifacts expire by default after 7 days for one-off renders and 30 days for Project revision renders. Retention starts at PDF publication, falling back to completion or the last update for older Jobs. After expiry, no new download can start even if files await cleanup. This applies to the web app, API, renderer, and Remote MCP. Downloads, ZIP retrievals, and MCP reads started before expiry automatically renew a deletion-prevention reservation only during transfer and release it on completion or disconnect. After abnormal termination the reservation expires 5 minutes after its last renewal. Failure to renew aborts the transfer. Expired artifacts cannot be revived.
 
@@ -416,3 +446,30 @@ If the job is still pending after 60 checks, use the displayed `jobId` to check 
 >     data=data,
 > ).raise_for_status()
 > ```
+
+## Additional fonts {#追加フォント}
+
+Uploads are private. Only administrators can share their own fonts. Share only if redistribution is allowed, because other users can read the original through TeX.
+
+`GET /api/v1/fonts?pageSize=20` → `nextCursor` → `GET /api/v1/fonts?cursor=…`
+
+`POST /api/v1/fonts` · `application/octet-stream` · TTF/OTF/TTC/OTC ≤ 32 MiB · `licenseText` ≤ 64 KiB.
+Send a single UTF-8 JSON line, LF, then the font bytes. Use the full body length for Content-Length.
+
+```json
+{"filename":"Example.ttf","version":"1.0","licenseName":"OFL","licenseText":"…"}
+```
+
+Use `fontIds` on Source renders and revision saves. Edits and Draft previews inherit the saved selection. MCP cannot upload fonts. Additional fonts require LuaLaTeX or XeLaTeX. Select at most 16 fonts (64 MiB). `"fontIds": ["font_…"]`
+
+One family can use separate Regular and Bold files. Use unique filenames and style names. Weight, slant or width must differ. Choose a variable font alone within its family.
+
+Check font dependencies · `POST /api/v1/fonts/check` · `{"sourceId":"source_…","entrypoint":"main.tex","engine":"xelatex"}` / `{"projectId":"project_…","revisionId":"revision_…"}` → `items`, `candidates`, `unavailable`, `truncated`.
+
+`GET /api/v1/job-tickets/{jobId}/diagnostics` · `Prefer: diagnostics-fonts` → `diagnostics.missingFonts`.
+
+Administrators only · `/fonts/export` `{"fontIds":["font_…"]}` → `application/octet-stream` → `/fonts/import` (≤ 16, 32 MiB). `/fonts/diagnose` `{}` → `plan` → `{"repair":"…"}` (Clean expired uploads).
+
+Check the licence for server use, embedding and sharing. Upload one file at a time without an archive.
+
+Use LuaLaTeX for variable fonts. Colour fonts are unsupported. `GET /api/v1/fonts/{fontId}` → `engines`, `faces[].axes`, `faces[].colorTables`.

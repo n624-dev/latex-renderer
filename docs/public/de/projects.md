@@ -4,16 +4,16 @@ category: Projekte
 title: TeX- und ZIP-Dateien vorbereiten
 description: Wählen Sie die zu sendenden Dateien, prüfen Sie die Grenzen und richten Sie Vorlagen und Literaturverzeichnisse für jeden Satzmotor ein.
 navOrder: 50
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "df9d4f64d759"
-translatedFrom: "bbec825625fd"
+revision: "650db6cf2ea6"
+translatedFrom: "ae32d11aa34b"
 ---
 
 ## Projektstruktur {#構成}
 
 - **Dokument aus einer Datei.** Laden Sie die `.tex` direkt in der Webanwendung hoch oder führen Sie `n624-latex main.tex` in der CLI aus.
-- **Dokument mit Bildern, Literaturdatenbank oder mehreren Quelldateien.** Packen Sie alles in **eine ZIP-Datei** und behalten Sie relative Pfade bei. In der CLI können Sie auch einen Ordner angeben.
+- **Dokument mit Bildern, Literaturdatenbank oder mehreren Quelldateien.** Behalten Sie die relativen Pfade bei. In der Webanwendung wählen Sie die Dateien zusammen oder einen ganzen Ordner aus. Sie können auch alles in **eine ZIP-Datei** packen. In der CLI können Sie direkt einen Ordner angeben.
 - **ZIP erstellen.** Wählen Sie zum Komprimieren den Ordnerinhalt wie `main.tex` und `images/` aus. Packen Sie den übergeordneten Ordner mit ein, müssen Sie beim Umwandeln einen Einstiegspfad wie `project/main.tex` angeben.
 
 ```text
@@ -66,9 +66,41 @@ In der Webanwendung (`/app/`) umgewandelte Dokumente werden in Projekten gespeic
 - **Frühere Revision umwandeln.** Klicken Sie auf **Erneut umwandeln**, um das gespeicherte Dokument und den gespeicherten Satzmotor zu verwenden. Ändern Sie hier die Ausgabeformate, erscheint das Ergebnis im Umwandlungsverlauf derselben Revision.
 - **Freigabe und Löschung.** Webanwendung, CLI, HTTP-API und MCP teilen die Projekte und Revisionen eines Benutzers. Das Löschen eines Projekts blendet seinen Eintrag aus. Vorhandene Eingaben und Ausgaben werden gemäß der Aufbewahrungsfrist bereinigt. Für eine sofortige vollständige Löschung wenden Sie sich an die Administration. Von aktiven Revisionen referenzierte Quellen zählen zum Benutzerkontingent. Siehe [Gemeinsame Nutzung und Aufbewahrung](/de/docs/reference/#保存プロジェクトの共有-保持).
 
+Im Revisionsmenü (…) finden Sie Konvertierungen und wählen die Endfassung. Beim Löschen des Projekts geht der Entwurf verloren. Die ZIP der neuesten Revision enthält keine ungespeicherten Änderungen.
+
+**[Speicher und Revisionen verwalten](/app/storage/)** · Bei Bedarf ein Projekt wählen und alte Revisionen löschen. Revisionen verschwinden sofort und endgültig. Speicher wird nach Ablauf der Fristen und des Sicherungsschutzes frei.
+
+### Aufbewahrung der Ergebnisse ändern {#project-output-retention}
+
+`hours` legt die Dauer für neue Aufträge fest. `inherit` stellt den aktuellen Standard wieder her. Prüfen Sie bei `target` zuerst `plan.job`. Eine kürzere Frist kann den Auftrag sofort ablaufen lassen.
+
+```json
+{"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
+```
+
+Der Modus gilt für neue Aufträge. Bestehender Schutz bleibt bis zur Freigabe erhalten. Die Endfassung bleibt in jedem Modus. Fehler und Teilerfolge ersetzen den letzten Erfolg nicht. Nur aufbewahrte Ergebnisse kommen ins Backup. Protokolle und Vorschauen laufen getrennt ab.
+
+- `timed` — Befristet
+- `final` — Nur Endfassung (Standard)
+- `latest` — Von den erfolgreichen Aufträgen unter derselben Regel bleibt der zuletzt angenommene erhalten. Endet ein älterer Auftrag später, gilt seine ursprüngliche Frist. `immediate=true` — Das letzte Ergebnis löschen, wenn ein später angenommener Auftrag erfolgreich ist.
+- `all` — Alle Erfolge
+- `individual` — Auswahl mit `pin` / `release`
+
+Auswirkungen prüfen und erklären. Erst nach Bestätigung mit `planHash` wiederholen. Bei Freigabe können Ergebnisse sofort ablaufen. `release-all` hebt alle zusätzlichen Schutzregeln auf. Die Endfassung bleibt geschützt.
+
+`{"change":"release-all"}` — Prüfen Sie vor dem Löschen des Projekts die Summen aller Seiten in `plan.releaseAll`. Sie sehen die Aufträge (`count`), die Bytes (`bytes`) und die sofort ablaufenden Aufträge (`expireNow`). Der Modus bleibt gleich. Bei Änderungen rufen Sie die Vorschau erneut auf.
+
+`GET` / `PATCH` — `/api/v1/projects/{projectId}/output-retention`, `/app/api/v1/projects/{id}/output-retention`.
+
+```json
+{"change":"pin","target":{"revisionId":"…","jobId":"…"}}
+```
+
 ### Endfassung eines Projekts {#project-final-version}
 
 Der Projektinhaber kann einen abgeschlossenen Auftrag einer bestimmten gespeicherten Revision als Endfassung markieren. Dazu muss seine veröffentlichte PDF-Datei noch verfügbar sein. Solange der Auftrag ausgewählt ist, bleiben die PDF-Datei und veröffentlichte SVG-Ausgaben ohne Ablauffrist erhalten. Heben Sie die Auswahl vor dem Löschen des Projekts oder des ausgewählten Auftrags auf. Beim Aufheben oder Ersetzen gilt für den vorherigen Auftrag wieder die ursprüngliche, möglicherweise bereits abgelaufene Frist.
+
+Wählen Sie auf der Projektseite der Web-App im Umwandlungsverlauf **Als Endfassung festlegen** oder zum Entfernen **Endfassung aufheben**. Vor dem Ersetzen oder Aufheben müssen Sie bestätigen, dass für die bisherigen Dateien wieder die ursprüngliche Frist gilt. In MCP lesen Sie die Auswahl mit `get_project_final_version` und ändern sie mit `update_project_final_version`. Änderungen über direktes Remote MCP und öffentliches MCP erfordern `mcp:delete`. Ein KI-Client muss die Folgen erklären und Ihre Bestätigung einholen, bevor er die Auswahl ersetzt oder aufhebt.
 
 Lesen Sie mit [`projects final`](/de/docs/cli/#project-final-version) den aktuellen Wert von `selectionRevision`. Übergeben Sie diesen Wert beim Ändern an `projects mark-final` und beim Aufheben an [`projects unmark-final`](/de/docs/cli/#project-final-version). Nur wenn die Auswahl noch nie geändert wurde, können Sie das Token beim Markieren weglassen.
 
@@ -95,7 +127,7 @@ Auftragsstatus und Aufbewahrungsfrist der Ausgabedateien gelten weiterhin. Für 
 
 Neue Projekte beginnen mit einer leeren `main.tex`. Solange das Hauptdokument leer ist, können Sie mit einer Vorlage beginnen. Mit **Ab dieser Revision bearbeiten** setzen Sie eine gespeicherte Fassung fort. Gibt es bereits einen Entwurf, bestätigen Sie vorab dessen Ersetzung.
 
-Zum Kompilieren auf Anforderung deaktivieren Sie **Automatisch kompilieren** und klicken auf **Kompilieren**. Wählen Sie **Ausgaben der gespeicherten Version** und klicken Sie auf **Version speichern**, um Entwurf und Einstellungen zu behalten. Benötigen Sie SVG, öffnen Sie die gespeicherte Revision und klicken auf **Erneut umwandeln**.
+Zum Kompilieren auf Anforderung deaktivieren Sie **Automatisch kompilieren** und klicken auf **Kompilieren**. Wählen Sie **⋯** → **Version speichern** → **Ausgaben der gespeicherten Version** und klicken Sie auf **Version speichern**, um Entwurf und Einstellungen zu behalten. Benötigen Sie SVG, öffnen Sie die gespeicherte Revision und klicken auf **Erneut umwandeln**.
 Der Editor zeigt beim Arbeiten den Kompilierungsstatus und die Vorschau an.
 
 ## Vom Hochladen ausgeschlossene Dateien {#送信から除外されるもの}

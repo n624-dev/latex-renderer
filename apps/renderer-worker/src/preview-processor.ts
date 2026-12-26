@@ -10,7 +10,13 @@ import {
 } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import {
+  previewRelativePath,
+  previewResolutionLimits,
+} from "@latex-renderer/contracts";
+import {
+  lockdownGeneration,
   artifactStoragePath,
+  previewResolutionOf,
   protectArtifactDownloadLeases,
   ARTIFACT_DOWNLOAD_LEASE_MS,
   type RendererDatabase,
@@ -34,6 +40,16 @@ import {
   RendererOutputUnavailable,
 } from "./docker.js";
 import { runRendererStage } from "./renderer-stage.js";
+import {
+  assertVariantPixels,
+  isFinalVariantFailure,
+  pngPixels,
+  previewVariantArguments,
+  previewVariantFailure,
+  previewVariantProgram,
+  previewVariantTimeoutMs,
+} from "./preview-variant.js";
+import { readBoundedText } from "./metadata.js";
 import { previewRuntimeSelection } from "./preview-runtime-policy.js";
 
 // Separate from the small generations used by PDF/SVG, but still an exact JS
@@ -47,8 +63,10 @@ function paths(config: WorkerConfig, request: PreviewRequest) {
     request.attempt > 3
   )
     throw new Error("Invalid preview identity");
-  const generation = 2 ** 40 + request.sequence * 4 + request.attempt;
-  if (!Number.isSafeInteger(generation))
+  const variant = request.resolution_mode !== null;
+  const generation =
+    2 ** (variant ? 41 : 40) + request.sequence * 4 + request.attempt;
+  if (!Number.isSafeInteger(generation) || request.sequence >= 2 ** 37)
     throw new Error("Invalid preview generation");
   const root = resolve(config.storageRoot),
     job = join(root, "jobs", request.job_id);
@@ -137,16 +155,23 @@ export async function recoverPreviewRequests(
     const owns = () => db.previews.owns(request, recoveryOwner);
     try {
       await dockerStopVerified(
-        rendererContainerName(request.job_id, request.attempt, request.page),
+        rendererContainerName(
+          request.job_id,
+          request.attempt,
+          request.page,
+          request.resolution_mode === null ? undefined : request.sequence,
+        ),
       );
       await cleanup(db, config, request, owns);
       db.transaction(() =>
-        db.previews.finish(
-          request,
-          recoveryOwner,
-          nowIso(),
-          "PREVIEW_INTERRUPTED",
-        ),
+        lockdownGeneration(db) !== request.lockdown_generation
+          ? db.previews.requeue(request, recoveryOwner, nowIso())
+          : db.previews.finish(
+              request,
+              recoveryOwner,
+              nowIso(),
+              "PREVIEW_INTERRUPTED",
+            ),
       );
     } catch {
       // Retain the reservation and running state. Another attempt may not run
@@ -166,9 +191,16 @@ export async function processPreview(
   request: PreviewRequest,
 ): Promise<void> {
   const p = paths(config, request),
+    resolution = previewResolutionOf(request),
+    { maxFileBytes } = previewResolutionLimits,
     limit = Math.min(
-      config.maxOutputBytes - (db.jobs.get(request.job_id)?.output_size ?? 0),
-      10 * 1024 * 1024,
+      config.maxOutputBytes -
+        (db.jobs.get(request.job_id)?.output_size ?? 0) -
+        // Other sizes leave the last part of the Job budget to default pages.
+        (resolution === undefined
+          ? 0
+          : Math.min(maxFileBytes, Math.floor(config.maxOutputBytes / 10))),
+      maxFileBytes,
     ),
     policy = { retentionHours: config.artifactRetentionHours ?? 24 },
     owns = () => db.previews.owns(request, config.workerId);
@@ -244,12 +276,14 @@ export async function processPreview(
       staging = join(p.work, "staging"),
       candidate = join(p.work, "candidate");
     const lifecycle = {
+      generation: request.lockdown_generation,
       owns: () =>
         owns() &&
         !lost &&
         Boolean(db.previews.verifiedPdf(request.job_id, policy)) &&
         Date.parse(
-          db.previews.get(request.job_id, request.page)?.lease_expires_at ?? "",
+          db.previews.get(request.job_id, request.page, resolution)
+            ?.lease_expires_at ?? "",
         ) > Date.now(),
     };
     const selection = await previewRuntimeSelection(
@@ -261,7 +295,7 @@ export async function processPreview(
       lease_generation: request.attempt,
       entrypoint: "main.tex",
     };
-    const path = `previews/page-${request.page}.png`;
+    const path = previewRelativePath(request.page, resolution);
     async function prepareConversion() {
       if (
         !lifecycle.owns() ||
@@ -279,27 +313,53 @@ export async function processPreview(
         job,
         input,
         staging,
-        { mode: "preview", page: request.page, pdfDirectory: dirname(source) },
-        65_000,
+        {
+          mode: "preview",
+          page: request.page,
+          pdfDirectory: dirname(source),
+          ...(resolution && {
+            variant: {
+              sequence: request.sequence,
+              script: previewVariantProgram,
+              arguments: previewVariantArguments(
+                request.page,
+                resolution,
+                limit,
+              ),
+            },
+          }),
+        },
+        resolution === undefined ? 65_000 : previewVariantTimeoutMs,
         lifecycle,
       );
       if (!lifecycle.owns() || result.exitCode !== 0 || result.timedOut)
-        throw new AppError(
-          "PREVIEW_CONVERSION_FAILED",
-          "Preview conversion failed",
-          503,
-        );
+        throw resolution !== undefined && lifecycle.owns()
+          ? previewVariantFailure(result)
+          : new AppError(
+              "PREVIEW_CONVERSION_FAILED",
+              "Preview conversion failed",
+              503,
+            );
       await inspectOutputTree({ ...config, maxOutputBytes: limit }, staging);
       const file = join(staging, path);
       const pngInfo = await lstat(file);
       const validated = await readArtifactSinglePass(file, "preview", pngInfo);
       if (pngInfo.size > limit)
         throw new AppError("OUTPUT_LIMIT", "Preview exceeds limit");
+      const pixels =
+        resolution === undefined ? undefined : await pngPixels(file);
+      if (resolution !== undefined && pixels !== undefined)
+        assertVariantPixels(
+          resolution,
+          pixels,
+          await readBoundedText(join(staging, "geometry"), 64, ""),
+        );
       return {
         path,
         type: "preview",
         size: pngInfo.size,
         sha256: validated.sha256,
+        pixels,
       };
     }
 
@@ -309,8 +369,10 @@ export async function processPreview(
       artifact = await convert(selection.image);
     } catch (error) {
       if (
+        lockdownGeneration(db) !== request.lockdown_generation ||
         !selection.usePinned ||
         !lifecycle.owns() ||
+        (resolution !== undefined && isFinalVariantFailure(error)) ||
         error instanceof RendererCleanupDeferred ||
         ["ENOSPC", "EDQUOT"].includes(String(code(error)))
       )
@@ -330,6 +392,7 @@ export async function processPreview(
     await cleanup(db, config, request, lifecycle.owns, true);
     db.transaction(() => {
       if (
+        lockdownGeneration(db) !== request.lockdown_generation ||
         !lifecycle.owns() ||
         !db.previews.finish(request, config.workerId, nowIso())
       )
@@ -345,6 +408,8 @@ export async function processPreview(
         storage_generation: p.generation,
       });
       db.previews.charge(request.job_id, artifact.size);
+      if (artifact.pixels)
+        db.previews.recordVariantSize(request, artifact.pixels);
       db.audit({
         actorType: "system",
         actorId: config.workerId,
@@ -352,11 +417,16 @@ export async function processPreview(
         targetType: "job",
         targetId: request.job_id,
         result: "success",
-        metadata: { page: request.page, size: artifact.size },
+        metadata: {
+          page: request.page,
+          size: artifact.size,
+          ...(resolution && { resolution, pixels: artifact.pixels }),
+        },
       });
     });
   } catch (error) {
-    requeue = error instanceof RendererOutputUnavailable;
+    requeue =
+      error instanceof RendererOutputUnavailable || code(error) === "LOCKDOWN";
     if (!requeue && error instanceof RendererCleanupDeferred) {
       deferred = true;
       throw error;
@@ -379,8 +449,8 @@ export async function processPreview(
           request,
           () =>
             owns() ||
-            db.previews.get(request.job_id, request.page)?.status ===
-              "succeeded",
+            db.previews.get(request.job_id, request.page, resolution)
+              ?.status === "succeeded",
         );
       } catch {
         deferred = true;
@@ -389,6 +459,8 @@ export async function processPreview(
         db.previews.requeue(request, config.workerId, nowIso());
       else if (failure && !deferred)
         db.transaction(() => {
+          if (lockdownGeneration(db) !== request.lockdown_generation)
+            return db.previews.requeue(request, config.workerId, nowIso());
           if (db.previews.finish(request, config.workerId, nowIso(), failure))
             db.audit({
               actorType: "system",
@@ -397,7 +469,11 @@ export async function processPreview(
               targetType: "job",
               targetId: request.job_id,
               result: "failed",
-              metadata: { page: request.page, errorCode: failure },
+              metadata: {
+                page: request.page,
+                errorCode: failure,
+                ...(resolution && { resolution }),
+              },
             });
         });
     }

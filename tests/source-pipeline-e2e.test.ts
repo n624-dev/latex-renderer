@@ -20,6 +20,10 @@ import {
   RendererDatabase,
 } from "@latex-renderer/database";
 import { AdminSystemService } from "../apps/admin-api/src/services/system.js";
+import {
+  registerDraftComparison,
+  draftMeasurements,
+} from "./helpers/draft-engine-comparison.js";
 import type { AdminDependencies } from "../apps/admin-api/src/types.js";
 import { defined } from "./helpers/assert-defined.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -35,10 +39,8 @@ import {
 } from "node:fs/promises";
 import { zipIntakeWorkspaces } from "./fixtures/zip-intake.js";
 import { dirname, join } from "node:path";
-import {
-  inspectZipCandidates,
-  zipStoredFiles,
-} from "../apps/admin-web/src/assets/render-script.js";
+import { inspectZipCandidates } from "../apps/admin-web/src/browser/render/zip-inspection.js";
+import { zipStoredFiles } from "../apps/admin-web/src/browser/render/zip-writer.js";
 import {
   collectDocumentRequirementsInventory,
   documentRequirementsInventoryMaxBytes,
@@ -54,6 +56,7 @@ import {
 } from "../packages/client-core/src/index.js";
 import { createMcpOperations } from "../packages/mcp-core/src/index.js";
 import { zipFiles } from "../packages/renderer-core/src/source-archive.js";
+import { authoringExamples } from "./helpers/authoring-examples.js";
 import { sourceLimitFiles } from "./helpers/source-limit-files.js";
 import {
   pipelineDocument,
@@ -178,9 +181,71 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
   });
 
   it.skipIf(realPipelineImage !== undefined)(
+    "keeps forged measurements and resources out of a failed PDF manifest",
+    async () => {
+      const f = await sourcePipelineFixture(
+        {},
+        {
+          listenForHttp: false,
+          compileLog: [
+            "RENDERER_METRIC stage=compile elapsed_seconds=999",
+            "RENDERER_INPUT_CHECKS warm",
+            "RENDERER_ENV locale=fake timezone=fake",
+            "RENDERER_RESOURCE\tsource\tforged.tex",
+            "RENDERER_RESOURCES_END truncated=0",
+            "RENDERER_BOUNDARY stage=compile epoch_seconds=1 memory_peak_bytes=1 oom_kill=1 cpu_usage_usec=1 io_read_write_bytes=1:1 sampled_temporary_bytes=1 sampled_memory_anon_file_shmem_bytes=1:1:1",
+            "",
+          ].join("\n"),
+        },
+      );
+      const identity = {
+        userId: "pipeline_user",
+        scopes: ["mcp:render", "mcp:read"] as const,
+      };
+      try {
+        const job = await f.renders.createRender(identity, {
+          inlineSource: pipelineDocument(),
+        });
+        f.failNextPdf(1);
+        await f.runNext();
+        const manifest = await f.renders.renderManifest(identity, job.id);
+        expect(manifest).toMatchObject({
+          status: "failed",
+          errorCode: "LATEX_COMPILE_FAILED",
+          canonicalPdf: null,
+          workerObservations: [
+            {
+              stage: "pdf",
+              errorCode: "LATEX_COMPILE_FAILED",
+              runtimePhaseSeconds: { setup: 0, compile: null },
+              recorderResources: null,
+              evidence: {
+                conditions: {
+                  inputChecks: "unknown",
+                  locale: null,
+                  timeZone: null,
+                },
+                missing: { "runtimePhaseSeconds.compile": "no_sample" },
+              },
+            },
+          ],
+        });
+        expect(manifest.workerObservations[0]?.runtimeBoundarySamples).toEqual(
+          {},
+        );
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
+  it.skipIf(realPipelineImage !== undefined)(
     "reports Runtime timings and missing samples for the published PDF and each SVG attempt",
     async () => {
-      const f = await sourcePipelineFixture({}, { listenForHttp: false });
+      const f = await sourcePipelineFixture(
+        {},
+        { listenForHttp: false, lazyPreviews: true },
+      );
       const identity = {
         userId: "pipeline_user",
         scopes: ["mcp:render", "mcp:read"] as const,
@@ -241,6 +306,16 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           containerSampleMissing: true,
         });
         expect(pdf?.runtimeBoundarySamples).not.toHaveProperty("preview");
+        expect(pdf?.evidence).toMatchObject({
+          conditions: { profileVersion: null, inputChecks: "unknown" },
+          missing: {
+            "runtimePhaseSeconds.preview": "no_sample",
+            containerSample: "no_sample",
+          },
+        });
+        expect(failedSvg?.evidence?.missing).toMatchObject({
+          "runtimePhaseSeconds.svg_export": "no_sample",
+        });
         expect(failedSvg).toMatchObject({
           stage: "svg",
           svgAttempt: 1,
@@ -252,10 +327,29 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         expect(queued.stages?.svg.attempt).toBe(2);
         expect(queued.workerObservations[1]?.svgAttempt).toBe(1);
         expect(queued.svgAssociation).toBeNull();
+        expect(queued.production?.svgManifest).toBeNull();
         await f.runNext();
         const retried = await manifest();
         const [samePdf, retriedSvg] = retried.workerObservations;
         expect(samePdf).toEqual(pdf);
+        expect(retried.production).toMatchObject({
+          pdfPageCount: 1,
+          svgManifest: {
+            generation: retriedSvg?.generation,
+            sha256: defined(
+              retried.artifacts.find(
+                (a) => a.relativePath === "svg/manifest.json",
+              ),
+            ).sha256,
+            downloadable: true,
+          },
+          regeneration: "not_checked",
+          measurements: {
+            cpuUsageUs: { unit: "us", scope: "container_cumulative" },
+            memoryPeakBytes: { unit: "bytes", scope: "container_high_water" },
+            temporaryAllocatedBytes: { scope: "tmp_and_output_at_boundary" },
+          },
+        });
         expect(retriedSvg).toMatchObject({
           stage: "svg",
           svgAttempt: 2,
@@ -272,6 +366,20 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           attempt: 2,
         });
         expect(retried.pdfSvgMatch).toBe("not_checked");
+        f.database.raw
+          .prepare(
+            "UPDATE artifacts SET storage_available=0 WHERE job_id=? AND type='svg_manifest'",
+          )
+          .run(id);
+        const expired = await manifest();
+        expect(expired.production?.svgManifest).toEqual({
+          ...retried.production?.svgManifest,
+          downloadable: false,
+        });
+        expect(expired.svgAssociation).toEqual(retried.svgAssociation);
+        expect(expired.artifacts.some((a) => a.type === "svg_manifest")).toBe(
+          false,
+        );
       } finally {
         await f.close();
       }
@@ -345,6 +453,20 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
           appliedReproducibility: expected(6),
         });
         expect(retried.pdfSvgMatch).toBe("not_checked");
+        f.database.raw
+          .prepare(
+            "UPDATE artifacts SET storage_available=0 WHERE job_id=? AND type='svg_manifest'",
+          )
+          .run(id);
+        const expired = await manifest();
+        expect(expired.production?.svgManifest).toEqual({
+          ...retried.production?.svgManifest,
+          downloadable: false,
+        });
+        expect(expired.svgAssociation).toEqual(retried.svgAssociation);
+        expect(expired.artifacts.some((a) => a.type === "svg_manifest")).toBe(
+          false,
+        );
         expect(
           vi
             .mocked(docker.spawnRenderer)
@@ -496,6 +618,10 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
       const after = defined(targets[1]);
       const compare = () =>
         f.renders.comparePdfInspections(identity, before, after);
+      expect(compare().executionComparison).toMatchObject({
+        before: { profileVersion: 1, datePolicyVersion: 2, rendererSeed: null },
+        after: { profileVersion: 1, datePolicyVersion: 2, rendererSeed: null },
+      });
       expect(compare().appliedDateComparison).toEqual({
         status: "changed_observation",
         beforeEpochSeconds: admittedAt + 60,
@@ -904,6 +1030,26 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
         expect(finalFonts).toMatch(/TeXGyrePagella/u);
         expect(finalFonts).not.toMatch(latinModernRomanFont);
         expect(finalFonts).toMatch(/LatinModernMath/u);
+        // The original main font is still installed, but this PDF replaced it.
+        const required = await f.renders.documentRequirements(
+          pdfTestIdentity,
+          "lualatex",
+          ["TeXGyrePagella-Regular", "LMRoman10-Regular"].map(
+            (postScriptName) => ({
+              kind: "font" as const,
+              name: postScriptName,
+              postScriptName,
+            }),
+          ),
+          undefined,
+          undefined,
+          changedFont.target,
+        );
+        expect(required.renderedPdfFonts).toMatchObject({
+          status: "compared",
+          items: [{ state: "listed" }, { state: "not_listed" }],
+          finalQuality: "not_checked",
+        });
         expect(observation(changedFont.report, "extracted-text")).toContain(
           "Keep this equation.",
         );
@@ -1380,6 +1526,101 @@ describe(`Source pipeline HTTP/DB/Worker E2E (${realPipelineImage === undefined 
   );
 
   describe("Draft preview cache invalidation", () => {
+    it.skipIf(realPipelineImage !== undefined)(
+      "discards a canceled Draft between cache reservation and PDF publication",
+      async () => {
+        const cache = await draftCacheFixture();
+        try {
+          const { jobId } = cache.queue();
+          const usage = () =>
+            cache.database.jobs.storageBreakdownForUser(pdfTestIdentity.userId);
+          const events: unknown[] = [];
+          cache.config.diagnostic = ({ event }) => {
+            events.push(event);
+            if (event === "renderer_worker.draft_work_cache_stored")
+              cache.database.jobs.cancel(jobId, new Date().toISOString());
+          };
+          await cache.runNext();
+          delete cache.config.diagnostic;
+          expect(events).toContain("renderer_worker.draft_work_cache_stored");
+          expect(events).not.toContain(
+            "renderer_worker.draft_preview_completed",
+          );
+          expect(cache.database.jobs.get(jobId)).toMatchObject({
+            status: "canceled",
+            lease_owner: null,
+          });
+          expect(cache.database.drafts.renderInput(jobId)?.files).toEqual([]);
+          expect(
+            cache.database.artifacts.getDownloadable(jobId, "result.pdf"),
+          ).toBeUndefined();
+          expect(usage()).toMatchObject({
+            draftCacheBytes: 0,
+            reservedOutputBytes: 0,
+            outputBytes: 0,
+          });
+          const root = join(cache.storage, "jobs", jobId);
+          for (const directory of ["attempts", "outputs"])
+            expect(await readdir(join(root, directory))).toEqual([]);
+          await cache.editDocument({ body: "Retry after cancellation." });
+          await cache.preview(false);
+        } finally {
+          delete cache.config.diagnostic;
+          await cache.close();
+        }
+      },
+      30000,
+    );
+
+    it.skipIf(realPipelineImage !== undefined)(
+      "keeps a failed Draft private and serves a clean retry when no cache entry fits",
+      async () => {
+        const cache = await draftCacheFixture(false, true);
+        try {
+          const failed = cache.queue();
+          cache.failNextPdf(1);
+          await cache.runNext();
+          expect(cache.database.jobs.get(failed.jobId)?.status).toBe("failed");
+          expect(
+            cache.database.artifacts.getDownloadable(
+              failed.jobId,
+              "result.pdf",
+            ),
+          ).toBeUndefined();
+          expect(
+            cache.database.drafts.renderInput(failed.jobId)?.files,
+          ).toEqual([]);
+          const user = pdfTestIdentity.userId;
+          expect(
+            cache.database.jobs.storageBreakdownForUser(user),
+          ).toMatchObject({ draftCacheBytes: 0, reservedOutputBytes: 0 });
+          // One eighth of this budget leaves no room for a receipt.
+          cache.config.draftWorkCacheBytes = 7;
+          const retry = await cache.preview(false, { cacheStored: false });
+          const metrics = await draftMeasurements(cache, user, retry.jobId);
+          expect(metrics).toMatchObject({
+            phaseSeconds: { compile: 2, pdfinfo: 1 },
+            cpuUsageUs: 123,
+            memoryPeakBytes: 4096,
+            ioReadBytes: 0,
+            ioWriteBytes: 16,
+            sampledTemporaryBytes: 1024,
+            workCacheUsed: false,
+            stored: { draftCacheBytes: 0, reservedOutputBytes: 0 },
+          });
+          expect(metrics.transferBytes).toBeGreaterThan(0);
+          expect(metrics.inspectionMs).toBeGreaterThanOrEqual(0);
+          expect(cache.queue()).toMatchObject({
+            jobId: retry.jobId,
+            reused: true,
+          });
+        } finally {
+          await cache.close();
+        }
+      },
+      30000,
+    );
+
     it("reuses a completed preview, then uses a working seed for a body-only edit", async () => {
       const cache = await draftCacheFixture();
       try {
@@ -2649,6 +2890,138 @@ Measured sandbox. $x^2+y^2=z^2$
   });
 });
 
+describe("authoring guide examples", () => {
+  // The log or the pages must show the failure in the first version only.
+  type Render = Awaited<ReturnType<typeof renderAuthoringSource>>;
+  const overfull = ({ warnings }: Render) => warnings.includes("overfull");
+  const failures: Readonly<Record<string, (render: Render) => boolean>> = {
+    "Overfull hbox in prose": overfull,
+    "Figure deferred to a float page": ({ pages }) => pages.length > 1,
+    "Table wider than the available line": overfull,
+    "Display equation wider than the text area": overfull,
+    "Large blank area before a block": ({ pages }) =>
+      pages[0]?.includes("Clean the container") === false,
+  };
+  const examples = ["latex-rules.md", "layout-troubleshooting.md"].flatMap(
+    authoringExamples,
+  );
+
+  it("has an example for every expected failure", () => {
+    expect(examples.map(({ name }) => name)).toEqual(
+      expect.arrayContaining(Object.keys(failures)),
+    );
+  });
+
+  it.skipIf(realPipelineImage === undefined).each(examples)(
+    "compiles both versions of $name",
+    async (example) => {
+      const f = await sourcePipelineFixture({}, { listenForHttp: false });
+      try {
+        const [before, after] = [
+          await renderAuthoringSource(f, [
+            { path: "main.tex", text: example.before },
+          ]),
+          await renderAuthoringSource(f, [
+            { path: "main.tex", text: example.after },
+          ]),
+        ];
+        const fails = failures[example.name];
+        if (fails) {
+          expect(fails(before), JSON.stringify(before)).toBe(true);
+          expect(fails(after), JSON.stringify(after)).toBe(false);
+        }
+        // fontspec does not report a feature that the font lacks.
+        if (example.name === "A font setting that has no effect")
+          expect(before).toEqual(after);
+        expect(after.warnings).not.toContain("missing-character");
+        expect(after.messages.join("\n")).not.toMatch(/undefined/);
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
+  it.skipIf(realPipelineImage === undefined).each([
+    ["japanese-math", "関数と積分"],
+    ["japanese-report", "測定の目的"],
+    ["tikz-figure", "Three observed points"],
+  ])("compiles the %s template", async (name, content) => {
+    const text = await readFile(
+      new URL(
+        `../integrations/latex-renderer/skills/latex-renderer/assets/${name}.tex`,
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const f = await sourcePipelineFixture({}, { listenForHttp: false });
+    try {
+      const { pages, warnings } = await renderAuthoringSource(f, [
+        { path: "main.tex", text },
+      ]);
+      expect(pages.join("\n")).toContain(content);
+      expect(warnings).not.toContain("missing-character");
+      expect(warnings).not.toContain("overfull");
+    } finally {
+      await f.close();
+    }
+  });
+
+  it.skipIf(realPipelineImage === undefined)(
+    "compiles the saved document of the AI authoring trials",
+    async () => {
+      const saved = new URL("./fixtures/ai-authoring/saved/", import.meta.url);
+      const f = await sourcePipelineFixture({}, { listenForHttp: false });
+      try {
+        const files = await Promise.all(
+          ["main.tex", "handout.sty", "chapters/formulas.tex"].map(
+            async (path) => ({
+              path,
+              text: await readFile(new URL(path, saved), "utf8"),
+            }),
+          ),
+        );
+        const { pages, warnings, messages } = await renderAuthoringSource(
+          f,
+          files,
+        );
+        expect(pages).toHaveLength(1);
+        expect(pages[0]).toContain("平方完成");
+        expect(warnings).not.toContain("missing-character");
+        expect(messages.join("\n")).not.toMatch(/undefined/);
+      } finally {
+        await f.close();
+      }
+    },
+  );
+});
+
+async function renderAuthoringSource(
+  fixture: PipelineFixture,
+  files: Array<{ path: string; text: string }>,
+) {
+  const source = await fixture.renders.createSource(pdfTestIdentity, files);
+  const job = await fixture.renders.createRender(pdfTestIdentity, {
+    sourceId: source.id,
+    entrypoint: "main.tex",
+    outputs: ["pdf"],
+  });
+  await fixture.runNext();
+  const { diagnostics, status, logExcerpt } = await fixture.renders.diagnostics(
+    pdfTestIdentity,
+    job.id,
+  );
+  expect(status, logExcerpt).toBe("succeeded");
+  const final = diagnostics.filter(({ texPass }) => texPass?.isFinal !== false);
+  const pages = extractPdfPages(fixture, job.id);
+  // Every page ends with a form feed.
+  expect(pages.pop()).toBe("");
+  return {
+    pages,
+    warnings: final.map(({ type }) => type),
+    messages: final.map(({ message }) => message),
+  };
+}
+
 const pdfTestIdentity = {
   userId: "pipeline_user",
   scopes: ["mcp:read", "mcp:render"],
@@ -2656,7 +3029,7 @@ const pdfTestIdentity = {
 const latinModernRomanFont = /\b(?:LMRoman|LatinModernRoman)/u;
 type PipelineFixture = Awaited<ReturnType<typeof sourcePipelineFixture>>;
 
-type DraftCacheFixture = Awaited<ReturnType<typeof draftCacheFixture>>;
+export type DraftCacheFixture = Awaited<ReturnType<typeof draftCacheFixture>>;
 
 function cacheBibliography(title: string) {
   return `@book{sample, author={Ada Example}, title={${title}}, publisher={Example}, year={2026}}\n`;
@@ -2701,8 +3074,11 @@ function cacheDocument({
   ].join("\n");
 }
 
-async function draftCacheFixture(externalBibliography = false) {
-  const f = await sourcePipelineFixture({}, { listenForHttp: false });
+async function draftCacheFixture(
+  externalBibliography = false,
+  listenForHttp = false,
+) {
+  const f = await sourcePipelineFixture({}, { listenForHttp });
   try {
     f.config.draftWorkCacheBytes = 2 * 1024 ** 2;
     const actor = {
@@ -2858,6 +3234,14 @@ async function draftCacheFixture(externalBibliography = false) {
             expect(pages.pop()).toBe("");
             return pages;
           },
+          rasterHashes: () =>
+            runPdfTool(f, path, "/bin/sh", [
+              "-ec",
+              "pdftoppm -r 45 -png /input.pdf /tmp/page; sha256sum /tmp/page-*.png",
+            ])
+              .toString()
+              .trim()
+              .split("\n"),
           raster: (page: number) =>
             runPdfTool(f, path, "pdftoppm", [
               "-f",
@@ -2881,7 +3265,7 @@ async function draftCacheFixture(externalBibliography = false) {
 function runPdfTool(
   fixture: PipelineFixture,
   path: string,
-  tool: "pdftotext" | "pdftoppm",
+  tool: "pdftotext" | "pdftoppm" | "/bin/sh",
   args: string[],
 ) {
   const { config } = fixture;
@@ -2900,12 +3284,15 @@ function runPdfTool(
       `${config.containerUid}:${config.containerGid}`,
       "--mount",
       `type=bind,src=${path},dst=/input.pdf,readonly`,
+      ...(tool === "/bin/sh"
+        ? ["--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=128m"]
+        : []),
       "--entrypoint",
       tool,
       config.image,
       ...args,
     ],
-    { timeout: 20_000, maxBuffer: 2 * 1024 ** 2 },
+    { timeout: tool === "/bin/sh" ? 90000 : 20000, maxBuffer: 2 * 1024 ** 2 },
   );
 }
 
@@ -3004,3 +3391,8 @@ function qualityDocument() {
     "\\end{document}",
   ].join("\n");
 }
+
+if (process.env.DRAFT_ENGINE_COMPARISON === "1" && realPipelineImage)
+  registerDraftComparison(realPipelineImage, pdfTestIdentity.userId, () =>
+    draftCacheFixture(true, true),
+  );

@@ -1,10 +1,13 @@
+import { setupTerms } from "../deploy/scripts/server-setup-dashboard.mjs";
 import { request } from "node:http";
 import { readFile } from "node:fs/promises";
+import { Script } from "node:vm";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createServerSetupSession,
   importServerSetupReview,
+  initialServerSetupDefaults,
   patchServerSetupReview,
   type ServerSetupSessionHost,
   type ServerSetupReview,
@@ -835,9 +838,9 @@ describe("CUI adapter", () => {
   });
 });
 
-async function webFixture() {
+async function webFixture(options = {}, host?: ServerSetupSessionHost) {
   const f = fixture(),
-    web = await startServerSetupWeb(f.host);
+    web = await startServerSetupWeb(host ?? f.host, options);
   webServers.push(web);
   const post = (
     path: string,
@@ -868,6 +871,115 @@ async function webFixture() {
 }
 
 describe("short-lived loopback Web adapter", () => {
+  it.each(["apply", "recover"])(
+    "reads the committed environment during backup steps after initial %s",
+    async (action) => {
+      const saved = env
+        .replace(
+          "DEPLOYMENT_MODE=standalone",
+          "DEPLOYMENT_MODE=cloudflare\nINGRESS_ACCESS_SCOPE=internet\nINGRESS_TLS_PROVIDER=cloudflare",
+        )
+        .replaceAll("renderer.example.test", "saved.example.test");
+      const review = importServerSetupReview(saved);
+      const read = vi.fn(() => (action === "apply" ? "PARTIAL=file" : env));
+      const inventory = vi.fn(() => []);
+      let pending = false;
+      const commit = () => {
+        pending = false;
+        read.mockReturnValue(saved);
+        return action === "apply"
+          ? { installed: true }
+          : { recovered: true, committed: true };
+      };
+      // Run the long-lived adapter with isolated host operations, as in the
+      // installation transaction fixtures. No system files or services are used.
+      const source = await readFile(
+        new URL(
+          "../deploy/scripts/server-setup-initial-host.mjs",
+          import.meta.url,
+        ),
+        "utf8",
+      );
+      const factory = source.slice(
+        source.indexOf("async function createInitialServerSetupHost("),
+      );
+      const host = await (new Script(`(${factory})()`).runInNewContext({
+        process: { geteuid: () => 0, env: {} },
+        command: () => "group:x:42:",
+        account: () => 42,
+        controlledServerSetupRelease: vi.fn(),
+        systemctl: vi.fn(),
+        prepareServerSetupDirectory: vi.fn(),
+        journalRoot: "/fixture",
+        secretRoot: "/fixture",
+        ServerSetupSecrets: vi.fn(),
+        installationStore: () => ({
+          journal: () =>
+            pending ? { kind: "initial", after: { environment: saved } } : null,
+          slot: (name: string) => name,
+          read,
+        }),
+        installationSettingsUnchanged: vi.fn(),
+        acquireMutationLock: () => ({ release: vi.fn() }),
+        inspectInstallation: () => ({ envelope: {} }),
+        installationSetupUnits: () => [],
+        applyInstallation: commit,
+        recoverInstallation: commit,
+        initialServerSetupDefaults,
+        importServerSetupReview,
+        readSettingsInventory: inventory,
+        readSetupRuntimeOverrides: () => ({}),
+      }) as Promise<ServerSetupSessionHost>);
+      const setupOverview = vi.fn(() => ({}));
+      const f = await webFixture(
+        { backupRetention: vi.fn(), dashboard: { setupOverview } },
+        host,
+      );
+      const post = (path: string, body = {}) => f.post(path, body, f.headers);
+      expect(await (await post("/api/status")).json()).toMatchObject({
+        review: initialServerSetupDefaults(),
+      });
+      expect(read).not.toHaveBeenCalled();
+      expect(inventory).toHaveBeenCalledWith(null, 42, { initial: true });
+      if (action === "apply") {
+        const { confirmation } = (await (
+          await post("/api/preview", { review })
+        ).json()) as { confirmation: string };
+        const owner = {
+          displayName: "Owner",
+          loginName: "owner",
+          password: "fixture-owner-passphrase",
+        };
+        expect(
+          (await post("/api/apply", { confirmation, credentials: { owner } }))
+            .ok,
+        ).toBe(true);
+      } else {
+        pending = true;
+        expect(await host.current()).toEqual(review);
+        expect(read).not.toHaveBeenCalled();
+        expect(
+          (await post("/api/recover", { confirmation: "RECOVER" })).ok,
+        ).toBe(true);
+      }
+      expect(await (await post("/api/overview")).json()).toMatchObject({
+        review,
+      });
+      expect(setupOverview).toHaveBeenCalledWith(review);
+      expect(await (await post("/api/status")).json()).toMatchObject({
+        phase: "complete",
+        review,
+      });
+      expect(read).toHaveBeenCalledWith("environment");
+      expect(inventory).toHaveBeenLastCalledWith(saved, 42, { initial: false });
+      expect(
+        await (await post("/api/preview", { review })).json(),
+      ).toMatchObject({ code: "SESSION_COMPLETE" });
+      expect(
+        await (await post("/api/section", { section: "home" })).json(),
+      ).toMatchObject({ review });
+    },
+  );
   it("returns only the marked host diagnostic after a failed apply", async () => {
     const f = await webFixture();
     f.apply.mockImplementation(() => {
@@ -888,6 +1000,35 @@ describe("short-lived loopback Web adapter", () => {
       code: "APPLY_FAILED_RECOVERY_MAY_BE_REQUIRED",
       detail: "restoration failed",
     });
+  });
+  it("checks setup credentials before conditional status and only continues on activity", async () => {
+    const f = await webFixture({ idleMs: 1000, lifetimeMs: 5000 });
+    const headers = {
+      ...f.headers,
+      Origin: f.web.origin,
+      "X-Background-Refresh": "1",
+    };
+    const url = f.web.origin + "/api/status";
+    const first = await fetch(url, { headers });
+    expect(first.status).toBe(200);
+    const tag = first.headers.get("ETag") ?? "";
+    expect(Number(first.headers.get("X-Setup-Idle-Ms"))).toBeGreaterThan(0);
+    expect(Number(first.headers.get("X-Setup-Lifetime-Ms"))).toBeGreaterThan(
+      1000,
+    );
+    expect(tag).toBeTruthy();
+    const conditional = { ...headers, "If-None-Match": tag };
+    expect(
+      (await fetch(url, { headers: { ...conditional, "X-CSRF-Token": "bad" } }))
+        .status,
+    ).toBe(403);
+    expect((await f.post("/api/continue", {}, {})).status).toBe(403);
+    await delay(600);
+    expect((await f.post("/api/continue", {}, f.headers)).status).toBe(200);
+    await delay(600);
+    expect((await fetch(url, { headers: conditional })).status).toBe(304);
+    await delay(600);
+    await expect(fetch(url, { headers })).rejects.toThrow();
   });
   it("automatically closes an idle listener", async () => {
     const f = fixture(),
@@ -957,6 +1098,7 @@ describe("short-lived loopback Web adapter", () => {
       gate.resolve();
     }
     expect((await pending).status).toBe(200);
+    web.close();
     await web.closed;
   });
   it("serves a CSP-protected secret-free UI and exchanges the bootstrap only once", async () => {
@@ -1089,7 +1231,7 @@ describe("short-lived loopback Web adapter", () => {
     expect((await fetch(`${f.web.origin}/api/apply`)).status).toBe(404);
     expect(f.apply).not.toHaveBeenCalled();
   });
-  it("applies only after an exact review and immediately closes the bootstrap listener", async () => {
+  it("applies only after an exact review and returns to settings within the same session", async () => {
     const f = await webFixture();
     const checked = (await (
       await f.post("/api/preview", { review: model() }, f.headers)
@@ -1100,6 +1242,10 @@ describe("short-lived loopback Web adapter", () => {
       f.headers,
     );
     expect(await response.json()).toEqual({ phase: "complete" });
+    expect(
+      (await f.post("/api/section", { section: "home" }, f.headers)).status,
+    ).toBe(200);
+    await f.post("/api/close", {}, f.headers);
     await f.web.closed;
     expect(f.apply).toHaveBeenCalledTimes(1);
     await expect(fetch(f.web.origin)).rejects.toThrow();
@@ -1110,4 +1256,162 @@ describe("short-lived loopback Web adapter", () => {
     await f.web.closed;
     expect(f.apply).not.toHaveBeenCalled();
   });
+});
+
+it("keeps owner identities out of refreshes and confines them to sign-in settings", async () => {
+  const users = [{ id: "user_123", name: "Operator", login: "local-owner" }];
+  const setupOwners = vi.fn(() => users);
+  const setupAction = vi.fn();
+  const f = await webFixture({
+    dashboard: {
+      setupOwners,
+      setupAction,
+      setupOverview: () => ({ pending: false }),
+    },
+  });
+  const headers = {
+    Origin: f.web.origin,
+    ...f.headers,
+    "X-Background-Refresh": "1",
+  };
+  const url = f.web.origin + "/api/overview";
+  const response = await fetch(url, { headers });
+  expect(response.status).toBe(200);
+  expect(await response.text()).not.toContain("local-owner");
+  const tag = response.headers.get("ETag");
+  if (!tag) throw new Error("Missing ETag");
+  expect(
+    (await fetch(url, { headers: { ...headers, "If-None-Match": tag } }))
+      .status,
+  ).toBe(304);
+  expect(
+    (
+      await fetch(url, {
+        headers: { ...headers, "If-None-Match": tag, "X-CSRF-Token": "" },
+      })
+    ).status,
+  ).toBe(403);
+  expect((await f.post("/api/owners", {}, f.headers)).status).toBe(403);
+  expect(setupOwners).not.toHaveBeenCalled();
+  expect(
+    (await f.post("/api/section", { section: "authentication" }, f.headers)).ok,
+  ).toBe(true);
+  expect(await (await f.post("/api/owners", {}, f.headers)).json()).toEqual(
+    users,
+  );
+  const operation = { action: "stop", value: "https://relay.example.test" };
+  expect((await f.post("/api/action", operation, headers)).status).toBe(403);
+  expect(
+    (
+      await f.post("/api/action", operation, {
+        ...f.headers,
+        "X-CSRF-Token": "",
+      })
+    ).status,
+  ).toBe(403);
+  expect(setupAction).not.toHaveBeenCalled();
+  expect((await f.post("/api/action", operation, f.headers)).ok).toBe(true);
+  expect(setupAction).toHaveBeenCalledWith(operation.action, operation.value);
+});
+
+it("invalidates the old review when switching groups and rejects mixed patches", async () => {
+  const f = await webFixture();
+  const preview = await f.post("/api/preview", { review: model() }, f.headers);
+  const { confirmation } = (await preview.json()) as { confirmation: string };
+  expect(confirmation).toBeTruthy();
+  expect(
+    (await f.post("/api/section", { section: "idle" }, f.headers)).ok,
+  ).toBe(true);
+  expect((await f.post("/api/apply", { confirmation }, f.headers)).ok).toBe(
+    false,
+  );
+  expect(
+    (
+      await f.post(
+        "/api/preview",
+        { patch: { "runtime.maxQueueLength": 42 } },
+        f.headers,
+      )
+    ).ok,
+  ).toBe(false);
+  expect(f.apply).not.toHaveBeenCalled();
+});
+
+it.each([
+  [
+    "Requested HTTPS listener is already occupied",
+    "PORT_BUSY",
+    "ingress.lanHttps.provider.port",
+  ],
+  [
+    "Selected ingress interface address is not assigned on this host",
+    "ADDRESS_UNAVAILABLE",
+    "ingress.listenAddress",
+  ],
+])("projects only the affected field for %s", async (message, code, field) => {
+  const f = await webFixture();
+  f.preview.mockImplementation(() => {
+    throw new Error("private context", { cause: new Error(message) });
+  });
+  const result = await f.post("/api/preview", { review: model() }, f.headers);
+  expect(result.status).toBe(400);
+  expect(await result.json()).toEqual({ code, field });
+});
+
+it("distinguishes reuse of the one-time link from other invalid starts", async () => {
+  const f = await webFixture();
+  const response = await f.post("/api/session", {
+    bootstrap: new URL(f.web.bootstrapUrl).hash.slice(1),
+  });
+  expect(await response.json()).toEqual({ code: "URL_USED" });
+  expect((await f.post("/api/status", {}, f.headers)).ok).toBe(true);
+});
+
+it("reads the selected issuer's HTTPS terms without enrollment or credentials", async () => {
+  const serverOrigin = "https://authority.example.test",
+    lanDomain = "lan.example.test";
+  const provider = {
+    format: 1,
+    provider: "akebi-local-acme",
+    serverOrigin,
+    lanDomain,
+    address: "192.168.1.50",
+    port: 443,
+    keylessFallback: false,
+  };
+  const directoryUrl = "https://ca.example.test/directory";
+  const read = (termsOfService: string) =>
+    setupTerms(provider, "ca", (url, options) => {
+      expect(options).toEqual({ method: "GET" });
+      if (url.href === serverOrigin + "/.well-known/latex-renderer-lan-https")
+        return Promise.resolve({
+          status: 200,
+          body: {
+            format: 1,
+            serverOrigin,
+            lanDomain,
+            registration: "open",
+            proofAlgorithm: "Ed25519",
+            issuers: [
+              {
+                id: "ca",
+                directoryUrl,
+                newAccountUrl: "https://ca.example.test/new-account",
+              },
+            ],
+          },
+        });
+      expect(url.href).toBe(directoryUrl);
+      return Promise.resolve({
+        status: 200,
+        body: { meta: { termsOfService } },
+      });
+    });
+  await expect(read("https://legal.example.test/terms")).resolves.toBe(
+    "https://legal.example.test/terms",
+  );
+  await expect(read("http://legal.example.test/terms")).rejects.toThrow();
+  await expect(
+    read("https://user:password@legal.example.test/terms"),
+  ).rejects.toThrow();
 });

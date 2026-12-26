@@ -1,4 +1,6 @@
 import type { AdminMessage } from "../../admin-messages.js";
+import { dailyHeader, watchDaily, requireElement, busyField } from "./view.js";
+import { jobTable, jobNames, isJobRow } from "./jobs.js";
 import { reverseProxyWarning } from "./reverse-proxy-warning.js";
 import { workerUnavailableLabel } from "./worker-status.js";
 
@@ -54,14 +56,6 @@ const workerLabels: Readonly<Record<string, AdminMessage>> = {
   starting: "starting",
   unavailable: "unavailable",
 };
-const active = new Set([
-  "reserved",
-  "uploading",
-  "queued",
-  "validating",
-  "running",
-]);
-
 export function createDashboard(view: DashboardView) {
   const { adminMessage: t, esc, request } = view;
 
@@ -82,84 +76,108 @@ export function createDashboard(view: DashboardView) {
       request("/jobs?pageSize=20"),
       request("/users?pageSize=1"),
     ]);
-    const status = object(statusInput),
-      jobs = object(jobsInput),
-      users = object(usersInput);
-    if (
-      !status ||
-      !jobs ||
-      !users ||
-      !Array.isArray(jobs.items) ||
-      !Array.isArray(users.items)
-    )
-      throw new Error(t("theServerReturnedAnInvalidResponse"));
-    const rendering = object(status.rendering);
-    const workerState =
-      typeof rendering?.state === "string" &&
-      Object.hasOwn(workerLabels, rendering.state)
-        ? rendering.state
-        : status.worker;
-    const workerLabel =
-      workerUnavailableLabel(rendering?.state, rendering?.reason, t) ??
-      label(workerState, workerLabels);
-    const httpServices = object(status.httpServices);
-    const activeCount = rows(status.jobs).reduce((sum, row) => {
-      if (typeof row.status !== "string" || !active.has(row.status)) return sum;
-      const count =
-        typeof row.count === "number" || typeof row.count === "string"
-          ? Number(row.count)
-          : 0;
-      return sum + (Number.isFinite(count) ? count : 0);
-    }, 0);
-    const healthy =
-      status.writeEnabled === true &&
-      status.maintenance === "normal" &&
-      status.worker === "running" &&
-      rendering?.operational !== false &&
-      !(
-        httpServices?.managed === true &&
-        rows(httpServices.services).some((row) => row.state === "unavailable")
-      );
-    const recent = rows(jobs.items)
-      .filter(
-        (row): row is JobRow =>
-          typeof row.id === "string" &&
-          typeof row.status === "string" &&
-          typeof row.created_at === "string",
-      )
-      .slice(0, 20);
-    const jobsCount = new Intl.NumberFormat(view.locale).format(
-      typeof jobs.total === "number" ? jobs.total : jobs.items.length,
+    const out = view.out as HTMLElement;
+    dailyHeader(out);
+    const read = (value: unknown) => {
+      const page = object(value);
+      if (!page || !Array.isArray(page.items))
+        throw new Error(t("theServerReturnedAnInvalidResponse"));
+      return {
+        items: page.items as unknown[],
+        count: typeof page.total === "number" ? page.total : page.items.length,
+      };
+    };
+    const jobs = read(jobsInput),
+      users = read(usersInput);
+    const recent = jobTable(t, jobs.items.filter(isJobRow), view.locale);
+    const names = jobNames(request, out);
+    let lastStatus = statusInput,
+      stale = "";
+    function health(input: unknown) {
+      const status = object(input);
+      if (!status) throw new Error(t("theServerReturnedAnInvalidResponse"));
+      const rendering = object(status.rendering);
+      const workerState =
+        typeof rendering?.state === "string" &&
+        Object.hasOwn(workerLabels, rendering.state)
+          ? rendering.state
+          : status.worker;
+      const workerLabel =
+        workerUnavailableLabel(rendering?.state, rendering?.reason, t) ??
+        label(workerState, workerLabels);
+      const httpServices = object(status.httpServices);
+      const count = (key: string) =>
+        rows(status.jobs).find((row) => row.status === key)?.count ?? 0;
+      const proxy = reverseProxyWarning(view, status.reverseProxyWarning);
+      const healthy =
+        status.writeEnabled === true &&
+        status.maintenance === "normal" &&
+        status.worker === "running" &&
+        rendering?.operational !== false &&
+        !(
+          httpServices?.managed === true &&
+          rows(httpServices.services).some((row) => row.state === "unavailable")
+        );
+      const ok = healthy && !proxy;
+      const maintenance = label(status.maintenance, maintenanceLabels);
+      const alerts = healthy
+        ? ""
+        : `<ul class="alerts"><li data-icon="warning"><div><strong>${esc(t("needsAttention"))}</strong><dl class="kv"><dt>${esc(t("maintenance"))}</dt><dd>${esc(maintenance)}</dd><dt>${esc(t("worker"))}</dt><dd>${esc(workerLabel)}</dd></dl></div><a class="btn" href="/admin/system/">${esc(t("viewStatusAndSettings"))}</a></li></ul>`;
+      return `${alerts}${proxy}<div class="counts">${ok ? `<span data-icon="${stale ? "info" : "success"}" class="state big"><span>${esc(stale ? t("dailyHealthyAt", { time: stale }) : t("dailyHealthy"))}</span></span>` : ""}<a href="/admin/jobs/?status=running">${esc(t("dailyRunning"))} ${esc(count("running"))}</a><a href="/admin/jobs/?status=queued">${esc(t("queued"))} ${esc(count("queued"))}</a><a class="less" href="/admin/jobs/">${esc(t("jobs"))} ${jobs.count}</a><a class="less" href="/admin/users/">${esc(t("users"))} ${users.count}</a><a class="last" href="/admin/system/">${esc(t("systemStatus"))}</a></div>`;
+    }
+    out.innerHTML = `<div id="dashboard-status">${health(lastStatus)}</div><section class="sec"><div class="sec-head"><h2>${esc(t("recentJobs"))}</h2><a class="small" href="/admin/jobs/">${esc(t("dailyAllJobs"))}</a></div>${recent.html}</section>`;
+    if (!("ownerDocument" in out)) return;
+    void names();
+    const summary = requireElement<HTMLElement>(out, "#dashboard-status");
+    const update = () => {
+      const html = health(lastStatus);
+      if (busyField(summary)) return false;
+      if (summary.innerHTML !== html) summary.innerHTML = html;
+      return true;
+    };
+    watchDaily(
+      out,
+      t,
+      {
+        mode: "overview",
+        sources: [
+          {
+            url: "/admin/api/v1/system/status",
+            change(value) {
+              health(value);
+              lastStatus = value;
+              return update();
+            },
+          },
+          {
+            url: "/admin/api/v1/jobs?pageSize=20",
+            change(value) {
+              const page = read(value);
+              jobs.count = page.count;
+              const applied = recent.update(page.items.filter(isJobRow));
+              void names();
+              return update() && applied;
+            },
+          },
+          {
+            url: "/admin/api/v1/users?pageSize=1",
+            change(value) {
+              users.count = read(value).count;
+              return update();
+            },
+          },
+        ],
+      },
+      (event) => {
+        stale =
+          event.state === "fresh" || event.state === "recovered"
+            ? ""
+            : new Date(event.lastSuccess ?? Date.now()).toLocaleTimeString(
+                view.locale,
+              );
+        update();
+      },
     );
-    const usersCount =
-      typeof users.total === "number" ? users.total : users.items.length;
-    view.out.innerHTML =
-      reverseProxyWarning(view, status.reverseProxyWarning) +
-      `<div class="grid">
-<article class="card"><h2>${esc(t("users"))}</h2><p>${esc(t("itemCount", { count: usersCount }))}</p><a href="/admin/users/">${esc(t("manage"))}</a></article>
-<article class="card"><h2>${esc(t("jobs"))}</h2><p>${esc(t("itemCount", { count: jobsCount }))}</p><p class="muted">${esc(t("runningOrQueuedCount", { count: activeCount }))}</p><a href="/admin/jobs/">${esc(t("review"))}</a></article>
-<article class="card"><h2>${esc(t("systemStatus"))}</h2><p><span class="status ${healthy ? "active" : "failed"}">${esc(t(healthy ? "healthy" : "needsAttention"))}</span></p>
-<dl class="summary-grid"><div><dt>${esc(t("maintenance"))}</dt><dd>${esc(label(status.maintenance, maintenanceLabels))}</dd></div>
-<div><dt>${esc(t("worker"))}</dt><dd>${esc(workerLabel)}</dd></div>
-<div><dt>${esc(t("writes"))}</dt><dd>${esc(t(status.writeEnabled === true ? "enabled" : "paused"))}</dd></div></dl>
-<a href="/admin/system/">${esc(t("viewStatusAndSettings"))}</a></article></div>` +
-      view.section(
-        t("recentJobs"),
-        view.table(
-          recent,
-          [
-            ["ID", "id"],
-            [t("status"), (row) => view.jobLabel(row.status)],
-            [t("created"), (row) => view.fmt(row.created_at)],
-          ],
-          (row) =>
-            `<button class="secondary" data-detail="${esc(row.id)}">${esc(t("details"))}</button>`,
-        ),
-      );
-    view.bindAction("[data-detail]", (button) => {
-      const row = recent.find(({ id }) => id === button.dataset.detail);
-      if (row) view.details(row, t("jobDetails"));
-    });
   }
   return { dashboard };
 }

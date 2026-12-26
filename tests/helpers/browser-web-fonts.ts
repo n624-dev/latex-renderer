@@ -1,7 +1,16 @@
+import { publicIcons } from "../../apps/admin-web/src/assets/icons.js";
+import { favicon } from "../../apps/admin-web/src/favicon.js";
 import type { Page } from "playwright";
 import { webFontAsset } from "../../apps/admin-web/src/assets/font-assets.js";
 
 export async function routeWebFonts(page: Page, origin: string): Promise<void> {
+  await page.route(origin + "/favicon.svg", (route) =>
+    route.fulfill({ contentType: "image/svg+xml", body: favicon }),
+  );
+  for (const asset of publicIcons)
+    await page.route(origin + "/" + asset.path, (route) =>
+      route.fulfill({ contentType: asset.type, body: asset.content }),
+    );
   const prefix = "/assets/fonts/";
   await page.route(
     (url) => url.origin === origin && url.pathname.startsWith(prefix),

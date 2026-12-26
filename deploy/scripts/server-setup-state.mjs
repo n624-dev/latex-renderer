@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { lstatSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import {
+  isLegacyOrphanDefault,
   resolveSettingDefinition,
   runtimeSettingKeys,
   runtimeSettingDefinitions,
@@ -77,14 +78,14 @@ export async function readSetupRuntimeOverrides(
   const rows = readSetupDatabase(path, (db) =>
     db
       .prepare(
-        `SELECT key, value_json FROM system_settings WHERE key IN (${overrideKeys.map(() => "?").join(",")})`,
+        `SELECT * FROM system_settings WHERE key IN (${overrideKeys.map(() => "?").join(",")})`,
       )
       .all(...overrideKeys),
   );
   return Object.fromEntries(
     overrideKeys.flatMap((key) => {
       const row = rows.find((item) => item.key === key);
-      if (!row) return [];
+      if (!row || isLegacyOrphanDefault(row)) return [];
       const setting = resolveSettingDefinition(key, definitions[key], row);
       return [[setting.environment, setting.value]];
     }),

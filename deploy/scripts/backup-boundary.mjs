@@ -5,12 +5,53 @@ export { openStorageFile as openBackupFile } from "../../packages/database/src/s
 const finalOutputPath =
   /^jobs\/job_[a-f0-9]{32}\/(?:output|outputs\/[1-9][0-9]*)\/(?:result\.pdf|svg\/(?:manifest\.json|objects\/(?:math|tikz)-[0-9]{6}\.svg))$/;
 const backupFilePath =
-  /^(?:manifest\.json|renderer\.sqlite3|project-sources\/source_[a-f0-9]{32}\/source\.zip)$/;
+  /^(?:manifest\.json|renderer\.sqlite3|fonts\/[a-f0-9]{64}|project-sources\/source_[a-f0-9]{32}\/source\.zip)$/;
 const maxArchiveEntries = 1_000_000;
 
-export const availableUnbackedArtifactSql = `a.storage_available=1 AND NOT EXISTS (
-  SELECT 1 FROM project_final_output_matches f WHERE f.job_id=a.job_id AND f.id=a.id
-)`;
+function hasKeptJobs(database) {
+  return database
+    .prepare("SELECT 1 FROM sqlite_schema WHERE name='project_kept_jobs'")
+    .get();
+}
+
+export function availableUnbackedArtifactSql(database) {
+  return `a.storage_available=1 AND NOT EXISTS (
+    SELECT 1 FROM project_final_output_matches f WHERE f.job_id=a.job_id AND f.id=a.id
+  )${
+    hasKeptJobs(database)
+      ? ` AND NOT EXISTS (
+    SELECT 1 FROM project_kept_output_matches k WHERE k.job_id=a.job_id AND k.id=a.id
+  )`
+      : ""
+  }`;
+}
+
+export function fontBackupRows(database) {
+  if (
+    !database
+      .prepare(
+        "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='font_versions'",
+      )
+      .get()
+  )
+    return [];
+  return database
+    .prepare(
+      `SELECT DISTINCT sha256,size FROM font_versions
+    WHERE state IN ('ready','disabled') ORDER BY sha256`,
+    )
+    .all()
+    .map(({ sha256, size }) => {
+      if (
+        typeof sha256 !== "string" ||
+        !/^[a-f0-9]{64}$/.test(sha256) ||
+        !Number.isSafeInteger(size) ||
+        size <= 0
+      )
+        throw new Error("Font backup metadata is invalid");
+      return { sha256, size, storagePath: `fonts/${sha256}` };
+    });
+}
 
 export function projectFinalArtifactRows(database) {
   if (
@@ -21,14 +62,40 @@ export function projectFinalArtifactRows(database) {
       .get()
   )
     return [];
+  const finals = retainedRows(database, false);
+  if (!hasKeptJobs(database)) return finals;
+  // Validate both snapshots, but copy and charge a shared generation once.
+  const finalJobs = new Set(finals.map(({ jobId }) => jobId));
+  return finals.concat(
+    retainedRows(database, true).filter(({ jobId }) => !finalJobs.has(jobId)),
+  );
+}
+
+function retainedRows(database, kept) {
+  const jobs = kept ? "project_kept_jobs" : "project_final_versions";
+  const files = kept
+    ? "project_kept_artifacts"
+    : "project_final_version_artifacts";
+  const matches = kept
+    ? "project_kept_output_matches"
+    : "project_final_output_matches";
+  const link = kept ? "s.job_id=f.job_id" : "s.project_id=f.project_id";
   const invalid = database
     .prepare(
-      `SELECT f.project_id FROM project_final_versions f
-    WHERE NOT EXISTS (SELECT 1 FROM project_final_version_artifacts s
-      WHERE s.project_id=f.project_id AND s.type='pdf' AND s.relative_path='result.pdf')
+      `SELECT f.project_id FROM ${jobs} f
+    WHERE NOT EXISTS (
+      SELECT 1 FROM jobs j JOIN project_revisions r ON r.id=j.project_revision_id
+      JOIN projects p ON p.id=r.project_id JOIN sources src ON src.id=r.source_id
+      WHERE j.id=f.job_id AND p.id=f.project_id AND p.deleted_at IS NULL
+        AND j.user_id=p.owner_user_id AND src.owner_user_id=j.user_id
+        AND j.source_id=src.id AND j.source_sha256=src.sha256 AND j.source_size=src.size
+        AND src.status='ready' AND j.entrypoint=r.entrypoint AND j.engine=r.engine
+        AND j.deletion_status='retained')
+    OR NOT EXISTS (SELECT 1 FROM ${files} s
+      WHERE ${link} AND s.type='pdf' AND s.relative_path='result.pdf')
     OR EXISTS (SELECT 1 FROM project_final_output_candidates a WHERE a.job_id=f.job_id
-      AND NOT EXISTS (SELECT 1 FROM project_final_version_artifacts s
-        WHERE s.project_id=f.project_id AND s.relative_path=a.relative_path))
+      AND NOT EXISTS (SELECT 1 FROM ${files} s
+        WHERE ${link} AND s.relative_path=a.relative_path))
     LIMIT 1`,
     )
     .get();
@@ -40,10 +107,10 @@ export function projectFinalArtifactRows(database) {
     .prepare(
       `SELECT f.project_id AS projectId,j.project_revision_id AS revisionId,j.source_id AS sourceId,
     f.job_id AS jobId,s.storage_generation AS generation,s.relative_path AS relativePath,s.size,s.sha256,m.id AS matchedId
-    FROM project_final_versions f LEFT JOIN jobs j ON j.id=f.job_id
-    JOIN project_final_version_artifacts s ON s.project_id=f.project_id
-    LEFT JOIN project_final_output_matches m ON m.project_id=s.project_id AND m.relative_path=s.relative_path
-    ORDER BY f.project_id,s.relative_path`,
+    FROM ${jobs} f LEFT JOIN jobs j ON j.id=f.job_id
+    JOIN ${files} s ON ${link}
+    LEFT JOIN ${matches} m ON m.project_id=f.project_id AND m.job_id=f.job_id AND m.relative_path=s.relative_path
+    ORDER BY f.project_id,f.job_id,s.relative_path`,
     )
     .all()
     .map(({ matchedId, ...row }) => {
@@ -171,6 +238,9 @@ function expectedBackupEntries(manifest) {
     for (const source of manifest.projectSources.sources)
       add(source?.relativePath, source?.size);
   }
+  const fonts = manifest.fonts ?? [];
+  if (!Array.isArray(fonts)) throw new Error("Font backup manifest is invalid");
+  for (const font of fonts) add(font?.storagePath, font?.size);
   const artifacts = manifest.projectFinalArtifacts ?? [];
   if (!Array.isArray(artifacts))
     throw new Error("Project final artifact manifest is invalid");

@@ -5,7 +5,45 @@
 比較試験は使い捨てのGitHub-hosted Runner専用です。共有サーバーでは実行しません。
 生成ファイルは終了時に回収し、永続的なActions cacheは追加しません。
 
-## 編集間のコンパイル作業キャッシュ
+## 下書きの比較手順
+
+手動の `io_benchmark` で、Source の結合試験後に同じイメージ ID で
+`benchmark-draft-engines.sh` を実行します。通常のプルリクエストでは実行しません。
+各エンジンで 1・10・50・100 ページの文書を使います。数式、相互参照、
+PNG、TikZ と外部書誌を含め、pLaTeX と upLaTeX は日本語の本文と
+`jsarticle`、それ以外は `article` です。書誌、フォントと文字コードの条件は
+[エンジン別の対応表](public/cli.md)と[テンプレートの例](public/projects.md)にあります。
+
+各条件で新しいDBとProjectを用意します。初回の成功後、本文だけを変更して
+画像検査の結果を再利用し（warm）、同じ版をキャッシュなしで組版します（cold）。
+完成済みPDFの再利用は避けます。両方とも空の出力先から組版します。
+OSやフォントのキャッシュは消去しません。順序は固定で、各条件1回です。
+画像検査の再利用、ページ数、編集した本文、参照と書誌を検査し、抽出テキストと
+45 DPI の全ページ画像を照合します。PDFの作成日時やバイト列には依存しません。
+
+ログの `DRAFT_ENGINE_RUNTIME` にイメージID、OS、CPUアーキテクチャと
+Docker が返すイメージサイズを記録します。共有レイヤーを含むため、旧版と
+新版の合計からホスト使用量は求められません。圧縮転送量、旧新版の併存時の
+実使用量、ミラー同期中のピークは別途計測が必要です。
+`DRAFT_ENGINE_COMPARISON` は条件ごとに1行です。
+
+- `queueWaitMs` は投入から直後の単独Workerによる取得まで、`sourcePrepareMs` は入力準備です。
+- `compileMs` はコンテナ実行を含む時間です。内訳の `phaseSeconds` は秒単位で、書誌処理は組版に含みます。
+  `inspectionMs` は成果物検査、`publicationMs` は公開処理です。
+- `transferMs` と `transferBytes` はループバックHTTPでPDF全文を受け取る時間と本文サイズです。
+  認証画面、外部回線、ブラウザーの入力待ちと描画は含みません。
+- `cpuUsageUs`、`memoryPeakBytes`、`ioReadBytes`、`ioWriteBytes` は
+  コンテナの各段階で取得した累積値の最大です。未取得は null です。
+  `sampledTemporaryBytes` は同じ時点で観測した一時使用量の最大です。
+  `storedBefore` と各実行後の `stored` は試験アカウント全体の論理バイト数です。
+  cold の集計には warm の成果物も残ります。実ディスク使用量とは異なります。
+
+現行方式での実測値は未収録です。上限や短縮率の判断には対象Runtimeでのログが必要です。
+
+## 旧方式の測定記録
+
+以下は補助ファイルを再利用していた時点の記録です。現行のWorkerが引き継ぐのは
+入力画像とPDFの検査済み記録だけです。旧方式の時間と容量は現行方式に適用できません。
 
 TeX Live 2026-11-22 のamd64 Baseから、英語と日本語コレクションを入れた
 Runtimeを作り、Ubuntu 24.04の使い捨てKVMで計測しました。VMは3 vCPU・
@@ -35,8 +73,7 @@ Runtimeを作り、Ubuntu 24.04の使い捨てKVMで計測しました。VMは3 
 読み込みます。狭い画面ではPDFタブを開くまでPDF.jsを読み込まず、PNG表示
 から開始した場合もPDF.jsを取得しません。
 
-再計測する場合は、使い捨てホストにDockerとPopplerのコマンドを用意し、
-検証済みRuntimeを指定してください。サービス運用中のホストでは実行しません。
+現行方式を手元で試す場合は、使い捨てのLinuxホストで、Source 結合試験と同じ依存パッケージとビルド済みワークスペース、Docker、検証済みRuntimeを用意します。サービス運用中のホストでは実行しません。
 
 ```sh
 RENDERER_DISPOSABLE_BENCHMARK=1 sh deploy/scripts/benchmark-draft-engines.sh latex-renderer:test

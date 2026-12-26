@@ -13,6 +13,7 @@ export const english = {
   fileCount: "The input can contain up to {limit} files.",
   zipMemberSize: "Each file in the ZIP must be {limit} B or smaller.",
   zipExpandedSize: "The extracted ZIP must be {limit} B or smaller.",
+  totalSize: "The files must be {limit} B or smaller in total.",
   noTex: "The selected files contain no TeX document.",
   zipPackCount: "To create a ZIP, select between 1 and {limit} files.",
   zipPackFile: "One or more files could not be added to the ZIP.",

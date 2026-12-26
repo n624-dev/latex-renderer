@@ -1,0 +1,256 @@
+import type { rendererMcpToolDefinitions } from "@latex-renderer/contracts/renderer-mcp-definitions";
+import type { AppMessage } from "../../app-messages.js";
+import { required } from "../admin/view.js";
+import { formatBytes, formatDate, formatEngine } from "../format.js";
+import { type Fetcher, json } from "./api.js";
+import { showError } from "./errors.js";
+import { escape, messageHtml as m } from "./html.js";
+import { appLanguage, appMessage } from "./messages.js";
+
+type Tools = ReturnType<typeof rendererMcpToolDefinitions>;
+export type ProductionResult<
+  K extends "get_render_manifest" | "compare_render_quality",
+> = NonNullable<Tools[K]["outputSchema"]["_output"]["result"]>;
+type Manifest = ProductionResult<"get_render_manifest">;
+type Stage = Manifest["workerObservations"][number];
+
+export async function readManifest(
+  fetcher: Fetcher,
+  id: string,
+  offset = 0,
+  limit = 25,
+) {
+  const value = (await json(
+    fetcher,
+    `/app/api/v1/jobs/${encodeURIComponent(id)}/manifest?offset=${offset}&limit=${limit}`,
+  )) as Manifest;
+  if (value.jobId !== id || (value.page && value.page.offset !== offset))
+    throw new Error(appMessage("theServerReturnedAnInvalidResponse"));
+  return value;
+}
+
+function field(label: string, value?: string | number | null) {
+  return `<dt>${escape(label)}</dt><dd>${value == null || value === "" ? m("unknownValue") : escape(value)}</dd>`;
+}
+const date = (value?: string | null) =>
+  value ? formatDate(value, appLanguage()) : null;
+function profile(value?: Manifest["reproducibility"]) {
+  if (!value) return null;
+  const time = new Date(value.epochSeconds * 1000);
+  return Number.isFinite(time.getTime())
+    ? `${appMessage(value.mode === "latest" ? "latestDate" : "fixedDate")} · ${time.toISOString()}`
+    : null;
+}
+
+function timings(stage: Stage) {
+  const sample = stage.containerSample;
+  const measure = (value: number | null | undefined, unit: string) =>
+    value == null ? null : String(value) + " " + unit;
+  const phases: Record<string, string> = {
+    setup: appMessage("preparing"),
+    compile: appMessage("compile"),
+    pdfinfo: "pdfinfo",
+    preview: appMessage("preview"),
+    svg_capture: appMessage("svgCapture"),
+    svg_export: appMessage("svgExport"),
+  };
+  return `<section><h3>${escape(stage.stage.toUpperCase())} · #${escape(stage.generation)}</h3>
+    <dl class="details num">
+    ${field(appMessage("appliedDate"), profile(stage.appliedReproducibility))}
+    ${field("TeX", stage.evidence?.conditions?.runtimeDigest)}
+    ${field("LC / TZ", [stage.evidence?.conditions?.locale, stage.evidence?.conditions?.timeZone].map((v) => v ?? appMessage("unknownValue")).join(" / "))}
+    ${field(appMessage("queueTime"), measure(stage.queueWaitMs, "ms"))}
+    ${field(appMessage("inputs"), measure(stage.sourcePrepareMs, "ms"))}
+    ${field(appMessage("validating"), measure(stage.validationMs, "ms"))}
+    ${field(appMessage("converting"), measure(stage.rendererMs, "ms"))}
+    ${field(appMessage("publicationTime"), measure(stage.publicationMs, "ms"))}
+    ${Object.entries(stage.runtimePhaseSeconds ?? {})
+      .map(([name, value]) => field(phases[name] ?? name, measure(value, "s")))
+      .join("")}
+    ${field("CPU", measure(sample?.cpuUsageUs, "µs"))}
+    ${field(appMessage("peakMemory"), sample?.memoryPeakBytes == null ? null : formatBytes(sample.memoryPeakBytes))}
+    ${field("I/O ↓", measure(sample?.ioReadBytes, "B"))}
+    ${field("I/O ↑", measure(sample?.ioWriteBytes, "B"))}
+    </dl>${stage.evidence?.telemetryTruncated ? `<p class="muted small">${m("recordTruncated")}</p>` : ""}</section>`;
+}
+
+function overview(value: Manifest) {
+  const timing = value.recordedTiming;
+  return `<div class="grid">
+  <section><h3>${m("inputs")}</h3><dl class="details">
+  ${field(appMessage("document"), value.entrypoint)}
+  ${field(appMessage("kind"), value.inputKind === "source_zip" ? "ZIP" : value.inputKind === "draft_manifest" ? appMessage("draftInput") : null)}
+  ${field("SHA-256", value.inputSha256)}
+  ${field("Source", value.sourceId)}
+  ${field(appMessage("projectRevisions"), value.projectRevisionId)}
+  ${field(appMessage("outputFormat"), value.outputs.join(" + ").toUpperCase())}
+  </dl></section>
+  <section><h3>${m("renderingEnvironment")}</h3><dl class="details">
+  ${field(appMessage("engine"), formatEngine(value.engine))}
+  ${field("TeX", value.runtimeDigest)}
+  ${field(appMessage("currentEnvironment"), value.production?.runtimeSelection === "configured" ? appMessage("pdfSame") : value.production?.runtimeSelection === "different_runtime" ? appMessage("pdfChanged") : null)}
+  ${field(appMessage("rendererVersion"), value.production?.rendererVersion)}
+  ${field("PDF SHA-256", value.canonicalPdf?.sha256 ?? value.pdfSha256)}
+  </dl></section>
+  <section><h3>${m("date")}</h3><dl class="details">
+  ${field(appMessage("createdTime"), date(timing.createdAt))}
+  ${field(appMessage("queued"), date(timing.queuedAt))}
+  ${field(appMessage("startedTime"), date(timing.startedAt))}
+  ${field(appMessage("finishedTime"), date(timing.finishedAt))}
+  ${field(appMessage("requestedDate"), profile(value.reproducibility))}
+  </dl></section></div>
+  <div class="grid">${value.workerObservations.map(timings).join("")}
+  ${value.outputs
+    .filter((name) => !value.workerObservations.some((s) => s.stage === name))
+    .map(
+      (name) =>
+        `<section><h3>${escape(name.toUpperCase())}</h3><p>${m("unknownValue")}</p></section>`,
+    )
+    .join("")}</div>`;
+}
+
+// All lists share an offset, but each can end or be truncated independently.
+function collections(value: Manifest) {
+  const groups: {
+    title: AppMessage;
+    suffix: string;
+    supplied: boolean;
+    truncated?: boolean | undefined;
+    rows?: string[] | undefined;
+  }[] = [
+    {
+      title: "inputs",
+      suffix: "",
+      supplied: false,
+      truncated: value.inputFiles?.truncated,
+      rows: value.inputFiles?.files.map(
+        (file) =>
+          `<bdi>${escape(file.path)}</bdi> · <code>${escape(file.sha256)}</code>`,
+      ),
+    },
+    ...value.workerObservations.map((stage) => ({
+      title: "texResources" as const,
+      suffix: " · " + stage.stage.toUpperCase(),
+      supplied: true,
+      truncated: stage.recorderResources?.truncated,
+      rows: stage.recorderResources?.items.map((item) => {
+        const inventory = item.inventory;
+        const source =
+          item.scope === "source"
+            ? m("inputs")
+            : inventory?.state === "installed"
+              ? `${escape(inventory.packageId)} · TeX Live r${escape(inventory.texLiveRevision)}`
+              : m("unknownValue");
+        return `<bdi>${escape(item.path)}</bdi> · ${source}`;
+      }),
+    })),
+    {
+      title: "fonts",
+      suffix: " · PDF",
+      supplied: true,
+      ...(value.pdfFontResources?.status === "observed" && {
+        truncated: value.pdfFontResources.truncated,
+        rows: value.pdfFontResources.items.map(
+          (font) => `<bdi>${escape(font.name)}</bdi>`,
+        ),
+      }),
+    },
+    {
+      title: "conversionResult",
+      suffix: "",
+      supplied: false,
+      rows: value.artifacts.map(
+        (file) =>
+          `${escape(file.relativePath)} · ${formatBytes(file.size)} · <code>${escape(file.sha256)}</code>`,
+      ),
+    },
+  ];
+  return groups;
+}
+
+export function productionDetails(fetcher: Fetcher, id: string) {
+  const details = document.createElement("details");
+  details.className = "production";
+  details.innerHTML = `<summary>${m("productionDetails")}</summary>
+    <div class="stack"><div class="actions"><a class="btn" download="${escape(id)}-manifest.json" href="/app/api/v1/jobs/${encodeURIComponent(id)}/manifest">${m("saveFile")} JSON</a></div>
+    <div class="stack" data-records></div><div class="actions"><button class="btn" hidden>${m("more")}</button><span role="status"></span></div></div>`;
+  const more = required(details.querySelector("button"), "button"),
+    status = required(details.querySelector("span"), "status"),
+    content = required(
+      details.querySelector<HTMLElement>("[data-records]"),
+      "records",
+    );
+  let offset: number | null = 0,
+    signature = "";
+  async function load() {
+    if (offset === null || more.disabled) return;
+    more.disabled = true;
+    status.textContent = appMessage("loading");
+    try {
+      const value = await readManifest(fetcher, id, offset);
+      const identity = JSON.stringify([
+        value.canonicalPdf,
+        value.production?.qualityReport,
+        value.workerObservations.map((s) => [s.stage, s.generation]),
+      ]);
+      if (offset && signature !== identity) {
+        offset = 0;
+        content.replaceChildren();
+        throw new Error(appMessage("changed"));
+      }
+      signature = identity;
+      const groups = collections(value);
+      if (!offset)
+        content.innerHTML =
+          overview(value) +
+          groups
+            .map(
+              (
+                group,
+              ) => `<section><h3>${m(group.title)}${escape(group.suffix)}</h3>
+        ${group.supplied ? `<p class="muted small">${m("documentSupplied")}</p>` : ""}
+        ${group.truncated ? `<p class="muted small">${m("recordTruncated")}</p>` : ""}
+        <ul class="files"></ul></section>`,
+            )
+            .join("");
+      const lists = content.querySelectorAll("ul");
+      let firstNew: HTMLElement | null = null;
+      for (const [index, group] of groups.entries()) {
+        const list = required(lists[index], "list");
+        const rows = group.rows?.length
+          ? group.rows
+          : offset
+            ? []
+            : [m(group.rows ? "noMatchingItems" : "unknownValue")];
+        const start = list.children.length;
+        list.insertAdjacentHTML(
+          "beforeend",
+          rows.map((row) => `<li>${row}</li>`).join(""),
+        );
+        if (offset && !firstNew && rows.length)
+          firstNew = list.querySelector<HTMLElement>(
+            `li:nth-child(${start + 1})`,
+          );
+      }
+      if (firstNew && details.open) {
+        firstNew.tabIndex = -1;
+        firstNew.focus();
+      }
+      if (offset) status.textContent = appMessage("loadedRecords");
+      else status.textContent = "";
+      offset = value.page?.nextOffset ?? null;
+      more.hidden = offset === null;
+    } catch (error) {
+      status.textContent = "";
+      more.hidden = false;
+      showError(error);
+    } finally {
+      more.disabled = false;
+    }
+  }
+  details.ontoggle = () => {
+    if (details.open && !content.childElementCount) void load();
+  };
+  more.onclick = () => void load();
+  return details;
+}

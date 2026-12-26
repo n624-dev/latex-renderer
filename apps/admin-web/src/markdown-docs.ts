@@ -147,7 +147,7 @@ function renderPage(
         )
         .join("");
       return links
-        ? `<section class="docs-nav-group"><h2>${escapeHtml(titles[index] ?? "")}</h2>${links}</section>`
+        ? `<div class="docs-nav-group group" role="group" aria-labelledby="guide-group-${index}"><h2 id="guide-group-${index}">${escapeHtml(titles[index] ?? "")}</h2>${links}</div>`
         : "";
     })
     .join("");
@@ -159,11 +159,11 @@ function renderPage(
   const index = documents.indexOf(document);
   const previous = documents[index - 1];
   const next = documents[index + 1];
-  const pager = `<nav class="docs-pager" aria-label="${escapeHtml(t("docsRelated"))}">${previous === undefined ? "<span></span>" : `<a rel="prev" href="${url(previous.slug)}"><small>${escapeHtml(t("docsPrevious"))}</small>${escapeHtml(previous.title)}</a>`}${next === undefined ? "" : `<a rel="next" href="${url(next.slug)}"><small>${escapeHtml(t("docsNext"))}</small>${escapeHtml(next.title)}</a>`}</nav>`;
+  const pager = `<nav class="docs-pager pager" aria-label="${escapeHtml(t("docsRelated"))}">${previous === undefined ? "<span></span>" : `<a rel="prev" href="${url(previous.slug)}">${escapeHtml(t("docsPrevious"))}${locale === "ja" ? "：" : " – "}${escapeHtml(previous.title)}</a>`}${next === undefined ? "" : `<a rel="next" href="${url(next.slug)}">${escapeHtml(t("docsNext"))}${locale === "ja" ? "：" : " – "}${escapeHtml(next.title)}</a>`}</nav>`;
   const footer =
     document.slug === "contributing"
       ? ""
-      : `<p><a href="${url("contributing")}">${escapeHtml(t("docsFeedback"))}</a></p>`;
+      : `<a href="${url("contributing")}">${escapeHtml(t("docsFeedback"))}</a>`;
   const indexUrl =
     language === undefined
       ? "/assets/docs-search.json"
@@ -176,19 +176,20 @@ function renderPage(
     document.title,
     `<div class="docs-layout">
       <aside class="docs-sidebar">
-        <div class="docs-search">
+        <div class="docs-search field" role="search">
           <label for="docs-search">${escapeHtml(t("docsSearch"))}</label>
-          <input id="docs-search" type="search" autocomplete="off" placeholder="${escapeHtml(t("docsExample"))}" aria-controls="docs-search-results" data-index-url="${publicAssetUrl(indexUrl, publicDocsSearchJson(language))}">
-          <div id="docs-search-results" class="docs-search-results" role="status" aria-live="polite"></div>
+          <input class="input" id="docs-search" type="search" autocomplete="off" placeholder="${escapeHtml(t("docsExample"))}" aria-controls="docs-search-results" data-index-url="${publicAssetUrl(indexUrl, publicDocsSearchJson(language))}">
+          <p id="docs-search-status" class="docs-search-status" role="status"></p>
+          <div id="docs-search-results" class="docs-search-results"></div>
         </div>
         <details class="docs-menu"><summary>${escapeHtml(t("docsAll"))}</summary><nav class="docs-nav" aria-label="${escapeHtml(t("docsNavigation"))}">${navigation}</nav></details>
       </aside>
       <div class="docs-main">
-        <div class="docs-hero"><h1>${escapeHtml(document.title)}</h1><p>${escapeHtml(document.description)}</p></div>
+        <div class="head"><div><h1>${escapeHtml(document.title)}</h1></div></div><p>${escapeHtml(document.description)}</p>
         ${toc}
         ${translationNotice(document, locale)}<article class="docs-content">${html}</article>
         ${pager}
-        <footer class="docs-meta"><p>${escapeHtml(t("docsUpdated"))} <time datetime="${escapeHtml(document.updated)}">${escapeHtml(document.updated)}</time></p><p><a href="https://github.com/n624-dev/latex-renderer/blob/main/${document.sourcePath}">${escapeHtml(t("docsSource"))}</a></p>${footer}</footer>
+        <footer class="docs-meta"><p>${escapeHtml(t("docsUpdated"))} <time datetime="${escapeHtml(document.updated)}">${escapeHtml(document.updated)}</time></p><div class="pager"><a href="https://github.com/n624-dev/latex-renderer/blob/main/${document.sourcePath}">${escapeHtml(t("docsSource"))}</a>${footer}</div></footer>
       </div>
     </div>`,
     locale,
@@ -216,7 +217,7 @@ export function translationNotice(
   if (!isTranslationBehind(document)) return "";
   const current = locale === "en" ? "ja" : "en";
   const link = `<a href="${docUrl(document.slug, current)}" lang="${current}" hreflang="${current}">${escapeHtml(languageName(current))}</a>`;
-  return `<div class="notice note"><p>${siteText(locale, escapeHtml)("docsTranslationBehind", { language: link })}</p></div>`;
+  return `<div class="notice note" data-icon="warning"><p>${siteText(locale, escapeHtml)("docsTranslationBehind", { language: link })}</p></div>`;
 }
 
 const searchIndexes = new LruCache<DisplayLocale | undefined, string>(

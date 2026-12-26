@@ -4,10 +4,10 @@ category: Vianmääritys ja tietoturva
 title: Vianmääritys
 description: Selvitä kirjautumisessa, asennuksessa, muunnoksessa ja latauksessa ilmenevien ongelmien syy.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "ea8463bcfb74"
-translatedFrom: "e5ae8bbeddd2"
+revision: "a5874e8554ec"
+translatedFrom: "a5c2ee9b8203"
 ---
 
 ## Ensimmäiset tarkistukset {#確認する順序}
@@ -15,6 +15,8 @@ translatedFrom: "e5ae8bbeddd2"
 1. **Tarkista [palvelun tila](/status/).** Selvitä, onko palvelussa yleinen häiriö tai huolto.
 2. **Tarkista nykyinen työ.** Jos käynnistit jo muunnoksen, avaa sama työ kohdasta **Historia** tai aja komentorivillä `n624-latex jobs get <jobId>`.
 3. **Tarkista diagnostiikkatiedot ja loki.** Avaa verkkosovelluksen tulossivun diagnostiikka. Tarkista komentoriviltä `.render/errors.json` ja yksityiskohtainen loki `.render/compile.log`.
+
+Ylläpitäjät voivat suorittaa komennon `n624-latex admin notifications list` tai valita kohdan `notifications` valikosta `n624-latex admin`. Lisää `--all` nähdäksesi historian. `n624-latex admin notifications get ID` näyttää tiedot. `n624-latex admin notifications seen ID --yes` merkitsee ilmoituksen luetuksi kaikille. Ilmoitus sulkeutuu ongelman ratkettua. Vain omistajat näkevät varmuuskopioilmoitukset.
 
 ## Yleisiä ongelmia {#代表的な問題}
 
@@ -47,7 +49,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **Kohde on käytössä tai näet virheen `OUTPUT_BUSY`.**
   Sulje tulos-PDF:ää käyttävä katseluohjelma tai odota, että samaan kansioon kirjoittava prosessi valmistuu. Yritä sitten latausta uudelleen.
 - **Tulos on vanhentunut tai tallennustila on lopussa.**
-  Muunna vanhentunut tulos uudelleen tallennetusta versiosta tai paikallisista tiedostoista. Jos kiintiösi on täynnä, poista tarpeettomia valmiita töitä. Jos palvelimen levy on täynnä, ota yhteys ylläpitäjään.
+  Muunna vanhentunut tulos uudelleen tallennetusta versiosta tai paikallisista tiedostoista. Jos kiintiösi on täynnä, poista tarpeettomia valmiita töitä. Jos palvelimen levy on täynnä, ota yhteys ylläpitäjään. Voit myös [suunnitella tallennettujen versioiden siivouksen ja poistaa tarpeettomat](/fi/docs/cli/#revision-cleanup).
 
 ## Renderöintitulosten tallennustila omalla palvelimella {#output-storage}
 

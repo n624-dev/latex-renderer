@@ -37,16 +37,19 @@ import {
   projectRevisionIdSchema,
   attachProjectRevisionResponseSchema,
   renderEngineSchema,
+  fontIdsSchema,
   renderOutputsSchema,
   renderRecoverySchema,
   jobStagesSchema,
   previewRecoverySchema,
+  previewResolutionFields,
   storageQuotaDiagnosticSchema,
   sourceDownloadTargetSchema,
   projectDisplayNameSchema,
   hasNulCharacter,
   type JobArtifact,
   type JobResponse,
+  type PreviewResolutionInput,
   type RenderOutput,
   type RenderEngine,
 } from "@latex-renderer/contracts";
@@ -96,6 +99,7 @@ export const renderProjectInputSchema = z
     entrypoint: z.string().min(1).default("main.tex"),
     outputs: renderOutputsSchema.optional(),
     engine: renderEngineSchema.optional(),
+    fontIds: fontIdsSchema.optional(),
     idempotencyKey: renderIdempotencyKeySchema,
   })
   .strict();
@@ -108,6 +112,7 @@ export const createRenderJobInputSchema = z
     entrypoint: z.string().min(1).default("main.tex"),
     outputs: renderOutputsSchema.optional(),
     engine: renderEngineSchema.optional(),
+    fontIds: fontIdsSchema.optional(),
     idempotencyKey: renderIdempotencyKeySchema,
   })
   .strict();
@@ -120,6 +125,7 @@ export const downloadArtifactsInputSchema = z
       .array(z.number().int().min(1).max(100))
       .max(maxLocalPreviewDownloadPages)
       .optional(),
+    ...previewResolutionFields,
   })
   .strict();
 export const downloadRevisionSourceInputSchema = z.strictObject({
@@ -153,6 +159,7 @@ export const attachProjectRevisionInputSchema = z
       .refine((value) => !hasNulCharacter(value)),
     outputs: renderOutputsSchema,
     engine: renderEngineSchema.optional(),
+    fontIds: fontIdsSchema.optional(),
   })
   .strict();
 const errorSchema = z
@@ -196,6 +203,7 @@ const jobSchema = z
     sourceId: z.string().nullable().optional(),
     entrypoint: z.string().optional(),
     engine: renderEngineSchema.optional(),
+    fontIds: fontIdsSchema.optional(),
     runtimeDigest: z
       .string()
       .regex(/^sha256:[a-f0-9]{64}$/)
@@ -455,6 +463,7 @@ export interface McpOperations {
     engine?: RenderEngine,
     signal?: AbortSignal,
     idempotencyKey?: string,
+    fontIds?: string[],
   ): Promise<CreateRenderJobOutput>;
   renderProject(
     directory: string,
@@ -463,6 +472,7 @@ export interface McpOperations {
     engine?: RenderEngine,
     signal?: AbortSignal,
     idempotencyKey?: string,
+    fontIds?: string[],
   ): Promise<RenderProjectOutput>;
   getRenderStatus(
     jobId: string,
@@ -473,6 +483,7 @@ export interface McpOperations {
     outputDirectory: string,
     previewPages?: number[],
     signal?: AbortSignal,
+    previewResolution?: PreviewResolutionInput,
   ): Promise<DownloadArtifactsOutput>;
   downloadSource(
     input: z.infer<typeof downloadSourceInputSchema>,
@@ -488,6 +499,9 @@ export interface McpOperations {
     projectId: string,
     options: { cursor?: string | undefined; pageSize?: number | undefined },
   ): Promise<GetProjectOutput>;
+  listJobs(
+    options: Parameters<RendererClient["listJobs"]>[0],
+  ): Promise<GetProjectRevisionJobsOutput>;
   getProjectRevisionJobs(
     projectId: string,
     revisionId: string,
@@ -500,7 +514,10 @@ export interface McpOperations {
   ): Promise<DownloadRevisionSourceOutput>;
   getProjectRevisionFile?: RendererClient["getProjectRevisionFile"];
   runAuthoringOperation?: RendererClient["runAuthoringOperation"];
-  createProject(displayName: string): Promise<CreateProjectOutput>;
+  createProject(
+    displayName: string,
+    idempotencyKey?: string,
+  ): Promise<CreateProjectOutput>;
   renameProject(
     projectId: string,
     displayName: string,
@@ -575,6 +592,7 @@ export function createMcpOperations(
       engine,
       requestSignal,
       idempotencyKey,
+      fontIds,
     ) =>
       withClientOperationDeadline(
         async (signal) => ({
@@ -589,6 +607,7 @@ export function createMcpOperations(
                 {
                   ...(outputs === undefined ? {} : { outputs }),
                   engine,
+                  fontIds,
                   signal,
                   idempotencyKey,
                   sleep: options.statusRetrySleep,
@@ -606,6 +625,7 @@ export function createMcpOperations(
       engine,
       requestSignal,
       idempotencyKey,
+      fontIds,
     ) =>
       withClientOperationDeadline(
         async (signal, remainingMs) => {
@@ -623,6 +643,7 @@ export function createMcpOperations(
             remainingMs,
             ...(outputs === undefined ? {} : { outputs }),
             engine,
+            fontIds,
             onEvent: (event) => {
               if (event.type === "job.queued")
                 recovery = { jobId: event.jobId, lastStatus: null };
@@ -677,6 +698,7 @@ export function createMcpOperations(
       outputDirectory,
       previewPages,
       requestSignal,
+      previewResolution,
     ) =>
       withClientOperationDeadline(
         async (signal, remainingMs) => {
@@ -691,6 +713,7 @@ export function createMcpOperations(
             localOutput,
             {
               ...(previewPages === undefined ? {} : { previewPages }),
+              ...(previewResolution && { previewResolution }),
               signal,
               remainingMs,
             },
@@ -726,6 +749,11 @@ export function createMcpOperations(
       success: true,
       operation: "get_project",
       result: { project: await (await client()).getProject(projectId, query) },
+    }),
+    listJobs: async (query) => ({
+      success: true,
+      operation: "get_project_revision_jobs",
+      result: { page: await (await client()).listJobs(query) },
     }),
     getProjectRevisionJobs: async (projectId, revisionId, query) => ({
       success: true,
@@ -829,10 +857,14 @@ export function createMcpOperations(
           (await client()).runAuthoringOperation(operation, input, { signal }),
         { signal: options?.signal },
       ),
-    createProject: async (displayName) => ({
+    createProject: async (displayName, idempotencyKey) => ({
       success: true,
       operation: "create_project",
-      result: { project: await (await client()).createProject(displayName) },
+      result: {
+        project: await (
+          await client()
+        ).createProject(displayName, idempotencyKey),
+      },
     }),
     renameProject: async (projectId, displayName) => ({
       success: true,
@@ -973,6 +1005,7 @@ function summarizeJob(job: JobResponse): z.infer<typeof jobSchema> {
     }),
     ...(job.sourceId === undefined ? {} : { sourceId: job.sourceId }),
     ...(job.entrypoint === undefined ? {} : { entrypoint: job.entrypoint }),
+    ...(job.fontIds && { fontIds: job.fontIds }),
     ...(job.engine === undefined ? {} : { engine: job.engine }),
     ...(job.runtimeDigest === undefined
       ? {}

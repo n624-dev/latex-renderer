@@ -8,6 +8,7 @@ import {
 } from "@latex-renderer/shared";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createInternalApp } from "../apps/internal-api/src/app.js";
+import { normalDatabase } from "./helpers/normal-database.js";
 import { createRendererApp } from "../apps/renderer-api/src/app.js";
 import {
   createGatewayForwardingLimit,
@@ -49,7 +50,9 @@ describe("renderer route contract", () => {
   });
 
   it("matches the documented public Renderer routes in both directions", () => {
-    const actual = registeredOperations(createRendererApp({} as never));
+    const actual = registeredOperations(
+      createRendererApp({ database: normalDatabase() } as never),
+    );
     const canonical = actual.filter((operation) =>
       operation.includes(" /api/v1/"),
     );
@@ -83,7 +86,11 @@ describe("renderer route contract", () => {
       vi.unstubAllGlobals();
       vi.restoreAllMocks();
     });
-    const app = createRendererApp({} as never, true, true);
+    const app = createRendererApp(
+      { database: normalDatabase() } as never,
+      true,
+      true,
+    );
     const request = (path: string, address: string) =>
       app.request(
         path,
@@ -180,7 +187,10 @@ describe("renderer route contract", () => {
       vi.unstubAllGlobals();
       vi.restoreAllMocks();
     });
-    const app = createRendererApp({} as never, true);
+    const app = createRendererApp(
+      { database: normalDatabase() } as never,
+      true,
+    );
     const request = (
       remoteAddress: string,
       forwarded: string,
@@ -282,8 +292,13 @@ describe("renderer route contract", () => {
     );
     vi.stubGlobal("fetch", forward);
     try {
-      const standalone = createRendererApp({} as never, true);
-      const cloudflare = createRendererApp({} as never);
+      const standalone = createRendererApp(
+        { database: normalDatabase() } as never,
+        true,
+      );
+      const cloudflare = createRendererApp({
+        database: normalDatabase(),
+      } as never);
       const routes = gatewayRoutes.filter(({ path }) =>
         /^\/api\/v1\/(?:environment(?:\/|$)|pdf-inspections\/compare$|sources\/downloads\/)/.test(
           path,
@@ -391,7 +406,10 @@ describe("renderer route contract", () => {
       onTestFinished(() => {
         vi.unstubAllGlobals();
       });
-      const app = createRendererApp({} as never, true);
+      const app = createRendererApp(
+        { database: normalDatabase() } as never,
+        true,
+      );
       const response = await app.request("/api/v1/environment");
       expect(response.status).toBe(status);
       expect(await response.json()).toMatchObject({
@@ -440,7 +458,10 @@ describe("renderer route contract", () => {
       onTestFinished(() => {
         vi.unstubAllGlobals();
       });
-      const response = createRendererApp({} as never, true).request(path, {
+      const response = createRendererApp(
+        { database: normalDatabase() } as never,
+        true,
+      ).request(path, {
         method,
         signal: client.signal,
         headers: {
@@ -543,7 +564,10 @@ describe("renderer route contract", () => {
       vi.unstubAllGlobals();
       vi.useRealTimers();
     });
-    const app = createRendererApp({} as never, true);
+    const app = createRendererApp(
+      { database: normalDatabase() } as never,
+      true,
+    );
     const pending = app.request("/api/v1/environment");
     await vi.advanceTimersByTimeAsync(30_000);
     const timeout = await pending;
@@ -575,14 +599,18 @@ describe("renderer route contract", () => {
       vi.useRealTimers();
     });
     const client = new AbortController();
-    const app = createRendererApp({} as never, true);
+    const app = createRendererApp(
+      { database: normalDatabase() } as never,
+      true,
+    );
     const response = await app.request(
       `/api/v1/sources/downloads/source_${"a".repeat(32)}/archive`,
       { signal: client.signal },
     );
     const signal = forward.mock.lastCall?.[1]?.signal;
     expect(signal).toBeInstanceOf(AbortSignal);
-    expect(vi.getTimerCount()).toBe(0);
+    // Only the active stream maintenance watcher remains.
+    expect(vi.getTimerCount()).toBe(1);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(signal?.aborted).toBe(false);
     const writer = writable.getWriter();
@@ -694,7 +722,7 @@ describe("renderer route contract", () => {
   });
   it("supports canonical and legacy prefixes", async () => {
     const app = createRendererApp({
-      database: {} as never,
+      database: normalDatabase(),
       tickets: {} as never,
       storageRoot: tmpdir(),
       maxUploadBytes: 1,
@@ -708,7 +736,7 @@ describe("renderer route contract", () => {
   });
   it("does not expose client distribution from renderer API", async () => {
     const app = createRendererApp({
-      database: {} as never,
+      database: normalDatabase(),
       tickets: {} as never,
       storageRoot: tmpdir(),
       maxUploadBytes: 1,
@@ -721,6 +749,7 @@ describe("renderer route contract", () => {
 
 const gatewayOpenApi = "openapi/gateway.openapi.yaml";
 const gatewayIds: Record<string, string> = {
+  fontId: `font_${"e".repeat(32)}`,
   sourceId: `source_${"d".repeat(32)}`,
   projectId: `project_${"a".repeat(32)}`,
   revisionId: `revision_${"b".repeat(32)}`,

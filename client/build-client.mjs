@@ -79,6 +79,10 @@ const workspaceAliases = {
     "packages/setup-web/src/index.ts",
   ),
   "@latex-renderer/shared": join(repository, "packages/shared/src/index.ts"),
+  "@latex-renderer/shared/source-path": join(
+    repository,
+    "packages/shared/src/source-path.ts",
+  ),
   "@latex-renderer/shared/source-zip-node": join(
     repository,
     "packages/shared/src/source-zip-node.ts",
@@ -183,6 +187,10 @@ await Promise.all([
     join(payloadRoot, "uninstall.ps1"),
   ),
   cp(join(repository, "client/README.md"), join(payloadRoot, "README.md")),
+  cp(
+    join(repository, "apps/admin-web/icon-assets/Lucide-LICENSE.txt"),
+    join(payloadRoot, "LUCIDE-LICENSE.txt"),
+  ),
   cp(join(repository, "LICENSE"), join(payloadRoot, "LICENSE")),
   cp(
     join(repository, "integrations/latex-renderer/skills/latex-renderer"),

@@ -15,7 +15,7 @@ import { crc32, inflateRawSync } from "node:zlib";
 import { DEFAULT_RESOURCE_LIMITS } from "@latex-renderer/shared";
 import { validateAndExtract } from "@latex-renderer/zip-validation";
 import { expect, it } from "vitest";
-import { zipSourceFiles } from "../apps/admin-web/src/assets/render-script.js";
+import { zipSourceFiles } from "../apps/admin-web/src/browser/render/zip-writer.js";
 import { createProjectArchive } from "../packages/client-core/src/index.js";
 import { directSourceLimits } from "../packages/renderer-core/src/environment.js";
 import {

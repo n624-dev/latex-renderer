@@ -319,7 +319,7 @@ console.log('1 1');`,
         );
         await executable(
           join(bin, "pdfinfo"),
-          "console.log('Pages: ' + process.env.TEST_PAGE_COUNT);",
+          "console.error('RENDERER_METRIC stage=compile elapsed_seconds=998'); console.log('Pages: ' + process.env.TEST_PAGE_COUNT);",
         );
         await executable(
           join(bin, "pdftoppm"),
@@ -344,7 +344,7 @@ fs.writeFileSync(prefix + '.png', 'preview');`,
           scriptPath,
           await sandboxCompileScript(work, opt, scratch),
         );
-        const { stdout } = await execute("sh", [scriptPath], {
+        const { stdout, stderr } = await execute("sh", [scriptPath], {
           timeout: 10_000,
           env: {
             ...process.env,
@@ -373,7 +373,7 @@ fs.writeFileSync(prefix + '.png', 'preview');`,
           stdout,
           /^RENDERER_METRIC stage=pdfinfo elapsed_seconds=\d+$/m,
         );
-        assert.doesNotMatch(stdout, /elapsed_seconds=999/);
+        assert.doesNotMatch(stdout + stderr, /elapsed_seconds=99[89]/);
         assert.match(
           stdout,
           /^RENDERER_BOUNDARY stage=compile epoch_seconds=\d+ memory_peak_bytes=(?:\d+|unknown) oom_kill=/m,

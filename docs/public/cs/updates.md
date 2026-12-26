@@ -4,10 +4,10 @@ category: Vlastní server
 title: Aktualizace serveru a návrat k předchozí verzi
 description: Použijte stabilní vydání, ověřte výsledek a zvolte postup obnovy při selhání.
 navOrder: 68
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "0371e04efb2e"
-translatedFrom: "4fcaff18fd29"
+revision: "38139bfaca3e"
+translatedFrom: "f201c4271af2"
 ---
 
 ## Před aktualizací {#更新する前に}
@@ -51,10 +51,10 @@ Stránka zobrazí **Neúspěšný krok** nebo **Poslední potvrzený krok**, př
 
 ## Použití stabilního vydání {#正式版を適用する}
 
-1. Přihlaste se jako vlastník a otevřete **Správa → Aktualizace** (`/admin/updates/`).
-2. Při každé aktualizaci zadejte přesnou cílovou verzi a zvolte **Zkontrolovat aktualizace**. Těsně před instalací ji zadejte znovu a zkontrolujte v dialogu.
-3. Vyberte **Stáhnout, ověřit a aktualizovat**, zadejte důvod změny a vyberte **Spustit aktualizaci**.
-4. Sledujte kroky a uplynulý čas, dokud stav nebude **Úspěšně dokončeno**. **ID operace** je v části **Podrobný protokol**.
+1. Přihlaste se jako vlastník a otevřete **Správa → Aktualizace softwaru** (`/admin/updates/`).
+2. Vyberte **Zkontrolovat aktualizace**. Kontrola pouze hledá novější verzi. Obnovení seznamu může spustit automatickou aktualizaci.
+3. Vyberte nabízenou verzi nebo přes **Zadat verzi** zadejte a ověřte přesnou verzi. Zkontrolujte cíl, uveďte důvod a zvolte **Stáhnout, ověřit a aktualizovat**.
+4. Sledujte kroky a uplynulý čas, dokud stav nebude **Úspěšně dokončeno**. ID operace je vedle uplynulého času.
    - Je-li aplikace již aktuální, ale zbývá změnit aktualizační nástroj, podívejte se na výsledek stejné operace a podrobnosti nástroje.
    - Operace pokračuje i po zavření prohlížeče. Pokud se při restartu objeví `502`, vyčkejte na opětovné připojení rozhraní. Do opětovného připojení stránka ukazuje poslední potvrzený průběh.
    - Pokud aktualizační nástroj, který operaci provádí, ještě kroky nezaznamenává, zobrazí se jen stav a protokol. Stejně se zobrazuje i průběh aktualizací a návratů prostředí TeXu ve správě.

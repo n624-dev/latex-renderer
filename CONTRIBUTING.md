@@ -195,7 +195,8 @@ rebuild, so it needs fresh workspace output from the same checkout, for
 example straight after `pnpm check`. Use `pnpm test:browser` when the Web
 output is not fresh, such as after you edit Web sources.
 
-CI also runs the suite in WebKit with touch input in its `webkit-touch` job.
+CI runs the suite in Chromium, Firefox and WebKit with touch input, split into
+four parts per browser.
 Running it locally is recommended for UI changes, but not required. After
 `pnpm check`:
 
@@ -211,6 +212,14 @@ works for `webkit`. Do not run this privileged setup on a production host
 without approval. `PLAYWRIGHT_BROWSERS_PATH` can point to a disposable
 directory, so that you can remove the downloaded browsers after testing
 without touching another tool's browser cache.
+
+`tests/browser/accessibility.browser.ts` checks the main screens with axe and
+fails on serious or critical violations. For a new screen, add an entry to
+`screens` in that file and its API answers to
+`tests/fixtures/accessibility-answers.ts`. Fix a violation instead of excluding
+it. If this is not possible, for example inside a third-party component, add an
+entry to `exceptions` of that screen with the rule, the selector of the element
+itself and the reason.
 
 The suite serves the shipped App HTML, CSS and scripts and simulates the API
 boundary. It covers delayed file reads, bounded admission, shared ZIP uploads,

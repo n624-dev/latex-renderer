@@ -4,10 +4,10 @@ category: Web 和 CLI
 title: 获取 PDF、PNG 和 SVG
 description: 保存 PDF、获取整页图片，以及导出公式和 TikZ 图形的 SVG 或重试提取。
 navOrder: 55
-updated: "2026-11-25"
+updated: "2026-12-25"
 since: "v1.5.0"
-revision: "57be5b4ae89a"
-translatedFrom: "e97403b09546"
+revision: "1be427964005"
+translatedFrom: "591789b053c4"
 ---
 
 ## 打开和保存 PDF {#pdf-を開く-保存する}
@@ -29,6 +29,18 @@ n624-latex jobs download <jobId> --pdf-only --output .render
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
 ```
+
+PNG 默认为 150 DPI。需要其他尺寸时，请只指定分辨率（DPI）、长边、宽度、高度中的一项。
+
+- **Web 应用。** 在结果页面打开**以其他尺寸保存 PNG**，输入数值后选择**保存 PNG**。
+- **CLI。** 在 `--preview-page` 之外添加 `--dpi`，或 `--long-edge-px`、`--width-px`、`--height-px` 中的一项。以下示例的文件名形如 `.render/previews/dpi-300/page-2.png`。
+- **HTTP API 和 MCP。** 请求页面预览时，指定 `dpi`、`longEdgePx`、`widthPx`、`heightPx` 中的一项。
+
+```sh
+n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
+```
+
+最高可指定 1,200 DPI 或单边 8,192 px。单张图片最多 1,600 万像素、10 MiB，A4 页面约为 400 DPI。超出限制时会返回错误，不会改为较小的图片。PDF 不会重新编译。
 
 ## 将公式和 TikZ 图形保存为 SVG {#数式と-tikz-を-svg-で保存する}
 

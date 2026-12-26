@@ -4,16 +4,16 @@ category: Projetos
 title: Preparar arquivos TeX e ZIP
 description: Selecione os arquivos para envio, confira os limites e configure modelos e bibliografias para cada motor.
 navOrder: 50
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "4d57ada578bd"
-translatedFrom: "bbec825625fd"
+revision: "21a5de814615"
+translatedFrom: "ae32d11aa34b"
 ---
 
 ## Estrutura do projeto {#構成}
 
 - **Documento com um arquivo.** Envie o `.tex` diretamente pelo aplicativo web ou execute `n624-latex main.tex` pela CLI.
-- **Documento com imagens, bibliografia ou fontes divididas.** Reúna tudo em **um ZIP**, preservando os caminhos relativos. A CLI também aceita a pasta diretamente.
+- **Documento com imagens, bibliografia ou fontes divididas.** Preserve os caminhos relativos. No aplicativo web, selecione os arquivos juntos ou uma pasta inteira. Também é possível reunir tudo em **um ZIP**. A CLI aceita a pasta diretamente.
 - **Como criar o ZIP.** Selecione o conteúdo da pasta, como `main.tex` e `images/`, ao compactar. Se incluir a pasta superior, informe um ponto de entrada como `project/main.tex` na conversão.
 
 ```text
@@ -66,9 +66,41 @@ Os documentos convertidos na aplicação web (`/app/`) são salvos em projetos.
 - **Converter uma revisão anterior.** Selecione **Converter novamente** para usar o documento e o mecanismo salvos. Alterar a saída nessa etapa adiciona um resultado ao histórico da mesma revisão.
 - **Compartilhar e excluir.** O aplicativo web, a CLI, a API HTTP e o MCP compartilham os projetos e revisões do mesmo usuário. Excluir um projeto oculta o registro. Entradas e resultados existentes são removidos conforme seus prazos de retenção. Se precisar de exclusão completa imediata, contate o administrador. Entradas referenciadas por revisões ativas contam para a cota de armazenamento. Consulte [Compartilhamento e retenção](/pt/docs/reference/#保存プロジェクトの共有-保持).
 
+No menu da revisão (…), veja as conversões e escolha a versão final. Excluir o projeto apaga o rascunho. O ZIP da última revisão exclui alterações não salvas.
+
+**[Espaço e limpeza de revisões](/app/storage/)** · Se faltar espaço, escolha um projeto e remova revisões antigas. As revisões somem de imediato e para sempre. O espaço é liberado após o prazo e a proteção dos backups.
+
+### Alterar a retenção de resultados {#project-output-retention}
+
+`hours` define o prazo para novos trabalhos. `inherit` restaura o padrão atual. Com `target`, confira `plan.job` antes de alterar um trabalho. Reduzir o prazo pode causar expiração imediata.
+
+```json
+{"change":"hours","hours":48,"target":{"revisionId":"…","jobId":"…"}}
+```
+
+O modo aplica-se a novos trabalhos. Os resultados guardados ficam até serem libertados. A versão final mantém-se em todos os modos. Uma falha ou êxito parcial não substitui o último êxito. Só os resultados guardados entram na cópia de segurança. Registos e pré-visualizações expiram em separado.
+
+- `timed` — Por prazo
+- `final` — Só a versão final (predefinição)
+- `latest` — Entre as tarefas bem-sucedidas sob a mesma política, fica a última aceita. Uma tarefa anterior que termina depois mantém o prazo original. `immediate=true` — Apagar o último resultado salvo quando uma tarefa aceita depois for bem-sucedida.
+- `all` — Todos os êxitos
+- `individual` — Seleção com `pin` / `release`
+
+Veja a prévia e explique o efeito. Repita com `planHash` só após confirmação. Ao retirar a proteção, o resultado pode expirar de imediato. `release-all` remove todas as proteções adicionais. A versão final continua protegida.
+
+`{"change":"release-all"}` — Antes de excluir o projeto, confira em `plan.releaseAll` os totais de todas as páginas. Veja as tarefas (`count`), os bytes (`bytes`) e as tarefas que expiram na hora (`expireNow`). O modo continua igual. Se a seleção mudar, repita a prévia.
+
+`GET` / `PATCH` — `/api/v1/projects/{projectId}/output-retention`, `/app/api/v1/projects/{id}/output-retention`.
+
+```json
+{"change":"pin","target":{"revisionId":"…","jobId":"…"}}
+```
+
 ### Versão final de um projeto {#project-final-version}
 
 O proprietário pode marcar como versão final um trabalho concluído de uma revisão salva específica cujo PDF publicado ainda esteja dentro do prazo. Enquanto o trabalho estiver selecionado, o PDF e as saídas SVG publicadas são preservados sem expiração. Limpe a seleção antes de excluir o projeto ou o trabalho selecionado. Limpar ou trocar a seleção restaura o prazo original do trabalho anterior, que pode já ter vencido.
+
+Na página do projeto no aplicativo web, escolha **Definir como versão final** no histórico de conversões ou **Limpar versão final** para remover a seleção. Antes de substituir ou limpar, a página pede que você confirme que os arquivos anteriores voltam ao prazo original. No MCP, consulte a seleção com `get_project_final_version` e altere-a com `update_project_final_version`. Alterações pelo Remote MCP direto e pelo MCP público exigem `mcp:delete`. Um cliente de IA deve explicar o efeito e obter sua confirmação antes de substituir ou limpar a seleção.
 
 Use [`projects final`](/pt/docs/cli/#project-final-version) para consultar `selectionRevision`. Passe esse valor a `projects mark-final` para trocar a seleção ou a [`projects unmark-final`](/pt/docs/cli/#project-final-version) para limpá-la. Você só pode omitir o token ao marcar se a seleção nunca tiver mudado.
 
@@ -95,7 +127,7 @@ Abra um projeto salvo e escolha **Editar TeX**. As alterações são salvas auto
 
 Novos projetos começam com um `main.tex` vazio. Enquanto o documento estiver vazio, você pode escolher um modelo. Para retomar uma versão salva, selecione **Editar a partir desta revisão**. Se já houver um rascunho, confirme antes de substituí-lo.
 
-Para compilar sob demanda, desative **Compilação automática** e clique em **Compilar**. Selecione **Saídas da versão salva** e clique em **Salvar uma versão** para guardar o rascunho atual e as opções de saída. Para obter SVG, abra a revisão salva e clique em **Converter novamente**.
+Para compilar sob demanda, desative **Compilação automática** e clique em **Compilar**. Selecione **⋯** → **Salvar uma versão** → **Saídas da versão salva** e clique em **Salvar uma versão** para guardar o rascunho atual e as opções de saída. Para obter SVG, abra a revisão salva e clique em **Converter novamente**.
 Acompanhe a compilação e as prévias no próprio editor.
 
 ## Arquivos excluídos do envio {#送信から除外されるもの}

@@ -53,7 +53,11 @@ it("expires an abandoned exclusive turn", async () => {
   const slot = await holdIntake("a", small);
   try {
     await expect(
-      probe("large", { bytes: 513 * 1024 ** 2, inodes: 1 }),
+      probe("large", {
+        bytes: 513 * 1024 ** 2,
+        inodes: 1,
+        requestKey: "large",
+      }),
     ).rejects.toMatchObject(busy);
     await expect(probe("b", small)).rejects.toMatchObject(busy);
     vi.setSystemTime(Date.now() + 11_000);
@@ -70,7 +74,7 @@ it.each(["100000", "200000"])(
     const slot = await holdIntake("a", small);
     const stats = ["0", "100000", totalBlocks];
     try {
-      const large = { bytes: 513 * 1024 ** 2, inodes: 1 };
+      const large = { bytes: 513 * 1024 ** 2, inodes: 1, requestKey: "large" };
       await expect(childProbe("large", large, stats)).resolves.toBe(busy.code);
       await expect(childProbe("small", small, stats)).resolves.toBe("admitted");
     } finally {
@@ -79,6 +83,61 @@ it.each(["100000", "200000"])(
     }
   },
 );
+
+it("grants no turn when only a published archive would make enough room", async () => {
+  const large = { bytes: 513 * 1024 ** 2, inodes: 1, requestKey: "large" };
+  const stats = ["0", "100000", "1000000"];
+  // The archive stays on disk after the running intake ends.
+  const slot = await holdIntake("a", {
+    ...small,
+    destination: { directory: storageRoot, bytes: 200 * 1024 ** 2, inodes: 1 },
+  });
+  try {
+    await expect(childProbe("large", large, stats)).resolves.toBe(busy.code);
+    await expect(childProbe("small", small, stats)).resolves.toBe("admitted");
+  } finally {
+    slot.finish.resolve(undefined);
+    await slot.result;
+  }
+  const workspace = await holdIntake("a", {
+    bytes: 200 * 1024 ** 2,
+    inodes: 1,
+  });
+  try {
+    await expect(childProbe("large", large, stats)).resolves.toBe(busy.code);
+    await expect(childProbe("small", small, stats)).resolves.toBe(busy.code);
+  } finally {
+    workspace.finish.resolve(undefined);
+    await workspace.result;
+  }
+});
+
+it("does not share a turn between operations without a request key", async () => {
+  const turn = join(storageRoot, ".zip-intake", "exclusive.json");
+  const large = { bytes: 513 * 1024 ** 2, inodes: 1 };
+  const slot = await holdIntake("a", small);
+  try {
+    await expect(probe("large", large)).rejects.toMatchObject(busy);
+    // Nobody could claim this turn, so it must not hold others back.
+    await expect(probe("large", small)).resolves.toBe("admitted");
+    // An earlier version can leave a turn without a key.
+    const now = Date.now();
+    await writeFile(
+      turn,
+      JSON.stringify({
+        userId: "large",
+        deadline: now + 300_000,
+        expiresAt: now + 10_000,
+      }),
+    );
+    await expect(probe("large", small)).rejects.toMatchObject(busy);
+    vi.setSystemTime(now + 11_000);
+    await expect(probe("large", small)).resolves.toBe("admitted");
+  } finally {
+    slot.finish.resolve(undefined);
+    await slot.result;
+  }
+});
 
 it.each([
   ["0", "100000", "admitted"],
@@ -172,7 +231,10 @@ it("shares reservations across processes and reclaims staging after a process ex
   await expect(zipIntakeWorkspaces(storageRoot)).resolves.toEqual([]);
 });
 
-async function holdIntake(userId: string, footprint: typeof small) {
+async function holdIntake(
+  userId: string,
+  footprint: Parameters<typeof withZipIntake>[2],
+) {
   const entered = deferred<undefined>();
   const finish = deferred<Error | undefined>();
   const result = withZipIntake(storageRoot, userId, footprint, async (path) => {

@@ -42,7 +42,8 @@ import { responseContract } from "./helpers/openapi-response.js";
 import type { OperationProgress } from "../deploy/scripts/update-manager-state.mjs";
 
 const it = baseIt.skipIf(process.platform !== "linux");
-const conform = responseContract("admin");
+// The administration API adds the tag to the replies of this manager.
+const conform = responseContract("admin", ["ETag"]);
 const repo = resolve(".");
 const manager = join(repo, "deploy/scripts/image-manager.mjs");
 const preload = new URL("./fixtures/image-manager-host.mjs", import.meta.url)
@@ -1442,6 +1443,26 @@ it("records the real steps of successful, unchanged, failed and restored TeX ope
       200,
     )) as Operation;
     expect(saved.progress?.steps).toEqual(restored.progress?.steps);
+
+    // An unreadable record must not hide the other operations.
+    await writeFile(
+      join(f.stateRoot, "operations", "imgop_9999999999999_broken.json"),
+      "{",
+    );
+    const history = (await conform(
+      "GET /tex-environment/operations",
+      await request("/v1/operations"),
+      200,
+    )) as { items: (Operation & { updateReason?: string })[] };
+    expect(
+      history.items.map(({ id, updateReason }) => [id, updateReason]),
+    ).toEqual([
+      [restored.id, "manual"],
+      [failed.id, "manual"],
+      [rollback.id, "rollback"],
+      [unchanged.id, undefined],
+    ]);
+    expect(history.items.every((item) => !("log" in item))).toBe(true);
   });
 }, 30_000);
 
@@ -2245,6 +2266,9 @@ it.each([false, true])(
       const withheld = await operation(request, "refresh");
       expect(withheld.status).toBe("failed");
       expect(withheld.error).toContain("no verified fixed Base yet");
+      expect(await (await request("/v1/state")).json()).toMatchObject({
+        operationFailed: true,
+      });
       expect(await readFile(f.envPath, "utf8")).toBe(`RENDERER_IMAGE=${legacy}
 `);
       expect(await f.state()).toMatchObject({
@@ -2925,6 +2949,10 @@ it("persists an affected-only warning and applies a verified fix from a later sc
     expect(checked.status, checked.error).toBe("succeeded");
     expect(checked.log).toContain("WARNING: Running an affected image");
     expect(checked.log).toContain("no verified fixed Base yet");
+    expect(await (await request("/v1/state")).json()).toMatchObject({
+      replacementWithheld: true,
+      operationFailed: false,
+    });
     expect(checked).not.toHaveProperty("securityUpdate");
     const blocked = await operation(request, "reconcile");
     expect(blocked.error).toContain(
@@ -2989,6 +3017,10 @@ it("persists an affected-only warning and applies a verified fix from a later sc
     );
     const refreshed = await operation(request, "refresh", { scheduled: true });
     expect(refreshed.status, refreshed.log).toBe("succeeded");
+    expect(await (await request("/v1/state")).json()).toMatchObject({
+      replacementWithheld: false,
+      operationFailed: false,
+    });
     expect(
       await request("/v1/state").then((response) => response.json()),
     ).not.toHaveProperty("runningAffectedImage");
@@ -4320,6 +4352,75 @@ it("recovers Runtime builds during upgrade with the deployment proxy environment
   });
   expect(await readFile(join(f.root, "builds"), "utf8")).toBe(`${rebuilt}\n`);
 });
+
+async function builderHost() {
+  const f = await fixture("containerd");
+  await configureColdRuntime(f);
+  await publishAvailableFix(f);
+  await writeFile(f.envPath, "RENDERER_MANAGER_BUILDER=true\n", { flag: "a" });
+  const bytes = JSON.stringify({ architecture: arch, os: "linux", id: built });
+  const runtimeConfig = hash(bytes);
+  const path = join(f.root, "images.json");
+  const images = JSON.parse(await readFile(path, "utf8")) as Record<
+    string,
+    unknown
+  >;
+  await writeFile(path, JSON.stringify({ ...images, runtimeConfig }));
+  const layout = join(f.root, "runtime");
+  await mkdir(join(layout, "blobs/sha256"), { recursive: true });
+  await writeFile(join(layout, "blobs/sha256", runtimeConfig.slice(7)), bytes);
+  expect(
+    spawnSync("tar", [
+      "-C",
+      layout,
+      "-cf",
+      join(f.root, "runtime.tar"),
+      "blobs",
+    ]).status,
+  ).toBe(0);
+  return f;
+}
+
+it("hands over only a manager build and checks the worker export again at boot", async () => {
+  const f = await builderHost();
+  await f.service(async (request) => {
+    const refreshed = await operation(request, "refresh");
+    expect(refreshed.status, refreshed.log).toBe("succeeded");
+    expect(await readFile(join(f.root, "received.tar"))).toEqual(
+      await readFile(join(f.root, "runtime.tar")),
+    );
+    expect((await f.state()).current).toMatchObject({
+      runtimeBuildProof: { builder: "manager", runtimeImageId: built },
+      securityUpdate: { fixedDigest: digest },
+    });
+    expect(await (await request("/v1/state")).json()).toMatchObject({
+      runtimeBuilder: "manager",
+      activeRuntimeBuilder: "manager",
+    });
+  });
+  await writeFile(join(f.root, "false-inspect"), "");
+  const result = f.run("--restore-runtime", "--cold", "--defer-rebuild");
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain("verified Runtime config");
+});
+
+it.each(["fail-build", "wrong-layers", "fail-load", "false-inspect"])(
+  "keeps the active Runtime and withholds evidence after %s",
+  async (fault) => {
+    const f = await builderHost();
+    await writeFile(join(f.root, fault), "");
+    await f.service(async (request) => {
+      const refreshed = await operation(request, "refresh");
+      expect(refreshed.status).toBe("failed");
+      expect((await f.state()).current).not.toHaveProperty("securityUpdate");
+      expect(await readFile(f.envPath, "utf8")).toContain(seeded);
+      if (fault === "wrong-layers" || fault === "fail-build")
+        await expect(
+          readFile(join(f.root, "received.tar")),
+        ).rejects.toMatchObject({ code: "ENOENT" });
+    });
+  },
+);
 
 it("builds a signed fix despite an identically labelled, unrecorded Runtime in Docker", async () => {
   const f = await fixture();

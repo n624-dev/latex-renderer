@@ -13,6 +13,7 @@
   "fileCount": "输入内容最多可包含 {limit} 个文件。",
   "zipMemberSize": "ZIP 中的每个文件不得超过 {limit} B。",
   "zipExpandedSize": "ZIP 解压后的大小不得超过 {limit} B。",
+  "totalSize": "文件总大小不得超过 {limit} B。",
   "noTex": "所选文件中没有 TeX 文档。",
   "zipPackCount": "要创建 ZIP，请选择 1 至 {limit} 个文件。",
   "zipPackFile": "无法将部分文件添加到 ZIP。",

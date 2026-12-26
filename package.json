@@ -1,6 +1,6 @@
 {
   "name": "latex-renderer",
-  "version": "1.9.0-rc.2",
+  "version": "1.9.0-rc.1",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -46,6 +46,7 @@
     "@typescript/native": "npm:typescript@^7.0.2",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
+    "axe-core": "4.14.1",
     "esbuild": "0.28.2",
     "eslint": "^10.17.0",
     "jose": "^6.3.1",

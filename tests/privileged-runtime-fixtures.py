@@ -574,10 +574,11 @@ for (const fn of [registerCiRuntime, provisionCiRuntime, prepareUnregisteredRunt
                                      "--stack-trace-limit=0", "--input-type=module", "-e", """
 await import('./deploy/scripts/server-setup.mjs');
 await import('./deploy/scripts/server-setup-web.mjs');
-process.argv = ['node', 'server', 'setup', '--help'];
-await import('./deploy/scripts/n624-latex-server.mjs');
+process.argv = [process.execPath, './deploy/scripts/n624-latex-server.mjs', 'setup', '--help'];
+await import(process.argv[1]);
 """], cwd=release, env=environment, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr[-2000:])
+            self.assertIn("Usage: n624-latex server setup", result.stdout)
 
     def test_published_config_continuation_snapshots_both_trees(self):
         launch = self.capture_launch()
@@ -677,6 +678,8 @@ assert.equal(locks.length, 2);
 for (const fd of locks)
   assert.throws(() => execFileSync('/usr/bin/flock', ['-n', readlinkSync('/proc/self/fd/' + fd), '/usr/bin/true']),
     {{status: 1}});
+// Setup records who ran sudo. Other commands do not receive the variable.
+assert.equal(process.env.SUDO_UID, /server(-setup)?\\.mjs$/.test(process.argv[1]) ? '1000' : undefined);
 console.log(JSON.stringify(process.argv.slice(1)));
 """
         for name in ("n624-latex-server", "server-setup-prepare", "image-manager", "server-setup", "prepare-renderer-output"):
@@ -704,7 +707,7 @@ console.log(JSON.stringify(process.argv.slice(1)));
             with self.subTest(operation=operation):
                 request = ["setup-server"] if operation == "server" else ["setup", operation, str(release)]
                 result = subprocess.run(["/usr/bin/python3", "-I", "-B", "-S", __file__, "exec-setup",
-                                         str(self.root), *request, *args], env={"NODE_OPTIONS": "--invalid"},
+                                         str(self.root), *request, *args], env={"NODE_OPTIONS": "--invalid", "SUDO_UID": "1000"},
                                         cwd=caller, capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr[-1000:])
                 self.assertEqual(json.loads(result.stdout), [str(scripts / (script + ".mjs")), *flags])
@@ -1658,27 +1661,30 @@ await rm(slot, {recursive:true});
                     controller.kill()
 
     def test_server_preserves_nested_guard_status(self):
-        for code in (1, 69, 75, 79):
-            result = subprocess.run([os.environ["FIXTURE_NODE"], "--input-type=module", "-e", """
+        hook = self.write("guard-status.mjs", """
 import cp from 'node:child_process';
 import fs from 'node:fs/promises';
 import {syncBuiltinESMExports} from 'node:module';
 import assert from 'node:assert/strict';
 process.geteuid = () => 0;
-const status = Number(process.argv[1]);
-process.argv = ['node','server','recovery','status'];
+const status = Number(process.env.FIXTURE_STATUS);
 fs.realpath = async path => path;
 fs.lstat = async path => ({uid:0, mode:0o755, isFile:()=>true, isDirectory:()=>true});
 cp.execFileSync = (file,args) => {
   assert.equal(file, '/usr/bin/python3');
-  assert.deepEqual(args.slice(-2), ['recovery-point','status']);
+  assert.deepEqual(args, ['-I','-B','-S','/usr/local/libexec/privileged-runtime.py','recovery-point','status']);
   throw Object.assign(new Error('fixture failure'), {status});
 };
 syncBuiltinESMExports();
-await import('./deploy/scripts/n624-latex-server.mjs');
-""", str(code)], capture_output=True, text=True)
-            self.assertEqual(result.returncode, code, result.stderr)
-            self.assertIn("fixture failure", result.stderr)
+""")
+        for code in (1, 69, 75, 79):
+            with self.subTest(code=code):
+                result = subprocess.run(
+                    [os.environ["FIXTURE_NODE"], "--import", hook.as_uri(),
+                     SCRIPTS / "n624-latex-server.mjs", "recovery", "status"],
+                    env={"FIXTURE_STATUS": str(code)}, capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertIn("n624-latex: fixture failure", result.stderr)
 
     def test_compact_interactive_setup_uses_updater_check(self):
         subprocess.run([os.environ["FIXTURE_NODE"], "--input-type=module", "-e", """

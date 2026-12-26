@@ -802,6 +802,7 @@ describe("administrator Job results and Sources", () => {
           entrypoint: "main.tex",
           outputs: request.outputs,
           engine: "xelatex",
+          fontIds: [],
           ...(hasRevision ? { projectRevisionId: project.revisionId } : {}),
         }),
       })),

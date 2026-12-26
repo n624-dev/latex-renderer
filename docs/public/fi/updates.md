@@ -4,10 +4,10 @@ category: Oma palvelin
 title: Palvelimen päivittäminen ja edellisen version palauttaminen
 description: Ota vakaa versio käyttöön, tarkista päivityksen tulos ja valitse palautustapa, jos päivitys epäonnistuu.
 navOrder: 68
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.3.6"
-revision: "456c98055cb7"
-translatedFrom: "4fcaff18fd29"
+revision: "ae4bfde4c325"
+translatedFrom: "f201c4271af2"
 ---
 
 ## Ennen päivitystä {#更新する前に}
@@ -51,10 +51,10 @@ Sivulla näkyy **Epäonnistunut vaihe** tai **Viimeksi vahvistettu vaihe**, syy,
 
 ## Vakaan version asentaminen {#正式版を適用する}
 
-1. Kirjaudu omistajana ja avaa **Hallinta → Päivitykset** (`/admin/updates/`).
-2. Anna jokaisella päivityskerralla tarkka kohdeversio ja valitse **Tarkista päivitykset**. Syötä versio uudelleen juuri ennen asennusta ja tarkista se valintaikkunasta.
-3. Valitse **Lataa, tarkista ja päivitä**, anna muutoksen syy ja valitse **Aloita päivitys**.
-4. Seuraa vaiheita ja kulunutta aikaa, kunnes tila on **Valmistui onnistuneesti**. **Toiminnon tunnus** on kohdassa **Yksityiskohtainen loki**.
+1. Kirjaudu omistajana ja avaa **Hallinta → Ohjelmistopäivitykset** (`/admin/updates/`).
+2. Valitse **Tarkista päivitykset**. Tarkistus vain etsii uudempaa versiota. Listan päivitys voi käynnistää automaattisen päivityksen.
+3. Valitse ehdotettu versio tai syötä ja tarkista tarkka versio kohdassa **Määritä versio**. Tarkista kohde, anna syy ja valitse **Lataa, tarkista ja päivitä**.
+4. Seuraa vaiheita ja kulunutta aikaa, kunnes tila on **Valmistui onnistuneesti**. Toiminnon tunnus näkyy kuluneen ajan vieressä.
    - Jos sovellus on jo ajan tasalla mutta päivitysohjelma tarvitsee päivityksen, tarkista saman toiminnon tulos ja päivitysohjelman tiedot.
    - Toiminto jatkuu, vaikka suljet selaimen. Jos käynnistyksen aikana näkyy `502`, odota, että käyttöliittymä muodostaa yhteyden uudelleen. Siihen asti sivulla näkyy viimeksi vahvistettu eteneminen.
    - Jos toimintoa suorittava päivitysohjelma ei vielä tallenna vaiheita, näkyvissä ovat vain tila ja loki. TeX-ympäristön päivitysten ja palautusten eteneminen näkyy hallinnassa samalla tavalla.

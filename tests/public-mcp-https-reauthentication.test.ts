@@ -339,8 +339,10 @@ describe("renewing an HTTPS connection", () => {
           // The client hosts, the declared name and the local-app notice are all present.
           expect(html).toContain("<strong>client.example.com</strong>");
           expect(html).toContain("<strong>127.0.0.1:4000</strong>");
-          expect(html).toMatch(/<small>[^<]+ · Fixture<\/small>/);
-          expect(html).toMatch(/<\/p><p><strong>[^<]{20,}<\/strong><\/p><form/);
+          expect(html).toMatch(/<dt>[^<]+<\/dt><dd>Fixture<\/dd>/);
+          expect(html).toMatch(
+            /<\/dl><p><strong>[^<]{20,}<\/strong><\/p><form/,
+          );
         }
         if (locale !== "en") {
           expect(html).not.toMatch(

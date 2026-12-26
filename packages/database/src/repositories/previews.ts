@@ -1,5 +1,14 @@
+import { claimGenerationSql } from "../maintenance.js";
 import type { DatabaseSync } from "node:sqlite";
-import type { PreviewRecovery } from "@latex-renderer/contracts";
+import {
+  previewRelativePath,
+  previewResolutionLimits,
+  previewResolutionQuery,
+  type PreviewRecovery,
+  type PreviewResolution,
+  type PreviewResolutionMode,
+  type PreviewVariant,
+} from "@latex-renderer/contracts";
 import { AppError } from "@latex-renderer/shared";
 import { ArtifactsRepository, type ArtifactRow } from "./artifacts.js";
 import {
@@ -9,6 +18,7 @@ import {
 } from "../artifact-availability.js";
 import { DraftsRepository } from "./drafts.js";
 import { JobsRepository } from "./jobs.js";
+import { previewQueueSql } from "../preview-queue.js";
 import { OutputStagesRepository } from "./output-stages.js";
 
 const previewLeaseMs = 120_000;
@@ -25,9 +35,13 @@ export interface PreviewRequest {
   sequence: number;
   job_id: string;
   page: number;
+  /** Both are null for a default 150 DPI page. */
+  resolution_mode: PreviewResolutionMode | null;
+  resolution_value: number | null;
   status: "queued" | "running" | "succeeded" | "failed";
   attempt: number;
   reserved_bytes: number;
+  lockdown_generation: string;
   lease_owner: string | null;
   lease_expires_at: string | null;
   error_code: string | null;
@@ -35,10 +49,41 @@ export interface PreviewRequest {
   updated_at: string;
 }
 
+export interface PreviewVariantRow {
+  page: number;
+  resolution: PreviewResolution;
+  pixelWidth: number;
+  pixelHeight: number;
+  artifact: ArtifactRow;
+}
+
+export function previewResolutionOf(
+  request: Pick<PreviewRequest, "resolution_mode" | "resolution_value">,
+): PreviewResolution | undefined {
+  return request.resolution_mode === null || request.resolution_value === null
+    ? undefined
+    : { mode: request.resolution_mode, value: request.resolution_value };
+}
+
+function queueTable(request: Pick<PreviewRequest, "resolution_mode">) {
+  return request.resolution_mode === null
+    ? "job_preview_requests"
+    : "job_preview_variants";
+}
+
+// Requests for other sizes leave room in the shared queue for default pages.
+const maxQueued = { total: 32, owned: 8 };
+const maxQueuedVariants = { total: 24, owned: 6 };
+const failedVariantRetentionMs = 60 * 60 * 1000;
+
 const permanentPreviewFailures = new Set([
   "ARTIFACT_NOT_FOUND",
   "PDF_CHECKSUM_MISMATCH",
   "OUTPUT_LIMIT",
+  "PREVIEW_PIXEL_LIMIT",
+  "PREVIEW_MEMORY_LIMIT",
+  "PREVIEW_RESOLUTION_UNSUPPORTED",
+  "PREVIEW_RESOLUTION_MISMATCH",
 ]);
 const publicPreviewFailures = new Set([
   ...permanentPreviewFailures,
@@ -46,6 +91,7 @@ const publicPreviewFailures = new Set([
   "USER_STORAGE_QUOTA_EXCEEDED",
   "PREVIEW_INTERRUPTED",
   "PREVIEW_CONVERSION_FAILED",
+  "PREVIEW_CONVERSION_TIMEOUT",
   "PREVIEW_RUNTIME_AFFECTED",
   "PREVIEW_RUNTIME_UNVERIFIED",
 ]);
@@ -90,8 +136,25 @@ export function previewFailure(
   )
     message =
       "Preview could not be generated because storage is insufficient. The original PDF is still available.";
+  else if (row.resolution_mode !== null)
+    message = variantFailureMessages[details.previewErrorCode] ?? message;
   return new AppError("PREVIEW_FAILED", message, 409, details);
 }
+
+const variantFailureMessages: Partial<Record<string, string>> = {
+  OUTPUT_LIMIT:
+    "The PNG at the requested size exceeds the file size limit. Request a smaller size.",
+  PREVIEW_PIXEL_LIMIT:
+    "The requested size exceeds the pixel limit for this PDF page. Request a smaller size.",
+  PREVIEW_MEMORY_LIMIT:
+    "The PNG at the requested size exceeds the conversion memory limit. Request a smaller size.",
+  PREVIEW_CONVERSION_TIMEOUT:
+    "The PNG conversion exceeded its time limit. Request a smaller size or try again later.",
+  PREVIEW_RESOLUTION_UNSUPPORTED:
+    "The Runtime of this PDF does not support the requested PNG size. The default preview is still available.",
+  PREVIEW_RESOLUTION_MISMATCH:
+    "The generated PNG did not match the requested size and was discarded.",
+};
 
 /** All mutating methods run inside the caller's short management transaction.
  * No PDF conversion, filesystem work or waiting is allowed in that transaction. */
@@ -118,10 +181,82 @@ export class PreviewsRepository {
         document.created_at,
       );
   }
-  get(jobId: string, page: number): PreviewRequest | undefined {
-    return this.db
-      .prepare("SELECT * FROM job_preview_requests WHERE job_id=? AND page=?")
-      .get(jobId, page) as PreviewRequest | undefined;
+  get(
+    jobId: string,
+    page: number,
+    resolution?: PreviewResolution,
+  ): PreviewRequest | undefined {
+    return (
+      resolution === undefined
+        ? this.db
+            .prepare(
+              "SELECT *,NULL AS resolution_mode,NULL AS resolution_value FROM job_preview_requests WHERE job_id=? AND page=?",
+            )
+            .get(jobId, page)
+        : this.db
+            .prepare(
+              "SELECT * FROM job_preview_variants WHERE job_id=? AND page=? AND resolution_mode=? AND resolution_value=?",
+            )
+            .get(jobId, page, resolution.mode, resolution.value)
+    ) as PreviewRequest | undefined;
+  }
+  /** Published pages with another size than the default 150 DPI. */
+  variants(
+    jobId: string,
+    policy: ArtifactAvailability = {},
+  ): PreviewVariantRow[] {
+    const artifacts = new ArtifactsRepository(this.db).listPreviewVariants(
+      jobId,
+      policy,
+    );
+    if (artifacts.length === 0) return [];
+    const rows = this.db
+      .prepare(
+        `SELECT page,resolution_mode,resolution_value,pixel_width,pixel_height FROM job_preview_variants
+         WHERE job_id=? AND status='succeeded' AND pixel_width IS NOT NULL AND pixel_height IS NOT NULL
+         ORDER BY page,resolution_mode,resolution_value`,
+      )
+      .all(jobId) as unknown as {
+      page: number;
+      resolution_mode: PreviewResolutionMode;
+      resolution_value: number;
+      pixel_width: number;
+      pixel_height: number;
+    }[];
+    return rows.flatMap((row) => {
+      const resolution = {
+        mode: row.resolution_mode,
+        value: row.resolution_value,
+      };
+      const path = previewRelativePath(row.page, resolution);
+      const artifact = artifacts.find((item) => item.relative_path === path);
+      return artifact === undefined
+        ? []
+        : [
+            {
+              page: row.page,
+              resolution,
+              pixelWidth: row.pixel_width,
+              pixelHeight: row.pixel_height,
+              artifact,
+            },
+          ];
+    });
+  }
+  /** `variants()` as shown in Job details. `jobUrl` ends before "/previews". */
+  variantDetails(
+    jobId: string,
+    policy: ArtifactAvailability,
+    jobUrl: string,
+  ): PreviewVariant[] {
+    return this.variants(jobId, policy).map(({ artifact, ...variant }) => ({
+      ...variant,
+      relativePath: artifact.relative_path,
+      size: artifact.size,
+      sha256: artifact.sha256,
+      createdAt: artifact.created_at,
+      downloadUrl: `${jobUrl}/previews/page-${variant.page}.png${previewResolutionQuery(variant.resolution)}`,
+    }));
   }
   verifiedPdf(
     jobId: string,
@@ -231,6 +366,7 @@ export class PreviewsRepository {
     page: number,
     timestamp: string,
     policy: ArtifactAvailability = {},
+    resolution?: PreviewResolution,
   ): void {
     const document = this.document(jobId),
       pdf = this.verifiedPdf(jobId, policy);
@@ -245,7 +381,7 @@ export class PreviewsRepository {
         "Preview page is outside the PDF",
         404,
       );
-    const prior = this.get(jobId, page);
+    const prior = this.get(jobId, page, resolution);
     if (prior && prior.status !== "failed") return;
     if (prior) {
       const failure = previewFailure(prior, timestamp);
@@ -259,14 +395,47 @@ export class PreviewsRepository {
     const queued = this.db
       .prepare(
         `SELECT COUNT(*) AS total,
-      COALESCE(SUM(CASE WHEN j.user_id=(SELECT user_id FROM jobs WHERE id=?) THEN 1 ELSE 0 END),0) AS owned
-      FROM job_preview_requests p JOIN jobs j ON j.id=p.job_id WHERE p.status IN ('queued','running')`,
+      COALESCE(SUM(CASE WHEN j.user_id=(SELECT user_id FROM jobs WHERE id=:jobId) THEN 1 ELSE 0 END),0) AS owned,
+      COUNT(p.resolution_mode) AS variants,
+      COALESCE(SUM(CASE WHEN p.resolution_mode IS NOT NULL
+        AND j.user_id=(SELECT user_id FROM jobs WHERE id=:jobId) THEN 1 ELSE 0 END),0) AS ownedVariants
+      FROM ${previewQueueSql} p JOIN jobs j ON j.id=p.job_id WHERE p.status IN ('queued','running')`,
       )
-      .get(jobId) as { total: number; owned: number };
-    if (queued.total >= 32 || queued.owned >= 8)
+      .get({ jobId }) as {
+      total: number;
+      owned: number;
+      variants: number;
+      ownedVariants: number;
+    };
+    if (
+      queued.total >= maxQueued.total ||
+      queued.owned >= maxQueued.owned ||
+      (resolution !== undefined &&
+        (queued.variants >= maxQueuedVariants.total ||
+          queued.ownedVariants >= maxQueuedVariants.owned))
+    )
       throw new AppError("PREVIEW_QUEUE_FULL", "Preview queue is full", 503, {
         retryAfterSeconds: 2,
       });
+    if (resolution !== undefined) {
+      if (!prior) this.assertVariantCapacity(jobId, page, timestamp);
+      this.db
+        .prepare(
+          `INSERT INTO job_preview_variants(job_id,page,resolution_mode,resolution_value,status,created_at,updated_at)
+           VALUES (?,?,?,?,'queued',?,?)
+           ON CONFLICT(job_id,page,resolution_mode,resolution_value)
+           DO UPDATE SET status='queued',error_code=NULL,updated_at=excluded.updated_at`,
+        )
+        .run(
+          jobId,
+          page,
+          resolution.mode,
+          resolution.value,
+          timestamp,
+          timestamp,
+        );
+      return;
+    }
     this.db
       .prepare(
         `INSERT INTO job_preview_requests(job_id,page,status,created_at,updated_at) VALUES (?,?,'queued',?,?)
@@ -274,19 +443,55 @@ export class PreviewsRepository {
       )
       .run(jobId, page, timestamp, timestamp);
   }
+  /** Bounds rows as well as files. Old failures give way to new requests;
+   * published files are never removed to make room. */
+  private assertVariantCapacity(
+    jobId: string,
+    page: number,
+    timestamp: string,
+  ) {
+    const full = () => {
+      const count = this.db
+        .prepare(
+          "SELECT COUNT(*) AS job,COALESCE(SUM(page=?),0) AS page FROM job_preview_variants WHERE job_id=?",
+        )
+        .get(page, jobId) as { job: number; page: number };
+      return (
+        count.job >= previewResolutionLimits.maxVariantsPerJob ||
+        count.page >= previewResolutionLimits.maxVariantsPerPage
+      );
+    };
+    if (!full()) return;
+    this.db
+      .prepare(
+        "DELETE FROM job_preview_variants WHERE job_id=? AND status='failed' AND updated_at<?",
+      )
+      .run(
+        jobId,
+        new Date(
+          Date.parse(timestamp) - failedVariantRetentionMs,
+        ).toISOString(),
+      );
+    if (full())
+      throw new AppError(
+        "PREVIEW_VARIANT_LIMIT",
+        "This render has reached the maximum number of PNG sizes, including attempts that failed in the last hour. Use an existing size or try again later.",
+        409,
+      );
+  }
   claim(workerId: string, timestamp: string): PreviewRequest | undefined {
     // Expired work still blocks new I/O until the daemon has been checked by
     // recovery. A lease timeout is not evidence that its container has exited.
     if (this.busy()) return undefined;
     const next = this.db
       .prepare(
-        "SELECT * FROM job_preview_requests WHERE status='queued' AND attempt<3 ORDER BY created_at,sequence LIMIT 1",
+        `SELECT * FROM ${previewQueueSql} WHERE status='queued' AND attempt<3 ORDER BY created_at,resolution_mode IS NOT NULL,sequence LIMIT 1`,
       )
       .get() as PreviewRequest | undefined;
     if (!next) return undefined;
     const changed = this.db
       .prepare(
-        `UPDATE job_preview_requests SET status='running',attempt=attempt+1,lease_owner=?,lease_expires_at=?,updated_at=?
+        `UPDATE ${queueTable(next)} SET status='running',lockdown_generation=${claimGenerationSql},attempt=attempt+1,lease_owner=?,lease_expires_at=?,updated_at=?
       WHERE sequence=? AND status='queued' AND attempt<3`,
       )
       .run(
@@ -295,13 +500,15 @@ export class PreviewsRepository {
         timestamp,
         next.sequence,
       );
-    return changed.changes === 1 ? this.get(next.job_id, next.page) : undefined;
+    return changed.changes === 1
+      ? this.get(next.job_id, next.page, previewResolutionOf(next))
+      : undefined;
   }
   renew(request: PreviewRequest, workerId: string, timestamp: string): boolean {
     return (
       this.db
         .prepare(
-          `UPDATE job_preview_requests SET lease_expires_at=?
+          `UPDATE ${queueTable(request)} SET lease_expires_at=?
        WHERE sequence=? AND status='running' AND lease_owner=? AND attempt=? AND lease_expires_at>?`,
         )
         .run(
@@ -317,7 +524,7 @@ export class PreviewsRepository {
     return (
       this.db
         .prepare(
-          "SELECT 1 FROM job_preview_requests WHERE status='running' LIMIT 1",
+          `SELECT 1 FROM ${previewQueueSql} WHERE status='running' LIMIT 1`,
         )
         .get() !== undefined ||
       this.db
@@ -348,7 +555,7 @@ export class PreviewsRepository {
     return (
       this.db
         .prepare(
-          "UPDATE job_preview_requests SET reserved_bytes=? WHERE sequence=? AND status='running' AND lease_owner=? AND attempt=? AND reserved_bytes=0",
+          `UPDATE ${queueTable(request)} SET reserved_bytes=? WHERE sequence=? AND status='running' AND lease_owner=? AND attempt=? AND reserved_bytes=0`,
         )
         .run(bytes, request.sequence, workerId, request.attempt).changes === 1
     );
@@ -368,7 +575,7 @@ export class PreviewsRepository {
   ): PreviewRequest | undefined {
     const changed = this.db
       .prepare(
-        "UPDATE job_preview_requests SET lease_owner=?,lease_expires_at=?,updated_at=? WHERE sequence=? AND status='running' AND lease_owner=? AND attempt=? AND lease_expires_at<?",
+        `UPDATE ${queueTable(request)} SET lease_owner=?,lease_expires_at=?,updated_at=? WHERE sequence=? AND status='running' AND lease_owner=? AND attempt=? AND lease_expires_at<?`,
       )
       .run(
         workerId,
@@ -380,11 +587,15 @@ export class PreviewsRepository {
         timestamp,
       );
     return changed.changes === 1
-      ? this.get(request.job_id, request.page)
+      ? this.get(request.job_id, request.page, previewResolutionOf(request))
       : undefined;
   }
   owns(request: PreviewRequest, workerId: string): boolean {
-    const row = this.get(request.job_id, request.page);
+    const row = this.get(
+      request.job_id,
+      request.page,
+      previewResolutionOf(request),
+    );
     return (
       row?.status === "running" &&
       row.lease_owner === workerId &&
@@ -394,7 +605,7 @@ export class PreviewsRepository {
   requeue(request: PreviewRequest, workerId: string, timestamp: string) {
     this.db
       .prepare(
-        `UPDATE job_preview_requests SET status='queued',attempt=attempt-1,reserved_bytes=0,
+        `UPDATE ${queueTable(request)} SET status='queued',attempt=attempt-1,reserved_bytes=0,
        lease_owner=NULL,lease_expires_at=NULL,updated_at=?
        WHERE sequence=? AND status='running' AND lease_owner=? AND attempt=?`,
       )
@@ -410,7 +621,7 @@ export class PreviewsRepository {
     return (
       this.db
         .prepare(
-          `UPDATE job_preview_requests SET status=?,error_code=?,reserved_bytes=0,lease_owner=NULL,lease_expires_at=NULL,updated_at=?
+          `UPDATE ${queueTable(request)} SET status=?,error_code=?,reserved_bytes=0,lease_owner=NULL,lease_expires_at=NULL,updated_at=?
       WHERE sequence=? AND status='running' AND lease_owner=? AND attempt=?`,
         )
         .run(
@@ -423,10 +634,20 @@ export class PreviewsRepository {
         ).changes === 1
     );
   }
+  recordVariantSize(
+    request: PreviewRequest,
+    pixels: { width: number; height: number },
+  ): void {
+    this.db
+      .prepare(
+        "UPDATE job_preview_variants SET pixel_width=?,pixel_height=? WHERE sequence=?",
+      )
+      .run(pixels.width, pixels.height, request.sequence);
+  }
   stale(timestamp: string): PreviewRequest[] {
     return this.db
       .prepare(
-        "SELECT * FROM job_preview_requests WHERE status='running' AND lease_expires_at<?",
+        `SELECT * FROM ${previewQueueSql} WHERE status='running' AND lease_expires_at<?`,
       )
       .all(timestamp) as unknown as PreviewRequest[];
   }

@@ -146,13 +146,14 @@ describe("administrator diagnostics", () => {
     const html = resourceStatus(view("en"), admission);
     expect(html).toContain("resource information is unavailable");
     expect(html).toContain("not current");
-    expect(html).toContain(
-      "Unknown · required: 1024 MiB · unknown, work waits",
-    );
-    expect(html).toContain(
-      "limit: 10% · unknown, work waits · not readable since",
-    );
-    expect(html).toContain("0% · limit: 50% · met");
+    expect(html).toContain(">Unknown<");
+    expect(html).toContain("required: ≥ 1 GiB");
+    expect(html).toContain("unknown, work waits");
+    expect(html).toContain("not readable since");
+    expect(html).toContain("limit: &lt; 10%");
+    expect(html).toContain(">0%<");
+    expect(html).toContain("limit: &lt; 50%");
+    expect(html).toContain(">met<");
     expect(html).toContain("not supported by this host");
     expect(html).toContain("this host has no swap");
     expect(resourceStatus(view("ja"), admission)).toContain(

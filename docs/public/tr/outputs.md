@@ -4,10 +4,10 @@ category: Web ve CLI
 title: PDF, PNG ve SVG alma
 description: PDF’yi kaydedin, sayfa görüntülerini indirin ve denklemlerle TikZ çizimlerini SVG olarak dışa aktarın veya yeniden çıkarın.
 navOrder: 55
-updated: "2026-11-25"
+updated: "2026-12-25"
 since: "v1.5.0"
-revision: "3bc7f5c4cb12"
-translatedFrom: "e97403b09546"
+revision: "e073f7c7b2ff"
+translatedFrom: "591789b053c4"
 ---
 
 ## PDF açma ve kaydetme {#pdf-を開く-保存する}
@@ -29,6 +29,18 @@ Sayfaların tamamını görüntü olarak almak için PNG önizlemelerini kullan�
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
 ```
+
+PNG dosyaları varsayılan olarak 150 DPI’dır. Başka bir boyut için yalnızca bir değer belirtin: çözünürlük (DPI), uzun kenar, genişlik veya yükseklik.
+
+- **Web uygulaması.** Sonuç sayfasında **Başka boyutta PNG olarak kaydet** bölümünü açın, değeri girin ve **PNG’yi kaydet** düğmesini seçin.
+- **CLI.** `--preview-page` ile birlikte `--dpi` veya `--long-edge-px`, `--width-px`, `--height-px` seçeneklerinden birini kullanın. Örnekte dosyalar `.render/previews/dpi-300/page-2.png` gibi adlarla kaydedilir.
+- **HTTP API ve MCP.** Sayfa önizlemesi isterken `dpi`, `longEdgePx`, `widthPx`, `heightPx` parametrelerinden birini belirtin.
+
+```sh
+n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
+```
+
+En fazla 1.200 DPI veya kenar başına 8.192 px istenebilir. Bir görüntü en fazla 16 milyon piksel ve 10 MiB olabilir. Bu, A4 için yaklaşık 400 DPI’dır. Daha büyük istekler hata döndürür, hiçbir zaman daha küçük bir görüntü döndürmez. PDF yeniden derlenmez.
 
 ## Denklemleri ve TikZ’yi SVG olarak kaydetme {#数式と-tikz-を-svg-で保存する}
 

@@ -1,0 +1,8 @@
+// Browser bundle only. Do not pull the administration server into the CLI.
+export {
+  openDialog,
+  installDialogTriggers,
+} from "../../../apps/admin-web/src/browser/dialogs.js";
+export { statusIcon } from "../../../apps/admin-web/src/browser/status.js";
+export { installMenus } from "../../../apps/admin-web/src/browser/menus.js";
+export { displayLocales } from "../../shared/src/locale.js";

@@ -83,6 +83,7 @@ function run(
 describe("real migration preflight", () => {
   it.each([
     { baseline: "schema 17", version: 17, environment: "", hours: 24 },
+    { baseline: "v1.8.2 (schema 49)", version: 49, environment: "", hours: 24 },
     {
       baseline: "v1.7.2 (schema 32)",
       version: 32,

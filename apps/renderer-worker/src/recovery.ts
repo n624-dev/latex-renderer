@@ -1,3 +1,4 @@
+import { renderInterrupted } from "./queue.js";
 import type { RendererDatabase } from "@latex-renderer/database";
 import { nowIso } from "@latex-renderer/shared";
 import type { WorkerConfig } from "./config.js";
@@ -77,27 +78,30 @@ export async function recoverStaleLeases(
 
     const timestamp = nowIso();
     database.transaction(() => {
-      const changed =
-        job.status === "canceled"
-          ? database.worker.markCanceled(
+      const current = database.worker.runtimeState(job.id);
+      const interrupted = renderInterrupted(database, job.id);
+      const canceled =
+        current?.status === "canceled" || current?.cancel_requested_at != null;
+      const changed = canceled
+        ? database.worker.markCanceled(
+            job.id,
+            recoveryOwner,
+            recoveryGeneration,
+            timestamp,
+          )
+        : exists && !interrupted
+          ? database.worker.recoverFailed(
               job.id,
               recoveryOwner,
               recoveryGeneration,
               timestamp,
             )
-          : exists
-            ? database.worker.recoverFailed(
-                job.id,
-                recoveryOwner,
-                recoveryGeneration,
-                timestamp,
-              )
-            : database.worker.recoverQueued(
-                job.id,
-                recoveryOwner,
-                recoveryGeneration,
-                timestamp,
-              );
+          : database.worker.recoverQueued(
+              job.id,
+              recoveryOwner,
+              recoveryGeneration,
+              timestamp,
+            );
       if (changed !== 1) return;
       database.audit({
         actorType: "system",
@@ -105,7 +109,7 @@ export async function recoverStaleLeases(
         action: "render.lease_recovered",
         targetType: "job",
         targetId: job.id,
-        result: exists ? "failed" : "success",
+        result: exists && !interrupted && !canceled ? "failed" : "success",
         metadata: {
           previousStatus: job.status,
           containerFound: exists,

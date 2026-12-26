@@ -4,9 +4,9 @@ category: Web・CLI
 title: PDF・PNG・SVG を取得する
 description: PDF の保存、ページ画像の取得、数式や TikZ の SVG 出力と再試行の手順です。
 navOrder: 55
-updated: "2026-11-23"
+updated: "2026-12-25"
 since: "v1.5.0"
-revision: "e97403b09546"
+revision: "591789b053c4"
 ---
 
 ## PDF を開く・保存する
@@ -28,6 +28,18 @@ n624-latex jobs download <jobId> --pdf-only --output .render
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
 ```
+
+PNG は初期状態で 150 DPI です。別のサイズが必要なときは、解像度（DPI）・長辺・幅・高さのうち 1 つだけを指定します。
+
+- **Web アプリ**：結果画面の**サイズを指定してPNGを保存**を開き、指定方法と値を入力して**PNGを保存**を押します。
+- **CLI**：`--preview-page` と一緒に `--dpi` または `--long-edge-px`・`--width-px`・`--height-px` を指定します。次の例では `.render/previews/dpi-300/page-2.png` のような名前で保存されます。
+- **HTTP API・MCP**：ページプレビューの取得に `dpi`・`longEdgePx`・`widthPx`・`heightPx` のいずれかを指定します。
+
+```sh
+n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
+```
+
+指定できるのは 1,200 DPI、1 辺 8,192 px までで、画像は 1,600 万画素・10 MiB までです。A4 では約 400 DPI が上限です。上限を超えた場合はエラーになり、小さい画像に置き換えられることはありません。PDF の再コンパイルは行われません。
 
 ## 数式と TikZ を SVG で保存する
 

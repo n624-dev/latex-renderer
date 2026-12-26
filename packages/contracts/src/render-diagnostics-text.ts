@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { ProjectFinalVersion } from "./index.js";
 import type {
   renderDiagnosticsSchema,
   renderLogSchema,
@@ -8,6 +9,20 @@ type Diagnostics = z.output<typeof renderDiagnosticsSchema>;
 
 const PAGE_SIZE = 25;
 const TEXT_LIMIT = 16_000;
+
+export function projectFinalVersionText(
+  { finalVersion }: ProjectFinalVersion,
+  updated: boolean,
+): string {
+  return [
+    finalVersion === null
+      ? "This Project has no final version."
+      : `Final version: revision ${finalVersion.revisionId}, Job ${finalVersion.jobId}. ${finalVersion.artifacts.length} outputs are kept without expiry.`,
+    updated
+      ? "If another Job was selected before, its outputs have returned to their original expiry, which may already have passed."
+      : "Replacing or clearing the final version returns its outputs to their original expiry, which may already have passed. Ask the user to confirm first.",
+  ].join("\n");
+}
 
 export function renderLogText(log: z.output<typeof renderLogSchema>): string {
   const {

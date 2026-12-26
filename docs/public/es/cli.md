@@ -4,13 +4,19 @@ category: CLI
 title: Convertir documentos y descargar resultados con la CLI
 description: Compila TeX en una terminal y descarga PDF, registros y vistas previas.
 navOrder: 30
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "d0fb047ac1c8"
-translatedFrom: "d54355b9417a"
+revision: "98d40ab5632c"
+translatedFrom: "919bc134d8dc"
 ---
 
 En la carpeta que contiene `main.tex`, ejecuta `n624-latex main.tex` para guardar el PDF en esa misma carpeta. Si es tu primera vez, [instala la CLI](/es/docs/client/) y configura la conexión.
+
+En una terminal, ejecuta `n624-latex` sin argumentos o usa `n624-latex menu` (`latex-render menu`). Elige un número. Esc o Ctrl+C permite volver o salir. El cambio de conexión solo dura esta sesión. Pulsa Intro para rechazar el borrado o la sustitución. El menú no se abre con `--json` ni al redirigir la entrada o la salida.
+
+Elige un Project, una revisión, un Job o un Source de la lista. Pulsa **Ver más** para pasar de página. Filtra por estado los trabajos de la cuenta, incluidos los puntuales. Se excluyen las vistas previas de borradores. Selecciona un Source para ver sus archivos. Lo último que elegiste o creaste aparece primero hasta que cambies de conexión.
+
+El menú muestra y usa la versión actual al cambiar el borrador o los requisitos. Si hay un conflicto, compara y combina ambas copias antes de reintentar. Tras un renderizado o una prueba, consulta el estado y descarga los resultados o mira el error. Para la limpieza, elige revisiones y revisa qué se elimina y qué se conserva.
 
 ## Autenticación {#認証}
 
@@ -129,8 +135,10 @@ El procesamiento bibliográfico depende de los paquetes y la configuración del 
 
 Usa el subcomando `render` para convertir un ZIP o descargar el conjunto de salidas, incluidos registros, vistas previas y SVG.
 
+Usa `--engine xelatex` con `render` o `projects save`. El motor predeterminado es LuaLaTeX. `projects render` usa el motor guardado en el entorno actual. `jobs get` muestra `runtimeDigest` y, si cambió, `previousRuntimeDigest`.
+
 ```sh
-n624-latex render [directory-or-zip] [--entrypoint main.tex] [--output .render] [--open] [--svg]
+n624-latex render [directory-or-zip] [--engine xelatex] [--entrypoint main.tex] [--output .render] [--open] [--svg]
 ```
 
 **Ejemplos**
@@ -156,6 +164,15 @@ n624-latex render --source source_... --entrypoint reports/a.tex --output .rende
 n624-latex render --source source_... --entrypoint reports/b.tex --output .render/b
 ```
 
+También puedes consultar cuándo caduca una entrada subida, ver sus archivos y guardar el ZIP original o un solo archivo. Si ya existe un archivo con ese nombre, el comando se detiene sin sustituirlo. Para una revisión de un proyecto guardado, usa `projects source`.
+
+```sh
+n624-latex source list
+n624-latex source get <sourceId>
+n624-latex source download <sourceId> --output .render/source
+n624-latex source download <sourceId> --file main.tex --output .render/source
+```
+
 > [!DETAILS] Limpieza del destino, exclusiones y cargas duplicadas
 >
 > - Usa una carpeta exclusiva para los resultados. El cliente comprueba el destino antes de subir los archivos o enviar el trabajo y de nuevo al guardar. Copia el contenido de los demás archivos y sustituye toda la carpeta. Los inodos cambian, así que reinicia la vigilancia de archivos. Se rechazan los archivos con varios enlaces físicos. En POSIX, las nuevas carpetas tienen permisos 0700. El cliente restaura las marcas de tiempo de los archivos si el sistema lo permite, aunque pueden perder precisión.
@@ -168,12 +185,15 @@ n624-latex render --source source_... --entrypoint reports/b.tex --output .rende
 
 Usa la CLI para administrar y volver a compilar proyectos y revisiones del servidor. La web, la API, MCP y otras claves del mismo usuario comparten los proyectos. Las operaciones temporales `render` y `source upload` no requieren guardar un proyecto.
 
+`projects create <name> --idempotency-key <key>` — Si no recibes respuesta, repite la solicitud en 24 horas con el mismo nombre y la misma clave.
+
 ```sh
 n624-latex projects list
 n624-latex projects create <name>
-n624-latex projects save <projectId> ./project --entrypoint main.tex --name <revision-name>
+n624-latex projects save <projectId> ./project --engine xelatex --entrypoint main.tex --name <revision-name>
 n624-latex projects get <projectId>
 n624-latex projects jobs <projectId> <revisionId>
+n624-latex projects source <projectId> <revisionId> --output .render
 n624-latex projects render <projectId> <revisionId>
 n624-latex projects rename <projectId> <name>
 n624-latex projects delete <projectId> --yes
@@ -183,6 +203,61 @@ n624-latex projects delete <projectId> --yes
 - **`render`** crea un trabajo a partir de una revisión guardada. Solo `--svg` sobrescribe la configuración de salida. Si se pierde la respuesta del envío, repite el comando antes de 24 horas con las mismas opciones y el valor de `--idempotency-key` que aparece en el error. Usa una clave nueva para solicitar otro trabajo.
 - **`list`, `get` y `jobs`** aceptan `--cursor` para recuperar la página siguiente.
 - **`delete`** oculta el proyecto en la lista. Los trabajos existentes no se eliminan de inmediato.
+
+### Borrador compartido {#cli-draft}
+
+Usa la versión de `show`. Descarga el texto UTF-8 en un archivo nuevo, edítalo y envía pares de rutas del borrador y archivos locales. Usa la versión devuelta para previsualizar o guardar. Si hay conflicto, descarga otra copia y combina las dos primero.
+
+```sh
+n624-latex draft open <project-id>
+n624-latex draft show <project-id>
+n624-latex draft get <project-id> <version> main.tex --output local.tex
+n624-latex draft put <project-id> <version> main.tex local.tex --yes
+n624-latex draft render <project-id> <new-version>
+n624-latex draft save <project-id> <new-version> <name>
+```
+
+### Requisitos del documento {#cli-requirements}
+
+Para `edit`, pasa todo el array `conditions.entries` y su versión (0 si no se ha definido). Para `check`, pasa una solicitud de comprobación del entorno.
+
+- `entries.json` — `[{"kind":"purpose","basis":"user_specified","text":"A4"}]`
+- `check.json` — `{"engine":"lualatex","requirements":[{"kind":"package","name":"amsmath"}]}`
+
+```sh
+n624-latex requirements show <project-id>
+n624-latex requirements edit <project-id> <version> entries.json --yes
+n624-latex requirements check ./check.json
+```
+
+### Funciones, paquetes y fuentes del renderizador {#cli-renderer}
+
+```sh
+n624-latex renderer capabilities
+n624-latex renderer packages search <query>
+n624-latex renderer packages check <name>
+n624-latex renderer fonts search <query>
+n624-latex renderer fonts check <name>
+```
+
+### Cambiar la conservación de resultados {#project-output-retention}
+
+`hours` fija la duración para trabajos nuevos. `inherit` restaura el valor predeterminado actual. Con `target`, revisa `plan.job` antes de cambiar un trabajo. Si acortas el plazo, puede caducar de inmediato.
+
+[Ver la conservación de resultados del proyecto](/es/docs/projects/#project-output-retention). Revisa y explica el efecto. Repite con `--plan-hash` solo tras la confirmación. Al dejar de conservar un resultado, puede caducar de inmediato. `release-all` quita todas las protecciones adicionales. La versión final sigue protegida.
+
+```sh
+n624-latex projects retention <project-id>
+n624-latex projects set-retention <project-id> hours --hours 48
+n624-latex projects set-retention <project-id> hours <revision-id> <job-id> --hours 24
+n624-latex projects set-retention <project-id> inherit
+n624-latex projects set-retention <project-id> latest [--immediate]
+n624-latex projects set-retention <project-id> latest [--immediate] --plan-hash <planHash>
+n624-latex projects set-retention <project-id> pin <revision-id> <job-id>
+n624-latex projects set-retention <project-id> release <revision-id> <job-id>
+n624-latex projects set-retention <project-id> release-all
+n624-latex projects set-retention <project-id> release-all --plan-hash <planHash>
+```
 
 ### Versión final de un proyecto {#project-final-version}
 
@@ -195,20 +270,47 @@ n624-latex projects unmark-final <project-id> <selection-revision>
 
 [Versión final de un proyecto](/es/docs/projects/#project-final-version)
 
-## Operaciones con trabajos {#ジョブ操作}
+### Consultar el almacenamiento y limpiar revisiones {#revision-cleanup}
 
 ```sh
+n624-latex projects storage <project-id>
+n624-latex projects protect <project-id> <revision-id>
+n624-latex projects unprotect <project-id> <revision-id>
+n624-latex projects plan-cleanup <project-id> <revision-id> <revision-id>
+n624-latex projects cleanup <project-id> <revision-id> <revision-id> --plan-hash <planHash> --yes
+n624-latex projects cleanup-status <project-id> <planHash>
+```
+
+- **`storage`** muestra los bytes de fuentes, resultados y reservas, las revisiones, borradores y trabajos que usan cada fuente y el límite de tu cuenta. No mide el uso real del disco.
+- **`plan-cleanup`** solo comprueba las revisiones seleccionadas y no elimina nada. Se puede eliminar una revisión con `reasons` vacío. `estimatedSourceBytes` es el espacio que se podrá liberar más tarde. `sharedSourceBytes` se conserva porque otras revisiones, borradores o trabajos usan las mismas fuentes.
+- **Revisiones que se conservan.** No se pueden eliminar la última revisión ni la adoptada, las protegidas con `protect`, las que tienen una revisión de PDF registrada, la revisión inicial de un borrador ni las vinculadas al historial de trabajos.
+- **`cleanup`** necesita las mismas revisiones que el plan y su `planHash`. Si las referencias o la protección cambiaron desde entonces, no elimina nada y muestra los motivos. El espacio se libera cuando terminan el plazo de conservación y la protección de las copias de seguridad. `cleanup-status` muestra el resultado durante 24 horas.
+- **Permisos.** Consultar y planificar requieren `render:project:read`, `cleanup` requiere `render:project:delete` y cambiar la protección requiere `render:create`.
+
+## Operaciones con trabajos {#ジョブ操作}
+
+`jobs list` · `render:read:own` · Página siguiente — `--cursor <nextCursor>`
+
+```sh
+n624-latex jobs list --status failed --page-size 20 --json
 n624-latex jobs get <jobId>
+n624-latex jobs manifest <jobId> --limit 25 --offset 0 --json
+n624-latex jobs compare <jobId1> <pdfSha2561> <jobId2> <pdfSha2562> --json
 n624-latex jobs cancel <jobId>
 n624-latex jobs retry <jobId> --idempotency-key <key> --json
 n624-latex jobs download <jobId> --output .render
 n624-latex jobs download <jobId> --pdf-only --output .render
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
+n624-latex jobs download <jobId> --include-source --output .render
 n624-latex jobs retry-svg <jobId> --output .render
 n624-latex jobs delete <jobId> --yes
 ```
 
+- `jobs manifest` (`render:read:own`) — Consulta las entradas, las condiciones y las mediciones por etapa. Usa `--limit` y pasa `page.nextOffset` como `--offset` para la página siguiente.
+- `jobs compare` (`render:pdf:inspect`) — Compara ambos informes por ID de trabajo y SHA-256 del PDF. Revisa por separado los metadatos, el texto y las imágenes de las páginas. El hash por sí solo no garantiza la reproducción. El PDF y el SVG pueden diferir.
+
 - **Descargar y esperar.** Estos comandos usan la clave de API para renovar un token de corta duración. `jobs download` espera a que termine el trabajo antes de reemplazar el conjunto guardado. Si la espera falla o se interrumpe, se conserva el conjunto previo. `delete` solo se aplica a trabajos finalizados.
+- **Guardar también la entrada.** `jobs download --include-source` guarda el ZIP original de la entrada como `<sourceId>.zip` junto a los resultados. Si la entrada no está disponible, el comando indica el motivo y no guarda nada.
 - **Repetir el trabajo completo.** `jobs retry` pone en cola un trabajo nuevo con la entrada, el archivo principal, el motor y las salidas del trabajo terminado. Requiere que se conserve la entrada y la clave de renderizado activa del trabajo (también su sucesora tras una rotación) con el permiso `render:create`. Si repites el mismo ID de trabajo y `--idempotency-key` antes de 24 horas, recuperas el mismo trabajo nuevo. Las claves tienen entre 16 y 200 letras ASCII, dígitos, `.`, `_`, `:` o `-` y empiezan por una letra o un dígito. Si la omites, la CLI genera una y la incluye en el error cuando no puede confirmar el envío. Con `--json`, el resultado contiene `jobId`, `retryOfJobId` y el `status` actual. El código de salida `0` indica aceptación o repetición correcta, `1` un error de la CLI o la API y `130` Ctrl+C durante el envío. Comprueba si ha terminado con `jobs get` y el nuevo ID.
 - **Límite de tiempo.** La subida, el renderizado y la descarga comparten un límite de 30 minutos. El servidor puede seguir procesando después un trabajo aceptado. Continúa con el mismo ID mediante `jobs get` o `jobs download`.
 - **Obtener más vistas previas PNG.** Al principio se genera solo la primera página. La descarga normal obtiene los PNG ya generados. Usa, por ejemplo, `--preview-page 2 5` para generar esas páginas, verificar su tamaño y SHA-256 y guardarlas. Esto no recompila el PDF ni amplía la conservación.
@@ -244,3 +346,36 @@ n624-latex doctor --json
 ```
 
 Consulta el [formato JSON de la CLI](/es/docs/reference/#cliのjson形式) para los esquemas de éxito y error y los códigos de salida.
+
+## Fuentes adicionales {#追加フォント}
+
+Las fuentes son privadas al subirlas. Solo los administradores pueden compartir las suyas. Otros usuarios pueden leer el original con TeX. Comparte solo si se permite redistribuirlo.
+
+```sh
+n624-latex fonts upload ./Example.ttf --font-version 1.0 --license-name OFL --license-file LICENSE.txt
+n624-latex fonts list --page-size 20 --json
+n624-latex fonts show <id>
+n624-latex render ./project --engine xelatex --font <id>
+n624-latex projects save <projectId> ./project --engine lualatex --font <id>
+```
+
+`--font <id>` — Selecciona por ID. Repite para añadir más. Las fuentes adicionales requieren LuaLaTeX o XeLaTeX. Selecciona hasta 16 fuentes (64 MiB).
+
+Puedes usar archivos Regular y Bold de la misma familia. Usa nombres de archivo y de estilo distintos. Debe variar el grosor, la inclinación o el ancho. Usa una fuente variable sin otras de su familia.
+`fonts list --cursor <nextCursor>` · `fonts disable <id>` · `fonts delete <id> --yes` · `fonts share <id> --yes`.
+
+- `render:fonts:read` — Listar y consultar fuentes
+- `render:fonts:write` — Subir, desactivar y eliminar fuentes
+- `render:fonts:share` — Compartir con todos (solo administradores)
+
+- Comprobar fuentes necesarias (`render:fonts:read` + `render:project:read`) · `fonts check <sourceId> --entrypoint main.tex --engine xelatex --font <id>` / `fonts check <projectId> <revisionId>`
+- `fonts check <jobId>` (`render:read:own`) → `diagnostics.missingFonts`
+- Solo administradores (`render:fonts:write` + `render:fonts:share`)
+  - Exportar un paquete de fuentes · `fonts export pack.bin <id> [ids...]`
+  - Importar un paquete de fuentes · `fonts import pack.bin`
+  - Revisar el almacén de fuentes · `fonts diagnose` → `plan`
+  - Limpiar cargas caducadas · `fonts diagnose --repair <plan>`
+
+Comprueba que la licencia permite el uso en el servidor, la incrustación y el uso compartido. Sube un archivo sin comprimir cada vez.
+
+Usa LuaLaTeX para fuentes variables. No se admiten fuentes de color. `fonts show <id>` → `engines`.

@@ -1,10 +1,8 @@
 import { readFileSync } from "node:fs";
-import { japaneseAdminMessage } from "./helpers/admin-message.js";
-import { describe, expect, it } from "vitest";
-import { runInNewContext } from "node:vm";
-import { texViewSource as part6 } from "./helpers/admin-ui-source.js";
-import { jobViewSource as part5 } from "./helpers/admin-ui-source.js";
-import { escapeHtml } from "../apps/admin-web/src/templates-shared.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createJobs } from "../apps/admin-web/src/browser/admin/jobs.js";
+import { createTex } from "../apps/admin-web/src/browser/admin/tex.js";
+import { adminView, documentWith } from "./helpers/admin-view.js";
 import {
   homePage,
   downloadsPage,
@@ -16,147 +14,114 @@ import {
 } from "../apps/admin-web/src/status-time.js";
 import { setupStyle } from "../deploy/scripts/server-setup-assets.mjs";
 
+vi.mock(
+  "../apps/admin-web/src/browser/admin/management-refresh.js",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../apps/admin-web/src/browser/admin/management-refresh.js")
+    >()),
+    managementRefresh: () => ({ watch: vi.fn() }),
+  }),
+);
+
+afterEach(() => vi.unstubAllGlobals());
+
+/** Renders the TeX page as an owner and returns its HTML. */
+async function texPage(current: object | null): Promise<string> {
+  vi.stubGlobal(
+    "document",
+    documentWith(() => ({ value: "latest", closest: () => ({}) })),
+  );
+  const view = adminView((path) =>
+    Promise.resolve(
+      path.endsWith("/state")
+        ? { desired: {}, current, previous: null }
+        : path.endsWith("/images")
+          ? {
+              repository: "registry.example/texlive",
+              daily: ["2026-10-17"],
+              weekly: [],
+            }
+          : {
+              items: [
+                {
+                  id: "collection-langjapanese",
+                  description: "日本語",
+                  recommended: true,
+                },
+              ],
+              effectiveCountry: "JP",
+            },
+    ),
+  );
+  await createTex(view).texEnvironment();
+  return view.out.innerHTML;
+}
+
 describe("concise public UI", () => {
-  it("keeps TeX controls and one construction warning while folding maintenance details", async () => {
-    const out = { innerHTML: "" };
-    const savePolicy = { disabled: true };
-    const policyForm = {
-      querySelector: (selector: string) =>
-        selector === "button" ? savePolicy : null,
-    };
-    await new Promise<void>((resolve, reject) => {
-      runInNewContext(`${part6}\ntexEnvironment().then(done, fail)`, {
-        adminAction: (handler: unknown) => handler,
-        beginManagerWatch: () => new AbortController().signal,
-        me: { role: "owner" },
-        adminMessage: japaneseAdminMessage,
-        bytes: String,
-        err: {},
-        request: (path: string) =>
-          Promise.resolve(
-            path.endsWith("/state")
-              ? { desired: {}, current: null, previous: null }
-              : path.endsWith("/images")
-                ? {
-                    repository: "registry.example/texlive",
-                    daily: ["2026-10-17"],
-                    weekly: [],
-                  }
-                : {
-                    items: [
-                      {
-                        id: "collection-langjapanese",
-                        description: "日本語",
-                        recommended: true,
-                      },
-                    ],
-                    effectiveCountry: "JP",
-                  },
-          ),
-        out,
-        esc: escapeHtml,
-        section: (title: string, body: string) =>
-          `<section><h2>${title}</h2>${body}</section>`,
-        document: {
-          documentElement: { lang: "ja" },
-          querySelector: (selector: string) =>
-            selector === "#tex-update-policy-form"
-              ? policyForm
-              : { value: "latest", disabled: false, checked: false },
-        },
-        done: resolve,
-        fail: reject,
-      });
-    });
-    expect(out.innerHTML).not.toContain('class="eyebrow"');
-    expect(out.innerHTML).not.toContain("Image Manager");
-    expect(out.innerHTML).toMatch(/<option value="weekly"\s*>週次版<\/option>/);
-    const maintenance = out.innerHTML.match(
-      /<details>\s*<summary>保守操作<\/summary>[\s\S]*?<\/details>/,
-    )?.[0];
-    expect(maintenance).toBeDefined();
+  it("keeps TeX controls and the construction warning visible with maintenance actions", async () => {
+    const html = await texPage(null);
+    expect(html).not.toContain('class="eyebrow"');
+    expect(html).not.toContain("Image Manager");
+    expect(html).toMatch(/<option value="weekly"\s*>週次版<\/option>/);
     for (const id of [
       "tex-refresh",
       "tex-rollback",
       "tex-revalidate",
       "tex-cleanup",
     ]) {
-      expect(maintenance).toContain(`id="${id}"`);
+      expect(html).toContain(`id="${id}"`);
     }
-    expect(out.innerHTML).toContain(
-      "<details><summary>言語の表示設定</summary>",
-    );
-    expect(out.innerHTML).toContain("<summary>言語の識別子</summary>");
-    expect(out.innerHTML).toContain(
+    expect(html).toContain("<summary>言語の識別子 · 言語の表示設定");
+    expect(html).toContain(
       'name="tex-language" value="collection-langjapanese"',
     );
-    expect(out.innerHTML).toContain(
-      'id="tex-rebuild-missing" type="checkbox" checked',
-    );
-    expect(out.innerHTML.match(/CPU・ディスク容量/g)).toHaveLength(1);
+    expect(html).toContain('id="tex-rebuild-missing" type="checkbox" checked');
+    expect(html.match(/CPU・ディスク容量/g)).toHaveLength(1);
   });
 
-  it("does not enable non-functional selection controls in the current job list", async () => {
-    const selectionFlags: boolean[] = [];
-    await new Promise<void>((resolve, reject) => {
-      runInNewContext(`${part5}\njobs().then(done, fail)`, {
-        adminMessage: japaneseAdminMessage,
-        location: { search: "" },
-        URLSearchParams,
-        request: () => Promise.resolve({ items: [] }),
-        out: { innerHTML: "" },
-        section: (_title: string, body: string) => body,
-        table: (
-          _items: unknown,
-          _columns: unknown,
-          _actions: unknown,
-          select = false,
-        ) => {
-          selectionFlags.push(select);
-          return "";
-        },
-        nextPage: () => "",
-        esc: escapeHtml,
-        document: {
-          documentElement: { lang: "ja" },
-          querySelector: () => ({ onsubmit: null }),
-        },
-        bindAction: () => {},
-        done: resolve,
-        fail: reject,
-      });
+  it("pairs selection with a guarded bulk action in the job list", async () => {
+    vi.stubGlobal("location", { search: "" });
+    vi.stubGlobal(
+      "document",
+      documentWith(() => ({ onsubmit: null })),
+    );
+    const view = adminView(() =>
+      Promise.resolve({
+        items: [
+          {
+            id: "job_test",
+            status: "queued",
+            created_at: "2026-01-01T00:00:00Z",
+            entrypoint: "test.tex",
+          },
+        ],
+      }),
+    );
+    await createJobs(view).jobs();
+    expect(view.out.innerHTML).toContain('data-select="job_test"');
+    expect(view.out.innerHTML).toContain('id="delete-selected" hidden');
+  });
+
+  it("retains Runtime fingerprints and dependent languages inside optional details", async () => {
+    const page = await texPage({
+      languages: ["collection-langjapanese"],
+      effectiveLanguageCollections: [
+        "collection-langjapanese",
+        "collection-langcjk",
+      ],
+      snapshotDate: "2026-10-17",
+      baseDigest: "sha256:example",
     });
-    expect(selectionFlags).toEqual([false]);
-  });
-
-  it("retains Runtime fingerprints and dependent languages inside optional details", () => {
-    const html: unknown = runInNewContext(
-      `${part6}\ntexRuntimeCard(runtime, '現在の環境')`,
-      {
-        adminMessage: japaneseAdminMessage,
-        bytes: String,
-        err: {},
-        runtime: {
-          languages: ["collection-langjapanese"],
-          effectiveLanguageCollections: [
-            "collection-langjapanese",
-            "collection-langcjk",
-          ],
-          snapshotDate: "2026-10-17",
-          baseDigest: "sha256:example",
-        },
-        esc: escapeHtml,
-      },
-    );
-    expect(typeof html).toBe("string");
-    if (typeof html !== "string") throw new Error("Expected Runtime card");
+    const html = page;
+    expect(html).toContain("<h2>現在の環境</h2>");
     expect(html).toContain("2026-10-17");
     expect(html).toContain("collection-langjapanese");
     expect(html.indexOf("sha256:example")).toBeGreaterThan(
-      html.indexOf("<details>"),
+      html.indexOf("<details"),
     );
     expect(html.indexOf("collection-langcjk")).toBeGreaterThan(
-      html.indexOf("<details>"),
+      html.indexOf("<details"),
     );
   });
 
@@ -174,7 +139,11 @@ describe("concise public UI", () => {
     ]) {
       expect(html).toContain(`href="${path}"`);
     }
-    expect(html).toContain('href="/ja/">LaTeX Renderer');
+    expect(html).toMatch(
+      /class="brand" href="\/ja\/"><img [^>]+>LaTeX Renderer/,
+    );
+    expect(html).toContain('href="/ja/docs/cli/">コマンドライン</a>');
+    expect(html.match(/<dt>/g)).toHaveLength(4);
   });
 
   it("retains latest and exact-version downloads while moving detailed instructions to docs", () => {
@@ -185,6 +154,9 @@ describe("concise public UI", () => {
     );
     for (const path of [
       "client/install.mjs",
+      "client/uninstall.mjs",
+      "client/manifest.json",
+      "mcpb/mcpb.json",
       "client/latest.zip",
       "client/client-1.2.3.zip",
       "mcpb/latest.mcpb",
@@ -194,12 +166,13 @@ describe("concise public UI", () => {
     }
     expect(html).toContain("クライアント 1.2.3");
     expect(html).toContain(
-      'href="/ja/docs/client/#debian-ubuntu-の-apt-パッケージ">Debian・Ubuntu に APT でインストール</a> （Node.js 同梱）',
+      'href="/ja/docs/client/#debian-ubuntu-の-apt-パッケージ">Debian / Ubuntu</a></td><td role="cell" class="sub">APT</td><td role="cell" class="sub">Node.js 同梱',
     );
     expect(html).toContain('href="/ja/docs/client/#linux-macos"');
     expect(html).toContain('href="/ja/docs/windows/"');
     expect(html).not.toContain('class="eyebrow"');
     expect(html).not.toContain("DPAPI");
+    expect(downloadsPage("", "client.zip")).not.toContain('class="meta"');
     expect(downloadsPage("1.2.3", "client.zip")).not.toContain(
       "/downloads/mcpb/",
     );
@@ -212,7 +185,10 @@ describe("concise public UI", () => {
       downloads: true,
       checkedAt: "2026-10-19T00:00:00.000Z",
     });
-    expect(html).toContain("レンダリング処理：停止または確認不可");
+    expect(html).toContain("変換を利用できない可能性があります");
+    expect(html).toMatch(
+      /レンダリング処理<\/td><td [^>]+><span class="state" data-icon="warning"><span>停止または確認不可/,
+    );
     expect(html).toContain('datetime="2026-10-19T00:00:00.000Z"');
     expect(html).toContain('href="/ja/docs/troubleshooting/"');
     expect(html).not.toContain("APIキーを確認");
@@ -310,7 +286,7 @@ describe("concise public UI", () => {
   });
 
   it("gives hidden setup controls precedence over grid and checkbox label layouts", () => {
-    expect(setupStyle).toContain("[hidden] { display:none !important; }");
-    expect(setupStyle).toContain("label { display:grid;");
+    expect(setupStyle).toMatch(/\[hidden\]\s*\{\s*display:\s*none !important;/);
+    expect(setupStyle).toMatch(/label\s*\{\s*display:\s*grid;/);
   });
 });

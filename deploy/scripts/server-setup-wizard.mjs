@@ -99,6 +99,7 @@ const definitions = {
   "runtime.admissionWaitSeconds": ["longWait", "admissionWaitHelp"],
   "operator.memoryPsiLimitPercent": ["memoryPsiLimit", "psiLimitHelp"],
   "operator.ioPsiLimitPercent": ["ioPsiLimit", "psiLimitHelp"],
+  "operator.managerBuilder": ["managerBuilder", "managerBuilderHelp"],
   "operator.metricsEnabled": ["metricsOutput", "metricsOutputHelp"],
   "operator.resourceShortageLimitMinutes": [
     "shortageLimit",
@@ -194,6 +195,14 @@ export function wizardSettings(state) {
       : name.split(".")[0];
     return {
       ...item,
+      ...(name === "operator.managerBuilder"
+        ? {
+            activeBuilder:
+              settings?.inventory?.find(
+                (row) => row.environment === "activeRuntimeBuilder",
+              )?.effective ?? "unknown",
+          }
+        : {}),
       ...(name === "ingress.lanHttps.provider.keylessFallback" &&
       review.deployment.ingress?.lanHttps?.provider.provider === "akebi-keyless"
         ? { draft: item.default }

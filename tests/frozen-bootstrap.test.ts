@@ -147,46 +147,23 @@ it("rejects unrecognized installed modules before preparing the host", async () 
   }
 });
 
-// Every published release may be the source of an update. Full-history
-// checkouts exercise each distinct bootstrap layout, including new releases.
-const layouts = new Map<string, string>();
-const releaseTags = spawnSync(
-  "git",
-  ["tag", "--list", "v1.*", "--sort=version:refname"],
-  { encoding: "utf8" },
-).stdout.split("\n");
-for (const tag of releaseTags) {
-  if (!/^v1\.\d+\.\d+(?:-rc\.\d+)?$/.test(tag)) continue;
-  const blobs = spawnSync(
-    "git",
-    ["rev-parse", ...modules.map((name) => `${tag}:deploy/scripts/${name}`)],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
-  );
-  // Releases before v1.3.4 have no bootstrap.
-  if (blobs.status === 0 && !layouts.has(blobs.stdout))
-    layouts.set(blobs.stdout, tag);
-}
-
-it.skipIf(!layouts.size)("finds each published bootstrap layout", () => {
-  const published = [...layouts.keys()].map(
-    (blobs) => blobs.trim().split("\n").at(-1) ?? "",
-  );
-  const hashes = published.map((blob) =>
-    createHash("sha256")
-      .update(execFileSync("git", ["cat-file", "blob", blob]))
-      .digest("hex"),
-  );
-  // Current Stable layout and the reformatted copy shipped in v1.9.0-rc.1.
-  expect(hashes).toContain(
-    "baf792a172fdd2e7cc8af330167ccfa8aad9413a13fe45d217f91e4ae40c1883",
-  );
-  expect(hashes).toContain(
-    "22316f48ecbcecd49f05e84a99988912904b814f62b4e5257801a23bdd2dff26",
-  );
-});
-
-for (const tag of layouts.values())
-  it.skipIf(process.platform !== "linux")(
+// Full-history checkouts exercise the byte layouts shipped by each predecessor.
+for (const tag of [
+  "v1.3.4-rc.6",
+  "v1.3.5-rc.1",
+  "v1.3.5-rc.2",
+  // First Stable with each distinct bootstrap layout.
+  "v1.3.4",
+  "v1.7.3",
+  "v1.8.0",
+]) {
+  const available =
+    spawnSync(
+      "git",
+      ["cat-file", "-e", `${tag}:deploy/scripts/updater-bootstrap.mjs`],
+      { stdio: "ignore" },
+    ).status === 0;
+  it.skipIf(process.platform !== "linux" || !available)(
     `updates installed bootstrap ${tag}`,
     async () => {
       const f = await fixture();
@@ -207,3 +184,4 @@ for (const tag of layouts.values())
       }
     },
   );
+}

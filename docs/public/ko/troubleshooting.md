@@ -4,10 +4,10 @@ category: 문제 해결 및 보안
 title: 문제 해결
 description: 로그인, 설치, 변환 또는 다운로드가 중단되었을 때 점검할 사항입니다.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "f884c58c7566"
-translatedFrom: "e5ae8bbeddd2"
+revision: "f9f3afd8b14f"
+translatedFrom: "a5c2ee9b8203"
 ---
 
 ## 확인 순서 {#確認する順序}
@@ -15,6 +15,8 @@ translatedFrom: "e5ae8bbeddd2"
 1. **[서비스 상태](/status/) 확인.** 서비스 전체의 장애나 유지보수가 진행 중인지 확인합니다.
 2. **기존 작업 확인.** 이미 변환을 시작했다면 웹 앱의 **기록**에서 같은 작업을 열거나 CLI에서 `n624-latex jobs get <jobId>`를 실행합니다.
 3. **진단과 로그 확인.** 웹 결과 화면의 진단을 열거나, CLI에서 `.render/errors.json`과 상세 로그 `.render/compile.log`를 확인합니다.
+
+관리자는 `n624-latex admin notifications list` 를 실행하거나 `n624-latex admin` 메뉴에서 `notifications` 를 선택해 미해결 알림을 확인할 수 있습니다. 기록을 보려면 `--all` 을 추가하세요. `n624-latex admin notifications get ID` 으로 상세 정보를 보고 `n624-latex admin notifications seen ID --yes` 으로 모두에게 읽음으로 표시합니다. 복구되면 자동으로 닫힙니다. 백업 알림은 소유자만 볼 수 있습니다.
 
 ## 자주 생기는 문제 {#代表的な問題}
 
@@ -47,7 +49,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **대상 경로가 사용 중이거나 `OUTPUT_BUSY` 발생**
   출력 PDF를 연 뷰어를 닫거나 같은 폴더에 쓰고 있는 다른 프로세스가 끝날 때까지 기다린 뒤 다시 내려받습니다.
 - **기한 만료 또는 저장 공간 부족**
-  만료된 결과는 저장된 버전이나 로컬 파일로 다시 변환합니다. 개인 용량이 가득 찼으면 불필요한 완료 작업을 삭제하고, 서버 디스크가 가득 찼으면 관리자에게 알립니다.
+  만료된 결과는 저장된 버전이나 로컬 파일로 다시 변환합니다. 개인 용량이 가득 찼으면 불필요한 완료 작업을 삭제하고, 서버 디스크가 가득 찼으면 관리자에게 알립니다. 필요 없는 저장된 버전은 [계획을 확인한 뒤 정리](/ko/docs/cli/#revision-cleanup)할 수도 있습니다.
 
 ## 셀프 호스팅 서버의 렌더링 출력 스토리지 {#output-storage}
 

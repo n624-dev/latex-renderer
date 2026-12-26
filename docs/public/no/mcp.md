@@ -4,10 +4,10 @@ category: KI og MCP
 title: Koble til ChatGPT eller Claude
 description: Koble til Remote MCP med OAuth eller arbeid direkte med lokale filer via Local MCP.
 navOrder: 45
-updated: "2026-12-25"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "6cbecfef8af6"
-translatedFrom: "796241a3a226"
+revision: "6a15d2f7fa10"
+translatedFrom: "745e088246ea"
 ---
 
 ## Koble til via Remote MCP {#通常はremote-mcpを使う}
@@ -40,6 +40,8 @@ Send den returnerte verdien `draft.version` som `version` til `apply_project_cha
 Kjør `render_project_revision` på den lagrede versjonen. Selv ved vellykket kjøring må du sjekke `get_render_diagnostics` og alle sider med `get_render_preview` (`pageCount` fra `get_render_artifacts`). Send `projectId`, `revisionId`, `jobId` til `get_project_revision_downloads` for TeX-arkivet og kontrollert PDF. Sjekk SHA-256 og utløpstid.
 
 Med en direkte Remote MCP-tilkobling kan du bruke `get_render_artifacts` med `sourceId` og eventuelt en `path` relativ til inndataene. Da får du opplysninger for å hente din egen enkeltstående ZIP-fil med inndata eller en enkelt fil. Med `jobId` kan du også hente ZIP-filen med inndataene til en mislykket jobb du eier. Bruk ressurs-URI-en dersom innholdet er innenfor grensen for innebygde data, eller åpne den beskyttede lenken i nettleseren mens du er logget på som eier av inndataene. Behandle returnerte filnavn og stier som upålitelige data.
+
+Også gjennom den offentlige gatewayen godtar `get_render_artifacts` `sourceId` og en valgfri `path`. For en mislykket jobb oppgir du `sourceId` som vises i jobben. Nedlastingslenker utløper. Kall verktøyet på nytt for å få en ny. Hvis svaret er `renderer_upgrade_required`, oppdaterer du den tilkoblede Renderer og agenten.
 
 ### Hent resultatet av en vedleggsimport {#添付の取り込み結果を確認する}
 
@@ -77,7 +79,7 @@ Send teksten til assistenten for å generere PDF og SVG, diagnostisere feil, se 
 > | Versjoner | `list_project_revision_files`, `get_project_revision_file`, `get_project_revision_diff`, `get_project_revision_downloads` |
 > | Utkast | `get_project_draft`, `open_project_draft`, `get_project_draft_file`, `apply_project_changes`, `render_project_draft`, `save_project_draft` |
 > | Krav og kontroller | `get_project_document_state`, `update_project_document_conditions`, `adopt_project_revision`, `record_project_pdf_review`, `list_project_pdf_reviews` |
-> | Versjonsbevaring | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status` |
+> | Versjonsbevaring | `get_project_storage_usage`, `protect_project_revision`, `plan_project_revision_cleanup`, `apply_project_revision_cleanup`, `get_project_revision_cleanup_status`, `get_project_output_retention`, `update_project_output_retention`, `get_project_final_version`, `update_project_final_version` |
 > | Opplastinger og aktiverte vedlegg | `get_source_upload_status`, `import_source_attachment`, `get_source_attachment_status` |
 > | Direkte kontroll (kun testkontoer) | `verify_attachment_delivery_origin` |
 > | Kontroll           | `get_render_diagnostics`, `read_render_log`, `get_render_artifacts`, `get_render_manifest` |
@@ -98,8 +100,14 @@ Send teksten til assistenten for å generere PDF og SVG, diagnostisere feil, se 
 > - **Forhåndsvisninger og ressurser.** Første side genereres til å begynne med. Be om andre sider med `get_render_preview` eller via forhåndsvisningsressursen. Hvis en side klargjøres, be om samme jobb og side igjen. Eldre jobber med alle sider ferdig generert støttes også. `previewPages` og PDF-filens `pageCount` viser totalantallet. Fillisten returnerer faktiske størrelser og SHA-256 bare for filer som finnes. Klienter med støtte kan hente fullstendige PDF-filer, logger og SVG-er som ressurser. Se [MCP-resultater og ressurser](/no/docs/reference/#mcpの結果とresource).
 > - **Arbeidsflyt og miljøsøk.** Uten å åpne nettappen kan du følge `create_source` → `create_render` → `get_render_status` → `get_render_diagnostics` eller `get_render_preview` → rette inndata → `retry_render` eller ny konvertering → lese ressursen. Nettlenken er til manuell kontroll. Se tilgjengelige motorer og utdataformater med `get_renderer_capabilities`. Standardmotoren er `lualatex`. Søk etter pakker og skrifter returnerer høyst 50 treff og en markør bare hvis det finnes flere.
 > - `check_document_requirements` med `inspectEntrypoint` viser statiske kandidater og `unknown` med linjenummer. Gjenta `probe_document_requirements` uendret. Resultater (`incompatible_engine`, `missing_import`, `not_checked`) avhenger av miljø, motor, inndata og `checkerVersion`. Prøv senere ved `DOCUMENT_PROBE_BUSY`, `DOCUMENT_PROBE_TIMEOUT`. Kombinerte tegnsekvenser kontrolleres ikke. Local MCP bruker `Prefer: document-requirements-evidence` og godtar eldre svar.
+> - `externalProcessing` viser ut fra pakkens dokumentasjon om vanlig bruk krever shell escape eller et annet program som tjenesten ikke kjører (`depends_on_use`). Det avhenger av valgene og kommandoene som brukes, ikke av installasjonen. Pakker som ikke er undersøkt, har `not_checked`. Når kvalitetsrapporten er ferdig, sammenligner `renderedPdf` (`jobId`, `pdfSha256`) de nødvendige skriftene med navnene i den ferdige PDF-en i `renderedPdfFonts`. Med `postScriptName` kan en manglende skrift angis som `not_listed`. Kontroller den endelige kvaliteten på sidene. I Local MCP krever sammenligningen også tillatelsen `render:pdf:inspect`.
 > - `get_render_preview_sheet` viser opptil fire sider. `locate_render_source` måler i punkter fra øvre venstre hjørne før rotasjon og beskjæring. `compare_render_quality` sammenligner opptil tolv sider. LuaLaTeX bruker via `reproducibility` starttiden for hver kjøring (`latest`) eller fast UTC-tid (`fixed`). Jobber som ble opprettet før dette valget, bruker tidspunktet da de ble godtatt, også når bare SVG kjøres på nytt. Se `workerObservations[].appliedReproducibility` i manifestet.
+> - `get_render_manifest` — Se inndata, vilkår og målinger per trinn. Angi `limit` og bruk `page.nextOffset` som `offset` for neste side. En hashverdi alene garanterer ikke at resultatet kan gjenskapes. PDF og SVG kan være ulike.
 > - **Grenser og feil.** Overskrides minuttgrensen for et verktøy, returneres `REMOTE_MCP_RATE_LIMIT` (status `429`) med ventetid i sekunder i både `structuredContent` og standard `content`. Jobber og inndata som tilhører andre, behandles som om de ikke finnes.
+
+`get_project_revision_jobs` · `{"account":true,"status":"failed"}` — Filtrer kontoens jobber etter status, inkludert engangsjobber. Forhåndsvisninger av utkast er utelatt.
+
+`create_project` · `idempotencyKey` — Hvis svaret uteblir, prøv igjen innen 24 timer med samme navn og nøkkel.
 
 ### Rettigheter per tilkobling {#接続方式ごとの操作と権限}
 
@@ -156,6 +164,10 @@ Les `get_authoring_guide` · `local`. Sjekk diagnostikk og alle sider (`get_rend
 | `protect_project_revision` | Endre beskyttelse (`render:create`) |
 | `apply_project_revision_cleanup` | Fjern bekreftede referanser og logg handlingen. Sjekk hvorfor data beholdes. Gjenta utvalg og `planHash` innen 24 timer (`render:project:delete`) |
 | `get_project_revision_cleanup_status` | Sjekk fjerninger med `projectId` og `planHash` innen 24 timer (`render:project:read`) |
+| `get_project_output_retention` | [Vis hvordan prosjektresultater lagres](/no/docs/projects/#project-output-retention) · `render:project:state:read` |
+| `update_project_output_retention` | `hours` angir tiden for nye jobber. `inherit` gjenoppretter gjeldende standard. Sjekk `plan.job` før du endrer én jobb med `target`. En kortere frist kan utløpe med en gang. Se gjennom og forklar konsekvensene. Gjenta med `planHash` først etter bekreftelse. Resultater kan utløpe straks beskyttelsen fjernes. `release-all` fjerner all ekstra beskyttelse. Sluttversjonen er fortsatt beskyttet. · `render:project:state:write` |
+| `get_project_final_version` | Les sluttversjonen og `selectionRevision` (`render:project:state:read`) |
+| `update_project_final_version` | Velg, erstatt eller fjern sluttversjonen etter brukerens bekreftelse. Tidligere filer får tilbake den opprinnelige fristen og kan bli slettet (`render:project:state:write`) |
 | `get_project_draft` / `get_project_draft_file` | Les delt utkast (`render:draft:read`) |
 | `open_project_draft` / `apply_project_changes` / `save_project_draft` | Åpne, endre og lagre utkast (`render:draft:write`) |
 | `render_project_draft` | Forhåndsvis det delte utkastet (`render:create` + `render:draft:write`) |
@@ -180,7 +192,7 @@ Les `get_authoring_guide` · `local`. Sjekk diagnostikk og alle sider (`get_rend
 > - **Ett eller flere dokumenter.** For ett dokument utfører `render_project` hele prosessen. Standardverdien for `entrypoint` er `main.tex` og for `outputs` er den `["pdf"]`. Bruk `["pdf","svg"]` for også å få SVG. Hvis brukeren oppgir flere hoveddokumenter, kall `upload_source` én gang og gjenbruk returnert `sourceId` for å kalle `create_render_job` for hvert dokument. Ikke kompiler på eget initiativ alle `.tex` i mappen.
 > - **Lagrede prosjekter.** Etter `upload_source` bruker du `attach_project_revision` til å lagre en revisjon. Dette kan kombineres med midlertidige `render_project`-operasjoner uten å lagre et prosjekt.
 > - **Forhåndsvisninger.** `download_render_artifacts` lagrer normalt bare PNG-filer som allerede finnes. Oppgi for eksempel `outputDirectory: "<job-output-directory>", previewPages: [2, 5]` for flere sider. Alle sider genereres ikke automatisk. Mislykkes ventingen, beholdes lokale filer som er lagret fra før.
-> - **Svar.** Hvert verktøy publiserer et `outputSchema` med et objekt på øverste nivå. Det returnerer maskinlesbart `structuredContent` (blant annet status, inndata- og jobb-ID, stier og strukturerte feil) og en kort TextContent for eldre klienter.
+> - **Svar.** Hvert verktøy publiserer et `outputSchema` med et objekt på øverste nivå. Det returnerer maskinlesbart `structuredContent` (blant annet status, inndata- og jobb-ID, stier og strukturerte feil) og en kort TextContent for eldre klienter. For å holde listen kort viser skjemaet bare noen av begrensningene for nøstede felt. Serveren kontrollerer alle begrensningene.
 > - **Destruktive operasjoner.** Kall `cancel_render` og `delete_render` bare på uttrykkelig forespørsel fra brukeren.
 
 ## Påloggingsopplysninger for Local MCP {#local-mcpの資格情報}
@@ -195,3 +207,23 @@ Les `get_authoring_guide` · `local`. Sjekk diagnostikk og alle sider (`get_rend
 - Bekreft hver destruktiv operasjon og slå av unødvendige verktøy i klienten, for eksempel i Search and tools i Claude.
 - Koble fra i klientens innstillinger for tilkoblingen. Hvis gjenbruk av et fornyelsestoken oppdages, trekkes hele autorisasjonen tilbake.
 - Når du ber om hjelp, oppgi bare jobb-ID og feilkode. Ikke del kilder, PDF, token eller uredigerte logger.
+
+## Ekstra skrifter {#追加フォント}
+
+Bruk collection=registered uten query for å vise ID-er for fontIds. `search_fonts` → `{"collection":"registered"}` (Local `render:fonts:read`, Remote `mcp:read`). Bruk referanser fra samme tilkobling i `fontIds` på den offentlige gatewayen.
+
+Bruk `fontIds` når du gjengir en Source og lagrer en versjon. Redigeringer og forhåndsvisning av utkast arver valget. MCP tillater ikke opplasting av skrifter. Ekstra skrifter krever LuaLaTeX eller XeLaTeX. Velg opptil 16 skrifter (64 MiB).
+
+Regular og Bold i samme familie kan ha egne filer. Bruk unike filnavn og stilnavn. Vekt, helling eller bredde må være forskjellig. Velg en variabel skrift som den eneste i familien.
+
+- Local — `create_render_job`, `render_project`
+- Remote — `create_render`
+- Local / Remote — `attach_project_revision`, `save_project_draft`
+
+Kontroller nødvendige skrifter · `search_fonts` → `{"check":{"projectId":"project_…","revisionId":"revision_…"}}` / `{"check":{"sourceId":"source_…","entrypoint":"main.tex","engine":"lualatex"}}` → `report` (Local `render:fonts:read` + `render:project:read`, Remote `mcp:read`).
+
+`get_render_diagnostics` → `diagnostics.missingFonts`.
+
+Oppgi ID fra samme tilkobling i `fontId` for detaljer. `search_fonts` → `{"collection":"registered","fontId":"…"}`
+
+Bruk LuaLaTeX for variable skrifter. Fargeskrifter støttes ikke.

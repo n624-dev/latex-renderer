@@ -4,10 +4,10 @@ category: Problemen oplossen en beveiliging
 title: Problemen oplossen
 description: Achterhaal de oorzaak van problemen met inloggen, installeren, converteren en downloaden.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "0fc133d62925"
-translatedFrom: "e5ae8bbeddd2"
+revision: "f5b4660e8633"
+translatedFrom: "a5c2ee9b8203"
 ---
 
 ## Waar begin je? {#確認する順序}
@@ -15,6 +15,8 @@ translatedFrom: "e5ae8bbeddd2"
 1. **Controleer de [servicestatus](/status/)** op een algemene storing of onderhoud.
 2. **Controleer de bestaande taak.** Als de conversie al gestart is, open dan dezelfde taak onder **Geschiedenis** of voer `n624-latex jobs get <jobId>` uit in de CLI.
 3. **Bekijk diagnostische informatie en logboeken.** Open op het web de diagnostiek op de resultatenpagina. Bekijk in de CLI `.render/errors.json` en het gedetailleerde logbestand `.render/compile.log`.
+
+Beheerders kunnen `n624-latex admin notifications list` uitvoeren of `notifications` kiezen in het menu `n624-latex admin`. Voeg `--all` toe voor de geschiedenis. `n624-latex admin notifications get ID` toont de details. `n624-latex admin notifications seen ID --yes` markeert de melding voor iedereen als gelezen. Na herstel sluit de melding automatisch. Alleen eigenaars zien meldingen over back-ups.
 
 ## Veelvoorkomende problemen {#代表的な問題}
 
@@ -47,7 +49,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **De bestemming is in gebruik of je ziet `OUTPUT_BUSY`.**
   Sluit de viewer waarin de PDF geopend is of wacht tot het proces dat in de map schrijft klaar is. Probeer de download daarna opnieuw.
 - **Het resultaat is verlopen of er is te weinig opslagruimte.**
-  Converteer bij een verlopen resultaat de opgeslagen revisie of de lokale bestanden opnieuw. Heb je je quotum bereikt, verwijder dan voltooide taken die je niet meer nodig hebt. Is de serverschijf vol, waarschuw de beheerder.
+  Converteer bij een verlopen resultaat de opgeslagen revisie of de lokale bestanden opnieuw. Heb je je quotum bereikt, verwijder dan voltooide taken die je niet meer nodig hebt. Is de serverschijf vol, waarschuw de beheerder. Je kunt ook [opgeslagen revisies plannen en verwijderen](/nl/docs/cli/#revision-cleanup) die je niet meer nodig hebt.
 
 ## Opslag van renderuitvoer op een zelfgehoste server {#output-storage}
 

@@ -4,17 +4,23 @@ import { AppError } from "@latex-renderer/shared";
 import {
   projectDisplayNameSchema,
   type StorageQuotaDiagnostic,
+  projectIdSchema,
+  projectRevisionIdSchema,
 } from "@latex-renderer/contracts";
 import { mcpText } from "./mcp-messages.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
   authoringGuideToolDefinition,
+  compactMcpInputJsonSchema,
+  jobHistoryInput,
+  projectCreationKey,
   cleanupRecovery,
   rendererApiAuthoringRoutes,
   pdfInspectionToolResult,
   rendererApiAuthoringTools,
   renderDiagnosticsText,
+  projectFinalVersionText,
   renderLogText,
   savedRevisionFileTools,
   type RendererApiAuthoringTool,
@@ -67,6 +73,7 @@ const instructions = [
   "Never request, expose, echo, or place API keys, upload tickets, or job tickets in tool arguments or responses.",
   "Call cancel_render or delete_render only when the user explicitly requests that destructive action.",
   "Apply revision cleanup only after the user confirms the exact planned selection.",
+  "Replace or clear a Project final version only after the user confirms what happens to the earlier outputs.",
 ].join(" ");
 
 export function createLatexRendererMcpServer(
@@ -99,7 +106,10 @@ export function createLatexRendererMcpServer(
     "create_render_job",
     {
       title: mcpText(locale, "createRenderJobFromSource"),
-      description: mcpText(locale, "createOneRenderJobFromAn"),
+      description:
+        mcpText(locale, "createOneRenderJobFromAn") +
+        " fontIds — " +
+        mcpText(locale, "fontSelection"),
       inputSchema: createRenderJobInputSchema,
       outputSchema: createRenderJobOutputSchema,
       annotations: {
@@ -110,7 +120,7 @@ export function createLatexRendererMcpServer(
       },
     },
     async (
-      { sourceId, entrypoint, outputs, engine, idempotencyKey },
+      { sourceId, entrypoint, outputs, engine, idempotencyKey, fontIds },
       { mcpReq: { signal } },
     ) =>
       runTool("create_render_job", () =>
@@ -121,6 +131,7 @@ export function createLatexRendererMcpServer(
           engine,
           signal,
           idempotencyKey,
+          fontIds,
         ),
       ),
   );
@@ -129,7 +140,10 @@ export function createLatexRendererMcpServer(
     "render_project",
     {
       title: mcpText(locale, "renderLatexProject"),
-      description: mcpText(locale, "packageAndSecurelyRenderALocal"),
+      description:
+        mcpText(locale, "packageAndSecurelyRenderALocal") +
+        " fontIds — " +
+        mcpText(locale, "fontSelection"),
       inputSchema: renderProjectInputSchema,
       outputSchema: renderProjectOutputSchema,
       annotations: {
@@ -140,7 +154,7 @@ export function createLatexRendererMcpServer(
       },
     },
     async (
-      { directory, entrypoint, outputs, engine, idempotencyKey },
+      { directory, entrypoint, outputs, engine, idempotencyKey, fontIds },
       { mcpReq: { signal } },
     ) =>
       runTool("render_project", () =>
@@ -151,6 +165,7 @@ export function createLatexRendererMcpServer(
           engine,
           signal,
           idempotencyKey,
+          fontIds,
         ),
       ),
   );
@@ -190,13 +205,17 @@ export function createLatexRendererMcpServer(
         openWorldHint: false,
       },
     },
-    async ({ jobId, outputDirectory, previewPages }, { mcpReq: { signal } }) =>
+    async (
+      { jobId, outputDirectory, previewPages, ...size },
+      { mcpReq: { signal } },
+    ) =>
       runTool("download_render_artifacts", () =>
         operations.downloadRenderArtifacts(
           jobId,
           outputDirectory,
           previewPages,
           signal,
+          size,
         ),
       ),
   );
@@ -327,6 +346,7 @@ function localTool<
   Definition,
   "title" | "description" | "annotations" | "inputSchema" | "outputSchema"
 > {
+  compactMcpInputJsonSchema(definition.inputSchema);
   return {
     title: definition.title,
     description: definition.description,
@@ -353,11 +373,36 @@ function registerAuthoringTools(
       name,
       {
         ...definition,
+        ...(name === "search_fonts" && {
+          description:
+            mcpText(locale, "registeredFontSearch") +
+            " " +
+            mcpText(locale, "fontSelection"),
+        }),
+        ...(name === "get_render_manifest" && {
+          title: mcpText(locale, "jobManifest"),
+          description: mcpText(locale, "manifestDetails"),
+        }),
+        ...(name === "compare_render_quality" && {
+          title: mcpText(locale, "compareJobs"),
+          description: mcpText(locale, "pdfComparisonDetails"),
+        }),
+        ...(name === "get_project_output_retention"
+          ? {
+              title: mcpText(locale, "showOutputRetention"),
+              description: mcpText(locale, "listKeptOutputs"),
+            }
+          : name === "update_project_output_retention"
+            ? {
+                title: mcpText(locale, "changeOutputRetention"),
+                description: mcpText(locale, "reviewOutputRetention"),
+              }
+            : {}),
         ...(name === "get_render_preview_pages"
           ? {
               title: "Get preview status for selected pages",
               description:
-                "Request or retrieve up to eight distinct physical pages from the exact PDF, numbered from 1. Returns each page's state without waiting. Use download_render_artifacts with previewPages to save PNGs locally, or get_render_preview_sheet for an inline contact sheet.",
+                "Request or retrieve up to eight distinct physical pages from the exact PDF, numbered from 1. Returns each page's state without waiting. Use download_render_artifacts with previewPages and the same PNG size to save PNGs locally, or get_render_preview_sheet for an inline contact sheet.",
             }
           : {}),
         inputSchema: inputSchema as z.ZodType<Record<string, unknown>>,
@@ -415,7 +460,28 @@ function registerAuthoringTools(
               : undefined;
           const unknownCount =
             sourceInspection?.unknownRequirements?.length ?? 0;
+          const requirements =
+            structuredContent.operation === "check_document_requirements"
+              ? structuredContent.result
+              : undefined;
+          const externalPackages = requirements?.items.filter(
+            ({ externalProcessing }) =>
+              externalProcessing?.state === "depends_on_use",
+          );
+          const unmatchedFonts = requirements?.renderedPdfFonts?.items.filter(
+            ({ state }) => state !== "listed",
+          );
           const requirementsSummary = [
+            ...(externalPackages?.length
+              ? [
+                  `Normal use of ${externalPackages.map(({ name }) => name).join(", ")} needs a program that this Renderer does not run. See externalProcessing.`,
+                ]
+              : []),
+            ...(unmatchedFonts?.length
+              ? [
+                  `Fonts not confirmed in the finished PDF: ${unmatchedFonts.map(({ name, postScriptName, state }) => `${JSON.stringify(postScriptName ?? name)} (${state})`).join(", ")}. See renderedPdfFonts.`,
+                ]
+              : []),
             ...(unknownCount > 0
               ? [
                   `Unknown entrypoint requirements (${unknownCount}) are listed in sourceCandidates.unknownRequirements.`,
@@ -434,6 +500,16 @@ function registerAuthoringTools(
             structuredContent.operation === "read_render_log" &&
             structuredContent.result !== undefined
               ? renderLogText(structuredContent.result.log)
+              : undefined;
+          const finalVersion =
+            (structuredContent.operation === "get_project_final_version" ||
+              structuredContent.operation === "update_project_final_version") &&
+            structuredContent.result !== undefined
+              ? projectFinalVersionText(
+                  structuredContent.result,
+                  structuredContent.operation ===
+                    "update_project_final_version",
+                )
               : undefined;
           return {
             content: [
@@ -464,6 +540,11 @@ function registerAuthoringTools(
                       : (pageStates ??
                         diagnostics ??
                         renderLog ??
+                        finalVersion ??
+                        (name === "get_project_output_retention" ||
+                        name === "update_project_output_retention"
+                          ? JSON.stringify(structuredContent.result)
+                          : undefined) ??
                         (requirementsSummary ||
                           `${definition.title} completed.`)),
               },
@@ -673,16 +754,22 @@ function registerProjectTools(
     {
       title: mcpText(locale, "listProjectRevisionJobs"),
       description: mcpText(locale, "pageThroughJobHistoryForOne"),
-      inputSchema: projectPageInputSchema.extend({
-        projectId: projectIdInputSchema.shape.projectId,
-        revisionId,
-      }),
+      inputSchema: jobHistoryInput(1024),
       outputSchema: getProjectRevisionJobsOutputSchema,
       annotations: readOnly,
     },
-    ({ projectId, revisionId: id, cursor, pageSize }) =>
+    ({ projectId, revisionId: id, cursor, pageSize, account, status }) =>
       runTool("get_project_revision_jobs", () =>
-        operations.getProjectRevisionJobs(projectId, id, { cursor, pageSize }),
+        account
+          ? operations.listJobs({ cursor, pageSize, status })
+          : operations.getProjectRevisionJobs(
+              projectIdSchema.parse(projectId),
+              projectRevisionIdSchema.parse(id),
+              {
+                cursor,
+                pageSize,
+              },
+            ),
       ),
   );
   server.registerTool(
@@ -690,12 +777,16 @@ function registerProjectTools(
     {
       title: mcpText(locale, "createSavedProject"),
       description: mcpText(locale, "createAProjectTemporaryRendersRemain"),
-      inputSchema: z.object({ displayName: name }).strict(),
+      inputSchema: z
+        .object({ displayName: name, idempotencyKey: projectCreationKey })
+        .strict(),
       outputSchema: createProjectOutputSchema,
       annotations: mutate,
     },
-    ({ displayName }) =>
-      runTool("create_project", () => operations.createProject(displayName)),
+    ({ displayName, idempotencyKey }) =>
+      runTool("create_project", () =>
+        operations.createProject(displayName, idempotencyKey),
+      ),
   );
   server.registerTool(
     "rename_project",
@@ -727,7 +818,10 @@ function registerProjectTools(
     "attach_project_revision",
     {
       title: mcpText(locale, "saveProjectRevision"),
-      description: mcpText(locale, "attachAnAlreadyUploadedImmutableSource"),
+      description:
+        mcpText(locale, "attachAnAlreadyUploadedImmutableSource") +
+        " fontIds — " +
+        mcpText(locale, "fontSelection"),
       inputSchema: attachProjectRevisionInputSchema,
       outputSchema: attachProjectRevisionOutputSchema,
       annotations: mutate,

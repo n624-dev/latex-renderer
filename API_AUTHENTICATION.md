@@ -3,6 +3,11 @@
 | Surface | Credential |
 |---|---|
 | `POST /api/v1/render-tickets` | long-lived `lrk_` render key |
+| List and inspect fonts under `/api/v1/fonts` | Render key with `render:fonts:read` |
+| Upload, disable or delete fonts | Render key with `render:fonts:write`. Changing shared fonts requires an administrator |
+| Share your own font | Administrator's render key with `render:fonts:share` |
+| Check Source or revision fonts | Render key with `render:fonts:read` and `render:project:read` |
+| Import or export private packs, diagnose or repair font storage | Administrator’s render key with `render:fonts:share` and `render:fonts:write` |
 | `POST /api/v1/source-tickets` | long-lived `lrk_` render key |
 | `POST /api/v1/job-tickets/:jobId` | long-lived `lrk_` render key |
 | Project list/detail and revision job history under `/api/v1/projects` | `lrk_` render key with `render:read:own`. Projects are shared across keys for the same user |

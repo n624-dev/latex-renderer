@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { readBrowserAsset } from "./browser-assets.js";
+import { publicIcons } from "./assets/icons.js";
 import { styles } from "./assets/styles.js";
 import { publicWebFontFiles } from "./assets/font-assets.js";
 import type { ClientDistribution } from "./client-distribution.js";
@@ -36,7 +37,7 @@ function headers(archiveName: string, mcpbName?: string): string {
 
 ${cache(["/assets/styles.css", "/assets/site.js", "/assets/login.js", "/assets/docs-search.json", "/:locale/assets/docs-search.json"], "public, max-age=60, must-revalidate")}
 
-${cache(["/client", "/client/*", "/downloads", "/assets/fonts/*", "/downloads/client/*", "/downloads/windows/*", "/downloads/mcpb/*", "/openapi/*"], "public, max-age=0, must-revalidate")}
+${cache(["/client", "/client/*", "/downloads", "/assets/icons/*", "/assets/fonts/*", "/downloads/client/*", "/downloads/windows/*", "/downloads/mcpb/*", "/openapi/*"], "public, max-age=0, must-revalidate")}
 
 /favicon.svg
   Content-Type: image/svg+xml
@@ -234,6 +235,7 @@ export function createPublicStaticAssets(
     { path: "404.html", content: publicPage404() },
     { path: "favicon.svg", content: favicon },
     { path: "assets/login.js", content: readBrowserAsset("login") },
+    ...publicIcons,
     ...publicWebFontFiles.map(({ path, source }) => ({
       path,
       get content() {

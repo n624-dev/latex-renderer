@@ -6,3 +6,8 @@ export function projectSourceRows(database: DatabaseSync): Array<{
   size: number;
   sha256: string;
 }>;
+export function fontBackupRows(database: DatabaseSync): Array<{
+  storagePath: string;
+  sha256: string;
+  size: number;
+}>;

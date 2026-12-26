@@ -4,10 +4,10 @@ category: Web et CLI
 title: Obtenir les PDF, PNG et SVG
 description: Enregistrez le PDF, téléchargez des images des pages et exportez ou réextrayez les équations et schémas TikZ au format SVG.
 navOrder: 55
-updated: "2026-11-25"
+updated: "2026-12-25"
 since: "v1.5.0"
-revision: "1abda56f83b8"
-translatedFrom: "e97403b09546"
+revision: "eaa192e6ba62"
+translatedFrom: "591789b053c4"
 ---
 
 ## Ouvrir et enregistrer un PDF {#pdf-を開く-保存する}
@@ -29,6 +29,18 @@ Les aperçus PNG donnent une image de chaque page entière. Seule la page 1 est 
 ```sh
 n624-latex jobs download <jobId> --preview-page 2 5 --output .render
 ```
+
+Les PNG sont en 150 DPI par défaut. Pour une autre taille, indiquez une seule valeur : résolution (DPI), grand côté, largeur ou hauteur.
+
+- **Application web.** Sur la page de résultats, ouvrez **Enregistrer en PNG dans une autre taille**, saisissez la valeur et cliquez sur **Enregistrer le PNG**.
+- **CLI.** Ajoutez à `--preview-page` l’option `--dpi` ou l’une des options `--long-edge-px`, `--width-px`, `--height-px`. L’exemple enregistre des fichiers tels que `.render/previews/dpi-300/page-2.png`.
+- **API HTTP et MCP.** Indiquez l’un des paramètres `dpi`, `longEdgePx`, `widthPx`, `heightPx` en demandant l’aperçu d’une page.
+
+```sh
+n624-latex jobs download <jobId> --preview-page 2 --dpi 300 --output .render
+```
+
+Les maximums sont de 1 200 DPI et de 8 192 px par côté. Une image peut compter jusqu’à 16 millions de pixels et 10 Mio, soit environ 400 DPI pour une page A4. Une demande plus grande renvoie une erreur, jamais une image plus petite. Le PDF n’est pas recompilé.
 
 ## Enregistrer les équations et TikZ en SVG {#数式と-tikz-を-svg-で保存する}
 

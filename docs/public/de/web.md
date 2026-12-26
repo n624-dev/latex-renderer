@@ -4,20 +4,24 @@ category: Webanwendung
 title: Dokumente im Browser umwandeln
 description: Erstellen Sie aus einer TeX- oder ZIP-Datei ein PDF und rufen Sie frühere Ergebnisse ab.
 navOrder: 12
-updated: "2026-12-05"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "d1055d5a8835"
-translatedFrom: "9e0ef43afa5c"
+revision: "73a8d826578e"
+translatedFrom: "f4b6b644efb9"
 ---
 
 ## Ein PDF im Browser erstellen {#ブラウザでpdfへ変換}
 
+**Notstopp** — Neue Anfragen, Ansichten und Downloads sind gesperrt. Übertragungen stoppen. Laufende Aufträge kehren in die Warteschlange zurück, bis ein Administrator den Stopp aufhebt. Auch bei einem kurzen Stopp kommen Vorschauen, PDF-Prüfungen und Dokumenttests zurück in die Warteschlange.
+
 1. Öffnen Sie die [Webanwendung](/app/) und melden Sie sich mit dem von der Administration angegebenen Verfahren an.
 2. Wählen Sie die Dateien aus oder ziehen Sie sie auf die Seite.
    - Besteht das Dokument aus einer einzigen Datei, wählen Sie die `.tex` direkt aus.
-   - Enthält es Bilder, Literaturdatenbanken oder mehrere `.tex` (etwa über `\input`), packen Sie das Dokument und seine Abhängigkeiten in eine `.zip`. Siehe [Unterstützte Dateien und ZIP-Struktur](/de/docs/projects/).
-   - Wählen Sie mehrere einzelne `.tex` aus, wird jede als eigenständiges Dokument umgewandelt.
-3. Enthält das ZIP mehrere `.tex` und erscheint eine Auswahl, wählen Sie das Hauptdokument als Einstiegspunkt.
+   - Enthält es Bilder, Literaturdatenbanken oder mehrere `.tex` (etwa über `\input`), wählen Sie alle Dateien zusammen aus oder den Ordner unter **Projektordner**. Beides können Sie auch auf die Seite ziehen oder als eine `.zip` auswählen. Siehe [Unterstützte Dateien und ZIP-Struktur](/de/docs/projects/).
+   - Wählen Sie nur `.tex`-Dateien aus, legen Sie fest, ob jede als eigenständiges Dokument oder alle zusammen als ein Dokument umgewandelt werden. Ist `main.tex` darunter, ist die gemeinsame Umwandlung vorausgewählt.
+   - Ausgeblendete Dateien und nicht unterstützte Dateitypen in einem Ordner werden nicht gesendet. Die Seite führt sie vor der Umwandlung auf.
+3. Eine `main.tex` auf der obersten Ebene ist das Hauptdokument (der Einstiegspunkt). Fehlt sie und gibt es mehrere `.tex`, wählen Sie das Hauptdokument aus.
+   - Vor dem Hochladen prüft der Browser, ob Dateien fehlen. Bei einer fehlenden Datei zeigt er an, in welcher Datei und Zeile auf sie verwiesen wird. Mit **Datei hinzufügen** legen Sie sie unter dem erwarteten Pfad ab. Sie können auch ohne sie konvertieren. Durch Makros erzeugte Dateinamen können der Prüfung entgehen.
 4. Klicken Sie auf **In PDF umwandeln**. Nach Abschluss erscheinen das PDF und die Seitenvorschauen auf der Ergebnisseite.
 
 Um einen anderen Satzmotor als LuaLaTeX zu verwenden, wählen Sie ihn unter **Ziel und Ausgabeoptionen → Engine**. Die [Render-Umgebung](/app/environment/) zeigt verfügbare Motoren und die Prüfergebnisse für PDF, SVG und SVG-Positionen. pLaTeX und upLaTeX erfordern die japanische Sammlung auf dem Server.
@@ -29,7 +33,7 @@ Um einen anderen Satzmotor als LuaLaTeX zu verwenden, wählen Sie ihn unter **Zi
 3. Aktivieren Sie **Automatisch kompilieren**, um das PDF nach einer Schreibpause zu aktualisieren. Für eine sofortige Aktualisierung klicken Sie auf **Kompilieren**.
 4. Klicken Sie auf **Version speichern**, um die Quellen im Verlauf zu behalten. Mit **Ab dieser Revision bearbeiten** können Sie eine gespeicherte Fassung weiterbearbeiten. Ist bereits ein Entwurf vorhanden, müssen Sie das Ersetzen bestätigen.
 
-Öffnen Sie **Dateien verwalten**, um Dateien hinzuzufügen oder anzuhängen. Unter **Einstellungen** können Sie die Engine, die automatische Kompilierung und die Anzeigesprache ändern oder eine Version speichern. Über **⋯** im PDF-Bereich öffnen Sie die Optionen für Zoom und PNG.
+Unter **⋯** im Codebereich können Sie Dateien hinzufügen. Im Menü **⋯** neben der Kompilierschaltfläche finden Sie die Einstellungen und können eine Revision speichern. Das PDF-Anzeigemenü bietet Zoom und PNG.
 
 Schlägt die Kompilierung fehl, bleiben der Entwurf und das letzte erfolgreiche PDF erhalten. Wählen Sie einen Fehler mit Dateiname und Zeilennummer, um zur betreffenden Zeile zu springen. Auf Mobilgeräten wechseln Sie zwischen **Code**, **PDF** und **Fehler**. Lädt das PDF langsam, verwenden Sie **PNG (ressourcenschonende Vorschau)**.
 
@@ -49,11 +53,20 @@ Zunächst wird nur die PNG-Vorschau der ersten Seite erzeugt. Weitere Seiten ent
 
 - Im **[Verlauf](/app/history/)** sehen Sie den Fortschritt und die erzeugten Dateien. Auch nach dem Schließen des Browsers können Sie dieselbe Ergebnisseite wieder aufrufen.
 - Unter **[Projekte](/app/projects/)** finden Sie gespeicherte Dokumente und Revisionen. Zum Umwandeln früherer Quellen öffnen Sie die Revision und klicken auf **Erneut umwandeln**.
+- Öffnen Sie [Speicherplatz](/app/storage/) im Kontomenü. Wählen Sie große Ergebnisse zum Löschen aus. Sichern Sie vorher Eingaben ohne Projekt.
 - In der **[Render-Umgebung](/app/environment/)** können Sie nach LaTeX-Paketen und Schriftarten auf dem Server suchen.
+
+Der Verlauf aktualisiert sich automatisch. PDF, Vorschau und Protokoll können getrennt ablaufen. Abgelaufene Konvertierungen bleiben bis zum Ende der Aufbewahrungsfrist im Verlauf. Gelöschte Einträge verschwinden sofort. Prüfen Sie bei Fehlern die Originalmeldung. Bei gespeicherten Versionen führt der Link mit Datei und Zeile zum Editor.
+
+Öffnen Sie eine Konvertierung im Verlauf. Die Erstellungsdetails zeigen die Dauer der Schritte und kennzeichnen Dateien und Schriften aus dem Dokument. Die JSON-Datei enthält alle Einträge. Vergleichen Sie zwei PDFs desselben Projekts. Metadaten, extrahierter Text und Seitenbilder werden getrennt geprüft. Ungeprüft bedeutet keine bestätigte Übereinstimmung. Öffnen Sie abweichende Seiten in beiden Vorschauen.
+
+Eigentümer sehen Grund und Frist der Aufbewahrung in den Konvertierungs- und Projektdetails. Prüfen Sie vor dem Speichern in der Vorschau, wie viele Ergebnisse sofort ablaufen.
 
 ## Quelle herunterladen {#source-downloads}
 
 Melden Sie sich als Eigentümer der Quelle an. Öffnen Sie die Quelldetails im Ergebnis eines einmaligen Auftrags oder rufen Sie `/app/sources/<sourceId>/` mit einer bekannten Quellen-ID auf. Die Seite zeigt, ob die Quelle verfügbar ist. Solange sie zum Download berechtigt und noch gespeichert ist, können Sie das Original-ZIP oder eine einzelne Datei herunterladen.
+
+**Quelle und Ergebnisse als ZIP herunterladen** im Ergebnis eines einmaligen Auftrags fasst die ursprüngliche `source.zip` und die verfügbaren Ausgaben in einem ZIP zusammen. Das Quell-ZIP einer gespeicherten Revision laden Sie auf der Projektseite herunter.
 
 ## Öffentliche und private Informationen {#公開される情報}
 

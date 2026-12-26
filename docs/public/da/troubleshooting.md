@@ -4,10 +4,10 @@ category: Fejlfinding og sikkerhed
 title: Fejlfinding
 description: Find årsagen til problemer med login, installation, konvertering og download.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "31017e6da1b1"
-translatedFrom: "e5ae8bbeddd2"
+revision: "7dccc1ae90ab"
+translatedFrom: "a5c2ee9b8203"
 ---
 
 ## Begynd her {#確認する順序}
@@ -15,6 +15,8 @@ translatedFrom: "e5ae8bbeddd2"
 1. **Se [tjenestens status](/status/)** for at finde ud af, om der er et generelt nedbrud eller planlagt vedligeholdelse.
 2. **Kontroller det eksisterende job.** Hvis konverteringen er startet, skal du åbne samme job under **Historik** eller køre `n624-latex jobs get <jobId>` i CLI.
 3. **Læs diagnostik og log.** Åbn diagnostikken på resultatsiden i webappen. I CLI kontrollerer du `.render/errors.json` og den detaljerede log `.render/compile.log`.
+
+Administratorer kan køre `n624-latex admin notifications list` eller vælge `notifications` i menuen `n624-latex admin`. Tilføj `--all` for at se historikken. `n624-latex admin notifications get ID` viser detaljer. `n624-latex admin notifications seen ID --yes` markerer meddelelsen som læst for alle. Den lukkes, når problemet er løst. Kun ejere kan se meddelelser om sikkerhedskopier.
 
 ## Almindelige problemer {#代表的な問題}
 
@@ -47,7 +49,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **Destinationen er i brug, eller `OUTPUT_BUSY` vises.**
   Luk det program, der viser outputfilen, eller vent på at den proces, der skriver til mappen, bliver færdig. Prøv derefter at hente igen.
 - **Resultatet er udløbet, eller der mangler lagerplads.**
-  Hvis resultatet er udløbet, skal du konvertere den gemte revision eller de lokale filer igen. Har du opbrugt din kvote, skal du slette afsluttede job, som du ikke længere har brug for. Kontakt administratoren, hvis serverens disk er fuld.
+  Hvis resultatet er udløbet, skal du konvertere den gemte revision eller de lokale filer igen. Har du opbrugt din kvote, skal du slette afsluttede job, som du ikke længere har brug for. Kontakt administratoren, hvis serverens disk er fuld. Du kan også [planlægge og fjerne gemte revisioner](/da/docs/cli/#revision-cleanup), som du ikke længere har brug for.
 
 ## Lager til renderingsoutput på din egen server {#output-storage}
 

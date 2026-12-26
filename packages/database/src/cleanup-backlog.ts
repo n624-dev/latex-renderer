@@ -3,7 +3,7 @@ import {
   artifactAvailabilityParameters,
   artifactExpirySql,
   jobArtifactExpirySql,
-  jobIsFinalSql,
+  jobHasKeptOutputsSql,
 } from "./artifact-availability.js";
 import {
   noSourceDownloadLeaseSql,
@@ -20,20 +20,24 @@ export const jobCleanupEligibleSql = `(
   OR (j.status='deleting' AND j.deletion_status IN ('retained','pending','deleting'))
   OR (j.deletion_status IN ('pending','deleting','retry')
       AND (j.deletion_next_attempt_at IS NULL OR j.deletion_next_attempt_at<=:now))
-) AND NOT ${jobIsFinalSql} AND j.lease_owner IS NULL
+) AND NOT ${jobHasKeptOutputsSql} AND j.lease_owner IS NULL
+  AND NOT EXISTS (SELECT 1 FROM pdf_inspections i WHERE i.job_id=j.id
+    AND i.status='running' AND (i.lease_until IS NULL OR i.lease_until>:now))
   AND NOT EXISTS (SELECT 1 FROM artifact_download_leases l WHERE l.job_id=j.id AND l.expires_at>:now)
-  AND NOT EXISTS (SELECT 1 FROM job_preview_requests p WHERE p.job_id=j.id AND p.status='running')`;
+  AND NOT EXISTS (SELECT 1 FROM job_preview_requests p WHERE p.job_id=j.id AND p.status='running')
+  AND NOT EXISTS (SELECT 1 FROM job_preview_variants p WHERE p.job_id=j.id AND p.status='running')`;
 
-// A selected final keeps its output files but its supporting artifacts still
+// A retained Job keeps its output files but its supporting artifacts still
 // expire. For other Jobs, whole-Job cleanup takes over at the Job deadline.
 export const auxiliaryCleanupEligibleSql = `
   ((a.type IN ('log','preview') AND ${jobArtifactExpirySql}>:artifactNow)
-    OR (a.type NOT IN ('pdf','svg','svg_manifest') AND ${jobIsFinalSql}))
+    OR (a.type NOT IN ('pdf','svg','svg_manifest') AND ${jobHasKeptOutputsSql}))
   AND j.status IN (${cleanupTerminalJobStatuses}) AND j.deletion_status='retained'
   AND j.lease_owner IS NULL
   AND ${artifactExpirySql}<=:artifactNow
   AND NOT EXISTS (SELECT 1 FROM artifact_download_leases l WHERE l.artifact_id=a.id AND l.expires_at>:now)
-  AND NOT EXISTS (SELECT 1 FROM job_preview_requests p WHERE p.job_id=j.id AND p.status='running')`;
+  AND NOT EXISTS (SELECT 1 FROM job_preview_requests p WHERE p.job_id=j.id AND p.status='running')
+  AND NOT EXISTS (SELECT 1 FROM job_preview_variants p WHERE p.job_id=j.id AND p.status='running')`;
 
 const retainedSourceSql = `s.deletion_status='retained' AND s.status IN ('ready','expired')`;
 // Keep the legacy deletion timing for claims that may have been requested by an administrator.

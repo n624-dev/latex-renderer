@@ -1,3 +1,4 @@
+import { DispatchFailure } from "./renderer-dispatch.js";
 import { request as httpsRequest } from "node:https";
 import {
   rendererRelayAcceptBeforeHeader,
@@ -116,6 +117,14 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
           const readOAuthError =
             options.readOAuthError && (status === 400 || status === 401);
           // Redirects must never carry credentials to a different endpoint.
+          if (
+            status === 503 &&
+            response.headers["x-renderer-error"] === "LOCKDOWN"
+          ) {
+            response.destroy();
+            reject(new DispatchFailure("LOCKDOWN"));
+            return;
+          }
           if (failure && !readOAuthError) {
             const relayAcceptanceExpired =
               status === 412 &&
@@ -185,6 +194,7 @@ export const requestHttpsJson: HttpsJsonClient = async (options) => {
     });
   } catch (error) {
     if (
+      error instanceof DispatchFailure ||
       error instanceof HttpsResponseError ||
       error instanceof HttpsAcceptanceExpired
     )

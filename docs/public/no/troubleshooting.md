@@ -4,10 +4,10 @@ category: Feilsøking og sikkerhet
 title: Feilsøking
 description: Finn årsaken til problemer med innlogging, installasjon, konvertering og nedlasting.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "175a86dd4aa7"
-translatedFrom: "e5ae8bbeddd2"
+revision: "0f3878fa8848"
+translatedFrom: "a5c2ee9b8203"
 ---
 
 ## Begynn her {#確認する順序}
@@ -15,6 +15,8 @@ translatedFrom: "e5ae8bbeddd2"
 1. **Sjekk [tjenestestatus](/status/)** for å se om det er en generell feil eller pågår vedlikehold.
 2. **Kontroller den eksisterende jobben.** Hvis konverteringen har startet, åpne samme jobb under **Historikk** eller kjør `n624-latex jobs get <jobId>` i CLI.
 3. **Les diagnostikk og logg.** I nettappen åpner du diagnostikken på resultatsiden. I CLI kontrollerer du `.render/errors.json` og den detaljerte loggen `.render/compile.log`.
+
+Administratorer kan kjøre `n624-latex admin notifications list` eller velge `notifications` i menyen `n624-latex admin`. Legg til `--all` for historikk. `n624-latex admin notifications get ID` viser detaljer. `n624-latex admin notifications seen ID --yes` merker varselet som lest for alle. Varselet lukkes når problemet er løst. Bare eiere ser varsler om sikkerhetskopier.
 
 ## Vanlige problemer {#代表的な問題}
 
@@ -47,7 +49,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **Målet er i bruk eller `OUTPUT_BUSY` vises.**
   Lukk visningsprogrammet som har PDF-filen åpen, eller vent til prosessen som skriver til mappen er ferdig, og prøv nedlastingen på nytt.
 - **Resultatet er utløpt eller lagringsplassen er full.**
-  Hvis resultatet er utløpt, konverter den lagrede revisjonen eller de lokale filene på nytt. Har du nådd kvoten, slett ferdige jobber du ikke lenger trenger. Kontakt administratoren hvis disken på serveren er full.
+  Hvis resultatet er utløpt, konverter den lagrede revisjonen eller de lokale filene på nytt. Har du nådd kvoten, slett ferdige jobber du ikke lenger trenger. Kontakt administratoren hvis disken på serveren er full. Du kan også [planlegge og fjerne lagrede revisjoner](/no/docs/cli/#revision-cleanup) du ikke lenger trenger.
 
 ## Lagring av renderingsutdata på egen server {#output-storage}
 

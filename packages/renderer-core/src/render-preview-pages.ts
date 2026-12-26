@@ -1,4 +1,8 @@
-import { maxPreviewPagesPerRequest } from "@latex-renderer/contracts";
+import {
+  maxPreviewPagesPerRequest,
+  previewRelativePath,
+  type PreviewResolution,
+} from "@latex-renderer/contracts";
 import type { JobRow, RendererDatabase } from "@latex-renderer/database";
 import { AppError, nowIso } from "@latex-renderer/shared";
 import { requireMatchingJobPdf } from "./pdf-inspection.js";
@@ -11,6 +15,7 @@ export function requestRenderPreviewPages(
   requested: number[],
   retentionHours: number,
   inlineResourceLimit?: number,
+  resolution?: PreviewResolution,
 ) {
   if (
     requested.length < 1 ||
@@ -32,6 +37,8 @@ export function requestRenderPreviewPages(
       jobId,
       projectRevisionId: job.project_revision_id,
       pdfSha256,
+      // Only callers which asked for a size receive the additional fields.
+      ...(resolution && { resolution }),
     };
     const expired = database.previews.expiration(jobId, policy);
     if (expired)
@@ -55,10 +62,17 @@ export function requestRenderPreviewPages(
     );
     const document = database.previews.document(jobId);
     const available = database.artifacts.listDownloadable(jobId, policy);
+    const variants = resolution
+      ? database.previews.variants(jobId, policy)
+      : [];
     const pages = requested.map((page) => {
-      const ready = available.find(
-        (artifact) => artifact.relative_path === `previews/page-${page}.png`,
+      const path = previewRelativePath(page, resolution);
+      const variant = variants.find(
+        ({ artifact }) => artifact.relative_path === path,
       );
+      const ready = resolution
+        ? variant?.artifact
+        : available.find((artifact) => artifact.relative_path === path);
       if (ready)
         return {
           page,
@@ -71,9 +85,14 @@ export function requestRenderPreviewPages(
               : null,
           errorCode: null,
           retryable: false,
+          ...(variant && {
+            pixelWidth: variant.pixelWidth,
+            pixelHeight: variant.pixelHeight,
+            size: ready.size,
+          }),
         };
       try {
-        database.previews.request(jobId, page, nowIso(), policy);
+        database.previews.request(jobId, page, nowIso(), policy, resolution);
         return {
           page,
           state: "pending" as const,

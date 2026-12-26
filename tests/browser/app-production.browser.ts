@@ -1,0 +1,451 @@
+import type {
+  ProjectRetention,
+  ProjectRetentionUpdate,
+} from "@latex-renderer/contracts";
+import { sha256Hex } from "@latex-renderer/shared";
+import type { Browser } from "playwright";
+import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
+import { createWebApp } from "../../apps/admin-web/src/app.js";
+import { appCatalog } from "../../apps/admin-web/src/app-messages.js";
+import type { ClientDistribution } from "../../apps/admin-web/src/client-distribution.js";
+import { launchTestBrowser, newTestPage } from "../helpers/browser-engine.js";
+import { previewPng } from "../fixtures/preview-png.js";
+
+const origin = "https://renderer.invalid",
+  projectId = "project_" + "a".repeat(32),
+  revisionId = "revision_" + "b".repeat(32),
+  current = "job_" + "1".repeat(32),
+  other = "job_" + "2".repeat(32),
+  createdAt = "2026-12-23T09:00:00.000Z",
+  hash = "e".repeat(64),
+  text = appCatalog("en");
+const digest = (id: string) => (id === current ? "c" : "d").repeat(64);
+const web = createWebApp({ archive: new Uint8Array() } as ClientDistribution);
+let browser: Browser;
+beforeAll(async () => {
+  browser = await launchTestBrowser();
+});
+afterAll(async () => {
+  await browser.close();
+});
+
+async function fixture(
+  options: {
+    oneOff?: boolean;
+    project?: boolean;
+    wrongProject?: boolean;
+    conflict?: boolean;
+    denied?: boolean;
+  } = {},
+) {
+  const page = await newTestPage(browser, {
+    locale: "en",
+    viewport: { width: 360, height: 800 },
+    colorScheme: "dark",
+  });
+  onTestFinished(async () => {
+    await page.close();
+  });
+  page.setDefaultTimeout(5000);
+  const errors: string[] = [],
+    manifests: string[] = [],
+    comparisons: unknown[] = [],
+    changes: ProjectRetentionUpdate[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const kept = {
+    jobId: current,
+    revisionId,
+    sourceId: "source_" + "3".repeat(32),
+    reason: "individual",
+    final: false,
+    bytes: 2048,
+    originalExpiresAt: createdAt,
+    keptAt: createdAt,
+  } as const;
+  const state: ProjectRetention = {
+    projectId,
+    mode: "individual",
+    immediate: false,
+    plan: null,
+    nextCursor: null,
+    keptJobs: [kept],
+  };
+  let failed = false;
+  // WebKit also intercepts blob: previews with a wildcard route.
+  await page.route(/^https?:\/\//, async (route) => {
+    const request = route.request(),
+      url = new URL(request.url()),
+      path = url.pathname;
+    const send = (json: unknown, status = 200) =>
+      route.fulfill({ json, status });
+    if (path === "/auth/session") return send({ csrfToken: "csrf" });
+    if (path === "/app/api/v1/me")
+      return send({ isAdmin: false, userId: "user" });
+    if (path === `/app/api/v1/projects/${projectId}`)
+      return send({
+        id: projectId,
+        displayName: "Paper",
+        updatedAt: createdAt,
+        revisions: [],
+        revisionsNextCursor: null,
+      });
+    if (path.endsWith("/final-version"))
+      return send({ projectId, selectionRevision: null, finalVersion: null });
+    if (path.endsWith("/output-retention")) {
+      if (options.denied) return send({}, 404);
+      if (request.method() === "PATCH") {
+        const input = request.postDataJSON() as ProjectRetentionUpdate;
+        changes.push(input);
+        if (request.headers()["x-csrf-token"] !== "csrf") return send({}, 403);
+        if (!input.planHash)
+          return send({
+            ...state,
+            plan: {
+              change: input.change,
+              immediate: !!input.immediate,
+              planHash: hash,
+              target: input.target ? kept : null,
+              expiresOnRelease: !!input.target,
+              ...(input.change === "release-all" && {
+                releaseAll: { count: 74, bytes: 2048, expireNow: 71 },
+              }),
+            },
+          });
+        if (options.conflict)
+          return send({ error: { code: "RETENTION_CHANGED" } }, 409);
+        if (input.change === "latest") {
+          state.mode = "latest";
+          state.immediate = !!input.immediate;
+        }
+      }
+      return send(state);
+    }
+    const id = path.includes(other) ? other : current;
+    const job = {
+      id,
+      createdAt,
+      updatedAt: createdAt,
+      status: "succeeded",
+      engine: "lualatex",
+      entrypoint: "main.tex",
+      hasOutputs: true,
+      ...(options.oneOff
+        ? {}
+        : {
+            projectId,
+            projectName: "Paper",
+            revisionId,
+            keptReason: "individual",
+          }),
+    };
+    if (path === "/app/api/v1/jobs") {
+      if (url.searchParams.get("projectId") !== projectId) return send({}, 400);
+      return url.searchParams.get("cursor") === "next"
+        ? send({ items: [{ ...job, id: other }], nextCursor: null })
+        : send({
+            items: [
+              job,
+              { ...job, id: "job_" + "3".repeat(32), projectId: "other" },
+              { ...job, id: "job_" + "4".repeat(32), status: "expired" },
+            ],
+            nextCursor: "next",
+          });
+    }
+    if (path === `/app/api/v1/jobs/${id}`) return send(job);
+    if (path.endsWith("/access-ticket"))
+      return send({
+        jobId: id,
+        jobTicket: "ticket",
+        expiresAt: "2099-01-01T00:00:00.000Z",
+      });
+    if (path === `/api/v1/jobs/${id}`)
+      return send({
+        ...job,
+        errorCode: null,
+        errorMessage: null,
+        retentionExpiresAt: null,
+        previews:
+          id === other
+            ? [
+                {
+                  type: "preview",
+                  relativePath: "previews/page-2.png",
+                  size: previewPng.length,
+                  sha256: sha256Hex(previewPng),
+                  createdAt,
+                  downloadUrl: path + "/previews/page-2.png",
+                },
+              ]
+            : [],
+        ...(id === other && { previewPageCount: 3 }),
+        artifacts: [
+          {
+            type: "pdf",
+            relativePath: "result.pdf",
+            sha256: digest(id),
+            size: 15,
+            createdAt,
+            downloadUrl: path + "/artifacts/result.pdf",
+          },
+        ],
+      });
+    if (path.endsWith(".png"))
+      return route.fulfill({ contentType: "image/png", body: previewPng });
+    if (path.endsWith("/manifest")) {
+      manifests.push(url.search);
+      const offset = Number(url.searchParams.get("offset"));
+      if (offset && !failed) {
+        failed = true;
+        return send({}, 503);
+      }
+      return send({
+        jobId: id,
+        production: {
+          projectId: options.wrongProject && id === other ? "other" : projectId,
+          rendererVersion: "1.12",
+        },
+        entrypoint: "main.tex",
+        engine: "lualatex",
+        outputs: ["pdf", "svg"],
+        recordedTiming: { createdAt },
+        pdfSha256: digest(id),
+        page: { offset, nextOffset: offset ? null : 25 },
+        artifacts: [],
+        inputFiles: {
+          files: [{ path: offset ? "second.tex" : "main.tex", sha256: hash }],
+          truncated: true,
+        },
+        workerObservations: [
+          {
+            stage: "pdf",
+            generation: 2,
+            rendererMs: 0,
+            queueWaitMs: null,
+            runtimePhaseSeconds: { compile: 3 },
+            recorderResources: {
+              items: [
+                { path: offset ? "next.sty" : "<img src=x>", scope: "runtime" },
+              ],
+            },
+          },
+        ],
+        pdfFontResources: {
+          status: "observed",
+          items: [{ name: offset ? "Font B" : "Font A" }],
+        },
+      });
+    }
+    if (path.endsWith("/pdf-inspections/compare")) {
+      const body = request.postDataJSON() as object;
+      comparisons.push(body);
+      if (request.headers()["x-csrf-token"] !== "csrf") return send({}, 403);
+      return send({
+        ...body,
+        pdfMetadata: "not_checked",
+        extractedText: "same_observation",
+        pageInfo: "changed_observation",
+        visual: "changed_observation",
+        visualCoverage: {
+          comparedPages: 3,
+          maxPageSidePixels: 512,
+          changedPreviewPages: [2],
+        },
+      });
+    }
+    const response = await web.request(url.href, {
+      headers: { "Accept-Language": "en" },
+    });
+    return route.fulfill({
+      status: response.status,
+      headers: Object.fromEntries(response.headers),
+      body: Buffer.from(await response.arrayBuffer()),
+    });
+  });
+  await page.goto(
+    origin +
+      (options.project
+        ? `/app/projects/${projectId}/`
+        : `/app/jobs/${current}/`),
+  );
+  await page
+    .locator(options.project ? ".output-retention" : ".production")
+    .waitFor();
+  return { page, manifests, errors, comparisons, changes };
+}
+
+it("loads paged production evidence on demand and retries the same offset", async () => {
+  const { page, manifests, errors } = await fixture({ oneOff: true });
+  const panel = page.locator(".production");
+  expect(manifests).toEqual([]);
+  expect(await page.locator(".output-retention,.pdf-comparison").count()).toBe(
+    0,
+  );
+  await panel.locator("summary").press("Enter");
+  await panel.getByText("Font A").waitFor();
+  const content = await panel.innerText();
+  for (const label of [
+    "0 ms",
+    "3 s",
+    "<img src=x>",
+    text.unknownValue,
+    text.recordTruncated,
+    text.documentSupplied,
+    "LuaLaTeX",
+  ])
+    expect(content).toContain(label);
+  expect(await panel.locator("img").count()).toBe(0);
+  expect(await panel.locator("a[download]").getAttribute("href")).toBe(
+    "/app/api/v1/jobs/" + current + "/manifest",
+  );
+  await panel.locator("button").click();
+  await page.locator("#app-error .notice").waitFor();
+  await panel.locator("button").click();
+  await panel.getByText("Font B").waitFor();
+  expect(manifests.slice(-2)).toEqual([
+    "?offset=25&limit=25",
+    "?offset=25&limit=25",
+  ]);
+  expect(await panel.innerText()).toContain("second.tex");
+  expect(await panel.innerText()).toContain("next.sty");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+it("compares only two different saved PDFs from this project and opens the changed page", async () => {
+  const { page, comparisons, errors } = await fixture();
+  const panel = page.locator(".pdf-comparison");
+  await panel.locator("summary").click();
+  await panel.locator("[data-more]").click();
+  await panel.locator("[data-compare]").click();
+  await panel.getByText(text.changedPages).waitFor();
+  expect(await panel.locator("option").count()).toBe(1);
+  expect(comparisons).toEqual([
+    {
+      before: { jobId: other, pdfSha256: digest(other) },
+      after: { jobId: current, pdfSha256: digest(current) },
+    },
+  ]);
+  expect(await panel.locator("dd").allTextContents()).toEqual([
+    text.pdfUnchecked,
+    text.pdfSame,
+    text.pdfChanged,
+    expect.stringContaining("3"),
+  ]);
+  const links = panel.locator("a");
+  expect(await links.count()).toBe(2);
+  expect(await links.last().getAttribute("href")).toBe(
+    `/app/jobs/${current}/?page=2#preview`,
+  );
+  await links.first().click();
+  expect(await page.locator("#preview select").first().inputValue()).toBe("2");
+  const image = page.locator("#preview img");
+  await image.waitFor();
+  expect(
+    await image.evaluate((node: HTMLImageElement) => node.naturalWidth),
+  ).toBeGreaterThan(0);
+  expect(await page.locator(".outputs a.btn").getAttribute("href")).toContain(
+    "sha256=" + digest(other) + "#page=2",
+  );
+  expect(errors).toEqual([]);
+});
+
+it("rechecks project membership before sending the PDF pair", async () => {
+  const { page, comparisons } = await fixture({ wrongProject: true });
+  const panel = page.locator(".pdf-comparison");
+  await panel.locator("summary").click();
+  await panel.locator("[data-more]").click();
+  await panel.locator("[data-compare]").click();
+  await page.locator("#app-error").filter({ hasText: text.changed }).waitFor();
+  expect(comparisons).toEqual([]);
+});
+
+it("previews a release and blocks repeat confirmation of a stale plan", async () => {
+  const { page, changes, errors } = await fixture({ conflict: true });
+  expect(await page.locator(".outputs").innerText()).toContain(text.keptOutput);
+  const panel = page.locator(".output-retention"),
+    dialog = page.locator("dialog[open]");
+  await panel.locator("summary").click();
+  await panel.locator("select").selectOption("release");
+  await panel.locator("[data-mutation]").click();
+  await dialog.waitFor();
+  const input = { change: "release", target: { jobId: current, revisionId } };
+  expect(changes).toEqual([input]);
+  expect(await dialog.innerText()).toContain(
+    text.expireNow.replace("{count}", "1"),
+  );
+  await dialog.locator("[type=submit]").click();
+  await dialog.filter({ hasText: text.retentionChanged }).waitFor();
+  expect(await dialog.locator("[type=submit]").isDisabled()).toBe(true);
+  expect(changes).toEqual([input, { ...input, planHash: hash }]);
+  expect(errors).toEqual([]);
+});
+
+it("keeps bulk release separate from applying the reviewed Project mode", async () => {
+  const { page, changes, errors } = await fixture({ project: true });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const panel = page.locator(".output-retention"),
+    dialog = page.locator("dialog[open]");
+  await panel.locator("summary").click();
+  await panel.locator("select").selectOption("release-all");
+  await panel.locator("[data-mutation]").click();
+  await dialog.waitFor();
+  for (const label of ["74", "2 KiB", "71", text.finalProtected])
+    expect(await dialog.innerText()).toContain(label);
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await panel.locator("select").selectOption("latest");
+  await panel.locator("input").check();
+  await panel.locator("[data-mutation]").click();
+  await dialog.locator("[type=submit]").click();
+  await panel.getByText(text.retentionSaved).waitFor();
+  expect(changes).toEqual([
+    { change: "release-all" },
+    { change: "latest", immediate: true },
+    { change: "latest", immediate: true, planHash: hash },
+  ]);
+  expect(errors).toEqual([]);
+});
+
+it("offers no retention controls when the project is unavailable", async () => {
+  const { page, changes } = await fixture({ denied: true });
+  const panel = page.locator(".output-retention");
+  await panel.locator("summary").click();
+  await panel.waitFor({ state: "hidden" });
+  expect(await panel.locator("select").count()).toBe(0);
+  expect(changes).toEqual([]);
+});
+
+it.each([false, true])(
+  "resumes an open retention form after sign-in without applying it (project page %s)",
+  async (project) => {
+    const { page, changes, errors } = await fixture({ project });
+    const panel = page.locator(".output-retention");
+    await panel.locator("summary").click();
+    const choice = panel.locator("select");
+    await choice.selectOption("latest");
+    const preview = panel.locator("[data-mutation]");
+    await page.route(
+      "**/output-retention",
+      (route) => route.fulfill({ status: 401, json: {} }),
+      { times: 1 },
+    );
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event("visibilitychange")),
+    );
+    const login = page.locator("main a[href*='reason=expired']");
+    await login.waitFor();
+    expect(await login.getAttribute("target")).toBe("_blank");
+    expect(await preview.isDisabled()).toBe(true);
+    const resumed = page.waitForResponse("**/output-retention");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await (await resumed).finished();
+    expect(await choice.inputValue()).toBe("latest");
+    expect(await preview.isEnabled()).toBe(true);
+    expect(changes).toEqual([]);
+    expect(errors).toEqual([]);
+  },
+);

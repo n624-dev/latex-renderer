@@ -11,6 +11,7 @@ import {
   assertBackupDatabase,
   availableUnbackedArtifactSql,
   projectFinalArtifactRows,
+  fontBackupRows,
   projectSourceRows,
   projectSourceStorageKey,
   validateBackupArchive,
@@ -84,6 +85,11 @@ try {
       throw new Error("Backup schema version does not match the database");
     if (manifest.format === 2)
       await verifyProjectSources(database, manifest.projectSources);
+    const fonts = fontBackupRows(database);
+    if (!isDeepStrictEqual(manifest.fonts ?? [], fonts))
+      throw new Error("Font manifest does not match the database");
+    for (const font of fonts)
+      await verifyStorageFile(work, font.storagePath, font, "Font backup");
     const artifacts = projectFinalArtifactRows(database);
     if (
       !isDeepStrictEqual(manifest.projectFinalArtifacts ?? [], artifacts) ||
@@ -97,7 +103,7 @@ try {
       database
         .prepare(
           `SELECT 1 FROM artifacts a
-      WHERE ${availableUnbackedArtifactSql} LIMIT 1`,
+      WHERE ${availableUnbackedArtifactSql(database)} LIMIT 1`,
         )
         .get()
     )

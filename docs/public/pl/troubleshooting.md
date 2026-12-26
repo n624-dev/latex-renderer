@@ -4,10 +4,10 @@ category: Rozwiązywanie problemów i bezpieczeństwo
 title: Rozwiązywanie problemów
 description: Jak ustalić przyczynę problemów z logowaniem, instalacją, konwersją i pobieraniem.
 navOrder: 60
-updated: "2026-12-24"
+updated: "2026-12-26"
 since: "v1.0.0"
-revision: "08e3bd78ff68"
-translatedFrom: "e5ae8bbeddd2"
+revision: "dfa7608c0f28"
+translatedFrom: "a5c2ee9b8203"
 ---
 
 ## Od czego zacząć {#確認する順序}
@@ -15,6 +15,8 @@ translatedFrom: "e5ae8bbeddd2"
 1. **Sprawdź [stan usługi](/status/)**, aby ustalić, czy trwa awaria lub przerwa techniczna.
 2. **Sprawdź istniejące zadanie.** Jeśli konwersja już się rozpoczęła, otwórz to samo zadanie w **Historia** lub wykonaj `n624-latex jobs get <jobId>` w CLI.
 3. **Przejrzyj diagnostykę i dziennik.** W przeglądarce otwórz diagnostykę na stronie wyniku. W CLI sprawdź `.render/errors.json` i szczegółowy dziennik `.render/compile.log`.
+
+Administratorzy mogą uruchomić `n624-latex admin notifications list` lub wybrać `notifications` w menu `n624-latex admin`. Dodaj `--all`, aby zobaczyć historię. `n624-latex admin notifications get ID` wyświetla szczegóły. `n624-latex admin notifications seen ID --yes` oznacza powiadomienie jako przeczytane dla wszystkich. Zamyka się ono po usunięciu problemu. Tylko właściciele widzą powiadomienia o kopiach zapasowych.
 
 ## Typowe problemy {#代表的な問題}
 
@@ -47,7 +49,7 @@ translatedFrom: "e5ae8bbeddd2"
 - **Plik docelowy jest używany lub wyświetla się `OUTPUT_BUSY`.**
   Zamknij przeglądarkę wyświetlającą wynikowy PDF lub poczekaj, aż proces zakończy zapis w katalogu, i ponów pobieranie.
 - **Wynik wygasł lub brakuje miejsca.**
-  Jeśli wynik wygasł, przekonwertuj ponownie zapisaną rewizję lub pliki lokalne. Jeśli wyczerpiesz swój przydział, usuń zbędne zakończone zadania. Jeśli pełny jest dysk serwera, poinformuj administratora.
+  Jeśli wynik wygasł, przekonwertuj ponownie zapisaną rewizję lub pliki lokalne. Jeśli wyczerpiesz swój przydział, usuń zbędne zakończone zadania. Jeśli pełny jest dysk serwera, poinformuj administratora. Możesz też [zaplanować i usunąć zapisane rewizje](/pl/docs/cli/#revision-cleanup), których już nie potrzebujesz.
 
 ## Pamięć wyników renderowania na własnym serwerze {#output-storage}
 

@@ -1,3 +1,4 @@
+import { claimGenerationSql } from "../maintenance.js";
 import {
   DOCUMENT_CHECKER_VERSION,
   type DocumentProbe,
@@ -20,6 +21,7 @@ export interface DocumentProbeRow {
   input_json: string;
   status: "queued" | "running" | "ready" | "failed";
   expires_at: string;
+  lockdown_generation: string;
   lease_owner: string | null;
   lease_until: string | null;
   result_code: string | null;
@@ -93,7 +95,7 @@ export class DocumentProbesRepository {
   claim(owner: string, timestamp: string) {
     return this.db
       .prepare(
-        `UPDATE document_probes SET status='running',lease_owner=?,lease_until=?
+        `UPDATE document_probes SET status='running',lockdown_generation=${claimGenerationSql},lease_owner=?,lease_until=?
        WHERE id=(SELECT id FROM document_probes WHERE status='queued' AND expires_at>?
        ORDER BY requested_at,id LIMIT 1)
        AND NOT EXISTS (SELECT 1 FROM document_probes WHERE status='running')
