@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.9.0-rc.1 - 2026-12-26
+
 - **Upgraded from v1.7 using v1.8.x?** Check **Administration → Updates → Update policy** once. Earlier preflight versions left updates on notify only. Your current choice is unchanged. New preflights restore automatic updates after both the application and Updater succeed unless you save a policy or roll back manually.
 
 - New TeX images include the Debian 12 security and stability updates published up to 2026-12-24.
